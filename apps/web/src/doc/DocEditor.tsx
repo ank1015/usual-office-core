@@ -16,7 +16,8 @@ import { ReviewLayer } from './review/ReviewLayer.tsx';
 import { ReviewAppearance, person } from './review/appearance.ts';
 import { originalView } from './review/original.ts';
 import { reviewAuthor } from './review/author.ts';
-import { FormattingMarks } from './Piece.tsx';
+import { fontMetricsRevision } from './lineMetrics.ts';
+import { FormattingMarks, FontMetricsRevision } from './Piece.tsx';
 import { PasteOptions } from './PasteOptions.tsx';
 import { CellSpelling, useSpelling } from './proofing/useSpelling.ts';
 import { TextMenu } from './TextMenu.tsx';
@@ -27,7 +28,7 @@ import { DocRuler } from './DocRuler.tsx';
 import { DocPrintPages } from './DocPrintPages.tsx';
 import { ImmersiveReader } from './ImmersiveReader.tsx';
 
-import { DocIndex, shownParagraph, styleOf, stylesByName } from './model.ts';
+import { DocIndex, LINE_SEPARATOR, shownParagraph, styleOf, stylesByName } from './model.ts';
 import { FindMarks } from './FindMarks.tsx';
 import { PAGE_GAP, pixels } from './pages.ts';
 import { PictureEditing } from './picture/Picture.tsx';
@@ -261,22 +262,49 @@ export function DocEditor() {
     };
   }, [position]);
 
-  if (doc === undefined || index === undefined || !display) return null;
-  const drawing = {
-    body: display,
-    tableStyles,
-
-    selected,
-    styles,
-    layout,
-    commands: control.parts,
-    redrawn,
-    active: part,
-    marginPage,
-    marginSection: view.marginSection,
-    pageGap,
-  };
   const active = editingIndex?.paragraph(selected?.focus.paragraph ?? '');
+  // The browser draws a text selection itself. Only table highlights and the extra
+  // caret after a terminal line break need the selection in the page tree.
+  const drawnSelection =
+    selected &&
+    (selected.band ||
+      selected.cells ||
+      index?.cells.has(selected.anchor.paragraph) ||
+      index?.cells.has(selected.focus.paragraph) ||
+      layout.splitParagraphs.has(selected.focus.paragraph) ||
+      active?.runs?.at(-1)?.text.endsWith(LINE_SEPARATOR))
+      ? selected
+      : undefined;
+  const drawing = useMemo(
+    () =>
+      display && {
+        body: display,
+        tableStyles,
+        selected: drawnSelection,
+        styles,
+        layout,
+        commands: control.parts,
+        redrawn,
+        active: part,
+        marginPage,
+        marginSection: view.marginSection,
+        pageGap,
+      },
+    [
+      display,
+      tableStyles,
+      drawnSelection,
+      styles,
+      layout,
+      control,
+      redrawn,
+      part,
+      marginPage,
+      view.marginSection,
+      pageGap,
+    ],
+  );
+  if (!doc || !index || !drawing) return null;
   const caret = selected?.focus;
   const at =
     caret && layout.pieces.get(caret.paragraph)?.findLast((piece) => piece.from <= caret.at);
@@ -300,76 +328,78 @@ export function DocEditor() {
   const indents =
     active === undefined ? undefined : shownParagraph(styleOf(styles, active), active);
   return (
-    <ReviewAppearance value={appearance}>
-      <DocPages
-        sections={sectionsOf(doc)}
-        layout={layout}
-        pages={layout.pages}
-        zoom={zoom}
-        page={doc.page}
-        separatePages={view.separatePages}
-        contentRef={content}
-        canvasRef={canvas}
-        ruler={
-          <>
-            {margin && (
-              <div className="doc-close-margin">
-                <button type="button" onClick={() => control.parts.close()}>
-                  Close Header and Footer
-                </button>
-              </div>
-            )}
-            {view.ruler && indents !== undefined ? (
-              <DocRuler
-                page={rulerPage}
-                scale={scale}
-                indents={indents}
-                tabStops={active?.tabStops}
-                onIndent={control.rulerIndent}
-              />
-            ) : null}
-          </>
-        }
-      >
-        <PictureEditing value={control.pictureEditing}>
-          <FormattingMarks value={view.showMarks}>
-            <StylePreview value={preview}>
-              <CellSpelling value={spelling.entries}>
-                <DocumentText drawing={drawing} part={part} bodyRef={root} flowRef={flow} />
-              </CellSpelling>
-            </StylePreview>
-          </FormattingMarks>
-        </PictureEditing>
-        <ReviewLayer content={content} index={index} scale={scale} />
-        <FindMarks root={content} index={index} layout={layout} />
-        {view.pasteOptions && (
-          <PasteOptions paste={view.pasteOptions} content={content} scale={scale} />
-        )}
-      </DocPages>
-      <TextMenu content={content} actions={control.actions} spelling={spelling} />
-      <DocPrintPages
-        mode={view.printMode}
-        name={name}
-        close={() => {
-          setDocView({ printMode: undefined });
-          control.focusText();
-        }}
-        tableStyles={tableStyles}
-        index={index}
-        styles={styles}
-        layout={layout}
-        page={doc.page}
-      />
-      {view.reader ? (
-        <ImmersiveReader
-          index={index}
-          styles={styles}
+    <FontMetricsRevision value={fontMetricsRevision()}>
+      <ReviewAppearance value={appearance}>
+        <DocPages
+          sections={sectionsOf(doc)}
+          layout={layout}
+          pages={layout.pages}
+          zoom={zoom}
+          page={doc.page}
+          separatePages={view.separatePages}
+          contentRef={content}
+          canvasRef={canvas}
+          ruler={
+            <>
+              {margin && (
+                <div className="doc-close-margin">
+                  <button type="button" onClick={() => control.parts.close()}>
+                    Close Header and Footer
+                  </button>
+                </div>
+              )}
+              {view.ruler && indents !== undefined ? (
+                <DocRuler
+                  page={rulerPage}
+                  scale={scale}
+                  indents={indents}
+                  tabStops={active?.tabStops}
+                  onIndent={control.rulerIndent}
+                />
+              ) : null}
+            </>
+          }
+        >
+          <PictureEditing value={control.pictureEditing}>
+            <FormattingMarks value={view.showMarks}>
+              <StylePreview value={preview}>
+                <CellSpelling value={spelling.entries}>
+                  <DocumentText drawing={drawing} part={part} bodyRef={root} flowRef={flow} />
+                </CellSpelling>
+              </StylePreview>
+            </FormattingMarks>
+          </PictureEditing>
+          <ReviewLayer content={content} index={index} scale={scale} />
+          <FindMarks root={content} index={index} layout={layout} />
+          {view.pasteOptions && (
+            <PasteOptions paste={view.pasteOptions} content={content} scale={scale} />
+          )}
+        </DocPages>
+        <TextMenu content={content} actions={control.actions} spelling={spelling} />
+        <DocPrintPages
+          mode={view.printMode}
+          name={name}
           close={() => {
-            setDocView({ reader: false });
+            setDocView({ printMode: undefined });
             control.focusText();
           }}
+          tableStyles={tableStyles}
+          index={index}
+          styles={styles}
+          layout={layout}
+          page={doc.page}
         />
-      ) : null}
-    </ReviewAppearance>
+        {view.reader ? (
+          <ImmersiveReader
+            index={index}
+            styles={styles}
+            close={() => {
+              setDocView({ reader: false });
+              control.focusText();
+            }}
+          />
+        ) : null}
+      </ReviewAppearance>
+    </FontMetricsRevision>
   );
 }

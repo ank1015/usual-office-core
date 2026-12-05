@@ -5,6 +5,8 @@
 //! the five named references; comments and processing instructions are skipped. A document type
 //! is refused, as Office Open XML has none (and its entities could make a small file huge).
 
+use std::borrow::Cow;
+
 /// The namespace of `xml:space`.
 pub(crate) const WORD: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 pub(crate) const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -76,7 +78,7 @@ pub(crate) fn standalone(source: &str, namespaces: &Namespaces) -> String {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Element {
     pub fragment: Option<Box<Fragment>>,
-    pub ns: String,
+    pub ns: Cow<'static, str>,
     pub name: String,
     pub attributes: Vec<Attribute>,
     pub children: Vec<Node>,
@@ -84,7 +86,7 @@ pub(crate) struct Element {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Attribute {
-    pub ns: String,
+    pub ns: Cow<'static, str>,
     pub name: String,
     pub value: String,
 }
@@ -138,6 +140,11 @@ impl Element {
 /// and line breaks, and U+FFFE and U+FFFF) is left out.
 pub(crate) fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
+    push_escaped(&mut out, text);
+    out
+}
+
+fn push_escaped(out: &mut String, text: &str) {
     for c in text.chars() {
         match c {
             '&' => out.push_str("&amp;"),
@@ -151,7 +158,6 @@ pub(crate) fn escape(text: &str) -> String {
             _ => {}
         }
     }
-    out
 }
 
 /// Whether XML 1.0 can hold a character.
@@ -179,7 +185,7 @@ impl Writer {
             self.out.push(' ');
             self.out.push_str(key);
             self.out.push_str("=\"");
-            self.out.push_str(&escape(value));
+            push_escaped(&mut self.out, value);
             self.out.push('"');
         }
     }
@@ -205,7 +211,7 @@ impl Writer {
     /// An element with only text in it.
     pub(crate) fn leaf(&mut self, name: &str, attributes: &[(&str, &str)], text: &str) {
         self.open(name, attributes);
-        self.out.push_str(&escape(text));
+        push_escaped(&mut self.out, text);
         self.close(name);
     }
 
@@ -219,9 +225,9 @@ impl Writer {
 }
 
 /// An element as it is read: its name as written, its attributes, the namespaces it declares.
-struct Open {
+struct Open<'a> {
     element: Element,
-    qname: String,
+    qname: &'a str,
     declared: usize,
     start: usize,
 }
@@ -245,8 +251,8 @@ impl<'a> Parser<'a> {
             relationship_values: None,
             at: 0,
             scopes: vec![
-                ("xml".to_owned(), XML.to_owned()),
-                (String::new(), String::new()),
+                ("xml".to_owned(), Cow::Borrowed(XML)),
+                (String::new(), Cow::Borrowed("")),
             ],
         }
     }
@@ -278,7 +284,7 @@ struct Parser<'a> {
     text: &'a str,
     at: usize,
     /// The namespace prefixes in scope, the latest declared last.
-    scopes: Vec<(String, String)>,
+    scopes: Vec<(String, Cow<'static, str>)>,
 }
 
 impl<'a> Parser<'a> {
@@ -318,7 +324,7 @@ impl<'a> Parser<'a> {
                 self.at += 2;
                 let start = self.at;
                 let end = self.skip_past(">", "a closing tag")?;
-                let name = self.text[start..end].trim().to_owned();
+                let name = self.text[start..end].trim();
                 let mut open = stack.pop().ok_or("a tag is closed that was not opened")?;
                 if open.qname != name {
                     return Err(format!("<{}> is closed by </{name}>", open.qname));
@@ -385,7 +391,7 @@ impl<'a> Parser<'a> {
                 continue;
             }
             if prefix.is_empty() || source.contains(&format!("{prefix}:")) {
-                namespaces.insert(prefix.clone(), uri.clone());
+                namespaces.insert(prefix.clone(), uri.to_string());
             }
         }
         open.element.fragment = Some(Box::new(Fragment {
@@ -395,11 +401,11 @@ impl<'a> Parser<'a> {
     }
 
     /// A start tag, from its `<`: the element it opens, and whether it closes itself (`/>`).
-    fn start_tag(&mut self) -> Result<(Open, bool), String> {
+    fn start_tag(&mut self) -> Result<(Open<'a>, bool), String> {
         let start = self.at;
         self.at += 1;
         let qname = self.name()?;
-        let mut raw: Vec<(String, String, std::ops::Range<usize>)> = Vec::new();
+        let mut raw: Vec<(&str, String, std::ops::Range<usize>)> = Vec::new();
         let closed = loop {
             self.skip_space();
             let rest = self.rest();
@@ -439,7 +445,7 @@ impl<'a> Parser<'a> {
         };
         let mut declared = 0;
         for (key, value, _) in &raw {
-            let prefix = if key == "xmlns" {
+            let prefix = if *key == "xmlns" {
                 Some("")
             } else {
                 key.strip_prefix("xmlns:")
@@ -449,13 +455,13 @@ impl<'a> Parser<'a> {
                 declared += 1;
             }
         }
-        let (ns, name) = self.resolve(&qname, true)?;
+        let (ns, name) = self.resolve(qname, true)?;
         let mut attributes = Vec::with_capacity(raw.len());
         for (key, value, range) in raw {
             if key == "xmlns" || key.starts_with("xmlns:") {
                 continue;
             }
-            let (ns, name) = self.resolve(&key, false)?;
+            let (ns, name) = self.resolve(key, false)?;
             if ns == REL
                 && let Some(ranges) = &mut self.relationship_values
             {
@@ -482,11 +488,11 @@ impl<'a> Parser<'a> {
     }
 
     /// A name's namespace and local name. An attribute without a prefix is in none.
-    fn resolve(&self, qname: &str, element: bool) -> Result<(String, String), String> {
+    fn resolve(&self, qname: &str, element: bool) -> Result<(Cow<'static, str>, String), String> {
         let (prefix, local) = match qname.split_once(':') {
             Some((prefix, local)) => (prefix, local),
             None if element => ("", qname),
-            None => return Ok((String::new(), qname.to_owned())),
+            None => return Ok((Cow::Borrowed(""), qname.to_owned())),
         };
         let ns = self
             .scopes
@@ -498,7 +504,7 @@ impl<'a> Parser<'a> {
         Ok((ns, local.to_owned()))
     }
 
-    fn name(&mut self) -> Result<String, String> {
+    fn name(&mut self) -> Result<&'a str, String> {
         let rest = self.rest();
         let end = rest
             .find(|c: char| c.is_whitespace() || matches!(c, '=' | '>' | '/' | '<' | '"' | '\''))
@@ -506,7 +512,7 @@ impl<'a> Parser<'a> {
         if end == 0 {
             return Err("a tag has no name".into());
         }
-        let name = rest[..end].to_owned();
+        let name = &rest[..end];
         self.at += end;
         Ok(name)
     }
@@ -518,12 +524,14 @@ impl<'a> Parser<'a> {
 }
 
 /// A namespace as it is read: a Strict one as its Transitional one.
-fn read_as(ns: &str) -> String {
-    STRICT
-        .iter()
-        .find(|(strict, _)| *strict == ns)
-        .map_or(ns, |(_, transitional)| transitional)
-        .to_owned()
+fn read_as(ns: &str) -> Cow<'static, str> {
+    // Most elements and attributes share one of these schema URIs. Keep it once.
+    for &(strict, transitional) in &STRICT {
+        if ns == strict || ns == transitional {
+            return Cow::Borrowed(transitional);
+        }
+    }
+    Cow::Owned(ns.to_owned())
 }
 
 /// Text with its references put back as the characters they stand for.

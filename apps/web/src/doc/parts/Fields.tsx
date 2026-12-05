@@ -26,6 +26,15 @@ function pageField(
   );
 }
 
+// A paragraph from the engine is never changed in place: each edit reads new objects.
+const paragraphJson = new WeakMap<Paragraph, string>();
+/** The paragraph as JSON, made once per paragraph object. */
+export function jsonOf(p: Paragraph) {
+  let json = paragraphJson.get(p);
+  if (json === undefined) paragraphJson.set(p, (json = JSON.stringify(p)));
+  return json;
+}
+
 /** Both drawing and measurement use the values of fields as displayed on this layout. */
 export function paragraphLayoutKey(p: Paragraph, body: DocIndex, layout: PageLayout) {
   const labels: (string | number)[] = [];
@@ -49,7 +58,7 @@ export function paragraphLayoutKey(p: Paragraph, body: DocIndex, layout: PageLay
     }
     at += run.text.length;
   }
-  return JSON.stringify(p) + (labels.length ? JSON.stringify(labels) : '');
+  return jsonOf(p) + (labels.length ? JSON.stringify(labels) : '');
 }
 
 export const DocumentFields = createContext<{

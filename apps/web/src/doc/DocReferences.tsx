@@ -7,8 +7,7 @@ import { NoteDialog } from './parts/NoteDialog.tsx';
 import { TocDialog } from './parts/TocDialog.tsx';
 
 export function DocReferences() {
-  const { parts, index, selection, selectedToc } = useDocView();
-  const body = parts?.body();
+  const { parts, index, selection, selectedToc, body } = useDocView();
   const inBody = body?.has(selection?.focus.paragraph ?? '') === true;
   const notes = index?.doc.notes ?? [];
   return (

@@ -6,7 +6,12 @@ use crate::Error;
 
 /// A text's length, in UTF-16 code units.
 pub(crate) fn length(text: &str) -> u32 {
-    u32::try_from(text.encode_utf16().count()).unwrap_or(u32::MAX)
+    u32::try_from(if text.is_ascii() {
+        text.len()
+    } else {
+        text.encode_utf16().count()
+    })
+    .unwrap_or(u32::MAX)
 }
 
 /// A paragraph's text's length, in UTF-16 code units.
@@ -21,6 +26,10 @@ pub(crate) fn paragraph_length(paragraph: &Paragraph) -> u32 {
 /// The byte where the UTF-16 offset `at` of `text` is: `None` between the two halves of a
 /// character (a pair of code units), or past its end.
 pub(super) fn byte_at(text: &str, at: u32) -> Option<usize> {
+    let offset = at as usize;
+    if text.as_bytes().get(..offset).is_some_and(<[u8]>::is_ascii) {
+        return Some(offset);
+    }
     let mut units = 0_u32;
     for (byte, c) in text.char_indices() {
         if units == at {
@@ -89,6 +98,23 @@ pub(crate) fn check_text(text: &str) -> Result<(), Error> {
     }
 }
 
+/// All validation precedes the mutation so a single insertion can commit in place.
+pub(crate) fn insert(
+    p: &mut Paragraph,
+    at: u32,
+    text: String,
+    marks: Option<Marks>,
+) -> Result<(), Error> {
+    check_offset(p, at)?;
+    check_text(&text)?;
+    let marks = marks.unwrap_or_else(|| marks_at(p, at));
+    super::page::check_object(&text, &marks)?;
+    let index = cut(&mut p.runs, at);
+    p.runs.insert(index, Run { text, marks });
+    normalize(&mut p.runs);
+    Ok(())
+}
+
 /// Cuts the run at a checked offset so that one starts there: the index of the first run at
 /// or after it.
 pub(crate) fn cut(runs: &mut Vec<Run>, at: u32) -> usize {
@@ -112,23 +138,16 @@ pub(crate) fn cut(runs: &mut Vec<Run>, at: u32) -> usize {
 
 /// Runs as they are kept: none empty, and none the same in every mark as the one before.
 pub(crate) fn normalize(runs: &mut Vec<Run>) {
-    let mut kept: Vec<Run> = Vec::with_capacity(runs.len());
-    for run in runs.drain(..) {
-        if run.text.is_empty() {
-            continue;
+    runs.retain(|run| !run.text.is_empty());
+    runs.dedup_by(|next, previous| {
+        if !next.marks.legacy_literal && next.marks.object.is_none() && next.marks == previous.marks
+        {
+            previous.text.push_str(&next.text);
+            true
+        } else {
+            false
         }
-        match kept.last_mut() {
-            Some(last)
-                if !run.marks.legacy_literal
-                    && run.marks.object.is_none()
-                    && last.marks == run.marks =>
-            {
-                last.text.push_str(&run.text);
-            }
-            _ => kept.push(run),
-        }
-    }
-    *runs = kept;
+    });
 }
 
 /// The marks text typed at `at` takes when none are given: those of the text before it, or
@@ -166,19 +185,31 @@ pub(crate) fn marks_at(paragraph: &Paragraph, at: u32) -> Marks {
 /// order: `None` when the span is not one of its text.
 pub(crate) fn pieces(paragraph: &Paragraph, from: u32, to: u32) -> Option<Vec<(u32, Run)>> {
     check_span(paragraph, from, to).ok()?;
-    let mut runs = paragraph.runs.clone();
-    let first = cut(&mut runs, from);
-    let last = cut(&mut runs, to);
-    let mut at = from;
-    Some(
-        runs.drain(first..last)
-            .map(|run| {
-                let start = at;
-                at += length(&run.text);
-                (start, run)
-            })
-            .collect(),
-    )
+    let mut start = 0;
+    let mut pieces = Vec::new();
+    for run in &paragraph.runs {
+        if start >= to {
+            break;
+        }
+        let end = start + length(&run.text);
+        if end > from {
+            let first = from.max(start);
+            let last = to.min(end);
+            if first < last {
+                let left = byte_at(&run.text, first - start)?;
+                let right = byte_at(&run.text, last - start)?;
+                pieces.push((
+                    first,
+                    Run {
+                        text: run.text[left..right].to_owned(),
+                        marks: run.marks.clone(),
+                    },
+                ));
+            }
+        }
+        start = end;
+    }
+    Some(pieces)
 }
 
 #[cfg(test)]

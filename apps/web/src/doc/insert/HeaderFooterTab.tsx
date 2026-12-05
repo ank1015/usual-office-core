@@ -87,7 +87,7 @@ function NumberDialog({
 export function HeaderFooterTab() {
   const view = useDocView(),
     parts = view.parts,
-    ctx = parts?.context(view.marginPage);
+    ctx = parts?.context(view.marginPage, undefined, view.body);
   const active = surfaceAt(view.body, view.selection?.focus.paragraph)?.part;
   const part = active && 'margin' in active ? active.margin : 'header';
   const move = (di: number) => {

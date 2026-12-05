@@ -36,7 +36,7 @@ export function DocLayout() {
   const current = view.documentId === documentId ? view.index : undefined;
   const section =
     current &&
-    (view.parts?.context()?.section ??
+    (view.parts?.context(undefined, undefined, view.body)?.section ??
       sectionsOf(current.doc)[sectionOf(current.doc, view.selection?.focus.paragraph)]);
   const page = section?.page ?? LETTER;
   const disabled = current === undefined;

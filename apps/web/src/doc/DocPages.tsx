@@ -10,7 +10,7 @@
 import './doc.css';
 
 import type { DocPage } from '@usual-office/core';
-import type { CSSProperties, ReactNode, Ref } from 'react';
+import { memo, type CSSProperties, type ReactNode, type Ref } from 'react';
 import { usePartClicks } from './parts/pageClicks.ts';
 
 import { NOTE_RULE } from './parts/footnoteLayout.ts';
@@ -62,26 +62,13 @@ export function DocPages({
             ...(sections && { width: pixels(Math.max(...sections.map((s) => s.page.width))) }),
           }}
         >
-          {Array.from({ length: Math.max(1, pages) }, (_, i) => {
-            const sheet = sections?.[layout?.sections?.sheets[i]?.section ?? 0]?.page ?? page;
-            return (
-              <div
-                key={i}
-                className="doc-page"
-                style={{ ...pageStyles(sheet, separatePages ? PAGE_GAP : 0), alignSelf: 'center' }}
-                aria-hidden="true"
-                data-border-hidden={
-                  borderHidden(
-                    sheet,
-                    i - (layout?.sections?.starts[layout.sections.sheets[i]?.section ?? 0] ?? 0),
-                  ) || undefined
-                }
-              >
-                <ColumnRules page={sheet} layout={layout} number={i} />
-                <PageLineNumbers page={sheet} layout={layout} number={i} />
-              </div>
-            );
-          })}
+          <PaperStack
+            pages={pages}
+            page={page}
+            sections={sections}
+            layout={layout}
+            separatePages={separatePages}
+          />
           <div ref={contentRef} className="doc-content" {...clicks}>
             {children}
           </div>
@@ -90,6 +77,49 @@ export function DocPages({
     </div>
   );
 }
+
+const PaperStack = memo(
+  function PaperStack({
+    pages,
+    sections,
+    layout,
+    page,
+    separatePages,
+  }: {
+    pages: number;
+    sections: { page: DocPage }[] | undefined;
+    layout: PageLayout | undefined;
+    page: DocPage;
+    separatePages: boolean;
+  }) {
+    return Array.from({ length: Math.max(1, pages) }, (_, i) => {
+      const sheet = sections?.[layout?.sections?.sheets[i]?.section ?? 0]?.page ?? page;
+      return (
+        <div
+          key={i}
+          className="doc-page"
+          style={{ ...pageStyles(sheet, separatePages ? PAGE_GAP : 0), alignSelf: 'center' }}
+          aria-hidden="true"
+          data-border-hidden={
+            borderHidden(
+              sheet,
+              i - (layout?.sections?.starts[layout.sections.sheets[i]?.section ?? 0] ?? 0),
+            ) || undefined
+          }
+        >
+          <ColumnRules page={sheet} layout={layout} number={i} />
+          <PageLineNumbers page={sheet} layout={layout} number={i} />
+        </div>
+      );
+    });
+  },
+  (a, b) =>
+    a.layout === b.layout &&
+    a.pages === b.pages &&
+    a.separatePages === b.separatePages &&
+    (a.page === b.page || JSON.stringify(a.page) === JSON.stringify(b.page)) &&
+    (a.sections === b.sections || JSON.stringify(a.sections) === JSON.stringify(b.sections)),
+);
 
 export function pageStyles(page: DocPage, gap = PAGE_GAP): CSSProperties {
   const { margins, border } = page;

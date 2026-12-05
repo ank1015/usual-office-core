@@ -417,7 +417,7 @@ pub(super) fn validate(t: &DocTable) -> Result<(), Error> {
             }
         }
     }
-    grid::walk(t, |_, _, _| {})
+    grid::walk(t, &mut |_, _, _| {})
 }
 
 pub(crate) fn table_of<'a>(doc: &'a Doc, op: &Op) -> Option<&'a DocTable> {

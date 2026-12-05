@@ -22,7 +22,7 @@ import {
   useState,
 } from 'react';
 
-import { useEditor } from '../editor.tsx';
+import { useEditorFocus } from '../editorFocus.ts';
 import { Icon, type IconRef } from './Icon.tsx';
 
 export type MenuItemEntry = {
@@ -270,7 +270,7 @@ export function useDropdown(returnTo?: RefObject<HTMLElement | null>) {
   const button = useRef<MenuAnchor | null>(null);
   const [open, setOpen] = useState(false);
   const focusOnOpen = useRef(true);
-  const { focusEditor } = useEditor();
+  const focusEditor = useEditorFocus();
 
   useLayoutEffect(() => {
     const menu = ref.current;

@@ -43,12 +43,26 @@ export function ReviewLayer({
   const activeChange = !view.activeThread && !draft ? current : undefined;
   const activeThread =
     !view.activeRevision && !draft && (view.activeThread || !activeChange) ? thread : undefined;
+  // One drawing after the commits of an edit, and when a card or the text changes size.
+  const drawing = useRef<() => void>(() => undefined);
+  const queued = useRef(false);
+  const observed = useRef<{ observer: ResizeObserver; targets: Set<Element> }>(undefined);
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(() => drawing.current());
+    observed.current = { observer, targets: new Set() };
+    return () => {
+      observer.disconnect();
+      observed.current = undefined;
+      drawing.current = () => undefined;
+    };
+  }, []);
   useLayoutEffect(() => {
     const root = content.current,
       layer = marks.current,
       side = rail.current;
     if (!root || !layer || !side) return;
     if (!draft && !threads.length && !changes.length) {
+      drawing.current = () => undefined;
       layer.replaceChildren();
       return;
     }
@@ -116,10 +130,12 @@ export function ReviewLayer({
       for (const change of changes)
         for (const piece of change.pieces)
           drawRange('s' + change.id, piece, person(change.author).color, true);
-      layer.replaceChildren(paint);
+
       const children = Array.from(side.children).filter(
         (el): el is HTMLElement => el instanceof HTMLElement,
       );
+      const heights = new Map(children.map((el) => [el, el.offsetHeight]));
+      layer.replaceChildren(paint);
       const top = (el: HTMLElement) => tops.get(el.dataset['key'] ?? '') ?? 0;
       const sorted = children.toSorted((a, b) => top(a) - top(b));
       const activeKey = draft
@@ -139,13 +155,13 @@ export function ReviewLayer({
         // spilling those nearest the page top underneath when there is no room.
         const y = top(active);
         active.style.top = y + 'px';
-        bottom = y + active.offsetHeight + 8;
+        bottom = y + (heights.get(active) ?? 0) + 8;
         let above = y;
         const earlier = sorted.splice(0, activeAt + 1).slice(0, -1);
         while (earlier.length) {
           const card = earlier.at(-1);
-          if (!card || above - card.offsetHeight - 8 < 0) break;
-          above = Math.min(top(card), above - card.offsetHeight - 8);
+          if (!card || above - (heights.get(card) ?? 0) - 8 < 0) break;
+          above = Math.min(top(card), above - (heights.get(card) ?? 0) - 8);
           card.style.top = above + 'px';
           earlier.pop();
         }
@@ -154,14 +170,33 @@ export function ReviewLayer({
       for (const card of sorted) {
         const y = Math.max(top(card), bottom);
         card.style.top = y + 'px';
-        bottom = y + card.offsetHeight + 8;
+        bottom = y + (heights.get(card) ?? 0) + 8;
       }
     }
-    draw();
-    const observer = new ResizeObserver(draw);
-    for (const child of side.children) observer.observe(child);
-    observer.observe(root);
-    return () => observer.disconnect();
+    drawing.current = draw;
+    // An edit commits up to three times before it is painted. The pages and cards are drawn
+    // once, after the last of them and before the paint.
+    if (!queued.current) {
+      queued.current = true;
+      queueMicrotask(() => {
+        queued.current = false;
+        drawing.current();
+      });
+    }
+    // Watched once each: observing again would report each size again, and draw again.
+    const watch = observed.current;
+    if (!watch) return;
+    const now = new Set<Element>([root, ...side.children]);
+    for (const target of watch.targets)
+      if (!now.has(target)) {
+        watch.observer.unobserve(target);
+        watch.targets.delete(target);
+      }
+    for (const target of now)
+      if (!watch.targets.has(target)) {
+        watch.observer.observe(target);
+        watch.targets.add(target);
+      }
   });
 
   return (

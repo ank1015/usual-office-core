@@ -25,3 +25,52 @@ test('the app works with no network once it has been opened', async ({ page, con
   await page.reload();
   await expect(paragraphs(page)).toHaveText('offline');
 });
+
+test('the parts loaded on first use open with no network', async ({ page, context }) => {
+  await page.goto('/');
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null, undefined, {
+    timeout: 10_000,
+  });
+  await context.setOffline(true);
+  await page.reload();
+  await page.getByRole('button', { name: 'New document' }).click();
+  await expect(page.getByRole('textbox', { name: 'Document' })).toBeFocused();
+
+  await page.keyboard.insertText('A mispelled word');
+  const marks = () => page.evaluate(() => CSS.highlights.get('doc-spelling')?.size ?? 0);
+  await expect.poll(marks).toBe(1);
+  await page.keyboard.press('F7');
+  await page
+    .getByRole('menu', { name: 'Text options' })
+    .getByRole('menuitem', { name: 'misspelled', exact: true })
+    .click();
+  await expect(paragraphs(page)).toHaveText('A misspelled word');
+
+  await page.getByRole('button', { name: 'Styles Pane', exact: true }).click();
+  const styles = page.getByRole('complementary', { name: 'Styles', exact: true });
+  await expect(styles.getByRole('button', { name: 'Title', exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: /^Accessibility:/ }).click();
+  const accessibility = page.getByRole('complementary', { name: 'Accessibility' });
+  await expect(accessibility.getByRole('heading', { name: 'Inspection results' })).toBeVisible();
+
+  await page.getByRole('tab', { name: 'Insert' }).click();
+  const insert = page.getByRole('tabpanel', { name: 'Insert' });
+  await insert.getByRole('button', { name: 'Equation', exact: true }).click();
+  const equation = page.getByRole('dialog', { name: 'Equation' });
+  await expect(equation.getByRole('textbox')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(equation).toHaveCount(0);
+
+  await insert.getByRole('button', { name: 'Symbol', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'More Symbols' }).click();
+  const symbol = page.getByRole('dialog', { name: 'Symbol', exact: true });
+  await expect(symbol.getByRole('combobox', { name: 'Font', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(symbol).toHaveCount(0);
+
+  await insert.getByRole('button', { name: 'Emoji', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'More Emojis' }).click();
+  const emoji = page.getByRole('dialog', { name: 'More Emojis' });
+  await expect(emoji.getByRole('searchbox', { name: 'Search emoji' })).toBeVisible();
+});

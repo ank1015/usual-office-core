@@ -1080,8 +1080,56 @@ export class DocController {
         }),
       external: (data, place) => this.#externalDrop(data, place),
     });
+    let dragging = false;
+    let selectionFrame = 0;
+    const finishSelection = () => {
+      dragging = false;
+      if (selectionFrame) cancelAnimationFrame(selectionFrame);
+      selectionFrame = 0;
+      this.#selectionChanged();
+    };
     const listen: [EventTarget, string, (e: never) => void][] = [
-      [document, 'selectionchange', this.#selectionChanged],
+      [
+        root,
+        'mousedown',
+        (event: MouseEvent) => {
+          dragging = event.button === 0;
+        },
+      ],
+      [
+        document,
+        'mouseup',
+        () => {
+          if (dragging) finishSelection();
+        },
+      ],
+      [
+        root,
+        'blur',
+        () => {
+          dragging = false;
+        },
+      ],
+      // A link or other native drag ends the press without a mouseup.
+      [
+        root,
+        'dragstart',
+        () => {
+          if (dragging) finishSelection();
+        },
+      ],
+      [
+        document,
+        'selectionchange',
+        () => {
+          if (!dragging) return this.#selectionChanged();
+          if (!selectionFrame)
+            selectionFrame = requestAnimationFrame(() => {
+              selectionFrame = 0;
+              this.#selectionChanged();
+            });
+        },
+      ],
       [root, 'beforeinput', this.#beforeInput],
       [root, 'keydown', this.#keyDown],
       [root, 'copy', (e: ClipboardEvent) => this.#onCopy(e, false)],
@@ -1118,6 +1166,7 @@ export class DocController {
     return () => {
       for (const [target, type, run] of listen)
         target.removeEventListener(type, run as EventListener);
+      if (selectionFrame) cancelAnimationFrame(selectionFrame);
       detachMouse();
       this.#root = null;
       this.#clipboardVersion++;

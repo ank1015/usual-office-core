@@ -1,5 +1,6 @@
 import type { DocStyle, Paragraph } from '@usual-office/core';
-import { docView, setDocView } from './docState.ts';
+import { useMemo } from 'react';
+import { docView, setDocView, useDocView, type DocView } from './docState.ts';
 import { type DocIndex, type DocSelection, type Styles, lengthOf, runsIn } from './model.ts';
 import { allParagraphs } from './parts/indexes.ts';
 
@@ -51,6 +52,25 @@ export function listedStyles(
         (s.recommended ?? (!body?.doc.styles?.[s.name] && recommended.includes(s.name)))),
   );
   return listed.toSorted((a, b) => rank(a) - rank(b));
+}
+// Preserve snapshot identity across text edits which leave the displayed list intact.
+function selectListedStyles(filter: StyleFilter) {
+  let previousBody: DocIndex | undefined;
+  let previousStyles: readonly DocStyle[] | undefined;
+  let listed: readonly DocStyle[] = [];
+  return (view: DocView) => {
+    if (view.body !== previousBody || view.styles !== previousStyles) {
+      previousBody = view.body;
+      previousStyles = view.styles;
+      const next = listedStyles(view.styles, view.body, filter);
+      if (next.length !== listed.length || next.some((s, i) => s !== listed[i])) listed = next;
+    }
+    return listed;
+  };
+}
+export function useListedStyles(filter: StyleFilter) {
+  const select = useMemo(() => selectListedStyles(filter), [filter]);
+  return useDocView(select);
 }
 export function showStylePreview(key: string, active: boolean) {
   if (active || docView().previewStyle === key)

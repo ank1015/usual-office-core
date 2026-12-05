@@ -1,8 +1,8 @@
-import { listedStyles } from './styleSelection.ts';
+import { useListedStyles } from './styleSelection.ts';
 import './doc.css';
 
 import type { ParagraphList } from '@usual-office/core';
-import { useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 
 import { TaskPaneHost } from '../editor/ribbon/hosts.tsx';
 import { useEditor } from '../editor/editor.tsx';
@@ -66,10 +66,7 @@ export function DocTabRibbon() {
   const view = useDocView();
   const { index, selection, pending } = view;
   const styles = useMemo(() => stylesByName(view.styles), [view.styles]);
-  const gallery = useMemo(
-    () => listedStyles(view.styles, view.body, 'Recommended'),
-    [view.styles, view.body],
-  );
+  const gallery = useListedStyles('Recommended');
   const state: DocRibbonState = useMemo(() => {
     const at = selection;
     const ready =
@@ -199,8 +196,11 @@ export function DocTabBody() {
 export function DocTabStatus() {
   const { documentId } = useEditor();
   const view = useDocView();
+  const onFit = useCallback(() => docView().fit?.('width'), []);
+  const onZoom = useCallback((percent: number) => setZoom(documentId, percent), [documentId]);
   const { index, selection } = view;
-  const body = view.parts?.body() ?? index;
+  // The body as drawn: `parts.body()` reads the engine again between an edit and its drawing.
+  const body = view.body ?? index;
   const words = useMemo(
     () => (body === undefined ? 0 : countWords(body.paragraphs.map(textOf).join('\n'))),
     [body],
@@ -220,8 +220,8 @@ export function DocTabStatus() {
       zoom={zoomOf(view, documentId)}
       separatePages={view.separatePages}
       fitted={view.zoomFit === 'width'}
-      onFit={() => view.fit?.('width')}
-      onZoom={(percent) => setZoom(documentId, percent)}
+      onFit={onFit}
+      onZoom={onZoom}
     />
   );
 }

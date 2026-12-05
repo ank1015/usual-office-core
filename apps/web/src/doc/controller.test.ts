@@ -223,6 +223,23 @@ test('rapid native arrow moves end typing even when selectionchange is coalesced
   expect(doc.apply.mock.calls[1]?.[1]?.group).not.toBe(doc.apply.mock.calls[0]?.[1]?.group);
 });
 
+test('a native drag ends the press, so later selection changes are kept at once', () => {
+  // Nothing here is an element: the editor's own mouse handling leaves these events alone.
+  vi.stubGlobal('Element', function Element() {});
+  const doc = open();
+  const frame = vi.fn(() => 1);
+  vi.stubGlobal('requestAnimationFrame', frame);
+  vi.stubGlobal('cancelAnimationFrame', vi.fn());
+  const selection = vi.spyOn(dom, 'readSelection').mockReturnValue(range(1));
+  doc.event('mousedown', { button: 0 });
+  doc.event('dragstart');
+  selection.mockReturnValue(range(2));
+  document.dispatchEvent(new Event('selectionchange'));
+  expect(docView().selection).toEqual(range(2));
+  expect(frame).not.toHaveBeenCalled();
+  doc.close();
+});
+
 function measuredPieces(doc: ReturnType<typeof open>, count: number) {
   const geometry = vi.fn(() => ({ top: 0, bottom: 1000 }));
   const pieces = Array.from({ length: count }, (_, i) => ({

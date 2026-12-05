@@ -149,8 +149,10 @@ export function docView(): DocView {
   return view;
 }
 
-export function useDocView(): DocView {
-  return useSyncExternalStore(subscribe, () => view);
+export function useDocView(): DocView;
+export function useDocView<T>(select: (view: DocView) => T): T;
+export function useDocView<T>(select?: (view: DocView) => T) {
+  return useSyncExternalStore<DocView | T>(subscribe, () => (select ? select(view) : view));
 }
 
 export function zoomOf(of: DocView, documentId: string): number {

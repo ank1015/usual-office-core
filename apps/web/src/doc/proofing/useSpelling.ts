@@ -1,20 +1,35 @@
 import type { MenuEntry } from '../../editor/ribbon/menu.tsx';
 import { replaceOps } from '../find.ts';
-import { createContext, type RefObject, useEffect, useState } from 'react';
+import { createContext, type RefObject, useEffect, useMemo, useState } from 'react';
 import { piecesById, rangeOf } from '../dom.ts';
 import { docView, useDocView } from '../docState.ts';
 import { caretAt, textOf, type Place } from '../model.ts';
-import { acceptWord, markedWords, suggestions, type SpellingWord } from './spelling.ts';
+import type { SpellingWord } from './spelling.ts';
+const loadDictionary = () => import('./spelling.ts');
 
 export const CellSpelling = createContext<(at: Place) => MenuEntry[]>(() => []);
 export function useSpelling(content: RefObject<HTMLElement | null>) {
-  const { index } = useDocView();
+  const index = useDocView((v) => v.index);
+  const [dictionary, setDictionary] = useState<Awaited<ReturnType<typeof loadDictionary>>>();
+  useEffect(() => {
+    let active = true;
+    const frame = requestAnimationFrame(() => {
+      void loadDictionary().then((d) => {
+        if (active) setDictionary(d);
+      });
+    });
+    return () => {
+      active = false;
+      cancelAnimationFrame(frame);
+    };
+  }, []);
   const [ignored, setIgnored] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => {
     const root = content.current?.querySelector<HTMLElement>(
       '[contenteditable="true"][role="textbox"]',
     );
-    if (!root || !index || !globalThis.CSS?.highlights) return;
+    if (!root || !index || !dictionary || !globalThis.CSS?.highlights) return;
+    const { markedWords } = dictionary;
     // React can replace the range endpoints during pagination, even without a text edit.
     let timer: ReturnType<typeof setTimeout>;
     function schedule() {
@@ -46,46 +61,60 @@ export function useSpelling(content: RefObject<HTMLElement | null>) {
       observer.disconnect();
       CSS.highlights.delete('doc-spelling');
     };
-  }, [content, index, ignored]);
+  }, [content, index, ignored, dictionary]);
 
-  function accept(issue: SpellingWord, persist: boolean) {
-    if (persist) acceptWord(issue.word);
-    setIgnored((previous) => new Set([...previous, issue.word.toLowerCase().replaceAll('’', "'")]));
-  }
+  return useMemo(() => {
+    function accept(issue: SpellingWord, persist: boolean) {
+      if (persist) dictionary?.acceptWord(issue.word);
+      setIgnored(
+        (previous) => new Set([...previous, issue.word.toLowerCase().replaceAll('’', "'")]),
+      );
+    }
 
-  return {
-    entries(place: Place): MenuEntry[] {
-      const p = index?.paragraph(place.paragraph);
-      const issue =
-        p &&
-        markedWords(textOf(p), ignored).find(
-          (w) => w.at <= place.at && place.at <= w.at + w.word.length,
-        );
-      return issue ? spellingEntries({ ...issue, paragraph: place.paragraph }, accept) : [];
-    },
-    next(place: Place) {
-      if (!index) return;
-      let first: SpellingWord | undefined;
-      for (const p of index.paragraphs) {
-        for (const word of markedWords(textOf(p), ignored)) {
-          const issue = { ...word, paragraph: p.id };
-          first ??= issue;
-          if (index.compare(issue, place) >= 0) return issue;
+    return {
+      entries(place: Place): MenuEntry[] {
+        const p = docView().index?.paragraph(place.paragraph);
+        const issue =
+          p &&
+          dictionary &&
+          dictionary
+            .markedWords(textOf(p), ignored)
+            .find((w) => w.at <= place.at && place.at <= w.at + w.word.length);
+        return issue && dictionary
+          ? spellingEntries(
+              { ...issue, paragraph: place.paragraph },
+              accept,
+              dictionary.suggestions(issue.word),
+            )
+          : [];
+      },
+      async next(place: Place) {
+        const { markedWords } = dictionary ?? (await loadDictionary());
+        const live = docView().index;
+        if (!live) return;
+        let first: SpellingWord | undefined;
+        for (const p of live.paragraphs) {
+          for (const word of markedWords(textOf(p), ignored)) {
+            const issue = { ...word, paragraph: p.id };
+            first ??= issue;
+            if (live.compare(issue, place) >= 0) return issue;
+          }
         }
-      }
-      return first;
-    },
-  };
+        return first;
+      },
+    };
+  }, [ignored, dictionary]);
 }
 
 function spellingEntries(
   issue: SpellingWord,
   accept: (issue: SpellingWord, persist: boolean) => void,
+  alternatives: string[],
 ): MenuEntry[] {
   if (docView().mode === 'Viewing') return [];
   return [
     { type: 'heading', label: 'Spelling' },
-    ...suggestions(issue.word).map((label) => ({
+    ...alternatives.map((label) => ({
       label,
       run: () => {
         const { index: live, finder: editing } = docView();

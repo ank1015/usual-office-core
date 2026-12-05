@@ -2,6 +2,7 @@
 // the zoom at the right: Zoom Out, a slider, Zoom In and the percentage.
 
 import './doc.css';
+import { memo } from 'react';
 
 import { AccessibilityStatus } from './review/AccessibilityPane.tsx';
 import { Icon } from '../editor/ribbon/Icon.tsx';
@@ -27,7 +28,7 @@ export type DocStatusProps = {
 
 const keep = (e: { preventDefault: () => void }) => e.preventDefault();
 
-export function DocStatus({
+export const DocStatus = memo(function DocStatus({
   page,
   pages,
   words,
@@ -104,4 +105,4 @@ export function DocStatus({
       </div>
     </div>
   );
-}
+});

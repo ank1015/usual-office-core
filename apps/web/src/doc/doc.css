@@ -145,6 +145,8 @@
 
 /* The border is outside the page, so that the page is its size. */
 .doc-page {
+  content-visibility: auto;
+  contain-intrinsic-size: var(--doc-page-width) var(--doc-page-height);
   position: relative;
   flex: none;
   width: var(--doc-page-width);
