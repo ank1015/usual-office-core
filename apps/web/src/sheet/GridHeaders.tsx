@@ -1,10 +1,13 @@
 // The row and column headers of one part of the grid, with the handles that resize them and
 // the boundaries that show hidden ones again.
 
-import { type Range, toA1 } from '@usual-office/core/sheets';
+import { type Range, type TableView, toA1 } from '@usual-office/core/sheets';
 import type { PointerEvent } from 'react';
 
-import { useSheetFilter } from './filter/sheetFilter.ts';
+import { openFilterMenu, useSheetFilter } from './filter/sheetFilter.ts';
+import { FilterIcon } from './filter/FilterMarks.tsx';
+import { sameRange } from './gridSelection.ts';
+import { tableDataRange } from './table/tableTotals.ts';
 import type { GridAxis, HiddenRun } from './gridGeometry.ts';
 import type { Dimension } from './gridSelection.ts';
 import type { PaneColumn, PaneRow } from './GridWindow.tsx';
@@ -66,24 +69,56 @@ export function ColumnHeaders({
   onShow,
   origin,
   end = Infinity,
-}: Shared & { items: PaneColumn[] }) {
+  headerTable,
+}: Shared & { items: PaneColumn[]; headerTable?: TableView | undefined }) {
   const dragging = resize.resizing?.axis === 'col' ? resize.resizing.index : undefined;
-  const filter = useSheetFilter().filter?.range;
+  const { filter } = useSheetFilter();
+  const range = filter?.range;
   return (
     <>
-      {items.map(({ index, left, size, label }) => (
-        <div
-          key={index}
-          role="columnheader"
-          aria-colindex={index + 2}
-          className="grid-header grid-column-header"
-          data-on={ranges.some((r) => r.startCol <= index && index <= r.endCol)}
-          data-filter={filter !== undefined && filter.startCol <= index && index <= filter.endCol}
-          style={{ left, width: size }}
-        >
-          {label}
-        </div>
-      ))}
+      {items.map(({ index, left, size, label }) => {
+        const name = headerTable?.columns[index - headerTable.range.startCol]?.name;
+        const tableRange = headerTable && name ? tableDataRange(headerTable) : undefined;
+        const showFilter = tableRange && headerTable?.style.filterButton !== false;
+        const active = tableRange && range && sameRange(tableRange, range) ? filter : undefined;
+        const sorted = active?.sort?.column === index ? active.sort : undefined;
+        const state = active?.criteria.some((item) => item.column === index)
+          ? 'filtered'
+          : sorted
+            ? sorted.ascending
+              ? 'ascending'
+              : 'descending'
+            : 'none';
+        return (
+          <div
+            key={index}
+            role="columnheader"
+            aria-colindex={index + 2}
+            className="grid-header grid-column-header"
+            data-on={ranges.some((r) => r.startCol <= index && index <= r.endCol)}
+            data-filter={range !== undefined && range.startCol <= index && index <= range.endCol}
+            data-table-heading={name !== undefined || undefined}
+            style={{ left, width: size, paddingInlineEnd: showFilter ? 20 : undefined }}
+          >
+            {name ?? label}
+            {showFilter && size >= 20 ? (
+              <button
+                type="button"
+                className="table-filter-button"
+                aria-label={`Filter table column ${name}`}
+                aria-haspopup="dialog"
+                onPointerDown={own}
+                onClick={(event) => {
+                  const at = event.currentTarget.getBoundingClientRect();
+                  openFilterMenu(index, { x: at.left, y: at.bottom }, tableRange);
+                }}
+              >
+                <FilterIcon state={state} />
+              </button>
+            ) : null}
+          </div>
+        );
+      })}
       {items.map(({ index, left, size, label }) => (
         <div
           key={`resize-${index}`}
@@ -132,7 +167,9 @@ export function RowHeaders({
   end = Infinity,
 }: Shared & { items: PaneRow[] }) {
   const dragging = resize.resizing?.axis === 'row' ? resize.resizing.index : undefined;
-  const filter = useSheetFilter().filter?.range;
+  const { filter, filtered } = useSheetFilter();
+  const activeFilter = filter?.criteria.length ? filter.range : undefined;
+  const slicerFiltered = activeFilter ? false : filtered.length > 0;
   return (
     <div className="grid-row-headers">
       {items.map(({ index: row, top, size: height }) => (
@@ -148,7 +185,13 @@ export function RowHeaders({
             aria-colindex={1}
             className="grid-header grid-row-header"
             data-on={ranges.some((r) => r.startRow <= row && row <= r.endRow)}
-            data-filter={filter !== undefined && filter.startRow <= row && row <= filter.endRow}
+            data-filtered={
+              (activeFilter && activeFilter.startRow < row && row <= activeFilter.endRow) ||
+              (slicerFiltered &&
+                row >= (filtered[0] ?? Infinity) &&
+                row <= (filtered.at(-1) ?? -1)) ||
+              undefined
+            }
             // Six and seven digits fit the header's width a size smaller.
             style={{ fontSize: row + 1 >= 1_000_000 ? 10 : row + 1 >= 100_000 ? 11 : undefined }}
           >

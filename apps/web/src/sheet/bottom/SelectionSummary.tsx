@@ -13,6 +13,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useEditor } from '../editor.tsx';
 import { contains } from '../gridSelection.ts';
 import { Icon } from '../ribbon/Icon.tsx';
+import { useSheetFilter } from '../filter/sheetFilter.ts';
 import { Dropdown, MenuEntries, useDropdown } from '../ribbon/menu.tsx';
 import type { CellFormats } from '../sheetData.ts';
 
@@ -54,6 +55,7 @@ export function summarize(
   cells: CellView[],
   ranges: Range[],
   formats?: Pick<CellFormats, 'at'>,
+  hidden?: ReadonlySet<number>,
 ): Totals {
   const totals: Totals = {
     count: 0,
@@ -64,7 +66,12 @@ export function summarize(
     format: undefined,
   };
   for (const { row, col, value } of cells) {
-    if (value.type === 'empty' || !ranges.some((range) => contains(range, row, col))) continue;
+    if (
+      value.type === 'empty' ||
+      hidden?.has(row) ||
+      !ranges.some((range) => contains(range, row, col))
+    )
+      continue;
     totals.count++;
     if (value.type !== 'number') continue;
     if (totals.numbers === 0) totals.format = formats?.at(row, col)?.numberFormat;
@@ -123,6 +130,7 @@ function readShown(): Statistic[] {
 
 export function SelectionSummary() {
   const { view, selection, ranges } = useEditor();
+  const { filtered } = useSheetFilter();
   const [shown, setShown] = useState(readShown);
   const anchor = useRef<HTMLButtonElement>(null);
   function toggle(stat: Statistic) {
@@ -149,8 +157,9 @@ export function SelectionSummary() {
     return () => bar.removeEventListener('contextmenu', openMenu);
   }, [show]);
   const totals = useMemo(
-    () => summarize(view.cells, [...selection.prior, selection.last], view.formats),
-    [view.cells, view.formats, selection],
+    () =>
+      summarize(view.cells, [...selection.prior, selection.last], view.formats, new Set(filtered)),
+    [view.cells, view.formats, selection, filtered],
   );
   // As Excel: nothing for one cell, or for cells with nothing in them.
   const hasSummary = totals.count > 0 && isMoreThanOneCell(ranges);

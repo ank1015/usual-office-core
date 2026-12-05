@@ -10,17 +10,19 @@ import {
   type TableStyle,
   type TableView,
   toA1,
+  translateFormula,
   type Workbook,
 } from '@usual-office/core/sheets';
 import { useMemo } from 'react';
 
 import { cellKey, type Editor, useEditor } from '../editor.tsx';
+import { indexCells } from '../gridSelection.ts';
 import { clipWholeToUsed } from '../sheetData.ts';
 import type { Shortcut } from '../shortcuts.ts';
 import {
   contains,
+  columnData,
   convertOps,
-  dataRegion,
   dataStart,
   freeTableName,
   overlaps,
@@ -60,8 +62,8 @@ const EMPTY_ROWS = 5;
 export function rangeToConvert(editor: Editor): Range {
   const { selection, view } = editor;
   const { rowCount, columnCount } = view.layout;
-  const byPlace = new Map(view.cells.map((c) => [cellKey(c.row, c.col), c]));
-  const cellAt = (row: number, col: number) => byPlace.get(cellKey(row, col));
+  const data = indexCells(view.cells);
+  const cellAt = data.get;
   const { last, active } = selection;
   const filled = view.cells.filter((c) => c.input !== '' && contains(last, c.row, c.col));
   if (last.startRow !== last.endRow || last.startCol !== last.endCol) {
@@ -77,7 +79,25 @@ export function rangeToConvert(editor: Editor): Range {
       endCol: Math.max(...filled.map((c) => c.col)),
     };
   }
-  const region = dataRegion(cellAt, active, rowCount, columnCount);
+  const region = data.currentRegion(active);
+  // A one-cell label above the data is separate from a wider region that starts at the selection.
+  if (region.startRow < active.row && region.startCol < region.endCol) {
+    const top = view.cells.filter(
+      (c) =>
+        c.row === region.startRow &&
+        c.input !== '' &&
+        c.col >= region.startCol &&
+        c.col <= region.endCol,
+    );
+    const next = view.cells.filter(
+      (c) =>
+        c.row === region.startRow + 1 &&
+        c.input !== '' &&
+        c.col >= region.startCol &&
+        c.col <= region.endCol,
+    );
+    if (top.length === 1 && top[0]?.value.type === 'text' && next.length > 1) region.startRow++;
+  }
   const single = region.startRow === region.endRow && region.startCol === region.endCol;
   if (!single || (cellAt(active.row, active.col)?.input ?? '') !== '') return region;
   // Nothing around: an empty table, where it fits.
@@ -110,14 +130,8 @@ export function convertToTable(editor: Editor, style?: TableStyle) {
   const byPlace = new Map(view.cells.map((c) => [cellKey(c.row, c.col), c]));
   const id = crypto.randomUUID();
   editor.apply([
-    ...convertOps(
-      sheet,
-      range,
-      id,
-      freeTableName(tableNames(editor)),
-      (row, col) => byPlace.get(cellKey(row, col)),
-      (row, col) => view.formats.at(row, col),
-      view.used?.row ?? -1,
+    ...convertOps(sheet, range, id, freeTableName(tableNames(editor)), (row, col) =>
+      byPlace.get(cellKey(row, col)),
     ),
     ...(style === undefined ? [] : [{ type: 'setTableStyle', table: id, style } as const]),
   ]);
@@ -260,4 +274,75 @@ export function growTables(workbook: Workbook, ops: Op[]): Op[] {
       return byPlace.get(cellKey(row, col));
     },
   });
+}
+
+type CellEntry = Extract<Op, { type: 'setCell' }>;
+
+export type TableExpansion = {
+  at: CellRef;
+  sheet: string;
+  version: number;
+  undo: Op[];
+};
+
+/** Formulas that share one relative pattern can continue into an expanded data row. */
+export function continuingFormulas(
+  workbook: Workbook,
+  sheet: string,
+  row: number,
+  except: number,
+  table: TableView,
+): CellEntry[] {
+  const cells = new Map(
+    workbook.cells(sheet).map((cell) => [cellKey(cell.row, cell.col), cell.input]),
+  );
+  return table.columns.flatMap((_, index) => {
+    const data = columnData(table, index);
+    if (!data || data.startCol === except) return [];
+    const input = cells.get(cellKey(data.startRow, data.startCol));
+    if (!input?.startsWith('=')) return [];
+    for (let source = data.startRow + 1; source <= data.endRow; source++) {
+      if (
+        translateFormula(input, source - data.startRow, 0) !==
+        cells.get(cellKey(source, data.startCol))
+      )
+        return [];
+    }
+    return [
+      {
+        type: 'setCell',
+        sheet,
+        row,
+        col: data.startCol,
+        input: translateFormula(input, row - data.startRow, 0),
+      },
+    ];
+  });
+}
+
+/** Excel fills an empty data column after a formula is typed. The fill has its own undo step. */
+export function calculatedColumn(workbook: Workbook, entry: CellEntry): CellEntry[] {
+  const { sheet, row, col, input } = entry;
+  if (!input.startsWith('=')) return [];
+  const table = tableAt(workbook.tables(sheet), row, col);
+  const range = table && columnData(table, col - table.range.startCol);
+  if (!range || row < range.startRow || row > range.endRow) return [];
+  if (
+    workbook
+      .cells(sheet)
+      .some(
+        (cell) =>
+          cell.col === col &&
+          cell.row !== row &&
+          contains(range, cell.row, col) &&
+          cell.input !== '',
+      )
+  )
+    return [];
+  const formulas: CellEntry[] = [];
+  for (let at = range.startRow; at <= range.endRow; at++) {
+    if (at !== row)
+      formulas.push({ ...entry, row: at, input: translateFormula(input, at - row, 0) });
+  }
+  return formulas;
 }

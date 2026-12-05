@@ -2067,7 +2067,10 @@ fn a_table_slicer_is_refused_outside_its_table_and_goes_with_it() {
     assert_eq!(file::from_json(&json).unwrap(), workbook);
 
     workbook
-        .apply(Op::RemoveTable { table: "t".into() })
+        .apply(Op::RemoveTable {
+            table: "t".into(),
+            convert_references: None,
+        })
         .unwrap();
     assert!(workbook.slicers(FIRST).unwrap().is_empty());
     assert!(workbook.filtered_rows(FIRST).unwrap().is_empty());

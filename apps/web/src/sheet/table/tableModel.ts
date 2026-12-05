@@ -4,7 +4,6 @@
 
 import { presetColor } from './tableStyles.ts';
 import type {
-  CellFormat,
   CellView,
   ColumnType,
   DropdownOption,
@@ -16,20 +15,6 @@ import type {
   TableView,
   Value,
 } from '@usual-office/core/sheets';
-
-/** The colours a table can have, as Table settings offers them; the first is the default. */
-export const TABLE_COLORS = [
-  '#5b6b7a',
-  '#1e6b45',
-  '#1a73e8',
-  '#0b7f8a',
-  '#7a55c7',
-  '#b0306a',
-  '#c5352b',
-  '#d26a00',
-  '#9a7b00',
-  '#3c4043',
-];
 
 /** A dropdown option's chip colours, given to options in turn. */
 export const CHIP_COLORS = [
@@ -48,28 +33,12 @@ export function chipColor(i: number): string {
   return CHIP_COLORS[i % CHIP_COLORS.length] ?? '#e8eaed';
 }
 
-/** The column types, in the order the column menu lists them, with their names there. */
-export const COLUMN_TYPES: { type: ColumnType['type']; label: string }[] = [
-  { type: 'auto', label: 'None' },
-  { type: 'text', label: 'Text' },
-  { type: 'number', label: 'Number' },
-  { type: 'percent', label: 'Percent' },
-  { type: 'currency', label: 'Currency' },
-  { type: 'date', label: 'Date' },
-  { type: 'time', label: 'Time' },
-  { type: 'dateTime', label: 'Date time' },
-  { type: 'duration', label: 'Duration' },
-  { type: 'checkbox', label: 'Checkbox' },
-  { type: 'dropdown', label: 'Dropdown' },
-  { type: 'rating', label: 'Rating' },
-];
-
 export const MAX_RATING = 5;
 
 export function tableColor(table: TableView) {
   return (
     table.style.color ??
-    (table.style.preset ? presetColor(table.style.preset) : TABLE_COLORS[0]) ??
+    (table.style.preset ? presetColor(table.style.preset) : undefined) ??
     '#5b6b7a'
   );
 }
@@ -155,89 +124,6 @@ type Lookup = (row: number, col: number) => CellView | undefined;
 
 const filled = (cell: CellView | undefined) => cell !== undefined && cell.input !== '';
 
-/**
- * The data region around a cell, as Sheets finds it for Convert to table: grown while a row or
- * column next to it (corners included) has something in it.
- */
-export function dataRegion(
-  cellAt: Lookup,
-  at: { row: number; col: number },
-  rowCount: number,
-  columnCount: number,
-): Range {
-  const r: Range = { startRow: at.row, endRow: at.row, startCol: at.col, endCol: at.col };
-  const rowHas = (row: number, from: number, to: number) => {
-    for (let col = Math.max(0, from); col <= Math.min(columnCount - 1, to); col++)
-      if (filled(cellAt(row, col))) return true;
-    return false;
-  };
-  const colHas = (col: number, from: number, to: number) => {
-    for (let row = Math.max(0, from); row <= Math.min(rowCount - 1, to); row++)
-      if (filled(cellAt(row, col))) return true;
-    return false;
-  };
-  for (let grew = true; grew;) {
-    grew = false;
-    if (r.startRow > 0 && rowHas(r.startRow - 1, r.startCol - 1, r.endCol + 1)) {
-      r.startRow--;
-      grew = true;
-    }
-    if (r.endRow < rowCount - 1 && rowHas(r.endRow + 1, r.startCol - 1, r.endCol + 1)) {
-      r.endRow++;
-      grew = true;
-    }
-    if (r.startCol > 0 && colHas(r.startCol - 1, r.startRow - 1, r.endRow + 1)) {
-      r.startCol--;
-      grew = true;
-    }
-    if (r.endCol < columnCount - 1 && colHas(r.endCol + 1, r.startRow - 1, r.endRow + 1)) {
-      r.endCol++;
-      grew = true;
-    }
-  }
-  return r;
-}
-
-const CURRENCY: NumberFormatKind[] = ['currency', 'currencyRounded', 'accounting', 'financial'];
-
-/** A column's type guessed from its data, as Convert to table guesses it. */
-export function guessType(cells: { value: Value; format: CellFormat | undefined }[]): ColumnType {
-  const values = cells.filter((c) => c.value.type !== 'empty');
-  if (values.length === 0) return { type: 'auto' };
-  if (values.every((c) => c.value.type === 'bool')) return { type: 'checkbox' };
-  if (values.every((c) => c.value.type === 'number')) {
-    const kinds = values.map((c) => c.format?.numberFormat?.kind ?? 'automatic');
-    const all = (pick: (kind: NumberFormatKind) => boolean) => kinds.every(pick);
-    if (all((k) => k === 'percent')) return { type: 'percent' };
-    if (all((k) => CURRENCY.includes(k))) return { type: 'currency' };
-    if (all((k) => k === 'date')) return { type: 'date' };
-    if (all((k) => k === 'time')) return { type: 'time' };
-    if (all((k) => k === 'dateTime')) return { type: 'dateTime' };
-    if (all((k) => k === 'duration')) return { type: 'duration' };
-    return { type: 'number' };
-  }
-  if (values.every((c) => c.value.type === 'text')) {
-    const texts = values.map((c) => (c.value.type === 'text' ? c.value.value.trim() : ''));
-    const distinct = [...new Set(texts)].filter((t) => t !== '');
-    // Few values, repeated: a category, picked from a list.
-    if (
-      distinct.length <= 10 &&
-      distinct.length < texts.length &&
-      distinct.length <= Math.ceil((texts.length * 2) / 3)
-    ) {
-      return {
-        type: 'dropdown',
-        options: distinct.map((value, i) => ({
-          value,
-          color: chipColor(i),
-        })),
-      };
-    }
-    return { type: 'text' };
-  }
-  return { type: 'auto' };
-}
-
 /** The first `Table<n>` no table of the workbook has, without case. */
 export function freeTableName(taken: string[]) {
   const names = new Set(taken.map((n) => n.toLowerCase()));
@@ -250,46 +136,42 @@ export function freeColumnName(taken: string[]) {
   for (let n = 1; ; n++) if (!names.has(`column ${n}`)) return `Column ${n}`;
 }
 
-/**
- * Convert to table: a table over the range, its first row the header (empty header cells
- * named "Column N" there), each column typed by its data and formatted for its type.
- */
+/** Adds an ordinary sheet table, assigning a visible name to every header. */
 export function convertOps(
   sheet: string,
   range: Range,
   id: string,
   name: string,
   cellAt: Lookup,
-  formatAt: (row: number, col: number) => CellFormat | undefined,
-  /** The last row with anything in it: the rows after it are empty, and are not read. A table
-   * over whole columns has a million rows. */
-  lastRow = range.endRow,
 ): Op[] {
   const ops: Op[] = [{ type: 'addTable', sheet, id, range, name, hasHeader: true }];
-  const taken: string[] = [];
-  for (let col = range.startCol; col <= range.endCol; col++) {
-    const text = cellAt(range.startRow, col)?.input.trim() ?? '';
-    if (text !== '') taken.push(text);
-  }
-  for (let col = range.startCol; col <= range.endCol; col++) {
-    const column = col - range.startCol;
-    if ((cellAt(range.startRow, col)?.input.trim() ?? '') === '') {
-      const free = freeColumnName(taken);
-      taken.push(free);
-      ops.push({ type: 'setCell', sheet, row: range.startRow, col, input: free });
+  const existing = Array.from({ length: range.endCol - range.startCol + 1 }, (_, offset) => {
+    const cell = cellAt(range.startRow, range.startCol + offset);
+    return cell ? valueText(cell.value).trim() : '';
+  });
+  const taken = existing.filter(Boolean);
+  const seen = new Set<string>();
+  existing.forEach((base, offset) => {
+    let next = base;
+    if (!base) next = freeColumnName(taken);
+    else if (seen.has(base.toLowerCase())) {
+      const used = new Set(taken.map((header) => header.toLowerCase()));
+      let suffix = 2;
+      while (used.has(`${base.toLowerCase()}${suffix}`)) suffix++;
+      next = `${base}${suffix}`;
     }
-    const cells = [];
-    for (let row = range.startRow + 1; row <= Math.min(range.endRow, lastRow); row++) {
-      cells.push({
-        value: cellAt(row, col)?.value ?? ({ type: 'empty' } as Value),
-        format: formatAt(row, col),
+    seen.add(next.toLowerCase());
+    if (next !== base) {
+      taken.push(next);
+      ops.push({
+        type: 'setCell',
+        sheet,
+        row: range.startRow,
+        col: range.startCol + offset,
+        input: next,
       });
     }
-    // Guessed from the cells as they are, formats included: they are left as they are.
-    const type = guessType(cells);
-    if (type.type !== 'auto')
-      ops.push({ type: 'setTableColumn', table: id, column, columnType: type });
-  }
+  });
   return ops;
 }
 
@@ -398,7 +280,7 @@ function columnFormat(
 }
 
 /**
- * A table grows when something is typed directly below it or right of it, as in Sheets: the
+ * A table grows when something is typed directly below it or to its right: the
  * ops, with the table's resize (and a new column's header name, a new row's formats) before
  * the typing. A batch that changes structure is left as it is.
  */
@@ -408,7 +290,7 @@ export function withGrowth(ops: Op[], context: GrowContext): Op[] {
   const ranges = new Map<string, Range>();
   const out: Op[] = [];
   for (const op of ops) {
-    if (op.type !== 'setCell' || op.input === '') {
+    if (op.type !== 'setCell' || op.input.trim() === '') {
       out.push(op);
       continue;
     }
@@ -434,7 +316,16 @@ export function withGrowth(ops: Op[], context: GrowContext): Op[] {
       const added: Range = below
         ? { ...r, startRow: row, endRow: row }
         : { ...r, startCol: col, endCol: col };
+      let occupied = false;
+      if (below) {
+        for (let column = r.startCol; column <= r.endCol && !occupied; column++)
+          occupied = column !== col && filled(context.cellAt(sheet, row, column));
+      } else {
+        for (let other = r.startRow; other <= r.endRow && !occupied; other++)
+          occupied = other !== row && filled(context.cellAt(sheet, other, col));
+      }
       const free =
+        !occupied &&
         !tables.some((t) => t.id !== table.id && overlaps(rangeOf(t), next)) &&
         !context.merges(sheet).some((m) => overlaps(m, added));
       if (free) {

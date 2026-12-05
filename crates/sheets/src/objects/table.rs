@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{check_id, value_text};
 use crate::format::normalize_color;
-use crate::formula::Rename;
+use crate::formula::{Rename, converted_input};
 use crate::{CellRef, Error, MAX_INPUT_LEN, Range, Value, Workbook};
 
 /// A table as it is kept (and written in the file).
@@ -425,10 +425,103 @@ impl Workbook {
         Ok(())
     }
 
-    pub(super) fn remove_table(&mut self, id: &str) -> Result<(), Error> {
+    pub(super) fn remove_table(&mut self, id: &str, convert: bool) -> Result<(), Error> {
         let found = self.find_table(id)?;
+        if convert {
+            self.convert_table_references(found)?;
+        }
         self.sheets[found.sheet].objects.tables.remove(found.table);
+        if convert {
+            self.formulas.reindex(&self.sheets);
+        }
         Ok(())
+    }
+
+    fn convert_table_references(&mut self, found: Found) -> Result<(), Error> {
+        let sheet = &self.sheets[found.sheet];
+        let table = self.table(found);
+        let names = self.column_names(found.sheet, table);
+        let sheet_name = &sheet.name;
+        let sheet_id = &sheet.id;
+        let rewrite = |input: &str, own_sheet: bool, at| {
+            converted_input(
+                input,
+                table,
+                &names,
+                at,
+                (!own_sheet).then_some(sheet_name.as_str()),
+            )
+        };
+        let definitions = self.names_after_reference_move(
+            sheet_id,
+            |definition| {
+                rewrite(
+                    &definition.refers_to,
+                    definition.sheet == *sheet_id,
+                    definition.anchor.unwrap_or(CellRef { row: 0, col: 0 }),
+                )
+            },
+            |_| None,
+        )?;
+        let mut changed = Vec::new();
+        for (index, sheet) in self.sheets.iter().enumerate() {
+            for (&at, input) in sheet
+                .cells
+                .iter()
+                .filter(|(_, input)| input.starts_with('='))
+            {
+                if let Some(input) = rewrite(input, index == found.sheet, at) {
+                    let len = input.chars().count();
+                    if len > MAX_INPUT_LEN {
+                        return Err(Error::InputTooLong { len });
+                    }
+                    changed.push((index, at, input));
+                }
+            }
+        }
+        let range = Range {
+            end_row: table.range.end_row - u32::from(table.style.total_row == Some(true)),
+            ..table.range
+        };
+        let sheet = &mut self.sheets[found.sheet];
+        if sheet
+            .objects
+            .filter
+            .as_ref()
+            .is_some_and(|filter| filter.range == range)
+        {
+            sheet.objects.filter = None;
+        }
+        for (index, at, input) in changed {
+            self.sheets[index].cached.remove(&at);
+            self.sheets[index].cells.insert(at, input);
+        }
+        self.update_name_references(definitions);
+        Ok(())
+    }
+
+    pub(crate) fn unique_header_input(&self, sheet: usize, at: CellRef, input: String) -> String {
+        let Some(table) = self.sheets[sheet].objects.tables.iter().find(|table| {
+            table.has_header && table.range.start_row == at.row && table.range.has(at)
+        }) else {
+            return input;
+        };
+        let names = self.column_names(sheet, table);
+        let column = (at.col - table.range.start_col) as usize;
+        let base = input.strip_prefix('\'').unwrap_or(&input).trim();
+        let taken = |name: &str| {
+            names
+                .iter()
+                .enumerate()
+                .any(|(index, used)| index != column && used.eq_ignore_ascii_case(name))
+        };
+        if !base.is_empty() && taken(base) {
+            return (2..=names.len() + 2)
+                .map(|suffix| format!("{base}{suffix}"))
+                .find(|name| !taken(name))
+                .expect("a free column name");
+        }
+        input
     }
 
     pub(super) fn rename_table(&mut self, id: &str, name: String) -> Result<(), Error> {

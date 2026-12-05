@@ -17,11 +17,10 @@
     font-weight: 600;
   }
 
-  .grid-cell.table-header > span {
-    padding-right: 34px;
+  .grid-cell.table-header:has(.table-filter-button) > span {
+    padding-right: 18px;
   }
 
-  .table-column-button,
   .table-dropdown-button,
   .table-checkbox,
   .table-stars button {
@@ -33,28 +32,6 @@
     background: none;
     color: inherit;
     font: inherit;
-  }
-
-  .table-column-button {
-    position: absolute;
-    inset: 2px 2px 2px auto;
-    z-index: 3;
-    gap: 2px;
-    min-width: 18px;
-    padding: 0 3px;
-    border-radius: 2px;
-    color: inherit;
-    font-size: 10px;
-    font-weight: 500;
-  }
-
-  .table-column-button:hover {
-    background: color-mix(in srgb, currentColor 18%, transparent);
-  }
-
-  .table-type-glyph::before {
-    content: attr(data-glyph);
-    line-height: 1;
   }
 
   .table-checkbox {
@@ -130,43 +107,6 @@
     height: 0;
     border-top: 6px solid #d93025;
     border-left: 6px solid transparent;
-  }
-
-  .table-tab {
-    position: absolute;
-    z-index: 7;
-    display: flex;
-    align-items: stretch;
-    border-radius: 3px 3px 0 0;
-    color: white;
-    font-size: 12px;
-    font-weight: 500;
-  }
-
-  .table-tab button {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    padding: 0 6px 0 8px;
-    border: 0;
-    background: none;
-    color: inherit;
-    font: inherit;
-    white-space: nowrap;
-  }
-
-  .table-tab button:hover {
-    background: rgb(255 255 255 / 14%);
-  }
-
-  .table-tab input {
-    margin: 2px;
-    padding: 0 4px;
-    border: 0;
-    border-radius: 2px;
-    outline: none;
-    color: var(--ink);
-    font: inherit;
   }
 
   .table-menu {
@@ -397,9 +337,6 @@
     width: 190px;
     font-weight: normal;
   }
-  .table-column-button[data-with-filter] {
-    right: 20px;
-  }
   .table-filter-button,
   .table-total-button {
     position: absolute;
@@ -423,5 +360,51 @@
   .table-filter-button:hover,
   .table-total-button:hover {
     background: #e7f1ea;
+  }
+}
+
+@scope (body:has(.sheet-active)) {
+  .grid-column-header[data-table-heading] {
+    justify-content: start;
+    padding-inline-start: 4px;
+    text-align: start;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  :scope .grid-header.grid-row-header[data-filtered] {
+    color: #2b62c8;
+  }
+
+  .x-status-message:has(.x-icon) {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+}
+
+@scope (body:has(.sheet-active)) {
+  :scope .sheet-dialog.x-dialog.create-table-dialog {
+    width: min(480px, calc(100vw - 32px));
+  }
+
+  .create-table-reference {
+    display: flex;
+    align-items: baseline;
+    gap: 4px;
+  }
+
+  .create-table-reference input {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+  }
+
+  .create-table-reference input:focus-visible {
+    outline-offset: 2px;
   }
 }

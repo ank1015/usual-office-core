@@ -186,7 +186,7 @@ pub fn format_number(n: f64, format: Option<&NumberFormat>) -> Shown {
     }
 }
 
-fn error_code(error: FormulaError) -> &'static str {
+pub(crate) fn error_code(error: FormulaError) -> &'static str {
     match error {
         FormulaError::Null => "#NULL!",
         FormulaError::DivideByZero => "#DIV/0!",

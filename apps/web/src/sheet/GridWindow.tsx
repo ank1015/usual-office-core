@@ -50,7 +50,9 @@ import {
   sheetEdges,
 } from './gridSelection.ts';
 import { useTableLook } from './table/TableCells.tsx';
-import { TableTabs } from './table/TableTabs.tsx';
+import { useSheetTables } from './table/tableActions.ts';
+import { tableAt } from './table/tableModel.ts';
+import { AutoCorrectOptions } from './table/AutoCorrectOptions.tsx';
 import { useGridResize } from './useGridResize.ts';
 import { ValidationMarks } from './validation/ValidationMarks.tsx';
 import { useLinks } from './links/links.ts';
@@ -247,7 +249,16 @@ export function GridWindow({
     fill,
     drop,
   };
-  const headers = { ranges, resize, onFit, onShow };
+  const table = tableAt(useSheetTables(), active.row, active.col);
+  const top = y.logical + frozen.fullHeight;
+  const headerTable =
+    table?.hasHeader &&
+    table.range.startRow >= frozen.rows &&
+    rows.offset(table.range.startRow + 1) <= top &&
+    rows.offset(table.range.endRow + 1) > top
+      ? table
+      : undefined;
+  const headers = { ranges, resize, onFit, onShow, headerTable };
   const charts = {
     rows,
     cols,
@@ -391,7 +402,7 @@ export function GridWindow({
       />
       <CopyMark rows={rows} cols={cols} view={viewport.view} />
       <PasteOptions rows={rows} cols={cols} view={viewport.view} />
-      <TableTabs rows={rows} cols={cols} view={viewport.view} frozen={frozen} />
+      <AutoCorrectOptions rows={rows} cols={cols} view={viewport.view} />
       <FormulaRanges
         rows={rows}
         cols={cols}
