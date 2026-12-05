@@ -251,6 +251,19 @@ The header shows “Saving…” during local writes and “Saved to this device
 An ellipsis in a ribbon command, menu or status label is drawn with all three dots by a bundled
 font.
 
+### DOCS-MENU-001: Context menus and the mini toolbar
+
+Right-click opens the document menu beside the pointer. The Menu key or Shift+F10 opens it
+at the caret. The menu stays inside the viewport and closes on Escape, an outside click, or
+scrolling the document. Tables and pictures retain their own commands. The text menu offers
+Cut, Copy, three paste formats, Search, link commands, New Comment and Paragraph Options.
+Numbered paragraphs have commands for setting, restarting and continuing numbering when available.
+
+A mini toolbar above the text menu offers font and size, grow/shrink, bold, italic,
+underline, highlight and font color, format painter, bullets, numbering, styles and comments.
+Finishing a mouse selection shows the same toolbar near the selection. It fades as the pointer
+moves away. Keyboard selections leave the page clear.
+
 ### DOCS-MENU-002: Dialogs and dropdowns
 
 Editor dialogs open centred with a draggable title, Close and a blue primary action.
@@ -259,3 +272,11 @@ Find and Replace remains modeless. Dropdown menus support arrow navigation, sele
 by Enter, Escape and typing the beginning of an item. Page setup presets show previews.
 The Styles gallery previews the styles, color swatches and table-picker cells are square,
 and the ellipsis in command names is visibly three dots.
+
+### DOCS-EDIT-008: Offline spelling
+
+Editable text enables browser spelling. The editor also marks English words absent from
+its bundled dictionary with red wavy underlines. A marked word's context menu offers
+corrections, Ignore for the open document session, and Add to Dictionary for this browser.
+F7 selects the next marked word and opens its suggestions. Choosing a correction replaces
+the word as one undoable edit. Proofing annotations are outside the saved document.

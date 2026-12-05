@@ -7,6 +7,75 @@ async function boundsOf(locator: Locator) {
   return box;
 }
 
+test('[DOCS-MENU-001] text menu opens beside the pointer and at the keyboard caret', async ({
+  page,
+}) => {
+  await newDocument(page);
+  await page.keyboard.insertText('Project notes');
+  const p = paragraphs(page).first();
+  const bounds = await boundsOf(p);
+  const x = bounds.x + 35,
+    y = bounds.y + 8;
+  await page.mouse.click(x, y, { button: 'right' });
+  const menu = page.getByRole('menu', { name: 'Text options' });
+  await expect(menu).toBeVisible();
+  const pos = await boundsOf(menu);
+  expect(Math.abs(pos.x - x)).toBeLessThan(8);
+  await expect(menu.getByRole('menuitem', { name: 'Merge Formatting' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Shift+F10');
+  await expect(menu).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  await page.keyboard.press('ContextMenu');
+  await expect(menu).toBeVisible();
+  await page.keyboard.press('ArrowUp');
+  await expect(
+    menu.getByRole('toolbar').getByRole('button', { name: 'Font', exact: true }),
+  ).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+});
+
+test('[DOCS-EDIT-008] spelling underlines, keyboard suggestions, undo and personal dictionary', async ({
+  page,
+}) => {
+  await newDocument(page);
+  await page.keyboard.insertText('A mispelled word');
+  const marks = () => page.evaluate(() => CSS.highlights.get('doc-spelling')?.size ?? 0);
+  await expect.poll(marks).toBe(1);
+  await page.keyboard.press('F7');
+  const menu = page.getByRole('menu', { name: 'Text options' });
+  await menu.getByRole('menuitem', { name: 'misspelled', exact: true }).click();
+  await expect(paragraphs(page)).toHaveText('A misspelled word');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(paragraphs(page)).toHaveText('A mispelled word');
+  await expect.poll(marks).toBe(1);
+  await page.keyboard.press('F7');
+  await menu.getByRole('menuitem', { name: 'Add to Dictionary' }).click();
+  await expect.poll(marks).toBe(0);
+  await page.reload();
+  await expect(paragraphs(page)).toHaveText('A mispelled word');
+  await expect.poll(() => page.evaluate(() => CSS.highlights.get('doc-spelling')?.size)).toBe(0);
+});
+
+test('[DOCS-MENU-001] mouse selection offers formatting while keyboard selection stays clear', async ({
+  page,
+}) => {
+  await newDocument(page);
+  await page.keyboard.insertText('Project notes');
+  await page.keyboard.press('Shift+ArrowLeft');
+  const bar = page.getByRole('toolbar', { name: 'Mini toolbar' });
+  await expect(bar).toBeHidden();
+  await paragraphs(page)
+    .first()
+    .dblclick({ position: { x: 12, y: 8 } });
+  await expect(bar).toBeVisible();
+  await bar.getByRole('button', { name: 'Bold', exact: true }).click();
+  await expect(paragraphs(page).locator('span').first()).toHaveCSS('font-weight', '700');
+  await expect(bar).toBeHidden();
+});
+
 test('[DOCS-MENU-002] preview menus jump by typing and modal dialogs drag and cycle focus', async ({
   page,
 }) => {
@@ -32,6 +101,47 @@ test('[DOCS-MENU-002] preview menus jump by typing and modal dialogs drag and cy
   await expect(dialog).toBeHidden();
 });
 
+test('[DOCS-MENU-001] a context menu near the bottom edge flips and dismisses on scroll and outside press', async ({
+  page,
+}) => {
+  await newDocument(page);
+  await page.keyboard.insertText('Document text');
+  const paper = await boundsOf(page.locator('.doc-content'));
+  const viewport = page.viewportSize();
+  if (!viewport) throw new Error('Expected a browser viewport');
+  const x = paper.x + paper.width - 10,
+    y = viewport.height - 44;
+  const menu = page.getByRole('menu', { name: 'Text options' });
+  await page.mouse.click(x, y, { button: 'right' });
+  await expect(menu).toBeVisible();
+  const opened = await boundsOf(menu);
+  expect(opened.y + opened.height).toBeLessThanOrEqual(y + 2);
+  expect(opened.x + opened.width).toBeLessThanOrEqual(viewport.width);
+  await page.mouse.move(paper.x + 20, y);
+  await page.mouse.wheel(0, 180);
+  await expect(menu).toBeHidden();
+  await page.mouse.click(x, y, { button: 'right' });
+  await expect(menu).toBeVisible();
+  await page.getByRole('tab', { name: 'Home', exact: true }).click();
+  await expect(menu).toBeHidden();
+});
+
+test('[DOCS-MENU-001] link context actions use the link under the pointer', async ({ page }) => {
+  await newDocument(page);
+  await page.keyboard.type('https://example.com ');
+  const link = paragraphs(page).getByRole('link');
+  await link.click({ button: 'right' });
+  const menu = page.getByRole('menu', { name: 'Text options' });
+  await menu.getByRole('menuitem', { name: 'Link', exact: true }).click();
+  const sub = menu.getByRole('menu', { name: 'Link', exact: true });
+  for (const name of ['Edit Link', 'Open Link', 'Copy Link', 'Remove Link'])
+    await expect(sub.getByRole('menuitem', { name, exact: true })).toBeVisible();
+  await sub.getByRole('menuitem', { name: 'Remove Link' }).click();
+  await expect(link).toHaveCount(0);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(link).toBeVisible();
+});
+
 test('[DOCS-MENU-002] a dialog dropdown restores focus and Escape closes one level', async ({
   page,
 }) => {
@@ -53,4 +163,41 @@ test('[DOCS-MENU-002] a dialog dropdown restores focus and Escape closes one lev
   await expect(choice).toHaveText('Keep Text Only');
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
+});
+
+test('[DOCS-EDIT-008] ignoring a spelling lasts for this session and leaves the text intact', async ({
+  page,
+}) => {
+  await newDocument(page);
+  await page.keyboard.insertText('The wrod appears twice: wrod.');
+  const marked = () => page.evaluate(() => CSS.highlights.get('doc-spelling')?.size);
+  await expect.poll(marked).toBe(2);
+  await page.keyboard.press('F7');
+  await page.getByRole('menuitem', { name: 'Ignore', exact: true }).click();
+  await expect.poll(marked).toBe(0);
+  await expect(paragraphs(page)).toHaveText('The wrod appears twice: wrod.');
+  await page.reload();
+  await expect.poll(marked).toBe(2);
+});
+
+test('[DOCS-EDIT-008] offline table-cell spelling retains the table commands', async ({
+  page,
+  context,
+}) => {
+  await newDocument(page);
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+  await context.setOffline(true);
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  await page.getByRole('button', { name: 'Table', exact: true }).click();
+  await page.getByRole('gridcell', { name: '2 x 1 Table', exact: true }).click();
+  await page.keyboard.insertText('mispelled');
+  const cell = page.getByRole('cell').first();
+  const word = cell.getByText('mispelled', { exact: true });
+  await word.click({ button: 'right', position: { x: 8, y: 8 } });
+  const menu = page.getByRole('menu', { name: 'Table actions' });
+  await expect(menu.getByRole('menuitem', { name: 'Delete Table', exact: true })).toBeVisible();
+  await menu.getByRole('menuitem', { name: 'misspelled', exact: true }).click();
+  await expect(cell).toHaveText('misspelled');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(cell).toHaveText('mispelled');
 });

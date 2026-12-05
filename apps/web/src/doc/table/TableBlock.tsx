@@ -1,4 +1,8 @@
 import './table.css';
+import { useContext, useRef } from 'react';
+import { CellSpelling } from '../proofing/useSpelling.ts';
+import { placeAtPoint } from '../dom.ts';
+import type { Place } from '../model.ts';
 import type { DocTableStyle } from '@usual-office/core';
 
 import { columnStyle } from '../columns.ts';
@@ -42,6 +46,8 @@ export function TableBlock({
   const { table } = grid;
   const { focusEditor } = useEditor();
   const menu = useObjectMenu();
+  const spelling = useContext(CellSpelling);
+  const clicked = useRef<Place>(undefined);
   function command(run: TableCommand) {
     const { finder, documentId, selection } = docView();
     const index = finder?.current();
@@ -51,6 +57,7 @@ export function TableBlock({
   }
   const entries = () =>
     [
+      ...(clicked.current ? spelling(clicked.current) : []),
       ...(['Above', 'Below', 'Left', 'Right'] as const).map((side) => ({
         label: 'Insert ' + side,
         run: () => command(insertBand(side)),
@@ -148,8 +155,9 @@ export function TableBlock({
                 if (e.defaultPrevented) return;
                 e.preventDefault();
                 {
-                  const cell =
-                    e.target instanceof Element && e.target.closest('td')?.dataset['docCell'];
+                  const target = e.target instanceof Element && e.target.closest('td');
+                  clicked.current = target ? placeAtPoint(target, e.clientX, e.clientY) : undefined;
+                  const cell = target && target.dataset['docCell'];
                   const p = cell && grid.byId.get(cell);
                   if (!p) return;
                   const { index, selection, finder } = docView();

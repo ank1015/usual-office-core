@@ -793,3 +793,77 @@
 .preview-right i:first-child {
   flex: 2;
 }
+::highlight(doc-spelling) {
+  text-decoration: underline wavy #c42b1c;
+}
+.doc-mini-toolbar {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  max-width: calc(100vw - 8px);
+  padding: 4px;
+  border: 1px solid var(--x-stroke);
+  border-radius: 5px;
+  background: var(--x-surface);
+  box-shadow: var(--x-shadow-menu);
+  font: 14px var(--x-font);
+  overflow: visible;
+  transition: opacity 180ms;
+}
+.doc-mini-toolbar:popover-open {
+  display: flex;
+  flex-wrap: wrap;
+}
+.doc-mini-toolbar[data-away='true'] {
+  opacity: 0;
+}
+.doc-mini-control {
+  display: inline-flex;
+  align-items: center;
+}
+.doc-mini-control > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 28px;
+  min-width: 26px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  border-radius: 3px;
+  color: var(--x-text);
+}
+.doc-mini-control > button:is(:hover, [aria-pressed='true'], [aria-expanded='true']) {
+  background: var(--x-checked);
+}
+.doc-mini-control > button.doc-mini-arrow {
+  min-width: 12px;
+  padding: 0;
+}
+.doc-mini-control > button:is([aria-label='Font'], [aria-label='Font Size']) {
+  border: 1px solid var(--x-stroke);
+  margin-right: 2px;
+}
+.doc-mini-control > button[aria-label='Font'] span {
+  max-width: 90px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.doc-paste-icons {
+  display: flex;
+  gap: 4px;
+  padding: 0 12px 4px;
+}
+.doc-paste-icons button {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 32px;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+}
+.doc-paste-icons button:hover {
+  background: var(--x-hover);
+}

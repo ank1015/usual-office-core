@@ -16,6 +16,7 @@ import { ReviewLayer } from './review/ReviewLayer.tsx';
 import { ReviewAppearance, person } from './review/appearance.ts';
 import { reviewAuthor } from './review/author.ts';
 import { PasteOptions } from './PasteOptions.tsx';
+import { CellSpelling, useSpelling } from './proofing/useSpelling.ts';
 import { TextMenu } from './TextMenu.tsx';
 import { DocPages } from './DocPages.tsx';
 import { textColumns } from './columns.ts';
@@ -48,6 +49,7 @@ export function DocEditor() {
   const root = useRef<HTMLDivElement>(null);
   const flow = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
+  const spelling = useSpelling(content);
 
   const [layout, setLayout] = useState(NOT_LAID_OUT);
   const [frozen, setFrozen] = useState<DocIndex | undefined>(undefined);
@@ -258,7 +260,9 @@ export function DocEditor() {
         }
       >
         <PictureEditing value={control.pictureEditing}>
-          <DocumentText drawing={drawing} part={part} bodyRef={root} flowRef={flow} />
+          <CellSpelling value={spelling.entries}>
+            <DocumentText drawing={drawing} part={part} bodyRef={root} flowRef={flow} />
+          </CellSpelling>
         </PictureEditing>
         <ReviewLayer content={content} index={index} scale={scale} />
         <FindMarks root={content} index={index} layout={layout} />
@@ -266,7 +270,7 @@ export function DocEditor() {
           <PasteOptions paste={view.pasteOptions} content={content} scale={scale} />
         )}
       </DocPages>
-      <TextMenu content={content} actions={control.actions} />
+      <TextMenu content={content} actions={control.actions} spelling={spelling} />
       <DocPrintPages
         mode={view.printMode}
         name={name}
