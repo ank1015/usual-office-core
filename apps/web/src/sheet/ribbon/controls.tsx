@@ -182,6 +182,27 @@ function Chevron() {
   );
 }
 
+/** A named style option, with the same command in search and narrow-window overflow. */
+export function RibbonCheckbox({
+  label,
+  checked,
+  toggle,
+}: {
+  label: string;
+  checked: boolean;
+  toggle: () => void;
+}) {
+  const place = useContext(PlaceContext);
+  useCommand({ label, run: toggle });
+  if (place === 'stash') return null;
+  return (
+    <label className="x-check">
+      <input type="checkbox" checked={checked} onChange={toggle} />
+      {label}
+    </label>
+  );
+}
+
 /** A ribbon button: an icon, with its label when `text`. */
 export function Button({
   label,
@@ -417,6 +438,7 @@ export function Tiles<T>({
   items,
   columns,
   name,
+  tooltip,
   render,
   onPick,
   className,
@@ -425,8 +447,9 @@ export function Tiles<T>({
   items: T[];
   columns: number;
   name: (item: T) => string;
+  tooltip?: ((item: T) => string) | undefined;
   render: (item: T) => ReactNode;
-  onPick: (item: T) => void;
+  onPick: (item: T, draw: boolean) => void;
   className?: string | undefined;
 }) {
   const close = useContext(MenuCloseContextValue);
@@ -445,11 +468,11 @@ export function Tiles<T>({
           tabIndex={-1}
           className="x-tile"
           aria-label={name(item)}
-          data-tip={name(item)}
+          data-tip={tooltip?.(item) ?? name(item)}
           onPointerDown={keep}
-          onClick={() => {
+          onClick={(event) => {
             close();
-            onPick(item);
+            onPick(item, event.shiftKey);
           }}
         >
           {render(item)}

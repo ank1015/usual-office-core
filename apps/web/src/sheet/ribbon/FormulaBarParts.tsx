@@ -5,11 +5,11 @@ import { useRef } from 'react';
 
 import { useEditor } from '../editor.tsx';
 import { openNameManager } from './formulas/NameManager.tsx';
-import { goToRange, rangeOf, reachableNames } from './home/menus.tsx';
+import { reachableNames } from './home/menus.tsx';
 import { Icon } from './Icon.tsx';
 import { Dropdown, MenuEntries, useDropdown } from './menu.tsx';
 
-export function NameBoxList() {
+export function NameBoxList({ onChoose }: { onChoose: (name: string) => void }) {
   const editor = useEditor();
   const state = useDropdown();
   return (
@@ -44,10 +44,7 @@ export function NameBoxList() {
                   ...names.map((n) => ({
                     label: n.name,
                     note: n.refersTo,
-                    run: () => {
-                      const range = rangeOf(editor, n.name);
-                      if (range !== undefined) goToRange(editor, range);
-                    },
+                    run: () => onChoose(n.name),
                   })),
                   ...(names.length > 0 ? [{ type: 'divider' } as const] : []),
                   { label: 'Manage…', shortcut: 'mod+f3', run: () => openNameManager() },

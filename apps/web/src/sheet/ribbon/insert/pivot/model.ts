@@ -6,9 +6,13 @@ import {
   type PivotMeasure,
   type PivotTable,
   type Range,
+  type Value,
+  formatNumber,
   type Workbook,
 } from '@usual-office/core/sheets';
 
+import { display } from '../../../clipboard.ts';
+import { isDateFormat } from '../../../filter/filterRules.ts';
 import type { Editor } from '../../../editor.tsx';
 
 /** Excel's names for "Summarize value field by", in its order. */
@@ -51,12 +55,12 @@ export function measureName(
 
 export type Area = 'filters' | 'columns' | 'rows' | 'values';
 
-export const AREAS: { area: Area; label: string; icon: string; move: string }[] = [
-  { area: 'filters', label: 'Filters', icon: 'insert:area-filters', move: 'Move to Report Filter' },
-  { area: 'columns', label: 'Columns', icon: 'insert:area-columns', move: 'Move to Column Labels' },
-  { area: 'rows', label: 'Rows', icon: 'insert:area-rows', move: 'Move to Row Labels' },
+export const AREAS = [
+  { area: 'filters', label: 'Filters', icon: 'insert:area-filters', move: 'Move to Filters' },
+  { area: 'columns', label: 'Columns', icon: 'insert:area-columns', move: 'Move to Columns' },
+  { area: 'rows', label: 'Rows', icon: 'insert:area-rows', move: 'Move to Rows' },
   { area: 'values', label: 'Values', icon: 'insert:area-values', move: 'Move to Values' },
-];
+] as const;
 
 /** The fields of an area, in order: field indexes (a value field's index in `measures`). */
 export function areaItems(pivot: PivotTable, area: Area): number[] {
@@ -109,12 +113,19 @@ function carryValueFilters(before: PivotTable, after: PivotTable): PivotTable {
     const labelled = after.rows.includes(filter.field) || after.columns.includes(filter.field);
     return measure === -1 || !labelled ? [] : [{ ...filter, measure }];
   });
-  const { valueFilters: _carried, ...rest } = after;
-  return kept.length === 0 ? rest : { ...rest, valueFilters: kept };
+  const { valueFilters: _carried, labelFilters: _labels, ...rest } = after;
+  const labelFilters = (after.labelFilters ?? []).filter(
+    (filter) => after.rows.includes(filter.field) || after.columns.includes(filter.field),
+  );
+  return {
+    ...rest,
+    ...(kept.length ? { valueFilters: kept } : {}),
+    ...(labelFilters.length ? { labelFilters } : {}),
+  };
 }
 
 /** Whether a source column is numbers, as Excel guesses a value field's summary. */
-export type FieldKinds = (field: number) => 'number' | 'text';
+export type FieldKinds = (field: number) => 'number' | 'date' | 'text';
 
 /**
  * Puts a field in an area at `at` (the end when not given), from where it was (`from`), or
@@ -214,7 +225,7 @@ export function readKinds(
 ): FieldKinds {
   if (source === undefined) return () => 'text';
   const { range } = source;
-  const numbers = new Map<number, { numbers: number; others: number }>();
+  const numbers = new Map<number, { numbers: number; dates: number; others: number }>();
   for (const cell of workbook.cells(source.sheet)) {
     if (
       cell.row <= range.startRow ||
@@ -224,14 +235,18 @@ export function readKinds(
     )
       continue;
     const field = cell.col - range.startCol;
-    const count = numbers.get(field) ?? { numbers: 0, others: 0 };
-    if (cell.value.type === 'number') count.numbers++;
-    else if (cell.value.type !== 'empty') count.others++;
+    const count = numbers.get(field) ?? { numbers: 0, dates: 0, others: 0 };
+    if (cell.value.type === 'number') {
+      count.numbers++;
+      if (isDateFormat(workbook.format(source.sheet, cell.row, cell.col).numberFormat))
+        count.dates++;
+    } else if (cell.value.type !== 'empty') count.others++;
     numbers.set(field, count);
   }
   return (field) => {
     const count = numbers.get(field);
-    return count !== undefined && count.numbers > 0 && count.others === 0 ? 'number' : 'text';
+    if (count === undefined || count.numbers === 0 || count.others > 0) return 'text';
+    return count.dates === count.numbers ? 'date' : 'number';
   };
 }
 
@@ -243,4 +258,40 @@ export function pivotName(pivots: PivotTable[], id: string) {
       pivots.findIndex((p) => p.id === id),
     ) + 1
   }`;
+}
+
+export function fieldValues(
+  editor: Pick<Editor, 'sheets' | 'workbook'>,
+  pivot: PivotTable,
+  field: number,
+): Value[] {
+  const source = sourceOf(editor, pivot);
+  if (!source) return [];
+  const { range } = source;
+  const values = new Map<string, Value>();
+  let filled = 0;
+  for (const cell of editor.workbook.cells(source.sheet)) {
+    if (
+      cell.col !== range.startCol + field ||
+      cell.row <= range.startRow ||
+      cell.row > range.endRow ||
+      cell.value.type === 'empty'
+    )
+      continue;
+    filled++;
+    values.set(JSON.stringify(cell.value), cell.value);
+  }
+  const ordered = [...values.values()].toSorted((a, b) =>
+    a.type === 'number' && b.type === 'number'
+      ? a.value - b.value
+      : display(a).localeCompare(display(b)),
+  );
+  return filled < range.endRow - range.startRow ? [...ordered, { type: 'empty' }] : ordered;
+}
+
+export function fieldText(value: Value, date: boolean) {
+  if (value.type === 'empty') return '(blank)';
+  if (date && value.type === 'number')
+    return formatNumber(value.value, { kind: 'date', pattern: 'm/d/yyyy' }).text;
+  return display(value);
 }

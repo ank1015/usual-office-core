@@ -278,6 +278,8 @@ pub(crate) struct Formulas {
     points: BTreeMap<Place, BTreeSet<Place>>,
     ranges: BTreeMap<usize, RangeIndex>,
     volatile: BTreeSet<Place>,
+    subtotals: BTreeSet<Place>,
+    filtered: Vec<Vec<u32>>,
     /// Formulas whose answer is an array, spilled or not.
     anchors: BTreeSet<Place>,
     circular: BTreeSet<Place>,
@@ -380,6 +382,8 @@ pub(super) struct Reads {
 /// The cells, as formulas read them during a recalculation.
 pub(super) struct Book<'a> {
     sheets: &'a [Sheet],
+    subtotals: &'a BTreeSet<Place>,
+    filtered: &'a [Vec<u32>],
     cells: &'a BTreeMap<Place, Computed>,
     anchors: &'a BTreeSet<Place>,
     pending: &'a BTreeSet<Place>,
@@ -390,6 +394,16 @@ pub(super) struct Book<'a> {
 }
 
 impl Book<'_> {
+    pub(super) fn subtotal_includes(&self, place: Place, ignore_hidden: bool) -> bool {
+        let filtered = self
+            .filtered
+            .get(place.sheet)
+            .is_some_and(|rows| rows.binary_search(&place.at.row).is_ok());
+        !(self.subtotals.contains(&place)
+            || filtered
+            || ignore_hidden && self.sheets[place.sheet].rows.is_hidden(place.at.row))
+    }
+
     fn busy(&self, place: Place) -> bool {
         self.pending.contains(&place) || self.open.contains_key(&place)
     }
@@ -1282,6 +1296,7 @@ impl Formulas {
         if let Some(old) = &old {
             self.unindex(place, &old.deps);
             self.volatile.remove(&place);
+            self.subtotals.remove(&place);
             self.anchors.remove(&place);
             self.circular.remove(&place);
             if old.spilled {
@@ -1430,6 +1445,7 @@ impl Formulas {
             generation: self.generation + 1,
             mode: self.mode,
             names: std::mem::take(&mut self.names),
+            filtered: std::mem::take(&mut self.filtered),
             ..Self::default()
         };
         for (sheet, data) in sheets.iter().enumerate() {
@@ -1546,6 +1562,27 @@ impl Formulas {
         changes
     }
 
+    pub(crate) fn has_subtotals(&self) -> bool {
+        !self.subtotals.is_empty()
+    }
+
+    pub(crate) fn update_visibility(
+        &mut self,
+        sheets: &[Sheet],
+        filtered: Vec<Vec<u32>>,
+        layout_changed: bool,
+    ) {
+        if filtered == self.filtered && !layout_changed {
+            return;
+        }
+        self.filtered = filtered;
+        if self.mode != CalculationMode::Manual {
+            let seeds: Vec<_> = self.subtotals.iter().copied().collect();
+            let dirty = self.affected(&seeds, &[]);
+            self.recalculate(sheets, dirty);
+        }
+    }
+
     /// A changed table can affect structured references and obstruct or free a spill.
     pub(crate) fn tables_changed(&mut self, sheets: &[Sheet]) {
         if self.defer_recalc || self.mode == CalculationMode::Manual {
@@ -1588,6 +1625,9 @@ impl Formulas {
 
     fn insert(&mut self, place: Place, input: &str, sheets: &[Sheet]) {
         let formula = compile(input, place, sheets, &self.names);
+        if formula.calls().any(|f| f.name() == Some("SUBTOTAL")) {
+            self.subtotals.insert(place);
+        }
         let mut deps: Vec<Area> = formula.references().collect();
         deps.sort_unstable();
         deps.dedup();
@@ -1741,7 +1781,7 @@ impl Formulas {
         place: Place,
         formula: &Formula,
     ) -> Value {
-        match self.answer_alone(sheets, place, formula, false) {
+        match self.answer_alone(sheets, place, formula, false, &self.filtered) {
             Answer::Value(value) => value,
             Answer::Array(array) => array.values[0].clone(),
         }
@@ -1753,8 +1793,15 @@ impl Formulas {
         sheets: &[Sheet],
         place: Place,
         formula: &Formula,
+        filtered: Option<&[Vec<u32>]>,
     ) -> Vec<Value> {
-        match self.answer_alone(sheets, place, formula, true) {
+        match self.answer_alone(
+            sheets,
+            place,
+            formula,
+            true,
+            filtered.unwrap_or(&self.filtered),
+        ) {
             Answer::Value(value) => vec![value],
             Answer::Array(array) => array.values.clone(),
         }
@@ -1766,12 +1813,15 @@ impl Formulas {
         place: Place,
         formula: &Formula,
         values: bool,
+        filtered: &[Vec<u32>],
     ) -> Answer {
         let (pending, open, reads) = (BTreeSet::new(), BTreeMap::new(), Reads::default());
         let book = Book {
             sheets,
             cells: &self.cells,
             anchors: &self.anchors,
+            subtotals: &self.subtotals,
+            filtered,
             pending: &pending,
             open: &open,
             reads: &reads,
@@ -1812,6 +1862,8 @@ impl Formulas {
                     sheets,
                     cells: &self.cells,
                     anchors: &self.anchors,
+                    subtotals: &self.subtotals,
+                    filtered: &self.filtered,
                     pending: &dirty,
                     open,
                     reads: &reads,

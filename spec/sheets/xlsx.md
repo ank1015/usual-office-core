@@ -22,6 +22,9 @@ notes, pictures, supported charts and print settings through their SpreadsheetML
 Write a standard Excel workbook containing the workbook's sheets, with typed cached results for
 formulas. Opening it again preserves the supported worksheet features. Native workbook version 1
 keeps Excel views, table display options and cached formula results as optional fields.
+Table parts preserve the built-in style, stripe and emphasis options, filter buttons, alt
+text, and totals. The filter range ends above the total row. Each total column preserves
+its label, built-in calculation or custom formula.
 
 ### SHEETS-XLSX-005: Open, upload and download in the app
 

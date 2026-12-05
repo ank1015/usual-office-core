@@ -1,4 +1,10 @@
-import { type CellRef, type Range, toA1 } from '@usual-office/core/sheets';
+import {
+  type CellRef,
+  type InsertShift,
+  type Op,
+  type Range,
+  toA1,
+} from '@usual-office/core/sheets';
 import {
   type KeyboardEvent,
   type PointerEvent,
@@ -14,8 +20,11 @@ import { useAutoScroll } from './autoScroll.ts';
 import { pasteChart } from './chart/chartClipboard.ts';
 import { clipboardEvents } from './clipboard.ts';
 import { useEditor } from './editor.tsx';
+import { dateInput, DateEntryPicker } from './formula/DateEntryPicker.tsx';
 import { FormulaBarField } from './formula/FormulaBarField.tsx';
 import { openPanel } from './panels.ts';
+import { drawingName } from './ribbon/insert/drawingActions.ts';
+import { useObjects } from './ribbon/insert/objectStore.ts';
 import { BAR_LINES, BarResize, barHeight, NameBoxList } from './ribbon/FormulaBarParts.tsx';
 import { TaskPaneHost } from './ribbon/hosts.tsx';
 import { Icon } from './ribbon/Icon.tsx';
@@ -37,11 +46,13 @@ import {
   between,
   cellArea,
   contains,
+  cycleSelection,
+  selectionAddress,
   type Dimension,
   extend,
   growToMerges,
   indexCells,
-  parseSelection,
+  mergesIn,
   sameRange,
   type Selection,
   type SelectionKind,
@@ -57,6 +68,8 @@ import { ValidationAlert } from './validation/ValidationAlert.tsx';
 import { ValidationListPopup } from './validation/ValidationListPopup.tsx';
 import { rowRuns } from './rowFit.ts';
 import { GridScrollbars } from './GridScrollbars.tsx';
+import { absoluteRef } from './ribbon/formulas/NameManager.tsx';
+import { resolveNameBox } from './ribbon/NameBoxReference.ts';
 import { runShortcut } from './shortcuts.ts';
 import { useViewOptions } from './viewOptions.ts';
 import { useGridViewport } from './useGridViewport.ts';
@@ -75,24 +88,27 @@ const MOVES: Record<string, [Dimension, number]> = {
 };
 
 type Drag = { pointer: number; kind: SelectionKind; clickToReveal: CellRef | undefined };
+type RangeDrag = {
+  source: Range;
+  active: CellRef;
+  anchor: CellRef;
+  startX: number;
+  startY: number;
+  shift: InsertShift;
+  target: Range;
+};
 /** Where a pointer is: an event's, or one moved into the cells while the grid scrolls. */
 type PointerAt = { pointerId: number; clientX: number; clientY: number };
-
-function address(range: Range, merges: Range[]) {
-  const first = toA1(range.startRow, range.startCol);
-  // A merged cell is named by its top-left, as Sheets names it.
-  if (
-    (range.startRow === range.endRow && range.startCol === range.endCol) ||
-    merges.some((merge) => sameRange(merge, range))
-  )
-    return first;
-  return `${first}:${toA1(range.endRow, range.endCol)}`;
-}
 
 /** The formula bar keeps the keyboard even when typing edits a cell. Mounting another cell input
  * at the start of editing would lose the keys typed before it could take focus. */
 export function Grid({ readOnly = false }: { readOnly?: boolean }) {
   const editor = useEditor();
+  const objectId = useObjects().drawing;
+  const sheetDrawings = objectId === undefined ? [] : editor.workbook.drawings(editor.sheet);
+  const namedObject = sheetDrawings.find((item) => item.id === objectId);
+  const objectName =
+    namedObject === undefined ? undefined : drawingName(namedObject, sheetDrawings);
   const { sheet, selection, setSelection } = editor;
   const { headings, formulaBar } = useViewOptions();
   const rowHeader = headings ? ROW_HEADER : 0;
@@ -123,7 +139,7 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
       ),
     [columnCount, layout.columns],
   );
-  const { zoom } = editor;
+  const { zoom, setZoom } = editor;
   const { active: activeCell } = selection;
   const used = editor.view.used;
   // The grid scrolls over what the sheet uses, the active cell and the frozen panes, and a view
@@ -142,8 +158,12 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
   // Where a run of Tabs began: Enter then goes to the next row in that column, as in Sheets.
   const tabStart = useRef<number>(undefined);
   // A cell to bring into view once the grid has rendered with it in its scroll extent.
-  const pendingAddress = useRef<{ sheet: string; cell: CellRef; top?: number }>(undefined);
+  const pendingAddress = useRef<{ sheet: string; cell: CellRef; top?: number; left?: number }>(
+    undefined,
+  );
   const zoomOrigin = useRef<CellRef>(undefined);
+  const [sizing, setSizing] = useState(false);
+  const [datePicker, setDatePicker] = useState<{ today: Date; anchor: DOMRect }>();
   const [nameDraft, setNameDraft] = useState<string>();
   // Renders the grid again for a cell to bring into view (`pendingAddress`).
   const [, setReach] = useState(0);
@@ -153,9 +173,12 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
   const [barLines, setBarLines] = useState(BAR_LINES);
   const [headerMenu, setHeaderMenu] = useState<{ x: number; y: number; axis: 'row' | 'col' }>();
   const drag = useRef<Drag>(undefined);
+  const rangeDrag = useRef<RangeDrag>(undefined);
+  const [drop, setDrop] = useState<Range>();
   // The pointer of a drag over the cells (a selection, or a reference pointed at).
   const dragPointer = useRef<number>(undefined);
   const { active, last, prior } = selection;
+  const activeArea = cellArea(merges, active);
   const ranges = [...prior, last];
   const current = data.get(active.row, active.col);
   // The edit under way, kept by the editor: a formula's goes on while another sheet is shown.
@@ -177,11 +200,42 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
     spill !== undefined &&
     (spill.range.startRow !== active.row || spill.range.startCol !== active.col);
 
+  const mounted = useRef(false);
   useLayoutEffect(() => {
+    if (mounted.current) return;
+    mounted.current = true;
     if (!document.activeElement?.closest('.doc-tabs input, [role=combobox][type=search]')) {
       input.current?.focus({ preventScroll: true });
     }
-  }, [input]);
+    reveal(active);
+  });
+
+  const gridRef = viewport.ref;
+  useEffect(() => {
+    const grid = gridRef.current;
+    if (!grid) return;
+    const wheel = (e: WheelEvent) => {
+      if (!e.deltaX && !e.deltaY) return;
+      e.preventDefault();
+      if (e.ctrlKey || e.metaKey) {
+        const direction = Math.sign(e.deltaY || e.deltaX);
+        setZoom(clamp(Math.round(zoom * 100) - direction * 10, 10, 400) / 100);
+        return;
+      }
+      const vertical =
+        e.deltaMode === 2
+          ? grid.clientHeight
+          : e.deltaMode === 1
+            ? DEFAULT_ROW_HEIGHT * zoom
+            : 1.2 * zoom;
+      const horizontal =
+        e.deltaMode === 2 ? grid.clientWidth : e.deltaMode === 1 ? DEFAULT_COLUMN_WIDTH * zoom : 1;
+      if (e.shiftKey && e.deltaX === 0) grid.scrollBy(e.deltaY * horizontal, 0);
+      else grid.scrollBy(e.deltaX * horizontal, e.deltaY * vertical);
+    };
+    grid.addEventListener('wheel', wheel, { passive: false });
+    return () => grid.removeEventListener('wheel', wheel);
+  }, [gridRef, setZoom, zoom]);
   // Inserting that would push cells off the sheet is refused with Excel's message box.
   const refusal = editor.error;
   useEffect(() => {
@@ -216,7 +270,7 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
     const target = pendingAddress.current;
     if (!target) return;
     pendingAddress.current = undefined;
-    if (target.sheet === sheet) reveal(target.cell, target.top);
+    if (target.sheet === sheet) reveal(target.cell, target.top, target.left);
   });
 
   function focusCells() {
@@ -244,7 +298,7 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
 
   /** Scrolls a cell into the view. A frozen row or column is always in view; any other is
    * brought into the part that scrolls, not behind the frozen ones. */
-  function reveal(at: CellRef, top?: number) {
+  function reveal(at: CellRef, top?: number, leftStart?: number) {
     const view = viewport.read();
     const { x, y } = view;
     // Past the scroll extent (it grows with the active cell): once the grid has rendered again.
@@ -253,18 +307,24 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
       cols.offset(at.col + 1) > x.logicalMax + x.size
     ) {
       if (pendingAddress.current === undefined) {
-        pendingAddress.current = top === undefined ? { sheet, cell: at } : { sheet, cell: at, top };
+        pendingAddress.current = {
+          sheet,
+          cell: at,
+          ...(top === undefined ? {} : { top }),
+          ...(leftStart === undefined ? {} : { left: leftStart }),
+        };
         setReach((n) => n + 1);
       }
       return;
     }
     const frozen = frozenNow(view);
+    const startX = leftStart ?? x.logical;
     const left =
       at.col < frozen.columns
-        ? x.logical
+        ? startX
         : cols.reveal(
             at.col,
-            x.logical + frozen.fullWidth,
+            startX + frozen.fullWidth,
             // Not under the scroll bar over the cells' edge.
             Math.max(0, x.size - rowHeader - frozen.fullWidth - SCROLL_BAR),
           ) - frozen.fullWidth;
@@ -302,10 +362,9 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
 
   /** Extends the selection, grown over merged cells; shrinking skips a merged cell whole. */
   function extendOver(axis: Dimension, advance: (from: CellRef) => CellRef): Selection {
-    const anchor = cellArea(merges, active);
     let from = selection;
     for (;;) {
-      const stepped = extend(from, axis, advance, anchor);
+      const stepped = extend(from, axis, advance, activeArea);
       const widened = { ...stepped, last: growToMerges(stepped.last, merges) };
       if (!sameRange(widened.last, last) || sameRange(stepped.last, from.last)) return widened;
       from = stepped;
@@ -324,41 +383,121 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
     return { row: rows.nearestShown(at.row, direction), col: cols.nearestShown(at.col, direction) };
   }
 
-  function page(delta: number) {
+  function page(delta: number, axis: Dimension) {
     const view = viewport.read();
-    const { y } = view;
-    const frozen = frozenNow(view).fullHeight;
-    const { first, count } = rows.wholeRows(
-      y.logical + frozen,
-      Math.max(0, y.size - columnHeader - frozen),
+    const horizontal = axis === 'col';
+    const scroll = horizontal ? view.x : view.y;
+    const along = horizontal ? cols : rows;
+    const frozen = frozenNow(view);
+    const extent = horizontal ? frozen.fullWidth : frozen.fullHeight;
+    const header = horizontal ? rowHeader : columnHeader;
+    const { first, count } = along.wholeRows(
+      scroll.logical + extent,
+      Math.max(0, scroll.size - header - extent),
     );
-    const next = step(active, 'row', delta * count);
-    const top =
-      count === 0 ? y.logical : rows.offset(clamp(first + delta * count, 0, rowCount - 1)) - frozen;
-    go(next, clamp(top, 0, y.logicalMax));
+    if (count === 0) return;
+    const next = selectCell(merges, step(active, axis, delta * count));
+    const start = along.offset(clamp(first + delta * count, 0, along.count - 1)) - extent;
+    setSelection(next);
+    if (horizontal) reveal(next.active, undefined, Math.max(0, start));
+    else reveal(next.active, clamp(start, 0, scroll.logicalMax));
+  }
+
+  function activeRect() {
+    const grid = viewport.ref.current;
+    return (
+      grid
+        ?.querySelector(`[role="gridcell"][aria-label="${toA1(active.row, active.col)}"]`)
+        ?.getBoundingClientRect() ?? grid?.getBoundingClientRect()
+    );
   }
 
   function onKey(e: KeyboardEvent<HTMLTextAreaElement>) {
     if (e.nativeEvent.isComposing) return;
+    if (rangeDrag.current !== undefined) {
+      if (e.key === 'Escape') cancelDrag();
+      e.preventDefault();
+      return;
+    }
+    if (datePicker !== undefined && e.altKey && e.key === 'ArrowDown') {
+      e.preventDefault();
+      const picker = e.currentTarget.ownerDocument.querySelector('.grid-date-picker');
+      (
+        picker?.querySelector<HTMLButtonElement>('[aria-current="date"]') ??
+        picker?.querySelector<HTMLButtonElement>('[data-date-day]')
+      )?.focus();
+      return;
+    }
+    if (e.key === 'Escape' || e.key === 'Enter' || e.key === 'Tab') setDatePicker(undefined);
     if (formula.onKey(e)) return;
+    if (e.ctrlKey && !e.altKey && !e.metaKey && !readOnly) {
+      if (!ghost && (e.code === 'Semicolon' || e.key === ';' || e.key === ':')) {
+        e.preventDefault();
+        const now = new Date();
+        const hour = now.getHours();
+        const minutes = String(now.getMinutes()).padStart(2, '0');
+        const text = e.shiftKey
+          ? `${hour % 12 || 12}:${minutes} ${hour < 12 ? 'AM' : 'PM'}`
+          : dateInput(now);
+        if (editing === undefined) {
+          setEditing(text);
+          const anchor = activeRect();
+          if (!e.shiftKey && anchor) setDatePicker({ today: now, anchor });
+        } else {
+          const field = e.currentTarget;
+          field.setRangeText(text, field.selectionStart, field.selectionEnd, 'end');
+          editor.edit.update({ text: field.value, caret: field.selectionEnd, pointing: undefined });
+        }
+        return;
+      }
+      const digit =
+        e.code === 'Digit9' || ['9', '('].includes(e.key)
+          ? 9
+          : e.code === 'Digit0' || ['0', ')'].includes(e.key)
+            ? 0
+            : undefined;
+      if (digit !== undefined && editing === undefined) {
+        e.preventDefault();
+        editor.apply(
+          ranges.map((range) => ({
+            type:
+              digit === 9
+                ? e.shiftKey
+                  ? 'showRows'
+                  : 'hideRows'
+                : e.shiftKey
+                  ? 'showColumns'
+                  : 'hideColumns',
+            sheet,
+            start: digit === 9 ? range.startRow : range.startCol,
+            end: digit === 9 ? range.endRow : range.endCol,
+          })),
+        );
+        return;
+      }
+    }
     if (runShortcut(e, editor, editing !== undefined)) return;
     // Let the shared tab bar handle workbook navigation after validation-list shortcuts.
     if (e.altKey && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;
     if (e.ctrlKey && ['PageUp', 'PageDown'].includes(e.key)) return;
-    if (e.key === 'Enter') {
+    if (e.key === 'Enter' || e.key === 'Tab') {
       e.preventDefault();
-      if (editing === undefined && !e.shiftKey && !ghost) return setEditing(current?.input ?? '');
       commit();
+      const axis = e.key === 'Enter' ? 'row' : 'col';
+      const direction = e.shiftKey ? -1 : 1;
+      if (prior.length > 0 || !sameRange(last, activeArea)) {
+        const at = cycleSelection(selection, axis, direction, rows, cols, merges);
+        setSelection({ ...selection, active: at });
+        reveal(at);
+        return;
+      }
+      if (axis === 'col') {
+        tabStart.current ??= active.col;
+        return go(leave(active, axis, direction));
+      }
       const back = e.shiftKey ? undefined : tabStart.current;
       tabStart.current = undefined;
-      const from = back === undefined ? active : { ...active, col: back };
-      return go(leave(from, 'row', e.shiftKey ? -1 : 1));
-    }
-    if (e.key === 'Tab') {
-      e.preventDefault();
-      commit();
-      tabStart.current ??= active.col;
-      return go(leave(active, 'col', e.shiftKey ? -1 : 1));
+      return go(leave(back === undefined ? active : { ...active, col: back }, axis, direction));
     }
     // Moving any other way ends the run of Tabs; typing does not.
     if (e.key.length > 1) tabStart.current = undefined;
@@ -367,6 +506,17 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
       return setEditing(undefined);
     }
     if (editing !== undefined) return;
+
+    if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+      e.preventDefault();
+      reveal(active);
+      requestAnimationFrame(() => {
+        const rect = activeRect();
+        if (rect)
+          editor.setContextMenu({ x: rtl ? rect.left : rect.right, y: rect.top, keyboard: true });
+      });
+      return;
+    }
 
     const ctrl = e.ctrlKey || e.metaKey;
     const move = MOVES[e.key];
@@ -380,6 +530,7 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
           delta < 0 ? -1 : 1,
         );
       if (e.shiftKey) {
+        setSizing(true);
         setSelection(extendOver(axis, ctrl ? jump : (from) => step(from, axis, delta)));
         reveal(active);
       } else go(ctrl ? jump(active) : leave(active, axis, delta));
@@ -391,10 +542,16 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
       go(shownCell(data.end, -1));
     } else if (e.key === 'PageDown' || e.key === 'PageUp') {
       e.preventDefault();
-      page(e.key === 'PageDown' ? 1 : -1);
+      page((e.key === 'PageDown' ? 1 : -1) * (e.altKey && rtl ? -1 : 1), e.altKey ? 'col' : 'row');
     } else if (ctrl && e.key.toLowerCase() === 'a') {
       e.preventDefault();
-      setSelection({ active, prior: [], last: all });
+      const region = growToMerges(data.currentRegion(active), merges);
+      setSelection({
+        active,
+        prior: [],
+        last:
+          prior.length === 0 && (sameRange(last, region) || sameRange(last, all)) ? all : region,
+      });
     } else if (e.key === ' ' && (ctrl || e.shiftKey)) {
       e.preventDefault();
       setSelection({
@@ -423,21 +580,78 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
     }
   }
 
+  function selectName(typed: string, define = false) {
+    const resolved = resolveNameBox(editor, typed);
+    if (resolved.range !== undefined) {
+      commit();
+      const local = resolved.sheet === sheet;
+      const range = growToMerges(
+        resolved.range,
+        local ? merges : editor.workbook.merges(resolved.sheet),
+      );
+      const at = { row: range.startRow, col: range.startCol };
+      const next = { active: at, prior: [], last: range };
+      if (local) {
+        setSelection(next);
+        reveal(at);
+      } else {
+        editor.openSheet(resolved.sheet, next);
+      }
+    } else if (
+      define &&
+      !resolved.known &&
+      /^[\p{L}_\\][\p{L}\p{N}_.]*$/u.test(typed) &&
+      !/^(?:[a-z]{1,3}\d+|r\d*c\d*|[rc])$/i.test(typed)
+    ) {
+      const title = editor.sheets.find(({ id }) => id === sheet)?.name;
+      if (title !== undefined) {
+        commit();
+        editor.apply({
+          type: 'setDefinedName',
+          definition: {
+            id: crypto.randomUUID(),
+            name: typed,
+            sheet,
+            refersTo: absoluteRef(title, last),
+            anchor: active,
+          },
+        });
+      }
+    }
+    focusCells();
+  }
+
   function onNameKey(e: KeyboardEvent<HTMLInputElement>) {
     if (e.nativeEvent.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return;
     e.preventDefault();
-    if (e.key === 'Enter') {
-      const parsed = parseSelection(e.currentTarget.value, rowCount, columnCount);
-      if (parsed) {
-        const range = growToMerges(parsed, merges);
-        const at = { row: range.startRow, col: range.startCol };
-        commit();
-        setSelection({ active: at, prior: [], last: range });
-        reveal(at);
+    if (namedObject !== undefined) {
+      const name = e.currentTarget.value.trim();
+      if (
+        e.key === 'Enter' &&
+        name &&
+        name !== objectName &&
+        !sheetDrawings.some(
+          (item) =>
+            item.id !== namedObject.id &&
+            drawingName(item, sheetDrawings).toLowerCase() === name.toLowerCase(),
+        )
+      ) {
+        editor.apply({
+          type: 'setDrawing',
+          sheet: editor.sheet,
+          drawing: { ...namedObject, details: { ...namedObject.details, name } },
+        });
       }
+      setNameDraft(undefined);
+      e.currentTarget.blur();
+      document
+        .querySelector<HTMLElement>(`[data-drawing-id="${CSS.escape(namedObject.id)}"]`)
+        ?.focus();
+      return;
     }
     setNameDraft(undefined);
-    focusCells();
+    if (e.key === 'Enter') selectName(e.currentTarget.value.trim(), true);
+    else focusCells();
   }
 
   function hit(clientX: number, clientY: number) {
@@ -468,6 +682,104 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
     return { at: { row, col }, kind };
   }
 
+  /** Distance to the visible edge of the border, including either side of the ink. */
+  function borderAt(clientX: number, clientY: number): InsertShift | undefined {
+    if (prior.length || editing !== undefined || readOnly) return;
+    const grid = viewport.ref.current;
+    const target = hit(clientX, clientY);
+    if (!grid || target?.kind !== 'cell') return;
+    if (!contains(last, activeArea.endRow, activeArea.endCol)) return;
+    const view = viewport.read();
+    const frozen = frozenNow(view);
+    const rect = grid.getBoundingClientRect();
+    const x = ((rtl ? rect.right - clientX : clientX - rect.left) - grid.clientLeft) / zoom;
+    const y = (clientY - rect.top - grid.clientTop) / zoom;
+    const near = (distance: number, index: number, trailing: boolean, axis: Dimension) => {
+      const vertical = axis === 'row';
+      const along = vertical ? rows : cols;
+      const header = vertical ? columnHeader : rowHeader;
+      const count = vertical ? frozen.rows : frozen.columns;
+      const extent = vertical ? frozen.fullHeight : frozen.fullWidth;
+      const scroll = vertical ? view.y.logical : view.x.logical;
+      const boundary =
+        header + along.offset(index + Number(trailing)) - (index < count ? 0 : scroll);
+      return (index < count || boundary >= header + extent) && Math.abs(distance - boundary) <= 2;
+    };
+    if (
+      target.at.col >= last.startCol &&
+      target.at.col <= last.endCol &&
+      (near(y, last.startRow, false, 'row') || near(y, last.endRow, true, 'row'))
+    )
+      return 'down';
+    if (
+      target.at.row >= last.startRow &&
+      target.at.row <= last.endRow &&
+      (near(x, last.startCol, false, 'col') || near(x, last.endCol, true, 'col'))
+    )
+      return 'right';
+  }
+
+  function updateDrop(at: CellRef) {
+    const moving = rangeDrag.current;
+    if (!moving) return;
+    const { source, anchor } = moving;
+    const height = source.endRow - source.startRow;
+    const width = source.endCol - source.startCol;
+    const row = clamp(source.startRow + at.row - anchor.row, 0, rowCount - 1 - height);
+    const col = clamp(source.startCol + at.col - anchor.col, 0, columnCount - 1 - width);
+    const next = between({ row, col }, { row: row + height, col: col + width });
+    if (sameRange(next, moving.target)) return;
+    moving.target = next;
+    setDrop(sameRange(source, next) ? undefined : next);
+  }
+
+  function finishDrop(moving: RangeDrag, e: PointerEvent<HTMLDivElement>) {
+    const { source, active: origin, target: destination } = moving;
+    rangeDrag.current = undefined;
+    setDrop(undefined);
+    if (sameRange(source, destination)) return;
+    const at = { row: destination.startRow, col: destination.startCol };
+    let applied: boolean;
+    if (e.altKey) {
+      const snapshot = editor.workbook.copyRange(sheet, source);
+      const paste: Op = e.shiftKey
+        ? { type: 'insertCopiedCells', sheet, at, source: snapshot, shift: moving.shift }
+        : { type: 'pasteRange', sheet, at, source: snapshot, mode: 'all' };
+      const rowOffset = at.row - source.startRow;
+      const colOffset = at.col - source.startCol;
+      const copiedMerges = mergesIn(merges, source).map((merge): Op => ({
+        type: 'merge',
+        sheet,
+        how: 'all',
+        range: {
+          startRow: merge.startRow + rowOffset,
+          endRow: merge.endRow + rowOffset,
+          startCol: merge.startCol + colOffset,
+          endCol: merge.endCol + colOffset,
+        },
+      }));
+      applied = editor.apply([paste, ...copiedMerges]);
+    } else {
+      applied = editor.apply({
+        type: 'moveRange',
+        sourceSheet: sheet,
+        sources: [source],
+        sheet,
+        at,
+        ...(e.shiftKey ? { insert: moving.shift } : {}),
+      });
+    }
+    if (applied) {
+      const next = {
+        row: at.row + origin.row - source.startRow,
+        col: at.col + origin.col - source.startCol,
+      };
+      setSelection({ active: next, prior: [], last: destination });
+      reveal(next);
+    }
+    focusCells();
+  }
+
   /** A dragged range of cells takes in the merged cells it touches; rows and columns do not. */
   function grown(range: Range, kind: SelectionKind) {
     return kind === 'cell' ? growToMerges(range, merges) : range;
@@ -485,6 +797,22 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
     dragPointer.current = e.pointerId;
+    const border = borderAt(e.clientX, e.clientY);
+    if (border !== undefined) {
+      rangeDrag.current = {
+        source: last,
+        active,
+        startX: e.clientX,
+        startY: e.clientY,
+        shift: border,
+        anchor: {
+          row: clamp(target.at.row, last.startRow, last.endRow),
+          col: clamp(target.at.col, last.startCol, last.endCol),
+        },
+        target: last,
+      };
+      return;
+    }
     drag.current = {
       pointer: e.pointerId,
       kind: target.kind,
@@ -520,13 +848,23 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
 
   function onDragMove(e: PointerEvent<HTMLDivElement>) {
     if (dragPointer.current === e.pointerId) scroller.move(e.clientX, e.clientY);
+    const border = rangeDrag.current || borderAt(e.clientX, e.clientY);
+    e.currentTarget.dataset['borderCursor'] = border ? (e.altKey ? 'copy' : 'move') : '';
   }
 
   function updateDrag(e: PointerAt) {
     if (formula.pointerMove(e)) return;
+    const target = hit(e.clientX, e.clientY);
+    const moving = rangeDrag.current;
+    if (moving) {
+      if (target?.kind === 'cell') {
+        const nearStart = Math.hypot(e.clientX - moving.startX, e.clientY - moving.startY) < 4;
+        updateDrop(nearStart ? moving.anchor : target.at);
+      }
+      return;
+    }
     const gesture = drag.current;
     if (gesture?.pointer !== e.pointerId) return;
-    const target = hit(e.clientX, e.clientY);
     const click = gesture.clickToReveal;
     if (
       click &&
@@ -547,6 +885,7 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
     )
       return;
     commit();
+    setSizing(true);
     setSelection({ ...selection, last: next });
   }
 
@@ -556,12 +895,33 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
       scroller.stop();
     }
     if (formula.pointerUp(e)) return;
+    if (rangeDrag.current) {
+      updateDrag(e);
+      finishDrop(rangeDrag.current, e);
+      return;
+    }
     const gesture = drag.current;
     if (gesture?.pointer !== e.pointerId) return;
     updateDrag(e);
+    setSizing(false);
     // Scrolling at pointerdown would shift the cells the pointer is about to drag across.
     if (gesture.clickToReveal) reveal(gesture.clickToReveal);
     drag.current = undefined;
+  }
+
+  function cancelDrag() {
+    setSizing(false);
+    const pointerId = dragPointer.current;
+    drag.current = undefined;
+    rangeDrag.current = undefined;
+    setDrop(undefined);
+    dragPointer.current = undefined;
+    scroller.stop();
+    if (pointerId !== undefined) {
+      formula.pointerUp({ pointerId });
+      const grid = viewport.ref.current;
+      if (grid?.hasPointerCapture(pointerId)) grid.releasePointerCapture(pointerId);
+    }
   }
 
   const fill = useFillHandle(
@@ -648,6 +1008,14 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
     focusCells();
   }
 
+  const selectedAddress = selectionAddress(last, rowCount, columnCount);
+  const nameBoxValue = sizing
+    ? (last.startCol === 0 && last.endCol === columnCount - 1) ||
+      (last.startRow === 0 && last.endRow === rowCount - 1)
+      ? selectedAddress
+      : `${last.endRow - last.startRow + 1}R x ${last.endCol - last.startCol + 1}C`
+    : toA1(active.row, active.col);
+
   return (
     <>
       <div
@@ -659,13 +1027,14 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
         <div className="name-box x-name-box">
           <input
             aria-label="Name box"
-            value={nameDraft ?? address(last, merges)}
+            value={nameDraft ?? objectName ?? nameBoxValue}
+            title={selectedAddress}
             onFocus={(e) => e.currentTarget.select()}
             onChange={(e) => setNameDraft(e.currentTarget.value)}
             onBlur={() => setNameDraft(undefined)}
             onKeyDown={onNameKey}
           />
-          <NameBoxList />
+          <NameBoxList onChoose={selectName} />
         </div>
         <div className="x-formula-actions">
           <button
@@ -716,13 +1085,21 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
             ref={input}
             className="cell-input"
             tabIndex={formulaBar ? undefined : -1}
+            data-editing={editing !== undefined || undefined}
             data-spill-ghost={ghost || undefined}
             aria-label="Cell input"
             rows={1}
             wrap={barExpanded ? 'soft' : 'off'}
             spellCheck={false}
             value={editing ?? (ghost ? spill.formula : current?.input) ?? ''}
-            onChange={formula.onChange}
+            onChange={(event) => {
+              setDatePicker(undefined);
+              formula.onChange(event);
+            }}
+            onBlur={() => setSizing(false)}
+            onKeyUp={(event) => {
+              if (event.key === 'Shift' || MOVES[event.key] !== undefined) setSizing(false);
+            }}
             onSelect={formula.onSelect}
             onPointerDown={ghost ? undefined : formula.onBarPointerDown}
             onKeyDown={(e) => {
@@ -752,6 +1129,21 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
         </button>
         {barExpanded ? <BarResize lines={barLines} onLines={setBarLines} /> : null}
       </div>
+      {datePicker !== undefined && editing !== undefined ? (
+        <DateEntryPicker
+          anchor={datePicker.anchor}
+          today={datePicker.today}
+          dismiss={() => setDatePicker(undefined)}
+          restoreFocus={focusCells}
+          choose={(date) => {
+            const text = dateInput(date);
+            editor.edit.update({ text, caret: text.length, pointing: undefined });
+            commit();
+            setDatePicker(undefined);
+            focusCells();
+          }}
+        />
+      ) : null}
       <div className="x-main">
         <OutlineFrame
           rows={rows}
@@ -773,19 +1165,21 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
             style={{
               scrollPadding: `${(columnHeader + frozenTop) * zoom}px 0 0 ${(rowHeader + frozenLeft) * zoom}px`,
             }}
-            onScroll={viewport.sync}
+            onScroll={() => {
+              setDatePicker(undefined);
+              viewport.sync();
+            }}
             onPointerDown={startDrag}
             onPointerMove={(e) => {
               onDragMove(e);
             }}
             onPointerUp={endDrag}
             onLostPointerCapture={(e) => {
-              drag.current = undefined;
-              if (dragPointer.current === e.pointerId) {
-                dragPointer.current = undefined;
-                scroller.stop();
-                formula.pointerUp(e);
-              }
+              if (dragPointer.current === e.pointerId) cancelDrag();
+            }}
+            onPointerCancel={cancelDrag}
+            onPointerLeave={(e) => {
+              if (dragPointer.current === undefined) delete e.currentTarget.dataset['borderCursor'];
             }}
             onContextMenu={(e) => {
               e.preventDefault();
@@ -851,6 +1245,7 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
               frozenRows={layout.frozenRows}
               frozenColumns={layout.frozenColumns}
               fill={fill}
+              drop={drop}
               onResize={onResize}
               onFit={onFit}
               onShow={onShow}

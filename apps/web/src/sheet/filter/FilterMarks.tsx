@@ -2,6 +2,8 @@
 // opens that column's filter dropdown, as Excel's: a small square with a ⌄; a funnel beside it
 // when the column is filtered, an arrow when the filter is sorted by it.
 
+import { useSheetTables } from '../table/tableActions.ts';
+import { tableAt } from '../table/tableModel.ts';
 import { type GridPlacement } from '../GridMerges.tsx';
 import { columnName, openFilterMenu, useFilterPopup, useSheetFilter } from './sheetFilter.ts';
 import './filter.css';
@@ -32,6 +34,7 @@ export function FilterIcon({ state }: { state: 'none' | 'filtered' | 'ascending'
 
 export function FilterMarks(placement: GridPlacement) {
   const { filter } = useSheetFilter();
+  const tables = useSheetTables();
   const popup = useFilterPopup();
   if (filter === null) return null;
   const { range } = filter;
@@ -48,6 +51,13 @@ export function FilterMarks(placement: GridPlacement) {
   const columns: number[] = [];
   if (headerShown) {
     for (let col = shown.startCol; col <= shown.endCol; col++) {
+      const table = tableAt(tables, header, col);
+      if (
+        table &&
+        table.range.startRow === header &&
+        (!table.hasHeader || table.style.filterButton === false)
+      )
+        continue;
       if (cols.size(col) >= BUTTON) columns.push(col);
     }
   }

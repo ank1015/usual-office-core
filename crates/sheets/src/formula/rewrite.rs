@@ -379,9 +379,9 @@ pub(crate) fn moved_input(
     })
 }
 
-/// A clipboard cut translates contained references, and rebinds local references when
+/// A cell move translates contained references, and rebinds local references when
 /// their formula or the reference's target crosses a sheet boundary.
-pub(crate) fn retarget_cut_input(
+pub(crate) fn retarget_moved_input(
     input: &str,
     placements: &[(CellRange, CellRef)],
     source_name: &str,

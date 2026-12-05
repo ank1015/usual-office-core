@@ -12,7 +12,7 @@ import './fill.css';
 const PAST = 3;
 
 /** Where a range is in a pane, from the rows and columns it draws; `undefined` if not in it. */
-function paneRect(range: Range, rows: PaneRow[], cols: PaneColumn[]) {
+export function paneRect(range: Range, rows: PaneRow[], cols: PaneColumn[]) {
   const r = rows.filter(({ index }) => index >= range.startRow && index <= range.endRow);
   const c = cols.filter(({ index }) => index >= range.startCol && index <= range.endCol);
   const top = r[0];

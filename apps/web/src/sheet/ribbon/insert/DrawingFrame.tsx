@@ -18,6 +18,7 @@ import {
 
 import { useEditor } from '../../editor.tsx';
 import type { GridAxis } from '../../gridGeometry.ts';
+import { openDialog } from '../hosts.tsx';
 import type { MenuEntry } from '../menu.tsx';
 import {
   anchorAt,
@@ -31,7 +32,18 @@ import {
   resized,
   turn,
 } from './geometry.ts';
-import { editDrawingText, selectDrawing, stopEditingText, useObjects } from './objectStore.ts';
+import {
+  copiedDrawings,
+  copyDrawings,
+  editDrawingText,
+  objects,
+  selectDrawing,
+  selectDrawings,
+  stopEditingText,
+  useObjects,
+} from './objectStore.ts';
+import { chooseDrawing, drawingKind, drawingName, newDrawingName } from './drawingActions.ts';
+import { DrawingAltText, DrawingCrop, DrawingRotation } from './DrawingDialogs.tsx';
 import { ObjectMenu, useObjectMenu } from './ObjectMenu.tsx';
 import { isLine } from './shapes.ts';
 import { SHAPE_TEXT, ShapeSvg } from './ShapeSvg.tsx';
@@ -56,20 +68,9 @@ type Gesture = {
   shift: boolean;
 };
 
-/** A drawing's name, as its frame is called. */
-export function drawingName(drawing: Drawing) {
-  switch (drawing.content.type) {
-    case 'shape':
-      return drawing.content.shape;
-    case 'textBox':
-      return 'Text Box';
-    case 'picture':
-      return drawing.content.altText || 'Picture';
-  }
-}
-
 export function DrawingFrame({
   drawing,
+  drawings,
   index,
   count,
   rows,
@@ -77,6 +78,7 @@ export function DrawingFrame({
   origin,
 }: {
   drawing: Floating;
+  drawings: Drawing[];
   /** Its place in the stacking order, and how many there are. */
   index: number;
   count: number;
@@ -86,8 +88,8 @@ export function DrawingFrame({
   origin: Point;
 }) {
   const editor = useEditor();
-  const { drawing: selectedId, editing } = useObjects();
-  const selected = selectedId === drawing.id;
+  const { drawing: selectedId, drawings: selectedIds, editing } = useObjects();
+  const selected = selectedIds.includes(drawing.id);
   const typing = editing?.id === drawing.id ? editing : undefined;
   const frame = useRef<HTMLDivElement>(null);
   const text = useRef<HTMLDivElement>(null);
@@ -108,7 +110,8 @@ export function DrawingFrame({
   const { box } = look;
   const content = drawing.content;
   const line = content.type === 'shape' && isLine(content.shape);
-  const name = drawingName(drawing);
+  const name = drawingName(drawing, drawings);
+  const label = drawingKind(content);
   const sheet = editor.sheet;
 
   // Selected, it takes the keyboard (for Delete, typing); typing, its text does.
@@ -124,8 +127,8 @@ export function DrawingFrame({
       const chosen = getSelection();
       chosen?.removeAllRanges();
       chosen?.addRange(range);
-    } else if (selected) frame.current?.focus({ preventScroll: true });
-  }, [selected, typing]);
+    } else if (selectedId === drawing.id) frame.current?.focus({ preventScroll: true });
+  }, [selectedId, drawing.id, typing]);
 
   function apply(ops: Op | Op[]) {
     return editor.apply(ops);
@@ -135,13 +138,92 @@ export function DrawingFrame({
     apply({ type: 'moveDrawing', sheet, id: drawing.id, placement: next });
   }
 
+  const chosen = () => {
+    const ids = objects().drawings;
+    return drawings.filter(
+      (item): item is Floating => item.placement.type === 'overCells' && ids.includes(item.id),
+    );
+  };
+
+  function moveSelection(dx: number, dy: number) {
+    const moving = chosen();
+    const positions = moving.map((item) => ({
+      item,
+      from: boxAt(rows, cols, item.placement.anchor, item.placement.width, item.placement.height),
+    }));
+    const x = Math.max(-Math.min(...positions.map(({ from }) => from.x)), dx);
+    const y = Math.max(-Math.min(...positions.map(({ from }) => from.y)), dy);
+    apply(
+      positions.map(({ item, from }) => ({
+        type: 'moveDrawing',
+        sheet,
+        id: item.id,
+        placement: placementOf({ ...from, x: from.x + x, y: from.y + y }),
+      })),
+    );
+  }
+
+  function setGroup(group: string | undefined) {
+    apply(
+      chosen().map((item) => {
+        const details = { ...item.details };
+        if (group === undefined) delete details.group;
+        else details.group = group;
+        return { type: 'setDrawing', sheet, drawing: { ...item, details } };
+      }),
+    );
+  }
+
+  function copy(cut: boolean) {
+    copyDrawings(chosen());
+    if (cut) {
+      remove();
+    }
+  }
+
+  function paste() {
+    const next = [...drawings];
+    const groups = new Map<string, string>();
+    const added = copiedDrawings().map((item): Floating => {
+      const oldGroup = item.details?.group;
+      if (oldGroup !== undefined && !groups.has(oldGroup))
+        groups.set(oldGroup, crypto.randomUUID());
+      const from = boxAt(
+        rows,
+        cols,
+        item.placement.anchor,
+        item.placement.width,
+        item.placement.height,
+      );
+      const pasted = {
+        ...item,
+        id: crypto.randomUUID(),
+        placement: { ...item.placement, anchor: anchorAt(rows, cols, from.x + 16, from.y + 16) },
+        details: {
+          ...item.details,
+          name: newDrawingName(item.content, next),
+          ...(oldGroup === undefined ? {} : { group: groups.get(oldGroup) ?? oldGroup }),
+        },
+      };
+      next.push(pasted);
+      return pasted;
+    });
+    if (
+      added.length &&
+      apply(added.map((item) => ({ type: 'setDrawing', sheet, drawing: item })))
+    ) {
+      selectDrawings(added.map((item) => item.id));
+    }
+  }
+
   function set(next: Partial<Drawing>) {
     apply({ type: 'setDrawing', sheet, drawing: { ...drawing, ...next } });
   }
 
   function remove() {
-    selectDrawing(undefined);
-    apply({ type: 'removeDrawing', sheet, id: drawing.id });
+    const removed = chosen();
+    if (apply(removed.map((item) => ({ type: 'removeDrawing', sheet, id: item.id }))))
+      selectDrawing(undefined);
     editor.focusGrid();
   }
 
@@ -163,7 +245,12 @@ export function DrawingFrame({
     if (e.button !== 0) return;
     if (typing !== undefined && kind === 'move') return;
     e.preventDefault();
-    selectDrawing(drawing.id);
+    if (kind === 'move' && (e.shiftKey || e.ctrlKey || e.metaKey)) {
+      chooseDrawing(drawings, drawing, true);
+      return;
+    }
+    if (!objects().drawings.includes(drawing.id)) chooseDrawing(drawings, drawing, false);
+    else selectDrawings(objects().drawings, drawing.id);
     frame.current?.focus({ preventScroll: true });
     frame.current?.setPointerCapture(e.pointerId);
     gesture.current = {
@@ -259,6 +346,7 @@ export function DrawingFrame({
         flipHorizontal: next.flipH,
         flipVertical: next.flipV,
       });
+    else if (g.kind === 'move') moveSelection(next.box.x - placed.box.x, next.box.y - placed.box.y);
     else move(placementOf(next.box));
   }
 
@@ -311,10 +399,14 @@ export function DrawingFrame({
       e.preventDefault();
       selectDrawing(undefined);
       editor.focusGrid();
+    } else if (mod && (key === 'x' || key === 'c' || key === 'v')) {
+      e.preventDefault();
+      if (key === 'v') paste();
+      else copy(key === 'x');
     } else if (arrows[e.key] !== undefined) {
       e.preventDefault();
       const [dx, dy] = arrows[e.key] ?? [0, 0];
-      move(placementOf({ ...box, x: Math.max(0, box.x + dx), y: Math.max(0, box.y + dy) }));
+      moveSelection(dx, dy);
     } else if (mod && (key === 'z' || key === 'y')) {
       e.preventDefault();
       selectDrawing(undefined);
@@ -333,12 +425,65 @@ export function DrawingFrame({
 
   const canType = content.type !== 'picture' && !line;
   const entries = (): MenuEntry[] => [
+    { label: 'Cut', icon: 'cut', shortcut: 'mod+x', run: () => copy(true) },
+    { label: 'Copy', icon: 'copy', shortcut: 'mod+c', run: () => copy(false) },
+    {
+      label: 'Paste',
+      icon: 'paste',
+      shortcut: 'mod+v',
+      disabled: copiedDrawings().length === 0,
+      run: paste,
+    },
+    { type: 'divider' },
     ...(canType
       ? ([
           { label: 'Edit Text', icon: 'insert:edit-text', run: () => editDrawingText(drawing.id) },
-          { type: 'divider' },
         ] satisfies MenuEntry[])
       : []),
+    {
+      label: 'Alt Text…',
+      icon: 'layout:info',
+      run: () => openDialog((close) => <DrawingAltText drawing={drawing} close={close} />),
+    },
+    ...(content.type === 'picture'
+      ? ([
+          {
+            label: 'Crop',
+            run: () =>
+              openDialog((close) => (
+                <DrawingCrop
+                  drawing={drawing}
+                  close={close}
+                  save={(crop) => set({ details: { ...drawing.details, crop } })}
+                />
+              )),
+          },
+          {
+            label: 'Reset Picture',
+            run: () => {
+              const details = { ...drawing.details };
+              delete details.crop;
+              set({ rotation: 0, flipHorizontal: false, flipVertical: false, details });
+            },
+          },
+        ] satisfies MenuEntry[])
+      : []),
+    ...(chosen().length > 1
+      ? ([
+          {
+            label: 'Group',
+            submenu: () => [
+              { label: 'Group', run: () => setGroup(crypto.randomUUID()) },
+              {
+                label: 'Ungroup',
+                disabled: !chosen().some((item) => item.details?.group !== undefined),
+                run: () => setGroup(undefined),
+              },
+            ],
+          },
+        ] satisfies MenuEntry[])
+      : []),
+    { type: 'divider' },
     {
       label: 'Bring to Front',
       icon: 'insert:bring-to-front',
@@ -403,6 +548,17 @@ export function DrawingFrame({
           icon: 'insert:flip-horizontal',
           run: () => set({ flipHorizontal: !placed.flipH }),
         },
+        {
+          label: 'More Rotation Options…',
+          run: () =>
+            openDialog((close) => (
+              <DrawingRotation
+                rotation={placed.rotation}
+                save={(rotation) => set({ rotation })}
+                close={close}
+              />
+            )),
+        },
       ],
     },
     {
@@ -421,6 +577,12 @@ export function DrawingFrame({
     color: style?.textColor ?? (content.type === 'textBox' ? '#000000' : SHAPE_TEXT),
     fontFamily: style?.font,
     fontSize: style?.fontSize === undefined ? undefined : `${style.fontSize}pt`,
+    fontWeight: style?.bold ? 700 : undefined,
+    fontStyle: style?.italic ? 'italic' : undefined,
+    textDecoration:
+      [style?.underline ? 'underline' : '', style?.strikethrough ? 'line-through' : '']
+        .filter(Boolean)
+        .join(' ') || undefined,
   };
   const textOf = content.type === 'picture' ? '' : (content.text ?? '');
 
@@ -430,11 +592,13 @@ export function DrawingFrame({
       className="insert-drawing"
       role="group"
       aria-label={name}
+      aria-description={drawing.details?.altDescription || undefined}
       aria-roledescription={content.type === 'picture' ? 'picture' : 'shape'}
       tabIndex={-1}
       data-selected={selected || undefined}
       data-line={line || undefined}
       data-kind={content.type}
+      data-drawing-id={drawing.id}
       {...{ [OBJECT_UI]: '' }}
       style={{
         left: origin.x + box.x,
@@ -457,14 +621,14 @@ export function DrawingFrame({
       onContextMenu={(e) => {
         e.preventDefault();
         e.stopPropagation();
-        selectDrawing(drawing.id);
+        if (!selected) chooseDrawing(drawings, drawing, false);
         menu.open(e.clientX, e.clientY);
       }}
       onKeyDown={onKey}
     >
       <div className="insert-drawing-content" style={{ transform: flip }}>
         {content.type === 'picture' ? (
-          <Picture content={content} />
+          <Picture content={content} crop={drawing.details?.crop} />
         ) : content.type === 'shape' ? (
           <ShapeSvg
             shape={content.shape}
@@ -489,7 +653,7 @@ export function DrawingFrame({
               ref={text}
               className="insert-drawing-typing"
               role="textbox"
-              aria-label={`${name} text`}
+              aria-label={`${label} text`}
               aria-multiline="true"
               contentEditable="plaintext-only"
               suppressContentEditableWarning
@@ -545,7 +709,7 @@ export function DrawingFrame({
           </>
         )
       ) : null}
-      <ObjectMenu menu={menu} label={`${name} menu`} entries={entries} />
+      <ObjectMenu menu={menu} label={`${label} menu`} entries={entries} />
     </div>
   );
 }

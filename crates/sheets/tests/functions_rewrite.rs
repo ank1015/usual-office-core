@@ -117,30 +117,13 @@ fn clipboard_cut_crosses_sheets_and_undoes_anchors_and_formula_inputs_exactly() 
     let before = file::to_json(&workbook);
     let source = usual_sheets::parse_range("A1:B1").unwrap();
     let applied = workbook
-        .apply_ops_with_reverse(vec![
-            Op::ClearCells {
-                sheet: FIRST.into(),
-                ranges: vec![source],
-            },
-            Op::SetCell {
-                sheet: "other".into(),
-                row: 3,
-                col: 4,
-                input: "7".into(),
-            },
-            Op::SetCell {
-                sheet: "other".into(),
-                row: 3,
-                col: 5,
-                input: "=A1+D1".into(),
-            },
-            Op::RetargetCut {
-                source_sheet: FIRST.into(),
-                sources: vec![source],
-                sheet: "other".into(),
-                at: CellRef { row: 3, col: 4 },
-            },
-        ])
+        .apply_with_reverse(Op::MoveRange {
+            source_sheet: FIRST.into(),
+            sources: vec![source],
+            sheet: "other".into(),
+            at: CellRef { row: 3, col: 4 },
+            insert: None,
+        })
         .unwrap();
     assert_eq!(
         workbook.cell("other", 3, 5).unwrap().unwrap().input,
@@ -169,4 +152,41 @@ fn clipboard_cut_crosses_sheets_and_undoes_anchors_and_formula_inputs_exactly() 
     assert_eq!(file::to_json(&workbook), before);
     workbook.apply_ops_with_reverse(redo).unwrap();
     assert_eq!(file::to_json(&workbook), after);
+}
+
+#[test]
+fn a_cut_packs_visible_bands_without_moving_a_partly_contained_reference() {
+    // SHEETS-CLIP-001
+    let mut workbook = book(&[
+        ("A1", "1"),
+        ("A2", "2"),
+        ("A3", "3"),
+        ("C1", "=A1+$A$3"),
+        ("C2", "=SUM(A1:A3)"),
+    ]);
+    let before = usual_sheets::file::to_json(&workbook);
+    let moved = workbook
+        .apply_with_reverse(Op::MoveRange {
+            source_sheet: FIRST.into(),
+            sources: ["A1", "A3"]
+                .map(|a| usual_sheets::parse_range(a).unwrap())
+                .to_vec(),
+            sheet: FIRST.into(),
+            at: usual_sheets::CellRef { row: 0, col: 1 },
+            insert: None,
+        })
+        .unwrap();
+    assert_eq!(value(&workbook, "A2"), n(2.0));
+    assert_eq!(value(&workbook, "B1"), n(1.0));
+    assert_eq!(value(&workbook, "B2"), n(3.0));
+    assert_eq!(
+        workbook.cell(FIRST, 0, 2).unwrap().unwrap().input,
+        "=B1+$B$2"
+    );
+    assert_eq!(
+        workbook.cell(FIRST, 1, 2).unwrap().unwrap().input,
+        "=SUM(A1:A3)"
+    );
+    workbook.apply_ops_with_reverse(moved.reverse).unwrap();
+    assert_eq!(usual_sheets::file::to_json(&workbook), before);
 }

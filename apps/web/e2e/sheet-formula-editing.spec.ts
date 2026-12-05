@@ -196,6 +196,7 @@ test('typing a function’s name suggests functions; Tab or Enter puts the chose
   const list = suggestions(page);
   await expect(list).toBeVisible();
   await expect(list.getByRole('option').first()).toHaveAccessibleName('SUBSTITUTE');
+  await expect(list.getByRole('option').nth(1)).toHaveAccessibleName('SUBTOTAL');
   await expect(list.getByRole('option').first().locator('svg')).toBeVisible();
   await page.keyboard.type('m');
   await expect(list.getByRole('option').first()).toHaveAccessibleName('SUM');
@@ -602,7 +603,13 @@ test('[SHEETS-FORMULA-010] outlines blocked and successful spills and shows the 
   await expect(bar(page)).toHaveCSS('color', 'rgb(117, 117, 117)');
   await expect(bar(page)).not.toBeEditable();
   await bar(page).click();
+  await page.keyboard.press('Control+;');
+  await expect(page.getByRole('dialog', { name: 'Date picker' })).toHaveCount(0);
   await expect(bar(page)).toHaveValue('=SEQUENCE(3)');
+  await page.keyboard.press('Enter');
+  await expect(cell(page, 'E4')).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Tab');
+  await expect(cell(page, 'F4')).toHaveAttribute('aria-selected', 'true');
   await cell(page, 'F3').click();
   await expect(page.getByRole('img', { name: 'Spill range E2:E4' })).toHaveCount(0);
 });

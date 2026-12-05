@@ -5,6 +5,8 @@
 
 import { insertComment } from '../comments/threads.ts';
 import { useEditor } from '../editor.tsx';
+import { closeParentheses } from '../formula/tokens.ts';
+import { withTypedLink } from '../links/linkUrl.ts';
 import { Button, Gallery, Group, MenuButton, RibbonTab } from './controls.tsx';
 import { openCreateTable } from './insert/CreateTable.tsx';
 import {
@@ -15,7 +17,7 @@ import {
 } from './insert/galleries.tsx';
 import { openInsertLink } from './insert/InsertLink.tsx';
 import { openInsertSlicers, slicerSource } from './insert/InsertSlicers.tsx';
-import { startDrawing, useObjects } from './insert/objectStore.ts';
+import { insertDrawing, useObjects } from './insert/objectStore.ts';
 import { pickPicture } from './insert/pictures.ts';
 import { openCreatePivot } from './insert/pivot/CreatePivot.tsx';
 import './insert/insert.css';
@@ -90,14 +92,23 @@ export function InsertRibbon() {
           label="Checkbox"
           icon="insert:checkbox"
           text
-          onClick={() =>
-            editor.apply({
+          onClick={() => {
+            const session = editor.edit.get();
+            const input = session === undefined ? undefined : closeParentheses(session.text);
+            const ops =
+              session === undefined || input === undefined || input === session.initial
+                ? []
+                : withTypedLink({ type: 'setCell', ...session.origin, input });
+            ops.push({
               type: 'setCheckboxes',
               sheet: editor.sheet,
               ranges: editor.ranges,
               enabled: true,
-            })
-          }
+            });
+            if (!editor.apply(ops)) return;
+            editor.edit.set(undefined);
+            editor.focusGrid();
+          }}
         />
       </Group>
       <Group name="Charts">
@@ -147,7 +158,7 @@ export function InsertRibbon() {
           label="Text Box"
           icon="insert:text-box"
           text
-          onClick={() => startDrawing({ kind: 'textBox' })}
+          onClick={() => insertDrawing({ kind: 'textBox' })}
         />
       </Group>
     </RibbonTab>

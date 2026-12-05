@@ -53,5 +53,6 @@ test('Zoom to Selection brings both corners of an off-origin range into view', a
   await view(page).getByRole('button', { name: 'Zoom to Selection' }).click();
   await expect(page.getByRole('gridcell', { name: 'H10', exact: true })).toBeInViewport();
   await expect(page.getByRole('gridcell', { name: 'I11', exact: true })).toBeInViewport();
-  await expect(name).toHaveValue('H10:I11');
+  await expect(name).toHaveValue('H10');
+  await expect(name).toHaveAttribute('title', 'H10:I11');
 });

@@ -145,6 +145,58 @@ pub(super) fn countifs(c: &mut Call) -> Result<Operand> {
     num(counted(matching(c.book, &pairs, None)?.count))
 }
 
+pub(super) fn subtotal(c: &mut Call) -> Result<Operand> {
+    let code = c.num(0)?;
+    let function = whole(code)
+        .filter(|_| code.fract() == 0.0)
+        .ok_or(Code::Value)?;
+    let (kind, ignore_hidden) = match function {
+        1..=11 => (function, false),
+        101..=111 => (function - 100, true),
+        _ => return Err(Code::Value),
+    };
+    let mut numbers = Vec::new();
+    let mut nonempty = 0;
+    for i in 1..c.len() {
+        let area = c.written_area(i).ok_or(Code::Value)?;
+        for (at, value) in c.book.cells_in(area).iter() {
+            if !c.book.subtotal_includes(
+                super::Place {
+                    sheet: area.sheet,
+                    at: *at,
+                },
+                ignore_hidden,
+            ) {
+                continue;
+            }
+            nonempty += 1;
+            match value {
+                Value::Number(n) => numbers.push(*n),
+                Value::Error(e) if kind != 2 && kind != 3 => return Err(*e),
+                _ => {}
+            }
+        }
+    }
+    num(match kind {
+        1 => mean(&numbers)?,
+        2 => counted(numbers.len()),
+        3 => counted(nonempty),
+        4 => largest(&numbers),
+        5 => smallest(&numbers),
+        6 => {
+            if numbers.is_empty() {
+                0.0
+            } else {
+                numbers.iter().product()
+            }
+        }
+        7 | 8 => variance(&numbers, kind == 7)?.sqrt(),
+        9 => total(&numbers),
+        10 | 11 => variance(&numbers, kind == 10)?,
+        _ => unreachable!(),
+    })
+}
+
 fn largest(values: &[f64]) -> f64 {
     values.iter().copied().reduce(f64::max).unwrap_or(0.0)
 }

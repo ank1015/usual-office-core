@@ -93,7 +93,7 @@ export type Editor = {
   canUndo: boolean;
   canRedo: boolean;
   /** Opens a sheet: its A1 selected, the keyboard on its cells. */
-  openSheet: (sheet: string) => void;
+  openSheet: (sheet: string, selection?: Selection) => void;
   /** Gives the keyboard back to the cells, or to the open tab's own place for it (`keyboard`). */
   focusGrid: () => void;
   /**
@@ -115,8 +115,8 @@ export type Editor = {
   error: Refusal | undefined;
   setError: (error: Refusal | undefined) => void;
   /** Where the grid's right-click menu is open, in window pixels; `undefined` when closed. */
-  contextMenu: { x: number; y: number } | undefined;
-  setContextMenu: (at: { x: number; y: number } | undefined) => void;
+  contextMenu: { x: number; y: number; keyboard?: boolean } | undefined;
+  setContextMenu: (at: Editor['contextMenu']) => void;
   /** The edit of a cell under way, if any: see `formula/editStore.ts`. */
   edit: EditStore;
   /** Whether cells with formulas show their formulas instead of their values. */
@@ -197,7 +197,7 @@ export function useEditorState(
     }
   }
   const [error, setError] = useState<Refusal>();
-  const [contextMenu, setContextMenu] = useState<{ x: number; y: number }>();
+  const [contextMenu, setContextMenu] = useState<Editor['contextMenu']>();
   const [edit] = useState(() => new EditStore());
   const [showFormulas, setShowFormulas] = useState(false);
 
@@ -243,11 +243,11 @@ export function useEditorState(
     else cellInput.current?.focus({ preventScroll: true });
   }
 
-  function openSheet(id: string) {
+  function openSheet(id: string, next = single({ row: 0, col: 0 })) {
     setLocalSheet(id);
     handlers.navigate(id);
 
-    setSelection(single({ row: 0, col: 0 }));
+    setSelection(next);
     // A fresh grid selects A1 and takes focus, even when reopening the current tab.
     setOpening((n) => n + 1);
   }

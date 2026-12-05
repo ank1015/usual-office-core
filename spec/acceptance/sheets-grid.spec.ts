@@ -93,7 +93,7 @@ async function drag(page: Page, from: Locator, to: Locator, add = false) {
 
 /**
  * Types each input into a cell, from the active one down: Enter keeps it and moves to the cell
- * below. An empty input leaves its cell as it is (Enter on a cell not being edited edits it).
+ * below. An empty input leaves its cell as it is.
  */
 async function typeDown(page: Page, inputs: string[]) {
   for (const input of inputs) {
@@ -429,6 +429,10 @@ test.describe('[SHEETS-GRID-002] scrolling as Excel’s grid scrolls', () => {
     // Hidden until the grid scrolls, then shown over the cells' right edge.
     const bar = page.getByRole('scrollbar', { name: 'Vertical scroll bar' });
     await expect(bar).toHaveCSS('opacity', '0');
+    // Keep the one-second hide timer from racing the Playwright pointer actions under load.
+    const time = new Date('2026-12-05T12:00:00Z');
+    await page.clock.install({ time });
+    await page.clock.pauseAt(new Date(time.getTime() + 30_000));
     await grid(page).hover();
     await page.mouse.wheel(0, 100);
     await expect(bar).toHaveCSS('opacity', '1');
@@ -452,6 +456,7 @@ test.describe('[SHEETS-GRID-002] scrolling as Excel’s grid scrolls', () => {
     await page.mouse.click(track.x + track.width / 2, track.y + 4);
     await expect.poll(() => verticalOffset(page)).toBeLessThan(before);
     await expect(page.getByRole('scrollbar', { name: 'Horizontal scroll bar' })).toBeVisible();
+    await page.clock.resume();
   });
 
   test('a value at the sheet’s last cell is saved and opens again', async ({ page }) => {
@@ -484,7 +489,7 @@ test('[SHEETS-GRID-003] selection and active input are exposed, starting at A1',
   await typeDown(page, ['=1+1']);
   // Dragging backwards from C3 gives A1:C3 (3 × 3), with C3's input, not its value.
   await drag(page, cell(page, 'C3'), cell(page, 'A1'));
-  await expect(nameBox(page)).toHaveValue('A1:C3');
+  await expect(nameBox(page)).toHaveAttribute('title', 'A1:C3');
   await expect(selectedCells(page)).toHaveCount(9);
   await expect(cell(page, 'A1')).toHaveAttribute('aria-selected', 'true');
   await expect(cell(page, 'D1')).toHaveAttribute('aria-selected', 'false');
@@ -548,7 +553,7 @@ test.describe('[SHEETS-GRID-004] selecting with the mouse', () => {
     await expect(cell(page, 'C3')).toHaveAttribute('aria-selected', 'true');
 
     await drag(page, cell(page, 'B2'), cell(page, 'C4'));
-    await expect(nameBox(page)).toHaveValue('B2:C4');
+    await expect(nameBox(page)).toHaveAttribute('title', 'B2:C4');
     // B2:C4 is 2 columns by 3 rows.
     await expect(selectedCells(page)).toHaveCount(6);
     await expect(cell(page, 'D4')).toHaveAttribute('aria-selected', 'false');
@@ -558,7 +563,7 @@ test.describe('[SHEETS-GRID-004] selecting with the mouse', () => {
 
     await select(page, 'B2');
     await cell(page, 'D5').click({ modifiers: ['Shift'] });
-    await expect(nameBox(page)).toHaveValue('B2:D5');
+    await expect(nameBox(page)).toHaveAttribute('title', 'B2:D5');
     // 3 columns by 4 rows; B2 stays active.
     await expect(selectedCells(page)).toHaveCount(12);
     await expect(cellInput(page)).toHaveValue('x');
@@ -573,32 +578,32 @@ test.describe('[SHEETS-GRID-004] selecting with the mouse', () => {
     await typeDown(page, ['start of row 3']);
 
     await columnHeader(page, 'C').click();
-    await expect(nameBox(page)).toHaveValue('C1:C1048576');
+    await expect(nameBox(page)).toHaveAttribute('title', 'C:C');
     await expect(cell(page, 'C2')).toHaveAttribute('aria-selected', 'true');
     await expect(cell(page, 'B2')).toHaveAttribute('aria-selected', 'false');
     await expect(cellInput(page)).toHaveValue('top of C');
 
     await rowHeader(page, '3').click();
-    await expect(nameBox(page)).toHaveValue('A3:XFD3');
+    await expect(nameBox(page)).toHaveAttribute('title', '3:3');
     await expect(cell(page, 'D3')).toHaveAttribute('aria-selected', 'true');
     await expect(cell(page, 'D4')).toHaveAttribute('aria-selected', 'false');
     await expect(cellInput(page)).toHaveValue('start of row 3');
 
     await drag(page, columnHeader(page, 'B'), columnHeader(page, 'D'));
-    await expect(nameBox(page)).toHaveValue('B1:D1048576');
+    await expect(nameBox(page)).toHaveAttribute('title', 'B:D');
     await drag(page, rowHeader(page, '4'), rowHeader(page, '2'));
-    await expect(nameBox(page)).toHaveValue('A2:XFD4');
+    await expect(nameBox(page)).toHaveAttribute('title', '2:4');
 
     await select(page, 'B3');
     await columnHeader(page, 'D').click({ modifiers: ['Shift'] });
-    await expect(nameBox(page)).toHaveValue('B1:D1048576');
+    await expect(nameBox(page)).toHaveAttribute('title', 'B:D');
 
     await select(page, 'A2');
     await rowHeader(page, '4').click({ modifiers: ['Shift'] });
-    await expect(nameBox(page)).toHaveValue('A2:XFD4');
+    await expect(nameBox(page)).toHaveAttribute('title', '2:4');
 
     await grid(page).getByRole('button', { name: 'Select all', exact: true }).click();
-    await expect(nameBox(page)).toHaveValue('A1:XFD1048576');
+    await expect(nameBox(page)).toHaveAttribute('title', 'A1:XFD1048576');
     await expect(cell(page, 'H10')).toHaveAttribute('aria-selected', 'true');
     await expect(grid(page).getByRole('gridcell', { selected: false })).toHaveCount(0);
     await expect(cellInput(page)).toHaveValue('origin');
@@ -620,7 +625,7 @@ test.describe('[SHEETS-GRID-004] selecting with the mouse', () => {
 
     await drag(page, cell(page, 'F4'), cell(page, 'E3'), true);
     // A1:B2 and D4 stay selected; E3:F4 adds four cells, with F4 active.
-    await expect(nameBox(page)).toHaveValue('E3:F4');
+    await expect(nameBox(page)).toHaveAttribute('title', 'E3:F4');
     await expect(selectedCells(page)).toHaveCount(9);
     await expect(cell(page, 'D4')).toHaveAttribute('aria-selected', 'true');
     await expect(cell(page, 'F4')).toHaveAttribute('aria-selected', 'true');
@@ -629,7 +634,7 @@ test.describe('[SHEETS-GRID-004] selecting with the mouse', () => {
 });
 
 test.describe('[SHEETS-GRID-005] moving with the keyboard', () => {
-  test('arrows move and select one cell, and stop at the edge', async ({ page }) => {
+  test('arrows collapse the selection, while Enter and Tab stay in it', async ({ page }) => {
     await newSpreadsheet(page);
     await page.keyboard.press('ArrowLeft');
     await page.keyboard.press('ArrowUp');
@@ -645,14 +650,14 @@ test.describe('[SHEETS-GRID-005] moving with the keyboard', () => {
     await page.keyboard.press('Enter');
     await expect(cell(page, 'B2')).toHaveText('enter');
     await expect(nameBox(page)).toHaveValue('B3');
-    await expect(selectedCells(page)).toHaveCount(1);
+    await expect(selectedCells(page)).toHaveCount(9);
 
     await drag(page, cell(page, 'B3'), cell(page, 'D5'));
     await page.keyboard.type('tab');
     await page.keyboard.press('Tab');
     await expect(cell(page, 'B3')).toHaveText('tab');
     await expect(nameBox(page)).toHaveValue('C3');
-    await expect(selectedCells(page)).toHaveCount(1);
+    await expect(selectedCells(page)).toHaveCount(9);
   });
 
   test('Shift+arrows move the far edges, and the active cell stays', async ({ page }) => {
@@ -663,14 +668,14 @@ test.describe('[SHEETS-GRID-005] moving with the keyboard', () => {
     await page.keyboard.press('Shift+ArrowRight');
     await page.keyboard.press('Shift+ArrowRight');
     await page.keyboard.press('Shift+ArrowDown');
-    await expect(nameBox(page)).toHaveValue('B2:D3');
+    await expect(nameBox(page)).toHaveAttribute('title', 'B2:D3');
     await page.keyboard.press('Shift+ArrowLeft');
-    await expect(nameBox(page)).toHaveValue('B2:C3');
+    await expect(nameBox(page)).toHaveAttribute('title', 'B2:C3');
     // The far horizontal edge is row 3: up makes it row 2, then row 1, past the active cell.
     await page.keyboard.press('Shift+ArrowUp');
-    await expect(nameBox(page)).toHaveValue('B2:C2');
+    await expect(nameBox(page)).toHaveAttribute('title', 'B2:C2');
     await page.keyboard.press('Shift+ArrowUp');
-    await expect(nameBox(page)).toHaveValue('B1:C2');
+    await expect(nameBox(page)).toHaveAttribute('title', 'B1:C2');
     await expect(cellInput(page)).toHaveValue('b2');
   });
 
@@ -682,14 +687,14 @@ test.describe('[SHEETS-GRID-005] moving with the keyboard', () => {
     await typeDown(page, ['active']);
     await select(page, 'B3');
     await page.keyboard.press('ControlOrMeta+a');
-    await expect(nameBox(page)).toHaveValue('A1:XFD1048576');
+    await expect(nameBox(page)).toHaveAttribute('title', 'A1:XFD1048576');
 
     // B3 is on neither horizontal edge, nor either vertical edge.
     // So Up moves the bottom from 1048576 to 1048575, and Left moves the right from XFD to XFC.
     await page.keyboard.press('Shift+ArrowUp');
-    await expect(nameBox(page)).toHaveValue('A1:XFD1048575');
+    await expect(nameBox(page)).toHaveAttribute('title', '1:1048575');
     await page.keyboard.press('Shift+ArrowLeft');
-    await expect(nameBox(page)).toHaveValue('A1:XFC1048575');
+    await expect(nameBox(page)).toHaveAttribute('title', 'A1:XFC1048575');
     await expect(cellInput(page)).toHaveValue('active');
   });
 
@@ -700,17 +705,17 @@ test.describe('[SHEETS-GRID-005] moving with the keyboard', () => {
     await select(page, 'B2');
     await typeDown(page, ['anchor', '', 'b4', 'b5']);
     await drag(page, cell(page, 'B2'), cell(page, 'D4'));
-    await expect(nameBox(page)).toHaveValue('B2:D4');
+    await expect(nameBox(page)).toHaveAttribute('title', 'B2:D4');
     // The far edge meets column B at B4. B4 and B5 are filled; B6 is empty.
     // Starting at B2 instead would land at B4; starting at D4 would go to the sheet's end.
     await page.keyboard.press('ControlOrMeta+Shift+ArrowDown');
-    await expect(nameBox(page)).toHaveValue('B2:D5');
+    await expect(nameBox(page)).toHaveAttribute('title', 'B2:D5');
     await expect(cellInput(page)).toHaveValue('anchor');
   });
 
   for (const { key, active, resized, excluded } of [
-    { key: 'ArrowUp', active: 'B3', resized: 'A1:XFD3', excluded: 'B4' },
-    { key: 'ArrowLeft', active: 'C3', resized: 'A1:C1048576', excluded: 'D3' },
+    { key: 'ArrowUp', active: 'B3', resized: '1:3', excluded: 'B4' },
+    { key: 'ArrowLeft', active: 'C3', resized: 'A:C', excluded: 'D3' },
   ]) {
     test(`Ctrl+Shift+${key} re-anchors the opposite edge when it jumps past the active cell`, async ({
       page,
@@ -718,12 +723,12 @@ test.describe('[SHEETS-GRID-005] moving with the keyboard', () => {
       await newSpreadsheet(page);
       await select(page, active);
       await page.keyboard.press('ControlOrMeta+a');
-      await expect(nameBox(page)).toHaveValue('A1:XFD1048576');
+      await expect(nameBox(page)).toHaveAttribute('title', 'A1:XFD1048576');
 
       // On the empty sheet Ctrl+Shift+Up moves row 1048576 to row 1, so the other edge becomes
       // active row 3. Ctrl+Shift+Left moves XFD to A, so the other edge becomes active column C.
       await page.keyboard.press(`ControlOrMeta+Shift+${key}`);
-      await expect(nameBox(page)).toHaveValue(resized);
+      await expect(nameBox(page)).toHaveAttribute('title', resized);
       await expect(cell(page, active)).toHaveAttribute('aria-selected', 'true');
       await expect(cell(page, excluded)).toHaveAttribute('aria-selected', 'false');
       await typeDown(page, ['still active']);
@@ -759,7 +764,7 @@ test.describe('[SHEETS-GRID-005] moving with the keyboard', () => {
 
     await page.keyboard.press('ControlOrMeta+Home');
     await page.keyboard.press('ControlOrMeta+Shift+ArrowDown');
-    await expect(nameBox(page)).toHaveValue('A1:A5');
+    await expect(nameBox(page)).toHaveAttribute('title', 'A1:A5');
   });
 
   test('Home, Ctrl+Home and Ctrl+End', async ({ page }) => {
@@ -871,20 +876,20 @@ test.describe('[SHEETS-GRID-005] moving with the keyboard', () => {
     await select(page, 'B3');
 
     await page.keyboard.press('ControlOrMeta+a');
-    await expect(nameBox(page)).toHaveValue('A1:XFD1048576');
+    await expect(nameBox(page)).toHaveAttribute('title', 'A1:XFD1048576');
     await expect(cell(page, 'J20')).toHaveAttribute('aria-selected', 'true');
     await expect(cellInput(page)).toHaveValue('b3');
 
     await drag(page, cell(page, 'B3'), cell(page, 'D4'));
     await page.keyboard.press('Shift+Space');
     // The last range B3:D4 spans rows 3 and 4.
-    await expect(nameBox(page)).toHaveValue('A3:XFD4');
+    await expect(nameBox(page)).toHaveAttribute('title', '3:4');
     await expect(cellInput(page)).toHaveValue('b3');
 
     await drag(page, cell(page, 'B3'), cell(page, 'D4'));
     await page.keyboard.press('ControlOrMeta+Space');
     // The same range spans columns B through D.
-    await expect(nameBox(page)).toHaveValue('B1:D1048576');
+    await expect(nameBox(page)).toHaveAttribute('title', 'B:D');
     await expect(cellInput(page)).toHaveValue('b3');
     // Neither started editing: B3 still holds what it did.
     await expect(cell(page, 'B3')).toHaveText('b3');
@@ -999,18 +1004,18 @@ test.describe('[SHEETS-GRID-006] the name box', () => {
     await typeDown(page, ['b2']);
     // D4:B2 is B2:D4; its top-left, B2, is active.
     await goTo(page, 'D4:B2');
-    await expect(nameBox(page)).toHaveValue('B2:D4');
+    await expect(nameBox(page)).toHaveAttribute('title', 'B2:D4');
     await expect(selectedCells(page)).toHaveCount(9);
     await expect(cellInput(page)).toHaveValue('b2');
     await select(page, 'A1');
     await goTo(page, 'B2:D4');
-    await expect(nameBox(page)).toHaveValue('B2:D4');
+    await expect(nameBox(page)).toHaveAttribute('title', 'B2:D4');
     await expect(cellInput(page)).toHaveValue('b2');
 
     await goTo(page, 'B:B');
-    await expect(nameBox(page)).toHaveValue('B1:B1048576');
+    await expect(nameBox(page)).toHaveAttribute('title', 'B:B');
     await goTo(page, '3:3');
-    await expect(nameBox(page)).toHaveValue('A3:XFD3');
+    await expect(nameBox(page)).toHaveAttribute('title', '3:3');
 
     await goTo(page, 'H900');
     await expect(nameBox(page)).toHaveValue('H900');
@@ -1021,12 +1026,12 @@ test.describe('[SHEETS-GRID-006] the name box', () => {
     await expect(cell(page, 'XFD1048576')).toBeInViewport({ ratio: 1 });
   });
 
-  test('what is not a cell or range selects nothing; Escape leaves it as it was', async ({
+  test('invalid addresses and names keep the selection; Escape leaves it as it was', async ({
     page,
   }) => {
     await newSpreadsheet(page);
     await select(page, 'B2');
-    for (const wrong of ['hello', 'ZZZ0', 'A1048577', 'XFE1', 'Y999:XFE1001']) {
+    for (const wrong of ['1 hello', 'ZZZ0', 'A1048577', 'XFE1', 'Y999:XFE1001']) {
       await goTo(page, wrong);
       await expect(nameBox(page), wrong).toHaveValue('B2');
       await page.keyboard.press('ArrowRight');

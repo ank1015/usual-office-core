@@ -103,13 +103,12 @@ test('[SHEETS-CHROME-001] the editor fills the window and the grid scrolls witho
 
   await page.setViewportSize({ width: 800, height: 600 });
   const sheet = grid(page);
-  const a1 = cell(page, 'A1');
-  const before = await box(a1);
   const gridBefore = await box(sheet);
+  const before = await sheet.evaluate((el) => ({ top: el.scrollTop, left: el.scrollLeft }));
   await sheet.hover();
   await page.mouse.wheel(120, 160);
-  await expect.poll(async () => (await box(a1)).top).toBeLessThan(before.top);
-  await expect.poll(async () => (await box(a1)).left).toBeLessThan(before.left);
+  await expect.poll(() => sheet.evaluate((el) => el.scrollTop)).toBeGreaterThan(before.top);
+  await expect.poll(() => sheet.evaluate((el) => el.scrollLeft)).toBeGreaterThan(before.left);
   expect(await box(sheet)).toEqual(gridBefore);
   expect(await page.evaluate(() => [window.scrollX, window.scrollY])).toEqual([0, 0]);
 });

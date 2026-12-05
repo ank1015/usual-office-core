@@ -5,8 +5,8 @@
 
 import { Fragment, useLayoutEffect, useRef } from 'react';
 
-import { SheetIcon } from '../SheetIcon.tsx';
 import { Icon } from '../ribbon/Icon.tsx';
+import { SheetIcon } from '../SheetIcon.tsx';
 import { argumentIndex, type FunctionInfo, type Suggestion, syntaxParts } from './catalog.ts';
 import { argumentHelp, FORMULA_FEEDBACK, functionExample, helpLink } from './functionHelp.ts';
 
@@ -17,6 +17,7 @@ export function FormulaAssist({
   typed,
   suggestions,
   chosen,
+  autoSum,
   onChoose,
   help,
   collapsed,
@@ -28,6 +29,7 @@ export function FormulaAssist({
   typed: string;
   suggestions: Suggestion[];
   chosen: number;
+  autoSum: boolean;
   onChoose: (suggestion: Suggestion) => void;
   help: Help | undefined;
   collapsed: boolean;
@@ -61,7 +63,7 @@ export function FormulaAssist({
         />
       )}
       {suggestions.length === 0 ? null : (
-        <div className="formula-suggestions">
+        <div className="formula-suggestions" data-autosum={autoSum || undefined}>
           <div className="formula-suggestion-scroll" role="listbox" aria-label="Suggestions">
             {suggestions.map((info, i) => (
               <div
@@ -78,11 +80,13 @@ export function FormulaAssist({
               >
                 <Icon
                   icon={
-                    info.group === 'Functions'
-                      ? 'fx'
-                      : info.group === 'Names'
-                        ? 'formulas:name-manager'
-                        : 'formulas:table-name'
+                    autoSum
+                      ? 'more-functions'
+                      : info.group === 'Functions'
+                        ? 'fx'
+                        : info.group === 'Names'
+                          ? 'formulas:name-manager'
+                          : 'formulas:table-name'
                   }
                   size={16}
                 />
@@ -98,9 +102,16 @@ export function FormulaAssist({
               </div>
             ))}
           </div>
-          <a className="formula-feedback" href={FORMULA_FEEDBACK} target="_blank" rel="noreferrer">
-            Give feedback
-          </a>
+          {autoSum ? null : (
+            <a
+              className="formula-feedback"
+              href={FORMULA_FEEDBACK}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Give feedback
+            </a>
+          )}
         </div>
       )}
     </div>

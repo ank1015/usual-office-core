@@ -12,6 +12,7 @@ mod package;
 mod print;
 mod rules;
 mod styles;
+mod table_totals;
 mod write;
 pub use write::write;
 
@@ -189,6 +190,7 @@ fn finish_calculation(
         .collect();
     book.formulas.set_defer_recalc(false);
     book.formulas.rebuild(&book.sheets);
+    book.refresh_subtotal_visibility(false);
     if let Some(mode) = workbook.child_s("calcPr").and_then(|e| e.a("calcMode")) {
         let mode = match mode {
             "manual" => CalculationMode::Manual,
@@ -226,6 +228,7 @@ fn finish_calculation(
     }
     if fallback {
         book.formulas.rebuild(&book.sheets);
+        book.refresh_subtotal_visibility(false);
     }
     Ok(())
 }

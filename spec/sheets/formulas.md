@@ -157,3 +157,10 @@ TYPE returns 64 for an array, including a single-element array literal.
 
 The function catalog uses Excel's argument names and describes each function's behavior.
 Legacy inputs using SPLIT or ARRAYFORMULA still calculate. Excel's function lists omit both.
+
+### SHEETS-FORMULA-015: SUBTOTAL
+
+SUBTOTAL(function_num, ref1, [ref2, …]) supports Average, Count Numbers, Count, Max, Min,
+Product, sample and population standard deviation, Sum, and sample and population variance
+(1–11 respectively). All exclude filtered rows and nested subtotals. Codes 101–111 also
+exclude manually hidden rows. Totals and their dependents follow visibility changes.

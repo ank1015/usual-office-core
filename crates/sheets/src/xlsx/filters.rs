@@ -62,6 +62,9 @@ pub(super) fn read(book: &mut Workbook, id: &str, f: &Element, omitted: &mut Omi
         else {
             continue;
         };
+        if e.elements().next().is_none() {
+            continue;
+        }
         let mut criteria = FilterCriteria::default();
         if let Some(list) = e.child_s("filters") {
             let mut shown: BTreeSet<_> = list

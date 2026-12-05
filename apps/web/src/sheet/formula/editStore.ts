@@ -32,6 +32,8 @@ export type EditSession = {
   wrap?: boolean | undefined;
   hiddenHelp?: string | undefined;
   pointing?: Pointing | undefined;
+  /** The inserted SUM call offers related functions until the edit changes. */
+  autoSum?: true | undefined;
   /** The caret is to be put at `caret` in the input: the text was changed by the editor. */
   placeCaret?: boolean | undefined;
 };

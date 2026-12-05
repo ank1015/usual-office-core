@@ -22,20 +22,73 @@
 
   /* ─── Galleries ─────────────────────────────────────────────────────────────────────────── */
 
+  .editor .x-dialog.sheet-dialog.insert-link-dialog {
+    width: min(480px, calc(100vw - 32px));
+    min-width: 0;
+  }
+
+  .editor .x-dialog.insert-link-dialog .ribbon-field {
+    margin-bottom: 4px;
+  }
+
+  .insert-link-targets {
+    border: 0;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 10px;
+  }
+
+  .insert-link-targets legend {
+    font-weight: 600;
+    margin-bottom: 10px;
+  }
+
+  .insert-link-target {
+    display: grid;
+    align-items: center;
+    gap: 8px;
+    grid-template-columns: 18px minmax(0, 1fr);
+  }
+
+  .insert-link-target input {
+    margin: 0;
+  }
+
+  .insert-link-target input[type='radio'] {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--x-green);
+  }
+
+  .insert-link-target input:not([type='radio']) {
+    min-width: 0;
+    height: 32px;
+    padding-inline: 8px;
+    border: 1px solid var(--x-stroke);
+    background: var(--x-surface);
+    font: inherit;
+  }
+
+  .insert-link-target input:disabled {
+    opacity: 0.45;
+  }
+
   .insert-shapes-gallery {
-    width: 316px;
+    width: min(386px, calc(100vw - 12px));
+    scrollbar-gutter: stable;
   }
 
   .insert-shape-tiles {
     gap: 0;
-    padding: 2px 10px 6px;
+    padding: 2px 4px 6px;
   }
 
   .insert-shape-tiles .x-tile {
-    width: 24px;
-    min-width: 24px;
-    height: 24px;
-    min-height: 24px;
+    width: 100%;
+    min-width: 0;
+    height: 28px;
+    min-height: 28px;
     padding: 0;
     color: var(--x-text-2);
   }
@@ -92,7 +145,77 @@
     accent-color: var(--x-green);
   }
 
-  .editor .insert-pivot-dialog .ribbon-field,
+  .editor .x-dialog.sheet-dialog.insert-value-field-dialog {
+    width: min(410px, calc(100vw - 32px));
+    min-width: 0;
+  }
+
+  .editor .x-dialog.sheet-dialog.insert-pivot-dialog {
+    width: min(340px, calc(100vw - 32px));
+    min-width: 0;
+    padding: 12px 14px 14px;
+    font-size: 12px;
+  }
+
+  .editor .insert-pivot-dialog .x-dialog-header {
+    margin-bottom: 12px;
+  }
+
+  .editor .sheet-dialog.insert-pivot-dialog h2 {
+    font-size: 16px;
+    font-weight: 500;
+  }
+
+  .editor .insert-pivot-dialog .ribbon-dialog-fields {
+    gap: 6px;
+  }
+
+  .editor .insert-pivot-dialog .ribbon-dialog-fields p {
+    margin: 0;
+  }
+
+  .editor .insert-pivot-dialog .insert-radios {
+    margin: 0;
+    gap: 6px;
+  }
+
+  .editor .insert-pivot-dialog .ribbon-field > :is(span, input) {
+    font-size: inherit;
+  }
+
+  .editor .insert-pivot-dialog .ribbon-field > input {
+    min-height: 22px;
+    padding-block: 0;
+  }
+
+  .editor .insert-pivot-dialog .sheet-dialog-buttons {
+    margin-top: 8px;
+  }
+
+  .editor .insert-pivot-dialog .sheet-dialog-buttons > button {
+    min-height: 26px;
+  }
+
+  .editor:has(.insert-pivot-dialog:modal) .grid-cell[aria-selected='true']::after {
+    border-style: dashed;
+  }
+
+  .editor .insert-pivot-dialog .ribbon-field {
+    display: grid;
+    grid-template-columns: minmax(72px, 1fr) minmax(0, 162px) 16px;
+    align-items: center;
+    gap: 8px;
+    margin-block: 2px 6px;
+  }
+
+  .editor .insert-pivot-dialog .ribbon-field > span {
+    text-align: right;
+  }
+
+  .editor .insert-pivot-dialog .insert-dialog-section {
+    font-weight: 400;
+  }
+
   .editor .insert-link-dialog .ribbon-field,
   .editor .insert-value-field-dialog .ribbon-field {
     display: flex;
@@ -155,12 +278,35 @@
 
   /* ─── PivotTable Fields pane ────────────────────────────────────────────────────────────── */
 
+  .editor .x-pane:has(.pivot-fields) {
+    flex-basis: min(400px, 45vw);
+  }
+
+  .x-pane:has(.pivot-fields) .x-pane-header h2 {
+    font-size: 16px;
+  }
+
   .pivot-fields {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    min-height: 100%;
-    font-size: 14px;
+    gap: 10px;
+    height: 100%;
+    font-size: 12px;
+  }
+
+  .pivot-fields-layout {
+    display: grid;
+    flex: 1;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    min-height: 0;
+  }
+
+  .pivot-fields-left {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-height: 0;
   }
 
   .pivot-fields-caption {
@@ -179,16 +325,18 @@
     color: var(--x-text-3);
   }
 
-  .editor .x-pane .pivot-fields-search input {
+  .editor .x-pane .pivot-fields .pivot-fields-search > input {
     flex: 1;
-    min-height: 30px;
+    min-width: 0;
+    min-height: 22px;
     padding: 0;
     border: 0;
     outline: 0;
   }
 
   .pivot-field-list {
-    max-height: 220px;
+    flex: 1;
+    min-height: 0;
     margin: 0;
     padding: 4px 0;
     overflow: auto;
@@ -201,7 +349,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 4px 8px;
+    padding: 7px 8px;
   }
 
   .pivot-field-list li:hover {
@@ -216,18 +364,16 @@
   }
 
   .pivot-areas {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-height: 0;
+    overflow: auto;
   }
 
   .pivot-area {
     display: flex;
     flex-direction: column;
-    min-height: 112px;
-    padding: 6px;
-    border: 1px solid var(--x-stroke-soft);
-    border-radius: 4px;
   }
 
   .pivot-area[data-over] {
@@ -239,15 +385,18 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    margin: 0 0 6px;
+    margin: 0 0 4px;
     font-size: 12px;
-    font-weight: 600;
+    font-weight: 400;
   }
 
   .pivot-area ul {
     flex: 1;
+    min-height: 36px;
     margin: 0;
-    padding: 0;
+    padding: 2px;
+    border: 1px solid var(--x-stroke);
+    border-radius: 2px;
     list-style: none;
   }
 
@@ -262,7 +411,7 @@
     cursor: grab;
   }
 
-  .pivot-chip span {
+  .pivot-chip > span {
     flex: 1;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -271,7 +420,7 @@
     line-height: 24px;
   }
 
-  .pivot-chip button {
+  .pivot-chip > button {
     display: grid;
     place-items: center;
     width: 22px;
@@ -281,8 +430,82 @@
     background: none;
   }
 
-  .pivot-chip button:hover {
+  .pivot-chip > button:hover {
     background: var(--x-hover);
+  }
+
+  .pivot-field-list > li {
+    display: flex;
+    align-items: center;
+  }
+
+  .pivot-field-list > li > label {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .pivot-field-options {
+    border: 0;
+    background: transparent;
+    padding: 4px;
+    color: inherit;
+    opacity: 0;
+  }
+
+  .pivot-field-list > li:is(:hover, :focus-within) .pivot-field-options {
+    opacity: 1;
+  }
+
+  :scope .x-menu.pivot-chip-menu,
+  :scope .x-menu.pivot-header-menu {
+    min-width: 228px;
+    background: var(--x-surface, white);
+    max-height: min(580px, calc(100vh - 24px));
+    overflow-y: auto;
+  }
+
+  .pivot-header-menu .insert-filter-choices {
+    padding: 8px;
+    border-top: 1px solid var(--x-stroke-soft);
+  }
+
+  .pivot-header-menu .insert-filter-choices > input {
+    width: 100%;
+    margin-bottom: 4px;
+  }
+
+  .pivot-chip[data-drop-before] {
+    box-shadow: 0 -3px var(--x-green);
+  }
+
+  .pivot-drop-end {
+    height: 2px;
+    background: var(--x-green);
+  }
+
+  .pivot-expand-item {
+    flex: 0 0 13px;
+    width: 13px;
+    height: 13px;
+    margin-inline-end: 4px;
+    padding: 0;
+    border: 1px solid var(--x-stroke);
+    background: var(--x-surface);
+    color: var(--x-text);
+    line-height: 10px;
+  }
+
+  .pivot-expand-item::before {
+    content: '−';
+  }
+
+  .pivot-expand-item[aria-expanded='false']::before {
+    content: '+';
+  }
+  .pivot-value-bases {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
   }
 
   /* ─── Objects over the cells ───────────────────────────────────────────────────────────── */
@@ -456,6 +679,16 @@
     background: #fff;
     color: #616161;
     cursor: grab;
+  }
+
+  .insert-crop-preview {
+    position: relative;
+    height: 140px;
+    overflow: hidden;
+  }
+
+  .insert-drawing-content:has(.sheet-object-picture) {
+    overflow: hidden;
   }
 
   .insert-draw-layer {

@@ -24,7 +24,7 @@ import {
 import type { Editor } from '../editor.tsx';
 import { withTypedLink } from '../links/linkUrl.ts';
 import { topLeft, type Dimension, type Selection, type SelectionKind } from '../gridSelection.ts';
-import { functionNamed, type Suggestion } from './catalog.ts';
+import { functionNamed, suggestionsFor, type Suggestion } from './catalog.ts';
 import type { EditSession } from './editStore.ts';
 import { FormulaAssist } from './FormulaAssist.tsx';
 import { refContext } from './formulaTables.ts';
@@ -89,6 +89,19 @@ export function useCellEditing(
 
   /** The suggestions at the caret: none while a reference is being pointed at. */
   function suggestionsAt(s: EditSession) {
+    if (s.autoSum === true) {
+      return {
+        name: 'autoSum',
+        start: 1,
+        typed: 'SUM',
+        list: suggestionsFor('SUM').map((info) => ({
+          name: info.name,
+          description: info.description,
+          group: 'Functions',
+          insert: info.name,
+        })),
+      };
+    }
     if (s.pointing !== undefined) return undefined;
     const offered = offeredAt(s.text, s.caret, refContext(editor));
     // Keyed by where and what is typed, so a choice made with the arrows stays while it does.
@@ -271,14 +284,32 @@ export function useCellEditing(
       text: s.text.slice(0, start) + ref + s.text.slice(end),
       caret: start + ref.length,
       pointing: { start, end: start + ref.length, anchor, focus, kind },
+      autoSum: undefined,
       placeCaret: true,
     });
   }
 
   function choose(suggestion: Suggestion) {
     const s = store.get();
-    const offered = s === undefined ? undefined : offeredAt(s.text, s.caret, refContext(editor));
-    if (s === undefined || offered === undefined) return;
+    if (s === undefined) return;
+    if (s.autoSum === true) {
+      const text = `=${suggestion.name}${s.text.slice(4)}`;
+      const delta = text.length - s.text.length;
+      const reference = s.pointing;
+      store.update({
+        text,
+        caret: s.caret + delta,
+        placeCaret: true,
+        autoSum: undefined,
+        pointing:
+          reference === undefined
+            ? undefined
+            : { ...reference, start: reference.start + delta, end: reference.end + delta },
+      });
+      return;
+    }
+    const offered = offeredAt(s.text, s.caret, refContext(editor));
+    if (offered === undefined) return;
     const text = s.text.slice(0, offered.start) + suggestion.insert + s.text.slice(s.caret);
     store.update({ text, caret: offered.start + suggestion.insert.length, placeCaret: true });
   }
@@ -302,6 +333,7 @@ export function useCellEditing(
         caret: start + 1,
         completion: undefined,
         pointing: undefined,
+        autoSum: undefined,
         wrap: true,
         placeCaret: true,
       });
@@ -331,7 +363,10 @@ export function useCellEditing(
       }
       const info = offered.list[index];
       // A name typed out in full (a defined name, a table) is left as it is: the key goes on.
-      const typedOut = info?.insert === live.text.slice(offered.start, live.caret);
+      const typedOut =
+        s.autoSum === true
+          ? info?.name === 'SUM'
+          : info?.insert === live.text.slice(offered.start, live.caret);
       if ((e.key === 'Tab' || e.key === 'Enter') && !e.shiftKey && !typedOut) {
         e.preventDefault();
         if (info !== undefined) choose(info);
@@ -431,6 +466,7 @@ export function useCellEditing(
       text: completion === undefined ? text : (match ?? text),
       caret,
       pointing: undefined,
+      autoSum: undefined,
       completion,
       placeCaret: completion !== undefined,
     });
@@ -445,13 +481,25 @@ export function useCellEditing(
     if (caret === s.caret && el.selectionEnd === caret) return;
     // Moving the caret ends pointing: the next click is no longer to replace that reference.
     const keep = s.pointing !== undefined && s.pointing.end === caret && el.selectionEnd === caret;
-    store.update({ caret, pointing: keep ? s.pointing : undefined, completion: undefined });
+    store.update({
+      caret,
+      pointing: keep ? s.pointing : undefined,
+      completion: undefined,
+      autoSum: undefined,
+    });
   }
 
   /** A press in the formula bar edits the cell there, with its input as it is. */
   function onBarPointerDown() {
     if (store.get() === undefined) setEditing(currentInput, 'bar', 'edit');
-    else store.update({ place: 'bar', mode: 'edit', pointing: undefined, completion: undefined });
+    else
+      store.update({
+        place: 'bar',
+        mode: 'edit',
+        pointing: undefined,
+        completion: undefined,
+        autoSum: undefined,
+      });
   }
 
   /** A press on the cells while a reference can go at the caret points at them. */
@@ -507,9 +555,13 @@ export function useCellEditing(
         typed={offered?.typed ?? ''}
         suggestions={offered?.list ?? []}
         chosen={index}
+        autoSum={session.autoSum === true}
         onChoose={choose}
         help={
-          info === undefined || call === undefined || call.name === session.hiddenHelp
+          info === undefined ||
+          call === undefined ||
+          call.name === session.hiddenHelp ||
+          session.autoSum === true
             ? undefined
             : { info, argument: call.argument }
         }

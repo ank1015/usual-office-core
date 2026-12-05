@@ -14,6 +14,9 @@ pub struct Drawing {
     pub id: String,
     pub placement: DrawingPlacement,
     pub content: DrawingContent,
+    #[serde(default, skip_serializing_if = "DrawingDetails::is_default")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub details: DrawingDetails,
     /// Clockwise, in degrees: from 0 up to 360. Only a floating drawing turns.
     #[serde(default, skip_serializing_if = "is_zero")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
@@ -30,6 +33,36 @@ pub struct Drawing {
     #[serde(default, skip_serializing_if = "is_false")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub lock_aspect: bool,
+}
+
+/// Editor properties shared by shapes, text boxes, and pictures.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DrawingDetails {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub group: Option<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub alt_title: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub alt_description: String,
+    /// Percentage trimmed at each edge, in top, right, bottom, left order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub crop: Option<[f64; 4]>,
+}
+
+impl DrawingDetails {
+    fn is_default(&self) -> bool {
+        self == &Self::default()
+    }
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)]
@@ -133,6 +166,7 @@ impl ImageFormat {
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[allow(clippy::struct_excessive_bools)] // Independent font-style switches.
 pub struct DrawingStyle {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
@@ -149,6 +183,18 @@ pub struct DrawingStyle {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub font_size: Option<f64>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub bold: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub italic: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub underline: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub strikethrough: bool,
 }
 
 impl DrawingStyle {
@@ -408,6 +454,28 @@ fn short(text: &str) -> Result<(), Error> {
 
 impl Drawing {
     fn normalize(&mut self, bounds: Range) -> Result<(), Error> {
+        if let Some(name) = &mut self.details.name {
+            *name = name.trim().into();
+            if name.is_empty() {
+                return Err(Error::InvalidFormat("a drawing name cannot be blank"));
+            }
+            short(name)?;
+        }
+        if let Some(group) = &self.details.group {
+            short(group)?;
+        }
+        short(&self.details.alt_title)?;
+        short(&self.details.alt_description)?;
+        if let Some([top, right, bottom, left]) = self.details.crop
+            && (!matches!(self.content, DrawingContent::Picture { .. })
+                || [top, right, bottom, left]
+                    .iter()
+                    .any(|v| !(0.0..100.0).contains(v))
+                || top + bottom >= 100.0
+                || left + right >= 100.0)
+        {
+            return Err(Error::InvalidFormat("invalid picture crop"));
+        }
         if !self.rotation.is_finite() {
             return Err(Error::InvalidFormat(
                 "a drawing's rotation must be a finite number of degrees",

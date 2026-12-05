@@ -1664,6 +1664,29 @@
   }
 }
 
+@media (max-width: 400px) {
+  .editor.sheet-active > .x-status-bar {
+    padding-inline: 6px;
+  }
+
+  .editor.sheet-active > .x-status-bar > .doc-status {
+    gap: 0;
+  }
+
+  .editor.sheet-active > .x-status-bar > .doc-status > :is(.x-bar-button, .x-btn) {
+    width: 26px;
+    min-width: 26px;
+  }
+
+  .sheet-active .doc-status .x-status-mode {
+    padding-inline: 2px;
+  }
+
+  .sheet-active .doc-tabs > button {
+    padding-inline: 10px;
+  }
+}
+
 .sheet-active .doc-status .x-status-button {
   display: inline-flex;
   align-items: center;

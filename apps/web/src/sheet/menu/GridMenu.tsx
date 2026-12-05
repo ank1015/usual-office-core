@@ -6,7 +6,7 @@ import { Icon } from '../ribbon/Icon.tsx';
 import type { Shortcut } from '../shortcuts.ts';
 import { MenuDivider } from '../toolbar/tools.tsx';
 import { clipboardItems, clipboardShortcuts } from './clipboardItems.ts';
-import { filterItem, formatItem, clearContents, formatCellsShortcut } from './cellItems.ts';
+import { filterItem, formatItem, clearContents } from './cellItems.ts';
 import { MiniToolbar } from './MiniToolbar.tsx';
 import type { MenuEntry } from './entries.ts';
 import { linkItem, copyLinkItem } from './insertItems.ts';
@@ -14,11 +14,7 @@ import { reviewItems, changesItem } from './reviewItems.ts';
 import { rowColumnItems, rowColumnShortcuts } from './rowColumnItems.ts';
 import { sortItems } from './sortItems.ts';
 
-export const gridMenuShortcuts: Shortcut[] = [
-  ...clipboardShortcuts,
-  ...rowColumnShortcuts,
-  formatCellsShortcut,
-];
+export const gridMenuShortcuts: Shortcut[] = [...clipboardShortcuts, ...rowColumnShortcuts];
 
 export function Entries({
   entries,
@@ -152,11 +148,7 @@ function Submenu({
         onKeyDown={(e) => {
           // Its own items only: the menu around it moves among its own.
           e.stopPropagation();
-          const items = Array.from(
-            e.currentTarget.querySelectorAll<HTMLElement>(
-              '[role="menuitem"]:not([aria-disabled="true"])',
-            ),
-          );
+          const items = menuItems(e.currentTarget);
           const i = items.findIndex((el) => el === document.activeElement);
           if (e.key === 'Escape' || e.key === 'ArrowLeft') {
             e.preventDefault();
@@ -179,13 +171,19 @@ function enabled(entry: MenuEntry): boolean {
   return entry !== 'divider' && (entry.run !== undefined || entry.submenu?.some(enabled) === true);
 }
 
+function menuItems(menu: HTMLElement) {
+  return [
+    ...menu.querySelectorAll<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])'),
+  ].filter((item) => item.closest('[role="menu"]') === menu);
+}
+
 export function ContextMenu({
   at,
   label,
   sections,
   onClose,
 }: {
-  at: { x: number; y: number };
+  at: { x: number; y: number; keyboard?: boolean };
   label: string;
   sections: MenuEntry[][];
   onClose: () => void;
@@ -211,7 +209,7 @@ export function ContextMenu({
     const { width, height } = el.getBoundingClientRect();
     el.style.left = `${Math.max(4, Math.min(at.x, innerWidth - width - 4))}px`;
     const toolbar = el.querySelector('[role="toolbar"]')?.getBoundingClientRect().height ?? 0;
-    el.style.top = `${Math.max(4, Math.min(at.y - toolbar - 4, innerHeight - height - 4))}px`;
+    el.style.top = `${Math.max(4, Math.min(at.keyboard ? at.y : at.y - toolbar - 4, innerHeight - height - 4))}px`;
     el.querySelector<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])')?.focus();
   }, [at]);
 
@@ -224,9 +222,10 @@ export function ContextMenu({
         if (e.target === e.currentTarget && e.newState === 'closed') dismiss();
       }}
     >
-      <MiniToolbar />
+      {at.keyboard ? null : <MiniToolbar />}
       <div
         className="sheet-popup grid-menu context-panel"
+        data-keyboard={at.keyboard || undefined}
         role="menu"
         aria-label={label}
         onKeyDown={(e) => {
@@ -234,11 +233,7 @@ export function ContextMenu({
             e.preventDefault();
             close();
           } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-            const items = Array.from(
-              e.currentTarget.querySelectorAll<HTMLElement>(
-                '[role="menuitem"]:not([aria-disabled="true"])',
-              ),
-            ).filter((item) => item.closest('[role="menu"]') === e.currentTarget);
+            const items = menuItems(e.currentTarget);
             if (!items.length) return;
             e.preventDefault();
             const i = items.indexOf(document.activeElement as HTMLElement);

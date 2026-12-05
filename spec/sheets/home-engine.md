@@ -85,11 +85,15 @@ copied sheet and drops sources on other sheets.
 
 ### SHEETS-CLIP-001: Move a cut range
 
-A cut followed by Paste moves the cells in one edit. A cell reference or a range fully contained
+Cut and paste and dragging a selection border use the same range move. It moves cell inputs,
+direct formatting, borders, validations, merges, and cell annotations in one edit. A cut of
+visible rows packs them in order at the destination. The source is read before any cells are
+replaced, including when source and destination overlap. A cell reference or a range fully contained
 in the moved cells follows them, including absolute references and references from other sheets.
 A partly moved range stays at its original address. A formula moved to another sheet still
 refers to its original sheet for local addresses outside the cut. Undo restores the source,
-destination, and formula inputs together.
+destination, and formula inputs together. Shift-drag can insert cells down or right before
+the move. A move that would split a merge or overwrite a table header is refused atomically.
 
 ### SHEETS-CLIP-002: Transpose and paste values
 

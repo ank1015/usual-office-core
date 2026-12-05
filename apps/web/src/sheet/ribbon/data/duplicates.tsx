@@ -3,20 +3,35 @@
 // unique values remain." Flash Fill (Ctrl+E) fills the active cell's column from the examples
 // typed in it, as Excel's, with Excel's message when it finds no pattern.
 
-import { type Range } from '@usual-office/core/sheets';
+import { type Op, type Range } from '@usual-office/core/sheets';
 import { useState } from 'react';
 
 import { type Editor, useEditor } from '../../editor.tsx';
+import { sameRange } from '../../gridSelection.ts';
+import { tableDataRange, withTotalRow } from '../../table/tableTotals.ts';
 import { openDialog, RibbonDialog } from '../controls.tsx';
 import { openMessage } from './message.tsx';
 import { currentRegion, guessHeaders, lineName } from './region.ts';
 
-export function openRemoveDuplicates(editor: Editor) {
-  const range = currentRegion(editor);
-  openDialog((close) => <RemoveDuplicatesDialog range={range} close={close} />);
+export function openRemoveDuplicates(
+  editor: Editor,
+  range = currentRegion(editor),
+  tableHeaders?: boolean,
+) {
+  openDialog((close) => (
+    <RemoveDuplicatesDialog range={range} tableHeaders={tableHeaders} close={close} />
+  ));
 }
 
-function RemoveDuplicatesDialog({ range, close }: { range: Range; close: () => void }) {
+function RemoveDuplicatesDialog({
+  range,
+  tableHeaders,
+  close,
+}: {
+  range: Range;
+  tableHeaders?: boolean | undefined;
+  close: () => void;
+}) {
   const editor = useEditor();
   const columns = Array.from(
     { length: range.endCol - range.startCol + 1 },
@@ -24,28 +39,34 @@ function RemoveDuplicatesDialog({ range, close }: { range: Range; close: () => v
   );
   const table = editor.workbook
     .tables(editor.sheet)
-    .find(
-      (t) =>
-        t.range.startRow === range.startRow &&
-        t.range.endRow === range.endRow &&
-        t.range.startCol === range.startCol &&
-        t.range.endCol === range.endCol,
-    );
-  const [headers, setHeaders] = useState(() => table?.hasHeader ?? guessHeaders(editor, range));
+    .find((t) => sameRange(t.range, range) || sameRange(tableDataRange(t), range));
+  if (table) range = tableDataRange(table);
+  const [headers, setHeaders] = useState(
+    () => tableHeaders ?? table?.hasHeader ?? guessHeaders(editor, range),
+  );
   const [chosen, setChosen] = useState(() => new Set(columns));
 
   function remove() {
     const keys = columns.filter((col) => chosen.has(col));
     const found = editor.workbook.duplicateRows(editor.sheet, range, keys, headers).length;
     const rows = range.endRow - range.startRow + 1 - (headers ? 1 : 0);
-    const applied = editor.apply({
+    const operation: Op = {
       type: 'removeDuplicates',
       sheet: editor.sheet,
       range,
       columns: keys,
       hasHeader: headers,
-    });
-    if (!applied) return;
+    };
+    if (found > 0) {
+      const after = { ...range, endRow: range.endRow - found };
+      const ops = table?.style.totalRow
+        ? withTotalRow(editor, table, after, [operation])
+        : [operation];
+      const filter = editor.workbook.filter(editor.sheet);
+      if (table && filter && sameRange(filter.range, range))
+        ops.push({ type: 'setFilter', sheet: editor.sheet, range: after });
+      if (!editor.apply(ops)) return;
+    }
     close();
     openMessage(
       'Remove Duplicates',
@@ -83,7 +104,7 @@ function RemoveDuplicatesDialog({ range, close }: { range: Range; close: () => v
           <input
             type="checkbox"
             checked={headers}
-            disabled={table !== undefined}
+            disabled={tableHeaders !== undefined || table !== undefined}
             onChange={(e) => setHeaders(e.currentTarget.checked)}
           />
           My data has headers

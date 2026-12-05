@@ -704,14 +704,7 @@ function linkOps(sheet: string, c: Copied, top: number, left: number): Op[] {
 }
 
 /** Ops to paste a copy into one tile at (top, left). */
-function tileOps(
-  editor: Editor,
-  c: Copied,
-  mode: Mode,
-  top: number,
-  left: number,
-  move: boolean,
-): Op[] {
+function tileOps(editor: Editor, c: Copied, mode: Mode, top: number, left: number): Op[] {
   const { sheet } = editor;
   if (mode === 'link') return linkOps(sheet, c, top, left);
   const transposed = isTranspose(mode);
@@ -733,7 +726,7 @@ function tileOps(
       } else if (isSpilled(cell)) {
         if (formulas.some((f) => f.row <= cell.row && f.col <= cell.col)) continue;
         input = valueInput(cell.value);
-      } else if (formula && !move && !typed) {
+      } else if (formula && !typed) {
         const from = { row: sheetRowOf(c, cell.row), col: c.range.startCol + cell.col };
         input = transposed
           ? transposeFormula(input, from, to)
@@ -749,7 +742,7 @@ function tileOps(
     for (const { row, col, url } of c.links ?? []) {
       ops.push({ type: 'setLink', sheet, ...place(row, col), url });
     }
-    if (!move) ops.push(...annotationOps(sheet, c, place));
+    ops.push(...annotationOps(sheet, c, place));
   }
   if (fullPaste(mode) || mode === 'format' || mode === 'typed' || mode === 'typedTranspose') {
     for (const { range, format } of c.formats) {
@@ -783,8 +776,66 @@ function copiedRanges(c: Copied): Range[] {
   }));
 }
 
+function refusePasteMerge(editor: Editor) {
+  editor.setError({
+    operation: 'pasteRange',
+    code: 'invalid_merge',
+    message: "We can't do that to a merged cell.",
+  });
+}
+
+function sizeForPaste(editor: Editor, rows: number, columns: number): Op[] {
+  const { rowCount, columnCount } = editor.view.layout;
+  return rows > rowCount || columns > columnCount
+    ? [
+        {
+          type: 'setSheetSize',
+          sheet: editor.sheet,
+          rows: Math.max(rows, rowCount),
+          columns: Math.max(columns, columnCount),
+        },
+      ]
+    : [];
+}
+
+/** Sends a live cut to the same move operation as a selection-border drag. */
+function cutOps(editor: Editor, c: Copied, sourceMerges: Range[]) {
+  if (c.rows === 0 || c.cols === 0) return;
+  const { sheet, selection } = editor;
+  const { startRow: row, startCol: col } = selection.last;
+  const area = { startRow: row, endRow: row + c.rows - 1, startCol: col, endCol: col + c.cols - 1 };
+  const existingMerges = editor.view.merges.filter(
+    (merge) => sheet !== c.sheet || !sourceMerges.some((source) => sameRange(source, merge)),
+  );
+  const single = c.rows === 1 && c.cols === 1;
+  const existing = single
+    ? existingMerges.find((merge) => merge.startRow === row && merge.startCol === col)
+    : undefined;
+  if (
+    sourceMerges.length !== (c.merges?.length ?? 0) ||
+    existingMerges.some(
+      (merge) =>
+        merge !== existing &&
+        intersect(merge, area) &&
+        !c.merges?.some((source) => sameRange(placed(source, row, col, false), merge)),
+    )
+  ) {
+    refusePasteMerge(editor);
+    return;
+  }
+  const ops: Op[] = sizeForPaste(editor, area.endRow + 1, area.endCol + 1);
+  ops.push({
+    type: 'moveRange',
+    sourceSheet: c.sheet,
+    sources: copiedRanges(c),
+    sheet,
+    at: { row, col },
+  });
+  return { ops, areas: [existing ?? area] };
+}
+
 /** Ops to paste a copy into every selected range, and the area each one filled. */
-function pasteOps(editor: Editor, c: Copied, mode: Mode, move: boolean, cutMerges: Range[]) {
+function pasteOps(editor: Editor, c: Copied, mode: Mode) {
   const { sheet } = editor;
   const transposed = isTranspose(mode);
   const rows = transposed ? c.cols : c.rows;
@@ -792,37 +843,11 @@ function pasteOps(editor: Editor, c: Copied, mode: Mode, move: boolean, cutMerge
   if (rows === 0 || cols === 0) return;
   const ops: Op[] = [];
   const areas: Range[] = [];
-  const sourceMerges = move ? cutMerges : [];
-  const refuseMerge = () =>
-    editor.setError({
-      operation: 'pasteRange',
-      code: 'invalid_merge',
-      message: "We can't do that to a merged cell.",
-    });
-  if (sourceMerges.length !== 0 && sourceMerges.length !== c.merges?.length) {
-    refuseMerge();
-    return;
-  }
-  if (move) {
-    for (const range of sourceMerges) ops.push({ type: 'unmerge', sheet: c.sheet, range });
-    for (const source of copiedRanges(c)) {
-      ops.push(
-        { type: 'clearCells', sheet: c.sheet, ranges: [source] },
-        { type: 'clearFormat', sheet: c.sheet, range: source },
-        { type: 'setBorders', sheet: c.sheet, range: source, borders: NO_BORDERS },
-      );
-      if (c.validations !== undefined)
-        ops.push({ type: 'setDataValidation', sheet: c.sheet, range: source });
-    }
-  }
   let needRows = editor.view.layout.rowCount;
   let needCols = editor.view.layout.columnCount;
   const body: Op[] = [];
-  const targets = move ? [editor.selection.last] : editor.ranges;
-  const existingMerges = editor.view.merges.filter(
-    (m) => c.sheet !== sheet || !sourceMerges.some((source) => sameRange(source, m)),
-  );
-  for (const target of targets) {
+  const existingMerges = editor.view.merges;
+  for (const target of editor.ranges) {
     const merge = existingMerges.find(
       (m) =>
         sameRange(m, target) ||
@@ -830,12 +855,7 @@ function pasteOps(editor: Editor, c: Copied, mode: Mode, move: boolean, cutMerge
           inside(m, target.startRow, target.startCol)),
     );
     const anchor = merge ? cellRange(merge.startRow, merge.startCol) : target;
-    const { down, across, area } = tiling(
-      move ? cellRange(anchor.startRow, anchor.startCol) : anchor,
-      rows,
-      cols,
-      editor.view.used,
-    );
+    const { down, across, area } = tiling(anchor, rows, cols, editor.view.used);
     areas.push(merge && rows === 1 && cols === 1 ? merge : area);
     needRows = Math.max(needRows, area.endRow + 1);
     needCols = Math.max(needCols, area.endCol + 1);
@@ -859,7 +879,7 @@ function pasteOps(editor: Editor, c: Copied, mode: Mode, move: boolean, cutMerge
         if (fullPaste(mode)) {
           for (const m of c.merges ?? []) newMerges.push(placed(m, top, left, transposed));
         }
-        body.push(...tileOps(editor, c, mode, top, left, move));
+        body.push(...tileOps(editor, c, mode, top, left));
         if (rules && c.validations !== undefined)
           body.push({
             type: 'pasteValidations',
@@ -877,7 +897,7 @@ function pasteOps(editor: Editor, c: Copied, mode: Mode, move: boolean, cutMerge
         !newMerges.some((next) => sameRange(next, m)),
     );
     if (crossesMerge) {
-      refuseMerge();
+      refusePasteMerge(editor);
       return;
     }
     for (const range of newMerges) {
@@ -899,19 +919,8 @@ function pasteOps(editor: Editor, c: Copied, mode: Mode, move: boolean, cutMerge
         }
       }
     }
-    if (move) {
-      body.push({
-        type: 'retargetCut',
-        sourceSheet: c.sheet,
-        sources: copiedRanges(c),
-        sheet,
-        at: { row: area.startRow, col: area.startCol },
-      });
-    }
   }
-  const { rowCount, columnCount } = editor.view.layout;
-  if (needRows > rowCount || needCols > columnCount)
-    ops.push({ type: 'setSheetSize', sheet, rows: needRows, columns: needCols });
+  ops.push(...sizeForPaste(editor, needRows, needCols));
   ops.push(...body);
   return { ops, areas };
 }
@@ -963,7 +972,8 @@ function pasteCopy(editor: Editor, c: Copied, mode: Mode, move: boolean, showOpt
     : [];
   const group = `paste:${crypto.randomUUID()}`;
   function apply(current: Editor, chosen: Mode, moving: boolean, replace = false) {
-    const result = pasteOps({ ...current, ...base }, c, chosen, moving, cutMerges);
+    const destination = { ...current, ...base };
+    const result = moving ? cutOps(destination, c, cutMerges) : pasteOps(destination, c, chosen);
     if (!result?.ops.length || !current.apply(result.ops, { group, replaceGroup: replace })) return;
     const [area] = result.areas;
     if (result.areas.length !== 1 || !area) {

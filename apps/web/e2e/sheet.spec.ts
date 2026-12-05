@@ -115,7 +115,7 @@ test('clicking a partially visible cell reveals it without scrolling during a ra
   expect(await sheet.evaluate((el) => el.scrollLeft)).toBe(0);
   await page.mouse.move(l2Box.x + l2Box.width / 2, l2Box.y + l2Box.height / 2, { steps: 4 });
   await page.mouse.up();
-  await expect(name).toHaveValue('S1:T2');
+  await expect(name).toHaveAttribute('title', 'S1:T2');
   expect(await sheet.evaluate((el) => el.scrollLeft)).toBe(0);
 
   await page.mouse.click(start.x, start.y);
@@ -151,8 +151,8 @@ test('editing a cell keeps or drops what was typed', async ({ page }) => {
   await page.keyboard.press('Escape');
   await expect(cell(page, 'A1')).toHaveText('first');
 
-  // Enter on a cell edits what it has.
-  await page.keyboard.press('Enter');
+  // F2 edits the existing input.
+  await page.keyboard.press('F2');
   await page.keyboard.type(' and more\n');
   await expect(cell(page, 'A1')).toHaveText('first and more');
 
@@ -262,7 +262,9 @@ test('adding a sheet while leaving an invalid rename still shows the refusal', a
 
   await expect(tabs.getByRole('tab')).toHaveText(['Document 1', 'Sheet1', 'Sheet2']);
   await expect(tabs.getByRole('tab', { name: 'Sheet2' })).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByRole('alert')).toContainText('"a/b" is not a sheet name: it has one of');
+  await expect(page.getByRole('alert')).toContainText(
+    'A sheet name cannot contain any of the following characters',
+  );
 });
 
 test('adding a sheet keeps its selected tab and Add in view on a narrow screen', async ({

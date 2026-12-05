@@ -214,6 +214,14 @@
     width: min(340px, calc(100vw - 8px));
   }
 
+  .formula-suggestions[data-autosum] {
+    width: min(320px, calc(100vw - 8px));
+  }
+
+  .formula-suggestions [role='option'] > .x-icon {
+    flex: none;
+  }
+
   .formula-suggestion-scroll {
     max-height: 224px;
     overflow-y: auto;

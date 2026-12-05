@@ -25,8 +25,13 @@ pub(super) fn filter(xml: &mut Writer, book: &Workbook, sheet: &Sheet, omitted: 
     let Some(f) = &sheet.objects.filter else {
         return;
     };
-    if sheet.objects.tables.iter().all(|t| t.range != f.range) {
-        filter_body(xml, book, sheet, f, omitted);
+    if sheet
+        .objects
+        .tables
+        .iter()
+        .all(|t| t.style.filter_range(t.range) != f.range)
+    {
+        filter_body(xml, book, sheet, f, omitted, false);
     }
 }
 fn filter_body(
@@ -35,14 +40,17 @@ fn filter_body(
     sheet: &Sheet,
     f: &crate::Filter,
     omitted: &mut Omissions,
+    hidden_buttons: bool,
 ) {
     use crate::Condition as C;
     xml.open("autoFilter", &[("ref", &range_a1(f.range))]);
     for c in &f.criteria {
-        xml.open(
-            "filterColumn",
-            &[("colId", &(c.column - f.range.start_col).to_string())],
-        );
+        let col = (c.column - f.range.start_col).to_string();
+        let mut attrs = vec![("colId", col.as_str())];
+        if hidden_buttons {
+            attrs.push(("hiddenButton", "1"));
+        }
+        xml.open("filterColumn", &attrs);
         if let Some(condition) = &c.criteria.condition {
             let parts: Vec<(&str, String)> = match condition {
                 C::GreaterThan { value } => vec![("greaterThan", value.to_string())],
@@ -92,6 +100,20 @@ fn filter_body(
         }
         xml.close("filterColumn");
     }
+    if hidden_buttons {
+        let used: std::collections::BTreeSet<_> = f.criteria.iter().map(|c| c.column).collect();
+        for col in f.range.start_col..=f.range.end_col {
+            if !used.contains(&col) {
+                xml.empty(
+                    "filterColumn",
+                    &[
+                        ("colId", &(col - f.range.start_col).to_string()),
+                        ("hiddenButton", "1"),
+                    ],
+                );
+            }
+        }
+    }
     xml.close("autoFilter");
 }
 pub(super) fn tables(
@@ -123,55 +145,100 @@ pub(super) fn tables(
                 ("displayName", &t.name),
                 ("ref", &range_a1(t.range)),
                 ("headerRowCount", bit(t.has_header)),
-                ("totalsRowShown", "0"),
+                ("totalsRowShown", bit(t.style.total_row == Some(true))),
+                ("totalsRowCount", bit(t.style.total_row == Some(true))),
             ],
         );
-        if let Some(f) = sheet.objects.filter.as_ref().filter(|f| f.range == t.range) {
-            filter_body(&mut drawing_xml, book, sheet, f, omitted);
-        } else if t.has_header {
-            drawing_xml.empty("autoFilter", &[("ref", &range_a1(t.range))]);
+        let data = t.style.filter_range(t.range);
+        if let Some(f) = sheet.objects.filter.as_ref().filter(|f| f.range == data) {
+            filter_body(
+                &mut drawing_xml,
+                book,
+                sheet,
+                f,
+                omitted,
+                t.style.filter_button == Some(false),
+            );
+        } else if t.has_header && t.style.filter_button != Some(false) {
+            drawing_xml.empty("autoFilter", &[("ref", &range_a1(data))]);
         }
         drawing_xml.open("tableColumns", &[("count", &t.columns.len().to_string())]);
-        for (index, c) in t.columns.iter().enumerate() {
-            drawing_xml.empty(
-                "tableColumn",
-                &[("id", &(index + 1).to_string()), ("name", &c.name)],
+        for index in 0..t.columns.len() {
+            let input = if t.style.total_row == Some(true) {
+                sheet.cells.get(&crate::CellRef {
+                    row: t.range.end_row,
+                    col: t.range.start_col + index as u32,
+                })
+            } else {
+                t.style.saved_totals.as_ref().and_then(|v| v.get(index))
+            };
+            crate::xlsx::table_totals::write(
+                &mut drawing_xml,
+                &t,
+                index,
+                input.map_or("", String::as_str),
             );
         }
         drawing_xml.close("tableColumns");
-        let mut a = vec![
-            (
-                "showFirstColumn",
-                bit(t.style.show_first_column.unwrap_or(false)).into(),
-            ),
-            (
-                "showLastColumn",
-                bit(t.style.show_last_column.unwrap_or(false)).into(),
-            ),
-            (
-                "showRowStripes",
-                bit(t.style.show_row_stripes.unwrap_or(true)).into(),
-            ),
-            (
-                "showColumnStripes",
-                bit(t.style.show_column_stripes.unwrap_or(false)).into(),
-            ),
-        ];
-        if let Some(style) = t.style.preset {
-            let family = match style.family {
-                TableStyleFamily::Light => "Light",
-                TableStyleFamily::Medium => "Medium",
-                TableStyleFamily::Dark => "Dark",
-            };
-            a.push(("name", format!("TableStyle{family}{}", style.index)));
-        }
-        drawing_xml.empty_attrs("tableStyleInfo", &a);
+        write_style(&mut drawing_xml, &t);
         drawing_xml.close("table");
         package.sheet_part(&format!("xl/{filename}"), "table", &drawing_xml.finish());
     }
     xml.close("tableParts");
     Ok(())
 }
+fn write_style(xml: &mut Writer, t: &crate::TableView) {
+    let mut a = vec![
+        (
+            "showFirstColumn",
+            bit(t.style.show_first_column.unwrap_or(false)).into(),
+        ),
+        (
+            "showLastColumn",
+            bit(t.style.show_last_column.unwrap_or(false)).into(),
+        ),
+        (
+            "showRowStripes",
+            bit(t.style.show_row_stripes.unwrap_or(true)).into(),
+        ),
+        (
+            "showColumnStripes",
+            bit(t.style.show_column_stripes.unwrap_or(false)).into(),
+        ),
+    ];
+    if t.style.cleared == Some(true) {
+        a.push(("name", String::new()));
+    } else if let Some(style) = t.style.preset {
+        let family = match style.family {
+            TableStyleFamily::Light => "Light",
+            TableStyleFamily::Medium => "Medium",
+            TableStyleFamily::Dark => "Dark",
+        };
+        a.push(("name", format!("TableStyle{family}{}", style.index)));
+    }
+    xml.empty_attrs("tableStyleInfo", &a);
+    if t.style.alt_title.is_some() || t.style.alt_text.is_some() {
+        xml.open("extLst", &[]);
+        xml.open(
+            "ext",
+            &[
+                ("uri", "{504A1905-F514-4f6f-8877-14C23A59335A}"),
+                ("xmlns:x14", crate::xlsx::table_totals::X14),
+            ],
+        );
+        let mut attrs = Vec::new();
+        if let Some(title) = &t.style.alt_title {
+            attrs.push(("altText", title.as_str()));
+        }
+        if let Some(description) = &t.style.alt_text {
+            attrs.push(("altTextSummary", description.as_str()));
+        }
+        xml.empty("x14:table", &attrs);
+        xml.close("ext");
+        xml.close("extLst");
+    }
+}
+
 pub(super) fn notes(
     xml: &mut Writer,
     sheet: &Sheet,
