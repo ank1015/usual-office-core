@@ -50,12 +50,25 @@ pub(super) enum Imp {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Lazy {
+    Let,
+    Lambda,
+    Helper(Helper),
     If,
     Ifs,
     IfError,
     IfNa,
     Switch,
     Choose,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Helper {
+    Map,
+    Scan,
+    Reduce,
+    ByRow,
+    ByCol,
+    MakeArray,
 }
 
 /// The category a function is listed under, as Excel's Insert Function lists it: array
@@ -259,6 +272,8 @@ impl Call<'_, '_> {
         match &self.args[i] {
             Operand::Value(value) | Operand::Cell(value) => value.clone(),
             Operand::Array(array) => array.values[0].clone(),
+            Operand::Closure(_) => Value::Error(Code::Calc),
+            Operand::Omitted => Value::Empty,
             Operand::Union(_) => Value::Error(Code::Value),
             Operand::Range(area) | Operand::Ref(area) => self.book.value(Place {
                 sheet: area.sheet,
@@ -306,6 +321,8 @@ impl Call<'_, '_> {
             // A whole row or column stops where the sheet's contents do.
             Operand::Range(area) | Operand::Ref(area) => Grid::Range(self.book.limit(*area)),
             Operand::Array(array) => Grid::Array(array.clone()),
+            Operand::Closure(_) => Grid::Value(Value::Error(Code::Calc)),
+            Operand::Omitted => Grid::Value(Value::Empty),
             Operand::Union(_) => Grid::Value(Value::Error(Code::Value)),
         }
     }
@@ -588,6 +605,14 @@ static SPECS: &[Spec] = &[
     lazy(Logical, "SWITCH", 3, MANY, Lazy::Switch, "SWITCH(expression, value1, result1, [default_or_value2, result2], …)", "Tests an expression against a list of cases and returns the corresponding value of the first matching case, with an optional default value if nothing else is met."),
     spec(Logical, "TRUE", 0, 0, "", logic::true_, "TRUE()", "Returns the logical value TRUE."),
     spec(Logical, "FALSE", 0, 0, "", logic::false_, "FALSE()", "Returns the logical value FALSE."),
+    lazy(Logical, "LET", 3, 253, Lazy::Let, "LET(name1, name_value1, calculation_or_name2, …)", "Assigns names to calculation results within a formula."),
+    lazy(Logical, "LAMBDA", 1, 254, Lazy::Lambda, "LAMBDA([parameter1, …], calculation)", "Creates a custom, reusable function."),
+    lazy(Logical, "MAP", 2, 255, Lazy::Helper(Helper::Map), "MAP(array1, lambda_or_array2, …)", "Maps each value in the arrays to a new value."),
+    lazy(Logical, "REDUCE", 3, 3, Lazy::Helper(Helper::Reduce), "REDUCE([initial_value], array, lambda)", "Reduces an array to an accumulated value."),
+    lazy(Logical, "SCAN", 3, 3, Lazy::Helper(Helper::Scan), "SCAN([initial_value], array, lambda)", "Returns each intermediate accumulated value."),
+    lazy(Logical, "BYROW", 2, 2, Lazy::Helper(Helper::ByRow), "BYROW(array, lambda)", "Applies a function to each row and returns one result per row."),
+    lazy(Logical, "BYCOL", 2, 2, Lazy::Helper(Helper::ByCol), "BYCOL(array, lambda)", "Applies a function to each column and returns one result per column."),
+    lazy(Logical, "MAKEARRAY", 3, 3, Lazy::Helper(Helper::MakeArray), "MAKEARRAY(rows, cols, lambda)", "Returns a calculated array of the specified dimensions."),
     // Text
     spec(Text, "CONCATENATE", 1, MANY, "|r", text::concatenate, "CONCATENATE(text1, [text2], …)", "Joins several text strings into one."),
     spec(Text, "CONCAT", 2, 2, "ss", text::concat, "CONCAT(text1, [text2], …)", "Joins text from ranges or individual strings."),
@@ -670,6 +695,7 @@ static SPECS: &[Spec] = &[
     spec(Info, "NA", 0, 0, "", info::na, "NA()", "Returns the \"value not available\" error, #N/A."),
     spec(Info, "TYPE", 1, 1, "r", info::type_, "TYPE(value)", "Returns a number associated with the type of data passed into the function."),
     spec(Info, "ERROR.TYPE", 1, 1, "e", info::error_type, "ERROR.TYPE(error_val)", "Returns a number corresponding to the error value in a different cell."),
+    spec(Info, "ISOMITTED", 1, 1, "r", info::isomitted, "ISOMITTED(argument)", "Checks whether a LAMBDA argument is missing."),
     // Financial
     spec(Financial, "PMT", 3, 5, "sssss", financial::pmt, "PMT(rate, nper, pv, [fv], [type])", "Calculates the periodic payment for an annuity investment based on constant-amount periodic payments and a constant interest rate."),
     spec(Financial, "FV", 3, 5, "sssss", financial::fv, "FV(rate, nper, pmt, [pv], [type])", "Calculates the future value of an annuity investment based on constant-amount periodic payments and a constant interest rate."),

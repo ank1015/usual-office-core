@@ -105,3 +105,9 @@ pub(super) fn error_type(c: &mut Call) -> Result<Operand> {
         _ => Err(Code::NotAvailable),
     }
 }
+pub(super) fn isomitted(c: &mut Call) -> Result<Operand> {
+    Ok(Operand::Value(Value::Bool(matches!(
+        c.args[0],
+        Operand::Omitted
+    ))))
+}

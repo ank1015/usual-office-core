@@ -19,7 +19,7 @@ const LIBRARY: [(FunctionCategory, &str); 10] = [
     ),
     (
         FunctionCategory::Logical,
-        "IF IFS IFERROR IFNA AND OR NOT XOR SWITCH TRUE FALSE",
+        "IF IFS IFERROR IFNA AND OR NOT XOR SWITCH TRUE FALSE LET LAMBDA MAP REDUCE SCAN BYROW BYCOL MAKEARRAY",
     ),
     (
         FunctionCategory::Text,
@@ -38,7 +38,7 @@ const LIBRARY: [(FunctionCategory, &str); 10] = [
     ),
     (
         FunctionCategory::Info,
-        "ISBLANK ISNUMBER ISTEXT ISLOGICAL ISERROR ISERR ISNA ISEVEN ISODD N NA TYPE ERROR.TYPE",
+        "ISBLANK ISNUMBER ISTEXT ISLOGICAL ISERROR ISERR ISNA ISEVEN ISODD N NA TYPE ERROR.TYPE ISOMITTED",
     ),
     (FunctionCategory::Financial, "PMT FV PV NPV IRR RATE NPER"),
     (

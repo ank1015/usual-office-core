@@ -131,6 +131,9 @@ impl<'a> Expansion<'a> {
                     }
                     Expr::Union(areas)
                 }
+                Expr::Invoke(callee, args) => {
+                    Expr::Invoke(prior(callee), args.into_iter().map(prior).collect())
+                }
                 Expr::Call(fun, mut args) => {
                     for node in &mut args {
                         *node = prior(*node);
@@ -172,6 +175,7 @@ impl<'a> Expansion<'a> {
             Expr::Unary(_, child) => add(1, child),
             Expr::Binary(_, left, right) => add(add(1, left), right),
             Expr::Array(items) => items.iter().flatten().fold(1, add),
+            Expr::Invoke(callee, args) => args.iter().fold(add(1, callee), add),
             Expr::Call(_, args) | Expr::Union(args) => args.iter().fold(1, add),
             _ => 1,
         }

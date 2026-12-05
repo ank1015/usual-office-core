@@ -91,6 +91,8 @@ enum Expr {
     Unary(Unary, Node),
     Binary(Binary, Node, Node),
     Call(Function, Vec<Node>),
+    Invoke(Node, Vec<Node>),
+    Local(String),
     /// A table reference (`Table1[Column]`), found by the table's name when worked out.
     Table(Box<TableRef>),
 }

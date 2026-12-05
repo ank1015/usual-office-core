@@ -238,6 +238,7 @@ enum Group {
     Root,
     Parentheses,
     Call(Function),
+    Invoke(Node),
     Array,
 }
 
@@ -405,7 +406,7 @@ impl<F: Fn(&str) -> Option<usize>> Parser<'_, F> {
                     let node = match closed.group {
                         Group::Root | Group::Array => return None,
                         Group::Parentheses => closed.expression(&mut self.formula)?,
-                        Group::Call(function) => {
+                        Group::Call(_) | Group::Invoke(_) => {
                             if !closed.needs_term {
                                 let arg = closed.finish(&mut self.formula)?;
                                 closed.args.push(arg);
@@ -416,7 +417,16 @@ impl<F: Fn(&str) -> Option<usize>> Parser<'_, F> {
                                 let empty = self.formula.push(Expr::Literal(Value::Empty));
                                 closed.args.push(empty);
                             }
-                            self.formula.push(Expr::Call(function, closed.args))
+                            match closed.group {
+                                Group::Call(function) => {
+                                    self.formula.bind_locals(function, &closed.args);
+                                    self.formula.push(Expr::Call(function, closed.args))
+                                }
+                                Group::Invoke(callee) => {
+                                    self.formula.push(Expr::Invoke(callee, closed.args))
+                                }
+                                _ => unreachable!(),
+                            }
                         }
                     };
                     levels.last_mut()?.push(node);
@@ -433,7 +443,7 @@ impl<F: Fn(&str) -> Option<usize>> Parser<'_, F> {
                     levels.last_mut()?.push(node);
                 }
                 Kind::Comma
-                    if matches!(level.group, Group::Call(_))
+                    if matches!(level.group, Group::Call(_) | Group::Invoke(_))
                         && level.needs_term
                         && level.operators.is_empty() =>
                 {
@@ -452,12 +462,9 @@ impl<F: Fn(&str) -> Option<usize>> Parser<'_, F> {
                 }
                 Kind::OpenBrace if level.needs_term => levels.push(Level::new(Group::Array)),
                 Kind::Open if level.needs_term => levels.push(Level::new(Group::Parentheses)),
-                Kind::Open if level.terms.last().is_some_and(|&node| {
-                    matches!(self.formula.nodes[node], Expr::Call(function, _) if function.spec().is_none())
-                }) => {
-                    // An invocation of an unavailable function (such as LAMBDA(…)(…)).
-                    level.terms.pop();
-                    levels.push(Level::new(Group::Call(Function::UNKNOWN)));
+                Kind::Open => {
+                    let callee = level.terms.pop()?;
+                    levels.push(Level::new(Group::Invoke(callee)));
                 }
                 Kind::Word if level.needs_term && self.next_is(Kind::Open) => {
                     self.tokens.next();
@@ -465,7 +472,16 @@ impl<F: Fn(&str) -> Option<usize>> Parser<'_, F> {
                     if !name.chars().all(|c| name_char(c) || c == '.') {
                         return None;
                     }
-                    levels.push(Level::new(Group::Call(Function::named(name))));
+                    let function = Function::named(name);
+                    let group = if function == Function::UNKNOWN {
+                        Group::Invoke(
+                            self.formula
+                                .push(Expr::Table(Box::new(TableRef::bare(name)))),
+                        )
+                    } else {
+                        Group::Call(function)
+                    };
+                    levels.push(Level::new(group));
                 }
                 Kind::Plus | Kind::Minus if level.needs_term => {
                     let op = if token.kind == Kind::Minus {
@@ -637,5 +653,55 @@ impl Formula {
             }
             .parse()
         })
+    }
+}
+
+// Mark local identifiers before workbook names are expanded. Parser nodes are
+// emitted in postfix order, so each binding's visibility is a contiguous span.
+impl Formula {
+    fn bind_locals(&mut self, function: Function, args: &[Node]) {
+        let stride = match function.name() {
+            Some("LET") if args.len() >= 3 && args.len() % 2 == 1 => 2,
+            Some("LAMBDA") if !args.is_empty() => 1,
+            _ => return,
+        };
+        let end = *args.last().expect("has a body");
+        let mut names = std::collections::HashSet::new();
+        for i in (0..args.len() - 1).step_by(stride) {
+            let declaration = args[i];
+            let Expr::Table(reference) = &self.nodes[declaration] else {
+                continue;
+            };
+            if !reference.implicit || reference.sheet.is_some() {
+                continue;
+            }
+            let name = reference.table.to_ascii_lowercase();
+            if name == "r" || name == "c" || stride == 1 && name.contains('.') {
+                continue;
+            }
+            self.nodes[declaration] = Expr::Local(name.clone());
+            names.insert(name);
+            let start = args[i + stride - 1] + 1;
+            let stop = args
+                .get(i + stride)
+                .copied()
+                .filter(|_| i + stride < args.len() - 1)
+                .unwrap_or(end + 1);
+            // LET's next initializer can see previous bindings.
+            let stop = if stride == 2 && i + stride < args.len() - 1 {
+                args[i + stride + 1] + 1
+            } else {
+                stop
+            };
+            for node in &mut self.nodes[start..stop] {
+                if let Expr::Table(reference) = node
+                    && reference.implicit
+                    && reference.sheet.is_none()
+                    && names.contains(&reference.table.to_ascii_lowercase())
+                {
+                    *node = Expr::Local(reference.table.to_ascii_lowercase());
+                }
+            }
+        }
     }
 }

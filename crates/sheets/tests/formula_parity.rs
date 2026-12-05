@@ -165,7 +165,7 @@ fn blocked_spill_reports_excel_error() {
 #[test]
 fn invalid_formulas_use_excel_errors() {
     // SHEETS-FORMULA-001, SHEETS-FORMULA-005
-    each(&[("=1+", VALUE), ("=LAMBDA(x,x+1)(2)", NAME)]);
+    each(&[("=1+", VALUE), ("=NOSUCH(x)(2)", NAME)]);
 }
 
 #[test]

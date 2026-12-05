@@ -1,0 +1,48 @@
+//! SHEETS-FORMULA-016
+mod common;
+use common::*;
+use usual_sheets::{DefinedName, FormulaError, Op};
+#[test]
+fn bindings_and_calls() {
+    each(&[
+        ("=LET(x,2,x*3)", n(6.0)),
+        ("=LET(x,2,y,x+3,LET(x,7,x*y))", n(35.0)),
+        ("=LAMBDA(x,x+1)(2)", n(3.0)),
+        ("=LET(add,LAMBDA(x,LAMBDA(y,x+y)),add(2)(5))", n(7.0)),
+        ("=LAMBDA(x,x)", err(FormulaError::Calc)),
+        ("=LAMBDA(x,y,ISOMITTED(y))(4,)", b(true)),
+        ("=LAMBDA(x,ISOMITTED(x))(0)", b(false)),
+        ("=LAMBDA(x,x)(1,2)", VALUE),
+    ]);
+}
+#[test]
+fn named_lambda_reads_its_sheet() {
+    let mut wb = book(&[("A1", "4")]);
+    wb.apply(Op::SetDefinedName {
+        definition: DefinedName {
+            id: "id".into(),
+            name: "PlusCell".into(),
+            sheet: FIRST.into(),
+            refers_to: "=LAMBDA(x,x+$A$1)".into(),
+            anchor: None,
+            scope: None,
+            comment: None,
+        },
+    })
+    .unwrap();
+    set(&mut wb, "B1", "=PlusCell(3)");
+    assert_eq!(value(&wb, "B1"), n(7.0));
+    set(&mut wb, "A1", "5");
+    assert_eq!(value(&wb, "B1"), n(8.0));
+}
+#[test]
+fn lambda_array_helpers() {
+    each(&[
+        ("=INDEX(MAP({1,2},{3,4},LAMBDA(a,b,a+b)),1,2)", n(6.0)),
+        ("=REDUCE(1,{2,3,4},LAMBDA(a,b,a*b))", n(24.0)),
+        ("=INDEX(SCAN(0,{1;2;3},LAMBDA(a,b,a+b)),3)", n(6.0)),
+        ("=INDEX(BYROW({1,2;3,4},LAMBDA(row,SUM(row))),2)", n(7.0)),
+        ("=INDEX(BYCOL({1,2;3,4},LAMBDA(col,SUM(col))),1,2)", n(6.0)),
+        ("=INDEX(MAKEARRAY(3,2,LAMBDA(i,j,i*j)),3,2)", n(6.0)),
+    ]);
+}

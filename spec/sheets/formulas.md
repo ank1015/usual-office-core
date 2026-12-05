@@ -164,3 +164,10 @@ SUBTOTAL(function_num, ref1, [ref2, …]) supports Average, Count Numbers, Count
 Product, sample and population standard deviation, Sum, and sample and population variance
 (1–11 respectively). All exclude filtered rows and nested subtotals. Codes 101–111 also
 exclude manually hidden rows. Totals and their dependents follow visibility changes.
+
+### SHEETS-FORMULA-016: Local names and functions
+
+LET evaluates each binding once. LAMBDA captures local names and accepts arguments when
+called inline, from a LET binding or through a workbook name. ISOMITTED distinguishes
+an omitted argument from zero. MAP, BYROW, BYCOL and MAKEARRAY apply the function at
+each position. REDUCE returns the final accumulator and SCAN returns each intermediate value.
