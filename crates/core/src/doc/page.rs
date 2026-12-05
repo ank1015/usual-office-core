@@ -60,6 +60,8 @@ pub enum DocObject {
     },
     Page,
     Pages,
+    SectionPages,
+    Tab,
     Note {
         note: String,
     },
@@ -148,6 +150,16 @@ pub struct DocBorder {
 }
 
 pub(super) fn valid_decoration(p: &DocPage) -> bool {
+    if let Some(section) = &p.section
+        && (section.stories.len() > 6
+            || section.stories.iter().enumerate().any(|(i, s)| {
+                section.stories[..i]
+                    .iter()
+                    .any(|prev| prev.part == s.part && prev.variant == s.variant)
+            }))
+    {
+        return false;
+    }
     [p.header_distance, p.footer_distance]
         .iter()
         .all(|x| x.is_finite() && *x >= 0.0)
@@ -170,6 +182,8 @@ pub(super) fn valid_decoration(p: &DocPage) -> bool {
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DocPageChanges {
+    #[serde(default, skip_serializing_if = "Change::is_keep")]
+    pub section: Change<Box<super::SectionOptions>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub width: Option<f64>,
@@ -214,6 +228,7 @@ impl DocPageChanges {
         if let Some(value) = self.footer_distance {
             p.footer_distance = value;
         }
+        self.section.apply_to(&mut p.section);
         self.columns.apply_to(&mut p.columns);
         self.color.apply_to(&mut p.color);
         self.border.apply_to(&mut p.border);
@@ -239,6 +254,11 @@ impl DocPageChanges {
     }
     pub(super) fn undoing(&self, p: &DocPage) -> Self {
         Self {
+            section: if self.section.is_keep() {
+                Change::Keep
+            } else {
+                p.section.clone().map_or(Change::Clear, Change::Set)
+            },
             width: self.width.map(|_| p.width),
             height: self.height.map(|_| p.height),
             margins: self.margins.map(|_| p.margins),

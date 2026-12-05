@@ -274,16 +274,31 @@ impl Doc {
                 .iter()
                 .map(|n| (n.id.as_str(), n.paragraphs.as_slice())),
         )
+        .chain(self.blocks.iter().flat_map(|block| {
+            match block {
+                DocBlock::Table(t) => t
+                    .rows
+                    .iter()
+                    .flat_map(|r| r.cells.iter())
+                    .map(|c| (c.id.as_str(), c.paragraphs.as_slice()))
+                    .collect::<Vec<_>>(),
+                DocBlock::Paragraph(p) => p
+                    .section_end
+                    .as_ref()
+                    .and_then(|p| p.section.as_ref())
+                    .into_iter()
+                    .flat_map(|s| s.stories.iter())
+                    .map(|s| (s.id.as_str(), s.paragraphs.as_slice()))
+                    .collect(),
+                DocBlock::Toc(_) => Vec::new(),
+            }
+        }))
         .chain(
-            self.blocks
+            self.page
+                .section
                 .iter()
-                .filter_map(|b| match b {
-                    DocBlock::Table(t) => Some(t),
-                    _ => None,
-                })
-                .flat_map(|t| &t.rows)
-                .flat_map(|r| &r.cells)
-                .map(|c| (c.id.as_str(), c.paragraphs.as_slice())),
+                .flat_map(|s| s.stories.iter())
+                .map(|s| (s.id.as_str(), s.paragraphs.as_slice())),
         )
     }
 
@@ -295,16 +310,31 @@ impl Doc {
                     .iter_mut()
                     .map(|n| (n.id.as_str(), &mut n.paragraphs)),
             )
+            .chain(self.blocks.iter_mut().flat_map(|block| {
+                match block {
+                    DocBlock::Table(t) => t
+                        .rows
+                        .iter_mut()
+                        .flat_map(|r| r.cells.iter_mut())
+                        .map(|c| (c.id.as_str(), &mut c.paragraphs))
+                        .collect::<Vec<_>>(),
+                    DocBlock::Paragraph(p) => p
+                        .section_end
+                        .as_mut()
+                        .and_then(|p| p.section.as_mut())
+                        .into_iter()
+                        .flat_map(|s| s.stories.iter_mut())
+                        .map(|s| (s.id.as_str(), &mut s.paragraphs))
+                        .collect(),
+                    DocBlock::Toc(_) => Vec::new(),
+                }
+            }))
             .chain(
-                self.blocks
+                self.page
+                    .section
                     .iter_mut()
-                    .filter_map(|b| match b {
-                        DocBlock::Table(t) => Some(t),
-                        _ => None,
-                    })
-                    .flat_map(|t| &mut t.rows)
-                    .flat_map(|r| &mut r.cells)
-                    .map(|c| (c.id.as_str(), &mut c.paragraphs)),
+                    .flat_map(|s| s.stories.iter_mut())
+                    .map(|s| (s.id.as_str(), &mut s.paragraphs)),
             )
     }
 

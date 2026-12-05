@@ -793,6 +793,8 @@ fn unless_length(value: f64, ours: f64, unit: f64) -> Option<f64> {
 }
 
 struct Reader {
+    in_margin: bool,
+    sections: Vec<(String, Element)>,
     comment_anchors: HashMap<String, comments::Anchor>,
     pending_starts: Vec<String>,
     last_place: Option<crate::DocPlace>,
@@ -821,8 +823,14 @@ struct Building<'a> {
     place: crate::DocPlace,
     runs: Vec<Run>,
     boxes: Vec<&'a Element>,
-    preceding: Vec<(String, Vec<Run>, bool)>,
-    column_break: bool,
+    preceding: Vec<(String, Vec<Run>, Option<Break>)>,
+    boundary: Option<Break>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Break {
+    Column,
+    Page,
 }
 
 impl Reader {
@@ -870,6 +878,17 @@ impl Reader {
                     }
                 } else {
                     self.paragraph(e);
+                }
+                if let Some(section) = children[at - 1]
+                    .child(W, "pPr")
+                    .and_then(|pr| pr.child(W, "sectPr"))
+                {
+                    if self.paragraphs.is_empty() {
+                        let id = self.paragraph_id();
+                        self.paragraphs.push(Paragraph::new(id, "Normal".into()));
+                    }
+                    let id = self.paragraphs.last().unwrap().id.clone();
+                    self.sections.push((id, section.clone()));
                 }
             } else if e.is(W, "tbl") {
                 blocks.extend(self.take_paragraphs().into_iter().map(DocBlock::Paragraph));
@@ -1002,7 +1021,7 @@ impl Reader {
             runs: Vec::new(),
             boxes: Vec::new(),
             preceding: Vec::new(),
-            column_break: false,
+            boundary: None,
         };
         for id in self.pending_starts.drain(..) {
             self.comment_anchors
@@ -1018,7 +1037,6 @@ impl Reader {
         let direct = ppr.map(paragraph_props).unwrap_or_default();
         let style_id = ppr.and_then(|ppr| ppr.child(W, "pStyle")).and_then(val);
         if let Some(section) = ppr.and_then(|ppr| ppr.child(W, "sectPr")) {
-            self.left_out.breaks += 1;
             self.section(section);
         }
         let id = self.paragraph_id();
@@ -1111,6 +1129,25 @@ impl Reader {
         mut building: Building<'_>,
         context: &(Option<String>, bool),
     ) {
+        let trailing_page = building.boundary == Some(Break::Page)
+            && building.runs.is_empty()
+            && !building.preceding.is_empty();
+        if trailing_page {
+            let (id, runs, boundary) = building.preceding.pop().unwrap();
+            let at = runs.iter().map(|r| text::length(&r.text)).sum();
+            let end = crate::DocPlace { paragraph: id, at };
+            for anchor in self.comment_anchors.values_mut() {
+                anchor.move_end(&building.place.paragraph, &end);
+            }
+            for target in self.bookmarks.values_mut() {
+                if target == &building.place.paragraph {
+                    target.clone_from(&end.paragraph);
+                }
+            }
+            building.place = end;
+            building.runs = runs;
+            building.boundary = boundary;
+        }
         self.last_place = Some(building.place.clone());
         // Word stores a tracked paragraph mark at the end of the entire paragraph.
         if building.place.paragraph != paragraph.id
@@ -1120,12 +1157,10 @@ impl Reader {
                 .insert(building.place.paragraph.clone(), mark);
         }
         let last = building.place.paragraph.clone();
-        building.preceding.push((
-            building.place.paragraph,
-            building.runs,
-            building.column_break,
-        ));
-        for (id, mut runs, column_break) in building.preceding {
+        building
+            .preceding
+            .push((building.place.paragraph, building.runs, building.boundary));
+        for (id, mut runs, boundary) in building.preceding {
             let mut part = paragraph.clone();
             if id != paragraph.id {
                 part.page_break_before = None;
@@ -1133,9 +1168,14 @@ impl Reader {
             }
             if id != last {
                 part.joined = None;
+            } else if trailing_page {
+                part.page_break_after = Some(true);
             }
             part.id = id;
-            part.column_break_before = column_break.then_some(true);
+            part.column_break_before = (boundary == Some(Break::Column)).then_some(true);
+            if boundary == Some(Break::Page) {
+                part.page_break_before = Some(true);
+            }
             text::normalize(&mut runs);
             part.runs = runs;
             crate::doc::blocks::upgrade_literal_runs(&mut part);
@@ -1298,6 +1338,29 @@ impl Reader {
         building.flush(&mut text, &marks);
     }
 
+    fn run_break(
+        &mut self,
+        e: &Element,
+        text: &mut String,
+        marks: &Marks,
+        building: &mut Building,
+    ) {
+        match e.attr(W, "type") {
+            Some(kind @ ("column" | "page")) => {
+                building.flush(text, marks);
+                building.break_before(
+                    if kind == "page" {
+                        Break::Page
+                    } else {
+                        Break::Column
+                    },
+                    || self.paragraph_id(),
+                );
+            }
+            _ => text.push('\u{2028}'),
+        }
+    }
+
     fn run_content<'a>(
         &mut self,
         parent: &'a Element,
@@ -1334,15 +1397,13 @@ impl Reader {
                         }
                     }
                 }
-                "tab" | "ptab" | "cr" if shown => text.push(' '),
-                "br" if shown => match e.attr(W, "type") {
-                    Some("column") => {
-                        building.flush(text, marks);
-                        building.break_column(|| self.paragraph_id());
-                    }
-                    Some("page") => self.left_out.breaks += 1,
-                    _ => text.push(' '),
-                },
+                "tab" | "ptab" if shown && self.in_margin => {
+                    building.flush(text, marks);
+                    building.object(DocObject::Tab, marks);
+                }
+                "tab" | "ptab" if shown => text.push(' '),
+                "cr" if shown => text.push('\u{2028}'),
+                "br" if shown => self.run_break(e, text, marks, building),
                 "noBreakHyphen" if shown => text.push('-'),
                 "sym" if shown => {
                     let c = e
@@ -1409,14 +1470,14 @@ impl Reader {
 }
 
 impl Building<'_> {
-    fn break_column(&mut self, next_id: impl FnOnce() -> String) {
-        if self.place.at > 0 || self.column_break {
+    fn break_before(&mut self, boundary: Break, next_id: impl FnOnce() -> String) {
+        if self.place.at > 0 || self.boundary.is_some() || boundary == Break::Page {
             let id = std::mem::replace(&mut self.place.paragraph, next_id());
             self.preceding
-                .push((id, std::mem::take(&mut self.runs), self.column_break));
+                .push((id, std::mem::take(&mut self.runs), self.boundary));
             self.place.at = 0;
         }
-        self.column_break = true;
+        self.boundary = Some(boundary);
     }
 
     fn flush(&mut self, text: &mut String, marks: &Marks) {
