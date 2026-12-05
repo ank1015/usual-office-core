@@ -1,7 +1,16 @@
-import type { CellFormat, ConditionalFormat, Range, Workbook } from '@usual-office/core/sheets';
+import {
+  type CellFormat,
+  type CellView,
+  type ConditionalFormat,
+  formatNumber,
+  type Range,
+  type Workbook,
+} from '@usual-office/core/sheets';
 import { useMemo } from 'react';
 
 import { cellKey, useEditor } from '../editor.tsx';
+import { ConditionalIcon } from './ConditionalIcon.tsx';
+import { barFill, borderStroke } from './home/conditionalVisuals.tsx';
 
 export function useConditionalWindow(window: Range | undefined) {
   const { workbook, sheet, version } = useEditor();
@@ -49,32 +58,55 @@ export function effectiveCellFormat(
   ) as CellFormat;
 }
 
+/** Give the grid's number fitter the display, color and fill from a matching rule. */
+export function withConditionalNumber(
+  cell: CellView | undefined,
+  condition: ConditionalFormat | undefined,
+) {
+  const format = condition?.format?.numberFormat;
+  if (!cell || cell.value.type !== 'number' || format === undefined) return cell;
+  const shown = formatNumber(cell.value.value, format ?? undefined);
+  const { color: _color, fill: _fill, ...view } = cell;
+  return {
+    ...view,
+    display: shown.text,
+    formattedNumber: (format?.kind ?? 'automatic') !== 'automatic' || format?.pattern !== undefined,
+    ...(shown.color === undefined ? {} : { color: shown.color }),
+    ...(shown.fill === undefined ? {} : { fill: shown.fill }),
+  };
+}
+
 export function ConditionMarks({ condition }: { condition: ConditionalFormat | undefined }) {
   if (!condition) return null;
-  const { dataBar, icon } = condition;
-  const marker = icon
-    ? icon.set.toLowerCase().includes('arrow')
-      ? ['↓', '→', '↑', '↑', '↑'][icon.index]
-      : '●'
-    : '';
+  const { border, dataBar, icon } = condition;
   return (
     <>
-      {dataBar ? (
+      {border ? (
         <span
-          className="cell-data-bar"
+          className="cell-condition-border"
           aria-hidden="true"
-          style={{
-            left: `${(dataBar.axis + Math.min(0, dataBar.fraction)) * 100}%`,
-            width: `${Math.abs(dataBar.fraction) * 100}%`,
-            background: dataBar.color,
-          }}
+          style={{ border: borderStroke(border) }}
         />
       ) : null}
-      {icon ? (
-        <span className="cell-condition-icon" data-index={icon.index} aria-hidden="true">
-          {marker}
+      {dataBar ? (
+        <span className="cell-data-bar-track" aria-hidden="true">
+          {dataBar.fraction !== 0 ? (
+            <span
+              className="cell-data-bar"
+              style={{
+                left: `${(dataBar.axis + Math.min(0, dataBar.fraction)) * 100}%`,
+                width: `${Math.abs(dataBar.fraction) * 100}%`,
+                background: barFill(dataBar.color, dataBar.gradient === true, dataBar.fraction < 0),
+                border: dataBar.gradient ? `1px solid ${dataBar.color}` : undefined,
+              }}
+            />
+          ) : null}
+          {dataBar.axis > 0 && dataBar.axis < 1 ? (
+            <span className="cell-data-bar-axis" style={{ left: `${dataBar.axis * 100}%` }} />
+          ) : null}
         </span>
       ) : null}
+      {icon ? <ConditionalIcon className="cell-condition-icon" icon={icon} /> : null}
     </>
   );
 }
