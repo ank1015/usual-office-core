@@ -73,6 +73,30 @@ async function frames(page: Page) {
       new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
   );
 }
+async function countRenders(page: Page) {
+  await page.evaluate(() => {
+    const probe = window.perfProbe;
+    probe.commits = 0;
+    probe.renders = {};
+    probe.counting = true;
+  });
+  for (const key of 'xyz') {
+    await page.keyboard.type(key);
+    await frames(page);
+  }
+  return page.evaluate(() => {
+    const p = window.perfProbe;
+    p.counting = false;
+    return {
+      commits: p.commits / 3,
+      perKey: Object.fromEntries(
+        Object.entries(p.renders)
+          .toSorted((a, b) => b[1] - a[1])
+          .map(([name, n]) => [name, n / 3]),
+      ),
+    };
+  });
+}
 async function typeSamples(page: Page, id: string, keys: string) {
   const p = text(page)
     .locator('[data-p="' + id + '"]')
@@ -219,23 +243,7 @@ for (const long of [false, true])
       .first()
       .click();
     await frames(page);
-    await page.evaluate(() => (window.perfProbe.counting = true));
-    for (const key of 'xyz') {
-      await page.keyboard.type(key);
-      await frames(page);
-    }
-    const react = await page.evaluate(() => {
-      const p = window.perfProbe;
-      p.counting = false;
-      return {
-        commits: p.commits / 3,
-        perKey: Object.fromEntries(
-          Object.entries(p.renders)
-            .toSorted((a, b) => b[1] - a[1])
-            .map(([name, n]) => [name, n / 3]),
-        ),
-      };
-    });
+    const react = await countRenders(page);
     result['react'] = react;
     // Function names are available in an unminified production Vite build.
     if (process.env['PERF_ASSERT_RENDERS'] === '1' && long) {
@@ -355,3 +363,48 @@ for (const file of [
     await writeFile(join(dir, label + '-' + file + '.json'), JSON.stringify(result));
   });
 }
+
+test('[DOCS-EDIT-007] typing with the ruler and panes visible', async ({ page }) => {
+  test.setTimeout(120_000);
+  await mkdir(dir, { recursive: true });
+  await page.setViewportSize({ width: 1600, height: 1380 });
+  await page.addInitScript(installProbe, 120);
+  await openFixture(page, 'Pane performance', workload(true));
+  await expect(page.locator('.doc-page')).toHaveCount(120);
+  await page.getByRole('tab', { name: 'View', exact: true }).click();
+  const ruler = page.getByRole('group', { name: 'Ruler', exact: true });
+  if (!(await ruler.isVisible()))
+    await page.getByRole('button', { name: 'Ruler', exact: true }).click();
+  await expect(ruler).toBeVisible();
+  await page.getByRole('tab', { name: 'Home', exact: true }).click();
+  const result: Record<string, Awaited<ReturnType<typeof countRenders>>> = {};
+  for (const pane of ['Styles Pane', 'Comments']) {
+    await page.getByRole('button', { name: pane, exact: true }).click();
+    await expect(
+      page.getByRole('heading', { name: pane === 'Comments' ? pane : 'Styles', exact: true }),
+    ).toBeVisible();
+    // An ordinary word in an unannotated paragraph, with the same style and indent throughout.
+    await text(page)
+      .locator('[data-p="body59"]')
+      .first()
+      .click({ position: { x: 12, y: 6 } });
+    await page.keyboard.type('a');
+    await frames(page);
+    result[pane] = await countRenders(page);
+  }
+  await writeFile(join(dir, label + '-panes.json'), JSON.stringify(result, null, 2));
+  if (process.env['PERF_ASSERT_RENDERS'] === '1') {
+    for (const measured of Object.values(result)) {
+      expect(measured.perKey['ParagraphText']).toBe(1);
+      for (const name of [
+        'DocRuler',
+        'StylesList',
+        'CommentsPaneBody',
+        'TaskPaneHost',
+        'ThreadBody',
+        'ThreadSummary',
+      ])
+        expect(measured.perKey[name] ?? 0, name).toBe(0);
+    }
+  }
+});
