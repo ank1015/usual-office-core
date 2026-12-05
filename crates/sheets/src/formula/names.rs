@@ -355,6 +355,25 @@ impl Workbook {
         Ok(super::evaluate_values(self, index, at, input))
     }
 
+    fn calculate_and_refresh_imported_cache(&mut self, scope: Option<usize>) {
+        self.formulas.calculate(&self.sheets, scope);
+        for (index, sheet) in self.sheets.iter_mut().enumerate() {
+            if scope.is_none_or(|i| i == index) {
+                sheet.cached.retain(|at, value| {
+                    sheet.cells.get(at).is_some_and(|input| {
+                        self.formulas.value(
+                            super::Place {
+                                sheet: index,
+                                at: *at,
+                            },
+                            input,
+                        ) == *value
+                    })
+                });
+            }
+        }
+    }
+
     pub(crate) fn apply_formula_options(&mut self, op: Op) -> Result<(), Error> {
         match op {
             Op::SetDefinedName { definition } => self.set_defined_name(definition),
@@ -364,17 +383,17 @@ impl Workbook {
                     && mode != CalculationMode::Manual;
                 self.formulas.mode = mode;
                 if calculate {
-                    self.formulas.calculate(&self.sheets, None);
+                    self.calculate_and_refresh_imported_cache(None);
                 }
                 Ok(())
             }
             Op::CalculateWorkbook => {
-                self.formulas.calculate(&self.sheets, None);
+                self.calculate_and_refresh_imported_cache(None);
                 Ok(())
             }
             Op::CalculateSheet { sheet } => {
                 let index = self.sheet_index(&sheet)?;
-                self.formulas.calculate(&self.sheets, Some(index));
+                self.calculate_and_refresh_imported_cache(Some(index));
                 Ok(())
             }
             op => self.apply_data(op),

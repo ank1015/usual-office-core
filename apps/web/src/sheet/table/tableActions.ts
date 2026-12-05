@@ -4,6 +4,7 @@
 import {
   type CellRef,
   type CellView,
+  type FormatRegion,
   type Op,
   type Range,
   type TableStyle,
@@ -229,6 +230,7 @@ export const tableShortcuts: Shortcut[] = [
 export function growTables(workbook: Workbook, ops: Op[]): Op[] {
   const tables = new Map<string, TableView[]>();
   const cells = new Map<string, Map<string, CellView>>();
+  const formats = new Map<string, FormatRegion[]>();
   return withGrowth(ops, {
     tables: (sheet) => {
       let found = tables.get(sheet);
@@ -239,6 +241,14 @@ export function growTables(workbook: Workbook, ops: Op[]): Op[] {
       return found;
     },
     merges: (sheet) => workbook.merges(sheet),
+    formats: (sheet) => {
+      let found = formats.get(sheet);
+      if (found === undefined) {
+        found = workbook.formatRegions(sheet);
+        formats.set(sheet, found);
+      }
+      return found;
+    },
     cellAt: (sheet, row, col) => {
       let byPlace = cells.get(sheet);
       if (byPlace === undefined) {

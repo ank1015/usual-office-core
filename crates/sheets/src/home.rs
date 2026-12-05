@@ -251,6 +251,12 @@ impl Workbook {
                 source,
                 shift,
             } => self.paste_range(&sheet, at, &source, None, Some(shift)),
+            Op::RetargetCut {
+                source_sheet,
+                sources,
+                sheet,
+                at,
+            } => self.retarget_cut(&source_sheet, &sources, &sheet, at),
             Op::PasteSheet { id, snapshot } => self.paste_sheet(id, &snapshot),
             Op::PasteValidations {
                 sheet,

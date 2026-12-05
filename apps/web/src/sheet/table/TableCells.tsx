@@ -268,12 +268,12 @@ export function useTableLook() {
     const total = table.style.totalRow && row === table.range.endRow;
     const band =
       !total &&
-      ((table.style.bandedRows !== false &&
+      ((table.style.showRowStripes !== false &&
         (row - dataStart(table)) % 2 === (table.style.preset ? 0 : 1)) ||
-        (table.style.bandedColumns && column % 2 === 0));
+        (table.style.showColumnStripes && column % 2 === 0));
     const first = col === table.range.startCol;
     const last = col === table.range.endCol;
-    const emphasized = (table.style.firstColumn && first) || (table.style.lastColumn && last);
+    const emphasized = (table.style.showFirstColumn && first) || (table.style.showLastColumn && last);
     const fill = total
       ? palette.total
       : emphasized && palette.column
@@ -281,11 +281,11 @@ export function useTableLook() {
         : band
           ? palette.band
           : palette.body;
-    const verticalRule = palette.grid || (table.style.bandedColumns && palette.stripeRule);
+    const verticalRule = palette.grid || (table.style.showColumnStripes && palette.stripeRule);
     const horizontalRule =
       palette.horizontal ||
       palette.grid ||
-      (table.style.bandedRows !== false && palette.stripeRule);
+      (table.style.showRowStripes !== false && palette.stripeRule);
     const result: TableLook = {
       className: 'table-cell',
       style: {

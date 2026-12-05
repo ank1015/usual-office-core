@@ -6,7 +6,7 @@ mod document;
 mod error;
 mod format;
 mod image;
-mod ooxml;
+use usual_ooxml as ooxml;
 mod op;
 mod validate;
 pub use border::{Border, BorderEdge, BorderLines, BorderStyle};

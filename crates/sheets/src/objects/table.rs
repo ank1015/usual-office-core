@@ -140,16 +140,16 @@ pub struct TableStyle {
     pub preset: Option<crate::TableStylePreset>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
-    pub banded_rows: Option<bool>,
+    pub show_row_stripes: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
-    pub banded_columns: Option<bool>,
+    pub show_column_stripes: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
-    pub first_column: Option<bool>,
+    pub show_first_column: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
-    pub last_column: Option<bool>,
+    pub show_last_column: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub filter_button: Option<bool>,

@@ -128,3 +128,25 @@ of the sheet, up to `XFD1048576`, the grid scrolling there. Invalid input (such 
 or a coordinate past the sheet's last row or column, `XFE1` or `A1048577`) keeps the existing
 selection and gives the keyboard back to the cells. Escape
 leaves the name box as it was and gives the keyboard back to the cells.
+
+### SHEETS-CLIP-004: Clipboard commands
+
+Copy and cut show a moving dashed border and a status message. Enter pastes the active copy into
+the selection. The ribbon and context menu offer the same Paste Special choices. Formulas only and
+Link to source are available for a copied range from the workbook. Insert Copied Cells offers Shift
+cells right and Shift cells down while a copy is active. A floating Paste Options button at the
+bottom-right of the pasted range lets users reapply the last paste in another mode as one undo step.
+It shows a clipboard icon, Ctrl, and a dropdown arrow. The menu lists Paste, the six Paste
+Special commands, and a disabled Split Text to Columns command.
+
+### SHEETS-GRID-007: Fitting numbers and showing formula errors
+
+General numbers that are too wide lose decimal places or switch to scientific notation.
+A formatted number or date that cannot fit shows hash marks across the cell. The formula bar
+keeps the input. Entering a number with a format or a date can grow a column that has never
+been resized enough to display it. The new width is saved and can grow further with later
+entries. A column with a user-set width keeps that width, including when it was set to the
+default width. Formatting cells alone does not grow the column.
+
+Formula errors show in the cell's ordinary text and fill with a green corner marker. Selecting
+the cell shows an Error checking button that identifies the error.

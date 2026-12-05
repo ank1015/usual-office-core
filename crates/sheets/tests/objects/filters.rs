@@ -401,7 +401,7 @@ fn values_and_text_conditions_compare_the_text_cells_show_by_their_number_format
         condition(
             0,
             Condition::TextIsExactly {
-                value: "$10.00".into(),
+                value: "$10".into(),
             },
         ),
     );

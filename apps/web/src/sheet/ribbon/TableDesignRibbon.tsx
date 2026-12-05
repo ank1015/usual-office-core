@@ -54,10 +54,10 @@ function NameBox({ table }: { table: TableView }) {
 }
 
 const OPTIONS = [
-  ['bandedRows', 'Banded Rows', true],
-  ['firstColumn', 'First Column', false],
-  ['lastColumn', 'Last Column', false],
-  ['bandedColumns', 'Banded Columns', false],
+  ['showRowStripes', 'Banded Rows', true],
+  ['showFirstColumn', 'First Column', false],
+  ['showLastColumn', 'Last Column', false],
+  ['showColumnStripes', 'Banded Columns', false],
   ['filterButton', 'Filter Button', true],
 ] as const;
 

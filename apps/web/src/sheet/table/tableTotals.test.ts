@@ -3,7 +3,7 @@ import { expect, test } from 'vitest';
 import { CellFormats } from '../sheetData.ts';
 import { resizeTableOps, totalRowOps } from './tableTotals.ts';
 
-// SHEETS-RIBBON-007: the total and its generated formula move as one undoable change.
+// SHEETS-RIBBON-008: the total and its generated formula move as one undoable change.
 test('totals preserve adjacent data and their functions through resizing, hiding and undo', () => {
   using book = Workbook.create();
   const sheet = book.sheets()[0]?.id ?? '';

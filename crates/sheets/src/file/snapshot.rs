@@ -19,6 +19,8 @@ struct CellRefSer<'a> {
     row: u32,
     col: u32,
     input: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cached: Option<&'a crate::Value>,
 }
 
 #[derive(Serialize)]
@@ -35,14 +37,15 @@ struct NoteRefSer<'a> {
     text: &'a str,
 }
 
-struct CellsRef<'a>(&'a BTreeMap<CellRef, String>);
+struct CellsRef<'a>(&'a Sheet);
 
 impl Serialize for CellsRef<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_seq(self.0.iter().map(|(at, input)| CellRefSer {
+        serializer.collect_seq(self.0.cells.iter().map(|(at, input)| CellRefSer {
             row: at.row,
             col: at.col,
             input,
+            cached: self.0.cached.get(at),
         }))
     }
 }
@@ -149,7 +152,7 @@ impl<'a> From<&'a Sheet> for SheetRef<'a> {
             color: &sheet.color,
             hidden: sheet.hidden,
             layout: sheet.manual_layout(),
-            cells: CellsRef(&sheet.cells),
+            cells: CellsRef(sheet),
             formats: &sheet.formats.0,
             horizontal: &sheet.horizontal.0,
             vertical: &sheet.vertical.0,
@@ -338,6 +341,15 @@ pub(super) fn read(json: &str) -> Result<Workbook, Error> {
         workbook
             .apply(Op::SetCalculationMode { mode })
             .map_err(invalid)?;
+    }
+    if workbook.calculation_mode() == CalculationMode::Manual {
+        for (i, sheet) in workbook.sheets.iter().enumerate() {
+            for (&at, value) in &sheet.cached {
+                workbook
+                    .formulas
+                    .seed_cache(crate::formula::Place { sheet: i, at }, value);
+            }
+        }
     }
     for sheet in hidden {
         workbook.apply(Op::HideSheet { sheet }).map_err(invalid)?;

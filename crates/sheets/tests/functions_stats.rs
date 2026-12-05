@@ -221,7 +221,7 @@ fn correlation() {
     );
 }
 
-// SHEETS-RIBBON-007: each Excel Total Row aggregate and its hidden-row variant.
+// SHEETS-RIBBON-008: each Excel Total Row aggregate and its hidden-row variant.
 #[test]
 fn subtotal_function_numbers_and_visibility() {
     use usual_sheets::Op;

@@ -7,6 +7,8 @@ import type {
   CellView,
   ColumnType,
   DropdownOption,
+  FormatRegion,
+  NumberFormat,
   NumberFormatKind,
   Op,
   Range,
@@ -363,8 +365,32 @@ type GrowContext = {
   /** The tables of the sheet the ops are on. */
   tables: (sheet: string) => TableView[];
   merges: (sheet: string) => Range[];
+  formats: (sheet: string) => FormatRegion[];
   cellAt: (sheet: string, row: number, col: number) => CellView | undefined;
 };
+
+/** An extended table row takes a number format shared by the original data column. */
+function columnFormat(
+  table: TableView,
+  col: number,
+  formats: FormatRegion[],
+): NumberFormat | undefined {
+  const start = dataStart(table);
+  const end = table.range.endRow;
+  let covered = 0;
+  let shared: NumberFormat | undefined;
+  for (const { range, format } of formats) {
+    if (col < range.startCol || col > range.endCol) continue;
+    const rows = Math.min(end, range.endRow) - Math.max(start, range.startRow) + 1;
+    if (rows <= 0) continue;
+    const number = format.numberFormat;
+    if (!number || number.kind === 'automatic') continue;
+    if (shared && (shared.kind !== number.kind || shared.pattern !== number.pattern)) return;
+    shared = number;
+    covered += rows;
+  }
+  return covered === end - start + 1 ? shared : undefined;
+}
 
 /**
  * A table grows when something is typed directly below it or right of it, as in Sheets: the
@@ -410,15 +436,20 @@ export function withGrowth(ops: Op[], context: GrowContext): Op[] {
         ranges.set(table.id, next);
         out.push({ type: 'resizeTable', table: table.id, range: next });
         if (below) {
-          table.columns.forEach((column, i) =>
-            out.push(
-              ...formatOps(
+          const formats = context.formats(sheet);
+          for (let c = r.startCol; c <= r.endCol; c++) {
+            if (formats.some(({ range, format }) => format.numberFormat && contains(range, row, c)))
+              continue;
+            const numberFormat = columnFormat(table, c, formats);
+            if (numberFormat) {
+              out.push({
+                type: 'setFormat',
                 sheet,
-                { ...added, startCol: r.startCol + i, endCol: r.startCol + i },
-                column.columnType,
-              ),
-            ),
-          );
+                range: { ...added, startCol: c, endCol: c },
+                format: { numberFormat },
+              });
+            }
+          }
         } else if (table.hasHeader && row !== r.startRow) {
           const name = freeColumnName(table.columns.map((c) => c.name));
           out.push({ type: 'setCell', sheet, row: r.startRow, col, input: name });

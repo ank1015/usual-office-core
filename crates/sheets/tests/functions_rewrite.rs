@@ -66,3 +66,107 @@ fn a_spilled_array_moves_with_its_formula() {
     assert_eq!(value(&workbook, "B3"), usual_sheets::Value::Empty);
     assert_eq!(value(&workbook, "D3"), n(3.0));
 }
+
+#[test]
+fn clipboard_transpose_projects_relative_offsets_and_keeps_fixed_coordinates() {
+    let from = usual_sheets::CellRef::new(5, 1).unwrap();
+    let to = usual_sheets::CellRef::new(5, 5).unwrap();
+    assert_eq!(
+        usual_sheets::transpose_formula("=A6*2+$C$3+SUM(A5:A6)", from, to),
+        "=F5*2+$C$3+SUM(E5:F5)"
+    );
+}
+
+#[test]
+fn clipboard_cut_crosses_sheets_and_undoes_anchors_and_formula_inputs_exactly() {
+    use usual_sheets::{CellRef, file};
+
+    let mut workbook = book(&[
+        ("A1", "7"),
+        ("B1", "=A1+D1"),
+        ("D1", "3"),
+        ("D2", "=$A$1+B1"),
+        ("D3", "=SUM(A1:C1)"),
+    ]);
+    workbook
+        .apply(Op::AddSheet {
+            id: "other".into(),
+            name: "Sam's Sheet".into(),
+        })
+        .unwrap();
+    set_on(&mut workbook, "other", "A1", "=Sheet1!A1+Sheet1!B1");
+    workbook
+        .apply_ops_with_reverse(vec![
+            Op::AddComment {
+                sheet: FIRST.into(),
+                row: 0,
+                col: 0,
+                id: "thread".into(),
+                author: "Sam".into(),
+                text: "Text".into(),
+                at: 1.0,
+            },
+            Op::SetNote {
+                sheet: FIRST.into(),
+                row: 0,
+                col: 1,
+                text: Some("Note".into()),
+            },
+        ])
+        .unwrap();
+    let before = file::to_json(&workbook);
+    let source = usual_sheets::parse_range("A1:B1").unwrap();
+    let applied = workbook
+        .apply_ops_with_reverse(vec![
+            Op::ClearCells {
+                sheet: FIRST.into(),
+                ranges: vec![source],
+            },
+            Op::SetCell {
+                sheet: "other".into(),
+                row: 3,
+                col: 4,
+                input: "7".into(),
+            },
+            Op::SetCell {
+                sheet: "other".into(),
+                row: 3,
+                col: 5,
+                input: "=A1+D1".into(),
+            },
+            Op::RetargetCut {
+                source_sheet: FIRST.into(),
+                sources: vec![source],
+                sheet: "other".into(),
+                at: CellRef { row: 3, col: 4 },
+            },
+        ])
+        .unwrap();
+    assert_eq!(
+        workbook.cell("other", 3, 5).unwrap().unwrap().input,
+        "=E4+'Sheet1'!D1"
+    );
+    assert_eq!(
+        workbook.cell("other", 0, 0).unwrap().unwrap().value,
+        n(17.0)
+    );
+    assert_eq!(
+        workbook.cell(FIRST, 1, 3).unwrap().unwrap().input,
+        "='Sam''s Sheet'!$E$4+'Sam''s Sheet'!F4"
+    );
+    assert_eq!(
+        workbook.cell(FIRST, 2, 3).unwrap().unwrap().input,
+        "=SUM(A1:C1)"
+    );
+    assert!(workbook.comments(FIRST).unwrap().is_empty());
+    assert_eq!(workbook.comments("other").unwrap()[0].id, "thread");
+    assert_eq!(workbook.notes("other").unwrap()[0].col, 5);
+    let after = file::to_json(&workbook);
+    let redo = workbook
+        .apply_ops_with_reverse(applied.reverse)
+        .unwrap()
+        .reverse;
+    assert_eq!(file::to_json(&workbook), before);
+    workbook.apply_ops_with_reverse(redo).unwrap();
+    assert_eq!(file::to_json(&workbook), after);
+}

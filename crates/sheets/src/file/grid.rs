@@ -37,6 +37,10 @@ pub(super) fn read_sheet(
             color: data.color,
         })
         .map_err(invalid)?;
+    if let Some(view) = data.layout.view {
+        view.check().map_err(invalid)?;
+        workbook.sheet_mut(&id)?.view = view;
+    }
     let rows = data.layout.row_count;
     let columns = data.layout.column_count;
     if (rows, columns) != (crate::MAX_ROWS, crate::MAX_COLS) {
@@ -145,6 +149,9 @@ fn read_layout(workbook: &mut Workbook, id: &str, layout: SheetLayout) -> Result
                 "a column override is outside the sheet or reversed",
             ));
         }
+        if col.automatic == Some(true) && col.width.is_none() {
+            return Err(invalid("an automatic column width needs a width"));
+        }
         if let Some(width) = col.width {
             workbook
                 .apply(Op::SetColumnWidth {
@@ -152,6 +159,7 @@ fn read_layout(workbook: &mut Workbook, id: &str, layout: SheetLayout) -> Result
                     start: col.col,
                     end,
                     width,
+                    automatic: col.automatic,
                 })
                 .map_err(invalid)?;
         }

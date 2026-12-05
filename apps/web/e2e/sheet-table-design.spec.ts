@@ -1,4 +1,4 @@
-// SHEETS-RIBBON-007, SHEETS-FORMULA-009
+// SHEETS-RIBBON-008, SHEETS-FORMULA-009
 import { expect, type Page, test } from '@playwright/test';
 import { newSheetWorkbook } from '../../../spec/acceptance/sheet-fixtures.ts';
 import { convertToTable } from './ribbon.ts';

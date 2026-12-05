@@ -183,6 +183,14 @@ pub enum Op {
         source: Range,
         validations: Vec<crate::ClipboardValidation>,
     },
+    /// Finishes a cut-paste after the cell inputs and formats have been placed.
+    /// Source ranges are row bands of one cut, packed at the destination in order.
+    RetargetCut {
+        source_sheet: String,
+        sources: Vec<Range>,
+        sheet: String,
+        at: CellRef,
+    },
     /// Adds a sheet from a sheet clipboard snapshot.
     PasteSheet { id: String, snapshot: String },
     /// Adds checkbox formatting, or clears it while keeping the cells' inputs.
@@ -375,6 +383,10 @@ pub enum Op {
         end: u32,
         #[serde(deserialize_with = "whole_number")]
         width: u32,
+        /// A minimum width for a column that has never been manually resized.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        automatic: Option<bool>,
     },
     /// Sets the height of the given rows in pixels.
     SetRowHeight {
@@ -417,6 +429,11 @@ pub enum Op {
         start: u32,
         #[serde(deserialize_with = "whole_number")]
         end: u32,
+    },
+    /// Sets worksheet zoom and gridline visibility together.
+    SetWorksheetView {
+        sheet: String,
+        view: crate::layout::WorksheetView,
     },
     /// Sets the number of rows and columns frozen at the top and left.
     Freeze {
