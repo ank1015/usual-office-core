@@ -32,6 +32,7 @@ import { type PageLayout } from './Piece.tsx';
 import { surfaceAt } from './parts/indexes.ts';
 import { DocumentText } from './parts/DocumentText.tsx';
 import { marginName } from './parts/Surfaces.tsx';
+import { useDocumentFonts } from './useDocumentFonts.ts';
 import './parts/parts.css';
 
 const NOT_LAID_OUT: PageLayout = { pieces: new Map(), pages: 1, splitParagraphs: new Map() };
@@ -76,6 +77,11 @@ export function DocEditor() {
   const styleList = useMemo(() => model.docStyles(), [model]);
   const tableStyles = useMemo(() => model.docTableStyles(), [model]);
   const styles = useMemo(() => stylesByName(styleList), [styleList]);
+  useDocumentFonts(
+    liveIndex,
+    styles,
+    view.documentId === documentId ? (view.pending?.marks.font ?? undefined) : undefined,
+  );
 
   const selected = view.documentId === documentId ? view.selection : undefined;
   const surface = surfaceAt(index, selected?.focus.paragraph);

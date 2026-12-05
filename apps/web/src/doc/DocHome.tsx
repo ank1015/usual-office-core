@@ -1,4 +1,10 @@
-import { createContext, type CSSProperties, useContext, useState } from 'react';
+import {
+  createContext,
+  type CSSProperties,
+  useContext,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 
 import {
   Button,
@@ -12,6 +18,7 @@ import {
   SplitButton,
 } from '../editor/ribbon/controls.tsx';
 import { fontListEntries, rememberFont } from '../editor/ribbon/home/fonts.tsx';
+import { fontKey, googleFontsRevision, subscribeGoogleFonts } from '../fonts/googleFonts.ts';
 import { CASE_OPTIONS } from './changeCase.ts';
 import { DOC_SIZES, fontBoxText, parseDocSize } from './fontSize.ts';
 import {
@@ -43,6 +50,7 @@ const ALIGNMENTS: { label: string; icon: string; value: Align; shortcut: string 
 
 export function DocHome() {
   const { state, actions } = useDocRibbon();
+  useSyncExternalStore(subscribeGoogleFonts, googleFontsRevision);
   // What the main parts of Text Highlight Color and Font Color apply: the last chosen, as Word's.
   const [highlight, setHighlight] = useState('#ffff00');
   const [fontColor, setFontColor] = useState('#ff0000');
@@ -53,7 +61,7 @@ export function DocHome() {
     actions.setFont(font);
   };
   const fonts = (query?: string) =>
-    fontListEntries((font) => font === state.font, applyFont, query);
+    fontListEntries((font) => fontKey(font) === fontKey(state.font ?? ''), applyFont, query);
 
   return (
     <RibbonTab label="Document formatting">
