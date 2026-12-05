@@ -49,16 +49,24 @@ pub(crate) fn check_range(doc: &Doc, range: &DocRange) -> Result<(), Error> {
 
 /// Opening a file validates many independent ranges on one immutable paragraph order.
 pub(crate) fn range_checker(doc: &Doc) -> impl Fn(&DocRange) -> Result<(), Error> + '_ {
-    let mut paragraphs: Vec<_> = doc.all_paragraphs().enumerate().collect();
+    let paragraphs = by_id(doc.all_paragraphs().enumerate().collect());
+    move |range| check_endpoints(range, paragraphs.is_empty(), |id| find_id(&paragraphs, id))
+}
+
+/// Paragraphs with their places, sorted by their (unique) IDs for `find_id`.
+pub(crate) fn by_id(mut paragraphs: Vec<(usize, &Paragraph)>) -> Vec<(usize, &Paragraph)> {
     paragraphs.sort_unstable_by_key(|(_, p)| p.id.as_str());
-    move |range| {
-        check_endpoints(range, paragraphs.is_empty(), |id| {
-            let i = paragraphs
-                .binary_search_by_key(&id, |(_, p)| p.id.as_str())
-                .ok()?;
-            Some(paragraphs[i])
-        })
-    }
+    paragraphs
+}
+
+pub(crate) fn find_id<'a>(
+    paragraphs: &[(usize, &'a Paragraph)],
+    id: &str,
+) -> Option<(usize, &'a Paragraph)> {
+    let i = paragraphs
+        .binary_search_by_key(&id, |(_, p)| p.id.as_str())
+        .ok()?;
+    Some(paragraphs[i])
 }
 
 fn check_endpoints<'a>(
