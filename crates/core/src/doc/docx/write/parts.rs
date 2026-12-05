@@ -49,6 +49,7 @@ impl Relationships {
 pub(super) struct Stories<'a> {
     pub(super) rels: Relationships,
     pub(super) anchors: super::Anchors,
+    pub(super) drawing_count: usize,
     pub(super) next_revision: usize,
     pub(super) inserted_breaks: BTreeMap<&'a str, &'a crate::Suggestion>,
     pub(super) first_insertions: BTreeSet<&'a str>,
@@ -84,6 +85,7 @@ impl<'a> Stories<'a> {
             .collect();
         Self {
             anchors,
+            drawing_count: 0,
             next_revision: 0,
             inserted_breaks,
             first_insertions,
@@ -145,11 +147,17 @@ pub(crate) fn write(
     let mut extra = Vec::new();
     let mut overrides = Vec::new();
     add_comments(threads, &mut stories.rels, &mut extra, &mut overrides);
-    for (kind, name, root, ps) in [
-        ("header", "header1.xml", "w:hdr", &doc.header),
-        ("footer", "footer1.xml", "w:ftr", &doc.footer),
+    for (kind, name, root, ps, first) in [
+        ("header", "header1.xml", "w:hdr", &doc.header, false),
+        ("header", "headerFirst.xml", "w:hdr", &doc.header, true),
+        ("footer", "footer1.xml", "w:ftr", &doc.footer, false),
+        ("footer", "footerFirst.xml", "w:ftr", &doc.footer, true),
     ] {
-        if ps.is_empty() {
+        let mut ps = ps
+            .iter()
+            .filter(|p| (p.first_page_only == Some(true)) == first)
+            .peekable();
+        if ps.peek().is_none() {
             continue;
         }
         stories.rels.add(kind, name);

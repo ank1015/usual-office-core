@@ -12,6 +12,11 @@ import init, {
   type DocxRead,
 } from '../wasm/usual_wasm.js';
 export type {
+  DrawingAnchor,
+  DrawingAxis,
+  DrawingShape,
+  PictureBorder,
+  PictureWrap,
   DocxRead,
   CommentThread,
   DocRange,

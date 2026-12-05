@@ -96,7 +96,7 @@ as the others are.
 ### DOCS-FILE-006: What is read
 
 - **Paragraphs**, in the order they come, wherever they are: the body's; each table cell's, row
-  by row; a text box's, after the paragraph it is in; and those in content controls.
+  by row, and those in content controls. A supported text box keeps its own paragraphs (DOCS-PIC-108).
 - **Text**: a field's shown text, except the fields in DOCS-FILE-016 and 019. A tab or a line
   break becomes a space. Tracked insertions and deletions keep their marks (DOCS-FILE-023), hidden text is omitted,
   and a symbol (`w:sym`) kept as its character.
@@ -171,6 +171,7 @@ vertical alignment. The five built-in table styles of DOCS-TABLE-001 are Word ta
 An inline picture is a `w:drawing` with its size in EMUs (12,700 per point) and its alternative
 text in `wp:docPr`'s `descr`. Its bytes are in `word/media/`, of their image content type, linked
 from the part containing the drawing. Reading it restores its format, bytes, size and alt text.
+DOCS-PIC-108 covers floating drawings, shapes, first-page cover artwork and text boxes.
 
 ### DOCS-FILE-014: Links
 

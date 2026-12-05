@@ -641,16 +641,59 @@ fn document<'a>(doc: &'a Doc, stories: &mut Stories<'a>) -> Vec<u8> {
         }
     }
     x.open("w:sectPr", &[]);
-    for (kind, name, tag, paragraphs) in [
-        ("header", "header1.xml", "w:headerReference", &doc.header),
-        ("footer", "footer1.xml", "w:footerReference", &doc.footer),
+    for (kind, name, tag, paragraphs, first) in [
+        (
+            "header",
+            "header1.xml",
+            "w:headerReference",
+            &doc.header,
+            false,
+        ),
+        (
+            "header",
+            "headerFirst.xml",
+            "w:headerReference",
+            &doc.header,
+            true,
+        ),
+        (
+            "footer",
+            "footer1.xml",
+            "w:footerReference",
+            &doc.footer,
+            false,
+        ),
+        (
+            "footer",
+            "footerFirst.xml",
+            "w:footerReference",
+            &doc.footer,
+            true,
+        ),
     ] {
-        if !paragraphs.is_empty() {
+        if paragraphs
+            .iter()
+            .any(|p| (p.first_page_only == Some(true)) == first)
+        {
             let id = stories.rels.add(kind, name);
-            x.empty(tag, &[("w:type", "default"), ("r:id", &id)]);
+            x.empty(
+                tag,
+                &[
+                    ("w:type", if first { "first" } else { "default" }),
+                    ("r:id", &id),
+                ],
+            );
         }
     }
     section_layout(&mut x, page);
+    if doc
+        .header
+        .iter()
+        .chain(&doc.footer)
+        .any(|p| p.first_page_only == Some(true))
+    {
+        x.empty("w:titlePg", &[]);
+    }
     x.close("w:sectPr");
     x.close("w:body");
     x.close("w:document");

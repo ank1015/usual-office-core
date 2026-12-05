@@ -279,18 +279,21 @@ describe('[DOCS-FILE-006] what is read', () => {
       'My own style',
       'Cell A1',
       'Cell B1',
-      'After the table, with a box.￼',
-      'In the text box',
+      'After the table, with a box.￼￼',
       'Said and done.',
       'Arial heading',
     ]);
     expect(paragraphs.map((p) => p.style)).toEqual([
       'Title',
       'Heading 1',
-      ...Array<string>(12).fill('Normal'),
+      ...Array<string>(11).fill('Normal'),
       'Quote',
       'Heading 2',
     ]);
+    expect(paragraphs[12]?.runs?.[1]?.object).toMatchObject({
+      kind: 'shape',
+      paragraphs: ['In the text box'],
+    });
     const marks = paragraphs[2]?.runs?.filter((r) => Object.keys(r).length > 1);
     expect(marks).toEqual([
       { text: 'on time', bold: true },
@@ -309,7 +312,7 @@ describe('[DOCS-FILE-006] what is read', () => {
       runs: [{ text: 'My own style', bold: true, color: '#7030A0' }],
     });
     // Its Heading 2 is in Arial: its text says so.
-    expect(paragraphs[15]?.runs).toEqual([{ text: 'Arial heading', font: 'Arial' }]);
+    expect(paragraphs[14]?.runs).toEqual([{ text: 'Arial heading', font: 'Arial' }]);
     // List Paragraph has no space between its own.
     expect(paragraphs.slice(4, 9).map((p) => p.spaceAfter)).toEqual([0, 0, 0, 0, undefined]);
   });
@@ -349,7 +352,7 @@ describe('[DOCS-FILE-008] what is left out, counted', () => {
     expect(word().leftOut).toEqual({
       pictures: 0,
       tables: 0,
-      textBoxes: 1,
+      textBoxes: 0,
       equations: 0,
       notes: 0,
       comments: 0,

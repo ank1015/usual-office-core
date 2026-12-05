@@ -295,3 +295,41 @@ fn a_column_break_inside_a_word_run_preserves_the_text_and_marks_on_both_sides()
     assert_eq!(read.doc.page.columns.unwrap().count, 2);
     assert_eq!(read.left_out.breaks, 0);
 }
+
+// DOCS-PIC-108 and B31. Inspect Word's XML independently of the importer's unit conversions.
+#[test]
+fn inline_picture_extents_ids_and_surrounding_block_order() {
+    let object = serde_json::json!({"kind":"picture","format":"gif","bytes":"R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7","width":225,"height":135});
+    let doc:Doc=serde_json::from_value(serde_json::json!({"page":LETTER,"blocks":[
+        {"kind":"paragraph","id":"p1","style":"Normal","runs":[{"text":"before"},{"text":"\u{fffc}","object":object}]},
+        {"kind":"table","id":"t","columns":[72],"rows":[{"id":"r","cells":[{"id":"c","paragraphs":[{"id":"cell","style":"Normal"}]}]}]},
+        {"kind":"paragraph","id":"p2","style":"Normal","runs":[{"text":"\u{fffc}","object":object},{"text":"after"}]}
+    ]})).unwrap();
+    let bytes = crate::Document::from_doc(doc, vec![])
+        .unwrap()
+        .docx("Ordered drawings")
+        .unwrap();
+    let package = Archive::new(&bytes).unwrap();
+    let main = xml::parse(&package.read("word/document.xml").unwrap().unwrap()).unwrap();
+    let body = main.child(W, "body").unwrap();
+    assert_eq!(
+        body.elements().map(|n| n.name.as_str()).collect::<Vec<_>>(),
+        ["p", "tbl", "p", "sectPr"]
+    );
+    let mut ids = std::collections::HashSet::new();
+    for drawing in descendants(body).filter(|e| e.is(W, "drawing")) {
+        assert!(drawing.child(WP, "anchor").is_none());
+        let inline = drawing.child(WP, "inline").unwrap();
+        for extent in [
+            inline.child(WP, "extent").unwrap(),
+            descendants(inline).find(|n| n.is(A, "ext")).unwrap(),
+        ] {
+            assert_eq!(
+                (extent.attr("", "cx"), extent.attr("", "cy")),
+                (Some("2857500"), Some("1714500"))
+            );
+        }
+        assert!(ids.insert(inline.child(WP, "docPr").unwrap().attr("", "id").unwrap()));
+    }
+    assert_eq!(ids.len(), 2);
+}
