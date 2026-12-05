@@ -1,7 +1,7 @@
 // Cell borders, drawn over the cells and their gridlines, on the lines between cells: each
 // with its colour, width and style. Lines inside a merged cell are not drawn.
 
-import type { Border, Range } from '@usual-office/core/sheets';
+import type { Border, CellFormat, Range } from '@usual-office/core/sheets';
 import type { CSSProperties } from 'react';
 
 import type { GridPlacement } from './GridMerges.tsx';
@@ -110,5 +110,40 @@ export function GridBorders({ borders, merges, ...at }: Props) {
         <div key={key} style={style} />
       ))}
     </div>
+  );
+}
+
+/** The two diagonals are direct formats on the cell and never cross its neighbours. */
+export function CellDiagonals({ format }: { format: CellFormat | undefined }) {
+  const edges = [format?.diagonalUp, format?.diagonalDown];
+  if (edges.every((edge) => edge === undefined)) return null;
+  return (
+    <svg
+      className="grid-cell-diagonals"
+      viewBox="0 0 100 100"
+      preserveAspectRatio="none"
+      aria-hidden="true"
+    >
+      {edges.map((border, side) => {
+        if (border === undefined) return null;
+        const ascending = side === 0;
+        const double = border.style === 'double';
+        const dash =
+          border.style === 'dotted' ? '1 1' : border.style === 'dashed' ? '4 3' : undefined;
+        const y1 = ascending ? 100 : 0;
+        const dy = ascending ? -100 : 100;
+        return (
+          <path
+            key={side}
+            d={double ? `M0 ${y1 - 5}l100 ${dy}M0 ${y1 + 5}l100 ${dy}` : `M0 ${y1}l100 ${dy}`}
+            fill="none"
+            stroke={border.color}
+            strokeWidth={double ? 1 : WIDTH[border.style]}
+            strokeDasharray={dash}
+            vectorEffect="non-scaling-stroke"
+          />
+        );
+      })}
+    </svg>
   );
 }

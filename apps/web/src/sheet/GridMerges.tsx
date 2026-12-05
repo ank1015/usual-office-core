@@ -15,6 +15,7 @@ import { CellFill } from './CellFill.tsx';
 import { fitNumber } from './numberDisplay.ts';
 import { isFormula } from './formula/tokens.ts';
 import { CellEditor } from './CellEditor.tsx';
+import { CellDiagonals } from './GridBorders.tsx';
 import { FillHandleMark } from './fill/FillMarks.tsx';
 import type { FillHandle } from './fill/useFillHandle.ts';
 import { cellLook, TEXT_PADDING } from './cellStyle.ts';
@@ -87,8 +88,14 @@ export function GridMerges({
     const shown = isActive && editing !== undefined;
     const box = rangeBox(at, merge);
     const format = formatAt(row, col);
-    const text = shown ? editing : asFormula ? input : fitNumber(cell, format, box.width);
-    const look = cellLook(format, value, text);
+    const text = shown
+      ? editing
+      : asFormula
+        ? input
+        : format?.wrap === 'shrink'
+          ? cell?.display
+          : fitNumber(cell, format, box.width);
+    const look = cellLook(format, value, text, shown ? undefined : box.width);
     const label =
       !asFormula && cell?.fill !== undefined && text === cell.display ? (
         <CellFill fill={cell.fill} />
@@ -124,6 +131,7 @@ export function GridMerges({
           className={`${className} grid-merge-part`}
           style={{ ...look.box, ...box }}
         >
+          <CellDiagonals format={format} />
           {text && !shown ? <span style={textStyle}>{label}</span> : null}
         </div>
       );
@@ -140,6 +148,7 @@ export function GridMerges({
           className={className}
           style={{ ...look.box, ...box }}
         >
+          <CellDiagonals format={format} />
           {shown ? (
             <CellEditor
               text={editing}

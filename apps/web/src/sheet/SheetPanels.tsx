@@ -1,11 +1,11 @@
-// Shows the open panel: the find box, the find and replace dialog, or the print view.
+// Shows the open panel: Find and Replace, the print view, or an editor tool.
 
 import { useEffect } from 'react';
 
 import { ChartEditor } from './chart/ChartEditor.tsx';
 import { useEditor } from './editor.tsx';
-import { FindBox } from './find/FindBox.tsx';
 import { FindReplaceDialog } from './find/FindReplaceDialog.tsx';
+import { useFindNavigation } from './find/navigation.ts';
 import { closePanel, openPanel, panelOfKeys, usePanel } from './panels.ts';
 import { PrintView } from './print/PrintView.tsx';
 import { FunctionPicker } from './ribbon/FormulasRibbon.tsx';
@@ -14,7 +14,9 @@ import './print/print.css';
 
 export function SheetPanels() {
   const { panel, opened } = usePanel();
-  const { cellInput } = useEditor();
+  const editor = useEditor();
+  const { cellInput } = editor;
+  useFindNavigation(editor);
 
   useEffect(() => {
     // The cells' shortcuts open them from the cells; these keys do anywhere else in the editor
@@ -34,8 +36,8 @@ export function SheetPanels() {
     };
   }, [cellInput]);
 
-  if (panel === 'find') return <FindBox key={opened} />;
-  if (panel === 'replace') return <FindReplaceDialog />;
+  if (panel === 'find' || panel === 'replace' || panel === 'find-all')
+    return <FindReplaceDialog panel={panel} opened={opened} />;
   if (panel === 'print') return <PrintView />;
   if (panel === 'chart') return <ChartEditor />;
   if (panel === 'function') return <FunctionPicker close={closePanel} />;

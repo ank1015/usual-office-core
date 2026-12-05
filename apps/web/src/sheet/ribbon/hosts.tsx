@@ -11,12 +11,14 @@ import { Icon } from './Icon.tsx';
 import { type MenuEntry, Dropdown, MenuEntries, useDropdown } from './menu.tsx';
 
 type Render = (close: () => void) => ReactNode;
+type Back = (close: () => void) => void;
 
 export type Pane = {
   /** Which pane: opening the one open again keeps it. */
   id: string;
   title: string;
-  back?: (() => void) | undefined;
+  heading?: string | undefined;
+  back?: Back | undefined;
   render: Render;
   /** The ⋯ menu at the pane's top right; without it, no ⋯. */
   menu?: (() => MenuEntry[]) | undefined;
@@ -97,6 +99,7 @@ export function TaskPaneHost() {
     <TaskPane
       key={pane.id}
       title={pane.title}
+      heading={pane.heading}
       back={pane.back}
       menu={pane.menu}
       role={pane.role}
@@ -114,6 +117,7 @@ export function TaskPaneHost() {
  */
 export function TaskPane({
   title,
+  heading,
   back,
   menu,
   role,
@@ -122,7 +126,8 @@ export function TaskPane({
   children,
 }: {
   title: string;
-  back?: (() => void) | undefined;
+  heading?: string | undefined;
+  back?: Back | undefined;
   menu?: (() => MenuEntry[]) | undefined;
   role?: 'dialog' | undefined;
   close: () => void;
@@ -165,11 +170,16 @@ export function TaskPane({
     >
       <header className="x-pane-header">
         {back === undefined ? null : (
-          <button type="button" className="x-pane-button" aria-label="Back" onClick={back}>
+          <button
+            type="button"
+            className="x-pane-button x-pane-back-button"
+            aria-label="Back"
+            onClick={() => back(close)}
+          >
             <Icon icon="chevron-left" size={16} />
           </button>
         )}
-        <h2>{title}</h2>
+        <h2>{heading ?? title}</h2>
         {menu === undefined ? null : (
           <>
             <button
