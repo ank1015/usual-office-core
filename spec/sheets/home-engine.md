@@ -1,0 +1,84 @@
+# Sheets Home commands in the engine
+
+Stored data: file format
+
+This pass defines the operations and reads used by Home commands. The ribbon, dialogs, selection
+handling, clipboard permission prompts, eyedropper, and add-in catalog and host belong to the
+browser. These requirements do not change the editor UI.
+
+### SHEETS-HOME-001: Clearing, borders, and merge
+
+`clearSelection` takes a sheet, ranges, and a mode. Contents removes inputs and their cell
+links. Formats removes cell formatting and all borders of the ranges. Comments and Notes
+remove the respective annotations in the ranges. All includes all four modes and removes
+conditional formatting from the ranges. The sheet's table and merge structure stays in place.
+Check every range before applying any of the change.
+
+Notes are plain cell annotations separate from threaded comments. `setNote` adds or replaces one
+and null removes it. Notes follow structural edits and sorts like comments, and survive copying
+and reopening a sheet. An empty note is refused, as is one longer than a cell input.
+
+`applyBorderPreset` uses the given pen for ordinary strokes. Thick and double strokes use their
+named styles with the pen's color. The presets are none, the four edges, all, outside, inside,
+inside horizontal/vertical, thick outside, thick/double bottom, top and bottom, top and thick
+bottom, and top and double bottom. Edges outside the preset keep their strokes. A freehand
+border or erase uses `setBorders` with the appropriate edge or grid patch.
+
+`mergeAndCenter` merges a range and centers its retained top-left cell in one operation. It
+uses the same bounds and overlap checks as Merge Cells.
+
+### SHEETS-HOME-002: Cell formats and tables
+
+A cell can keep an indent of 0 to 250 levels, a separate double underline, and either
+superscript or subscript. An invalid level is refused. Applying a named cell style applies
+its style patch, leaving attributes the style does not specify. The catalog covers Normal,
+Good/Bad/Neutral, data and model styles, titles and headings, theme accents, and numeric
+styles. Normal resets direct cell styling. A theme palette provides ten base colors and five
+tints or shades per base color for the Home color pickers.
+
+Provide shortcuts to existing number patterns for Short Date, Long Date, Comma, Fraction,
+and accounting with US dollars, pounds, euros, yuan, or Swiss francs. Special formats are
+patterns for US ZIP, ZIP+4, phone numbers, and Social Security numbers. A preset applies as a
+normal number format and does not change the cell's input.
+
+Tables can keep a named preset from the Light (1–21), Medium (1–28), or Dark (1–11) families.
+Older tables keep their existing color and formatting. A table can be created with its preset
+in one operation. Deleting table rows or columns shifts cells in the table's band, reuses
+the standard structural reference handling, and refuses a range outside the table. Table row
+deletion excludes its header. A deletion of the final column removes the table.
+
+### SHEETS-HOME-003: Conditional formatting
+
+A sheet lists its rules in priority order. A rule has a caller-supplied ID, one or more ranges,
+and an effect. It can be added, replaced, moved, deleted, or cleared from selected ranges or
+the whole sheet. Clearing a selection subtracts its intersections and keeps a rule over the
+remainder. Rules move and clip with structural edits and survive saving and reopening.
+
+Rules can apply font/fill styling for comparisons, text, dates, formula predicates, duplicate
+or unique values, top or bottom items/percent, and above or below average. Empty values do not
+participate in ranking or duplicate matching. Duplicate text compares without case. Ties at
+rank cutoffs all match. Date rules use the workbook clock. Visual rules return a data-bar
+fraction and zero axis, an interpolated two- or three-color-scale fill, or an icon index and
+set. Visual rules ignore nonnumeric values. Rules calculate from current data and do not
+overwrite direct cell formatting. The first matching rule for each formatting attribute or
+visual type wins. A render query supplies the area for which results are returned, up to one
+million cells on the sheet. A larger query is refused. Ranking and scale statistics still see
+the complete rule ranges, counting overlapping cells once.
+
+### SHEETS-HOME-004: Filter, formula, and clipboard commands
+
+Clearing filter criteria leaves its range and controls in place. Reapplying uses the current
+values and the filter's last sort, if any. The sort is remembered when reopening. AutoSum can
+propose a contiguous numeric range above a cell or, failing that, to its left. The function
+catalog continues to provide SUM, AVERAGE, COUNT, MAX, and MIN. Arithmetic commands can use the
+existing formula operators. A Go To caller can resolve a cell/range through the existing address
+primitives; opening its dialog and navigating the grid are browser interactions.
+
+The engine can copy a range and apply its formula inputs alone, apply it with the source column
+widths, paste links to the original cells of the same workbook, or insert copied cells by shifting
+right or down. References in copied formulas follow the existing formula translation rules.
+The clipboard adapter decides how to transport the snapshot and authenticate it as coming from
+the same workbook. Linking a range of over one million cells is refused. Sheet copy/paste can
+carry a self-contained sheet snapshot between workbooks. The destination assigns the sheet's new
+ID and resolves name and object ID conflicts. The snapshot keeps chart data sources on the
+copied sheet and drops sources on other sheets.
