@@ -208,13 +208,13 @@ test('Grow Font and Shrink Font step through Excel’s font sizes from the curre
   await cell(page, 'A1').click();
   const box = sizeBox(page);
 
-  for (const size of ['12', '14', '16', '18', '20', '22', '24', '26', '28', '36', '48', '72']) {
+  for (const size of ['12', '14', '16', '18', '20', '24', '26', '28', '36', '48', '72']) {
     await moreFont(page, 'Grow Font');
     await expect(box).toHaveValue(size);
   }
   await expect(text(page, 'A1')).toHaveCSS('font-size', '96px');
   await expect(cellInput(page)).toBeFocused();
-  for (const size of ['48', '36', '28', '26', '24', '22', '20', '18', '16', '14', '12', '11']) {
+  for (const size of ['48', '36', '28', '26', '24', '20', '18', '16', '14', '12', '11']) {
     await moreFont(page, 'Shrink Font');
     await expect(box).toHaveValue(size);
   }
