@@ -126,7 +126,9 @@ test('Ctrl+Alt+M opens the card, Ctrl+Enter posts, Escape closes it', async ({ p
   await expect(page.getByRole('textbox', { name: 'Cell input' })).toBeFocused();
 });
 
-test('the grid menu’s Comment on a cell with a thread replies to it', async ({ page }) => {
+test('[SHEETS-REVIEW-003] the grid menu’s Comment on a cell with a thread replies to it', async ({
+  page,
+}) => {
   await newSpreadsheet(page);
   await comment(page, 'B2', 'Is this right?');
   await page.clock.setFixedTime(new Date('2026-11-28T16:45:00Z'));
@@ -138,7 +140,7 @@ test('the grid menu’s Comment on a cell with a thread replies to it', async ({
     .click();
   await page
     .getByRole('menu', { name: 'Comment', exact: true })
-    .getByRole('menuitem', { name: 'New Reply' })
+    .getByRole('menuitem', { name: 'New Reply', exact: true })
     .click();
   const reply = card(page).getByRole('textbox', { name: 'Reply' });
   await expect(reply).toBeFocused();
@@ -165,7 +167,7 @@ test('the grid menu’s Comment on a cell with a thread replies to it', async ({
   await cell(page, 'E5').click({ button: 'right' });
   await page
     .getByRole('menu', { name: 'Cell actions' })
-    .getByRole('menuitem', { name: 'New Comment' })
+    .getByRole('menuitem', { name: /^New Comment\b/ })
     .click();
   await expect(card(page).getByRole('textbox', { name: 'Comment' })).toBeFocused();
 });
@@ -188,36 +190,9 @@ test('hovering a cell with a thread shows its card; moving away hides it', async
   await expect(card(page)).toHaveCount(0);
 });
 
-test('resolving a thread hides it and its triangle; undo brings it back', async ({ page }) => {
-  await newSpreadsheet(page);
-  await comment(page, 'B3', 'Fix the header');
-  await card(page).getByRole('button', { name: 'Resolve' }).click();
-  await expect(mark(page, 'B3')).toHaveCount(0);
-  await expect(card(page)).toHaveCount(0);
-  await cell(page, 'A1').click();
-  await cell(page, 'B3').click();
-  await expect(card(page)).toHaveCount(0);
-
-  await page.keyboard.press('ControlOrMeta+z');
-  await expect(mark(page, 'B3')).toBeVisible();
-  await page.keyboard.press('ControlOrMeta+y');
-  await expect(mark(page, 'B3')).toHaveCount(0);
-
-  // A new comment on the cell starts a new thread.
-  await insertComment(page);
-  await expect(card(page).getByRole('textbox', { name: 'Comment' })).toBeFocused();
-  await page.keyboard.type('Again');
-  await page.keyboard.press('ControlOrMeta+Enter');
-  await expect(mark(page, 'B3')).toBeVisible();
-  await expect(messages(page)).toHaveCount(1);
-  await saved(page);
-  await page.reload();
-  await cell(page, 'B3').click();
-  await expect(messages(page)).toHaveCount(1);
-  await expect(messages(page).first()).toContainText('Again');
-});
-
-test('a message’s menu edits it and deletes it; the thread asks first', async ({ page }) => {
+test('[SHEETS-REVIEW-003] a message’s menu edits it and deletes it; undo restores the thread', async ({
+  page,
+}) => {
   await newSpreadsheet(page);
   await comment(page, 'B2', 'Frist');
   await card(page).getByRole('textbox', { name: 'Reply' }).click();
@@ -242,18 +217,8 @@ test('a message’s menu edits it and deletes it; the thread asks first', async 
   await page.keyboard.press('ControlOrMeta+z');
   await expect(messages(page)).toHaveCount(2);
 
-  // Delete the thread: asked first.
   await messages(page).first().getByRole('button', { name: 'More options' }).click();
-  await page.getByRole('menuitem', { name: 'Delete' }).click();
-  const ask = page.getByRole('dialog', { name: 'Delete comment thread' });
-  await expect(ask).toContainText('Delete this comment thread?');
-  await ask.getByRole('button', { name: 'Cancel' }).click();
-  await expect(ask).toHaveCount(0);
-  await expect(mark(page, 'B2')).toBeVisible();
-
-  await messages(page).first().getByRole('button', { name: 'More options' }).click();
-  await page.getByRole('menuitem', { name: 'Delete' }).click();
-  await ask.getByRole('button', { name: 'Delete' }).click();
+  await page.getByRole('menuitem', { name: 'Delete thread', exact: true }).click();
   await expect(mark(page, 'B2')).toHaveCount(0);
   await expect(card(page)).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: 'Cell input' })).toBeFocused();
@@ -269,7 +234,7 @@ test('a message’s menu edits it and deletes it; the thread asks first', async 
   await expect(messages(page).first().locator('p')).toHaveText('First');
 });
 
-test('times read as Sheets shows them, in the browser’s zone', async ({ page }) => {
+test('[SHEETS-REVIEW-002] comment dates stay absolute as time passes', async ({ page }) => {
   await newSpreadsheet(page);
   await comment(page, 'A1', 'Today');
   await page.clock.setFixedTime(new Date('2026-11-24T09:05:00Z'));
@@ -283,8 +248,8 @@ test('times read as Sheets shows them, in the browser’s zone', async ({ page }
   await page.clock.setFixedTime(new Date('2026-11-29T08:00:00Z'));
   await page.reload();
   await cell(page, 'A1').click();
-  await expect(messages(page).first()).toContainText('Yesterday');
-  await expect(messages(page).nth(1)).toContainText('Nov 24');
+  await expect(messages(page).first()).toContainText('November 28, 2026 at 4:21 PM');
+  await expect(messages(page).nth(1)).toContainText('November 24, 2026 at 9:05 AM');
 });
 
 test.describe('in New York', () => {
@@ -368,14 +333,12 @@ test('the triangle is drawn in the pane that holds the cell, and on a merged cel
   expect(merged?.width).toBe(128);
 });
 
-test('the card is Excel’s: Resolve thread, ⋯, and a reply box with send and ✕', async ({
-  page,
-}) => {
+test('[SHEETS-REVIEW-003] comment actions and a reply box with send and ✕', async ({ page }) => {
   await newSpreadsheet(page);
   await cell(page, 'B2').click();
   await insertComment(page);
   const box = card(page).getByRole('textbox', { name: 'Comment' });
-  await expect(box).toHaveAttribute('placeholder', 'Start a conversation');
+  await expect(box).toHaveAttribute('placeholder', '@mention or comment');
   const send = card(page).getByRole('button', { name: 'Comment', exact: true });
   await expect(send).toHaveAttribute('title', /^Post comment \((Ctrl|⌘)\+Enter\)$/);
   await expect(send).toBeDisabled();
@@ -386,9 +349,13 @@ test('the card is Excel’s: Resolve thread, ⋯, and a reply box with send and 
   await send.click();
 
   const first = messages(page).first();
-  await expect(first.getByRole('button', { name: 'Resolve thread' })).toBeVisible();
   await first.getByRole('button', { name: 'More options' }).click();
-  await expect(card(page).getByRole('menuitem')).toHaveText(['Edit comment', 'Delete thread']);
+  await expect(card(page).getByRole('menuitem')).toHaveText([
+    'Link to comment',
+    'Edit comment',
+    'Resolve thread',
+    'Delete thread',
+  ]);
   await page.keyboard.press('Escape');
 
   // The reply box shows its buttons while it has the keyboard.
@@ -402,4 +369,86 @@ test('the card is Excel’s: Resolve thread, ⋯, and a reply box with send and 
   await expect(messages(page).nth(1).getByRole('button', { name: 'More options' })).toBeVisible();
   await messages(page).nth(1).getByRole('button', { name: 'More options' }).click();
   await expect(card(page).getByRole('menuitem')).toHaveText(['Edit comment', 'Delete comment']);
+});
+
+test('[SHEETS-REVIEW-001] a resolved thread stays in Comments and can reopen', async ({ page }) => {
+  await newSpreadsheet(page);
+  await comment(page, 'B2', 'Still here');
+  await page.getByRole('tab', { name: 'Review', exact: true }).click();
+  await page.getByRole('button', { name: 'Show Comments', exact: true }).click();
+  const pane = page.getByRole('complementary', { name: 'Comments', exact: true });
+  await pane.getByRole('button', { name: 'More options', exact: true }).click();
+  await pane.getByRole('menuitem', { name: 'Resolve thread', exact: true }).click();
+  await expect(pane.getByRole('listitem').getByText('Resolved', { exact: true })).toBeVisible();
+  await expect(mark(page, 'B2')).toHaveCSS('border-top-color', 'rgb(160, 160, 160)');
+  const filter = pane.getByRole('combobox', { name: 'Filter comments' });
+  await filter.selectOption('active');
+  await expect(pane.getByText('No comments match this filter.')).toBeVisible();
+  await filter.selectOption('resolved');
+  await pane.getByRole('button', { name: 'Reopen thread', exact: true }).click();
+  await expect(pane.getByText('No comments match this filter.')).toBeVisible();
+  await filter.selectOption('all');
+  await expect(pane.getByRole('textbox', { name: 'Reply' })).toBeVisible();
+  await expect(pane.getByText('Still here')).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(pane.getByRole('listitem').getByText('Resolved', { exact: true })).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+y');
+  await expect(pane.getByRole('textbox', { name: 'Reply' })).toBeVisible();
+});
+
+test('[SHEETS-REVIEW-002] a comment shows its cell, full date, time and File Options author', async ({
+  page,
+}) => {
+  await newSpreadsheet(page);
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Options', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Your name', exact: true }).click();
+  const options = page.getByRole('dialog', { name: 'Options' });
+  await options.getByLabel('Your name').fill('Morgan Lee');
+  await options.getByRole('button', { name: 'OK' }).click();
+  await comment(page, 'B2', 'Named review');
+  await expect(messages(page).first()).toContainText('Morgan Lee');
+  await expect(messages(page).first()).toContainText('B2');
+  await expect(messages(page).first()).toContainText(/November 28, 2026.*4:21 PM/);
+});
+
+test('[SHEETS-REVIEW-003/008/009] a copied comment link finds a thread after its purple marker moves', async ({
+  page,
+}) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await newSpreadsheet(page);
+  await comment(page, 'C3', 'Follows this cell');
+  await expect(mark(page, 'C3')).toHaveCSS('border-top-color', 'rgb(135, 100, 184)');
+  await messages(page).first().getByRole('button', { name: 'More options' }).click();
+  await card(page).getByRole('menuitem', { name: 'Link to comment', exact: true }).click();
+  await expect(page.getByText('Comment link copied', { exact: true })).toBeVisible();
+  const link = await page.evaluate(() => navigator.clipboard.readText());
+  expect(link).toContain('at=comment%3A');
+
+  await cell(page, 'A3').click({ button: 'right' });
+  await page
+    .getByRole('menu', { name: 'Cell actions' })
+    .getByRole('menuitem', { name: 'Insert', exact: true })
+    .click();
+  await page
+    .getByRole('menu', { name: 'Insert', exact: true })
+    .getByRole('menuitem', { name: '1 Row Above', exact: true })
+    .click();
+  await expect(mark(page, 'C3')).toHaveCount(0);
+  await expect(mark(page, 'C4')).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(mark(page, 'C3')).toBeVisible();
+  await expect(mark(page, 'C4')).toHaveCount(0);
+  await page.keyboard.press('ControlOrMeta+y');
+  await expect(mark(page, 'C4')).toBeVisible();
+  await saved(page);
+
+  const linked = await page.context().newPage();
+  await linked.goto(link);
+  const pane = linked.getByRole('complementary', { name: 'Comments', exact: true });
+  await expect(linked.getByRole('textbox', { name: 'Name box' })).toHaveValue('C4');
+  await expect(pane.getByRole('listitem').filter({ hasText: 'Follows this cell' })).toHaveAttribute(
+    'aria-current',
+    'true',
+  );
 });

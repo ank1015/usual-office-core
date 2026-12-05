@@ -1,4 +1,4 @@
-import { Workbook, type Op as SheetOp } from '@usual-office/core/sheets';
+import { Workbook, type Op as SheetOp, type SummaryItem } from '@usual-office/core/sheets';
 // The local document database is versioned independently of native document files.
 /** A named group of a workbook's documents (DOCS-BOOK-008). */
 export type DocGroup = { id: string; name: string };
@@ -29,6 +29,7 @@ export type HistoryEntry = {
   paragraph?: string | undefined;
   author?: string | undefined;
   count?: number;
+  sheetCells?: Pick<Extract<SummaryItem, { kind: 'cells' }>, 'cells' | 'count' | 'sheetName'>;
 };
 export type SheetVersion = { id: string; at: number; content: string };
 export type StoredDocument = FileRecord & { history?: HistoryEntry[]; versions?: SheetVersion[] };

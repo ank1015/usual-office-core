@@ -1,19 +1,14 @@
-// Review, as Excel for the web's simplified ribbon has it (spec/reference/excel, 70–74): split
-// buttons of an icon, a label and ⌄. Comment (New Comment, Show Comments, Previous, Next and
-// Delete Comment) | Changes and History (Show Changes, Version History) | Spelling and Statistics
-// (Workbook Statistics) | Notes (New or Edit Note, Delete Note, Previous and Next Note,
-// Show/Hide Note, Show All Notes, Convert Note to Comment, Convert All Notes). Spelling,
-// Accessibility and Protection are left out for now. Each main part does its menu's first item.
-
+import { useFileInfo } from '../../editor/fileInfo.ts';
 import { WorkbookStatistics } from '../bottom/WorkbookStatistics.tsx';
 import { openCommentsPane } from '../comments/CommentsPane.tsx';
 import {
+  COMMENTS_PANE,
   deleteComments,
   selectedThreads,
   stepComment,
   threadsInOrder,
 } from '../comments/navigate.ts';
-import { insertComment } from '../comments/threads.ts';
+import { insertComment, openThreadAt, threadsOf } from '../comments/threads.ts';
 import { type Editor, useEditor } from '../editor.tsx';
 import { showChanges } from '../history/request.ts';
 import {
@@ -29,51 +24,11 @@ import {
   useNotes,
   workbookHasNotes,
 } from '../notes/notes.ts';
-import { Group, type MenuEntry, RibbonTab, SplitButton } from './controls.tsx';
-import { openDialog } from './hosts.tsx';
+import { Button, Group, MenuButton, type MenuEntry, RibbonTab } from './controls.tsx';
+import { closePane, openDialog, usePaneId } from './hosts.tsx';
+import './review.css';
 
 const statistics = () => openDialog((close) => <WorkbookStatistics close={close} />);
-
-function commentEntries(editor: Editor): MenuEntry[] {
-  const none = threadsInOrder(editor).length === 0;
-  return [
-    {
-      label: 'New Comment',
-      icon: 'review:new-comment',
-      run: () => insertComment(editor),
-    },
-    { label: 'Show Comments', icon: 'review:show-comments', run: openCommentsPane },
-    {
-      label: 'Previous Comment',
-      icon: 'review:previous-comment',
-      disabled: none,
-      run: () => stepComment(editor, -1),
-    },
-    {
-      label: 'Next Comment',
-      icon: 'review:next-comment',
-      disabled: none,
-      run: () => stepComment(editor, 1),
-    },
-    {
-      label: 'Delete Comment',
-      icon: 'review:delete-comment',
-      disabled: selectedThreads(editor).length === 0,
-      run: () => deleteComments(editor),
-    },
-  ];
-}
-
-function changesEntries(): MenuEntry[] {
-  return [
-    {
-      label: 'Show Changes',
-      icon: 'review:show-changes',
-      keywords: ['changes', 'activity', 'who changed', 'edits'],
-      run: () => showChanges({ scope: 'workbook' }),
-    },
-  ];
-}
 
 function noteEntries(editor: Editor, all: boolean): MenuEntry[] {
   const { row, col } = editor.selection.active;
@@ -103,7 +58,7 @@ function noteEntries(editor: Editor, all: boolean): MenuEntry[] {
     },
     {
       label: 'Show All Notes',
-      icon: 'review:show-all-notes',
+      icon: all ? 'checkmark' : 'review:show-all-notes',
       keywords: ['hide all notes'],
       // A radio item only while on, so that the menu reads as Excel's otherwise.
       checked: all || undefined,
@@ -128,45 +83,74 @@ function noteEntries(editor: Editor, all: boolean): MenuEntry[] {
 export function ReviewRibbon() {
   const editor = useEditor();
   const { all } = useNotes();
+  const versionHistory = useFileInfo()?.versionHistory;
+  const commentsOpen = usePaneId() === COMMENTS_PANE;
+  const { row, col } = editor.selection.active;
+  const hasNote = noteAt(notesOf(editor), row, col) !== undefined;
+  const hasThread = openThreadAt(threadsOf(editor), row, col) !== undefined;
+  const none = threadsInOrder(editor).length === 0;
   return (
     <RibbonTab label="Review tools">
       <Group name="Comments">
-        <SplitButton
-          label="Comment"
-          icon="review:comment"
+        <Button
+          label="New Comment"
+          icon="review:new-comment"
           text
+          disabled={hasNote && !hasThread}
           onClick={() => insertComment(editor)}
-          menu={() => commentEntries(editor)}
+        />
+        <Button
+          label="Show Comments"
+          icon="review:show-comments"
+          text
+          pressed={commentsOpen}
+          onClick={() => (commentsOpen ? closePane() : openCommentsPane())}
+        />
+        <Button
+          label="Previous Comment"
+          icon="review:previous-comment"
+          disabled={none}
+          onClick={() => stepComment(editor, -1)}
+        />
+        <Button
+          label="Next Comment"
+          icon="review:next-comment"
+          disabled={none}
+          onClick={() => stepComment(editor, 1)}
+        />
+        <Button
+          label="Delete Comment"
+          icon="review:delete-comment"
+          disabled={selectedThreads(editor).length === 0}
+          onClick={() => deleteComments(editor)}
         />
       </Group>
       <Group name="Changes">
-        <SplitButton
-          label="Changes and History"
-          icon="review:changes-history"
+        <Button
+          label="Show Changes"
+          icon="review:show-changes"
           text
-          onClick={() => showChanges({ scope: 'workbook' })}
-          menu={() => changesEntries()}
+          keywords={['changes', 'activity', 'who changed', 'edits']}
+          onClick={() => showChanges()}
+        />
+        <Button
+          label="Version History"
+          icon="review:version-history"
+          text
+          disabled={!versionHistory}
+          onClick={() => versionHistory?.()}
         />
       </Group>
       <Group name="Proofing">
-        <SplitButton
-          label="Spelling and Statistics"
-          icon="review:spelling-statistics"
+        <Button
+          label="Workbook Statistics"
+          icon="review:workbook-statistics"
           text
           onClick={statistics}
-          menu={() => [
-            { label: 'Workbook Statistics', icon: 'review:workbook-statistics', run: statistics },
-          ]}
         />
       </Group>
       <Group name="Notes">
-        <SplitButton
-          label="Notes"
-          icon="review:notes"
-          text
-          onClick={() => editNote(editor)}
-          menu={() => noteEntries(editor, all)}
-        />
+        <MenuButton label="Notes" icon="review:notes" text menu={() => noteEntries(editor, all)} />
       </Group>
     </RibbonTab>
   );
