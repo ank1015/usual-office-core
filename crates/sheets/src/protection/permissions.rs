@@ -223,7 +223,7 @@ impl Workbook {
             | Op::DeleteTableColumns { table, .. }
             | Op::SetTableHeader { table, .. }
             | Op::RenameTable { table, .. }
-            | Op::RemoveTable { table }
+            | Op::RemoveTable { table, .. }
             | Op::ResizeTable { table, .. }
             | Op::SetTableColumn { table, .. }
             | Op::SetTableStyle { table, .. } => {
