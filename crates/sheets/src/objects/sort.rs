@@ -5,12 +5,12 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::formula::translate_sorted;
+use crate::formula::{Place, translate_sorted};
 use crate::range::{Region, Regions};
 use crate::sheet::Sheet;
 use crate::{
-    CellRef, Change, DataAxis, Error, MAX_INPUT_LEN, Range, RuleIcon, Value, Workbook,
-    translate_formula,
+    CellRef, Change, DataAxis, Error, MAX_INPUT_LEN, NumberFormatKind, Range, RuleIcon, Value,
+    Workbook, translate_formula,
 };
 
 /// One column to sort by. Later keys decide between rows the earlier ones find equal.
@@ -515,6 +515,7 @@ impl Workbook {
         let area = axis.orient(block);
         let data = &self.sheets[index];
         let mut inputs = BTreeMap::new();
+        let mut inherited_formats = Vec::new();
         for (&at, input) in data.cells.range(
             CellRef {
                 row: area.start_row,
@@ -531,6 +532,20 @@ impl Workbook {
                 continue;
             }
             let input = if input.starts_with('=') {
+                let place = Place { sheet: index, at };
+                if sorting
+                    && dest != at
+                    && data
+                        .formats
+                        .get(at)
+                        .and_then(|f| f.number_format.as_ref())
+                        .is_none_or(|f| f.kind == NumberFormatKind::Automatic)
+                    && matches!(self.formulas.value(place, input), Value::Number(_))
+                    && let Some(format) = self.formulas.inherited_format(&self.sheets, place)
+                {
+                    inherited_formats.push((dest, format));
+                }
+
                 let rows = i64::from(dest.row) - i64::from(at.row);
                 let cols = i64::from(dest.col) - i64::from(at.col);
                 let moved = if sorting {
@@ -550,6 +565,26 @@ impl Workbook {
         }
         self.sheets[index].relocate_lines(block, axis, &to, inputs);
         self.formulas.sheets_changed(&self.sheets);
+        // A moved formula keeps its number format when its rewritten references would change it.
+        for (at, number_format) in inherited_formats {
+            let place = Place { sheet: index, at };
+            if self.formulas.inherited_format(&self.sheets, place).as_ref() == Some(&number_format)
+            {
+                continue;
+            }
+            let formats = &mut self.sheets[index].formats;
+            let mut format = formats.get(at).cloned().unwrap_or_default();
+            format.number_format = Some(number_format);
+            formats.set(
+                Range {
+                    start_row: at.row,
+                    end_row: at.row,
+                    start_col: at.col,
+                    end_col: at.col,
+                },
+                Some(format),
+            );
+        }
         Ok(())
     }
 

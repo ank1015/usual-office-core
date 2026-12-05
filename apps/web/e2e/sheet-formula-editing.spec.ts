@@ -440,7 +440,11 @@ test('[SHEETS-FORMULA-010] outlines blocked and successful spills and shows the 
   await typeColumn(page, 'E3', ['x']);
   await typeColumn(page, 'E2', ['=SEQUENCE(3)']);
   await cell(page, 'E2').click();
-  await expect(cell(page, 'E2')).toHaveText('#SPILL!');
+  const error = cell(page, 'E2').getByText('#SPILL!', { exact: true });
+  await expect(error).toBeVisible();
+  await expect
+    .poll(() => error.evaluate((label) => label.scrollWidth <= label.clientWidth))
+    .toBe(true);
   await expect(page.getByRole('img', { name: 'Blocked spill range E2:E4' })).toHaveCSS(
     'border-top-style',
     'dashed',

@@ -462,9 +462,7 @@ function GridPane({
             const asFormula = showFormulas && isFormula(input);
             const value: Value | undefined =
               asFormula && input !== undefined ? { type: 'text', value: input } : cell?.value;
-            const spillError = value?.type === 'error' && value.value === '#SPILL!';
-            const style =
-              value?.type === 'error' && !spillError ? 'formula-error' : (value?.type ?? '');
+            const style = value?.type === 'error' ? 'formula-error' : (value?.type ?? '');
             const isActive = row === active.row && col === active.col;
             const shown = isActive && editing !== undefined;
             const { selected, edges } = selectionStyle(ranges, row, col, rows, cols);
@@ -501,7 +499,6 @@ function GridPane({
                 style={{ ...table?.style, ...look.box, left, width }}
               >
                 <ConditionMarks condition={condition} />
-                {spillError ? <span className="spill-error-mark" aria-hidden="true" /> : null}
                 {shown ? (
                   <CellEditor
                     text={editing}

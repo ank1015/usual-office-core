@@ -55,6 +55,48 @@ fn sort_translates_local_rows_and_clamps_ranges() {
 }
 
 #[test]
+fn sort_keeps_the_number_format_of_a_moved_formula() {
+    // SHEETS-DATA-001
+    let mut workbook = book(&[
+        ("A2", "1"),
+        ("A3", "2"),
+        ("B2", "$2.00"),
+        ("B3", "$4.00"),
+        ("C3", "=AVERAGE(B2:B3)"),
+    ]);
+    let before = workbook.clone();
+    let clock = clock(2026, 12, 5, 0, 0);
+    let reverse = workbook
+        .apply_ops_at(
+            vec![Op::SortRange {
+                sheet: FIRST.into(),
+                range: Range {
+                    start_row: 1,
+                    start_col: 0,
+                    end_row: 2,
+                    end_col: 2,
+                },
+                keys: vec![SortKey {
+                    column: 0,
+                    ascending: false,
+                }],
+                has_header: false,
+            }],
+            clock,
+        )
+        .unwrap()
+        .reverse;
+    let cell = workbook.cell(FIRST, 1, 2).unwrap().unwrap();
+    assert_eq!(cell.input, "=AVERAGE(B1:B2)");
+    assert_eq!(cell.display, "$4.00");
+    let sorted = workbook.clone();
+    let redo = workbook.apply_ops_at(reverse, clock).unwrap().reverse;
+    assert_eq!(workbook, before);
+    workbook.apply_ops_at(redo, clock).unwrap();
+    assert_eq!(workbook, sorted);
+}
+
+#[test]
 fn cycle_members_read_as_zero() {
     // SHEETS-FORMULA-009
     let mut workbook = book(&[("D4", "=D4+1"), ("E4", "=D4+2"), ("A1", "=IF(FALSE,A1,1)")]);

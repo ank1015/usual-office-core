@@ -108,7 +108,8 @@ A number joined into text is written as it reads: `=CONCATENATE("x", 2.5)` is `x
 ### SHEETS-FORMULA-007: In the grid
 
 A cell with a formula shows its value, as any cell shows its value; an empty value shows
-nothing, and an error its code (`#DIV/0!`). Selecting the cell shows the formula, as it was
+nothing, and an error its code (`#DIV/0!`). Errors are centered by default and marked with
+a green triangle in the upper leading corner. Selecting the cell shows the formula, as it was
 typed, in the formula bar.
 
 ### SHEETS-FORMULA-008: Kept, and fast
