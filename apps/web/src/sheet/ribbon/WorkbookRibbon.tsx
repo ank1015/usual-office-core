@@ -24,25 +24,26 @@ import { HelpRibbon } from './HelpRibbon.tsx';
 import { HomeRibbon } from './HomeRibbon.tsx';
 import { Icon } from './Icon.tsx';
 import { InsertRibbon } from './InsertRibbon.tsx';
+import { KeyTips } from './KeyTips.tsx';
 import { LayoutRibbon } from './LayoutRibbon.tsx';
 import { ViewRibbon } from './ViewRibbon.tsx';
 import { ReviewRibbon } from './ReviewRibbon.tsx';
 import { Dropdown, MenuEntries, useDropdown } from './menu.tsx';
 
 /** A ribbon tab: its name, and what it shows. */
-export type RibbonTabSpec = { name: string; Commands: ComponentType };
+export type RibbonTabSpec = { name: string; Commands: ComponentType; keyTip?: string };
 
 /** The tabs of a sheet's ribbon, in order. */
 const SHEET_TABS: readonly RibbonTabSpec[] = [
-  { name: 'Home', Commands: HomeRibbon },
-  { name: 'Insert', Commands: InsertRibbon },
-  { name: 'Page Layout', Commands: LayoutRibbon },
-  { name: 'Formulas', Commands: FormulasRibbon },
-  { name: 'Data', Commands: DataRibbon },
-  { name: 'Review', Commands: ReviewRibbon },
-  { name: 'View', Commands: ViewRibbon },
-  { name: 'Help', Commands: HelpRibbon },
-  { name: 'Draw', Commands: DrawRibbon },
+  { name: 'Home', keyTip: 'H', Commands: HomeRibbon },
+  { name: 'Insert', keyTip: 'N', Commands: InsertRibbon },
+  { name: 'Page Layout', keyTip: 'P', Commands: LayoutRibbon },
+  { name: 'Formulas', keyTip: 'M', Commands: FormulasRibbon },
+  { name: 'Data', keyTip: 'A', Commands: DataRibbon },
+  { name: 'Review', keyTip: 'R', Commands: ReviewRibbon },
+  { name: 'View', keyTip: 'W', Commands: ViewRibbon },
+  { name: 'Help', keyTip: 'Y1', Commands: HelpRibbon },
+  { name: 'Draw', keyTip: 'JI', Commands: DrawRibbon },
 ];
 
 export function WorkbookRibbon() {
@@ -145,6 +146,7 @@ export function Ribbon({ tabs }: { tabs: readonly RibbonTabSpec[] }) {
         <button
           type="button"
           className="x-tab x-file"
+          data-sheet-key-tip="F"
           aria-haspopup="menu"
           aria-expanded={file.open}
           onPointerDown={(e) => e.preventDefault()}
@@ -156,7 +158,7 @@ export function Ribbon({ tabs }: { tabs: readonly RibbonTabSpec[] }) {
           {() => <MenuEntries entries={fileEntries()} />}
         </Dropdown>
         <div className="x-tabs" role="tablist" aria-label="Workbook commands">
-          {tabs.map(({ name }, at) => (
+          {tabs.map(({ name, keyTip }, at) => (
             <button
               key={name}
               ref={(button) => {
@@ -168,6 +170,7 @@ export function Ribbon({ tabs }: { tabs: readonly RibbonTabSpec[] }) {
               className={at >= SHEET_TABS.length ? 'x-tab x-contextual-tab' : 'x-tab'}
               aria-selected={active === name}
               aria-controls={`${id}-panel-${at}`}
+              data-sheet-key-tip={keyTip ?? `J${name[0]}`}
               tabIndex={active === name ? 0 : -1}
               onPointerDown={(event) => event.preventDefault()}
               onClick={() => {
@@ -206,6 +209,7 @@ export function Ribbon({ tabs }: { tabs: readonly RibbonTabSpec[] }) {
             type="button"
             className="x-btn"
             aria-label="Ribbon Display Options"
+            data-sheet-key-tip="ZR"
             aria-haspopup="menu"
             aria-expanded={options.open}
             data-tip="Ribbon Display Options"
@@ -245,6 +249,7 @@ export function Ribbon({ tabs }: { tabs: readonly RibbonTabSpec[] }) {
           type="button"
           className="x-ribbon-expand"
           aria-label="Show the ribbon"
+          data-sheet-key-tip="ZR"
           onPointerDown={(e) => e.preventDefault()}
           onClick={() => {
             setRibbonTab({ collapsed: false });
@@ -254,6 +259,7 @@ export function Ribbon({ tabs }: { tabs: readonly RibbonTabSpec[] }) {
           <Icon icon="chevron-down" size={16} />
         </button>
       ) : null}
+      <KeyTips area={area} />
     </div>
   );
 }

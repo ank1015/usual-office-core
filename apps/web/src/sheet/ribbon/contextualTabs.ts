@@ -42,21 +42,38 @@ function useRibbonSelection() {
 const contextual: (RibbonTabSpec & {
   when: (selection: ReturnType<typeof useRibbonSelection>) => boolean;
 })[] = [
-  { name: 'Chart Design', Commands: ChartDesignRibbon, when: ({ chart }) => !!chart },
-  { name: 'Chart Format', Commands: ChartFormatRibbon, when: ({ chart }) => !!chart },
+  { name: 'Chart Design', keyTip: 'JC', Commands: ChartDesignRibbon, when: ({ chart }) => !!chart },
+  { name: 'Chart Format', keyTip: 'JA', Commands: ChartFormatRibbon, when: ({ chart }) => !!chart },
   {
     name: 'Shape Format',
+    keyTip: 'JD',
     Commands: DrawingFormatRibbon,
     when: ({ drawing }) => drawing?.content.type === 'shape' || drawing?.content.type === 'textBox',
   },
   {
     name: 'Picture Format',
+    keyTip: 'JP',
     Commands: DrawingFormatRibbon,
     when: ({ drawing }) => drawing?.content.type === 'picture',
   },
-  { name: 'PivotTable Analyze', Commands: PivotAnalyzeRibbon, when: ({ pivot }) => !!pivot },
-  { name: 'PivotTable Design', Commands: PivotDesignRibbon, when: ({ pivot }) => !!pivot },
-  { name: 'Table Design', Commands: TableDesignRibbon, when: ({ table }) => table !== undefined },
+  {
+    name: 'PivotTable Analyze',
+    keyTip: 'JT',
+    Commands: PivotAnalyzeRibbon,
+    when: ({ pivot }) => !!pivot,
+  },
+  {
+    name: 'PivotTable Design',
+    keyTip: 'JY',
+    Commands: PivotDesignRibbon,
+    when: ({ pivot }) => !!pivot,
+  },
+  {
+    name: 'Table Design',
+    keyTip: 'JT',
+    Commands: TableDesignRibbon,
+    when: ({ table }) => table !== undefined,
+  },
 ];
 
 export function useContextualTabs() {

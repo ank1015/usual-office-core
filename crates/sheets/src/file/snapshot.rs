@@ -480,7 +480,8 @@ fn read_objects(workbook: &mut Workbook, id: &str, objects: SheetObjects) -> Res
         });
     }
     let mut rule_ids = std::collections::BTreeSet::new();
-    for rule in objects.conditional_rules {
+    // New rules go to the front; replay from lowest to highest priority.
+    for rule in objects.conditional_rules.into_iter().rev() {
         if !rule_ids.insert(rule.id.clone()) {
             return Err(invalid(
                 "there is more than one conditional rule with the same ID",

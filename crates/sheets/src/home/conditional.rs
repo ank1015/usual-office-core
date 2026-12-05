@@ -7,8 +7,8 @@ use crate::format::normalize_color;
 use crate::formula::{compare_values, evaluate};
 use crate::objects::{check_id, value_text};
 use crate::{
-    CellRef, Change, Condition, Error, FormatPatch, Range, ValidationOperator, Value, Workbook,
-    translate_formula,
+    Border, CellRef, Change, Condition, Error, FormatPatch, Range, ValidationOperator, Value,
+    Workbook, translate_formula,
 };
 
 use super::styles::{mix_color, rgb};
@@ -31,6 +31,10 @@ pub struct ConditionalRule {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub stop_if_true: bool,
+    /// An outline shown around each matching cell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub border: Option<Border>,
     pub effect: ConditionalEffect,
 }
 
@@ -92,9 +96,12 @@ pub enum ConditionalEffect {
         format: FormatPatch,
     },
     /// Bars from `min` to `max`, by default Excel's automatic ones: the lowest value or 0,
-    /// and the highest value or 0. Negative values use `negativeColor`, or `color`.
+    /// and the highest value or 0. Negative values default to red.
     DataBar {
         color: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        gradient: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "tsify", tsify(optional))]
         negative_color: Option<String>,
@@ -279,6 +286,9 @@ pub struct ConditionalFormat {
     #[serde(default, skip_serializing_if = "FormatPatch::is_empty")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub format: FormatPatch,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub border: Option<Border>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub data_bar: Option<DataBar>,
@@ -296,6 +306,9 @@ pub struct ConditionalFormat {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct DataBar {
     pub color: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub gradient: bool,
     /// Signed extent relative to the full cell width.
     pub fraction: f64,
     /// Where zero is measured from the left.
@@ -594,6 +607,9 @@ impl Workbook {
             range.check()?;
         }
         rule.effect.normalize()?;
+        if let Some(border) = &mut rule.border {
+            normalize_color(&mut border.color)?;
+        }
         if rule.effect.relative() {
             let range = rule.ranges[0];
             let anchor = *rule.anchor.get_or_insert(CellRef {
@@ -609,7 +625,7 @@ impl Workbook {
         if let Some(existing) = rules.iter_mut().find(|existing| existing.id == rule.id) {
             *existing = rule;
         } else {
-            rules.push(rule);
+            rules.insert(0, rule);
         }
         Ok(())
     }
@@ -722,17 +738,19 @@ impl Workbook {
                         if rule.stop_if_true {
                             stopped.insert(at);
                         }
-                        apply_effect(
-                            result.entry(at).or_insert_with(|| ConditionalFormat {
-                                row,
-                                col,
-                                format: FormatPatch::default(),
-                                data_bar: None,
-                                icon: None,
-                                hide_value: false,
-                            }),
-                            effect,
-                        );
+                        let result = result.entry(at).or_insert_with(|| ConditionalFormat {
+                            row,
+                            col,
+                            format: FormatPatch::default(),
+                            border: None,
+                            data_bar: None,
+                            icon: None,
+                            hide_value: false,
+                        });
+                        if result.border.is_none() {
+                            result.border.clone_from(&rule.border);
+                        }
+                        apply_effect(result, effect);
                     }
                 }
             }
@@ -740,7 +758,10 @@ impl Workbook {
         Ok(result
             .into_values()
             .filter(|result| {
-                !result.format.is_empty() || result.data_bar.is_some() || result.icon.is_some()
+                !result.format.is_empty()
+                    || result.border.is_some()
+                    || result.data_bar.is_some()
+                    || result.icon.is_some()
             })
             .collect())
     }
@@ -1009,6 +1030,7 @@ impl Stats {
             ConditionalEffect::DataBar {
                 color,
                 negative_color,
+                gradient,
                 bar_only,
                 ..
             } => {
@@ -1028,14 +1050,19 @@ impl Stats {
                     position(0.0, left, right)
                 };
                 let color = if n < 0.0 {
-                    negative_color.as_ref().unwrap_or(color)
+                    negative_color.as_deref().unwrap_or("#ff0000")
                 } else {
                     color
                 };
                 Some(Effect::Bar(
                     DataBar {
-                        color: color.clone(),
-                        fraction: position(n, left, right) - axis,
+                        color: color.to_owned(),
+                        gradient: *gradient,
+                        fraction: if n == 0.0 {
+                            0.0
+                        } else {
+                            position(n, left, right) - axis
+                        },
                         axis,
                     },
                     *bar_only,
