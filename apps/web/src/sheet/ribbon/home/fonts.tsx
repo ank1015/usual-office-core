@@ -6,7 +6,6 @@ import { useState } from 'react';
 
 import { DEFAULT_FONT, fontStack } from '../../cellStyle.ts';
 import type { Editor } from '../../editor.tsx';
-import { Icon } from '../Icon.tsx';
 import { type MenuEntry, MenuItemView } from '../menu.tsx';
 import { formatSelection } from './format.ts';
 
@@ -64,7 +63,7 @@ function Section({
       onClick={onToggle}
     >
       <span>{title}</span>
-      <Icon icon={open ? 'chevron-up' : 'chevron-down'} size={12} />
+      <span className="x-font-chevron" data-direction={open ? 'up' : 'down'} aria-hidden="true" />
     </button>
   );
 }
@@ -92,6 +91,7 @@ function FontList({
         label: name,
         ariaLabel: name,
         note,
+        icon: <span className="x-font-chevron" aria-hidden="true" />,
         checked: isCurrent(family),
         style: { fontFamily: fontStack(name) },
         run: () => onPick(family),

@@ -19,7 +19,7 @@ import { CommentMarks } from './comments/CommentMarks.tsx';
 import { ChartLayers } from './chart/ChartLayer.tsx';
 import { CopyMark } from './CopyMark.tsx';
 import { PasteOptions } from './PasteOptions.tsx';
-import { GridBorders } from './GridBorders.tsx';
+import { CellDiagonals, GridBorders } from './GridBorders.tsx';
 import { FillHandleMark, FillMarks, paneRect } from './fill/FillMarks.tsx';
 import { FILTER_BUTTON_ROOM, FilterMarks } from './filter/FilterMarks.tsx';
 import { useSheetFilter } from './filter/sheetFilter.ts';
@@ -487,8 +487,10 @@ function GridPane({
                 ? undefined
                 : asFormula
                   ? input
-                  : fitNumber(cell, format, width);
-            const look = cellLook(format, value, text);
+                  : format?.wrap === 'shrink'
+                    ? cell.display
+                    : fitNumber(cell, format, width);
+            const look = cellLook(format, value, text, shown ? undefined : width);
             const picture = pictures.get(key);
             const table = tableLook(row, col, cell, value, `${label}${row + 1}`);
             const filterHeader =
@@ -518,6 +520,7 @@ function GridPane({
                 style={{ ...table?.style, ...look.box, left, width }}
               >
                 <ConditionMarks condition={condition} />
+                <CellDiagonals format={format} />
                 {shown ? (
                   <CellEditor
                     text={editing}

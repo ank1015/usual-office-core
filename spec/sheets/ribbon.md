@@ -74,8 +74,8 @@ Format box (General, Number, Currency, Accounting, Short Date, Long Date, Time, 
 Percentage, Fraction, Scientific, Text; More Number Formats…) · Accounting Number Format ⌄
 (dollar, pound, euro, yuan, franc) · Decrease Decimal · Increase Decimal | Conditional
 Formatting ⌄ (Highlight Cell Rules ›, Top/Bottom Rules ›, Data Bars ›, Color Scales ›, Icon
-Sets ›, New Rule, Clear Rules ›, Manage Rules in a pane) · Cell Styles (a gallery, each style
-drawn in itself) · Format As Table (a gallery of Light, Medium and Dark styles) | Insert ⌄
+Sets ›, New Rule, Clear Rules ›, Manage Rules in a pane) · Format As Table (a gallery of Light,
+Medium and Dark styles) · Cell Styles (a gallery, each style drawn in itself) | Insert ⌄
 (Insert Copied Cells…, rows, columns, table rows and columns, cells shifting right or down,
 Insert Sheet) · Format ⌄ (Row Height…, Auto Fit Row Height, Column Width…, Auto Fit Column
 Width; Hide & Unhide ›; Rename Sheet…, Reorder Sheet…, Copy Sheet, Paste Sheet, Tab Color ›;
@@ -166,3 +166,41 @@ An invalid input uses the rule's custom alert, or the standard validation messag
 
 Split Text to Columns detects a delimiter from the source and allows changing it before applying.
 Remove Duplicates shows a Select all columns checkbox and reports the duplicate and unique values.
+
+### SHEETS-HOME-UI-001: Fill
+
+Home › Fill copies formulas, values, and formatting from the edge of the selection, translating
+relative references. Down, Right, Up, and Left fill from the top, left, bottom, and right,
+respectively. Ctrl+D and Ctrl+R invoke downward and rightward copies from the grid.
+Series fills across rows or down columns and accepts a linear, growth, or date rule, a step,
+and an optional stop value. Date steps can use days, weekdays, months, or years. After an
+outward fill-handle drag, Auto Fill Options can copy cells, continue a series, copy formatting
+alone, or fill values and formulas while retaining the destination formatting, and also offers Flash Fill. Undo reverses
+the drag and its selected options in a single step.
+
+### SHEETS-HOME-UI-002: Clear
+
+Home › Clear offers Clear All, Clear Formats, Clear Contents, Clear Comments, Clear Notes,
+and Remove Hyperlinks. The last three are disabled when the selection contains none of the
+corresponding objects. Removing stored hyperlinks preserves the cell input and formatting,
+including when the URL itself is the cell text.
+
+### SHEETS-HOME-UI-003: Home formatting and layout controls
+
+The Cells group places Insert, Delete, and Format on the ribbon when there is space. Row Height
+and Column Width initially use points and characters, with a Pixels option. Changing the unit
+converts the current value. Sort & Filter and Find & Select show their menu headings.
+
+Font and Border Color put Automatic first. More Colors shows a hue slider, a gradient,
+a preview, and synchronized Hex and RGB values. Border styles show their line samples next to
+their labels. The Font Size list highlights the current size. Cell Styles includes Hyperlink and
+Followed Hyperlink and displays their full names.
+
+Format Cells provides direct font effect and size controls, wrap and shrink-to-fit buttons,
+merge choices, numeric indent and orientation controls, and a border palette with both diagonals.
+The formatting sections share a tab strip. Draw Border applies an edge or outlines a dragged area.
+Draw Border Grid draws all edges of the dragged area, and Erase Border clears the edges under
+the pointer or in the dragged area. Each stroke is one undoable edit.
+Selecting a style in Format As Table opens a confirmation with the proposed range and headers
+option when creating a table. Inside an existing table, it changes the style directly. The merge warning
+asks before discarding other values.

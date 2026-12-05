@@ -19,7 +19,7 @@ import { IS_MAC } from '../menu.tsx';
 export { activeFormat, formatSelection, eachRange } from '../../toolbar/actions.ts';
 
 /** Excel's font size list, which Grow Font and Shrink Font step through. */
-export const SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72];
+export const SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 26, 28, 36, 48, 72];
 export const MIN_SIZE = 1;
 export const MAX_SIZE = 400;
 /** Past the list, Grow and Shrink step by ten, as Excel's do. */

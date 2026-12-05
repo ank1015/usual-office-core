@@ -39,16 +39,16 @@ export function isOneCell(selection: Selection, merges: Range[]) {
  * Clear formatting takes off the links of the cells in the ranges, as in Sheets, but for a
  * cell whose text is its own address: Sheets shows such a cell as a link whatever its format.
  */
-export function clearedLinks(editor: Editor, ranges: Range[]): Op[] {
-  const inputs = new Map(editor.view.cells.map((c) => [cellKey(c.row, c.col), c.input]));
-  const ops: Op[] = [];
-  for (const [key, url] of linksOf(editor)) {
-    const [row = 0, col = 0] = key.split(':').map(Number);
-    if (!ranges.some((range) => contains(range, row, col))) continue;
-    if (typedLink(inputs.get(key) ?? '') === url) continue;
-    ops.push({ type: 'setLink', sheet: editor.sheet, row, col, url: null });
-  }
-  return ops;
+export function clearedLinks(editor: Editor, ranges: Range[], includeTyped = false): Op[] {
+  const { sheet } = editor;
+  const inputs = includeTyped
+    ? undefined
+    : new Map(editor.view.cells.map((c) => [cellKey(c.row, c.col), c.input]));
+  return editor.workbook.links(sheet, true).flatMap(({ row, col, url }) => {
+    if (!ranges.some((range) => contains(range, row, col))) return [];
+    if (inputs !== undefined && typedLink(inputs.get(cellKey(row, col)) ?? '') === url) return [];
+    return [{ type: 'setLink', sheet, row, col, url: null }];
+  });
 }
 
 /** Goes to the place in the workbook a link names: its sheet, and its range selected. */

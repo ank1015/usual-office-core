@@ -30,6 +30,7 @@ import {
   RibbonTab,
   SplitButton,
 } from './controls.tsx';
+import { fillEntries } from './home/fill.tsx';
 import { colorEntries } from './home/colors.tsx';
 import {
   activeFormat,
@@ -46,6 +47,7 @@ import {
   accountingEntries,
   accountingFormat,
   alignmentEntries,
+  applyBorders,
   autoSum,
   autoSumEntries,
   bordersEntries,
@@ -118,15 +120,7 @@ export function HomeRibbon() {
 
   const applyBorder = (preset: (typeof BORDER_PRESETS)[number]) => {
     setBorder(preset);
-    editor.apply(
-      editor.ranges.map((range) => ({
-        type: 'applyBorderPreset',
-        sheet: editor.sheet,
-        range,
-        preset: preset.preset,
-        pen,
-      })),
-    );
+    applyBorders(editor, preset.preset, pen);
     editor.focusGrid();
   };
 
@@ -185,8 +179,9 @@ export function HomeRibbon() {
           />
           <ComboBox
             label="Font Size"
+            menuClassName="x-font-size-menu"
             value={String(size)}
-            width={56}
+            width={48}
             menu={() =>
               SIZES.map((s) => ({
                 label: String(s),
@@ -339,33 +334,36 @@ export function HomeRibbon() {
           menu={() => conditionalEntries(editor)}
         />
         <Gallery
-          label="Cell Styles"
-          icon="cell-styles"
-          menuClassName="x-cell-styles"
-          menu={() => cellStylesEntries(editor)}
-        />
-        <Gallery
           label="Format As Table"
           icon="format-as-table"
           menuClassName="x-table-styles"
           menu={() => formatTableEntries(editor)}
         />
+        <Gallery
+          label="Cell Styles"
+          icon="cell-styles"
+          menuClassName="x-cell-styles"
+          menu={() => cellStylesEntries(editor)}
+        />
       </Group>
-      <Group
-        name="Cells"
-        more={<MenuButton label="Delete" icon="delete-cells" menu={() => deleteEntries(editor)} />}
-      >
+      <Group name="Cells">
         <SplitButton
           label="Insert"
           icon="insert-cells"
           onClick={() => insertCells(editor)}
           menu={() => insertEntries(editor)}
         />
+        <MenuButton label="Delete" icon="delete-cells" menu={() => deleteEntries(editor)} />
         <MenuButton label="Format" icon="format-cells" menu={() => formatEntries(editor)} />
       </Group>
       <Group
         name="Editing"
-        more={<MenuButton label="Clear" icon="clear" menu={() => clearEntries(editor)} />}
+        more={
+          <>
+            <MenuButton label="Clear" icon="clear" menu={() => clearEntries(editor)} />
+            <MenuButton label="Fill" icon="data:arrow-down" menu={() => fillEntries(editor)} />
+          </>
+        }
       >
         <SplitButton
           label="AutoSum"
