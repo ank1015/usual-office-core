@@ -55,6 +55,7 @@ function choicesOf(children: ReactNode): Choice[] {
 export function Select({
   value,
   defaultValue,
+  displayLabel,
   onChange,
   onFocus,
   disabled,
@@ -67,6 +68,8 @@ export function Select({
 }: {
   value?: string | number | undefined;
   defaultValue?: string | number | undefined;
+  /** Short label for the closed control when options need their full names in the list. */
+  displayLabel?: string | undefined;
   onChange?: ((e: SelectChange) => void) | undefined;
   onFocus?: (() => void) | undefined;
   disabled?: boolean | undefined;
@@ -245,7 +248,7 @@ export function Select({
           else show();
         }}
       >
-        <span className="x-select-text">{shown?.label ?? ''}</span>
+        <span className="x-select-text">{displayLabel ?? shown?.label ?? ''}</span>
         <Icon icon="chevron-down" size={16} />
       </button>
       <div

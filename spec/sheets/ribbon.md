@@ -125,14 +125,13 @@ connection services.
 
 ### SHEETS-RIBBON-007: Number formats
 
-Home's Number Format menu shows the full names and samples of its formats. More Number Formats
-opens the Number page of Format Cells. Its category, controls, and sample track the selected
-cell. General, Number, Currency, Accounting, Date, Time, Percentage, Fraction, Scientific, Text,
+Home's Number Format menu lists the format names in ribbon order. More Number Formats and
+Ctrl+1 open the Number page of Format Cells. Its category and controls track the selected cell. General, Number, Currency, Accounting, Date, Time, Percentage, Fraction, Scientific, Text,
 Special, and Custom are available.
 
 Number, Currency, Accounting, Percentage, and Scientific let the user set decimal places.
-Number offers grouping and Number, Currency, and Accounting offer negative styles. Currency and
-Accounting offer a symbol. Date, Time, and Special offer types and a locale. Fraction offers
+Number offers grouping. Number and Currency show a list of negative styles. Currency and
+Accounting offer a symbol. Date, Time, and Special offer a type list and a locale. Fraction lists
 variable and fixed denominator types. Custom shows a sample of the entered code and a list of
-built-in and saved codes. A user can save a code by applying it, and delete a saved code from
+built-in and saved codes. A user can apply a code, cancel a draft, or delete a saved code from
 the list. Increase and Decrease Decimal on a General value do not add a thousands separator.

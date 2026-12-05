@@ -105,12 +105,11 @@ function NumberOptions({ format, sample, apply, codes, remember }: OptionsProps)
     customSource !== undefined && customSource === (source ?? null) ? 'Custom' : categoryOf(format);
   const valid = isValidNumberFormat(draft);
   const preview =
-    category === 'Custom'
-      ? valid
-        ? formatNumber(sample, { kind: 'custom', pattern: draft })
-        : undefined
-      : formatNumber(sample, format);
+    category === 'Custom' && valid
+      ? formatNumber(sample, { kind: 'custom', pattern: draft })
+      : undefined;
   const decimal = decimalCategory(category);
+  const currency = category === 'Currency' || category === 'Accounting';
   const options = decimalOptions(format);
   const locale = localeOf(current);
   const typed =
@@ -130,9 +129,9 @@ function NumberOptions({ format, sample, apply, codes, remember }: OptionsProps)
   }
 
   return (
-    <>
+    <section className="x-number-options" aria-label="Number options">
       <label className="x-pane-field">
-        Category
+        Choose Category
         <Select
           aria-label="Choose Category"
           value={category}
@@ -150,10 +149,31 @@ function NumberOptions({ format, sample, apply, codes, remember }: OptionsProps)
 
       {decimal ? (
         <>
-          <DecimalPlaces
-            value={options.places}
-            onChange={(places) => apply(decimalFormat(category, { ...options, places }))}
-          />
+          <div className={currency ? 'x-number-currency' : undefined}>
+            {currency ? (
+              <label className="x-pane-field">
+                Symbol
+                <Select
+                  aria-label="Symbol"
+                  value={options.symbol}
+                  displayLabel={options.symbol || 'None'}
+                  onChange={(e) =>
+                    apply(decimalFormat(category, { ...options, symbol: e.currentTarget.value }))
+                  }
+                >
+                  {SYMBOLS.map(([symbol, label]) => (
+                    <option key={symbol} value={symbol}>
+                      {label}
+                    </option>
+                  ))}
+                </Select>
+              </label>
+            ) : null}
+            <DecimalPlaces
+              value={options.places}
+              onChange={(places) => apply(decimalFormat(category, { ...options, places }))}
+            />
+          </div>
           {category === 'Number' ? (
             <label className="x-pane-field x-pane-check">
               <input
@@ -166,28 +186,11 @@ function NumberOptions({ format, sample, apply, codes, remember }: OptionsProps)
               Use thousands separator
             </label>
           ) : null}
-          {category === 'Currency' || category === 'Accounting' ? (
-            <label className="x-pane-field">
-              Symbol
-              <Select
-                aria-label="Symbol"
-                value={options.symbol}
-                onChange={(e) =>
-                  apply(decimalFormat(category, { ...options, symbol: e.currentTarget.value }))
-                }
-              >
-                {SYMBOLS.map(([symbol, label]) => (
-                  <option key={symbol} value={symbol}>
-                    {label}
-                  </option>
-                ))}
-              </Select>
-            </label>
-          ) : null}
-          {category === 'Number' || category === 'Currency' || category === 'Accounting' ? (
+          {category === 'Number' || category === 'Currency' ? (
             <label className="x-pane-field">
               Negative numbers
-              <Select
+              <select
+                size={4}
                 aria-label="Negative numbers"
                 value={options.negative}
                 onChange={(e) =>
@@ -200,13 +203,17 @@ function NumberOptions({ format, sample, apply, codes, remember }: OptionsProps)
                     decimalFormat(category, { ...options, negative }),
                   );
                   return (
-                    <option key={negative} value={negative}>
+                    <option
+                      key={negative}
+                      value={negative}
+                      style={shown.color ? { color: shown.color } : undefined}
+                    >
                       {shown.text.trim()}
                       {shown.color ? ' (Red)' : ''}
                     </option>
                   );
                 })}
-              </Select>
+              </select>
             </label>
           ) : null}
         </>
@@ -216,20 +223,23 @@ function NumberOptions({ format, sample, apply, codes, remember }: OptionsProps)
         <>
           <label className="x-pane-field">
             Type
-            <Select
+            <select
               aria-label="Type"
+              size={Math.max(2, Math.min(10, types.length + (typeIndex < 0 ? 1 : 0)))}
               value={types[typeIndex]?.[0] ?? ''}
               onChange={(e) => apply(typeFormat(category, e.currentTarget.value))}
             >
-              <option value="" disabled>
-                {current}
-              </option>
+              {typeIndex < 0 ? (
+                <option value="" disabled>
+                  {current}
+                </option>
+              ) : null}
               {types.map(([code, label]) => (
                 <option key={code} value={code}>
                   {label}
                 </option>
               ))}
-            </Select>
+            </select>
           </label>
           {category !== 'Fraction' ? (
             <label className="x-pane-field">
@@ -264,6 +274,15 @@ function NumberOptions({ format, sample, apply, codes, remember }: OptionsProps)
             applyCustom(draft);
           }}
         >
+          <div className="x-number-preview">
+            <span>Sample</span>
+            <output
+              aria-label="Sample"
+              style={preview?.color ? { color: preview.color } : undefined}
+            >
+              {preview?.text}
+            </output>
+          </div>
           <label htmlFor="custom-number-format">Type</label>
           <input
             id="custom-number-format"
@@ -292,6 +311,9 @@ function NumberOptions({ format, sample, apply, codes, remember }: OptionsProps)
             <button type="submit" className="x-pane-primary" disabled={!valid}>
               Apply
             </button>
+            <button type="button" disabled={draft === current} onClick={() => setInput(undefined)}>
+              Cancel
+            </button>
             <button
               type="button"
               disabled={!codes.includes(draft)}
@@ -302,13 +324,7 @@ function NumberOptions({ format, sample, apply, codes, remember }: OptionsProps)
           </div>
         </form>
       ) : null}
-      <div className="x-pane-field">
-        <span>Sample</span>
-        <output aria-label="Sample" style={preview?.color ? { color: preview.color } : undefined}>
-          {preview?.text}
-        </output>
-      </div>
-    </>
+    </section>
   );
 }
 

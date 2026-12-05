@@ -1048,19 +1048,61 @@
   }
 
   .x-number-menu {
-    width: min(330px, calc(100vw - 16px));
+    width: min(216px, calc(100vw - 16px));
   }
 
-  .x-number-menu .x-menu-text {
-    flex: 0 0 auto;
+  .x-number-options {
+    display: grid;
+    gap: 12px;
   }
 
-  .x-number-menu .x-menu-note {
-    flex: 1;
+  .x-number-options select[size] {
+    width: 100%;
     min-width: 0;
-    overflow: hidden;
-    text-align: right;
-    text-overflow: ellipsis;
+    border: 1px solid var(--x-stroke);
+    border-radius: 4px;
+    background: var(--x-surface);
+    color: var(--x-text);
+    font: inherit;
+  }
+
+  .x-number-options select[size] option {
+    padding: 4px 8px;
+  }
+
+  .x-number-currency {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .x-number-currency input {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .x-number-preview {
+    display: flex;
+    gap: 12px;
+    align-items: baseline;
+    padding: 8px 10px;
+    margin-bottom: 6px;
+    border-radius: 4px;
+    background: var(--x-hover);
+  }
+
+  .x-number-options .x-pane-buttons .x-pane-primary:not(:disabled) {
+    border-color: transparent;
+    background: var(--x-green);
+    color: #fff;
+  }
+
+  .x-number-options .x-pane-buttons .x-pane-primary:disabled {
+    background: var(--x-hover);
+  }
+
+  .x-number-preview output {
+    overflow-wrap: anywhere;
   }
 
   /* ─── Tooltips ──────────────────────────────────────────────────────────────────────────── */
