@@ -3,7 +3,7 @@
 // header row is put above the data (its cells pushed down), named Column 1, Column 2…, as
 // Excel does. The table takes Excel's default style, Medium 2.
 
-import { type Op, type Range, tableStyleCatalog } from '@usual-office/core/sheets';
+import { type Op, type Range, type TableStyle, tableStyleCatalog } from '@usual-office/core/sheets';
 import { useState } from 'react';
 
 import { cellKey, type Editor, useEditor } from '../../editor.tsx';
@@ -37,10 +37,15 @@ function looksLikeHeaders(editor: Editor, range: Range) {
   );
 }
 
-export function openCreateTable(editor: Editor) {
+export function openCreateTable(editor: Editor, style?: TableStyle) {
   const range = rangeToConvert(editor);
   openDialog((close) => (
-    <CreateTable close={close} initial={range} headers={looksLikeHeaders(editor, range)} />
+    <CreateTable
+      close={close}
+      initial={range}
+      headers={looksLikeHeaders(editor, range)}
+      style={style}
+    />
   ));
 }
 
@@ -48,10 +53,12 @@ function CreateTable({
   close,
   initial,
   headers,
+  style,
 }: {
   close: () => void;
   initial: Range;
   headers: boolean;
+  style: TableStyle | undefined;
 }) {
   const editor = useEditor();
   const [reference, setReference] = useState(addressOf(initial, 'cell'));
@@ -97,8 +104,9 @@ function CreateTable({
             : byPlace.get(cellKey(row - shift, col)),
       ),
     );
-    if (medium2 !== undefined)
-      ops.push({ type: 'setTableStyle', table: id, style: { preset: medium2, color: '#4472c4' } });
+    const appliedStyle = style ?? (medium2 && { preset: medium2, color: '#4472c4' });
+    if (appliedStyle !== undefined)
+      ops.push({ type: 'setTableStyle', table: id, style: appliedStyle });
     if (editor.apply(ops)) {
       close();
       editor.focusGrid();
@@ -107,24 +115,28 @@ function CreateTable({
 
   return (
     <RibbonDialog
-      title="Create Table"
-      className="create-table-dialog"
+      title={style ? 'Format As Table' : 'Create Table'}
+      className={style ? 'x-format-as-table-dialog' : 'create-table-dialog'}
       close={close}
       action="OK"
       submit={submit}
     >
-      <label className="create-table-reference">
-        The data for your table is in the following range:
-        <input
-          aria-label="Where is the data for your table?"
-          value={reference}
-          spellCheck={false}
-          onChange={(e) => {
-            setReference(e.target.value);
-            setMessage(undefined);
-          }}
-        />
-      </label>
+      {style ? (
+        <p>The data for your table is in the following range: {reference}</p>
+      ) : (
+        <label className="create-table-reference">
+          The data for your table is in the following range:
+          <input
+            aria-label="Where is the data for your table?"
+            value={reference}
+            spellCheck={false}
+            onChange={(e) => {
+              setReference(e.target.value);
+              setMessage(undefined);
+            }}
+          />
+        </label>
+      )}
       <label className="insert-check">
         <input
           type="checkbox"

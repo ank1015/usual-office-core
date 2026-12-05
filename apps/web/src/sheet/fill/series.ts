@@ -11,7 +11,12 @@ import type { CellFormat, Value } from '@usual-office/core/sheets';
 export type LineCell = { input: string; value: Value; format?: CellFormat | undefined } | undefined;
 
 /** How the cells continue: as a series (the fill handle), or copied (Ctrl+D, Ctrl+R). */
-export type FillMode = { series: boolean; toggle?: boolean };
+export type FillMode = {
+  series: boolean;
+  toggle?: boolean | undefined;
+  countSingle?: boolean | undefined;
+  format?: 'only' | 'keep';
+};
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const MONTHS = [
@@ -153,7 +158,7 @@ const daysInMonth = (year: number, month: number) =>
   daysFromCivil(year, month, 1);
 
 /** A date moved by whole months, its day kept (or the month's last, when it has fewer days). */
-function addMonths(serial: number, months: number) {
+export function addMonths(serial: number, months: number) {
   const day = Math.floor(serial);
   const time = serial - day;
   const { year, month, day: d } = civil(day);
@@ -183,7 +188,9 @@ function continued(members: Member[], q: number, mode: FillMode): string | undef
   const at = members[((q % m) + m) % m];
   if (at === undefined || at.kind === 'copy') return;
   // One cell of a number is copied, unless toggled; several continue, unless toggled.
-  const counted = mode.series && (at.kind === 'number' ? m > 1 !== !!mode.toggle : !mode.toggle);
+  const counted =
+    mode.series &&
+    (at.kind === 'number' ? (m > 1 || mode.countSingle === true) !== !!mode.toggle : !mode.toggle);
   if (!counted) return;
   switch (at.kind) {
     case 'number': {

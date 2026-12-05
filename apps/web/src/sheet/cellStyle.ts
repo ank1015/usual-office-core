@@ -92,10 +92,11 @@ export function cellLook(
   format: CellFormat | undefined,
   value: Value | undefined,
   text?: string,
+  width?: number,
 ): CellLook {
   const f = format ?? {};
   const align = f.horizontalAlign ?? naturalAlign(value);
-  let wrap = f.wrap ?? 'overflow';
+  let wrap: CellLook['wrap'] = f.wrap === 'shrink' ? 'clip' : (f.wrap ?? 'overflow');
   const box: CSSProperties = {};
   const style: CSSProperties = {};
   if (f.fillColor !== undefined) box.background = f.fillColor;
@@ -151,6 +152,12 @@ export function cellLook(
     style.marginBlock = (turned.outerHeight - turned.height) / 2;
     style.transform = `rotate(${-rotation}deg)`;
     style.transformOrigin = 'center';
+  } else if (f.wrap === 'shrink' && text && width !== undefined) {
+    const available = Math.max(1, width - 2 * TEXT_PADDING - (f.indent ?? 0) * 8);
+    const measured = textWidth(text, f);
+    if (measured > available) {
+      style.fontSize = `${Math.max(1, (fontPixels(f) * (f.baseline ? 0.72 : 1) * available) / measured)}px`;
+    }
   } else if (wrap === 'wrap') {
     style.whiteSpace = 'normal';
     style.overflowWrap = 'anywhere';

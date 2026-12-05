@@ -2635,6 +2635,26 @@
         "checkbox": {
           "type": ["boolean", "null"]
         },
+        "diagonalDown": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Border"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "diagonalUp": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Border"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "doubleUnderline": {
           "type": ["boolean", "null"]
         },
@@ -2831,6 +2851,28 @@
             "type": {
               "type": "string",
               "const": "explanatoryText"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "followedHyperlink"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "hyperlink"
             }
           },
           "additionalProperties": false,
@@ -4948,6 +4990,26 @@
         },
         "checkbox": {
           "type": ["boolean", "null"]
+        },
+        "diagonalDown": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Border"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "diagonalUp": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Border"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "doubleUnderline": {
           "type": ["boolean", "null"]
@@ -7442,7 +7504,7 @@
     "Wrap": {
       "description": "What to do with content wider than its cell.",
       "type": "string",
-      "enum": ["overflow", "wrap", "clip"]
+      "enum": ["overflow", "wrap", "clip", "shrink"]
     }
   }
 }
