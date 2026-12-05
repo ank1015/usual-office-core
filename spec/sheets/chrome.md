@@ -1,7 +1,7 @@
 # Sheets: the editor's look
 
 The editor fills the window with a workbook header, the command ribbon, the formula bar,
-the grid, the sheet strip, and the status bar, as Excel for the web has them. Their sizes,
+the grid and the shared workbook status bar, as Excel for the web has them. Their sizes,
 places and look are `spec/sheets/ribbon.md`'s (SHEETS-RIBBON-001), after
 the source repository’s `spec/reference/excel/`.
 
@@ -44,9 +44,9 @@ When the selected cell changes, the name box holds the new one's address. What t
 
 ### SHEETS-CHROME-006: The bottom bar
 
-Below the grid: previous and next sheet navigation, "All sheets", the tab list "Sheets"
-(`spec/sheets/tabs.md`), and "Add", after the tabs, which does what SHEETS-TABS-002 says.
-The status bar sits below this strip.
+The 32px workbook status bar has the shared tabs at its left (DOCS-BOOK-004).
+A sheet shows Workbook Statistics, the selection summary and zoom. Switching to a document
+keeps the title bar and status bar in place.
 
 ### SHEETS-CHROME-007: The cells' text
 

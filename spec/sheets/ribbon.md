@@ -33,9 +33,7 @@ Top to bottom, at a 1512 × 806 window (positions in CSS pixels, within a few pi
   colours: grey headers, light gridlines; the selection a 2px green border with a square handle;
   selected headers light green with green text and a green line on their inner edge; the corner
   triangle selects all. Scrolling, frozen panes, zoom, resizing, menus and keys work as before.
-- **Sheet bar** (752–784): previous and next sheet, ☰ all sheets, the tabs (the open one bold
-  with a green underline), + add a sheet.
-- **Status bar** (784–806): Workbook Statistics on the left (a dialog: for the sheet, its end and
+- **Shared status bar** (last 32px): workbook tabs at the left (DOCS-BOOK-004), then Workbook Statistics (a dialog: for the sheet, its end and
   how many cells with data, tables, PivotTables, formulas, charts, images, comments and notes;
   for the workbook, those and its sheets). On the right, for a selection of more than one cell
   with something in it, Average, Count and Sum (Customize Status Bar chooses which, among them

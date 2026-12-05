@@ -1,41 +1,31 @@
-# Sheets: tabs
-
-A workbook has sheets; a spreadsheet's editor shows one at a time. Tabs below the grid list
-them, open them, add them and rename them.
-
-Not asked for here: removing sheets, moving them, colouring tabs.
+# Sheets in the workbook tab bar
 
 ### SHEETS-TABS-001: The tabs
 
-Below the grid, a tab list named "Sheets" has a tab for each of the workbook's sheets, in their
-order, named by the sheet's name. The tab of the open sheet is selected. A new spreadsheet has
-one tab, "Sheet1", selected.
+Documents and visible sheets share the Documents tab list in the status bar (DOCS-BOOK-004).
+Each sheet has a grid icon. The open tab is selected. Groups can include both kinds.
 
 ### SHEETS-TABS-002: Adding a sheet
 
-A button named "Add", after the tabs (`spec/sheets/chrome.md`, SHEETS-CHROME-006), opens a menu
-named "Add". Choosing "Sheet" adds
-a sheet after the last one, named `Sheet<N>` with the smallest N, from 1, that no sheet's name
-has (names are compared without case), and opens it. Each tab shows the icon of its kind before
-its name: a grid for a sheet.
+Add Document › New Sheet adds a grid after the last tab and opens it. Its name is SheetN,
+with the smallest positive N unused by any tab, ignoring case.
 
 ### SHEETS-TABS-003: Opening a sheet
 
-Clicking a tab opens its sheet: the grid shows that sheet's cells, and no other's. A sheet opens
-as a spreadsheet does: its cell A1 selected, and the keyboard going to its cells, so that typing
-goes into A1.
+Clicking a sheet opens its grid with A1 selected and the keyboard on its cells. The open
+workbook keeps the grid model across tab switches. Ctrl+Option+Left and Right and
+Ctrl+PageUp and PageDown move through the workbook's visible tabs.
 
 ### SHEETS-TABS-004: Renaming a sheet
 
-Double-clicking a tab renames its sheet. The tab becomes a text box named "Sheet name", holding
-the name, all of it selected. Enter keeps what was typed; Escape, or leaving the text box with
-nothing changed, keeps the name it had.
+Rename in the tab menu or double-click the sheet tab. Enter accepts its name and Escape
+cancels. All tab names differ ignoring case. A sheet name has one to 31 characters, excludes
+`[ ] : * ? / \` and cannot start or end with an apostrophe. Renaming updates formulas.
 
-A name the workbook refuses (empty, one another sheet has, longer than 31 characters, with one
-of `[ ] : * ? / \`, starting or ending with an apostrophe) is not kept: the tab keeps the name it
-had, and why the name was refused is shown as an alert.
+The tab menu duplicates, moves, groups or deletes a sheet as in DOCS-BOOK-005. It also
+sets Tab Color, hides a sheet, or opens Unhide… to select a hidden sheet. Delete asks first.
 
 ### SHEETS-TABS-005: Kept
 
-Sheets, their names and their cells are saved as any other change is. When a spreadsheet is
-opened again, it has the same tabs, and its first sheet is open.
+Reload reopens the tab in the address. Grid contents and tab operations are saved as in
+DOCS-BOOK-003. Copying or deleting a workbook includes its sheets.

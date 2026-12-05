@@ -1,16 +1,19 @@
 # Workbooks
 
-A workbook is the file people make, open, name and delete: one or more documents, in an order
+A workbook is the file people make, open, name and delete: one or more document or sheet tabs, in one order
 (decision 0033). Data links work within one workbook (`spec/links/links.md`).
 
 ## The workbook
 
 ### DOCS-BOOK-001: A workbook and its documents
 
-A workbook has a name and one or more documents, each with a name of its own. Document names in a
+A workbook has a name and one or more tabs, each with a name of its own. Tab names in a
 workbook are not empty and differ from each other, ignoring case. A new workbook is named
 "Untitled workbook" and has one empty document, "Document 1". A document added to a workbook is
 named "Document N", with the smallest N not used in it.
+
+A new sheet is named "SheetN", using the smallest positive N available among all tabs.
+Sheet names also follow SHEETS-TABS-004.
 
 Documents saved before workbooks (records with no workbook) are not listed or opened.
 
@@ -21,6 +24,8 @@ in it (LINK-UI-001). `#/book/<workbook>` shows the document last shown in that w
 first. An address naming
 a workbook or document that does not exist goes to Home.
 
+A sheet uses the same address with its tab record ID. The grid belongs to the workbook.
+
 ### DOCS-BOOK-003: Saved, each document by itself
 
 Typing saves only the document being edited. Each document keeps its own undo, comments and Show
@@ -29,7 +34,21 @@ adds, renames, moves or deletes a document of the same workbook updates the tabs
 showing a document deleted elsewhere shows the workbook's first remaining document, or Home when
 none is left.
 
-## The status bar's documents
+The version 1 `documents` store in `usual-office-documents` holds both kinds. An absent
+`kind` means a document. Each sheet tab has `kind: "sheet"`, its engine sheet ID in `sheet`,
+an empty `content`, and the same name, order and optional group fields as a document.
+One hidden `kind: "sheets"` record holds the native JSON for all grids. The first sheet creates
+it and deleting the last sheet removes it. Only tab records appear in Home, File's tab counts,
+tab menus and routes.
+
+Adding, renaming, duplicating, moving or removing a sheet updates the grid model and its tab
+records together in one transaction, whichever editor is showing. Sheet order and names in
+the engine match the shared tabs. Changes to groups keep that order too. Local grid edits
+save after paint and flush when leaving, hiding the page or choosing Save. Other browser tabs
+receive notices of changes to cells and tabs. The open workbook keeps one spreadsheet handle
+and one grid edit history across sheets and visits to documents.
+
+## The status bar's tabs
 
 ### DOCS-BOOK-004: The document tabs
 
@@ -40,16 +59,18 @@ The status bar is 32 px tall. At its left, in order:
   documents in tab order, the one showing checked (choosing one shows it), then "New", a submenu
   with Add Document's items, and "Expand Tabs", which brings the tabs back. Add Document
   is hidden with the tabs. Hidden or not holds for every workbook until the page reloads.
-- **The tabs**, one per document, in order, as a `tablist`. The document showing is the selected
+- **The tabs**, one per visible ungrouped tab or group, in order, as a `tablist`. The document showing is the selected
   tab: white, its name in the accent colour with a bar under it, as Excel's current sheet. Clicking a
   tab selects it at once and shows its document as soon as it is ready. Arrow keys move between tabs and Enter or Space shows one. Tabs that do not
   fit scroll sideways. Ctrl+Option+→ and Ctrl+Option+← (Ctrl+Alt+→ and ← on Windows and Linux)
   show the next and previous document, from anywhere in the editor; at the first or last document
   they do nothing. Option or Alt with an arrow keeps moving by word.
 - **Add Document** (+): a menu of "New Document", which adds a document after the last tab and
-  shows it, "Upload From Device…" (DOCS-BOOK-006) and "New Group…" (DOCS-BOOK-008).
+  shows it, "New Sheet", which adds and shows a sheet after the last tab, "Upload From Device…" (DOCS-BOOK-006) and "New Group…" (DOCS-BOOK-008).
 
-At its right, as before workbooks: "Page N of M" and the word count (DOCS-TAB-003), then the zoom
+Ctrl+PageUp and Ctrl+PageDown also move through visible tabs.
+
+For a sheet the right side shows selection statistics and zoom. For a document it shows "Page N of M" and the word count (DOCS-TAB-003), then the zoom
 and Focus.
 
 Switching tabs keeps the title bar, ribbon and status bar mounted. The current pages stay visible
@@ -69,6 +90,9 @@ Double-clicking a tab does nothing more than clicking it. Duplicate adds a copy 
 Dragging a tab moves it. Delete asks first, naming the document; it is not offered when the
 workbook has one document. Each of these changes the workbook at once and is not undone by the
 document's Undo.
+
+The sheet menu also offers Tab Color, Hide, and Unhide… for hidden sheets. Delete asks for
+confirmation. Hiding the last visible grid is refused. Groups can contain both kinds.
 
 ### DOCS-BOOK-006: A document from this device
 
@@ -116,13 +140,13 @@ are next to each other in the tab order, and the group sits where its first docu
 - File › Open lists recently opened workbooks; "Open files from this device" opens a Word file as a
   new workbook named after the file, holding one document of the same name.
 - File › Create a Copy › "Create a copy on this device" copies the whole workbook as "Copy of X",
-  with every document and its links (their `file` becomes the copy's ID). "Download a copy"
-  downloads the document showing as a Word file.
+  with every sheet, group, document and its links (their `file` becomes the copy's ID). "Download a copy"
+  downloads the document showing as a Word file, or the native grids file when a sheet is showing.
 - File › Rename renames the workbook. File › Delete deletes the workbook and all its documents,
   after a confirmation that says how many documents it holds.
-- File › Info shows the workbook's name, location, its number of documents, its size (all of
+- File › Info shows the workbook's name, location, its document and sheet counts, its size (all of
   them), created and modified.
-- Export and Print are the document showing's, under its own name.
+- Export and Print apply to the current tab. A sheet exports CSV and prints to PDF using its page setup.
 - Home lists workbooks, each with its name and when it was last opened, and opens one at the
   document last shown in it. Its Rename renames the workbook, its Delete deletes it as File ›
   Delete does, and its Download downloads the workbook's documents as Word files, one file each
