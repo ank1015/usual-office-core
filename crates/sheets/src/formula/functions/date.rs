@@ -48,7 +48,7 @@ pub(super) fn weekday_index(serial: f64) -> usize {
     (serial.floor() as i64 - 1).rem_euclid(7) as usize
 }
 
-fn days_in_month(year: i64, month: u32) -> u32 {
+pub(super) fn days_in_month(year: i64, month: u32) -> u32 {
     match month {
         4 | 6 | 9 | 11 => 30,
         2 if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) => 29,
@@ -58,12 +58,12 @@ fn days_in_month(year: i64, month: u32) -> u32 {
 }
 
 /// A date argument: a number, or a text Sheets reads as a date. Before day 0 is `#NUM!`.
-fn date_arg(c: &Call, i: usize) -> Result<f64> {
+pub(super) fn date_arg(c: &Call, i: usize) -> Result<f64> {
     let n = match c.value(i) {
         Value::Text(text) => numeric_text(&text)?,
         value => number(&value)?,
     };
-    if n < 0.0 {
+    if !(0.0..2_958_466.0).contains(&n) {
         return Err(Code::Number);
     }
     Ok(n)
@@ -170,10 +170,7 @@ pub(super) fn weeknum(c: &mut Call) -> Result<Operand> {
     let kind = c.num_or(1, 1.0)?.trunc() as i64;
     let (year, _, _) = civil(date);
     if kind == 21 {
-        let monday = (weekday_index(date) + 6) % 7;
-        let thursday = date - count(monday) + 3.0;
-        let first = serial(civil(thursday).0, 1, 1);
-        return num(((thursday - first) / 7.0).floor() + 1.0);
+        return num(iso_week(date));
     }
     let start = match kind {
         1 | 17 => 0,
@@ -187,7 +184,7 @@ pub(super) fn weeknum(c: &mut Call) -> Result<Operand> {
 }
 
 /// A date moved by whole months, its day kept within the month it lands in.
-fn add_months(date: f64, months: i64, end_of_month: bool) -> Result<f64> {
+pub(super) fn add_months(date: f64, months: i64, end_of_month: bool) -> Result<f64> {
     let (year, month, day) = civil(date);
     let total = year * 12 + i64::from(month) - 1 + months;
     let (year, month) = (total.div_euclid(12), (total.rem_euclid(12) + 1) as u32);
@@ -348,4 +345,168 @@ pub(super) fn timevalue(c: &mut Call) -> Result<Operand> {
         }
         _ => Err(Code::Value),
     }
+}
+
+fn iso_week(date: f64) -> f64 {
+    let thursday = date - count((weekday_index(date) + 6) % 7) + 3.0;
+    ((thursday - serial(civil(thursday).0, 1, 1)) / 7.0).floor() + 1.0
+}
+pub(super) fn isoweeknum(c: &mut Call) -> Result<Operand> {
+    num(iso_week(date_arg(c, 0)?.floor()))
+}
+fn days_360(start: f64, end: f64, european: bool) -> f64 {
+    let (y1, m1, mut d1) = civil(start);
+    let (y2, m2, mut d2) = civil(end);
+    let last_feb = |y, m, d| m == 2 && d == days_in_month(y, m);
+    if !european && last_feb(y1, m1, d1) {
+        d1 = 30;
+        if last_feb(y2, m2, d2) {
+            d2 = 30;
+        }
+    }
+    d1 = d1.min(30);
+    if european || d1 == 30 {
+        d2 = d2.min(30);
+    }
+    f64::from(i32::try_from(y2 - y1).expect("valid dates")) * 360.0
+        + (f64::from(m2) - f64::from(m1)) * 30.0
+        + f64::from(d2)
+        - f64::from(d1)
+}
+pub(super) fn days360(c: &mut Call) -> Result<Operand> {
+    num(days_360(
+        date_arg(c, 0)?,
+        date_arg(c, 1)?,
+        c.truth_or(2, false)?,
+    ))
+}
+pub(super) fn year_fraction(start: f64, end: f64, basis: f64) -> Result<f64> {
+    let (start, end) = (start.min(end).floor(), start.max(end).floor());
+    Ok(match basis.trunc() {
+        0.0 | 4.0 => days_360(start, end, basis.trunc() == 4.0) / 360.0,
+        2.0 => (end - start) / 360.0,
+        3.0 => (end - start) / 365.0,
+        1.0 => {
+            let (y1, m1, d1) = civil(start);
+            let (y2, m2, d2) = civil(end);
+            let denominator = if y1 == y2 {
+                serial(y1 + 1, 1, 1) - serial(y1, 1, 1)
+            } else if y2 == y1 + 1 && (m2, d2) <= (m1, d1) {
+                if [y1, y2].iter().any(|&y| {
+                    days_in_month(y, 2) == 29 && (start..=end).contains(&serial(y, 2, 29))
+                }) {
+                    366.0
+                } else {
+                    365.0
+                }
+            } else {
+                (serial(y2 + 1, 1, 1) - serial(y1, 1, 1))
+                    / f64::from(i32::try_from(y2 - y1 + 1).expect("valid dates"))
+            };
+            (end - start) / denominator
+        }
+        _ => return Err(Code::Number),
+    })
+}
+pub(super) fn yearfrac(c: &mut Call) -> Result<Operand> {
+    num(year_fraction(
+        date_arg(c, 0)?,
+        date_arg(c, 1)?,
+        c.num_or(2, 0.0)?,
+    )?)
+}
+
+fn weekend(c: &Call) -> Result<[bool; 7]> {
+    let mut off = [false; 7];
+    match c.args.get(2).map(|_| c.value(2)) {
+        Some(Value::Text(s)) => {
+            if s.len() != 7 || !s.bytes().all(|b| matches!(b, b'0' | b'1')) {
+                return Err(Code::Value);
+            }
+            for (i, b) in s.bytes().enumerate() {
+                off[(i + 1) % 7] = b == b'1';
+            }
+        }
+        other => {
+            let code = match other {
+                None | Some(Value::Empty) => 1.0,
+                Some(v) => number(&v)?,
+            };
+            match code.trunc() as i32 {
+                n @ 1..=7 => {
+                    let first = usize::try_from(n + 5).unwrap() % 7;
+                    off[first] = true;
+                    off[(first + 1) % 7] = true;
+                }
+                n @ 11..=17 => off[usize::try_from(n - 11).unwrap()] = true,
+                _ => return Err(Code::Number),
+            }
+        }
+    }
+    Ok(off)
+}
+fn network_span(start: f64, end: f64, off: &[bool; 7], holidays: &[f64]) -> f64 {
+    let length = end - start + 1.0;
+    let weeks = (length / 7.0).floor();
+    let free_days = count(off.iter().filter(|&&b| !b).count());
+    let mut days = weeks * free_days;
+    let mut day = start + 7.0 * weeks;
+    while day <= end {
+        if !off[weekday_index(day)] {
+            days += 1.0;
+        }
+        day += 1.0;
+    }
+    days - count(
+        holidays
+            .iter()
+            .filter(|&&d| d >= start && d <= end && !off[weekday_index(d)])
+            .count(),
+    )
+}
+pub(super) fn networkdays_intl(c: &mut Call) -> Result<Operand> {
+    let start = date_arg(c, 0)?.floor();
+    let end = date_arg(c, 1)?.floor();
+    let off = weekend(c)?;
+    let mut h = holidays(c, 3)?;
+    h.sort_by(f64::total_cmp);
+    h.dedup();
+    let days = network_span(start.min(end), start.max(end), &off, &h);
+    num(if start > end { -days } else { days })
+}
+pub(super) fn workday_intl(c: &mut Call) -> Result<Operand> {
+    let start = date_arg(c, 0)?.floor();
+    let n = c.num(1)?.trunc();
+    let off = weekend(c)?;
+    if n == 0.0 {
+        return num(start);
+    }
+    if off.iter().all(|b| *b) {
+        return Err(Code::Value);
+    }
+    let mut h = holidays(c, 3)?;
+    h.sort_by(f64::total_cmp);
+    h.dedup();
+    let direction = n.signum();
+    let mut lo = 1.0;
+    let mut hi = if n < 0.0 { start } else { 2_958_465.0 - start };
+    let available = |span: f64| {
+        if n < 0.0 {
+            network_span(start - span, start - 1.0, &off, &h)
+        } else {
+            network_span(start + 1.0, start + span, &off, &h)
+        }
+    };
+    if available(hi) < n.abs() {
+        return Err(Code::Number);
+    }
+    while lo < hi {
+        let mid = f64::midpoint(lo, hi).floor();
+        if available(mid) >= n.abs() {
+            hi = mid;
+        } else {
+            lo = mid + 1.0;
+        }
+    }
+    num(start + direction * lo)
 }

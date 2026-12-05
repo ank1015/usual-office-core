@@ -128,3 +128,64 @@ fn probability_distributions() {
     close("=CONFIDENCE.NORM(0.05,1,100)", &[], 0.1959963984540054);
     close("=CONFIDENCE.T(0.05,1,11)", &[], 0.6718091411619033);
 }
+
+// SHEETS-FORMULA-020
+#[test]
+fn math_library() {
+    close("=SINH(1)", &[], 1.1752011936438014);
+    close("=COSH(0)", &[], 1.0);
+    close("=TANH(1)", &[], 0.7615941559557649);
+    close("=ASINH(1)", &[], 0.881373587019543);
+    close("=ACOSH(1)", &[], 0.0);
+    close("=ATANH(0.5)", &[], 0.5493061443340548);
+    close("=SEC(0)", &[], 1.0);
+    close("=CSC(PI()/2)", &[], 1.0);
+    close("=COT(PI()/4)", &[], 1.0);
+    close("=SECH(0)", &[], 1.0);
+    close("=CSCH(1)", &[], 0.8509181282393216);
+    close("=COTH(1)", &[], 1.3130352854993312);
+    close("=ACOT(-1)", &[], 2.356194490192345);
+    close("=ACOTH(2)", &[], 0.5493061443340548);
+    close("=SUMSQ(3,4)", &[], 25.0);
+    close("=SUMX2MY2({3;4},{1;2})", &[], 20.0);
+    close("=SUMX2PY2({3;4},{1;2})", &[], 30.0);
+    close("=SUMXMY2({3;4},{1;2})", &[], 8.0);
+    close("=SQRTPI(1)", &[], 1.7724538509055159);
+    close("=FACTDOUBLE(7)", &[], 105.0);
+    close("=COMBIN(6,2)", &[], 15.0);
+    close("=COMBINA(3,2)", &[], 6.0);
+    close("=MULTINOMIAL(2,3,4)", &[], 1260.0);
+    close("=SERIESSUM(2,0,1,{1;2;3})", &[], 17.0);
+    close("=CEILING.MATH(-4.3,2)", &[], -4.0);
+    close("=FLOOR.MATH(-4.3,2)", &[], -6.0);
+    close("=CEILING.PRECISE(-4.3,2)", &[], -4.0);
+    close("=FLOOR.PRECISE(-4.3,2)", &[], -6.0);
+    close("=ISO.CEILING(-4.3,2)", &[], -4.0);
+    assert_eq!(calc("=BASE(31,16,4)"), t("001F"), "BASE(31,16,4)");
+    close("=DECIMAL(\"FF\",16)", &[], 255.0);
+    assert_eq!(calc("=ROMAN(499,4)"), t("ID"), "ROMAN(499,4)");
+    close("=ARABIC(\"MCMXCIX\")", &[], 1999.0);
+    close("=INDEX(MMULT({1,2;3,4},{5;6}),2)", &[], 39.0);
+    close("=MDETERM({1,2;3,4})", &[], -2.0);
+    close("=INDEX(MINVERSE({4,7;2,6}),1,1)", &[], 0.6);
+    close("=SUM(MUNIT(3))", &[], 3.0);
+    close("=SUM(RANDARRAY(2,2,3,3,TRUE))", &[], 12.0);
+}
+
+// SHEETS-FORMULA-021
+#[test]
+fn day_count() {
+    close(
+        "=YEARFRAC(DATE(2020,1,1),DATE(2020,7,1),1)",
+        &[],
+        0.4972677595628415,
+    );
+    close("=DAYS360(DATE(2021,1,31),DATE(2021,2,28))", &[], 28.0);
+    close("=ISOWEEKNUM(DATE(2021,1,1))", &[], 53.0);
+    close(
+        "=NETWORKDAYS.INTL(DATE(2024,1,1),DATE(2024,1,7),11)",
+        &[],
+        6.0,
+    );
+    close("=WORKDAY.INTL(DATE(2024,1,5),1)-DATE(2024,1,5)", &[], 3.0);
+}

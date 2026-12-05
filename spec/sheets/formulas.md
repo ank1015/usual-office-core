@@ -193,3 +193,16 @@ pair observations by position, ignoring pairs containing nonnumeric cells.
 Distribution functions accept their Excel shape, scale, probability and cumulative arguments.
 Density and cumulative modes return different values. Inverse functions find the quantile
 of the specified tail. Invalid probabilities and degrees of freedom return numeric errors.
+
+### SHEETS-FORMULA-020: Matrix and math functions
+
+MMULT requires conformable numeric matrices. MDETERM and MINVERSE require square
+numeric matrices. MUNIT produces an identity matrix. RANDARRAY uses the workbook's
+random source. Math functions support hyperbolic and reciprocal trigonometry, combinations,
+series, square sums, radix conversions, Roman numerals and directional rounding.
+
+### SHEETS-FORMULA-021: Day-count conventions and workweeks
+
+YEARFRAC supports all five basis codes and DAYS360 supports US and European conventions.
+ISOWEEKNUM follows the ISO week-year boundary. The international workday functions
+accept numeric weekend codes or a seven-character mask beginning on Monday, and holidays.

@@ -478,3 +478,297 @@ pub(super) fn even(c: &mut Call) -> Result<Operand> {
 pub(super) fn odd(c: &mut Call) -> Result<Operand> {
     parity(c, true)
 }
+pub(super) fn sinh(c: &mut Call) -> Result<Operand> {
+    unary(c, f64::sinh)
+}
+pub(super) fn cosh(c: &mut Call) -> Result<Operand> {
+    unary(c, f64::cosh)
+}
+pub(super) fn tanh(c: &mut Call) -> Result<Operand> {
+    unary(c, f64::tanh)
+}
+pub(super) fn asinh(c: &mut Call) -> Result<Operand> {
+    unary(c, f64::asinh)
+}
+pub(super) fn acosh(c: &mut Call) -> Result<Operand> {
+    unary(c, f64::acosh)
+}
+pub(super) fn atanh(c: &mut Call) -> Result<Operand> {
+    unary(c, f64::atanh)
+}
+pub(super) fn sec(c: &mut Call) -> Result<Operand> {
+    let x = c.num(0)?;
+    if x.abs() >= 134_217_728.0 {
+        return Err(Code::Number);
+    }
+    reciprocal(x.cos())
+}
+pub(super) fn csc(c: &mut Call) -> Result<Operand> {
+    let x = c.num(0)?;
+    if x.abs() >= 134_217_728.0 {
+        return Err(Code::Number);
+    }
+    reciprocal(x.sin())
+}
+pub(super) fn cot(c: &mut Call) -> Result<Operand> {
+    let x = c.num(0)?;
+    if x.abs() >= 134_217_728.0 {
+        return Err(Code::Number);
+    }
+    reciprocal(x.tan())
+}
+pub(super) fn sech(c: &mut Call) -> Result<Operand> {
+    let x = c.num(0)?;
+    reciprocal(x.cosh())
+}
+pub(super) fn csch(c: &mut Call) -> Result<Operand> {
+    let x = c.num(0)?;
+    reciprocal(x.sinh())
+}
+pub(super) fn coth(c: &mut Call) -> Result<Operand> {
+    let x = c.num(0)?;
+    reciprocal(x.tanh())
+}
+fn reciprocal(value: f64) -> Result<Operand> {
+    if value == 0.0 {
+        Err(Code::DivideByZero)
+    } else {
+        num(value.recip())
+    }
+}
+pub(super) fn acot(c: &mut Call) -> Result<Operand> {
+    num(1.0_f64.atan2(c.num(0)?))
+}
+pub(super) fn acoth(c: &mut Call) -> Result<Operand> {
+    num(c.num(0)?.recip().atanh())
+}
+pub(super) fn sqrtpi(c: &mut Call) -> Result<Operand> {
+    num((c.num(0)? * PI).sqrt())
+}
+pub(super) fn sumsq(c: &mut Call) -> Result<Operand> {
+    num(numbers(c, 0, Take::Numbers)?.iter().map(|v| v * v).sum())
+}
+
+fn paired_sum(c: &Call, f: impl Fn(f64, f64) -> f64) -> Result<Operand> {
+    let a = c.grid(0).to_array(c.book)?;
+    let b = c.grid(1).to_array(c.book)?;
+    if a.values.len() != b.values.len() {
+        return Err(Code::NotAvailable);
+    }
+    let mut total = 0.0;
+    for (x, y) in a.values.iter().zip(&b.values) {
+        match (x, y) {
+            (Value::Error(e), _) | (_, Value::Error(e)) => return Err(*e),
+            (Value::Number(x), Value::Number(y)) => total += f(*x, *y),
+            _ => {}
+        }
+    }
+    num(total)
+}
+pub(super) fn sumx2my2(c: &mut Call) -> Result<Operand> {
+    paired_sum(c, |x, y| x * x - y * y)
+}
+pub(super) fn sumx2py2(c: &mut Call) -> Result<Operand> {
+    paired_sum(c, |x, y| x * x + y * y)
+}
+pub(super) fn sumxmy2(c: &mut Call) -> Result<Operand> {
+    paired_sum(c, |x, y| (x - y).powi(2))
+}
+pub(super) fn factdouble(c: &mut Call) -> Result<Operand> {
+    let mut n = c.num(0)?.trunc();
+    if !(-1.0..=300.0).contains(&n) {
+        return Err(Code::Number);
+    }
+    let mut product = 1.0;
+    while n > 1.0 {
+        product *= n;
+        n -= 2.0;
+    }
+    num(product)
+}
+pub(super) fn combinations(n: f64, k: f64) -> Result<f64> {
+    if n < 0.0 || k < 0.0 || k > n {
+        return Err(Code::Number);
+    }
+    let k = k.min(n - k);
+    let mut value = 1.0;
+    let mut i = 1.0;
+    while i <= k {
+        value *= (n - k + i) / i;
+        if !value.is_finite() {
+            return Err(Code::Number);
+        }
+        i += 1.0;
+    }
+    Ok(value.round())
+}
+pub(super) fn combin(c: &mut Call) -> Result<Operand> {
+    num(combinations(c.num(0)?.trunc(), c.num(1)?.trunc())?)
+}
+pub(super) fn combina(c: &mut Call) -> Result<Operand> {
+    let n = c.num(0)?.trunc();
+    let k = c.num(1)?.trunc();
+    if n == 0.0 && k == 0.0 {
+        return num(1.0);
+    }
+    num(combinations(n + k - 1.0, k)?)
+}
+pub(super) fn multinomial(c: &mut Call) -> Result<Operand> {
+    let mut total = 0.0;
+    let mut product = 1.0;
+    for n in integers(c)? {
+        total += n;
+        product *= combinations(total, n)?;
+    }
+    num(product)
+}
+pub(super) fn seriessum(c: &mut Call) -> Result<Operand> {
+    let (x, n, m) = (c.num(0)?, c.num(1)?, c.num(2)?);
+    let mut sum = 0.0;
+    let mut exp = n;
+    for v in &c.grid(3).to_array(c.book)?.values {
+        if let Value::Error(e) = v {
+            return Err(*e);
+        }
+        let Value::Number(coeff) = v else {
+            return Err(Code::Value);
+        };
+        sum += coeff * x.powf(exp);
+        exp += m;
+    }
+    num(sum)
+}
+fn round_multiple(c: &Call, up: bool) -> Result<Operand> {
+    let x = c.num(0)?;
+    let d = c.num_or(1, 1.0)?.abs();
+    if d == 0.0 {
+        return num(0.0);
+    }
+    let round_up = up ^ (x < 0.0 && c.num_or(2, 0.0)? != 0.0);
+    let units = significant(x / d);
+    num(significant(
+        (if round_up {
+            units.ceil()
+        } else {
+            units.floor()
+        }) * d,
+    ))
+}
+pub(super) fn ceiling_math(c: &mut Call) -> Result<Operand> {
+    round_multiple(c, true)
+}
+pub(super) fn floor_math(c: &mut Call) -> Result<Operand> {
+    round_multiple(c, false)
+}
+fn radix(c: &Call) -> Result<u32> {
+    let radix = c.num(1)?.trunc();
+    if !(2.0..=36.0).contains(&radix) {
+        return Err(Code::Number);
+    }
+    Ok(u32::try_from(radix as i64).expect("validated radix"))
+}
+pub(super) fn base(c: &mut Call) -> Result<Operand> {
+    let base = radix(c)?;
+    let n = c.num(0)?.trunc();
+    let min = c.num_or(2, 0.0)?.trunc();
+    if !(0.0..2.0_f64.powi(53)).contains(&n) || !(0.0..=255.0).contains(&min) {
+        return Err(Code::Number);
+    }
+    let mut digits = Vec::new();
+    let mut n = n as i64;
+    let base = i64::from(base);
+    loop {
+        let digit = u32::try_from(n % base).expect("positive remainder");
+        digits.push(
+            char::from_digit(digit, u32::try_from(base).expect("radix"))
+                .unwrap()
+                .to_ascii_uppercase(),
+        );
+        n /= base;
+        if n == 0 {
+            break;
+        }
+    }
+    digits.resize(digits.len().max(super::whole(min).unwrap_or(0)), '0');
+    Ok(Operand::Value(Value::Text(
+        digits.into_iter().rev().collect(),
+    )))
+}
+pub(super) fn decimal(c: &mut Call) -> Result<Operand> {
+    let text = c.text(0)?;
+    let radix = radix(c)?;
+    let text = text.trim_start();
+    if text.is_empty() || text.len() > 255 {
+        return Err(Code::Number);
+    }
+    let mut n = 0.0;
+    for d in text.chars() {
+        n = n * f64::from(radix) + f64::from(d.to_digit(radix).ok_or(Code::Number)?);
+    }
+    num(n)
+}
+const ROMAN_DIGITS: [(i32, char); 7] = [
+    (1, 'I'),
+    (5, 'V'),
+    (10, 'X'),
+    (50, 'L'),
+    (100, 'C'),
+    (500, 'D'),
+    (1000, 'M'),
+];
+pub(super) fn roman(c: &mut Call) -> Result<Operand> {
+    let n = c.num(0)?.trunc();
+    let form = match c.args.get(1) {
+        None => 0.0,
+        _ => match c.value(1) {
+            Value::Bool(b) => {
+                if b {
+                    0.0
+                } else {
+                    4.0
+                }
+            }
+            _ => c.num(1)?.trunc(),
+        },
+    };
+    if !(0.0..=3999.0).contains(&n) || !(0.0..=4.0).contains(&form) {
+        return Err(Code::Value);
+    }
+    let mut n = n as i32;
+    let mut out = String::new();
+    let form = super::whole(form).expect("validated form");
+    for (i, &(v, s)) in ROMAN_DIGITS.iter().enumerate().rev() {
+        while n >= v {
+            out.push(s);
+            n -= v;
+        }
+        if i == 0 {
+            continue;
+        }
+        let classic = (i - 1) & !1;
+        for &(sub, letter) in &ROMAN_DIGITS[classic.saturating_sub(form)..=classic] {
+            if n >= v - sub {
+                out.push(letter);
+                out.push(s);
+                n -= v - sub;
+                break;
+            }
+        }
+    }
+    Ok(Operand::Value(Value::Text(out)))
+}
+pub(super) fn arabic(c: &mut Call) -> Result<Operand> {
+    let text = c.text(0)?;
+    let text = text.trim();
+    let (sign, digits) = text.strip_prefix('-').map_or((1, text), |s| (-1, s));
+    let (mut max, mut total) = (0, 0);
+    for ch in digits.chars().rev() {
+        let &(v, _) = ROMAN_DIGITS
+            .iter()
+            .find(|(_, s)| *s == ch.to_ascii_uppercase())
+            .ok_or(Code::Value)?;
+        total += if v < max { -v } else { v };
+        max = max.max(v);
+    }
+    num(f64::from(sign * total))
+}

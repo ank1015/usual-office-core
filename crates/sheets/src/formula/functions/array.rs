@@ -454,3 +454,22 @@ pub(super) fn sortby(c: &mut Call) -> Result<Operand> {
         .clone()
     })
 }
+
+pub(super) fn randarray(c: &mut Call) -> Result<Operand> {
+    let rows = size(c, 0, 1.0)?;
+    let cols = size(c, 1, 1.0)?;
+    let low = optional_number(c, 2, 0.0)?;
+    let high = optional_number(c, 3, 1.0)?;
+    let integer = c.truth_or(4, false)?;
+    if low > high || integer && low.ceil() > high.floor() {
+        return Err(Code::Value);
+    }
+    rectangle(rows, cols, |_, _| {
+        let u = c.random.next();
+        Value::Number(if integer {
+            low.ceil() + (u * (high.floor() - low.ceil() + 1.0)).floor()
+        } else {
+            low + u * (high - low)
+        })
+    })
+}
