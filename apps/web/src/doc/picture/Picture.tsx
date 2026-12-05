@@ -1,18 +1,20 @@
+import { pictureLook } from './styles.tsx';
 import type { DocPictureSize as Size } from '@usual-office/core';
 import { createContext, type PointerEvent, useContext, useRef, useState } from 'react';
 
+import { useEditor } from '../../editor/editor.tsx';
 import { dataUrlForImage } from '../../image.ts';
 import { useObjectMenu } from '../../editor/ribbon/insert/ObjectMenu.tsx';
-import { useDocView, zoomOf } from '../docState.ts';
+import { setDocView, useDocView, zoomOf } from '../docState.ts';
 import { type Place, samePlace } from '../model.ts';
 import { pixels } from '../pages.ts';
 import { fitPicture, pictureSelection, resized, type PictureChange } from './edits.ts';
-import type { Picture } from './files.ts';
+import { transformPicture, type Crop, type Picture } from './files.ts';
 import { PictureOptions } from './PictureOptions.tsx';
 import './picture.css';
 
 type Commit = (change: PictureChange) => void;
-type Editing = {
+export type Editing = {
   limits: (place: Place) => Size | undefined;
   select: (place: Place) => void;
   begin: (place: Place) => Commit;
@@ -22,12 +24,30 @@ export const PictureEditing = createContext<Editing | undefined>(undefined);
 
 export function PictureObject({ picture, place }: { picture: Picture; place: Place }) {
   const editing = useContext(PictureEditing);
-  const image = (
+  const [failed, setFailed] = useState<string>();
+  const unavailable =
+    picture.format === 'wmf' || picture.format === 'emf' || failed === picture.bytes;
+  const label = picture.alt || picture.format.toUpperCase() + ' picture';
+  const image = unavailable ? (
+    <span
+      className="doc-picture-placeholder"
+      role={picture.decorative ? 'presentation' : 'img'}
+      aria-label={label}
+      style={{ aspectRatio: picture.width / picture.height }}
+    >
+      {label} · Preview unavailable
+    </span>
+  ) : (
     <img
       src={dataUrlForImage(picture)}
-      alt={picture.alt ?? ''}
-      aria-label={picture.alt || 'Picture'}
-      style={{ aspectRatio: picture.width / picture.height }}
+      draggable={false}
+      onError={() => setFailed(picture.bytes)}
+      alt={picture.decorative ? '' : (picture.alt ?? '')}
+      aria-label={picture.decorative ? undefined : picture.alt || 'Picture'}
+      style={{
+        aspectRatio: picture.width / picture.height,
+        ...pictureLook(picture),
+      }}
     />
   );
   const width = `${picture.width}pt`;
@@ -42,6 +62,7 @@ export function PictureObject({ picture, place }: { picture: Picture; place: Pla
   );
 }
 
+const percent = (value: number) => Math.min(98, Math.max(0, value));
 const HANDLES = [
   { name: 'top left', x: 0, y: 0, cursor: 'nwse-resize' },
   { name: 'top', x: 0.5, y: 0, cursor: 'ns-resize' },
@@ -77,6 +98,7 @@ function EditablePicture({
 }) {
   const view = useDocView();
   const menu = useObjectMenu();
+  const [layoutOnly, setLayoutOnly] = useState(false);
   const frame = useRef<HTMLSpanElement>(null);
   const drag = useRef<Drag | undefined>(undefined);
   const [preview, setPreview] = useState<{ size: Size; handle: Drag['handle'] }>();
@@ -87,6 +109,65 @@ function EditablePicture({
     ((samePlace(at.anchor, anchor) && samePlace(at.focus, focus)) ||
       (samePlace(at.anchor, focus) && samePlace(at.focus, anchor)));
 
+  const { setError } = useEditor();
+  const [trim, setTrim] = useState<Crop>();
+  const [angle, setAngle] = useState<number>();
+  const gesture = useRef<
+    { box: DOMRect; x: number; y: number; handle?: Drag['handle']; commit: Commit } | undefined
+  >(undefined);
+  function startTransform(event: PointerEvent<HTMLButtonElement>, handle?: Drag['handle']) {
+    const bounds = frame.current?.getBoundingClientRect();
+    if (!bounds || event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    gesture.current = {
+      box: bounds,
+      x: event.clientX,
+      y: event.clientY,
+      ...(handle && { handle }),
+      commit: editing.begin(place),
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+  function transformAt(event: PointerEvent<HTMLButtonElement>) {
+    const start = gesture.current;
+    if (!start) return;
+    const { box, handle } = start;
+    if (!handle) {
+      const direction = (x: number, y: number) =>
+        Math.atan2(y - box.y - box.height / 2, x - box.x - box.width / 2);
+      return Math.round(
+        ((direction(event.clientX, event.clientY) - direction(start.x, start.y)) * 180) / Math.PI,
+      );
+    }
+    const dx = (100 * (event.clientX - start.x)) / box.width,
+      dy = (100 * (event.clientY - start.y)) / box.height;
+
+    return {
+      left: handle.x === 0 ? percent(dx) : 0,
+      right: handle.x === 1 ? percent(-dx) : 0,
+      top: handle.y === 0 ? percent(dy) : 0,
+      bottom: handle.y === 1 ? percent(-dy) : 0,
+    };
+  }
+  function moveTransform(event: PointerEvent<HTMLButtonElement>) {
+    const value = transformAt(event);
+    if (typeof value === 'number') setAngle(value);
+    else setTrim(value);
+  }
+  function endTransform(event: PointerEvent<HTMLButtonElement>, apply: boolean) {
+    const commit = gesture.current?.commit;
+    const value = transformAt(event);
+    gesture.current = undefined;
+    setAngle(undefined);
+    setTrim(undefined);
+    if (!apply || !commit || !value) return;
+    void transformPicture(picture, value)
+      .then((replacement) => commit({ replacement }))
+      .catch(() =>
+        setError({ operation: 'formatText', message: 'This picture could not be transformed.' }),
+      );
+  }
   function sizeAt(event: PointerEvent<HTMLButtonElement>, start: Drag) {
     return resized(
       start.size,
@@ -156,6 +237,7 @@ function EditablePicture({
   function openOptions(event: React.MouseEvent) {
     event.preventDefault();
     editing.select(place);
+    setLayoutOnly(false);
     menu.open(event.clientX, event.clientY);
   }
 
@@ -163,7 +245,10 @@ function EditablePicture({
     <span
       ref={frame}
       className="doc-picture"
-      style={{ width: `${picture.width}pt` }}
+      style={{
+        width: `${picture.width}pt`,
+        transform: angle === undefined ? undefined : 'rotate(' + angle + 'deg)',
+      }}
       data-selected={selected || undefined}
       data-caret={
         at && samePlace(at.anchor, at.focus)
@@ -177,12 +262,32 @@ function EditablePicture({
       onClick={(event) => {
         if (event.shiftKey || (event.target instanceof Element && event.target.closest('button')))
           return;
+        if (!selected) setDocView({ cropping: false });
         editing.select(place);
       }}
       onDoubleClick={openOptions}
       onContextMenu={openOptions}
     >
       {children}
+      {trim && (
+        <span
+          className="doc-trim-preview"
+          style={{
+            inset: [trim.top, trim.right, trim.bottom, trim.left].map((v) => v + '%').join(' '),
+          }}
+        />
+      )}
+      {selected && !view.cropping && (
+        <button
+          type="button"
+          className="doc-rotation-handle"
+          aria-label="Rotate picture"
+          onPointerDown={(e) => startTransform(e)}
+          onPointerMove={moveTransform}
+          onPointerUp={(e) => endTransform(e, true)}
+          onLostPointerCapture={(e) => endTransform(e, false)}
+        />
+      )}
       {preview === undefined ? null : (
         <span
           className="doc-picture-preview"
@@ -204,21 +309,43 @@ function EditablePicture({
               key={handle.name}
               type="button"
               className="doc-picture-handle"
-              aria-label={`Resize picture from ${handle.name}`}
+              data-crop={view.cropping || undefined}
+              aria-label={`${view.cropping ? 'Crop' : 'Resize'} picture from ${handle.name}`}
               tabIndex={-1}
               style={{
                 left: `${handle.x * 100}%`,
                 top: `${handle.y * 100}%`,
                 cursor: handle.cursor,
               }}
-              onPointerDown={(event) => startResize(event, handle)}
-              onPointerMove={moveResize}
-              onPointerUp={(event) => stopResize(event, true)}
-              onLostPointerCapture={(event) => stopResize(event, false)}
+              onPointerDown={(event) =>
+                view.cropping ? startTransform(event, handle) : startResize(event, handle)
+              }
+              onPointerMove={view.cropping ? moveTransform : moveResize}
+              onPointerUp={(event) =>
+                view.cropping ? endTransform(event, true) : stopResize(event, true)
+              }
+              onLostPointerCapture={(event) =>
+                view.cropping ? endTransform(event, false) : stopResize(event, false)
+              }
             />
           ))
         : null}
+      {selected && (
+        <button
+          type="button"
+          className="doc-layout-options"
+          aria-label="Layout Options"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={(e) => {
+            e.stopPropagation();
+            setLayoutOnly(true);
+            const b = e.currentTarget.getBoundingClientRect();
+            menu.open(b.right, b.bottom);
+          }}
+        />
+      )}
       <PictureOptions
+        layoutOnly={layoutOnly}
         menu={menu}
         picture={picture}
         begin={() => editing.begin(place)}

@@ -53,6 +53,8 @@ export type DocView = {
   actions: DocTextActions | undefined;
   /** What finding and replacing does, while a document is drawn. */
   finder: DocFinder | undefined;
+  cropping: boolean;
+  pictureEditing?: import('./picture/Picture.tsx').Editing | undefined;
   pickPicture: (() => void) | undefined;
 };
 
@@ -96,6 +98,7 @@ const DEFAULTS: DocView = {
   zooms: new Map(),
   actions: undefined,
   finder: undefined,
+  cropping: false,
   pickPicture: undefined,
 };
 
@@ -108,6 +111,14 @@ function subscribe(listener: () => void) {
 }
 
 export function setDocView(next: Partial<DocView>) {
+  if (
+    view.cropping &&
+    'selection' in next &&
+    (next.selection?.anchor.paragraph !== view.selection?.anchor.paragraph ||
+      next.selection?.anchor.at !== view.selection?.anchor.at ||
+      next.selection?.focus.at !== view.selection?.focus.at)
+  )
+    next = { ...next, cropping: false };
   const changed = (Object.keys(next) as (keyof DocView)[]).some((key) => next[key] !== view[key]);
   if (!changed) return;
   view = { ...view, ...next };

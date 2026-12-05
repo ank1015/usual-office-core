@@ -38,6 +38,8 @@ export function PageMargins({ drawing, page }: { drawing: PartsDrawing; page: nu
     const editing =
       active && 'margin' in active && active.margin === part && drawing.marginPage === page;
     const header = part === 'header';
+    const paragraphs = body.doc[part] ?? [];
+    const first = page === 0 && paragraphs.some((p) => p.firstPageOnly);
     const distance = pixels((header ? setup.headerDistance : setup.footerDistance) ?? 36);
     const height = pixels(header ? setup.margins.top : setup.margins.bottom);
     const top = start + (header ? 0 : pixels(setup.height) - height);
@@ -66,17 +68,19 @@ export function PageMargins({ drawing, page }: { drawing: PartsDrawing; page: nu
           contentEditable={!!editing}
           suppressContentEditableWarning
         >
-          {(body.doc[part] ?? []).map((paragraph) => (
-            <ParagraphPieces
-              key={paragraph.id}
-              paragraph={paragraph}
+          {paragraphs
+            .filter((p) => !!p.firstPageOnly === first)
+            .map((paragraph) => (
+              <ParagraphPieces
+                key={paragraph.id}
+                paragraph={paragraph}
 
-              selected={editing ? drawing.selected : undefined}
-              styles={styles}
-              page={page}
-              again={redrawn?.get(paragraph.id) ?? 0}
-            />
-          ))}
+                selected={editing ? drawing.selected : undefined}
+                styles={styles}
+                page={page}
+                again={redrawn?.get(paragraph.id) ?? 0}
+              />
+            ))}
         </div>
       </div>
     );

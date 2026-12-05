@@ -59,9 +59,12 @@ export function ObjectMenu({
   return (
     <Apart>
       {createPortal(<span ref={menu.anchor} className="insert-menu-anchor" />, document.body)}
-      <Dropdown state={menu.state} label={label}>
-        {() => <MenuEntries entries={entries()} />}
-      </Dropdown>
+      {createPortal(
+        <Dropdown state={menu.state} label={label}>
+          {() => <MenuEntries entries={entries()} />}
+        </Dropdown>,
+        document.querySelector('.editor') ?? document.body,
+      )}
     </Apart>
   );
 }

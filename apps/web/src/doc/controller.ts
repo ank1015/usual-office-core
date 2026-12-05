@@ -7,6 +7,7 @@
 import { autoCorrect } from './autoCorrect.ts';
 import { rangeAfter } from './review/anchors.ts';
 import { joinedFlow } from './review/flow.ts';
+import { positionDrawings } from './picture/DrawingFlow.tsx';
 import { newComment } from './review/actions.ts';
 import { suggestEdit, nextUndeleted } from './review/suggest.ts';
 import type { Indent } from './ruler.ts';
@@ -198,6 +199,7 @@ export class DocController {
   #restore = false;
   #laidOut: PageLayout | undefined;
   readonly #measures = new Map<string, Measure>();
+  #previouslyWrapped = false;
   #layouts = 0;
   #markup: string | undefined;
   #textWidth: string | undefined;
@@ -861,6 +863,8 @@ export class DocController {
         pending: undefined,
         actions: undefined,
         finder: undefined,
+        pictureEditing: undefined,
+        cropping: false,
         pickPicture: undefined,
         parts: undefined,
         fit: undefined,
@@ -907,11 +911,13 @@ export class DocController {
         this.#keep(at);
         this.focusText();
       },
-      drop: (source, target, copy, table) =>
+      drop: (source, target, copy, table, anchor) =>
         this.#on((index, _at, documentId) => {
           const editor = this.#editor;
           if (editor && docView().mode !== 'Viewing')
-            this.#perform(dragEdit(editor.model, documentId, index, source, target, copy, table));
+            this.#perform(
+              dragEdit(editor.model, documentId, index, source, target, copy, table, anchor),
+            );
         }),
       external: (data, place) => this.#externalDrop(data, place),
     });
@@ -1567,6 +1573,11 @@ export class DocController {
         return;
       }
     }
+    const hasDrawings = root.querySelector('[data-drawing-anchor]') !== null;
+    if (hasDrawings) positionDrawings(root, page, scale);
+    // Removing the last float also releases its exclusion in later paragraphs.
+    if (this.#previouslyWrapped && !hasDrawings) this.#measures.clear();
+    this.#previouslyWrapped = hasDrawings;
     const pieces = piecesById(drawing.flowRoot?.parentElement ?? root);
     const geometry = new Map<string, ReturnType<typeof measureLines>>();
     function linesOf(id: string) {
@@ -1588,7 +1599,7 @@ export class DocController {
         // A joined paragraph can wrap differently when its neighbour changes.
         const joined =
           clean && (paragraph.joined || first?.previousElementSibling?.hasAttribute('data-joined'));
-        let measure = joined ? undefined : this.#measures.get(paragraph.id);
+        let measure = joined || hasDrawings ? undefined : this.#measures.get(paragraph.id);
         if (measure === undefined || measure.json !== json) {
           const lines = linesOf(paragraph.id).heights;
           measure = { json, lines: lines.length === 0 ? [0] : lines, starts: new Map() };

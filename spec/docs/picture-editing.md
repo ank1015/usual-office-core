@@ -1,4 +1,4 @@
-# Editing inline pictures
+# Pictures and drawing objects
 
 ### DOCS-PIC-101: A visible insertion point beside a picture
 
@@ -30,3 +30,29 @@ current size and description. Rotate Right turns the picture clockwise a quarter
 Crop trims a percentage from each chosen edge, keeping at least some of each dimension.
 Crop and rotation save the visible result as a static image. Each command is one undoable
 edit in place and preserves the surrounding text.
+
+### DOCS-PIC-106: Picture commands
+
+Selecting a picture exposes the Picture ribbon, Layout Options and an object menu.
+Height and Width in the ribbon and Size dialog initially keep proportions. Picture Styles,
+Border, Reset Picture, Change Picture, Alt Text and Mark as decorative apply to the selection.
+Crop has on-picture handles and a percentage dialog. Rotate supports quarter turns in either
+direction, flips and a free rotation handle. Changes use the document undo history.
+
+### DOCS-PIC-107: Picture placement
+
+An inline picture occupies one text position. Dragging it moves that position to the drop
+caret. Floating pictures stay on their anchor's page. Square allows words on both sides of a
+centered picture and respects the Word drawing’s distance from text. Tight and Through may
+use the same rectangular boundary. Top and Bottom reserves the full line width. Behind Text
+and In Front of Text leave text flow unchanged. Position, alignment, stacking and dragging
+set the placement. An anchor may move with its paragraph or be positioned relative to the page.
+
+### DOCS-PIC-108: Word drawings
+
+The version 1 native format optionally stores drawing position, wrap and appearance.
+Word export preserves paragraph and table order, writes inline extents in EMUs and gives
+each drawing its own document property ID. Floating drawings retain their anchor and wrap.
+Keep native metafile bytes for export and display a named placeholder when a browser
+cannot display an image. Inserted basic shapes and text boxes export as DrawingML.
+Text box paragraphs belong to the box and remain editable after import.

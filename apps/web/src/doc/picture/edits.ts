@@ -98,28 +98,16 @@ export function editPicture(
   const run = runsIn(paragraph, place.at, place.at + 1)[0];
   const picture = run?.marks.object;
   if (!run || picture?.kind !== 'picture') return undefined;
-  if ('replacement' in change) {
-    const object = {
-      ...picture,
-      ...change.replacement,
-      ...fitPicture(change.replacement, pictureLimits(index, paragraph, styles, place.at)),
-    };
-    return {
-      ops: [
-        { type: 'deleteText', paragraph: place.paragraph, from: place.at, to: place.at + 1 },
-        {
-          type: 'insertText',
-          paragraph: place.paragraph,
-          at: place.at,
-          text: run.text,
-          marks: { ...run.marks, object },
-        },
-      ],
-      selection: pictureSelection(place),
-    };
-  }
   let marks: MarkChanges;
-  if ('size' in change) {
+  if ('replacement' in change) {
+    const next = change.replacement;
+    const resizedPicture = next.width !== picture.width || next.height !== picture.height;
+    marks = {
+      drawing: resizedPicture
+        ? { ...next, ...fitPicture(next, pictureLimits(index, paragraph, styles, place.at)) }
+        : next,
+    };
+  } else if ('size' in change) {
     const size = fitPicture(change.size, pictureLimits(index, paragraph, styles, place.at));
     if (size.width === picture.width && size.height === picture.height) return undefined;
     marks = { pictureSize: size };

@@ -125,6 +125,7 @@ export function TableBlock({
                         first
                         last
                         margin={0}
+                        page={part.page}
                         replica={replica}
                       />
                     );

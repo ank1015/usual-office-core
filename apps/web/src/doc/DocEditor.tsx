@@ -108,6 +108,7 @@ export function DocEditor() {
     setDocView({
       actions: control.actions,
       finder: control.finder,
+      pictureEditing: control.pictureEditing,
       pickPicture: control.pickPicture,
       parts: control.parts,
       body: index,
