@@ -292,3 +292,22 @@ fn table_style_options_and_filter_predicates_are_preserved() {
         assert!(usual_sheets::file::to_json(model).contains("greaterThan"));
     }
 }
+
+#[test]
+fn oversized_blank_formatting_keeps_the_workbook_and_styled_data() {
+    let mut book = usual_sheets::Workbook::new();
+    for op in [
+        serde_json::json!({"type":"setCell","sheet":"sheet-1","row":5,"col":4,"input":"41"}),
+        serde_json::json!({"type":"setFormat","sheet":"sheet-1","range":{"startRow":0,"startCol":0,"endRow":99999,"endCol":99},"format":{"bold":true}}),
+    ] {
+        book.apply(serde_json::from_value(op).unwrap()).unwrap();
+    }
+    let (bytes, omitted) = xlsx::write(&book).unwrap();
+    assert!(omitted.iter().any(|s| s.contains("blank cells")));
+    let again = xlsx::read(&bytes).unwrap().0;
+    assert_eq!(
+        again.cell("sheet-1", 5, 4).unwrap().unwrap().value,
+        Value::Number(41.)
+    );
+    assert_eq!(again.format("sheet-1", 5, 4).unwrap().bold, Some(true));
+}

@@ -43,7 +43,7 @@ pub(super) fn sheet(
     xml.open("worksheet", &[("xmlns", NS), ("xmlns:r", REL)]);
     note_omissions(sheet, omitted);
     settings(&mut xml, sheet);
-    sheet_data(&mut xml, book, index, catalog)?;
+    sheet_data(&mut xml, book, index, catalog, omitted);
     objects::filter(&mut xml, book, sheet, omitted);
     if !sheet.merges.is_empty() {
         xml.open("mergeCells", &[("count", &sheet.merges.len().to_string())]);
@@ -63,18 +63,16 @@ pub(super) fn sheet(
     Ok(xml.finish())
 }
 // A huge compact region can require billions of explicit c elements in SpreadsheetML.
-fn include(cells: &mut BTreeSet<CellRef>, r: Range) -> Result<(), Error> {
+fn include(cells: &mut BTreeSet<CellRef>, r: Range, omitted: &mut Omissions) {
     if u64::from(r.end_row - r.start_row + 1) * u64::from(r.end_col - r.start_col + 1) > 4_000_000 {
-        return Err(Error::InvalidFile(
-            "this formatted area is too large to expand into Excel cells".into(),
-        ));
+        omitted.insert("formatting on blank cells in oversized rectangular ranges".into());
+        return;
     }
     for row in r.start_row..=r.end_row {
         for col in r.start_col..=r.end_col {
             cells.insert(CellRef { row, col });
         }
     }
-    Ok(())
 }
 fn cell(xml: &mut Writer, book: &Workbook, index: usize, at: CellRef, catalog: &mut Catalog) {
     let sheet = &book.sheets[index];
@@ -272,7 +270,8 @@ fn sheet_data(
     book: &Workbook,
     index: usize,
     catalog: &mut Catalog,
-) -> Result<(), Error> {
+    omitted: &mut Omissions,
+) {
     let sheet = &book.sheets[index];
     let layout = sheet.layout();
     let mut cells: BTreeSet<_> = sheet.cells.keys().copied().collect();
@@ -314,7 +313,7 @@ fn sheet_data(
                 }),
             ));
         } else {
-            include(&mut cells, r.range)?;
+            include(&mut cells, r.range, omitted);
         }
     }
     for lines in [&sheet.horizontal, &sheet.vertical] {
@@ -324,7 +323,7 @@ fn sheet_data(
             r.end_row = r.end_row.min(crate::MAX_ROWS - 1);
             r.start_col = r.start_col.min(crate::MAX_COLS - 1);
             r.end_col = r.end_col.min(crate::MAX_COLS - 1);
-            include(&mut cells, r)?;
+            include(&mut cells, r, omitted);
         }
     }
     if !columns.is_empty() {
@@ -351,5 +350,4 @@ fn sheet_data(
         xml.close("cols");
     }
     rows(xml, book, index, catalog, cells, &layout.rows, &row_styles);
-    Ok(())
 }
