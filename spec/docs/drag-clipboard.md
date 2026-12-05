@@ -2,7 +2,9 @@
 
 ### DOCS-DRAG-001: Move or copy a selection
 
-Dragging from highlighted text shows an insertion caret. Releasing moves the selection there in one edit. Option on Mac or Ctrl on Windows copies it. Dropping on the source leaves it intact. This works within the body, header, footer and notes.
+Dragging from highlighted text shows an insertion caret. Releasing moves the selection there in one edit. Option on Mac or Ctrl on Windows copies it. Dropping on the source leaves it intact. This works within the body, header, footer and notes. Moving all the text of a paragraph
+removes the emptied paragraph when its container still has another paragraph. A cell,
+header, footer or note always keeps a place to write.
 
 ### DOCS-DRAG-002: Move or copy objects
 

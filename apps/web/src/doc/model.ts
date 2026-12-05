@@ -354,16 +354,21 @@ export function nextWord(text: string, at: number, trailingSpaces = true): numbe
   return at;
 }
 
-export function paragraphStop(index: DocIndex, place: Place, up: boolean, ctrl: boolean): Place {
+export function paragraphStop(
+  index: DocIndex,
+  place: Place,
+  up: boolean,
+  modifier: 'meta' | 'ctrl' | 'alt',
+): Place {
   const i = index.indexOf(place.paragraph);
   const current = index.paragraphs[i];
   if (!current) return place;
   if (up) {
-    const target = (place.at === 0 && index.paragraphs[i - 1]) || current;
+    const target = ((modifier === 'meta' || place.at === 0) && index.paragraphs[i - 1]) || current;
     return { paragraph: target.id, at: 0 };
   }
   const next = index.paragraphs[i + 1];
-  if (next && (ctrl || place.at === lengthOf(current)))
-    return { paragraph: next.id, at: ctrl ? 0 : lengthOf(next) };
+  if (next && (modifier !== 'alt' || place.at === lengthOf(current)))
+    return { paragraph: next.id, at: modifier === 'alt' ? lengthOf(next) : 0 };
   return { paragraph: current.id, at: lengthOf(current) };
 }

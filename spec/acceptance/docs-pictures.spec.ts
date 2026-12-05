@@ -123,7 +123,7 @@ test('[DOCS-INSERT-004] dropping a picture uses the drop point and is one undoab
   page,
 }) => {
   await newDocument(page);
-  await page.keyboard.insertText('first');
+  await page.keyboard.insertText('First');
   await page.keyboard.press('Enter');
   await page.keyboard.insertText('second');
   await doc(page)
@@ -151,7 +151,7 @@ test('[DOCS-INSERT-004] dropping a picture uses the drop point and is one undoab
   ).toBeVisible();
   await page.keyboard.press('ControlOrMeta+z');
   await expect(doc(page).getByRole('img')).toHaveCount(0);
-  await expect(doc(page).getByRole('paragraph')).toHaveText(['first', 'second']);
+  await expect(doc(page).getByRole('paragraph')).toHaveText(['First', 'second']);
 });
 
 test('[DOCS-INSERT-004] a paste keeps PNG, JPEG and WebP pictures in their original formats', async ({

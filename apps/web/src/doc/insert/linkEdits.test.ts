@@ -3,7 +3,7 @@ import { expect, test } from 'vitest';
 import { type Edit, typeText } from '../edits.ts';
 import { caretAt, DocIndex, marksAt } from '../model.ts';
 import { externalAddress, linkAddress, typedAddress } from './linkAddress.ts';
-import { addTypedLink, changeLink, linkTarget, marksForTyping } from './linkEdits.ts';
+import { typedLinkOp, changeLink, linkTarget, marksForTyping } from './linkEdits.ts';
 
 const address = 'https://example.com/';
 const paragraph = {
@@ -46,6 +46,19 @@ test('external links accept only web and mail addresses', () => {
   expect(typedAddress('www.example.com')).toBe('https://www.example.com');
 });
 
+test('[DOCS-INSERT-005] e-mail addresses use mailto and sentence punctuation stays outside', () => {
+  expect(linkAddress('a+b@example.com')).toBe('mailto:a+b@example.com');
+  expect(linkAddress('a@b@example.com')).toBeUndefined();
+  const p = { id: 'p', style: 'Normal', runs: [{ text: 'Write to a@b.com.' }] };
+  expect(typedLinkOp(p, 17, 'Write to a@b.com.')).toEqual({
+    type: 'formatText',
+    paragraph: 'p',
+    from: 9,
+    to: 16,
+    marks: { link: 'mailto:a@b.com' },
+  });
+});
+
 test('editing a link spans runs with different formatting', () => {
   const target = linkTarget(index, caretAt({ paragraph: 'p', at: 12 }));
   expect(target.text).toBe('split link');
@@ -59,13 +72,14 @@ test('editing a link spans runs with different formatting', () => {
   expect(marksForTyping(p, 17, marksAt(p, 17))).toEqual({});
 });
 
-test('autoformat keeps the typed space outside the link and in the same edit', () => {
+test('autoformat keeps the typed space outside the link', () => {
   const at = caretAt({ paragraph: 'p', at: 23 });
   const text = ' https://example.com/ ';
   const edit = typeText(index, at, text) as Edit;
   const p = index.doc.blocks[0];
   if (p?.kind !== 'paragraph') throw new Error('Missing paragraph');
-  addTypedLink(edit, p, at, text);
+  const link = typedLinkOp(p, at.focus.at, 'before split link after https://example.com/');
+  if (link) edit.ops.push(link);
   expect(edit.ops).toEqual([
     { type: 'insertText', paragraph: 'p', at: 23, text },
     {

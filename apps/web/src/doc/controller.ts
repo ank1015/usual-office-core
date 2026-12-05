@@ -4,6 +4,7 @@
 // pages laid out from where the browser put each line (`layout.ts`). One per document drawn;
 // the component gives it what it draws with (`update`) and the DOM it drew (`attach`).
 
+import { autoCorrect } from './autoCorrect.ts';
 import { rangeAfter } from './review/anchors.ts';
 import { joinedFlow } from './review/flow.ts';
 import { newComment } from './review/actions.ts';
@@ -14,7 +15,7 @@ import type { Doc, DocPage, MarkChanges, Op } from '@usual-office/core';
 import type { RefObject } from 'react';
 
 import type { EditorPosition } from '../editor/editorPosition.ts';
-import type { Editor } from '../editor/editor.tsx';
+import type { Editor, TravelPosition } from '../editor/editor.tsx';
 import { IS_MAC } from '../editor/ribbon/menu.tsx';
 import {
   documentFragment,
@@ -76,7 +77,7 @@ import { openCellMenu, tableKey } from './table/keys.ts';
 import { paragraphLayoutKey } from './parts/Fields.tsx';
 
 import { openDocLink } from './insert/LinkDialog.tsx';
-import { addTypedLink, marksForTyping } from './insert/linkEdits.ts';
+import { marksForTyping } from './insert/linkEdits.ts';
 import { PartCommands } from './parts/commands.ts';
 import { documentFlow } from './parts/flow.ts';
 import { allParagraphs, surfaceAt } from './parts/indexes.ts';
@@ -294,7 +295,11 @@ export class DocController {
   }
 
   /** Applies a change, the caret after it; false when the editor took none of it. */
-  #perform(edit: Edit | undefined, group?: { id: string; time: number }): boolean {
+  #perform(
+    edit: Edit | undefined,
+    group?: { id: string; time: number },
+    afterMarks?: MarkChanges,
+  ): boolean {
     const editor = this.#editor;
     if (editor === undefined || edit === undefined || edit.ops.length === 0) return false;
     if (docView().mode === 'Viewing') return false;
@@ -319,13 +324,20 @@ export class DocController {
     const moved = draft && rangeAfter(editor.model, draft, edit.ops);
     const from = this.#selection();
     if (
-      !editor.apply(edit.ops, { group: group?.id, selection: from && { from, to: edit.selection } })
+      !editor.apply(edit.ops, {
+        group: group?.id,
+        selection: from && {
+          from: { ...from, marks: pendingAt(from) },
+          to: { ...edit.selection, marks: afterMarks },
+        },
+      })
     )
       return false;
     this.#stale = true;
     this.#clipboardVersion++;
     this.#typing = undefined;
     this.#keep(edit.selection, true);
+    if (afterMarks) setDocView({ pending: { place: edit.selection.focus, marks: afterMarks } });
     if (moved) setDocView({ draft: moved });
     return true;
   }
@@ -347,7 +359,7 @@ export class DocController {
     const index = this.#current();
     const documentId = this.#editor?.documentId;
     if (index === undefined || documentId === undefined) return;
-    const { start } = index.ordered(at);
+    const { start, end } = index.ordered(at);
     const paragraph = index.paragraph(start.paragraph);
     if (paragraph === undefined) return;
     const pending = collapsed(at) ? pendingAt(at) : undefined;
@@ -363,9 +375,15 @@ export class DocController {
         : { id: `type:${crypto.randomUUID()}`, time: Date.now() };
     const edit = typeText(index, at, text, chosen);
     if (edit === undefined) return;
-    addTypedLink(edit, paragraph, at, text.replace(/[\r\n\t]+/g, ' '));
+    const input = edit.ops.at(-1);
+    const correction =
+      start.paragraph === end.paragraph &&
+      input?.type === 'insertText' &&
+      autoCorrect(paragraph, start, input.text, edit.selection, chosen, mode === 'Editing');
+    if (correction && mode === 'Suggesting') edit.ops.push(...correction.ops);
     if (!this.#perform(edit, group)) return;
     setDocView({ pending: undefined });
+    if (correction && mode === 'Editing' && this.#perform(correction)) return;
     if (!/\s$/.test(text)) {
       this.#typing = { ...group, mode, caret: keptSelection()?.focus ?? edit.selection.focus };
     } else {
@@ -373,6 +391,46 @@ export class DocController {
       const list = after === undefined ? undefined : autoList(after, edit.selection.focus);
       if (list !== undefined) this.#perform(list);
     }
+  }
+
+  #enter(index: DocIndex, documentId: string, at: DocSelection) {
+    const afterPicture = selectedPictureEnd(index, at);
+    const selection = afterPicture ? caretAt(afterPicture) : at;
+    const edit = enter(index, documentId, selection);
+    if (!edit) return;
+    const { start, end } = index.ordered(selection);
+    const paragraph = index.paragraph(start.paragraph);
+    const split = edit.ops.find((op) => op.type === 'splitParagraph');
+    let carry: MarkChanges | undefined;
+    if (paragraph && split?.paragraph === paragraph.id && end.paragraph === paragraph.id) {
+      const marks = withPending(
+        marksAt(paragraph, start.at),
+        collapsed(selection) ? pendingAt(selection) : undefined,
+      );
+      // New typing uses the formatting at the split even when differently formatted text follows.
+      const { link: _, ...direct } = marks;
+      const following = marksAt(paragraph, end.at + 1);
+      const cleared = Object.fromEntries(
+        Object.keys(following)
+          .filter((mark) => !Object.hasOwn(direct, mark))
+          .map((mark) => [mark, null]),
+      );
+      const changes = { ...cleared, ...direct };
+      if (Object.keys(changes).length) carry = changes;
+    }
+    const mode = docView().mode;
+    const correction =
+      paragraph &&
+      split &&
+      !afterPicture &&
+      collapsed(at) &&
+      this.#typing &&
+      samePlace(this.#typing.caret, start)
+        ? autoCorrect(paragraph, start, undefined, edit.selection, undefined, mode === 'Editing')
+        : undefined;
+    if (correction && mode === 'Suggesting') edit.ops.push(...correction.ops);
+    if (this.#perform(edit, undefined, carry) && correction && mode === 'Editing')
+      this.#perform(correction, undefined, carry);
   }
 
   #insertSpacing(text: string, at: DocSelection) {
@@ -715,7 +773,7 @@ export class DocController {
   }
 
   /** Undo and redo put the caret where the change was (DOCS-EDIT-005). */
-  readonly travelled = (ops: Op[], saved?: DocSelection) => {
+  readonly travelled = (ops: Op[], saved?: TravelPosition) => {
     const editor = this.#editor;
     if (editor === undefined || ops.length === 0) return;
     const before = this.#drawn?.liveIndex;
@@ -729,7 +787,10 @@ export class DocController {
     const next = saved ?? selectionAfter(allParagraphs(before), allParagraphs(after), ops, at);
     if (!next && !after.has(at.focus.paragraph) && !surfaceAt(after, at.focus.paragraph))
       this.#keep(caretAt(after.start()), true);
-    if (next !== undefined) this.#keep(next, true);
+    if (next !== undefined) {
+      this.#keep(next, true);
+      setDocView({ pending: saved?.marks && { place: next.focus, marks: saved.marks } });
+    }
   };
 
   // ---- The DOM's events.
@@ -822,11 +883,9 @@ export class DocController {
       case 'insertLineBreak':
         this.#insertSpacing(LINE_SEPARATOR, at);
         return;
-      case 'insertParagraph': {
-        const afterPicture = selectedPictureEnd(index, at);
-        this.#perform(enter(index, documentId, afterPicture ? caretAt(afterPicture) : at));
+      case 'insertParagraph':
+        this.#enter(index, documentId, at);
         return;
-      }
       case 'deleteContentBackward':
         this.#perform(backspace(index, documentId, at));
         return;
@@ -1040,7 +1099,8 @@ export class DocController {
     }
     if ((e.ctrlKey || e.metaKey || e.altKey) && (key === 'ArrowUp' || key === 'ArrowDown')) {
       done();
-      this.#moveTo(paragraphStop(index, at.focus, key === 'ArrowUp', e.ctrlKey), e.shiftKey);
+      const modifier = e.metaKey ? 'meta' : e.ctrlKey ? 'ctrl' : 'alt';
+      this.#moveTo(paragraphStop(index, at.focus, key === 'ArrowUp', modifier), e.shiftKey);
       return;
     }
     // Home and End to the line's start and end, Page Up and Page Down a screen up and down,
@@ -1068,6 +1128,23 @@ export class DocController {
         key === 'Home' || key === 'ArrowLeft' ? 'backward' : 'forward',
         'lineboundary',
       );
+      const reached = this.#root && readSelection(this.#root)?.focus;
+      if (
+        reached &&
+        reached.paragraph !== at.focus.paragraph &&
+        (key === 'End' || key === 'ArrowRight')
+      ) {
+        // Chromium can place the native line end in the next paragraph after
+        // a noneditable inline field at the right edge of the current line.
+        const paragraph = index.paragraph(at.focus.paragraph);
+        if (paragraph?.runs?.at(-1)?.object) {
+          const end = { paragraph: paragraph.id, at: lengthOf(paragraph) };
+          const next = e.shiftKey ? { anchor: at.anchor, focus: end } : caretAt(end);
+          this.#keep(next, true);
+          if (this.#root) writeSelection(this.#root, next);
+          return;
+        }
+      }
       if (e.shiftKey && dom.focusNode !== null) {
         dom.setBaseAndExtent(anchorNode, anchorOffset ?? 0, dom.focusNode, dom.focusOffset);
       }
@@ -1206,7 +1283,7 @@ export class DocController {
   /** A triple click selects the paragraph (DOCS-EDIT-002), not only its piece on this page. */
   readonly #tripleClick = (e: MouseEvent) => {
     const root = this.#root;
-    if (root === null || e.detail < 3 || e.button !== 0) return;
+    if (root === null || e.detail < 3 || e.button !== 0 || e.metaKey || e.ctrlKey) return;
     const place = placeAtPoint(root, e.clientX, e.clientY);
     const paragraph = place === undefined ? undefined : this.#current()?.paragraph(place.paragraph);
     if (paragraph === undefined) return;

@@ -164,3 +164,31 @@ find what you were looking for." What is put in has the marks of the text it rep
 character's). Each Replace, and each Replace All, is one change, undone at once (DOCS-EDIT-005).
 Its matches are highlighted as the Find pane's are; Escape, Cancel and ✕ close it, the keyboard
 back in the text.
+
+## Continuing to type
+
+### DOCS-EDIT-006: Formatting after Enter
+
+A new paragraph keeps the prior paragraph's settings and uses its style's next style
+when defined. Direct character formatting at the caret, including the font and size
+of imported text, applies to typing in the new paragraph. Typing on the new line
+begins outside the prior hyperlink or inline object.
+
+### DOCS-EDIT-007: Typing in long documents
+
+Typing updates the editable text and pagination. A 32-page browser fixture measures
+time from input to the visible paragraph update, with a median below 10 ms per
+character on the reference run.
+
+### DOCS-AUTO-001: AutoCorrect and AutoFormat as you type
+
+In Editing mode, typing straight quotes inserts contextual opening and closing quotation marks and
+apostrophes. Two hyphens between words become an en dash with surrounding spaces
+or an em dash without them. Common parenthesized symbols, fractions, ordinals and
+misspellings are corrected as you type. The first word of a sentence or table cell
+is capitalized on completion, and the pronoun i becomes I. Ordinal suffixes receive
+superscript formatting.
+
+Undo immediately after a correction restores the literal input, including its space
+or paragraph break. Redo reapplies the correction. File > Options > AutoCorrect
+configures these rules for the local browser.

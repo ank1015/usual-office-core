@@ -3,12 +3,20 @@ import { docView } from './docState.ts';
 import { deleteRange, type Edit, splitParagraphOps } from './edits.ts';
 import { caretAt, type DocIndex, type DocSelection, newParagraphId } from './model.ts';
 
+export function canInsertBreak(index: DocIndex | undefined, selection: DocSelection | undefined) {
+  if (!index || index.container !== undefined || !selection) return false;
+  return [selection.anchor, selection.focus].every(
+    (place) => index.has(place.paragraph) && !index.cells.has(place.paragraph),
+  );
+}
+
 /** Split at the caret and start the new paragraph on the next page, as one change. */
 export function pageBreakEdit(
   index: DocIndex,
   selection: DocSelection,
   kind: 'page' | 'column' = 'page',
 ): Edit | undefined {
+  if (!canInsertBreak(index, selection)) return undefined;
   const { start, end } = index.ordered(selection);
   const paragraph = index.paragraph(start.paragraph);
   if (paragraph === undefined || !index.doc.blocks.some((block) => block.id === paragraph.id))

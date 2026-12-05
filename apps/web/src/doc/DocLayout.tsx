@@ -8,7 +8,7 @@ import { CustomMargins, PageBorders } from './DocLayoutDialogs.tsx';
 import { LayoutParagraph } from './DocLayoutParagraph.tsx';
 import { docView, useDocView } from './docState.ts';
 import { wordColorEntries } from './menus.tsx';
-import { insertPageBreak } from './pageBreak.ts';
+import { canInsertBreak, insertPageBreak } from './pageBreak.ts';
 import {
   changesPage,
   type LayoutPageChanges,
@@ -103,7 +103,7 @@ export function DocLayout() {
           label="Breaks"
           icon="layout:breaks"
           text
-          disabled={disabled}
+          disabled={view.mode === 'Viewing' || !canInsertBreak(current, view.selection)}
           menu={() => [
             { label: 'Page', icon: 'layout:breaks', run: () => insertPageBreak(editor) },
             {
