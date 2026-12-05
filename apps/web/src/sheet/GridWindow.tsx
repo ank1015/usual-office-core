@@ -18,7 +18,8 @@ import { CopyMark } from './CopyMark.tsx';
 import { PasteOptions } from './PasteOptions.tsx';
 import { GridBorders } from './GridBorders.tsx';
 import { FillHandleMark, FillMarks } from './fill/FillMarks.tsx';
-import { FilterMarks } from './filter/FilterMarks.tsx';
+import { FILTER_BUTTON_ROOM, FilterMarks } from './filter/FilterMarks.tsx';
+import { useSheetFilter } from './filter/sheetFilter.ts';
 import type { FillHandle } from './fill/useFillHandle.ts';
 import { cellKey, useEditor } from './editor.tsx';
 import { FormulaRanges } from './formula/FormulaRanges.tsx';
@@ -426,6 +427,7 @@ function GridPane({
   const conditions = useConditionalWindow(placement?.window);
   const links = useLinks();
   const tableLook = useTableLook();
+  const filterRange = useSheetFilter().filter?.range;
 
   function labelWidth(row: number, col: number, offset: number) {
     let stop = nextInputColumn(row, col) ?? cols.count;
@@ -475,13 +477,20 @@ function GridPane({
             const look = cellLook(format, value, text);
             const picture = pictures.get(key);
             const table = tableLook(row, col, cell, value, `${label}${row + 1}`);
+            const filterHeader =
+              filterRange !== undefined &&
+              row === filterRange.startRow &&
+              col >= filterRange.startCol &&
+              col <= filterRange.endCol &&
+              width >= FILTER_BUTTON_ROOM - 2;
             // Text overflows into the empty cells to its right, unless it wraps or is clipped.
-            const maxWidth =
-              !shown &&
-              value?.type === 'text' &&
-              text &&
-              look.wrap === 'overflow' &&
-              look.align === 'left'
+            const maxWidth = filterHeader
+              ? Math.max(0, width - FILTER_BUTTON_ROOM)
+              : !shown &&
+                  value?.type === 'text' &&
+                  text &&
+                  look.wrap === 'overflow' &&
+                  look.align === 'left'
                 ? labelWidth(row, col, colOffset)
                 : undefined;
             return (
@@ -531,13 +540,30 @@ function GridPane({
                   table.content
                 ) : text ? (
                   <span
-                    className={maxWidth === undefined ? undefined : 'grid-label'}
+                    className={
+                      filterHeader
+                        ? 'grid-filter-label'
+                        : maxWidth === undefined
+                          ? undefined
+                          : 'grid-label'
+                    }
                     style={{
                       paddingInline: Math.min(4, (width - 1) / 2),
                       ...look.text,
                       // A number format's colour ([Red]) wins over the text colour, as in Sheets.
                       ...(cell?.color === undefined || shown ? {} : { color: cell.color }),
                       maxWidth,
+                      ...(filterHeader
+                        ? {
+                            paddingInline: Math.max(
+                              0,
+                              Math.min(4, (width - FILTER_BUTTON_ROOM) / 2),
+                            ),
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'clip',
+                          }
+                        : {}),
                     }}
                   >
                     {!asFormula && cell?.fill !== undefined ? <CellFill fill={cell.fill} /> : text}
