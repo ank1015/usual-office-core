@@ -20,6 +20,14 @@ fn numeric(a: &Array) -> Result<Vec<f64>> {
 fn dot(a: &[f64], b: &[f64]) -> f64 {
     a.iter().zip(b).map(|(x, y)| x * y).sum()
 }
+fn back_substitute(upper: &[f64], predictors: usize, rank: usize, rhs: &mut [f64]) {
+    for i in (0..rank).rev() {
+        for j in i + 1..rank {
+            rhs[i] -= upper[i * predictors + j] * rhs[j];
+        }
+        rhs[i] /= upper[i * predictors + i];
+    }
+}
 struct Fit {
     coefficients: Vec<f64>,
     intercept: f64,
@@ -95,14 +103,7 @@ impl Fit {
             }
             rank = i + 1;
         }
-        let solve = |rhs: &mut [f64]| {
-            for i in (0..rank).rev() {
-                for j in i + 1..rank {
-                    rhs[i] -= upper[i * predictors + j] * rhs[j];
-                }
-                rhs[i] /= upper[i * predictors + i];
-            }
-        };
+        let solve = |rhs: &mut [f64]| back_substitute(&upper, predictors, rank, rhs);
         solve(&mut rhs);
         let mut coefficients = vec![0.0; predictors];
         for i in 0..rank {

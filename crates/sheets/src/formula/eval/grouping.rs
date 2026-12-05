@@ -138,7 +138,10 @@ struct Arguments<'a> {
 }
 impl Arguments<'_> {
     fn omitted(&self, i: usize) -> bool {
-        matches!(self.args.get(i), None | Some(Operand::Value(Value::Empty)))
+        matches!(
+            self.args.get(i),
+            None | Some(Operand::Omitted | Operand::Value(Value::Empty))
+        )
     }
     fn array(&self, i: usize) -> Result<Rc<Array>> {
         self.eval.callback_array(self.args[i].clone(), self.book)
@@ -148,6 +151,52 @@ impl Arguments<'_> {
             return Ok(default);
         }
         Ok(number(&self.eval.resolve(self.args[i].clone(), self.book))?.trunc() as i32)
+    }
+    fn source(
+        &self,
+        pivot: bool,
+        values_index: usize,
+        measures: &Array,
+    ) -> Result<(Vec<usize>, bool, bool)> {
+        let n = measures.rows;
+        let mode = self.int(values_index + 2, -1)?;
+        let (has_header, show) = match mode {
+            -1 => (
+                n > 1
+                    && matches!(measures.get(0, 0), Value::Text(_))
+                    && matches!(measures.get(1, 0), Value::Number(_)),
+                false,
+            ),
+            0 => (false, false),
+            1 => (true, false),
+            2 => (false, true),
+            3 => (true, true),
+            _ => return Err(Code::Value),
+        };
+        let filter = if pivot { 9 } else { 6 };
+        let mask = if self.omitted(filter) {
+            None
+        } else {
+            Some(self.array(filter)?)
+        };
+        if mask.as_ref().is_some_and(|m| m.cols != 1 || m.rows != n) {
+            return Err(Code::Value);
+        }
+        let mut source = Vec::new();
+        for r in usize::from(has_header)..n {
+            if mask
+                .as_ref()
+                .map(|m| truth(m.get(r, 0)))
+                .transpose()?
+                .unwrap_or(true)
+            {
+                source.push(r);
+            }
+        }
+        if source.is_empty() {
+            return Err(Code::Calc);
+        }
+        Ok((source, has_header, show))
     }
     fn sort(&self, i: usize, width: usize) -> Result<Vec<(usize, bool)>> {
         if self.omitted(i) {
@@ -180,43 +229,7 @@ impl Groups {
         if !matches!(callback, Operand::Closure(_) | Operand::Builtin(_)) {
             return Err(Code::Value);
         }
-        let mode = a.int(values_index + 2, -1)?;
-        let (has_header, show) = match mode {
-            -1 => (
-                n > 1
-                    && matches!(measures.get(0, 0), Value::Text(_))
-                    && matches!(measures.get(1, 0), Value::Number(_)),
-                false,
-            ),
-            0 => (false, false),
-            1 => (true, false),
-            2 => (false, true),
-            3 => (true, true),
-            _ => return Err(Code::Value),
-        };
-        let filter = if pivot { 9 } else { 6 };
-        let mask = if a.omitted(filter) {
-            None
-        } else {
-            Some(a.array(filter)?)
-        };
-        if mask.as_ref().is_some_and(|m| m.cols != 1 || m.rows != n) {
-            return Err(Code::Value);
-        }
-        let mut source = Vec::new();
-        for r in usize::from(has_header)..n {
-            if mask
-                .as_ref()
-                .map(|m| truth(m.get(r, 0)))
-                .transpose()?
-                .unwrap_or(true)
-            {
-                source.push(r);
-            }
-        }
-        if source.is_empty() {
-            return Err(Code::Calc);
-        }
+        let (source, has_header, show) = a.source(pivot, values_index, &measures)?;
         let table = !pivot && a.int(7, 0)? == 1;
         let rows = axis(
             &fields,

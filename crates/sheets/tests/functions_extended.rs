@@ -193,10 +193,20 @@ fn day_count() {
 // SHEETS-FORMULA-022
 #[test]
 fn engineering_bessel() {
-    close("=BESSELJ(1.9,2)", &[], 0.3299257276923872);
-    close("=BESSELY(2.5,1)", &[], 0.1459181379667858);
-    close("=BESSELI(1.5,1)", &[], 0.9816664285779076);
-    close("=BESSELK(1.5,1)", &[], 0.2773878004568438);
+    for (formula, expected) in [
+        ("=BESSELJ(1.9,2)", 0.329_925_828_669_785),
+        ("=BESSELY(2.5,1)", 0.145_918_137_508_313),
+        ("=BESSELI(1.5,1)", 0.981_666_428_475_166),
+        ("=BESSELK(1.5,1)", 0.277_387_803_632_259),
+    ] {
+        let usual_sheets::Value::Number(actual) = calc(formula) else {
+            panic!("{formula}")
+        };
+        assert!(
+            (actual - expected).abs() < 1e-12,
+            "{formula} returned {actual}"
+        );
+    }
 }
 
 // SHEETS-FORMULA-023
@@ -585,4 +595,31 @@ fn database_fields() {
         &[],
         4.0,
     );
+}
+
+// SHEETS-FORMULA-032
+#[test]
+fn regex_captures_and_zero_width_matches() {
+    assert_eq!(calc(r#"=REGEXTEST("book","(.)\1")"#), b(true));
+    assert_eq!(calc(r#"=REGEXEXTRACT("abcd","a.*?c")"#), t("abc"));
+    assert_eq!(calc(r#"=REGEXEXTRACT("abcd","(?<=a)b(?=c)")"#), t("b"));
+    assert_eq!(calc(r#"=REGEXREPLACE("abc","(?=.)",".")"#), t(".a.b.c"));
+    assert_eq!(
+        calc(r#"=REGEXREPLACE("one two","(\w+)","[$1]",-1)"#),
+        t("one [two]")
+    );
+    assert_eq!(calc(r#"=REGEXTEST("x","[b-a]")"#), VALUE);
+}
+
+// SHEETS-FORMULA-026
+#[test]
+fn cell_reads_the_result_of_a_dependent_formula() {
+    let mut workbook = book(&[
+        ("A1", r#"=CELL("contents",B1)"#),
+        ("B1", "=C1*2"),
+        ("C1", "2"),
+    ]);
+    assert_eq!(value(&workbook, "A1"), n(4.0));
+    set(&mut workbook, "C1", "5");
+    assert_eq!(value(&workbook, "A1"), n(10.0));
 }

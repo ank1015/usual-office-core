@@ -411,7 +411,7 @@ test('editing in the formula bar shows the colours and suggestions there', async
   await cell(page, 'A2').click();
   await bar(page).click();
   await page.keyboard.press('End');
-  await page.keyboard.type('+ro');
+  await page.keyboard.type('+rou');
   const shown = page.getByText('A1', { exact: true });
   await expect(shown).toHaveCount(2);
   for (const element of await shown.all()) await expect(element).toHaveCSS('color', BLUE);

@@ -1,6 +1,6 @@
 //! A compact backtracking bytecode for text formulas. Matching has an explicit
 //! stack and a shared work budget, including nested assertions.
-use super::super::eval::TextOutput;
+use super::super::eval::{MAX_ARRAY, TextOutput};
 use super::{Array, Call, Operand, Result, array};
 use crate::{FormulaError as Code, Value};
 use std::collections::HashSet;
@@ -192,7 +192,7 @@ impl Parser {
                         let second = self.item()?;
                         match (first, second) {
                             (SetItem::Range(a, _), SetItem::Range(b, _)) if a <= b => {
-                                items.push(SetItem::Range(a, b))
+                                items.push(SetItem::Range(a, b));
                             }
                             _ => return Err(Code::Value),
                         }
@@ -407,6 +407,9 @@ impl Program {
                         if !seen.insert((pc, at, caps.clone())) {
                             break;
                         }
+                        if seen.len().saturating_mul(caps.len()) > MAX_ARRAY {
+                            return Err(Code::Value);
+                        }
                         stack.push((*second, at, caps.clone()));
                         pc = *first;
                     }
@@ -461,6 +464,9 @@ impl Program {
             {
                 Rc::make_mut(&mut caps)[0] = Some(pos);
                 Rc::make_mut(&mut caps)[1] = Some(end);
+                if (matches.len() + 1).saturating_mul(caps.len()) > MAX_ARRAY {
+                    return Err(Code::Value);
+                }
                 matches.push(caps);
                 if first {
                     break;
