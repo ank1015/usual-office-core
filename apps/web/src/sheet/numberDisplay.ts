@@ -6,7 +6,7 @@ import {
   type Workbook,
 } from '@usual-office/core/sheets';
 
-import { DEFAULT_FONT_SIZE, TEXT_PADDING, textWidth } from './cellStyle.ts';
+import { DEFAULT_FONT_SIZE, GRID_FALLBACK_FONT, TEXT_PADDING, textWidth } from './cellStyle.ts';
 import { DEFAULT_COLUMN_WIDTH } from './gridGeometry.ts';
 import { contains, mergeAt } from './gridSelection.ts';
 import { columnAt } from './sheetData.ts';
@@ -85,7 +85,9 @@ export function widenNumberEntry(
   const display = formattedEntryDisplay(input, numberFormat, new Date().getFullYear());
   if (!display || /^#+$/.test(display)) return;
   const { font, inset } = numberLook(format);
-  const width = Math.min(2000, Math.ceil(textWidth(display, font) + inset + 2));
+  // The saved width must also fit while the bundled cell font loads on reopening.
+  const measure = Math.max(textWidth(display, font), textWidth(display, font, GRID_FALLBACK_FONT));
+  const width = Math.min(2000, Math.ceil(measure + inset + 2));
   if (width > (layout?.width ?? DEFAULT_COLUMN_WIDTH)) {
     return { type: 'setColumnWidth', sheet, start: col, end: col, width, automatic: true };
   }

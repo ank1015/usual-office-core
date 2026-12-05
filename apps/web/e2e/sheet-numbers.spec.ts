@@ -140,6 +140,7 @@ test('currency, percent and decimal places from Home, each undone', async ({ pag
 
 test('decimal places on an automatic number turn it into a number format', async ({ page }) => {
   await newSpreadsheet(page);
+  await resizeColumn(page, 'A', 110);
   await typeDown(page, ['5', '1234.5678']);
   await cell(page, 'A1').click();
   await tool(page, 'Increase Decimal').click();
@@ -379,9 +380,16 @@ test('SHEETS-GRID-007: dates widen untouched columns and numeric overflow uses h
   await (await numberFormats(page)).getByRole('menuitemradio', { name: 'Long Date' }).click();
   await expect(b1).toHaveText(/^#+$/);
   expect((await b1.boundingBox())?.width).toBe(64);
+  const c1 = cell(page, 'C1');
+  await c1.click();
+  await typeDown(page, ['December 25, 2026']);
+  await expect(c1).toHaveText('December 25, 2026');
+  const automatic = (await c1.boundingBox())?.width;
   await saved(page);
   await page.reload();
   await expect(a1).toHaveText(/^#+$/);
+  await expect(c1).toHaveText('December 25, 2026');
+  expect((await c1.boundingBox())?.width).toBe(automatic);
 });
 
 test('SHEETS-RIBBON-007: Number options use the selected cell and save custom codes', async ({
