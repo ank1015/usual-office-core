@@ -28,8 +28,12 @@ import './chrome.css';
 type Status = 'saved' | 'saving' | 'failed';
 type SaveField = 'name' | 'content';
 type ContentWrite = { content: string; history: HistoryEntry[]; checkpointed: boolean };
+/** While the page is being hidden or closed: a write that needs no read callback to start. */
 function checkpoint(id: string, write: ContentWrite) {
-  if (!write.checkpointed) write.checkpointed = checkpointSave(id, write.content, write.history);
+  if (write.checkpointed) return undefined;
+  const written = checkpointSave(id, write.content, write.history);
+  write.checkpointed = written !== undefined;
+  return written;
 }
 
 /** What the visible "Not saved" note's tooltip says, as Excel explains a problem. */
@@ -59,7 +63,9 @@ export function DocumentScreen({ file, model }: { file: StoredDocument; model: L
       const write = pending.current;
       pending.current = undefined;
       if (write) write(closing);
-      else if (closing && unsaved.current) checkpoint(file.id, unsaved.current);
+      // The save in progress reports its own result; this only makes sure it lands.
+      else if (closing && unsaved.current)
+        void checkpoint(file.id, unsaved.current)?.catch(() => undefined);
     },
     [file.id],
   );
@@ -123,8 +129,8 @@ export function DocumentScreen({ file, model }: { file: StoredDocument; model: L
       async () => {
         const snapshot = { content: model.toJson(), history: history.current, checkpointed: false };
         unsaved.current = snapshot;
-        if (closing) checkpoint(file.id, snapshot);
-        await saveDocument(file.id, snapshot.content, snapshot.history);
+        await ((closing ? checkpoint(file.id, snapshot) : undefined) ??
+          saveDocument(file.id, snapshot.content, snapshot.history));
         if (unsaved.current === snapshot) unsaved.current = undefined;
       },
       onSaved,

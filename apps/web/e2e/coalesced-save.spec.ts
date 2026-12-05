@@ -51,9 +51,8 @@ test('a burst writes one complete history and closing immediately preserves the 
   expect(actions).toEqual(Array<string>(6).fill('insertText'));
 });
 
-test('upgrading a version-one database preserves the file, its history and concurrent title', async ({
-  page,
-}) => {
+// Decision 0004: the database the previous build wrote opens as it is, with no upgrade.
+test('a version-one database opens unchanged, keeping its history', async ({ page }) => {
   await page.goto('/favicon.svg');
   const content = JSON.stringify({
     version: 1,
@@ -91,51 +90,27 @@ test('upgrading a version-one database preserves the file, its history and concu
   );
   await page.goto('/#/doc/old');
   await expect(paragraphs(page)).toHaveText('Version one');
-  await page.evaluate(
-    async (json) =>
-      new Promise<void>((resolve) => {
-        const open = indexedDB.open('usual-office-documents');
-        open.addEventListener('success', () => {
-          const tx = open.result.transaction(['documents', 'pendingSaves'], 'readwrite');
-          const files = tx.objectStore('documents');
-          const file = files.get('old');
-          file.addEventListener('success', () =>
-            files.put({ ...file.result, name: 'Concurrent title' }),
-          );
-          tx.objectStore('pendingSaves').put({
-            id: 'old',
-            content: json.replace('Version one', 'Recovered'),
-            history: [
-              { at: 1, action: 'Imported' },
-              { at: 2, action: 'insertText' },
-            ],
-            updatedAt: 2,
-          });
-          tx.addEventListener('complete', () => {
-            open.result.close();
-            resolve();
-          });
-        });
-      }),
-    content,
-  );
-  await page.reload();
-  await expect(paragraphs(page)).toHaveText('Recovered');
-  await expect(page.getByRole('textbox', { name: 'File name' })).toHaveValue('Concurrent title');
-  const stored = await page.evaluate(
+  await expect(page.getByRole('textbox', { name: 'File name' })).toHaveValue('Original title');
+  await paragraphs(page).click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText('!');
+  await page.close({ runBeforeUnload: true });
+  const reopened = await page.context().newPage();
+  await reopened.goto('/#/doc/old');
+  await expect(paragraphs(reopened)).toHaveText('Version one!');
+  const stored = await reopened.evaluate(
     () =>
       new Promise((resolve) => {
         const open = indexedDB.open('usual-office-documents');
         open.addEventListener('success', () => {
           const db = open.result;
-          const tx = db.transaction(['documents', 'pendingSaves']);
-          const document = tx.objectStore('documents').get('old');
-          const checkpoints = tx.objectStore('pendingSaves').count();
-          tx.addEventListener('complete', () => {
+          const document = db.transaction('documents').objectStore('documents').get('old');
+          document.addEventListener('success', () => {
             resolve({
               version: db.version,
-              history: document.result.history,
-              checkpoints: checkpoints.result,
+              stores: [...db.objectStoreNames],
+              name: document.result.name,
+              history: document.result.history.map((h: { action: string }) => h.action),
             });
             db.close();
           });
@@ -143,11 +118,9 @@ test('upgrading a version-one database preserves the file, its history and concu
       }),
   );
   expect(stored).toEqual({
-    version: 2,
-    history: [
-      { at: 1, action: 'Imported' },
-      { at: 2, action: 'insertText' },
-    ],
-    checkpoints: 0,
+    version: 1,
+    stores: ['documents'],
+    name: 'Original title',
+    history: ['Imported', 'insertText'],
   });
 });
