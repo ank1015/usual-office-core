@@ -66,6 +66,7 @@ export type {
   SplitCellIds,
   Toc,
   TocEntry,
+  TocOptions,
   DocBlock,
   DocBorderStyle,
   DocBorderDisplay,

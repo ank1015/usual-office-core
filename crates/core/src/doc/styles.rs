@@ -50,7 +50,7 @@ const fn heading(name: &'static str, size: f64, color: &'static str, before: f64
 /// The style a paragraph has unless it is given another.
 pub(crate) const NORMAL: &str = "Normal";
 
-const STYLES: [Built; 14] = [
+const STYLES: [Built; 17] = [
     Built {
         after: 8.0,
         ..style(NORMAL, BODY, 11.0, "#000000")
@@ -68,6 +68,9 @@ const STYLES: [Built; 14] = [
     },
     heading("Heading 5", 11.0, "#2F5496", 2.0),
     heading("Heading 6", 11.0, "#1F3763", 2.0),
+    heading("Heading 7", 11.0, "#1F3763", 2.0),
+    heading("Heading 8", 11.0, "#1F3763", 2.0),
+    heading("Heading 9", 11.0, "#1F3763", 2.0),
     Built {
         letter_spacing: Some(-0.5),
         line: 1.0,

@@ -225,6 +225,9 @@ fn every_document_has_word_s_built_in_styles() {
             "Heading 4",
             "Heading 5",
             "Heading 6",
+            "Heading 7",
+            "Heading 8",
+            "Heading 9",
             "Title",
             "Subtitle",
             "Quote",
@@ -580,10 +583,10 @@ fn what_cannot_be_done_to_a_document_is_refused_saying_why() {
         "duplicate_id"
     );
     assert_eq!(
-        say(&mut book, json!({ "type": "setParagraph", "paragraph": "p1", "style": "Heading 9" })),
+        say(&mut book, json!({ "type": "setParagraph", "paragraph": "p1", "style": "Heading 10" })),
         (
             "unknown_style",
-            "a document has no style \"Heading 9\": its styles are Normal, No Spacing, Heading 1 to Heading 6, Title, Subtitle, Quote, Header, Footer and Hyperlink".into()
+            "a document has no style \"Heading 10\": its styles are Normal, No Spacing, Heading 1 to Heading 9, Title, Subtitle, Quote, Header, Footer and Hyperlink".into()
         )
     );
     assert_eq!(
@@ -850,4 +853,30 @@ fn bookmark_range_moves_and_round_trips_with_its_identity() {
     assert_eq!(bookmark["range"]["to"]["at"], 3);
     doc.apply(undo).unwrap();
     assert_eq!(doc, before);
+}
+
+// DOCS-REF-004
+#[test]
+fn custom_contents_retains_its_settings_and_ninth_level() {
+    let mut doc = written(
+        &json!([{"kind":"toc","id":"contents","levels":3},{"id":"h","style":"Normal","runs":[{"text":"Deep heading"}]}]),
+    );
+    let options =
+        json!({"leader":"hyphen","pageNumbers":false,"rightAlign":false,"hyperlinks":false});
+    apply(
+        &mut doc,
+        json!({"type":"setToc","toc":"contents","levels":9,"options":options}),
+    );
+    apply(
+        &mut doc,
+        json!({"type":"setParagraph","paragraph":"h","style":"Heading 9"}),
+    );
+    let contents = &serde_json::to_value(doc.view()).unwrap()["blocks"][0];
+    assert_eq!(contents["options"], options);
+    assert_eq!(contents["entries"][0]["paragraph"], "h");
+    let imported = usual_core::doc_from_docx(&doc.docx("Contents").unwrap()).unwrap();
+    assert_eq!(
+        serde_json::to_value(imported.doc).unwrap()["blocks"][0]["options"],
+        options
+    );
 }

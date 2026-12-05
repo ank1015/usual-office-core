@@ -20,7 +20,7 @@ pub use doc::{
     Marks, NoteKind, NumberingFormat, PageNumberFormat, Paragraph, ParagraphAlign,
     ParagraphBorders, ParagraphChanges, ParagraphList, Run, SectionOptions, SectionStart,
     SplitCellIds, Suggestion, TabAlignment, TabLeader, TabStop, TextScript, Toc, TocEntry,
-    doc_from_docx, doc_styles,
+    TocOptions, doc_from_docx, doc_styles,
 };
 pub use document::Document;
 pub use error::Error;

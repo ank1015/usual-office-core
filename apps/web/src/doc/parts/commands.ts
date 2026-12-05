@@ -390,7 +390,10 @@ export class PartCommands {
     setDocView({ selectedToc: id });
   }
 
-  contents(remove: boolean) {
+  contents(
+    remove: boolean,
+    settings?: Pick<import('@usual-office/core').Toc, 'levels' | 'options'>,
+  ) {
     const body = this.body();
     const documentId = docView().documentId;
     const selection = this.#finder.selection();
@@ -413,7 +416,7 @@ export class PartCommands {
       const edit = blockInsertion(
         body,
         selection,
-        [{ kind: 'toc', id: newId(), levels: 3 }],
+        [{ kind: 'toc', id: newId(), levels: 3, ...settings }],
         'after',
       );
       if (edit) this.#finder.perform(edit);

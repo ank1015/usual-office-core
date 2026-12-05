@@ -20,8 +20,10 @@ test('[DOCS-REF-003] bookmark selection, internal link, copy and reopen', async 
   await page.keyboard.press('End');
   await page.keyboard.press('Enter');
   await button('Link').click();
-  await page.getByLabel('Link to', { exact: true }).selectOption('internal');
-  await page.getByLabel('Headings and bookmarks').selectOption({ label: 'Source' });
+  await page.getByRole('combobox', { name: 'Link to', exact: true }).selectOption('internal');
+  await page
+    .getByRole('combobox', { name: 'Headings and bookmarks' })
+    .selectOption({ label: 'Source' });
   await page.getByRole('dialog').getByRole('button', { name: 'Insert', exact: true }).click();
   const link = body.getByRole('link', { name: 'Source' });
   await link.hover();
@@ -39,4 +41,26 @@ test('[DOCS-REF-003] bookmark selection, internal link, copy and reopen', async 
       ),
     )
     .toBe('Named text');
+});
+
+test('[DOCS-REF-004] a custom contents table can omit heading links and page numbers', async ({
+  page,
+}) => {
+  await newDocument(page);
+  const body = page.getByRole('textbox', { name: 'Document', exact: true });
+  await expect(body).toBeFocused();
+  await page.keyboard.type('Introduction');
+  await page.keyboard.press('ControlOrMeta+Alt+1');
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await page.getByRole('tab', { name: 'References' }).click();
+  await page.getByRole('button', { name: 'Custom Table of Contents', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Custom Table of Contents' });
+  await dialog.getByRole('spinbutton', { name: 'Show levels' }).fill('9');
+  await dialog.getByRole('checkbox', { name: 'Show page numbers' }).uncheck();
+  await dialog.getByRole('checkbox', { name: 'Use hyperlinks' }).uncheck();
+  await dialog.getByRole('button', { name: 'OK' }).click();
+  const toc = body.getByRole('navigation', { name: 'Table of Contents' });
+  await expect(toc).toHaveText('ContentsIntroduction');
+  await expect(toc.getByRole('link')).toHaveCount(0);
 });

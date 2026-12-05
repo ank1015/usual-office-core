@@ -1,8 +1,10 @@
-import { Button, Group, RibbonTab } from '../editor/ribbon/controls.tsx';
+import { Button, Group, RibbonTab, openDialog } from '../editor/ribbon/controls.tsx';
 import { useDocView } from './docState.ts';
 
+import { TocDialog } from './parts/TocDialog.tsx';
+
 export function DocReferences() {
-  const { parts, index, selection } = useDocView();
+  const { parts, index, selection, selectedToc } = useDocView();
   const body = parts?.body();
   const inBody = body?.has(selection?.focus.paragraph ?? '') === true;
   const notes = index?.doc.notes ?? [];
@@ -23,6 +25,18 @@ export function DocReferences() {
           icon="parts:remove"
           disabled={!inBody || !index?.doc.blocks.some((b) => b.kind === 'toc')}
           onClick={() => parts?.contents(true)}
+        />
+        <Button
+          label="Custom Table of Contents"
+          icon="parts:contents"
+          text
+          disabled={!inBody && !selectedToc}
+          onClick={() => {
+            const toc = body?.doc.blocks.find((b) => b.id === selectedToc);
+            openDialog((close) => (
+              <TocDialog toc={toc?.kind === 'toc' ? toc : undefined} close={close} />
+            ));
+          }}
         />
       </Group>
       <Group name="Footnotes">

@@ -158,6 +158,9 @@ pub enum Op {
     },
     /// Selects the heading levels in a table of contents.
     SetToc {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        options: Option<crate::TocOptions>,
         toc: String,
         levels: u8,
     },

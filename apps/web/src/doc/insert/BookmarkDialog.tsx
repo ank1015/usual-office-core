@@ -15,7 +15,7 @@ export function BookmarkDialog({ close }: { close: () => void }) {
   const index = body && allParagraphs(body);
   const shown = bookmarks
     .filter((b) => hidden || !b.name.startsWith('_'))
-    .sort((a, b) =>
+    .toSorted((a, b) =>
       location && index ? index.compare(a.range.from, b.range.from) : a.name.localeCompare(b.name),
     );
   function update(list: Bookmark[]) {

@@ -186,27 +186,92 @@ fn field_marker(x: &mut xml::Writer, kind: &str) {
     x.close("w:r");
 }
 
-pub(super) fn toc(x: &mut xml::Writer, t: &Toc, anchors: &super::Anchors) {
-    x.open("w:p", &[]);
+pub(super) fn toc(x: &mut xml::Writer, t: &Toc, stories: &Stories, width: f64) {
+    let opts = t.options.clone().unwrap_or_default();
+    let saved = t
+        .options
+        .as_ref()
+        .map(|o| serde_json::to_string(o).expect("TOC options"));
+    let attrs: Vec<_> = saved
+        .as_deref()
+        .map(|s| ("uo:tocOptions", s))
+        .into_iter()
+        .collect();
+    let row = |x: &mut xml::Writer, attrs: &[(&str, &str)]| {
+        x.open("w:p", attrs);
+        if opts.right_align && opts.page_numbers {
+            let leader = match opts.leader {
+                crate::TabLeader::Dot => "dot",
+                crate::TabLeader::None => "none",
+                crate::TabLeader::Hyphen => "hyphen",
+                crate::TabLeader::Underscore => "underscore",
+            };
+            x.open("w:pPr", &[]);
+            x.open("w:tabs", &[]);
+            x.empty(
+                "w:tab",
+                &[
+                    ("w:val", "right"),
+                    ("w:pos", &super::twips(width)),
+                    ("w:leader", leader),
+                ],
+            );
+            x.close("w:tabs");
+            x.close("w:pPr");
+        }
+    };
+    row(x, &attrs);
+    let mut instruction = format!(r#" TOC \o "1-{}""#, t.levels);
+    if opts.hyperlinks {
+        instruction.push_str(r" \h");
+    }
+    instruction.push_str(r" \z \u");
+    if !opts.page_numbers {
+        instruction.push_str(r" \n");
+    }
+    if !opts.right_align {
+        instruction.push_str(r#" \p " ""#);
+    }
+    instruction.push(' ');
     field_marker(x, "begin");
     x.open("w:r", &[]);
-    x.leaf(
-        "w:instrText",
-        &[("xml:space", "preserve")],
-        &format!(r#" TOC \o "1-{}" "#, t.levels),
-    );
+    x.leaf("w:instrText", &[("xml:space", "preserve")], &instruction);
     x.close("w:r");
     field_marker(x, "separate");
     for (i, entry) in t.entries.iter().flatten().enumerate() {
         if i > 0 {
             x.close("w:p");
-            x.open("w:p", &[]);
+            row(x, &[]);
+        }
+        let name = &stories.anchor_names[entry.paragraph.as_str()];
+        if opts.hyperlinks {
+            x.open("w:hyperlink", &[("w:anchor", name)]);
         }
         x.open("w:r", &[]);
         x.leaf("w:t", &[("xml:space", "preserve")], &entry.text);
         x.close("w:r");
+        if opts.page_numbers {
+            x.open("w:r", &[]);
+            if opts.right_align {
+                x.empty("w:tab", &[]);
+            } else {
+                x.leaf("w:t", &[("xml:space", "preserve")], " ");
+            }
+            x.close("w:r");
+            x.open(
+                "w:fldSimple",
+                &[("w:instr", &format!("PAGEREF {name}")), ("w:dirty", "true")],
+            );
+            x.open("w:r", &[]);
+            x.leaf("w:t", &[], "1");
+            x.close("w:r");
+            x.close("w:fldSimple");
+        }
+        if opts.hyperlinks {
+            x.close("w:hyperlink");
+        }
     }
-    anchors.write(x, &t.id, 0);
+    stories.anchors.write(x, &t.id, 0);
     field_marker(x, "end");
     x.close("w:p");
 }

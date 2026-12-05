@@ -389,7 +389,30 @@ impl DocTable {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TocOptions {
+    pub leader: super::TabLeader,
+    pub page_numbers: bool,
+    pub right_align: bool,
+    pub hyperlinks: bool,
+}
+
+impl Default for TocOptions {
+    fn default() -> Self {
+        Self {
+            leader: super::TabLeader::Dot,
+            page_numbers: true,
+            right_align: true,
+            hyperlinks: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Toc {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub options: Option<TocOptions>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub entries: Option<Vec<TocEntry>>,
     pub id: String,

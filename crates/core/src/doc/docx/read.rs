@@ -1116,6 +1116,9 @@ impl Reader {
                     blocks.push(DocBlock::Toc(Toc {
                         id: self.id("toc"),
                         levels: toc.levels,
+                        options: e
+                            .attr(review::UO, "tocOptions")
+                            .and_then(|v| serde_json::from_str(v).ok()),
                         entries: None,
                     }));
                     if let Some(after) = fields::beside(children[at - 1], toc.end, false) {

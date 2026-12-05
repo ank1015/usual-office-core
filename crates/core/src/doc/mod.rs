@@ -12,7 +12,7 @@ mod blocks;
 pub(crate) use blocks::read_blocks;
 pub use blocks::{
     DocAfter, DocBlock, DocBody, DocCell, DocNote, DocPart, DocRow, DocTable, NoteKind,
-    TableCondition, Toc, TocEntry, WordTableStyle,
+    TableCondition, Toc, TocEntry, TocOptions, WordTableStyle,
 };
 mod docx;
 pub(crate) mod grid;
@@ -475,7 +475,11 @@ fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
             references::check_bookmarks(doc, &bookmarks)?;
             Ok(std::mem::replace(&mut doc.bookmarks, bookmarks) != doc.bookmarks)
         }
-        Op::SetToc { toc, levels, .. } => {
+        Op::SetToc {
+            toc,
+            levels,
+            options,
+        } => {
             if !(1..=9).contains(&levels) {
                 return Err(Error::InvalidDoc(
                     "a table of contents has 1 to 9 levels".into(),
@@ -489,7 +493,8 @@ fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
                     _ => None,
                 })
                 .ok_or_else(|| Error::InvalidDoc(format!("no table of contents {toc:?}")))?;
-            let changed = t.levels != levels;
+            let changed = t.levels != levels || t.options != options;
+            t.options = options;
             t.levels = levels;
             Ok(changed)
         }
@@ -749,6 +754,10 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
         }],
         Op::SetToc { toc, .. } => vec![Op::SetToc {
             toc: toc.clone(),
+            options: doc.blocks.iter().find_map(|b| match b {
+                DocBlock::Toc(t) if &t.id == toc => t.options.clone(),
+                _ => None,
+            }),
             levels: doc.blocks.iter().find_map(|b| match b {
                 DocBlock::Toc(t) if &t.id == toc => Some(t.levels),
                 _ => None,
