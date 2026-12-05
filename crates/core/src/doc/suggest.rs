@@ -1,7 +1,7 @@
 //! Offsets in an ordinary edit advance as if deletions and joins had happened. While
 //! suggesting, their text and breaks can still be present. Keep the surviving intervals
 //! of each ordinary paragraph in the review copy as the edit progresses.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::{Doc, DocBlock, MarkChanges, ParagraphChanges, Suggestion, text};
 use crate::{Change, Document, Error, Op};
@@ -158,11 +158,7 @@ impl Suggesting<'_> {
                 self.spans.insert(paragraph.clone(), left);
                 Ok(())
             }
-            Op::RemoveParagraphs { paragraphs, .. }
-                if paragraphs.iter().all(|id| ordinary.paragraph(id).is_some()) =>
-            {
-                self.remove_paragraphs(ordinary, paragraphs)
-            }
+            Op::RemoveParagraphs { paragraphs, .. } => self.remove(ordinary, paragraphs),
             Op::SetParagraph {
                 paragraph,
                 style,
@@ -356,6 +352,21 @@ impl Suggesting<'_> {
         }
         self.spans.insert(paragraph.into(), spans);
         Ok(())
+    }
+
+    /// An ordinary removal takes each paragraph once, however often it is named.
+    fn remove(&mut self, ordinary: &Doc, paragraphs: &[String]) -> Result<(), Error> {
+        let mut named = BTreeSet::new();
+        let paragraphs: Vec<String> = paragraphs
+            .iter()
+            .filter(|id| named.insert(id.as_str()))
+            .cloned()
+            .collect();
+        if paragraphs.iter().all(|id| ordinary.paragraph(id).is_some()) {
+            self.remove_paragraphs(ordinary, &paragraphs)
+        } else {
+            self.structure(ordinary, &Op::RemoveParagraphs { paragraphs })
+        }
     }
 
     fn remove_paragraphs(&mut self, ordinary: &Doc, paragraphs: &[String]) -> Result<(), Error> {

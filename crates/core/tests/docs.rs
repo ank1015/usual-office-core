@@ -687,6 +687,30 @@ fn what_cannot_be_done_to_a_document_is_refused_saying_why() {
 // DOCS-MODEL-006
 
 #[test]
+fn undoing_a_note_in_a_text_box_or_section_margin_restores_the_document() {
+    let mut book = written(&json!([
+        {"id":"host","style":"Normal","runs":[{"text":"Box: "},{"text":"\u{fffc}","object":{"kind":"shape","preset":"rect","height":72,"width":144,
+            "story":{"id":"box","paragraphs":[{"id":"inside","style":"Normal","runs":[{"text":"Box text"}]}]}}}]}
+    ]));
+    let mut file: Json = serde_json::from_str(&book.to_json()).unwrap();
+    file["doc"]["page"]["section"] = json!({"stories":[{"id":"first","part":"header","variant":"first",
+        "paragraphs":[{"id":"top","style":"Normal","runs":[{"text":"Head"}]}]}]});
+    book = Document::from_json(&file.to_string()).unwrap();
+    let view = |book: &Document| serde_json::to_value(book.view()).unwrap();
+    for paragraph in ["inside", "top", "host"] {
+        let mut noted = book.clone();
+        let back = noted
+            .apply(vec![op(json!({"type":"insertNote","paragraph":paragraph,"at":2,
+                "note":{"id":"n","kind":"foot","paragraphs":[{"id":"n-p","style":"Footnote Text","runs":[{"text":"Note"}]}]}}))])
+            .unwrap();
+        assert_eq!(noted.view().notes.len(), 1, "{paragraph}");
+        noted.apply(back).unwrap();
+        assert_eq!(noted.to_json(), book.to_json(), "{paragraph}");
+        assert_eq!(view(&noted), view(&book), "{paragraph}");
+    }
+}
+
+#[test]
 fn undoing_an_edit_puts_back_what_it_changed_and_only_that() {
     let mut book = written(&json!([
         { "id": "a", "style": "Normal", "runs": [{ "text": "Hello" }] },
@@ -764,6 +788,45 @@ fn column_changes_validate_the_result_and_undo_only_the_columns() {
     let page = book.view().page;
     assert_eq!(page.columns, before);
     assert_eq!(page.color.as_deref(), Some("#123456"));
+}
+
+// DOCS-SUGGEST-007
+#[test]
+fn suggesting_a_removal_that_names_a_paragraph_twice_removes_it_once() {
+    let mark = usual_core::Suggestion {
+        id: "rev".into(),
+        author: "You".into(),
+        time: 1.0,
+    };
+    let mut book = written(&json!([
+        { "id": "a", "style": "Normal", "runs": [{ "text": "One" }] },
+        { "id": "b", "style": "Normal", "runs": [{ "text": "Two" }] },
+        { "id": "c", "style": "Normal", "runs": [{ "text": "Three" }] }
+    ]));
+    // The author's own suggested insertion is taken out, not marked deleted.
+    let typed = book
+        .suggest_edits(
+            &[op(
+                json!({"type":"insertText","paragraph":"a","at":3,"text":"xy"}),
+            )],
+            &mark,
+        )
+        .unwrap();
+    book.apply(typed).unwrap();
+    let remove = |ids: Json| op(json!({"type":"removeParagraphs","paragraphs":ids}));
+    let mut plain = book.clone();
+    plain.apply(vec![remove(json!(["a", "a"]))]).unwrap();
+    assert_eq!(texts(&plain), ["Two", "Three"]);
+    let once = book.suggest_edits(&[remove(json!(["a"]))], &mark).unwrap();
+    for ids in [json!(["a", "a"]), json!(["a", "a", "a"])] {
+        assert_eq!(book.suggest_edits(&[remove(ids)], &mark).unwrap(), once);
+    }
+    assert_eq!(
+        book.suggest_edits(&[remove(json!(["a", "b", "a"]))], &mark)
+            .unwrap(),
+        book.suggest_edits(&[remove(json!(["a", "b"]))], &mark)
+            .unwrap()
+    );
 }
 
 // DOCS-SUGGEST-008 and DOCS-SUGGEST-009

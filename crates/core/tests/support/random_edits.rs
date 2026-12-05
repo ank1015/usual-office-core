@@ -153,6 +153,19 @@ pub fn paragraphs(file: &Value) -> Vec<Para> {
     out
 }
 
+/// Body paragraphs with a suggested insertion, each with its author.
+fn suggested(file: &Value) -> Vec<(String, String)> {
+    list(&file["doc"]["blocks"])
+        .iter()
+        .filter_map(|p| {
+            let author = list(&p["runs"])
+                .iter()
+                .find_map(|r| r["inserted"]["author"].as_str())?;
+            Some((p["id"].as_str()?.to_owned(), author.to_owned()))
+        })
+        .collect()
+}
+
 fn suggestion_ids(value: &Value, out: &mut Vec<String>) {
     match value {
         Value::Object(map) => {
@@ -388,10 +401,19 @@ impl Edits {
             }
             58..=60 => {
                 let mut ids = vec![self.rng.pick(&body).id.clone()];
-                let second = self.rng.pick(&body).id.clone();
-                // Listing a paragraph twice makes suggestEdits panic, on the baseline too.
-                if self.rng.chance(30) && second != ids[0] {
-                    ids.push(second);
+                let suggested = suggested(file);
+                if self.rng.chance(30) {
+                    ids.push(self.rng.pick(&body).id.clone());
+                } else if !suggested.is_empty() && self.rng.chance(20) {
+                    // A paragraph named twice, by the author of an insertion in it, while
+                    // suggesting: it is taken out once, as an ordinary removal takes it.
+                    let (id, author) = self.rng.pick(&suggested).clone();
+                    let mut mark = self.mark();
+                    mark["author"] = json!(author);
+                    return Step::Suggest(
+                        vec![json!({"type":"removeParagraphs","paragraphs":[id, id]})],
+                        mark,
+                    );
                 }
                 json!({"type":"removeParagraphs","paragraphs":ids})
             }
@@ -431,11 +453,11 @@ impl Edits {
                 json!({"type":"setBookmarks","bookmarks":bookmarks})
             }
             70..=72 => {
-                // A note in a text box is not reversed exactly, on the baseline too.
-                let p = if matches!(p.place, Place::Body | Place::Cell) {
-                    p
-                } else {
+                // Text boxes and margins as well as the body; not in notes.
+                let p = if p.place == Place::Note {
                     self.rng.pick(&body).clone()
+                } else {
+                    p
                 };
                 let id = self.id("n");
                 let kind = *self.rng.pick(&["foot", "end"]);

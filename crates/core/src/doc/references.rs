@@ -70,12 +70,23 @@ impl crate::Document {
     }
 }
 
-fn references(doc: &Doc) -> impl Iterator<Item = &str> {
+/// The paragraphs whose note references keep a note body. A reference elsewhere (a text
+/// box or a section's margin) keeps none, so taking it out leaves the body.
+fn keeping(doc: &Doc) -> impl Iterator<Item = &Paragraph> {
     doc.header
         .iter()
         .chain(body(doc))
         .chain(&doc.footer)
         .chain(doc.notes.iter().flat_map(|n| &n.paragraphs))
+}
+
+/// Whether a note reference in this paragraph keeps the note's body.
+pub(super) fn keeps_notes(doc: &Doc, paragraph: &str) -> bool {
+    keeping(doc).any(|p| p.id == paragraph)
+}
+
+fn references(doc: &Doc) -> impl Iterator<Item = &str> {
+    keeping(doc)
         .flat_map(|p| &p.runs)
         .filter_map(|r| match &r.marks.object {
             Some(DocObject::Note { note }) => Some(note.as_str()),
