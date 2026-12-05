@@ -763,6 +763,25 @@ impl Workbook {
                     formatted(sheet, area),
                 ]
             }
+            Op::RetargetCut {
+                sheet,
+                at: to,
+                sources,
+                ..
+            } => {
+                let count = sources
+                    .iter()
+                    .map(|r| span(*r).0)
+                    .fold(0, u32::saturating_add);
+                let columns = sources.first().map_or(1, |r| span(*r).1);
+                let area = sized(*to, count, columns);
+                vec![words(
+                    sheet,
+                    format!("Moved cells to {}", at(sheet, area)),
+                    Some(area),
+                )]
+            }
+
             Op::InsertCopiedCells {
                 sheet,
                 at: to,

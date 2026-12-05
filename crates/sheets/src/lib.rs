@@ -38,10 +38,10 @@ pub use format::{
     Baseline, CellFormat, Change, FormatPatch, FormatRegion, FormattedCell, HorizontalAlign,
     NumberFormat, NumberFormatKind, Rotation, StackedRotation, VerticalAlign, Wrap,
 };
-pub use formula::translate_formula;
 pub use formula::{
     CalculationMode, Clock, DefinedName, FunctionCategory, FunctionInfo, function_catalog,
 };
+pub use formula::{translate_formula, transpose_formula};
 pub use header_codes::{HeaderFooterRun, HeaderFooterRuns, RunScript, RunUnderline};
 pub use history::{CellChange, CellShown, Summarized, Summary, SummaryItem, Touched};
 pub use home::*;

@@ -703,6 +703,28 @@ pub fn translate_formula(input: &str, rows: i32, cols: i32) -> String {
     usual_sheets::translate_formula(input, i64::from(rows), i64::from(cols))
 }
 
+/// A formula moved from one cell to another while transposing a copied range.
+#[wasm_bindgen(js_name = transposeFormula)]
+pub fn transpose_formula(
+    input: &str,
+    from_row: u32,
+    from_col: u32,
+    to_row: u32,
+    to_col: u32,
+) -> String {
+    usual_sheets::transpose_formula(
+        input,
+        CellRef {
+            row: from_row,
+            col: from_col,
+        },
+        CellRef {
+            row: to_row,
+            col: to_col,
+        },
+    )
+}
+
 /// A number as a format shows it (the automatic format for `null`): its text and colour.
 ///
 /// # Errors

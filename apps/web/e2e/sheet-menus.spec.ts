@@ -72,9 +72,9 @@ test('the cell menu stays open when its submenu closes', async ({ page }) => {
   await page.getByRole('gridcell', { name: 'B3', exact: true }).click({ button: 'right' });
   const cells = menu(page, 'Cell actions');
   await hoverThrough(page, cells, [
-    ['Paste special', 'Paste special'],
+    ['Paste Special', 'Paste Special'],
     ['Copy', null],
-    ['Paste special', 'Paste special'],
+    ['Paste Special', 'Paste Special'],
     ['Delete row', null],
   ]);
 });

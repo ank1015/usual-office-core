@@ -581,6 +581,32 @@
       "required": ["type", "sheet", "at", "source", "validations"]
     },
     {
+      "description": "Finishes a cut-paste after the cell inputs and formats have been placed.\nSource ranges are row bands of one cut, packed at the destination in order.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "$ref": "#/$defs/CellRef"
+        },
+        "sheet": {
+          "type": "string"
+        },
+        "sourceSheet": {
+          "type": "string"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Range"
+          }
+        },
+        "type": {
+          "type": "string",
+          "const": "retargetCut"
+        }
+      },
+      "required": ["type", "sourceSheet", "sources", "sheet", "at"]
+    },
+    {
       "description": "Adds a sheet from a sheet clipboard snapshot.",
       "type": "object",
       "properties": {

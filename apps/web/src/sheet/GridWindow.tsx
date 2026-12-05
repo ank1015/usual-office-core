@@ -15,6 +15,7 @@ import { cellLook } from './cellStyle.ts';
 import { CommentMarks } from './comments/CommentMarks.tsx';
 import { ChartLayers } from './chart/ChartLayer.tsx';
 import { CopyMark } from './CopyMark.tsx';
+import { PasteOptions } from './PasteOptions.tsx';
 import { GridBorders } from './GridBorders.tsx';
 import { FillHandleMark, FillMarks } from './fill/FillMarks.tsx';
 import { FilterMarks } from './filter/FilterMarks.tsx';
@@ -341,6 +342,7 @@ export function GridWindow({
         frozenColumns={frozen.columns}
       />
       <CopyMark rows={rows} cols={cols} view={viewport.view} />
+      <PasteOptions rows={rows} cols={cols} view={viewport.view} />
       <TableTabs rows={rows} cols={cols} view={viewport.view} frozen={frozen} />
       <FormulaRanges rows={rows} cols={cols} view={viewport.view} />
     </div>

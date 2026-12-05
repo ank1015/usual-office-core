@@ -16,6 +16,7 @@ import {
   themeColors as wasmThemeColors,
   toA1 as wasmToA1,
   translateFormula as wasmTranslateFormula,
+  transposeFormula as wasmTransposeFormula,
   Workbook as WasmWorkbook,
 } from '../wasm/usual_wasm.js';
 import type {
@@ -600,6 +601,11 @@ export function functionCatalog(): FunctionInfo[] {
  */
 export function translateFormula(input: string, rows: number, cols: number): string {
   return wasmTranslateFormula(input, rows, cols);
+}
+
+/** Copies a formula with its relative row and column offsets transposed. */
+export function transposeFormula(input: string, from: CellRef, to: CellRef): string {
+  return wasmTransposeFormula(input, from.row, from.col, to.row, to.col);
 }
 
 /** A number as a number format shows it (the automatic format without one). */
