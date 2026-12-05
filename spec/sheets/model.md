@@ -156,5 +156,6 @@ Entered dates before 1900 stay text. A whole amount entered with a currency symb
 displays without decimal places unless the cell already has a matching format.
 
 Numbers in parentheses are negative. Typed numbers preserve their first 15 significant decimal
-digits and zero out the rest before storage. These conversions leave formulas and Text cells
-alone. Negative values formatted as elapsed time render as hash marks.
+digits and zero out the rest before storage. These conversions apply at entry and leave formulas
+and Text cells alone. Opening a workbook reads stored inputs as they were saved. Negative values
+formatted as elapsed time render as hash marks.

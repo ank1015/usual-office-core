@@ -714,6 +714,17 @@ fn typed_values_come_back_the_same_from_the_file() {
 }
 
 #[test]
+fn reopening_existing_numbers_does_not_apply_entry_precision() {
+    let mut workbook = Workbook::new();
+    set(&mut workbook, 0, 0, "1");
+    let mut file: serde_json::Value =
+        serde_json::from_str(&usual_sheets::file::to_json(&workbook)).unwrap();
+    file["sheets"][0]["cells"][0]["input"] = serde_json::json!("12345678901234567");
+    let opened = usual_sheets::file::from_json(&file.to_string()).unwrap();
+    assert_eq!(cell(&opened, 0, 0).0, "12345678901234567");
+}
+
+#[test]
 fn colours_reach_the_cell() {
     let mut workbook = Workbook::new();
     set(&mut workbook, 0, 0, "-3");

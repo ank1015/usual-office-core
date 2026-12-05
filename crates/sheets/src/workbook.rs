@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::cell::check_input_length;
 use crate::format::normalize_color;
 use crate::formula::{Clock, Formulas, Place, moved_input};
 use crate::layout::AxisEdit;
@@ -386,12 +387,7 @@ impl Workbook {
         input: String,
     ) -> Result<(), Error> {
         let at = CellRef::new(row, col)?;
-        if input.len() > MAX_INPUT_LEN {
-            let len = input.chars().count();
-            if len > MAX_INPUT_LEN {
-                return Err(Error::InputTooLong { len });
-            }
-        }
+        check_input_length(&input)?;
         let sheet = self.sheet_index(id)?;
         // Typed as a person types it: `$5` is the number 5, and the cell becomes currency.
         let current = self.sheets[sheet].formats.get(at);
@@ -400,12 +396,7 @@ impl Workbook {
             current.and_then(|f| f.number_format.as_ref()),
             self.formulas.this_year(),
         );
-        if input.len() > MAX_INPUT_LEN {
-            let len = input.chars().count();
-            if len > MAX_INPUT_LEN {
-                return Err(Error::InputTooLong { len });
-            }
-        }
+        check_input_length(&input)?;
         let headers = self.header_names_at(sheet, at);
         self.sheets[sheet].set_cell(at, input)?;
         if let Some(number_format) = number_format {
