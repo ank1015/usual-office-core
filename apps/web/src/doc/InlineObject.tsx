@@ -16,6 +16,17 @@ export function InlineObject({
 }) {
   const { at } = place;
   switch (object.kind) {
+    case 'tab':
+      return (
+        <span
+          data-at={at}
+          data-doc-object="tab"
+          contentEditable={false}
+          style={{ display: 'inline-block', width: 0 }}
+        >
+          {'\u200b'}
+        </span>
+      );
     case 'picture':
       return (
         <span data-at={at} data-doc-object="picture" contentEditable={false} style={style}>
@@ -24,7 +35,8 @@ export function InlineObject({
       );
     case 'note':
     case 'page':
+    case 'sectionPages':
     case 'pages':
-      return <Field object={object} at={at} style={style} />;
+      return <Field paragraph={place.paragraph} object={object} at={at} style={style} />;
   }
 }

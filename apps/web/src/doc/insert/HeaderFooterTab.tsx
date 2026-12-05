@@ -1,0 +1,175 @@
+import { useState } from 'react';
+import type { PageNumberFormat, SectionOptions } from '@usual-office/core';
+import {
+  Button,
+  Group,
+  RibbonDialog,
+  RibbonField,
+  RibbonTab,
+} from '../../editor/ribbon/controls.tsx';
+import { openDialog } from '../../editor/ribbon/hosts.tsx';
+import { useDocView, docView } from '../docState.ts';
+import { surfaceAt } from '../parts/indexes.ts';
+import { PageNumbers } from './HeaderFooterGroup.tsx';
+
+const formats: Record<PageNumberFormat, string> = {
+  decimal: '1, 2, 3, …',
+  lowerRoman: 'i, ii, iii, …',
+  upperRoman: 'I, II, III, …',
+  lowerLetter: 'a, b, c, …',
+  upperLetter: 'A, B, C, …',
+};
+export function formatPageNumbers() {
+  const parts = docView().parts;
+  const options = parts?.context()?.section.page.section;
+  openDialog((close) => <NumberDialog options={options} close={close} />);
+}
+function NumberDialog({
+  options,
+  close,
+}: {
+  options: SectionOptions | undefined;
+  close: () => void;
+}) {
+  const [format, setFormat] = useState<PageNumberFormat>(options?.numberFormat ?? 'decimal');
+  const [restart, setRestart] = useState(options?.numberStart !== undefined);
+  const [start, setStart] = useState(String(options?.numberStart ?? 1));
+  const valid = !restart || (/^\d+$/.test(start) && Number(start) <= 2147483647);
+  return (
+    <RibbonDialog
+      title="Format Page Numbers"
+      close={close}
+      action="OK"
+      disabled={!valid}
+      submit={() => {
+        docView().parts?.setOptions({
+          numberFormat: format,
+          numberStart: restart ? Number(start) : undefined,
+        });
+        close();
+      }}
+    >
+      <RibbonField label="Number format">
+        <select
+          value={format}
+          onChange={(e) => setFormat(e.currentTarget.value as PageNumberFormat)}
+        >
+          {(Object.keys(formats) as PageNumberFormat[]).map((f) => (
+            <option value={f} key={f}>
+              {formats[f]}
+            </option>
+          ))}
+        </select>
+      </RibbonField>
+      <fieldset>
+        <legend>Page numbering</legend>
+        <label>
+          <input type="radio" checked={!restart} onChange={() => setRestart(false)} />
+          Continue from previous section
+        </label>
+        <label>
+          <input type="radio" checked={restart} onChange={() => setRestart(true)} />
+          Start at
+        </label>
+        <input
+          aria-label="Starting page number"
+          type="number"
+          min="0"
+          disabled={!restart}
+          value={start}
+          onChange={(e) => setStart(e.currentTarget.value)}
+        />
+      </fieldset>
+    </RibbonDialog>
+  );
+}
+export function HeaderFooterTab() {
+  const view = useDocView(),
+    parts = view.parts,
+    ctx = parts?.context(view.marginPage);
+  const active = surfaceAt(view.body, view.selection?.focus.paragraph)?.part;
+  const part = active && 'margin' in active ? active.margin : 'header';
+  const move = (di: number) => {
+    const page = view.sectionLayout?.starts[(ctx?.i ?? 0) + di];
+    if (page !== undefined) parts?.openMargin(part, page + 1, undefined, (ctx?.i ?? 0) + di);
+  };
+  const own = ctx?.section.page.section?.stories?.some(
+    (s) => s.part === part && s.variant === ctx.variant,
+  );
+  return (
+    <RibbonTab label="Header & Footer">
+      <Group name="Page Numbers">
+        <PageNumbers />
+      </Group>
+      <Group name="Navigation">
+        <Button
+          label="Go to Header"
+          icon="parts:margin"
+          text
+          onClick={() => parts?.openMargin('header', view.marginPage)}
+        />
+        <Button
+          label="Go to Footer"
+          icon="parts:margin"
+          text
+          onClick={() => parts?.openMargin('footer', view.marginPage)}
+        />
+        <Button
+          label="Previous"
+          icon="chevron-left"
+          text
+          disabled={!ctx?.i}
+          onClick={() => move(-1)}
+        />
+        <Button
+          label="Next"
+          icon="chevron-right"
+          text
+          disabled={!ctx || ctx.i + 1 >= ctx.sections.length}
+          onClick={() => move(1)}
+        />
+        <Button
+          label="Link to Previous"
+          icon="link"
+          text
+          disabled={!ctx?.i}
+          pressed={!!ctx?.i && !own}
+          onClick={() => parts?.link(part)}
+        />
+      </Group>
+      <Group name="Options">
+        <label>
+          <input
+            type="checkbox"
+            checked={!!ctx?.section.page.section?.differentFirst}
+            onChange={(e) => parts?.setOptions({ differentFirst: e.currentTarget.checked })}
+          />
+          Different First Page
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={!!ctx?.section.page.section?.differentEven}
+            onChange={(e) => parts?.setOptions({ differentEven: e.currentTarget.checked })}
+          />
+          Different Odd &amp; Even Pages
+        </label>
+      </Group>
+      <Group name="Header and footer commands">
+        <Button
+          label="Remove Header"
+          icon="delete"
+          text
+          onClick={() => parts?.removeMargin('header')}
+        />
+        <Button
+          label="Remove Footer"
+          icon="delete"
+          text
+          onClick={() => parts?.removeMargin('footer')}
+        />
+        <Button label="Close Preview" icon="close" text onClick={() => parts?.close()} />
+      </Group>
+    </RibbonTab>
+  );
+}

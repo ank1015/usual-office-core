@@ -82,11 +82,12 @@ export const Piece = memo(
     column,
     columnTop,
     page,
+    ...position
   }: PieceProps) {
     const { markup, person } = useContext(ReviewAppearance);
     const shown = shownParagraph(style, paragraph);
     const css: CSSProperties = {
-      ...columnStyle({ column, columnTop, page }),
+      ...columnStyle({ ...position, column, columnTop, page }),
       marginTop: column !== undefined || margin === 0 ? undefined : margin,
       paddingTop: first ? px(shown.spaceBefore) : 0,
       paddingBottom: last ? px(shown.spaceAfter) : 0,
@@ -169,6 +170,10 @@ export const Piece = memo(
     a.last === b.last &&
     a.margin === b.margin &&
     a.column === b.column &&
+    a.left === b.left &&
+    a.width === b.width &&
+    a.originX === b.originX &&
+    a.originY === b.originY &&
     a.columnTop === b.columnTop &&
     a.page === b.page &&
     a.cellCaret === b.cellCaret,
@@ -179,11 +184,13 @@ export type PieceAt = ColumnPosition & {
   from: number;
   margin: number;
   page: number;
+  endTop?: number;
   repeat?: boolean;
   noteTop?: number;
 };
 export type Pieces = ReadonlyMap<string, readonly PieceAt[]>;
 export type PageLayout = {
+  sections?: import('./sections.ts').SectionLayout;
   pieces: Pieces;
   pages: number;
   splitParagraphs: ReadonlyMap<string, string>;

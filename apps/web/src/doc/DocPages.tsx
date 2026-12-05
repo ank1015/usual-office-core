@@ -20,6 +20,7 @@ import { LETTER, pixels, PAGE_GAP } from './pages.ts';
 
 export function DocPages({
   pages,
+  sections,
   layout,
   zoom,
   page = LETTER,
@@ -29,6 +30,7 @@ export function DocPages({
   children,
 }: {
   pages: number;
+  sections?: { page: DocPage }[];
   layout?: PageLayout;
   /** In percent. */
   zoom: number;
@@ -45,12 +47,26 @@ export function DocPages({
     <div ref={canvasRef} className="doc-canvas" role="region" aria-label="Document pages">
       {ruler}
       <div className="doc-page-inset">
-        <div className="doc-pages" style={style}>
-          {Array.from({ length: Math.max(1, pages) }, (_, i) => (
-            <div key={i} className="doc-page" aria-hidden="true">
-              <ColumnRules page={page} layout={layout} number={i} />
-            </div>
-          ))}
+        <div
+          className="doc-pages"
+          style={{
+            ...style,
+            ...(sections && { width: pixels(Math.max(...sections.map((s) => s.page.width))) }),
+          }}
+        >
+          {Array.from({ length: Math.max(1, pages) }, (_, i) => {
+            const sheet = sections?.[layout?.sections?.sheets[i]?.section ?? 0]?.page ?? page;
+            return (
+              <div
+                key={i}
+                className="doc-page"
+                style={{ ...pageStyles(sheet), alignSelf: 'center' }}
+                aria-hidden="true"
+              >
+                <ColumnRules page={sheet} layout={layout} number={i} />
+              </div>
+            );
+          })}
           <div ref={contentRef} className="doc-content" {...clicks}>
             {children}
           </div>

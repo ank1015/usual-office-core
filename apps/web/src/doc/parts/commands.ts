@@ -1,4 +1,13 @@
-import type { Doc, DocPart, NoteKind, Op, Paragraph, Run } from '@usual-office/core';
+import type {
+  Doc,
+  DocPart,
+  MarginVariant,
+  SectionOptions,
+  NoteKind,
+  Op,
+  Paragraph,
+  Run,
+} from '@usual-office/core';
 import { docView, type DocFinder, setDocView } from '../docState.ts';
 import {
   caretAt,
@@ -11,6 +20,16 @@ import {
 } from '../model.ts';
 import { blockInsertion } from '../table/blocks.ts';
 import { moveSelection } from '../places.ts';
+import {
+  sectionsOf,
+  sectionEdit,
+  variantOf,
+  marginOf,
+  pageNumber,
+  sectionOf,
+  bodySection,
+} from '../sections.ts';
+import { setRibbonTab } from '../../editor/ribbon/commands.ts';
 import { partsOf, surfaceAt } from './indexes.ts';
 
 const field = (kind: 'page' | 'pages'): Run => ({ text: '\uFFFC', object: { kind } });
@@ -86,19 +105,151 @@ export class PartCommands {
     this.#focus();
   }
 
-  openMargin(part: DocPart, page = docView().page, point?: Place) {
+  context(page = docView().page, override?: number) {
+    const body = this.body();
+    if (!body) return;
+    const sections = sectionsOf(body.doc),
+      layout = docView().sectionLayout;
+    const view = docView();
+    const at = view.selection?.focus.paragraph;
+    const part = surfaceAt(body, at)?.part;
+    const active = part && 'margin' in part ? view.marginSection : bodySection(body.doc, at);
+    const i = override ?? active ?? layout?.sheets[page - 1]?.section ?? 0;
+    const section = sections[i];
+    if (!section) return;
+    const number = pageNumber(sections, layout?.starts ?? [0], i, page - 1);
+    const variant = variantOf(section.page, page - 1 === (layout?.starts[i] ?? 0), number);
+    return { body, sections, section, i, variant, page };
+  }
+
+  private marginEdit(
+    part: DocPart,
+    variant: MarginVariant,
+    owner: number,
+    paragraphs: Paragraph[] | undefined,
+  ): Op {
+    const body = this.body();
+    const section = body && sectionsOf(body.doc)[owner];
+    if (!section) throw new Error('The section is no longer open.');
+    const options = section.page.section ?? {};
+    const old = options.stories?.find((s) => s.part === part && s.variant === variant);
+    if (!old && owner === 0 && variant === 'default')
+      return { type: 'setDocPart', part, paragraphs: paragraphs ?? [] };
+    const stories = (options.stories ?? []).filter((s) => s !== old);
+    if (paragraphs) stories.push({ id: old?.id ?? newId(), part, variant, paragraphs });
+    return sectionEdit(section, { ...section.page, section: { ...options, stories } });
+  }
+
+  setOptions(
+    settings: Omit<Partial<SectionOptions>, 'numberStart'> & { numberStart?: number | undefined },
+  ) {
+    const ctx = this.context(),
+      at = this.#finder.selection();
+    if (!ctx || !at) return false;
+    const part = surfaceAt(ctx.body, at.focus.paragraph)?.part;
+    const section =
+      part && 'margin' in part
+        ? ctx.section
+        : (ctx.sections[sectionOf(ctx.body.doc, at.focus.paragraph)] ?? ctx.section);
+    const { numberStart, ...rest } = settings;
+    const options: SectionOptions = {
+      ...section.page.section,
+      ...rest,
+      ...(numberStart !== undefined && { numberStart }),
+    };
+    if (settings.numberStart === undefined && 'numberStart' in settings) delete options.numberStart;
+    let updated = { ...section.page, section: options };
+    const ops: Op[] = [];
+    let selection = at;
+    if (part && 'margin' in part) {
+      const starts = docView().sectionLayout?.starts ?? [0];
+      const sections = ctx.sections.map((s, i) => (i === ctx.i ? { ...s, page: updated } : s));
+      const number = pageNumber(sections, starts, ctx.i, ctx.page - 1);
+      const variant = variantOf(updated, ctx.page - 1 === (starts[ctx.i] ?? 0), number);
+      const target = marginOf(ctx.body.doc, sections, ctx.i, part.margin, variant);
+      let paragraph = target.paragraphs[0];
+      if (!paragraph) {
+        paragraph = marginParagraph(part.margin);
+        if (target.owner === ctx.i && !(ctx.i === 0 && variant === 'default')) {
+          updated = {
+            ...updated,
+            section: {
+              ...options,
+              stories: [
+                ...(options.stories ?? []).filter((s) => s !== target.story),
+                {
+                  id: target.story?.id ?? newId(),
+                  part: part.margin,
+                  variant,
+                  paragraphs: [paragraph],
+                },
+              ],
+            },
+          };
+        } else ops.push(this.marginEdit(part.margin, variant, target.owner, [paragraph]));
+      }
+      if (!target.paragraphs.some((p) => p.id === at.focus.paragraph))
+        selection = caretAt({ paragraph: paragraph.id, at: 0 });
+    }
+    ops.push(sectionEdit(section, updated));
+    const changed = this.#finder.perform({ ops, selection });
+    this.#focus();
+    return changed;
+  }
+
+  link(part: DocPart) {
+    const ctx = this.context();
+    if (!ctx || !ctx.i) return;
+    const current = marginOf(ctx.body.doc, ctx.sections, ctx.i, part, ctx.variant);
+    const own = current.owner === ctx.i;
+    const ps = own
+      ? undefined
+      : current.paragraphs.length
+        ? current.paragraphs.map((p) => ({ ...p, id: newId() }))
+        : [marginParagraph(part)];
+    const at = this.#finder.selection();
+    if (!at) return;
+    if (
+      this.#finder.perform({ ops: [this.marginEdit(part, ctx.variant, ctx.i, ps)], selection: at })
+    )
+      this.openMargin(part, ctx.page, undefined, ctx.i);
+  }
+
+  removeMargin(part: DocPart) {
+    const ctx = this.context(),
+      at = this.#finder.selection();
+    if (!ctx || !at) return;
+    const empty = marginParagraph(part);
+    const ps =
+      ctx.i === 0 &&
+      ctx.variant === 'default' &&
+      !marginOf(ctx.body.doc, ctx.sections, ctx.i, part, ctx.variant).story
+        ? []
+        : [empty];
+    this.#finder.perform({
+      ops: [this.marginEdit(part, ctx.variant, ctx.i, ps)],
+      selection: this.#returnTo ?? caretAt(ctx.body.start()),
+    });
+    this.#focus();
+  }
+
+  openMargin(part: DocPart, page = docView().page, point?: Place, sectionIndex?: number) {
     const body = this.body();
     const documentId = docView().documentId;
     if (!body || !documentId) return;
     const at = this.#finder.selection();
     if (at && body.has(at.focus.paragraph)) this.#returnTo = at;
-    setDocView({ marginPage: page });
-    const paragraph = body.doc[part]?.[0];
+    const ctx = this.context(page, sectionIndex);
+    if (!ctx) return;
+    setDocView({ marginPage: page, marginSection: ctx.i });
+    const current = marginOf(body.doc, ctx.sections, ctx.i, part, ctx.variant);
+    const paragraph = current.paragraphs[0];
+    setRibbonTab({ tab: 'Header & Footer', collapsed: false });
     if (paragraph) this.go(point ?? { paragraph: paragraph.id, at: 0 });
     else {
       const empty = marginParagraph(part);
       this.#finder.perform({
-        ops: [{ type: 'setDocPart', part, paragraphs: [empty] }],
+        ops: [this.marginEdit(part, ctx.variant, current.owner, [empty])],
         selection: caretAt({ paragraph: empty.id, at: 0 }),
       });
       this.#focus();
@@ -130,7 +281,10 @@ export class PartCommands {
     p.runs = total
       ? [{ text: 'Page ' }, field('page'), { text: ' of ' }, field('pages')]
       : [field('page')];
-    const old = body.doc[part] ?? [];
+    const ctx = this.context();
+    if (!ctx) return;
+    const current = marginOf(body.doc, ctx.sections, ctx.i, part, ctx.variant);
+    const old = current.paragraphs;
     const last = old.at(-1);
     const empty = old.length === 1 && last && !textOf(last);
     // Insert first so removing an old numbering line always leaves an occupied margin.
@@ -140,7 +294,7 @@ export class PartCommands {
             { type: 'insertParagraphs', after: last.id, paragraphs: [p] },
             ...clearNumbering(part, old, true),
           ]
-        : [{ type: 'setDocPart', part, paragraphs: [p] }];
+        : [this.marginEdit(part, ctx.variant, current.owner, [p])];
     this.#finder.perform({
       ops,
       selection: old.some((line) => line.id === selection.focus.paragraph)
@@ -155,10 +309,35 @@ export class PartCommands {
     const documentId = docView().documentId;
     const selection = this.#finder.selection();
     if (!body || !documentId || !selection) return;
-    const ops = removeNumbers(body.doc);
+    const ctx = this.context();
+    if (!ctx) return;
+    const ops = (['header', 'footer'] as const).flatMap((part) => {
+      const current = marginOf(body.doc, ctx.sections, ctx.i, part, ctx.variant);
+      return clearNumbering(part, current.paragraphs).flatMap((op): Op[] => {
+        if (op.type !== 'setDocPart' || !current.story) return [op];
+        const [first, ...others] = current.paragraphs;
+        if (!first) return [];
+        return [
+          ...(others.length
+            ? [{ type: 'removeParagraphs' as const, paragraphs: others.map((p) => p.id) }]
+            : []),
+          { type: 'deleteText', paragraph: first.id, from: 0, to: lengthOf(first) },
+        ];
+      });
+    });
     const index = surfaceAt(body, selection.focus.paragraph)?.index ?? body;
     const moved = moveSelection(index, selection, ops);
     this.#finder.perform({ ops, selection: moved.focus.paragraph ? moved : caretAt(body.start()) });
+    this.#focus();
+  }
+
+  deleteBreak(paragraph: string, kind: 'sectionEnd' | 'pageBreakAfter') {
+    const p = this.body()?.paragraph(paragraph);
+    if (!p) return;
+    this.#finder.perform({
+      ops: [{ type: 'setParagraph', paragraph, settings: { [kind]: null } }],
+      selection: caretAt({ paragraph, at: lengthOf(p) }),
+    });
     this.#focus();
   }
 

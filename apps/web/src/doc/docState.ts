@@ -22,6 +22,8 @@ export type DocView = {
   draft: DocRange | undefined;
   parts: PartCommands | undefined;
   marginPage: number;
+  marginSection?: number;
+  sectionLayout?: import('./sections.ts').SectionLayout | undefined;
   documentId: string | undefined;
 
   selectedToc: string | undefined;

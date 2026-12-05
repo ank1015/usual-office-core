@@ -1,5 +1,7 @@
 import type { DocNote, DocPart } from '@usual-office/core';
-import type { MouseEvent } from 'react';
+import { useLayoutEffect, useRef, type MouseEvent } from 'react';
+import { sectionsOf, pageNumber, variantOf, marginOf } from '../sections.ts';
+import { pageStyles } from '../DocPages.tsx';
 import { columnStyle } from '../columns.ts';
 import { placeAtPoint } from '../dom.ts';
 
@@ -20,6 +22,7 @@ export type PartsDrawing = {
   commands?: PartCommands;
   active?: Part | undefined;
   marginPage?: number;
+  marginSection?: number | undefined;
   redrawn?: ReadonlyMap<string, number>;
   printPage?: number;
 };
@@ -30,8 +33,25 @@ export function marginName(part: DocPart, page: number) {
 
 export function PageMargins({ drawing, page }: { drawing: PartsDrawing; page: number }) {
   const { body, styles, active, commands, redrawn, printPage } = drawing;
-  const setup = body.doc.page;
-  const start = printPage === undefined ? pageTop(page, setup) : 0;
+  const headerRef = useRef<HTMLDivElement>(null),
+    footerRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const cleanups = [headerRef.current, footerRef.current].flatMap((el) =>
+      el ? [alignMarginTabs(el)] : [],
+    );
+    return () => cleanups.forEach((fn) => fn());
+  });
+  const sections = sectionsOf(body.doc);
+  const placement = drawing.layout.sections;
+  const sheet = placement?.sheets[page];
+  const i =
+    active && 'margin' in active && drawing.marginPage === page
+      ? (drawing.marginSection ?? sheet?.section ?? 0)
+      : (sheet?.section ?? 0);
+  const setup = sections[i]?.page ?? body.doc.page;
+  const number = pageNumber(sections, placement?.starts ?? [0], i, page);
+  const variant = variantOf(setup, page === (placement?.starts[i] ?? 0), number);
+  const start = printPage === undefined ? (sheet?.top ?? pageTop(page, setup)) : 0;
   return (['header', 'footer'] as const).map((part) => {
     const name = marginName(part, page);
     const editing =
@@ -43,19 +63,29 @@ export function PageMargins({ drawing, page }: { drawing: PartsDrawing; page: nu
     const open = (e: MouseEvent<HTMLDivElement>) => {
       if (!commands || editing) return;
       const place = placeAtPoint(e.currentTarget, e.clientX, e.clientY);
-      commands.openMargin(part, page + 1, place);
+      commands.openMargin(part, page + 1, place, i);
     };
     return (
       <div
         key={part}
         className="doc-margin"
-        style={{ top, height }}
+        style={{
+          ...pageStyles(setup),
+          top,
+          height,
+          width: pixels(setup.width),
+          left:
+            printPage === undefined
+              ? pixels((Math.max(...sections.map((s) => s.page.width)) - setup.width) / 2)
+              : 0,
+        }}
         role={editing ? undefined : 'group'}
         aria-label={editing ? undefined : name}
         onDoubleClick={open}
         onClick={active && 'margin' in active ? open : undefined}
       >
         <div
+          ref={header ? headerRef : footerRef}
           className="doc-margin-text"
           style={header ? { top: distance } : { bottom: distance }}
           role={editing ? 'textbox' : undefined}
@@ -65,11 +95,10 @@ export function PageMargins({ drawing, page }: { drawing: PartsDrawing; page: nu
           contentEditable={!!editing}
           suppressContentEditableWarning
         >
-          {(body.doc[part] ?? []).map((paragraph) => (
+          {marginOf(body.doc, sections, i, part, variant).paragraphs.map((paragraph) => (
             <ParagraphPieces
               key={paragraph.id}
               paragraph={paragraph}
-
               selected={editing ? drawing.selected : undefined}
               styles={styles}
               page={page}
@@ -80,6 +109,39 @@ export function PageMargins({ drawing, page }: { drawing: PartsDrawing; page: nu
       </div>
     );
   });
+}
+
+/** Measure the following tab field in its own font and align its center or right edge. */
+function alignMarginTabs(root: HTMLElement) {
+  if (!root.querySelector('[data-doc-object="tab"]')) return () => {};
+  function align() {
+    for (const p of root.querySelectorAll<HTMLElement>('p:has([data-doc-object="tab"])')) {
+      const tabs = Array.from(p.querySelectorAll<HTMLElement>('[data-doc-object="tab"]'));
+      for (const tab of tabs) tab.style.width = '0px';
+      const box = p.getBoundingClientRect();
+      if (!box.width || !p.offsetWidth) continue;
+      const scale = box.width / p.offsetWidth;
+      for (const [i, tab] of tabs.entries()) {
+        const range = document.createRange();
+        range.selectNodeContents(p);
+        range.setStartAfter(tab);
+        const next = tabs[i + 1];
+        if (next) range.setEndBefore(next);
+        const field = range.getBoundingClientRect().width / scale;
+        const current = (tab.getBoundingClientRect().left - box.left) / scale;
+        const stop = i === 0 ? Math.min(312, p.offsetWidth / 2) : Math.min(624, p.offsetWidth);
+        tab.style.width = Math.max(0, stop - current - field * (i === 0 ? 0.5 : 1)) + 'px';
+      }
+    }
+  }
+  align();
+  const observer = new ResizeObserver(align);
+  observer.observe(root);
+  document.fonts.addEventListener('loadingdone', align);
+  return () => {
+    observer.disconnect();
+    document.fonts.removeEventListener('loadingdone', align);
+  };
 }
 
 function Note({ note, drawing, page }: { note: DocNote; drawing: PartsDrawing; page: number }) {
@@ -124,7 +186,6 @@ function Note({ note, drawing, page }: { note: DocNote; drawing: PartsDrawing; p
           <ParagraphPieces
             key={paragraph.id}
             paragraph={paragraph}
-
             selected={editing ? drawing.selected : undefined}
             styles={styles}
             again={redrawn?.get(paragraph.id) ?? 0}
@@ -151,9 +212,14 @@ export function Footnotes({ drawing }: { drawing: PartsDrawing }) {
   const { references, notes } = partsOf(body);
   const rules = new Map<number, number>();
   const top = (page: number, y: number) =>
-    pixels(body.doc.page.margins.top) +
+    pixels(
+      (sectionsOf(body.doc)[layout.sections?.sheets[page]?.section ?? 0]?.page ?? body.doc.page)
+        .margins.top,
+    ) +
     y +
-    (printPage === undefined ? pageTop(page, body.doc.page) : 0);
+    (printPage === undefined
+      ? (layout.sections?.sheets[page]?.top ?? pageTop(page, body.doc.page))
+      : 0);
   const rendered = [...references.keys()].map((id) => {
     const note = notes.get(id);
     if (note?.kind !== 'foot') return null;

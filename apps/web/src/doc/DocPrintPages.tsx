@@ -5,6 +5,7 @@ import { tablePages } from './table/pagination.ts';
 import { type ReactNode, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 
+import { sectionsOf } from './sections.ts';
 import { ColumnRules, pageStyles } from './DocPages.tsx';
 import { paragraphLayoutKey } from './parts/Fields.tsx';
 
@@ -52,7 +53,6 @@ export function DocPrintPages({
             <TableBlock
               key={block.id + part.start}
               grid={grid}
-
               part={part}
               styles={styles}
               look={look}
@@ -67,14 +67,7 @@ export function DocPrintPages({
       for (const piece of piecesOf(paragraph, layout, json)) {
         byPage[piece.page]?.push(
           <FieldPage key={`${paragraph.id}:${piece.from}`} value={piece.page}>
-            <Piece
-              paragraph={paragraph}
-              json={json}
-              style={style}
-
-              {...piece}
-              margin={0}
-            />
+            <Piece paragraph={paragraph} json={json} style={style} {...piece} margin={0} />
           </FieldPage>,
         );
       }
@@ -89,13 +82,26 @@ export function DocPrintPages({
       style={pageStyles(page)}
     >
       <style>{`@page usual-document { size: ${page.width}pt ${page.height}pt; margin: 0; }`}</style>
-      <DocumentFields value={{ body: index, pages: layout.pages }}>
+      <DocumentFields value={{ body: index, layout, pages: layout.pages }}>
         {pages.map((pieces, i) => {
+          const sheet =
+            sectionsOf(index.doc)[layout.sections?.sheets[i]?.section ?? 0]?.page ?? page;
           const drawing = { body: index, styles, layout, printPage: i };
           return (
-            <div key={i} className="doc-print-page" role="group" aria-label={`Page ${i + 1}`}>
-              <ColumnRules page={page} layout={layout} number={i} />
-              <div className="doc-text" data-columns={(page.columns?.count ?? 1) > 1 || undefined}>
+            <div
+              key={i}
+              style={{
+                ...pageStyles(sheet),
+                ['--doc-page-stride' as string]: '0px',
+                page: 'sheet-' + i,
+              }}
+              className="doc-print-page"
+              role="group"
+              aria-label={`Page ${i + 1}`}
+            >
+              <style>{`@page sheet-${i} { size: ${sheet.width}pt ${sheet.height}pt; margin: 0; }`}</style>
+              <ColumnRules page={sheet} layout={layout} number={i} />
+              <div className="doc-text" data-columns={(sheet.columns?.count ?? 1) > 1 || undefined}>
                 <FieldPage value={i}>{pieces}</FieldPage>
                 <Endnotes drawing={drawing} />
               </div>
