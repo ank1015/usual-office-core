@@ -1,28 +1,24 @@
-// The comment card beside a cell, as Excel for the web's: each message under its author's
-// initials, name and time; the thread's ✓ (Resolve thread) and ⋯; a reply box whose send and ✕
-// buttons sit inside it. It shows the thread of the cell hovered, or else
-// of the active cell; Insert comment opens it on the active cell to write a new thread, or a
-// reply to the cell's open one. Escape closes it and gives the keyboard back to the cells. While
-// the Comments pane is open, the threads are there: the card shows only for writing a new one.
-
 import { type CellRef, type CommentThread, fromA1, toA1 } from '@usual-office/core/sheets';
-import {
-  type KeyboardEvent,
-  type ReactNode,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
+import { useFileInfo } from '../../editor/fileInfo.ts';
+import { hrefOf, useRoute } from '../../route.ts';
 import { type Editor, useEditor } from '../editor.tsx';
 import type { Selection } from '../gridSelection.ts';
-import { RibbonDialog } from '../ribbon/controls.tsx';
+import { Icon } from '../ribbon/Icon.tsx';
 import { usePaneId } from '../ribbon/hosts.tsx';
-import { IS_MAC } from '../ribbon/menu.tsx';
+import { Dropdown, IS_MAC, type MenuEntry, MenuEntries, useDropdown } from '../ribbon/menu.tsx';
+import { showToast } from '../toast.tsx';
 import { currentAuthor } from './author.ts';
+import { openCommentsPane } from './CommentsPane.tsx';
 import { COMMENTS_PANE } from './navigate.ts';
-import { closeCommentRequest, openThreadAt, threadsOf, useCommentRequest } from './threads.ts';
+import {
+  closeCommentRequest,
+  openThreadAt,
+  threadAt,
+  threadsOf,
+  useCommentRequest,
+} from './threads.ts';
 import { commentTime } from './time.ts';
 import './comments.css';
 
@@ -72,12 +68,29 @@ function place(card: HTMLElement, at: CellRef) {
   card.style.visibility = '';
 }
 
-export function CommentCard() {
+export function CommentCard({ pending }: { pending: boolean }) {
   const editor = useEditor();
   const { active } = editor.selection;
   const request = useCommentRequest();
   const threads = threadsOf(editor);
   const inPane = usePaneId() === COMMENTS_PANE;
+  const route = useRoute();
+  const file = useFileInfo();
+  const routeAnchor = route.page === 'doc' && route.id === file?.id ? route.at : undefined;
+  const linked = routeAnchor?.startsWith('comment:')
+    ? threads.find((t) => t.id === routeAnchor.slice(8))
+    : undefined;
+  const visited = useRef<string>(undefined);
+  const { goToCell, focusGrid } = editor;
+  useEffect(() => {
+    if (routeAnchor === undefined) visited.current = undefined;
+    if (pending || !linked || visited.current === routeAnchor || !goToCell.current) return;
+    visited.current = routeAnchor;
+    closeCommentRequest();
+    openCommentsPane(linked.id);
+    goToCell.current({ row: linked.row, col: linked.col });
+    focusGrid();
+  }, [routeAnchor, linked, pending, goToCell, focusGrid, visited]);
   const card = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<CellRef>();
   // The cell whose card has the keyboard: it stays while the keyboard is in it.
@@ -102,7 +115,7 @@ export function CommentCard() {
       clearTimeout(timer);
       if (e.target instanceof Element && card.current?.contains(e.target)) return;
       const at = cellUnder(e.target);
-      if (at !== undefined && openThreadAt(threadsNow.current, at.row, at.col)) {
+      if (at !== undefined && threadAt(threadsNow.current, at.row, at.col)) {
         setHover((was) => (sameCell(was, at) ? was : at));
         return;
       }
@@ -128,13 +141,17 @@ export function CommentCard() {
   // A request holds while the selection it was made on does.
   const requested = request?.selection === editor.selection ? request : undefined;
   const hasThread = (at: CellRef | undefined) =>
-    at !== undefined && openThreadAt(threads, at.row, at.col) !== undefined;
+    at !== undefined && threadAt(threads, at.row, at.col) !== undefined;
   const shown = (): CellRef | undefined =>
     (hasThread(pinned) ? pinned : undefined) ??
     (hasThread(hover) ? hover : undefined) ??
     (hasThread(active) && dismissed !== editor.selection ? active : undefined);
   const target: CellRef | undefined = requested ?? (inPane ? undefined : shown());
-  const thread = target && openThreadAt(threads, target.row, target.col);
+  const thread =
+    target &&
+    (requested
+      ? openThreadAt(threads, target.row, target.col)
+      : threadAt(threads, target.row, target.col));
 
   useLayoutEffect(() => {
     threadsNow.current = threads;
@@ -212,7 +229,10 @@ export function NewComment({
   const author = currentAuthor();
   return (
     <div className="comment-message">
-      <Byline author={author} />
+      <div className="comment-head">
+        <Byline author={author} />
+        {at.element === undefined ? <Address at={at} /> : null}
+      </div>
       <Composer
         label="Comment"
         submit="Comment"
@@ -252,7 +272,80 @@ export function Thread({
   onDone: () => void;
   onCancel: () => void;
 }) {
-  const [confirming, setConfirming] = useState(false);
+  const file = useFileInfo();
+  const inPane = usePaneId() === COMMENTS_PANE;
+
+  function setResolved(resolved: boolean) {
+    if (!editor.apply({ type: 'resolveThread', thread: thread.id, resolved })) return;
+    if (resolved && !inPane) openCommentsPane(thread.id);
+    onDone();
+  }
+
+  async function copyLink() {
+    if (!file) return;
+    const link = hrefOf({
+      page: 'doc',
+      book: file.book,
+      id: file.id,
+      at: `comment:${thread.id}`,
+    });
+    try {
+      await navigator.clipboard.writeText(new URL(link, location.href).href);
+      showToast('Comment link copied');
+    } catch {
+      showToast('Could not copy the comment link');
+    }
+  }
+
+  function remove(id: string) {
+    if (editor.apply({ type: 'deleteComment', id })) onDone();
+  }
+
+  if (thread.resolved) {
+    const [first, ...replies] = thread.messages;
+    if (!first) return null;
+    return (
+      <div className="comment-resolved">
+        <div className="comment-head">
+          <strong>Resolved</strong>
+          <div className="comment-actions">
+            <Address at={thread} />
+            <button
+              type="button"
+              className="comment-icon"
+              aria-label="Reopen Thread"
+              title="Reopen Thread"
+              onClick={() => setResolved(false)}
+            >
+              <Icon icon="undo" size={16} />
+            </button>
+            <MoreMenu
+              actions={[
+                { label: 'Link to Comment', icon: 'insert:link', run: () => void copyLink() },
+                {
+                  label: 'Delete Thread',
+                  icon: 'review:delete-comment',
+                  run: () => remove(thread.id),
+                },
+              ]}
+            />
+          </div>
+        </div>
+        <div className="comment-message">
+          <Byline author={first.author} muted>
+            <CommentTimestamp at={first.at} />
+          </Byline>
+          <p className="comment-text">{first.text}</p>
+          {replies.length > 0 ? (
+            <p className="comment-text comment-time">
+              {replies.length} more {replies.length === 1 ? 'reply' : 'replies'}
+            </p>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <>
       {thread.messages.map((message, i) => (
@@ -260,19 +353,16 @@ export function Thread({
           key={message.id}
           editor={editor}
           message={message}
-          first={i === 0}
-          onResolve={() => {
-            if (editor.apply({ type: 'resolveThread', thread: thread.id, resolved: true })) {
-              onDone();
-            }
-          }}
-          onDelete={() => {
-            if (i === 0) setConfirming(true);
-            else {
-              editor.apply({ type: 'deleteComment', id: message.id });
-              editor.focusGrid();
-            }
-          }}
+          at={i === 0 ? thread : undefined}
+          actions={
+            i === 0
+              ? {
+                  link: () => void copyLink(),
+                  resolve: () => setResolved(true),
+                  remove: () => remove(thread.id),
+                }
+              : { remove: () => remove(message.id) }
+          }
         />
       ))}
       <div className="comment-reply">
@@ -295,16 +385,6 @@ export function Thread({
           }}
         />
       </div>
-      {confirming ? (
-        <ConfirmDelete
-          onClose={(remove) => {
-            setConfirming(false);
-            if (remove) editor.apply({ type: 'deleteComment', id: thread.id });
-            // Once the dialog is gone: closing, it gives the keyboard back to where it was.
-            requestAnimationFrame(() => editor.focusGrid());
-          }}
-        />
-      ) : null}
     </>
   );
 }
@@ -325,13 +405,21 @@ function avatarColor(name: string) {
   return AVATAR_COLORS[hash % AVATAR_COLORS.length];
 }
 
-function Byline({ author, children }: { author: string; children?: ReactNode }) {
+function Byline({
+  author,
+  children,
+  muted = false,
+}: {
+  author: string;
+  children?: ReactNode;
+  muted?: boolean;
+}) {
   return (
     <div className="comment-byline">
       <span
         className="comment-avatar"
         aria-hidden="true"
-        style={{ background: avatarColor(author) }}
+        style={{ background: muted ? '#737373' : avatarColor(author) }}
       >
         {initials(author)}
       </span>
@@ -343,42 +431,53 @@ function Byline({ author, children }: { author: string; children?: ReactNode }) 
   );
 }
 
+function Address({ at }: { at: CellRef }) {
+  return <span className="comment-address">{toA1(at.row, at.col)}</span>;
+}
+
+function CommentTimestamp({ at }: { at: number }) {
+  const date = new Date(at);
+  if (!Number.isFinite(date.getTime())) return null;
+  return (
+    <time className="comment-time" dateTime={date.toISOString()}>
+      {commentTime(at)}
+    </time>
+  );
+}
+
 function Message({
   editor,
   message,
-  first,
-  onResolve,
-  onDelete,
+  at,
+  actions,
 }: {
   editor: Editor;
   message: CommentThread['messages'][number];
-  first: boolean;
-  onResolve: () => void;
-  onDelete: () => void;
+  at: CellRef | undefined;
+  actions: { link?: () => void; resolve?: () => void; remove: () => void };
 }) {
   const [editing, setEditing] = useState(false);
-  const shown = new Date(message.at);
+  const items: MenuEntry[] = [
+    ...(actions.link ? [{ label: 'Link to Comment', icon: 'insert:link', run: actions.link }] : []),
+    { label: 'Edit Comment', icon: 'insert:edit-text', run: () => setEditing(true) },
+    ...(actions.resolve
+      ? [{ label: 'Resolve Thread', icon: <CommentGlyph name="resolve" />, run: actions.resolve }]
+      : []),
+    {
+      label: at ? 'Delete Thread' : 'Delete Comment',
+      icon: 'review:delete-comment',
+      run: actions.remove,
+    },
+  ];
   return (
     <div className="comment-message" role="article">
       <div className="comment-head">
         <Byline author={message.author}>
-          <time className="comment-time" dateTime={shown.toISOString()}>
-            {commentTime(message.at)}
-          </time>
+          <CommentTimestamp at={message.at} />
         </Byline>
         <div className="comment-actions">
-          {first ? (
-            <button
-              type="button"
-              className="comment-icon"
-              aria-label="Resolve thread"
-              title="Resolve thread"
-              onClick={onResolve}
-            >
-              <CommentGlyph name="resolve" />
-            </button>
-          ) : null}
-          <MoreMenu first={first} onEdit={() => setEditing(true)} onDelete={onDelete} />
+          {at ? <Address at={at} /> : null}
+          <MoreMenu actions={items} />
         </div>
       </div>
       {editing ? (
@@ -405,79 +504,25 @@ function Message({
   );
 }
 
-function MoreMenu({
-  first,
-  onEdit,
-  onDelete,
-}: {
-  /** The thread's first message: deleting it deletes the thread. */
-  first: boolean;
-  onEdit: () => void;
-  onDelete: () => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const button = useRef<HTMLButtonElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
-
-  useLayoutEffect(() => {
-    if (open) menu.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
-  }, [open]);
-
-  function choose(run: () => void) {
-    setOpen(false);
-    run();
-  }
-
-  function onKey(e: KeyboardEvent<HTMLDivElement>) {
-    const items = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]'));
-    const at = items.findIndex((item) => item === document.activeElement);
-    if (e.key === 'Escape') {
-      // The menu closes; the card stays.
-      e.preventDefault();
-      setOpen(false);
-      button.current?.focus();
-    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.preventDefault();
-      items[(at + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus();
-    }
-  }
-
+function MoreMenu({ actions }: { actions: MenuEntry[] }) {
+  const menu = useDropdown();
   return (
-    <div
-      className="comment-more"
-      onBlur={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false);
-      }}
-    >
+    <>
       <button
-        ref={button}
         type="button"
         className="comment-icon"
         aria-label="More options"
         title="More thread actions"
         aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen((was) => !was)}
+        aria-expanded={menu.open}
+        onClick={(event) => menu.toggle(event.currentTarget)}
       >
         <CommentGlyph name="more" />
       </button>
-      {open ? (
-        <div
-          ref={menu}
-          className="comment-menu"
-          role="menu"
-          aria-label="More options"
-          onKeyDown={onKey}
-        >
-          <button type="button" role="menuitem" tabIndex={-1} onClick={() => choose(onEdit)}>
-            Edit comment
-          </button>
-          <button type="button" role="menuitem" tabIndex={-1} onClick={() => choose(onDelete)}>
-            {first ? 'Delete thread' : 'Delete comment'}
-          </button>
-        </div>
-      ) : null}
-    </div>
+      <Dropdown state={menu} label="More options">
+        {() => <MenuEntries entries={actions} />}
+      </Dropdown>
+    </>
   );
 }
 
@@ -572,24 +617,6 @@ function Composer({
           </button>
         </div>
       )}
-    </div>
-  );
-}
-
-/** Excel's question before a whole thread goes, as its other dialogs. */
-function ConfirmDelete({ onClose }: { onClose: (remove: boolean) => void }) {
-  return (
-    // Its keys are its own: Escape cancels it, not the card around it.
-    <div onKeyDown={(e) => e.stopPropagation()}>
-      <RibbonDialog
-        title="Delete comment thread"
-        action="Delete"
-        className="comment-confirm"
-        close={() => onClose(false)}
-        submit={() => onClose(true)}
-      >
-        <p className="x-dialog-note">Delete this comment thread?</p>
-      </RibbonDialog>
     </div>
   );
 }

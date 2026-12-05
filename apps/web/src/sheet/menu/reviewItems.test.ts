@@ -17,7 +17,7 @@ const range = (startRow: number, startCol: number, endRow: number, endCol: numbe
 
 /** An editor of one sheet with these notes, the selection `last` with its active cell at its start. */
 function editorWith(notes: CellNote[], last: Range): Editor {
-  const workbook = { notes: () => notes };
+  const workbook = { notes: () => notes, comments: () => [] };
   return {
     workbook,
     sheet: 'sheet-1',
@@ -41,6 +41,7 @@ describe('the grid menu’s notes and Show Changes', () => {
 
   it('offers New Note on a cell without one, and Show Changes', () => {
     expect(labels(reviewItems(editorWith([], range(1, 1, 1, 1))))).toEqual([
+      'New Comment',
       'New Note',
       'Show Changes',
     ]);
@@ -48,11 +49,14 @@ describe('the grid menu’s notes and Show Changes', () => {
 
   it('offers Edit, Delete and Show/Hide Note on a cell with one', () => {
     const notes = [{ row: 1, col: 1, text: 'Hi' }];
-    expect(labels(reviewItems(editorWith(notes, range(1, 1, 1, 1))))).toEqual([
+    const items = reviewItems(editorWith(notes, range(1, 1, 1, 1)));
+    expect(labels(items)).toEqual(['Notes', 'Show Changes']);
+    const submenu = items[0];
+    expect(labels(submenu && submenu !== 'divider' ? (submenu.submenu ?? []) : [])).toEqual([
       'Edit Note',
       'Delete Note',
       'Show/Hide Note',
-      'Show Changes',
+      'Convert Note to Comment',
     ]);
   });
 

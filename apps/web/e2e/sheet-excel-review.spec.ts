@@ -1,8 +1,4 @@
 import { addGrid, newSheetWorkbook } from '../../../spec/acceptance/sheet-fixtures.ts';
-// Review, as Excel for the web's (spec/reference/excel, 70–74, 78): its split buttons and their
-// menus, the Comments pane, notes on the grid, the grid menu's note items and Show Changes, and
-// the search finding them all.
-
 import { expect, type Page, test } from '@playwright/test';
 
 import { choose, insertComment } from './ribbon.ts';
@@ -79,7 +75,7 @@ async function comment(page: Page, address: string, text: string) {
 /** Notes › New Note on a cell: types the note and leaves the box, which saves it. */
 async function note(page: Page, address: string, text: string) {
   await select(page, address);
-  await choose(page, 'Notes options', 'New Note');
+  await choose(page, 'Notes', 'New Note');
   const box = noteBox(page, address).getByRole('textbox', { name: 'Note' });
   await expect(box).toBeFocused();
   await page.keyboard.type(text);
@@ -92,52 +88,42 @@ async function saved(page: Page) {
   await expect(page.getByRole('status')).toHaveText('Saved to this device');
 }
 
-test('Review follows Data, with Excel’s split buttons; Spelling, Accessibility and Protection left out', async ({
+test('[SHEETS-REVIEW-006] Review exposes grouped commands and a single Notes dropdown', async ({
   page,
 }) => {
   await newSpreadsheet(page);
-  const tabs = page.getByRole('tablist', { name: 'Workbook commands' }).getByRole('tab');
-  await expect(tabs).toHaveText(['Home', 'Insert', 'Page Layout', 'Formulas', 'Data', 'Review']);
   await openReview(page);
-  for (const name of ['Comment', 'Changes and History', 'Spelling and Statistics', 'Notes']) {
-    await expect(tools(page).getByRole('button', { name, exact: true })).toBeVisible();
-    await expect(tools(page).getByRole('button', { name: `${name} options` })).toBeVisible();
+  const ribbon = tools(page);
+  for (const [group, names] of [
+    [
+      'Comments',
+      ['New Comment', 'Show Comments', 'Previous Comment', 'Next Comment', 'Delete Comment'],
+    ],
+    ['Changes', ['Show Changes', 'Version History']],
+    ['Proofing', ['Workbook Statistics']],
+    ['Notes', ['Notes']],
+  ] as const) {
+    const controls = ribbon.getByRole('group', { name: group, exact: true });
+    for (const name of names)
+      await expect(controls.getByRole('button', { name, exact: true })).toBeVisible();
   }
-  for (const name of ['Accessibility', 'Protection', 'Spelling'])
-    await expect(tools(page).getByRole('button', { name, exact: true })).toHaveCount(0);
-  // In Excel's order, left to right.
-  const xs = [];
-  for (const name of ['Comment', 'Changes and History', 'Spelling and Statistics', 'Notes'])
-    xs.push((await tools(page).getByRole('button', { name, exact: true }).boundingBox())?.x ?? 0);
-  expect(xs).toEqual(xs.toSorted((a, b) => a - b));
+  await ribbon.getByRole('button', { name: 'Notes', exact: true }).click();
+  await expect(item(page, 'Notes', 'New Note')).toBeVisible();
 });
 
-test('Comment ⌄: New Comment, Show Comments; Previous, Next and Delete only with comments', async ({
-  page,
-}) => {
+test('[SHEETS-REVIEW-006] the ribbon writes, navigates and deletes comments', async ({ page }) => {
   await newSpreadsheet(page);
   await openReview(page);
-  await tools(page).getByRole('button', { name: 'Comment options' }).click();
-  await expect(menu(page, 'Comment').getByRole('menuitem')).toHaveText([
-    'New Comment',
-    'Show Comments',
-    'Previous Comment',
-    'Next Comment',
-    'Delete Comment',
-  ]);
-  await expect(item(page, 'Comment', 'New Comment')).toBeEnabled();
-  await expect(item(page, 'Comment', 'Show Comments')).toBeEnabled();
   for (const name of ['Previous Comment', 'Next Comment', 'Delete Comment'])
-    await expect(item(page, 'Comment', name)).toBeDisabled();
-  await item(page, 'Comment', 'New Comment').click();
+    await expect(tools(page).getByRole('button', { name, exact: true })).toBeDisabled();
+  await tools(page).getByRole('button', { name: 'New Comment', exact: true }).click();
   await expect(card(page).getByRole('textbox', { name: 'Comment' })).toBeFocused();
   await page.keyboard.type('On A1');
   await card(page).getByRole('button', { name: 'Comment', exact: true }).click();
   await expect(commentMark(page, 'A1')).toBeVisible();
 
-  // The main part writes a new comment too.
   await select(page, 'C2');
-  await tools(page).getByRole('button', { name: 'Comment', exact: true }).click();
+  await tools(page).getByRole('button', { name: 'New Comment', exact: true }).click();
   await expect(card(page).getByRole('textbox', { name: 'Comment' })).toBeFocused();
   await page.keyboard.type('On C2');
   await card(page).getByRole('button', { name: 'Comment', exact: true }).click();
@@ -145,24 +131,24 @@ test('Comment ⌄: New Comment, Show Comments; Previous, Next and Delete only wi
 
   // Next and Previous go through them in reading order, round, showing each one's card.
   await select(page, 'A1');
-  await choose(page, 'Comment options', 'Next Comment');
+  await tools(page).getByRole('button', { name: 'Next Comment', exact: true }).click();
   await expect(nameBox(page)).toHaveValue('C2');
   await expect(card(page)).toContainText('On C2');
-  await choose(page, 'Comment options', 'Next Comment');
+  await tools(page).getByRole('button', { name: 'Next Comment', exact: true }).click();
   await expect(nameBox(page)).toHaveValue('B4');
-  await choose(page, 'Comment options', 'Next Comment');
+  await tools(page).getByRole('button', { name: 'Next Comment', exact: true }).click();
   await expect(nameBox(page)).toHaveValue('A1');
-  await choose(page, 'Comment options', 'Previous Comment');
+  await tools(page).getByRole('button', { name: 'Previous Comment', exact: true }).click();
   await expect(nameBox(page)).toHaveValue('B4');
   await expect(card(page)).toContainText('On B4');
 
   // Delete Comment deletes the selection's threads, and only those; undo brings them back.
   await select(page, 'A3');
-  await tools(page).getByRole('button', { name: 'Comment options' }).click();
-  await expect(item(page, 'Comment', 'Delete Comment')).toBeDisabled();
-  await page.keyboard.press('Escape');
+  await expect(
+    tools(page).getByRole('button', { name: 'Delete Comment', exact: true }),
+  ).toBeDisabled();
   await select(page, 'A1:B4');
-  await choose(page, 'Comment options', 'Delete Comment');
+  await tools(page).getByRole('button', { name: 'Delete Comment', exact: true }).click();
   await expect(commentMark(page, 'A1')).toHaveCount(0);
   await expect(commentMark(page, 'B4')).toHaveCount(0);
   await expect(commentMark(page, 'C2')).toBeVisible();
@@ -171,32 +157,78 @@ test('Comment ⌄: New Comment, Show Comments; Previous, Next and Delete only wi
   await expect(commentMark(page, 'B4')).toBeVisible();
 });
 
-test('Changes and History shows the local summary', async ({ page }) => {
-  await newSpreadsheet(page);
-  await page.keyboard.type('changed\n');
-  await page.getByRole('tab', { name: 'Review' }).click();
-  await page.getByRole('button', { name: 'Changes and History', exact: true }).click();
-  await expect(page.getByRole('complementary', { name: 'Show Changes' })).toContainText(
-    'Sheet1!A1',
-  );
-});
-
-test('Spelling and Statistics ⌄ has Workbook Statistics, which its main part opens too', async ({
+test('[SHEETS-REVIEW-005] Changes shows saved bylines, values and sheet and range filters', async ({
   page,
 }) => {
+  await page.clock.setFixedTime(new Date('2026-11-28T16:21:00Z'));
+  await newSpreadsheet(page);
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Options', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Your name', exact: true }).click();
+  const options = page.getByRole('dialog', { name: 'Options' });
+  await options.getByLabel('Your name').fill('Morgan Lee');
+  await options.getByRole('button', { name: 'OK' }).click();
+  await select(page, 'B2');
+  await page.keyboard.type('before\n');
+  await select(page, 'B2');
+  await page.keyboard.type('after\n');
+  await addGrid(page);
+  await page.keyboard.type('other sheet\n');
+  await saved(page);
+  await page.reload();
+  await openReview(page);
+  await tools(page).getByRole('button', { name: 'Show Changes', exact: true }).click();
+  const pane = page.getByRole('complementary', { name: 'Changes', exact: true });
+  const cards = pane.getByRole('article');
+  const edit = cards.filter({ hasText: 'after' });
+  await expect(edit).toContainText('Morgan Lee');
+  await expect(edit).toContainText('November 28, 2026 at 4:21 PM');
+  await expect(edit).toContainText('Edited Sheet1 B2');
+  await expect(edit).toContainText('before→after');
+  await expect(cards.filter({ hasText: 'other sheet' })).toBeVisible();
+  await edit.getByRole('button', { name: 'B2', exact: true }).click();
+  await expect(page.getByRole('tab', { name: 'Sheet1', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(nameBox(page)).toHaveValue('B2');
+
+  const scope = pane.getByRole('combobox', { name: 'Change scope' });
+  await scope.selectOption('sheet');
+  await pane.getByRole('combobox', { name: 'Filter by sheet' }).selectOption({ label: 'Sheet1' });
+  await expect(cards.filter({ hasText: 'other sheet' })).toHaveCount(0);
+  await expect(edit).toBeVisible();
+  await scope.selectOption('range');
+  const range = pane.getByRole('textbox', { name: 'Filter by range' });
+  await range.fill('A1');
+  await pane.getByRole('button', { name: 'Apply', exact: true }).click();
+  await expect(pane.getByText('No changes to show.')).toBeVisible();
+  await range.fill('B2:C5');
+  await pane.getByRole('button', { name: 'Apply', exact: true }).click();
+  await expect(edit).toBeVisible();
+
+  await page.getByRole('tab', { name: 'Sheet1', exact: true }).click();
+  await cell(page, 'B2').click({ button: 'right' });
+  await item(page, 'Cell actions', 'Show Changes').click();
+  await expect(scope).toHaveValue('range');
+  await expect(range).toHaveValue('B2');
+  await expect(edit).toBeVisible();
+});
+
+test('[SHEETS-REVIEW-007] Review opens the workbook’s local Version History', async ({ page }) => {
+  await newSpreadsheet(page);
+  await page.keyboard.type('edited\n');
+  await saved(page);
+  await openReview(page);
+  await tools(page).getByRole('button', { name: 'Version History', exact: true }).click();
+  await expect(page.getByRole('complementary', { name: 'Version History' })).toBeVisible();
+});
+
+test('[SHEETS-REVIEW-006] Workbook Statistics opens directly from Proofing', async ({ page }) => {
   await newSpreadsheet(page);
   await openReview(page);
-  await tools(page).getByRole('button', { name: 'Spelling and Statistics options' }).click();
-  await expect(menu(page, 'Spelling and Statistics').getByRole('menuitem')).toHaveText([
-    'Workbook Statistics',
-  ]);
-  await item(page, 'Spelling and Statistics', 'Workbook Statistics').click();
-  const dialog = page.getByRole('dialog', { name: 'Workbook Statistics' });
-  await expect(dialog).toBeVisible();
-  await dialog.getByRole('button', { name: 'Close' }).first().click();
-  await expect(dialog).toBeHidden();
-  await tools(page).getByRole('button', { name: 'Spelling and Statistics', exact: true }).click();
-  await expect(dialog).toBeVisible();
+  await tools(page).getByRole('button', { name: 'Workbook Statistics', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Workbook Statistics' })).toBeVisible();
 });
 
 test('the Comments pane lists the sheet’s threads by position; a thread selects its cell', async ({
@@ -204,7 +236,7 @@ test('the Comments pane lists the sheet’s threads by position; a thread select
 }) => {
   await newSpreadsheet(page);
   await openReview(page);
-  await choose(page, 'Comment options', 'Show Comments');
+  await tools(page).getByRole('button', { name: 'Show Comments', exact: true }).click();
   const pane = commentsPane(page);
   await expect(pane.getByRole('heading', { name: 'Comments' })).toBeVisible();
   await expect(pane).toContainText('There are no comments in this file.');
@@ -242,13 +274,13 @@ test('the Comments pane lists the sheet’s threads by position; a thread select
   await expect(pane).toBeHidden();
 });
 
-test('a note: New Note types it in a yellow box, marked by a red triangle; hovering shows it', async ({
+test('[SHEETS-REVIEW-009] a note has a red corner marker and a yellow hover box', async ({
   page,
 }) => {
   await newSpreadsheet(page);
   await openReview(page);
   await select(page, 'B2');
-  await tools(page).getByRole('button', { name: 'Notes', exact: true }).click();
+  await choose(page, 'Notes', 'New Note');
   const box = noteBox(page, 'B2');
   await expect(box.getByRole('textbox', { name: 'Note' })).toBeFocused();
   await page.keyboard.type('Check the total');
@@ -267,7 +299,7 @@ test('a note: New Note types it in a yellow box, marked by a red triangle; hover
 
   // Hovering shows it beside the cell, with a line to it; moving away hides it.
   await cell(page, 'B2').hover();
-  await expect(box).toHaveText('Check the total');
+  await expect(box).toHaveText('You: Check the total');
   await expect(box).toHaveCSS('background-color', 'rgb(255, 255, 225)');
   const shown = await box.boundingBox();
   expect(shown?.x).toBeGreaterThan(cellBox.x + cellBox.width);
@@ -281,7 +313,7 @@ test('a note: New Note types it in a yellow box, marked by a red triangle; hover
   await page.reload();
   await expect(noteMark(page, 'B2')).toBeVisible();
   await cell(page, 'B2').hover();
-  await expect(noteBox(page, 'B2')).toHaveText('Check the total');
+  await expect(noteBox(page, 'B2')).toHaveText('You: Check the total');
 });
 
 test('Notes ⌄ has Excel’s eight items; Edit Note and Delete Note change the cell’s note', async ({
@@ -289,7 +321,7 @@ test('Notes ⌄ has Excel’s eight items; Edit Note and Delete Note change the 
 }) => {
   await newSpreadsheet(page);
   await openReview(page);
-  await tools(page).getByRole('button', { name: 'Notes options' }).click();
+  await tools(page).getByRole('button', { name: 'Notes' }).click();
   await expect(menu(page, 'Notes').getByRole('menuitem')).toHaveText([
     'New Note',
     'Delete Note',
@@ -314,12 +346,12 @@ test('Notes ⌄ has Excel’s eight items; Edit Note and Delete Note change the 
 
   await note(page, 'C3', 'First draft');
   // On a cell with a note, New Note is Edit Note.
-  await tools(page).getByRole('button', { name: 'Notes options' }).click();
+  await tools(page).getByRole('button', { name: 'Notes' }).click();
   await expect(item(page, 'Notes', 'New Note')).toHaveCount(0);
   await item(page, 'Notes', 'Edit Note').click();
   const box = noteBox(page, 'C3').getByRole('textbox', { name: 'Note' });
   await expect(box).toBeFocused();
-  await expect(box).toHaveValue('First draft');
+  await expect(box).toHaveValue('You:\nFirst draft');
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.type('Final');
   await page.keyboard.press('Escape');
@@ -328,7 +360,7 @@ test('Notes ⌄ has Excel’s eight items; Edit Note and Delete Note change the 
   await cell(page, 'F9').hover();
 
   // Emptied, the note goes.
-  await choose(page, 'Notes options', 'Edit Note');
+  await choose(page, 'Notes', 'Edit Note');
   await expect(box).toBeFocused();
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.press('Backspace');
@@ -337,7 +369,7 @@ test('Notes ⌄ has Excel’s eight items; Edit Note and Delete Note change the 
   await page.keyboard.press('ControlOrMeta+z');
   await expect(noteMark(page, 'C3')).toBeVisible();
 
-  await choose(page, 'Notes options', 'Delete Note');
+  await choose(page, 'Notes', 'Delete Note');
   await expect(noteMark(page, 'C3')).toHaveCount(0);
   await page.keyboard.press('ControlOrMeta+z');
   await expect(noteMark(page, 'C3')).toBeVisible();
@@ -349,33 +381,33 @@ test('Previous and Next Note select and show each note in reading order, round',
   await newSpreadsheet(page);
   await openReview(page);
   // Next Note with no notes does nothing.
-  await choose(page, 'Notes options', 'Next Note');
+  await choose(page, 'Notes', 'Next Note');
   await expect(nameBox(page)).toHaveValue('A1');
 
   await note(page, 'B5', 'Fifth row');
   await note(page, 'C1', 'Top right');
   await note(page, 'A2', 'Second row');
   await select(page, 'A1');
-  await choose(page, 'Notes options', 'Next Note');
+  await choose(page, 'Notes', 'Next Note');
   await expect(nameBox(page)).toHaveValue('C1');
-  await expect(noteBox(page, 'C1')).toHaveText('Top right');
-  await choose(page, 'Notes options', 'Next Note');
+  await expect(noteBox(page, 'C1')).toHaveText('You: Top right');
+  await choose(page, 'Notes', 'Next Note');
   await expect(nameBox(page)).toHaveValue('A2');
-  await expect(noteBox(page, 'A2')).toHaveText('Second row');
+  await expect(noteBox(page, 'A2')).toHaveText('You: Second row');
   await expect(noteBox(page, 'C1')).toBeHidden();
-  await choose(page, 'Notes options', 'Next Note');
+  await choose(page, 'Notes', 'Next Note');
   await expect(nameBox(page)).toHaveValue('B5');
-  await choose(page, 'Notes options', 'Next Note');
+  await choose(page, 'Notes', 'Next Note');
   await expect(nameBox(page)).toHaveValue('C1');
-  await choose(page, 'Notes options', 'Previous Note');
+  await choose(page, 'Notes', 'Previous Note');
   await expect(nameBox(page)).toHaveValue('B5');
-  await expect(noteBox(page, 'B5')).toHaveText('Fifth row');
+  await expect(noteBox(page, 'B5')).toHaveText('You: Fifth row');
   // Moving on hides it.
   await cell(page, 'E3').click();
   await expect(noteBox(page, 'B5')).toBeHidden();
 });
 
-test('Show/Hide Note keeps one shown; Show All Notes shows them all, and hides them again', async ({
+test('[SHEETS-REVIEW-004] Show/Hide Note works independently of checked Show All Notes', async ({
   page,
 }) => {
   await newSpreadsheet(page);
@@ -384,20 +416,27 @@ test('Show/Hide Note keeps one shown; Show All Notes shows them all, and hides t
   await note(page, 'D4', 'Two');
 
   await select(page, 'B2');
-  await choose(page, 'Notes options', 'Show/Hide Note');
+  await choose(page, 'Notes', 'Show/Hide Note');
   await cell(page, 'F8').click();
-  await expect(noteBox(page, 'B2')).toHaveText('One');
+  await expect(noteBox(page, 'B2')).toHaveText('You: One');
   await expect(noteBox(page, 'D4')).toBeHidden();
   await select(page, 'B2');
-  await choose(page, 'Notes options', 'Show/Hide Note');
+  await choose(page, 'Notes', 'Show/Hide Note');
   await cell(page, 'F8').click();
   await expect(noteBox(page, 'B2')).toBeHidden();
 
-  await choose(page, 'Notes options', 'Show All Notes');
-  await expect(noteBox(page, 'B2')).toHaveText('One');
-  await expect(noteBox(page, 'D4')).toHaveText('Two');
+  await choose(page, 'Notes', 'Show All Notes');
+  await expect(noteBox(page, 'B2')).toHaveText('You: One');
+  await expect(noteBox(page, 'D4')).toHaveText('You: Two');
   await expect(page.locator('.note-arrow')).toHaveCount(2);
-  await tools(page).getByRole('button', { name: 'Notes options' }).click();
+  await select(page, 'B2');
+  await choose(page, 'Notes', 'Show/Hide Note');
+  await expect(noteBox(page, 'B2')).toBeHidden();
+  await expect(noteBox(page, 'D4')).toBeVisible();
+  await choose(page, 'Notes', 'Show/Hide Note');
+  await expect(noteBox(page, 'B2')).toBeVisible();
+
+  await tools(page).getByRole('button', { name: 'Notes' }).click();
   await expect(
     menu(page, 'Notes').getByRole('menuitemradio', { name: 'Show All Notes' }),
   ).toBeChecked();
@@ -417,21 +456,21 @@ test('Convert Note to Comment and Convert All Notes make threads of notes, as on
   await note(page, 'C3', 'Gamma');
 
   await select(page, 'A1');
-  await choose(page, 'Notes options', 'Convert Note to Comment');
+  await choose(page, 'Notes', 'Convert Note to Comment');
   await expect(noteMark(page, 'A1')).toHaveCount(0);
   await expect(commentMark(page, 'A1')).toBeVisible();
   await expect(card(page).getByRole('article')).toHaveCount(1);
   await expect(card(page).getByRole('article')).toContainText('You');
   await expect(card(page).getByRole('article')).toContainText('Alpha');
 
-  await choose(page, 'Notes options', 'Convert All Notes');
+  await choose(page, 'Notes', 'Convert All Notes');
   for (const address of ['B2', 'C3']) {
     await expect(noteMark(page, address)).toHaveCount(0);
     await expect(commentMark(page, address)).toBeVisible();
   }
   await select(page, 'C3');
   await expect(card(page).getByRole('article')).toContainText('Gamma');
-  await tools(page).getByRole('button', { name: 'Notes options' }).click();
+  await tools(page).getByRole('button', { name: 'Notes' }).click();
   await expect(item(page, 'Notes', 'Convert All Notes')).toBeDisabled();
   await page.keyboard.press('Escape');
 
@@ -451,18 +490,20 @@ test('Convert All Notes takes every sheet’s notes', async ({ page }) => {
   await addGrid(page);
   await expect(page.getByRole('tab', { name: 'Sheet2' })).toHaveAttribute('aria-selected', 'true');
   await note(page, 'C3', 'On the second sheet');
-  await choose(page, 'Notes options', 'Convert All Notes');
+  await choose(page, 'Notes', 'Convert All Notes');
   await expect(commentMark(page, 'C3')).toBeVisible();
   await page.getByRole('tab', { name: 'Sheet1' }).click();
   await expect(commentMark(page, 'B2')).toBeVisible();
   await expect(noteMark(page, 'B2')).toHaveCount(0);
 });
 
-test('the grid’s menu has New Note, Edit Note, Delete Note, Show/Hide Note and Show Changes', async ({
+test('[SHEETS-REVIEW-004] the grid’s Notes submenu edits, shows, converts and deletes', async ({
   page,
 }) => {
   await newSpreadsheet(page);
   const cellMenu = () => page.getByRole('menu', { name: 'Cell actions' });
+  const notesMenu = () => page.getByRole('menu', { name: 'Notes', exact: true });
+  const openNotes = () => cellMenu().getByRole('menuitem', { name: 'Notes', exact: true }).click();
   await cell(page, 'B2').click({ button: 'right' });
   await expect(cellMenu().getByRole('menuitem', { name: 'Show Changes' })).toBeVisible();
   await expect(cellMenu().getByRole('menuitem', { name: 'Delete Note' })).toHaveCount(0);
@@ -475,19 +516,26 @@ test('the grid’s menu has New Note, Edit Note, Delete Note, Show/Hide Note and
 
   await cell(page, 'B2').click({ button: 'right' });
   await expect(cellMenu().getByRole('menuitem', { name: 'New Note' })).toHaveCount(0);
-  await cellMenu().getByRole('menuitem', { name: 'Show/Hide Note' }).click();
+  await expect(cellMenu().getByRole('menuitem', { name: 'New Comment' })).toHaveCount(0);
+  await openNotes();
+  await notesMenu().getByRole('menuitem', { name: 'Show/Hide Note' }).click();
   await cell(page, 'E5').click();
-  await expect(noteBox(page, 'B2')).toHaveText('From the menu');
+  await expect(noteBox(page, 'B2')).toHaveText('You: From the menu');
 
   await cell(page, 'B2').click({ button: 'right' });
-  await cellMenu().getByRole('menuitem', { name: 'Edit Note' }).click();
+  await openNotes();
+  await notesMenu().getByRole('menuitem', { name: 'Edit Note' }).click();
   await expect(noteBox(page, 'B2').getByRole('textbox', { name: 'Note' })).toBeFocused();
   await page.keyboard.type(', edited');
   await page.keyboard.press('Escape');
-  await expect(noteBox(page, 'B2')).toHaveText('From the menu, edited');
+  await expect(noteBox(page, 'B2')).toHaveText('You: From the menu, edited');
 
   await cell(page, 'B2').click({ button: 'right' });
-  await cellMenu().getByRole('menuitem', { name: 'Delete Note' }).click();
+  await openNotes();
+  await expect(
+    notesMenu().getByRole('menuitem', { name: 'Convert Note to Comment' }),
+  ).toBeEnabled();
+  await notesMenu().getByRole('menuitem', { name: 'Delete Note' }).click();
   await expect(noteMark(page, 'B2')).toHaveCount(0);
   await expect(noteBox(page, 'B2')).toHaveCount(0);
 });
@@ -516,7 +564,7 @@ test('the search finds Review’s commands and runs them', async ({ page }) => {
     ['show all notes', 'Show All Notes'],
   ]);
   await search.fill('show comments');
-  await expect(actions.first()).toContainText('Review › Comment');
+  await expect(actions.first()).toContainText('Review');
   await page.keyboard.press('Enter');
   await expect(commentsPane(page)).toBeVisible();
   await commentsPane(page).getByRole('button', { name: 'Close' }).click();
@@ -550,6 +598,57 @@ test('narrow, Review’s groups go into ⋯ from the right', async ({ page }) =>
   await expect(tools(page).getByRole('group', { name: 'Notes' })).toBeHidden();
   await tools(page).getByRole('button', { name: 'More options' }).click();
   const more = menu(page, 'More options');
-  await more.getByRole('menuitem', { name: 'Notes options', exact: true }).click();
+  await more.getByRole('menuitem', { name: 'Notes', exact: true }).click();
   await expect(menu(page, 'Notes').getByRole('menuitem', { name: 'New Note' })).toBeVisible();
+});
+
+test('[SHEETS-REVIEW-004] a new note uses the local author and its box moves and resizes', async ({
+  page,
+}) => {
+  await newSpreadsheet(page);
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Options', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Your name', exact: true }).click();
+  const options = page.getByRole('dialog', { name: 'Options' });
+  await options.getByLabel('Your name').fill('Morgan Lee');
+  await options.getByRole('button', { name: 'OK' }).click();
+  await openReview(page);
+  await select(page, 'B2');
+  await choose(page, 'Notes', 'New Note');
+  const box = noteBox(page, 'B2');
+  const input = box.getByRole('textbox', { name: 'Note' });
+  await expect(input).toHaveValue('Morgan Lee:\n');
+
+  async function drag(name: string, dx: number, dy: number) {
+    const handle = await box.getByRole('button', { name, exact: true }).boundingBox();
+    if (!handle) throw new Error('Missing note handle');
+    const { x, y } = { x: handle.x + handle.width / 2, y: handle.y + handle.height / 2 };
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx, y + dy, { steps: 4 });
+    await page.mouse.up();
+    await expect(input).toBeFocused();
+  }
+
+  const original = await box.boundingBox();
+  if (!original) throw new Error('Missing note box');
+  await drag('Move Note', 50, 30);
+  const moved = await box.boundingBox();
+  expect(moved).toEqual({ ...original, x: original.x + 50, y: original.y + 30 });
+  await drag('Resize Note', 60, 20);
+  expect(await box.boundingBox()).toEqual({
+    x: moved?.x,
+    y: moved?.y,
+    width: 270,
+    height: 170,
+  });
+  await page.keyboard.type('Check this');
+  await page.keyboard.press('Escape');
+  await choose(page, 'Notes', 'Show/Hide Note');
+  await expect(box).toHaveText('Morgan Lee: Check this');
+  expect(await box.boundingBox()).toEqual({ x: moved?.x, y: moved?.y, width: 270, height: 170 });
+  await saved(page);
+  await page.reload();
+  await cell(page, 'B2').hover();
+  await expect(box).toHaveText('Morgan Lee: Check this');
 });

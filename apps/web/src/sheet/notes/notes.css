@@ -16,16 +16,15 @@
     position: fixed;
     z-index: 15;
     box-sizing: border-box;
-    width: 160px;
-    min-height: 80px;
-    max-height: 320px;
+    max-width: calc(100vw - 16px);
+    max-height: calc(100dvh - 16px);
     overflow: hidden;
     padding: 3px 5px;
     border: 1px solid #5c5c5c;
     background: #ffffe1;
     color: #000;
     box-shadow: 2px 2px 3px rgb(0 0 0 / 25%);
-    font-family: Tahoma, 'Segoe UI', var(--x-font, sans-serif);
+    font-family: ui-monospace, monospace;
     font-size: 12px;
     line-height: 15px;
     overflow-wrap: anywhere;
@@ -33,16 +32,44 @@
     pointer-events: none;
   }
 
-  .note-box:has(.note-text) {
+  .note-box[data-editing] {
+    padding-top: 12px;
+    padding-bottom: 9px;
+    border-color: #0f6cbd;
     pointer-events: auto;
+  }
+
+  .note-move,
+  .note-resize {
+    position: absolute;
+    padding: 0;
+    touch-action: none;
+  }
+
+  .note-move {
+    inset: 0 0 auto;
+    height: 9px;
+    border: 0;
+    background: transparent;
+    cursor: move;
+  }
+
+  .note-resize {
+    right: 1px;
+    bottom: 1px;
+    width: 9px;
+    height: 9px;
+    border: 1px solid #0f6cbd;
+    border-radius: 50%;
+    background: #fff;
+    cursor: nwse-resize;
   }
 
   .note-text {
     display: block;
     box-sizing: border-box;
     width: 100%;
-    min-height: 72px;
-    max-height: 312px;
+    height: 100%;
     margin: 0;
     padding: 0;
     border: 0;
@@ -51,7 +78,6 @@
     color: inherit;
     font: inherit;
     resize: none;
-    field-sizing: content;
   }
 
   /* The line from the cell's corner to its note, its arrowhead at the cell. */

@@ -6,9 +6,13 @@
     width: 0;
     height: 0;
     margin-left: -7px;
-    border-top: 6px solid #f29900;
+    border-top: 6px solid #8764b8;
     border-left: 6px solid transparent;
     pointer-events: none;
+  }
+
+  .comment-mark[data-resolved] {
+    border-top-color: #a0a0a0;
   }
 
   /* The card, as Excel for the web's comments card: a Fluent card of 300px, its messages under
@@ -86,8 +90,17 @@
   .comment-actions {
     display: flex;
     flex: none;
-    gap: 0;
+    align-items: center;
+    gap: 4px;
     margin: -2px -4px 0 0;
+  }
+
+  .comment-address {
+    padding: 0 4px;
+    border-radius: 3px;
+    background: var(--x-hover, #f5f5f5);
+    color: var(--x-text-3, #616161);
+    font-size: 12px;
   }
 
   .comment-icon {
@@ -115,42 +128,6 @@
 
   .comment-icon:disabled {
     color: var(--x-disabled, #bdbdbd);
-  }
-
-  .comment-more {
-    position: relative;
-  }
-
-  .comment-menu {
-    position: absolute;
-    top: 34px;
-    right: 0;
-    z-index: 1;
-    min-width: 160px;
-    padding: 4px 0;
-    border: 1px solid transparent;
-    border-radius: 4px;
-    background: var(--x-surface, #fff);
-    box-shadow: var(--x-shadow-menu);
-  }
-
-  .comment-menu [role='menuitem'] {
-    display: flex;
-    align-items: center;
-    width: 100%;
-    height: 32px;
-    padding: 0 12px;
-    border: 0;
-    background: none;
-    color: inherit;
-    font: inherit;
-    text-align: left;
-  }
-
-  .comment-menu [role='menuitem']:hover,
-  .comment-menu [role='menuitem']:focus-visible {
-    background: var(--x-hover, #f5f5f5);
-    outline: none;
   }
 
   /* The text lines up with the author's name, right of the initials. */
@@ -228,10 +205,6 @@
     color: var(--x-green-hover, #0c6a37);
   }
 
-  .editor .x-dialog.sheet-dialog.comment-confirm {
-    width: min(400px, calc(100vw - 32px));
-  }
-
   /* The Comments pane, as Excel's: on its light grey, a New button, then each thread as a card. */
   .x-pane:has(.comments-pane) {
     background: #edebe9;
@@ -243,6 +216,22 @@
     align-items: flex-start;
     gap: 12px;
     padding-top: 4px;
+  }
+
+  .comments-pane-controls {
+    display: flex;
+    justify-content: space-between;
+    width: 100%;
+    gap: 8px;
+  }
+
+  .comments-pane-controls select {
+    padding: 0 4px;
+    border: 1px solid var(--x-stroke, #d1d1d1);
+    border-radius: 4px;
+    background: var(--x-surface, #fff);
+    color: inherit;
+    font: inherit;
   }
 
   .comments-pane-new {
@@ -291,7 +280,7 @@
 
   /* The active cell's thread: outlined, as Excel's selected card. */
   .comments-pane-thread[aria-current='true'] {
-    border-color: var(--x-green, #0f7c41);
+    border-color: #8764b8;
   }
 
   .comments-pane-new:disabled {

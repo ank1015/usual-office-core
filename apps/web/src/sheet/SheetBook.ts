@@ -7,6 +7,8 @@ import {
   type HistoryEntry,
   type StoredDocument,
 } from '../storage.ts';
+import { currentAuthor } from './comments/author.ts';
+import { rangeText } from './ribbon/data/region.ts';
 
 /** The open workbook owns one grid model. Deferred saves snapshot it after paint. */
 export class SheetBook {
@@ -71,8 +73,15 @@ export class SheetBook {
     if (structure) this.refreshView();
     this.structure ||= structure;
     this.pending.push(...ops);
+    const at = Date.now();
+    const author = currentAuthor();
+    const touched =
+      summary.items.length === 1 && summary.touched.length === 1
+        ? summary.touched[0]?.range
+        : undefined;
     const entries = summary.items.map((item) => ({
-      at: Date.now(),
+      at,
+      author,
       sheet: item.sheet,
       action:
         (summary.undo ? 'Undo · ' : '') +
@@ -94,7 +103,12 @@ export class SheetBook {
               ' cell' +
               (item.count === 1 ? '' : 's') +
               ' changed'),
-      ...(item.kind === 'cells' && { range: item.range }),
+      ...(item.kind === 'cells'
+        ? {
+            range: item.range,
+            sheetCells: { cells: item.cells, count: item.count, sheetName: item.sheetName },
+          }
+        : touched && { range: rangeText(touched) }),
     }));
     this.history = [...entries, ...this.history].slice(0, 100);
     this.status = 'Saving…';

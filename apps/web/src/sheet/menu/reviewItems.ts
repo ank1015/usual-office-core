@@ -1,14 +1,12 @@
-// The grid menu's notes and Show Changes, as Excel's cell menu has them: New Note, or Edit Note,
-// Delete Note and Show/Hide Note on a cell with one; Show Changes for the selection.
-
+import { COMMENT_KEYS, insertComment, threadAt, threadsOf } from '../comments/threads.ts';
 import type { Editor } from '../editor.tsx';
 import { showChanges } from '../history/request.ts';
 import {
+  convertNotes,
   deleteNotes,
   editNote,
   noteAt,
   notesOf,
-  selectedNotes,
   toggleNote,
 } from '../notes/notes.ts';
 import { rangeText } from '../ribbon/data/region.ts';
@@ -16,16 +14,45 @@ import type { MenuEntry } from './entries.ts';
 
 export function reviewItems(editor: Editor): MenuEntry[] {
   const { active, last } = editor.selection;
-  const has = noteAt(notesOf(editor), active.row, active.col) !== undefined;
-  return [
-    { label: has ? 'Edit Note' : 'New Note', run: () => editNote(editor) },
-    ...(selectedNotes(editor).length > 0
-      ? [{ label: 'Delete Note', run: () => deleteNotes(editor) }]
-      : []),
-    ...(has ? [{ label: 'Show/Hide Note', run: () => toggleNote(editor) }] : []),
-    {
-      label: 'Show Changes',
-      run: () => showChanges({ scope: 'range', sheet: editor.sheet, range: rangeText(last) }),
-    },
-  ];
+  const note = noteAt(notesOf(editor), active.row, active.col);
+  const thread = threadAt(threadsOf(editor), active.row, active.col);
+  const items: MenuEntry[] = [];
+  if (thread) {
+    items.push({
+      label: 'Comment',
+      submenu: [
+        {
+          label: 'Delete Comment',
+          run: () => editor.apply({ type: 'deleteComment', id: thread.id }),
+        },
+        thread.resolved
+          ? {
+              label: 'Reopen Thread',
+              run: () =>
+                editor.apply({ type: 'resolveThread', thread: thread.id, resolved: false }),
+            }
+          : { label: 'New Reply', run: () => insertComment(editor) },
+      ],
+    });
+  } else if (!note) {
+    items.push({ label: 'New Comment', shortcut: COMMENT_KEYS, run: () => insertComment(editor) });
+  }
+  if (note) {
+    items.push({
+      label: 'Notes',
+      submenu: [
+        { label: 'Edit Note', run: () => editNote(editor) },
+        { label: 'Delete Note', run: () => deleteNotes(editor) },
+        { label: 'Show/Hide Note', run: () => toggleNote(editor) },
+        { label: 'Convert Note to Comment', run: () => convertNotes(editor, 'selection') },
+      ],
+    });
+  } else if (!thread) {
+    items.push({ label: 'New Note', run: () => editNote(editor) });
+  }
+  items.push({
+    label: 'Show Changes',
+    run: () => showChanges({ scope: 'range', sheet: editor.sheet, range: rangeText(last) }),
+  });
+  return items;
 }
