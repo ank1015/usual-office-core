@@ -88,7 +88,7 @@ test('a range is read by its address, and a sheet summed up, by name too', () =>
 test('the engine loads in Node, outside the tests, from the same wasm', () => {
   const script = fileURLToPath(new URL('./node-script.ts', import.meta.url));
   const out = execFileSync(process.execPath, [script], { encoding: 'utf8' });
-  expect(JSON.parse(out)).toEqual({ documentIntact: true, display: '42', version: 1 });
+  expect(JSON.parse(out)).toEqual({ documentIntact: true, display: '42', version: 2 });
 });
 
 test('a refused batch preserves the displayed values of volatile formulas', () => {

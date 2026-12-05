@@ -248,6 +248,7 @@ fn samples(base: &Workbook) -> Vec<Vec<Op>> {
         json!({"type": "showColumns", "sheet": "list", "start": 3, "end": 4}),
         json!({"type": "hideRows", "sheet": S, "start": 2, "end": 3}),
         json!({"type": "showRows", "sheet": "list", "start": 0, "end": 10}),
+        json!({"type":"setWorksheetView","sheet":S,"view":{"zoom":120,"gridlines":false}}),
         json!({"type": "freeze", "sheet": S, "rows": 2, "columns": 1}),
         json!({"type": "setSheetSize", "sheet": S, "rows": 1_048_576, "columns": 16_384}),
         json!({"type": "setSheetColor", "sheet": S, "color": "#00ff00"}),

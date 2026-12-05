@@ -643,7 +643,7 @@ export function changeDecimals(
   return call(() => wasmChangeDecimals(format, value, more));
 }
 
-/** The version of the workbook file this build writes. */
+/** The highest native workbook version this build supports. */
 export function workbookFileVersion(): number {
   return fileVersion();
 }

@@ -1,4 +1,5 @@
 // SHEETS-XLSX-001. The fixture uses relationship targets independent of worksheet names.
+use std::fmt::Write as _;
 use usual_ooxml::zip::Writer;
 use usual_sheets::{Value, xlsx};
 
@@ -200,7 +201,8 @@ fn conditional_formats_keep_their_thresholds_order_and_settings() {
         r#"<cfRule type="dataBar"><dataBar showValue="0"><cfvo type="min"/><cfvo type="max"/><color rgb="FF0066DD"/></dataBar></cfRule>"#,
         r#"<cfRule type="iconSet"><iconSet iconSet="3Arrows" reverse="1"><cfvo type="percent" val="0"/><cfvo type="percent" val="33"/><cfvo type="percent" val="67"/></iconSet></cfRule>"#,
     ].iter().enumerate() {
-        xml.push_str(&format!(r#"<conditionalFormatting sqref="A1:A9">{}</conditionalFormatting>"#, rule.replacen("<cfRule ", &format!("<cfRule priority=\"{}\" ",i+1),1)));
+        let rule = rule.replacen("<cfRule ", &format!("<cfRule priority=\"{}\" ", i + 1), 1);
+        write!(xml, r#"<conditionalFormatting sqref="A1:A9">{rule}</conditionalFormatting>"#).unwrap();
     }
     let (book, omissions) = xlsx::read(&fixture(&xml, &[], "")).unwrap();
     assert!(omissions.is_empty(), "{omissions:?}");
@@ -244,12 +246,20 @@ fn pictures_print_names_notes_tables_and_threads_reopen() {
         thread["messages"][1]["at"].as_f64(),
         Some(1_764_000_060_000.)
     );
-    assert!(
-        !objects["sheets"][0]["charts"]
+    let sales = &objects["sheets"][0];
+    assert_eq!(sales["name"], "Sales");
+    assert_eq!(sales["color"], "#1a73e8");
+    assert_eq!(objects["sheets"][1]["name"], "Data");
+    assert_eq!(objects["sheets"][1]["hidden"], true);
+    assert_eq!(sales["charts"][0]["spec"]["kind"], "combo");
+    assert_eq!(
+        sales["charts"][0]["spec"]["series"]
             .as_array()
             .unwrap()
-            .is_empty()
+            .len(),
+        2
     );
+    assert_eq!(sales["charts"][1]["spec"]["kind"], "pie");
 }
 
 #[test]

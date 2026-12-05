@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import { CoreError, fromA1, toA1, Workbook, workbookFileVersion } from '@usual-office/core/sheets';
+import { CoreError, fromA1, toA1, Workbook } from '@usual-office/core/sheets';
 
 /** What `fn` threw: it must throw. */
 function refused(fn: () => void): unknown {
@@ -39,7 +39,7 @@ describe('a workbook through the wasm engine', () => {
     expect(opened.cells('two')).toEqual(workbook.cells('two'));
     expect(JSON.parse(json)).toMatchObject({
       format: 'usual-office/workbook',
-      version: workbookFileVersion(),
+      version: 1,
     });
   });
 

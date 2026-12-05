@@ -9,10 +9,10 @@ use std::collections::BTreeSet;
 pub fn append(
     mut dest: Workbook,
     mut source: Workbook,
-    reserved: &[String],
+    reserved: Vec<String>,
 ) -> Result<Workbook, Error> {
     let mut occupied: BTreeSet<String> = reserved
-        .iter()
+        .into_iter()
         .map(|s| s.to_lowercase())
         .chain(dest.sheets.iter().map(|s| s.name.to_lowercase()))
         .collect();

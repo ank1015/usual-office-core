@@ -53,7 +53,9 @@ pub(super) fn write(
             ("priority", (i + 1).to_string()),
             ("stopIfTrue", bit(rule.stop_if_true).into()),
         ];
-        let Some(kind) = rule_type(&rule.effect, catalog, &mut a) else {
+        let mapped = cell_comparison(&rule.effect);
+        let effect = mapped.as_ref().unwrap_or(&rule.effect);
+        let Some(kind) = rule_type(effect, catalog, &mut a) else {
             omitted.insert("conditional formatting rule".into());
             continue;
         };
@@ -72,7 +74,7 @@ pub(super) fn write(
             )],
         );
         w.open_attrs("cfRule", &a);
-        effect_body(w, &rule.effect, omitted);
+        effect_body(w, effect, omitted);
         w.close("cfRule");
         w.close("conditionalFormatting");
     }
@@ -173,6 +175,35 @@ fn validations(w: &mut Writer, book: &Workbook, s: &Sheet) {
         w.close("dataValidation");
     }
     w.close("dataValidations");
+}
+
+fn cell_comparison(effect: &E) -> Option<E> {
+    use ValidationOperator as Op;
+    let E::Condition { condition, format } = effect else {
+        return None;
+    };
+    let (operator, formulas) = match condition {
+        Condition::GreaterThan { value } => (Op::Greater, vec![value.to_string()]),
+        Condition::GreaterThanOrEqualTo { value } => (Op::GreaterOrEqual, vec![value.to_string()]),
+        Condition::LessThan { value } => (Op::Less, vec![value.to_string()]),
+        Condition::LessThanOrEqualTo { value } => (Op::LessOrEqual, vec![value.to_string()]),
+        Condition::EqualTo { value } => (Op::Equal, vec![value.to_string()]),
+        Condition::NotEqualTo { value } => (Op::NotEqual, vec![value.to_string()]),
+        Condition::Between { low, high } => (Op::Between, vec![low.to_string(), high.to_string()]),
+        Condition::NotBetween { low, high } => {
+            (Op::Outside, vec![low.to_string(), high.to_string()])
+        }
+        Condition::TextIsExactly { value } => (
+            Op::Equal,
+            vec![format!("\"{}\"", value.replace('"', "\"\""))],
+        ),
+        _ => return None,
+    };
+    Some(E::CellValue {
+        operator,
+        formulas,
+        format: format.clone(),
+    })
 }
 
 fn rule_type(effect: &E, catalog: &mut Catalog, a: &mut super::Attributes) -> Option<&'static str> {

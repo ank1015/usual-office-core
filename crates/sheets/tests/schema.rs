@@ -40,11 +40,12 @@ fn every_kind_of_operation_is_in_the_schema() {
     for kind in [
         "setCell",
         "restore",
+        "setWorksheetView",
         "replaceWorkbook",
         "removeChart",
         "calculateWorkbook",
     ] {
         assert!(kinds.iter().any(|k| k == kind), "{kind} in {kinds:?}");
     }
-    assert_eq!(kinds.len(), 106);
+    assert_eq!(kinds.len(), 107);
 }

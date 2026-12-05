@@ -1488,6 +1488,23 @@
       "required": ["type", "sheet", "start", "end"]
     },
     {
+      "description": "Sets worksheet zoom and gridline visibility together.",
+      "type": "object",
+      "properties": {
+        "sheet": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "setWorksheetView"
+        },
+        "view": {
+          "$ref": "#/$defs/WorksheetView"
+        }
+      },
+      "required": ["type", "sheet", "view"]
+    },
+    {
       "description": "Sets the number of rows and columns frozen at the top and left.",
       "type": "object",
       "properties": {

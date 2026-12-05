@@ -48,7 +48,7 @@ impl Workbook {
     ) -> Result<String, JsError> {
         let dest = usual_sheets::file::from_json(existing).map_err(error)?;
         let source = usual_sheets::file::from_json(source).map_err(error)?;
-        let combined = usual_sheets::xlsx::append(dest, source, &names).map_err(error)?;
+        let combined = usual_sheets::xlsx::append(dest, source, names).map_err(error)?;
         Ok(usual_sheets::file::to_json(&combined))
     }
 
@@ -852,7 +852,7 @@ pub fn insert_chart_catalog() -> Result<JsValue, JsError> {
     to_js(&usual_sheets::insert_chart_catalog())
 }
 
-/// The version of the workbook file this build writes.
+/// The highest native workbook version this build supports.
 #[wasm_bindgen(js_name = fileVersion)]
 pub fn file_version() -> u32 {
     usual_sheets::file::VERSION

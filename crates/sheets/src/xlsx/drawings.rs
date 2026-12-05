@@ -188,36 +188,7 @@ pub(super) fn read(
         let (width, height) = size(e, anchor);
         let drawing_id = format!("{id}-drawing-{i}");
         let op = if let Some(blip) = descendant(e, DML, "blip") {
-            let Some(r) = blip
-                .attr(REL, "embed")
-                .and_then(|rid| rels.get(rid))
-                .filter(|r| !r.external && r.kind == "image")
-            else {
-                omitted.insert("linked picture".into());
-                continue;
-            };
-            let format = match r
-                .target
-                .rsplit('.')
-                .next()
-                .unwrap_or("")
-                .to_ascii_lowercase()
-                .as_str()
-            {
-                "png" => ImageFormat::Png,
-                "jpg" | "jpeg" => ImageFormat::Jpeg,
-                "gif" => ImageFormat::Gif,
-                "webp" => ImageFormat::Webp,
-                "bmp" => ImageFormat::Bmp,
-                "tif" | "tiff" => ImageFormat::Tiff,
-                "ico" => ImageFormat::Ico,
-                _ => {
-                    omitted.insert("picture format".into());
-                    continue;
-                }
-            };
-            let Some(bytes) = zip.read(&r.target).map_err(Error::InvalidFile)? else {
-                omitted.insert("missing picture".into());
+            let Some((format, bytes)) = picture_source(blip, &rels, zip, omitted)? else {
                 continue;
             };
             let alt_text = descendant(e, XDR, "cNvPr")
@@ -333,4 +304,45 @@ fn size(e: &Element, anchor: ChartAnchor) -> (u32, u32) {
         240,
     );
     (width, height)
+}
+
+fn picture_source(
+    blip: &Element,
+    rels: &super::Relationships,
+    zip: &Archive<'_>,
+    omitted: &mut Omissions,
+) -> Result<Option<(ImageFormat, Vec<u8>)>, Error> {
+    let Some(r) = blip
+        .attr(REL, "embed")
+        .and_then(|rid| rels.get(rid))
+        .filter(|r| !r.external && r.kind == "image")
+    else {
+        omitted.insert("linked picture".into());
+        return Ok(None);
+    };
+    let format = match r
+        .target
+        .rsplit('.')
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "png" => ImageFormat::Png,
+        "jpg" | "jpeg" => ImageFormat::Jpeg,
+        "gif" => ImageFormat::Gif,
+        "webp" => ImageFormat::Webp,
+        "bmp" => ImageFormat::Bmp,
+        "tif" | "tiff" => ImageFormat::Tiff,
+        "ico" => ImageFormat::Ico,
+        _ => {
+            omitted.insert("picture format".into());
+            return Ok(None);
+        }
+    };
+    let Some(bytes) = zip.read(&r.target).map_err(Error::InvalidFile)? else {
+        omitted.insert("missing picture".into());
+        return Ok(None);
+    };
+    Ok(Some((format, bytes)))
 }
