@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { LinkState, LinkTarget } from '@usual-office/core';
 import { useEditor } from '../editor/editor.tsx';
 import { RibbonDialog, RibbonField, openDialog } from '../editor/ribbon/controls.tsx';
@@ -34,7 +34,8 @@ function Choose({
   change: Entry[] | undefined;
 }) {
   const editor = useEditor();
-  const files = useFileInfo()?.docs.filter((d) => d.kind !== 'sheet') ?? noDocuments;
+  const tabs = useFileInfo()?.docs;
+  const files = useMemo(() => tabs?.filter((d) => d.kind !== 'sheet') ?? noDocuments, [tabs]);
   const [file, setFile] = useState(
       change?.[0]?.state.link.part ?? files.find((f) => f.id !== editor.documentId)?.id ?? '',
     ),
