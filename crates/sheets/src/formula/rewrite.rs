@@ -367,6 +367,52 @@ pub(crate) fn moved_input(
     })
 }
 
+/// References wholly contained in the moved cells follow them, including absolute coordinates.
+pub(crate) fn relocated_input(
+    input: &str,
+    source: crate::Range,
+    target: crate::Range,
+    refers: impl Fn(Option<&str>) -> bool,
+) -> Option<String> {
+    rewrite(input, |sheet, reference| {
+        if !refers(sheet) {
+            return Rewrite::Keep;
+        }
+        let first = reference.first;
+        let last = reference.last.unwrap_or(first);
+        let bounds = |a: Option<Coord>, b: Option<Coord>, limit: u32| match (a, b) {
+            (Some(a), Some(b)) => (a.index.min(b.index), a.index.max(b.index)),
+            (Some(a), None) => (a.index, limit - 1),
+            (None, Some(b)) => (0, b.index),
+            (None, None) => (0, limit - 1),
+        };
+        let (start_row, end_row) = bounds(first.row, last.row, MAX_ROWS);
+        let (start_col, end_col) = bounds(first.col, last.col, MAX_COLS);
+        if !source.contains(crate::Range {
+            start_row,
+            start_col,
+            end_row,
+            end_col,
+        }) {
+            return Rewrite::Keep;
+        }
+        let place = |end: Endpoint| Endpoint {
+            row: end.row.map(|row| Coord {
+                index: target.start_row + row.index - source.start_row,
+                ..row
+            }),
+            col: end.col.map(|col| Coord {
+                index: target.start_col + col.index - source.start_col,
+                ..col
+            }),
+        };
+        Rewrite::Move(Reference {
+            first: place(first),
+            last: reference.last.map(place),
+        })
+    })
+}
+
 /// Where a reference goes when rows (or, transposed, columns) move. Rows are worked on here;
 /// columns are rows of the transposed reference.
 fn moved(reference: Reference, change: Move) -> Rewrite {

@@ -228,6 +228,12 @@ impl Workbook {
                 range,
                 shift,
             } => self.shift_cells(&sheet, range, shift == DeleteShift::Left, false),
+            Op::MoveRange {
+                sheet,
+                source,
+                at,
+                insert,
+            } => self.move_range(&sheet, source, at, insert),
             Op::Restore(restore) => self.restore(*restore),
             Op::ReplaceWorkbook { file } => self.replace_with(&file),
             op => self.apply_home(op),

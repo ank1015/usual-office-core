@@ -199,6 +199,8 @@ fn samples(base: &Workbook) -> Vec<Vec<Op>> {
         json!({"type": "addStyledTable", "sheet": "list", "id": "t2", "range": r(10, 0, 12, 1), "name": "Second", "hasHeader": true, "style": {"preset": {"family": "dark", "index": 3}}}),
         json!({"type": "deleteTableRows", "table": "t1", "start": 2, "end": 3}),
         json!({"type": "deleteTableColumns", "table": "t1", "start": 2, "end": 2}),
+        json!({"type": "moveRange", "sheet": S, "source": r(1, 4, 5, 4), "at": {"row": 1, "col": 5}}),
+        json!({"type": "moveRange", "sheet": S, "source": r(1, 4, 5, 4), "at": {"row": 3, "col": 6}, "insert": "down"}),
         json!({"type": "pasteRange", "sheet": S, "at": {"row": 7, "col": 4}, "source": source, "mode": "withSourceWidths"}),
         json!({"type": "pasteRange", "sheet": S, "at": {"row": 7, "col": 4}, "source": source, "mode": "linkToSource"}),
         json!({"type": "insertCopiedCells", "sheet": S, "at": {"row": 7, "col": 0}, "source": source, "shift": "down"}),

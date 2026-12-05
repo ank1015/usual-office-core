@@ -168,6 +168,15 @@ pub enum Op {
         source: ClipboardRange,
         mode: PasteMode,
     },
+    /// Moves a range within its sheet, with references following the moved cells.
+    MoveRange {
+        sheet: String,
+        source: Range,
+        at: CellRef,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        insert: Option<InsertShift>,
+    },
     /// Inserts a copied range and pastes into the gap as one change.
     InsertCopiedCells {
         sheet: String,

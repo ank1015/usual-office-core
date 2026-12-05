@@ -532,6 +532,36 @@
       "required": ["type", "sheet", "at", "source", "mode"]
     },
     {
+      "description": "Moves a range within its sheet, with references following the moved cells.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "$ref": "#/$defs/CellRef"
+        },
+        "insert": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/InsertShift"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sheet": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/Range"
+        },
+        "type": {
+          "type": "string",
+          "const": "moveRange"
+        }
+      },
+      "required": ["type", "sheet", "source", "at"]
+    },
+    {
       "description": "Inserts a copied range and pastes into the gap as one change.",
       "type": "object",
       "properties": {
@@ -5506,7 +5536,7 @@
     },
     "PasteMode": {
       "type": "string",
-      "enum": ["formulas", "withSourceWidths", "linkToSource"]
+      "enum": ["all", "formulas", "withSourceWidths", "linkToSource"]
     },
     "PieLabel": {
       "description": "What a pie's slices are labelled with, as Sheets' \"Slice label\".",

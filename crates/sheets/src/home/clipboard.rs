@@ -72,6 +72,7 @@ pub struct ClipboardBorder {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum PasteMode {
+    All,
     Formulas,
     WithSourceWidths,
     LinkToSource,
@@ -187,16 +188,7 @@ impl Workbook {
         mode: Option<PasteMode>,
         insert: Option<InsertShift>,
     ) -> Result<(), Error> {
-        let source_range = source.range;
-        source_range.check()?;
-        CellRef::new(at.row, at.col)?;
-        let target = Range {
-            start_row: at.row,
-            start_col: at.col,
-            end_row: at.row + source_range.end_row - source_range.start_row,
-            end_col: at.col + source_range.end_col - source_range.start_col,
-        };
-        target.check()?;
+        let target = destination(source.range, at)?;
         // Inserting can rewrite references on several sheets before a target cell or append
         // is refused. Keep that work local until the complete paste has succeeded.
         let mut changed = self.clone();
@@ -326,7 +318,7 @@ impl Workbook {
         Ok(())
     }
 
-    fn paste_range_format(
+    pub(super) fn paste_range_format(
         &mut self,
         id: &str,
         source: &ClipboardRange,
@@ -533,20 +525,33 @@ impl Workbook {
     }
 }
 
-struct Placement {
-    source: Range,
-    target: Range,
+pub(super) fn destination(source: Range, at: CellRef) -> Result<Range, Error> {
+    source.check()?;
+    CellRef::new(at.row, at.col)?;
+    let target = Range {
+        start_row: at.row,
+        start_col: at.col,
+        end_row: at.row + source.end_row - source.start_row,
+        end_col: at.col + source.end_col - source.start_col,
+    };
+    target.check()?;
+    Ok(target)
+}
+
+pub(super) struct Placement {
+    pub(super) source: Range,
+    pub(super) target: Range,
 }
 
 impl Placement {
-    fn cell(&self, at: CellRef) -> CellRef {
+    pub(super) fn cell(&self, at: CellRef) -> CellRef {
         CellRef {
             row: self.target.start_row + at.row - self.source.start_row,
             col: self.target.start_col + at.col - self.source.start_col,
         }
     }
 
-    fn range(&self, range: Range) -> Range {
+    pub(super) fn range(&self, range: Range) -> Range {
         let start = self.cell(CellRef {
             row: range.start_row,
             col: range.start_col,

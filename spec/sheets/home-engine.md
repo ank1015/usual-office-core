@@ -82,3 +82,17 @@ the same workbook. Linking a range of over one million cells is refused. Sheet c
 carry a self-contained sheet snapshot between workbooks. The destination assigns the sheet's new
 ID and resolves name and object ID conflicts. The snapshot keeps chart data sources on the
 copied sheet and drops sources on other sheets.
+
+### SHEETS-HOME-005: Moving a cell range
+
+`moveRange` takes a sheet, a source rectangle and the destination's top-left cell. It moves
+inputs, direct formatting, borders, validations, merges and cell annotations to the destination.
+It reads the source as a whole before replacing overlapping destination cells. References to
+moved cells and ranges wholly inside the source follow them in formulas and defined names on
+every sheet, including absolute references. A moved formula's references to cells outside the
+source stay where they point.
+
+An optional insert direction shifts destination cells down or right before the transfer. A move
+that would split the source or part of a merge, or overwrite a table header, is refused
+atomically. Each move, including all reference changes, reverses as one operation. Whole-range
+copying uses the clipboard snapshot with normal relative translation.

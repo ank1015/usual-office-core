@@ -746,6 +746,20 @@ impl Workbook {
                 }
                 None => vec![book("Deleted columns of a table")],
             },
+            Op::MoveRange {
+                sheet,
+                source,
+                at: to,
+                ..
+            } => {
+                let (rows, cols) = span(*source);
+                let target = sized(*to, rows, cols);
+                vec![words(
+                    sheet,
+                    format!("Moved {} to {}", at(sheet, *source), at(sheet, target)),
+                    Some(target),
+                )]
+            }
             Op::PasteRange {
                 sheet,
                 at: to,
