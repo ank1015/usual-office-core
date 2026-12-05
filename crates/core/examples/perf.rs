@@ -8,7 +8,7 @@ use std::{
     path::PathBuf,
     time::{Duration, Instant},
 };
-use usual_core::{Document, Op, doc_from_docx};
+use usual_core::{DocPlace, DocRange, Document, Op, doc_from_docx};
 
 fn median<T>(name: &str, mut f: impl FnMut() -> T) {
     let mut times = Vec::new();
@@ -24,6 +24,39 @@ fn median<T>(name: &str, mut f: impl FnMut() -> T) {
 
 fn micros(d: Duration) -> f64 {
     d.as_secs_f64() * 1e6
+}
+
+fn reverse_and_range(doc: &Document, paragraph: &str) {
+    let insert = Op::InsertText {
+        paragraph: paragraph.into(),
+        at: 25,
+        marks: None,
+        text: "x".into(),
+    };
+    let place = DocPlace {
+        paragraph: paragraph.into(),
+        at: 25,
+    };
+    let range = DocRange {
+        from: place.clone(),
+        to: place,
+        deleted: false,
+    };
+    median("range_after", || {
+        doc.range_after(range.clone(), std::slice::from_ref(&insert))
+            .unwrap()
+    });
+    let mut cursor = doc.clone();
+    let mut undo = cursor.apply(vec![insert]).unwrap();
+    let mut times = Vec::new();
+    for _ in 0..11 {
+        let start = Instant::now();
+        let redo = cursor.apply(undo).unwrap();
+        times.push(start.elapsed());
+        undo = cursor.apply(redo).unwrap();
+    }
+    times.sort_unstable();
+    println!("undo\t{:.3}", micros(times[5]));
 }
 
 fn main() {
@@ -51,6 +84,7 @@ fn main() {
         median("docx_read", || doc_from_docx(&word).unwrap());
         median("resolve_anchor", || doc.resolve_anchor(paragraph).unwrap());
         median("styles", || doc.doc_styles());
+        reverse_and_range(&doc, paragraph);
         let mut times = Vec::new();
         for at in 25..1025 {
             let ops = vec![Op::InsertText {

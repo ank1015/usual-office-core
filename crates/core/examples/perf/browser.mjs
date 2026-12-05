@@ -84,6 +84,20 @@ try {
       measure(name + '_docx_read', 11, () => docFromDocx(word));
       measure(name + '_resolve_anchor', 11, () => doc.resolveAnchor(paragraph));
       measure(name + '_styles', 11, () => doc.docStyles());
+      const insert = [{ type: 'insertText', paragraph, at: 25, text: 'x' }];
+      const place = { paragraph, at: 25 };
+      measure(name + '_range_after', 11, () => doc.rangeAfter({ from: place, to: place }, insert));
+      const cursor = Document.fromJson(json);
+      let undo = cursor.apply(insert);
+      measure(
+        name + '_undo',
+        11,
+        () => cursor.apply(undo),
+        (redo) => {
+          undo = cursor.apply(redo);
+        },
+      );
+      cursor.free();
       measure(name + '_insert', 1000, (i) =>
         doc.apply([{ type: 'insertText', paragraph, at: 25 + i, text: 'x' }]),
       );
