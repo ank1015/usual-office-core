@@ -51,9 +51,9 @@ describe('[SHEETS-FORMULA-001] formulas and text', () => {
     expect(value(workbook, 'A1')).toEqual(num(3));
   });
 
-  test('what cannot be read as a formula gives #ERROR!', () => {
+  test('what cannot be read as a formula gives #VALUE!', () => {
     for (const formula of ['=', '=1+', '=(1', '=1)']) {
-      expect(gives(formula), formula).toEqual(err('#ERROR!'));
+      expect(gives(formula), formula).toEqual(err('#VALUE!'));
     }
   });
 
@@ -279,17 +279,19 @@ describe('[SHEETS-FORMULA-005] errors', () => {
     using workbook = book({ A1: '=IF(B1, A1, 1)', B1: 'FALSE' });
     expect(value(workbook, 'A1')).toEqual(num(1));
     put(workbook, first(workbook), { B1: 'TRUE' });
-    expect(value(workbook, 'A1')).toEqual(err('#REF!'));
+    expect(value(workbook, 'A1')).toEqual(num(0));
+    expect(workbook.circularReference(first(workbook))?.cell).toEqual(fromA1('A1'));
     put(workbook, first(workbook), { B1: 'FALSE' });
+    expect(workbook.circularReference(first(workbook))).toBeUndefined();
     expect(value(workbook, 'A1')).toEqual(num(1));
   });
 
-  test('a formula that depends on itself is #REF!', () => {
+  test('a formula that depends on itself reads as zero', () => {
     using workbook = book({ A1: '=B1', B1: '=A1', C1: '=C1+1', D1: '=A1+1' });
-    expect(value(workbook, 'A1')).toEqual(err('#REF!'));
-    expect(value(workbook, 'B1')).toEqual(err('#REF!'));
-    expect(value(workbook, 'C1')).toEqual(err('#REF!'));
-    expect(value(workbook, 'D1')).toEqual(err('#REF!'));
+    expect(value(workbook, 'A1')).toEqual(num(0));
+    expect(value(workbook, 'B1')).toEqual(num(0));
+    expect(value(workbook, 'C1')).toEqual(num(0));
+    expect(value(workbook, 'D1')).toEqual(num(1));
     // Breaking the loop makes A1 equal to B1 (3), and D1 adds 1.
     put(workbook, first(workbook), { B1: '3' });
     expect(value(workbook, 'A1')).toEqual(num(3));

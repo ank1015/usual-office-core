@@ -376,6 +376,31 @@
     background: var(--x-surface);
   }
 
+  .x-range-input {
+    position: relative;
+  }
+
+  .editor .x-validation-dialog .x-range-input input {
+    padding-inline-end: 34px;
+  }
+
+  .editor .x-validation-dialog .x-range-input .x-range-pick {
+    position: absolute;
+    inset-inline-end: 1px;
+    inset-block: 1px;
+    height: auto;
+    border: 0;
+  }
+
+  .x-validation-hint {
+    color: var(--x-text-3);
+    font-size: 12px;
+  }
+
+  .x-connections-empty {
+    padding: 12px 16px;
+  }
+
   .editor .x-range-pick:hover {
     background: var(--x-hover);
   }

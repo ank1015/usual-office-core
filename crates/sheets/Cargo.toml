@@ -16,6 +16,7 @@ verify-reverse = []
 schema = ["dep:schemars"]
 
 [dependencies]
+usual-ooxml = { path = "../ooxml" }
 serde = { version = "1", features = ["derive"] }
 # Fractional font sizes and rotations must reopen as the exact values the writer kept.
 serde_json = { version = "1", features = ["float_roundtrip"] }

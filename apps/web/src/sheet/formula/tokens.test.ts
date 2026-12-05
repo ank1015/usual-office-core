@@ -87,7 +87,7 @@ describe('table references', () => {
     expect(names('=SUM(Sales[Un')).toEqual(['Units', 'Unit price']);
     expect(names('=Sales[[#All],[R')).toEqual(['Region']);
     expect(names('=[@U')).toEqual(['Units', 'Unit price']);
-    expect(names('=Sales[#')).toEqual(['#All', '#Data', '#Headers', '#This Row']);
+    expect(names('=Sales[#')).toEqual(['#All', '#Data', '#Headers', '#This Row', '#Totals']);
     expect(names('=Sal')).toEqual(['Sales']);
     expect(suggestionsAt('=Sales[Un', 9, context)?.list[1]?.insert).toBe('Unit price]');
   });
@@ -170,8 +170,8 @@ test('a sheet name is quoted when it needs to be', () => {
 });
 
 test('a syntax’s arguments, and which one is typed', () => {
-  const { args } = syntaxParts('SUM(value1, [value2, …])');
-  expect(args).toEqual(['value1', '[value2, …]']);
+  const { args } = syntaxParts('SUM(number1, [number2], …)');
+  expect(args).toEqual(['number1', '[number2]', '…']);
   expect(argumentIndex(args, 0)).toBe(0);
   expect(argumentIndex(args, 5)).toBe(1);
   expect(argumentIndex(['a', 'b'], 2)).toBeUndefined();

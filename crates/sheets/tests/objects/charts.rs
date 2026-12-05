@@ -658,3 +658,45 @@ fn a_spec_crosses_as_json_with_its_optional_parts_left_out() {
         })
     );
 }
+
+#[test]
+fn scatter_categories_use_their_source_positions() {
+    // SHEETS-INSERT-005
+    let mut workbook = filled(&[
+        &["Month", "Sales"],
+        &["Jan", "12"],
+        &["Feb", ""],
+        &["Mar", "7"],
+    ]);
+    let mut scatter = spec(ChartKind::Scatter);
+    scatter.series.truncate(1);
+    apply(&mut workbook, add("scatter", scatter));
+    let data = workbook.chart_data(SHEET, "scatter").unwrap();
+    assert_eq!(data.x, [Some(1.0), Some(2.0), Some(3.0)]);
+    assert_eq!(data.series[0].values, [Some(12.0), None, Some(7.0)]);
+}
+
+#[test]
+fn histogram_bins_the_numeric_values_from_the_selected_series() {
+    // SHEETS-INSERT-005
+    let mut workbook = filled(&[
+        &["Month", "Sales", "Returns"],
+        &["Jan", "1", "4"],
+        &["Feb", "2", "text"],
+        &["Mar", "3", "5"],
+    ]);
+    let mut histogram = spec(ChartKind::Histogram);
+    histogram.insert_options = Some(Box::new(usual_sheets::ChartOptions {
+        bins: Some(2),
+        ..Default::default()
+    }));
+    apply(&mut workbook, add("histogram", histogram));
+    let usual_sheets::InsertChartData::Histogram { bins } =
+        workbook.insert_chart_data(SHEET, "histogram").unwrap()
+    else {
+        panic!("expected histogram bins");
+    };
+    assert_eq!(bins.iter().map(|bin| bin.count).collect::<Vec<_>>(), [3, 2]);
+    assert!((bins[0].start - 1.0).abs() < f64::EPSILON);
+    assert!((bins[1].end - 5.0).abs() < f64::EPSILON);
+}

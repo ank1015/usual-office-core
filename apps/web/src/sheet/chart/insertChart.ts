@@ -5,7 +5,7 @@ import type { ChartPreset, ChartSpec } from '@usual-office/core/sheets';
 
 import type { Editor } from '../editor.tsx';
 import { editChart, revealChart, selectChart } from './chartStore.ts';
-import { dataRange, newChartSpec, type SheetCells } from './data.ts';
+import { cutOf, dataRange, newChartSpec, recut, type SheetCells } from './data.ts';
 
 /** Sheets' size for a new chart. */
 export const NEW_CHART = { width: 600, height: 371 };
@@ -31,8 +31,13 @@ export function sheetCells(editor: Editor): SheetCells {
 export function insertChart(editor: Editor, preset?: ChartPreset, { excel = false } = {}) {
   const data = sheetCells(editor);
   const range = dataRange(editor.selection.last, data);
-  const base: ChartSpec =
+  let base: ChartSpec =
     range === undefined ? { kind: 'column', series: [] } : newChartSpec(range, data);
+  // Histogram observations are numeric values from the selection, including a numeric line
+  // that chart inference might otherwise reserve for the category axis.
+  if (range !== undefined && preset?.kind === 'histogram' && base.labels !== undefined) {
+    base = recut(base, { sheet: data.sheet, range }, { ...cutOf(base), labels: false });
+  }
   const spec: ChartSpec =
     preset === undefined
       ? base

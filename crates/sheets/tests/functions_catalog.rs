@@ -24,12 +24,12 @@ const LIBRARY: [(FunctionCategory, &str); 10] = [
     (
         FunctionCategory::Text,
         "CONCATENATE CONCAT TEXTJOIN LEFT RIGHT MID LEN LOWER UPPER PROPER TRIM CLEAN SUBSTITUTE \
-         REPLACE FIND SEARCH REPT EXACT VALUE TEXT CHAR CODE SPLIT T",
+         REPLACE FIND SEARCH REPT EXACT VALUE TEXT CHAR CODE T",
     ),
     (
         FunctionCategory::Lookup,
         "VLOOKUP HLOOKUP LOOKUP INDEX MATCH XLOOKUP XMATCH CHOOSE ROW COLUMN ROWS COLUMNS ADDRESS \
-         INDIRECT OFFSET HYPERLINK UNIQUE SORT FILTER TRANSPOSE ARRAYFORMULA",
+         INDIRECT OFFSET HYPERLINK UNIQUE SORT FILTER TRANSPOSE",
     ),
     (
         FunctionCategory::Date,
@@ -95,4 +95,37 @@ fn a_sum_of_nothing_is_zero_not_negative_zero() {
         };
         assert!(n == 0.0 && n.is_sign_positive(), "{formula} gave {n}");
     }
+}
+
+#[test]
+fn excel_catalog_uses_excel_arguments_and_hides_legacy_functions() {
+    // SHEETS-FORMULA-014
+    let catalog = function_catalog();
+    let syntax = |name| {
+        catalog
+            .iter()
+            .find(|f| f.name == name)
+            .unwrap()
+            .syntax
+            .as_str()
+    };
+    assert_eq!(syntax("SUM"), "SUM(number1, [number2], …)");
+    assert_eq!(syntax("ROUND"), "ROUND(number, num_digits)");
+    assert_eq!(
+        syntax("VLOOKUP"),
+        "VLOOKUP(lookup_value, table_array, col_index_num, [range_lookup])"
+    );
+    assert_eq!(
+        syntax("SORT"),
+        "SORT(array, [sort_index], [sort_order], [by_col])"
+    );
+    assert!(
+        !catalog
+            .iter()
+            .any(|f| matches!(f.name.as_str(), "SPLIT" | "ARRAYFORMULA"))
+    );
+    each(&[
+        ("=ARRAYFORMULA(1+2)", n(3.0)),
+        ("=INDEX(SPLIT(\"a,b\",\",\"),1,2)", t("b")),
+    ]);
 }

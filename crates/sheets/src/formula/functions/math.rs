@@ -246,6 +246,9 @@ pub(super) fn modulo_of(a: f64, b: f64) -> f64 {
 
 pub(super) fn power(c: &mut Call) -> Result<Operand> {
     let (a, b) = (c.num(0)?, c.num(1)?);
+    if a == 0.0 && b == 0.0 {
+        return Err(Code::Number);
+    }
     if a == 0.0 && b < 0.0 {
         return Err(Code::DivideByZero);
     }

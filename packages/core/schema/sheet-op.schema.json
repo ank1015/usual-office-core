@@ -581,6 +581,32 @@
       "required": ["type", "sheet", "at", "source", "validations"]
     },
     {
+      "description": "Finishes a cut-paste after the cell inputs and formats have been placed.\nSource ranges are row bands of one cut, packed at the destination in order.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "$ref": "#/$defs/CellRef"
+        },
+        "sheet": {
+          "type": "string"
+        },
+        "sourceSheet": {
+          "type": "string"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Range"
+          }
+        },
+        "type": {
+          "type": "string",
+          "const": "retargetCut"
+        }
+      },
+      "required": ["type", "sourceSheet", "sources", "sheet", "at"]
+    },
+    {
       "description": "Adds a sheet from a sheet clipboard snapshot.",
       "type": "object",
       "properties": {
@@ -1337,6 +1363,10 @@
       "description": "Sets the width of the given columns in pixels.",
       "type": "object",
       "properties": {
+        "automatic": {
+          "description": "A minimum width for a column that has never been manually resized.",
+          "type": ["boolean", "null"]
+        },
         "end": {
           "type": "integer",
           "format": "uint32",
@@ -1486,6 +1516,23 @@
         }
       },
       "required": ["type", "sheet", "start", "end"]
+    },
+    {
+      "description": "Sets worksheet zoom and gridline visibility together.",
+      "type": "object",
+      "properties": {
+        "sheet": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "setWorksheetView"
+        },
+        "view": {
+          "$ref": "#/$defs/WorksheetView"
+        }
+      },
+      "required": ["type", "sheet", "view"]
     },
     {
       "description": "Sets the number of rows and columns frozen at the top and left.",
@@ -2339,6 +2386,9 @@
       "description": "Lines `start` to `end` with the same overrides.",
       "type": "object",
       "properties": {
+        "automatic": {
+          "type": ["boolean", "null"]
+        },
         "end": {
           "type": "integer",
           "format": "uint32",
@@ -2517,6 +2567,19 @@
       "description": "The stroke styles supported on a cell edge.",
       "type": "string",
       "enum": ["solid", "solidMedium", "solidThick", "dashed", "dotted", "double"]
+    },
+    "CachedCell": {
+      "description": "Last result supplied by a spreadsheet producer for a formula the engine cannot evaluate.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "$ref": "#/$defs/CellRef"
+        },
+        "value": {
+          "$ref": "#/$defs/Value"
+        }
+      },
+      "required": ["at", "value"]
     },
     "CalculationMode": {
       "type": "string",
@@ -4899,7 +4962,17 @@
     "FormulaError": {
       "description": "The error a formula evaluates to (not a refusal to apply an operation).",
       "type": "string",
-      "enum": ["#ERROR!", "#DIV/0!", "#VALUE!", "#REF!", "#NAME?", "#N/A", "#NUM!"]
+      "enum": [
+        "#NULL!",
+        "#DIV/0!",
+        "#VALUE!",
+        "#REF!",
+        "#NAME?",
+        "#N/A",
+        "#NUM!",
+        "#SPILL!",
+        "#CALC!"
+      ]
     },
     "Gridlines": {
       "description": "An axis's gridlines and tick marks, as Sheets' \"Gridlines and ticks\".",
@@ -6124,6 +6197,12 @@
       "description": "The parts of a sheet a change altered, as they were. A part not given is left as it is.",
       "type": "object",
       "properties": {
+        "cached": {
+          "type": ["array", "null"],
+          "items": {
+            "$ref": "#/$defs/CachedCell"
+          }
+        },
         "cells": {
           "description": "Cells' inputs, `null` for an empty cell.",
           "type": ["array", "null"],
@@ -6316,6 +6395,16 @@
           "anyOf": [
             {
               "$ref": "#/$defs/RegionsRestore2"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "view": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorksheetView"
             },
             {
               "type": "null"
@@ -6668,6 +6757,18 @@
               "type": "null"
             }
           ]
+        },
+        "showColumnStripes": {
+          "type": ["boolean", "null"]
+        },
+        "showFirstColumn": {
+          "type": ["boolean", "null"]
+        },
+        "showLastColumn": {
+          "type": ["boolean", "null"]
+        },
+        "showRowStripes": {
+          "type": ["boolean", "null"]
         }
       },
       "additionalProperties": false
@@ -7196,6 +7297,23 @@
       "description": "Placement on the vertical axis.",
       "type": "string",
       "enum": ["top", "middle", "bottom"]
+    },
+    "WorksheetView": {
+      "description": "View saved with a worksheet by Excel.",
+      "type": "object",
+      "properties": {
+        "gridlines": {
+          "type": "boolean"
+        },
+        "zoom": {
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["gridlines", "zoom"]
     },
     "Wrap": {
       "description": "What to do with content wider than its cell.",

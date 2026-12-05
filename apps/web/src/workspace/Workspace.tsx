@@ -13,31 +13,22 @@ import {
   deleteWorkbook,
   type FileRecord,
 } from '../storage.ts';
-import { DOCX_TYPE, withoutDocx } from '../file/docx.ts';
+import { DOCX_TYPE } from '../file/docx.ts';
 import { saveBlob, fileName } from '../editor/ribbon/download.ts';
 import { navigate } from '../route.ts';
 import { Artwork } from './Artwork.tsx';
 import { FileList, type DocumentRow } from './FileList.tsx';
 import { DeleteDialog } from '../file/DeleteDialog.tsx';
 import { writeWordFile } from '../file/writeWordFile.ts';
-import { readWordFile } from '../file/readWordFile.ts';
+import { importFromDevice } from '../file/readOfficeFile.ts';
 import './workspace.css';
 async function create(source?: File, progress?: (stage: string) => void) {
-  let content: string;
-  let name;
-  let note;
-  if (source) {
-    const read = await readWordFile(source, progress);
-    if (!read) throw new Error('This file could not be opened as a Word document.');
-    content = read.content;
-    name = withoutDocx(source.name);
-    note = read.note;
-  } else {
-    using book = LocalDocument.create();
-    content = book.toJson();
+  let file: FileRecord;
+  if (source) file = await importFromDevice(source, undefined, progress);
+  else {
+    using blank = LocalDocument.create();
+    file = await createWorkbook(blank.toJson());
   }
-  progress?.('Saving document…');
-  const file = await createWorkbook(content, name, note);
   navigate({ page: 'doc', book: file.book, id: file.id });
 }
 
@@ -104,14 +95,14 @@ export function Workspace({ blocked }: { blocked: boolean }) {
           ref={input}
           hidden
           type="file"
-          accept=".docx"
-          aria-label="Import Word document"
+          accept=".docx,.xlsx"
+          aria-label="Import Word document or Excel workbook"
           onChange={(e) => {
             const file = e.target.files?.[0];
             e.target.value = '';
             if (file) {
               setError('');
-              setStage('Reading Word file…');
+              setStage('Reading file…');
               void create(file, setStage)
                 .catch(report)
                 .finally(() => setStage(''));
