@@ -266,7 +266,7 @@ pub(crate) fn edit_anchored(doc: &mut Doc, ranges: &mut [DocRange], op: Op) -> R
         }
         let before = super::anchors::before_edit(doc, &edit);
         if super::edit(doc, edit.clone())? {
-            super::anchors::move_ranges(before.as_ref().unwrap_or(doc), doc, &edit, ranges);
+            super::anchors::move_ranges(&before, doc, &edit, ranges);
             changed = true;
         }
     }
