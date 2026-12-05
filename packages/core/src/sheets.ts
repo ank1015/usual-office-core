@@ -1,0 +1,665 @@
+import { call } from './errors.ts';
+export { CoreError } from './errors.ts';
+import {
+  cellStyleCatalog as wasmCellStyleCatalog,
+  changeDecimals as wasmChangeDecimals,
+  fileVersion,
+  formatNumber as wasmFormatNumber,
+  fromA1 as wasmFromA1,
+  functionCatalog as wasmFunctionCatalog,
+  homeNumberFormat as wasmHomeNumberFormat,
+  insertChartCatalog as wasmInsertChartCatalog,
+  isValidNumberFormat as wasmIsValidNumberFormat,
+  numberFormatPattern as wasmNumberFormatPattern,
+  shapeCatalog as wasmShapeCatalog,
+  tableStyleCatalog as wasmTableStyleCatalog,
+  themeColors as wasmThemeColors,
+  toA1 as wasmToA1,
+  translateFormula as wasmTranslateFormula,
+  Workbook as WasmWorkbook,
+} from '../wasm/usual_wasm.js';
+import type {
+  SheetBorderLines as BorderLines,
+  SheetBorderRegions as BorderRegions,
+  SheetCellFormat as CellFormat,
+  SheetCellLink as CellLink,
+  SheetCellNote as CellNote,
+  SheetCellStyle as CellStyle,
+  SheetClipboardRange as ClipboardRange,
+  SheetConditionalFormat as ConditionalFormat,
+  SheetConditionalRule as ConditionalRule,
+  SheetCellRef as CellRef,
+  SheetCellView as CellView,
+  SheetClock as Clock,
+  SheetChart as Chart,
+  SheetChartData as ChartData,
+  SheetCommentThread as CommentThread,
+  SheetFilter as Filter,
+  SheetFormattedCell as FormattedCell,
+  SheetFormatRegion as FormatRegion,
+  SheetFunctionInfo as FunctionInfo,
+  SheetHomeNumberFormat as HomeNumberFormat,
+  SheetNumberFormat as NumberFormat,
+  SheetOp as Op,
+  SheetRange as Range,
+  SheetSheetInfo as SheetInfo,
+  SheetSheetLayout as SheetLayout,
+  SheetShown as Shown,
+  SheetTableStylePreset as TableStylePreset,
+  SheetTableView as TableView,
+  SheetThemeColor as ThemeColor,
+  SheetValue as Value,
+  SheetChartPreset as ChartPreset,
+  SheetDrawing as Drawing,
+  SheetInsertChartData as InsertChartData,
+  SheetPivotData as PivotData,
+  SheetPivotTable as PivotTable,
+  SheetCalculationMode as CalculationMode,
+  SheetDefinedName as DefinedName,
+  SheetPageLayout as PageLayout,
+  SheetPrintPage as PrintPage,
+  SheetPrintPlanRequest as PrintPlanRequest,
+  SheetDataValidation as DataValidation,
+  SheetDataWrite as DataWrite,
+  SheetOutlineGroup as OutlineGroup,
+  SheetSplitDelimiter as SplitDelimiter,
+  SheetSplitOptions as SplitOptions,
+  SheetSplitTextPreview as SplitTextPreview,
+  SheetValidationResult as ValidationResult,
+  SheetShapePreset as ShapePreset,
+  SheetSlicer as Slicer,
+  SheetApplied as Applied,
+  SheetRangeRead as RangeRead,
+  SheetSheetSummary as SheetSummary,
+  SheetSummarized as Summarized,
+} from '../wasm/usual_wasm.js';
+
+export type {
+  SheetFormulaError as FormulaError,
+  SheetRunScript as RunScript,
+  SheetRunUnderline as RunUnderline,
+  SheetApplied as Applied,
+  SheetCellChange as CellChange,
+  SheetCellShown as CellShown,
+  SheetSummarized as Summarized,
+  SheetSummary as Summary,
+  SheetSummaryItem as SummaryItem,
+  SheetTouched as Touched,
+  SheetAxisRun as AxisRun,
+  SheetAxisSpan as AxisSpan,
+  SheetAxisState as AxisState,
+  SheetCellInput as CellInput,
+  SheetCellRead as CellRead,
+  SheetCellText as CellText,
+  SheetChanged as Changed,
+  SheetListRestore as ListRestore,
+  SheetNameSummary as NameSummary,
+  SheetObjectSummary as ObjectSummary,
+  SheetRangeRead as RangeRead,
+  SheetRegion as Region,
+  SheetRegionsRestore as RegionsRestore,
+  SheetRestore as Restore,
+  SheetSheetChange as SheetChange,
+  SheetSheetParts as SheetParts,
+  SheetSheetPut as SheetPut,
+  SheetSheetRestore as SheetRestore,
+  SheetSheetSummary as SheetSummary,
+  SheetTable as Table,
+  SheetTableColumn as TableColumn,
+  SheetTableSummary as TableSummary,
+  SheetAxisOptions as AxisOptions,
+  SheetBaseline as Baseline,
+  SheetBorder as Border,
+  SheetBorderEdge as BorderEdge,
+  SheetBorderLines as BorderLines,
+  SheetBorderPatch as BorderPatch,
+  SheetBorderRegion as BorderRegion,
+  SheetBorderRegions as BorderRegions,
+  SheetBorderPreset as BorderPreset,
+  SheetBorderStyle as BorderStyle,
+  SheetCellFormat as CellFormat,
+  SheetCellLink as CellLink,
+  SheetCellNote as CellNote,
+  SheetCellStyle as CellStyle,
+  SheetClearMode as ClearMode,
+  SheetClipboardBorder as ClipboardBorder,
+  SheetClipboardCell as ClipboardCell,
+  SheetClipboardFormat as ClipboardFormat,
+  SheetClipboardRange as ClipboardRange,
+  SheetClipboardValidation as ClipboardValidation,
+  SheetCellRef as CellRef,
+  SheetCellView as CellView,
+  SheetChange as Change,
+  SheetClock as Clock,
+  SheetChart as Chart,
+  SheetChartAnchor as ChartAnchor,
+  SheetChartData as ChartData,
+  SheetChartKind as ChartKind,
+  SheetChartSeries as ChartSeries,
+  SheetChartSpec as ChartSpec,
+  SheetColorFilter as ColorFilter,
+  SheetColorTarget as ColorTarget,
+  SheetColorStop as ColorStop,
+  SheetDatePeriod as DatePeriod,
+  SheetThreshold as Threshold,
+  SheetColumnFilter as ColumnFilter,
+  SheetColumnLayout as ColumnLayout,
+  SheetColumnType as ColumnType,
+  SheetComment as Comment,
+  SheetCommentThread as CommentThread,
+  SheetCondition as Condition,
+  SheetConditionalEffect as ConditionalEffect,
+  SheetConditionalFormat as ConditionalFormat,
+  SheetConditionalRule as ConditionalRule,
+  SheetDataBar as DataBar,
+  SheetDataLabels as DataLabels,
+  SheetDataRange as DataRange,
+  SheetDeleteShift as DeleteShift,
+  SheetDropdownOption as DropdownOption,
+  SheetFilled as Filled,
+  SheetFilter as Filter,
+  SheetFilterCriteria as FilterCriteria,
+  SheetFormattedCell as FormattedCell,
+  SheetFormatPatch as FormatPatch,
+  SheetFormatRegion as FormatRegion,
+  SheetFunctionCategory as FunctionCategory,
+  SheetFunctionInfo as FunctionInfo,
+  SheetGridlines as Gridlines,
+  SheetHomeNumberFormat as HomeNumberFormat,
+  SheetHorizontalAlign as HorizontalAlign,
+  SheetIconSet as IconSet,
+  SheetInsertShift as InsertShift,
+  SheetLabelPosition as LabelPosition,
+  SheetLegendPosition as LegendPosition,
+  SheetMergeHow as MergeHow,
+  SheetNumberFormat as NumberFormat,
+  SheetNumberFormatKind as NumberFormatKind,
+  SheetOp as Op,
+  SheetPasteMode as PasteMode,
+  SheetPieLabel as PieLabel,
+  SheetPointShape as PointShape,
+  SheetRange as Range,
+  SheetRelativeDate as RelativeDate,
+  SheetRotation as Rotation,
+  SheetRowLayout as RowLayout,
+  SheetRuleIcon as RuleIcon,
+  SheetSeriesData as SeriesData,
+  SheetSeriesKind as SeriesKind,
+  SheetSheetInfo as SheetInfo,
+  SheetSheetLayout as SheetLayout,
+  SheetShown as Shown,
+  SheetSortKey as SortKey,
+  SheetStacking as Stacking,
+  SheetStackedRotation as StackedRotation,
+  SheetTableColumnView as TableColumnView,
+  SheetTableStyle as TableStyle,
+  SheetTableStyleFamily as TableStyleFamily,
+  SheetTableStylePreset as TableStylePreset,
+  SheetTableView as TableView,
+  SheetThemeColor as ThemeColor,
+  SheetTrendline as Trendline,
+  SheetTrendlineKind as TrendlineKind,
+  SheetValue as Value,
+  SheetVerticalAlign as VerticalAlign,
+  SheetWrap as Wrap,
+  SheetBoxSummary as BoxSummary,
+  SheetChartBin as ChartBin,
+  SheetChartLine as ChartLine,
+  SheetChartOptions as ChartOptions,
+  SheetChartPreset as ChartPreset,
+  SheetDrawing as Drawing,
+  SheetDrawingContent as DrawingContent,
+  SheetDrawingPlacement as DrawingPlacement,
+  SheetDrawingStyle as DrawingStyle,
+  SheetHierarchyNode as HierarchyNode,
+  SheetImageFormat as ImageFormat,
+  SheetInsertChartData as InsertChartData,
+  SheetParetoPoint as ParetoPoint,
+  SheetPivotAggregate as PivotAggregate,
+  SheetPivotData as PivotData,
+  SheetPivotFilter as PivotFilter,
+  SheetPivotMeasure as PivotMeasure,
+  SheetPivotRowItem as PivotRowItem,
+  SheetPivotShowAs as PivotShowAs,
+  SheetPivotSort as PivotSort,
+  SheetPivotTopBy as PivotTopBy,
+  SheetPivotValueCondition as PivotValueCondition,
+  SheetPivotValueFilter as PivotValueFilter,
+  SheetPivotSource as PivotSource,
+  SheetPivotTable as PivotTable,
+  SheetShapePreset as ShapePreset,
+  SheetSlicer as Slicer,
+  SheetWaterfallPoint as WaterfallPoint,
+  SheetCalculationMode as CalculationMode,
+  SheetDefinedName as DefinedName,
+  SheetPageLayout as PageLayout,
+  SheetPageCentering as PageCentering,
+  SheetPageMargins as PageMargins,
+  SheetPageOrientation as PageOrientation,
+  SheetPageScale as PageScale,
+  SheetPageSetup as PageSetup,
+  SheetPaperSize as PaperSize,
+  SheetPrintPage as PrintPage,
+  SheetPrintPlanRequest as PrintPlanRequest,
+  SheetPrintScope as PrintScope,
+  SheetPrintColor as PrintColor,
+  SheetPageOrder as PageOrder,
+  SheetLineSpan as LineSpan,
+  SheetPrintTitles as PrintTitles,
+  SheetHeaderFooter as HeaderFooter,
+  SheetHeaderFooterRun as HeaderFooterRun,
+  SheetHeaderFooterRuns as HeaderFooterRuns,
+  SheetHeaderFooterText as HeaderFooterText,
+  SheetPrintFields as PrintFields,
+  SheetDataAxis as DataAxis,
+  SheetDataSortKey as DataSortKey,
+  SheetDataSortOptions as DataSortOptions,
+  SheetDataSortOrder as DataSortOrder,
+  SheetDataValidation as DataValidation,
+  SheetDataWrite as DataWrite,
+  SheetOutlineGroup as OutlineGroup,
+  SheetDateOrder as DateOrder,
+  SheetSplitColumnFormat as SplitColumnFormat,
+  SheetSplitDelimiter as SplitDelimiter,
+  SheetSplitOptions as SplitOptions,
+  SheetSplitQualifier as SplitQualifier,
+  SheetSplitTextPreview as SplitTextPreview,
+  SheetValidationResult as ValidationResult,
+  SheetValidationAlert as ValidationAlert,
+  SheetValidationAlertStyle as ValidationAlertStyle,
+  SheetValidationBound as ValidationBound,
+  SheetValidationComparison as ValidationComparison,
+  SheetValidationCriteria as ValidationCriteria,
+  SheetValidationList as ValidationList,
+  SheetValidationMessage as ValidationMessage,
+  SheetValidationOperator as ValidationOperator,
+  SheetValidationRangeSource as ValidationRangeSource,
+} from '../wasm/usual_wasm.js';
+
+export class Workbook implements Disposable {
+  #inner: WasmWorkbook;
+
+  private constructor(inner: WasmWorkbook) {
+    this.#inner = inner;
+  }
+
+  /** A new workbook, with one empty sheet. */
+  static create(): Workbook {
+    return new Workbook(new WasmWorkbook()).#clocked();
+  }
+
+  /** The workbook a file holds, at version 1. */
+  static fromJson(json: string): Workbook {
+    return new Workbook(call(() => WasmWorkbook.fromJson(json))).#clocked();
+  }
+
+  /** Apply the operations as one edit. Apply the returned reverse to undo it. */
+  apply(input: Op | Op[], clock: Clock = clockNow()): Applied {
+    return call(() => this.#inner.applyBatch(Array.isArray(input) ? input : [input], clock));
+  }
+
+  /** Apply one edit and return its reverse, changed regions and local history summary. */
+  applySummarized(input: Op | Op[], undo = false, clock: Clock = clockNow()): Summarized {
+    return call(() =>
+      this.#inner.applySummarized(Array.isArray(input) ? input : [input], undo, clock),
+    );
+  }
+
+  /**
+   * A range's values, inputs (formulas as written) and formats, row by row, by its address
+   * (`A1:D20`, `B3`, `A:C`), on a sheet given by its ID or name. Whole rows or columns are read
+   * to the sheet's used end.
+   */
+  readRange(sheet: string, address: string): RangeRead {
+    return call(() => this.#inner.readRange(sheet, address));
+  }
+
+  /** What a sheet, given by its ID or name, holds, in short: its used range, tables, charts… */
+  sheetSummary(sheet: string): SheetSummary {
+    return call(() => this.#inner.sheetSummary(sheet));
+  }
+
+  /**
+   * Sets the date and time `TODAY`, `NOW` and the random functions see, and works out again
+   * the formulas that use them. `apply` sets it to the time now by itself.
+   */
+  setClock(clock: Clock): void {
+    call(() => this.#inner.setClock(clock));
+  }
+
+  /**
+   * Moves the clock on to the time now (or `clock`), as an open workbook's app does every
+   * minute: when the date has changed, `TODAY()` and the other volatile formulas are worked out
+   * again; otherwise nothing is, so it is cheap. Says whether the date changed, and so whether
+   * what the workbook shows (its values, its filters by date) may have.
+   */
+  tick(clock: Clock = clockNow()): boolean {
+    return call(() => this.#inner.tick(clock));
+  }
+
+  #clocked(): this {
+    this.setClock(clockNow());
+    return this;
+  }
+
+  /** The sheets, in order. */
+  sheets(): SheetInfo[] {
+    return call(() => this.#inner.sheets());
+  }
+
+  /** The cells of a sheet that have an input, in row and then column order. */
+  cells(sheet: string): CellView[] {
+    return call(() => this.#inner.cells(sheet));
+  }
+
+  /** One cell's set format attributes, or an empty object. */
+  format(sheet: string, row: number, col: number): CellFormat {
+    return call(() => this.#inner.format(sheet, { row, col }));
+  }
+
+  /** The formatted cells, in row and then column order. */
+  formats(sheet: string): FormattedCell[] {
+    return call(() => this.#inner.formats(sheet));
+  }
+
+  /** The marked border lines, horizontal and vertical. */
+  borders(sheet: string): BorderLines {
+    return call(() => this.#inner.borders(sheet));
+  }
+
+  /** The formatted cells as rectangles of one format each: a whole column formatted is one. */
+  formatRegions(sheet: string): FormatRegion[] {
+    return call(() => this.#inner.formatRegions(sheet));
+  }
+
+  /** The marked border lines as rectangles of one line each, horizontal and vertical. */
+  borderRegions(sheet: string): BorderRegions {
+    return call(() => this.#inner.borderRegions(sheet));
+  }
+
+  /** The merged ranges, in top-left cell order. */
+  merges(sheet: string): Range[] {
+    return call(() => this.#inner.merges(sheet));
+  }
+
+  /** The sheet size, row and column overrides, and frozen counts. */
+  layout(sheet: string): SheetLayout {
+    return call(() => this.#inner.layout(sheet));
+  }
+
+  /** Notes, separate from comment threads, in row and column order. */
+  notes(sheet: string): CellNote[] {
+    return call(() => this.#inner.notes(sheet));
+  }
+
+  /** Conditional rules in priority order. */
+  conditionalRules(sheet: string): ConditionalRule[] {
+    return call(() => this.#inner.conditionalRules(sheet));
+  }
+
+  /** Conditional effects that apply to cells in an area of the sheet. */
+  conditionalFormats(sheet: string, area: Range): ConditionalFormat[] {
+    return call(() => this.#inner.conditionalFormats(sheet, area));
+  }
+
+  /** A snapshot of the source cells for a paste command. */
+  copyRange(sheet: string, area: Range): ClipboardRange {
+    return call(() => this.#inner.copyRange(sheet, area));
+  }
+
+  /** A snapshot of a sheet suitable for Paste Sheet in another workbook. */
+  copySheet(sheet: string): string {
+    return call(() => this.#inner.copySheet(sheet));
+  }
+
+  /** The numeric run above or to the left of a cell. */
+  autoSumRange(sheet: string, at: CellRef): Range | null {
+    return call(() => this.#inner.autoSumRange(sheet, at));
+  }
+
+  /** The sheet's drawings in stacking order. */
+  drawings(sheet: string): Drawing[] {
+    return call(() => this.#inner.drawings(sheet));
+  }
+
+  /** The sheet's pivot table definitions. */
+  pivotTables(sheet: string): PivotTable[] {
+    return call(() => this.#inner.pivotTables(sheet));
+  }
+
+  /** The current values in a pivot table. */
+  pivotData(sheet: string, id: string): PivotData {
+    return call(() => this.#inner.pivotData(sheet, id));
+  }
+
+  /** The sheet's saved print settings. */
+  pageLayout(sheet: string): PageLayout {
+    return call(() => this.#inner.pageLayout(sheet));
+  }
+
+  /** Printable pages for a sheet, workbook or selection. */
+  printPlan(request: PrintPlanRequest): PrintPage[] {
+    return call(() => this.#inner.printPlan(request));
+  }
+
+  /** The workbook's defined names. */
+  definedNames(): DefinedName[] {
+    return call(() => this.#inner.definedNames());
+  }
+
+  /** What a formula (`=...`) gives in a cell without being put there: its values, row by row. */
+  evaluateFormula(sheet: string, at: CellRef, input: string): Value[] {
+    return call(() => this.#inner.evaluateFormula(sheet, at, input));
+  }
+
+  /** When the workbook recalculates formulas. */
+  calculationMode(): CalculationMode {
+    return call(() => this.#inner.calculationMode());
+  }
+
+  /** The worksheet's saved outline groups. */
+  outlineGroups(sheet: string): OutlineGroup[] {
+    return call(() => this.#inner.outlineGroups(sheet));
+  }
+
+  /** The validation rule interpreted at the cell. */
+  dataValidation(sheet: string, at: CellRef): DataValidation | null {
+    return call(() => this.#inner.dataValidation(sheet, at));
+  }
+
+  /** The choices a list rule offers in the cell's dropdown, in order. */
+  validationChoices(sheet: string, at: CellRef): string[] {
+    return call(() => this.#inner.validationChoices(sheet, at));
+  }
+
+  /** Checks a prospective input without changing the workbook. */
+  validateCellInput(sheet: string, at: CellRef, input: string): ValidationResult {
+    return call(() => this.#inner.validateCellInput(sheet, at, input));
+  }
+
+  /** The cell writes and any occupied destination of a split. */
+  splitTextPreview(
+    sheet: string,
+    range: Range,
+    delimiters: SplitDelimiter[],
+    options?: SplitOptions,
+  ): SplitTextPreview {
+    return call(() => this.#inner.splitTextPreview(sheet, range, delimiters, options));
+  }
+
+  /** Excel's Circle Invalid Data: the range's cells that fail their rule, at most 255. */
+  invalidCells(sheet: string, range: Range): CellRef[] {
+    return call(() => this.#inner.invalidCells(sheet, range));
+  }
+
+  /** Values inferred from the existing examples in a destination column. */
+  flashFillPreview(sheet: string, source: Range, outputColumn: number): DataWrite[] {
+    return call(() => this.#inner.flashFillPreview(sheet, source, outputColumn));
+  }
+
+  /** Later rows that match a previous row's displayed values. */
+  duplicateRows(sheet: string, range: Range, columns: number[], hasHeader: boolean): number[] {
+    return call(() => this.#inner.duplicateRows(sheet, range, columns, hasHeader));
+  }
+
+  /** The sheet's slicers. */
+  slicers(sheet: string): Slicer[] {
+    return call(() => this.#inner.slicers(sheet));
+  }
+
+  /** The available values of a slicer's selected field. */
+  slicerValues(sheet: string, id: string): Value[] {
+    return call(() => this.#inner.slicerValues(sheet, id));
+  }
+
+  /** Calculated data for the chart's Insert gallery type. */
+  insertChartData(sheet: string, id: string): InsertChartData {
+    return call(() => this.#inner.insertChartData(sheet, id));
+  }
+
+  /** The linked cells (`setLink`), in row and then column order. */
+  links(sheet: string): CellLink[] {
+    return call(() => this.#inner.links(sheet));
+  }
+
+  /** The comment threads, by cell in row and then column order, then as they were added. */
+  comments(sheet: string): CommentThread[] {
+    return call(() => this.#inner.comments(sheet));
+  }
+
+  /** The sheet's filter, or null when it has none. */
+  filter(sheet: string): Filter | null {
+    return call(() => this.#inner.filter(sheet));
+  }
+
+  /**
+   * The rows the sheet's filter hides, in order, from the cells' current values. Rows hidden by
+   * hand are in `layout`, not here.
+   */
+  filteredRows(sheet: string): number[] {
+    return Array.from(call(() => this.#inner.filteredRows(sheet)));
+  }
+
+  /** The tables, in the order they were added, with their columns' names and types. */
+  tables(sheet: string): TableView[] {
+    return call(() => this.#inner.tables(sheet));
+  }
+
+  /** The charts floating over the sheet, bottom to top. */
+  charts(sheet: string): Chart[] {
+    return call(() => this.#inner.charts(sheet));
+  }
+
+  /** A chart's labels and series values, read from the cells, ready to draw. */
+  chartData(sheet: string, id: string): ChartData {
+    return call(() => this.#inner.chartData(sheet, id));
+  }
+
+  /** The workbook's file, at the current version. */
+  toJson(): string {
+    return this.#inner.toJson();
+  }
+
+  free(): void {
+    this.#inner.free();
+  }
+
+  [Symbol.dispose](): void {
+    this.free();
+  }
+}
+
+/** A cell's address as people write it, such as `B3`. */
+export function toA1(row: number, col: number): string {
+  return call(() => wasmToA1(row, col));
+}
+
+/** The cell an address such as `B3` names. */
+export function fromA1(address: string): CellRef {
+  return call(() => wasmFromA1(address));
+}
+
+/** The time now, as the engine's clock takes it: local time is UTC plus the offset. */
+export function clockNow(): Clock {
+  const date = new Date();
+  return { unixMs: date.getTime(), utcOffsetMinutes: -date.getTimezoneOffset() };
+}
+
+/**
+ * Every function formulas can call, by category, with its syntax (`SUM(value1, [value2, …])`)
+ * and a one-sentence description, as Sheets' help gives them.
+ */
+export function functionCatalog(): FunctionInfo[] {
+  return wasmFunctionCatalog();
+}
+
+/**
+ * A cell's input as it is when copied `rows` down and `cols` right (negative: up, left): a
+ * formula's relative references move by as much, its `$` parts stay, and a reference moved off
+ * the sheet becomes `#REF!`. Any other input comes back as it is. The offsets are whole numbers.
+ */
+export function translateFormula(input: string, rows: number, cols: number): string {
+  return wasmTranslateFormula(input, rows, cols);
+}
+
+/** A number as a number format shows it (the automatic format without one). */
+export function formatNumber(value: number, format?: NumberFormat): Shown {
+  return call(() => wasmFormatNumber(value, format ?? null));
+}
+
+/** The pattern a number format shows by: its own, or its kind's; `undefined` for automatic. */
+export function numberFormatPattern(format: NumberFormat): string | undefined {
+  return call(() => wasmNumberFormatPattern(format));
+}
+
+/** Whether a custom number format pattern can be read. */
+export function isValidNumberFormat(pattern: string): boolean {
+  return wasmIsValidNumberFormat(pattern);
+}
+
+/**
+ * The number format after Increase (`more`) or Decrease decimal places, for a cell with this
+ * format and value, as Sheets changes it; `undefined` when nothing changes.
+ */
+export function changeDecimals(
+  format: NumberFormat | undefined,
+  value: Value | undefined,
+  more: boolean,
+): NumberFormat | undefined {
+  return call(() => wasmChangeDecimals(format, value, more));
+}
+
+/** The version of the workbook file this build writes. */
+export function workbookFileVersion(): number {
+  return fileVersion();
+}
+
+/** The ordinary workbook number format used by a Home preset. */
+export function homeNumberFormat(preset: HomeNumberFormat): NumberFormat {
+  return call(() => wasmHomeNumberFormat(preset));
+}
+
+/** Named cell styles for the Home gallery. */
+export function cellStyleCatalog(): CellStyle[] {
+  return call(wasmCellStyleCatalog);
+}
+
+/** Named table styles for the Home gallery. */
+export function tableStyleCatalog(): TableStylePreset[] {
+  return call(wasmTableStyleCatalog);
+}
+
+/** Colors and shades from the default workbook theme. */
+export function themeColors(): ThemeColor[] {
+  return call(wasmThemeColors);
+}
+
+/** Shape choices in the Insert gallery. */
+export function shapeCatalog(): ShapePreset[] {
+  return call(wasmShapeCatalog);
+}
+
+/** Chart choices in the Insert gallery. */
+export function insertChartCatalog(): ChartPreset[] {
+  return call(wasmInsertChartCatalog);
+}

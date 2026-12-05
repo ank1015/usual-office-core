@@ -30,3 +30,39 @@ a referrer, or document content. It saves both in a versioned Cache Storage cach
 the faces with the browser. Registration invalidates the editor's cached line measurements.
 File › Options controls new requests, and cached families work with downloads turned off.
 Word export carries the family names and lets Word substitute when a family is unavailable.
+
+## Spreadsheet engine
+
+The shared wasm module exposes both `Document` and `Workbook`. The latter owns every grid
+in one workbook, including the dependency graph for cross-sheet formulas. The two engines
+have independent native files and operation types.
+
+Import the spreadsheet API and its generated types from `@usual-office/core/sheets`. In a
+browser, first await `loadCore()` from `@usual-office/core`. In Node, call `loadCoreNode()`
+from `@usual-office/core/node`. Both loaders initialize the same module.
+
+```ts
+import { Workbook, type Op } from '@usual-office/core/sheets';
+
+using book = Workbook.create();
+const [sheet] = book.sheets();
+if (sheet) {
+  const op: Op = { type: 'setCell', sheet: sheet.id, row: 0, col: 0, input: '=6*7' };
+  const { reverse } = book.apply(op);
+  const view = book.readRange(sheet.id, 'A1'); // view.rows[0][0].display is "42"
+  const snapshot = book.toJson();
+  const redo = book.apply(reverse).reverse;
+  book.apply(redo);
+  using reopened = Workbook.fromJson(snapshot);
+}
+```
+
+`apply` also accepts an array as one atomic edit. Its result contains the reverse operations
+and changed regions. `applySummarized(ops, undo)` adds the local Show Changes summary.
+Both accept a caller-supplied formula clock as the last argument and default to the local
+time. Keep one undo stack for all sheet tabs in the workbook and apply each reverse batch in its returned order. `cells(id)` lists occupied
+cells and spill results. The editor can query layout, formatting, merges and objects separately.
+Use `free()` when the editor closes, or scope the handle with `using`.
+
+Spreadsheet snapshots carry the format tag `usual-office/workbook` and version 1.
+Decision 0034 describes the planned browser records for sheet tabs.
