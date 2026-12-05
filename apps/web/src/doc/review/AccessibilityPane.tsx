@@ -1,7 +1,9 @@
+import type { DocStyle } from '@usual-office/core';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { openPane } from '../../editor/ribbon/hosts.tsx';
 import { useDocView } from '../docState.ts';
-import { stylesByName } from '../model.ts';
+import { type DocIndex, stylesByName } from '../model.ts';
+import { accessibilityIssues } from './accessibility.ts';
 
 const AccessibilityPane = lazy(() => import('./AccessibilityResults.tsx'));
 export function openAccessibility() {
@@ -15,24 +17,28 @@ export function openAccessibility() {
     ),
   });
 }
+const hasIssues = (body: DocIndex, styles: readonly DocStyle[]) =>
+  accessibilityIssues(body, stylesByName(styles)).length > 0;
 export function AccessibilityStatus() {
   const body = useDocView((v) => v.body),
     styles = useDocView((v) => v.styles);
-  const [issues, setIssues] = useState(false);
+  // The document opens with its verdict. After that, edits are checked once typing pauses,
+  // and the verdict shown until then is the one for the text before them.
+  const [checked, setChecked] = useState<{
+    body: DocIndex;
+    styles: readonly DocStyle[];
+    issues: boolean;
+  }>();
+  if (!checked && body) setChecked({ body, styles, issues: hasIssues(body, styles) });
   useEffect(() => {
-    if (!body) return;
-    let active = true;
-    // Coalesce successive edits and leave the document's first frame for its pages.
-    const timer = setTimeout(() => {
-      void import('./accessibility.ts').then(({ accessibilityIssues }) => {
-        if (active) setIssues(accessibilityIssues(body, stylesByName(styles)).length > 0);
-      });
-    }, 120);
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [body, styles]);
+    if (!body || !checked || (checked.body === body && checked.styles === styles)) return;
+    const timer = setTimeout(
+      () => setChecked({ body, styles, issues: hasIssues(body, styles) }),
+      120,
+    );
+    return () => clearTimeout(timer);
+  }, [body, styles, checked]);
+  const issues = checked?.issues ?? false;
   return (
     <button
       type="button"
