@@ -21,6 +21,8 @@ export type Pane = {
   menu?: (() => MenuEntry[]) | undefined;
   /** `dialog` for a pane that is a non-modal dialog (Name Manager); else complementary. */
   role?: 'dialog' | undefined;
+  /** Handles a request to close the pane, for example to confirm discarding edits. */
+  onClose?: ((close: () => void) => void) | undefined;
 };
 
 type State = { dialog: { render: Render; key: number } | undefined; pane: Pane | undefined };
@@ -99,7 +101,7 @@ export function TaskPaneHost() {
       menu={pane.menu}
       role={pane.role}
       still={pane.id === first}
-      close={close}
+      close={() => (pane.onClose ? pane.onClose(close) : close())}
     >
       {pane.render(close)}
     </TaskPane>

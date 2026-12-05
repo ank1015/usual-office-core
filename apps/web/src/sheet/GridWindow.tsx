@@ -47,6 +47,7 @@ import { useGridResize } from './useGridResize.ts';
 import { ValidationMarks } from './validation/ValidationMarks.tsx';
 import { useLinks } from './links/links.ts';
 import {
+  conditionalNumber,
   ConditionMarks,
   effectiveCellFormat,
   useConditionalWindow,
@@ -460,15 +461,20 @@ function GridPane({
             const isActive = row === active.row && col === active.col;
             const shown = isActive && editing !== undefined;
             const { selected, edges } = selectionStyle(ranges, row, col, rows, cols);
+            const key = cellKey(row, col);
+            const condition = conditions.get(key);
+            const number = !asFormula ? conditionalNumber(cell, condition) : undefined;
+            const numberColor = number ? number.color : cell?.color;
+            const numberFill = number ? number.fill : cell?.fill;
             const text = shown
               ? editing
               : cell === undefined
                 ? undefined
                 : asFormula
                   ? input
-                  : display(cell);
-            const key = cellKey(row, col);
-            const condition = conditions.get(key);
+                  : condition?.hideValue
+                    ? undefined
+                    : (number?.text ?? display(cell));
             const format = effectiveCellFormat(formatAt(row, col), condition);
             const look = cellLook(format, value, text);
             const picture = pictures.get(key);
@@ -534,11 +540,11 @@ function GridPane({
                       paddingInline: Math.min(4, (width - 1) / 2),
                       ...look.text,
                       // A number format's colour ([Red]) wins over the text colour, as in Sheets.
-                      ...(cell?.color === undefined || shown ? {} : { color: cell.color }),
+                      ...(numberColor === undefined || shown ? {} : { color: numberColor }),
                       maxWidth,
                     }}
                   >
-                    {!asFormula && cell?.fill !== undefined ? <CellFill fill={cell.fill} /> : text}
+                    {!asFormula && numberFill !== undefined ? <CellFill fill={numberFill} /> : text}
                   </span>
                 ) : null}
                 {table?.extra}
@@ -560,9 +566,8 @@ function GridPane({
             own={own}
             fill={fill}
             cellAt={cellAt}
-            formatAt={(row, col) =>
-              effectiveCellFormat(formatAt(row, col), conditions.get(cellKey(row, col)))
-            }
+            formatAt={formatAt}
+            conditionAt={(row, col) => conditions.get(cellKey(row, col))}
             display={display}
           />
           <GridBorders {...placement} borders={borders} merges={shownMerges} />

@@ -122,19 +122,12 @@ test('Conditional Formatting highlights cells greater than a value', async ({ pa
   await menu(page, 'Highlight Cell Rules')
     .getByRole('menuitem', { name: 'Greater Than...' })
     .click();
-  const dialog = page.getByRole('dialog', { name: 'Greater Than' });
-  await dialog.getByRole('textbox', { name: 'Value' }).fill('5');
-  await dialog.getByRole('button', { name: 'OK' }).click();
-  await cell(page, 'C5').click();
+  const pane = page.getByRole('complementary', { name: 'Conditional Formatting' });
+  await pane.getByRole('textbox', { name: 'Value' }).fill('5');
+  await pane.getByRole('button', { name: 'Done' }).click();
   await expect(cell(page, 'A2')).toHaveCSS('background-color', 'rgb(255, 199, 206)');
   await expect(cell(page, 'A1')).not.toHaveCSS('background-color', 'rgb(255, 199, 206)');
-
-  await page.getByRole('button', { name: 'Conditional Formatting' }).click();
-  await menu(page, 'Conditional Formatting')
-    .getByRole('menuitem', { name: 'Manage Rules' })
-    .click();
-  const pane = page.getByRole('complementary', { name: 'Conditional Formatting' });
-  await expect(pane.getByRole('listitem')).toHaveText([/^Cell Value greater than 5/]);
+  await expect(pane.getByRole('listitem')).toContainText('Cell Value greater than 5');
   await pane.getByRole('button', { name: 'Delete Rule' }).click();
   await expect(cell(page, 'A2')).not.toHaveCSS('background-color', 'rgb(255, 199, 206)');
   await pane.getByRole('button', { name: 'Close' }).click();

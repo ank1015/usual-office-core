@@ -7,7 +7,7 @@ import {
   tableStyleCatalog,
   type TableStylePreset,
 } from '@usual-office/core/sheets';
-import type { CSSProperties } from 'react';
+import type { CSSProperties, KeyboardEvent } from 'react';
 
 import type { Editor } from '../../editor.tsx';
 import { convertToTable, sheetTables } from '../../table/tableActions.ts';
@@ -232,6 +232,27 @@ function TableTile({ preset }: { preset: TableStylePreset }) {
   );
 }
 
+const TABLE_STYLE_COLUMNS = 7;
+
+function navigateTableStyles(event: KeyboardEvent<HTMLDivElement>) {
+  const movement: Record<string, number> = {
+    ArrowLeft: -1,
+    ArrowRight: 1,
+    ArrowUp: -TABLE_STYLE_COLUMNS,
+    ArrowDown: TABLE_STYLE_COLUMNS,
+  };
+  const offset = movement[event.key];
+  const menu = event.currentTarget.closest('[popover]');
+  if (offset === undefined || menu === null) return;
+  const tiles = Array.from(menu.querySelectorAll<HTMLButtonElement>('.x-tile'));
+  const index = tiles.findIndex((tile) => tile === event.target);
+  if (index === -1) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const next = index + offset;
+  if (next >= 0) tiles[Math.min(next, tiles.length - 1)]?.focus();
+}
+
 export function formatTableEntries(editor: Editor): MenuEntry[] {
   const catalog = tableStyleCatalog();
   const { row, col } = editor.selection.active;
@@ -254,14 +275,16 @@ export function formatTableEntries(editor: Editor): MenuEntry[] {
         type: 'custom',
         label: title,
         render: () => (
-          <Tiles
-            label={title}
-            items={catalog.filter((p) => p.family === family)}
-            columns={7}
-            name={presetName}
-            onPick={pick}
-            render={(preset) => <TableTile preset={preset} />}
-          />
+          <div onKeyDown={navigateTableStyles}>
+            <Tiles
+              label={title}
+              items={catalog.filter((p) => p.family === family)}
+              columns={TABLE_STYLE_COLUMNS}
+              name={presetName}
+              onPick={pick}
+              render={(preset) => <TableTile preset={preset} />}
+            />
+          </div>
         ),
       },
     ];

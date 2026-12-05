@@ -5,17 +5,24 @@ import {
   type CellFormat,
   type CellRef,
   type CellView,
+  type ConditionalFormat,
   type Range,
   toA1,
 } from '@usual-office/core/sheets';
 
 import { CellEditor } from './CellEditor.tsx';
+import { CellFill } from './CellFill.tsx';
 import { FillHandleMark } from './fill/FillMarks.tsx';
 import type { FillHandle } from './fill/useFillHandle.ts';
 import { cellLook, TEXT_PADDING } from './cellStyle.ts';
 import type { GridAxis } from './gridGeometry.ts';
 import { contains, mergesIn, sheetEdges } from './gridSelection.ts';
 import { useLinks } from './links/links.ts';
+import {
+  conditionalNumber,
+  ConditionMarks,
+  effectiveCellFormat,
+} from './ribbon/CellDecorations.tsx';
 import './cellFormat.css';
 
 /**
@@ -55,6 +62,7 @@ type Props = GridPlacement & {
   fill: FillHandle;
   cellAt: (row: number, col: number) => CellView | undefined;
   formatAt: (row: number, col: number) => CellFormat | undefined;
+  conditionAt: (row: number, col: number) => ConditionalFormat | undefined;
   display: (cell: CellView) => string;
 };
 
@@ -68,6 +76,7 @@ export function GridMerges({
   fill,
   cellAt,
   formatAt,
+  conditionAt,
   display,
   ...at
 }: Props) {
@@ -78,8 +87,16 @@ export function GridMerges({
     const value = cell?.value;
     const isActive = row === active.row && col === active.col;
     const shown = isActive && editing !== undefined;
-    const text = shown ? editing : cell === undefined ? undefined : display(cell);
-    const look = cellLook(formatAt(row, col), value, text);
+    const condition = conditionAt(row, col);
+    const number = conditionalNumber(cell, condition);
+    const text = shown
+      ? editing
+      : cell === undefined || condition?.hideValue
+        ? undefined
+        : (number?.text ?? display(cell));
+    const look = cellLook(effectiveCellFormat(formatAt(row, col), condition), value, text);
+    const numberColor = number ? number.color : cell?.color;
+    const numberFill = number ? number.fill : cell?.fill;
     const kind = value?.type === 'error' ? 'formula-error' : (value?.type ?? '');
     let selected = false;
     let edges = '';
@@ -94,6 +111,18 @@ export function GridMerges({
     }
     edges += sheetEdges(at.rows, at.cols, row, col);
     const box = rangeBox(at, merge);
+    const valueLabel =
+      text && !shown ? (
+        <span
+          style={{
+            ...look.text,
+            ...(numberColor ? { color: numberColor } : {}),
+            paddingInline: Math.min(TEXT_PADDING, (box.width - 1) / 2),
+          }}
+        >
+          {numberFill ? <CellFill fill={numberFill} /> : text}
+        </span>
+      ) : null;
     const className = `grid-cell grid-merged ${shown ? 'editing' : kind}${isActive ? ' active-cell' : ''}${edges}${links.has(`${row}:${col}`) ? ' linked' : ''}`;
     if (!contains(own, row, col)) {
       // Crossing the frozen rows or columns: the part in this pane, drawn, not a cell again.
@@ -105,13 +134,8 @@ export function GridMerges({
           className={`${className} grid-merge-part`}
           style={{ ...look.box, ...box }}
         >
-          {text && !shown ? (
-            <span
-              style={{ ...look.text, paddingInline: Math.min(TEXT_PADDING, (box.width - 1) / 2) }}
-            >
-              {text}
-            </span>
-          ) : null}
+          <ConditionMarks condition={condition} />
+          {valueLabel}
         </div>
       );
     }
@@ -127,6 +151,7 @@ export function GridMerges({
           className={className}
           style={{ ...look.box, ...box }}
         >
+          <ConditionMarks condition={condition} />
           {shown ? (
             <CellEditor
               text={editing}
@@ -135,13 +160,9 @@ export function GridMerges({
               height={box.height}
               room={viewRight - box.left}
             />
-          ) : text ? (
-            <span
-              style={{ ...look.text, paddingInline: Math.min(TEXT_PADDING, (box.width - 1) / 2) }}
-            >
-              {text}
-            </span>
-          ) : null}
+          ) : (
+            valueLabel
+          )}
           <FillHandleMark fill={fill} row={merge.endRow} col={merge.endCol} />
         </div>
       </div>
