@@ -83,22 +83,18 @@ export function TextMenu({
         if (
           !input ||
           e.defaultPrevented ||
+          e.shiftKey ||
           !(e.target instanceof Element) ||
           e.target.closest('table,.doc-picture,button')
         )
           return;
         const at = placeAtPoint(input, e.clientX, e.clientY);
-        if (!at) return;
-        e.preventDefault();
         const { finder, index } = docView();
+        if (!at || !index?.has(at.paragraph)) return;
+        e.preventDefault();
         const selection = finder?.selection();
-        const range = index && selection && index.ordered(selection);
-        if (
-          !range ||
-          !index ||
-          index.compare(at, range.start) < 0 ||
-          index.compare(at, range.end) > 0
-        ) {
+        const range = selection && index.ordered(selection);
+        if (!range || index.compare(at, range.start) < 0 || index.compare(at, range.end) > 0) {
           finder?.select(caretAt(at), false);
           writeSelection(input, caretAt(at));
         }

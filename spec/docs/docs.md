@@ -300,6 +300,7 @@ Right-click opens the document menu beside the pointer. The Menu key or Shift+F1
 at the caret. The menu stays inside the viewport and closes on Escape, an outside click, or
 scrolling the document. Tables and pictures retain their own commands. The text menu offers
 Cut, Copy, three paste formats, Search, link commands, New Comment and Paragraph Options.
+Each paste icon names its format on hover. Paragraph Options opens the full Paragraph dialog.
 Numbered paragraphs have commands for setting, restarting and continuing numbering when available.
 
 A mini toolbar above the text menu offers font and size, grow/shrink, bold, italic,
@@ -309,10 +310,11 @@ moves away. Keyboard selections leave the page clear.
 
 ### DOCS-MENU-002: Dialogs and dropdowns
 
-Editor dialogs open centred with a draggable title, Close and a blue primary action.
+Editor dialogs open centred with a dark, draggable title, Close and a blue primary action.
 Tab stays within a modal dialog, Escape cancels and Enter invokes its default action.
 Find and Replace remains modeless. Dropdown menus support arrow navigation, selection
-by Enter, Escape and typing the beginning of an item. Page setup presets show previews.
+by Enter, Escape and typing the beginning of an item. Page setup presets show wide rows with illustrated previews, bold titles and descriptions.
+Margins aligns Top and Bottom above Left and Right.
 The Styles gallery previews the styles, color swatches and table-picker cells are square,
 and the ellipsis in command names is visibly three dots.
 

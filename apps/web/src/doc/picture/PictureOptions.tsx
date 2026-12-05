@@ -57,6 +57,7 @@ export function PictureOptions({
         },
         {
           label: 'Size…',
+          icon: 'doc:actual-size',
           run: () => {
             const limit = limits();
             if (!limit) return;
@@ -84,10 +85,12 @@ export function PictureOptions({
         },
         {
           label: 'Rotate Right',
+          icon: 'insert:rotate-right',
           run: () => void replace(begin(), transformPicture(picture, 'rotateRight')),
         },
         {
           label: 'Replace Picture…',
+          icon: 'insert:pictures',
           run: () => {
             const commit = begin();
             choosePicture(

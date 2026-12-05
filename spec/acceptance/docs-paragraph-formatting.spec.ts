@@ -1,3 +1,4 @@
+import { selectIn } from '../../apps/web/e2e/ribbon.ts';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import { newDocument, paragraphs, text } from './doc-fixtures.ts';
@@ -18,7 +19,7 @@ test('[DOCS-PARA-102] multilevel outline, numbering value, restart and custom bu
   await page.keyboard.press('Shift+Tab');
   await page.keyboard.type('Two');
   await expect(paragraphs(page).nth(2)).toHaveAttribute('data-label', '2.');
-  await button('Numbering options').click();
+  await page.keyboard.press('Shift+F10');
   await page.getByRole('menuitem', { name: 'Set Numbering Value…' }).click();
   await page.getByRole('spinbutton', { name: 'Set value to' }).fill('10');
   await button('OK').click();
@@ -41,17 +42,18 @@ test('[DOCS-PARA-101/104] apply spacing, direction, borders, custom tabs and sho
   await page.keyboard.type('Role');
   await page.keyboard.press('Tab');
   await page.keyboard.type('2024');
-  await button('Paragraph…').click();
+  await page.keyboard.press('Shift+F10');
+  await page.getByRole('menuitem', { name: 'Paragraph Options…' }).click();
   let dialog = page.getByRole('dialog', { name: 'Paragraph', exact: true });
-  await dialog.getByRole('combobox', { name: 'Line spacing', exact: true }).selectOption('Exactly');
+  await selectIn(dialog.getByRole('combobox', { name: 'Line spacing', exact: true }), 'Exactly');
   await dialog.getByLabel('At', { exact: true }).fill('18');
   await dialog.getByRole('tab', { name: 'Line and Page Breaks' }).click();
   await dialog.getByLabel('Keep with next').check();
   await dialog.getByRole('button', { name: 'Tabs…' }).click();
   const tabs = page.getByRole('dialog', { name: 'Tabs', exact: true });
   await tabs.getByLabel('Tab stop position').fill('3');
-  await tabs.getByRole('combobox', { name: 'Alignment', exact: true }).selectOption('right');
-  await tabs.getByRole('combobox', { name: 'Leader', exact: true }).selectOption('dot');
+  await selectIn(tabs.getByRole('combobox', { name: 'Alignment', exact: true }), 'Right');
+  await selectIn(tabs.getByRole('combobox', { name: 'Leader', exact: true }), 'Dots');
   await tabs.getByRole('button', { name: 'Set', exact: true }).click();
   await tabs.getByRole('button', { name: 'OK' }).click();
   dialog = page.getByRole('dialog', { name: 'Paragraph', exact: true });
@@ -172,10 +174,8 @@ test('[DOCS-PARA-101] paragraph shading and border settings apply to the selecte
   await button('Borders').click();
   await page.getByRole('menuitem', { name: 'Borders and Shading…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Borders and Shading' });
-  await dialog
-    .getByRole('combobox', { name: 'Setting', exact: true })
-    .selectOption('Outside Borders');
-  await dialog.getByRole('combobox', { name: 'Style', exact: true }).selectOption('dashed');
+  await selectIn(dialog.getByRole('combobox', { name: 'Setting', exact: true }), 'Outside Borders');
+  await selectIn(dialog.getByRole('combobox', { name: 'Style', exact: true }), 'Dashed');
   await dialog.getByLabel('Color', { exact: true }).fill('#123456');
   await dialog.getByLabel('Width', { exact: true }).fill('3');
   await dialog.getByRole('button', { name: 'OK' }).click();

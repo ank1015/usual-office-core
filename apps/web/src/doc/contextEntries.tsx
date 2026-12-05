@@ -57,7 +57,7 @@ export function contextEntries(
                   type="button"
                   role="menuitem"
                   aria-label={item.label}
-                  title={item.label}
+                  data-tip={item.label}
                   disabled={readOnly}
                   tabIndex={-1}
                   onMouseDown={(e) => e.preventDefault()}
@@ -133,9 +133,7 @@ export function contextEntries(
       run: openParagraph,
     },
   );
-  if (paragraph?.list?.kind === 'number') {
-    entries.push({ type: 'divider' });
-    entries.push(...numberCommands());
-  }
+  if (index.paragraph(selection.focus.paragraph)?.list?.kind === 'number')
+    entries.push({ type: 'divider' }, ...numberCommands());
   return entries;
 }

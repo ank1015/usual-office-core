@@ -21,7 +21,11 @@ test('[DOCS-MENU-001] text menu opens beside the pointer and at the keyboard car
   await expect(menu).toBeVisible();
   const pos = await boundsOf(menu);
   expect(Math.abs(pos.x - x)).toBeLessThan(8);
-  await expect(menu.getByRole('menuitem', { name: 'Merge Formatting' })).toBeVisible();
+  for (const name of ['Keep Source Formatting', 'Merge Formatting', 'Keep Text Only']) {
+    await menu.getByRole('menuitem', { name, exact: true }).hover();
+    await expect(page.locator('.x-tooltip')).toHaveText(name);
+  }
+  await expect(menu.getByRole('menuitem', { name: 'Restart at 1' })).toHaveCount(0);
   await page.keyboard.press('Escape');
   await page.keyboard.press('Shift+F10');
   await expect(menu).toBeVisible();
@@ -83,10 +87,22 @@ test('[DOCS-MENU-002] preview menus jump by typing and modal dialogs drag and cy
   await page.getByRole('tab', { name: 'Layout', exact: true }).click();
   await page.getByRole('button', { name: 'Margins', exact: true }).click();
   const menu = page.getByRole('menu', { name: 'Margins', exact: true });
+  const preset = menu.getByRole('menuitemradio', { name: 'Normal', exact: true });
+  const [top, bottom, left, right] = await Promise.all(
+    ['Top: 1″', 'Bottom: 1″', 'Left: 1″', 'Right: 1″'].map((label) =>
+      boundsOf(preset.getByText(label, { exact: true })),
+    ),
+  );
+  expect(top?.x).toBe(left?.x);
+  expect(bottom?.x).toBe(right?.x);
+  expect(top?.y).toBe(bottom?.y);
+  expect(left?.y).toBe(right?.y);
+  expect((await boundsOf(menu)).width).toBeGreaterThan(260);
   await page.keyboard.type('wid');
   await expect(menu.getByRole('menuitemradio', { name: 'Wide', exact: true })).toBeFocused();
   await menu.getByRole('menuitem', { name: 'Custom Margins…', exact: true }).click();
   const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('heading')).toHaveCSS('color', 'rgb(36, 36, 36)');
   const box = await boundsOf(dialog);
   const header = await boundsOf(dialog.getByRole('heading'));
   await page.mouse.move(header.x + 6, header.y + 8);
@@ -195,7 +211,9 @@ test('[DOCS-EDIT-008] offline table-cell spelling retains the table commands', a
   const word = cell.getByText('mispelled', { exact: true });
   await word.click({ button: 'right', position: { x: 8, y: 8 } });
   const menu = page.getByRole('menu', { name: 'Table actions' });
+  await menu.getByRole('menuitem', { name: 'Delete', exact: true }).press('ArrowRight');
   await expect(menu.getByRole('menuitem', { name: 'Delete Table', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
   await menu.getByRole('menuitem', { name: 'misspelled', exact: true }).click();
   await expect(cell).toHaveText('misspelled');
   await page.keyboard.press('ControlOrMeta+z');
