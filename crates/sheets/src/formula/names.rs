@@ -358,13 +358,7 @@ impl Workbook {
     ) -> Result<Vec<Value>, Error> {
         let index = self.sheet_index(sheet)?;
         CellRef::new(at.row, at.col)?;
-        Ok(super::evaluate_values(
-            &self.formulas,
-            &self.sheets,
-            index,
-            at,
-            input,
-        ))
+        Ok(super::evaluate_values(self, index, at, input))
     }
 
     fn calculate_and_refresh_imported_cache(&mut self, scope: Option<usize>) {

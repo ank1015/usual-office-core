@@ -292,6 +292,7 @@ fn samples(base: &Workbook) -> Vec<Vec<Op>> {
         json!({"type": "resizeTable", "table": "t1", "range": r(0, 0, 7, 3)}),
         json!({"type": "setTableColumn", "table": "t1", "column": 1, "name": "Count"}),
         json!({"type": "setTableColumn", "table": "t1", "column": 1, "columnType": {"type": "number"}}),
+        json!({"type":"setTableHeader", "table":"t1", "hasHeader":false}),
         json!({"type": "setTableStyle", "table": "t1", "style": {"color": "#336699"}}),
         json!({"type": "addChart", "sheet": "list", "id": "ch2", "spec": {"kind": "line", "series": [{"range": {"sheet": "list", "range": r(1, 1, 4, 1)}, "rightAxis": false}]}, "anchor": anchor, "width": 200, "height": 100}),
         json!({"type": "updateChart", "chart": "ch1", "spec": {"kind": "bar", "title": "Fruit", "series": [{"range": {"sheet": S, "range": r(1, 1, 5, 1)}, "rightAxis": false}]}}),

@@ -679,6 +679,7 @@ impl Workbook {
                 self.formulas.edit(&self.sheets, place);
             }
         }
+        self.refresh_subtotal_visibility(true);
         Ok(())
     }
 

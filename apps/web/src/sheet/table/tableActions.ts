@@ -138,7 +138,10 @@ function selectedCheckboxes(editor: Editor) {
         const range = clipWholeToUsed(selected, editor.view.used);
         if (range === undefined || col < range.startCol || col > range.endCol) continue;
         const from = Math.max(range.startRow, dataStart(table));
-        const to = Math.min(range.endRow, table.range.endRow);
+        const to = Math.min(
+          range.endRow,
+          table.range.endRow - Number(table.style.totalRow === true),
+        );
         for (let row = from; row <= to; row++) found.push({ row, col });
       }
     });
@@ -149,14 +152,24 @@ function selectedCheckboxes(editor: Editor) {
 function isActiveCheckbox(editor: Editor) {
   const { row, col } = editor.selection.active;
   const table = tableAt(sheetTables(editor), row, col);
-  if (table === undefined || row < dataStart(table)) return false;
+  if (
+    table === undefined ||
+    row < dataStart(table) ||
+    (table.style.totalRow && row === table.range.endRow)
+  )
+    return false;
   return table.columns[col - table.range.startCol]?.columnType.type === 'checkbox';
 }
 
 /** The table of a data cell of a dropdown column, if the cell is one. */
 function dropdownTable(editor: Editor, at: CellRef) {
   const table = tableAt(sheetTables(editor), at.row, at.col);
-  if (table === undefined || at.row < dataStart(table)) return undefined;
+  if (
+    table === undefined ||
+    at.row < dataStart(table) ||
+    (table.style.totalRow && at.row === table.range.endRow)
+  )
+    return undefined;
   return table.columns[at.col - table.range.startCol]?.columnType.type === 'dropdown'
     ? table
     : undefined;

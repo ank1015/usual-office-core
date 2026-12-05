@@ -437,9 +437,14 @@ impl Workbook {
     ///
     /// [`Error::UnknownSheet`] when no sheet has the ID.
     pub fn filtered_rows(&self, sheet: &str) -> Result<Vec<u32>, Error> {
-        let index = self.sheet_index(sheet)?;
+        Ok(self.filtered_rows_at(self.sheet_index(sheet)?))
+    }
+
+    pub(crate) fn filtered_rows_at(&self, index: usize) -> Vec<u32> {
         let mut hidden = self.slicer_hidden_rows(index);
-        if let Some(filter) = &self.sheets[index].objects.filter {
+        if let Some(filter) = &self.sheets[index].objects.filter
+            && !filter.criteria.is_empty()
+        {
             let first = filter.range.start_row + 1;
             let today = self.formulas.now().floor();
             // A filter on whole columns filters the used rows.
@@ -451,7 +456,7 @@ impl Workbook {
                     .all(|c| self.shows(index, row, first, c, today))
             }));
         }
-        Ok(hidden.into_iter().collect())
+        hidden.into_iter().collect()
     }
 
     /// Whether a row meets one column's criteria. `first` is the first row below the header.

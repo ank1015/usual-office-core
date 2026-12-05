@@ -205,3 +205,53 @@ fn hyperlink_shows_its_label_and_makes_the_cell_a_link() {
     assert_eq!(value(&workbook, "A2"), t("plain"));
     let _ = Value::Empty;
 }
+
+// SHEETS-FORMULA-015: the data reference excludes totals, and all SUBTOTAL families
+// ignore filtered rows even when the filter is in another column.
+#[test]
+fn filtered_subtotals_and_table_data_survive_reopen() {
+    let mut w = sales();
+    w.apply(Op::ResizeTable {
+        table: "t1".into(),
+        range: range("A1:C5"),
+    })
+    .unwrap();
+    w.apply(Op::SetTableStyle {
+        table: "t1".into(),
+        style: usual_sheets::TableStyle {
+            total_row: Some(true),
+            ..Default::default()
+        },
+    })
+    .unwrap();
+    set(&mut w, "B5", "=SUBTOTAL(109,Sales[Units])");
+    set(&mut w, "D1", "=SUBTOTAL(9,B2:B5)");
+    set(&mut w, "D2", "=SUM(Sales[[#Totals],[Units]])");
+    w.apply(Op::SetFilter {
+        sheet: FIRST.into(),
+        range: Some(range("A1:C4")),
+    })
+    .unwrap();
+    w.apply(Op::SetFilterCriteria {
+        sheet: FIRST.into(),
+        column: 0,
+        criteria: Some(usual_sheets::FilterCriteria {
+            hidden_values: vec!["west".into()],
+            ..Default::default()
+        }),
+    })
+    .unwrap();
+    for book in [
+        &w,
+        &usual_sheets::file::from_json(&usual_sheets::file::to_json(&w)).unwrap(),
+        &usual_sheets::xlsx::read(&usual_sheets::xlsx::write(&w).unwrap().0)
+            .unwrap()
+            .0,
+    ] {
+        for address in ["D1", "D2", "B5"] {
+            assert_eq!(value(book, address), n(40.0), "{address}");
+        }
+    }
+    set(&mut w, "A3", "east");
+    assert_eq!(value(&w, "D2"), n(60.0));
+}

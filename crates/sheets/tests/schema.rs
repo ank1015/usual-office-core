@@ -40,6 +40,7 @@ fn every_kind_of_operation_is_in_the_schema() {
     for kind in [
         "setCell",
         "moveRange",
+        "setTableHeader",
         "restore",
         "setWorksheetView",
         "replaceWorkbook",
@@ -48,5 +49,5 @@ fn every_kind_of_operation_is_in_the_schema() {
     ] {
         assert!(kinds.iter().any(|k| k == kind), "{kind} in {kinds:?}");
     }
-    assert_eq!(kinds.len(), 108);
+    assert_eq!(kinds.len(), 109);
 }

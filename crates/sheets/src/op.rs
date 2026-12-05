@@ -626,6 +626,8 @@ pub enum Op {
     },
     /// Sets how a table looks.
     SetTableStyle { table: String, style: TableStyle },
+    /// Shows or hides the table header, keeping its column types and identity.
+    SetTableHeader { table: String, has_header: bool },
     /// Puts a chart over the sheet, on top of the others.
     AddChart {
         sheet: String,

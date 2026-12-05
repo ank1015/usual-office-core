@@ -108,6 +108,38 @@ impl Workbook {
     /// Applies an operation, as [`Workbook::apply`] does: what everything inside the engine
     /// calls.
     pub(crate) fn apply_op(&mut self, op: Op) -> Result<(), Error> {
+        let layout_changed = matches!(
+            op,
+            Op::HideRows { .. }
+                | Op::ShowRows { .. }
+                | Op::AddOutlineGroup { .. }
+                | Op::RemoveOutlineGroup { .. }
+                | Op::SetOutlineCollapsed { .. }
+                | Op::ClearOutline { .. }
+                | Op::SetOutlineLevel { .. }
+        );
+        self.apply_edit(op)?;
+        self.refresh_subtotal_visibility(layout_changed);
+        Ok(())
+    }
+
+    pub(crate) fn refresh_subtotal_visibility(&mut self, layout_changed: bool) {
+        // Manual calculation still evaluates a newly entered formula immediately, including
+        // the first subtotal entered after applying a filter.
+        if self.formulas.has_subtotals() || self.formulas.mode == crate::CalculationMode::Manual {
+            let filtered = self.filter_visibility();
+            self.formulas
+                .update_visibility(&self.sheets, filtered, layout_changed);
+        }
+    }
+
+    pub(crate) fn filter_visibility(&self) -> Vec<Vec<u32>> {
+        (0..self.sheets.len())
+            .map(|i| self.filtered_rows_at(i))
+            .collect()
+    }
+
+    fn apply_edit(&mut self, op: Op) -> Result<(), Error> {
         match op {
             Op::SetCell {
                 sheet,
@@ -689,6 +721,7 @@ impl Workbook {
     /// This changes what formulas give, not the workbook, so it is not an operation.
     pub fn set_clock(&mut self, clock: Clock) {
         self.formulas.set_clock(&self.sheets, clock);
+        self.refresh_subtotal_visibility(false);
     }
 
     /// Moves the clock on, as the app does every minute while a workbook is open: when the date
@@ -697,7 +730,11 @@ impl Workbook {
     /// is cheap. Says whether the date changed, and so what the workbook shows may have (the
     /// filters by date relative to today, too).
     pub fn tick(&mut self, clock: Clock) -> bool {
-        self.formulas.tick(&self.sheets, clock)
+        let changed = self.formulas.tick(&self.sheets, clock);
+        if changed {
+            self.refresh_subtotal_visibility(false);
+        }
+        changed
     }
 
     pub(crate) fn view(&self, place: Place, input: &str) -> CellView {

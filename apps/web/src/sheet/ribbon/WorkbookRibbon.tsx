@@ -15,6 +15,7 @@ import {
 import { useEditor } from '../editor.tsx';
 import { resetRibbonTab, type RibbonDisplay, setRibbonTab, useRibbonTab } from './commands.ts';
 import { TabContext } from './controls.tsx';
+import { useContextualTabs } from './contextualTabs.ts';
 import { DataRibbon } from './DataRibbon.tsx';
 import { useFileMenu } from './FileMenu.tsx';
 import { FormulasRibbon } from './FormulasRibbon.tsx';
@@ -41,7 +42,8 @@ const SHEET_TABS: readonly RibbonTabSpec[] = [
 ];
 
 export function WorkbookRibbon() {
-  return <Ribbon tabs={SHEET_TABS} />;
+  const contextual = useContextualTabs();
+  return <Ribbon tabs={[...SHEET_TABS, ...contextual]} />;
 }
 
 /**
@@ -66,6 +68,9 @@ export function Ribbon({ tabs }: { tabs: readonly RibbonTabSpec[] }) {
   );
 
   useEffect(() => resetRibbonTab, []);
+  useLayoutEffect(() => {
+    if (active && active !== chosen) setRibbonTab({ tab: active });
+  }, [active, chosen]);
 
   useEffect(() => {
     if (display === 'always') return;
@@ -156,7 +161,7 @@ export function Ribbon({ tabs }: { tabs: readonly RibbonTabSpec[] }) {
               type="button"
               id={`${id}-tab-${at}`}
               role="tab"
-              className="x-tab"
+              className={at >= SHEET_TABS.length ? 'x-tab x-contextual-tab' : 'x-tab'}
               aria-selected={active === name}
               aria-controls={`${id}-panel-${at}`}
               tabIndex={active === name ? 0 : -1}
