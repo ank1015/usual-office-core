@@ -213,33 +213,39 @@ test('Format sets row height and column width, and renames the sheet', async ({ 
   await expect(page.getByRole('tab', { name: 'Budget' })).toBeVisible();
 });
 
-test('Format Cells opens a pane of cards, each a page that formats at once', async ({ page }) => {
+test('Format Cells opens directly to Number with tabs for other formatting options', async ({
+  page,
+}) => {
   await newSpreadsheet(page);
   await page.keyboard.type('1234.5\n');
   await cell(page, 'A1').click();
   await page.getByRole('button', { name: 'Format', exact: true }).click();
   await menu(page, 'Format').getByRole('menuitem', { name: 'Format Cells' }).click();
-  const pane = page.getByRole('complementary', { name: 'Format Cells' });
-  await expect(pane.getByRole('button')).toHaveText([
-    '',
-    'NumberFormat numbers as currency, date etc.',
-    'AlignmentAlign and rotate Text',
-    'FontFont styles, weights, colors and sizes',
-    'BorderFormat Cell border styles',
-    'ProtectionLock cells and hide formulas',
-  ]);
-  await pane.getByRole('button', { name: 'Number' }).click();
+  const pane = page.getByRole('complementary', { name: 'All formatting options' });
+  const tabs = pane.getByRole('tablist', { name: 'Formatting options' });
+  await expect(tabs.getByRole('tab')).toHaveText(['Number', 'Alignment', 'Font', 'Border', 'Protection']);
+  await expect(tabs.getByRole('tab', { name: 'Number' })).toHaveAttribute('aria-selected', 'true');
   await pane.getByRole('combobox', { name: 'Choose Category' }).click();
   await page.getByRole('option', { name: 'Custom', exact: true }).click();
   await pane.getByRole('textbox', { name: 'Custom number format' }).fill('0.0');
   await pane.getByRole('button', { name: 'Apply' }).click();
   await expect(cell(page, 'A1')).toHaveText('1234.5');
-  await pane.getByRole('tab', { name: 'Font' }).click();
-  await pane.getByRole('button', { name: 'Strikethrough' }).click();
+  await tabs.getByRole('tab', { name: 'Number' }).focus();
+  await page.keyboard.press('ArrowRight');
+  const alignment = tabs.getByRole('tab', { name: 'Alignment' });
+  await expect(alignment).toBeFocused();
+  await expect(alignment).toHaveAttribute('aria-selected', 'true');
+  await tabs.getByRole('tab', { name: 'Font' }).click();
+  const strike = pane.getByRole('button', { name: 'Strikethrough' });
+  await strike.click();
+  await expect(strike).toHaveAttribute('aria-pressed', 'true');
   await expect(cell(page, 'A1').locator('span').first()).toHaveCSS(
     'text-decoration-line',
     /line-through/,
   );
+  await pane.getByRole('button', { name: 'Back', exact: true }).click();
+  await expect(pane).toBeHidden();
+  await expect(page.getByRole('textbox', { name: 'Cell input' })).toBeFocused();
 });
 
 test('AutoSum sums the numbers above', async ({ page }) => {

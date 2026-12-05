@@ -1309,6 +1309,69 @@
   }
 }
 
+@scope (.sheet-surface) {
+  .grid[data-no-headings] .grid-band {
+    top: 0;
+  }
+
+  .grid[data-no-headings] :is(.grid-pane-corner, .grid-pane-left) {
+    left: 0;
+  }
+
+  .grid-divider {
+    background: #808080;
+  }
+
+  .grid-band .grid-row-headers {
+    background: var(--head);
+  }
+
+  .formula[data-formula-hidden] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    min-height: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    pointer-events: none;
+  }
+
+  .formula[data-formula-hidden] :is(button, .name-box, .x-formula-actions) {
+    display: none;
+  }
+}
+
+@scope (.sheet-surface) {
+  .sheet-page-breaks {
+    position: sticky;
+    top: 0;
+    left: 0;
+    z-index: 6;
+    width: 0;
+    height: 0;
+    pointer-events: none;
+  }
+
+  .sheet-page-breaks > span {
+    position: absolute;
+    border-color: #777;
+    border-style: dashed;
+    border-width: 0;
+  }
+
+  .sheet-page-breaks .sheet-page-break-row {
+    border-top-width: 1px;
+  }
+
+  .sheet-page-breaks .sheet-page-break-column {
+    border-inline-start-width: 1px;
+  }
+
+  .sheet-page-breaks > span[data-manual='true'] {
+    border-style: solid;
+  }
+}
+
 @scope (body:has(.sheet-active)) {
   .grid[data-border-cursor='move'] .grid-cell {
     cursor: move;

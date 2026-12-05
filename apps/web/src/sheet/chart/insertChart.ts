@@ -38,12 +38,14 @@ export function insertChart(editor: Editor, preset?: ChartPreset, { excel = fals
   if (range !== undefined && preset?.kind === 'histogram' && base.labels !== undefined) {
     base = recut(base, { sheet: data.sheet, range }, { ...cutOf(base), labels: false });
   }
+  base = { ...base, title: 'Chart Title', legend: 'bottom' };
   const spec: ChartSpec =
     preset === undefined
       ? base
       : {
           ...base,
           kind: preset.kind,
+          legend: preset.kind === 'waterfall' ? 'top' : 'bottom',
           stacking: preset.stacking,
           insertOptions: preset.options,
           series: base.series.map((series, index) => {
@@ -51,7 +53,7 @@ export function insertChart(editor: Editor, preset?: ChartPreset, { excel = fals
             return {
               ...series,
               ...(kind === undefined ? {} : { kind }),
-              ...(preset.secondaryAxis && index > 0 ? { axis: 'right' as const } : {}),
+              ...(preset.secondaryAxis && index > 0 ? { rightAxis: true } : {}),
             };
           }),
         };
@@ -62,12 +64,20 @@ export function insertChart(editor: Editor, preset?: ChartPreset, { excel = fals
   const { frozenRows, frozenColumns } = editor.view.layout;
   const row = Math.min(Math.max(at.startRow, frozenRows), data.rowCount - 1);
   const col = Math.min(Math.max(at.endCol + 1, frozenColumns), data.columnCount - 1);
+  const usedOffsets = new Set(
+    editor.workbook
+      .charts(editor.sheet)
+      .filter((chart) => chart.anchor.row === row && chart.anchor.col === col)
+      .map((chart) => chart.anchor.dy),
+  );
+  let offset = 0;
+  while (usedOffsets.has(offset)) offset += 18;
   const applied = editor.apply({
     type: 'addChart',
     sheet: editor.sheet,
     id,
     spec,
-    anchor: { row, col, dx: 16, dy: 0 },
+    anchor: { row, col, dx: 16 + offset, dy: offset },
     ...(excel ? EXCEL_CHART : NEW_CHART),
   });
   if (!applied) return;

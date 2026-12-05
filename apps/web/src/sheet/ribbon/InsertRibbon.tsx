@@ -131,15 +131,16 @@ export function InsertRibbon() {
               disabled={!may(editor, 'editObjects')}
               icon={`insert:${section.types[0]?.icon ?? ''}`}
               chevron={false}
+              text
               menuClassName="insert-chart-gallery"
               menu={() => chartSectionEntries(editor, section)}
             />
           ))}
           <Gallery
-            label="More Charts"
+            label="Other Charts"
+            icon="insert:chart-area"
+            text
             disabled={!may(editor, 'editObjects')}
-            icon="chevron-down"
-            chevron={false}
             menuClassName="insert-chart-gallery"
             menu={() => chartGalleryEntries(editor)}
           />

@@ -1,7 +1,9 @@
 use usual_sheets::{
-    AxisOptions, ChartAnchor, ChartKind, ChartSeries, ChartSpec, Condition, DataLabels, DataRange,
-    FilterCriteria, Gridlines, LabelPosition, LegendPosition, NumberFormat, NumberFormatKind, Op,
-    PieLabel, PointShape, Range, SeriesKind, Stacking, Trendline, TrendlineKind, Workbook,
+    AxisOptions, ChartAnchor, ChartAppearance, ChartAxisAppearance, ChartKind, ChartSeries,
+    ChartSpec, ChartTextStyle, ChartTickPosition, ChartTitlePosition, Condition, DataLabels,
+    DataRange, FilterCriteria, Gridlines, LabelPosition, LegendPosition, NumberFormat,
+    NumberFormatKind, Op, PieLabel, PointShape, Range, SeriesKind, Stacking, Trendline,
+    TrendlineKind, Workbook,
 };
 
 use super::{SHEET, apply, filled, range, refused, round_trips};
@@ -16,6 +18,8 @@ fn data(sheet: &str, range: Range) -> DataRange {
 fn series(range: Range) -> ChartSeries {
     ChartSeries {
         range: data(SHEET, range),
+        name: None,
+        outline: None,
         color: None,
         kind: None,
         right_axis: false,
@@ -49,16 +53,37 @@ fn spec(kind: ChartKind) -> ChartSpec {
         pie_label: PieLabel::Percent,
         hole: None,
         insert_options: None,
+        appearance: None,
     }
 }
 
 /// A chart with every option of Sheets' Customize tab set.
 fn customized() -> ChartSpec {
     let mut spec = spec(ChartKind::Line);
+    spec.appearance = Some(Box::new(ChartAppearance {
+        alt_text: Some("Sales by month".into()),
+        title_position: Some(ChartTitlePosition::Overlay),
+        title_text: Some(ChartTextStyle {
+            size: Some(24),
+            bold: true,
+            italic: true,
+            color: Some("#3344EE".into()),
+        }),
+        data_table: true,
+        gap_width: Some(180),
+        ..ChartAppearance::default()
+    }));
+    spec.series[0].name = Some("Revenue".into());
+    spec.series[0].outline = Some("#2255FF".into());
     spec.font = Some("Georgia".into());
     spec.border = Some("#CCCCCC".into());
     spec.horizontal_axis = AxisOptions {
         reverse: true,
+        appearance: Some(Box::new(ChartAxisAppearance {
+            major_ticks: Some(ChartTickPosition::Cross),
+            crosses_at: Some(2.0),
+            ..ChartAxisAppearance::default()
+        })),
         hide_labels: true,
         gridlines: Gridlines {
             major: Some(true),
@@ -69,6 +94,11 @@ fn customized() -> ChartSpec {
     };
     spec.vertical_axis = AxisOptions {
         min: Some(1.0),
+        appearance: Some(Box::new(ChartAxisAppearance {
+            major_unit: Some(20.0),
+            minor_unit: Some(5.0),
+            ..ChartAxisAppearance::default()
+        })),
         max: Some(1000.0),
         log_scale: true,
         format: Some(NumberFormat {
@@ -95,6 +125,7 @@ fn customized() -> ChartSpec {
         position: LabelPosition::Above,
         format: None,
         color: Some("#202124".into()),
+        text: None,
     });
     spec.series[1].trendline = Some(Trendline {
         kind: TrendlineKind::Polynomial,
@@ -320,6 +351,18 @@ fn a_chart_keeps_its_customized_look_and_comes_back_from_its_file() {
     let kept = &workbook.charts(SHEET).unwrap()[0].spec;
     // Colours are kept as #rrggbb in lower case, as everywhere.
     assert_eq!(kept.border.as_deref(), Some("#cccccc"));
+    let appearance = kept.appearance.as_ref().unwrap();
+    assert_eq!(
+        appearance.title_text.as_ref().unwrap().color.as_deref(),
+        Some("#3344ee")
+    );
+    assert_eq!(kept.series[0].outline.as_deref(), Some("#2255ff"));
+    assert_eq!(
+        workbook.chart_data(SHEET, "c1").unwrap().series[0]
+            .name
+            .as_deref(),
+        Some("Revenue")
+    );
     assert_eq!(
         kept.vertical_axis.gridlines.major_color.as_deref(),
         Some("#e0e0e0")
@@ -341,7 +384,7 @@ fn a_customized_look_that_is_not_valid_is_refused() {
             spec,
         }
     };
-    for (op, code) in [
+    for (op, code) in vec![
         (with(|s| s.font = Some(" ".into())), "invalid_chart"),
         (with(|s| s.font = Some("f".repeat(101))), "invalid_chart"),
         (with(|s| s.border = Some("grey".into())), "invalid_format"),
@@ -372,6 +415,14 @@ fn a_customized_look_that_is_not_valid_is_refused() {
             "invalid_format",
         ),
         (with(|s| s.hole = Some(91)), "invalid_chart"),
+        (
+            with(|s| s.vertical_axis.appearance.as_mut().unwrap().major_unit = Some(0.0)),
+            "invalid_chart",
+        ),
+        (
+            with(|s| s.appearance.as_mut().unwrap().gap_width = Some(501)),
+            "invalid_chart",
+        ),
         (with(|s| s.series[0].line_width = Some(33)), "invalid_chart"),
         (with(|s| s.series[0].point_size = Some(65)), "invalid_chart"),
         (

@@ -123,6 +123,74 @@ pub struct ChartSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub insert_options: Option<Box<crate::ChartOptions>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub appearance: Option<Box<ChartAppearance>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ChartAppearance {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub alt_text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub title_position: Option<ChartTitlePosition>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub title_text: Option<ChartTextStyle>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub legend_text: Option<ChartTextStyle>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub data_table: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub gap_width: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Copy, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum ChartTitlePosition {
+    None,
+    Above,
+    Overlay,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ChartTextStyle {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub size: Option<u32>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub bold: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub italic: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub color: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Copy, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum ChartTickPosition {
+    None,
+    Inside,
+    Outside,
+    Cross,
 }
 
 /// The options of one axis, as Sheets' Customize tab has them for the horizontal and vertical
@@ -160,6 +228,35 @@ pub struct AxisOptions {
     #[serde(default, skip_serializing_if = "Gridlines::is_default")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub gridlines: Gridlines,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub appearance: Option<Box<ChartAxisAppearance>>,
+}
+
+/// Optional sizing, ticks and label formatting for one axis.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ChartAxisAppearance {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub major_unit: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub minor_unit: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub crosses_at: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub major_ticks: Option<ChartTickPosition>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub minor_ticks: Option<ChartTickPosition>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub text: Option<ChartTextStyle>,
 }
 
 /// An axis's gridlines and tick marks, as Sheets' "Gridlines and ticks".
@@ -224,6 +321,18 @@ fn is_false(value: &bool) -> bool {
     !*value
 }
 
+impl ChartTextStyle {
+    fn normalize(&mut self) -> Result<(), Error> {
+        if self.size.is_some_and(|size| !(6..=72).contains(&size)) {
+            return Err(Error::InvalidChart("chart text size is 6 to 72 pixels"));
+        }
+        if let Some(color) = &mut self.color {
+            normalize_color(color)?;
+        }
+        Ok(())
+    }
+}
+
 impl AxisOptions {
     fn is_default(&self) -> bool {
         *self == Self::default()
@@ -250,7 +359,29 @@ impl AxisOptions {
         if let Some(format) = &self.format {
             check_number_format(format)?;
         }
+        if let Some(appearance) = &mut self.appearance {
+            appearance.normalize()?;
+        }
         self.gridlines.normalize()
+    }
+}
+
+impl ChartAxisAppearance {
+    fn normalize(&mut self) -> Result<(), Error> {
+        if [self.major_unit, self.minor_unit]
+            .into_iter()
+            .flatten()
+            .any(|unit| !unit.is_finite() || unit <= 0.0)
+        {
+            return Err(Error::InvalidChart("an axis unit is a positive number"));
+        }
+        if self.crosses_at.is_some_and(|cross| !cross.is_finite()) {
+            return Err(Error::InvalidChart("an axis crossing is a number"));
+        }
+        if let Some(text) = &mut self.text {
+            text.normalize()?;
+        }
+        Ok(())
     }
 }
 
@@ -317,6 +448,9 @@ pub struct DataLabels {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub text: Option<ChartTextStyle>,
 }
 
 /// Where a data label is, by its mark: the first five for columns and bars, Auto, Center and
@@ -461,6 +595,12 @@ pub struct DataRange {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ChartSeries {
     pub range: DataRange,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub outline: Option<String>,
     /// `#rrggbb`; the app's palette when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
@@ -499,8 +639,24 @@ pub struct ChartSeries {
 
 impl ChartSeries {
     fn normalize(&mut self) -> Result<(), Error> {
-        if let Some(color) = &mut self.color {
+        if self
+            .name
+            .as_ref()
+            .is_some_and(|name| name.chars().count() > MAX_TITLE_LEN)
+        {
+            return Err(Error::InvalidChart(
+                "a series name is at most 1000 characters",
+            ));
+        }
+        for color in [&mut self.color, &mut self.outline].into_iter().flatten() {
             normalize_color(color)?;
+        }
+        if let Some(text) = self
+            .data_labels
+            .as_mut()
+            .and_then(|labels| labels.text.as_mut())
+        {
+            text.normalize()?;
         }
         if self.line_width.is_some_and(|w| w > 32) {
             return Err(Error::InvalidChart("a line is 0 to 32 pixels thick"));
@@ -627,6 +783,26 @@ impl ChartSpec {
         }
         if let Some(options) = &mut self.insert_options {
             options.normalize(workbook)?;
+        }
+        if let Some(appearance) = &mut self.appearance {
+            if appearance.gap_width.is_some_and(|gap| gap > 500) {
+                return Err(Error::InvalidChart("gap width is 0 to 500%"));
+            }
+            if appearance
+                .alt_text
+                .as_ref()
+                .is_some_and(|text| text.chars().count() > MAX_TITLE_LEN)
+            {
+                return Err(Error::InvalidChart(
+                    "chart alt text is at most 1000 characters",
+                ));
+            }
+            for text in [&mut appearance.title_text, &mut appearance.legend_text]
+                .into_iter()
+                .flatten()
+            {
+                text.normalize()?;
+            }
         }
         if self.hole.is_some_and(|h| h > 90) {
             return Err(Error::InvalidChart("a pie's hole is 0 to 90% of it"));
@@ -815,7 +991,7 @@ impl Workbook {
                 .iter()
                 .enumerate()
                 .map(|(i, (s, (header, values)))| SeriesData {
-                    name: header.as_ref().map(value_text),
+                    name: s.name.clone().or_else(|| header.as_ref().map(value_text)),
                     values: (0..points).map(|p| number(values.get(p))).collect(),
                     color: s.color.clone(),
                     kind: (spec.kind == ChartKind::Combo).then(|| {

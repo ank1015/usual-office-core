@@ -2,11 +2,12 @@
 // 52, 63, 64): Insert Function · AutoSum · Financial · Logical · Text · Date & Time · Lookup &
 // Reference · Math & Trig · More Functions | Name Manager | Show Formulas | Calculation Options
 // [Automatic] · Calculate Workbook · Calculate Sheet. Each category lists its functions A–Z;
-// choosing one opens its Function Arguments.
+// choosing one starts the formula in the active cell.
 
 import type { CalculationMode, FunctionCategory } from '@usual-office/core/sheets';
 
 import { type Editor, useEditor } from '../editor.tsx';
+import { insertFunction } from '../formula/FunctionsMenu.tsx';
 import {
   Button,
   ComboBox,
@@ -19,11 +20,7 @@ import {
 import { autoSum } from './home/menus.tsx';
 import { Icon } from './Icon.tsx';
 import { functionsIn, MORE_CATEGORIES, RIBBON_CATEGORIES } from './formulas/functions.ts';
-import {
-  InsertFunctionDialog,
-  openFunctionArguments,
-  openInsertFunction,
-} from './formulas/InsertFunction.tsx';
+import { InsertFunctionDialog, openInsertFunction } from './formulas/InsertFunction.tsx';
 import { openNameManager } from './formulas/NameManager.tsx';
 import './formulas/formulas.css';
 
@@ -36,12 +33,15 @@ const MODES: [CalculationMode, string][] = [
   ['manual', 'Manual'],
 ];
 
-/** A category's functions, A–Z, each opening its Function Arguments. */
-function categoryEntries(category: FunctionCategory): MenuEntry[] {
+/** A category's functions, A–Z. */
+function categoryEntries(editor: Editor, category: FunctionCategory): MenuEntry[] {
   return [
     ...functionsIn(category).map((f) => ({
       label: f.name,
-      run: () => openFunctionArguments(f.name),
+      run: () => {
+        insertFunction(editor, f.name, false);
+        editor.focusGrid();
+      },
     })),
     { type: 'divider' },
     { label: 'Insert Function...', icon: 'formulas:insert-function', run: openInsertFunction },
@@ -97,7 +97,7 @@ export function FormulasRibbon() {
             label={category.name}
             icon={category.icon}
             menuClassName="x-functions-menu"
-            menu={() => categoryEntries(category.id)}
+            menu={() => categoryEntries(editor, category.id)}
           />
         ))}
         <MenuButton
@@ -107,7 +107,7 @@ export function FormulasRibbon() {
             MORE_CATEGORIES.filter((c) => functionsIn(c.id).length > 0).map((category) => ({
               label: category.name,
               icon: category.icon,
-              submenu: () => categoryEntries(category.id),
+              submenu: () => categoryEntries(editor, category.id),
             }))
           }
         />

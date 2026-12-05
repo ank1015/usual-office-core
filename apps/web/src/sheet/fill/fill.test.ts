@@ -18,6 +18,7 @@ function viewOf(workbook: Workbook, sheet: string): SheetView {
   return {
     unlockedAreas: workbook.unlockedAreas(sheet),
     layout: workbook.layout(sheet),
+    pageLayout: workbook.pageLayout(sheet),
     cells,
     formats: new CellFormats(regions),
     borders: new CellBorders(workbook.borderRegions(sheet)),

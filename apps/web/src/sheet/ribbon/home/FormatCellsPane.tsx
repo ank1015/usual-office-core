@@ -1,15 +1,13 @@
-// Format Cells, as Excel for the web has it (50): a task pane of cards, Number, Alignment, Font
-// and Border, each opening its page. What is changed there applies at once to the selection.
+// Format Cells opens the requested tab in the All formatting options pane.
 
 import { type BorderStyle, type CellFormat, type FormatPatch } from '@usual-office/core/sheets';
-import { useState } from 'react';
+import { useId, useRef, useState } from 'react';
 
 import { protectedSheet } from '../../protection/policy.ts';
 import { BORDER_TOOLS, chooseBorderTool, useBorderDrawing } from '../../borders/drawing.ts';
 import { DEFAULT_FONT_SIZE } from '../../cellStyle.ts';
 import { type Editor, useEditor } from '../../editor.tsx';
 import { Button, ComboBox, MenuButton, openPane } from '../controls.tsx';
-import { Icon } from '../Icon.tsx';
 import { activeFormat, parseSize, SIZES, stepSize } from './format.ts';
 import { colorEntries } from './colors.tsx';
 import { mergeEntries } from './merge.tsx';
@@ -20,40 +18,24 @@ import { Select } from '../Select.tsx';
 
 export type FormatPage = 'number' | 'alignment' | 'font' | 'border' | 'protection';
 
-const CARDS: { page: FormatPage; title: string; text: string; icon: string }[] = [
-  {
-    page: 'number',
-    title: 'Number',
-    text: 'Format numbers as currency, date etc.',
-    icon: 'nf-number',
-  },
-  { page: 'alignment', title: 'Alignment', text: 'Align and rotate Text', icon: 'more-alignment' },
-  {
-    page: 'font',
-    title: 'Font',
-    text: 'Font styles, weights, colors and sizes',
-    icon: 'font-styles',
-  },
-  { page: 'border', title: 'Border', text: 'Format Cell border styles', icon: 'more-borders' },
-  {
-    page: 'protection',
-    title: 'Protection',
-    text: 'Lock cells and hide formulas',
-    icon: 'protection:lock',
-  },
-];
+const PAGES = [
+  ['number', 'Number'],
+  ['alignment', 'Alignment'],
+  ['font', 'Font'],
+  ['border', 'Border'],
+  ['protection', 'Protection'],
+] as const;
 
 let opened = 0;
 
-/** Opens the Format Cells pane, on a page or on its cards. */
-export function openFormatCells(page?: FormatPage) {
+/** Opens the requested formatting tab. */
+export function openFormatCells(page: FormatPage = 'number') {
   opened++;
   const key = opened;
   openPane({
     id: 'format-cells',
-    title: 'Format Cells',
-    heading: 'All formatting options',
-    back: page === undefined ? undefined : () => openFormatCells(),
+    title: 'All formatting options',
+    back: (close) => close(),
     render: () => <FormatCells key={key} initial={page} />,
   });
 }
@@ -65,72 +47,70 @@ function patch(editor: Editor, format: FormatPatch) {
   );
 }
 
-function FormatCells({ initial }: { initial: FormatPage | undefined }) {
+function FormatCells({ initial }: { initial: FormatPage }) {
   const [page, setPage] = useState(initial);
-  if (initial === undefined)
-    return (
-      <div className="x-pane-cards">
-        <p className="x-pane-caption">Formatting Options</p>
-        {CARDS.map((card) => (
-          <button
-            key={card.page}
-            type="button"
-            className="x-pane-card"
-            aria-label={card.title}
-            onClick={() => openFormatCells(card.page)}
-          >
-            <Icon icon={card.icon} />
-            <span>
-              <strong>{card.title}</strong>
-              <small>{card.text}</small>
-            </span>
-            <Icon icon="chevron-right" size={16} />
-          </button>
-        ))}
-      </div>
-    );
+  const id = useId();
+  const tabs = useRef<Array<HTMLButtonElement | null>>([]);
   return (
-    <div className="x-pane-page">
-      <div className="x-format-tabs" role="tablist" aria-label="Formatting sections">
-        {CARDS.map((card, i) => (
+    <>
+      <div className="x-format-tabs" role="tablist" aria-label="Formatting options">
+        {PAGES.map(([value, label], at) => (
           <button
-            key={card.page}
-            id={`format-tab-${card.page}`}
+            key={value}
+            ref={(button) => {
+              tabs.current[at] = button;
+            }}
+            id={`${id}-${value}`}
             type="button"
             role="tab"
-            aria-selected={page === card.page}
-            aria-controls="format-section"
-            tabIndex={page === card.page ? 0 : -1}
-            onClick={() => setPage(card.page)}
-            onKeyDown={(e) => {
-              const offset = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
-              if (!offset) return;
-              e.preventDefault();
-              const next = CARDS[(i + offset + CARDS.length) % CARDS.length];
-              if (!next) return;
-              setPage(next.page);
-              e.currentTarget.parentElement
-                ?.querySelector<HTMLElement>(`#format-tab-${next.page}`)
-                ?.focus();
+            aria-selected={value === page}
+            aria-controls={`${id}-panel-${value}`}
+            tabIndex={value === page ? 0 : -1}
+            onClick={() => setPage(value)}
+            onKeyDown={(event) => {
+              let next: number;
+              switch (event.key) {
+                case 'ArrowLeft':
+                  next = (at + PAGES.length - 1) % PAGES.length;
+                  break;
+                case 'ArrowRight':
+                  next = (at + 1) % PAGES.length;
+                  break;
+                case 'Home':
+                  next = 0;
+                  break;
+                case 'End':
+                  next = PAGES.length - 1;
+                  break;
+                default:
+                  return;
+              }
+              event.preventDefault();
+              tabs.current[next]?.click();
+              tabs.current[next]?.focus();
             }}
           >
-            {card.title}
+            {label}
           </button>
         ))}
       </div>
-      <div
-        className="x-pane-page"
-        role="tabpanel"
-        id="format-section"
-        aria-labelledby={`format-tab-${page}`}
-      >
-        {page === 'number' ? <NumberPage /> : null}
-        {page === 'alignment' ? <AlignmentPage /> : null}
-        {page === 'font' ? <FontPage /> : null}
-        {page === 'protection' && <ProtectionPage />}
-        {page === 'border' ? <BorderPage /> : null}
-      </div>
-    </div>
+      {PAGES.map(([value]) => (
+        <div
+          key={value}
+          className="x-pane-page"
+          id={`${id}-panel-${value}`}
+          role="tabpanel"
+          hidden={value !== page}
+          aria-labelledby={`${id}-${value}`}
+        >
+          {value === 'number' && page === value ? <NumberPage /> : null}
+          {value === 'alignment' && page === value ? <AlignmentPage /> : null}
+          {value === 'font' && page === value ? <FontPage /> : null}
+          {value === 'protection' && page === value && <ProtectionPage />}
+          {value === 'border' && page === value ? <BorderPage /> : null}
+        </div>
+      ))}
+    </>
   );
 }
 

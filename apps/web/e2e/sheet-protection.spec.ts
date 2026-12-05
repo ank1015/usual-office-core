@@ -9,8 +9,8 @@ async function review(p: Page) {
 async function formatProtection(p: Page) {
   await p.getByRole('button', { name: 'Format', exact: true }).click();
   await p.getByRole('menuitem', { name: 'Format Cells', exact: true }).click();
-  const format = p.getByRole('complementary', { name: 'Format Cells' });
-  await format.getByRole('button', { name: 'Protection', exact: true }).click();
+  const format = p.getByRole('complementary', { name: 'All formatting options' });
+  await format.getByRole('tab', { name: 'Protection', exact: true }).click();
   return format;
 }
 test.beforeEach(async ({ page }) => {
@@ -77,7 +77,7 @@ test('SHEETS-PROTECT-001 named password ranges and workbook structure from Revie
   await page.getByRole('button', { name: 'Protect options' }).click();
   await page.getByRole('menuitemradio', { name: 'Protect Workbook' }).click();
   await page.getByRole('tab', { name: /Sheet1/ }).click({ button: 'right' });
-  await expect(page.getByRole('menuitem', { name: 'Rename', exact: true })).toBeDisabled();
+  await expect(page.getByRole('menuitem', { name: 'Rename…', exact: true })).toBeDisabled();
 });
 
 test('SHEETS-PROTECT-001 sheet password gates unprotect and pause', async ({ page }) => {

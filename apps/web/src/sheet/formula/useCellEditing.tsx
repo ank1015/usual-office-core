@@ -6,7 +6,12 @@
 
 import { requestCellEdit } from '../protection/ManageProtection.tsx';
 import { single } from '../gridSelection.ts';
-import type { CellRef, ValidationAlertStyle } from '@usual-office/core/sheets';
+import {
+  type CellRef,
+  type Op,
+  translateFormula,
+  type ValidationAlertStyle,
+} from '@usual-office/core/sheets';
 import {
   type ChangeEvent,
   type KeyboardEvent,
@@ -20,7 +25,7 @@ import {
 
 import type { Editor } from '../editor.tsx';
 import { withTypedLink } from '../links/linkUrl.ts';
-import type { Dimension, SelectionKind } from '../gridSelection.ts';
+import { topLeft, type Dimension, type Selection, type SelectionKind } from '../gridSelection.ts';
 import { functionNamed, suggestionsFor, type Suggestion } from './catalog.ts';
 import type { EditSession } from './editStore.ts';
 import { FormulaAssist } from './FormulaAssist.tsx';
@@ -137,13 +142,17 @@ export function useCellEditing(
     const back = store.takeReturn();
     if (back !== undefined) {
       grid.go(back.delta === 0 ? back.at : grid.step(back.at, back.axis, back.delta, false));
+      if (back.selection !== undefined) editor.setSelection(back.selection);
     }
   });
 
   useLayoutEffect(() => {
     const el = input.current;
     if (session?.placeCaret !== true || el === null) return;
-    el.setSelectionRange(session.caret, session.caret);
+    el.setSelectionRange(
+      session.caret,
+      session.completion === undefined ? session.caret : session.text.length,
+    );
     store.caretPlaced();
   });
 
@@ -155,19 +164,22 @@ export function useCellEditing(
   function setEditing(
     text: string | undefined,
     place: EditSession['place'] = 'cell',
+    mode?: EditSession['mode'],
     afterUnlock = text,
   ) {
     if (text === undefined) return store.set(undefined);
     if (store.get() !== undefined)
       return store.update({ text, caret: text.length, pointing: undefined });
-    const start = (value: string) =>
-      store.set({
-        text: value,
-        origin: { sheet: editor.sheet, row: active.row, col: active.col },
-        initial: currentInput,
-        caret: value.length,
-        place,
-      });
+    const start = (value: string) => store.set({
+      text: value,
+      origin: { sheet: editor.sheet, row: active.row, col: active.col },
+      initial: currentInput,
+      selection: editor.selection,
+      caret: value.length,
+      place,
+      mode,
+      placeCaret: place === 'cell',
+    });
     if (requestCellEdit(editor, single(active).last, () => start(afterUnlock ?? text))) start(text);
   }
 
@@ -179,18 +191,41 @@ export function useCellEditing(
   const [alert, setAlert] = useState<ValidationAlertState>();
 
   /** Puts what is typed into the cell where the edit began. */
-  function commit() {
+  function commit(fill = false) {
     const s = store.get();
     if (s === undefined) return;
     store.set(undefined);
     const text = closeParentheses(s.text);
-    if (text === s.initial) return;
+    if (!fill && text === s.initial && !s.wrap) return;
     const sheet = s.origin.sheet,
       at = cellOf(s);
-    const proceed = () =>
-      editor.apply(withTypedLink({ type: 'setCell', sheet, ...at, input: text }), {
-        typedEntry: true,
-      });
+    const selection = editor.sheet === sheet ? editor.selection : s.selection;
+    const ranges =
+      fill && selection !== undefined
+        ? [...selection.prior, selection.last]
+        : [{ startRow: at.row, endRow: at.row, startCol: at.col, endCol: at.col }];
+    const proceed = () => {
+      const ops: Op[] = [];
+      const written = new Set<string>();
+      const merges = editor.sheet === sheet ? editor.view.merges : editor.workbook.merges(sheet);
+      for (const range of ranges) {
+        for (let row = range.startRow; row <= range.endRow; row++) {
+          for (let col = range.startCol; col <= range.endCol; col++) {
+            const cell = topLeft(merges, { row, col });
+            const key = `${cell.row}:${cell.col}`;
+            if (written.has(key)) continue;
+            written.add(key);
+            const value =
+              isFormula(text) && !sameCell(cell, at)
+                ? translateFormula(text, cell.row - at.row, cell.col - at.col)
+                : text;
+            ops.push(...withTypedLink({ type: 'setCell', sheet, ...cell, input: value }));
+          }
+        }
+        if (s.wrap) ops.push({ type: 'setFormat', sheet, range, format: { wrap: 'wrap' } });
+      }
+      editor.apply(ops, { typedEntry: true });
+    };
     if (text.trim() && editor.workbook.dataValidation(sheet, at)?.errorAlert !== undefined) {
       let result;
       try {
@@ -202,7 +237,10 @@ export function useCellEditing(
       }
       if (!result.valid && result.alert !== undefined) {
         const back = () => {
-          if (editor.sheet === sheet) grid.go(at);
+          if (editor.sheet === sheet) {
+            if (fill) grid.reveal(at);
+            else grid.go(at);
+          }
         };
         setAlert({
           style: result.alert.style,
@@ -222,10 +260,10 @@ export function useCellEditing(
   }
 
   /** Back to the cell the edit went into, from another sheet or cell, then that way. */
-  function goBack(s: EditSession, axis: Dimension, delta: number) {
+  function goBack(s: EditSession, axis: Dimension, delta: number, selection?: Selection) {
     const at = cellOf(s);
     if (s.origin.sheet !== editor.sheet) {
-      store.returnTo({ at, axis, delta });
+      store.returnTo({ at, axis, delta, selection });
       editor.openSheet(s.origin.sheet);
     } else grid.go(delta === 0 ? at : grid.step(at, axis, delta, false));
   }
@@ -285,6 +323,37 @@ export function useCellEditing(
     const s = store.get();
     if (s === undefined) return false;
     const formula = isFormula(s.text);
+    if (e.key === 'F2') {
+      e.preventDefault();
+      store.update({ mode: s.mode === 'edit' ? undefined : 'edit' });
+      return true;
+    }
+    if (e.key === 'Enter' && e.altKey) {
+      e.preventDefault();
+      const start = e.currentTarget.selectionStart;
+      const end = e.currentTarget.selectionEnd;
+      store.update({
+        text: s.text.slice(0, start) + '\n' + s.text.slice(end),
+        caret: start + 1,
+        completion: undefined,
+        pointing: undefined,
+        autoSum: undefined,
+        wrap: true,
+        placeCaret: true,
+      });
+      return true;
+    }
+    if (e.key === 'Enter' && e.ctrlKey) {
+      e.preventDefault();
+      commit(true);
+      if (!here) goBack(s, 'row', 0, s.selection);
+      return true;
+    }
+    if (s.completion !== undefined && e.key === 'ArrowRight') {
+      e.preventDefault();
+      store.update({ caret: s.text.length, completion: undefined, placeCaret: true });
+      return true;
+    }
     const live = { ...s, caret: caretNow(s) };
     const offered = formula ? suggestionsAt(live) : undefined;
     if (offered !== undefined) {
@@ -326,14 +395,15 @@ export function useCellEditing(
     }
     if (formula && e.key === 'F1') {
       e.preventDefault();
-      store.toggleHelp();
+      if (s.hiddenHelp !== undefined) store.update({ hiddenHelp: undefined });
+      else store.toggleHelp();
       return true;
     }
     const move = MOVES[e.key];
     if (
       formula &&
       move !== undefined &&
-      s.place === 'cell' &&
+      s.mode !== 'edit' &&
       !e.altKey &&
       (s.pointing !== undefined || canPointAt(s.text, live.caret))
     ) {
@@ -363,9 +433,47 @@ export function useCellEditing(
   function onChange(e: ChangeEvent<HTMLTextAreaElement>) {
     const text = e.currentTarget.value;
     const caret = e.currentTarget.selectionStart ?? text.length;
+    const previous = store.get();
     // An edit begun by typing is in the cell: one begun in the formula bar began on its press.
-    if (store.get() === undefined) setEditing(text, 'cell');
-    store.update({ text, caret, pointing: undefined, autoSum: undefined });
+    if (previous === undefined) setEditing(text, 'cell');
+    const change = e.nativeEvent as InputEvent;
+    const autocomplete =
+      change.inputType === 'insertText' &&
+      !change.isComposing &&
+      caret === text.length &&
+      text.trim() !== '' &&
+      !text.startsWith("'") &&
+      !text.includes('\n') &&
+      (previous?.place ?? 'cell') === 'cell' &&
+      previous?.mode !== 'edit' &&
+      !isFormula(text);
+    const lower = text.toLowerCase();
+    const candidates = new Map<string, string>();
+    if (autocomplete) {
+      for (const cell of editor.view.cells) {
+        if (
+          cell.col !== active.col ||
+          cell.row === active.row ||
+          cell.value.type !== 'text' ||
+          isFormula(cell.input)
+        )
+          continue;
+        const value = cell.value.value;
+        const key = value.toLowerCase();
+        if (key.startsWith(lower)) candidates.set(key, value);
+        if (candidates.size > 1) break;
+      }
+    }
+    const match = candidates.size === 1 ? candidates.values().next().value : undefined;
+    const completion = match !== undefined && match.length > text.length ? caret : undefined;
+    store.update({
+      text: completion === undefined ? text : (match ?? text),
+      caret,
+      pointing: undefined,
+      autoSum: undefined,
+      completion,
+      placeCaret: completion !== undefined,
+    });
   }
 
   function onSelect(e: SyntheticEvent<HTMLTextAreaElement>) {
@@ -373,16 +481,29 @@ export function useCellEditing(
     const el = e.currentTarget;
     if (s === undefined || el.value !== s.text) return;
     const caret = el.selectionStart ?? s.text.length;
+    if (s.completion === caret && el.selectionEnd === s.text.length) return;
     if (caret === s.caret && el.selectionEnd === caret) return;
     // Moving the caret ends pointing: the next click is no longer to replace that reference.
     const keep = s.pointing !== undefined && s.pointing.end === caret && el.selectionEnd === caret;
-    store.update({ caret, pointing: keep ? s.pointing : undefined, autoSum: undefined });
+    store.update({
+      caret,
+      pointing: keep ? s.pointing : undefined,
+      completion: undefined,
+      autoSum: undefined,
+    });
   }
 
   /** A press in the formula bar edits the cell there, with its input as it is. */
   function onBarPointerDown() {
-    if (store.get() === undefined) setEditing(currentInput, 'bar');
-    else store.update({ place: 'bar', pointing: undefined, autoSum: undefined });
+    if (store.get() === undefined) setEditing(currentInput, 'bar', 'edit');
+    else
+      store.update({
+        place: 'bar',
+        mode: 'edit',
+        pointing: undefined,
+        completion: undefined,
+        autoSum: undefined,
+      });
   }
 
   /** A press on the cells while a reference can go at the caret points at them. */
@@ -441,12 +562,16 @@ export function useCellEditing(
         autoSum={session.autoSum === true}
         onChoose={choose}
         help={
-          info === undefined || call === undefined || session.autoSum === true
+          info === undefined ||
+          call === undefined ||
+          call.name === session.hiddenHelp ||
+          session.autoSum === true
             ? undefined
             : { info, argument: call.argument }
         }
         collapsed={store.helpCollapsed}
         onToggleHelp={() => store.toggleHelp()}
+        onDismissHelp={() => store.update({ hiddenHelp: call?.name })}
       />
     );
   }

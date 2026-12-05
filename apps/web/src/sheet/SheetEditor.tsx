@@ -1,4 +1,5 @@
 import type { CellRef } from '@usual-office/core/sheets';
+import { useViewOptions } from './viewOptions.ts';
 import { VersionGrid, VersionBar, VersionContext } from './versions/VersionHistory.tsx';
 import type { SheetVersion } from '../storage.ts';
 import { usePaneId } from './ribbon/hosts.tsx';
@@ -47,7 +48,7 @@ export function SheetEditor({ pending }: { pending: boolean }) {
   const pane = usePaneId();
   const [viewing, view] = useState<SheetVersion>();
   if (viewing && pane !== 'version-history') view(undefined);
-  const { gridlines } = editor;
+  const { gridlines } = useViewOptions();
   const changes = useChangesRequest();
   const changeTarget = useRef<{ sheet: string; cell: CellRef }>(undefined);
   useEffect(() => {

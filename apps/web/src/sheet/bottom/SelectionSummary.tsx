@@ -8,10 +8,11 @@ import {
   type NumberFormat,
   type Range,
 } from '@usual-office/core/sheets';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { useEditor } from '../editor.tsx';
 import { contains } from '../gridSelection.ts';
+import { Icon } from '../ribbon/Icon.tsx';
 import { Dropdown, MenuEntries, useDropdown } from '../ribbon/menu.tsx';
 import type { CellFormats } from '../sheetData.ts';
 
@@ -107,19 +108,52 @@ const isMoreThanOneCell = (ranges: Range[]) =>
   ranges.some((r) => r.endRow > r.startRow || r.endCol > r.startCol) ||
   new Set(ranges.map((r) => `${r.startRow}:${r.startCol}`)).size > 1;
 
-// The statistics shown, kept while the editor is open.
+const STATUS_PREFERENCES = 'usual-office:sheet-status-statistics';
 const DEFAULT_SHOWN: Statistic[] = ['average', 'count', 'sum'];
+
+function readShown(): Statistic[] {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem(STATUS_PREFERENCES) ?? 'null');
+    if (Array.isArray(stored)) return ORDER.filter((stat) => stored.includes(stat));
+  } catch {
+    // Use the defaults if storage is unavailable.
+  }
+  return DEFAULT_SHOWN;
+}
 
 export function SelectionSummary() {
   const { view, selection, ranges } = useEditor();
-  const [shown, setShown] = useState<Statistic[]>(DEFAULT_SHOWN);
+  const [shown, setShown] = useState(readShown);
+  const anchor = useRef<HTMLButtonElement>(null);
+  function toggle(stat: Statistic) {
+    const next = shown.includes(stat) ? shown.filter((value) => value !== stat) : [...shown, stat];
+    setShown(next);
+    try {
+      localStorage.setItem(STATUS_PREFERENCES, JSON.stringify(next));
+    } catch {
+      // The current session still has the chosen statistics.
+    }
+  }
   const menu = useDropdown();
+  const { show } = menu;
+  useEffect(() => {
+    const button = anchor.current;
+    const bar = button?.closest('.doc-status');
+    if (!button || !bar) return;
+    const openMenu = (event: Event) => {
+      if (event.target instanceof Element && event.target.closest('.doc-tabs, .x-menu')) return;
+      event.preventDefault();
+      show(button);
+    };
+    bar.addEventListener('contextmenu', openMenu);
+    return () => bar.removeEventListener('contextmenu', openMenu);
+  }, [show]);
   const totals = useMemo(
     () => summarize(view.cells, [...selection.prior, selection.last], view.formats),
     [view.cells, view.formats, selection],
   );
   // As Excel: nothing for one cell, or for cells with nothing in them.
-  if (totals.count === 0 || !isMoreThanOneCell(ranges)) return null;
+  const hasSummary = totals.count > 0 && isMoreThanOneCell(ranges);
 
   // In the first number's format. The counts are counts; with General or Text, a number is
   // shown as General shows it.
@@ -135,26 +169,45 @@ export function SelectionSummary() {
     return plain ? formatNumber(value) : engineFormatNumber(value, format).text;
   };
   // Without numbers, only the counts mean anything.
-  const available = (s: Statistic) => totals.numbers > 0 || s === 'count' || s === 'countNumbers';
+  const available = (s: Statistic) =>
+    hasSummary && (totals.numbers > 0 || s === 'count' || s === 'countNumbers');
   const text = (s: Statistic) => `${NAMES[s]}: ${shownValue(s)}`;
   const visible = ORDER.filter((s) => shown.includes(s) && available(s));
   const label = visible.map(text).join('  ');
 
   return (
     <>
-      <button
-        type="button"
-        className="x-status-button x-summary"
-        aria-label={label === '' ? 'Customize Status Bar' : label}
-        aria-haspopup="menu"
-        aria-expanded={menu.open}
-        onPointerDown={(e) => e.preventDefault()}
-        onClick={(e) => menu.toggle(e.currentTarget)}
-      >
-        {visible.map((s) => (
-          <span key={s}>{text(s)}</span>
-        ))}
-      </button>
+      <div className="x-summary-controls">
+        {label && (
+          <button
+            type="button"
+            className="x-status-button x-summary"
+            aria-label={label}
+            aria-haspopup="menu"
+            aria-expanded={menu.open}
+            onPointerDown={(e) => e.preventDefault()}
+            onClick={() => {
+              if (anchor.current) menu.toggle(anchor.current);
+            }}
+          >
+            {visible.map((s) => (
+              <span key={s}>{text(s)}</span>
+            ))}
+          </button>
+        )}
+        <button
+          ref={anchor}
+          type="button"
+          className="x-bar-button"
+          aria-label="Customize Status Bar"
+          aria-haspopup="menu"
+          aria-expanded={menu.open}
+          onPointerDown={(e) => e.preventDefault()}
+          onClick={(e) => menu.toggle(e.currentTarget)}
+        >
+          <Icon icon="chevron-down" size={12} />
+        </button>
+      </div>
       <Dropdown state={menu} label="Customize Status Bar">
         {() => (
           <MenuEntries
@@ -165,8 +218,7 @@ export function SelectionSummary() {
                 note: available(s) ? shownValue(s) : undefined,
                 checked: shown.includes(s),
                 keepOpen: true,
-                run: () =>
-                  setShown((now) => (now.includes(s) ? now.filter((x) => x !== s) : [...now, s])),
+                run: () => toggle(s),
               })),
             ]}
           />

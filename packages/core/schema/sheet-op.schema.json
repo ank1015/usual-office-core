@@ -2433,6 +2433,16 @@
       "description": "The options of one axis, as Sheets' Customize tab has them for the horizontal and vertical\naxis and for their gridlines and ticks. The defaults draw it as Sheets does.",
       "type": "object",
       "properties": {
+        "appearance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChartAxisAppearance"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "format": {
           "description": "How its labels show their numbers; the data's format when absent.",
           "anyOf": [
@@ -3226,6 +3236,102 @@
       "additionalProperties": false,
       "required": ["row", "col", "dx", "dy"]
     },
+    "ChartAppearance": {
+      "type": "object",
+      "properties": {
+        "altText": {
+          "type": ["string", "null"]
+        },
+        "dataTable": {
+          "type": "boolean"
+        },
+        "gapWidth": {
+          "type": ["integer", "null"],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "legendText": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChartTextStyle"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "titlePosition": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChartTitlePosition"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "titleText": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChartTextStyle"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "ChartAxisAppearance": {
+      "description": "Optional sizing, ticks and label formatting for one axis.",
+      "type": "object",
+      "properties": {
+        "crossesAt": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "majorTicks": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChartTickPosition"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "majorUnit": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "minorTicks": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChartTickPosition"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "minorUnit": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "text": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChartTextStyle"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
     "ChartKind": {
       "description": "Sheets' common chart types.",
       "oneOf": [
@@ -3348,6 +3454,12 @@
           "format": "uint32",
           "minimum": 0
         },
+        "name": {
+          "type": ["string", "null"]
+        },
+        "outline": {
+          "type": ["string", "null"]
+        },
         "pointShape": {
           "description": "Circles when absent.",
           "anyOf": [
@@ -3392,6 +3504,16 @@
       "description": "What a chart shows and how, as Sheets' chart editor sets it.",
       "type": "object",
       "properties": {
+        "appearance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChartAppearance"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "background": {
           "description": "The chart's background, `#rrggbb`; white when absent.",
           "type": ["string", "null"]
@@ -3492,6 +3614,34 @@
       },
       "additionalProperties": false,
       "required": ["kind", "series"]
+    },
+    "ChartTextStyle": {
+      "type": "object",
+      "properties": {
+        "bold": {
+          "type": "boolean"
+        },
+        "color": {
+          "type": ["string", "null"]
+        },
+        "italic": {
+          "type": "boolean"
+        },
+        "size": {
+          "type": ["integer", "null"],
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "ChartTickPosition": {
+      "type": "string",
+      "enum": ["none", "inside", "outside", "cross"]
+    },
+    "ChartTitlePosition": {
+      "type": "string",
+      "enum": ["none", "above", "overlay"]
     },
     "ClearMode": {
       "type": "string",
@@ -4495,6 +4645,16 @@
         "position": {
           "$ref": "#/$defs/LabelPosition",
           "default": "auto"
+        },
+        "text": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChartTextStyle"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false

@@ -4,6 +4,7 @@
 import { useRef } from 'react';
 
 import { useEditor } from '../editor.tsx';
+import { openNameManager } from './formulas/NameManager.tsx';
 import { reachableNames } from './home/menus.tsx';
 import { Icon } from './Icon.tsx';
 import { Dropdown, MenuEntries, useDropdown } from './menu.tsx';
@@ -31,17 +32,25 @@ export function NameBoxList({ onChoose }: { onChoose: (name: string) => void }) 
         {() => {
           const names = reachableNames(editor);
           return (
-            <MenuEntries
-              entries={
-                names.length === 0
-                  ? [{ label: 'No named ranges', disabled: true }]
-                  : names.map((n) => ({
-                      label: n.name,
-                      note: n.refersTo,
-                      run: () => onChoose(n.name),
-                    }))
-              }
-            />
+            <>
+              {names.length === 0 ? (
+                <div className="x-name-box-empty" aria-label="No named ranges">
+                  Create a named range by selecting the range and submitting the name in the Name
+                  Box.
+                </div>
+              ) : null}
+              <MenuEntries
+                entries={[
+                  ...names.map((n) => ({
+                    label: n.name,
+                    note: n.refersTo,
+                    run: () => onChoose(n.name),
+                  })),
+                  ...(names.length > 0 ? [{ type: 'divider' } as const] : []),
+                  { label: 'Manage…', shortcut: 'mod+f3', run: () => openNameManager() },
+                ]}
+              />
+            </>
           );
         }}
       </Dropdown>
