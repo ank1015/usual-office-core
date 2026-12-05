@@ -575,3 +575,225 @@ pub(super) fn confidence_norm(c: &mut Call) -> Result<Operand> {
 pub(super) fn confidence_t(c: &mut Call) -> Result<Operand> {
     confidence(c, true)
 }
+
+fn sample(c: &Call, i: usize) -> Result<(f64, f64, f64)> {
+    let a = super::stats::data(c, i)?;
+    Ok((
+        super::super::eval::count(a.len()),
+        super::stats::mean(&a)?,
+        super::stats::variance(&a, true)?,
+    ))
+}
+pub(super) fn f_test(c: &mut Call) -> Result<Operand> {
+    let (n, _, v) = sample(c, 0)?;
+    let (m, _, w) = sample(c, 1)?;
+    if v == 0.0 || w == 0.0 {
+        return Err(Code::DivideByZero);
+    }
+    num(2.0
+        * f_probability(v / w, n - 1.0, m - 1.0, true).min(f_probability(
+            v / w,
+            n - 1.0,
+            m - 1.0,
+            false,
+        )))
+}
+pub(super) fn t_test(c: &mut Call) -> Result<Operand> {
+    let tails = c.num(2)?.trunc();
+    let kind = c.num(3)?.trunc();
+    if !matches!(tails, 1.0 | 2.0) || !matches!(kind, 1.0 | 2.0 | 3.0) {
+        return Err(Code::Number);
+    }
+    let (t, v) = if kind == 1.0 {
+        let a = c.grid(0).to_array(c.book)?;
+        let b = c.grid(1).to_array(c.book)?;
+        if a.values.len() != b.values.len() {
+            return Err(Code::NotAvailable);
+        }
+        let mut diffs = Vec::new();
+        for (x, y) in a.values.iter().zip(&b.values) {
+            match (x, y) {
+                (crate::Value::Number(x), crate::Value::Number(y)) => diffs.push(x - y),
+                (crate::Value::Error(e), _) | (_, crate::Value::Error(e)) => return Err(*e),
+                _ => {}
+            }
+        }
+        let n = super::super::eval::count(diffs.len());
+        let variance = super::stats::variance(&diffs, true)?;
+        if variance == 0.0 {
+            return Err(Code::DivideByZero);
+        }
+        (super::stats::mean(&diffs)? / (variance / n).sqrt(), n - 1.0)
+    } else {
+        let (n, m1, v1) = sample(c, 0)?;
+        let (m, m2, v2) = sample(c, 1)?;
+        let a = v1 / n;
+        let b = v2 / m;
+        if a + b == 0.0 {
+            return Err(Code::DivideByZero);
+        }
+        if kind == 2.0 {
+            let df = n + m - 2.0;
+            let pooled = ((n - 1.0) * v1 + (m - 1.0) * v2) / df;
+            ((m1 - m2) / (pooled * (1.0 / n + 1.0 / m)).sqrt(), df)
+        } else {
+            (
+                (m1 - m2) / (a + b).sqrt(),
+                (a + b).powi(2) / (a * a / (n - 1.0) + b * b / (m - 1.0)),
+            )
+        }
+    };
+    num(tails * student_tail(t.abs(), v))
+}
+pub(super) fn chisq_test(c: &mut Call) -> Result<Operand> {
+    let a = c.grid(0).to_array(c.book)?;
+    let b = c.grid(1).to_array(c.book)?;
+    if (a.rows, a.cols) != (b.rows, b.cols) || a.values.len() == 1 {
+        return Err(Code::NotAvailable);
+    }
+    let df = if a.rows == 1 || a.cols == 1 {
+        a.values.len() - 1
+    } else {
+        (a.rows - 1) * (a.cols - 1)
+    };
+    let mut statistic = 0.0;
+    for (x, y) in a.values.iter().zip(&b.values) {
+        match (x, y) {
+            (crate::Value::Number(x), crate::Value::Number(y)) => {
+                if *y == 0.0 {
+                    return Err(Code::DivideByZero);
+                }
+                statistic += (x - y).powi(2) / y;
+            }
+            (crate::Value::Error(e), _) | (_, crate::Value::Error(e)) => return Err(*e),
+            _ => {}
+        }
+    }
+    num(gamma_integral(
+        super::super::eval::count(df) / 2.0,
+        nonnegative(statistic)? / 2.0,
+        true,
+    ))
+}
+pub(super) fn z_test(c: &mut Call) -> Result<Operand> {
+    let a = super::stats::data(c, 0)?;
+    if a.is_empty() {
+        return Err(Code::NotAvailable);
+    }
+    let sd = if c.has(2) {
+        c.num(2)?
+    } else {
+        super::stats::variance(&a, true)?.sqrt()
+    };
+    if sd == 0.0 {
+        return Err(Code::DivideByZero);
+    }
+    num(normal(
+        (c.num(1)? - super::stats::mean(&a)?) * super::super::eval::count(a.len()).sqrt() / sd,
+    ))
+}
+pub(super) fn negbinom_dist(c: &mut Call) -> Result<Operand> {
+    let failures = nonnegative(c.num(0)?.trunc())?;
+    let successes = positive(c.num(1)?.trunc())?;
+    let p = probability(c.num(2)?)?;
+    num(if c.truth(3)? {
+        beta_integral(successes, failures + 1.0, p)
+    } else if p == 1.0 {
+        f64::from(failures == 0.0)
+    } else if p == 0.0 {
+        0.0
+    } else {
+        (log_gamma(failures + successes) - log_gamma(successes) - log_gamma(failures + 1.0)
+            + successes * p.ln()
+            + failures * (-p).ln_1p())
+        .exp()
+    })
+}
+fn log_combin(n: f64, k: f64) -> f64 {
+    log_gamma(n + 1.0) - log_gamma(k + 1.0) - log_gamma(n - k + 1.0)
+}
+pub(super) fn hypgeom_dist(c: &mut Call) -> Result<Operand> {
+    let pop = positive(c.num(3)?.trunc())?;
+    let draws = successes(c.num(1)?, pop)?;
+    let red = successes(c.num(2)?, pop)?;
+    let k = successes(c.num(0)?, draws.min(red))?;
+    let low = (draws + red - pop).max(0.0);
+    if k < low {
+        return Err(Code::Number);
+    }
+    let log_denom = log_combin(pop, draws);
+    let mass = |i| (log_combin(red, i) + log_combin(pop - red, draws - i) - log_denom).exp();
+    if !c.truth(4)? {
+        return num(mass(k));
+    }
+    let mode = ((draws + 1.0) * (red + 1.0) / (pop + 2.0))
+        .floor()
+        .clamp(low, k);
+    let peak = mass(mode);
+    let mut sum = peak;
+    let mut i = mode;
+    let mut term = peak;
+    while i > low {
+        term *= i * (pop - red - draws + i) / ((red - i + 1.0) * (draws - i + 1.0));
+        if term <= sum * f64::EPSILON || i - 1.0 == i {
+            break;
+        }
+        sum += term;
+        i -= 1.0;
+    }
+    i = mode;
+    term = peak;
+    while i < k {
+        term *= (red - i) * (draws - i) / ((i + 1.0) * (pop - red - draws + i + 1.0));
+        if term <= sum * f64::EPSILON || i + 1.0 == i {
+            break;
+        }
+        sum += term;
+        i += 1.0;
+    }
+    num(sum.min(1.0))
+}
+pub(super) fn permut(c: &mut Call) -> Result<Operand> {
+    let n = positive(c.num(0)?.trunc())?;
+    let k = successes(c.num(1)?, n)?;
+    let mut value = 1.0;
+    let mut i = 0.0;
+    while i < k {
+        value *= n - i;
+        if !value.is_finite() {
+            return Err(Code::Number);
+        }
+        i += 1.0;
+    }
+    num(value)
+}
+pub(super) fn permutationa(c: &mut Call) -> Result<Operand> {
+    num(nonnegative(c.num(0)?.trunc())?.powf(nonnegative(c.num(1)?.trunc())?))
+}
+
+pub(super) fn normsdist(c: &mut Call) -> Result<Operand> {
+    num(normal(c.num(0)?))
+}
+pub(super) fn lognormdist(c: &mut Call) -> Result<Operand> {
+    c.args.push(Operand::Value(crate::Value::Bool(true)));
+    lognorm_dist(c)
+}
+pub(super) fn betadist(c: &mut Call) -> Result<Operand> {
+    c.args.insert(3, Operand::Value(crate::Value::Bool(true)));
+    beta_dist(c)
+}
+pub(super) fn tdist(c: &mut Call) -> Result<Operand> {
+    let tails = c.num(2)?.trunc();
+    if !matches!(tails, 1.0 | 2.0) {
+        return Err(Code::Number);
+    }
+    num(tails * student_tail(nonnegative(c.num(0)?)?, df(c, 1)?))
+}
+pub(super) fn negbinomdist(c: &mut Call) -> Result<Operand> {
+    c.args.push(Operand::Value(crate::Value::Bool(false)));
+    negbinom_dist(c)
+}
+pub(super) fn hypgeomdist(c: &mut Call) -> Result<Operand> {
+    c.args.push(Operand::Value(crate::Value::Bool(false)));
+    hypgeom_dist(c)
+}

@@ -246,3 +246,15 @@ LINEST and LOGEST return coefficients in reverse predictor order, followed by th
 intercept. The stats option adds standard errors, fit statistics and sums of squares.
 TREND and GROWTH apply the fitted coefficients to new observations. Known y values
 may be arranged as a row or column. Multiple predictors use the other dimension.
+
+### SHEETS-FORMULA-028: Statistical tests and ranks
+
+T.TEST supports paired, equal-variance and unequal-variance samples. F.TEST uses
+both tails. CHISQ.TEST derives degrees of freedom from the table dimensions.
+Z.TEST accepts an optional population standard deviation. Percentage ranks
+interpolate and truncate to the requested significance.
+
+### SHEETS-FORMULA-029: Compatibility distributions
+
+The Compatibility category includes the older distribution, statistical test, rank
+and covariance names. Each accepts its historical Excel signature and tail convention.

@@ -56,7 +56,7 @@ pub(super) fn total(values: &[f64]) -> f64 {
     values.iter().fold(0.0, |sum, n| sum + n)
 }
 
-fn mean(values: &[f64]) -> Result<f64> {
+pub(super) fn mean(values: &[f64]) -> Result<f64> {
     if values.is_empty() {
         return Err(Code::DivideByZero);
     }
@@ -301,7 +301,7 @@ pub(super) fn rank(c: &mut Call) -> Result<Operand> {
     num(counted(before + 1))
 }
 
-fn variance(values: &[f64], sample: bool) -> Result<f64> {
+pub(super) fn variance(values: &[f64], sample: bool) -> Result<f64> {
     let n = values.len();
     if n == 0 || (sample && n < 2) {
         return Err(Code::DivideByZero);
@@ -598,4 +598,46 @@ pub(super) fn prob(c: &mut Call) -> Result<Operand> {
         .zip(p)
         .filter_map(|(&x, p)| ((low..=high).contains(&x)).then_some(p))
         .sum())
+}
+
+pub(super) fn trimmean(c: &mut Call) -> Result<Operand> {
+    let sorted = sorted(data(c, 0)?);
+    let p = c.num(1)?;
+    if !(0.0..1.0).contains(&p) {
+        return Err(Code::Number);
+    }
+    let trim = whole(counted(sorted.len()) * p / 2.0).ok_or(Code::Number)?;
+    num(mean(&sorted[trim..sorted.len() - trim])?)
+}
+fn percent_rank(c: &Call, exclusive: bool) -> Result<Operand> {
+    let a = sorted(data(c, 0)?);
+    let x = c.num(1)?;
+    let digits = c.num_or(2, 3.0)?.trunc();
+    if digits < 1.0 || a.is_empty() {
+        return Err(Code::Number);
+    }
+    if x < a[0] || x > a[a.len() - 1] {
+        return Err(Code::NotAvailable);
+    }
+    let i = a.partition_point(|&v| v < x);
+    let rank = if a[i] == x {
+        counted(i)
+    } else {
+        counted(i - 1) + (x - a[i - 1]) / (a[i] - a[i - 1])
+    };
+    let p = if exclusive {
+        (rank + 1.0) / (counted(a.len()) + 1.0)
+    } else if a.len() == 1 {
+        0.0
+    } else {
+        rank / counted(a.len() - 1)
+    };
+    let scale = 10.0_f64.powf(digits.min(15.0));
+    num((p * scale).trunc() / scale)
+}
+pub(super) fn percentrank_inc(c: &mut Call) -> Result<Operand> {
+    percent_rank(c, false)
+}
+pub(super) fn percentrank_exc(c: &mut Call) -> Result<Operand> {
+    percent_rank(c, true)
 }

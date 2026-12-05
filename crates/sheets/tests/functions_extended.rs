@@ -364,3 +364,54 @@ fn regression_arrays() {
     );
     close("=GROWTH({2;4;8},{1;2;3},4)", &[], 16.0);
 }
+
+// SHEETS-FORMULA-028
+#[test]
+fn statistical_tests() {
+    close("=T.TEST({1;2;3},{2;4;6},2,1)", &[], 0.07417990022744855);
+    close("=F.TEST({1;2;3},{2;4;6})", &[], 0.4);
+    close("=CHISQ.TEST({10,10;10,10},{10,10;10,10})", &[], 1.0);
+    close("=Z.TEST({1;2;3},2)", &[], 0.5);
+    close("=NEGBINOM.DIST(2,3,0.5,FALSE)", &[], 0.1875);
+    close("=HYPGEOM.DIST(1,2,3,5,FALSE)", &[], 0.6);
+    close("=PERMUT(5,3)", &[], 60.0);
+    close("=PERMUTATIONA(5,3)", &[], 125.0);
+    close("=TRIMMEAN({1;2;3;8;100},0.4)", &[], 4.333333333333333);
+    close("=PERCENTRANK.INC({1;2;3;4},2)", &[], 0.333);
+    close("=PERCENTRANK.EXC({1;2;3;4},2)", &[], 0.4);
+}
+
+// SHEETS-FORMULA-029
+#[test]
+fn compatibility_distributions() {
+    close("=NORMDIST(42,40,1.5,TRUE)", &[], 0.9087887802741321);
+    close("=NORMINV(0.975,0,1)", &[], 1.959963984540054);
+    close("=NORMSINV(0.025)", &[], -1.959963984540054);
+    close("=LOGINV(0.5,0,1)", &[], 1.0);
+    close("=EXPONDIST(1,2,TRUE)", &[], 0.8646647167633873);
+    close("=WEIBULL(2,3,2,TRUE)", &[], 0.6321205588285577);
+    close("=GAMMADIST(2,2,1,TRUE)", &[], 0.5939941502901619);
+    close("=GAMMAINV(0.5939941502901619,2,1)", &[], 2.0);
+    close("=BETAINV(0.6875,2,3)", &[], 0.5);
+    close("=TINV(0.05,10)", &[], 2.2281388519649385);
+    close("=CHIDIST(2,2)", &[], 0.36787944117144233);
+    close("=CHIINV(0.05,2)", &[], 5.991464547107982);
+    close("=FDIST(1,4,4)", &[], 0.5);
+    close("=FINV(0.5,4,4)", &[], 1.0);
+    close("=BINOMDIST(2,4,0.5,TRUE)", &[], 0.6875);
+    close("=CRITBINOM(4,0.5,0.5)", &[], 2.0);
+    close("=POISSON(2,1,TRUE)", &[], 0.9196986029286058);
+    close("=CONFIDENCE(0.05,1,100)", &[], 0.1959963984540054);
+    close("=TTEST({1;2;3},{2;4;6},2,1)", &[], 0.07417990022744855);
+    close("=FTEST({1;2;3},{2;4;6})", &[], 0.4);
+    close("=CHITEST({10,10;10,10},{10,10;10,10})", &[], 1.0);
+    close("=ZTEST({1;2;3},2)", &[], 0.5);
+    close("=COVAR({3;5;7},{1;2;3})", &[], 1.3333333333333333);
+    close("=PERCENTRANK({1;2;3;4},2)", &[], 0.333);
+    close("=NORMSDIST(0)", &[], 0.5);
+    close("=LOGNORMDIST(1,0,1)", &[], 0.5);
+    close("=BETADIST(0.5,2,3)", &[], 0.6875);
+    close("=TDIST(1,1,2)", &[], 0.5);
+    close("=NEGBINOMDIST(2,3,0.5)", &[], 0.1875);
+    close("=HYPGEOMDIST(1,2,3,5)", &[], 0.6);
+}
