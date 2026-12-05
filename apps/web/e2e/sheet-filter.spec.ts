@@ -677,13 +677,13 @@ test('Ctrl+Shift+L puts a filter on and takes it off, as Excel; it does not alig
   await page.keyboard.press('ControlOrMeta+Shift+L');
   await expect(filterButton(page, 'A')).toHaveCount(0);
 
-  // The search shows it as Filter's keys.
+  // The search shows the shortcut for creating a filter.
   await page.keyboard.press('Alt+KeyQ');
   await page.getByRole('combobox', { name: 'Search for tools, help, and more' }).fill('filter');
   await expect(
     page
       .getByRole('listbox', { name: 'Search results' })
-      .getByRole('option', { name: 'Filter', exact: true })
+      .getByRole('option', { name: 'Create Filter', exact: true })
       .first(),
   ).toContainText(/(Ctrl\+Shift\+L|Shift\+⌘\+L)/);
 });
