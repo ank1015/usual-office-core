@@ -39,7 +39,12 @@ test('[DOCS-TAB-002] every document tab fits the document ribbon row', async ({ 
     if (name === 'Home') {
       await more.click();
       const menu = page.getByRole('menu', { name: 'More options' });
-      await expect(menu.getByRole('menuitem')).toHaveText([/Cut/, /Copy/, 'Clear All Formatting']);
+      await expect(menu.getByRole('menuitem')).toHaveText([
+        /Cut/,
+        /Copy/,
+        'Clear All Formatting',
+        /Clear paragraph formatting/i,
+      ]);
       await expect(menu.getByRole('menuitemradio')).toHaveCount(2);
       await expect(
         menu.getByRole('menuitemradio', { name: 'Subscript', exact: true }),

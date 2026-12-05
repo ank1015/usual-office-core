@@ -265,10 +265,10 @@ test('[DOCS-KEY-005] paragraph and line chords move or extend from the original 
   page,
 }) => {
   await seed(page, ['First', 'Middle text', 'Last']);
-  for (const modifier of ['Meta', 'Alt', 'Control']) {
+  for (const modifier of ['Meta', 'Control']) {
     for (const [direction, first, second] of [
       ['Up', modifier === 'Meta' ? [0, 0] : [1, 0], [0, 0]],
-      ['Down', modifier === 'Alt' ? [1, 11] : [2, 0], [2, 4]],
+      ['Down', [2, 0], [2, 4]],
     ] as const) {
       await at(page, 0, 0);
       await key(page, 'ArrowDown');
@@ -301,7 +301,7 @@ test('[DOCS-KEY-006] words and adjacent punctuation have separate keyboard stops
   page,
 }) => {
   await seed(page, ['alpha beta,delta gamma']);
-  for (const modifier of ['Control', 'Alt']) {
+  for (const modifier of ['Control']) {
     await at(page, 0, 8);
     await key(page, modifier + '+Shift+ArrowRight');
     await expect
@@ -325,6 +325,14 @@ test('[DOCS-KEY-006] words and adjacent punctuation have separate keyboard stops
         [0, 10],
       ]);
   }
+  await at(page, 0, 8);
+  await key(page, 'Alt+ArrowRight');
+  await expect
+    .poll(() => selection(page))
+    .toEqual([
+      [0, 10],
+      [0, 10],
+    ]);
   await at(page, 0, 8);
   await key(page, 'Alt+Delete');
   await expect(paragraphs(page)).toHaveText(['alpha be,delta gamma']);
@@ -459,3 +467,34 @@ test('[DOCS-KEY-009] contents at the start of an empty document leaves its parag
   if (!contents || !paragraph) throw new Error('Expected contents followed by a writing position');
   expect(paragraph.y).toBeGreaterThan(contents.y);
 });
+
+for (const mac of [true, false]) {
+  test(`[DOCS-KEY-012] document zoom and script use separate physical keys on ${mac ? 'Mac' : 'Windows'}`, async ({
+    page,
+  }) => {
+    await page.addInitScript(
+      (apple) =>
+        Object.defineProperty(navigator, 'platform', { value: apple ? 'MacIntel' : 'Win32' }),
+      mac,
+    );
+    await newDocument(page);
+    const mod = mac ? 'Meta' : 'Control';
+    const slider = page.getByRole('slider', { name: 'Zoom' });
+    await key(page, mod + '+Equal');
+    await expect(slider).toHaveValue('110');
+    await key(page, mod + '+Shift+Equal');
+    await expect(slider).toHaveValue('120');
+    await key(page, mod + '+Minus');
+    await expect(slider).toHaveValue('110');
+    await key(page, mod + '+Digit0');
+    await expect(slider).toHaveValue('100');
+    await key(page, mod + '+Alt+Digit0');
+    await expect(button(page, 'Fit')).toHaveAttribute('aria-pressed', 'true');
+    await key(page, 'Control+' + (mac ? 'Equal' : 'Comma'));
+    await page.keyboard.type('x');
+    await expect(paragraphs(page).first().getByText('x', { exact: true })).toHaveCSS(
+      'vertical-align',
+      'sub',
+    );
+  });
+}

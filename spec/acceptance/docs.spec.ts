@@ -316,7 +316,11 @@ test('[DOCS-FONT-001] [DOCS-FONT-002] the font of the selection, and changing it
   await expect(button(page, 'Bold')).toHaveAttribute('aria-pressed', 'false');
   await expect(marked).toHaveCSS('font-weight', '400');
   // Superscript (Ctrl+Shift+=), and the selection mixed: the size box blank.
-  await page.keyboard.press('ControlOrMeta+Shift+Equal');
+  await page.keyboard.press(
+    (await page.evaluate(() => navigator.platform.includes('Mac')))
+      ? 'Control+Shift+Equal'
+      : 'Control+Shift+Comma',
+  );
   await more.click();
   await expect(options.getByRole('menuitemradio', { name: 'Superscript' })).toBeChecked();
   await page.keyboard.press('Escape');
