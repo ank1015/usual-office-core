@@ -58,6 +58,11 @@ jobs:
           name: app
           path: apps/web/dist/
           retention-days: 7
+      - uses: actions/upload-artifact@v5
+        with:
+          name: engine
+          path: packages/core/wasm/
+          retention-days: 7
   browser:
     name: Browser tests (${{ matrix.shard }}/4)
     needs: build
@@ -81,6 +86,10 @@ jobs:
         with:
           name: app
           path: apps/web/dist/
+      - uses: actions/download-artifact@v6
+        with:
+          name: engine
+          path: packages/core/wasm/
       # Each test as it runs, so that a slow one shows where.
       - run: pnpm exec playwright test --shard ${{ matrix.shard }}/4
       - uses: actions/upload-artifact@v5

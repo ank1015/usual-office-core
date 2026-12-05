@@ -1,8 +1,6 @@
 # Documents: Insert, Layout and References
 
-Phase 3 of `docs/plans/docs.md` in the app, over the engine of `spec/docs/engine-blocks.md`
-(decision 0030). Word for the web is the reference: `spec/reference/word/03-insert-ribbon.png`,
-`04-layout-ribbon.png`, `05-references-ribbon.png`.
+The editor uses the document blocks in `engine-blocks.md` and the Insert, Layout and References ribbon references in `spec/reference/word/`.
 
 ### DOCS-TAB-004: The tabs
 
@@ -70,22 +68,6 @@ footer one with the page's number (and the number of pages) in it, aligned so.
 
 "Symbol" opens a menu of Word's common symbols (© ® ™ § ¶ € £ ¥ ° ± × ÷ ≠ ≤ ≥ ∞ … — – • → ←), a
 click typing it. "Emoji" opens a picker of emoji by group, with a search box; a click types it.
-
-### DOCS-INSERT-009: A value from the workbook
-
-Insert's "Workbook" group has "Cell Value": a dialog "Insert Cell Value" with "Cell" (an address
-with its sheet, as `Data!B2`, and a list of the workbook's sheets) and "Insert". It puts in the
-cell's value as its sheet shows it, kept up to date as the sheet changes, shaded light grey as
-Word shades fields when the caret is in it.
-
-### DOCS-INSERT-010: A table from the workbook
-
-Insert's Workbook group has "Sheet Table". "Insert Sheet Table" has "Range" (a sheet-qualified
-address), a "Sheet" list, "Use the sheet's formatting" (checked), and "Insert". It puts the
-range after the caret's paragraph. Its rows flow across pages and print as shown. Clicking a
-cell selects the whole table. "Edit in Sheet" selects its source range. "Convert to Table"
-makes its shown cells editable in one change. With sheet formatting off, Table Design sets
-its table style.
 
 ## Layout
 

@@ -8,7 +8,6 @@ use crate::format::Change;
 /// A document's content: its page, and its paragraphs in order.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Doc {
     pub page: DocPage,
@@ -26,7 +25,6 @@ pub struct Doc {
 /// A document's page: its size and margins, in points.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DocPage {
     pub width: f64,
@@ -47,7 +45,6 @@ pub struct DocPage {
 /// A page's margins, in points.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DocMargins {
     pub top: f64,
@@ -81,7 +78,6 @@ pub const LETTER: DocPage = DocPage {
 /// every mark, and none is empty.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Run {
     /// No line breaks or tabs.
@@ -93,7 +89,6 @@ pub struct Run {
 /// Sub- or superscript.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum TextScript {
     Sub,
@@ -103,7 +98,6 @@ pub enum TextScript {
 /// How a paragraph's lines are placed between its indents.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum ParagraphAlign {
     Left,
@@ -115,7 +109,6 @@ pub enum ParagraphAlign {
 /// The list a paragraph is in, at its level (0 to 8).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum ParagraphList {
     Bullet {
@@ -145,7 +138,6 @@ impl ParagraphList {
 /// How a numbered paragraph's number is written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum NumberingFormat {
     #[serde(rename = "1.")]
     Decimal,
@@ -176,7 +168,6 @@ pub enum NumberingFormat {
 /// The dimensions of a resized inline picture, in points.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct DocPictureSize {
     pub width: f64,
@@ -197,7 +188,6 @@ macro_rules! marks {
         /// The marks of a piece of text: each left out is its paragraph's style's.
         #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
         #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-        #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
         #[serde(rename_all = "camelCase")]
         pub struct Marks {
             #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -215,7 +205,6 @@ macro_rules! marks {
         /// One left out stays as it is.
         #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
         #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-        #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
         #[serde(rename_all = "camelCase", deny_unknown_fields)]
         pub struct MarkChanges {
             /// New dimensions for the pictures in the span.
@@ -298,7 +287,6 @@ macro_rules! marks {
 /// A tracked change, identified and dated by its authoring envelope.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Suggestion {
     pub id: String,
     pub author: String,
@@ -308,7 +296,6 @@ pub struct Suggestion {
 /// A position between UTF-16 code units in a document paragraph.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct DocPlace {
     pub paragraph: String,
     #[serde(deserialize_with = "crate::op::whole_number")]
@@ -318,7 +305,6 @@ pub struct DocPlace {
 /// A comment's two ends. A deleted range is collapsed at the former text.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct DocRange {
     pub from: DocPlace,
     pub to: DocPlace,
@@ -352,12 +338,11 @@ macro_rules! paragraph {
         /// apart from its style (what is left out is its style's).
         #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
         #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-        #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
         #[serde(rename_all = "camelCase", deny_unknown_fields)]
         pub struct Paragraph {
             /// The caller's, unique in its document.
             pub id: String,
-            /// A style's name (`Workbook::doc_styles`).
+            /// A style's name (`doc_styles`).
             pub style: String,
             /// Its text in pieces by their marks: none in an empty paragraph.
             #[serde(default)]
@@ -377,7 +362,6 @@ macro_rules! paragraph {
         /// (back to the style's). One left out stays as it is.
         #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
         #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-        #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
         #[serde(rename_all = "camelCase", deny_unknown_fields)]
         pub struct ParagraphChanges {
             $($(#[doc = $doc])*
@@ -472,7 +456,6 @@ paragraph! {
 /// text look, unless they set otherwise.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct DocStyle {
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -93,7 +93,6 @@ fn from_units(raw: f64, unit: f64) -> f64 {
 /// What a .docx had that a document does not, left out as it was read: how many of each.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct DocxLeftOut {
     /// Unsupported pictures, shapes and charts.
@@ -129,7 +128,6 @@ impl DocxLeftOut {
 /// A .docx, read: the document it holds, and what it had that a document does not.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct DocxRead {
     /// Its paragraphs' IDs are `p1`, `p2`, … in order.
@@ -170,8 +168,7 @@ impl Document {
     ///
     /// # Errors
     ///
-    /// [`Error::UnknownSheet`] when no tab has the ID, [`Error::NotADoc`] when it is not a
-    /// document.
+    /// Returns an error when a document value cannot be represented in Word format.
     pub fn docx(&self, title: &str) -> Result<Vec<u8>, Error> {
         let mut doc = self.doc.clone();
         let comments = &self.comments;

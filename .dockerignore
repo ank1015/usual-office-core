@@ -4,4 +4,3 @@ dist/
 packages/core/wasm/
 test-results/
 playwright-report/
-.wrangler/

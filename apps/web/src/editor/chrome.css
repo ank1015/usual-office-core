@@ -1101,15 +1101,6 @@
   color: var(--x-text-2);
 }
 
-.editor .grid {
-  --cell-line: var(--x-gridline);
-  --head: var(--x-page);
-  margin-top: 14px;
-  background: var(--x-surface);
-  color: #000;
-  font-family: var(--x-cell-font);
-}
-
 .x-bar-button {
   display: grid;
   flex: none;

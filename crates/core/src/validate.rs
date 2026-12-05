@@ -1,7 +1,7 @@
 use crate::Error;
 const MAX_ID_LEN: usize = 256;
 
-/// Whether an ID can name a paragraph or sheet object.
+/// Whether an ID can name a paragraph or document object.
 pub fn is_valid_object_id(id: &str) -> bool {
     !id.is_empty() && id.chars().nth(MAX_ID_LEN).is_none()
 }

@@ -4,14 +4,12 @@ use crate::{BorderLines, Change, Document, Error, Op, VerticalAlign};
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub(crate) enum TableBlock {
     Table(DocTable),
 }
 
 #[derive(Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(untagged)]
 pub(crate) enum TableInput {
     Block(TableBlock),
@@ -32,7 +30,6 @@ pub(super) fn invalid(reason: &str) -> Error {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SplitCellIds {
     pub cell: String,
@@ -41,7 +38,6 @@ pub struct SplitCellIds {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct DocTableStyle {
     pub name: String,
@@ -101,7 +97,6 @@ impl Document {
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DocTableChanges {
     #[serde(default, skip_serializing_if = "Change::is_keep")]
@@ -159,7 +154,6 @@ impl DocTableChanges {
 }
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DocCellChanges {
     #[serde(default, skip_serializing_if = "Change::is_keep")]

@@ -6,7 +6,6 @@ use serde::{Deserialize, Serialize};
 /// Text columns in reading order. Widths share the space left after the gutters.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DocColumns {
     pub count: u8,
@@ -47,14 +46,12 @@ impl DocColumns {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum DocObject {
     Picture {
         format: ImageFormat,
         #[serde(with = "crate::image::base64")]
         #[cfg_attr(feature = "tsify", tsify(type = "string"))]
-        #[cfg_attr(feature = "schema", schemars(with = "String"))]
         bytes: Vec<u8>,
         width: f64,
         height: f64,
@@ -133,7 +130,6 @@ pub(super) fn check_link(link: &str) -> Result<(), Error> {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum DocBorderStyle {
     Single,
@@ -143,7 +139,6 @@ pub enum DocBorderStyle {
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DocBorder {
     pub style: DocBorderStyle,
@@ -173,7 +168,6 @@ pub(super) fn valid_decoration(p: &DocPage) -> bool {
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DocPageChanges {
     #[serde(default, skip_serializing_if = "Option::is_none")]

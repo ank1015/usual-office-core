@@ -2,7 +2,6 @@ use crate::Error;
 use serde::{Deserialize, Deserializer, Serialize, de};
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -64,7 +63,7 @@ pub enum Op {
         #[cfg_attr(feature = "tsify", tsify(optional))]
         settings: Option<crate::ParagraphChanges>,
     },
-    /// Puts paragraphs (as `Workbook::doc` gives them; a `label` is ignored) in a document after
+    /// Puts paragraphs (as `Document::view` gives them; a `label` is ignored) in a document after
     /// the paragraph `after`, or first when it is `null`.
     InsertParagraphs {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -76,7 +75,6 @@ pub enum Op {
         #[serde(rename = "in", default, skip_serializing_if = "Option::is_none")]
         container: Option<String>,
         #[serde(alias = "blocks", deserialize_with = "crate::doc::read_blocks")]
-        #[cfg_attr(feature = "schema", schemars(with = "Vec<crate::doc::BlockInput>"))]
         #[cfg_attr(feature = "tsify", tsify(type = "(DocBlock | Paragraph)[]"))]
         paragraphs: Vec<crate::DocBlock>,
     },
@@ -100,7 +98,6 @@ pub enum Op {
         #[cfg_attr(feature = "tsify", tsify(optional, type = "string | null"))]
         after: Option<String>,
         #[serde(deserialize_with = "crate::doc::table::read_table")]
-        #[cfg_attr(feature = "schema", schemars(with = "crate::doc::table::TableInput"))]
         #[cfg_attr(
             feature = "tsify",
             tsify(type = "DocTable | Extract<DocBlock, { kind: 'table' }>")

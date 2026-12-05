@@ -141,6 +141,7 @@ export function DocumentScreen({ file, model }: { file: StoredDocument; model: L
               defaultValue={file.name}
               onBlur={(e) => {
                 const name = e.currentTarget.value.trim();
+                e.currentTarget.value = name || requestedName.current;
                 if (name !== '' && (name !== requestedName.current || fields.name === 'failed')) {
                   requestedName.current = name;
                   setShownName(name);

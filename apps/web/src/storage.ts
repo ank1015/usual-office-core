@@ -1,4 +1,4 @@
-// The local document database is independent of earlier model installations.
+// The local document database is versioned independently of native document files.
 export type FileRecord = {
   id: string;
   name: string;
@@ -88,7 +88,7 @@ function found<T>(file: T | undefined): T {
   return file;
 }
 
-/** Read and write in one transaction so another tab's save cannot be lost. */
+/** Read and update the selected fields in one IndexedDB transaction. */
 function changeFile<T>(
   id: string,
   change: (file: FileRecord, tx: IDBTransaction) => T,

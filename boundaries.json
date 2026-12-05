@@ -1,9 +1,9 @@
 {
-  "$comment": "What each part may depend on. `pnpm check` fails on anything else. `workspace`: parts of this repository; `external`: outside packages and crates. A part not listed may not be added without listing it.",
+  "$comment": "The local document engine, wasm bridge, typed wrapper and browser app. Each part may depend only on the workspace and external packages listed here.",
   "crates": {
     "usual-core": {
       "workspace": [],
-      "external": ["schemars", "serde", "serde_json", "tsify", "wasm-bindgen"]
+      "external": ["serde", "serde_json", "tsify", "wasm-bindgen"]
     },
     "usual-wasm": {
       "workspace": ["usual-core"],

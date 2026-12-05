@@ -14,11 +14,6 @@ picture selected keeps it and starts a paragraph after it. Typing replaces the s
 picture. Left and Right cross the picture in one step, and Shift with either arrow selects
 it as one character.
 
-### DOCS-PIC-103: Clicking a live cell field
-
-Clicking the left or right half of the displayed value places the caret immediately before
-or after the field. Typing, arrows and deletion work immediately, even inside a long value.
-
 ### DOCS-PIC-104: Resizing and preview
 
 Dragging a side changes just its dimension. Corners and Shift-dragged sides preserve the

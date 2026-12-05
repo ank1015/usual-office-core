@@ -1,6 +1,4 @@
-// Word files (DOCS-FILE-010, 011): a document's tab saved as a .docx, and a .docx opened as a
-// model whose one tab is the document it holds. The engine reads and writes the file; this
-// names it, and says what was left out.
+// Word interchange and import messages (DOCS-FILE-010, DOCS-FILE-011).
 
 import {
   CoreError,
@@ -15,7 +13,7 @@ export function isDocx(name: string) {
   return name.toLowerCase().endsWith('.docx');
 }
 
-/** A file's name without `.docx`, as its model is named. */
+/** A file's name without `.docx`, as shown in the local file list. */
 export function withoutDocx(name: string) {
   return (isDocx(name) ? name.slice(0, -5) : name).trim() || 'Document';
 }
@@ -51,7 +49,7 @@ export function leftOutNote(left: DocxLeftOut): string | undefined {
 }
 
 /**
- * A .docx as a model's file: one tab, the document, named after the file. `undefined` when
+ * Read a Word file into the native document format. `undefined` when
  * it is not a Word file the engine reads.
  */
 export function importDocx(

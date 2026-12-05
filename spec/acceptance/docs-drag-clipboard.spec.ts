@@ -124,7 +124,7 @@ test('[DOCS-DRAG-004] word extension, sentence and margin selection', async ({ p
   await expect.poll(() => selected(page)).toContain('Next');
 });
 
-test('[DOCS-DRAG-005] documentId cells and cut passage retain table structure across documents', async ({
+test('[DOCS-DRAG-005] pasted rows and a cut passage retain table structure across documents', async ({
   page,
 }) => {
   await page.keyboard.insertText('before');

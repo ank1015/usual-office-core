@@ -40,7 +40,7 @@ const texts = (model: LocalDocument) =>
   paragraphsOf(model).map((p) => (p.runs ?? []).map((r) => r.text).join(''));
 
 describe('[DOCS-MODEL-001] adding a document', () => {
-  test('one empty Normal paragraph p1 on a Letter page, after the last tab', () => {
+  test('one empty Normal paragraph p1 on a Letter page', () => {
     using model = book();
     expect(model.view()).toEqual({
       page: {
@@ -374,7 +374,7 @@ describe('[DOCS-MODEL-006] undo', () => {
 });
 
 describe('[DOCS-MODEL-008] kept in the file', () => {
-  test('a model with a document is written at a new version and opened again the same', () => {
+  test('a native document is written at version 1 and opened again the same', () => {
     using model = book([
       { id: 'h', style: 'Title', runs: [{ text: 'Report' }] },
       {
@@ -415,4 +415,27 @@ describe('[DOCS-MODEL-008] kept in the file', () => {
 
     expect(version).toBe(1);
   });
+});
+
+test('[DOCS-MODEL-006] a refused operation leaves the entire batch unapplied', () => {
+  using model = LocalDocument.create();
+  const before = model.toJson();
+  expect(() =>
+    model.apply([
+      { type: 'insertText', paragraph: 'p1', at: 0, text: 'Draft' },
+      { type: 'insertText', paragraph: 'missing', at: 0, text: '!' },
+    ]),
+  ).toThrow(CoreError);
+  expect(model.toJson()).toBe(before);
+});
+
+test('[DOCS-MODEL-008] the native reader checks the version and requires a document', () => {
+  expect(() => LocalDocument.fromJson('{"version":2}')).toThrow(
+    expect.objectContaining({ code: 'newer_file' }),
+  );
+  expect(() => LocalDocument.fromJson('{"version":1,"sheets":[]}')).toThrow(
+    expect.objectContaining({ code: 'invalid_file' }),
+  );
+  using model = LocalDocument.create();
+  expect(Object.keys(JSON.parse(model.toJson())).toSorted()).toEqual(['doc', 'version']);
 });

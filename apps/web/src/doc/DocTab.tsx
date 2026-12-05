@@ -1,7 +1,3 @@
-// A document's tab, as the editor shows a tab of its kind (`documentId/kinds.tsx`): its ribbon, its
-// text on its pages, and its status bar, each reading the document as its editor last drew it
-// (`docState.ts`).
-
 import './doc.css';
 
 import type { ParagraphList } from '@usual-office/core';
@@ -152,7 +148,7 @@ export function DocTabBody() {
   return (
     <div className="doc-body">
       {pane ? <FindPane /> : null}
-      {/* Each document starts afresh as it is opened, as a documentId's grid does. */}
+
       <DocEditor key={`${editor.documentId}`} />
       <TaskPaneHost />
     </div>

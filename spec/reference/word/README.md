@@ -1,12 +1,11 @@
 # Word for the web: the reference for documents
 
-A document's tab looks and works like Word for the web (word.cloud.microsoft) with its
+The document editor looks and works like Word for the web (word.cloud.microsoft) with its
 simplified (single-line) ribbon, at a 1512 × 806 window. The screenshots here are from it:
 `01-home-full-1512x806.jpg` and those of menus are 1:1 with CSS pixels; the ribbons
 (`02`–`07`) are the ribbon's strip, a little over 1:1.
 
-The shell (top bar, tab row, ribbon card, status bar) is the workbook's, as Excel's is
-(`spec/reference/excel/`). What is a document's own:
+Measurements from the reference screenshots:
 
 | Part        | Where                  | Notes                                                                                                                  |
 | ----------- | ---------------------- | ---------------------------------------------------------------------------------------------------------------------- |

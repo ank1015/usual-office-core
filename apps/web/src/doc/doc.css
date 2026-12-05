@@ -183,18 +183,6 @@
   content: attr(data-label);
 }
 
-/* ─── Others in the document ───────────────────────────────────────────────────────────── */
-
-.doc-peers {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-
-.doc-peer[data-idle] {
-  opacity: 0.4;
-}
-
 /* Wider than the caret, for the pointer to find it. */
 
 /* ─── Find and Replace (DOCS-FIND) ─────────────────────────────────────────────────────── */

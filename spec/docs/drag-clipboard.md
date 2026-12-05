@@ -18,7 +18,7 @@ Double-click selects a word, dragging from the second click extends by words, an
 
 ### DOCS-DRAG-005: Tables on the clipboard
 
-Sheet cells pasted into body text retain their rows and columns. Cutting a passage into another document preserves its editable tables. The table's cell menu can delete it and Undo restores its contents.
+Tabular clipboard data pasted into body text retain their rows and columns. Cutting a passage into another document preserves its editable tables. The table's cell menu can delete it and Undo restores its contents.
 
 ### DOCS-DRAG-006: Rich and plain clipboard representations
 

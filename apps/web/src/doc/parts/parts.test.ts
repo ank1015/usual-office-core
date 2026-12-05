@@ -111,7 +111,7 @@ test('deleting a selection across a contents block joins the surviving paragraph
   expect(book.view().blocks.map((b) => b.id)).toEqual(['a']);
 });
 
-test('a peer editing the body leaves a header caret in the header', () => {
+test('editing the body leaves a header caret in the header', () => {
   const body = new DocIndex({
     page: { width: 612, height: 792, margins: { left: 72, top: 72, right: 72, bottom: 72 } },
     blocks: [

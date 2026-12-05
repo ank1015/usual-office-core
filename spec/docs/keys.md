@@ -62,8 +62,7 @@ original selection anchor stays fixed.
 
 ### DOCS-KEY-008: Returning to the writing position
 
-After applying a ribbon command, dismissing its menu or dialog, or returning to
-the document tab, typing resumes at the saved document selection. Inserting a page
+After applying a ribbon command, or dismissing its menu or dialog, typing resumes at the saved document selection. Inserting a page
 break resumes on the following page. Inserting a symbol resumes after the symbol.
 
 ### DOCS-KEY-009: Inserting contents at the writing position

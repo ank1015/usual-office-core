@@ -21,11 +21,10 @@ pub(super) fn breaks(doc: &Doc) -> impl Iterator<Item = (&Paragraph, &Paragraph)
         )
 }
 
-const UNIX_DAY: f64 = 0.0;
 const DAY_MS: f64 = 86_400_000.0;
 
 pub(super) fn date(ms: f64) -> Option<String> {
-    let m = super::date::moment(UNIX_DAY + ms / DAY_MS, 3)?;
+    let m = super::date::moment(ms)?;
     let fraction = if m.sub == 0 {
         String::new()
     } else {
@@ -74,7 +73,7 @@ fn time(value: &str) -> Option<f64> {
         return None;
     }
     Some(
-        ((f64::from(day) - UNIX_DAY) * DAY_MS
+        (f64::from(day) * DAY_MS
             + (f64::from(h) * 60.0 + f64::from(m) - offset) * 60_000.0
             + s * 1000.0)
             .round()

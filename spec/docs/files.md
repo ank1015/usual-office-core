@@ -1,8 +1,7 @@
 # Documents: as Word files
 
 A document saved as a Word file (`.docx`, Office Open XML), and a `.docx` opened as a document.
-Phase 4 of `docs/plans/docs.md`; decision 0020 ("each other kind is exported by itself: a
-document as .docx"). The document model is in `spec/docs/engine.md` and `spec/docs/engine-blocks.md`.
+The document model is in `spec/docs/engine.md` and `spec/docs/engine-blocks.md`.
 A `.docx` written here opens in Word, Google Docs and LibreOffice looking as it does in the app.
 One written by them opens here with what a document can hold.
 
@@ -10,14 +9,14 @@ One written by them opens here with what a document can hold.
 
 ### DOCS-FILE-001: The file
 
-`Workbook.docx(sheetId)` gives a document's Word file, as bytes (a `Uint8Array`): a zip, its
+`document.docx(title)` gives a document's Word file, as bytes (a `Uint8Array`): a zip, its
 parts stored, of the parts Word writes for a document:
 
 | Part                           | What it holds                                                  |
 | ------------------------------ | -------------------------------------------------------------- |
 | `[Content_Types].xml`          | each part's content type                                       |
 | `_rels/.rels`                  | where the document and its properties are                      |
-| `docProps/core.xml`            | its title: the tab's name                                      |
+| `docProps/core.xml`            | its title: the document title                                  |
 | `docProps/app.xml`             | the app that wrote it, "Usual Office"                          |
 | `word/document.xml`            | its paragraphs and its page                                    |
 | `word/styles.xml`              | its styles (DOCS-FILE-002)                                     |
@@ -27,8 +26,7 @@ parts stored, of the parts Word writes for a document:
 | `word/_rels/document.xml.rels` | where its styles, numbering, settings and fonts are            |
 
 The same document always gives the same bytes: every part has one time (1980-01-01 00:00), and
-nothing in it is of the time it was written. Refused with `unknown_sheet` for no tab of the ID,
-`not_a_doc` for a tab that is not a document.
+nothing in it is of the time it was written.
 
 ### DOCS-FILE-002: Its styles
 
@@ -84,11 +82,10 @@ in another list, whose level starts at its number.
 ### DOCS-FILE-005: Reading it
 
 `docFromDocx(bytes)` reads a Word file into `{ doc, comments, leftOut }`: `doc` is a document's content,
-`{ page, blocks, header, footer, notes }`, as `Workbook.doc` gives it. Its paragraphs have IDs
+`{ page, blocks, header, footer, notes }`, as `document.view()` gives it. Its paragraphs have IDs
 `p1`, `p2`, … in order, each as `setDoc` and `insertParagraphs` take them; `leftOut` counts what it had that a document
 does not (DOCS-FILE-008). `comments` holds its document threads.
-`Workbook.fromDoc(id, name, doc, comments?)` makes a new workbook whose one tab is that document,
-of that ID and name, on its page.
+`Document.fromDoc(doc, comments?)` opens the decoded document and its threads.
 
 A file that is not a Word file this reads is refused with `invalid_docx`, saying why: not a zip,
 a part damaged (its CRC not what the zip says), encrypted, or with no document part. The
@@ -147,27 +144,17 @@ unresolved references), `links` (unsupported links, text kept), `trackedChanges`
 ### DOCS-FILE-009: The same, there and back
 
 A document written as a .docx and read again keeps its blocks and parts, with the IDs assigned
-on import, every run, mark, setting, style and list, every label, and its page. Cell values
-come back as their shown text (DOCS-FILE-016). Values between Word's units come back as the nearest (DOCS-FILE-003).
+on import, every run, mark, setting, style and list, every label, and its page. Values between Word's units come back as the nearest (DOCS-FILE-003).
 
 ## In the app
 
 ### DOCS-FILE-010: Downloading a document
 
-While a document's tab is open, File › Export has "Download as Word Document (.docx)", after the
-workbook's own: it saves the document as `<tab name>.docx` (what a file system refuses in a
-name is `_`), as the browser saves a download, saying "Downloading <tab name>.docx…".
+Home offers Download. File > Export offers Download as Word Document (.docx). Both save the current document under its title with filesystem-unsafe characters replaced by underscores.
 
 ### DOCS-FILE-011: Opening a .docx
 
-A `.docx` uploaded to the workspace, dropped on it, or opened with File › Open › "Open from this
-device…" becomes a workbook, named as the file without `.docx`, whose one tab is the document it
-holds, named the same (what a tab's name cannot have, `[ ] : * ? / \`, is a space, and it is cut
-to 31 characters). It opens, and is edited, as any workbook. Where something was left out, the
-app says what, after "Uploaded <name>" in the workspace, or as a note when it opens: "Left out:
-2 pictures, 1 comment." and "Kept as text: 1 table." for what kept only its text. A `.docx` the
-app cannot read is added as it is, as a file that cannot be opened (WORKSPACE-FILES-006): not
-lost.
+Home offers Import. A supported Word file opens as a local document named after the file without its extension. The app reports what was left out and what was retained as text. An invalid file produces an error.
 
 ## Blocks, objects and the other parts of a document
 
@@ -197,11 +184,9 @@ A header or footer has its own part (`word/header1.xml`, `word/footer1.xml`) and
 `w:headerReference` or `w:footerReference` in the section. Reading follows the last section's
 default references. Paragraphs there keep their formatting, lists, links and objects as in the body.
 
-### DOCS-FILE-016: Page numbers and cell values
+### DOCS-FILE-016: Page numbers
 
-Page and pages objects are Word fields `PAGE` and `NUMPAGES`. A simple or complex field of
-either kind reads as one marked object. A cell object is written as the cell's current display
-text and reads as ordinary formatted text. A reference to a missing sheet shows `#REF!`.
+Page and pages objects are Word fields `PAGE` and `NUMPAGES`. A simple or complex field of either kind reads as one marked object.
 
 ### DOCS-FILE-017: Footnotes and endnotes
 
@@ -270,8 +255,3 @@ The last section’s `w:cols` keeps the count, spacing, equal or individual colu
 (`w:col`) and separator. For unequal columns, each column’s following space is kept. Widths and spacing are in twips. A paragraph’s column break
 writes a leading `w:br w:type="column"`. A break within imported text starts a new
 paragraph with the same formatting in the next column.
-
-### DOCS-FILE-026: Tables from sheets
-
-A live sheet table writes as an ordinary Word table of the cells and formatting it currently
-shows (DOCS-TABLE-003). It reads back as an editable document table.

@@ -66,7 +66,7 @@ export function DocEditor() {
     if (doc === undefined) return undefined;
     return new DocIndex(doc);
   }, [model, documentId, version]);
-  // Only the drawing freezes. Peer changes still rebase the composing selection on live text.
+  // Keep the composing text in the DOM until the input method commits it.
   const index = frozen ?? liveIndex;
   const doc = index?.doc;
 

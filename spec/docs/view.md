@@ -1,16 +1,12 @@
 # Documents: View, Review, printing
 
-Part of phase 4 of `docs/plans/docs.md`: a document's View tab, its Review tab (without comments
-and suggestions, which come with their own requirements), and printing. Word for the web is the
-reference (`spec/reference/word/06-review-ribbon.png`, `07-view-ribbon.png`).
+Document view and review controls follow the Word ribbon references in `spec/reference/word/`.
 
 ## The ribbon
 
 ### DOCS-VIEW-001: The tabs
 
-While a document is open, the ribbon has File, "Home", "Review" and "View" (tab list "Workbook
-commands"), in that order; Insert, Layout and References come in with phase 3 between Home and
-Review. Both Review and View use the single-row ribbon of DOCS-TAB-002.
+File, Home, Insert, Layout, References, Review and View appear in order. The command tabs use the single-row ribbon in DOCS-TAB-002.
 
 ## View
 
@@ -50,10 +46,9 @@ Characters (no spaces), Characters (with spaces) and Paragraphs, of the selectio
 selected, else of the document; and "OK". Words as DOCS-TAB-003 counts them; a paragraph is one with
 text.
 
-### DOCS-REVIEW-002: Changes and history
+### DOCS-REVIEW-002: Local changes
 
-Review has "Changes and History", with "Show Changes" and "Version History", as a sheet's Review
-has them (decision 0016), on the whole workbook.
+Show Changes lists recent local edits and undo and redo actions with their times. The list survives closing and reopening the file.
 
 ## Printing
 

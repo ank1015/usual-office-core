@@ -1,4 +1,4 @@
-// Document carets follow the engine's insertion-point rules (DOCS-MODEL-007).
+// Keep the selection attached to its text across local document operations.
 import type { Op } from '@usual-office/core';
 import { readingOrder } from './table/grid.ts';
 

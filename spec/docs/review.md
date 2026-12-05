@@ -1,18 +1,13 @@
 # Documents: comments and suggestions
 
-Phase 4 of `docs/plans/docs.md`, decision 0031. Word for the web is the reference
-(`spec/reference/word/06-review-ribbon.png`).
-
-Stored data: file format
+Review uses document operations and persists with the document.
 
 ## The engine
 
 ### DOCS-COMMENT-001: A comment on text
 
-`addComment` with `{ sheet, from: { paragraph, at }, to: { paragraph, at } }` (a document's tab)
-starts a thread on that text, as on a cell; replies, resolving and deleting a thread are as a
-cell's. `Workbook.comments(sheetId)` gives a document's threads with their `from` and `to`.
-Places move with edits as a caret does (DOCS-MODEL-007): text typed inside a comment's text is in
+`addComment` with `{ from: { paragraph, at }, to: { paragraph, at } }` starts a thread on that text. Replies, resolve and delete operate on the thread. `document.comments()` returns the threads and their endpoints.
+Places move with edits as a caret does: text typed inside a comment's text is in
 it, at its ends is not. A comment whose text is all taken out keeps a place where it was, and
 `deleted: true`.
 
@@ -25,7 +20,7 @@ mark the paragraph's own break.
 
 ### DOCS-SUGGEST-002: Accepting and rejecting
 
-`acceptSuggestions { sheet, ids }` and `rejectSuggestions { sheet, ids }` (the IDs of the marks;
+`acceptSuggestions { ids }` and `rejectSuggestions { ids }` (the IDs of the marks;
 all of them with `ids` left out): accepting an insertion takes its mark off and a deletion its
 text out (and a `joined` break, its paragraphs joined; an `inserted` one, its mark off);
 rejecting does the opposite. Each is one change; undo puts back the marks. Merged as text edits
@@ -39,8 +34,8 @@ and leaves each supported suggestion available to accept or reject.
 
 ### DOCS-SUGGEST-007: Making an edit as a suggestion
 
-`Workbook.suggestEdits(sheet, ops, { id, author, time })` gives the operations for making a
-document edit as a suggestion, without changing the workbook. Offsets in each input operation
+`document.suggestEdits(ops, { id, author, time })` gives the operations for making a
+document edit as a suggestion, without changing the document. Offsets in each input operation
 are those after the preceding ordinary edits. Typing keeps its formatting and marks an insertion.
 Deleting keeps the text marked as a deletion, except that deleting the same author's suggested
 insertion takes that text out. Splitting marks the start of the new paragraph as inserted.
@@ -53,7 +48,7 @@ text and every break it would take out. Formatting is applied as given.
 
 Review's Comments group: "New Comment" (and Ctrl/⌘+Alt+M) starts a comment on the selection (or
 the word at the caret), its card at the page's right, beside its text; "Previous", "Next",
-"Delete" and "Show Comments" (the comments pane, as a sheet's). A comment's text is shaded in
+"Delete" and "Show Comments" (the comments pane). A comment's text is shaded in
 its author's colour while the comment is open, light yellow else. Insert's "New Comment" does the
 same.
 
@@ -71,8 +66,3 @@ Review's Tracking group: "Accept" (and its menu: Accept This Change, Accept All 
 select it); "Markup view": "All Markup", "Simple Markup" (the text as if accepted, a bar in the
 margin) and "No Markup". Each suggestion has a card at the page's right: who, when, what
 ("Inserted: …", "Deleted: …"), with Accept and Reject.
-
-### DOCS-SUGGEST-006: Agents suggest
-
-In a script, `doc.suggesting = true` makes the script's edits to that document suggestions by the
-agent (`help('docs')` says when).

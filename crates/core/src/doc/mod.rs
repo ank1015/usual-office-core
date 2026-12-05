@@ -1,4 +1,4 @@
-//! A document: a tab of the workbook that is paragraphs of runs of text, laid out on pages
+//! A document: paragraphs of runs of text, laid out on pages
 //! (decision 0029, `spec/docs/engine.md`).
 //!
 //! A place in a document is a paragraph's ID and an offset in its text, counted in UTF-16 code
@@ -8,8 +8,7 @@
 
 mod anchors;
 mod blocks;
-#[cfg(feature = "schema")]
-pub(crate) use blocks::BlockInput;
+
 pub(crate) use blocks::read_blocks;
 pub use blocks::{
     DocAfter, DocBlock, DocBody, DocCell, DocNote, DocPart, DocRow, DocTable, NoteKind, Toc,

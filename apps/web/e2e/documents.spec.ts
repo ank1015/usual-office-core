@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { newDocument, paragraphs } from '../../../spec/acceptance/doc-fixtures.ts';
 
-test('a local document can be named, reopened, downloaded and deleted from home', async ({
+test('[DOCS-TAB-001] a local document can be named, reopened, downloaded and deleted from home', async ({
   page,
 }) => {
   await newDocument(page);

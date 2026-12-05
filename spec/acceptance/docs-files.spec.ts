@@ -32,7 +32,7 @@ async function expectReport(page: Page, name: string) {
   await expect(paragraphs(page).nth(2)).toContainText('We ship on time and well.');
 }
 
-test('[WORKSPACE-HOME-103] [DOCS-FILE-011] a .docx imported is a model of its document, saying what was left out', async ({
+test('[DOCS-FILE-011] a Word import opens its document, saying what was left out', async ({
   page,
 }) => {
   await page.goto('/');
@@ -43,7 +43,7 @@ test('[WORKSPACE-HOME-103] [DOCS-FILE-011] a .docx imported is a model of its do
   await expectReport(page, 'Report');
 });
 
-test('[DOCS-FILE-010] [DOCS-FILE-011] a document downloads as <tab name>.docx, and opens again', async ({
+test('[DOCS-FILE-010] [DOCS-FILE-011] a document downloads as <file name>.docx, and opens again', async ({
   page,
 }) => {
   await page.goto('/');

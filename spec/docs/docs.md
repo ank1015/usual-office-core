@@ -1,30 +1,23 @@
 # Documents: writing, alone and together
 
-A workbook's tab of the `doc` kind (decision 0029), edited as in Word for the web, which is the
-reference for how it looks (`spec/reference/word/`). Phase 1 of `docs/plans/docs.md`, and Find
-and Replace of its phase 2. What the engine does with a document is `spec/docs/engine.md`.
+The Word references in `spec/reference/word/` describe the document editor.
 
 ## The tab
 
-### DOCS-TAB-001: Adding a document
+### DOCS-TAB-001: Opening a document
 
-The tab bar's "Add" menu has "Sheet", "HTML artifact" and "Document", each with its kind's icon
-(a document's: Word's, a page with lines, in Word's blue). "Document" adds a document after the
-last tab, named `Document<N>` with the smallest N no tab's name has (compared without case), and
-opens it, its caret in its first paragraph. Its tab shows the document's icon before its name.
-It is renamed, moved, coloured, hidden, copied and deleted from its tab as any tab is.
+Home lists local documents. New document opens an empty document named “Untitled document” with the caret in its first paragraph. Opening a saved file returns to its own document route. Home supports rename, Word download and deletion with confirmation.
 
 ### DOCS-TAB-002: Its ribbon
 
 While a document is open, the ribbon has File, then "Home" and the tabs of DOCS-VIEW-001
-(tab list "Workbook commands"). Each tab has one horizontal row of controls in the same card as
-a sheet, with the same height, dividers and space below. At narrower widths, groups that no longer
+(tab list "Document commands"). Each tab has one horizontal row of controls in a ribbon card of consistent height, dividers and space below. At narrower widths, groups that no longer
 fit move into "More options" from the right.
 
 Home keeps Undo, Clipboard, Font, Paragraph, Styles and Editing in that order. Redo is in Undo's
 menu. "More options" has Cut and Copy under Clipboard, and Increase Font Size, Decrease Font Size,
 Clear All Formatting, Subscript and Superscript under Font. All six groups fit at 1280 pixels.
-File is the workbook's.
+File provides Open, Export and Print.
 
 ### DOCS-TAB-003: Its status bar
 
@@ -155,7 +148,7 @@ when there are none), and its "Results" list each match in the words round it. N
 the document's end to its start and back; choosing one in the list selects it. Match case finds
 only the text in the case typed; Whole words only, only where no letter, digit or `_` is just
 before or after it. Text is found within a paragraph, never across two, as typed (never as a
-pattern), by the rules scripts find by (AGENTS-DOCS-007). The matches follow the document as it
+pattern). The matches follow the document as it
 changes, by anyone. Escape and ✕ close the pane, the keyboard back in the text, the match
 selected.
 
@@ -171,17 +164,3 @@ find what you were looking for." What is put in has the marks of the text it rep
 character's). Each Replace, and each Replace All, is one change, undone at once (DOCS-EDIT-005).
 Its matches are highlighted as the Find pane's are; Escape, Cancel and ✕ close it, the keyboard
 back in the text.
-
-## Together
-
-### DOCS-LIVE-001: Writing at once
-
-Two people with a document open each see the other's changes as they are made, and both their
-typing is kept, in one paragraph too (DOCS-MODEL-007): neither one's caret jumps, and neither's
-text is lost.
-
-### DOCS-LIVE-002: Where others are
-
-Each other person's (and agent's) caret is shown where it is in the document, in their colour,
-with their name over it as the pointer is over it, and their selection shaded in their colour.
-The tab's dot shows who has a document open (decision 0018).

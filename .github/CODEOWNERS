@@ -25,10 +25,9 @@
 **/package.json @ank1015
 
 # The users' data: the engine's file format and the browser's storage.
-/crates/core/src/file.rs @ank1015
+/crates/core/src/document.rs @ank1015
 /crates/core/tests/fixtures/ @ank1015
 /apps/web/src/storage.ts @ank1015
-/apps/server/migrations/ @ank1015
 
 # The spec: changed only by a spec change, never by its implementation.
 /spec/ @ank1015
@@ -36,6 +35,4 @@
 # Decisions, the environment, deployment.
 /docs/decisions/ @ank1015
 /.devcontainer/ @ank1015
-/apps/server/wrangler.jsonc @ank1015
-/apps/server/deploy-config.ts @ank1015
 /apps/web/vite.config.ts @ank1015

@@ -41,12 +41,3 @@ lines and cells separated by tabs. Pasting into body text inserts that grid at t
 Pasting into a compatible cell range puts each source cell's contents in the corresponding
 destination cell. Copying or cutting a whole table preserves its formatting, merged cells
 and paragraphs. A body selection enclosing a table preserves its block order on paste.
-
-### DOCS-TABLE-107: Live Sheet Tables
-
-Insertion selects the linked table and shows its contextual controls. Delete, Backspace,
-Cut or the table's Delete Table menu command removes the object. Cut and paste within the
-workbook retain the link. Left, Up and Shift+Tab exit before the table. Right, Down, Tab
-and Escape exit after it. Navigation from adjacent prose can select the object. Deleting
-toward it from adjacent prose removes it. Document End and Select All include the final
-body paragraph. Returning from Edit in Sheet restores object selection and its controls.

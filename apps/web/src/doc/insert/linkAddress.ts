@@ -19,7 +19,7 @@ export function linkAddress(input: string): string | undefined {
   return externalAddress(`https://${address}`);
 }
 
-/** As in the documentId, common bare web addresses are also recognized while typing. */
+/** Common bare web addresses are also recognized while typing. */
 export function typedAddress(word: string): string | undefined {
   const explicit = externalAddress(word);
   if (explicit !== undefined) return explicit;

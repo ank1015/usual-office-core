@@ -164,13 +164,3 @@
   ) {
   scale: -1 1;
 }
-
-.formula-input-message {
-  max-width: min(32vw, 240px);
-  padding: 0 9px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--ribbon-muted);
-  font-size: 11px;
-}

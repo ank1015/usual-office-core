@@ -9,24 +9,21 @@ publish.workspace = true
 [features]
 # TypeScript types for the bindings, generated from these very types. Only the wasm crate turns it on.
 tsify = ["dep:tsify", "dep:wasm-bindgen"]
-# Checks that every operation applied to a small workbook is reversed exactly. On in the
+# Checks that every operation applied to a small document is reversed exactly. On in the
 # engine's own tests (below), never in a build that ships.
 verify-reverse = []
-# A JSON Schema of the operations and the envelope, generated from these very types.
-schema = ["dep:schemars"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 # Fractional font sizes and rotations must reopen as the exact values the writer kept.
 serde_json = { version = "1", features = ["float_roundtrip"] }
 tsify = { version = "0.5", optional = true, default-features = false, features = ["js"] }
-schemars = { version = "1.2", optional = true }
 # Only for tsify's generated code, under the same feature.
 wasm-bindgen = { version = "=0.2.130", optional = true }
 
 [dev-dependencies]
 # The engine itself, with every operation its tests apply checked to be reversed exactly.
-usual-core = { path = ".", features = ["verify-reverse", "schema"] }
+usual-core = { path = ".", features = ["verify-reverse"] }
 
 [lints]
 workspace = true

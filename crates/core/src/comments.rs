@@ -1,4 +1,4 @@
-//! Comment threads, as Sheets has them: anchored at a cell, a first message and replies, open
+//! Comment threads anchored to document text, a first message and replies, open
 //! or resolved. IDs and times are the caller's: the engine reads no clock.
 
 use serde::{Deserialize, Serialize};
@@ -10,10 +10,9 @@ const MAX_INPUT_LEN: usize = 32767;
 /// One message of a thread: its first, or a reply.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Comment {
-    /// Unique among all comments in the workbook.
+    /// Unique among all comments in the document.
     pub id: String,
     /// Who wrote it, as the app names people (a name, an email or a user ID).
     pub author: String,
@@ -32,10 +31,9 @@ impl Comment {
     }
 }
 
-/// A comment thread at a cell. Its ID is its first message's.
+/// A comment thread on a text range. Its ID is its first message's.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CommentThread {
     pub id: String,
@@ -83,7 +81,7 @@ fn check_message(author: Option<&str>, text: &str, at: f64) -> Result<(), Error>
     }
     if text.chars().count() > MAX_INPUT_LEN {
         return Err(Error::InvalidComment(
-            "a comment's text is longer than a cell's input may be",
+            "comment text exceeds 32767 characters",
         ));
     }
     if !check_time(at) {
@@ -94,7 +92,7 @@ fn check_message(author: Option<&str>, text: &str, at: f64) -> Result<(), Error>
     Ok(())
 }
 
-/// Where a comment is: its sheet, its thread, and its place in the thread's messages.
+/// Locate a message in the document’s comment threads.
 struct Found {
     thread: usize,
     message: usize,
@@ -151,7 +149,7 @@ impl Document {
         self.check_new_comment_id(&message.id)?;
         message.check()?;
         let thread = &mut self.comments[found.thread];
-        // Replying to a resolved thread reopens it, as in Sheets' comment history.
+        // Replying to a resolved thread reopens it.
         thread.resolved = false;
         thread.messages.push(message);
         Ok(())

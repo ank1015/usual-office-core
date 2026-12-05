@@ -222,7 +222,7 @@ describe('[DOCS-FILE-004] its lists', () => {
 });
 
 describe('[DOCS-FILE-005] reading it', () => {
-  test('a document as setDoc takes one, with IDs p1, p2, …; and a model of it', () => {
+  test('a document as setDoc takes one, with IDs p1, p2, …; and the native document opened from it', () => {
     using written = book(everything);
     const read = docFromDocx(written.docx('Memo'));
     expect(read.doc.blocks.map((p) => p.id)).toEqual(everything.map((_, i) => `p${i + 1}`));

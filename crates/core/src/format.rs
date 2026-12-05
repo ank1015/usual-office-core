@@ -1,4 +1,4 @@
-//! Cell styles, and the difference between leaving an attribute alone and clearing it.
+//! Document table styles, and the difference between leaving an attribute alone and clearing it.
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -40,21 +40,6 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for Change<T> {
     }
 }
 
-#[cfg(feature = "schema")]
-impl<T: schemars::JsonSchema> schemars::JsonSchema for Change<T> {
-    fn schema_name() -> std::borrow::Cow<'static, str> {
-        format!("Change_{}", T::schema_name()).into()
-    }
-
-    fn inline_schema() -> bool {
-        true
-    }
-
-    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
-        <Option<T>>::json_schema(generator)
-    }
-}
-
 impl<T: Serialize> Serialize for Change<T> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         match self {
@@ -66,7 +51,6 @@ impl<T: Serialize> Serialize for Change<T> {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum VerticalAlign {
     Top,

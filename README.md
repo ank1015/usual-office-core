@@ -1,22 +1,22 @@
-# Usual Office
+# Usual Office Core
 
-An office suite that runs entirely in your browser, and keeps working offline. Your files stay
-in your browser. Sheets first; Docs and Slides after.
+Write and edit Word documents locally in your browser. The open core contains the Rust document engine and the React editor. Create a document or import a `.docx` from home. Files are saved in this browser's IndexedDB. Download a Word copy to take a document elsewhere. The production app caches its assets for offline use after the first visit.
 
-The engine is Rust, compiled to WebAssembly; the app is React.
+## Run locally
 
-## Running it
-
-You need Node 26 and a C toolchain (Xcode's command line tools on macOS, `build-essential` on
-Debian). Everything else, Rust included, is installed by:
+Use the Node version in `.nvmrc`, pnpm from `package.json`, Rust from `rust-toolchain.toml`, and the wasm-bindgen CLI version in `Cargo.lock`. On a new machine, `scripts/setup.sh` installs the tools and Chromium.
 
 ```sh
-scripts/setup.sh
+pnpm install
 pnpm dev
 ```
 
-## Working on it
+Open http://localhost:5173. The dev command builds the engine for the browser. To serve the production app locally, run `pnpm build` and `pnpm preview`.
 
-[AGENTS.md](AGENTS.md) is the guide, for people and agents alike: where things are, the
-commands, the rules, and how to make a pull request. Why things are as they are is in
-[docs/decisions](docs/decisions).
+## Checks
+
+`pnpm check` runs formatting, lint, boundary checks, Rust and TypeScript tests, builds wasm, and checks types. `pnpm check:full` also builds the production app and exercises it in Chromium. Set `PREVIEW_PORT` to choose the browser test port.
+
+Read [the architecture](docs/architecture.md) for the file format and editing path, [the specifications](spec/README.md) for behavior, and [AGENTS.md](AGENTS.md) for contributor instructions.
+
+License status: UNLICENSED. The owner will choose a license.

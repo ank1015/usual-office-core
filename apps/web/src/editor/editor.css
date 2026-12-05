@@ -49,28 +49,6 @@
   font-size: 12px;
 }
 
-.formula {
-  display: flex;
-  align-items: center;
-  flex: 0 0 32px;
-  border-bottom: 1px solid var(--line);
-}
-
-.grid {
-  --cell-line: #e8e8e8;
-  --head: #f8f9f8;
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  overflow-anchor: none;
-  outline: none;
-  scrollbar-width: none;
-}
-
-.grid::-webkit-scrollbar {
-  display: none;
-}
-
 .editor-dialog {
   min-width: 360px;
   padding: 20px 24px 16px;
@@ -90,15 +68,6 @@
   font-size: 14px;
 }
 
-@keyframes copy-march {
-  to {
-    background-position:
-      8px 0,
-      -8px 100%,
-      0 -8px,
-      100% 8px;
-  }
-}
 .editor-dialog {
   width: 360px;
   padding: 24px;

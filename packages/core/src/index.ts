@@ -75,7 +75,7 @@ export function loadCore(): Promise<void> {
 
 /**
  * Loads the engine at once, from its bytes (Node, where there is nothing to fetch) or its
- * compiled module (a Cloudflare Worker, which imports the `.wasm` as one).
+ * compiled module (an embedding environment that provides a compiled module).
  */
 export function loadCoreSync(wasm: BufferSource | WebAssembly.Module): void {
   initSync({ module: wasm });
@@ -84,7 +84,7 @@ export function loadCoreSync(wasm: BufferSource | WebAssembly.Module): void {
 
 /**
  * Why the engine refused something. `code` is the kind, which stays the same between
- * versions (such as `unknown_sheet`); the message is for people.
+ * versions (such as `invalid_doc`); the message is for people.
  */
 export class CoreError extends Error {
   readonly code: string;

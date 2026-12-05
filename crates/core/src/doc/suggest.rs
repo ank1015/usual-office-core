@@ -27,7 +27,7 @@ struct Suggesting<'a> {
 }
 
 impl Document {
-    /// Converts a sequence of ordinary edits into suggestions without modifying the workbook.
+    /// Converts a sequence of ordinary edits into suggestions without modifying the document.
     ///
     /// # Errors
     ///

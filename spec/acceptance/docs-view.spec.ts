@@ -215,7 +215,13 @@ test('[DOCS-REVIEW-002] Review shows the local document changes', async ({ page 
   await page.keyboard.type('Draft');
   await openTab(page, 'Review');
   await button(page, 'Show Changes').click();
-  await expect(page.getByRole('dialog', { name: 'Changes' })).toContainText('insertText');
+  const changes = page.getByRole('complementary', { name: 'Changes' });
+  await expect(changes).toContainText('Insert text');
+  await expect(page.getByRole('status').first()).toHaveText('All changes saved');
+  await page.reload();
+  await openTab(page, 'Review');
+  await button(page, 'Show Changes').click();
+  await expect(changes).toContainText('Insert text');
 });
 
 async function observePrint(page: Page) {

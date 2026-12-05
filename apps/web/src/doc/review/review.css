@@ -2,9 +2,7 @@
   margin: 0 6px 0 auto;
   align-self: center;
 }
-.x-tab-row .doc-mode ~ .x-share {
-  margin-left: 0;
-}
+
 .doc-markup-choice {
   height: 28px;
   min-width: 104px;
