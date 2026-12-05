@@ -17,10 +17,10 @@ pub use doc::{
     DocNote, DocObject, DocPage, DocPageChanges, DocPart, DocPictureSize, DocPlace, DocRange,
     DocRow, DocStyle, DocTable, DocTableChanges, DocTableStyle, DocxLeftOut, DocxRead, LETTER,
     LineNumberRestart, LineRule, ListLevel, ListNumbering, MarginStory, MarginVariant, MarkChanges,
-    Marks, NoteKind, NumberingFormat, PageNumberFormat, Paragraph, ParagraphAlign,
-    ParagraphBorders, ParagraphChanges, ParagraphList, Run, SectionOptions, SectionStart,
-    SplitCellIds, Suggestion, TabAlignment, TabLeader, TabStop, TextScript, Toc, TocEntry,
-    TocOptions, doc_from_docx, doc_styles,
+    Marks, NoteFormat, NoteKind, NoteOptions, NotePlacement, NoteRestart, NumberingFormat,
+    PageNumberFormat, Paragraph, ParagraphAlign, ParagraphBorders, ParagraphChanges, ParagraphList,
+    Run, SectionOptions, SectionStart, SplitCellIds, Suggestion, TabAlignment, TabLeader, TabStop,
+    TextScript, Toc, TocEntry, TocOptions, doc_from_docx, doc_styles,
 };
 pub use document::Document;
 pub use error::Error;

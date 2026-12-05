@@ -429,7 +429,10 @@ export class PartCommands {
     const documentId = docView().documentId;
     const at = this.#finder.selection()?.focus;
     if (!body || !documentId || !at || !body.has(at.paragraph)) return;
-    const paragraph: Paragraph = { id: newId(), style: 'Normal' };
+    const paragraph: Paragraph = {
+      id: newId(),
+      style: kind === 'foot' ? 'Footnote Text' : 'Endnote Text',
+    };
     this.#finder.perform({
       ops: [
         {

@@ -64,3 +64,23 @@ test('[DOCS-REF-004] a custom contents table can omit heading links and page num
   await expect(toc).toHaveText('ContentsIntroduction');
   await expect(toc.getByRole('link')).toHaveCount(0);
 });
+
+test('[DOCS-REF-005] format notes, convert them and undo', async ({ page }) => {
+  await newDocument(page);
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await page.getByRole('tab', { name: 'References' }).click();
+  await button('Insert Footnote').click();
+  await page.keyboard.type('Reference text');
+  await button('Footnote and Endnote Options').click();
+  const dialog = page.getByRole('dialog', { name: 'Footnote and Endnote' });
+  await dialog.getByRole('combobox', { name: 'Number format' }).selectOption('lowerLetter');
+  await dialog.getByRole('spinbutton', { name: 'Start at' }).fill('3');
+  await button('Apply').click();
+  await expect(page.getByRole('textbox', { name: 'Footnote c' })).toHaveText('Reference text');
+  await button('Footnote and Endnote Options').click();
+  await button('Convert footnotes to endnotes').click();
+  await expect(page.getByRole('textbox', { name: 'Endnote i' })).toHaveText('Reference text');
+  await page.getByRole('textbox', { name: 'Endnote i' }).click();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(page.getByRole('textbox', { name: 'Footnote c' })).toHaveText('Reference text');
+});

@@ -124,7 +124,7 @@ impl Anchors {
                         ],
                     ),
                     Marker::BookmarkEnd(id) => {
-                        x.empty("w:bookmarkEnd", &[("w:id", &id.to_string())])
+                        x.empty("w:bookmarkEnd", &[("w:id", &id.to_string())]);
                     }
                     Marker::Start(id) => {
                         x.empty("w:commentRangeStart", &[("w:id", &id.to_string())]);

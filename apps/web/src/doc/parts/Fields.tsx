@@ -1,7 +1,7 @@
 import type { Doc, DocObject, Paragraph } from '@usual-office/core';
 import { createContext, type CSSProperties, useContext } from 'react';
 import { pageNumber, formattedNumber, sectionsOf, bodySection } from '../sections.ts';
-import { noteName, partsOf } from './indexes.ts';
+import { noteLabel, noteName, partsOf } from './indexes.ts';
 import { type DocIndex } from '../model.ts';
 import type { PartCommands } from './commands.ts';
 
@@ -43,7 +43,10 @@ export function paragraphLayoutKey(p: Paragraph, body: DocIndex, layout: PageLay
           p.id,
         ),
       );
-    if (object?.kind === 'note') labels.push(partsOf(body).notes.get(object.note)?.label ?? '');
+    if (object?.kind === 'note') {
+      const note = partsOf(body).notes.get(object.note);
+      if (note) labels.push(noteLabel(note, body, layout.pieces) ?? '');
+    }
     at += run.text.length;
   }
   return JSON.stringify(p) + (labels.length ? JSON.stringify(labels) : '');
@@ -75,7 +78,9 @@ export function Field({
   const label =
     doc && (object.kind === 'page' || object.kind === 'pages' || object.kind === 'sectionPages')
       ? pageField(object.kind, doc.body.doc, doc.layout, doc.pages, page, paragraph)
-      : note?.label;
+      : note && doc
+        ? noteLabel(note, doc.body, doc.layout?.pieces)
+        : undefined;
   return (
     <span
       data-at={at}
@@ -84,7 +89,7 @@ export function Field({
       contentEditable={false}
       style={style}
       className={note ? 'doc-note-mark' : undefined}
-      aria-label={note && noteName(note)}
+      aria-label={note && noteName(note, String(label ?? ''))}
       onClick={
         note && doc?.commands
           ? (e) => {

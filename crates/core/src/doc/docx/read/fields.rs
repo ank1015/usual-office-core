@@ -174,22 +174,26 @@ pub(super) fn beside(p: &Element, marker: &Element, before: bool) -> Option<Elem
         None
     }
     let result = slice(p, marker, before)?;
-    let has_content = descendants(&result).any(|e| {
-        e.ns == W
-            && matches!(
-                e.name.as_str(),
-                "t" | "delText"
-                    | "tab"
-                    | "br"
-                    | "drawing"
-                    | "pict"
-                    | "sym"
-                    | "fldSimple"
-                    | "fldChar"
-                    | "footnoteReference"
-                    | "endnoteReference"
-            )
-    });
+    let has_content = result
+        .elements()
+        .filter(|e| !e.is(W, "pPr"))
+        .flat_map(|e| std::iter::once(e).chain(descendants(e)))
+        .any(|e| {
+            e.ns == W
+                && matches!(
+                    e.name.as_str(),
+                    "t" | "delText"
+                        | "tab"
+                        | "br"
+                        | "drawing"
+                        | "pict"
+                        | "sym"
+                        | "fldSimple"
+                        | "fldChar"
+                        | "footnoteReference"
+                        | "endnoteReference"
+                )
+        });
     has_content.then_some(result)
 }
 

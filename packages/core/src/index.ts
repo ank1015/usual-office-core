@@ -78,6 +78,10 @@ export type {
   DocPart,
   ImageFormat,
   NoteKind,
+  NoteOptions,
+  NoteFormat,
+  NoteRestart,
+  NotePlacement,
   Op,
   VerticalAlign,
 } from '../wasm/usual_wasm.js';

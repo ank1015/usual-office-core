@@ -153,6 +153,10 @@ pub enum Op {
     RestoreDocTable {
         table: crate::DocTable,
     },
+    SetNoteOptions {
+        kind: crate::NoteKind,
+        options: Option<crate::NoteOptions>,
+    },
     SetBookmarks {
         bookmarks: Vec<crate::Bookmark>,
     },

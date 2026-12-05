@@ -1,6 +1,7 @@
 import { Button, Group, RibbonTab, openDialog } from '../editor/ribbon/controls.tsx';
 import { useDocView } from './docState.ts';
 
+import { NoteDialog } from './parts/NoteDialog.tsx';
 import { TocDialog } from './parts/TocDialog.tsx';
 
 export function DocReferences() {
@@ -40,6 +41,11 @@ export function DocReferences() {
         />
       </Group>
       <Group name="Footnotes">
+        <Button
+          label="Footnote and Endnote Options"
+          icon="parts:footnote"
+          onClick={() => openDialog((close) => <NoteDialog close={close} />)}
+        />
         <Button
           label="Insert Footnote"
           text

@@ -171,13 +171,48 @@ fn settings(doc: &Doc) -> Vec<u8> {
         x.empty("w:evenAndOddHeaders", &[]);
     }
     x.empty("w:characterSpacingControl", &[("w:val", "doNotCompress")]);
-    for (kind, tag, fmt) in [
-        (NoteKind::Foot, "w:footnotePr", "decimal"),
-        (NoteKind::End, "w:endnotePr", "lowerRoman"),
+    for (kind, tag, fmt, options) in [
+        (
+            NoteKind::Foot,
+            "w:footnotePr",
+            "decimal",
+            doc.footnote_options,
+        ),
+        (
+            NoteKind::End,
+            "w:endnotePr",
+            "lowerRoman",
+            doc.endnote_options,
+        ),
     ] {
-        if doc.notes.iter().any(|n| n.kind == kind) {
+        if options.is_some() || doc.notes.iter().any(|n| n.kind == kind) {
             x.open(tag, &[]);
-            x.empty("w:numFmt", &[("w:val", fmt)]);
+            if let Some(o) = options {
+                use crate::{NoteFormat, NotePlacement, NoteRestart};
+                let pos = match o.placement {
+                    NotePlacement::PageBottom => "pageBottom",
+                    NotePlacement::BeneathText => "beneathText",
+                    NotePlacement::SectEnd => "sectEnd",
+                    NotePlacement::DocEnd => "docEnd",
+                };
+                let format = match o.format {
+                    NoteFormat::Decimal => "decimal",
+                    NoteFormat::LowerLetter => "lowerLetter",
+                    NoteFormat::LowerRoman => "lowerRoman",
+                    NoteFormat::Symbol => "chicago",
+                };
+                let restart = match o.restart {
+                    NoteRestart::Continuous => "continuous",
+                    NoteRestart::EachSect => "eachSect",
+                    NoteRestart::EachPage => "eachPage",
+                };
+                x.empty("w:pos", &[("w:val", pos)]);
+                x.empty("w:numFmt", &[("w:val", format)]);
+                x.empty("w:numStart", &[("w:val", &o.start.to_string())]);
+                x.empty("w:numRestart", &[("w:val", restart)]);
+            } else {
+                x.empty("w:numFmt", &[("w:val", fmt)]);
+            }
             for id in ["-1", "0"] {
                 x.empty(&format!("w:{}", note_name(kind)), &[("w:id", id)]);
             }
@@ -1490,6 +1525,8 @@ mod tests {
                 "Quote",
                 "Header",
                 "Footer",
+                "FootnoteText",
+                "EndnoteText",
                 "Hyperlink",
                 "DefaultParagraphFont"
             ]

@@ -223,8 +223,12 @@ pub(super) fn document(archive: &Archive) -> Result<DocxRead, Error> {
             note_parts.push((kind, path.to_owned(), xml));
         }
     }
-    let mut doc = Doc::default();
-    doc.blocks.clear();
+    let mut doc = Doc {
+        footnote_options: note_options(settings.as_ref(), body.child(W, "sectPr"), NoteKind::Foot),
+        endnote_options: note_options(settings.as_ref(), body.child(W, "sectPr"), NoteKind::End),
+        blocks: Vec::new(),
+        ..Doc::default()
+    };
     reader.body(body, &mut doc.blocks);
     doc.blocks.extend(
         reader
@@ -271,6 +275,60 @@ pub(super) fn document(archive: &Archive) -> Result<DocxRead, Error> {
         comments,
         doc,
         left_out: reader.left_out,
+    })
+}
+
+fn note_options(
+    settings: Option<&Element>,
+    section: Option<&Element>,
+    kind: NoteKind,
+) -> Option<crate::NoteOptions> {
+    use crate::{NoteFormat, NoteOptions, NotePlacement, NoteRestart};
+    let foot = kind == NoteKind::Foot;
+    let tag = if foot { "footnotePr" } else { "endnotePr" };
+    let val = |name| {
+        [section, settings]
+            .into_iter()
+            .flatten()
+            .find_map(|e| e.child(W, tag)?.child(W, name)?.attr(W, "val"))
+    };
+    let format = match val("numFmt") {
+        Some("decimal") => NoteFormat::Decimal,
+        Some("lowerLetter") => NoteFormat::LowerLetter,
+        Some("chicago" | "symbol") => NoteFormat::Symbol,
+        Some("lowerRoman") => NoteFormat::LowerRoman,
+        _ if foot => NoteFormat::Decimal,
+        _ => NoteFormat::LowerRoman,
+    };
+    if val("pos").is_none()
+        && val("numStart").is_none()
+        && val("numRestart").is_none()
+        && format
+            == if foot {
+                NoteFormat::Decimal
+            } else {
+                NoteFormat::LowerRoman
+            }
+    {
+        return None;
+    }
+    Some(NoteOptions {
+        format,
+        start: val("numStart")
+            .and_then(|s| s.parse().ok())
+            .filter(|n| *n > 0)
+            .unwrap_or(1),
+        restart: match val("numRestart") {
+            Some("eachSect") => NoteRestart::EachSect,
+            Some("eachPage") => NoteRestart::EachPage,
+            _ => NoteRestart::Continuous,
+        },
+        placement: match (foot, val("pos")) {
+            (true, Some("beneathText")) => NotePlacement::BeneathText,
+            (true, _) => NotePlacement::PageBottom,
+            (false, Some("sectEnd")) => NotePlacement::SectEnd,
+            _ => NotePlacement::DocEnd,
+        },
     })
 }
 

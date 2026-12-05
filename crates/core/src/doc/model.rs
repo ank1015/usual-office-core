@@ -11,6 +11,10 @@ use crate::format::Change;
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Doc {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub footnote_options: Option<NoteOptions>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub endnote_options: Option<NoteOptions>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub bookmarks: Vec<Bookmark>,
@@ -320,6 +324,60 @@ pub struct DocPlace {
     pub paragraph: String,
     #[serde(deserialize_with = "crate::op::whole_number")]
     pub at: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub enum NoteFormat {
+    Decimal,
+    LowerLetter,
+    LowerRoman,
+    Symbol,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub enum NoteRestart {
+    Continuous,
+    EachSect,
+    EachPage,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub enum NotePlacement {
+    PageBottom,
+    BeneathText,
+    DocEnd,
+    SectEnd,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub struct NoteOptions {
+    pub format: NoteFormat,
+    pub start: u16,
+    pub restart: NoteRestart,
+    pub placement: NotePlacement,
+}
+
+impl NoteOptions {
+    pub(crate) fn check(self, kind: super::NoteKind) -> Result<(), crate::Error> {
+        use NotePlacement::{BeneathText, DocEnd, PageBottom, SectEnd};
+        if self.start == 0
+            || !matches!(
+                (kind, self.placement),
+                (super::NoteKind::Foot, PageBottom | BeneathText)
+                    | (super::NoteKind::End, DocEnd | SectEnd)
+            )
+        {
+            return Err(crate::Error::InvalidDoc(
+                "invalid note start or placement".into(),
+            ));
+        }
+        Ok(())
+    }
 }
 
 /// A named text range. Links address its stable ID independently of its Word name.

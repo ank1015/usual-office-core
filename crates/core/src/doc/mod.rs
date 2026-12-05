@@ -43,9 +43,9 @@ use crate::{Document, Error, Op};
 pub use docx::{DocxLeftOut, DocxRead, doc_from_docx};
 pub use model::{
     Bookmark, Doc, DocMargins, DocPage, DocPictureSize, DocPlace, DocRange, DocStyle, LETTER,
-    MarginStory, MarginVariant, MarkChanges, Marks, NumberingFormat, PageNumberFormat, Paragraph,
-    ParagraphAlign, ParagraphChanges, ParagraphList, Run, SectionOptions, SectionStart, Suggestion,
-    TextScript,
+    MarginStory, MarginVariant, MarkChanges, Marks, NoteFormat, NoteOptions, NotePlacement,
+    NoteRestart, NumberingFormat, PageNumberFormat, Paragraph, ParagraphAlign, ParagraphChanges,
+    ParagraphList, Run, SectionOptions, SectionStart, Suggestion, TextScript,
 };
 
 /// The ID of a new document's one paragraph.
@@ -59,6 +59,8 @@ impl Default for Doc {
     fn default() -> Self {
         Self {
             bookmarks: Vec::new(),
+            footnote_options: None,
+            endnote_options: None,
             page: LETTER,
             header: Vec::new(),
             footer: Vec::new(),
@@ -471,6 +473,16 @@ fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
             d.blocks = paragraphs.into_blocks();
             Ok(())
         }),
+        Op::SetNoteOptions { kind, options } => {
+            if let Some(o) = options {
+                o.check(kind)?;
+            }
+            let target = match kind {
+                NoteKind::Foot => &mut doc.footnote_options,
+                NoteKind::End => &mut doc.endnote_options,
+            };
+            Ok(std::mem::replace(target, options) != options)
+        }
         Op::SetBookmarks { bookmarks } => {
             references::check_bookmarks(doc, &bookmarks)?;
             Ok(std::mem::replace(&mut doc.bookmarks, bookmarks) != doc.bookmarks)
@@ -749,6 +761,13 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
                 blocks: doc.blocks.clone(),
             },
         }],
+        Op::SetNoteOptions { kind, .. } => vec![Op::SetNoteOptions {
+            kind: *kind,
+            options: match kind {
+                NoteKind::Foot => doc.footnote_options,
+                NoteKind::End => doc.endnote_options,
+            },
+        }],
         Op::SetBookmarks { .. } => vec![Op::SetBookmarks {
             bookmarks: doc.bookmarks.clone(),
         }],
@@ -925,6 +944,14 @@ fn check_style(style: &str) -> Result<(), Error> {
 /// checked, its runs joined where their marks are the same, its label dropped. Their IDs are
 /// unique among them, and (unless they replace the document's) not the document's.
 pub(crate) fn normalize_doc(doc: &mut Doc) -> Result<(), Error> {
+    for (kind, options) in [
+        (NoteKind::Foot, doc.footnote_options),
+        (NoteKind::End, doc.endnote_options),
+    ] {
+        if let Some(options) = options {
+            options.check(kind)?;
+        }
+    }
     if doc.blocks.is_empty() {
         return Err(Error::InvalidDoc(
             "a document keeps at least one paragraph: removing all of them is refused".into(),

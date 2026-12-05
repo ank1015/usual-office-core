@@ -1,7 +1,7 @@
 import type { DocNote, DocPart } from '@usual-office/core';
 import { DocIndex, type Place } from '../model.ts';
 
-import { sectionsOf } from '../sections.ts';
+import { bodySection, formattedNumber, sectionsOf } from '../sections.ts';
 
 export type Part = { margin: DocPart } | { note: DocNote };
 export type Surface = { part: Part; index: DocIndex };
@@ -51,8 +51,50 @@ export function surfaceAt(body: DocIndex | undefined, paragraph: string | undefi
   return body && paragraph ? partsOf(body).byParagraph.get(paragraph) : undefined;
 }
 
-export function noteName(note: DocNote) {
-  return (note.kind === 'foot' ? 'Footnote ' : 'Endnote ') + (note.label ?? '');
+export function endnoteGroups(body: DocIndex) {
+  const parts = partsOf(body),
+    groups = new Map<number, DocNote[]>();
+  for (const [id, place] of parts.references) {
+    const note = parts.notes.get(id);
+    if (note?.kind !== 'end') continue;
+    const section =
+      body.doc.endnoteOptions?.placement === 'sectEnd'
+        ? (bodySection(body.doc, place.paragraph) ?? 0)
+        : sectionsOf(body.doc).length - 1;
+    const group = groups.get(section) ?? [];
+    group.push(note);
+    groups.set(section, group);
+  }
+  return groups;
+}
+
+export const endnoteRule = (section: number) => JSON.stringify(['endnote separator', section]);
+
+export function noteLabel(
+  note: DocNote,
+  body: DocIndex,
+  pieces: import('../Piece.tsx').Pieces | undefined,
+) {
+  const options = note.kind === 'foot' ? body.doc.footnoteOptions : body.doc.endnoteOptions;
+  if (!pieces || options?.restart !== 'eachPage') return note.label;
+  const parts = partsOf(body);
+  const counts = new Map<number, number>();
+  for (const [id, place] of parts.references) {
+    if (parts.notes.get(id)?.kind !== note.kind) continue;
+    const page = pieces.get(place.paragraph)?.findLast((p) => p.from <= place.at)?.page ?? 0;
+    const n = counts.get(page) ?? options.start;
+    if (id === note.id)
+      return options.format === 'symbol'
+        ? n > 3999
+          ? String(n)
+          : (['*', '†', '‡', '§', '‖', '¶'][(n - 1) % 6] ?? '*').repeat(Math.ceil(n / 6))
+        : formattedNumber(n, options.format);
+    counts.set(page, n + 1);
+  }
+  return note.label;
+}
+export function noteName(note: DocNote, label = note.label) {
+  return (note.kind === 'foot' ? 'Footnote ' : 'Endnote ') + (label ?? '');
 }
 
 /** Undo can return the caret to a different part than the one currently open. */

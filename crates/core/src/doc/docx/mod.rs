@@ -53,7 +53,7 @@ const R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relations
 
 /// Each of the document's styles (DOCS-MODEL-003) as Word writes it: its ID, and its name in
 /// `styles.xml` (Word's own names for its built-in ones, in lower case where Word's are).
-const STYLE_IDS: [(&str, &str, &str); 17] = [
+const STYLE_IDS: [(&str, &str, &str); 19] = [
     ("Normal", "Normal", "Normal"),
     ("No Spacing", "NoSpacing", "No Spacing"),
     ("Heading 1", "Heading1", "heading 1"),
@@ -70,6 +70,8 @@ const STYLE_IDS: [(&str, &str, &str); 17] = [
     ("Quote", "Quote", "Quote"),
     ("Header", "Header", "header"),
     ("Footer", "Footer", "footer"),
+    ("Footnote Text", "FootnoteText", "footnote text"),
+    ("Endnote Text", "EndnoteText", "endnote text"),
     ("Hyperlink", "Hyperlink", "Hyperlink"),
 ];
 

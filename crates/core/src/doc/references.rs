@@ -50,25 +50,53 @@ pub(super) fn labels(doc: &mut Doc) {
             );
         }
     }
-    let ids = references(doc).map(str::to_owned).collect::<Vec<_>>();
-    let mut lookup = doc
-        .notes
-        .iter_mut()
-        .map(|n| (n.id.clone(), n))
-        .collect::<BTreeMap<_, _>>();
-    let (mut foot, mut end) = (0u64, 0u64);
-    for id in ids {
+    let mut section = 0;
+    let mut ids = Vec::new();
+    for p in doc.header.iter().chain(body(doc)).chain(&doc.footer) {
+        for r in &p.runs {
+            if let Some(DocObject::Note { note }) = &r.marks.object {
+                ids.push((section, note.clone()));
+            }
+        }
+        if p.section_end.is_some() || p.section_break_after == Some(true) {
+            section += 1;
+        }
+    }
+    let mut lookup: BTreeMap<_, _> = doc.notes.iter_mut().map(|n| (n.id.clone(), n)).collect();
+    let mut counters = BTreeMap::new();
+    for (section, id) in ids {
         if let Some(n) = lookup.remove(&id) {
-            n.label = Some(match n.kind {
-                NoteKind::Foot => {
-                    foot += 1;
-                    foot.to_string()
-                }
-                NoteKind::End => {
-                    end += 1;
-                    super::label::roman(end)
-                }
+            let foot = n.kind == NoteKind::Foot;
+            let options = if foot {
+                doc.footnote_options
+            } else {
+                doc.endnote_options
+            };
+            let group = if options.is_some_and(|o| o.restart == crate::NoteRestart::EachSect) {
+                section
+            } else {
+                0
+            };
+            let value = counters
+                .entry((foot, group))
+                .or_insert_with(|| u64::from(options.map_or(1, |o| o.start)));
+            let format = options.map_or(
+                if foot {
+                    crate::NoteFormat::Decimal
+                } else {
+                    crate::NoteFormat::LowerRoman
+                },
+                |o| o.format,
+            );
+            n.label = Some(match format {
+                crate::NoteFormat::LowerRoman if *value <= 3999 => super::label::roman(*value),
+                crate::NoteFormat::LowerLetter if *value <= 3999 => super::label::letters(*value),
+                crate::NoteFormat::Symbol if *value <= 3999 => ["*", "†", "‡", "§", "‖", "¶"]
+                    [((*value - 1) % 6) as usize]
+                    .repeat(((*value - 1) / 6 + 1) as usize),
+                _ => value.to_string(),
             });
+            *value += 1;
         }
     }
 }

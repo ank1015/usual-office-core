@@ -2,9 +2,9 @@ import type { Paragraph } from '@usual-office/core';
 import type { MeasuredParagraph } from '../layout.ts';
 import { cellBlocks, readingOrder } from '../table/grid.ts';
 import { type DocIndex } from '../model.ts';
-import type { MeasuredNote } from './footnoteLayout.ts';
+import { NOTE_RULE, type MeasuredNote } from './footnoteLayout.ts';
 import { tableRowHeights, measureRows } from '../table/pagination.ts';
-import { partsOf } from './indexes.ts';
+import { endnoteGroups, endnoteRule, partsOf } from './indexes.ts';
 import { tocRow } from './Contents.tsx';
 
 /** Attach the note's measured height to the line that owns its reference. Both move together. */
@@ -83,9 +83,17 @@ export function documentFlow(
       flow.push({ ...measured, footnotes, noteOffsets });
     }
   }
-  for (const id of parts.references.keys()) {
-    const note = parts.notes.get(id);
-    if (note?.kind === 'end') flow.push(...note.paragraphs.map(measure));
+  for (const [section, notes] of endnoteGroups(body)) {
+    flow.push({
+      id: endnoteRule(section),
+      before: 0,
+      after: 0,
+      lines: [NOTE_RULE],
+      keepNext: true,
+      endnoteSection: section,
+    });
+    for (const note of notes)
+      flow.push(...note.paragraphs.map((p) => ({ ...measure(p), endnoteSection: section })));
   }
   return flow;
 }

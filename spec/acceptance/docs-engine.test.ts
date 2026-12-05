@@ -149,6 +149,8 @@ describe('[DOCS-MODEL-003] its styles', () => {
       'Quote',
       'Header',
       'Footer',
+      'Footnote Text',
+      'Endnote Text',
       'Hyperlink',
     ]);
     expect(styles[0]).toEqual({

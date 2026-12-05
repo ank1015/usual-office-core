@@ -8,6 +8,7 @@ import { FootnoteLayout, type MeasuredNote } from './parts/footnoteLayout.ts';
 /** A paragraph as laid out: its space before and after, and each line's height, in pixels. */
 export type MeasuredParagraph = {
   id: string;
+  endnoteSection?: number;
   before: number;
   widowControl?: boolean | undefined;
   keepNext?: boolean | undefined;
@@ -84,6 +85,7 @@ export function paginate(
   numbering?: DocLineNumbers,
   sectionTop?: number,
   firstLineNumber?: number,
+  beneathText = false,
 ): Layout {
   const reservations = new Map<number, number>();
   // A reference in a later column can shorten a column already placed on the page.
@@ -115,6 +117,7 @@ export function paginate(
       y = pageTop() + (page === 0 ? (sectionTop ?? 0) : 0);
     }
     const notes = new FootnoteLayout(height);
+    const bodyBottom = new Map<number, number>();
     let pendingPage = false;
     for (const [sourceIndex, source] of paragraphs.entries()) {
       const mine: Piece[] = [];
@@ -237,6 +240,7 @@ export function paginate(
         y += occupied;
         const placed = mine.at(-1);
         if (sectionTop !== undefined && placed) placed.endTop = y - pageTop();
+        bodyBottom.set(page, Math.max(bodyBottom.get(page) ?? 0, y - pageTop()));
         notes.add(page, Math.max(earlierBottom, y - pageTop()), attached);
         i++;
         previous = y;
@@ -248,7 +252,7 @@ export function paginate(
         nextNumber = numbering.start;
       pendingPage = !!source.pageBreakAfter;
     }
-    notes.appendPieces(pieces, stride);
+    notes.appendPieces(pieces, stride, beneathText ? bodyBottom : undefined);
     return {
       pieces,
       ...(lineNumbers && { lineNumbers, nextLineNumber: nextNumber }),

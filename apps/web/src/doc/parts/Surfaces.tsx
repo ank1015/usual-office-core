@@ -10,7 +10,7 @@ import { pageTop, pixels } from '../pages.ts';
 import { type PageLayout } from '../Piece.tsx';
 import type { PartCommands } from './commands.ts';
 import { NOTE_RULE } from './footnoteLayout.ts';
-import { noteName, partsOf, type Part } from './indexes.ts';
+import { endnoteGroups, endnoteRule, noteLabel, noteName, partsOf, type Part } from './indexes.ts';
 import { ParagraphPieces } from './ParagraphPieces.tsx';
 
 export type PartsDrawing = {
@@ -105,7 +105,8 @@ export function PageMargins({ drawing, page }: { drawing: PartsDrawing; page: nu
 
 function Note({ note, drawing, page }: { note: DocNote; drawing: PartsDrawing; page: number }) {
   const { commands, active, styles, layout, redrawn, printPage } = drawing;
-  const name = noteName(note);
+  const label = noteLabel(note, drawing.body, layout.pieces);
+  const name = noteName(note, label);
   const editing = active && 'note' in active && active.note.id === note.id;
   const end = note.kind === 'end';
   const first = note.paragraphs[0];
@@ -124,7 +125,7 @@ function Note({ note, drawing, page }: { note: DocNote; drawing: PartsDrawing; p
           }
           onClick={() => commands?.toReference(note.id)}
         >
-          {note.label}
+          {label}
         </button>
       )}
       <div
@@ -159,10 +160,28 @@ function Note({ note, drawing, page }: { note: DocNote; drawing: PartsDrawing; p
 }
 
 export function Endnotes({ drawing }: { drawing: PartsDrawing }) {
-  const { notes, references } = partsOf(drawing.body);
-  return [...references.keys()].map((id) => {
-    const note = notes.get(id);
-    return note?.kind === 'end' ? <Note key={id} note={note} drawing={drawing} page={0} /> : null;
+  return [...endnoteGroups(drawing.body)].map(([section, notes]) => {
+    const piece = drawing.layout.pieces.get(endnoteRule(section))?.[0];
+    return (
+      <div key={section} className="doc-endnotes">
+        {(drawing.printPage === undefined || drawing.printPage === piece?.page) && (
+          <div
+            className="doc-endnote-rule"
+            style={{
+              ...columnStyle(piece ?? {}),
+              height: NOTE_RULE,
+              marginTop:
+                drawing.printPage === undefined && piece?.column === undefined
+                  ? piece?.margin
+                  : undefined,
+            }}
+          />
+        )}
+        {notes.map((note) => (
+          <Note key={note.id} note={note} drawing={drawing} page={0} />
+        ))}
+      </div>
+    );
   });
 }
 
@@ -170,6 +189,7 @@ export function Footnotes({ drawing }: { drawing: PartsDrawing }) {
   const { body, layout, printPage } = drawing;
   const { references, notes } = partsOf(body);
   const rules = new Map<number, number>();
+  const continued = new Set<number>();
   const top = (page: number, y: number) =>
     pixels(
       (sectionsOf(body.doc)[layout.sections?.sheets[page]?.section ?? 0]?.page ?? body.doc.page)
@@ -187,7 +207,9 @@ export function Footnotes({ drawing }: { drawing: PartsDrawing }) {
       .filter((piece) => printPage === undefined || piece.page === printPage);
     const start = pieces[0];
     if (printPage !== undefined && !start) return null;
+    const first = layout.pieces.get(note.paragraphs[0]?.id ?? '')?.[0]?.page;
     for (const piece of pieces) {
+      if (first !== undefined && piece.page > first) continued.add(piece.page);
       if (piece.noteTop !== undefined)
         rules.set(piece.page, Math.min(rules.get(piece.page) ?? Infinity, piece.noteTop));
     }
@@ -202,7 +224,12 @@ export function Footnotes({ drawing }: { drawing: PartsDrawing }) {
     <>
       {rendered}
       {[...rules].map(([page, y]) => (
-        <div key={page} className="doc-note-rule" style={{ top: top(page, y - NOTE_RULE) }} />
+        <div
+          key={page}
+          className="doc-note-rule"
+          data-continued={continued.has(page) || undefined}
+          style={{ top: top(page, y - NOTE_RULE) }}
+        />
       ))}
     </>
   );
