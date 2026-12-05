@@ -336,7 +336,7 @@ function newRecord(
   };
 }
 
-export async function createWorkbook(content: string, importedName?: string, note?: string) {
+export function createWorkbook(content: string, importedName?: string, note?: string) {
   const file = newRecord(
     crypto.randomUUID(),
     importedName || 'Untitled workbook',
@@ -344,12 +344,38 @@ export async function createWorkbook(content: string, importedName?: string, not
     content,
     note,
   );
+  return storeNewWorkbook(file, [file]);
+}
+
+export function createSheetWorkbook(content: string, name: string, grids: Workbook) {
+  const doc = newRecord(crypto.randomUUID(), name, 'Document 1', content);
+  const sheet = found(grids.sheets()[0]);
+  const tab: StoredDocument = {
+    ...newRecord(doc.book, name, sheet.name, ''),
+    kind: 'sheet',
+    sheet: sheet.id,
+    tab: 1,
+    createdAt: doc.createdAt,
+  };
+  const snapshot: StoredDocument = {
+    ...doc,
+    id: sheetsId(doc.book),
+    name: '',
+    tab: -1,
+    kind: 'sheets',
+    content: grids.toJson(),
+  };
+  return storeNewWorkbook(tab, [doc, tab, snapshot]);
+}
+
+async function storeNewWorkbook(active: StoredDocument, records: StoredDocument[]) {
   await run('readwrite', (tx) => {
-    tx.objectStore(FILES).add(file);
+    const store = tx.objectStore(FILES);
+    for (const record of records) store.add(record);
     return () => undefined;
   });
-  announce(file.id, file.updatedAt, { book: file.book });
-  return file;
+  announce(active.id, active.updatedAt, { book: active.book });
+  return active;
 }
 
 // Read membership, validate names/order and commit all affected records together.

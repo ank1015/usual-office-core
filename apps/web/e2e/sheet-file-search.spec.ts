@@ -310,13 +310,24 @@ async function fileCommand(p: Page, ...path: string[]) {
   await p.getByRole('button', { name: 'File', exact: true }).click();
   for (const name of path) await p.getByRole('menuitem', { name, exact: true }).click();
 }
-test('New from a grid opens the shared blank workbook', async ({ page }) => {
+test('New opens blank workbooks and spreadsheet templates from either editor', async ({ page }) => {
   await newSpreadsheet(page);
   await fileCommand(page, 'New', 'Blank workbook');
   await expect(page.getByRole('group', { name: 'Document status' })).toBeVisible();
   await expect(page.getByRole('tablist', { name: 'Documents' }).getByRole('tab')).toHaveText([
     'Document 1',
   ]);
+  await fileCommand(page, 'New', 'Budget');
+  await expect(page.getByRole('tab', { name: 'Budget', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(cell(page, 'B10')).toHaveText('2270');
+  await fileCommand(page, 'New', 'To-do list');
+  await page.getByRole('tab', { name: 'To-do list', exact: true }).waitFor();
+  await page.reload();
+  await expect(cell(page, 'B4')).toHaveText('Plan the week');
+  await expect(cell(page, 'A4').getByRole('checkbox')).not.toBeChecked();
 });
 test('Open shows recent workbooks and View all files opens Home', async ({ page }) => {
   await newSpreadsheet(page);

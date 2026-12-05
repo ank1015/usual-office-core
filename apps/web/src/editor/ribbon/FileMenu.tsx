@@ -2,7 +2,7 @@
 // Create a Copy ›, Export ›, Print | Rename, Delete, Info ›, Options ›. Files live in this
 // browser, so Share and Move File, which need an account, are left out.
 
-import { Document as LocalDocument } from '@usual-office/core';
+import { Document as LocalDocument, Workbook } from '@usual-office/core';
 import { useContext, useEffect, useState } from 'react';
 
 import { openEditLinks } from '../../dataLinks/dialogs.tsx';
@@ -18,9 +18,11 @@ import {
   setDownloadGoogleFontsWhenUsed,
 } from '../../fonts/googleFonts.ts';
 import { navigate } from '../../route.ts';
+import { TEMPLATES, type Template } from '../../sheet/ribbon/templates.ts';
 import {
   addDocument,
   createWorkbook,
+  createSheetWorkbook,
   copyWorkbook,
   recentWorkbooks,
   workbookDocuments,
@@ -72,6 +74,16 @@ async function createAndOpen(content: string, name?: string, note?: string, book
     ? addDocument(book, content, name, note)
     : createWorkbook(content, name, note));
   navigate({ page: 'doc', book: file.book, id: file.id });
+}
+
+async function openTemplate(template: Template) {
+  using blank = LocalDocument.create();
+  using grids = Workbook.create();
+  const [sheet] = grids.sheets();
+  if (!sheet) throw new Error('The new workbook has no sheet.');
+  grids.apply(template.build(sheet.id));
+  const tab = await createSheetWorkbook(blank.toJson(), template.name, grids);
+  navigate({ page: 'doc', book: tab.book, id: tab.id });
 }
 
 /** Opens the device's file picker; the Word file chosen becomes a document here and opens. */
@@ -225,6 +237,11 @@ export function fileMenu(
             void createAndOpen(blank.toJson()).catch(report);
           },
         },
+        ...TEMPLATES.map((template) => ({
+          label: template.label,
+          icon: template.icon,
+          run: () => void openTemplate(template).catch(report),
+        })),
       ],
     },
     {

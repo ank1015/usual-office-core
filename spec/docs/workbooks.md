@@ -19,12 +19,9 @@ Documents saved before workbooks (records with no workbook) are not listed or op
 
 ### DOCS-BOOK-002: Its address
 
-`#/book/<workbook>/<document>` shows a document of a workbook, and `?at=<anchor>` selects an anchor
-in it (LINK-UI-001). `#/book/<workbook>` shows the document last shown in that workbook, or its
-first. An address naming
-a workbook or document that does not exist goes to Home.
-
-A sheet uses the same address with its tab record ID. The grid belongs to the workbook.
+`#/book/<workbook>/<tab>` shows the document or sheet named by its tab record ID. A document
+address can add `?at=<anchor>` to select an anchor (LINK-UI-001). `#/book/<workbook>` opens
+the tab last shown in that workbook, or its first visible tab. Opening an address for a missing workbook or tab goes to Home.
 
 ### DOCS-BOOK-003: Saved, each document by itself
 
@@ -59,14 +56,13 @@ The status bar is 32 px tall. At its left, in order:
 
 - **The list button** (a list icon). While the tabs show, it is "Hide Document Tabs": clicking it
   folds the tabs away. While they are hidden it is **All Documents**: a menu of the workbook's
-  documents in tab order, the one showing checked (choosing one shows it), then "New", a submenu
+  visible documents and sheets in tab order, the one showing checked (choosing one shows it), then "New", a submenu
   with Add Document's items, and "Expand Tabs", which brings the tabs back. Add Document
   is hidden with the tabs. Hidden or not holds for every workbook until the page reloads.
-- **The tabs**, one per visible ungrouped tab or group, in order, as a `tablist`. The document showing is the selected
-  tab: white, its name in the accent colour with a bar under it, as Excel's current sheet. Clicking a
-  tab selects it at once and shows its document as soon as it is ready. Arrow keys move between tabs and Enter or Space shows one. Tabs that do not
+- **The tabs**, one per visible ungrouped tab or group, in order, as a `tablist`. The selected tab shows the open document or sheet. It is white, its name in the accent colour with a bar under it, as Excel's current sheet. Clicking a
+  tab selects it at once and shows its document or sheet as soon as it is ready. Arrow keys move between tabs and Enter or Space shows one. Tabs that do not
   fit scroll sideways. Ctrl+Option+→ and Ctrl+Option+← (Ctrl+Alt+→ and ← on Windows and Linux)
-  show the next and previous document, from anywhere in the editor; at the first or last document
+  show the next and previous visible tab from anywhere in the editor. At the first or last tab
   they do nothing. Option or Alt with an arrow keeps moving by word.
 - **Add Document** (+): a menu of "New Document", which adds a document after the last tab and
   shows it, "New Sheet", which adds and shows a sheet after the last tab, "Upload From Device…" (DOCS-BOOK-006) and "New Group…" (DOCS-BOOK-008).
@@ -76,7 +72,7 @@ Ctrl+PageUp and Ctrl+PageDown also move through visible tabs.
 For a sheet the right side shows selection statistics and zoom. For a document it shows "Page N of M" and the word count (DOCS-TAB-003), then the zoom
 and Focus.
 
-Switching tabs keeps the title bar, ribbon and status bar mounted. The current pages stay visible
+Switching tabs keeps the title bar and status bar mounted. Documents share their Word ribbon, and sheets share their Excel ribbon and formula bar. When switching between documents the current pages stay visible
 until the new document is ready. Ribbon tab and collapse state, editing mode, markup and its
 filters, zoom and fit, ruler, formatting marks, separate pages, Immersive Reader, Focus and the
 open task pane belong to the workbook. The pane shows the newly selected document. Selection,
@@ -88,10 +84,9 @@ switching to another workbook starts with the default view.
 A tab's right-click menu has Rename, Duplicate, Move Left, Move Right, Move to Group ›
 (DOCS-BOOK-008) and Delete, with icons. Rename edits the tab's name in place (a document in a
 group is renamed in a dialog): Enter keeps it, Escape or leaving an empty name keeps the old one,
-and a name another document already has is refused with "There is already a document named X."
-Double-clicking a tab does nothing more than clicking it. Duplicate adds a copy named "X (2)" (the smallest free number) right after it.
-Dragging a tab moves it. Delete asks first, naming the document; it is not offered when the
-workbook has one document. Each of these changes the workbook at once and is not undone by the
+and a name another tab already has is refused with "There is already a document named X."
+Double-clicking a document tab selects it. Double-clicking a sheet tab edits its name. Duplicate adds a copy named "X (2)" (the smallest free number) right after it.
+Dragging a tab moves it. Delete asks first, naming the tab. The workbook must keep at least one tab. Each of these changes the workbook at once and is not undone by the
 document's Undo.
 
 The sheet menu also offers Tab Color, Hide, and Unhide… for hidden sheets. Delete asks for
@@ -105,7 +100,7 @@ shown. What was left out is reported as when opening a Word file (DOCS-FILE-011)
 
 ### DOCS-BOOK-008: Groups
 
-Documents can be put in groups. A document is in at most one group and groups do not nest. A group
+Documents and sheets can be put in groups. Each tab is in at most one group and groups do not nest. A group
 has a name, not empty and unlike the workbook's other groups, ignoring case. It exists while it
 has documents: removing, moving out or deleting its last document removes it. A group's documents
 are next to each other in the tab order, and the group sits where its first document is.
@@ -130,7 +125,7 @@ are next to each other in the tab order, and the group sits where its first docu
 - **With the tabs hidden**, All Documents lists each group as an item with a folder icon whose
   submenu lists its documents.
 - Arrow keys in the tab bar move between tabs, a group's tab being one; Enter, Space or ↓ on it
-  opens its menu. Ctrl+Option+→ and ← (DOCS-BOOK-004) go through every document in tab order,
+  opens its menu. Ctrl+Option+→ and ← (DOCS-BOOK-004) go through every visible document and sheet in tab order,
   those in groups included.
 - Duplicating a document keeps the copy in the same group. Groups are kept by Create a Copy.
 
@@ -139,18 +134,18 @@ are next to each other in the tab order, and the group sits where its first docu
 ### DOCS-BOOK-007: Title, File menu and Home
 
 - The title bar shows the workbook's name; editing it renames the workbook.
-- File › New › "Blank workbook" makes a new workbook (DOCS-BOOK-001) and shows it.
+- File › New › "Blank workbook" makes a new workbook (DOCS-BOOK-001) and shows it. Budget and To-do list each make a workbook with Document 1 and a filled-in sheet. The sheet opens first.
 - File › Open lists recently opened workbooks; "Open files from this device" opens a Word file as a
   new workbook named after the file, holding one document of the same name.
 - File › Create a Copy › "Create a copy on this device" copies the whole workbook as "Copy of X",
   with every sheet, group, document and its links (their `file` becomes the copy's ID). "Download a copy"
   downloads the document showing as a Word file, or the native grids file when a sheet is showing.
-- File › Rename renames the workbook. File › Delete deletes the workbook and all its documents,
-  after a confirmation that says how many documents it holds.
+- File › Rename renames the workbook. File › Delete deletes the workbook and all its records,
+  after a confirmation that counts its documents and sheets.
 - File › Info shows the workbook's name, location, its document and sheet counts, its size (all of
   them), created and modified.
 - Export and Print apply to the current tab. A sheet exports CSV and prints to PDF using its page setup.
 - Home lists workbooks, each with its name and when it was last opened, and opens one at the
-  document last shown in it. Its Rename renames the workbook, its Delete deletes it as File ›
-  Delete does, and its Download downloads the workbook's documents as Word files, one file each
-  (a submenu of them when there are several). Import opens a Word file as File › Open does.
+  tab last shown in it. Its Rename renames the workbook, its Delete deletes it as File ›
+  Delete does, and its Download offers the workbook's tabs in a submenu when there are several.
+  A document downloads as a Word file. A sheet downloads the native grids file. Import opens a Word file as File › Open does.
