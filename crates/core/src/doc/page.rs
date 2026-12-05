@@ -253,6 +253,8 @@ pub(super) fn check_link(link: &str) -> Result<(), Error> {
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase")]
 pub enum DocBorderStyle {
+    Wave,
+    ThinThickThinSmallGap,
     Single,
     Double,
     Dotted,

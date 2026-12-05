@@ -489,6 +489,8 @@ pub(super) fn toc(x: &mut xml::Writer, t: &Toc, anchors: &super::Anchors) {
 
 pub(super) fn page_border(x: &mut xml::Writer, b: &DocBorder) {
     let style = match b.style {
+        DocBorderStyle::Wave => "wave",
+        DocBorderStyle::ThinThickThinSmallGap => "thinThickThinSmallGap",
         DocBorderStyle::Single => "single",
         DocBorderStyle::Double => "double",
         DocBorderStyle::Dotted => "dotted",

@@ -30,7 +30,7 @@ export function InlineObject({
       : {};
   switch (object.kind) {
     case 'attachment': {
-      const preview = object.parts.find(
+      const preview = object.parts?.find(
         (p) =>
           p.relation === 'image' &&
           /^image\/(png|jpeg|gif|webp|bmp|svg\+xml)$/i.test(p.contentType),

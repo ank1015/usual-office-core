@@ -325,3 +325,16 @@ its bundled dictionary with red wavy underlines. A marked word's context menu of
 corrections, Ignore for the open document session, and Add to Dictionary for this browser.
 F7 selects the next marked word and opens its suggestions. Choosing a correction replaces
 the word as one undoable edit. Proofing annotations are outside the saved document.
+
+### DOCS-AUTO-002: Border lines on Enter
+
+With Border lines enabled in File › Options › AutoCorrect, Enter after a paragraph containing
+only three hyphens, equals signs, underscores, asterisks, tildes or number signs replaces the
+characters with a bottom border. The lines are respectively single, double, thick, dotted,
+wavy and thin-thick-thin. The caret moves to the following paragraph. Undo restores the marker.
+
+### DOCS-TAB-007: Home ribbon collapse order
+
+Home keeps Format Painter in Clipboard, Change Case in Font, and Shading and Borders in
+Paragraph. A narrower window moves secondary paragraph commands into More options before
+moving the whole Paragraph group. All overflow commands remain available in group order.

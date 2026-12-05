@@ -53,6 +53,16 @@ const ALIGNMENTS: { label: string; icon: string; value: Align; shortcut: string 
   { label: 'Justify', icon: 'doc:align-justify', value: 'justify', shortcut: 'mod+j' },
 ];
 
+const compactHomeQuery = '(max-width: 1130px)';
+function compactHome() {
+  return window.matchMedia(compactHomeQuery).matches;
+}
+function watchCompactHome(notify: () => void) {
+  const media = window.matchMedia(compactHomeQuery);
+  media.addEventListener('change', notify);
+  return () => media.removeEventListener('change', notify);
+}
+
 export function DocHome() {
   const { state, actions } = useDocRibbon();
   useSyncExternalStore(subscribeGoogleFonts, googleFontsRevision);
@@ -70,6 +80,30 @@ export function DocHome() {
   const fonts = (query?: string) =>
     fontListEntries((font) => fontKey(font) === fontKey(state.font ?? ''), applyFont, query);
 
+  const compact = useSyncExternalStore(watchCompactHome, compactHome);
+  const paragraphOptions = (
+    <>
+      <Button
+        label="Left-to-right"
+        icon={<span>¶→</span>}
+        pressed={!active?.bidi}
+        onClick={() => formatParagraphs({ bidi: false })}
+      />
+      <Button
+        label="Right-to-left"
+        icon={<span>←¶</span>}
+        pressed={active?.bidi === true}
+        onClick={() => formatParagraphs({ bidi: true })}
+      />
+      <Button
+        label="Show/Hide ¶"
+        icon={<span>¶</span>}
+        pressed={view.showMarks}
+        onClick={() => setDocView({ showMarks: !view.showMarks })}
+      />
+      <Button label="Paragraph…" icon={<span>↘</span>} onClick={openParagraph} />
+    </>
+  );
   return (
     <RibbonTab label="Document formatting">
       <Group name="Undo">
@@ -272,7 +306,7 @@ export function DocHome() {
           }
         />
       </Group>
-      <Group name="Paragraph">
+      <Group name="Paragraph" more={compact ? paragraphOptions : undefined}>
         <SplitButton
           label="Bullets"
           icon="doc:bullets"
@@ -320,24 +354,7 @@ export function DocHome() {
           icon="doc:line-spacing"
           menu={() => lineSpacingEntries(state, actions)}
         />
-        <Button
-          label="Left-to-right"
-          icon={<span>¶→</span>}
-          pressed={!active?.bidi}
-          onClick={() => formatParagraphs({ bidi: false })}
-        />
-        <Button
-          label="Right-to-left"
-          icon={<span>←¶</span>}
-          pressed={active?.bidi === true}
-          onClick={() => formatParagraphs({ bidi: true })}
-        />
-        <Button
-          label="Show/Hide ¶"
-          icon={<span>¶</span>}
-          pressed={view.showMarks}
-          onClick={() => setDocView({ showMarks: !view.showMarks })}
-        />
+        {!compact && paragraphOptions}
         <MenuButton
           label="Paragraph Shading"
           icon="fill-color"
@@ -351,7 +368,6 @@ export function DocHome() {
           }
         />
         <MenuButton label="Borders" icon="border-all" menu={bordersMenu} />
-        <Button label="Paragraph…" icon={<span>↘</span>} onClick={openParagraph} />
       </Group>
       <Group name="Styles">
         <MenuButton

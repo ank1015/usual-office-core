@@ -866,6 +866,8 @@ pub(super) fn border(section: &Element) -> Option<DocBorder> {
 
 pub(super) fn border_edge(edge: &Element) -> Option<DocBorder> {
     let style = match val(edge)? {
+        "wave" => DocBorderStyle::Wave,
+        "thinThickThinSmallGap" => DocBorderStyle::ThinThickThinSmallGap,
         "single" => DocBorderStyle::Single,
         "double" => DocBorderStyle::Double,
         "dashed" => DocBorderStyle::Dashed,

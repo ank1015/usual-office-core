@@ -1,9 +1,10 @@
-import type { Marks, Op, Paragraph } from '@usual-office/core';
+import type { DocBorderStyle, Marks, Op, Paragraph } from '@usual-office/core';
 import type { Edit } from './edits.ts';
 import { caretAt, marksAt, type Place, runsIn, textOf } from './model.ts';
 import { typedLinkOp } from './insert/linkEdits.ts';
 
 export const autoCorrectLabels = {
+  borders: 'Border lines',
   quotes: 'Replace straight quotes with smart quotes',
   dashes: 'Replace hyphens with dashes',
   symbols: 'Replace symbols and fractions',
@@ -14,6 +15,7 @@ export const autoCorrectLabels = {
 type Rule = keyof typeof autoCorrectLabels;
 export type AutoCorrectOptions = Record<Rule, boolean>;
 const defaults: AutoCorrectOptions = {
+  borders: true,
   quotes: true,
   dashes: true,
   symbols: true,
@@ -52,6 +54,14 @@ export function saveAutoCorrectOptions(options: AutoCorrectOptions) {
   }
 }
 
+const borderLines = new Map<string, [DocBorderStyle, number]>([
+  ['---', ['single', 0.75]],
+  ['===', ['double', 2.25]],
+  ['___', ['single', 2.25]],
+  ['***', ['dotted', 1.5]],
+  ['~~~', ['wave', 1.5]],
+  ['###', ['thinThickThinSmallGap', 4.5]],
+]);
 const symbols = new Map([
   ['(c)', '©'],
   ['(r)', '®'],
@@ -123,6 +133,28 @@ export function autoCorrect(
   if (link) return { ops: [link], selection: after };
   if (!correctText || typed.length > 1) return;
   const options = autoCorrectOptions();
+  const line =
+    input === undefined &&
+    options.borders &&
+    place.at === textOf(paragraph).length &&
+    borderLines.get(before);
+  if (line)
+    return {
+      ops: [
+        { type: 'deleteText', paragraph: paragraph.id, from: 0, to: place.at },
+        {
+          type: 'setParagraph',
+          paragraph: paragraph.id,
+          settings: {
+            borders: {
+              ...paragraph.borders,
+              bottom: { style: line[0], width: line[1], color: '#000000', offset: 1 },
+            },
+          },
+        },
+      ],
+      selection: after,
+    };
   const corrections: Correction[] = [];
   if (options.quotes && (input === '"' || input === "'")) {
     const previous = before.at(-2);

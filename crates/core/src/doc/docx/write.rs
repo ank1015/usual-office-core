@@ -946,6 +946,8 @@ fn paragraph_decoration(x: &mut xml::Writer, p: &Paragraph) {
             if let Some(e) = edge {
                 let style = match e.style {
                     B::Single => "single",
+                    B::Wave => "wave",
+                    B::ThinThickThinSmallGap => "thinThickThinSmallGap",
                     B::Double => "double",
                     B::Dashed => "dashed",
                     B::Dotted => "dotted",
