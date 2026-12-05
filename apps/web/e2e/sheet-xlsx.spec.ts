@@ -56,7 +56,7 @@ test('SHEETS-XLSX-005 opens, uploads and downloads a multi-sheet Excel workbook'
     exact: true,
   });
   await expect(excelDownload).toBeVisible();
-  await page.screenshot({ path: info.outputPath('excel-export.png') });
+  await page.screenshot({ path: info.outputPath('excel-export.png'), animations: 'disabled' });
   const downloading = page.waitForEvent('download');
   await excelDownload.click();
   const download = await downloading;
