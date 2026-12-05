@@ -105,7 +105,7 @@ pub enum Op {
         range: Range,
         style: CellStyle,
     },
-    /// Adds or replaces a sheet's conditional rule, keeping its priority if replaced.
+    /// Adds a rule at highest priority or replaces it in place.
     SetConditionalRule {
         sheet: String,
         rule: ConditionalRule,

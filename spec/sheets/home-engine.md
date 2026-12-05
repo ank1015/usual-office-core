@@ -51,15 +51,18 @@ deletion excludes its header. A deletion of the final column removes the table.
 
 A sheet lists its rules in priority order. A rule has a caller-supplied ID, one or more ranges,
 and an effect. It can be added, replaced, moved, deleted, or cleared from selected ranges or
-the whole sheet. Clearing a selection subtracts its intersections and keeps a rule over the
+the whole sheet. New rules are first in priority. Replacing a rule keeps its priority and
+reopening preserves the saved order. Clearing a selection subtracts its intersections and keeps a rule over the
 remainder. Rules move and clip with structural edits and survive saving and reopening.
 
 Rules can apply font/fill styling for comparisons, text, dates, formula predicates, duplicate
-or unique values, top or bottom items/percent, and above or below average. Empty values do not
+or unique values, blanks and nonblanks, errors and nonerrors, top or bottom items/percent,
+and above or below average with an option to include the mean. Empty values do not
 participate in ranking or duplicate matching. Duplicate text compares without case. Ties at
 rank cutoffs all match. Date rules use the workbook clock. Visual rules return a data-bar
-fraction and zero axis, an interpolated two- or three-color-scale fill, or an icon index and
-set. Visual rules ignore nonnumeric values. Rules calculate from current data and do not
+fraction, zero axis and fill style, an interpolated two- or three-color-scale fill, or an icon index and
+set. Bars share a zero axis and default to red for negative numbers. Zero has no bar.
+Rules can also outline matching cells. Visual rules ignore nonnumeric values. Rules calculate from current data and do not
 overwrite direct cell formatting. The first matching rule for each formatting attribute or
 visual type wins. A render query supplies the area for which results are returned, up to one
 million cells on the sheet. A larger query is refused. Ranking and scale statistics still see
