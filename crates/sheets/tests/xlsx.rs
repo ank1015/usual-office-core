@@ -480,3 +480,23 @@ fn conditional_cell_outline_round_trips_as_differential_format() {
     assert_eq!(rules[0].border.as_ref(), Some(&border));
     assert!(rules[0].stop_if_true);
 }
+
+// SHEETS-FORMULA-016
+#[test]
+fn lambda_parameters_and_new_function_names_survive_excel_interchange() {
+    let expression = "_xlfn.LAMBDA(_xlpm.v,_xlfn.STDEV.S(_xlpm.v,3))(1)";
+    let xml =
+        format!("<sheetData><row r=\"1\"><c r=\"A1\"><f>{expression}</f></c></row></sheetData>");
+    let (book, _) = xlsx::read(&fixture(&xml, &[], "")).unwrap();
+    let value = book
+        .cell(&book.sheets()[0].id, 0, 0)
+        .unwrap()
+        .unwrap()
+        .value;
+    assert_eq!(value, Value::Number(2.0_f64.sqrt()));
+    let (bytes, _) = xlsx::write(&book).unwrap();
+    let archive = usual_ooxml::zip::Archive::new(&bytes).unwrap();
+    let xml =
+        String::from_utf8(archive.read("xl/worksheets/sheet1.xml").unwrap().unwrap()).unwrap();
+    assert!(xml.contains(expression), "{xml}");
+}

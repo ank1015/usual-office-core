@@ -262,7 +262,7 @@ fn read_names(
             name: name.a("name").unwrap_or("").into(),
             sheet,
             scope,
-            refers_to: format!("={}", name.text()),
+            refers_to: format!("={}", grid::formula_text(&name.text())),
             comment: name.a("comment").map(str::to_owned),
             anchor: None,
         };

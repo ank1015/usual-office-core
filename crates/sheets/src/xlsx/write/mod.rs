@@ -218,7 +218,7 @@ fn names(w: &mut Writer, book: &Workbook) -> Result<(), Error> {
         }
         w.open_attrs("definedName", &a);
         w.fragment(&usual_ooxml::xml::escape(
-            name.refers_to.trim_start_matches('='),
+            &crate::xlsx::grid::excel_formula(name.refers_to.trim_start_matches('=')),
         ));
         w.close("definedName");
     }
