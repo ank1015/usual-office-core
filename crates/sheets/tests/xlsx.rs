@@ -265,7 +265,7 @@ fn pictures_print_names_notes_tables_and_threads_reopen() {
 #[test]
 fn table_style_options_and_filter_predicates_are_preserved() {
     let table = format!(
-        r#"<table xmlns="{NS}" id="9" name="Sales" displayName="Sales" ref="C1:D3"><autoFilter ref="C1:D3"/><tableColumns count="2"><tableColumn id="1" name="City"/><tableColumn id="2" name="Sales"/></tableColumns><tableStyleInfo name="TableStyleMedium9" showFirstColumn="1" showLastColumn="1" showColumnStripes="1" showRowStripes="0"/></table>"#
+        r#"<table xmlns="{NS}" id="9" name="Sales" displayName="Sales" ref="C1:D4" totalsRowCount="1"><autoFilter ref="C1:D3"/><tableColumns count="2"><tableColumn id="1" name="City" totalsRowLabel="Total"/><tableColumn id="2" name="Sales" totalsRowFunction="sum"/></tableColumns><tableStyleInfo name="TableStyleMedium9" showFirstColumn="1" showLastColumn="1" showColumnStripes="1" showRowStripes="0"/><extLst><ext uri="extension"><x14:table xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main" altText="Locations" altTextSummary="Sales by city"/></ext></extLst></table>"#
     );
     let rels = format!(
         r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="t" Type="{REL}/table" Target="../tables/sales.xml"/></Relationships>"#
@@ -281,7 +281,19 @@ fn table_style_options_and_filter_predicates_are_preserved() {
     );
     let (book, omitted) = xlsx::read(&bytes).unwrap();
     assert!(omitted.is_empty(), "{omitted:?}");
-    let (again, _) = xlsx::read(&xlsx::write(&book).unwrap().0).unwrap();
+    let (exported, omissions) = xlsx::write(&book).unwrap();
+    assert!(omissions.is_empty(), "{omissions:?}");
+    let zip = usual_ooxml::zip::Archive::new(&exported).unwrap();
+    let part = String::from_utf8(zip.read("xl/tables/table1.xml").unwrap().unwrap()).unwrap();
+    for attr in [
+        r#"totalsRowCount="1""#,
+        r#"totalsRowLabel="Total""#,
+        r#"totalsRowFunction="sum""#,
+        r#"autoFilter ref="C1:D3""#,
+    ] {
+        assert!(part.contains(attr), "{attr} missing from {part}");
+    }
+    let (again, _) = xlsx::read(&exported).unwrap();
     assert_eq!(
         usual_sheets::file::to_json(&book),
         usual_sheets::file::to_json(&again)
@@ -289,11 +301,52 @@ fn table_style_options_and_filter_predicates_are_preserved() {
     for model in [&book, &again] {
         let tables = model.tables("sheet-1").unwrap();
         assert_eq!(tables[0].columns[1].name, "Sales");
+        assert_eq!(tables[0].style.total_row, Some(true));
+        assert_eq!(tables[0].style.alt_title.as_deref(), Some("Locations"));
+        assert_eq!(tables[0].style.alt_text.as_deref(), Some("Sales by city"));
+        assert_eq!(model.cell("sheet-1", 3, 2).unwrap().unwrap().input, "Total");
+        assert_eq!(
+            model.cell("sheet-1", 3, 3).unwrap().unwrap().input,
+            "=SUBTOTAL(109,D2:D3)"
+        );
         assert_eq!(tables[0].style.show_row_stripes, Some(false));
         assert_eq!(tables[0].style.show_column_stripes, Some(true));
         assert_eq!(tables[0].style.show_first_column, Some(true));
         assert_eq!(tables[0].style.show_last_column, Some(true));
         assert!(usual_sheets::file::to_json(model).contains("greaterThan"));
+    }
+}
+
+// SHEETS-RIBBON-008, SHEETS-XLSX-003: a hidden row keeps its per-column choices.
+#[test]
+fn table_with_hidden_totals_reopens_without_extra_cells() {
+    let table = format!(
+        r#"<table xmlns="{NS}" name="Orders" ref="A1:C3" totalsRowShown="0"><tableColumns count="3"><tableColumn id="1" name="Item" totalsRowLabel="Total"/><tableColumn id="2" name="Units" totalsRowFunction="countNums"/><tableColumn id="3" name="Cost" totalsRowFunction="custom"><totalsRowFormula>SUM(C2:C3)*2</totalsRowFormula></tableColumn></tableColumns><tableStyleInfo name="" showRowStripes="0"/></table>"#
+    );
+    let rels = format!(
+        r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="t" Type="{REL}/table" Target="../tables/table1.xml"/></Relationships>"#
+    );
+    let input = fixture(
+        r#"<sheetData/><tableParts count="1"><tablePart r:id="t"/></tableParts>"#,
+        &[
+            ("xl/worksheets/_rels/data.xml.rels", &rels),
+            ("xl/tables/table1.xml", &table),
+        ],
+        "",
+    );
+    let (book, omissions) = xlsx::read(&input).unwrap();
+    assert!(omissions.is_empty(), "{omissions:?}");
+    let (again, _) = xlsx::read(&xlsx::write(&book).unwrap().0).unwrap();
+    for model in [&book, &again] {
+        let table = &model.tables("sheet-1").unwrap()[0];
+        assert_eq!(table.style.total_row, None);
+        assert_eq!(table.style.filter_button, Some(false));
+        assert_eq!(table.style.cleared, Some(true));
+        assert_eq!(
+            table.style.saved_totals.as_ref().unwrap(),
+            &["Total", "=SUBTOTAL(102,B2:B3)", "=SUM(C2:C3)*2"]
+        );
+        assert!(model.cell("sheet-1", 3, 1).unwrap().is_none());
     }
 }
 

@@ -424,7 +424,17 @@ impl Workbook {
                 "remove duplicates needs key columns inside a worksheet range",
             ));
         }
-        let Some(range) = self.clip_to_used(self.sheet_index(sheet)?, range) else {
+        let range = if data
+            .objects
+            .tables
+            .iter()
+            .any(|t| t.range == range || t.style.filter_range(t.range) == range)
+        {
+            Some(range)
+        } else {
+            self.clip_to_used(self.sheet_index(sheet)?, range)
+        };
+        let Some(range) = range else {
             return Ok(Vec::new());
         };
         let first = range.start_row + u32::from(has_header);
@@ -477,7 +487,11 @@ impl Workbook {
         if removed.is_empty() {
             return Ok(());
         }
-        let range = self.clip_to_used(index, range).unwrap_or(range);
+        let range = if table.is_some() {
+            range
+        } else {
+            self.clip_to_used(index, range).unwrap_or(range)
+        };
         let block = Range {
             start_row: range.start_row + u32::from(has_header),
             ..range

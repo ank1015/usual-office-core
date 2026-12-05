@@ -113,6 +113,17 @@ pub struct DropdownOption {
 }
 
 impl TableStyle {
+    pub(crate) fn filter_range(&self, range: Range) -> Range {
+        Range {
+            end_row: if self.total_row == Some(true) && range.end_row > range.start_row {
+                range.end_row - 1
+            } else {
+                range.end_row
+            },
+            ..range
+        }
+    }
+
     pub(crate) fn normalize(&mut self) -> Result<(), Error> {
         if let Some(color) = &mut self.color {
             normalize_color(color)?;

@@ -124,7 +124,9 @@ impl Workbook {
     }
 
     pub(crate) fn refresh_subtotal_visibility(&mut self, layout_changed: bool) {
-        if self.formulas.has_subtotals() {
+        // Manual calculation still evaluates a newly entered formula immediately, including
+        // the first subtotal entered after applying a filter.
+        if self.formulas.has_subtotals() || self.formulas.mode == crate::CalculationMode::Manual {
             let filtered = self.filter_visibility();
             self.formulas
                 .update_visibility(&self.sheets, filtered, layout_changed);

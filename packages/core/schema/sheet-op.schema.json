@@ -1226,7 +1226,7 @@
       "required": ["type", "sheet", "id", "collapsed"]
     },
     {
-      "description": "Excel's Group: one more outline level on these rows or columns (up to eight). The\noutline's groups are then each level's runs of lines: groups side by side at a level\njoin. A group that keeps or takes in an old one keeps its ID; new ones are `id`,\n`id-2`, `id-3`\u2026",
+      "description": "Excel's Group: one more outline level on these rows or columns (up to eight). The\noutline's groups are then each level's runs of lines: groups side by side at a level\njoin. A group that keeps or takes in an old one keeps its ID; new ones are `id`,\n`id-2`, `id-3`…",
       "type": "object",
       "properties": {
         "axis": {
@@ -2175,6 +2175,7 @@
       "required": ["type", "table", "style"]
     },
     {
+      "description": "Shows or hides the table header, keeping its column types and identity.",
       "type": "object",
       "properties": {
         "hasHeader": {
@@ -3743,7 +3744,7 @@
       "required": ["id", "row", "col", "resolved", "messages"]
     },
     "Condition": {
-      "description": "Sheets' filter conditions. Text conditions compare the text the cell shows (by its number\nformat), without case, except\n`textIsExactly`, which keeps it. Number conditions show only numbers (`notEqualTo` shows\nevery value but the number). Dates are day numbers, as cells hold them (1 is 31 December\n1899, as in Sheets): `dateIs` compares the day, ignoring the time. The relative date\nconditions (`dateIsRelative`\u2026) compare with a day counted from today, by the clock the app\ngives the engine. `between` includes both ends, in either order.",
+      "description": "Sheets' filter conditions. Text conditions compare the text the cell shows (by its number\nformat), without case, except\n`textIsExactly`, which keeps it. Number conditions show only numbers (`notEqualTo` shows\nevery value but the number). Dates are day numbers, as cells hold them (1 is 31 December\n1899, as in Sheets): `dateIs` compares the day, ignoring the time. The relative date\nconditions (`dateIsRelative`…) compare with a day counted from today, by the clock the app\ngives the engine. `between` includes both ends, in either order.",
       "oneOf": [
         {
           "type": "object",
@@ -5136,7 +5137,7 @@
       "required": ["start", "end"]
     },
     "ListRestore": {
-      "description": "Objects with IDs (tables, charts\u2026), put back: `order` is every ID as it was, in order, and\n`items` the objects the change altered or removed, as they were. Others stay as they are;\nany not in `order` (the change added them) go.",
+      "description": "Objects with IDs (tables, charts…), put back: `order` is every ID as it was, in order, and\n`items` the objects the change altered or removed, as they were. Others stay as they are;\nany not in `order` (the change added them) go.",
       "type": "object",
       "properties": {
         "items": {
@@ -5156,7 +5157,7 @@
       "required": ["order", "items"]
     },
     "ListRestore2": {
-      "description": "Objects with IDs (tables, charts\u2026), put back: `order` is every ID as it was, in order, and\n`items` the objects the change altered or removed, as they were. Others stay as they are;\nany not in `order` (the change added them) go.",
+      "description": "Objects with IDs (tables, charts…), put back: `order` is every ID as it was, in order, and\n`items` the objects the change altered or removed, as they were. Others stay as they are;\nany not in `order` (the change added them) go.",
       "type": "object",
       "properties": {
         "items": {
@@ -5176,7 +5177,7 @@
       "required": ["order", "items"]
     },
     "ListRestore3": {
-      "description": "Objects with IDs (tables, charts\u2026), put back: `order` is every ID as it was, in order, and\n`items` the objects the change altered or removed, as they were. Others stay as they are;\nany not in `order` (the change added them) go.",
+      "description": "Objects with IDs (tables, charts…), put back: `order` is every ID as it was, in order, and\n`items` the objects the change altered or removed, as they were. Others stay as they are;\nany not in `order` (the change added them) go.",
       "type": "object",
       "properties": {
         "items": {
@@ -5196,7 +5197,7 @@
       "required": ["order", "items"]
     },
     "ListRestore4": {
-      "description": "Objects with IDs (tables, charts\u2026), put back: `order` is every ID as it was, in order, and\n`items` the objects the change altered or removed, as they were. Others stay as they are;\nany not in `order` (the change added them) go.",
+      "description": "Objects with IDs (tables, charts…), put back: `order` is every ID as it was, in order, and\n`items` the objects the change altered or removed, as they were. Others stay as they are;\nany not in `order` (the change added them) go.",
       "type": "object",
       "properties": {
         "items": {
@@ -5216,7 +5217,7 @@
       "required": ["order", "items"]
     },
     "ListRestore5": {
-      "description": "Objects with IDs (tables, charts\u2026), put back: `order` is every ID as it was, in order, and\n`items` the objects the change altered or removed, as they were. Others stay as they are;\nany not in `order` (the change added them) go.",
+      "description": "Objects with IDs (tables, charts…), put back: `order` is every ID as it was, in order, and\n`items` the objects the change altered or removed, as they were. Others stay as they are;\nany not in `order` (the change added them) go.",
       "type": "object",
       "properties": {
         "items": {
@@ -5236,7 +5237,7 @@
       "required": ["order", "items"]
     },
     "ListRestore6": {
-      "description": "Objects with IDs (tables, charts\u2026), put back: `order` is every ID as it was, in order, and\n`items` the objects the change altered or removed, as they were. Others stay as they are;\nany not in `order` (the change added them) go.",
+      "description": "Objects with IDs (tables, charts…), put back: `order` is every ID as it was, in order, and\n`items` the objects the change altered or removed, as they were. Others stay as they are;\nany not in `order` (the change added them) go.",
       "type": "object",
       "properties": {
         "items": {
@@ -5256,7 +5257,7 @@
       "required": ["order", "items"]
     },
     "ListRestore7": {
-      "description": "Objects with IDs (tables, charts\u2026), put back: `order` is every ID as it was, in order, and\n`items` the objects the change altered or removed, as they were. Others stay as they are;\nany not in `order` (the change added them) go.",
+      "description": "Objects with IDs (tables, charts…), put back: `order` is every ID as it was, in order, and\n`items` the objects the change altered or removed, as they were. Others stay as they are;\nany not in `order` (the change added them) go.",
       "type": "object",
       "properties": {
         "items": {
@@ -6750,9 +6751,21 @@
       "description": "How a table looks.",
       "type": "object",
       "properties": {
+        "altText": {
+          "type": ["string", "null"]
+        },
+        "altTitle": {
+          "type": ["string", "null"]
+        },
+        "cleared": {
+          "type": ["boolean", "null"]
+        },
         "color": {
           "description": "The table's colour, `#rrggbb`, from which the app draws its header and bands; the\napp's default colour when absent.",
           "type": ["string", "null"]
+        },
+        "filterButton": {
+          "type": ["boolean", "null"]
         },
         "preset": {
           "anyOf": [
@@ -6763,6 +6776,12 @@
               "type": "null"
             }
           ]
+        },
+        "savedTotals": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "string"
+          }
         },
         "showColumnStripes": {
           "type": ["boolean", "null"]
@@ -6775,24 +6794,6 @@
         },
         "showRowStripes": {
           "type": ["boolean", "null"]
-        },
-        "altText": {
-          "type": ["string", "null"]
-        },
-        "altTitle": {
-          "type": ["string", "null"]
-        },
-        "cleared": {
-          "type": ["boolean", "null"]
-        },
-        "filterButton": {
-          "type": ["boolean", "null"]
-        },
-        "savedTotals": {
-          "type": ["array", "null"],
-          "items": {
-            "type": "string"
-          }
         },
         "totalRow": {
           "type": ["boolean", "null"]

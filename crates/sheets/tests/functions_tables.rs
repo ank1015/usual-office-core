@@ -242,6 +242,9 @@ fn filtered_subtotals_and_table_data_survive_reopen() {
     for book in [
         &w,
         &usual_sheets::file::from_json(&usual_sheets::file::to_json(&w)).unwrap(),
+        &usual_sheets::xlsx::read(&usual_sheets::xlsx::write(&w).unwrap().0)
+            .unwrap()
+            .0,
     ] {
         for address in ["D1", "D2", "B5"] {
             assert_eq!(value(book, address), n(40.0), "{address}");

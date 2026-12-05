@@ -1388,6 +1388,7 @@ impl Formulas {
             generation: self.generation + 1,
             mode: self.mode,
             names: std::mem::take(&mut self.names),
+            filtered: std::mem::take(&mut self.filtered),
             ..Self::default()
         };
         for (sheet, data) in sheets.iter().enumerate() {
