@@ -105,6 +105,7 @@ export const DocumentText = memo(function DocumentText({
                   <ParagraphPieces
                     key={block.id}
                     paragraph={body.paragraph(block.id) ?? block}
+                    fields={fields}
 
                     selected={drawing.selected}
                     styles={styles}

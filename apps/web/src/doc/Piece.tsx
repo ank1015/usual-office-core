@@ -3,6 +3,7 @@
 
 import type { DocStyle, Marks, Paragraph } from '@usual-office/core';
 import {
+  type ContextType,
   type CSSProperties,
   memo,
   useContext,
@@ -86,16 +87,21 @@ export type PieceProps = ColumnPosition & {
   cellCaret?: number | undefined;
 };
 
-export function Piece(props: PieceProps) {
-  const fields = useContext(DocumentFields);
-  const paragraph = styledParagraph(props.style, props.paragraph);
+/** What a piece draws from the rest of the document: its neighbours' spacing and borders,
+ * the kind of each note it refers to, and the default tab stops. */
+export type PieceInputs = {
+  edges: ReturnType<typeof paragraphEdges>;
+  interval: number;
+  noteKinds: Record<string, string>;
+};
+export function pieceInputs(
+  paragraph: Paragraph,
+  style: DocStyle,
+  fields: ContextType<typeof DocumentFields>,
+): PieceInputs {
+  paragraph = styledParagraph(style, paragraph);
   const story = fields && (surfaceAt(fields.body, paragraph.id)?.index ?? fields.body);
-  const edges = paragraphEdges(
-    paragraph,
-    shownParagraph(props.style, paragraph),
-    story,
-    fields?.styles,
-  );
+  const edges = paragraphEdges(paragraph, shownParagraph(style, paragraph), story, fields?.styles);
   const noteKinds: Record<string, string> = {};
   for (const run of paragraph.runs ?? []) {
     if (run.object?.kind !== 'note') continue;
@@ -103,17 +109,16 @@ export function Piece(props: PieceProps) {
     const kind = fields?.body.doc.notes?.find((n) => n.id === id)?.kind;
     if (kind) noteKinds[id] = kind;
   }
-  return (
-    <ParagraphText
-      {...props}
-      edges={edges}
-      interval={fields?.body.doc.page.defaultTabStop ?? 36}
-      noteKinds={noteKinds}
-    />
-  );
+  return { edges, interval: fields?.body.doc.page.defaultTabStop ?? 36, noteKinds };
 }
 
-const ParagraphText = memo(
+export function Piece(props: PieceProps) {
+  const fields = useContext(DocumentFields);
+  return <ParagraphText {...props} {...pieceInputs(props.paragraph, props.style, fields)} />;
+}
+
+/** A piece drawn from inputs its caller read: see `ParagraphPieces`. */
+export const ParagraphText = memo(
   function ParagraphText({
     paragraph,
     style,
@@ -132,11 +137,7 @@ const ParagraphText = memo(
     interval,
     noteKinds,
     ...position
-  }: PieceProps & {
-    edges: ReturnType<typeof paragraphEdges>;
-    interval: number;
-    noteKinds: Record<string, string>;
-  }) {
+  }: PieceProps & PieceInputs) {
     useContext(FontMetricsRevision);
     const { textMarkup: markup, person } = useContext(ReviewAppearance);
     paragraph = styledParagraph(style, paragraph);

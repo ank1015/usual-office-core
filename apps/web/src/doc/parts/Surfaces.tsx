@@ -1,5 +1,5 @@
 import type { DocNote, DocPart } from '@usual-office/core';
-import { type MouseEvent } from 'react';
+import { type MouseEvent, useContext } from 'react';
 import { sectionsOf, pageNumber, variantOf, marginOf } from '../sections.ts';
 import { pageStyles } from '../DocPages.tsx';
 import { columnStyle } from '../columns.ts';
@@ -12,6 +12,7 @@ import type { PartCommands } from './commands.ts';
 import { NOTE_RULE } from './footnoteLayout.ts';
 import { endnoteGroups, endnoteRule, noteLabel, noteName, partsOf, type Part } from './indexes.ts';
 import { ParagraphPieces } from './ParagraphPieces.tsx';
+import { DocumentFields } from './Fields.tsx';
 
 export type PartsDrawing = {
   body: DocIndex;
@@ -33,6 +34,7 @@ export function marginName(part: DocPart, page: number) {
 }
 
 export function PageMargins({ drawing, page }: { drawing: PartsDrawing; page: number }) {
+  const fields = useContext(DocumentFields);
   const { body, styles, active, commands, redrawn, printPage } = drawing;
   const sections = sectionsOf(body.doc);
   const placement = drawing.layout.sections;
@@ -94,6 +96,7 @@ export function PageMargins({ drawing, page }: { drawing: PartsDrawing; page: nu
             <ParagraphPieces
               key={paragraph.id}
               paragraph={paragraph}
+              fields={fields}
               selected={editing ? drawing.selected : undefined}
               styles={styles}
               page={page}
@@ -107,6 +110,7 @@ export function PageMargins({ drawing, page }: { drawing: PartsDrawing; page: nu
 }
 
 function Note({ note, drawing, page }: { note: DocNote; drawing: PartsDrawing; page: number }) {
+  const fields = useContext(DocumentFields);
   const { commands, active, styles, layout, redrawn, printPage } = drawing;
   const label = noteLabel(note, drawing.body, layout.pieces);
   const name = noteName(note, label);
@@ -151,6 +155,7 @@ function Note({ note, drawing, page }: { note: DocNote; drawing: PartsDrawing; p
           <ParagraphPieces
             key={paragraph.id}
             paragraph={paragraph}
+            fields={fields}
             selected={editing ? drawing.selected : undefined}
             styles={styles}
             again={redrawn?.get(paragraph.id) ?? 0}

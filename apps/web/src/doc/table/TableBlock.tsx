@@ -1,16 +1,17 @@
 import { copyLink } from '../../dataLinks/commands.ts';
-import { Fragment, memo, useCallback, useContext, useRef } from 'react';
+import { type ContextType, Fragment, memo, useCallback, useContext, useRef } from 'react';
 import { StylePreview } from '../parts/ParagraphPieces.tsx';
 import { rowHeights } from './actions.ts';
 import './table.css';
 import { CellSpelling } from '../proofing/useSpelling.ts';
 import { placeAtPoint } from '../dom.ts';
-import type { Place } from '../model.ts';
+import type { DocIndex, Place } from '../model.ts';
 import { ReviewAppearance } from '../review/appearance.ts';
 import type { DocTableStyle } from '@usual-office/core';
 
 import { columnStyle } from '../columns.ts';
-import { Piece } from '../Piece.tsx';
+import { ParagraphText, pieceInputs } from '../Piece.tsx';
+import { DocumentFields, jsonOf } from '../parts/Fields.tsx';
 import { collapsed, type DocSelection, lengthOf, styleOf, type Styles } from '../model.ts';
 import { TableGrid, cellsBetween, cellsInBounds } from './grid.ts';
 import { cellLook, condition, setBorders } from './borders.ts';
@@ -47,8 +48,31 @@ type TableProps = {
 
 export function TableBlock(props: TableProps) {
   const { model, keyboard } = useEditor();
+  const fields = useContext(DocumentFields);
   const focusEditor = useCallback(() => keyboard.current?.(), [keyboard]);
-  return <TableFragment {...props} model={model} focusEditor={focusEditor} />;
+  return <TableFragment {...props} model={model} focusEditor={focusEditor} fields={fields} />;
+}
+
+// A table from the engine is never changed in place: each edit reads new objects.
+const tableJson = new WeakMap<object, string>();
+function jsonOfTable(table: object) {
+  let json = tableJson.get(table);
+  if (json === undefined) tableJson.set(table, (json = JSON.stringify(table)));
+  return json;
+}
+
+// A cell's paragraphs draw only what is in their table, but for the document's default tab
+// stops and the kinds of its notes.
+const surroundings = new WeakMap<DocIndex, string>();
+function surroundingsOf(body: DocIndex | undefined) {
+  if (!body) return '';
+  let key = surroundings.get(body);
+  if (key === undefined) {
+    const kinds = body.doc.notes?.map((n) => n.id + ':' + n.kind);
+    key = JSON.stringify([body.doc.page.defaultTabStop, kinds]);
+    surroundings.set(body, key);
+  }
+  return key;
 }
 
 const TableFragment = memo(
@@ -62,7 +86,12 @@ const TableFragment = memo(
     print = false,
     model,
     focusEditor,
-  }: TableProps & { model: ReturnType<typeof useEditor>['model']; focusEditor: () => void }) {
+    fields,
+  }: TableProps & {
+    model: ReturnType<typeof useEditor>['model'];
+    focusEditor: () => void;
+    fields: ContextType<typeof DocumentFields>;
+  }) {
     const { table } = grid;
     const preview = useContext(StylePreview);
     const { textMarkup } = useContext(ReviewAppearance);
@@ -247,10 +276,11 @@ const TableFragment = memo(
                               print={print || replica}
                             />
                           )),
-                          <Piece
+                          <ParagraphText
                             key={paragraph.id + ':' + (redrawn?.get(paragraph.id) ?? 0)}
+                            {...pieceInputs(paragraph, headerStyle, fields)}
                             paragraph={paragraph}
-                            json={JSON.stringify(paragraph)}
+                            json={jsonOf(paragraph)}
                             page={part.page}
                             cellCaret={
                               !replica &&
@@ -400,7 +430,9 @@ const TableFragment = memo(
     a.redrawn === b.redrawn &&
     a.selected === b.selected &&
     a.print === b.print &&
+    !a.fields === !b.fields &&
+    a.fields?.styles === b.fields?.styles &&
+    surroundingsOf(a.fields?.body) === surroundingsOf(b.fields?.body) &&
     JSON.stringify(a.part) === JSON.stringify(b.part) &&
-    (a.grid.table === b.grid.table ||
-      JSON.stringify(a.grid.table) === JSON.stringify(b.grid.table)),
+    (a.grid.table === b.grid.table || jsonOfTable(a.grid.table) === jsonOfTable(b.grid.table)),
 );
