@@ -407,11 +407,20 @@ impl Book<'_> {
     }
 
     pub(super) fn subtotal_includes(&self, place: Place, ignore_hidden: bool) -> bool {
+        self.aggregate_includes(place, ignore_hidden, true)
+    }
+
+    pub(super) fn aggregate_includes(
+        &self,
+        place: Place,
+        ignore_hidden: bool,
+        ignore_nested: bool,
+    ) -> bool {
         let filtered = self
             .filtered
             .get(place.sheet)
             .is_some_and(|rows| rows.binary_search(&place.at.row).is_ok());
-        !(self.subtotals.contains(&place)
+        !(ignore_nested && self.subtotals.contains(&place)
             || filtered
             || ignore_hidden && self.sheets[place.sheet].rows.is_hidden(place.at.row))
     }
@@ -1637,7 +1646,10 @@ impl Formulas {
 
     fn insert(&mut self, place: Place, input: &str, sheets: &[Sheet]) {
         let formula = compile(input, place, sheets, &self.names);
-        if formula.calls().any(|f| f.name() == Some("SUBTOTAL")) {
+        if formula
+            .calls()
+            .any(|f| matches!(f.name(), Some("SUBTOTAL" | "AGGREGATE")))
+        {
             self.subtotals.insert(place);
         }
         let mut deps: Vec<Area> = formula.references().collect();

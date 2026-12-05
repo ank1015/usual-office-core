@@ -641,3 +641,72 @@ pub(super) fn percentrank_inc(c: &mut Call) -> Result<Operand> {
 pub(super) fn percentrank_exc(c: &mut Call) -> Result<Operand> {
     percent_rank(c, true)
 }
+
+pub(super) fn aggregate(c: &mut Call) -> Result<Operand> {
+    let kind = whole(c.num(0)?)
+        .filter(|n| (1..=19).contains(n))
+        .ok_or(Code::Value)?;
+    let opt = whole(c.num(1)?).filter(|n| *n < 8).ok_or(Code::Value)?;
+    let end = if kind >= 14 {
+        if c.len() != 4 {
+            return Err(Code::Value);
+        }
+        3
+    } else {
+        c.len()
+    };
+    let mut vals = Vec::new();
+    for i in 2..end {
+        let grid = c.grid(i);
+        if let Grid::Range(area) = grid {
+            for (at, v) in c.book.cells_in(area).iter() {
+                if c.book.aggregate_includes(
+                    super::Place {
+                        sheet: area.sheet,
+                        at: *at,
+                    },
+                    opt & 1 != 0,
+                    opt < 4,
+                ) {
+                    vals.push(v.clone());
+                }
+            }
+        } else {
+            vals.extend(grid.values(c.book));
+        }
+    }
+    if opt & 2 != 0 {
+        vals.retain(|v| !matches!(v, Value::Error(_)));
+    }
+    let mut args = vec![if vals.is_empty() {
+        Operand::Value(Value::Empty)
+    } else {
+        Operand::Array(std::rc::Rc::new(super::Array::new(vals.len(), 1, vals)?))
+    }];
+    if kind >= 14 {
+        args.push(c.args[3].clone());
+    }
+    c.args = args;
+    match kind {
+        1 => average(c),
+        2 => count(c),
+        3 => counta(c),
+        4 => max(c),
+        5 => min(c),
+        6 => super::math::product(c),
+        7 => stdev(c),
+        8 => stdevp(c),
+        9 => super::math::sum(c),
+        10 => var(c),
+        11 => varp(c),
+        12 => median(c),
+        13 => mode(c),
+        14 => large(c),
+        15 => small(c),
+        16 => percentile(c),
+        17 => quartile(c),
+        18 => percentile_exc(c),
+        19 => quartile_exc(c),
+        _ => unreachable!(),
+    }
+}

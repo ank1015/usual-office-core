@@ -258,3 +258,9 @@ interpolate and truncate to the requested significance.
 
 The Compatibility category includes the older distribution, statistical test, rank
 and covariance names. Each accepts its historical Excel signature and tail convention.
+
+### SHEETS-FORMULA-030: AGGREGATE
+
+AGGREGATE selects one of 19 aggregate or order statistics. Its option controls
+exclusion of nested subtotals and aggregates, manually hidden rows and errors.
+Filtered rows are excluded. Order statistics use the additional k or quart argument.

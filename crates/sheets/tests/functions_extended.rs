@@ -415,3 +415,9 @@ fn compatibility_distributions() {
     close("=NEGBINOMDIST(2,3,0.5)", &[], 0.1875);
     close("=HYPGEOMDIST(1,2,3,5)", &[], 0.6);
 }
+
+// SHEETS-FORMULA-030
+#[test]
+fn aggregate_options() {
+    close("=AGGREGATE(14,6,{3;#N/A;5;2},2)", &[], 3.0);
+}
