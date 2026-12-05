@@ -9,19 +9,26 @@ test.describe.configure({ mode: 'serial', timeout: 180000 });
 
 async function totals(page: Page, action: string) {
   const samples = await page.evaluate(() => globalThis.boundarySamples.splice(0));
+  const workers = await page.evaluate(() => globalThis.boundaryWorkerSamples?.splice(0) ?? []);
   const counts: Record<string, number> = {};
   for (const s of samples) counts[s.method] = (counts[s.method] ?? 0) + 1;
-  const sum = (key: 'input' | 'output' | 'elapsed' | 'serde') =>
-    +samples.reduce((n, s) => n + s[key], 0).toFixed(2);
+  const sum = (key: 'input' | 'output' | 'elapsed' | 'serde', method?: string) =>
+    +samples.reduce((n, s) => n + (!method || s.method === method ? s[key] : 0), 0).toFixed(2);
   process.stdout.write(
     JSON.stringify({
       action,
       calls: samples.length,
       counts,
+      workers,
       input: sum('input'),
       output: sum('output'),
       ms: sum('elapsed'),
       serde: sum('serde'),
+      snapshot: {
+        ms: sum('elapsed', 'toJson'),
+        serde: sum('serde', 'toJson'),
+        output: sum('output', 'toJson'),
+      },
     }) + '\n',
   );
 }
@@ -57,6 +64,14 @@ for (const name of ['long', 'thesis', 'assurance']) {
     }, hash);
     process.stdout.write(name + ' route to first paint (ms) ' + ms + '\n');
     await totals(page, 'open ' + name);
+    if (name !== 'assurance') {
+      await page.getByRole('button', { name: 'File', exact: true }).click();
+      await page.getByRole('menuitem', { name: 'Export', exact: true }).hover();
+      const download = page.waitForEvent('download');
+      await page.getByRole('menuitem', { name: 'Download as Word Document (.docx)' }).click();
+      await download;
+      await totals(page, 'export ' + name);
+    }
     if (name !== 'long') return;
     const target = text(page).getByText('Evidence on page 60.', { exact: false }).first();
     await target.click({ position: { x: 16, y: 8 } });

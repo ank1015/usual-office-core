@@ -12,6 +12,7 @@ import init, {
   type CommentThread,
   type DocxRead,
 } from '../wasm/usual_wasm.js';
+import { updateView, type EditorView } from './editorView.ts';
 export type {
   LinkReference,
   LinkValue,
@@ -109,12 +110,11 @@ export type {
   VerticalAlign,
 } from '../wasm/usual_wasm.js';
 // Vite folds this branch away in ordinary builds, including the timing wrappers.
-const perf = import.meta.env?.['VITE_BOUNDARY_PERF'] === '1';
+declare const UOC_BOUNDARY_PERF: boolean;
+const perf = typeof UOC_BOUNDARY_PERF !== 'undefined' && UOC_BOUNDARY_PERF;
 import { instrument, measure } from './boundaryPerf.ts';
 if (perf) instrument(WasmDocument);
-const createDocument = perf
-  ? measure('new', () => new WasmDocument(), true)
-  : () => new WasmDocument();
+const createDocument = perf ? measure('new', () => new WasmDocument(), true) : undefined;
 const importSnapshot = perf
   ? measure('snapshotFromDocx', wasmSnapshotFromDocx)
   : wasmSnapshotFromDocx;
@@ -177,23 +177,47 @@ export function bodyParagraphs(blocks: readonly (DocBlock | Paragraph)[]): Parag
   });
 }
 
+/** Native contents at the last checkpoint and the operations since, in apply order. */
+export type WorkerSnapshot = { content: string; pending: Op[] };
+
 /** An open document. Apply one operation or a batch, then retain the reverse for undo. */
 export class Document implements Disposable {
   #inner: WasmDocument;
+  #editor?: EditorView;
+  #checkpoint?: WorkerSnapshot;
   private constructor(inner: WasmDocument) {
     this.#inner = inner;
   }
   static create() {
-    return new Document(createDocument());
+    return new Document(createDocument ? createDocument() : new WasmDocument());
   }
   static fromJson(json: string) {
     return new Document(call(() => WasmDocument.fromJson(json)));
+  }
+  static openEditor(json: string) {
+    const model = Document.fromJson(json);
+    model.#checkpoint = { content: json, pending: [] };
+    model.editorView();
+    return model;
   }
   static fromDoc(doc: Doc, comments?: CommentThread[]) {
     return new Document(call(() => WasmDocument.fromDoc(doc, comments)));
   }
   apply(input: Op | Op[]): Op[] {
-    return call(() => this.#inner.apply(Array.isArray(input) ? input : [input]));
+    const ops = Array.isArray(input) ? input : [input];
+    if (!this.#editor) return call(() => this.#inner.apply(ops));
+    const pending = this.#checkpoint ? structuredClone(ops) : [];
+    const changes = call(() => this.#inner.applyChanges(ops));
+    this.#editor = updateView(this.#editor, changes);
+    if (this.#checkpoint && changes.reverse.length) {
+      // Callers own their inputs and can reuse or mutate them after apply.
+      for (const op of pending) this.#checkpoint.pending.push(op);
+    }
+    return changes.reverse;
+  }
+  /** A shared, read-only projection of the current document for editor consumers. */
+  editorView(): EditorView {
+    return (this.#editor ??= call(() => this.#inner.editorView()));
   }
   view() {
     return call(() => this.#inner.view());
@@ -223,7 +247,15 @@ export class Document implements Disposable {
     return call(() => this.#inner.docTableStyles());
   }
   toJson() {
-    return this.#inner.toJson();
+    const content = this.#inner.toJson();
+    if (this.#checkpoint) this.#checkpoint = { content, pending: [] };
+    return content;
+  }
+  /** Capture the exact click-time state for an export worker. */
+  workerSnapshot(): WorkerSnapshot {
+    return this.#checkpoint
+      ? { content: this.#checkpoint.content, pending: structuredClone(this.#checkpoint.pending) }
+      : { content: this.toJson(), pending: [] };
   }
   free() {
     this.#inner.free();

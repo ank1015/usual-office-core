@@ -37,6 +37,30 @@ impl Document {
         Ok(document)
     }
 
+    /// Decode a current-version native file for validation with `from_doc`. Other
+    /// versions and malformed envelopes use the version-aware diagnostics in `from_json`.
+    pub fn decode_v1(json: &str) -> Option<(Doc, Vec<CommentThread>)> {
+        // The compatibility reader flattens Document into the envelope, which makes
+        // serde buffer the entire tree before decoding it. Read known v1 fields directly.
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Native {
+            version: u32,
+            doc: Doc,
+            #[serde(default)]
+            comments: Vec<CommentThread>,
+        }
+        let Native {
+            version: 1,
+            doc,
+            comments,
+        } = serde_json::from_str(json).ok()?
+        else {
+            return None;
+        };
+        Some((doc, comments))
+    }
+
     /// Opens a versioned JSON document.
     ///
     /// # Errors
@@ -262,5 +286,24 @@ fn upgrade_cover_drawings(doc: &mut Doc) {
             variant: MarginVariant::First,
             paragraphs,
         });
+    }
+}
+
+impl Doc {
+    /// JSON representation of an editor projection alongside its resolved review threads.
+    ///
+    /// # Panics
+    /// If a document field cannot be represented in JSON.
+    pub fn editor_json(&self, comments: &[CommentThread]) -> String {
+        #[derive(Serialize)]
+        struct View<'a> {
+            doc: &'a Doc,
+            comments: &'a [CommentThread],
+        }
+        serde_json::to_string(&View {
+            doc: self,
+            comments,
+        })
+        .expect("valid document view")
     }
 }

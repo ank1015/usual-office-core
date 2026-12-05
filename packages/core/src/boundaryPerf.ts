@@ -3,9 +3,11 @@
 type Sample = { method: string; input: number; output: number; elapsed: number; serde: number };
 declare global {
   var boundarySamples: Sample[];
+  var boundaryWorkerSamples: Sample[];
   var boundarySerde: (milliseconds: number) => void;
 }
 let serde = 0;
+let workerChannel: BroadcastChannel | undefined;
 function size(value: unknown) {
   if (value === undefined) return 0;
   if (value instanceof Uint8Array) return value.byteLength;
@@ -27,18 +29,29 @@ export function measure<T extends unknown[], R>(
       return result;
     } finally {
       const elapsed = performance.now() - start;
-      globalThis.boundarySamples.push({
+      const sample = {
         method,
         input,
         output: handle ? 4 : size(result),
         elapsed,
         serde,
-      });
+      };
+      globalThis.boundarySamples.push(sample);
+      // BroadcastChannel sends to same-origin benchmark contexts.
+      // oxlint-disable-next-line unicorn/require-post-message-target-origin
+      workerChannel?.postMessage(sample);
     }
   };
 }
 export function instrument(type: Function) {
   globalThis.boundarySamples = [];
+  globalThis.boundaryWorkerSamples = [];
+  const channel = new BroadcastChannel('usual-office-wasm-profile');
+  if (typeof document === 'undefined') workerChannel = channel;
+  else
+    channel.addEventListener('message', ({ data }: MessageEvent<Sample>) => {
+      globalThis.boundaryWorkerSamples.push(data);
+    });
   globalThis.boundarySerde = (ms) => {
     serde += ms;
   };
