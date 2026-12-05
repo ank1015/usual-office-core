@@ -1,5 +1,5 @@
 import type { DrawingShape, DocObject } from '@usual-office/core';
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import {
   Button,
   MenuButton,
@@ -10,6 +10,7 @@ import {
 import { docView, useDocView } from '../docState.ts';
 import { deleteRange } from '../edits.ts';
 import { ParagraphPieces } from '../parts/ParagraphPieces.tsx';
+import { DocumentFields } from '../parts/Fields.tsx';
 import { caretAt, stylesByName, type Place } from '../model.ts';
 import { floating } from './placement.ts';
 import { pictureSelection } from './edits.ts';
@@ -111,6 +112,7 @@ export function ShapeCommands() {
 }
 export function ShapeObject({ shape, place }: { shape: DrawingShape; place: Place }) {
   const { selection, mode, finder, styles } = useDocView();
+  const fields = useContext(DocumentFields);
   const story = shape.story;
   const active = !!story?.paragraphs.some((p) => p.id === selection?.focus.paragraph);
   const selected =
@@ -241,6 +243,7 @@ export function ShapeObject({ shape, place }: { shape: DrawingShape; place: Plac
             <ParagraphPieces
               key={p.id}
               paragraph={p}
+              fields={fields}
               selected={selection}
               styles={stylesByName(styles)}
             />

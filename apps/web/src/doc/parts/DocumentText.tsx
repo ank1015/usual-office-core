@@ -1,6 +1,6 @@
 import { LinkedContent } from '../../dataLinks/LinkedContent.tsx';
 import { DrawingFlow } from '../picture/DrawingFlow.tsx';
-import type { Ref } from 'react';
+import { memo, useMemo, type Ref } from 'react';
 import { placeAtPoint } from '../dom.ts';
 import type { Part } from './indexes.ts';
 import type { DocTableStyle } from '@usual-office/core';
@@ -13,7 +13,7 @@ import { DocumentFields, FieldPage } from './Fields.tsx';
 import { ParagraphPieces } from './ParagraphPieces.tsx';
 import { Endnotes, Footnotes, PageMargins, type PartsDrawing } from './Surfaces.tsx';
 
-export function DocumentText({
+export const DocumentText = memo(function DocumentText({
   drawing,
   part,
   flowRef,
@@ -25,11 +25,21 @@ export function DocumentText({
   bodyRef: Ref<HTMLDivElement>;
 }) {
   const { body, layout, styles, commands, redrawn } = drawing;
+  const fields = useMemo(
+    () => ({ body, styles, layout, pages: layout.pages, ...(commands && { commands }) }),
+    [body, styles, layout, commands],
+  );
+  const selection = drawing.selected;
+  const tableSelection =
+    selection &&
+    (selection.band ||
+      body.cells.has(selection.anchor.paragraph) ||
+      body.cells.has(selection.focus.paragraph))
+      ? selection
+      : undefined;
   const margin = part && 'margin' in part ? part.margin : undefined;
   return (
-    <DocumentFields
-      value={{ body, styles, layout, pages: layout.pages, ...(commands && { commands }) }}
-    >
+    <DocumentFields value={fields}>
       <div
         ref={flowRef}
         className="doc-text"
@@ -95,6 +105,7 @@ export function DocumentText({
                   <ParagraphPieces
                     key={block.id}
                     paragraph={body.paragraph(block.id) ?? block}
+                    fields={fields}
 
                     selected={drawing.selected}
                     styles={styles}
@@ -116,7 +127,7 @@ export function DocumentText({
                     look={look}
 
                     redrawn={redrawn}
-                    selected={drawing.selected}
+                    selected={tableSelection}
                   />
                 </FieldPage>
               ));
@@ -131,4 +142,4 @@ export function DocumentText({
       <Footnotes drawing={drawing} />
     </DocumentFields>
   );
-}
+});

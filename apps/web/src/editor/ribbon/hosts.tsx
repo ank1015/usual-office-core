@@ -4,9 +4,9 @@
 // is closed. They are kept outside React (like `panels.ts`) so that search, shortcuts and
 // menus can open them too.
 
-import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { memo, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
-import { useEditor } from '../editor.tsx';
+import { useEditorFocus } from '../editorFocus.ts';
 import { Icon } from './Icon.tsx';
 import { type MenuEntry, Dropdown, MenuEntries, useDropdown } from './menu.tsx';
 
@@ -69,21 +69,21 @@ export function usePaneId(): string | undefined {
 }
 
 /** Shows the open dialog. Rendered once, in the editor. */
-export function DialogHost() {
-  const { dialog } = useHosts();
+export const DialogHost = memo(function DialogHost() {
+  const dialog = useSyncExternalStore(subscribe, () => state.dialog);
   useEffect(() => closeDialog, []);
   if (dialog === undefined) return null;
   return <DialogSlot key={dialog.key} render={dialog.render} />;
-}
+});
 
 function DialogSlot({ render }: { render: Render }) {
   return render(closeDialog);
 }
 
 /** Shows the open pane, beside the grid. */
-export function TaskPaneHost() {
-  const { pane } = useHosts();
-  const { focusEditor } = useEditor();
+export const TaskPaneHost = memo(function TaskPaneHost() {
+  const pane = useSyncExternalStore(subscribe, () => state.pane);
+  const focusEditor = useEditorFocus();
   // A pane already open when the grid is made again (another documentId opened) does not slide in.
   const [first, setFirst] = useState(() => state.pane?.id);
   if (pane === undefined && first !== undefined) setFirst(undefined);
@@ -104,7 +104,7 @@ export function TaskPaneHost() {
       {pane.render(close)}
     </TaskPane>
   );
-}
+});
 
 /**
  * Excel's task pane: ~320px on the right, between the formula bar and the documentId bar; its title,

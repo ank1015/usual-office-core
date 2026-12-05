@@ -78,7 +78,10 @@ function tableAnchor(live: DocTable, before: DocTable | undefined, after: DocTab
   );
 }
 
+const revisionCache = new WeakMap<DocIndex, Revision[]>();
 export function revisions(index: DocIndex): Revision[] {
+  const cached = revisionCache.get(index);
+  if (cached) return cached;
   const changes = new Map<string, Revision>();
   function add(
     mark: Suggestion | undefined,
@@ -148,7 +151,9 @@ export function revisions(index: DocIndex): Revision[] {
     }
     add(p.joined, 'Deleted', place(at), place(at), '¶');
   }
-  return [...changes.values()].toSorted((a, b) => index.compare(a.from, b.from));
+  const sorted = [...changes.values()].toSorted((a, b) => index.compare(a.from, b.from));
+  revisionCache.set(index, sorted);
+  return sorted;
 }
 
 export function selectedRange<T extends DocRange>(

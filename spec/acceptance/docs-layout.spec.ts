@@ -369,3 +369,36 @@ test('[DOCS-LAYOUT-004] tables and pictures fit their column while notes and pag
   expect(source.y).toBeGreaterThan(image.y + image.height);
   await expect(paper(page).last().getByRole('group', { name: 'Footer, page 2' })).toHaveText('2');
 });
+
+test('[DOCS-LAYOUT-004] undo and redo of text that rewraps a column restore where the next paragraph sits', async ({
+  page,
+}) => {
+  const { Document: LocalDocument, loadCoreNode } = await import('../../packages/core/src/node.ts');
+  loadCoreNode();
+  using model = LocalDocument.fromDoc({
+    page: {
+      width: 612,
+      height: 792,
+      margins: { top: 72, bottom: 72, left: 72, right: 72 },
+      columns: { count: 2, spacing: 36 },
+    },
+    blocks: ['first', 'second', 'third'].map((id) => ({
+      kind: 'paragraph' as const,
+      ...paragraph(id, 'The column holds this paragraph. '.repeat(3)),
+    })),
+  });
+  await openFixture(page, 'Columns', model.toJson());
+  const text = page.getByRole('textbox', { name: 'Document', exact: true });
+  const third = text.locator('[data-p="third"]').first();
+  const top = async () => (await third.boundingBox())?.y;
+  const before = await top();
+  await text.locator('[data-p="first"]').first().click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' More words that need another line in this column.');
+  await expect.poll(top).toBeGreaterThan(before ?? 0);
+  const after = await top();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(top).toBe(before);
+  await page.keyboard.press('ControlOrMeta+y');
+  await expect.poll(top).toBe(after);
+});

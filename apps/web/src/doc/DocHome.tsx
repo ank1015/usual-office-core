@@ -74,8 +74,13 @@ export function DocHome() {
   const [fontColor, setFontColor] = useState('#ff0000');
   const look = state.styles.find((s) => s.name === state.style);
   const list = state.list;
-  const view = useDocView();
-  const active = view.selection && view.index?.paragraph(view.selection.focus.paragraph);
+  const bidi = useDocView(
+    (v) => v.selection && v.index?.paragraph(v.selection.focus.paragraph)?.bidi,
+  );
+  const shading = useDocView(
+    (v) => v.selection && v.index?.paragraph(v.selection.focus.paragraph)?.shading,
+  );
+  const showMarks = useDocView((v) => v.showMarks);
   const applyFont = (font: string) => {
     rememberFont(font);
     actions.setFont(font);
@@ -108,20 +113,20 @@ export function DocHome() {
       <Button
         label="Left-to-right"
         icon="doc:left-to-right"
-        pressed={!active?.bidi}
+        pressed={!bidi}
         onClick={() => formatParagraphs({ bidi: false })}
       />
       <Button
         label="Right-to-left"
         icon="doc:right-to-left"
-        pressed={active?.bidi === true}
+        pressed={bidi === true}
         onClick={() => formatParagraphs({ bidi: true })}
       />
       <Button
         label="Show/Hide ¶"
         icon="doc:show-marks"
-        pressed={view.showMarks}
-        onClick={() => setDocView({ showMarks: !view.showMarks })}
+        pressed={showMarks}
+        onClick={() => setDocView({ showMarks: !showMarks })}
       />
       <Button label="Paragraph…" icon="doc:dialog-launcher" onClick={openParagraph} />
     </>
@@ -359,7 +364,7 @@ export function DocHome() {
             wordColorEntries((color) => formatParagraphs({ shading: color }), {
               title: 'Paragraph Shading',
               none: 'No Color',
-              value: active?.shading,
+              value: shading,
             })
           }
         />

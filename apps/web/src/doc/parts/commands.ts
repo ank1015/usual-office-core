@@ -105,8 +105,11 @@ export class PartCommands {
     this.#focus();
   }
 
-  context(page = docView().page, override?: number) {
-    const body = this.body();
+  /** `drawn` lets a render use the body it was given: reading the engine again while an edit
+   * is applied but not yet drawn costs a whole view of the document, and the drawing after it
+   * renders again with the new body anyway. */
+  context(page = docView().page, override?: number, drawn?: DocIndex) {
+    const body = drawn ?? this.body();
     if (!body) return;
     const sections = sectionsOf(body.doc),
       layout = docView().sectionLayout;

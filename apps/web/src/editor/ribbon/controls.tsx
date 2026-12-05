@@ -68,6 +68,7 @@ import {
   type FormEvent,
   type KeyboardEvent,
   type ReactNode,
+  memo,
   useContext,
   useEffect,
   useId,
@@ -77,7 +78,8 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 
-import { EditorContext, useEditor } from '../editor.tsx';
+import { EditorContext } from '../editor.tsx';
+import { useEditorFocus } from '../editorFocus.ts';
 import { type Command, registerCommand } from './commands.ts';
 import { Icon, type IconRef } from './Icon.tsx';
 import {
@@ -158,7 +160,7 @@ type Common = {
   keywords?: string[] | undefined;
 };
 
-function Face({
+const Face = memo(function Face({
   icon,
   text,
   label,
@@ -173,15 +175,15 @@ function Face({
       {text ? <span className="x-btn-text">{text === true ? label : text}</span> : null}
     </>
   );
-}
+});
 
-function Chevron() {
+const Chevron = memo(function Chevron() {
   return (
     <span className="x-chevron" aria-hidden="true">
       <Icon icon="chevron-down" size={12} />
     </span>
   );
-}
+});
 
 /** A ribbon button: an icon, with its label when `text`. */
 export function Button({
@@ -503,7 +505,7 @@ export function ComboBox({
   const [draft, setDraft] = useState<string>();
   // Escape leaves the box without committing.
   const discard = useRef(false);
-  const { focusEditor } = useEditor();
+  const focusEditor = useEditorFocus();
   useCommand({
     label,
     keywords,

@@ -1,12 +1,9 @@
 import { Select } from '../editor/ribbon/Select.tsx';
-import { useObjectMenu, ObjectMenu } from '../editor/ribbon/insert/ObjectMenu.tsx';
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import type { DocStyle, NamedStyle, NumberingFormat, ParagraphChanges } from '@usual-office/core';
 import { openDialog, RibbonDialog, RibbonField } from '../editor/ribbon/controls.tsx';
 import { openPane } from '../editor/ribbon/hosts.tsx';
-import { fontStack } from '../editor/fonts.ts';
 import { docView, useDocView } from './docState.ts';
-import { listedStyles, showStylePreview, type StyleFilter } from './styleSelection.ts';
 import { FontDialog } from './ShortcutDialogs.tsx';
 import { setCharacterStyle, withPending } from './edits.ts';
 import { setDocView } from './docState.ts';
@@ -386,94 +383,15 @@ function ApplyStyles({ close }: { close: () => void }) {
 export function openApplyStyles() {
   openDialog((close) => <ApplyStyles close={close} />);
 }
-function StylesPane() {
-  const view = useDocView();
-  const menu = useObjectMenu();
-  const [menuStyle, setMenuStyle] = useState<DocStyle>();
-  function showOptions(s: DocStyle, x: number, y: number) {
-    setMenuStyle(s);
-    menu.open(x, y);
-  }
-  const [filter, setFilter] = useState<StyleFilter>('Recommended');
-  const current = view.index?.paragraph(view.selection?.focus.paragraph ?? '')?.style ?? 'Normal';
-  return (
-    <div className="doc-styles-pane">
-      <label>
-        Show styles{' '}
-        <Select
-          label="Show styles"
-          value={filter}
-          onChange={setFilter}
-          options={['Recommended', 'In use', 'All styles'] as const}
-        />
-      </label>
-      <button onClick={() => openStyleEditor(undefined)}>Create a Style</button>
-      <div>
-        {listedStyles(view.styles, view.body, filter).map((s) => (
-          <div
-            key={s.name}
-            className="doc-style-row"
-            onContextMenu={(e) => {
-              e.preventDefault();
-              showOptions(s, e.clientX, e.clientY);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
-                e.preventDefault();
-                const rect = e.currentTarget.getBoundingClientRect();
-                showOptions(s, rect.left, rect.bottom);
-              }
-            }}
-          >
-            <button
-              aria-pressed={current === s.name}
-              onPointerDown={(e) => e.preventDefault()}
-              onClick={() => view.actions?.setStyle(s.name)}
-              onPointerEnter={() => showStylePreview(s.name, true)}
-              onPointerLeave={() => showStylePreview(s.name, false)}
-              style={{
-                fontFamily: fontStack(s.font),
-                fontWeight: s.bold ? 700 : 400,
-                fontStyle: s.italic ? 'italic' : 'normal',
-                color: s.color,
-              }}
-            >
-              {s.displayName ?? s.name}
-            </button>
-            <button
-              aria-label={'Options for ' + (s.displayName ?? s.name)}
-              aria-haspopup="menu"
-              aria-expanded={menu.state.open && menuStyle?.name === s.name}
-              onClick={(e) => {
-                const rect = e.currentTarget.getBoundingClientRect();
-                showOptions(s, rect.left, rect.bottom);
-              }}
-            >
-              …
-            </button>
-          </div>
-        ))}
-      </div>
-      {menuStyle && (
-        <ObjectMenu
-          menu={menu}
-          label={'Options for ' + (menuStyle.displayName ?? menuStyle.name)}
-          entries={() => [
-            { label: 'Modify Style…', run: () => openStyleEditor(menuStyle.name) },
-            {
-              label: 'Update ' + (menuStyle.displayName ?? menuStyle.name) + ' to Match Selection',
-              run: () => updateStyle(menuStyle.name),
-            },
-          ]}
-        />
-      )}
-      <button onClick={() => updateStyle(current)}>
-        Update {view.styles.find((s) => s.name === current)?.displayName ?? current} to Match
-        Selection
-      </button>
-    </div>
-  );
-}
+const StylesList = lazy(() => import('./StylesList.tsx'));
 export function openStyles() {
-  openPane({ id: 'styles', title: 'Styles', render: () => <StylesPane /> });
+  openPane({
+    id: 'styles',
+    title: 'Styles',
+    render: () => (
+      <Suspense fallback={null}>
+        <StylesList />
+      </Suspense>
+    ),
+  });
 }

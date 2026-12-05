@@ -13,9 +13,9 @@ import {
   useState,
 } from 'react';
 
-import { useEditor } from '../editor.tsx';
 import { resetRibbonTab, setRibbonTab, useRibbonTab } from './commands.ts';
 import { TabContext } from './controls.tsx';
+import { useEditorFocus } from '../editorFocus.ts';
 import { useFileMenu } from './FileMenu.tsx';
 import { Icon } from './Icon.tsx';
 import { Dropdown, MenuEntries, useDropdown } from './menu.tsx';
@@ -23,17 +23,40 @@ import { Dropdown, MenuEntries, useDropdown } from './menu.tsx';
 /** A ribbon tab: its name, and what it shows. */
 export type RibbonTabSpec = { name: string; Commands: ComponentType };
 
+function FileEntries() {
+  const entries = useFileMenu(true);
+  return <MenuEntries entries={entries()} />;
+}
+function FileButton() {
+  const file = useDropdown();
+  return (
+    <>
+      {' '}
+      <button
+        type="button"
+        className="x-tab x-file"
+        aria-haspopup="menu"
+        aria-expanded={file.open}
+        onPointerDown={(e) => e.preventDefault()}
+        onClick={(e) => file.toggle(e.currentTarget)}
+      >
+        <span data-text="File">File</span>
+      </button>
+      <Dropdown state={file} label="File" className="x-file-menu">
+        {() => <FileEntries />}
+      </Dropdown>
+    </>
+  );
+}
 export function Ribbon({ tabs, end }: { tabs: readonly RibbonTabSpec[]; end?: ReactNode }) {
-  const editor = useEditor();
+  const focus = useEditorFocus();
   const { tab: chosen, collapsed } = useRibbonTab();
   const active = tabs.some((t) => t.name === chosen) ? chosen : tabs[0]?.name;
   const id = useId();
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
   const underline = useRef<HTMLSpanElement>(null);
   const [moved, setMoved] = useState(false);
-  const file = useDropdown();
   const options = useDropdown();
-  const fileEntries = useFileMenu(file.open);
   const index = Math.max(
     0,
     tabs.findIndex((t) => t.name === active),
@@ -80,19 +103,7 @@ export function Ribbon({ tabs, end }: { tabs: readonly RibbonTabSpec[]; end?: Re
   return (
     <div className="x-ribbon-area">
       <div className="x-tab-row">
-        <button
-          type="button"
-          className="x-tab x-file"
-          aria-haspopup="menu"
-          aria-expanded={file.open}
-          onPointerDown={(e) => e.preventDefault()}
-          onClick={(e) => file.toggle(e.currentTarget)}
-        >
-          <span data-text="File">File</span>
-        </button>
-        <Dropdown state={file} label="File" className="x-file-menu">
-          {() => <MenuEntries entries={fileEntries()} />}
-        </Dropdown>
+        <FileButton />
         <div className="x-tabs" role="tablist" aria-label="Document commands">
           {tabs.map(({ name }, at) => (
             <button
@@ -110,7 +121,7 @@ export function Ribbon({ tabs, end }: { tabs: readonly RibbonTabSpec[]; end?: Re
               onPointerDown={(event) => event.preventDefault()}
               onClick={() => {
                 select(name);
-                editor.focusEditor();
+                focus();
               }}
               onKeyDown={(event) => onTabKey(event, at)}
             >

@@ -5,7 +5,7 @@ import { styleOf } from '../model.ts';
 import { bodySection, sectionsOf, formattedNumber, pageNumber } from '../sections.ts';
 import { fontStack, wordFontWeight } from '../../editor/fonts.ts';
 import type { Toc } from '@usual-office/core';
-import { docView } from '../docState.ts';
+import { useDocView } from '../docState.ts';
 import { columnStyle } from '../columns.ts';
 import { pageOf, type PageLayout } from '../Piece.tsx';
 import type { PartCommands } from './commands.ts';
@@ -24,6 +24,7 @@ export function Contents({
   commands?: PartCommands | undefined;
   printPage?: number;
 }) {
+  const selected = useDocView((v) => v.selectedToc === toc.id);
   const fields = useContext(DocumentFields);
   const doc = fields?.body.doc;
   const before = doc?.blocks[(doc?.blocks.findIndex((b) => b.id === toc.id) ?? 0) - 1];
@@ -43,7 +44,7 @@ export function Contents({
       contentEditable={false}
       tabIndex={commands ? 0 : undefined}
       data-toc={toc.id}
-      aria-current={(commands && docView().selectedToc === toc.id) || undefined}
+      aria-current={(commands && selected) || undefined}
       onFocus={(e) => {
         if (e.target !== e.currentTarget || !commands) return;
         // Mouseup also reads the native selection. The old text caret belongs to another block.

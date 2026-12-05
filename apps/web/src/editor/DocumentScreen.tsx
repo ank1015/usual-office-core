@@ -1,5 +1,5 @@
 import { type Document as LocalDocument } from '@usual-office/core';
-import { useEffect, useState, useRef } from 'react';
+import { useCallback, useEffect, useState, useRef } from 'react';
 import { DocTabBody, DocTabRibbon, DocTabStatus } from '../doc/DocTab.tsx';
 import { selectBand } from '../doc/table/commands.ts';
 import { resetDocView, useDocView } from '../doc/docState.ts';
@@ -15,6 +15,7 @@ import {
 } from '../storage.ts';
 import { openCommentsPane } from './comments/CommentsPane.tsx';
 import { EditorContext, useEditorState } from './editor.tsx';
+import { EditorFocus } from './editorFocus.ts';
 import { FileInfoContext } from './fileInfo.ts';
 import { closePane, DialogHost, usePaneId } from './ribbon/hosts.tsx';
 import { Icon } from './ribbon/Icon.tsx';
@@ -84,34 +85,40 @@ export function DocumentScreen({ file, model }: { file: StoredDocument; model: L
       await saveDocument(file.id, content, next);
     });
   });
-  const view = useDocView();
+  const { keyboard } = changing;
+  const focusEditor = useCallback(() => keyboard.current?.(), [keyboard]);
+  const mode = useDocView((v) => v.mode);
   const route = useRoute();
   const at = route.page === 'doc' && route.id === file.id ? route.at : undefined;
+  const body = useDocView((v) => (at ? v.body : undefined));
+  const parts = useDocView((v) => (at ? v.parts : undefined));
+  const finder = useDocView((v) => (at ? v.finder : undefined));
+  const openId = useDocView((v) => (at ? v.documentId : undefined));
   const visited = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (!at) {
       visited.current = undefined;
       return;
     }
-    if (at === visited.current || !view.body || !view.parts || view.documentId !== file.id) return;
+    if (at === visited.current || !body || !parts || openId !== file.id) return;
     const target = model.resolveAnchor(at);
     if (target) {
       visited.current = at;
-      view.parts.go(target.range.from);
-      view.finder?.select({ anchor: target.range.from, focus: target.range.to });
+      parts.go(target.range.from);
+      finder?.select({ anchor: target.range.from, focus: target.range.to });
     } else {
-      const grid = view.body.tables.get(at),
+      const grid = body.tables.get(at),
         first = grid?.cells[0];
       if (grid && first) {
         visited.current = at;
         const selection = selectBand(grid, first, 'Table');
-        view.parts.go(selection.anchor);
-        view.finder?.select(selection);
+        parts.go(selection.anchor);
+        finder?.select(selection);
       }
     }
-  }, [at, file.id, model, view.body, view.parts, view.finder, view.documentId]);
+  }, [at, file.id, model, body, parts, finder, openId]);
   const editor =
-    view.mode === 'Viewing'
+    mode === 'Viewing'
       ? {
           ...changing,
           apply: ((input, options) =>
@@ -144,135 +151,137 @@ export function DocumentScreen({ file, model }: { file: StoredDocument; model: L
       : 'saved';
 
   return (
-    <EditorContext value={editor}>
-      <FileInfoContext
-        value={{
-          id: file.id,
-          history: entries,
-          name: shownName,
-          createdAt: file.createdAt,
-          updatedAt,
-          status: message,
-          rename,
-          editName: () => title.current?.focus(),
-          remove: async () => {
-            await saves.current;
-            await deleteFile(file.id);
-            navigate({ page: 'workspace' });
-          },
-          current: () => model.toJson(),
-          saveNow: () => {
-            if (view.mode === 'Viewing') return;
-            title.current?.blur();
-            const content = model.toJson(),
-              changes = history.current;
-            save(
-              'content',
-              async () => {
-                await saveDocument(file.id, content, changes);
-              },
-              () => showToast('Saved'),
-            );
-          },
-        }}
-      >
-        <div className="editor">
-          <header className="editor-header x-top-bar">
-            <a
-              className="x-home"
-              href={hrefOf({ page: 'workspace' })}
-              aria-label="Back to the workspace"
-              data-tip="Back to the workspace"
-            >
-              <img src="/icon.svg" width="24" height="24" alt="Usual Office" />
-            </a>
-            <input
-              ref={title}
-              className="editor-title"
-              aria-label="File name"
-              defaultValue={file.name}
-              onFocus={(e) => e.currentTarget.select()}
-              onClick={(e) => e.currentTarget.select()}
-              onBlur={(e) => {
-                if (cancelRename.current) {
-                  cancelRename.current = false;
-                  e.currentTarget.value = requestedName.current;
-                  return;
-                }
-                const name = e.currentTarget.value.trim();
-                e.currentTarget.value = name || requestedName.current;
-                if (name !== '' && (name !== requestedName.current || fields.name === 'failed')) {
-                  requestedName.current = name;
-                  setShownName(name);
-                  saveName(name);
-                }
-              }}
-              onKeyDown={(e) => {
-                if (e.nativeEvent.isComposing) return;
-                const key = e.key.toLowerCase();
-                if (key === 'a' && (e.metaKey || e.ctrlKey)) {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  e.currentTarget.select();
-                } else if (key === 'enter' || key === 'escape') {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  cancelRename.current = key === 'escape';
-                  e.currentTarget.blur();
-                  editor.focusEditor();
-                }
-              }}
-            />
-            <span
-              role="status"
-              className="editor-status x-saved"
-              data-state={state}
-              data-tip={state === 'failed' ? NOT_SAVED_TIP : undefined}
-            >
-              {state === 'failed' ? <Icon icon="file:not-saved" size={16} /> : null}
-              {message}
-            </span>
-            <SearchBox />
-            <button
-              type="button"
-              className="x-btn x-header-comments"
-              aria-label="Comments"
-              aria-pressed={commentsOpen}
-              onClick={() => (commentsOpen ? closePane() : openCommentsPane())}
-            >
-              <Icon icon="review:show-comments" size={16} />
-              <span>Comments</span>
-            </button>
-          </header>
-          <div className="x-ribbon-slot">
-            <DocTabRibbon />
-          </div>
-          {importNote && (
-            <aside className="doc-import-bar" aria-label="Import information">
-              <span role="alert">{importNote}</span>
-              <button
-                aria-label="Dismiss import information"
-                onClick={() => {
-                  void dismissImportNote(file.id).then(
-                    () => setImportNote(undefined),
-                    (error) => editor.setError({ operation: 'setDoc', message: String(error) }),
-                  );
-                }}
+    <EditorFocus value={focusEditor}>
+      <EditorContext value={editor}>
+        <FileInfoContext
+          value={{
+            id: file.id,
+            history: entries,
+            name: shownName,
+            createdAt: file.createdAt,
+            updatedAt,
+            status: message,
+            rename,
+            editName: () => title.current?.focus(),
+            remove: async () => {
+              await saves.current;
+              await deleteFile(file.id);
+              navigate({ page: 'workspace' });
+            },
+            current: () => model.toJson(),
+            saveNow: () => {
+              if (mode === 'Viewing') return;
+              title.current?.blur();
+              const content = model.toJson(),
+                changes = history.current;
+              save(
+                'content',
+                async () => {
+                  await saveDocument(file.id, content, changes);
+                },
+                () => showToast('Saved'),
+              );
+            },
+          }}
+        >
+          <div className="editor">
+            <header className="editor-header x-top-bar">
+              <a
+                className="x-home"
+                href={hrefOf({ page: 'workspace' })}
+                aria-label="Back to the workspace"
+                data-tip="Back to the workspace"
               >
-                ×
+                <img src="/icon.svg" width="24" height="24" alt="Usual Office" />
+              </a>
+              <input
+                ref={title}
+                className="editor-title"
+                aria-label="File name"
+                defaultValue={file.name}
+                onFocus={(e) => e.currentTarget.select()}
+                onClick={(e) => e.currentTarget.select()}
+                onBlur={(e) => {
+                  if (cancelRename.current) {
+                    cancelRename.current = false;
+                    e.currentTarget.value = requestedName.current;
+                    return;
+                  }
+                  const name = e.currentTarget.value.trim();
+                  e.currentTarget.value = name || requestedName.current;
+                  if (name !== '' && (name !== requestedName.current || fields.name === 'failed')) {
+                    requestedName.current = name;
+                    setShownName(name);
+                    saveName(name);
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing) return;
+                  const key = e.key.toLowerCase();
+                  if (key === 'a' && (e.metaKey || e.ctrlKey)) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    e.currentTarget.select();
+                  } else if (key === 'enter' || key === 'escape') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    cancelRename.current = key === 'escape';
+                    e.currentTarget.blur();
+                    editor.focusEditor();
+                  }
+                }}
+              />
+              <span
+                role="status"
+                className="editor-status x-saved"
+                data-state={state}
+                data-tip={state === 'failed' ? NOT_SAVED_TIP : undefined}
+              >
+                {state === 'failed' ? <Icon icon="file:not-saved" size={16} /> : null}
+                {message}
+              </span>
+              <SearchBox />
+              <button
+                type="button"
+                className="x-btn x-header-comments"
+                aria-label="Comments"
+                aria-pressed={commentsOpen}
+                onClick={() => (commentsOpen ? closePane() : openCommentsPane())}
+              >
+                <Icon icon="review:show-comments" size={16} />
+                <span>Comments</span>
               </button>
-            </aside>
-          )}
-          <DocTabBody />
-          <div className="x-status-bar">
-            <DocTabStatus />
+            </header>
+            <div className="x-ribbon-slot">
+              <DocTabRibbon />
+            </div>
+            {importNote && (
+              <aside className="doc-import-bar" aria-label="Import information">
+                <span role="alert">{importNote}</span>
+                <button
+                  aria-label="Dismiss import information"
+                  onClick={() => {
+                    void dismissImportNote(file.id).then(
+                      () => setImportNote(undefined),
+                      (error) => editor.setError({ operation: 'setDoc', message: String(error) }),
+                    );
+                  }}
+                >
+                  ×
+                </button>
+              </aside>
+            )}
+            <DocTabBody />
+            <div className="x-status-bar">
+              <DocTabStatus />
+            </div>
+            {editor.error && <p role="alert">{editor.error.message}</p>}
+            <DialogHost />
+            <Toasts />
+            <Tooltips />
           </div>
-          {editor.error && <p role="alert">{editor.error.message}</p>}
-          <DialogHost />
-          <Toasts />
-          <Tooltips />
-        </div>
-      </FileInfoContext>
-    </EditorContext>
+        </FileInfoContext>
+      </EditorContext>
+    </EditorFocus>
   );
 }
