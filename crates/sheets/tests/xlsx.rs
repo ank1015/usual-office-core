@@ -1,0 +1,53 @@
+// SHEETS-XLSX-001. The fixture uses relationship targets independent of worksheet names.
+use usual_ooxml::zip::Writer;
+use usual_sheets::{Value, xlsx};
+
+const NS: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+
+fn fixture(sheet: &str, extra: &[(&str, &str)], relations: &str) -> Vec<u8> {
+    let mut zip = Writer::default();
+    let rels = |entries: &str| {
+        format!(
+            r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{entries}</Relationships>"#
+        )
+    };
+    zip.add(
+        "_rels/.rels",
+        rels(&format!(
+            r#"<Relationship Id="w" Type="{REL}/officeDocument" Target="xl/book.xml"/>"#
+        ))
+        .as_bytes(),
+    );
+    zip.add("xl/book.xml",format!(r#"<workbook xmlns="{NS}" xmlns:r="{REL}"><sheets><sheet name="Sales &amp; Tax" sheetId="9" r:id="s"/></sheets></workbook>"#).as_bytes());
+    zip.add("xl/_rels/book.xml.rels",rels(&format!(r#"<Relationship Id="s" Type="{REL}/worksheet" Target="worksheets/data.xml"/>{relations}"#)).as_bytes());
+    zip.add(
+        "xl/worksheets/data.xml",
+        format!(r#"<worksheet xmlns="{NS}" xmlns:r="{REL}">{sheet}</worksheet>"#).as_bytes(),
+    );
+    for (name, data) in extra {
+        zip.add(name, data.as_bytes());
+    }
+    zip.finish()
+}
+
+#[test]
+fn reads_cells_and_shared_formulas() {
+    let bytes = fixture(
+        r#"<sheetData><row r="1"><c r="A1"><v>5</v></c><c r="B1"><f t="shared" si="2">A1*2</f><v>10</v></c><c r="C1" t="inlineStr"><is><t>001</t></is></c></row><row r="2"><c r="A2"><v>7</v></c><c r="B2"><f t="shared" si="2"/><v>14</v></c></row></sheetData>"#,
+        &[],
+        "",
+    );
+    let (book, omitted) = xlsx::read(&bytes).unwrap();
+    assert!(omitted.is_empty());
+    let sheet = &book.sheets()[0];
+    assert_eq!(sheet.name, "Sales & Tax");
+    assert_eq!(
+        book.cell(&sheet.id, 1, 1).unwrap().unwrap().value,
+        Value::Number(14.)
+    );
+    assert_eq!(
+        book.cell(&sheet.id, 0, 2).unwrap().unwrap().value,
+        Value::Text("001".into())
+    );
+}

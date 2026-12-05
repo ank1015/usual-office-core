@@ -27,6 +27,7 @@ mod structure;
 #[cfg(feature = "verify-reverse")]
 mod verify;
 pub mod workbook;
+pub mod xlsx;
 
 pub use border::{
     Border, BorderEdge, BorderLines, BorderPatch, BorderRegion, BorderRegions, BorderStyle,
