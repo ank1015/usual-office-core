@@ -30,12 +30,21 @@ export type DocView = {
   marginPage: number;
   marginSection?: number;
   sectionLayout?: import('./sections.ts').SectionLayout | undefined;
+  documentName?: string;
   documentId: string | undefined;
 
+  selectedLinkedTable?: string | undefined;
   selectedToc: string | undefined;
   painting: boolean;
   pasteOptions:
-    { at: Place; mode: PasteMode; hasText: boolean; pick: (mode: PasteMode) => void } | undefined;
+    | {
+        at: Place;
+        mode: PasteMode;
+        hasLink?: boolean;
+        hasText: boolean;
+        pick: (mode: PasteMode) => void;
+      }
+    | undefined;
   index: DocIndex | undefined;
   body: DocIndex | undefined;
   styles: readonly DocStyle[];
