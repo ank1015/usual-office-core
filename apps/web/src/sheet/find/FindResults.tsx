@@ -3,7 +3,7 @@ import { memo } from 'react';
 
 import { isFormula } from '../formula/tokens.ts';
 import { contains } from '../gridSelection.ts';
-import { absoluteCell, type Reference } from './reference.ts';
+import type { Reference } from './reference.ts';
 import type { Match } from './search.ts';
 
 export type ResultName = { name: string; reference: Reference };
@@ -24,7 +24,7 @@ export const FindHighlights = memo(function FindHighlights({
       content: '';
       position: absolute;
       inset: 0;
-      background: rgb(30 107 69 / 16%);
+      background: color-mix(in srgb, var(--accent) 22%, transparent);
       pointer-events: none;
     }`}</style>
   );
@@ -35,24 +35,30 @@ export function FindResults({
   sheets,
   matches,
   names,
+  workbookScope,
   show,
 }: {
   book: string;
   sheets: Map<string, string>;
   matches: Match[];
   names: ResultName[];
+  workbookScope: boolean;
   show: (match: Match) => void;
 }) {
+  const headings = workbookScope
+    ? ['Book', 'Sheet', 'Name', 'Cell', 'Value', 'Formula']
+    : ['Sheet', 'Cell', 'Value'];
+
   return (
     <section className="find-results" aria-labelledby="find-results-title">
       <h3 id="find-results-title" aria-live="polite">
         Results found ({matches.length})
       </h3>
       <div className="find-result-scroll">
-        <table aria-labelledby="find-results-title">
+        <table aria-labelledby="find-results-title" data-workbook={workbookScope || undefined}>
           <thead>
             <tr>
-              {['Book', 'Sheet', 'Name', 'Cell', 'Value', 'Formula'].map((heading) => (
+              {headings.map((heading) => (
                 <th key={heading} scope="col">
                   {heading}
                 </th>
@@ -62,7 +68,7 @@ export function FindResults({
           <tbody>
             {matches.map((match) => {
               const { sheet, row, col, cell } = match;
-              const address = absoluteCell(match);
+              const address = toA1(row, col);
               const defined = names
                 .filter(
                   ({ reference }) =>
@@ -72,16 +78,16 @@ export function FindResults({
                 .join(', ');
               return (
                 <tr key={`${sheet}:${row}:${col}`} onClick={() => show(match)}>
-                  <td>{book}</td>
+                  {workbookScope && <td>{book}</td>}
                   <td>{sheets.get(sheet)}</td>
-                  <td>{defined}</td>
+                  {workbookScope && <td>{defined}</td>}
                   <td>
                     <button type="button" className="sheet-tool find-result-cell">
                       {address}
                     </button>
                   </td>
                   <td>{cell?.display}</td>
-                  <td>{isFormula(cell?.input) ? cell.input : ''}</td>
+                  {workbookScope && <td>{isFormula(cell?.input) ? cell.input : ''}</td>}
                 </tr>
               );
             })}

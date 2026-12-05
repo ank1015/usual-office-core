@@ -896,8 +896,9 @@ export { openGoTo };
 
 export function findEntries(_editor: Editor): MenuEntry[] {
   return [
+    { type: 'heading', label: 'Find & Select' },
     { label: 'Find', icon: 'find', shortcut: 'mod+f', run: () => openPanel('find') },
-    { label: 'Replace', icon: 'replace', shortcut: 'mod+h', run: () => openPanel('replace') },
+    { label: 'Replace', icon: 'replace', run: () => openPanel('replace') },
     { label: 'Go to', icon: 'go-to', shortcut: 'mod+g', run: openGoTo },
   ];
 }

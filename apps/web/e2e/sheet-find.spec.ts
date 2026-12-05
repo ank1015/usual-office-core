@@ -71,14 +71,7 @@ test('SHEETS-FIND-001 and 002: Find all lists workbook matches and navigates fro
   await dialog.getByRole('button', { name: 'Find all', exact: true }).click();
   await expect(dialog.getByText('Results found (4)', { exact: true })).toBeVisible();
   const table = dialog.getByRole('table');
-  await expect(table.getByRole('columnheader')).toHaveText([
-    'Book',
-    'Sheet',
-    'Name',
-    'Cell',
-    'Value',
-    'Formula',
-  ]);
+  await expect(table.getByRole('columnheader')).toHaveText(['Sheet', 'Cell', 'Value']);
   await expect
     .poll(() => cell(page, 'A2').evaluate((el) => getComputedStyle(el, '::before').content))
     .toBe('""');
@@ -90,18 +83,26 @@ test('SHEETS-FIND-001 and 002: Find all lists workbook matches and navigates fro
   await dialog.getByText('Search options', { exact: true }).click();
   await selectIn(dialog.getByRole('combobox', { name: 'Within' }), 'Workbook');
   await dialog.getByRole('button', { name: 'Find all', exact: true }).click();
+  await expect(table.getByRole('columnheader')).toHaveText([
+    'Book',
+    'Sheet',
+    'Name',
+    'Cell',
+    'Value',
+    'Formula',
+  ]);
   const other = table
     .getByRole('row')
-    .filter({ has: page.getByRole('button', { name: '$C$400', exact: true }) });
+    .filter({ has: page.getByRole('button', { name: 'C400', exact: true }) });
   await expect(other.getByRole('cell')).toHaveText([
     'Untitled workbook',
     "Cost's Data",
     'LocalSales, Sales',
-    '$C$400',
+    'C400',
     'Smith',
     '= "Smith"',
   ]);
-  await other.getByRole('button', { name: '$C$400', exact: true }).click();
+  await other.getByRole('button', { name: 'C400', exact: true }).click();
   await expect(page.getByRole('tab', { name: "Cost's Data", selected: true })).toBeVisible();
   await expect(cell(page, 'C400')).toHaveAttribute('aria-selected', 'true');
   await expect(dialog.getByText('Results found (6)', { exact: true })).toBeVisible();
@@ -128,10 +129,10 @@ test('SHEETS-FIND-002: Search can change order, direction and the content it loo
 
   const lookIn = dialog.getByRole('combobox', { name: 'Look in' });
   for (const [source, query, expected] of [
-    ['Notes', 'smith', '$A$5'],
-    ['Comments', 'smith', '$A$6'],
-    ['Formulas', 'A1&', '$B$3'],
-    ['Values', 'sm?th~*', '$A$2'],
+    ['Notes', 'smith', 'A5'],
+    ['Comments', 'smith', 'A6'],
+    ['Formulas', 'A1&', 'B3'],
+    ['Values', 'sm?th~*', 'A2'],
   ] as const) {
     await selectIn(lookIn, source);
     await findField(page).fill(query);
@@ -178,7 +179,7 @@ test('SHEETS-FIND-003: Go To validates, remembers references and follows names a
 }) => {
   await open(page);
   const dialog = page.getByRole('dialog', { name: 'Go To', exact: true });
-  const reference = dialog.getByRole('textbox', { name: 'Reference:', exact: true });
+  const reference = dialog.getByRole('textbox', { name: 'Range:', exact: true });
   const go = async (text: string) => {
     await reference.fill(text);
     await reference.press('Enter');
@@ -186,7 +187,9 @@ test('SHEETS-FIND-003: Go To validates, remembers references and follows names a
 
   await page.keyboard.press('ControlOrMeta+g');
   await go('foo');
-  await expect(dialog.getByRole('alert')).toContainText("Reference isn't valid");
+  await expect(dialog.getByRole('alert', { name: "Reference isn't valid" })).toContainText(
+    "Enter a format like 'A1'",
+  );
   await expect(reference).toHaveAttribute('aria-invalid', 'true');
   await dialog.getByRole('button', { name: 'Sales', exact: true }).click();
   await expect(reference).toHaveValue('Sales');

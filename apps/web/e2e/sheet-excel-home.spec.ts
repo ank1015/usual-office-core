@@ -243,9 +243,11 @@ test('AutoSum sums the numbers above', async ({ page }) => {
 test('Find & Select goes to a cell', async ({ page }) => {
   await newSpreadsheet(page);
   await page.getByRole('button', { name: 'Find & Select' }).click();
-  await menu(page, 'Find & Select').getByRole('menuitem', { name: 'Go to' }).click();
+  const choices = menu(page, 'Find & Select');
+  await expect(choices.getByText('Find & Select', { exact: true })).toBeVisible();
+  await choices.getByRole('menuitem', { name: 'Go to' }).click();
   const dialog = page.getByRole('dialog', { name: 'Go To' });
-  await dialog.getByRole('textbox', { name: 'Reference:' }).fill('C5');
+  await dialog.getByRole('textbox', { name: 'Range:' }).fill('C5');
   await dialog.getByRole('button', { name: 'OK' }).click();
   await expect(page.getByRole('textbox', { name: 'Name box' })).toHaveValue('C5');
 });

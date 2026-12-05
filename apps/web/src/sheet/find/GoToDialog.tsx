@@ -64,7 +64,7 @@ function GoToDialog({ close }: { close: () => void }) {
 
   return (
     <RibbonDialog title="Go To" action="OK" close={close} submit={submit} className="go-to-dialog">
-      <RibbonField label="Reference:">
+      <RibbonField label="Range:">
         <input
           ref={input}
           value={text}
@@ -76,8 +76,8 @@ function GoToDialog({ close }: { close: () => void }) {
         />
       </RibbonField>
       {invalid && (
-        <p id="go-to-error" role="alert">
-          Reference isn't valid. Enter a reference like A1, Sheet1!A1 or Sheet1!NamedRange.
+        <p id="go-to-error" role="alert" aria-label="Reference isn't valid">
+          Enter a format like 'A1' or 'Sheet1!A1' or 'Sheet1!NamedRange' for the location.
         </p>
       )}
       <RibbonField label="Sheet:">

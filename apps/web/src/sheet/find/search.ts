@@ -146,7 +146,12 @@ export function sheetMatches(
 
   if (lookIn === 'values' || lookIn === 'formulas') {
     const found = cells
-      .filter((cell) => within(cell) && matcher.test(cellSubject(cell, lookIn)))
+      .filter(
+        (cell) =>
+          within(cell) &&
+          (lookIn !== 'formulas' || cell.input !== '') &&
+          matcher.test(cellSubject(cell, lookIn)),
+      )
       .map((cell) => ({ sheet, row: cell.row, col: cell.col, cell }));
     // The engine already returns cells by row.
     return order === 'rows' ? found : found.toSorted((a, b) => compareCells(a, b, order));

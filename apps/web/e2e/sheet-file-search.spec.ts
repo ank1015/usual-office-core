@@ -187,7 +187,7 @@ test.describe('the search box', () => {
     await found.getByRole('option', { name: 'See all results' }).click();
     const dialog = page.getByRole('dialog', { name: 'Find and Replace' });
     await expect(dialog.getByRole('textbox', { name: 'Find', exact: true })).toHaveValue('apple');
-    await expect(dialog.getByRole('table').getByRole('button')).toHaveText(['$A$1', '$C$4']);
+    await expect(dialog.getByRole('table').getByRole('button')).toHaveText(['A1', 'C4']);
   });
 
   test('lists recent searches; the arrows, Enter and Escape work it', async ({ page }) => {

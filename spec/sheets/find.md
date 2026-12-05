@@ -5,9 +5,9 @@
 Find and Replace open their respective tabs in the same floating dialog. The sheet stays
 undimmed and editable while the dialog is open. Enter in the Find field runs Find next.
 
-Find all lists each matching cell once and shows the number found. Results have Book, Sheet,
-Name (a defined name for the cell or its range, when present), Cell, Value and Formula
-columns. Select a result to open its sheet and select its cell. Search highlights matching
+Find all lists each matching cell once and shows the number found. Sheet results have Sheet,
+Cell and Value columns. Workbook results add Book, Name (a defined name for the cell or its
+range, when present), and Formula. Select a result to open its sheet and select its cell. Search highlights matching
 cells on the open sheet.
 
 ### SHEETS-FIND-002: Search options
@@ -35,4 +35,4 @@ qualifier. A qualifier overrides the Sheet selection. Quoted sheet names support
 apostrophes. Go To accepts defined names that refer to a range, including names scoped to a
 sheet. It opens the destination sheet, scrolls to the range and selects it. The dialog lists
 reachable names and recent successful references from the current workbook. Its field is
-labelled “Reference:” and a failed submission shows “Reference isn't valid.”
+labelled “Range:”. A failed submission marks the reference invalid and shows examples of accepted formats.

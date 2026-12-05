@@ -80,6 +80,7 @@ export function FindReplaceDialog({ panel, opened }: { panel: Tab | 'find-all'; 
   const focusedOpening = useRef<number>(undefined);
   const [query, setQuery] = useState(lastQuery);
   const [replacement, setReplacement] = useState('');
+  const [showWildcardHelp, setShowWildcardHelp] = useState(false);
   const [options, setOptions] = useState<Options>({
     scope: panel === 'find-all' ? 'workbook' : 'sheet',
     range: '',
@@ -122,8 +123,9 @@ export function FindReplaceDialog({ panel, opened }: { panel: Tab | 'find-all'; 
   const hits = results?.matches;
   const showAll = searched === 'all';
   const names = useMemo(
-    () => (showAll ? namesOf({ workbook, sheets, sheet }, version) : []),
-    [workbook, sheets, sheet, version, showAll],
+    () =>
+      showAll && options.scope === 'workbook' ? namesOf({ workbook, sheets, sheet }, version) : [],
+    [workbook, sheets, sheet, version, showAll, options.scope],
   );
   const sheetNames = useMemo(() => new Map(sheets.map((s) => [s.id, s.name])), [sheets]);
 
@@ -169,12 +171,18 @@ export function FindReplaceDialog({ panel, opened }: { panel: Tab | 'find-all'; 
   }
 
   function find(all: boolean) {
+    if (!query) return;
+    findInput.current?.focus();
+    findInput.current?.select();
     setReplaced(undefined);
     setSearched((current) => (all || current === 'all' ? 'all' : 'next'));
     if (!all) next(scan(editor, options, query, lookIn, version).matches);
   }
 
   function replace(all: boolean) {
+    if (!query) return;
+    findInput.current?.focus();
+    findInput.current?.select();
     const { matcher, matches } = scan(editor, options, query, lookIn, version);
     setReplaced(undefined);
     setSearched((current) => current ?? 'next');
@@ -222,7 +230,7 @@ export function FindReplaceDialog({ panel, opened }: { panel: Tab | 'find-all'; 
         : NO_RESULTS
       : (results?.error ?? (query && hits?.length === 0 ? NO_RESULTS : ''));
   const success = replaced !== undefined && replaced > 0;
-  const cannotReplace = !query || lookIn === 'notes' || lookIn === 'comments';
+  const cannotReplace = lookIn === 'notes' || lookIn === 'comments';
 
   return (
     <dialog
@@ -237,12 +245,17 @@ export function FindReplaceDialog({ panel, opened }: { panel: Tab | 'find-all'; 
         }
       }}
     >
-      <div className="dialog-head">
+      <header className="x-dialog-header">
         <h2 id="find-dialog-title">Find and Replace</h2>
-        <button type="button" className="sheet-tool" aria-label="Close" onClick={close}>
+        <button
+          type="button"
+          className="x-dialog-close sheet-tool"
+          aria-label="Close"
+          onClick={close}
+        >
           <Icon icon="dismiss" />
         </button>
-      </div>
+      </header>
       <div className="find-tabs" role="tablist" aria-label="Find and Replace">
         {(['find', 'replace'] as const).map((mode) => (
           <button
@@ -273,29 +286,44 @@ export function FindReplaceDialog({ panel, opened }: { panel: Tab | 'find-all'; 
         aria-labelledby={`find-tab-${tab}`}
         className="find-body"
       >
-        <label className="find-field">
-          <span>Find</span>
-          <input
-            ref={findInput}
-            placeholder="Insert Text"
-            spellCheck={false}
-            value={query}
-            onChange={(e) => {
-              setQuery(e.currentTarget.value);
-              rememberQuery(e.currentTarget.value);
-              clearResults();
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                e.preventDefault();
-                if (query) find(false);
-              }
-            }}
-          />
-        </label>
-        <p className="find-hint">
-          Wildcards can expand your search. For example, “sm?th” finds “smith”.
-        </p>
+        <div className="find-query">
+          <label className="find-field">
+            <span>Find</span>
+            <input
+              ref={findInput}
+              placeholder="Insert Text"
+              spellCheck={false}
+              value={query}
+              onChange={(e) => {
+                setQuery(e.currentTarget.value);
+                rememberQuery(e.currentTarget.value);
+                clearResults();
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  if (query) find(false);
+                }
+              }}
+            />
+          </label>
+          <p className="find-hint">
+            Wildcards can expand search. For example, "sm?th" finds "smith".{' '}
+            <button
+              type="button"
+              className="sheet-tool find-learn-more"
+              aria-expanded={showWildcardHelp}
+              aria-controls="find-wildcard-help"
+              onClick={() => setShowWildcardHelp(!showWildcardHelp)}
+            >
+              Learn More
+            </button>
+          </p>
+          <p className="find-hint" id="find-wildcard-help" hidden={!showWildcardHelp}>
+            Use ? for one character, * for any number of characters, and ~ before ?, *, or ~ to
+            search for the character itself.
+          </p>
+        </div>
         {tab === 'replace' && (
           <label className="find-field">
             <span>Replace with</span>
@@ -319,7 +347,10 @@ export function FindReplaceDialog({ panel, opened }: { panel: Tab | 'find-all'; 
             else expanded.delete(workbook);
           }}
         >
-          <summary>Search options</summary>
+          <summary>
+            <Icon icon="chevron-down" size={15} />
+            Search options
+          </summary>
           <div className="find-options">
             <label>
               Within
@@ -333,7 +364,7 @@ export function FindReplaceDialog({ panel, opened }: { panel: Tab | 'find-all'; 
               </Select>
             </label>
             {options.scope === 'range' && (
-              <label>
+              <label className="find-range">
                 Range
                 <input
                   value={options.range}
@@ -405,7 +436,23 @@ export function FindReplaceDialog({ panel, opened }: { panel: Tab | 'find-all'; 
             {message}
           </p>
         )}
-        <div className="find-buttons">
+        {hits && hits.length > 0 && showAll && (
+          <FindResults
+            book={file?.bookName ?? 'Workbook'}
+            sheets={sheetNames}
+            matches={hits}
+            names={names}
+            workbookScope={options.scope === 'workbook'}
+            show={show}
+          />
+        )}
+        <div className="sheet-dialog-buttons find-buttons">
+          <button type="button" className="primary" onClick={() => find(false)}>
+            Find next
+          </button>
+          <button type="button" onClick={() => find(true)}>
+            Find all
+          </button>
           {tab === 'replace' && (
             <>
               <button type="button" disabled={cannotReplace} onClick={() => replace(false)}>
@@ -416,22 +463,7 @@ export function FindReplaceDialog({ panel, opened }: { panel: Tab | 'find-all'; 
               </button>
             </>
           )}
-          <button type="button" disabled={!query} onClick={() => find(true)}>
-            Find all
-          </button>
-          <button type="button" className="primary" disabled={!query} onClick={() => find(false)}>
-            Find next
-          </button>
         </div>
-        {hits && hits.length > 0 && showAll && (
-          <FindResults
-            book={file?.bookName ?? 'Workbook'}
-            sheets={sheetNames}
-            matches={hits}
-            names={names}
-            show={show}
-          />
-        )}
       </div>
       {hits && <FindHighlights matches={hits} sheet={sheet} />}
     </dialog>

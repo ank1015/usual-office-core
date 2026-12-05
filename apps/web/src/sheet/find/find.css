@@ -63,108 +63,139 @@
   dialog.sheet-dialog.find-dialog {
     position: fixed;
     z-index: 40;
-    inset: 169px 20px auto auto;
-    width: min(630px, calc(100vw - 40px));
-    max-height: calc(100dvh - 191px);
-    margin: 0;
-    padding: 0;
+    inset: 0;
+    width: min(480px, calc(100vw - 32px));
+    height: fit-content;
+    max-height: calc(100dvh - 32px);
+    margin: auto;
+    padding: 24px 26px;
     overflow: auto;
   }
 
-  .find-dialog .dialog-head {
-    padding: 14px 16px 8px 20px;
-  }
-
-  .find-dialog .dialog-head h2 {
-    color: var(--accent);
+  .find-dialog .x-dialog-header {
+    margin-bottom: 12px;
   }
 
   .find-tabs {
     display: flex;
-    gap: 12px;
-    padding: 0 20px;
-    border-bottom: 1px solid var(--line);
+    gap: 8px;
+    margin-bottom: 26px;
   }
 
   .find-dialog .find-tabs .sheet-tool {
+    position: relative;
     width: auto;
-    height: 34px;
+    height: 40px;
     padding: 0 8px;
-    border-bottom: 2px solid transparent;
-    border-radius: 0;
     font: inherit;
   }
 
   .find-dialog .find-tabs [aria-selected='true'] {
-    border-bottom-color: var(--accent);
     font-weight: 600;
+  }
+
+  .find-tabs [aria-selected='true']::after {
+    position: absolute;
+    inset: auto 8px 0;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--accent);
+    content: '';
   }
 
   .find-body {
     display: grid;
-    gap: 10px;
-    padding: 14px 20px 16px;
+    gap: 16px;
   }
 
   .find-field,
   .find-options > label {
     display: grid;
-    grid-template-columns: 106px minmax(0, 1fr);
-    align-items: center;
-    gap: 8px;
+    gap: 5px;
+    min-width: 0;
   }
 
   .find-body input:not([type='checkbox']) {
     width: 100%;
-    height: 32px;
-    padding: 0 8px;
-    border: 1px solid #c7c9c8;
+    min-height: 32px;
+    padding: 0 10px;
+    border: 1px solid var(--x-stroke);
     border-radius: 4px;
     font: inherit;
     color: inherit;
-    background: white;
+    background: var(--x-surface);
   }
 
   .find-body input:not([type='checkbox']):focus {
-    border-color: var(--accent);
-    outline: 1px solid var(--accent);
+    border-bottom: 2px solid var(--accent);
+    outline: none;
   }
 
-  .find-hint {
-    margin: -4px 0 0 114px;
+  .sheet-dialog .find-hint {
+    margin: 5px 0 0;
     color: var(--muted);
     font-size: 12px;
+    line-height: 16px;
+  }
+
+  .find-body .find-learn-more {
+    display: inline;
+    width: auto;
+    height: auto;
+    padding: 0;
+    color: var(--accent);
+    font: inherit;
+  }
+
+  .find-body .find-learn-more:hover {
+    text-decoration: underline;
   }
 
   .find-body summary {
+    display: flex;
+    align-items: center;
+    gap: 6px;
     width: fit-content;
-    color: var(--accent);
+    min-height: 24px;
     cursor: pointer;
+    list-style: none;
+  }
+
+  .find-body summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .find-body details:not([open]) summary svg {
+    rotate: -90deg;
   }
 
   .find-options {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(235px, 100%), 1fr));
-    gap: 8px 14px;
-    margin-top: 8px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 11px 20px;
+    margin-top: 11px;
   }
 
   .find-options .x-select {
     width: 100%;
   }
 
-  .find-checks {
-    display: flex;
-    flex-wrap: wrap;
+  .find-options .find-range {
     grid-column: 1 / -1;
-    gap: 8px 16px;
+    grid-row: 2;
+  }
+
+  .find-checks {
+    display: grid;
+    grid-column: 1 / -1;
+    gap: 6px;
     padding-top: 4px;
   }
 
   .find-checks label {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
   }
 
   .find-checks input,
@@ -174,14 +205,19 @@
     accent-color: var(--accent);
   }
 
-  .find-message {
+  .find-checks input {
+    width: 16px;
+    height: 16px;
+  }
+
+  .sheet-dialog .find-message {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     gap: 8px;
     margin: 0;
     padding: 8px 12px;
     border-radius: 4px;
-    background: #f2f2f2;
+    background: var(--x-hover);
     overflow-wrap: anywhere;
   }
 
@@ -190,52 +226,62 @@
     color: var(--accent);
   }
 
-  .find-buttons {
-    display: flex;
+  dialog.sheet-dialog.find-dialog .find-buttons {
     flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: 8px;
+    margin: 0;
+  }
+
+  dialog.find-dialog .find-buttons button {
+    flex: 0 1 96px;
+    padding-inline: 6px;
   }
 
   .find-results h3 {
-    margin: 0 0 6px;
-    font-size: 13px;
+    margin: 0 0 8px;
+    font: inherit;
     font-weight: 600;
   }
 
   .find-result-scroll {
-    max-height: 215px;
+    max-height: 210px;
     overflow: auto;
-    border: 1px solid var(--line);
-    border-radius: 4px;
   }
 
   .find-result-scroll table {
     width: 100%;
-    border-spacing: 0;
-    font-size: 12px;
+    border-spacing: 2px;
     text-align: left;
+  }
+
+  .find-result-scroll table:not([data-workbook]) th:nth-child(-n + 2) {
+    width: 24%;
   }
 
   .find-result-scroll th {
     position: sticky;
     top: 0;
     z-index: 1;
-    background: #f5f5f5;
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--accent) 20%, var(--x-surface));
     font-weight: 600;
   }
 
   .find-result-scroll :is(th, td) {
-    max-width: 210px;
-    padding: 4px 7px;
-    border-bottom: 1px solid var(--line);
+    max-width: 185px;
+    height: 32px;
+    padding: 4px 10px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
   .find-result-scroll tbody tr {
+    background: var(--x-hover);
     cursor: pointer;
+  }
+
+  .find-result-scroll tbody tr:nth-child(even) {
+    background: color-mix(in srgb, var(--x-hover) 55%, var(--x-surface));
   }
 
   .find-result-scroll tbody tr:hover,
@@ -246,20 +292,37 @@
   .find-result-scroll .find-result-cell {
     width: auto;
     height: auto;
-    color: var(--accent);
-    text-decoration: underline;
+    padding: 0;
+    font: inherit;
   }
 
   dialog.sheet-dialog.x-dialog.go-to-dialog {
-    width: min(380px, calc(100vw - 32px));
+    width: min(356px, calc(100vw - 32px));
+    padding: 24px 26px;
   }
 
-  .go-to-dialog input[aria-invalid='true'] {
+  dialog.go-to-dialog .ribbon-dialog-fields {
+    gap: 20px;
+  }
+
+  dialog.go-to-dialog .ribbon-dialog-actions {
+    margin-top: 10px;
+  }
+
+  dialog.go-to-dialog .ribbon-dialog-actions button {
+    min-width: 96px;
+  }
+
+  .go-to-dialog .ribbon-list {
+    max-height: 132px;
+  }
+
+  dialog.sheet-dialog.go-to-dialog .ribbon-field > input[aria-invalid='true'] {
     border-color: #a4262c;
   }
 
   .go-to-dialog #go-to-error {
-    margin: 0;
+    margin: -14px 0 0;
     color: #a4262c;
     font-size: 12px;
   }
