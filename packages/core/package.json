@@ -5,12 +5,6 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./node": "./src/node.ts",
-    "./moving": "./src/moving.ts",
-    "./protocol": "./src/protocol.ts",
-    "./history": "./src/history.ts",
-    "./render": "./src/render.ts",
-    "./schema/op.schema.json": "./schema/op.schema.json",
-    "./schema/envelope.schema.json": "./schema/envelope.schema.json"
+    "./node": "./src/node.ts"
   }
 }

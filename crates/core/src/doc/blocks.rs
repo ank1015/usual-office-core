@@ -11,7 +11,6 @@ use crate::Error;
 pub enum DocBlock {
     Paragraph(Paragraph),
     Table(DocTable),
-    SheetTable(super::SheetTable),
     Toc(Toc),
 }
 
@@ -144,7 +143,6 @@ impl DocBlock {
         match self {
             Self::Paragraph(p) => &p.id,
             Self::Table(t) => &t.id,
-            Self::SheetTable(t) => &t.id,
             Self::Toc(t) => &t.id,
         }
     }

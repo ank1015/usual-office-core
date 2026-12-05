@@ -21,11 +21,11 @@ pub(super) fn breaks(doc: &Doc) -> impl Iterator<Item = (&Paragraph, &Paragraph)
         )
 }
 
-const UNIX_DAY: f64 = 25_569.0;
+const UNIX_DAY: f64 = 0.0;
 const DAY_MS: f64 = 86_400_000.0;
 
 pub(super) fn date(ms: f64) -> Option<String> {
-    let m = crate::numfmt::date::moment(UNIX_DAY + ms / DAY_MS, 3)?;
+    let m = super::date::moment(UNIX_DAY + ms / DAY_MS, 3)?;
     let fraction = if m.sub == 0 {
         String::new()
     } else {
@@ -40,7 +40,7 @@ pub(super) fn date(ms: f64) -> Option<String> {
 fn time(value: &str) -> Option<f64> {
     let (date, clock) = value.split_once('T')?;
     let mut parts = date.split('-');
-    let day = crate::numfmt::date::serial(
+    let day = super::date::serial(
         parts.next()?.parse().ok()?,
         parts.next()?.parse().ok()?,
         parts.next()?.parse().ok()?,
@@ -96,10 +96,10 @@ pub(super) fn timestamp(e: &Element) -> f64 {
 }
 pub(super) fn id(e: &Element) -> Option<&str> {
     e.attr(UO, "id")
-        .filter(|s| crate::objects::is_valid_object_id(s))
+        .filter(|s| crate::validate::is_valid_object_id(s))
         .or_else(|| {
             e.attr(W, "id")
-                .filter(|s| crate::objects::is_valid_object_id(s))
+                .filter(|s| crate::validate::is_valid_object_id(s))
         })
 }
 pub(super) fn suggestion(e: &Element) -> Option<Box<Suggestion>> {

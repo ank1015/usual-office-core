@@ -110,9 +110,6 @@ fn content<'a>(x: &mut xml::Writer, run: &'a Run, stories: &mut Stories<'a>) {
             }
         }
         Some(DocObject::Page | DocObject::Pages) => x.leaf(text, &[], "1"),
-        Some(DocObject::Cell { .. }) => {
-            unreachable!("cell display text is resolved before writing")
-        }
         None => x.leaf(text, &[("xml:space", "preserve")], &run.text),
     }
     x.close("w:r");

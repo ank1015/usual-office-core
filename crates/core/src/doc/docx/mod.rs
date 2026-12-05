@@ -10,7 +10,8 @@ mod write;
 use serde::{Deserialize, Serialize};
 
 use super::model::Doc;
-use crate::{Error, Op, SheetKind, Workbook};
+use crate::{Document, Error};
+mod date;
 
 pub(crate) use read::read;
 pub(crate) use write::write;
@@ -148,8 +149,6 @@ pub fn doc_from_docx(bytes: &[u8]) -> Result<DocxRead, Error> {
 }
 
 fn resolve_objects(
-    book: &Workbook,
-    sheet: &str,
     p: &mut super::Paragraph,
     notes: &std::collections::BTreeSet<String>,
 ) -> Result<(), Error> {
@@ -161,19 +160,11 @@ fn resolve_objects(
                 "a note reference has no note {note:?}"
             )));
         }
-        if let Some(super::DocObject::Cell { reference }) = &run.marks.object {
-            run.text = match book.doc_text(sheet, reference) {
-                Ok(display) => display,
-                Err(Error::UnknownSheet(_) | Error::NotAGrid(_)) => "#REF!".into(),
-                Err(error) => return Err(error),
-            };
-            run.marks.object = None;
-        }
     }
     Ok(())
 }
 
-impl Workbook {
+impl Document {
     /// A document's Word file (.docx): its page, paragraphs, styles and lists, as Word writes
     /// them. The same document always gives the same bytes.
     ///
@@ -181,78 +172,31 @@ impl Workbook {
     ///
     /// [`Error::UnknownSheet`] when no tab has the ID, [`Error::NotADoc`] when it is not a
     /// document.
-    pub fn docx(&self, sheet: &str) -> Result<Vec<u8>, Error> {
-        let mut doc = self.doc_of(sheet)?.clone();
-        for block in &mut doc.blocks {
-            if let crate::DocBlock::SheetTable(link) = block {
-                *block = crate::DocBlock::Table(self.doc_sheet_table(sheet, &link.id)?);
-            }
-        }
-        let comments = &self.sheet(sheet)?.objects.comments;
+    pub fn docx(&self, title: &str) -> Result<Vec<u8>, Error> {
+        let mut doc = self.doc.clone();
+        let comments = &self.comments;
         let anchors = write::Anchors::prepare(&mut doc, comments);
         let notes = doc.notes.iter().map(|n| n.id.clone()).collect();
         for block in &mut doc.blocks {
             if let crate::DocBlock::Paragraph(p) = block {
-                resolve_objects(self, sheet, p, &notes)?;
+                resolve_objects(p, &notes)?;
             }
         }
         for (_, list) in doc.lists_mut() {
             for p in list {
-                resolve_objects(self, sheet, p, &notes)?;
+                resolve_objects(p, &notes)?;
             }
         }
         super::references::labels(&mut doc);
         Ok(write(
             &doc,
-            &self.sheet(sheet)?.name,
+            title,
             &self.doc_table_styles(),
             comments,
             anchors,
         ))
     }
-
-    /// A new workbook whose one tab is a document: as a file opened as one is made, by applying
-    /// the operations that make it, and its page set as a workbook's file sets it.
-    ///
-    /// # Errors
-    ///
-    /// Why the tab or the document is refused, as `addTab` and `setDoc` refuse them, or
-    /// [`Error::InvalidDoc`] when its page is not one.
-    pub fn from_doc(id: &str, name: &str, doc: Doc) -> Result<Self, Error> {
-        Self::from_doc_with_comments(id, name, doc, Vec::new())
-    }
-
-    /// Opens the content and comment threads returned by [`doc_from_docx`].
-    ///
-    /// # Errors
-    ///
-    /// As [`Self::from_doc`], or when a comment or its text range is invalid.
-    pub fn from_doc_with_comments(
-        id: &str,
-        name: &str,
-        doc: Doc,
-        comments: Vec<crate::CommentThread>,
-    ) -> Result<Self, Error> {
-        if !super::is_page(&doc.page) {
-            return Err(Error::InvalidDoc(
-                "the page is not one: its width and height are above 0, and its margins leave room"
-                    .to_owned(),
-            ));
-        }
-        let mut workbook = Self::without_sheets();
-        // Its first tab's reverse would leave a workbook of none: applied as the engine applies
-        // its own operations, unchecked for one.
-        workbook.apply_op(Op::AddTab {
-            id: id.to_owned(),
-            name: name.to_owned(),
-            kind: SheetKind::Doc,
-        })?;
-        workbook.load_doc(id.to_owned(), doc)?;
-        workbook.load_threads(id, comments)?;
-        Ok(workbook)
-    }
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;

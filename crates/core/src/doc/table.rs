@@ -1,6 +1,6 @@
 //! Document tables and their edits. Geometry is checked on the candidate document.
 use super::{Doc, DocAfter, DocBlock, DocCell, DocTable, ParagraphAlign, grid};
-use crate::{BorderLines, Change, Error, Op, VerticalAlign, Workbook};
+use crate::{BorderLines, Change, Document, Error, Op, VerticalAlign};
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize)]
@@ -83,7 +83,7 @@ pub(super) const STYLES: [Style; 5] = [
         Some("#D9E2F3"),
     ),
 ];
-impl Workbook {
+impl Document {
     /// Built-in table styles, in gallery order.
     pub fn doc_table_styles(&self) -> Vec<DocTableStyle> {
         STYLES
@@ -265,16 +265,10 @@ pub(crate) fn table_of<'a>(doc: &'a Doc, op: &Op) -> Option<&'a DocTable> {
 }
 
 pub(super) fn edit(doc: &mut Doc, op: Op) -> Result<bool, Error> {
-    if let Op::InsertTable {
-        sheet,
-        after,
-        table,
-    } = op
-    {
+    if let Op::InsertTable { after, table } = op {
         return super::edit(
             doc,
             Op::InsertParagraphs {
-                sheet,
                 after: after.map(DocAfter::Id),
                 container: None,
                 paragraphs: vec![DocBlock::Table(table)],
@@ -319,33 +313,27 @@ pub(super) fn edit(doc: &mut Doc, op: Op) -> Result<bool, Error> {
 }
 
 pub(super) fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
-    let sheet = super::sheet_of(op)?.to_owned();
     if let Op::InsertTable { table, .. } = op {
         return Some(vec![Op::RemoveParagraphs {
-            sheet,
             paragraphs: vec![table.id.clone()],
         }]);
     }
     let t = table_of(doc, op)?;
     Some(vec![match op {
         Op::InsertTableRows { rows, .. } => Op::RemoveTableRows {
-            sheet,
             table: t.id.clone(),
             rows: rows.iter().map(|r| r.id.clone()).collect(),
         },
         Op::InsertTableColumns { at, widths, .. } => Op::RemoveTableColumns {
-            sheet,
             table: t.id.clone(),
             at: *at,
             count: widths.len(),
         },
         Op::SetTable { settings, .. } => Op::SetTable {
-            sheet,
             table: t.id.clone(),
             settings: settings.undoing(t),
         },
         Op::SetTableCell { cell, settings, .. } => Op::SetTableCell {
-            sheet,
             cell: cell.clone(),
             settings: settings.undoing(
                 t.rows
@@ -354,9 +342,6 @@ pub(super) fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
                     .find(|c| &c.id == cell)?,
             ),
         },
-        _ => Op::RestoreDocTable {
-            sheet,
-            table: t.clone(),
-        },
+        _ => Op::RestoreDocTable { table: t.clone() },
     }])
 }

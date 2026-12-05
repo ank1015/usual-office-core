@@ -2,26 +2,21 @@
 //! (`spec/docs/files.md`).
 
 use serde_json::{Value as Json, json};
-use usual_core::{Doc, DocPage, DocxLeftOut, Error, Op, Workbook, doc_from_docx};
+use usual_core::{Doc, DocPage, Document, DocxLeftOut, Op, doc_from_docx};
 
-const DOC: &str = "doc-1";
-
-fn apply(book: &mut Workbook, value: Json) {
+fn apply(book: &mut Document, value: Json) {
     let shown = value.to_string();
     let op: Op = serde_json::from_value(value).unwrap_or_else(|e| panic!("not an op: {e}"));
-    book.apply(op).unwrap_or_else(|e| panic!("{shown}: {e}"));
+    book.apply(vec![op])
+        .unwrap_or_else(|e| panic!("{shown}: {e}"));
 }
 
 /// A workbook with a document "Memo" of these paragraphs, on this page when one is given.
-fn written(paragraphs: &Json, page: Option<Json>) -> Workbook {
-    let mut book = Workbook::new();
+fn written(paragraphs: &Json, page: Option<Json>) -> Document {
+    let mut book = Document::default();
     apply(
         &mut book,
-        json!({ "type": "addTab", "id": DOC, "name": "Memo", "kind": "doc" }),
-    );
-    apply(
-        &mut book,
-        json!({ "type": "setDoc", "sheet": DOC, "paragraphs": paragraphs }),
+        json!({ "type": "setDoc", "paragraphs": paragraphs }),
     );
     match page {
         None => book,
@@ -30,16 +25,16 @@ fn written(paragraphs: &Json, page: Option<Json>) -> Workbook {
                 "page": page, "paragraphs": paragraphs
             }))
             .unwrap();
-            Workbook::from_doc(DOC, "Memo", doc).unwrap()
+            Document::from_doc(doc, vec![]).unwrap()
         }
     }
 }
 
 /// The document, written as a .docx and read again.
-fn round_trip(book: &Workbook) -> (Doc, DocxLeftOut) {
-    let read = doc_from_docx(&book.docx(DOC).unwrap()).unwrap();
-    let again = Workbook::from_doc(DOC, "Memo", read.doc).unwrap();
-    (again.doc(DOC).unwrap(), read.left_out)
+fn round_trip(book: &Document) -> (Doc, DocxLeftOut) {
+    let read = doc_from_docx(&book.docx("Memo").unwrap()).unwrap();
+    let again = Document::from_doc(read.doc, vec![]).unwrap();
+    (again.view(), read.left_out)
 }
 
 /// Every paragraph has the IDs a .docx is read with, so that what comes back is the same.
@@ -132,7 +127,7 @@ fn labels(doc: &Doc) -> Vec<Option<String>> {
 fn a_document_written_as_a_docx_is_read_back_the_same() {
     let book = written(&every_mark_setting_style_and_list(), Some(a4_landscape()));
     let (doc, left_out) = round_trip(&book);
-    let original = book.doc(DOC).unwrap();
+    let original = book.view();
     for (back, was) in doc.paragraphs().zip(original.paragraphs()) {
         assert_eq!(back, was);
     }
@@ -142,11 +137,7 @@ fn a_document_written_as_a_docx_is_read_back_the_same() {
 
 #[test]
 fn a_new_document_is_read_back_as_new() {
-    let mut book = Workbook::new();
-    apply(
-        &mut book,
-        json!({ "type": "addTab", "id": DOC, "name": "Memo", "kind": "doc" }),
-    );
+    let book = Document::default();
     let (doc, _) = round_trip(&book);
     assert_eq!(doc, Doc::default());
 }
@@ -193,7 +184,7 @@ fn lists_are_numbered_in_word_as_in_the_document() {
             "1.", "2.", "", "1.", "a.", "b.", "2.", "a.", "•", "3.", "d)", "i.", "5."
         ]
     );
-    assert_eq!(labels(&doc), labels(&book.doc(DOC).unwrap()));
+    assert_eq!(labels(&doc), labels(&book.view()));
 }
 
 #[test]
@@ -236,15 +227,8 @@ fn lengths_and_sizes_are_written_as_word_keeps_them() {
 #[test]
 fn the_same_document_gives_the_same_bytes() {
     let book = written(&every_mark_setting_style_and_list(), None);
-    assert_eq!(book.docx(DOC).unwrap(), book.docx(DOC).unwrap());
-    assert_eq!(&book.docx(DOC).unwrap()[..4], b"PK\x03\x04");
-}
-
-#[test]
-fn only_a_document_is_written_as_a_docx() {
-    let book = written(&json!([{ "id": "p1", "style": "Normal" }]), None);
-    assert!(matches!(book.docx("sheet-1"), Err(Error::NotADoc(_))));
-    assert!(matches!(book.docx("none"), Err(Error::UnknownSheet(_))));
+    assert_eq!(book.docx("Memo").unwrap(), book.docx("Memo").unwrap());
+    assert_eq!(&book.docx("Memo").unwrap()[..4], b"PK\x03\x04");
 }
 
 // DOCS-FILE-005 to 008
@@ -256,8 +240,8 @@ fn only_a_document_is_written_as_a_docx() {
 fn word() -> (Doc, DocxLeftOut) {
     let read = doc_from_docx(include_bytes!("fixtures/word.docx")).unwrap();
     // What is read is a document as `setDoc` takes one.
-    let book = Workbook::from_doc(DOC, "Word", read.doc).unwrap();
-    (book.doc(DOC).unwrap(), read.left_out)
+    let book = Document::from_doc(read.doc, vec![]).unwrap();
+    (book.view(), read.left_out)
 }
 
 #[test]
@@ -274,7 +258,7 @@ fn a_word_file_is_read_into_paragraphs_with_their_styles_and_marks() {
                 .flat_map(|r| &r.cells)
                 .flat_map(|c| &c.paragraphs)
                 .collect(),
-            usual_core::DocBlock::Toc(_) | usual_core::DocBlock::SheetTable(_) => Vec::new(),
+            usual_core::DocBlock::Toc(_) => Vec::new(),
         })
         .map(|p| {
             let mut p = serde_json::to_value(p).unwrap();
@@ -369,7 +353,7 @@ fn what_is_not_a_word_file_is_refused_saying_why() {
     }
     // A .docx damaged: its document's text is not what its CRC says.
     let book = written(&json!([{ "id": "p1", "style": "Normal" }]), None);
-    let mut docx = book.docx(DOC).unwrap();
+    let mut docx = book.docx("Memo").unwrap();
     let at = docx.windows(8).position(|w| w == b"<w:body>").unwrap();
     docx[at + 1] = b'x';
     let error = doc_from_docx(&docx).unwrap_err();

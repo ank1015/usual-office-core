@@ -1,6 +1,6 @@
 //! Inline objects and page setup for documents.
 use super::{DocMargins, DocPage, DocPictureSize};
-use crate::{CellRef, Change, Error, ImageFormat, Workbook};
+use crate::{Change, Error, ImageFormat};
 use serde::{Deserialize, Serialize};
 
 /// Text columns in reading order. Widths share the space left after the gutters.
@@ -45,15 +45,6 @@ impl DocColumns {
     }
 }
 
-impl super::Doc {
-    pub(crate) fn has_columns(&self) -> bool {
-        self.page.columns.is_some()
-            || self
-                .all_paragraphs()
-                .any(|p| p.column_break_before.is_some())
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -61,7 +52,7 @@ impl super::Doc {
 pub enum DocObject {
     Picture {
         format: ImageFormat,
-        #[serde(with = "crate::insert::base64")]
+        #[serde(with = "crate::image::base64")]
         #[cfg_attr(feature = "tsify", tsify(type = "string"))]
         #[cfg_attr(feature = "schema", schemars(with = "String"))]
         bytes: Vec<u8>,
@@ -72,10 +63,6 @@ pub enum DocObject {
     },
     Page,
     Pages,
-    Cell {
-        #[serde(rename = "ref")]
-        reference: String,
-    },
     Note {
         note: String,
     },
@@ -113,47 +100,14 @@ pub(super) fn check_object(text: &str, marks: &super::Marks) -> Result<(), Error
                 "a picture needs matching image bytes and positive dimensions".into(),
             ))
         }
-        Some(DocObject::Cell { reference }) => address(reference).map(|_| ()),
-        Some(DocObject::Note { note }) => crate::objects::check_id(note),
+        Some(DocObject::Note { note }) => crate::validate::check_id(note),
         _ => Ok(()),
-    }
-}
-
-pub(super) fn qualified(reference: &str) -> Result<(String, &str), Error> {
-    let (sheet, cell) = reference
-        .rsplit_once('!')
-        .filter(|(s, _)| !s.is_empty())
-        .ok_or_else(|| Error::InvalidAddress(reference.into()))?;
-    let sheet = sheet
-        .strip_prefix('\'')
-        .and_then(|s| s.strip_suffix('\''))
-        .map_or_else(|| sheet.to_owned(), |s| s.replace("''", "'"));
-    Ok((sheet, cell))
-}
-
-fn address(reference: &str) -> Result<(String, CellRef), Error> {
-    let (sheet, cell) = qualified(reference)?;
-    Ok((sheet, CellRef::from_a1(&cell.replace('$', ""))?))
-}
-
-impl Workbook {
-    /// Resolves a document's cell object using the cell's current display format.
-    ///
-    /// # Errors
-    /// When the document, referenced sheet or cell address is invalid.
-    pub fn doc_text(&self, sheet: &str, reference: &str) -> Result<String, Error> {
-        self.doc_of(sheet)?;
-        let (name, at) = address(reference)?;
-        Ok(self
-            .cell(&self.find_sheet(&name)?, at.row, at.col)?
-            .map(|c| c.display)
-            .unwrap_or_default())
     }
 }
 
 pub(super) fn check_link(link: &str) -> Result<(), Error> {
     if let Some(id) = link.strip_prefix('#') {
-        return crate::objects::check_id(id);
+        return crate::validate::check_id(id);
     }
     if !link.chars().any(char::is_whitespace)
         && !link.chars().any(char::is_control)

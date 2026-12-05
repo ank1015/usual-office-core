@@ -4,8 +4,8 @@ use crate::{Change, Error, Op};
 
 pub(crate) fn check_suggestions(marks: [Option<&Suggestion>; 2]) -> Result<(), Error> {
     for mark in marks.into_iter().flatten() {
-        crate::objects::check_id(&mark.id)?;
-        if mark.author.trim().is_empty() || !crate::objects::check_time(mark.time) {
+        crate::validate::check_id(&mark.id)?;
+        if mark.author.trim().is_empty() || !crate::validate::check_time(mark.time) {
             return Err(Error::InvalidDoc(
                 "a suggestion needs an author and a time in milliseconds since 1970".into(),
             ));
@@ -21,16 +21,6 @@ impl Doc {
             .chain(&self.header)
             .chain(&self.footer)
             .chain(self.notes.iter().flat_map(|n| &n.paragraphs))
-    }
-
-    pub(crate) fn has_suggestions(&self) -> bool {
-        self.all_paragraphs().any(|p| {
-            p.inserted.is_some()
-                || p.joined.is_some()
-                || p.runs
-                    .iter()
-                    .any(|r| r.marks.inserted.is_some() || r.marks.deleted.is_some())
-        })
     }
 }
 
@@ -63,9 +53,9 @@ pub(crate) fn check_range(doc: &Doc, range: &DocRange) -> Result<(), Error> {
 }
 
 pub(crate) fn decision(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
-    let (sheet, ids, accept) = match op {
-        Op::AcceptSuggestions { sheet, ids } => (sheet, ids, true),
-        Op::RejectSuggestions { sheet, ids } => (sheet, ids, false),
+    let (ids, accept) = match op {
+        Op::AcceptSuggestions { ids } => (ids, true),
+        Op::RejectSuggestions { ids } => (ids, false),
         _ => return None,
     };
     let selected = |mark: &Option<Box<Suggestion>>| {
@@ -82,14 +72,12 @@ pub(crate) fn decision(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
             let deleted = selected(&run.marks.deleted);
             if (accept && deleted) || (!accept && inserted) {
                 ops.push(Op::DeleteText {
-                    sheet: sheet.clone(),
                     paragraph: p.id.clone(),
                     from,
                     to,
                 });
             } else if inserted || deleted {
                 ops.push(Op::FormatText {
-                    sheet: sheet.clone(),
                     paragraph: p.id.clone(),
                     from,
                     to,
@@ -106,7 +94,6 @@ pub(crate) fn decision(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
         let joined = selected(&p.joined);
         if inserted || joined {
             ops.push(settings(
-                sheet,
                 &p.id,
                 ParagraphChanges {
                     inserted: cleared(inserted),
@@ -119,7 +106,6 @@ pub(crate) fn decision(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
             && ((accept && joined) || (!accept && selected(&next.inserted)))
         {
             ops.push(Op::JoinParagraphs {
-                sheet: sheet.clone(),
                 paragraph: p.id.clone(),
             });
         }
@@ -153,9 +139,8 @@ fn cleared<T>(clear: bool) -> Change<T> {
     if clear { Change::Clear } else { Change::Keep }
 }
 
-fn settings(sheet: &str, paragraph: &str, changes: ParagraphChanges) -> Op {
+fn settings(paragraph: &str, changes: ParagraphChanges) -> Op {
     Op::SetParagraph {
-        sheet: sheet.into(),
         paragraph: paragraph.into(),
         style: None,
         settings: Some(changes),
@@ -170,7 +155,7 @@ pub(crate) fn edit_anchored(doc: &mut Doc, ranges: &mut [DocRange], op: Op) -> R
     for edit in edits {
         let before = doc.clone();
         if super::edit(doc, edit.clone())? {
-            crate::transform::move_doc_ranges(&before, doc, &edit, ranges);
+            super::anchors::move_ranges(&before, doc, &edit, ranges);
             changed = true;
         }
     }

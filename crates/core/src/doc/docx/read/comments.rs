@@ -165,9 +165,6 @@ fn group(
             owners.insert(i, Some(threads.len()));
             threads.push(CommentThread {
                 id: e.message.id.clone(),
-                row: 0,
-                col: 0,
-                element: None,
                 from: Some(range.from),
                 to: Some(range.to),
                 resolved: e.resolved,

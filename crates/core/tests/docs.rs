@@ -1,89 +1,56 @@
 //! Documents: tabs of paragraphs of runs of text (decision 0029, `spec/docs/engine.md`).
 
 use serde_json::{Value as Json, json};
-use usual_core::{
-    Author, Clock, Doc, ENGINE_VERSION, Envelope, Error, LETTER, Op, SheetKind, SummaryItem, Value,
-    Workbook,
-};
-
-const SHEET: &str = "sheet-1";
-const DOC: &str = "doc-1";
-
+use usual_core::{Doc, Document, Error, LETTER, Op};
 fn op(value: Json) -> Op {
     let shown = value.to_string();
     serde_json::from_value(value).unwrap_or_else(|e| panic!("not an op: {shown}: {e}"))
 }
 
-fn apply(book: &mut Workbook, value: Json) {
+fn apply(book: &mut Document, value: Json) {
     let shown = value.to_string();
-    book.apply(op(value))
+    book.apply(vec![op(value)])
         .unwrap_or_else(|e| panic!("{shown}: {e}"));
 }
 
 /// Why an operation is refused; it changed nothing.
-fn refused(book: &mut Workbook, value: Json) -> Error {
+fn refused(book: &mut Document, value: Json) -> Error {
     let before = book.clone();
     let shown = value.to_string();
-    let error = book.apply(op(value)).expect_err(&format!("taken: {shown}"));
+    let error = book
+        .apply(vec![op(value)])
+        .expect_err(&format!("taken: {shown}"));
     assert_eq!(*book, before, "{shown}");
     error
 }
 
-fn envelope(ops: Vec<Op>) -> Envelope {
-    Envelope {
-        id: "e1".into(),
-        device: "d".into(),
-        count: 0,
-        time: Clock {
-            unix_ms: 0.0,
-            utc_offset_minutes: 0.0,
-        },
-        author: Author {
-            id: "a".into(),
-            name: "Ann".into(),
-        },
-        engine: ENGINE_VERSION.into(),
-        ops,
-        undo: false,
-    }
+fn book() -> Document {
+    Document::default()
 }
-
-/// A workbook with a sheet and a new document, "Memo".
-fn book() -> Workbook {
-    let mut book = Workbook::new();
-    apply(
-        &mut book,
-        json!({ "type": "addTab", "id": DOC, "name": "Memo", "kind": "doc" }),
-    );
-    book
-}
-
-/// A workbook with a document of these paragraphs.
-fn written(paragraphs: &Json) -> Workbook {
+fn written(paragraphs: &Json) -> Document {
     let mut book = book();
     apply(
         &mut book,
-        json!({ "type": "setDoc", "sheet": DOC, "paragraphs": paragraphs }),
+        json!({ "type": "setDoc", "paragraphs": paragraphs }),
     );
     book
 }
 
 /// The document's paragraphs, as JSON, as the app reads them.
-fn paragraphs(book: &Workbook) -> Json {
-    serde_json::to_value(book.doc(DOC).unwrap().paragraphs().collect::<Vec<_>>()).unwrap()
+fn paragraphs(book: &Document) -> Json {
+    serde_json::to_value(book.view().paragraphs().collect::<Vec<_>>()).unwrap()
 }
 
 /// Each paragraph's text, its runs joined.
-fn texts(book: &Workbook) -> Vec<String> {
-    book.doc(DOC)
-        .unwrap()
+fn texts(book: &Document) -> Vec<String> {
+    book.view()
         .paragraphs()
         .map(|p| p.runs.iter().map(|r| r.text.as_str()).collect())
         .collect()
 }
 
 /// "Hello world": `Hello ` plain, `world` bold.
-fn hello() -> Workbook {
+fn hello() -> Document {
     written(&json!([
         { "id": "p1", "style": "Normal", "runs": [{ "text": "Hello " }, { "text": "world", "bold": true }] }
     ]))
@@ -94,13 +61,7 @@ fn hello() -> Workbook {
 #[test]
 fn a_document_is_added_with_one_empty_paragraph_on_a_letter_page() {
     let book = book();
-    let tabs = book.sheets();
-    assert_eq!(tabs.len(), 2);
-    assert_eq!(
-        (tabs[1].name.as_str(), tabs[1].kind),
-        ("Memo", SheetKind::Doc)
-    );
-    let doc = book.doc(DOC).unwrap();
+    let doc = book.view();
     assert_eq!(doc.page, LETTER);
     assert_eq!(
         serde_json::to_value(&doc).unwrap(),
@@ -110,73 +71,7 @@ fn a_document_is_added_with_one_empty_paragraph_on_a_letter_page() {
             "blocks": [{ "kind": "paragraph", "id": "p1", "style": "Normal", "runs": [] }], "header": [], "footer": [], "notes": []
         })
     );
-    // It has no cells.
-    assert!(book.cells(DOC).unwrap().is_empty());
 }
-
-#[test]
-fn a_document_is_a_tab_as_every_other() {
-    let mut book = hello();
-    apply(
-        &mut book,
-        json!({ "type": "renameSheet", "sheet": DOC, "name": "Plan" }),
-    );
-    apply(
-        &mut book,
-        json!({ "type": "moveSheet", "sheet": DOC, "to": 0 }),
-    );
-    apply(
-        &mut book,
-        json!({ "type": "setSheetColor", "sheet": DOC, "color": "#2F5496" }),
-    );
-    apply(
-        &mut book,
-        json!({ "type": "duplicateSheet", "sheet": DOC, "id": "doc-2" }),
-    );
-    let tabs = book.sheets();
-    let names: Vec<_> = tabs.iter().map(|t| (t.name.as_str(), t.kind)).collect();
-    assert_eq!(
-        names,
-        [
-            ("Plan", SheetKind::Doc),
-            ("Copy of Plan", SheetKind::Doc),
-            ("Sheet1", SheetKind::Sheet)
-        ]
-    );
-    assert_eq!(tabs[0].color.as_deref(), Some("#2f5496"));
-    // The copy has its paragraphs, with their IDs.
-    assert_eq!(book.doc("doc-2").unwrap(), book.doc(DOC).unwrap());
-    apply(&mut book, json!({ "type": "hideSheet", "sheet": DOC }));
-    assert!(book.sheets()[0].hidden);
-    apply(&mut book, json!({ "type": "removeSheet", "sheet": DOC }));
-    assert!(matches!(book.doc(DOC), Err(Error::UnknownSheet(_))));
-    assert_eq!(
-        book.doc("doc-2").unwrap().paragraphs().next().unwrap().id,
-        "p1"
-    );
-}
-
-#[test]
-fn a_document_has_no_cells_to_change_or_read() {
-    let mut book = book();
-    let error = refused(
-        &mut book,
-        json!({ "type": "setCell", "sheet": DOC, "row": 0, "col": 0, "input": "x" }),
-    );
-    assert_eq!(error, Error::NotAGrid("Memo".into()));
-    apply(
-        &mut book,
-        json!({ "type": "setCell", "sheet": SHEET, "row": 0, "col": 0, "input": "=Memo!A1" }),
-    );
-    assert!(matches!(
-        book.cell(SHEET, 0, 0).unwrap().unwrap().value,
-        Value::Error(_)
-    ));
-    // A sheet or a page is not a document.
-    assert_eq!(book.doc(SHEET), Err(Error::NotADoc("Sheet1".into())));
-}
-
-// DOCS-MODEL-002
 
 #[test]
 fn runs_side_by_side_are_never_the_same_and_none_is_empty() {
@@ -213,8 +108,7 @@ fn labels(lists: &[Json]) -> Vec<Option<String>> {
         })
         .collect();
     written(&Json::Array(paragraphs))
-        .doc(DOC)
-        .unwrap()
+        .view()
         .paragraphs()
         .cloned()
         .map(|p| p.label)
@@ -294,10 +188,10 @@ fn a_label_is_worked_out_never_kept() {
     assert_eq!(paragraphs(&book)[0]["label"], "1.");
     apply(
         &mut book,
-        json!({ "type": "removeParagraphs", "sheet": DOC, "paragraphs": ["a"] }),
+        json!({ "type": "removeParagraphs", "paragraphs": ["a"] }),
     );
     assert_eq!(paragraphs(&book)[0]["label"], "1.");
-    assert!(!usual_core::file::to_json(&book).contains("\"label\""));
+    assert!(!book.to_json().contains("\"label\""));
 }
 
 // DOCS-MODEL-003
@@ -375,17 +269,17 @@ fn typed_text_takes_the_marks_before_it_or_after_it_at_the_start() {
     // At the end of the bold word: bold.
     apply(
         &mut book,
-        json!({ "type": "insertText", "sheet": DOC, "paragraph": "p1", "at": 11, "text": "!" }),
+        json!({ "type": "insertText", "paragraph": "p1", "at": 11, "text": "!" }),
     );
     // At the start: as the text after it.
     apply(
         &mut book,
-        json!({ "type": "insertText", "sheet": DOC, "paragraph": "p1", "at": 0, "text": "Oh " }),
+        json!({ "type": "insertText", "paragraph": "p1", "at": 0, "text": "Oh " }),
     );
     // Given marks: those, every one.
     apply(
         &mut book,
-        json!({ "type": "insertText", "sheet": DOC, "paragraph": "p1", "at": 9, "text": "big ",
+        json!({ "type": "insertText", "paragraph": "p1", "at": 9, "text": "big ",
             "marks": { "italic": true } }),
     );
     assert_eq!(
@@ -399,7 +293,7 @@ fn typed_text_takes_the_marks_before_it_or_after_it_at_the_start() {
     let mut empty = self::book();
     apply(
         &mut empty,
-        json!({ "type": "insertText", "sheet": DOC, "paragraph": "p1", "at": 0, "text": "Hi" }),
+        json!({ "type": "insertText", "paragraph": "p1", "at": 0, "text": "Hi" }),
     );
     assert_eq!(paragraphs(&empty)[0]["runs"], json!([{ "text": "Hi" }]));
 }
@@ -412,12 +306,12 @@ fn offsets_count_utf16_code_units_as_javascript_does() {
     // "é" is 1, the emoji 2.
     apply(
         &mut book,
-        json!({ "type": "insertText", "sheet": DOC, "paragraph": "p1", "at": 3, "text": "-" }),
+        json!({ "type": "insertText", "paragraph": "p1", "at": 3, "text": "-" }),
     );
     assert_eq!(texts(&book), ["é😀-x"]);
     apply(
         &mut book,
-        json!({ "type": "deleteText", "sheet": DOC, "paragraph": "p1", "from": 1, "to": 3 }),
+        json!({ "type": "deleteText", "paragraph": "p1", "from": 1, "to": 3 }),
     );
     assert_eq!(texts(&book), ["é-x"]);
 }
@@ -431,12 +325,12 @@ fn text_is_deleted_across_runs_and_the_runs_left_are_joined() {
     ]));
     apply(
         &mut book,
-        json!({ "type": "deleteText", "sheet": DOC, "paragraph": "p1", "from": 2, "to": 8 }),
+        json!({ "type": "deleteText", "paragraph": "p1", "from": 2, "to": 8 }),
     );
     assert_eq!(paragraphs(&book)[0]["runs"], json!([{ "text": "onthree" }]));
     apply(
         &mut book,
-        json!({ "type": "deleteText", "sheet": DOC, "paragraph": "p1", "from": 0, "to": 7 }),
+        json!({ "type": "deleteText", "paragraph": "p1", "from": 0, "to": 7 }),
     );
     assert_eq!(paragraphs(&book)[0]["runs"], json!([]));
 }
@@ -446,7 +340,7 @@ fn marks_are_set_on_text_and_taken_out_with_null() {
     let mut book = hello();
     apply(
         &mut book,
-        json!({ "type": "formatText", "sheet": DOC, "paragraph": "p1", "from": 3, "to": 8,
+        json!({ "type": "formatText", "paragraph": "p1", "from": 3, "to": 8,
             "marks": { "italic": true, "bold": null, "color": "#00b050", "size": 14,
                 "font": "Georgia", "highlight": "#ffff00", "underline": true, "strike": false,
                 "script": "sub" } }),
@@ -463,7 +357,7 @@ fn marks_are_set_on_text_and_taken_out_with_null() {
     );
     apply(
         &mut book,
-        json!({ "type": "formatText", "sheet": DOC, "paragraph": "p1", "from": 0, "to": 11,
+        json!({ "type": "formatText", "paragraph": "p1", "from": 0, "to": 11,
             "marks": { "italic": null, "color": null, "size": null, "font": null,
                 "highlight": null, "underline": null, "strike": null, "script": null,
                 "bold": true } }),
@@ -484,7 +378,7 @@ fn a_split_gives_the_text_after_it_to_a_new_paragraph_of_its_style_and_settings(
     ]));
     apply(
         &mut book,
-        json!({ "type": "splitParagraph", "sheet": DOC, "paragraph": "p1", "at": 8, "id": "p2" }),
+        json!({ "type": "splitParagraph", "paragraph": "p1", "at": 8, "id": "p2" }),
     );
     assert_eq!(
         paragraphs(&book),
@@ -504,12 +398,12 @@ fn a_split_at_the_end_of_a_heading_gives_the_next_style() {
     ]));
     apply(
         &mut book,
-        json!({ "type": "splitParagraph", "sheet": DOC, "paragraph": "h", "at": 4, "id": "n" }),
+        json!({ "type": "splitParagraph", "paragraph": "h", "at": 4, "id": "n" }),
     );
     // In the middle, it keeps its own.
     apply(
         &mut book,
-        json!({ "type": "splitParagraph", "sheet": DOC, "paragraph": "h", "at": 2, "id": "m" }),
+        json!({ "type": "splitParagraph", "paragraph": "h", "at": 2, "id": "m" }),
     );
     assert_eq!(
         paragraphs(&book),
@@ -523,7 +417,7 @@ fn a_split_at_the_end_of_a_heading_gives_the_next_style() {
     let mut quote = written(&json!([{ "id": "q", "style": "Quote", "runs": [{ "text": "x" }] }]));
     apply(
         &mut quote,
-        json!({ "type": "splitParagraph", "sheet": DOC, "paragraph": "q", "at": 1, "id": "r" }),
+        json!({ "type": "splitParagraph", "paragraph": "q", "at": 1, "id": "r" }),
     );
     assert_eq!(paragraphs(&quote)[1]["style"], "Quote");
 }
@@ -538,7 +432,7 @@ fn a_join_puts_the_next_paragraph_s_text_at_the_end_with_its_marks() {
     ]));
     apply(
         &mut book,
-        json!({ "type": "joinParagraphs", "sheet": DOC, "paragraph": "a" }),
+        json!({ "type": "joinParagraphs", "paragraph": "a" }),
     );
     assert_eq!(
         paragraphs(&book),
@@ -555,7 +449,7 @@ fn a_paragraph_s_style_and_settings_are_set_and_taken_out() {
     let mut book = hello();
     apply(
         &mut book,
-        json!({ "type": "setParagraph", "sheet": DOC, "paragraph": "p1", "style": "Heading 3",
+        json!({ "type": "setParagraph", "paragraph": "p1", "style": "Heading 3",
             "settings": { "align": "justify", "indentLeft": 36, "indentRight": 12,
                 "indentFirst": -18, "spaceBefore": 6, "spaceAfter": 0, "lineSpacing": 2,
                 "list": { "kind": "number", "level": 2, "format": "I)" } } }),
@@ -570,7 +464,7 @@ fn a_paragraph_s_style_and_settings_are_set_and_taken_out() {
     );
     apply(
         &mut book,
-        json!({ "type": "setParagraph", "sheet": DOC, "paragraph": "p1",
+        json!({ "type": "setParagraph", "paragraph": "p1",
             "settings": { "align": null, "indentLeft": null, "indentRight": null,
                 "indentFirst": null, "spaceBefore": null, "spaceAfter": null,
                 "lineSpacing": null, "list": null } }),
@@ -587,21 +481,21 @@ fn paragraphs_are_inserted_after_one_or_first_and_removed() {
     let mut book = hello();
     apply(
         &mut book,
-        json!({ "type": "insertParagraphs", "sheet": DOC, "after": "p1", "paragraphs": [
+        json!({ "type": "insertParagraphs", "after": "p1", "paragraphs": [
             { "id": "p2", "style": "Normal", "runs": [{ "text": "Two" }] },
             { "id": "p3", "style": "Normal", "runs": [{ "text": "Three" }] }
         ] }),
     );
     apply(
         &mut book,
-        json!({ "type": "insertParagraphs", "sheet": DOC, "after": null, "paragraphs": [
+        json!({ "type": "insertParagraphs", "after": null, "paragraphs": [
             { "id": "p0", "style": "Title", "runs": [{ "text": "Zero" }] }
         ] }),
     );
     assert_eq!(texts(&book), ["Zero", "Hello world", "Two", "Three"]);
     apply(
         &mut book,
-        json!({ "type": "removeParagraphs", "sheet": DOC, "paragraphs": ["p0", "p2"] }),
+        json!({ "type": "removeParagraphs", "paragraphs": ["p0", "p2"] }),
     );
     assert_eq!(texts(&book), ["Hello world", "Three"]);
 }
@@ -611,11 +505,11 @@ fn a_document_written_whole_keeps_its_page() {
     let mut book = hello();
     apply(
         &mut book,
-        json!({ "type": "setDoc", "sheet": DOC, "paragraphs": [
+        json!({ "type": "setDoc", "paragraphs": [
             { "id": "x", "style": "No Spacing", "runs": [{ "text": "All new" }] }
         ] }),
     );
-    let doc: Doc = book.doc(DOC).unwrap();
+    let doc: Doc = book.view();
     assert_eq!(doc.page, LETTER);
     assert_eq!(texts(&book), ["All new"]);
 }
@@ -627,29 +521,15 @@ fn what_cannot_be_done_to_a_document_is_refused_saying_why() {
         { "id": "p1", "style": "Normal", "runs": [{ "text": "a😀b" }] },
         { "id": "p2", "style": "Normal", "runs": [] }
     ]));
-    let say = |book: &mut Workbook, value: Json| {
+    let say = |book: &mut Document, value: Json| {
         let error = refused(book, value);
         (error.code(), error.to_string())
     };
-    let text = |at: u32, text: &str| json!({ "type": "insertText", "sheet": DOC, "paragraph": "p1", "at": at, "text": text });
+    let text = |at: u32, text: &str| json!({ "type": "insertText", "paragraph": "p1", "at": at, "text": text });
     assert_eq!(
         say(
             &mut book,
-            json!({ "type": "insertText", "sheet": SHEET, "paragraph": "p1", "at": 0, "text": "x" })
-        ),
-        ("not_a_doc", "\"Sheet1\" is not a document".into())
-    );
-    assert_eq!(
-        say(
-            &mut book,
-            json!({ "type": "deleteText", "sheet": "nope", "paragraph": "p1", "from": 0, "to": 1 })
-        ),
-        ("unknown_sheet", "no sheet has the ID \"nope\"".into())
-    );
-    assert_eq!(
-        say(
-            &mut book,
-            json!({ "type": "formatText", "sheet": DOC, "paragraph": "p9", "from": 0, "to": 1, "marks": { "bold": true } })
+            json!({ "type": "formatText", "paragraph": "p9", "from": 0, "to": 1, "marks": { "bold": true } })
         ),
         (
             "unknown_paragraph",
@@ -667,7 +547,7 @@ fn what_cannot_be_done_to_a_document_is_refused_saying_why() {
     assert_eq!(
         say(
             &mut book,
-            json!({ "type": "deleteText", "sheet": DOC, "paragraph": "p1", "from": 3, "to": 1 })
+            json!({ "type": "deleteText", "paragraph": "p1", "from": 3, "to": 1 })
         )
         .0,
         "invalid_doc"
@@ -684,7 +564,7 @@ fn what_cannot_be_done_to_a_document_is_refused_saying_why() {
     assert_eq!(
         say(
             &mut book,
-            json!({ "type": "splitParagraph", "sheet": DOC, "paragraph": "p1", "at": 1, "id": "p2" })
+            json!({ "type": "splitParagraph", "paragraph": "p1", "at": 1, "id": "p2" })
         ),
         (
             "duplicate_id",
@@ -692,19 +572,19 @@ fn what_cannot_be_done_to_a_document_is_refused_saying_why() {
         )
     );
     assert_eq!(
-        say(&mut book, json!({ "type": "insertParagraphs", "sheet": DOC, "after": null, "paragraphs": [
+        say(&mut book, json!({ "type": "insertParagraphs", "after": null, "paragraphs": [
             { "id": "n", "style": "Normal", "runs": [] }, { "id": "n", "style": "Normal", "runs": [] }
         ] })).0,
         "duplicate_id"
     );
     assert_eq!(
-        say(&mut book, json!({ "type": "setDoc", "sheet": DOC, "paragraphs": [
+        say(&mut book, json!({ "type": "setDoc", "paragraphs": [
             { "id": "n", "style": "Normal", "runs": [] }, { "id": "n", "style": "Normal", "runs": [] }
         ] })).0,
         "duplicate_id"
     );
     assert_eq!(
-        say(&mut book, json!({ "type": "setParagraph", "sheet": DOC, "paragraph": "p1", "style": "Heading 9" })),
+        say(&mut book, json!({ "type": "setParagraph", "paragraph": "p1", "style": "Heading 9" })),
         (
             "unknown_style",
             "a document has no style \"Heading 9\": its styles are Normal, No Spacing, Heading 1 to Heading 6, Title, Subtitle, Quote, Header, Footer and Hyperlink".into()
@@ -713,7 +593,7 @@ fn what_cannot_be_done_to_a_document_is_refused_saying_why() {
     assert_eq!(
         say(
             &mut book,
-            json!({ "type": "insertParagraphs", "sheet": DOC, "after": "p1", "paragraphs": [
+            json!({ "type": "insertParagraphs", "after": "p1", "paragraphs": [
             { "id": "n", "style": "Body", "runs": [] }
         ] })
         )
@@ -723,7 +603,7 @@ fn what_cannot_be_done_to_a_document_is_refused_saying_why() {
     assert_eq!(
         say(
             &mut book,
-            json!({ "type": "removeParagraphs", "sheet": DOC, "paragraphs": ["p1", "p2"] })
+            json!({ "type": "removeParagraphs", "paragraphs": ["p1", "p2"] })
         ),
         (
             "invalid_doc",
@@ -733,7 +613,7 @@ fn what_cannot_be_done_to_a_document_is_refused_saying_why() {
     assert_eq!(
         say(
             &mut book,
-            json!({ "type": "joinParagraphs", "sheet": DOC, "paragraph": "p2" })
+            json!({ "type": "joinParagraphs", "paragraph": "p2" })
         ),
         (
             "invalid_doc",
@@ -741,27 +621,23 @@ fn what_cannot_be_done_to_a_document_is_refused_saying_why() {
         )
     );
     assert_eq!(
-        say(
-            &mut book,
-            json!({ "type": "setDoc", "sheet": DOC, "paragraphs": [] })
-        )
-        .0,
+        say(&mut book, json!({ "type": "setDoc", "paragraphs": [] })).0,
         "invalid_doc"
     );
     // What a paragraph or its text cannot be.
     for value in [
-        json!({ "type": "formatText", "sheet": DOC, "paragraph": "p1", "from": 0, "to": 1, "marks": { "color": "red" } }),
-        json!({ "type": "formatText", "sheet": DOC, "paragraph": "p1", "from": 0, "to": 1, "marks": { "size": 0 } }),
-        json!({ "type": "formatText", "sheet": DOC, "paragraph": "p1", "from": 0, "to": 1, "marks": { "font": " " } }),
-        json!({ "type": "insertText", "sheet": DOC, "paragraph": "p1", "at": 0, "text": "x", "marks": { "highlight": "#12345" } }),
-        json!({ "type": "setParagraph", "sheet": DOC, "paragraph": "p1", "settings": { "list": { "kind": "bullet", "level": 9 } } }),
-        json!({ "type": "setParagraph", "sheet": DOC, "paragraph": "p1", "settings": { "list": { "kind": "bullet", "level": 0, "bullet": "ab" } } }),
-        json!({ "type": "setParagraph", "sheet": DOC, "paragraph": "p1", "settings": { "spaceAfter": -1 } }),
-        json!({ "type": "setParagraph", "sheet": DOC, "paragraph": "p1", "settings": { "lineSpacing": 0 } }),
-        json!({ "type": "insertParagraphs", "sheet": DOC, "after": "p1", "paragraphs": [
+        json!({ "type": "formatText", "paragraph": "p1", "from": 0, "to": 1, "marks": { "color": "red" } }),
+        json!({ "type": "formatText", "paragraph": "p1", "from": 0, "to": 1, "marks": { "size": 0 } }),
+        json!({ "type": "formatText", "paragraph": "p1", "from": 0, "to": 1, "marks": { "font": " " } }),
+        json!({ "type": "insertText", "paragraph": "p1", "at": 0, "text": "x", "marks": { "highlight": "#12345" } }),
+        json!({ "type": "setParagraph", "paragraph": "p1", "settings": { "list": { "kind": "bullet", "level": 9 } } }),
+        json!({ "type": "setParagraph", "paragraph": "p1", "settings": { "list": { "kind": "bullet", "level": 0, "bullet": "ab" } } }),
+        json!({ "type": "setParagraph", "paragraph": "p1", "settings": { "spaceAfter": -1 } }),
+        json!({ "type": "setParagraph", "paragraph": "p1", "settings": { "lineSpacing": 0 } }),
+        json!({ "type": "insertParagraphs", "after": "p1", "paragraphs": [
             { "id": "n", "style": "Normal", "runs": [{ "text": "a\nb" }] }
         ] }),
-        json!({ "type": "insertParagraphs", "sheet": DOC, "after": "p1", "paragraphs": [
+        json!({ "type": "insertParagraphs", "after": "p1", "paragraphs": [
             { "id": "", "style": "Normal", "runs": [] }
         ] }),
     ] {
@@ -776,9 +652,9 @@ fn what_cannot_be_done_to_a_document_is_refused_saying_why() {
     let before = book.clone();
     let change = vec![
         op(text(0, "kept?")),
-        op(json!({ "type": "joinParagraphs", "sheet": DOC, "paragraph": "p2" })),
+        op(json!({ "type": "joinParagraphs", "paragraph": "p2" })),
     ];
-    assert!(book.apply_ops_with_reverse(change).is_err());
+    assert!(book.apply(change).is_err());
     assert_eq!(book, before);
 }
 
@@ -791,22 +667,20 @@ fn undoing_an_edit_puts_back_what_it_changed_and_only_that() {
         { "id": "b", "style": "Normal", "runs": [{ "text": "Other" }] }
     ]));
     let typed = book
-        .apply_with_reverse(op(
-            json!({ "type": "insertText", "sheet": DOC, "paragraph": "a",
-            "at": 5, "text": " world" }),
-        ))
+        .apply(vec![op(json!({ "type": "insertText", "paragraph": "a",
+            "at": 5, "text": " world" }))])
         .unwrap();
     assert_eq!(
-        serde_json::to_value(&typed.reverse).unwrap(),
-        json!([{ "type": "deleteText", "sheet": DOC, "paragraph": "a", "from": 5, "to": 11 }])
+        serde_json::to_value(&typed).unwrap(),
+        json!([{ "type": "deleteText", "paragraph": "a", "from": 5, "to": 11 }])
     );
-    assert_eq!(typed.changed.on[0].parts, ["doc"]);
+
     // Someone else edits the other paragraph; the undo leaves it.
     apply(
         &mut book,
-        json!({ "type": "insertText", "sheet": DOC, "paragraph": "b", "at": 0, "text": "An " }),
+        json!({ "type": "insertText", "paragraph": "b", "at": 0, "text": "An " }),
     );
-    book.apply_ops_with_reverse(typed.reverse).unwrap();
+    book.apply(typed).unwrap();
     assert_eq!(texts(&book), ["Hello", "An Other"]);
 }
 
@@ -814,75 +688,33 @@ fn undoing_an_edit_puts_back_what_it_changed_and_only_that() {
 fn an_edit_that_changes_nothing_has_no_reverse_and_says_nothing() {
     let mut book = hello();
     for value in [
-        json!({ "type": "formatText", "sheet": DOC, "paragraph": "p1", "from": 6, "to": 11, "marks": { "bold": true } }),
-        json!({ "type": "insertText", "sheet": DOC, "paragraph": "p1", "at": 3, "text": "" }),
-        json!({ "type": "setParagraph", "sheet": DOC, "paragraph": "p1", "style": "Normal" }),
-        json!({ "type": "removeParagraphs", "sheet": DOC, "paragraphs": [] }),
+        json!({ "type": "formatText", "paragraph": "p1", "from": 6, "to": 11, "marks": { "bold": true } }),
+        json!({ "type": "insertText", "paragraph": "p1", "at": 3, "text": "" }),
+        json!({ "type": "setParagraph", "paragraph": "p1", "style": "Normal" }),
+        json!({ "type": "removeParagraphs", "paragraphs": [] }),
     ] {
         let shown = value.to_string();
-        let summarized = book
-            .apply_envelope_summarized(envelope(vec![op(value)]))
-            .unwrap();
-        assert!(summarized.applied.reverse.is_empty(), "{shown}");
-        assert!(summarized.summary.items.is_empty(), "{shown}");
+        let summarized = book.apply(vec![op(value)]).unwrap();
+        assert!(summarized.is_empty(), "{shown}");
     }
-}
-
-#[test]
-fn an_edit_is_said_once_in_a_file_s_history() {
-    let mut book = written(&json!([
-        { "id": "a", "style": "Normal", "runs": [{ "text": "One" }] },
-        { "id": "b", "style": "Normal", "runs": [{ "text": "Two" }] }
-    ]));
-    let summarized = book
-        .apply_envelope_summarized(envelope(vec![
-            op(json!({ "type": "insertText", "sheet": DOC, "paragraph": "a", "at": 3, "text": "!" })),
-            op(json!({ "type": "insertText", "sheet": DOC, "paragraph": "b", "at": 3, "text": "?" })),
-        ]))
-        .unwrap();
-    let said: Vec<_> = summarized
-        .summary
-        .items
-        .iter()
-        .map(|item| match item {
-            SummaryItem::Other { text, .. } => text.clone(),
-            other @ SummaryItem::Cells { .. } => panic!("{other:?}"),
-        })
-        .collect();
-    assert_eq!(said, ["Typed in the document Memo"]);
-}
-
-/// An edit to a document moved past a change to another tab is applied as it is, and dropped
-/// with its tab. Past another edit to the document, it is moved (`tests/transform/docs.rs`).
-#[test]
-fn an_edit_to_a_document_is_moved_past_other_changes_as_it_is() {
-    let book = hello();
-    let typed =
-        op(json!({ "type": "insertText", "sheet": DOC, "paragraph": "p1", "at": 0, "text": "x" }));
-    let past = op(json!({ "type": "insertRows", "sheet": SHEET, "at": 0, "count": 2 }));
-    assert_eq!(book.transform(&typed, &past), std::slice::from_ref(&typed));
-    let removed = op(json!({ "type": "removeSheet", "sheet": DOC }));
-    assert!(book.transform(&typed, &removed).is_empty());
 }
 
 #[test]
 fn inserting_the_first_header_paragraph_can_be_undone() {
     let mut book = book();
     let before = book.clone();
-    let apply = op(
-        json!({"type":"insertParagraphs", "sheet":DOC, "after":{"in":"header"},
-        "paragraphs":[{"id":"head","style":"Normal","runs":[]}]}),
-    );
-    let back = book.apply_envelope(envelope(vec![apply])).unwrap();
-    assert_eq!(book.doc(DOC).unwrap().header[0].id, "head");
-    book.apply_envelope(envelope(back.reverse)).unwrap();
+    let apply = op(json!({"type":"insertParagraphs", "after":{"in":"header"},
+        "paragraphs":[{"id":"head","style":"Normal","runs":[]}]}));
+    let back = book.apply(vec![apply]).unwrap();
+    assert_eq!(book.view().header[0].id, "head");
+    book.apply(back).unwrap();
     assert_eq!(book, before);
 }
 
 #[test]
 fn column_changes_validate_the_result_and_undo_only_the_columns() {
     let mut book = book();
-    let set = |columns: Json| json!({"type":"setDocPage","sheet":DOC,"columns":columns});
+    let set = |columns: Json| json!({"type":"setDocPage","columns":columns});
     for columns in [
         json!({"count":0,"spacing":0}),
         json!({"count":46,"spacing":0}),
@@ -899,17 +731,11 @@ fn column_changes_validate_the_result_and_undo_only_the_columns() {
     }
     let cols = json!({"count":3,"spacing":18,"widths":[100,150,164],"gaps":[18,36],"line":true});
     apply(&mut book, set(cols));
-    let before = book.doc(DOC).unwrap().page.columns;
-    let undo = book
-        .apply_with_reverse(op(set(Json::Null)))
-        .unwrap()
-        .reverse;
-    apply(
-        &mut book,
-        json!({"type":"setDocPage","sheet":DOC,"color":"#123456"}),
-    );
-    book.apply_ops_with_reverse(undo).unwrap();
-    let page = book.doc(DOC).unwrap().page;
+    let before = book.view().page.columns;
+    let undo = book.apply(vec![op(set(Json::Null))]).unwrap();
+    apply(&mut book, json!({"type":"setDocPage","color":"#123456"}));
+    book.apply(undo).unwrap();
+    let page = book.view().page;
     assert_eq!(page.columns, before);
     assert_eq!(page.color.as_deref(), Some("#123456"));
 }

@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use super::{Doc, MarkChanges, ParagraphChanges, Suggestion, text};
-use crate::{Change, Error, Op, Workbook};
+use crate::{Change, Document, Error, Op};
 
 #[derive(Clone)]
 struct Span {
@@ -20,36 +20,29 @@ impl Span {
 }
 
 struct Suggesting<'a> {
-    sheet: &'a str,
     mark: &'a Suggestion,
     doc: Doc,
     spans: BTreeMap<String, Vec<Span>>,
     edits: Vec<Op>,
 }
 
-impl Workbook {
+impl Document {
     /// Converts a sequence of ordinary edits into suggestions without modifying the workbook.
     ///
     /// # Errors
     ///
     /// A refused ordinary edit, a different target document, or invalid authorship.
-    pub fn suggest_edits(
-        &self,
-        sheet: &str,
-        ops: &[Op],
-        mark: &Suggestion,
-    ) -> Result<Vec<Op>, Error> {
+    pub fn suggest_edits(&self, ops: &[Op], mark: &Suggestion) -> Result<Vec<Op>, Error> {
         super::review::check_suggestions([Some(mark), None])?;
-        let mut ordinary = self.doc_of(sheet)?.clone();
+        let mut ordinary = self.doc.clone();
         let mut state = Suggesting {
-            sheet,
             mark,
             spans: BTreeMap::new(),
             doc: ordinary.clone(),
             edits: Vec::new(),
         };
         for op in ops {
-            if super::sheet_of(op) != Some(sheet) || matches!(op, Op::SetCommentRange { .. }) {
+            if matches!(op, Op::SetCommentRange { .. }) {
                 return Err(Error::InvalidDoc(
                     "suggestEdits takes edits to one document".into(),
                 ));
@@ -83,7 +76,6 @@ impl Suggesting<'_> {
 
     fn set(&mut self, p: &str, settings: ParagraphChanges) -> Result<(), Error> {
         self.emit(Op::SetParagraph {
-            sheet: self.sheet.into(),
             paragraph: p.into(),
             style: None,
             settings: Some(settings),
@@ -118,7 +110,6 @@ impl Suggesting<'_> {
                 if let Op::FormatText { marks, .. } = op {
                     for s in middle.iter().filter(|s| s.len() > 0) {
                         self.emit(Op::FormatText {
-                            sheet: self.sheet.into(),
                             paragraph: s.paragraph.clone(),
                             from: s.from,
                             to: s.to,
@@ -140,7 +131,6 @@ impl Suggesting<'_> {
                 let (left, mut right) = split(&spans, *at);
                 let last = left.last().expect("a split retains its endpoint");
                 self.emit(Op::SplitParagraph {
-                    sheet: self.sheet.into(),
                     paragraph: last.paragraph.clone(),
                     at: last.to,
                     id: id.clone(),
@@ -204,7 +194,6 @@ impl Suggesting<'_> {
         marks.inserted = Some(Box::new(self.mark.clone()));
         marks.deleted = None;
         self.emit(Op::InsertText {
-            sheet: self.sheet.into(),
             paragraph: target.clone(),
             at: physical,
             text: value.to_owned(),
@@ -270,7 +259,6 @@ impl Suggesting<'_> {
                     .is_some_and(|m| m.author == self.mark.author)
                 {
                     self.emit(Op::DeleteText {
-                        sheet: self.sheet.into(),
                         paragraph: paragraph.clone(),
                         from,
                         to,
@@ -282,7 +270,6 @@ impl Suggesting<'_> {
                     }
                 } else if run.marks.deleted.is_none() {
                     self.emit(Op::FormatText {
-                        sheet: self.sheet.into(),
                         paragraph: paragraph.clone(),
                         from,
                         to,

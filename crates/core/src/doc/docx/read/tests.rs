@@ -71,8 +71,8 @@ fn docs_file_019_split_toc_instructions_and_nested_cached_fields() {
       </w:body></w:document>"#
     );
     let read = read(&docx(&[("word/document.xml", &main)])).unwrap();
-    let book = crate::Workbook::from_doc("d", "Outline", read.doc).unwrap();
-    let doc = book.doc("d").unwrap();
+    let book = crate::Document::from_doc(read.doc, vec![]).unwrap();
+    let doc = book.view();
     assert_eq!(doc.blocks.len(), 4);
     assert_eq!(doc.blocks[0].paragraph().unwrap().runs[0].text, "Before");
     assert_eq!(doc.blocks[2].paragraph().unwrap().runs[0].text, "After");
@@ -172,7 +172,7 @@ fn replacement_characters_in_word_text_remain_literal_text() {
         r#"<w:document xmlns:w="{W}"><w:body><w:p><w:r><w:t>a￼b</w:t></w:r></w:p></w:body></w:document>"#
     );
     let read = read(&docx(&[("word/document.xml", &xml)])).unwrap();
-    let book = crate::Workbook::from_doc("d", "Legacy", read.doc.clone()).unwrap();
+    let book = crate::Document::from_doc(read.doc.clone(), vec![]).unwrap();
     let again = super::read(&book.docx("d").unwrap()).unwrap();
     assert_eq!(again.doc, read.doc);
 }
@@ -192,15 +192,15 @@ fn an_empty_body_and_its_header_have_distinct_paragraph_ids() {
         ("word/header.xml", &header),
     ]))
     .unwrap();
-    let book = crate::Workbook::from_doc("d", "Empty body", read.doc).unwrap();
-    let doc = book.doc("d").unwrap();
+    let book = crate::Document::from_doc(read.doc, vec![]).unwrap();
+    let doc = book.view();
     assert_eq!(doc.blocks[0].id(), "p1");
     assert_eq!(doc.header[0].id, "p2");
 }
 
 #[test]
 fn docs_file_021_to_024_word_ranges_replies_and_tracked_breaks() {
-    use crate::{DocPlace, Workbook};
+    use crate::{DocPlace, Document};
     let main = format!(
         r#"<w:document xmlns:w="{W}"><w:body>
         <w:commentRangeStart w:id="18"/><w:p><w:pPr><w:rPr><w:ins w:id="91" w:author="Pat" w:date="2024-01-01T12:30:00+01:30"/></w:rPr></w:pPr>
@@ -271,13 +271,7 @@ fn docs_file_021_to_024_word_ranges_replies_and_tracked_breaks() {
     let first = &opened.doc.blocks[0].paragraph().unwrap().runs[1];
     assert_eq!(first.text, "old");
     assert_eq!(first.marks.deleted.as_ref().unwrap().id, "5");
-    let book = Workbook::from_doc_with_comments(
-        "d",
-        "Review",
-        opened.doc.clone(),
-        opened.comments.clone(),
-    )
-    .unwrap();
+    let book = Document::from_doc(opened.doc.clone(), opened.comments.clone()).unwrap();
     let again = read(&book.docx("d").unwrap()).unwrap();
     assert_eq!(again.comments, opened.comments);
     assert_eq!(again.doc, opened.doc);

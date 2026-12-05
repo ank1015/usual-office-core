@@ -233,27 +233,11 @@ macro_rules! marks {
         }
 
         impl MarkChanges {
-            /// Whether these change no mark.
-            pub(crate) fn is_empty(&self) -> bool {
-                !self.changes_picture() && $(self.$field.is_keep())&&*
-            }
 
             pub(crate) fn changes_picture(&self) -> bool {
                 self.picture_size.is_some() || !self.picture_alt.is_keep()
             }
 
-            /// These, leaving as it is each mark `other` changes.
-            pub(crate) fn without(&self, other: &Self) -> Self {
-                Self {
-                    picture_size: if other.picture_size.is_none() { self.picture_size } else { None },
-                    picture_alt: if other.picture_alt.is_keep() { self.picture_alt.clone() } else { Change::Keep },
-                    $($field: if other.$field.is_keep() {
-                        self.$field.clone()
-                    } else {
-                        Change::Keep
-                    },)*
-                }
-            }
 
             pub(crate) fn apply(&self, marks: &mut Marks) {
                 $(self.$field.apply_to(&mut marks.$field);)*
@@ -422,16 +406,6 @@ macro_rules! paragraph {
                 }
             }
 
-            /// These, leaving as it is each setting `other` changes.
-            pub(crate) fn without(&self, other: &Self) -> Self {
-                Self {
-                    $($field: if other.$field.is_keep() {
-                        self.$field.clone()
-                    } else {
-                        Change::Keep
-                    },)*
-                }
-            }
 
             /// What makes `from` set what `to` sets: only the settings in which they differ.
             pub(crate) fn between(from: &Paragraph, to: &Paragraph) -> Self {

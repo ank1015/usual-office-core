@@ -6,6 +6,7 @@
 //! what it changed (`inverse`), not by the document put back whole: undoing it then changes
 //! only that, whatever else changed in the document since.
 
+mod anchors;
 mod blocks;
 #[cfg(feature = "schema")]
 pub(crate) use blocks::BlockInput;
@@ -20,8 +21,6 @@ pub(crate) mod table;
 pub use table::{DocCellChanges, DocTableChanges, DocTableStyle, SplitCellIds};
 mod page;
 mod references;
-pub(crate) mod sheet_table;
-pub use sheet_table::{SheetTable, SheetTableChanges};
 pub(crate) mod review;
 mod suggest;
 pub use page::{DocBorder, DocBorderStyle, DocColumns, DocObject, DocPageChanges};
@@ -32,7 +31,7 @@ pub(crate) mod text;
 
 use std::collections::BTreeSet;
 
-use crate::{Error, Op, SheetKind, Workbook};
+use crate::{Document, Error, Op};
 
 pub use docx::{DocxLeftOut, DocxRead, doc_from_docx};
 pub use model::{
@@ -63,57 +62,15 @@ impl Default for Doc {
     }
 }
 
-/// The document an operation on one names, when it is one.
-pub(crate) fn sheet_of(op: &Op) -> Option<&str> {
-    match op {
-        Op::InsertText { sheet, .. }
-        | Op::DeleteText { sheet, .. }
-        | Op::FormatText { sheet, .. }
-        | Op::SplitParagraph { sheet, .. }
-        | Op::JoinParagraphs { sheet, .. }
-        | Op::SetParagraph { sheet, .. }
-        | Op::InsertParagraphs { sheet, .. }
-        | Op::RemoveParagraphs { sheet, .. }
-        | Op::SetDocPage { sheet, .. }
-        | Op::InsertTable { sheet, .. }
-        | Op::InsertTableRows { sheet, .. }
-        | Op::RemoveTableRows { sheet, .. }
-        | Op::InsertTableColumns { sheet, .. }
-        | Op::RemoveTableColumns { sheet, .. }
-        | Op::MergeTableCells { sheet, .. }
-        | Op::SplitTableCell { sheet, .. }
-        | Op::SetTable { sheet, .. }
-        | Op::SetTableCell { sheet, .. }
-        | Op::RestoreDocTable { sheet, .. }
-        | Op::SetSheetTable { sheet, .. }
-        | Op::ConvertSheetTable { sheet, .. }
-        | Op::SetToc { sheet, .. }
-        | Op::InsertNote { sheet, .. }
-        | Op::RestoreDocNote { sheet, .. }
-        | Op::AcceptSuggestions { sheet, .. }
-        | Op::RejectSuggestions { sheet, .. }
-        | Op::SetCommentRange { sheet, .. }
-        | Op::RestoreDocPage { sheet, .. }
-        | Op::SetDocPart { sheet, .. }
-        | Op::SetDoc { sheet, .. } => Some(sheet),
-        _ => None,
-    }
-}
-
 /// Every style a document has, as Word's built-in ones.
 pub fn doc_styles() -> Vec<DocStyle> {
     styles::all()
 }
 
-impl Workbook {
+impl Document {
     /// A document's content: its page, and its paragraphs, each list paragraph with its label.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::UnknownSheet`] when no tab has the ID, [`Error::NotADoc`] when it is not a
-    /// document.
-    pub fn doc(&self, sheet: &str) -> Result<Doc, Error> {
-        let mut doc = self.doc_of(sheet)?.clone();
+    pub fn view(&self) -> Doc {
+        let mut doc = self.doc.clone();
         label::label(doc.blocks.iter_mut().filter_map(|block| match block {
             DocBlock::Paragraph(p) => Some(p),
             _ => None,
@@ -122,7 +79,7 @@ impl Workbook {
             label::label(list);
         }
         references::labels(&mut doc);
-        Ok(doc)
+        doc
     }
 
     /// Every style a document has (DOCS-MODEL-003).
@@ -130,36 +87,12 @@ impl Workbook {
         doc_styles()
     }
 
-    pub(crate) fn doc_of(&self, sheet: &str) -> Result<&Doc, Error> {
-        let tab = self.sheet(sheet)?;
-        tab.doc
-            .as_ref()
-            .ok_or_else(|| Error::NotADoc(tab.name.clone()))
-    }
-
-    fn doc_mut(&mut self, sheet: &str) -> Result<&mut Doc, Error> {
-        let tab = self.sheet_mut(sheet)?;
-        if tab.kind != SheetKind::Doc {
-            return Err(Error::NotADoc(tab.name.clone()));
-        }
-        Ok(tab.doc.get_or_insert_with(Doc::default))
-    }
-
     /// Makes an edit to a document: whether it changed it. Everything is checked before
     /// anything changes.
     pub(crate) fn edit_doc(&mut self, op: Op) -> Result<bool, Error> {
-        let sheet = sheet_of(&op).expect("a document's operation").to_owned();
-        let index = self.sheet_index(&sheet)?;
-        self.check_sheet_table_sources(&op)?;
-        let doc = self.doc_of(&sheet)?;
         if let Op::SetCommentRange { thread, range, .. } = op {
-            review::check_range(doc, &range)?;
-            let Some(t) = self.sheets[index]
-                .objects
-                .comments
-                .iter_mut()
-                .find(|t| t.id == thread)
-            else {
+            review::check_range(&self.doc, &range)?;
+            let Some(t) = self.comments.iter_mut().find(|t| t.id == thread) else {
                 return Ok(false);
             };
             if t.doc_range().as_ref() == Some(&range) {
@@ -168,90 +101,50 @@ impl Workbook {
             t.set_range(range);
             return Ok(true);
         }
-        if self.sheets[index].objects.comments.is_empty() {
-            return edit(self.doc_mut(&sheet)?, op);
+        if self.comments.is_empty() {
+            return edit(&mut self.doc, op);
         }
-        let mut cursor = doc.clone();
-        let mut ranges: Vec<_> = self.sheets[index]
-            .objects
+        let mut cursor = self.doc.clone();
+        let mut ranges: Vec<_> = self
             .comments
             .iter()
             .filter_map(crate::CommentThread::doc_range)
             .collect();
         let changed = review::edit_anchored(&mut cursor, &mut ranges, op)?;
         if changed {
-            *self.doc_mut(&sheet)? = cursor;
-            for (thread, range) in self.sheets[index].objects.comments.iter_mut().zip(ranges) {
+            self.doc = cursor;
+            for (thread, range) in self.comments.iter_mut().zip(ranges) {
                 thread.set_range(range);
             }
         }
         Ok(changed)
     }
 
-    pub(crate) fn load_doc(&mut self, sheet: String, mut doc: Doc) -> Result<(), Error> {
-        normalize_doc(&mut doc)?;
-        self.apply_op(Op::Restore(Box::new(crate::Restore {
-            sheets: vec![crate::SheetRestore {
-                sheet,
-                parts: crate::SheetParts {
-                    doc: Some(doc),
-                    ..Default::default()
-                },
-            }],
-            ..Default::default()
-        })))
-    }
-
     /// The operations that undo an edit to a document exactly, applied in order after it:
     /// worked out before it. `None` when it would be refused.
     pub(crate) fn doc_inverse(&self, op: &Op) -> Option<Vec<Op>> {
-        let sheet = sheet_of(op)?;
-        let tab = self.sheet(sheet).ok()?;
         let restore = |thread: &crate::CommentThread| {
             Some(Op::SetCommentRange {
-                sheet: sheet.into(),
                 thread: thread.id.clone(),
                 range: thread.doc_range()?,
             })
         };
         if let Op::SetCommentRange { thread, .. } = op {
             return Some(
-                tab.objects
-                    .comments
+                self.comments
                     .iter()
                     .filter(|t| t.id == *thread)
                     .filter_map(restore)
                     .collect(),
             );
         }
-        let doc = tab.doc.as_ref()?;
+        let doc = &self.doc;
         let mut back = inverse_with_notes(doc, op)?;
-        if back
-            .iter()
-            .any(|undo| self.check_sheet_table_sources(undo).is_err())
-        {
-            // A document opened without its source may already contain a dangling address.
-            // Restoring that body is valid even though inserting a new link to it is refused.
-            let mut cursor = doc.clone();
-            edit(&mut cursor, op.clone()).ok()?;
-            for undo in &mut back {
-                edit(&mut cursor, undo.clone()).ok()?;
-                if self.check_sheet_table_sources(undo).is_err() {
-                    *undo = Op::SetDoc {
-                        sheet: sheet.into(),
-                        paragraphs: DocBody::Blocks {
-                            blocks: cursor.blocks.clone(),
-                        },
-                    };
-                }
-            }
-        }
-        if !tab.objects.comments.is_empty() {
+        if !self.comments.is_empty() {
             // A collapse loses information. Save only those anchors that reversing the
             // text itself cannot recover, leaving messages and concurrent replies alone.
-            let mut cursor = tab.doc.clone()?;
-            let mut ranges: Vec<_> = tab
-                .objects
+            let mut cursor = self.doc.clone();
+            let mut ranges: Vec<_> = self
                 .comments
                 .iter()
                 .filter_map(crate::CommentThread::doc_range)
@@ -261,8 +154,7 @@ impl Workbook {
                 review::edit_anchored(&mut cursor, &mut ranges, undo.clone()).ok()?;
             }
             back.extend(
-                tab.objects
-                    .comments
+                self.comments
                     .iter()
                     .zip(ranges)
                     .filter(|(t, r)| {
@@ -405,7 +297,7 @@ fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
             paragraph, at, id, ..
         } => {
             let (list, index) = doc.location(&paragraph)?;
-            crate::objects::check_id(&id)?;
+            crate::validate::check_id(&id)?;
             if doc.ids().contains(&id.as_str()) {
                 return Err(Error::DuplicateId {
                     kind: "paragraph",
@@ -519,34 +411,6 @@ fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
             d.blocks = paragraphs.into_blocks();
             Ok(())
         }),
-        Op::SetSheetTable {
-            table, settings, ..
-        } => structural(doc, |d| {
-            let Some(DocBlock::SheetTable(link)) = d.blocks.iter_mut().find(|b| b.id() == table)
-            else {
-                return Err(Error::InvalidDoc(format!("no sheet table {table:?}")));
-            };
-            settings.apply(link);
-            Ok(())
-        }),
-        Op::ConvertSheetTable { block, .. } => structural(doc, |d| {
-            let old = d
-                .blocks
-                .iter_mut()
-                .find(|b| b.id() == block.id())
-                .ok_or_else(|| Error::InvalidDoc("no table to convert".into()))?;
-            if !matches!(
-                (&*old, &block),
-                (DocBlock::Table(_), DocBlock::SheetTable(_))
-                    | (DocBlock::SheetTable(_), DocBlock::Table(_))
-            ) {
-                return Err(Error::InvalidDoc(
-                    "conversion exchanges a sheet table and an editable table".into(),
-                ));
-            }
-            *old = block;
-            Ok(())
-        }),
         Op::SetToc { toc, levels, .. } => {
             if !(1..=9).contains(&levels) {
                 return Err(Error::InvalidDoc(
@@ -566,11 +430,10 @@ fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
             Ok(changed)
         }
         Op::InsertNote {
-            sheet,
             paragraph,
             at,
             note,
-        } => references::insert(doc, sheet, paragraph, at, note),
+        } => references::insert(doc, paragraph, at, note),
         Op::RestoreDocNote { id, at, note, .. } => references::set_note(doc, &id, at, note),
         _ => table::edit(doc, op),
     }
@@ -580,7 +443,6 @@ fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
 /// the document before it: `None` when it would be refused.
 #[allow(clippy::too_many_lines)] // One arm for each operation.
 fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
-    let sheet = sheet_of(op)?.to_owned();
     let paragraph_of = |id: &str| doc.paragraph(id);
     Some(match op {
         Op::InsertText {
@@ -593,7 +455,6 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
                 return Some(Vec::new());
             }
             vec![Op::DeleteText {
-                sheet,
                 paragraph: paragraph.clone(),
                 from: *at,
                 to: at.checked_add(text::length(text))?,
@@ -607,7 +468,6 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
         } => text::pieces(paragraph_of(paragraph)?, *from, *to)?
             .into_iter()
             .map(|(at, run)| Op::InsertText {
-                sheet: sheet.clone(),
                 paragraph: paragraph.clone(),
                 at,
                 text: run.text,
@@ -632,7 +492,6 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
             }
             back.into_iter()
                 .map(|(from, to, marks)| Op::FormatText {
-                    sheet: sheet.clone(),
                     paragraph: paragraph.clone(),
                     from,
                     to,
@@ -641,21 +500,18 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
                 .collect()
         }
         Op::SplitParagraph { paragraph, .. } => vec![Op::JoinParagraphs {
-            sheet,
             paragraph: paragraph.clone(),
         }],
         Op::JoinParagraphs { paragraph, .. } => {
             let first = paragraph_of(paragraph)?;
             let next = doc.following(paragraph)?;
             let mut back = vec![Op::SplitParagraph {
-                sheet: sheet.clone(),
                 paragraph: paragraph.clone(),
                 at: text::paragraph_length(first),
                 id: next.id.clone(),
             }];
             if first.joined.is_some() {
                 back.push(Op::SetParagraph {
-                    sheet: sheet.clone(),
                     paragraph: paragraph.clone(),
                     style: None,
                     settings: Some(ParagraphChanges {
@@ -675,7 +531,6 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
             let settings = ParagraphChanges::between(&made, next);
             if next.style != made.style || !settings.is_empty() {
                 back.push(Op::SetParagraph {
-                    sheet,
                     paragraph: next.id.clone(),
                     style: (next.style != made.style).then(|| next.style.clone()),
                     settings: (!settings.is_empty()).then_some(settings),
@@ -702,7 +557,6 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
                 return Some(Vec::new());
             }
             vec![Op::SetParagraph {
-                sheet,
                 paragraph: paragraph.clone(),
                 style,
                 settings,
@@ -711,13 +565,12 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
         Op::SetDocPage { settings, .. } | Op::RestoreDocPage { settings, .. } => {
             let settings = settings.undoing(&doc.page);
             if settings.clone().edit(&mut doc.page.clone(), false).is_ok() {
-                vec![Op::SetDocPage { sheet, settings }]
+                vec![Op::SetDocPage { settings }]
             } else {
-                vec![Op::RestoreDocPage { sheet, settings }]
+                vec![Op::RestoreDocPage { settings }]
             }
         }
         Op::SetDocPart { part, .. } => vec![Op::SetDocPart {
-            sheet,
             part: *part,
             paragraphs: part.paragraphs(doc).to_vec(),
         }],
@@ -738,7 +591,6 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
             };
             if let Some(part) = empty_part {
                 return Some(vec![Op::SetDocPart {
-                    sheet,
                     part,
                     paragraphs: Vec::new(),
                 }]);
@@ -747,7 +599,6 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
                 return Some(Vec::new());
             }
             vec![Op::RemoveParagraphs {
-                sheet,
                 paragraphs: paragraphs.iter().map(|p| p.id().to_owned()).collect(),
             }]
         }
@@ -761,7 +612,6 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
                     let id = b.id().to_owned();
                     if gone.contains(id.as_str()) {
                         back.push(Op::InsertParagraphs {
-                            sheet: sheet.clone(),
                             container: if after.is_none() {
                                 container.map(str::to_owned)
                             } else {
@@ -795,29 +645,11 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
             back
         }
         Op::SetDoc { .. } => vec![Op::SetDoc {
-            sheet,
             paragraphs: DocBody::Blocks {
                 blocks: doc.blocks.clone(),
             },
         }],
-        Op::SetSheetTable {
-            table, settings, ..
-        } => {
-            let DocBlock::SheetTable(link) = doc.blocks.iter().find(|b| b.id() == table)? else {
-                return None;
-            };
-            vec![Op::SetSheetTable {
-                sheet,
-                table: table.clone(),
-                settings: settings.undoing(link),
-            }]
-        }
-        Op::ConvertSheetTable { block, .. } => vec![Op::ConvertSheetTable {
-            sheet,
-            block: doc.blocks.iter().find(|b| b.id() == block.id())?.clone(),
-        }],
         Op::SetToc { toc, .. } => vec![Op::SetToc {
-            sheet,
             toc: toc.clone(),
             levels: doc.blocks.iter().find_map(|b| match b {
                 DocBlock::Toc(t) if &t.id == toc => Some(t.levels),
@@ -831,7 +663,6 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
             ..
         } => {
             let mut undo = vec![Op::DeleteText {
-                sheet: sheet.clone(),
                 paragraph: paragraph.clone(),
                 from: *at,
                 to: at.checked_add(1)?,
@@ -839,7 +670,6 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
             // An older standalone reference would otherwise keep the newly supplied body alive.
             if references::referenced(doc).contains(&note.id) {
                 undo.push(Op::RestoreDocNote {
-                    sheet,
                     id: note.id.clone(),
                     at: 0,
                     note: None,
@@ -854,12 +684,11 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
                 .find(|(_, n)| &n.id == id)
                 .map_or_else(
                     || Op::RestoreDocNote {
-                        sheet: sheet.clone(),
                         id: id.clone(),
                         at: 0,
                         note: None,
                     },
-                    |(i, n)| references::restore(&sheet, i, n),
+                    |(i, n)| references::restore(i, n),
                 ),
         ],
         _ => return table::inverse(doc, op),
@@ -924,7 +753,7 @@ pub(crate) fn inverse_with_notes(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
     }
     for (at, note) in doc.notes.iter().enumerate() {
         if !after.notes.iter().any(|n| n.id == note.id) {
-            back.push(references::restore(sheet_of(op)?, at, note));
+            back.push(references::restore(at, note));
         }
     }
     Some(back)
@@ -989,7 +818,7 @@ pub(crate) fn normalize_doc(doc: &mut Doc) -> Result<(), Error> {
     }
     let mut taken = BTreeSet::new();
     for id in doc.ids() {
-        crate::objects::check_id(id)?;
+        crate::validate::check_id(id)?;
         if !taken.insert(id) {
             return Err(Error::DuplicateId {
                 kind: "paragraph",
@@ -1005,7 +834,6 @@ pub(crate) fn normalize_doc(doc: &mut Doc) -> Result<(), Error> {
                     "a table of contents has 1 to 9 levels".into(),
                 ));
             }
-            DocBlock::SheetTable(t) => t.validate()?,
             DocBlock::Table(t) => table::validate(t)?,
             DocBlock::Toc(t) => t.entries = None,
         }
@@ -1133,21 +961,4 @@ pub(crate) fn is_page(page: &DocPage) -> bool {
         && edges.iter().all(|v| v.is_finite() && *v >= 0.0)
         && margins.left + margins.right < page.width
         && margins.top + margins.bottom < page.height
-}
-
-/// Refuses a document to put back (by a restore) that is not as a document is kept.
-pub(crate) fn check_doc(doc: &Doc) -> Result<(), Error> {
-    if !is_page(&doc.page) {
-        return Err(Error::InvalidRestore(
-            "a document's page to put back is not one",
-        ));
-    }
-    let mut normalized = doc.clone();
-    normalize_doc(&mut normalized)?;
-    if normalized != *doc {
-        return Err(Error::InvalidRestore(
-            "a document to put back is not as a document keeps one",
-        ));
-    }
-    Ok(())
 }

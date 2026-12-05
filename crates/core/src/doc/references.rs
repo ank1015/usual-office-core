@@ -75,13 +75,7 @@ pub(super) fn labels(doc: &mut Doc) {
     }
 }
 
-pub(super) fn insert(
-    doc: &mut Doc,
-    sheet: String,
-    p: String,
-    at: u32,
-    note: DocNote,
-) -> Result<bool, Error> {
+pub(super) fn insert(doc: &mut Doc, p: String, at: u32, note: DocNote) -> Result<bool, Error> {
     super::structural(doc, |d| {
         let id = note.id.clone();
         let mut marks = super::text::marks_at(super::paragraph_of(d, &p)?, at);
@@ -90,7 +84,6 @@ pub(super) fn insert(
         super::edit_inner(
             d,
             Op::InsertText {
-                sheet,
                 paragraph: p,
                 at,
                 text: "\u{fffc}".into(),
@@ -148,9 +141,8 @@ pub(super) fn set_note(
     })
 }
 
-pub(super) fn restore(sheet: &str, at: usize, n: &DocNote) -> Op {
+pub(super) fn restore(at: usize, n: &DocNote) -> Op {
     Op::RestoreDocNote {
-        sheet: sheet.into(),
         id: n.id.clone(),
         at,
         note: Some(n.clone()),
