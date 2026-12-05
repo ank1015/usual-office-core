@@ -53,38 +53,25 @@ function contextualTabs({ index, selection, body, selectedLinkedTable }: DocView
         ? TABLE_TABS
         : TABS;
 }
-export const DocRibbon = memo(
-  function DocRibbon(props: DocRibbonProps) {
-    const tabs = useDocView(contextualTabs);
-    const picture = useDocView(({ index, selection }) =>
-      Boolean(index && selection && selectedPictureEnd(index, selection)),
-    );
-    useEffect(() => {
-      if (picture) setRibbonTab({ tab: 'Picture', collapsed: false });
-    }, [picture]);
-    return (
-      <DocRibbonContext value={props}>
-        <Ribbon
-          end={
-            <div className="doc-mode">
-              <ModeMenu />
-              <CommentsButton />
-            </div>
-          }
-          tabs={picture ? [...tabs, { name: 'Picture', Commands: PictureRibbon }] : tabs}
-        />
-      </DocRibbonContext>
-    );
-  },
-  (a, b) =>
-    a.actions === b.actions &&
-    (Object.keys(a.state) as (keyof typeof a.state)[]).every((k) => {
-      if (k === 'styles')
-        return (
-          a.state.styles.length === b.state.styles.length &&
-          a.state.styles.every((v, i) => v === b.state.styles[i])
-        );
-      if (k === 'list') return JSON.stringify(a.state.list) === JSON.stringify(b.state.list);
-      return a.state[k] === b.state[k];
-    }),
-);
+export const DocRibbon = memo(function DocRibbon(props: DocRibbonProps) {
+  const tabs = useDocView(contextualTabs);
+  const picture = useDocView(({ index, selection }) =>
+    Boolean(index && selection && selectedPictureEnd(index, selection)),
+  );
+  useEffect(() => {
+    if (picture) setRibbonTab({ tab: 'Picture', collapsed: false });
+  }, [picture]);
+  return (
+    <DocRibbonContext value={props}>
+      <Ribbon
+        end={
+          <div className="doc-mode">
+            <ModeMenu />
+            <CommentsButton />
+          </div>
+        }
+        tabs={picture ? [...tabs, { name: 'Picture', Commands: PictureRibbon }] : tabs}
+      />
+    </DocRibbonContext>
+  );
+});

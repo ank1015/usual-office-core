@@ -10,8 +10,8 @@ import { openBookmark } from './BookmarkDialog.tsx';
 import { openDocLink } from './LinkDialog.tsx';
 
 export function LinksGroup() {
-  const { parts, selection, body } = useDocView();
-  const inBody = body?.has(selection?.focus.paragraph ?? '') === true;
+  const parts = useDocView((v) => v.parts);
+  const inBody = useDocView((v) => v.body?.has(v.selection?.focus.paragraph ?? '') === true);
   return (
     <Group name="Links">
       <SplitButton

@@ -4,7 +4,7 @@
 // editor (`DocEditor.tsx`) writes it; one document is open at a time.
 
 import type { Border, DocRange, DocStyle, MarkChanges } from '@usual-office/core';
-import { useSyncExternalStore } from 'react';
+import { useMemo, useSyncExternalStore } from 'react';
 
 import type { modes, markups, markupFilters } from './review/actions.ts';
 import type { PartCommands } from './parts/commands.ts';
@@ -145,14 +145,41 @@ export function setDocView(next: Partial<DocView>) {
   for (const listener of listeners) listener();
 }
 
+export function focusedParagraph(v: DocView) {
+  return v.selection && v.index?.paragraph(v.selection.focus.paragraph);
+}
+
 export function docView(): DocView {
   return view;
 }
 
+/** Equality for fixed sets of displayed control values. */
+export function sameValues<T extends object>(a: T, b: T) {
+  return (Object.keys(a) as (keyof T)[]).every((k) => Object.is(a[k], b[k]));
+}
+
+function selectedSnapshot<T>(select?: (v: DocView) => T, equal?: (a: T, b: T) => boolean) {
+  if (!select) return docView;
+  if (!equal) return () => select(view);
+  // React reads the snapshot several times around a commit. Retain the previous projection
+  // when a new document view has the same displayed values.
+  let previous: DocView | undefined;
+  let value: T;
+  return () => {
+    if (previous !== view) {
+      const next = select(view);
+      if (!previous || !equal(value, next)) value = next;
+      previous = view;
+    }
+    return value;
+  };
+}
+
 export function useDocView(): DocView;
-export function useDocView<T>(select: (view: DocView) => T): T;
-export function useDocView<T>(select?: (view: DocView) => T) {
-  return useSyncExternalStore<DocView | T>(subscribe, () => (select ? select(view) : view));
+export function useDocView<T>(select: (view: DocView) => T, equal?: (a: T, b: T) => boolean): T;
+export function useDocView<T>(select?: (view: DocView) => T, equal?: (a: T, b: T) => boolean) {
+  const snapshot = useMemo(() => selectedSnapshot(select, equal), [select, equal]);
+  return useSyncExternalStore<DocView | T>(subscribe, snapshot);
 }
 
 export function zoomOf(of: DocView, documentId: string): number {

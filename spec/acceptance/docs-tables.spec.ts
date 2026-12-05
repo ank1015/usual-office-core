@@ -1,6 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 
-import { newDocument } from './doc-fixtures.ts';
+import { newDocument, openFixture } from './doc-fixtures.ts';
 
 const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true });
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
@@ -223,4 +223,52 @@ test('[DOCS-INSERT-002] replacing the body selection includes its table, undone 
   await page.keyboard.press('ControlOrMeta+z');
   await expect(body(page).getByRole('cell')).toHaveCount(4);
   await expect(body(page).getByRole('cell').first()).toHaveText('Cell contents');
+});
+
+test('[DOCS-INSERT-007] a page-count field in an unchanged table follows a body edit and undo', async ({
+  page,
+}) => {
+  await openFixture(
+    page,
+    'Table field',
+    JSON.stringify({
+      version: 1,
+      doc: {
+        page: { width: 612, height: 792, margins: { top: 72, bottom: 72, left: 72, right: 72 } },
+        blocks: [
+          {
+            kind: 'table',
+            id: 'grid',
+            columns: [72],
+            rows: [
+              {
+                id: 'row',
+                cells: [
+                  {
+                    id: 'cell',
+                    paragraphs: [
+                      {
+                        id: 'count',
+                        style: 'Normal',
+                        runs: [{ text: '\uFFFC', object: { kind: 'pages' } }],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+          { kind: 'paragraph', id: 'after', style: 'Normal', runs: [{ text: 'After the table' }] },
+        ],
+      },
+    }),
+  );
+  const cell = body(page).getByRole('cell');
+  await expect(cell).toHaveText('1');
+  await body(page).getByText('After the table').click();
+  await tab(page, 'Insert').click();
+  await button(page, 'Page Break').click();
+  await expect(cell).toHaveText('2');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(cell).toHaveText('1');
 });

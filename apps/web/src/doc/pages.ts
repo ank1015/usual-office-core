@@ -12,6 +12,15 @@ export const LETTER: DocPage = {
   margins: { top: 72, right: 72, bottom: 72, left: 72 },
 };
 
+// Section settings may be re-materialized when the paragraph ending a section changes.
+const pageKeys = new WeakMap<DocPage, string>();
+function pageKey(page: DocPage) {
+  let key = pageKeys.get(page);
+  if (key === undefined) pageKeys.set(page, (key = JSON.stringify(page)));
+  return key;
+}
+export const samePageSetup = (a: DocPage, b: DocPage) => a === b || pageKey(a) === pageKey(b);
+
 /** The space between two pages. */
 export const PAGE_GAP = 16;
 

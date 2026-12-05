@@ -2,7 +2,7 @@ import { useListedStyles } from './styleSelection.ts';
 import './doc.css';
 
 import type { ParagraphList } from '@usual-office/core';
-import { useCallback, useEffect, useMemo } from 'react';
+import { memo, useCallback, useEffect, useMemo } from 'react';
 
 import { TaskPaneHost } from '../editor/ribbon/hosts.tsx';
 import { useEditor } from '../editor/editor.tsx';
@@ -64,14 +64,19 @@ function withoutLevel(list: ParagraphList): ListState {
   return rest;
 }
 
-export function DocTabRibbon() {
-  const editor = useEditor();
-  const view = useDocView();
-  const { index, selection, pending } = view;
-  const styles = useMemo(() => stylesByName(view.styles), [view.styles]);
+function sameFormatting(a: DocRibbonState, b: DocRibbonState) {
+  return (Object.keys(a) as (keyof DocRibbonState)[]).every((k) =>
+    k === 'list' ? JSON.stringify(a.list) === JSON.stringify(b.list) : a[k] === b[k],
+  );
+}
+export const DocTabRibbon = memo(function DocTabRibbon({
+  canUndo,
+  canRedo,
+}: Pick<DocRibbonState, 'canUndo' | 'canRedo'>) {
+  const styleList = useDocView((v) => v.styles);
+  const styles = useMemo(() => stylesByName(styleList), [styleList]);
   const gallery = useListedStyles('Recommended');
-  const state: DocRibbonState = useMemo(() => {
-    const at = selection;
+  const state = useDocView<DocRibbonState>(({ index, selection: at, pending, painting }) => {
     const ready =
       index !== undefined &&
       at !== undefined &&
@@ -85,13 +90,13 @@ export function DocTabRibbon() {
     const paragraphs = ready ? selectionParagraphs(index, styles, at) : undefined;
     const list = paragraphs?.list;
     return {
-      canUndo: editor.canUndo,
-      canRedo: editor.canRedo,
+      canUndo,
+      canRedo,
       canCopy: ready && !collapsed(at),
       font: marks?.font,
       size: marks?.size,
       color: marks?.color,
-      painting: view.painting,
+      painting,
       bold: marks?.bold,
       italic: marks?.italic,
       underline: marks?.underline,
@@ -105,13 +110,14 @@ export function DocTabRibbon() {
       spaceAfter: paragraphs?.spaceAfter,
       styles: gallery,
     };
-  }, [editor.canUndo, editor.canRedo, index, selection, pending, styles, gallery, view.painting]);
+  }, sameFormatting);
+  const textActions = useDocView((v) => v.actions);
   const actions: DocRibbonActions = useMemo(
-    () => ({ ...(view.actions ?? NO_ACTIONS), find: openFindPane, replace: openReplace }),
-    [view.actions],
+    () => ({ ...(textActions ?? NO_ACTIONS), find: openFindPane, replace: openReplace }),
+    [textActions],
   );
   return <DocRibbon state={state} actions={actions} />;
-}
+});
 
 function useDocKeys() {
   const file = useFileInfo();

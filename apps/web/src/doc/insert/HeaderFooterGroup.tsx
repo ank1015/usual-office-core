@@ -7,7 +7,7 @@ import { useDocView } from '../docState.ts';
 import { formatPageNumbers } from './HeaderFooterTab.tsx';
 
 export function HeaderFooterGroup() {
-  const { parts } = useDocView();
+  const parts = useDocView((v) => v.parts);
   return (
     <Group name="Header & Footer">
       <Button
@@ -46,7 +46,7 @@ function PlaceThumb({ part, align }: { part: Part; align: Align }) {
 }
 
 function NumberGallery({ close }: { close: () => void }) {
-  const { parts } = useDocView();
+  const parts = useDocView((v) => v.parts);
   const [count, setCount] = useState(includeCount);
   return (
     <div className="doc-page-numbers">
@@ -93,7 +93,7 @@ function NumberGallery({ close }: { close: () => void }) {
 }
 
 export function PageNumbers() {
-  const { parts } = useDocView();
+  const parts = useDocView((v) => v.parts);
   return (
     <MenuButton
       label="Page Numbers"

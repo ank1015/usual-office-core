@@ -9,9 +9,9 @@ import { tablePages } from '../table/pagination.ts';
 import { docView, setDocView } from '../docState.ts';
 
 import { Contents } from './Contents.tsx';
-import { DocumentFields, FieldPage } from './Fields.tsx';
+import { NoteCommands, DocumentFields, FieldPage } from './Fields.tsx';
 import { ParagraphPieces } from './ParagraphPieces.tsx';
-import { Endnotes, Footnotes, PageMargins, type PartsDrawing } from './Surfaces.tsx';
+import { Endnotes, Footnotes, pageMargins, type PartsDrawing } from './Surfaces.tsx';
 
 export const DocumentText = memo(function DocumentText({
   drawing,
@@ -39,107 +39,110 @@ export const DocumentText = memo(function DocumentText({
       : undefined;
   const margin = part && 'margin' in part ? part.margin : undefined;
   return (
-    <DocumentFields value={fields}>
-      <div
-        ref={flowRef}
-        className="doc-text"
-        data-columns={!!layout.sections || (body.doc.page.columns?.count ?? 1) > 1 || undefined}
-        data-margin-edit={margin}
-      >
+    <NoteCommands value={commands}>
+      <DocumentFields value={fields}>
         <div
-          ref={bodyRef}
-          className="doc-body-input"
-          contentEditable={!part}
-          suppressContentEditableWarning
-          role="textbox"
-          aria-label="Document"
-          aria-multiline="true"
-          spellCheck
-          lang="en-US"
-          onKeyDownCapture={(e) => {
-            if (e.target !== e.currentTarget || e.shiftKey || e.altKey || e.metaKey || e.ctrlKey)
-              return;
-            if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-            const id = commands?.adjacentContents(e.key === 'ArrowLeft' ? -1 : 1);
-            if (!id) return;
-            e.preventDefault();
-            e.stopPropagation();
-            e.currentTarget.querySelector<HTMLElement>(`[data-toc="${CSS.escape(id)}"]`)?.focus();
-          }}
-          onMouseDownCapture={(e) => {
-            if (
-              docView().selectedToc &&
-              !(e.target instanceof Element && e.target.closest('[data-toc]'))
-            )
-              setDocView({ selectedToc: undefined });
-          }}
-          onMouseDown={(e) => {
-            if (
-              !part ||
-              (e.target instanceof Element &&
-                e.target.closest('[data-box-text][data-active-surface]'))
-            )
-              return;
-            e.preventDefault();
-            if (margin) return;
-            const at = placeAtPoint(e.currentTarget, e.clientX, e.clientY);
-            if (at) commands?.go(at);
-          }}
+          ref={flowRef}
+          className="doc-text"
+          data-columns={!!layout.sections || (body.doc.page.columns?.count ?? 1) > 1 || undefined}
+          data-margin-edit={margin}
         >
-          <DrawingFlow body={body} layout={layout}>
-            {body.doc.blocks.map((block) => {
-              if (block.kind === 'linked')
-                return (
-                  <LinkedContent
-                    key={block.id}
-                    state={block}
-                    blockPage={layout.pieces.get(block.id)?.[0]?.page}
-                    target={{ block: block.id }}
-                    style={{ marginTop: layout.pieces.get(block.id)?.[0]?.margin }}
-                  />
-                );
-              if (block.kind === 'toc')
-                return <Contents key={block.id} toc={block} layout={layout} commands={commands} />;
-              if (block.kind === 'paragraph')
-                return (
-                  <ParagraphPieces
-                    key={block.id}
-                    paragraph={body.paragraph(block.id) ?? block}
-                    fields={fields}
+          <div
+            ref={bodyRef}
+            className="doc-body-input"
+            contentEditable={!part}
+            suppressContentEditableWarning
+            role="textbox"
+            aria-label="Document"
+            aria-multiline="true"
+            spellCheck
+            lang="en-US"
+            onKeyDownCapture={(e) => {
+              if (e.target !== e.currentTarget || e.shiftKey || e.altKey || e.metaKey || e.ctrlKey)
+                return;
+              if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+              const id = commands?.adjacentContents(e.key === 'ArrowLeft' ? -1 : 1);
+              if (!id) return;
+              e.preventDefault();
+              e.stopPropagation();
+              e.currentTarget.querySelector<HTMLElement>(`[data-toc="${CSS.escape(id)}"]`)?.focus();
+            }}
+            onMouseDownCapture={(e) => {
+              if (
+                docView().selectedToc &&
+                !(e.target instanceof Element && e.target.closest('[data-toc]'))
+              )
+                setDocView({ selectedToc: undefined });
+            }}
+            onMouseDown={(e) => {
+              if (
+                !part ||
+                (e.target instanceof Element &&
+                  e.target.closest('[data-box-text][data-active-surface]'))
+              )
+                return;
+              e.preventDefault();
+              if (margin) return;
+              const at = placeAtPoint(e.currentTarget, e.clientX, e.clientY);
+              if (at) commands?.go(at);
+            }}
+          >
+            <DrawingFlow body={body} layout={layout}>
+              {body.doc.blocks.map((block) => {
+                if (block.kind === 'linked')
+                  return (
+                    <LinkedContent
+                      key={block.id}
+                      state={block}
+                      blockPage={layout.pieces.get(block.id)?.[0]?.page}
+                      target={{ block: block.id }}
+                      style={{ marginTop: layout.pieces.get(block.id)?.[0]?.margin }}
+                    />
+                  );
+                if (block.kind === 'toc')
+                  return (
+                    <Contents key={block.id} toc={block} layout={layout} commands={commands} />
+                  );
+                if (block.kind === 'paragraph')
+                  return (
+                    <ParagraphPieces
+                      key={block.id}
+                      paragraph={body.paragraph(block.id) ?? block}
+                      fields={fields}
 
-                    selected={drawing.selected}
-                    styles={styles}
-                    layout={layout}
-                    again={redrawn?.get(block.id) ?? 0}
-                  />
+                      selected={drawing.selected}
+                      styles={styles}
+                      layout={layout}
+                      again={redrawn?.get(block.id) ?? 0}
+                    />
+                  );
+                const grid = body.tables.get(block.id);
+                if (!grid) return null;
+                const look = drawing.tableStyles.find(
+                  (s) => s.name === (grid.table.style ?? 'Table Grid'),
                 );
-              const grid = body.tables.get(block.id);
-              if (!grid) return null;
-              const look = drawing.tableStyles.find(
-                (s) => s.name === (grid.table.style ?? 'Table Grid'),
-              );
-              return tablePages(grid.table, layout.pieces).map((section) => (
-                <FieldPage key={block.id + ':' + section.start} value={section.page}>
-                  <TableBlock
-                    grid={grid}
-                    part={section}
-                    styles={styles}
-                    look={look}
+                return tablePages(grid.table, layout.pieces).map((section) => (
+                  <FieldPage key={block.id + ':' + section.start} value={section.page}>
+                    <TableBlock
+                      fields={fields}
+                      grid={grid}
+                      part={section}
+                      styles={styles}
+                      look={look}
 
-                    redrawn={redrawn}
-                    selected={tableSelection}
-                  />
-                </FieldPage>
-              ));
-            })}
-          </DrawingFlow>
+                      redrawn={redrawn}
+                      selected={tableSelection}
+                    />
+                  </FieldPage>
+                ));
+              })}
+            </DrawingFlow>
+          </div>
+          <Endnotes drawing={drawing} />
         </div>
-        <Endnotes drawing={drawing} />
-      </div>
-      {Array.from({ length: layout.pages }, (_, page) => (
-        <PageMargins key={page} drawing={drawing} page={page} />
-      ))}
-      <Footnotes drawing={drawing} />
-    </DocumentFields>
+        {Array.from({ length: layout.pages }, (_, page) => pageMargins(drawing, fields, page))}
+        <Footnotes drawing={drawing} />
+      </DocumentFields>
+    </NoteCommands>
   );
 });

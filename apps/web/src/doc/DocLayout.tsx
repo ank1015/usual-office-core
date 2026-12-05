@@ -1,6 +1,6 @@
 import './doc-layout.css';
 
-import { useEditor } from '../editor/editor.tsx';
+import { useEditorCommands } from '../editor/editor.tsx';
 import { Group, MenuButton, RibbonTab } from '../editor/ribbon/controls.tsx';
 import { openDialog } from '../editor/ribbon/hosts.tsx';
 import { ColumnsMenu } from './DocColumns.tsx';
@@ -22,7 +22,7 @@ import {
 } from './pageSetup.ts';
 import { sectionsOf, sectionOf, breakNames } from './sections.ts';
 import type { SectionStart, DocPage } from '@usual-office/core';
-import { LETTER } from './pages.ts';
+import { LETTER, samePageSetup } from './pages.ts';
 
 const sectionDescriptions: Record<SectionStart, string> = {
   nextPage: 'Start a new section on the next page.',
@@ -31,16 +31,20 @@ const sectionDescriptions: Record<SectionStart, string> = {
   oddPage: 'Start a new section on the next odd-numbered page.',
 };
 export function DocLayout() {
-  const editor = useEditor();
+  const editor = useEditorCommands();
   const { documentId, apply, focusEditor } = editor;
-  const view = useDocView();
-  const current = view.documentId === documentId ? view.index : undefined;
-  const section =
-    current &&
-    (view.parts?.context(undefined, undefined, view.body)?.section ??
-      sectionsOf(current.doc)[sectionOf(current.doc, view.selection?.focus.paragraph)]);
-  const page = section?.page ?? LETTER;
-  const disabled = current === undefined;
+  const page = useDocView((view) => {
+    if (view.documentId !== documentId || !view.index) return LETTER;
+    const section =
+      view.parts?.context(undefined, undefined, view.body)?.section ??
+      sectionsOf(view.index.doc)[sectionOf(view.index.doc, view.selection?.focus.paragraph)];
+    return section?.page ?? LETTER;
+  }, samePageSetup);
+  const disabled = useDocView((v) => v.documentId !== documentId || !v.index);
+  const breakDisabled = useDocView(
+    (v) =>
+      v.mode === 'Viewing' || v.documentId !== documentId || !canInsertBreak(v.index, v.selection),
+  );
   const landscape = page.width > page.height;
   function setPage(settings: LayoutPageChanges): boolean {
     const live = docView();
@@ -148,7 +152,7 @@ export function DocLayout() {
           label="Breaks"
           icon="layout:breaks"
           text
-          disabled={view.mode === 'Viewing' || !canInsertBreak(current, view.selection)}
+          disabled={breakDisabled}
           menu={() => [
             {
               label: 'Page',
@@ -173,13 +177,7 @@ export function DocLayout() {
         />
         <LineNumbersMenu page={page} setPage={setPage} disabled={disabled} />
       </Group>
-      <LayoutParagraph
-        documentId={documentId}
-        index={current}
-        selection={view.selection}
-        styles={view.styles}
-        focusEditor={focusEditor}
-      />
+      <LayoutParagraph documentId={documentId} focusEditor={focusEditor} />
       <Group name="Page Background">
         <MenuButton
           label="Page Borders"

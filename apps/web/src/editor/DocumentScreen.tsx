@@ -1,5 +1,5 @@
 import { type Document as LocalDocument } from '@usual-office/core';
-import { useCallback, useEffect, useLayoutEffect, useState, useRef } from 'react';
+import { useMemo, useCallback, useEffect, useLayoutEffect, useState, useRef } from 'react';
 import { DocTabBody, DocTabRibbon, DocTabStatus } from '../doc/DocTab.tsx';
 import { useFocusView } from '../doc/focusView.ts';
 import { selectBand } from '../doc/table/commands.ts';
@@ -17,7 +17,12 @@ import {
   updateFile,
 } from '../storage.ts';
 import { currentAuthor } from './comments/author.ts';
-import { EditorContext, useEditorState } from './editor.tsx';
+import {
+  EditorCommandContext,
+  type EditorCommands,
+  EditorContext,
+  useEditorState,
+} from './editor.tsx';
 import { EditorFocus } from './editorFocus.ts';
 import { FileInfoContext } from './fileInfo.ts';
 import { DialogHost } from './ribbon/hosts.tsx';
@@ -216,6 +221,21 @@ export function DocumentScreen({ file, model }: { file: StoredDocument; model: L
           canRedo: false,
         }
       : changing;
+  const apply = useRef(editor.apply);
+  useLayoutEffect(() => {
+    apply.current = editor.apply;
+  }, [editor.apply]);
+  const { setError } = editor;
+  const commands = useMemo<EditorCommands>(
+    () => ({
+      model,
+      documentId: file.id,
+      focusEditor,
+      setError,
+      apply: (ops, options) => apply.current(ops, options),
+    }),
+    [model, file.id, focusEditor, setError],
+  );
   useState(() => {
     resetDocView();
     resetFind();
@@ -239,121 +259,126 @@ export function DocumentScreen({ file, model }: { file: StoredDocument; model: L
 
   return (
     <EditorFocus value={focusEditor}>
-      <EditorContext value={editor}>
-        <FileInfoContext
-          value={{
-            id: file.id,
-            history: entries,
-            name: shownName,
-            createdAt: file.createdAt,
-            updatedAt,
-            status: message,
-            rename,
-            editName: () => title.current?.focus(),
-            remove: async () => {
-              flush();
-              await Promise.all(Object.values(latest.current));
-              await deleteFile(file.id);
-              unsaved.current = undefined;
-              navigate({ page: 'workspace' });
-            },
-            current: () => model.toJson(),
-            saveNow: () => {
-              if (mode === 'Viewing') return;
-              title.current?.blur();
-              pending.current = () => writeContent(false, () => showToast('Saved'));
-              flush();
-            },
-          }}
-        >
-          <div className="editor" data-focus={focus || undefined}>
-            <header className="editor-header x-top-bar">
-              <a
-                className="x-home"
-                href={hrefOf({ page: 'workspace' })}
-                aria-label="Back to the workspace"
-                data-tip="Back to the workspace"
-              >
-                <img src="/icon.svg" width="24" height="24" alt="Usual Office" />
-              </a>
-              <input
-                ref={title}
-                className="editor-title"
-                aria-label="File name"
-                defaultValue={file.name}
-                onFocus={(e) => e.currentTarget.select()}
-                onClick={(e) => e.currentTarget.select()}
-                onBlur={(e) => {
-                  if (cancelRename.current) {
-                    cancelRename.current = false;
-                    e.currentTarget.value = requestedName.current;
-                    return;
-                  }
-                  const name = e.currentTarget.value.trim();
-                  e.currentTarget.value = name || requestedName.current;
-                  if (name !== '' && (name !== requestedName.current || fields.name === 'failed')) {
-                    requestedName.current = name;
-                    setShownName(name);
-                    saveName(name);
-                  }
-                }}
-                onKeyDown={(e) => {
-                  if (e.nativeEvent.isComposing) return;
-                  const key = e.key.toLowerCase();
-                  if (key === 'a' && (e.metaKey || e.ctrlKey)) {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    e.currentTarget.select();
-                  } else if (key === 'enter' || key === 'escape') {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    cancelRename.current = key === 'escape';
-                    e.currentTarget.blur();
-                    editor.focusEditor();
-                  }
-                }}
-              />
-              <span
-                role="status"
-                className="editor-status x-saved"
-                data-state={state}
-                data-tip={state === 'failed' ? NOT_SAVED_TIP : undefined}
-              >
-                {state === 'failed' ? <Icon icon="file:not-saved" size={16} /> : null}
-                {message}
-              </span>
-              <SearchBox />
-            </header>
-            <div className="x-ribbon-slot">
-              <DocTabRibbon />
-            </div>
-            {importNote && (
-              <aside className="doc-import-bar" aria-label="Import information">
-                <span role="alert">{importNote}</span>
-                <button
-                  aria-label="Dismiss import information"
-                  onClick={() => {
-                    void dismissImportNote(file.id).then(
-                      () => setImportNote(undefined),
-                      (error) => editor.setError({ operation: 'setDoc', message: String(error) }),
-                    );
-                  }}
+      <EditorCommandContext value={commands}>
+        <EditorContext value={editor}>
+          <FileInfoContext
+            value={{
+              id: file.id,
+              history: entries,
+              name: shownName,
+              createdAt: file.createdAt,
+              updatedAt,
+              status: message,
+              rename,
+              editName: () => title.current?.focus(),
+              remove: async () => {
+                flush();
+                await Promise.all(Object.values(latest.current));
+                await deleteFile(file.id);
+                unsaved.current = undefined;
+                navigate({ page: 'workspace' });
+              },
+              current: () => model.toJson(),
+              saveNow: () => {
+                if (mode === 'Viewing') return;
+                title.current?.blur();
+                pending.current = () => writeContent(false, () => showToast('Saved'));
+                flush();
+              },
+            }}
+          >
+            <div className="editor" data-focus={focus || undefined}>
+              <header className="editor-header x-top-bar">
+                <a
+                  className="x-home"
+                  href={hrefOf({ page: 'workspace' })}
+                  aria-label="Back to the workspace"
+                  data-tip="Back to the workspace"
                 >
-                  ×
-                </button>
-              </aside>
-            )}
-            <DocTabBody />
-            <div className="x-status-bar">
-              <DocTabStatus />
+                  <img src="/icon.svg" width="24" height="24" alt="Usual Office" />
+                </a>
+                <input
+                  ref={title}
+                  className="editor-title"
+                  aria-label="File name"
+                  defaultValue={file.name}
+                  onFocus={(e) => e.currentTarget.select()}
+                  onClick={(e) => e.currentTarget.select()}
+                  onBlur={(e) => {
+                    if (cancelRename.current) {
+                      cancelRename.current = false;
+                      e.currentTarget.value = requestedName.current;
+                      return;
+                    }
+                    const name = e.currentTarget.value.trim();
+                    e.currentTarget.value = name || requestedName.current;
+                    if (
+                      name !== '' &&
+                      (name !== requestedName.current || fields.name === 'failed')
+                    ) {
+                      requestedName.current = name;
+                      setShownName(name);
+                      saveName(name);
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.nativeEvent.isComposing) return;
+                    const key = e.key.toLowerCase();
+                    if (key === 'a' && (e.metaKey || e.ctrlKey)) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      e.currentTarget.select();
+                    } else if (key === 'enter' || key === 'escape') {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      cancelRename.current = key === 'escape';
+                      e.currentTarget.blur();
+                      editor.focusEditor();
+                    }
+                  }}
+                />
+                <span
+                  role="status"
+                  className="editor-status x-saved"
+                  data-state={state}
+                  data-tip={state === 'failed' ? NOT_SAVED_TIP : undefined}
+                >
+                  {state === 'failed' ? <Icon icon="file:not-saved" size={16} /> : null}
+                  {message}
+                </span>
+                <SearchBox />
+              </header>
+              <div className="x-ribbon-slot">
+                <DocTabRibbon canUndo={editor.canUndo} canRedo={editor.canRedo} />
+              </div>
+              {importNote && (
+                <aside className="doc-import-bar" aria-label="Import information">
+                  <span role="alert">{importNote}</span>
+                  <button
+                    aria-label="Dismiss import information"
+                    onClick={() => {
+                      void dismissImportNote(file.id).then(
+                        () => setImportNote(undefined),
+                        (error) => editor.setError({ operation: 'setDoc', message: String(error) }),
+                      );
+                    }}
+                  >
+                    ×
+                  </button>
+                </aside>
+              )}
+              <DocTabBody />
+              <div className="x-status-bar">
+                <DocTabStatus />
+              </div>
+              {editor.error && <p role="alert">{editor.error.message}</p>}
+              <DialogHost />
+              <Toasts />
+              <Tooltips />
             </div>
-            {editor.error && <p role="alert">{editor.error.message}</p>}
-            <DialogHost />
-            <Toasts />
-            <Tooltips />
-          </div>
-        </FileInfoContext>
-      </EditorContext>
+          </FileInfoContext>
+        </EditorContext>
+      </EditorCommandContext>
     </EditorFocus>
   );
 }

@@ -165,6 +165,17 @@ export function useEditorState(
   };
 }
 export type Editor = ReturnType<typeof useEditorState>;
+// Commands shared by controls that do not display the edit history or version.
+export type EditorCommands = Pick<
+  Editor,
+  'documentId' | 'model' | 'focusEditor' | 'apply' | 'setError'
+>;
+export const EditorCommandContext = createContext<EditorCommands | null>(null);
+export function useEditorCommands() {
+  const commands = useContext(EditorCommandContext);
+  if (!commands) throw new Error('Document editor is closed');
+  return commands;
+}
 export const EditorContext = createContext<Editor | null>(null);
 export function useEditor() {
   const editor = useContext(EditorContext);

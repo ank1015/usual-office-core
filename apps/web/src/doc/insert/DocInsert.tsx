@@ -10,7 +10,7 @@ import { LinksGroup } from './LinksGroup.tsx';
 import { HeaderFooterGroup } from './HeaderFooterGroup.tsx';
 import { SymbolsGroup } from './SymbolsGroup.tsx';
 
-import { CommentGroup } from '../review/ReviewRibbon.tsx';
+import { InsertCommentGroup } from '../review/ReviewRibbon.tsx';
 
 export function DocInsert() {
   return (
@@ -19,7 +19,7 @@ export function DocInsert() {
       <TablesGroup />
       <IllustrationsGroup />
       <LinksGroup />
-      <CommentGroup insert />
+      <InsertCommentGroup />
       <HeaderFooterGroup />
       <SymbolsGroup />
     </RibbonTab>

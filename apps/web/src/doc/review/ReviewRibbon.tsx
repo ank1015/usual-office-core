@@ -3,10 +3,10 @@ import { openCommentsPane } from '../../editor/comments/CommentsPane.tsx';
 import { Button, Group, MenuButton, SplitButton } from '../../editor/ribbon/controls.tsx';
 import { closePane, usePaneId } from '../../editor/ribbon/hosts.tsx';
 import { Icon } from '../../editor/ribbon/Icon.tsx';
-import { setDocView, useDocView } from '../docState.ts';
+import { sameValues, setDocView, useDocView } from '../docState.ts';
 import { markups, markupFilters, modes, newComment, selectRange } from './actions.ts';
 import { adjacent } from './ranges.ts';
-import { useReview } from './useReview.ts';
+import { useRibbonReview } from './useReview.ts';
 
 /** Opens and closes the Comments pane, beside the mode menu as in Word. */
 export function CommentsButton() {
@@ -38,7 +38,7 @@ const MODE_NOTE = {
 } as const;
 
 export function ModeMenu({ tracking = false }: { tracking?: boolean }) {
-  const { mode } = useDocView();
+  const mode = useDocView((v) => v.mode);
   return (
     <MenuButton
       label={tracking ? 'Track Changes' : mode}
@@ -59,7 +59,7 @@ export function ModeMenu({ tracking = false }: { tracking?: boolean }) {
   );
 }
 function NewCommentButton() {
-  const { mode } = useDocView();
+  const mode = useDocView((v) => v.mode);
   return (
     <Button
       label="New Comment"
@@ -71,10 +71,32 @@ function NewCommentButton() {
   );
 }
 
-export function CommentGroup({ insert = false }: { insert?: boolean }) {
-  const { editor, threads, thread, index, view, viewing } = useReview();
+export function InsertCommentGroup() {
+  return (
+    <Group name="Comments">
+      <NewCommentButton />
+    </Group>
+  );
+}
+
+export function CommentGroup() {
+  const review = useRibbonReview();
+  const { hasThreads, hasThread, hasResolved, viewing } = useDocView((v) => {
+    const { threads, thread } = review(v);
+    return {
+      hasThreads: !!threads.length,
+      hasThread: !!thread,
+      hasResolved: threads.some((t) => t.resolved),
+      viewing: v.mode === 'Viewing',
+    };
+  }, sameValues);
   const pane = usePaneId();
+  function removeCurrent() {
+    const { thread, editor } = review();
+    if (thread) editor.apply({ type: 'deleteComment', id: thread.id });
+  }
   function step(by: 1 | -1) {
+    const { editor, index, threads, view, thread } = review();
     const t = adjacent(index, threads, view.selection, by, thread);
     if (t) {
       selectRange(t);
@@ -85,61 +107,72 @@ export function CommentGroup({ insert = false }: { insert?: boolean }) {
   return (
     <Group name="Comments">
       <NewCommentButton />
-      {!insert && (
-        <>
-          <Button
-            label="Previous"
-            icon="review:previous-comment"
-            disabled={!threads.length}
-            onClick={() => step(-1)}
-          />
-          <Button
-            label="Next"
-            icon="review:next-comment"
-            disabled={!threads.length}
-            onClick={() => step(1)}
-          />
-          <SplitButton
-            label="Delete"
-            arrowDisabled={viewing || !threads.length}
-            menu={() => [
-              {
-                label: 'Delete',
-                icon: 'review:delete-comment',
-                disabled: !thread,
-                run: () => thread && editor.apply({ type: 'deleteComment', id: thread.id }),
-              },
-              ...[false, true].map((resolved) => ({
-                label: resolved ? 'Delete All Resolved' : 'Delete All Comments',
-                icon: 'review:delete-all-comments',
-                disabled: !threads.some((t) => !resolved || t.resolved),
-                run: () =>
-                  editor.apply(
-                    threads
-                      .filter((t) => !resolved || t.resolved)
-                      .map((t) => ({ type: 'deleteComment', id: t.id })),
-                  ),
-              })),
-            ]}
-            icon="review:delete-comment"
-            disabled={!thread || viewing}
-            onClick={() => thread && editor.apply({ type: 'deleteComment', id: thread.id })}
-          />
-          <Button
-            label="Show Comments"
-            icon="review:show-comments"
-            pressed={pane === 'comments'}
-            onClick={() => (pane === 'comments' ? closePane() : openCommentsPane())}
-          />
-        </>
-      )}
+
+      <Button
+        label="Previous"
+        icon="review:previous-comment"
+        disabled={!hasThreads}
+        onClick={() => step(-1)}
+      />
+      <Button
+        label="Next"
+        icon="review:next-comment"
+        disabled={!hasThreads}
+        onClick={() => step(1)}
+      />
+      <SplitButton
+        label="Delete"
+        arrowDisabled={viewing || !hasThreads}
+        menu={() => [
+          {
+            label: 'Delete',
+            icon: 'review:delete-comment',
+            disabled: !hasThread,
+            run: removeCurrent,
+          },
+          ...[false, true].map((resolved) => ({
+            label: resolved ? 'Delete All Resolved' : 'Delete All Comments',
+            icon: 'review:delete-all-comments',
+            disabled: resolved ? !hasResolved : !hasThreads,
+            run: () => {
+              const { editor, threads } = review();
+              editor.apply(
+                threads
+                  .filter((t) => !resolved || t.resolved)
+                  .map((t) => ({ type: 'deleteComment', id: t.id })),
+              );
+            },
+          })),
+        ]}
+        icon="review:delete-comment"
+        disabled={!hasThread || viewing}
+        onClick={removeCurrent}
+      />
+      <Button
+        label="Show Comments"
+        icon="review:show-comments"
+        pressed={pane === 'comments'}
+        onClick={() => (pane === 'comments' ? closePane() : openCommentsPane())}
+      />
     </Group>
   );
 }
 
 export function TrackingGroup() {
-  const { editor, index, view, changes, shown, current, viewing, decide } = useReview();
+  const review = useRibbonReview();
+  const { markup, hiddenMarkup, hasCurrent, hasChanges, hasShown, viewing } = useDocView((v) => {
+    const { current, changes, shown } = review(v);
+    return {
+      markup: v.markup,
+      hiddenMarkup: v.hiddenMarkup,
+      hasCurrent: !!current,
+      hasChanges: !!changes.length,
+      hasShown: !!shown.length,
+      viewing: v.mode === 'Viewing',
+    };
+  }, sameValues);
   function step(by: 1 | -1) {
+    const { editor, index, shown, view, current } = review();
     const next = adjacent(index, shown, view.selection, by, current);
     if (next) {
       selectRange(next);
@@ -152,11 +185,11 @@ export function TrackingGroup() {
       <Group name="Markup">
         <Select
           label="Markup view"
-          value={view.markup}
+          value={markup}
           options={markups}
-          onChange={(markup) => {
-            setDocView({ markup });
-            editor.focusEditor();
+          onChange={(next) => {
+            setDocView({ markup: next });
+            review().editor.focusEditor();
           }}
         />
         <MenuButton
@@ -165,12 +198,12 @@ export function TrackingGroup() {
           menu={() =>
             markupFilters.map((label) => ({
               label,
-              checked: !view.hiddenMarkup.includes(label),
+              checked: !hiddenMarkup.includes(label),
               run: () =>
                 setDocView({
-                  hiddenMarkup: view.hiddenMarkup.includes(label)
-                    ? view.hiddenMarkup.filter((f) => f !== label)
-                    : [...view.hiddenMarkup, label],
+                  hiddenMarkup: hiddenMarkup.includes(label)
+                    ? hiddenMarkup.filter((f) => f !== label)
+                    : [...hiddenMarkup, label],
                 }),
             }))
           }
@@ -181,22 +214,26 @@ export function TrackingGroup() {
 
         {(['Accept', 'Reject'] as const).map((label) => {
           const accept = label === 'Accept';
-          const one = () => current && decide(accept, [current.id]);
+          const one = () => {
+            const { current, decide } = review();
+            if (current) decide(accept, [current.id]);
+          };
           return (
             <SplitButton
               key={label}
               label={label}
               icon={accept ? 'review:accept-change' : 'review:delete-note'}
               text
-              disabled={!current || viewing}
-              arrowDisabled={!changes.length || viewing}
+              disabled={!hasCurrent || viewing}
+              arrowDisabled={!hasChanges || viewing}
               onClick={one}
               menu={() => [
                 {
                   label: label + ' and Move to Next',
                   icon: accept ? 'review:accept-change' : 'review:delete-note',
-                  disabled: !current,
+                  disabled: !hasCurrent,
                   run: () => {
+                    const { current, decide, shown, index, view } = review();
                     if (current)
                       decide(
                         accept,
@@ -210,35 +247,36 @@ export function TrackingGroup() {
                 {
                   label: label + ' All Changes Shown',
                   icon: accept ? 'review:accept-all' : 'review:reject-all',
-                  disabled:
-                    !shown.length || view.markup === 'Original' || view.markup === 'No Markup',
-                  run: () =>
+                  disabled: !hasShown || markup === 'Original' || markup === 'No Markup',
+                  run: () => {
+                    const { decide, shown } = review();
                     decide(
                       accept,
                       shown.map((c) => c.id),
                       undefined,
                       true,
-                    ),
+                    );
+                  },
                 },
                 {
                   label: label + ' All Changes and Stop Tracking',
                   icon: accept ? 'review:accept-all' : 'review:reject-all',
                   run: () => {
-                    decide(accept);
+                    review().decide(accept);
                     setDocView({ mode: 'Editing' });
                   },
                 },
                 {
                   label: label + ' This Change',
                   icon: accept ? 'review:accept-change' : 'review:delete-note',
-                  disabled: !current || viewing,
+                  disabled: !hasCurrent || viewing,
                   run: one,
                 },
                 {
                   label: label + ' All Changes',
                   icon: accept ? 'review:accept-all' : 'review:reject-all',
-                  disabled: !changes.length || viewing,
-                  run: () => decide(accept),
+                  disabled: !hasChanges || viewing,
+                  run: () => review().decide(accept),
                 },
               ]}
             />
@@ -247,15 +285,10 @@ export function TrackingGroup() {
         <Button
           label="Previous"
           icon="review:previous-note"
-          disabled={!shown.length}
+          disabled={!hasShown}
           onClick={() => step(-1)}
         />
-        <Button
-          label="Next"
-          icon="review:next-note"
-          disabled={!shown.length}
-          onClick={() => step(1)}
-        />
+        <Button label="Next" icon="review:next-note" disabled={!hasShown} onClick={() => step(1)} />
       </Group>
     </>
   );

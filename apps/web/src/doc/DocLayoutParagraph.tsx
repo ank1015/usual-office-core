@@ -1,17 +1,10 @@
-import type { DocStyle } from '@usual-office/core';
 import { useMemo, useState } from 'react';
 
 import { Group } from '../editor/ribbon/controls.tsx';
 import { Icon } from '../editor/ribbon/Icon.tsx';
-import { docView } from './docState.ts';
+import { docView, sameValues, useDocView } from './docState.ts';
 import { setParagraphMeasure } from './edits.ts';
-import {
-  type DocIndex,
-  type DocSelection,
-  shownParagraph,
-  styleOf,
-  stylesByName,
-} from './model.ts';
+import { shownParagraph, styleOf, stylesByName } from './model.ts';
 import { MAX_MEASURE, measurePoints } from './measurements.ts';
 import { inchText } from './pageSetup.ts';
 import { POINTS_PER_INCH } from './pages.ts';
@@ -30,25 +23,32 @@ type Field = (typeof INDENT)[number] | (typeof SPACING)[number];
 
 export function LayoutParagraph({
   documentId,
-  index,
-  selection,
-  styles,
   focusEditor,
 }: {
   documentId: string;
-  index: DocIndex | undefined;
-  selection: DocSelection | undefined;
-  styles: readonly DocStyle[];
   focusEditor: () => void;
 }) {
-  const [error, setError] = useState('');
+  const styles = useDocView((v) => v.styles);
   const byName = useMemo(() => stylesByName(styles), [styles]);
-  const shown = useMemo(() => {
-    if (selection === undefined || index === undefined) return [];
-    const { start, end } = index.ordered(selection);
-    return index.between(start, end).map((p) => shownParagraph(styleOf(byName, p), p));
-  }, [index, selection, byName]);
-
+  const values = useDocView(({ index, selection, documentId: openId }) => {
+    const shown: ReturnType<typeof shownParagraph>[] = [];
+    if (index && selection && openId === documentId) {
+      const { start, end } = index.ordered(selection);
+      for (const p of index.between(start, end)) shown.push(shownParagraph(styleOf(byName, p), p));
+    }
+    function common(key: Field['key']) {
+      const value = shown[0]?.[key];
+      return shown.every((p) => p[key] === value) ? value : undefined;
+    }
+    return {
+      disabled: !shown.length,
+      indentLeft: common('indentLeft'),
+      indentRight: common('indentRight'),
+      spaceBefore: common('spaceBefore'),
+      spaceAfter: common('spaceAfter'),
+    };
+  }, sameValues);
+  const [error, setError] = useState('');
   function commit(key: Field['key'], points: number) {
     const view = docView();
     if (view.documentId !== documentId) return;
@@ -61,7 +61,6 @@ export function LayoutParagraph({
   }
 
   function box({ label, title, icon, key }: Field, unit: 'in' | 'pt') {
-    const value = shown[0]?.[key];
     return (
       <ParagraphSpinBox
         key={key}
@@ -70,12 +69,12 @@ export function LayoutParagraph({
         icon={icon}
         mirrored={key === 'indentRight'}
         unit={unit}
-        points={shown.every((paragraph) => paragraph[key] === value) ? value : undefined}
+        points={values[key]}
         onCommit={(points) => commit(key, points)}
         onError={setError}
         keepSelection={() => docView().finder?.selection()}
         focusEditor={focusEditor}
-        disabled={shown.length === 0}
+        disabled={values.disabled}
       />
     );
   }

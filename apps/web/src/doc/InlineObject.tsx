@@ -3,7 +3,7 @@ import type { DocObject } from '@usual-office/core';
 import type { CSSProperties } from 'react';
 
 import { MathPreview, openEquation } from './insert/Equation.tsx';
-import { Field } from './parts/Fields.tsx';
+import { Field, type FieldLabels } from './parts/Fields.tsx';
 import { ShapeObject } from './picture/Shapes.tsx';
 import { drawingPlacement } from './picture/placement.ts';
 import { PictureObject } from './picture/Picture.tsx';
@@ -12,10 +12,12 @@ import type { Place } from './model.ts';
 export function InlineObject({
   object,
   showMarks,
+  field,
   place,
   style,
 }: {
   object: DocObject;
+  field?: FieldLabels[number] | undefined;
   showMarks?: boolean;
   place: Place;
   style: CSSProperties;
@@ -117,6 +119,6 @@ export function InlineObject({
     case 'page':
     case 'sectionPages':
     case 'pages':
-      return <Field paragraph={place.paragraph} object={object} at={at} style={style} />;
+      return <Field display={field} object={object} at={at} style={style} />;
   }
 }

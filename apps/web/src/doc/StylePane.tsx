@@ -1,5 +1,6 @@
 import { Select } from '../editor/ribbon/Select.tsx';
-import { lazy, Suspense, useState } from 'react';
+import { useState } from 'react';
+import StylesList from './StylesList.tsx';
 import type { DocStyle, NamedStyle, NumberingFormat, ParagraphChanges } from '@usual-office/core';
 import { openDialog, RibbonDialog, RibbonField } from '../editor/ribbon/controls.tsx';
 import { openPane } from '../editor/ribbon/hosts.tsx';
@@ -383,15 +384,10 @@ function ApplyStyles({ close }: { close: () => void }) {
 export function openApplyStyles() {
   openDialog((close) => <ApplyStyles close={close} />);
 }
-const StylesList = lazy(() => import('./StylesList.tsx'));
 export function openStyles() {
   openPane({
     id: 'styles',
     title: 'Styles',
-    render: () => (
-      <Suspense fallback={null}>
-        <StylesList />
-      </Suspense>
-    ),
+    render: () => <StylesList />,
   });
 }
