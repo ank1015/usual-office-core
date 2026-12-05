@@ -1,3 +1,4 @@
+import { Select } from '../editor/ribbon/Select.tsx';
 import type { DocLineNumbers, DocPage, LineNumberRestart } from '@usual-office/core';
 import { useState } from 'react';
 
@@ -158,18 +159,13 @@ function LineNumberingOptions({
         />
       </RibbonField>
       <RibbonField label="Numbering">
-        <select
-          className="x-select"
+        <Select
+          label="Numbering"
           value={restart}
           disabled={!enabled}
-          onChange={(event) => setRestart(event.currentTarget.value as LineNumberRestart)}
-        >
-          {MODES.map(({ label, value }) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </select>
+          options={MODES}
+          onChange={setRestart}
+        />
       </RibbonField>
       {enabled && !valid && <p role="alert">Enter valid starting, distance and count values.</p>}
     </RibbonDialog>

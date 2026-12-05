@@ -183,11 +183,12 @@ test('[DOCS-VIEW-005] Immersive Reader changes reading size and line focus and r
   const focus = reader.getByRole('combobox', { name: 'Line Focus' });
   const indicator = reader.getByRole('status', { name: 'Focused lines' });
   for (const [mode, label] of [
-    ['one', 'Line 1 of 6'],
-    ['three', 'Lines 1 to 3 of 6'],
-    ['five', 'Lines 1 to 5 of 6'],
+    ['One line', 'Line 1 of 6'],
+    ['Three lines', 'Lines 1 to 3 of 6'],
+    ['Five lines', 'Lines 1 to 5 of 6'],
   ] as const) {
-    await focus.selectOption(mode);
+    await focus.click();
+    await reader.getByRole('option', { name: mode, exact: true }).click();
     await expect(indicator).toHaveText(label);
   }
   await page.keyboard.press('ArrowDown');
@@ -368,14 +369,20 @@ test('[DOCS-VIEW-005] reader preferences and installed speech voices work locall
   await button(page, 'Immersive Reader').click();
   const reader = page.getByRole('dialog', { name: 'Immersive Reader' });
   await reader.getByRole('checkbox', { name: 'Increase Spacing' }).check();
-  await reader.getByRole('combobox', { name: 'Font' }).selectOption('Sitka');
-  await reader.getByRole('combobox', { name: 'Theme' }).selectOption('Dark');
+  await reader.getByRole('combobox', { name: 'Font' }).click();
+  await reader.getByRole('option', { name: 'Sitka', exact: true }).click();
+  await reader.getByRole('combobox', { name: 'Theme' }).click();
+  await reader.getByRole('option', { name: 'Dark', exact: true }).click();
   await expect(reader).toHaveCSS('background-color', 'rgb(32, 33, 36)');
   await expect(reader.getByRole('paragraph').first()).toHaveCSS('font-family', /Sitka/);
   await expect(reader.getByRole('paragraph').first()).not.toHaveCSS('letter-spacing', 'normal');
   const voice = reader.getByRole('combobox', { name: 'Voice', exact: true });
-  await expect(voice.getByRole('option')).toHaveText(['Local voice', 'Another voice']);
-  await voice.selectOption('other');
+  await voice.click();
+  await expect(reader.getByRole('listbox', { name: 'Voice' }).getByRole('option')).toHaveText([
+    'Local voice',
+    'Another voice',
+  ]);
+  await reader.getByRole('option', { name: 'Another voice' }).click();
   await reader.getByRole('slider', { name: 'Voice speed' }).fill('1.5');
   await reader.getByRole('button', { name: 'Play', exact: true }).click();
   await expect(page.locator('body')).toHaveAttribute(

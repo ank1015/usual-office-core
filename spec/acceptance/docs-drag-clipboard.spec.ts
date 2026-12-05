@@ -355,9 +355,8 @@ test('[DOCS-DRAG-006] Paste Special inserts the chosen clipboard representation'
   );
   await page.keyboard.press('ControlOrMeta+Alt+v');
   const dialog = page.getByRole('dialog', { name: 'Paste Special' });
-  await dialog
-    .getByRole('combobox', { name: 'Paste as' })
-    .selectOption({ label: 'Keep Text Only' });
+  await dialog.getByRole('combobox', { name: 'Paste as' }).click();
+  await dialog.getByRole('option', { name: 'Keep Text Only' }).click();
   await dialog.getByRole('button', { name: 'Paste', exact: true }).click();
   await expect(paragraphs(page)).toHaveText(['plain']);
 });

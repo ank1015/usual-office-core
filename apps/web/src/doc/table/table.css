@@ -44,12 +44,13 @@
   height: 17px;
   border: 1px solid #a0a0a0;
   background: white;
-  margin: 1px;
+  margin: 0 -1px -1px 0;
+  border-radius: 0;
   padding: 0;
 }
 .doc-table-picker [aria-selected='true'] {
-  background: #deedfa;
-  border-color: #2675b9;
+  background: #d2d2d2;
+  border-color: #777;
 }
 .doc-table-size {
   font-weight: 600;

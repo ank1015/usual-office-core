@@ -4,6 +4,7 @@
 
 import type { CSSProperties } from 'react';
 
+import { docView } from './docState.ts';
 import { fontStack } from '../editor/fonts.ts';
 import { type MenuEntry, Tiles } from '../editor/ribbon/controls.tsx';
 import {
@@ -236,10 +237,19 @@ function listSize(points: number) {
 }
 
 export function styleEntries(state: DocRibbonState, actions: DocRibbonActions): MenuEntry[] {
-  return state.styles.map((look) => ({
+  const entry = (look: StyleLook) => ({
     label: look.name,
     checked: state.style === look.name,
     style: lookStyle(look, listSize(look.size)),
     run: () => actions.setStyle(look.name),
-  }));
+  });
+  return [
+    ...state.styles.map((look) => ({
+      ...entry(look),
+      submenu: [{ label: 'Apply ' + look.name, run: () => actions.setStyle(look.name) }],
+    })),
+    { type: 'divider' },
+    { label: 'See More Styles', submenu: () => docView().styles.map(entry) },
+    { label: 'Clear Formatting of Selection', icon: 'clear-formats', run: actions.clearFormatting },
+  ];
 }

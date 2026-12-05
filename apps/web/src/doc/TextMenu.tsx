@@ -1,3 +1,4 @@
+import { Select } from '../editor/ribbon/Select.tsx';
 import { type RefObject, useEffect, useState } from 'react';
 import { ObjectMenu, useObjectMenu } from '../editor/ribbon/insert/ObjectMenu.tsx';
 import { openDialog, RibbonDialog, RibbonField } from '../editor/ribbon/controls.tsx';
@@ -18,11 +19,18 @@ function PasteSpecial({ actions, close }: { actions: DocTextActions; close: () =
       }}
     >
       <RibbonField label="Paste as">
-        <select value={mode} onChange={(e) => setMode(e.target.value as PasteMode)}>
-          <option value="keep">Keep Source Formatting</option>
-          <option value="merge">Merge Formatting</option>
-          <option value="text">Keep Text Only</option>
-        </select>
+        <Select
+          label="Paste as"
+          value={mode}
+          options={
+            [
+              { value: 'keep', label: 'Keep Source Formatting' },
+              { value: 'merge', label: 'Merge Formatting' },
+              { value: 'text', label: 'Keep Text Only' },
+            ] as const
+          }
+          onChange={setMode}
+        />
       </RibbonField>
     </RibbonDialog>
   );

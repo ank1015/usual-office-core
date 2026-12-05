@@ -49,7 +49,7 @@ export function DocLayout() {
             ...MARGIN_PRESETS.map(({ label, icon, margins, note }) => ({
               label,
               icon,
-              note,
+              description: note.replace(' · ', '\n'),
               checked: sameMargins(page.margins, margins),
               run: () => setPage({ margins }),
             })),
@@ -75,6 +75,7 @@ export function DocLayout() {
               return {
                 label,
                 icon: `layout:${label.toLowerCase()}`,
+                description: horizontal ? 'Wide page' : 'Tall page',
                 checked: landscape === horizontal,
                 run: () => setPage(orientPaper(page, horizontal)),
               };
@@ -92,7 +93,7 @@ export function DocLayout() {
               return {
                 label,
                 icon: 'layout:paper',
-                note,
+                description: note,
                 checked: samePaper(page, size),
                 run: () => setPage(size),
               };
@@ -112,10 +113,16 @@ export function DocLayout() {
           text
           disabled={view.mode === 'Viewing' || !canInsertBreak(current, view.selection)}
           menu={() => [
-            { label: 'Page', icon: 'layout:breaks', run: () => insertPageBreak(editor) },
+            {
+              label: 'Page',
+              icon: 'layout:breaks',
+              description: 'Start the next page here.',
+              run: () => insertPageBreak(editor),
+            },
             {
               label: 'Column',
               icon: 'layout:columns',
+              description: 'Start text in the next column.',
               run: () => insertPageBreak(editor, 'column'),
             },
           ]}

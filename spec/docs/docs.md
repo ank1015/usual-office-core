@@ -250,3 +250,12 @@ The header shows “Saving…” during local writes and “Saved to this device
 
 An ellipsis in a ribbon command, menu or status label is drawn with all three dots by a bundled
 font.
+
+### DOCS-MENU-002: Dialogs and dropdowns
+
+Editor dialogs open centred with a draggable title, Close and a blue primary action.
+Tab stays within a modal dialog, Escape cancels and Enter invokes its default action.
+Find and Replace remains modeless. Dropdown menus support arrow navigation, selection
+by Enter, Escape and typing the beginning of an item. Page setup presets show previews.
+The Styles gallery previews the styles, color swatches and table-picker cells are square,
+and the ellipsis in command names is visibly three dots.

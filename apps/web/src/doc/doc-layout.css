@@ -110,7 +110,7 @@
   min-width: 0;
 }
 
-.doc-layout-dialog .ribbon-field > :is(input[type='color'], select) {
+.doc-layout-dialog .ribbon-field > :is(input[type='color'], .x-select) {
   grid-column: 2 / -1;
 }
 

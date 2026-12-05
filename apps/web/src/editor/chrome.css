@@ -839,11 +839,11 @@
 }
 
 .x-swatch {
-  width: 16px;
-  height: 16px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border: 1px solid rgb(0 0 0 / 16%);
-  border-radius: 1px;
+  border-radius: 0;
 }
 
 .x-swatch:hover,
@@ -950,7 +950,7 @@
 
 .editor .editor-dialog,
 .editor .x-dialog.editor-dialog {
-  width: min(560px, calc(100vw - 32px));
+  width: min(480px, calc(100vw - 32px));
   min-width: 0;
   max-height: min(720px, calc(100dvh - 48px));
   padding: 20px 24px 24px;
@@ -1228,4 +1228,51 @@
   .editor .editor-dialog[open] {
     animation: x-fade-in var(--x-fast) linear;
   }
+}
+
+.editor .x-dialog.editor-dialog {
+  --x-green: #185abd;
+  --x-green-hover: #124a9d;
+  --x-green-pressed: #103f82;
+  font-size: 16px;
+  accent-color: var(--x-green);
+}
+
+.x-dialog-header {
+  cursor: move;
+  touch-action: none;
+  user-select: none;
+}
+
+.editor .x-dialog .ribbon-field > span {
+  font-size: inherit;
+}
+
+.x-menu-item[data-preview] {
+  height: auto;
+  min-height: 60px;
+  padding: 6px 16px 6px 10px;
+  gap: 12px;
+}
+.x-menu-item[data-preview] .x-menu-icon,
+.x-menu-item[data-preview] .x-icon {
+  width: 36px;
+  height: 40px;
+}
+.x-menu-item[data-preview] .x-menu-text {
+  font-weight: 600;
+}
+.x-menu-item[data-preview] small {
+  display: block;
+  white-space: pre-line;
+  font-weight: 400;
+  font-size: 13px;
+  color: var(--x-text-3);
+}
+.x-menu-item[data-preview][data-checked] {
+  outline: 1px solid #8a8886;
+  outline-offset: -2px;
+}
+.x-menu-item[data-checked] .x-menu-icon:empty::after {
+  content: '✓';
 }

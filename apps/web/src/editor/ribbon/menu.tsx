@@ -13,6 +13,7 @@ import {
   type CSSProperties,
   type KeyboardEvent,
   type ReactNode,
+  type RefObject,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -31,6 +32,7 @@ export type MenuItemEntry = {
   shortcut?: string | undefined;
   /** Text shown at the item's right instead of a shortcut ("Body" in the font list). */
   note?: string | undefined;
+  description?: string | undefined;
   /** A radio item when given: checked or not. */
   checked?: boolean | undefined;
   disabled?: boolean | undefined;
@@ -96,7 +98,7 @@ export const MenuCloseContext = createContext<() => void>(() => {});
 function itemsOf(menu: HTMLElement) {
   return Array.from(
     menu.querySelectorAll<HTMLElement>(
-      '[role^="menuitem"]:not([aria-disabled="true"]), [data-focusable]',
+      '[role^="menuitem"]:not([aria-disabled="true"]):not(:disabled), [role="option"], [data-focusable]',
     ),
   ).filter((item) => item.closest('[popover]') === menu && item.offsetParent !== null);
 }
@@ -104,12 +106,14 @@ function itemsOf(menu: HTMLElement) {
 /** Focuses a menu's chosen item, as Excel opens a list on it; else its first one. */
 export function focusFirst(menu: HTMLElement) {
   const items = itemsOf(menu);
-  const item = items.find((i) => i.getAttribute('aria-checked') === 'true') ?? items[0];
+  const item = items.find((i) => i.matches('[aria-checked=true],[aria-selected=true]')) ?? items[0];
   if (item !== undefined) return item.focus();
   // Every item disabled: the menu itself takes the keyboard, so that Escape still closes it.
   if (!menu.hasAttribute('tabindex')) menu.tabIndex = -1;
   menu.focus();
 }
+
+const searches = new WeakMap<HTMLElement, { query: string; time: number }>();
 
 function onMenuKey(e: KeyboardEvent<HTMLElement>, close: (all: boolean) => void) {
   const menu = e.currentTarget;
@@ -140,6 +144,16 @@ function onMenuKey(e: KeyboardEvent<HTMLElement>, close: (all: boolean) => void)
       next = (at + 1) % items.length;
       break;
     case 'ArrowUp':
+      if (at === 0) {
+        const toolbar = menu.querySelector<HTMLElement>('[role=toolbar]:popover-open');
+        const button = toolbar?.querySelector<HTMLElement>('button:not(:disabled)');
+        if (button) {
+          e.preventDefault();
+          e.stopPropagation();
+          button.focus();
+          return;
+        }
+      }
       next = (at + items.length - 1) % items.length;
       break;
     case 'ArrowLeft':
@@ -155,8 +169,40 @@ function onMenuKey(e: KeyboardEvent<HTMLElement>, close: (all: boolean) => void)
     case 'End':
       next = items.length - 1;
       break;
-    default:
-      return;
+    default: {
+      if (
+        e.key.length !== 1 ||
+        !e.key.trim() ||
+        e.ctrlKey ||
+        e.altKey ||
+        e.metaKey ||
+        (e.target instanceof Element &&
+          e.target.closest('input,textarea,[contenteditable=true]') &&
+          !e.target.closest('button'))
+      )
+        return;
+      const now = performance.now();
+      const previous = searches.get(menu);
+      let query =
+        (previous && now - previous.time < 650 ? previous.query : '') + e.key.toLowerCase();
+      const ordered = [...items.slice(at + 1), ...items.slice(0, at + 1)];
+      const match = (prefix: string) =>
+        ordered.find((item) =>
+          (item.getAttribute('aria-label') ?? item.textContent ?? '')
+            .trim()
+            .toLowerCase()
+            .startsWith(prefix),
+        );
+      let found = match(query);
+      if (!found) {
+        query = e.key.toLowerCase();
+        found = match(query);
+      }
+      searches.set(menu, { query, time: now });
+      if (!found) return;
+      next = items.indexOf(found);
+      break;
+    }
   }
   e.preventDefault();
   e.stopPropagation();
@@ -180,7 +226,9 @@ function placeBeside(menu: HTMLElement, item: HTMLElement) {
  * Where a dropdown goes: under its button, left-aligned to it; above it when it does not fit
  * below; moved left when it would leave the window.
  */
-export function placeUnder(menu: HTMLElement, button: HTMLElement) {
+type MenuAnchor = Pick<Element, 'getBoundingClientRect'>;
+
+export function placeUnder(menu: HTMLElement, button: MenuAnchor) {
   const at = button.getBoundingClientRect();
   menu.style.maxHeight = '';
   const { width, height: full } = menu.getBoundingClientRect();
@@ -199,9 +247,9 @@ export function placeUnder(menu: HTMLElement, button: HTMLElement) {
  * A dropdown's state: `open(button)` shows it under the button, `close()` hides it. The
  * popover's content is made only while it is open.
  */
-export function useDropdown() {
+export function useDropdown(returnTo?: RefObject<HTMLElement | null>) {
   const ref = useRef<HTMLDivElement>(null);
-  const button = useRef<HTMLElement | null>(null);
+  const button = useRef<MenuAnchor | null>(null);
   const [open, setOpen] = useState(false);
   const focusOnOpen = useRef(true);
   const { focusEditor } = useEditor();
@@ -216,7 +264,7 @@ export function useDropdown() {
   }, [open]);
 
   /** Shows it under `from`; with `focus` false, the keyboard stays where it is (a combo box). */
-  const show = (from: HTMLElement, focus = true) => {
+  const show = (from: MenuAnchor, focus = true) => {
     button.current = from;
     focusOnOpen.current = focus;
     setOpen(true);
@@ -224,6 +272,7 @@ export function useDropdown() {
   const close = () => {
     ref.current?.hidePopover();
     setOpen(false);
+    if (returnTo?.current) returnTo.current.focus({ preventScroll: true });
     focusEditor();
   };
   return {
@@ -256,6 +305,7 @@ export type DropdownState = ReturnType<typeof useDropdown>;
 export function Dropdown({
   state,
   label,
+  id,
   role = 'menu',
   className,
   onDismiss,
@@ -263,13 +313,15 @@ export function Dropdown({
 }: {
   state: DropdownState;
   label: string;
-  role?: 'menu' | 'dialog' | undefined;
+  id?: string;
+  role?: 'menu' | 'dialog' | 'listbox' | undefined;
   className?: string | undefined;
   onDismiss?: (() => void) | undefined;
   children: () => ReactNode;
 }) {
   return (
     <div
+      id={id}
       ref={state.ref}
       className={className === undefined ? 'x-menu' : `x-menu ${className}`}
       role={role}
@@ -440,6 +492,7 @@ export function MenuItemView({
         tabIndex={-1}
         className="x-menu-item"
         data-checked={entry.checked || undefined}
+        data-preview={entry.description ? true : undefined}
         style={entry.style}
         onPointerDown={(e) => e.preventDefault()}
         onClick={choose}
@@ -452,7 +505,10 @@ export function MenuItemView({
         }}
       >
         {icon}
-        <span className="x-menu-text">{entry.label}</span>
+        <span className="x-menu-text">
+          <span>{entry.label}</span>
+          {entry.description && <small>{entry.description}</small>}
+        </span>
         {right}
         {hasSub && !split ? arrow : null}
       </button>

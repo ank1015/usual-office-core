@@ -165,7 +165,7 @@ test('[DOCS-PIC-105] picture options describe, size, replace, rotate and crop in
   }
   await command('Edit Alt Text…');
   await page.getByRole('textbox', { name: 'Alternative text' }).fill('Blue tile');
-  const apply = page.getByRole('button', { name: 'Apply', exact: true });
+  const apply = page.getByRole('button', { name: 'OK', exact: true });
   await apply.click();
   await expect(text(page)).toBeFocused();
   await command('Size…');

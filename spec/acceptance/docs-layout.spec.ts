@@ -170,7 +170,8 @@ test('[DOCS-LAYOUT-003] every page takes the chosen color and borders, and can c
   await button(page, 'Page Borders').click();
   const borders = page.getByRole('dialog', { name: 'Page Borders' });
   await borders.getByRole('radio', { name: 'Box' }).check();
-  await borders.getByRole('combobox', { name: 'Style' }).selectOption('dashed');
+  await borders.getByRole('combobox', { name: 'Style' }).click();
+  await borders.getByRole('option', { name: 'Dashed', exact: true }).click();
   await borders.getByLabel('Color', { exact: true }).fill('#123456');
   await borders.getByRole('spinbutton', { name: 'Width' }).fill('3');
   await borders.getByRole('button', { name: 'OK' }).click();

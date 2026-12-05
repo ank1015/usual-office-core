@@ -864,8 +864,7 @@ export function RibbonField({ label, children }: { label: string; children: Reac
 }
 
 /**
- * Excel's dialog: a centred modal card over a dimmed page, its title in green, ✕ at its top
- * right, then the fields, then the buttons: the primary one (`action`, running `submit`) green.
+ * Word's dialog has a draggable title bar, labelled fields and a primary footer action.
  * Escape and ✕ cancel (`close`). Without `submit`, it has one button, Close.
  */
 export function RibbonDialog({
@@ -873,7 +872,7 @@ export function RibbonDialog({
   children,
   close,
   submit,
-  action = 'Apply',
+  action = 'OK',
   disabled,
   className,
   buttons,
@@ -905,16 +904,18 @@ export function RibbonDialog({
 
     if (modeless) dialog?.show();
     else dialog?.showModal();
-    // The keyboard starts in the first field, as Excel's dialogs do, not on ✕.
-    dialog
-      ?.querySelector<HTMLElement>(
-        '.ribbon-dialog-fields :is(input:not([type=hidden]), [role=combobox], textarea), .editor-dialog-buttons .primary',
-      )
-      ?.focus();
+    const first =
+      dialog?.querySelector<HTMLElement>('[data-dialog-initial]') ??
+      dialog?.querySelector<HTMLElement>(
+        '.ribbon-dialog-fields :is(input:not([type=hidden]), [role=combobox], textarea):not(:disabled), .editor-dialog-buttons .primary:not(:disabled)',
+      );
+    first?.focus();
     return () => {
       if (dialog?.open) dialog.close();
     };
   }, [modeless]);
+
+  const drag = useRef<{ x: number; y: number }>(undefined);
 
   function dismiss() {
     ref.current?.close();
@@ -943,13 +944,64 @@ export function RibbonDialog({
       }}
       // Not modal, it has no Escape of its own.
       onKeyDown={(event) => {
-        if (!modeless || event.key !== 'Escape' || event.defaultPrevented) return;
+        if (event.defaultPrevented) return;
+        if (event.key === 'Tab' && !modeless) {
+          const controls = Array.from(
+            event.currentTarget.querySelectorAll<HTMLElement>(
+              'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]',
+            ),
+          ).filter((el) => el.offsetParent !== null && el.tabIndex >= 0);
+          const edge = event.shiftKey ? controls[0] : controls.at(-1);
+          if (edge === document.activeElement) {
+            event.preventDefault();
+            (event.shiftKey ? controls.at(-1) : controls[0])?.focus();
+          }
+          return;
+        }
+        if (event.key === 'Enter' && !submit && !(event.target instanceof HTMLButtonElement)) {
+          event.preventDefault();
+          dismiss();
+          return;
+        }
+        if (!modeless || event.key !== 'Escape') return;
         event.preventDefault();
         dismiss();
       }}
     >
       <form onSubmit={onSubmit}>
-        <header className="x-dialog-header">
+        <header
+          className="x-dialog-header"
+          onPointerDown={(event) => {
+            if (event.button !== 0 || (event.target as HTMLElement).closest('button')) return;
+            const box = ref.current?.getBoundingClientRect();
+            if (!box) return;
+            drag.current = { x: event.clientX - box.left, y: event.clientY - box.top };
+            event.currentTarget.setPointerCapture(event.pointerId);
+            event.preventDefault();
+          }}
+          onPointerMove={(event) => {
+            const dialog = ref.current;
+            if (!dialog || !drag.current) return;
+            const x = Math.max(
+              0,
+              Math.min(innerWidth - dialog.offsetWidth, event.clientX - drag.current.x),
+            );
+            const y = Math.max(
+              0,
+              Math.min(innerHeight - dialog.offsetHeight, event.clientY - drag.current.y),
+            );
+            Object.assign(dialog.style, {
+              position: 'fixed',
+              inset: 'auto',
+              left: x + 'px',
+              top: y + 'px',
+              margin: '0',
+            });
+          }}
+          onLostPointerCapture={() => {
+            drag.current = undefined;
+          }}
+        >
           <h2>{title}</h2>
           <button type="button" className="x-dialog-close" aria-label="Close" onClick={dismiss}>
             <Icon icon="dismiss" />
