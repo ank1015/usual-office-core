@@ -15,6 +15,8 @@ type Step = {
   group?: string | undefined;
   selection?: TravelSelection | undefined;
 };
+type UndoHistory = { undos: Step[]; redos: Step[] };
+export type WorkbookUndo = Map<string, { content: string; history: UndoHistory }>;
 export type ApplyOptions = {
   automatic?: boolean;
   selection?: TravelSelection | undefined;
@@ -27,6 +29,7 @@ type Refusal = { operation: Op['type']; message: string; code?: string };
 export function useEditorState(
   book: LocalDocument,
   documentId: string,
+  initialHistory: UndoHistory | undefined,
   onChange: (action: string, at: number, ops: readonly Op[]) => void,
 ) {
   const [version, setVersion] = useState(0);
@@ -35,10 +38,12 @@ export function useEditorState(
 
   const focusEditor = () => keyboard.current?.();
   const [travelled] = useState(() => new Set<(ops: Op[], at?: TravelPosition) => void>());
-  const [history, setHistory] = useState<{ undos: Step[]; redos: Step[] }>({
-    undos: [],
-    redos: [],
-  });
+  const [history, setHistory] = useState<UndoHistory>(
+    initialHistory ?? {
+      undos: [],
+      redos: [],
+    },
+  );
   const steps = useRef(history);
   const [error, setError] = useState<Refusal>();
   function record(next: typeof history) {
@@ -152,6 +157,7 @@ export function useEditorState(
     apply,
     undo: () => travel('undo'),
     redo: () => travel('redo'),
+    steps,
     canUndo: history.undos.length > 0,
     canRedo: history.redos.length > 0,
     error,

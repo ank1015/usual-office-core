@@ -1,7 +1,5 @@
-// A document's status bar (DOCS-TAB-003), at its right: "Page N of M", its words, and the zoom:
-// Zoom Out, the percentage (a menu of zooms), Zoom In and Fit; last, Focus (DOCS-TAB-008).
-
 import './doc.css';
+import { DocumentTabs } from './DocumentTabs.tsx';
 import { memo } from 'react';
 
 import { Icon } from '../editor/ribbon/Icon.tsx';
@@ -43,9 +41,10 @@ export const DocStatus = memo(function DocStatus({
   const zoomMenu = useDropdown();
   return (
     <div className="model-status x-status-bar doc-status" role="group" aria-label="Document status">
-      <span className="status-spacer" />
+      <DocumentTabs />
       {separatePages && <span className="x-status-text">{pageStatus(page, pages)}</span>}
       <span className="x-status-text">{wordStatus(words, selectedWords)}</span>
+      <span className="status-spacer" />
       <div className="x-zoom doc-zoom" role="group" aria-label="Zoom">
         <button
           type="button"

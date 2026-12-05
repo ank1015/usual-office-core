@@ -19,8 +19,8 @@ export function App() {
       {route.page === 'workspace' ? (
         <Workspace blocked={blocked} />
       ) : (
-        // Keyed, so that opening another file starts its editor afresh.
-        <FilePage key={route.id} id={route.id} />
+        // Keyed, so that a workbook owns the undo stacks for its open session.
+        <FilePage key={route.book} book={route.book} id={route.id} />
       )}
     </>
   );

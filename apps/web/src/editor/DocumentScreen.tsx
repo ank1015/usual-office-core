@@ -9,17 +9,19 @@ import { resetFind } from '../doc/findState.ts';
 import { hrefOf, navigate, useRoute } from '../route.ts';
 import {
   checkpointSave,
-  deleteFile,
+  deleteWorkbook,
+  type FileRecord,
   dismissImportNote,
   saveDocument,
   type StoredDocument,
   type HistoryEntry,
-  updateFile,
+  renameWorkbook,
 } from '../storage.ts';
 import { currentAuthor } from './comments/author.ts';
 import {
   EditorCommandContext,
   type EditorCommands,
+  type WorkbookUndo,
   EditorContext,
   useEditorState,
 } from './editor.tsx';
@@ -48,12 +50,21 @@ function checkpoint(id: string, write: ContentWrite) {
 const NOT_SAVED_TIP =
   "Your latest changes couldn't be saved on this device. Keep this tab open: the next change, or entering the name again, tries again.";
 
-export function DocumentScreen({ file, model }: { file: StoredDocument; model: LocalDocument }) {
+export function DocumentScreen({
+  file,
+  model,
+  docs,
+  undo,
+}: {
+  undo: WorkbookUndo;
+  file: StoredDocument;
+  model: LocalDocument;
+  docs: FileRecord[];
+}) {
   const [importNote, setImportNote] = useState(file.importNote);
   const focus = useFocusView();
-  const requestedName = useRef(file.name);
+  const requestedName = useRef(file.bookName);
   // What the File menu shows of the file: its name and when it last changed.
-  const [shownName, setShownName] = useState(file.name);
   const [updatedAt, setUpdatedAt] = useState(file.updatedAt);
   const [fields, setFields] = useState<Record<SaveField, Status>>({
     name: 'saved',
@@ -61,6 +72,11 @@ export function DocumentScreen({ file, model }: { file: StoredDocument; model: L
   });
   const cancelRename = useRef(false);
   const title = useRef<HTMLInputElement>(null);
+  const storedName = docs[0]?.bookName ?? file.bookName;
+  useLayoutEffect(() => {
+    requestedName.current = storedName;
+    if (title.current) title.current.value = storedName;
+  }, [storedName]);
   const unsaved = useRef<ContentWrite | undefined>(undefined);
   const pending = useRef<((closing?: boolean) => void) | undefined>(undefined);
   // The scheduled save: cancels whichever of its two triggers has not fired.
@@ -90,7 +106,8 @@ export function DocumentScreen({ file, model }: { file: StoredDocument; model: L
     return () => {
       document.removeEventListener('visibilitychange', visibility);
       window.removeEventListener('pagehide', leave);
-      leave();
+      // In-app navigation can read first and merge the latest workbook metadata.
+      flush();
     };
   }, [flush]);
 
@@ -123,22 +140,37 @@ export function DocumentScreen({ file, model }: { file: StoredDocument; model: L
 
   const [entries, setEntries] = useState<HistoryEntry[]>(file.history ?? []);
   const history = useRef(entries);
-  const changing = useEditorState(model, file.id, (action, at, ops) => {
-    const next = withEdit(history.current, {
-      at,
-      action,
-      paragraph: paragraphOf(ops),
-      author: currentAuthor(),
-    });
-    history.current = next;
-    setEntries(next);
-    if (!pending.current) {
-      delete latest.current.content;
-      setFields((old) => (old.content === 'saving' ? old : { ...old, content: 'saving' }));
-      pending.current = (closing) => writeContent(closing);
-      if (writing.current === 0) schedule();
-    }
-  });
+  const [previous] = useState(() => undo.get(file.id));
+  const changing = useEditorState(
+    model,
+    file.id,
+    previous?.content === file.content ? previous.history : undefined,
+    (action, at, ops) => {
+      const next = withEdit(history.current, {
+        at,
+        action,
+        paragraph: paragraphOf(ops),
+        author: currentAuthor(),
+      });
+      history.current = next;
+      setEntries(next);
+      if (!pending.current) {
+        delete latest.current.content;
+        setFields((old) => (old.content === 'saving' ? old : { ...old, content: 'saving' }));
+        pending.current = (closing) => writeContent(closing);
+        if (writing.current === 0) schedule();
+      }
+    },
+  );
+  const { steps } = changing;
+  useLayoutEffect(
+    () => () => {
+      if (steps.current.undos.length || steps.current.redos.length)
+        undo.set(file.id, { content: model.toJson(), history: steps.current });
+      else undo.delete(file.id);
+    },
+    [file.id, model, undo, steps],
+  );
   /**
    * Save once this edit's frame has painted, so a crash loses at most about one write. A hidden
    * tab paints no frames, so a timer stands in for it.
@@ -243,12 +275,11 @@ export function DocumentScreen({ file, model }: { file: StoredDocument; model: L
   function rename(name: string) {
     if (title.current !== null) title.current.value = name;
     requestedName.current = name;
-    setShownName(name);
     saveName(name);
   }
 
   function saveName(name: string) {
-    save('name', () => updateFile(file.id, { name }).then(() => undefined));
+    save('name', () => renameWorkbook(file.book, name).then(() => undefined));
   }
 
   const state = statuses.includes('failed')
@@ -265,7 +296,14 @@ export function DocumentScreen({ file, model }: { file: StoredDocument; model: L
             value={{
               id: file.id,
               history: entries,
-              name: shownName,
+              book: file.book,
+              bookName: storedName,
+              docs,
+              flush: async () => {
+                flush();
+                await Promise.all(Object.values(latest.current));
+              },
+              name: docs.find((d) => d.id === file.id)?.name ?? file.name,
               createdAt: file.createdAt,
               updatedAt,
               status: message,
@@ -274,7 +312,7 @@ export function DocumentScreen({ file, model }: { file: StoredDocument; model: L
               remove: async () => {
                 flush();
                 await Promise.all(Object.values(latest.current));
-                await deleteFile(file.id);
+                await deleteWorkbook(file.book);
                 unsaved.current = undefined;
                 navigate({ page: 'workspace' });
               },
@@ -301,7 +339,7 @@ export function DocumentScreen({ file, model }: { file: StoredDocument; model: L
                   ref={title}
                   className="editor-title"
                   aria-label="File name"
-                  defaultValue={file.name}
+                  defaultValue={file.bookName}
                   onFocus={(e) => e.currentTarget.select()}
                   onClick={(e) => e.currentTarget.select()}
                   onBlur={(e) => {
@@ -317,7 +355,6 @@ export function DocumentScreen({ file, model }: { file: StoredDocument; model: L
                       (name !== requestedName.current || fields.name === 'failed')
                     ) {
                       requestedName.current = name;
-                      setShownName(name);
                       saveName(name);
                     }
                   }}

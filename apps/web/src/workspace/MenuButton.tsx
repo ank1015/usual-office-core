@@ -2,17 +2,19 @@ import { type ReactNode, useId, useRef } from 'react';
 
 import { Artwork, type Mark } from './Artwork.tsx';
 
-type Item = { label: string; action: () => void; danger?: boolean; icon?: Mark };
+type Item = { label: string; action: () => void; danger?: boolean; submenu?: Item[]; icon?: Mark };
 
 export function MenuButton({
   label,
   menuLabel,
+  nested,
   className,
   items,
   children,
 }: {
   label: string;
   menuLabel: string;
+  nested?: boolean;
   className: string;
   items: Item[];
   children: ReactNode;
@@ -25,13 +27,14 @@ export function MenuButton({
     <>
       <button
         ref={button}
+        role={nested ? 'menuitem' : undefined}
         type="button"
         className={className}
         aria-label={label}
         aria-haspopup="menu"
         popoverTarget={id}
         onKeyDown={(e) => {
-          if (e.key !== 'ArrowDown') return;
+          if (e.key !== (nested ? 'ArrowRight' : 'ArrowDown')) return;
           e.preventDefault();
           menu.current?.showPopover({ source: e.currentTarget });
         }}
@@ -51,7 +54,10 @@ export function MenuButton({
           if (e.newState === 'open') e.currentTarget.querySelector('button')?.focus();
         }}
         onKeyDown={(e) => {
-          const buttons = Array.from(e.currentTarget.querySelectorAll('button'));
+          if ((e.target as HTMLElement).closest('[popover]') !== e.currentTarget) return;
+          const buttons = Array.from(e.currentTarget.querySelectorAll('button')).filter(
+            (b) => b.closest('[popover]') === e.currentTarget,
+          );
           const active = buttons.findIndex((item) => item === document.activeElement);
           let next: number;
           switch (e.key) {
@@ -78,23 +84,42 @@ export function MenuButton({
           buttons[next]?.focus();
         }}
       >
-        {items.map(({ label: item, action, danger, icon }) => (
-          <button
-            key={item}
-            type="button"
-            role="menuitem"
-            tabIndex={-1}
-            className={danger ? 'danger' : undefined}
-            onClick={() => {
-              menu.current?.hidePopover();
-              button.current?.focus();
-              action();
-            }}
-          >
-            {icon && <Artwork name={icon} />}
-            {item}
-          </button>
-        ))}
+        {items.map(({ label: item, action, danger, icon, submenu }) =>
+          submenu ? (
+            <MenuButton
+              key={item}
+              nested
+              label={item}
+              menuLabel={item}
+              className="download-submenu"
+              items={submenu.map((entry) => ({
+                ...entry,
+                action: () => {
+                  menu.current?.hidePopover();
+                  entry.action();
+                },
+              }))}
+            >
+              {icon && <Artwork name={icon} />} {item} <span aria-hidden="true">›</span>
+            </MenuButton>
+          ) : (
+            <button
+              key={item}
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              className={danger ? 'danger' : undefined}
+              onClick={() => {
+                menu.current?.hidePopover();
+                button.current?.focus();
+                action();
+              }}
+            >
+              {icon && <Artwork name={icon} />}
+              {item}
+            </button>
+          ),
+        )}
       </div>
     </>
   );

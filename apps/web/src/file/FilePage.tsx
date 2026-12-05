@@ -1,29 +1,61 @@
 import { Document as LocalDocument } from '@usual-office/core';
 import { useState, useEffect } from 'react';
-import { openFile, type StoredDocument } from '../storage.ts';
+import {
+  openFile,
+  listFiles,
+  recentWorkbooks,
+  watchSaves,
+  workbookDocuments,
+  type FileRecord,
+  type StoredDocument,
+} from '../storage.ts';
+import type { WorkbookUndo } from '../editor/editor.tsx';
+import { navigate } from '../route.ts';
 import { DocumentScreen } from '../editor/DocumentScreen.tsx';
-export function FilePage({ id }: { id: string }) {
+
+type Address = { book: string; id?: string | undefined };
+export function FilePage(address: Address) {
+  const [undo] = useState<WorkbookUndo>(() => new Map());
+  return <DocumentPage key={address.id ?? ''} {...address} undo={undo} />;
+}
+function DocumentPage({ book, id, undo }: Address & { undo: WorkbookUndo }) {
   const [opened, setOpened] = useState<
     { file: StoredDocument; model: LocalDocument } | { error: string }
   >();
+  const [docs, setDocs] = useState<FileRecord[]>([]);
   useEffect(() => {
     let live = true;
-    let book: LocalDocument | undefined;
-    void openFile(id)
-      .then((found) => {
+    let model: LocalDocument | undefined;
+    function fail(error: unknown) {
+      if (live) setOpened({ error: String(error) });
+    }
+    async function reload(initial: boolean) {
+      const files = workbookDocuments(await listFiles(), book);
+      if (!live) return;
+      if (!id || !files.some((d) => d.id === id)) {
+        const next = id ? !initial && files[0] : recentWorkbooks(files)[0];
+        navigate(next ? { page: 'doc', book, id: next.id } : { page: 'workspace' });
+        return;
+      }
+      setDocs(files);
+      if (initial) {
+        const file = await openFile(book, id);
         if (!live) return;
-        if (!found) throw new Error('Document not found.');
-        book = LocalDocument.openEditor(found.content);
-        setOpened({ file: found, model: book });
-      })
-      .catch((e: unknown) => {
-        if (live) setOpened({ error: String(e) });
-      });
+        if (!file) return navigate({ page: 'workspace' });
+        model = LocalDocument.openEditor(file.content);
+        setOpened({ file, model });
+      }
+    }
+    void reload(true).catch(fail);
+    const stop = watchSaves((notice) => {
+      if (notice.book === book) void reload(false).catch(fail);
+    });
     return () => {
       live = false;
-      book?.free();
+      stop();
+      model?.free();
     };
-  }, [id]);
+  }, [book, id]);
   if (!opened) return null;
   if ('error' in opened)
     return (
@@ -32,5 +64,5 @@ export function FilePage({ id }: { id: string }) {
         <a href="#/">Back to the workspace</a>
       </main>
     );
-  return <DocumentScreen {...opened} />;
+  return <DocumentScreen {...opened} docs={docs} undo={undo} />;
 }

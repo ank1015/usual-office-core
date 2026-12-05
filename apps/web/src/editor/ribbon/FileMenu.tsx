@@ -18,7 +18,17 @@ import {
   setDownloadGoogleFontsWhenUsed,
 } from '../../fonts/googleFonts.ts';
 import { navigate } from '../../route.ts';
-import { createDocument, type FileRecord, lastOpened, listFiles } from '../../storage.ts';
+import {
+  addDocument,
+  createWorkbook,
+  copyWorkbook,
+  recentWorkbooks,
+  workbookDocuments,
+  watchSaves,
+  type FileRecord,
+  lastOpened,
+  listFiles,
+} from '../../storage.ts';
 import { currentAuthor, setAuthor } from '../comments/author.ts';
 import { type Editor, useEditor } from '../editor.tsx';
 import { type FileInfo, useFileInfo } from '../fileInfo.ts';
@@ -55,13 +65,15 @@ const report = (cause: unknown) =>
   showToast(cause instanceof Error ? cause.message : String(cause));
 const workspace = () => navigate({ page: 'workspace' });
 
-async function createAndOpen(content: string, name: string, note?: string) {
-  const file = await createDocument(content, name, note);
-  navigate({ page: 'doc', id: file.id });
+async function createAndOpen(content: string, name?: string, note?: string, book?: string) {
+  const file = await (book
+    ? addDocument(book, content, name, note)
+    : createWorkbook(content, name, note));
+  navigate({ page: 'doc', book: file.book, id: file.id });
 }
 
 /** Opens the device's file picker; the Word file chosen becomes a document here and opens. */
-function openFromDevice() {
+export function openFromDevice(book?: string) {
   const input = document.createElement('input');
   input.type = 'file';
   input.accept = `.docx,${DOCX_TYPE}`;
@@ -74,7 +86,7 @@ function openFromDevice() {
     void readWordFile(chosen)
       .then((read) => {
         if (!read) throw new Error('This file could not be opened as a Word document.');
-        return createAndOpen(read.content, withoutDocx(chosen.name), read.note);
+        return createAndOpen(read.content, withoutDocx(chosen.name), read.note, book);
       })
       .catch(report);
   });
@@ -118,12 +130,32 @@ function sizeText(bytes: number) {
 }
 
 function InfoCard({ file }: { file: FileInfo }) {
+  const [docs, setDocs] = useState(file.docs);
+  useEffect(() => {
+    let live = true;
+    const refresh = () =>
+      void listFiles().then((files) => {
+        if (live) setDocs(workbookDocuments(files, file.book));
+      }, report);
+    refresh();
+    const stop = watchSaves((notice) => {
+      if (notice.book === file.book || file.docs.some((d) => d.id === notice.file)) refresh();
+    });
+    return () => {
+      live = false;
+      stop();
+    };
+  }, [file.book, file.docs]);
   const rows: [string, string][] = [
-    ['Name', file.name],
+    ['Name', file.bookName],
+    ['Documents', String(docs.length)],
     ['Location', 'This device'],
-    ['Size', sizeText(new Blob([file.current()]).size)],
-    ['Created', when(file.createdAt)],
-    ['Modified', when(file.updatedAt)],
+    [
+      'Size',
+      sizeText(new Blob(docs.map((d) => (d.id === file.id ? file.current() : d.content))).size),
+    ],
+    ['Created', when(Math.min(...docs.map((d) => d.createdAt)))],
+    ['Modified', when(Math.max(file.updatedAt, ...docs.map((d) => d.updatedAt)))],
   ];
   return (
     <dl className="x-file-info" aria-label="File info">
@@ -149,7 +181,7 @@ export function fileMenu(
   recent: readonly FileRecord[],
 ): MenuEntry[] {
   const name = file?.name ?? 'Document';
-  const others = recent.filter((entry) => entry.id !== file?.id).slice(0, RECENT);
+  const others = recent.filter((entry) => entry.book !== file?.book).slice(0, RECENT);
   const failed = file?.status === 'Not saved';
   return [
     {
@@ -167,11 +199,11 @@ export function fileMenu(
       icon: 'layout:new',
       submenu: () => [
         {
-          label: 'Blank document',
+          label: 'Blank workbook',
           icon: 'layout:docx',
           run: () => {
             using blank = LocalDocument.create();
-            void createAndOpen(blank.toJson(), 'Untitled document').catch(report);
+            void createAndOpen(blank.toJson()).catch(report);
           },
         },
       ],
@@ -182,16 +214,20 @@ export function fileMenu(
       submenu: () => [
         { type: 'heading', label: 'Recently Opened' },
         ...(others.length === 0
-          ? [{ label: 'No other documents', disabled: true }]
+          ? [{ label: 'No other workbooks', disabled: true }]
           : others.map((entry): MenuEntry => ({
-              label: entry.name,
+              label: entry.bookName,
               icon: 'layout:docx',
               note: openedNote(lastOpened(entry)),
-              run: () => navigate({ page: 'doc', id: entry.id }),
+              run: () => navigate({ page: 'doc', book: entry.book }),
             }))),
         { type: 'divider' },
         { label: 'View all files', icon: 'file:see-all', run: workspace },
-        { label: 'Open files from this device', icon: 'layout:upload', run: openFromDevice },
+        {
+          label: 'Open files from this device',
+          icon: 'layout:upload',
+          run: () => openFromDevice(),
+        },
       ],
     },
     { type: 'divider' },
@@ -204,7 +240,12 @@ export function fileMenu(
           icon: 'layout:workspace-copy',
           disabled: file === undefined,
           run: () => {
-            if (file) void createAndOpen(file.current(), `Copy of ${name}`).catch(report);
+            if (file)
+              void file
+                .flush()
+                .then(() => copyWorkbook(file.book, file.id))
+                .then((copy) => navigate({ page: 'doc', ...copy }))
+                .catch(report);
           },
         },
         {
@@ -245,7 +286,14 @@ export function fileMenu(
       disabled: file === undefined,
       run: () =>
         file &&
-        openDialog((close) => <DeleteDialog file={file} onClose={close} onDelete={file.remove} />),
+        openDialog((close) => (
+          <DeleteDialog
+            file={{ name: file.bookName }}
+            count={file.docs.length}
+            onClose={close}
+            onDelete={file.remove}
+          />
+        )),
     },
     {
       label: 'Info',
@@ -293,10 +341,16 @@ export function useFileMenu(): () => MenuEntry[] {
   const [recent, setRecent] = useState<FileRecord[]>([]);
   useEffect(() => {
     let live = true;
-    void listFiles().then((files) => {
-      if (live) setRecent(files.toSorted((a, b) => lastOpened(b) - lastOpened(a)));
-    }, report);
+    const refresh = () =>
+      void listFiles().then((files) => {
+        if (live) setRecent(recentWorkbooks(files));
+      }, report);
+    refresh();
+    const stop = watchSaves((n) => {
+      if (n.book) refresh();
+    });
     return () => {
+      stop();
       live = false;
     };
   }, []);
