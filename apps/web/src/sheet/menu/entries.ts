@@ -5,6 +5,7 @@ export type MenuEntry =
       label: string;
       /** Without it, the item is shown disabled: a later change makes it work. */
       run?: () => void;
+      disabled?: boolean;
       shortcut?: string;
       /** A submenu marker (▸): the item opens more items. */
       submenu?: MenuEntry[];

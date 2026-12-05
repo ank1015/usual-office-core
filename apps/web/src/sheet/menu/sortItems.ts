@@ -1,3 +1,4 @@
+import { may, selectionEditable } from '../protection/policy.ts';
 // Sorting, from the grid's menu: Sort range ▸, by the active cell's column or with the advanced
 // options; and from a column's header menu, sorting the sheet by that column.
 
@@ -13,7 +14,11 @@ function run(action: (() => void) | undefined) {
 export function sortItems(editor: Editor): MenuEntry[] {
   const { last, active, prior } = editor.selection;
   // Sheets sorts one range of more than one row.
-  const sortable = prior.length === 0 && last.endRow > last.startRow;
+  const sortable =
+    may(editor, 'sort') &&
+    selectionEditable(editor) &&
+    prior.length === 0 &&
+    last.endRow > last.startRow;
   const by = (ascending: boolean) =>
     sortable
       ? () =>

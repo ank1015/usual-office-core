@@ -247,6 +247,22 @@ impl Sheet {
     /// Moves everything on the sheet. Checked first: refused, it changes nothing.
     pub(crate) fn restructure(&mut self, change: Move) -> Result<(), Error> {
         let areas = self.page_layout.moved_areas(change)?;
+        let mut ranges = Vec::new();
+        for entry in &self.protection.ranges {
+            let pieces = crate::objects::moves::moved_pieces(change, entry.range);
+            match pieces.as_slice() {
+                [] => {}
+                [range] => ranges.push(crate::EditRange {
+                    range: *range,
+                    ..entry.clone()
+                }),
+                _ => {
+                    return Err(Error::InvalidData(
+                        "The shift would split an unlocked range.",
+                    ));
+                }
+            }
+        }
         let merges = self
             .merges
             .iter()
@@ -284,6 +300,7 @@ impl Sheet {
             .into_iter()
             .filter_map(|(at, input)| change.cell(at).map(|at| (at, input)))
             .collect();
+        self.protection.ranges = ranges;
         self.merges = merges.into_iter().flatten().collect();
         self.merges.sort_unstable();
         change.regions(&mut self.formats, false, 0);

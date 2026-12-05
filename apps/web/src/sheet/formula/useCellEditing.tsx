@@ -4,6 +4,8 @@
 // kept in the editor's `EditStore`; the grid draws it and gives the keys and the pointer here
 // first.
 
+import { requestCellEdit } from '../protection/ManageProtection.tsx';
+import { single } from '../gridSelection.ts';
 import type { CellRef, ValidationAlertStyle } from '@usual-office/core/sheets';
 import {
   type ChangeEvent,
@@ -137,17 +139,23 @@ export function useCellEditing(
     return el !== null && el.value === s.text ? (el.selectionStart ?? s.text.length) : s.caret;
   }
 
-  function setEditing(text: string | undefined, place: EditSession['place'] = 'cell') {
+  function setEditing(
+    text: string | undefined,
+    place: EditSession['place'] = 'cell',
+    afterUnlock = text,
+  ) {
     if (text === undefined) return store.set(undefined);
     if (store.get() !== undefined)
       return store.update({ text, caret: text.length, pointing: undefined });
-    store.set({
-      text,
-      origin: { sheet: editor.sheet, row: active.row, col: active.col },
-      initial: currentInput,
-      caret: text.length,
-      place,
-    });
+    const start = (value: string) =>
+      store.set({
+        text: value,
+        origin: { sheet: editor.sheet, row: active.row, col: active.col },
+        initial: currentInput,
+        caret: value.length,
+        place,
+      });
+    if (requestCellEdit(editor, single(active).last, () => start(afterUnlock ?? text))) start(text);
   }
 
   /**

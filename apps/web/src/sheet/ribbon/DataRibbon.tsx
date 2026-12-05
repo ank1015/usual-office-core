@@ -1,3 +1,4 @@
+import { may, protectedSheet, selectionEditable } from '../protection/policy.ts';
 // Data, as Excel for the web's simplified ribbon has it (spec/reference/excel, 15, 16, 22, 53,
 // 54, 65): Refresh All · Queries & Connections (no external data here: shown disabled) | Sort
 // Ascending · Sort Descending · Custom Sort | Filter | Data Validation · Split Text to Columns
@@ -83,18 +84,21 @@ export function DataRibbon() {
       <Group name="Sort">
         <Button
           label="Sort Ascending"
+          disabled={!may(editor, 'sort') || !selectionEditable(editor)}
           icon="sort-ascending"
           text={wide}
           onClick={() => quickSort(editor, true)}
         />
         <Button
           label="Sort Descending"
+          disabled={!may(editor, 'sort') || !selectionEditable(editor)}
           icon="sort-descending"
           text={wide}
           onClick={() => quickSort(editor, false)}
         />
         <Button
           label="Custom Sort"
+          disabled={!may(editor, 'sort') || !selectionEditable(editor)}
           icon="custom-sort"
           text={wide}
           onClick={() => openCustomSort(editor)}
@@ -103,6 +107,7 @@ export function DataRibbon() {
       <Group name="Filter">
         <SplitButton
           label="Filter"
+          disabled={protectedSheet(editor)}
           icon="filter"
           text
           shortcut="mod+shift+l"
@@ -111,6 +116,7 @@ export function DataRibbon() {
           menu={() => [
             {
               label: 'Filter',
+              disabled: protectedSheet(editor),
               icon: 'filter',
               shortcut: 'mod+shift+l',
               checked: filter !== null,
@@ -119,7 +125,8 @@ export function DataRibbon() {
             {
               label: 'Clear',
               icon: 'clear-filter',
-              disabled: filter === null || filter.criteria.length === 0,
+              disabled:
+                !may(editor, 'useAutoFilter') || filter === null || filter.criteria.length === 0,
               run: () => {
                 editor.apply({ type: 'clearFilterCriteria', sheet });
                 editor.focusGrid();
@@ -128,7 +135,7 @@ export function DataRibbon() {
             {
               label: 'Reapply',
               icon: 'reapply-filter',
-              disabled: filter === null,
+              disabled: !may(editor, 'useAutoFilter') || filter === null,
               run: () => {
                 editor.apply({ type: 'reapplyFilter', sheet });
                 editor.focusGrid();
@@ -140,18 +147,21 @@ export function DataRibbon() {
       <Group name="Data Tools">
         <Button
           label="Data Validation"
+          disabled={protectedSheet(editor)}
           icon="data:data-validation"
           text
           onClick={() => openDataValidation(editor)}
         />
         <Button
           label="Split Text to Columns"
+          disabled={protectedSheet(editor)}
           icon="data:text-to-columns"
           text
           onClick={() => openTextToColumns(editor)}
         />
         <Button
           label="Flash Fill"
+          disabled={protectedSheet(editor)}
           icon="data:flash-fill"
           text
           shortcut="mod+e"
@@ -159,6 +169,7 @@ export function DataRibbon() {
         />
         <Button
           label="Remove Duplicates"
+          disabled={protectedSheet(editor)}
           icon="data:remove-duplicates"
           text
           onClick={() => openRemoveDuplicates(editor)}
@@ -170,6 +181,7 @@ export function DataRibbon() {
           <>
             <SplitButton
               label="Group"
+              disabled={protectedSheet(editor)}
               icon="data:group"
               onClick={() => groupLines(editor)}
               menu={() => [
@@ -180,11 +192,12 @@ export function DataRibbon() {
                   run: () => autoOutline(editor),
                 },
               ]}
+              arrowDisabled={protectedSheet(editor)}
             />
             <SplitButton
               label="Ungroup"
               icon="data:ungroup"
-              disabled={!outlined}
+              disabled={protectedSheet(editor) || !outlined}
               onClick={() => ungroupLines(editor)}
               menu={() => [
                 {
@@ -200,6 +213,7 @@ export function DataRibbon() {
                   run: () => clearOutline(editor),
                 },
               ]}
+              arrowDisabled={protectedSheet(editor)}
             />
           </>
         }

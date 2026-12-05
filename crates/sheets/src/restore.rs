@@ -31,6 +31,9 @@ use crate::{
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Restore {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub structure_protected: Option<bool>,
     /// The sheets (by ID) the change added, which go.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
@@ -84,6 +87,9 @@ pub struct SheetRestore {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SheetParts {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub protection: Option<crate::Protection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub name: Option<String>,
@@ -307,6 +313,9 @@ impl SheetParts {
 
     /// Checks it against the sheet it is put back into, before anything changes.
     fn check(&self, sheet: &Sheet) -> Result<(), Error> {
+        if let Some(policy) = &self.protection {
+            policy.check()?;
+        }
         if let Some(name) = &self.name {
             crate::workbook::check_sheet_name_syntax(name)?;
         }
@@ -413,6 +422,9 @@ impl SheetParts {
     /// changed.
     fn put_into(self, sheet: &mut Sheet) -> Vec<CellRef> {
         let mut cells = Vec::new();
+        if let Some(policy) = self.protection {
+            sheet.protection = policy;
+        }
         if let Some(name) = self.name {
             sheet.name = name;
         }
@@ -591,6 +603,18 @@ impl Workbook {
     /// Applies a [`Restore`]: checks all of it, then puts it back.
     pub(crate) fn restore(&mut self, restore: Restore) -> Result<(), Error> {
         self.check_restore(&restore)?;
+        if let Some(locked) = restore.structure_protected {
+            self.structure_protected = locked;
+            self.grants.clear_inverses();
+        }
+        for part in &restore.sheets {
+            if part.parts.protection.is_some() {
+                self.grants.forget(&part.sheet);
+            }
+        }
+        for id in &restore.drop {
+            self.grants.forget(id);
+        }
         let structural = !restore.drop.is_empty()
             || !restore.put.is_empty()
             || restore.order.is_some()

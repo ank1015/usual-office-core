@@ -82,6 +82,11 @@ impl Serialize for NotesRef<'_> {
 pub(super) struct FileRef<'a> {
     format: &'static str,
     version: u32,
+    #[serde(
+        rename = "structureProtected",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    structure_protected: bool,
     sheets: Vec<SheetRef<'a>>,
     #[serde(rename = "definedNames", skip_serializing_if = "Vec::is_empty")]
     defined_names: Vec<DefinedName>,
@@ -91,6 +96,8 @@ pub(super) struct FileRef<'a> {
 
 #[derive(Serialize)]
 struct SheetRef<'a> {
+    #[serde(skip_serializing_if = "crate::Protection::is_default")]
+    protection: &'a crate::Protection,
     id: &'a str,
     name: &'a str,
     color: &'a Option<String>,
@@ -132,6 +139,7 @@ impl<'a> From<&'a Workbook> for FileRef<'a> {
         Self {
             format: FORMAT,
             version: VERSION,
+            structure_protected: workbook.structure_protected,
             sheets: workbook.sheets.iter().map(SheetRef::from).collect(),
             defined_names: workbook.defined_names(),
             calculation_mode: (workbook.calculation_mode() != CalculationMode::Automatic)
@@ -144,6 +152,7 @@ impl<'a> From<&'a Sheet> for SheetRef<'a> {
     fn from(sheet: &'a Sheet) -> Self {
         let objects = &sheet.objects;
         Self {
+            protection: &sheet.protection,
             id: &sheet.id,
             name: &sheet.name,
             color: &sheet.color,
@@ -180,6 +189,8 @@ struct File {
     _format: String,
     #[serde(rename = "version")]
     _version: u32,
+    #[serde(default, rename = "structureProtected")]
+    structure_protected: bool,
     sheets: Vec<SheetFile>,
     #[serde(default, rename = "definedNames")]
     defined_names: Vec<DefinedName>,
@@ -190,6 +201,8 @@ struct File {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SheetFile {
+    #[serde(default)]
+    protection: crate::Protection,
     id: String,
     name: String,
     color: Option<String>,
@@ -276,7 +289,10 @@ pub(super) fn read(json: &str) -> Result<Workbook, Error> {
     let mut hidden = Vec::new();
     let mut objects = Vec::new();
     let mut data = Vec::new();
+    let mut policies = Vec::new();
     for mut sheet in file.sheets {
+        sheet.protection.check().map_err(invalid)?;
+        policies.push(std::mem::take(&mut sheet.protection));
         let page_layout = sheet.page_layout.take();
         let data_state = sheet.data.take();
         let (sheet, extra) = sheet.split();
@@ -341,6 +357,10 @@ pub(super) fn read(json: &str) -> Result<Workbook, Error> {
     for sheet in hidden {
         workbook.apply(Op::HideSheet { sheet }).map_err(invalid)?;
     }
+    for (sheet, policy) in workbook.sheets.iter_mut().zip(policies) {
+        sheet.protection = policy;
+    }
+    workbook.structure_protected = file.structure_protected;
     Ok(workbook)
 }
 

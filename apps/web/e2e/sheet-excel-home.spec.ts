@@ -209,6 +209,7 @@ test('Format Cells opens a pane of cards, each a page that formats at once', asy
     'AlignmentAlign and rotate Text',
     'FontFont styles, weights, colors and sizes',
     'BorderFormat Cell border styles',
+    'ProtectionLock cells and hide formulas',
   ]);
   await pane.getByRole('button', { name: 'Number' }).click();
   await pane.getByRole('textbox', { name: 'Custom number format' }).fill('0.0');

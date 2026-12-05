@@ -143,3 +143,29 @@ The tab colour is `#rrggbb` or `null`, and `hidden` records its visibility.
 A spreadsheet snapshot uses format `usual-office/workbook` and version 1. Writing and reopening
 it preserves all sheet contents and settings, including runs of rows and columns. The reader
 refuses files with any other version.
+
+### SHEETS-PROTECT-001: Sheet and workbook protection
+
+Review › Manage Protection and the sheet tab's Manage Protection item open the same pane.
+Protect sheet takes effect immediately. Selection of locked and unlocked cells is allowed by
+default. The other options are Format cells, Format columns, Format rows, Insert columns,
+Insert rows, Insert hyperlinks, Delete columns, Delete rows, Sort, Use AutoFilter, Use PivotTable,
+Edit objects and Edit scenarios. Use AutoFilter changes the criteria of an existing filter.
+Sorting and deleting lines require editable cells throughout the affected range.
+
+Format Cells › Protection sets Locked (initially on) and Hidden (initially off). While the
+sheet is protected, a locked cell rejects input and a hidden formula shows its calculated value
+on the grid and an empty formula bar. A refused batch changes nothing. The editor disables
+unavailable commands and reports “This sheet is protected. Some parts may be view-only and
+can't be changed.”
+
+Allow Edit Ranges opens Unlocked ranges in the pane. A named range permits edits on a protected
+sheet, optionally after entering its range password. Pause Protection suspends enforcement on
+one sheet in the open session. A sheet password is required to pause, disable, or change
+password-protected settings. Resume or reopening restores enforcement. The native version 1
+file omits default settings and stores password verifiers with the SpreadsheetML algorithm name,
+base64 salt, spin count and base64 hash. Passwords and session grants stay out of snapshots.
+
+Review › Protect Workbook locks workbook structure. Adding, pasting, duplicating, deleting,
+renaming, reordering, hiding and unhiding worksheets are refused by the engine until structure
+protection is turned off. Cell edits on other sheets continue under their own permissions.

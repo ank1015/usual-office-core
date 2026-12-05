@@ -1,3 +1,4 @@
+import { intersects, firstSelectable } from './protection/policy.ts';
 import type { TabPosition } from '../storage.ts';
 import {
   type Applied,
@@ -47,6 +48,7 @@ export type ChangeHandlers = {
 
 /** What the open sheet holds, read once per change. */
 export type SheetView = {
+  unlockedAreas: Range[];
   layout: SheetLayout;
   cells: CellView[];
   /** The cells' set format attributes, by cell or as the engine's rectangles. */
@@ -79,6 +81,8 @@ export type Editor = {
   apply: (ops: Op | Op[], options?: ApplyOptions) => boolean;
   undo: () => void;
   redo: () => void;
+  accessProtection: (range: string | undefined, password: string, resume?: boolean) => void;
+  unlockedAreas: Range[];
   canUndo: boolean;
   canRedo: boolean;
   /** Opens a sheet: its A1 selected, the keyboard on its cells. */
@@ -127,6 +131,7 @@ function readView(workbook: Workbook, sheet: string, _version: number): SheetVie
   const regions = workbook.formatRegions(sheet);
   const merges = workbook.merges(sheet);
   return {
+    unlockedAreas: workbook.unlockedAreas(sheet),
     layout: workbook.layout(sheet),
     cells,
     formats: new CellFormats(regions),
@@ -136,6 +141,9 @@ function readView(workbook: Workbook, sheet: string, _version: number): SheetVie
   };
 }
 
+function useSheetView(book: Workbook, sheet: string, version: number) {
+  return useMemo(() => readView(book, sheet, version), [book, sheet, version]);
+}
 function readSheets(book: Workbook, _version: number) {
   return book.sheets();
 }
@@ -171,8 +179,27 @@ export function useEditorState(
   const [selection, setSelectionState] = useState(() => single({ row: 0, col: 0 }));
   // The selection as last set, for others' changes that come between renders.
 
+  const policy = sheets.find((s) => s.id === sheet)?.protection;
+  const guarded = policy?.enabled && !book.protectionPaused(sheet);
+  const view = useSheetView(book, sheet, version);
+  const { unlockedAreas } = view;
+  const lockedSelection = !guarded || policy.allowed.includes('selectLockedCells');
+  const unlockedSelection = !guarded || policy.allowed.includes('selectUnlockedCells');
+  function selectable(next: Selection) {
+    if (lockedSelection && unlockedSelection) return true;
+    if (!lockedSelection && !unlockedSelection) return false;
+    return [...next.prior, next.last].every((range) =>
+      lockedSelection
+        ? !unlockedAreas.some((area) => intersects(area, range))
+        : book.editableRange(sheet, range),
+    );
+  }
+  if (guarded && !selectable(selection)) {
+    const first = firstSelectable(unlockedAreas, lockedSelection, unlockedSelection);
+    if (first) setSelectionState(single(first));
+  }
   const setSelection = (next: Selection) => {
-    setSelectionState(next);
+    if (selectable(next)) setSelectionState(next);
   };
   if (lastRequested !== requested) {
     setLastRequested(requested);
@@ -195,8 +222,6 @@ export function useEditorState(
     }, TICK_MS);
     return () => clearInterval(timer);
   }, [book]);
-
-  const view = useMemo(() => readView(book, sheet, version), [book, sheet, version]);
 
   function focusGrid() {
     if (keyboard.current !== null) keyboard.current();
@@ -279,7 +304,8 @@ export function useEditorState(
     if (!Array.isArray(input) && handlers.tabCommand(input)) return true;
     if (Array.isArray(input) && input.length === 0) return true;
     // A table grows when typed directly below or right of it.
-    const ops = growTables(book, Array.isArray(input) ? input : [input]);
+    const requestedOps = Array.isArray(input) ? input : [input];
+    const ops = guarded ? requestedOps : growTables(book, requestedOps);
     const result = commit(ops);
     if ('refused' in result) {
       const e = result.refused;
@@ -305,7 +331,11 @@ export function useEditorState(
       group !== undefined && last?.group === group && last.sheet === sheet
         ? [...undos.slice(0, -1), { ...last, ops: [...result.applied.reverse, ...last.ops] }]
         : [...undos, { ops: result.applied.reverse, sheet, group }].slice(-HISTORY);
-    record({ undos: joined, redos: [] });
+    const policyChange = ops.some(
+      (op) => op.type === 'setSheetProtection' || op.type === 'protectWorkbook',
+    );
+    record({ undos: policyChange ? [] : joined, redos: [] });
+    if (policyChange) edit.set(undefined);
     changed(result.applied.changed, ops, sheet);
     return true;
   }
@@ -358,6 +388,13 @@ export function useEditorState(
     apply,
     undo: () => travel('undo'),
     redo: () => travel('redo'),
+    unlockedAreas,
+    accessProtection: (range, password, resume = false) => {
+      book.accessProtection(sheet, range, password, resume);
+      edit.set(undefined);
+      setVersion((v) => v + 1);
+      record({ undos: [], redos: [] });
+    },
     canUndo: history.undos.length > 0,
     canRedo: history.redos.length > 0,
     openSheet,

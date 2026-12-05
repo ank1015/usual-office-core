@@ -92,7 +92,7 @@ async function saved(page: Page) {
   await expect(page.getByRole('status')).toHaveText('Saved to this device');
 }
 
-test('Review follows Data, with Excel’s split buttons; Spelling, Accessibility and Protection left out', async ({
+test('Review follows Data, with Excel’s split buttons; Protect group alongside the review tools', async ({
   page,
 }) => {
   await newSpreadsheet(page);
@@ -103,7 +103,7 @@ test('Review follows Data, with Excel’s split buttons; Spelling, Accessibility
     await expect(tools(page).getByRole('button', { name, exact: true })).toBeVisible();
     await expect(tools(page).getByRole('button', { name: `${name} options` })).toBeVisible();
   }
-  for (const name of ['Accessibility', 'Protection', 'Spelling'])
+  for (const name of ['Accessibility', 'Spelling'])
     await expect(tools(page).getByRole('button', { name, exact: true })).toHaveCount(0);
   // In Excel's order, left to right.
   const xs = [];

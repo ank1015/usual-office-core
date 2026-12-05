@@ -230,7 +230,15 @@ impl Workbook {
                 ranges: vec![target],
                 mode: super::ClearMode::Contents,
             })?;
-            self.paste_range_format(id, source, &translate)?;
+            let sheet = self.sheet(id)?;
+            if !self.guarded(sheet)
+                || sheet
+                    .protection
+                    .allowed
+                    .contains(&crate::AllowedAction::FormatCells)
+            {
+                self.paste_range_format(id, source, &translate)?;
+            }
             // The target's rules go first: as in Excel, a paste is never refused by them.
             self.set_data_validation(id, target, None)?;
         }
@@ -332,19 +340,22 @@ impl Workbook {
         source: &ClipboardRange,
         placement: &Placement,
     ) -> Result<(), Error> {
+        let protected = self.guarded(self.sheet(id)?);
         let sheet = self.sheet_mut(id)?;
         let target = placement.target;
 
-        sheet.clear_format(target)?;
+        sheet.clear_format(target, protected)?;
         sheet.set_borders(target, super::no_borders())?;
         for item in &source.formats {
             if !source.range.contains(item.range) {
                 return Err(Error::Bounds("copied formatting is outside the source"));
             }
-            sheet.set_format(
-                placement.range(item.range),
-                FormatPatch::from(item.format.clone()),
-            )?;
+            let mut format = FormatPatch::from(item.format.clone());
+            if protected {
+                format.hidden = crate::Change::Keep;
+                format.locked = crate::Change::Keep;
+            }
+            sheet.set_format(placement.range(item.range), format)?;
         }
         for edge in &source.borders {
             let from = edge.range;

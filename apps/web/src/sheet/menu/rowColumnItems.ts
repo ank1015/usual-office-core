@@ -1,3 +1,4 @@
+import { may, mayDeleteLines, protectedSheet } from '../protection/policy.ts';
 // Inserting and deleting rows, columns and cells: the grid menu's items, the header menu's
 // actions (HeaderMenu.tsx), and their shortcuts. Each acts on the selection's last range.
 
@@ -128,16 +129,56 @@ export function rowColumnItems(editor: Editor): MenuEntry[] {
   const rows = countName(editor, 'row');
   const cols = countName(editor, 'col');
   return [
-    { label: `Insert ${rows} above`, run: () => insertLines(editor, 'row', false) },
-    { label: `Insert ${rows} below`, run: () => insertLines(editor, 'row', true) },
-    { label: `Insert ${cols} left`, run: () => insertLines(editor, 'col', false) },
-    { label: `Insert ${cols} right`, run: () => insertLines(editor, 'col', true) },
-    { label: 'Insert cells and shift down', run: () => shiftCells(editor, 'insertCells', 'row') },
-    { label: 'Insert cells and shift right', run: () => shiftCells(editor, 'insertCells', 'col') },
+    {
+      label: `Insert ${rows} above`,
+      disabled: !may(editor, 'insertRows'),
+      run: () => insertLines(editor, 'row', false),
+    },
+    {
+      label: `Insert ${rows} below`,
+      disabled: !may(editor, 'insertRows'),
+      run: () => insertLines(editor, 'row', true),
+    },
+    {
+      label: `Insert ${cols} left`,
+      disabled: !may(editor, 'insertColumns'),
+      run: () => insertLines(editor, 'col', false),
+    },
+    {
+      label: `Insert ${cols} right`,
+      disabled: !may(editor, 'insertColumns'),
+      run: () => insertLines(editor, 'col', true),
+    },
+    {
+      label: 'Insert cells and shift down',
+      disabled: protectedSheet(editor),
+      run: () => shiftCells(editor, 'insertCells', 'row'),
+    },
+    {
+      label: 'Insert cells and shift right',
+      disabled: protectedSheet(editor),
+      run: () => shiftCells(editor, 'insertCells', 'col'),
+    },
     'divider',
-    { label: `Delete ${linesName(editor, 'row')}`, run: () => deleteLines(editor, 'row') },
-    { label: `Delete ${linesName(editor, 'col')}`, run: () => deleteLines(editor, 'col') },
-    { label: 'Delete cells and shift up', run: () => shiftCells(editor, 'deleteCells', 'row') },
-    { label: 'Delete cells and shift left', run: () => shiftCells(editor, 'deleteCells', 'col') },
+    {
+      label: `Delete ${linesName(editor, 'row')}`,
+      disabled: !mayDeleteLines(editor, 'row'),
+      run: () => deleteLines(editor, 'row'),
+    },
+    {
+      label: `Delete ${linesName(editor, 'col')}`,
+      disabled: !mayDeleteLines(editor, 'col'),
+      run: () => deleteLines(editor, 'col'),
+    },
+    {
+      label: 'Delete cells and shift up',
+      disabled: protectedSheet(editor),
+      run: () => shiftCells(editor, 'deleteCells', 'row'),
+    },
+    {
+      label: 'Delete cells and shift left',
+      disabled: protectedSheet(editor),
+      run: () => shiftCells(editor, 'deleteCells', 'col'),
+    },
   ];
 }

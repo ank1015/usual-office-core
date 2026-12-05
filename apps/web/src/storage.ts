@@ -409,7 +409,7 @@ async function editWorkbook<T>(
     put: (doc: StoredDocument, fields?: Metadata) => void,
     remove: (doc: StoredDocument) => void,
     snapshot: StoredDocument | undefined,
-    grid: () => Pick<Workbook, 'sheets' | 'apply' | 'toJson'>,
+    grid: () => Pick<Workbook, 'sheets' | 'apply' | 'toJson' | 'structureProtected'>,
   ) => T,
   flushSheets = true,
 ) {
@@ -434,6 +434,7 @@ async function editWorkbook<T>(
         function grid() {
           const wb = (model ??= snapshot ? Workbook.fromJson(snapshot.content) : Workbook.create());
           return {
+            structureProtected: () => wb.structureProtected(),
             sheets: () => wb.sheets(),
             toJson: () => wb.toJson(),
             apply: (ops: SheetOp | SheetOp[]) => {
@@ -471,6 +472,12 @@ async function editWorkbook<T>(
               t.sheet &&
               after.some((a) => a.id === t.id && (a.tab !== t.tab || a.group?.id !== t.group?.id)),
           );
+          if (
+            snapshot &&
+            (moved || order.length !== previousOrder.length) &&
+            grid().structureProtected()
+          )
+            throw new Error('The workbook structure is protected.');
           if (!order.length && snapshot) remove(snapshot);
           else if (
             order.length &&

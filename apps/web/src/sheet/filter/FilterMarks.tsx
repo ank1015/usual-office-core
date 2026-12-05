@@ -1,3 +1,5 @@
+import { useEditor } from '../editor.tsx';
+import { may } from '../protection/policy.ts';
 // What a filter draws over the cells of a pane: the button in each of its header cells that
 // opens that column's filter dropdown, as Excel's: a small square with a ⌄; a funnel beside it
 // when the column is filtered, an arrow when the filter is sorted by it.
@@ -30,6 +32,7 @@ export function FilterIcon({ state }: { state: 'none' | 'filtered' | 'ascending'
 }
 
 export function FilterMarks(placement: GridPlacement) {
+  const editor = useEditor();
   const { filter } = useSheetFilter();
   const popup = useFilterPopup();
   if (filter === null) return null;
@@ -71,6 +74,7 @@ export function FilterMarks(placement: GridPlacement) {
             key={col}
             type="button"
             className="filter-button"
+            disabled={!may(editor, 'useAutoFilter')}
             aria-label={`Filter column ${name}`}
             aria-description={
               on

@@ -2,9 +2,10 @@
 // buttons of an icon, a label and ⌄. Comment (New Comment, Show Comments, Previous, Next and
 // Delete Comment) | Changes and History (Show Changes, Version History) | Spelling and Statistics
 // (Workbook Statistics) | Notes (New or Edit Note, Delete Note, Previous and Next Note,
-// Show/Hide Note, Show All Notes, Convert Note to Comment, Convert All Notes). Spelling,
-// Accessibility and Protection are left out for now. Each main part does its menu's first item.
+// Show/Hide Note, Show All Notes, Convert Note to Comment, Convert All Notes) | Protect. Spelling
+// and Accessibility are left out for now. Each main part does its menu's first item.
 
+import { ProtectGroup } from '../protection/ManageProtection.tsx';
 import { WorkbookStatistics } from '../bottom/WorkbookStatistics.tsx';
 import { openCommentsPane } from '../comments/CommentsPane.tsx';
 import {
@@ -168,6 +169,7 @@ export function ReviewRibbon() {
           menu={() => noteEntries(editor, all)}
         />
       </Group>
+      <ProtectGroup />
     </RibbonTab>
   );
 }

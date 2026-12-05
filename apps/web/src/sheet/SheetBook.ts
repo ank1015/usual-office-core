@@ -59,7 +59,7 @@ export class SheetBook {
   }
   refresh(record: StoredDocument) {
     if (this.base === record.content || this.writing || this.pending.length) return;
-    this.model.apply({ type: 'replaceWorkbook', file: record.content });
+    this.model.reloadSnapshot(record.content);
     this.base = record.content;
     this.versions = record.versions ?? [];
     this.history = record.history ?? [];
@@ -144,7 +144,7 @@ export class SheetBook {
           this.versions = record.versions ?? [];
           this.base = record.content;
           if (record.content !== content) {
-            this.model.apply({ type: 'replaceWorkbook', file: record.content });
+            this.model.reloadSnapshot(record.content);
             if (this.pending.length) this.model.apply(this.pending);
             this.refreshView();
           }

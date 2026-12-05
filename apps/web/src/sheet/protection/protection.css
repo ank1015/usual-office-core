@@ -1,0 +1,55 @@
+.sheet-protection-pane {
+  padding: 12px 16px;
+  color: var(--x-text);
+  font-size: 14px;
+}
+.sheet-protection-pane details {
+  padding: 12px 0;
+  border-bottom: 1px solid #ddd;
+}
+.sheet-protection-pane summary,
+.sheet-protection-pane .protect-toggle {
+  font-weight: 600;
+  cursor: pointer;
+}
+.sheet-protection-pane label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 8px 0;
+}
+.sheet-protection-pane input[type='password'] {
+  min-width: 0;
+  flex: 1;
+}
+.sheet-protection-pane input {
+  accent-color: #107c41;
+}
+.sheet-protection-pane fieldset {
+  border: 0;
+  margin: 12px 0 0;
+  padding: 0;
+}
+.sheet-protection-pane ul {
+  padding: 0;
+  list-style: none;
+}
+.sheet-protection-pane li {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.sheet-protection-pane li span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.sheet-protection-pane button {
+  margin: 4px 4px 0 0;
+  padding: 4px 8px;
+  border: 1px solid #aaa;
+  border-radius: 3px;
+  background: white;
+  color: inherit;
+  cursor: pointer;
+}

@@ -637,6 +637,13 @@ pub enum Op {
     /// Makes a workbook file (of any version this engine reads) the workbook, as restoring an
     /// earlier version does.
     ReplaceWorkbook { file: String },
+    /// Replaces the protection settings of one sheet.
+    SetSheetProtection {
+        sheet: String,
+        protection: crate::Protection,
+    },
+    /// Locks or unlocks the workbook's sheet structure.
+    ProtectWorkbook { enabled: bool },
 }
 
 /// Which way inserted cells push the others.

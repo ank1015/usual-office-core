@@ -699,7 +699,23 @@ function pasteOps(editor: Editor, c: Copied, mode: Mode, move: boolean) {
   } else if (mode === 'widths' && needCols > columnCount) {
     ops.push({ type: 'setSheetSize', sheet, rows: rowCount, columns: needCols });
   }
-  ops.push(...body);
+  const policy = editor.workbook.sheets().find((s) => s.id === sheet)?.protection;
+  if (policy?.enabled && !editor.workbook.protectionPaused(sheet) && mode !== 'format') {
+    // Normal paste into editable cells keeps the destination protection and validation.
+    // Paste Special's explicit formatting command still goes through normal permission checks.
+    for (const op of body) {
+      if (op.type === 'setDataValidation' || op.type === 'pasteValidations') continue;
+      if (op.type === 'setFormat' || op.type === 'clearFormat' || op.type === 'setBorders') {
+        if (!policy.allowed.includes('formatCells')) continue;
+        if (op.type === 'setFormat') {
+          const { locked: _locked, hidden: _hidden, ...format } = op.format;
+          ops.push({ ...op, format });
+          continue;
+        }
+      }
+      ops.push(op);
+    }
+  } else ops.push(...body);
   return { ops, areas };
 }
 

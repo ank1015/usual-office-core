@@ -13,6 +13,7 @@ import {
 } from '@usual-office/core/sheets';
 import { useState } from 'react';
 
+import { protectedSheet } from '../../protection/policy.ts';
 import { DEFAULT_FONT_SIZE } from '../../cellStyle.ts';
 import { type Editor, useEditor } from '../../editor.tsx';
 import { openPane } from '../controls.tsx';
@@ -21,7 +22,7 @@ import { activeCell, activeFormat, NUMBER_FORMATS, numberFormatName, parseSize }
 import { OFFICE_FONTS } from './fonts.tsx';
 import { Select } from '../Select.tsx';
 
-export type FormatPage = 'number' | 'alignment' | 'font' | 'border';
+export type FormatPage = 'number' | 'alignment' | 'font' | 'border' | 'protection';
 
 const CARDS: { page: FormatPage; title: string; text: string; icon: string }[] = [
   {
@@ -38,6 +39,12 @@ const CARDS: { page: FormatPage; title: string; text: string; icon: string }[] =
     icon: 'font-styles',
   },
   { page: 'border', title: 'Border', text: 'Format Cell border styles', icon: 'more-borders' },
+  {
+    page: 'protection',
+    title: 'Protection',
+    text: 'Lock cells and hide formulas',
+    icon: 'protection:lock',
+  },
 ];
 
 let opened = 0;
@@ -95,7 +102,35 @@ function FormatCells({ initial }: { initial: FormatPage | undefined }) {
       {page === 'alignment' ? <AlignmentPage /> : null}
       {page === 'font' ? <FontPage /> : null}
       {page === 'border' ? <BorderPage /> : null}
+      {page === 'protection' && <ProtectionPage />}
     </div>
+  );
+}
+
+function ProtectionPage() {
+  const editor = useEditor();
+  const format = activeFormat(editor);
+  return (
+    <fieldset disabled={protectedSheet(editor)}>
+      <legend>Protection</legend>
+      <label>
+        <input
+          type="checkbox"
+          checked={format.locked ?? true}
+          onChange={(e) => patch(editor, { locked: e.target.checked })}
+        />
+        Locked
+      </label>
+      <label>
+        <input
+          type="checkbox"
+          checked={format.hidden ?? false}
+          onChange={(e) => patch(editor, { hidden: e.target.checked })}
+        />
+        Hidden
+      </label>
+      <p>These settings take effect when you protect the sheet.</p>
+    </fieldset>
   );
 }
 

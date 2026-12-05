@@ -4,6 +4,7 @@ import {
   cellStyleCatalog as wasmCellStyleCatalog,
   changeDecimals as wasmChangeDecimals,
   fileVersion,
+  protectionHash as wasmProtectionHash,
   formatNumber as wasmFormatNumber,
   fromA1 as wasmFromA1,
   functionCatalog as wasmFunctionCatalog,
@@ -75,6 +76,10 @@ import type {
 } from '../wasm/usual_wasm.js';
 
 export type {
+  SheetAllowedAction as AllowedAction,
+  SheetProtection as Protection,
+  SheetPasswordHash as PasswordHash,
+  SheetEditRange as EditRange,
   SheetFormulaError as FormulaError,
   SheetRunScript as RunScript,
   SheetRunUnderline as RunUnderline,
@@ -276,6 +281,11 @@ export type {
   SheetValidationRangeSource as ValidationRangeSource,
 } from '../wasm/usual_wasm.js';
 
+/** Creates an Excel sheet/range password verifier with a fresh 128-bit salt. */
+export function protectionHash(password: string) {
+  return call(() => wasmProtectionHash(password, crypto.getRandomValues(new Uint8Array(16))));
+}
+
 export class Workbook implements Disposable {
   #inner: WasmWorkbook;
 
@@ -340,6 +350,30 @@ export class Workbook implements Disposable {
   #clocked(): this {
     this.setClock(clockNow());
     return this;
+  }
+
+  structureProtected() {
+    return this.#inner.structureProtected();
+  }
+  protectionPaused(sheet: string) {
+    return this.#inner.protectionPaused(sheet);
+  }
+  unlockedAreas(sheet: string) {
+    return call(() => this.#inner.unlockedAreas(sheet));
+  }
+  editableRange(sheet: string, range: Range) {
+    return call(() => this.#inner.editableRange(sheet, range));
+  }
+  accessProtection(sheet: string, range: string | undefined, password: string, resume = false) {
+    call(() => this.#inner.accessProtection(sheet, range, password, resume));
+  }
+
+  /** Reopen the authoritative local storage record, expiring session-only grants. */
+  reloadSnapshot(file: string) {
+    const next = call(() => WasmWorkbook.fromJson(file));
+    this.#inner.free();
+    this.#inner = next;
+    this.#clocked();
   }
 
   /** The sheets, in order. */

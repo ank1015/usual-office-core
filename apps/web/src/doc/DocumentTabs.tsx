@@ -72,7 +72,15 @@ function itemsOf(docs: FileRecord[]): Item[] {
 /** What is being dragged: a document's tab or a group's. */
 type Drag = { doc: string } | { group: string };
 
-export function DocumentTabs() {
+export function DocumentTabs({
+  structureProtected,
+  protectedSheets,
+  manageProtection,
+}: {
+  structureProtected: boolean;
+  protectedSheets: string[];
+  manageProtection: (id: string) => void;
+}) {
   const info = useFileInfo();
   const route = useRoute();
   const docMenu = useObjectMenu();
@@ -101,7 +109,7 @@ export function DocumentTabs() {
   useEffect(() => {
     if (!info) return;
     const rename = () => {
-      if (showing) setEditing(showing);
+      if (showing && !structureProtected) setEditing(showing);
     };
     const keys = (e: KeyboardEvent) => {
       if (e.isComposing || document.querySelector('dialog[open]')) return;
@@ -130,7 +138,7 @@ export function DocumentTabs() {
       window.removeEventListener('keydown', keys);
       window.removeEventListener('rename-sheet', rename);
     };
-  }, [info, showing]);
+  }, [info, showing, structureProtected]);
   if (!info) return null;
   const file = info;
   const { book, docs } = file;
@@ -150,6 +158,7 @@ export function DocumentTabs() {
     { label: 'New Document', icon: 'layout:new', run: () => void add().catch(report) },
     {
       label: 'New Sheet',
+      disabled: structureProtected,
       icon: 'page:sheet',
       run: () =>
         void addSheet(book)
@@ -174,6 +183,7 @@ export function DocumentTabs() {
   /** A document's own commands (DOCS-BOOK-005, DOCS-BOOK-008). */
   function docEntries(d: FileRecord): MenuEntry[] {
     const sheet = d.sheet;
+    const fixed = !!sheet && structureProtected;
     const members = docs.filter((x) => !x.hidden && (!d.group || x.group?.id === d.group.id));
     const at = members.indexOf(d);
     const left = members[at - 1];
@@ -196,6 +206,7 @@ export function DocumentTabs() {
     return [
       {
         label: 'Rename',
+        disabled: fixed,
         icon: 'layout:rename',
         run: () =>
           d.group
@@ -212,6 +223,7 @@ export function DocumentTabs() {
       },
       {
         label: 'Duplicate',
+        disabled: fixed,
         icon: 'copy',
         run: () =>
           void file
@@ -220,10 +232,21 @@ export function DocumentTabs() {
             .then((copy) => open(copy.id))
             .catch(report),
       },
-      { label: 'Move Left', icon: 'tabs:left', disabled: !left, run: () => move(d.id, leftTo) },
-      { label: 'Move Right', icon: 'tabs:right', disabled: !right, run: () => move(d.id, rightTo) },
+      {
+        label: 'Move Left',
+        icon: 'tabs:left',
+        disabled: fixed || !left,
+        run: () => move(d.id, leftTo),
+      },
+      {
+        label: 'Move Right',
+        icon: 'tabs:right',
+        disabled: fixed || !right,
+        run: () => move(d.id, rightTo),
+      },
       {
         label: 'Move to Group',
+        disabled: fixed,
         icon: 'tabs:group',
         submenu: () => [
           ...others.map((g): MenuEntry => ({
@@ -239,6 +262,7 @@ export function DocumentTabs() {
         ? [
             {
               label: 'Remove from Group',
+              disabled: fixed,
               icon: 'tabs:ungroup',
               run: () => void moveToGroup(book, d.id, null).catch(report),
             },
@@ -247,7 +271,16 @@ export function DocumentTabs() {
       ...(sheet
         ? [
             {
+              label: 'Manage Protection',
+              icon: 'page:sheet',
+              run: () => {
+                manageProtection(sheet);
+                open(d.id);
+              },
+            },
+            {
               label: 'Tab Color',
+              disabled: fixed,
               icon: 'page:sheet',
               submenu: () =>
                 colorEntries({
@@ -261,12 +294,12 @@ export function DocumentTabs() {
             },
             {
               label: 'Hide',
-              disabled: docs.filter((t) => t.sheet && !t.hidden).length < 2,
+              disabled: fixed || docs.filter((t) => t.sheet && !t.hidden).length < 2,
               run: () => void setSheetAppearance(book, { type: 'hideSheet', sheet }).catch(report),
             },
             {
               label: 'Unhide…',
-              disabled: !docs.some((t) => t.hidden),
+              disabled: fixed || !docs.some((t) => t.hidden),
               run: () =>
                 openDialog((close) => <UnhideDialog docs={docs} close={close} open={open} />),
             },
@@ -276,6 +309,7 @@ export function DocumentTabs() {
         ? [
             {
               label: 'Delete',
+              disabled: fixed,
               icon: 'layout:delete-file',
               run: () =>
                 openDialog((close) => (
@@ -453,7 +487,7 @@ export function DocumentTabs() {
               type="button"
               tabIndex={d.id === showing ? 0 : -1}
               aria-selected={d.id === showing}
-              draggable
+              draggable={!d.sheet || !structureProtected}
               data-sheet-id={d.sheet}
               style={d.color ? { borderBottom: '3px solid ' + d.color } : undefined}
               onMouseDown={(e) => {
@@ -463,7 +497,7 @@ export function DocumentTabs() {
                 }
               }}
               onDoubleClick={() => {
-                if (d.sheet) setEditing(d.id);
+                if (d.sheet && !structureProtected) setEditing(d.id);
               }}
               onClick={() => open(d.id)}
               onKeyDown={(e) => {
@@ -482,6 +516,11 @@ export function DocumentTabs() {
               onDragEnd={dragEnd}
             >
               <Icon icon={d.sheet ? 'page:sheet' : 'layout:docx'} size={14} />{' '}
+              {d.sheet && protectedSheets.includes(d.sheet) && (
+                <svg width="13" height="13" role="img" aria-label="Protected sheet">
+                  <use href="/sheet/ribbon-protection.svg#lock" />
+                </svg>
+              )}
               <span className="workbook-tab-name" data-name={d.name}>
                 {d.name}
               </span>

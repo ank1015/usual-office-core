@@ -1,3 +1,4 @@
+import { may, protectedSheet, selectionEditable } from '../protection/policy.ts';
 // Insert, as Excel for the web's simplified ribbon has it (spec/reference/excel, 10, 11, 60–62):
 // PivotTable · Table · Forms · Pictures · Shapes · Checkbox | the chart buttons (Column, Line,
 // Scatter, Pie, Bar, Statistical, Combo) and ⌄ for every chart | Slicer · Link · New Comment ·
@@ -34,6 +35,7 @@ export function InsertRibbon() {
       <Group name="Tables">
         <MenuButton
           label="PivotTable"
+          disabled={!may(editor, 'usePivotTable')}
           icon="insert:pivot-table"
           text
           menu={() => [
@@ -45,13 +47,20 @@ export function InsertRibbon() {
             },
           ]}
         />
-        <Button label="Table" icon="insert:table" text onClick={() => openCreateTable(editor)} />
+        <Button
+          label="Table"
+          disabled={protectedSheet(editor)}
+          icon="insert:table"
+          text
+          onClick={() => openCreateTable(editor)}
+        />
         {/* Forms are Microsoft's service: shown as Excel shows them, not available here. */}
         <MenuButton label="Forms" icon="insert:forms" text disabled menu={() => []} />
       </Group>
       <Group name="Illustrations">
         <MenuButton
           label="Pictures"
+          disabled={!may(editor, 'editObjects')}
           icon="insert:pictures"
           text
           menu={() => [
@@ -81,6 +90,7 @@ export function InsertRibbon() {
         />
         <Gallery
           label="Shapes"
+          disabled={!may(editor, 'editObjects')}
           icon="insert:shapes"
           text
           menuClassName="insert-shapes-gallery"
@@ -88,6 +98,7 @@ export function InsertRibbon() {
         />
         <Button
           label="Checkbox"
+          disabled={protectedSheet(editor)}
           icon="insert:checkbox"
           text
           onClick={() =>
@@ -106,6 +117,7 @@ export function InsertRibbon() {
             <Gallery
               key={section.name}
               label={section.name}
+              disabled={!may(editor, 'editObjects')}
               icon={`insert:${section.types[0]?.icon ?? ''}`}
               chevron={false}
               menuClassName="insert-chart-gallery"
@@ -114,6 +126,7 @@ export function InsertRibbon() {
           ))}
           <Gallery
             label="More Charts"
+            disabled={!may(editor, 'editObjects')}
             icon="chevron-down"
             chevron={false}
             menuClassName="insert-chart-gallery"
@@ -126,11 +139,12 @@ export function InsertRibbon() {
           label="Slicer"
           icon="insert:slicer"
           text
-          disabled={slicerFor === undefined}
+          disabled={!may(editor, 'editObjects') || slicerFor === undefined}
           onClick={() => openInsertSlicers(editor)}
         />
         <Button
           label="Link"
+          disabled={!may(editor, 'insertHyperlinks') || !selectionEditable(editor)}
           icon="insert:link"
           text
           shortcut="mod+k"
@@ -138,12 +152,14 @@ export function InsertRibbon() {
         />
         <Button
           label="New Comment"
+          disabled={!may(editor, 'editObjects')}
           icon="insert:new-comment"
           text
           onClick={() => insertComment(editor)}
         />
         <Button
           label="Text Box"
+          disabled={!may(editor, 'editObjects')}
           icon="insert:text-box"
           text
           onClick={() => startDrawing({ kind: 'textBox' })}

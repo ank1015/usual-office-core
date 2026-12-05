@@ -1,3 +1,4 @@
+import { may, mayDeleteLines, selectionEditable } from '../protection/policy.ts';
 // The menu of a column's or row's header, opened by right-clicking it, and its Resize dialog.
 // It acts on the selected columns (or rows): the grid selects the one clicked first when it was
 // not selected.
@@ -125,33 +126,67 @@ export function HeaderMenu({
     >
       {axis === 'row' ? (
         <>
-          <MenuItem onSelect={run(() => insertLines(editor, 'row', false))}>
+          <MenuItem
+            disabled={!may(editor, 'insertRows')}
+            onSelect={run(() => insertLines(editor, 'row', false))}
+          >
             {`Insert ${count} above`}
           </MenuItem>
-          <MenuItem onSelect={run(() => insertLines(editor, 'row', true))}>
+          <MenuItem
+            disabled={!may(editor, 'insertRows')}
+            onSelect={run(() => insertLines(editor, 'row', true))}
+          >
             {`Insert ${count} below`}
           </MenuItem>
         </>
       ) : (
         <>
-          <MenuItem onSelect={run(() => insertLines(editor, 'col', false))}>
+          <MenuItem
+            disabled={!may(editor, 'insertColumns')}
+            onSelect={run(() => insertLines(editor, 'col', false))}
+          >
             {`Insert ${count} left`}
           </MenuItem>
-          <MenuItem onSelect={run(() => insertLines(editor, 'col', true))}>
+          <MenuItem
+            disabled={!may(editor, 'insertColumns')}
+            onSelect={run(() => insertLines(editor, 'col', true))}
+          >
             {`Insert ${count} right`}
           </MenuItem>
         </>
       )}
       <MenuDivider />
-      <MenuItem onSelect={run(() => deleteLines(editor, axis))}>{`Delete ${lines}`}</MenuItem>
-      <MenuItem onSelect={run(clear)}>{`Clear ${lines}`}</MenuItem>
-      <MenuItem onSelect={run(hide)}>{`Hide ${lines}`}</MenuItem>
-      <MenuItem onSelect={() => setResizing(true)}>{`Resize ${lines}`}</MenuItem>
+      <MenuItem
+        disabled={!mayDeleteLines(editor, axis)}
+        onSelect={run(() => deleteLines(editor, axis))}
+      >{`Delete ${lines}`}</MenuItem>
+      <MenuItem
+        disabled={!selectionEditable(editor)}
+        onSelect={run(clear)}
+      >{`Clear ${lines}`}</MenuItem>
+      <MenuItem
+        disabled={!may(editor, axis === 'row' ? 'formatRows' : 'formatColumns')}
+        onSelect={run(hide)}
+      >{`Hide ${lines}`}</MenuItem>
+      <MenuItem
+        disabled={!may(editor, axis === 'row' ? 'formatRows' : 'formatColumns')}
+        onSelect={() => setResizing(true)}
+      >{`Resize ${lines}`}</MenuItem>
       {axis === 'col' ? (
         <>
           <MenuDivider />
-          <MenuItem onSelect={run(() => sortSheet(editor, true))}>Sort sheet A → Z</MenuItem>
-          <MenuItem onSelect={run(() => sortSheet(editor, false))}>Sort sheet Z → A</MenuItem>
+          <MenuItem
+            disabled={!may(editor, 'sort') || !selectionEditable(editor)}
+            onSelect={run(() => sortSheet(editor, true))}
+          >
+            Sort sheet A → Z
+          </MenuItem>
+          <MenuItem
+            disabled={!may(editor, 'sort') || !selectionEditable(editor)}
+            onSelect={run(() => sortSheet(editor, false))}
+          >
+            Sort sheet Z → A
+          </MenuItem>
         </>
       ) : null}
     </div>
