@@ -15,7 +15,8 @@ Indent and Spacing fields.
 
 Insert's "Page Break" (and Ctrl/⌘+Enter) ends the paragraph at the caret and starts the rest on a
 new page (`pageBreakBefore`). The page break is shown at the end of the page before it as Word
-shows one with formatting marks hidden: the page simply ends.
+shows one with formatting marks hidden: the page simply ends. Page Break and its
+shortcut are unavailable in table cells, headers, footers and notes.
 
 ### DOCS-INSERT-002: Tables
 
@@ -49,7 +50,8 @@ Delete and Backspace take it out as a character.
 "Link" (and Ctrl/⌘+K) opens "Insert Link": "Text to display" (the selection's text) and
 "Address", and "Insert". With the caret in a link it is "Edit Link", with "Remove Link". A link
 is drawn in the Hyperlink style; Ctrl/⌘+click opens it in a new tab, a click puts the caret in it.
-Typing a URL and a space makes it a link.
+A bare e-mail address in the dialog gets a mailto destination. Typing a URL or e-mail
+address followed by Space or Enter makes it a link.
 
 ### DOCS-INSERT-006: Header and footer
 

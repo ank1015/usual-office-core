@@ -34,9 +34,11 @@ continue to work.
 
 ### DOCS-KEY-005: Moving by paragraph and line
 
-Cmd+Up and Option+Up go to the start of the current paragraph or, from its start,
-to the start of the preceding paragraph. Cmd+Down and Option+Down go to the end of
-the current paragraph or, from its end, to the end of the following paragraph.
+Cmd+Up and Cmd+Down go to the start of the preceding or following paragraph on Mac.
+At the start of the document Cmd+Up stops there, and in the last paragraph Cmd+Down
+goes to the end. Option+Up goes to the start of the current paragraph or, from its
+start, to the start of the preceding paragraph. Option+Down goes to the end of the
+current paragraph or, from its end, to the end of the following paragraph.
 Ctrl+Up goes to the current or preceding paragraph's start and Ctrl+Down goes to the
 next paragraph's start, or the document's end in the last paragraph.
 Cmd+Left and Cmd+Right go to the start and end of the visual line. Adding Shift
@@ -70,3 +72,9 @@ break resumes on the following page. Inserting a symbol resumes after the symbol
 Inserting a table of contents in body text places it at the caret, splitting a paragraph
 when text lies on both sides. The next keystroke goes into body text immediately after
 the contents. Undo restores the original paragraph.
+
+### DOCS-KEY-010: Ending a line with a note reference
+
+End and Cmd+Right reach the end of their visual line, including after a terminal
+footnote or endnote reference. Backspace there removes that reference and its
+note, leaving the following paragraph and its style intact. Undo restores the note.

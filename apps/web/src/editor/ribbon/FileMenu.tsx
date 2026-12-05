@@ -1,5 +1,6 @@
 import { useEditor } from '../editor.tsx';
 import { useFileInfo } from '../fileInfo.ts';
+import { openAutoCorrectOptions } from '../../doc/AutoCorrectOptions.tsx';
 import { printDocument } from '../../doc/print.ts';
 import { DOCX_TYPE } from '../../file/docx.ts';
 import { saveBlob, fileName } from './download.ts';
@@ -30,5 +31,6 @@ export function useFileMenu(_open: boolean): () => MenuEntry[] {
       ],
     },
     { label: 'Print', run: () => printDocument(name) },
+    { label: 'Options', submenu: [{ label: 'AutoCorrect', run: openAutoCorrectOptions }] },
   ];
 }

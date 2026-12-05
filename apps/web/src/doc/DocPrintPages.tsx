@@ -2,8 +2,8 @@ import type { DocPage } from '@usual-office/core';
 import type { DocTableStyle } from '@usual-office/core';
 import { TableBlock } from './table/TableBlock.tsx';
 import { tablePages } from './table/pagination.ts';
-import { type ReactNode, useMemo } from 'react';
-import { createPortal } from 'react-dom';
+import { type ReactNode, useLayoutEffect, useMemo, useState } from 'react';
+import { createPortal, flushSync } from 'react-dom';
 
 import { ColumnRules, pageStyles } from './DocPages.tsx';
 import { paragraphLayoutKey } from './parts/Fields.tsx';
@@ -14,20 +14,37 @@ import { FieldPage, DocumentFields } from './parts/Fields.tsx';
 import { Endnotes, Footnotes, PageMargins } from './parts/Surfaces.tsx';
 import { type PageLayout, Piece, piecesOf } from './Piece.tsx';
 
-/** Paper uses the editor's page breaks and text styles, at their actual size. */
-export function DocPrintPages({
-  index,
-  tableStyles,
-  styles,
-  layout,
-  page,
-}: {
+/** Prepare the print tree only when the browser needs it, including native Print. */
+export function DocPrintPages(props: PrintProps) {
+  const [printing, setPrinting] = useState(false);
+  useLayoutEffect(() => {
+    const media = window.matchMedia('print');
+    const changed = () => setPrinting(media.matches);
+    const before = () => flushSync(() => setPrinting(true));
+    const after = () => setPrinting(media.matches);
+    changed();
+    media.addEventListener('change', changed);
+    window.addEventListener('beforeprint', before);
+    window.addEventListener('afterprint', after);
+    return () => {
+      media.removeEventListener('change', changed);
+      window.removeEventListener('beforeprint', before);
+      window.removeEventListener('afterprint', after);
+    };
+  }, []);
+  return printing ? <PrintPages {...props} /> : null;
+}
+
+type PrintProps = {
   index: DocIndex;
   tableStyles: DocTableStyle[];
   styles: Styles;
   layout: PageLayout;
   page: DocPage;
-}) {
+};
+
+/** Paper uses the editor's page breaks and text styles, at their actual size. */
+function PrintPages({ index, tableStyles, styles, layout, page }: PrintProps) {
   const pages = useMemo(() => {
     const byPage: ReactNode[][] = Array.from({ length: layout.pages }, () => []);
     for (const block of index.doc.blocks) {

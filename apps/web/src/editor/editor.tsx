@@ -1,8 +1,14 @@
-import { type Op, type Document as LocalDocument, CoreError } from '@usual-office/core';
+import {
+  type Op,
+  type MarkChanges,
+  type Document as LocalDocument,
+  CoreError,
+} from '@usual-office/core';
 import { createContext, useContext, useState, useRef } from 'react';
 import type { DocSelection } from '../doc/model.ts';
 import { EditorPosition } from './editorPosition.ts';
-type TravelSelection = { from: DocSelection; to: DocSelection };
+export type TravelPosition = DocSelection & { marks?: MarkChanges | undefined };
+type TravelSelection = { from: TravelPosition; to: TravelPosition };
 type Step = {
   ops: Op[];
   group?: string | undefined;
@@ -26,7 +32,7 @@ export function useEditorState(
   const keyboard = useRef<(() => void) | null>(null);
 
   const focusEditor = () => keyboard.current?.();
-  const [travelled] = useState(() => new Set<(ops: Op[], at?: DocSelection) => void>());
+  const [travelled] = useState(() => new Set<(ops: Op[], at?: TravelPosition) => void>());
   const [history, setHistory] = useState<{ undos: Step[]; redos: Step[] }>({
     undos: [],
     redos: [],
@@ -136,7 +142,7 @@ export function useEditorState(
     canRedo: history.redos.length > 0,
     error,
     setError,
-    onTravel: (listener: (ops: Op[], at?: DocSelection) => void) => {
+    onTravel: (listener: (ops: Op[], at?: TravelPosition) => void) => {
       travelled.add(listener);
       return () => {
         travelled.delete(listener);
