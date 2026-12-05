@@ -17,7 +17,7 @@ pub use doc::{
     DocObject, DocPage, DocPageChanges, DocPart, DocPictureSize, DocPlace, DocRange, DocRow,
     DocStyle, DocTable, DocTableChanges, DocTableStyle, DocxLeftOut, DocxRead, LETTER,
     LineNumberRestart, LineRule, ListLevel, ListNumbering, MarginStory, MarginVariant, MarkChanges,
-    Marks, NoteKind, NumberingFormat, PageNumberFormat, Paragraph, ParagraphAlign,
+    Marks, NamedStyle, NoteKind, NumberingFormat, PageNumberFormat, Paragraph, ParagraphAlign,
     ParagraphBorders, ParagraphChanges, ParagraphList, Run, SectionOptions, SectionStart,
     SplitCellIds, Suggestion, TabAlignment, TabLeader, TabStop, TextScript, Toc, TocEntry,
     doc_from_docx, doc_styles,

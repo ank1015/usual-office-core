@@ -287,7 +287,11 @@ describe('[DOCS-FILE-006] what is read', () => {
     expect(paragraphs.map((p) => p.style)).toEqual([
       'Title',
       'Heading 1',
-      ...Array<string>(12).fill('Normal'),
+      'Normal',
+      'Normal',
+      ...Array<string>(5).fill('List Paragraph'),
+      'MyStyle',
+      ...Array<string>(4).fill('Normal'),
       'Quote',
       'Heading 2',
     ]);
@@ -295,29 +299,22 @@ describe('[DOCS-FILE-006] what is read', () => {
     expect(marks).toEqual([
       { text: 'on time', bold: true },
       // The Emphasis character style, and its own colour.
-      { text: 'well', italic: true, color: '#C00000' },
+      { text: 'well', characterStyle: 'Emphasis', color: '#C00000' },
       { text: 'Shaded', highlight: '#FFDAB9' },
       { text: 'marked', highlight: '#00FF00' },
       { text: '￼', object: { kind: 'page' } },
-      { text: 'the site', link: 'https://example.com/' },
+      { text: 'the site', characterStyle: 'Hyperlink', link: 'https://example.com/' },
       { text: '￼', script: 'super', object: { kind: 'note', note: 'footnote1' } },
     ]);
-    // A style none of the document's: Normal, with what it set as its own.
-    expect(paragraphs[9]).toMatchObject({
-      style: 'Normal',
-      spaceBefore: 6,
-      runs: [{ text: 'My own style', bold: true, color: '#7030A0' }],
+    expect(paragraphs[9]).toMatchObject({ style: 'MyStyle', runs: [{ text: 'My own style' }] });
+    expect(doc.styles?.['MyStyle']).toMatchObject({
+      name: 'My Style',
+      paragraph: { spaceBefore: 6 },
+      run: { bold: true, color: '#7030A0' },
     });
-    // Its Heading 2 is in Arial: its text says so.
-    expect(paragraphs[15]?.runs).toEqual([{ text: 'Arial heading', font: 'Arial' }]);
-    // List Paragraph has no space between its own.
-    expect(paragraphs.slice(4, 9).map((p) => p.contextualSpacing)).toEqual([
-      true,
-      true,
-      true,
-      true,
-      true,
-    ]);
+    expect(paragraphs[15]?.runs).toEqual([{ text: 'Arial heading' }]);
+    expect(doc.styles?.['Heading 2']?.run?.font).toBe('Arial');
+    expect(doc.styles?.['List Paragraph']?.paragraph?.contextualSpacing).toBe(true);
   });
 });
 
@@ -363,7 +360,7 @@ describe('[DOCS-FILE-008] what is left out, counted', () => {
       links: 0,
       trackedChanges: 0,
       breaks: 0,
-      styles: 1,
+      styles: 0,
     });
   });
 });

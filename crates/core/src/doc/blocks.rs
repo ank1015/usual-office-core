@@ -213,6 +213,8 @@ pub struct DocRow {
     pub header: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub height: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exact_height: Option<bool>,
     pub cells: Vec<DocCell>,
 }
 
@@ -390,6 +392,12 @@ impl DocTable {
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Toc {
+    /// Word's explicit style-name to TOC-level mappings.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub style_levels: std::collections::BTreeMap<String, u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mapped_only: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub entries: Option<Vec<TocEntry>>,
     pub id: String,

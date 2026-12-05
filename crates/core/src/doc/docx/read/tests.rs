@@ -517,3 +517,104 @@ fn docs_table_109_cell_breaks_and_invoice_style() {
         "First\u{2028}Second"
     );
 }
+
+// DOCS-FILE-019: a building-block gallery may have cached paragraphs but no field instruction.
+#[test]
+fn toc_gallery_without_field_imports_one_updatable_block() {
+    let main = format!(
+        r#"<w:document xmlns:w="{W}"><w:body>
+    <w:sdt><w:sdtPr><w:docPartObj><w:docPartGallery w:val="Table of Contents"/></w:docPartObj></w:sdtPr>
+    <w:sdtContent><w:p><w:r><w:t>Contents</w:t></w:r></w:p><w:p><w:r><w:t>Old title</w:t></w:r></w:p></w:sdtContent></w:sdt>
+    <w:p><w:pPr><w:pStyle w:val="Heading2"/></w:pPr><w:r><w:t>Current title</w:t></w:r></w:p></w:body></w:document>"#
+    );
+    let result = read(&docx(&[("word/document.xml", &main)])).unwrap();
+    assert!(matches!(
+        result.doc.blocks.as_slice(),
+        [DocBlock::Toc(_), DocBlock::Paragraph(_)]
+    ));
+}
+
+#[test]
+fn docs_file_019_mapped_styles_produce_current_entries_on_word_roundtrip() {
+    let main = format!(
+        r#"<w:document xmlns:w="{W}"><w:body>
+    <w:p><w:fldSimple w:instr='TOC \t "Quote,2"'><w:r><w:t>Stale</w:t></w:r></w:fldSimple></w:p>
+    <w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Ignored</w:t></w:r></w:p>
+    <w:p><w:pPr><w:pStyle w:val="Quote"/></w:pPr><w:r><w:t>Current</w:t></w:r></w:p></w:body></w:document>"#
+    );
+    let doc = read(&docx(&[("word/document.xml", &main)])).unwrap().doc;
+    let book = crate::Document::from_doc(doc, vec![]).unwrap();
+    let again = crate::Document::from_doc(read(&book.docx("Mapped").unwrap()).unwrap().doc, vec![])
+        .unwrap();
+    for model in [&book, &again] {
+        let DocBlock::Toc(t) = &model.view().blocks[0] else {
+            panic!("missing field")
+        };
+        let entries = t.entries.as_ref().unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].text, "Current");
+        assert_eq!(entries[0].level, 2);
+    }
+}
+
+#[test]
+fn docs_page_003_row_heights_round_trip_as_minimum_or_exact() {
+    let main = format!(
+        r#"<w:document xmlns:w="{W}"><w:body><w:tbl><w:tblGrid><w:gridCol w:w="1440"/></w:tblGrid>
+    <w:tr><w:trPr><w:trHeight w:val="240" w:hRule="exact"/></w:trPr><w:tc><w:p/></w:tc></w:tr>
+    <w:tr><w:trPr><w:trHeight w:val="240" w:hRule="atLeast"/></w:trPr><w:tc><w:p/></w:tc></w:tr>
+    </w:tbl></w:body></w:document>"#
+    );
+    let doc = read(&docx(&[("word/document.xml", &main)])).unwrap().doc;
+    let book = crate::Document::from_doc(doc.clone(), vec![]).unwrap();
+    let again = read(&book.docx("Rows").unwrap()).unwrap().doc;
+    for model in [&doc, &again] {
+        let DocBlock::Table(t) = &model.blocks[0] else {
+            panic!("expected a table")
+        };
+        assert_eq!(t.rows[0].height, Some(12.));
+        assert_eq!(t.rows[0].exact_height, Some(true));
+        assert_eq!(t.rows[1].height, Some(12.));
+        assert_eq!(t.rows[1].exact_height, None);
+    }
+}
+
+#[test]
+fn docs_style_003_keeps_rich_word_properties_until_the_property_changes() {
+    let style_xml = format!(
+        r#"<w:styles xmlns:w="{W}">
+    <w:style w:type="character" w:styleId="Proof"><w:name w:val="Proof"/>
+    <w:rPr><w:u w:val="double" w:color="226699"/><w:lang w:val="fr-FR"/></w:rPr></w:style></w:styles>"#
+    );
+    let mut styles = Styles::new(Some(&xml::parse(style_xml.as_bytes()).unwrap()), None);
+    let mut book = crate::Document::default();
+    let mut style = styles.named.remove("Proof").unwrap();
+    for (edited, expected) in [(false, "double"), (true, "none")] {
+        if edited {
+            style.run.underline = crate::Change::Set(false);
+        }
+        book.apply(vec![crate::Op::SetStyle {
+            key: "Proof".into(),
+            definition: Some(Box::new(style.clone())),
+        }])
+        .unwrap();
+        let bytes = book.docx("Proof").unwrap();
+        let part = zip::Archive::new(&bytes)
+            .unwrap()
+            .read("word/styles.xml")
+            .unwrap()
+            .unwrap();
+        let xml = xml::parse(&part).unwrap();
+        let rpr = xml
+            .elements()
+            .find(|s| s.attr(W, "styleId") == Some("Proof"))
+            .unwrap()
+            .child(W, "rPr")
+            .unwrap();
+        assert_eq!(rpr.child(W, "u").and_then(val), Some(expected));
+        if !edited {
+            assert_eq!(rpr.child(W, "u").unwrap().attr(W, "color"), Some("226699"));
+        }
+        assert_eq!(rpr.child(W, "lang").and_then(val), Some("fr-FR"));
+    }
+}

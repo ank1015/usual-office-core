@@ -42,7 +42,7 @@ use crate::{Document, Error, Op};
 pub use docx::{DocxLeftOut, DocxRead, doc_from_docx};
 pub use model::{
     Doc, DocMargins, DocPage, DocPictureSize, DocPlace, DocRange, DocStyle, LETTER, MarginStory,
-    MarginVariant, MarkChanges, Marks, NumberingFormat, PageNumberFormat, Paragraph,
+    MarginVariant, MarkChanges, Marks, NamedStyle, NumberingFormat, PageNumberFormat, Paragraph,
     ParagraphAlign, ParagraphChanges, ParagraphList, Run, SectionOptions, SectionStart, Suggestion,
     TextScript,
 };
@@ -57,6 +57,8 @@ impl Default for Doc {
     /// A new document: one empty paragraph of the `Normal` style, on Letter with 1 inch margins.
     fn default() -> Self {
         Self {
+            styles: std::collections::BTreeMap::new(),
+            style_defaults: None,
             page: LETTER,
             header: Vec::new(),
             footer: Vec::new(),
@@ -78,12 +80,44 @@ impl Document {
     /// A document's content: its page, and its paragraphs, each list paragraph with its label.
     pub fn view(&self) -> Doc {
         let mut doc = self.doc.clone();
-        label::label(doc.blocks.iter_mut().filter_map(|block| match block {
-            DocBlock::Paragraph(p) => Some(p),
-            _ => None,
-        }));
+        let styles: std::collections::BTreeMap<_, _> = styles::resolved(&doc)
+            .into_iter()
+            .filter_map(|s| {
+                let p = s.settings?.given();
+                p.list.map(|list| (s.name, (list, p.numbering)))
+            })
+            .collect();
+        let label = |ps: Vec<&mut Paragraph>| {
+            // Number through inherited lists, keeping direct paragraph properties sparse in the view.
+            let mut ps = ps;
+            let mut inherited = vec![];
+            for (i, p) in ps.iter_mut().enumerate() {
+                if p.list.is_none()
+                    && p.suppress_style_list != Some(true)
+                    && let Some((list, numbering)) = styles.get(&p.style)
+                {
+                    p.list = Some(list.clone());
+                    p.numbering.clone_from(numbering);
+                    inherited.push(i);
+                }
+            }
+            label::label(ps.iter_mut().map(|p| &mut **p));
+            for i in inherited {
+                ps[i].list = None;
+                ps[i].numbering = None;
+            }
+        };
+        label(
+            doc.blocks
+                .iter_mut()
+                .filter_map(|block| match block {
+                    DocBlock::Paragraph(p) => Some(p),
+                    _ => None,
+                })
+                .collect(),
+        );
         for (_, list) in doc.lists_mut() {
-            label::label(list);
+            label(list.iter_mut().collect());
         }
         references::labels(&mut doc);
         doc
@@ -91,7 +125,7 @@ impl Document {
 
     /// Every style a document has (DOCS-MODEL-003).
     pub fn doc_styles(&self) -> Vec<DocStyle> {
-        doc_styles()
+        styles::resolved(&self.doc)
     }
 
     /// Makes an edit to a document: whether it changed it. Everything is checked before
@@ -317,7 +351,7 @@ fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
             let cut = text::cut(&mut p.runs, at);
             let rest = p.runs.split_off(cut);
             text::normalize(&mut p.runs);
-            let style = match styles::next_of(&p.style) {
+            let style = match styles::following(doc, &p.style) {
                 Some(next) if at_end => next.to_owned(),
                 _ => p.style.clone(),
             };
@@ -361,7 +395,7 @@ fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
             ..
         } => {
             if let Some(style) = &style {
-                check_style(style)?;
+                check_style(style, &doc.styles)?;
             }
             let mut settings = settings.unwrap_or_default();
             if let crate::Change::Set(mark) = &mut settings.mark {
@@ -433,6 +467,14 @@ fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
                 Ok(())
             })
         }
+        Op::SetStyle { key, definition } => structural(doc, |d| {
+            if let Some(style) = definition {
+                d.styles.insert(key, *style);
+            } else {
+                d.styles.remove(&key);
+            }
+            Ok(())
+        }),
         Op::SetDocPage { settings } => set_page(doc, settings, false),
         Op::RestoreDocPage { settings } => set_page(doc, settings, true),
         Op::SetDocPart {
@@ -581,7 +623,7 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
             made.joined.clone_from(&next.joined);
             made.section_break_after = next.section_break_after;
             if next.runs.is_empty()
-                && let Some(style) = styles::next_of(&first.style)
+                && let Some(style) = styles::following(doc, &first.style)
             {
                 made.style = style.into();
             }
@@ -619,6 +661,10 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
                 settings,
             }]
         }
+        Op::SetStyle { key, .. } => vec![Op::SetStyle {
+            key: key.clone(),
+            definition: doc.styles.get(key).cloned().map(Box::new),
+        }],
         Op::SetDocPage { settings, .. } | Op::RestoreDocPage { settings, .. } => {
             let settings = settings.undoing(&doc.page);
             if settings.clone().edit(&mut doc.page.clone(), false).is_ok() {
@@ -874,8 +920,14 @@ fn structural(
     Ok(true)
 }
 
-fn check_style(style: &str) -> Result<(), Error> {
-    if styles::is_style(style) {
+fn check_style(
+    style: &str,
+    named: &std::collections::BTreeMap<String, NamedStyle>,
+) -> Result<(), Error> {
+    if named
+        .get(style)
+        .map_or_else(|| styles::is_style(style), |s| s.character != Some(true))
+    {
         Ok(())
     } else {
         Err(Error::UnknownStyle(style.to_owned()))
@@ -900,6 +952,16 @@ pub(crate) fn normalize_doc(doc: &mut Doc) -> Result<(), Error> {
                 id: id.to_owned(),
             });
         }
+    }
+    for (key, style) in &doc.styles {
+        if key.trim().is_empty() || style.name.trim().is_empty() {
+            return Err(Error::InvalidDoc("empty style name".into()));
+        }
+        check_settings(&style.paragraph.given())?;
+        checked_paragraph_mark(style.run.given())?;
+    }
+    for p in doc.all_paragraphs() {
+        check_style(&p.style, &doc.styles)?;
     }
     for b in &mut doc.blocks {
         match b {
@@ -938,7 +1000,6 @@ pub(crate) fn normalize_doc(doc: &mut Doc) -> Result<(), Error> {
 }
 
 fn normalize_paragraph(p: &mut Paragraph) -> Result<(), Error> {
-    check_style(&p.style)?;
     check_settings(p)?;
     if let Some(mark) = &mut p.mark {
         **mark = checked_paragraph_mark(std::mem::take(mark.as_mut()))?;

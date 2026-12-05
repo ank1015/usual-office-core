@@ -50,7 +50,7 @@ const fn heading(name: &'static str, size: f64, color: &'static str, before: f64
 /// The style a paragraph has unless it is given another.
 pub(crate) const NORMAL: &str = "Normal";
 
-const STYLES: [Built; 14] = [
+const STYLES: &[Built] = &[
     Built {
         after: 8.0,
         ..style(NORMAL, BODY, 11.0, "#000000")
@@ -97,7 +97,172 @@ const STYLES: [Built; 14] = [
         ..style("Footer", BODY, 11.0, "#000000")
     },
     style("Hyperlink", BODY, 11.0, "#0563C1"),
+    Built {
+        italic: true,
+        ..heading("Heading 7", 11.0, "#404040", 2.0)
+    },
+    heading("Heading 8", 10.5, "#2F5496", 2.0),
+    Built {
+        italic: true,
+        ..heading("Heading 9", 10.5, "#404040", 2.0)
+    },
+    Built {
+        italic: true,
+        centred: true,
+        before: 10.0,
+        after: 14.0,
+        indent: Some(43.2),
+        next: Some(NORMAL),
+        ..style("Intense Quote", BODY, 11.0, "#4472C4")
+    },
+    Built {
+        indent: Some(36.0),
+        after: 8.0,
+        ..style("List Paragraph", BODY, 11.0, "#000000")
+    },
+    Built {
+        indent: Some(36.0),
+        after: 8.0,
+        ..style("List Bullet", BODY, 11.0, "#000000")
+    },
+    Built {
+        indent: Some(36.0),
+        after: 8.0,
+        ..style("List Number", BODY, 11.0, "#000000")
+    },
+    Built {
+        italic: true,
+        before: 6.0,
+        next: Some(NORMAL),
+        line: 1.0,
+        ..style("Caption", BODY, 9.0, "#44546A")
+    },
+    Built {
+        italic: true,
+        ..style("Emphasis", BODY, 11.0, "#000000")
+    },
+    Built {
+        italic: true,
+        ..style("Subtle Emphasis", BODY, 11.0, "#595959")
+    },
+    Built {
+        italic: true,
+        ..style("Intense Emphasis", BODY, 11.0, "#4472C4")
+    },
+    style("Strong", BODY, 11.0, "#000000"),
+    Built {
+        letter_spacing: Some(0.25),
+        ..style("Book Title", BODY, 11.0, "#000000")
+    },
+    Built {
+        line: 1.0,
+        ..style("Footnote Text", BODY, 10.0, "#000000")
+    },
+    heading("TOC Heading", 16.0, "#2F5496", 12.0),
+    Built {
+        indent: Some(0.0),
+        after: 5.0,
+        line: 1.0,
+        ..style("TOC 1", BODY, 11.0, "#000000")
+    },
+    Built {
+        indent: Some(11.0),
+        after: 5.0,
+        line: 1.0,
+        ..style("TOC 2", BODY, 11.0, "#000000")
+    },
+    Built {
+        indent: Some(22.0),
+        after: 5.0,
+        line: 1.0,
+        ..style("TOC 3", BODY, 11.0, "#000000")
+    },
+    Built {
+        indent: Some(33.0),
+        after: 5.0,
+        line: 1.0,
+        ..style("TOC 4", BODY, 11.0, "#000000")
+    },
+    Built {
+        indent: Some(44.0),
+        after: 5.0,
+        line: 1.0,
+        ..style("TOC 5", BODY, 11.0, "#000000")
+    },
+    Built {
+        indent: Some(55.0),
+        after: 5.0,
+        line: 1.0,
+        ..style("TOC 6", BODY, 11.0, "#000000")
+    },
+    Built {
+        indent: Some(66.0),
+        after: 5.0,
+        line: 1.0,
+        ..style("TOC 7", BODY, 11.0, "#000000")
+    },
+    Built {
+        indent: Some(77.0),
+        after: 5.0,
+        line: 1.0,
+        ..style("TOC 8", BODY, 11.0, "#000000")
+    },
+    Built {
+        indent: Some(88.0),
+        after: 5.0,
+        line: 1.0,
+        ..style("TOC 9", BODY, 11.0, "#000000")
+    },
 ];
+
+fn builtin_settings(name: &str) -> Option<super::ParagraphChanges> {
+    use crate::{Change, ParagraphChanges, ParagraphList};
+    if name.starts_with("Heading ") || name == "TOC Heading" {
+        return Some(ParagraphChanges {
+            keep_next: Change::Set(true),
+            keep_lines: Change::Set(true),
+            ..Default::default()
+        });
+    }
+    if name == "Intense Quote" {
+        let edge = crate::DocBorder {
+            style: crate::DocBorderStyle::Single,
+            width: 0.5,
+            color: "#4472C4".into(),
+            offset: 4.,
+            offsets: None,
+            sides: None,
+            from_text: None,
+            effect: None,
+            display: None,
+        };
+        return Some(ParagraphChanges {
+            borders: Change::Set(Box::new(crate::ParagraphBorders {
+                top: Some(edge.clone()),
+                bottom: Some(edge),
+                ..Default::default()
+            })),
+            ..Default::default()
+        });
+    }
+    let list = match name {
+        "List Bullet" => Some(ParagraphList::Bullet {
+            level: 0,
+            bullet: None,
+        }),
+        "List Number" => Some(ParagraphList::Number {
+            level: 0,
+            format: None,
+        }),
+        "List Paragraph" => None,
+        _ => return None,
+    };
+    Some(ParagraphChanges {
+        contextual_spacing: Change::Set(true),
+        list: list.map_or(Change::Keep, Change::Set),
+        ..Default::default()
+    })
+}
 
 /// Every style a document has, in the order Word lists them.
 pub(crate) fn all() -> Vec<DocStyle> {
@@ -108,7 +273,25 @@ pub(crate) fn all() -> Vec<DocStyle> {
             font: built.font.to_owned(),
             size: built.size,
             color: built.color.to_owned(),
-            bold: None,
+            bold: matches!(
+                built.name,
+                "Strong" | "Book Title" | "Intense Quote" | "Intense Emphasis" | "Caption"
+            )
+            .then_some(true),
+            display_name: None,
+            recommended: None,
+            settings: builtin_settings(built.name),
+            run: None,
+            character: matches!(
+                built.name,
+                "Hyperlink"
+                    | "Strong"
+                    | "Book Title"
+                    | "Emphasis"
+                    | "Intense Emphasis"
+                    | "Subtle Emphasis"
+            )
+            .then_some(true),
             underline: (built.name == "Hyperlink").then_some(true),
             italic: built.italic.then_some(true),
             align: built.centred.then_some(ParagraphAlign::Center),
@@ -134,4 +317,95 @@ pub(crate) fn next_of(name: &str) -> Option<&'static str> {
         .iter()
         .find(|built| built.name == name)
         .and_then(|built| built.next)
+}
+
+pub(super) fn following<'a>(doc: &'a super::Doc, key: &str) -> Option<&'a str> {
+    doc.styles
+        .get(key)
+        .map_or_else(|| next_of(key), |s| s.next.as_deref())
+}
+
+/// Resolve only for display. Native files and operations keep the sparse definitions.
+pub(super) fn resolved(doc: &super::Doc) -> Vec<DocStyle> {
+    use super::{Marks, Paragraph, ParagraphChanges};
+    let builtins = all();
+    let mut result = builtins.clone();
+    for (key, definition) in &doc.styles {
+        let mut chain: Vec<&super::NamedStyle> = Vec::new();
+        let mut parent = Some(key.as_str());
+        while let Some(id) = parent {
+            let Some(s) = doc.styles.get(id) else { break };
+            if chain.iter().any(|seen| std::ptr::eq(*seen, s)) {
+                break;
+            }
+            chain.push(s);
+            parent = s.based_on.as_deref();
+        }
+        let character = definition.character == Some(true);
+        let inherited = parent.and_then(|id| builtins.iter().find(|b| b.name == id));
+        let mut look = inherited.unwrap_or(&builtins[0]).clone();
+        let empty = Paragraph::new(String::new(), String::new());
+        let mut p = empty.clone();
+        if let Some(settings) = &look.settings {
+            settings.apply(&mut p);
+        }
+        let mut run = if character && look.character == Some(true) {
+            Marks {
+                bold: look.bold,
+                italic: look.italic,
+                underline: look.underline,
+                color: (look.color != "#000000").then(|| look.color.clone()),
+                ..Default::default()
+            }
+        } else {
+            Marks::default()
+        };
+        if !character && inherited.is_none() && doc.style_defaults.is_some() {
+            look.font = "Times New Roman".into();
+            look.size = 10.;
+            look.space_after = 0.;
+            look.line_spacing = 1.;
+        }
+        for s in doc
+            .style_defaults
+            .iter()
+            .filter(|_| !character && inherited.is_none())
+            .chain(chain.into_iter().rev())
+        {
+            s.paragraph.apply(&mut p);
+            s.run.apply(&mut run);
+            if s.letter_spacing.is_some() {
+                look.letter_spacing = s.letter_spacing;
+            }
+        }
+        look.name.clone_from(key);
+        look.display_name = Some(definition.name.clone());
+        look.character = definition.character;
+        look.recommended = definition.recommended;
+        look.next.clone_from(&definition.next);
+        if let Some(value) = &run.font {
+            look.font.clone_from(value);
+        }
+        if let Some(value) = &run.color {
+            look.color.clone_from(value);
+        }
+        look.size = run.size.unwrap_or(look.size);
+        look.bold = run.bold.or(look.bold);
+        look.italic = run.italic.or(look.italic);
+        look.underline = run.underline.or(look.underline);
+        look.align = p.align.or(look.align);
+        look.space_before = p.space_before.unwrap_or(look.space_before);
+        look.space_after = p.space_after.unwrap_or(look.space_after);
+        look.line_spacing = p.line_spacing.unwrap_or(look.line_spacing);
+        look.indent_left = p.indent_left.or(look.indent_left);
+        look.indent_right = p.indent_right.or(look.indent_right);
+        look.settings = Some(ParagraphChanges::between(&empty, &p));
+        look.run = Some(run);
+        if let Some(old) = result.iter_mut().find(|s| s.name == *key) {
+            *old = look;
+        } else {
+            result.push(look);
+        }
+    }
+    result
 }

@@ -28,15 +28,43 @@ fn references(doc: &Doc) -> impl Iterator<Item = &str> {
         })
 }
 
-pub(super) fn labels(doc: &mut Doc) {
+fn outline_level(doc: &Doc, p: &Paragraph) -> Option<u8> {
+    let mut key = p.style.as_str();
+    let mut seen = BTreeSet::new();
+    while seen.insert(key) {
+        let definition = doc.styles.get(key);
+        if let Some(level) = definition.and_then(|s| s.outline_level) {
+            return (level < 9).then(|| level + 1);
+        }
+        if let Some(level) = key
+            .strip_prefix("Heading ")
+            .and_then(|s| s.parse::<u8>().ok())
+        {
+            return Some(level);
+        }
+        key = definition?.based_on.as_deref()?;
+    }
+    None
+}
+
+fn contents(doc: &mut Doc) {
+    let has_toc = doc.blocks.iter().any(|b| matches!(b, DocBlock::Toc(_)));
+    if !has_toc {
+        return;
+    }
     let headings = body(doc)
-        .filter_map(|p| {
-            let level = p.style.strip_prefix("Heading ")?.parse().ok()?;
-            Some(TocEntry {
-                paragraph: p.id.clone(),
-                level,
-                text: p.runs.iter().map(|r| r.text.as_str()).collect(),
-            })
+        .map(|p| {
+            (
+                doc.styles
+                    .get(&p.style)
+                    .map_or_else(|| p.style.clone(), |s| s.name.clone()),
+                outline_level(doc, p),
+                TocEntry {
+                    paragraph: p.id.clone(),
+                    level: 0,
+                    text: p.runs.iter().map(|r| r.text.as_str()).collect(),
+                },
+            )
         })
         .collect::<Vec<_>>();
     for block in &mut doc.blocks {
@@ -44,12 +72,32 @@ pub(super) fn labels(doc: &mut Doc) {
             t.entries = Some(
                 headings
                     .iter()
-                    .filter(|h| h.level <= t.levels)
-                    .cloned()
+                    .filter_map(|(name, outline, entry)| {
+                        let level = t
+                            .style_levels
+                            .iter()
+                            .find(|(s, _)| s.eq_ignore_ascii_case(name))
+                            .map(|(_, n)| *n)
+                            .or_else(|| {
+                                if t.mapped_only == Some(true) {
+                                    None
+                                } else {
+                                    *outline
+                                }
+                            })?;
+                        (level <= t.levels).then(|| TocEntry {
+                            level,
+                            ..entry.clone()
+                        })
+                    })
                     .collect(),
             );
         }
     }
+}
+
+pub(super) fn labels(doc: &mut Doc) {
+    contents(doc);
     let ids = references(doc).map(str::to_owned).collect::<Vec<_>>();
     let mut lookup = doc
         .notes

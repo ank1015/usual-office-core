@@ -168,6 +168,9 @@ pub(super) fn read(reader: &mut Reader, tbl: &Element) -> Option<DocTable> {
         let mut r = DocRow {
             id: reader.id("row"),
             header: prop(pr, "tblHeader").map(on),
+            exact_height: prop(pr, "trHeight")
+                .filter(|p| p.attr(W, "hRule") == Some("exact"))
+                .map(|_| true),
             height: prop(pr, "trHeight")
                 .and_then(|p| number(p, "val"))
                 .filter(|n| *n >= 0.)

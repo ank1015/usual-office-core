@@ -230,7 +230,31 @@ fn every_document_has_word_s_built_in_styles() {
             "Quote",
             "Header",
             "Footer",
-            "Hyperlink"
+            "Hyperlink",
+            "Heading 7",
+            "Heading 8",
+            "Heading 9",
+            "Intense Quote",
+            "List Paragraph",
+            "List Bullet",
+            "List Number",
+            "Caption",
+            "Emphasis",
+            "Subtle Emphasis",
+            "Intense Emphasis",
+            "Strong",
+            "Book Title",
+            "Footnote Text",
+            "TOC Heading",
+            "TOC 1",
+            "TOC 2",
+            "TOC 3",
+            "TOC 4",
+            "TOC 5",
+            "TOC 6",
+            "TOC 7",
+            "TOC 8",
+            "TOC 9",
         ]
     );
     assert_eq!(
@@ -241,7 +265,7 @@ fn every_document_has_word_s_built_in_styles() {
     assert_eq!(
         style("Heading 1"),
         json!({ "name": "Heading 1", "font": "Calibri Light", "size": 16.0, "color": "#2F5496",
-            "spaceBefore": 12.0, "spaceAfter": 0.0, "lineSpacing": 1.08, "next": "Normal" })
+            "spaceBefore": 12.0, "spaceAfter": 0.0, "lineSpacing": 1.08, "next": "Normal", "settings":{"keepNext":true,"keepLines":true} })
     );
     assert_eq!(style("Heading 4")["italic"], true);
     assert_eq!(style("Heading 6")["color"], "#1F3763");
@@ -580,10 +604,13 @@ fn what_cannot_be_done_to_a_document_is_refused_saying_why() {
         "duplicate_id"
     );
     assert_eq!(
-        say(&mut book, json!({ "type": "setParagraph", "paragraph": "p1", "style": "Heading 9" })),
+        say(
+            &mut book,
+            json!({ "type": "setParagraph", "paragraph": "p1", "style": "Missing" })
+        ),
         (
             "unknown_style",
-            "a document has no style \"Heading 9\": its styles are Normal, No Spacing, Heading 1 to Heading 6, Title, Subtitle, Quote, Header, Footer and Hyperlink".into()
+            "a document has no style \"Missing\"".into()
         )
     );
     assert_eq!(

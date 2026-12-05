@@ -67,6 +67,15 @@ The styles every document has, as Word's built-in ones, given by `document.docSt
 | Subtitle   | Calibri       | 11   | `#5A5A5A` | letter spacing 0.75 pt                      | 0      | 8     | 1.08 | Normal |
 | Quote      | Calibri       | 11   | `#404040` | italic, centred, indented 43.2 pt each side | 10     | 8     | 1.08 |        |
 
+The built-in collection also includes Heading 7–9, Header, Footer, Hyperlink, Intense Quote,
+List Paragraph, List Bullet, List Number, Caption, Emphasis, Subtle Emphasis, Intense Emphasis,
+Strong, Book Title, Footnote Text, TOC Heading and TOC 1–9. A document can override a built-in
+or define a paragraph or character style. Each definition has a stable key, display name,
+optional base, next and linked styles, and its own sparse formatting. Paragraphs and runs
+reference these keys. `document.docStyles()` resolves inheritance for display, while native
+files and Word export retain the definitions. `setStyle { key, definition }` replaces a
+definition, and its inverse restores the previous definition or removes a newly created one.
+
 A list paragraph at level `n` is indented `36 × (n + 1)` points on the left, its first line
 hanging 18 points, where its label is (unless the paragraph sets its own indents).
 

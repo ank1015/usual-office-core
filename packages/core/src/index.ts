@@ -36,6 +36,7 @@ export type {
   BorderEdge,
   Comment,
   DocStyle,
+  NamedStyle,
   TextScript,
   DocColumns,
   DocBody,

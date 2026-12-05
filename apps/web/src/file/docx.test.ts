@@ -57,7 +57,7 @@ describe('a .docx as a model (DOCS-FILE-011)', () => {
     using model = LocalDocument.fromJson(opened?.content ?? '');
     expect(bodyParagraphs(model.view().blocks).length).toBeGreaterThan(0);
     expect(model.comments()).toMatchObject([{ messages: [{ author: 'Ann', text: 'Really?' }] }]);
-    expect(opened?.note).toBe('Kept as text: 1 text box, 1 paragraph style.');
+    expect(opened?.note).toBe('Kept as text: 1 text box.');
   });
 
   test('a file that is not one is not', () => {

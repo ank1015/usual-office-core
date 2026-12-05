@@ -11,6 +11,16 @@ use crate::format::Change;
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Doc {
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    #[cfg_attr(
+        feature = "tsify",
+        tsify(optional, type = "Record<string, NamedStyle>")
+    )]
+    pub styles: std::collections::BTreeMap<String, NamedStyle>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub style_defaults: Option<NamedStyle>,
+
     pub page: DocPage,
     /// At least one.
     #[serde(alias = "paragraphs", deserialize_with = "super::blocks::read_blocks")]
@@ -240,6 +250,10 @@ macro_rules! marks {
 
         impl MarkChanges {
 
+            pub(crate) fn from_marks(marks: Marks) -> Self {
+                Self { $($field: marks.$field.map_or(Change::Keep,Change::Set),)* ..Self::default() }
+            }
+
             pub(crate) fn changes_picture(&self) -> bool {
                 self.picture_size.is_some() || !self.picture_alt.is_keep()
             }
@@ -331,6 +345,7 @@ pub struct DocRange {
 }
 
 marks! {
+    character_style: String,
     inserted: Box<Suggestion>,
     deleted: Box<Suggestion>,
     bold: bool,
@@ -468,6 +483,7 @@ paragraph! {
     space_after: f64,
     /// A multiple of a line: 1, 1.15, 2.
     line_spacing: f64,
+    suppress_style_list: bool,
     list: ParagraphList,
     numbering: Box<ListNumbering>,
     tab_stops: Vec<TabStop>,
@@ -487,12 +503,68 @@ paragraph! {
     section_break_after: bool,
 }
 
+/// The properties explicitly set by one named Word style. References use stable style keys.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub struct NamedStyle {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub based_on: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub next: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub linked: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub character: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub recommended: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub letter_spacing: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub outline_level: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub extra: Option<String>,
+    /// For richer Word properties, the editable projection and original property XML.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub word_properties: std::collections::BTreeMap<String, [String; 2]>,
+    #[serde(default)]
+    pub run: MarkChanges,
+    #[serde(default)]
+    pub paragraph: ParagraphChanges,
+}
+
 /// One of the styles every document has, as Word's built-in ones: how a paragraph of it and its
 /// text look, unless they set otherwise.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase")]
 pub struct DocStyle {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub display_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub character: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub recommended: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub settings: Option<ParagraphChanges>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub run: Option<Marks>,
+
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub underline: Option<bool>,
     pub name: String,

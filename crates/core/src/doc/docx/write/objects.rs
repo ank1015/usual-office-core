@@ -189,21 +189,42 @@ fn field_marker(x: &mut xml::Writer, kind: &str) {
     x.close("w:r");
 }
 
+fn toc_style(x: &mut xml::Writer, level: u8) {
+    x.open("w:pPr", &[]);
+    x.empty("w:pStyle", &[("w:val", &format!("TOC{level}"))]);
+    x.close("w:pPr");
+}
+
 pub(super) fn toc(x: &mut xml::Writer, t: &Toc, anchors: &super::Anchors) {
+    use std::fmt::Write as _;
     x.open("w:p", &[]);
+    if let Some(entry) = t.entries.iter().flatten().next() {
+        toc_style(x, entry.level);
+    }
     field_marker(x, "begin");
     x.open("w:r", &[]);
-    x.leaf(
-        "w:instrText",
-        &[("xml:space", "preserve")],
-        &format!(r#" TOC \o "1-{}" "#, t.levels),
-    );
+    let mut instruction = String::from(" TOC ");
+    if t.mapped_only != Some(true) {
+        write!(instruction, r#"\o "1-{}" "#, t.levels).unwrap();
+    }
+    if !t.style_levels.is_empty() {
+        let pairs = t
+            .style_levels
+            .iter()
+            .filter(|(_, level)| **level <= t.levels)
+            .map(|(style, level)| format!("{style},{level}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        write!(instruction, r#"\t "{pairs}" "#).unwrap();
+    }
+    x.leaf("w:instrText", &[("xml:space", "preserve")], &instruction);
     x.close("w:r");
     field_marker(x, "separate");
     for (i, entry) in t.entries.iter().flatten().enumerate() {
         if i > 0 {
             x.close("w:p");
             x.open("w:p", &[]);
+            toc_style(x, entry.level);
         }
         x.open("w:r", &[]);
         x.leaf("w:t", &[("xml:space", "preserve")], &entry.text);

@@ -149,12 +149,27 @@ fn open_reader(
             .transpose()
             .map(Option::flatten)
     };
-    let styles = Styles::new(related("styles")?.as_ref(), related("theme")?.as_ref());
+    let mut styles = Styles::new(related("styles")?.as_ref(), related("theme")?.as_ref());
     let default_tab_stop = settings
         .and_then(|s| s.child(W, "defaultTabStop").and_then(|e| number(e, "val")))
         .filter(|v| *v > 0.0 && (*v - 720.).abs() >= 0.5)
         .map(|v| from_units(v, super::TWIPS));
     let numbering = Numbering::new(related("numbering")?.as_ref());
+    for (id, def) in &styles.by_id {
+        if let Some(named) = styles.named.get_mut(super::style_key(id))
+            && def.para.num.is_some()
+        {
+            let mut p = named.paragraph.given();
+            numbering.apply(
+                &mut p,
+                Some(id),
+                &def.para,
+                &super::ParagraphProps::default(),
+            );
+            named.paragraph.list = p.list.map_or(crate::Change::Clear, crate::Change::Set);
+            named.paragraph.numbering = p.numbering.map_or(crate::Change::Keep, crate::Change::Set);
+        }
+    }
     Ok(Reader {
         in_margin: false,
         sections: Vec::new(),
@@ -223,6 +238,8 @@ pub(super) fn document(archive: &Archive) -> Result<DocxRead, Error> {
     }
     let mut doc = Doc::default();
     doc.blocks.clear();
+    doc.styles.clone_from(&reader.styles.named);
+    doc.style_defaults.clone_from(&reader.styles.defaults);
     reader.body(body, &mut doc.blocks);
     doc.blocks.extend(
         reader
