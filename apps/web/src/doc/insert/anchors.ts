@@ -34,13 +34,14 @@ export function resolveAnchor(body: DocIndex, id: string, pieces?: import('../Pi
 }
 
 export function destination(address: string) {
-  const { body, documentId } = docView();
-  if (!body || !documentId || !address.startsWith('#')) return;
+  const { body, documentId, workbook } = docView();
+  if (!workbook || !body || !documentId || !address.startsWith('#')) return;
   const at = address.slice(1);
   const anchor = resolveAnchor(body, at);
   if (anchor)
     return {
       place: anchor.range.from,
-      href: new URL(hrefOf({ page: 'doc', id: documentId, at }), location.href).href,
+      href: new URL(hrefOf({ page: 'doc', book: workbook, id: documentId, at }), location.href)
+        .href,
     };
 }

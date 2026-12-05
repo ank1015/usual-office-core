@@ -20,7 +20,7 @@ import {
   errorMessage,
   needsUpdate,
   automaticUpdate,
-  sourceUrl,
+  openSource,
   updateLinks,
 } from './commands.ts';
 import { openEditLinks } from './dialogs.tsx';
@@ -71,6 +71,7 @@ export function LinkedContent({
             !live ||
             JSON.stringify(live.state.link.at) !== JSON.stringify(watched.link.at) ||
             live.state.link.file !== watched.link.file ||
+            live.state.link.part !== watched.link.part ||
             !needsUpdate(live, result)
           )
             return;
@@ -227,8 +228,9 @@ export function LinkedContent({
             },
             {
               label: 'Open Source',
+              disabled: state.link.file !== docView().workbook || !state.link.part,
               icon: 'layout:open',
-              run: () => window.open(sourceUrl(state.link), '_blank', 'noopener'),
+              run: () => openSource(state.link),
             },
             {
               label: 'Edit Links to Files…',

@@ -13,7 +13,7 @@ export interface LinkResolver {
 let worker: Worker | undefined,
   serial = 0;
 const pending = new Map<number, { resolve: (r: unknown) => void; reject: (e: Error) => void }>();
-function request<T>(payload: { queries: Query[] } | { file: string }): Promise<T> {
+function request<T>(payload: { queries: Query[] } | { book: string; file: string }): Promise<T> {
   if (!worker) {
     worker = new Worker(new URL('./resolver.worker.ts', import.meta.url), { type: 'module' });
     worker.addEventListener('message', ({ data }) => {
@@ -39,6 +39,7 @@ function request<T>(payload: { queries: Query[] } | { file: string }): Promise<T
 export function localResolver(
   batch: (q: Query[]) => Promise<Resolution[]>,
   subscribe: typeof watchSaves,
+  workbook = () => docView().workbook ?? '',
 ): LinkResolver {
   let queue: { query: Query; resolve: (r: Resolution) => void; reject: (e: unknown) => void }[] =
     [];
@@ -58,7 +59,7 @@ export function localResolver(
             (e) => requests.forEach((r) => r.reject(e)),
           );
         }, 0);
-      queue.push({ query: { ref, consumer }, resolve, reject });
+      queue.push({ query: { ref, consumer, book: workbook() }, resolve, reject });
     });
   return {
     get,
@@ -79,7 +80,7 @@ export function localResolver(
         );
       };
       const stop = subscribe((msg) => {
-        if (msg.file === ref.file) update();
+        if (msg.file === ref.part && workbook() === ref.file) update();
       });
       update();
       return () => {
@@ -87,8 +88,9 @@ export function localResolver(
         stop();
       };
     },
-    list: (file) => request<Place[]>({ file }),
+    list: (file) => request<Place[]>({ book: workbook(), file }),
     async anchor(file, place) {
+      const book = workbook();
       const view = docView();
       const body = view.documentId === file ? view.body : undefined;
       let id: string;
@@ -110,7 +112,8 @@ export function localResolver(
             throw new Error('The selection could not be bookmarked.');
         }
       }
-      const title = body ? view.documentName : (await readFile(file))?.name;
+      const record = body ? undefined : await readFile(file);
+      const title = body ? view.documentName : record?.book === book ? record.name : undefined;
       if (title === undefined) throw new Error('missingFile');
       const location = (body ? places(view.finder?.current() ?? body) : await this.list(file)).find(
         (p) => p.id === id,
@@ -123,7 +126,7 @@ export function localResolver(
             : undefined
           : '_Ref' + id.replaceAll('-', ''));
       if (!name) throw new Error('missingAddress');
-      return { file, at: { anchor: id }, shown: shown(title, name) };
+      return { file: book, part: file, at: { anchor: id }, shown: shown(title, name) };
     },
   };
 }

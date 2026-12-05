@@ -3,10 +3,10 @@ import type { LinkState, LinkTarget } from '@usual-office/core';
 import { useEditor } from '../editor/editor.tsx';
 import { RibbonDialog, RibbonField, openDialog } from '../editor/ribbon/controls.tsx';
 import { Select } from '../editor/ribbon/Select.tsx';
-import { listFiles } from '../storage.ts';
+import { useFileInfo } from '../editor/fileInfo.ts';
 import { useDocView } from '../doc/docState.ts';
 import { insertTarget } from '../doc/insert/insertEdit.ts';
-import { entries, type Entry, type Place } from './sources.ts';
+import { parseShown, entries, type Entry, type Place } from './sources.ts';
 import { resolver } from './resolver.ts';
 import {
   display,
@@ -14,9 +14,11 @@ import {
   insertLink,
   needsUpdate,
   refreshOp,
-  sourceUrl,
+  openSource,
   updateLinks,
 } from './commands.ts';
+
+const noDocuments: { id: string; name: string }[] = [];
 
 export function openLinkedContent(change?: Entry[]) {
   const target = insertTarget();
@@ -32,20 +34,15 @@ function Choose({
   change: Entry[] | undefined;
 }) {
   const editor = useEditor();
-  const [files, setFiles] = useState<{ id: string; name: string }[]>([]),
-    [file, setFile] = useState(''),
+  const files = useFileInfo()?.docs ?? noDocuments;
+  const [file, setFile] = useState(
+      change?.[0]?.state.link.part ?? files.find((f) => f.id !== editor.documentId)?.id ?? '',
+    ),
     [search, setSearch] = useState(''),
     [listing, setListing] = useState<{ file: string; places: Place[]; error?: string }>(),
     [place, setPlace] = useState(''),
     [address, setAddress] = useState('');
   const [response, setResponse] = useState<{ key: string; state?: LinkState; error?: string }>();
-  useEffect(() => {
-    void listFiles().then((all) => {
-      const other = all.filter((f) => f.id !== editor.documentId);
-      setFiles(other);
-      setFile(other[0]?.id ?? '');
-    });
-  }, [editor.documentId]);
   const visible = files.filter((f) => f.name.toLowerCase().includes(search.toLowerCase()));
   const chosen = visible.some((f) => f.id === file) ? file : (visible[0]?.id ?? '');
   const locations = listing?.file === chosen ? listing.places : [];
@@ -77,17 +74,17 @@ function Choose({
       let f = chosen,
         p = place;
       if (address.trim()) {
-        const m = /^\[((?:[^\]]|\]\])+)\]#(.+)$/s.exec(address.trim());
-        if (!m) throw new Error('Enter [File name]#Bookmark or heading.');
+        const parsed = parseShown(address.trim());
+        if (!parsed) throw new Error("Enter Notes#Bookmark or 'Document name'#Bookmark.");
         const match = files.find(
-          (candidate) => candidate.name.toLowerCase() === m[1]?.replaceAll(']]', ']').toLowerCase(),
+          (candidate) => candidate.name.toLowerCase() === parsed.name.toLowerCase(),
         );
-        if (!match) throw new Error('The file ' + m[1] + ' was not found.');
+        if (!match) throw new Error(parsed.name + ' is not in this workbook.');
         f = match.id;
         const location = (await resolver.list(f)).find(
-          (l) => l.name.toLowerCase() === m[2]?.toLowerCase(),
+          (l) => l.name.toLowerCase() === parsed.place.toLowerCase(),
         );
-        if (!location) throw new Error(m[2] + ' is no longer in ' + match.name + '.');
+        if (!location) throw new Error(parsed.place + ' is no longer in ' + match.name + '.');
         p = location.id;
       }
       if (!f || !p) return;
@@ -162,7 +159,7 @@ function Choose({
       <RibbonField label="Address">
         <input
           value={address}
-          placeholder={preview?.link.shown ?? '[File name]#Bookmark'}
+          placeholder={preview?.link.shown ?? "'Document name'#Bookmark"}
           onChange={(e) => setAddress(e.target.value)}
         />
       </RibbonField>
@@ -257,9 +254,12 @@ function EditLinks({ close, initial }: { close: () => void; initial: LinkTarget 
         </button>
         <button
           type="button"
-          disabled={!chosen.length}
+          disabled={chosen.length !== 1 || chosen[0]?.state.link.file !== view.workbook}
           onClick={() => {
-            for (const e of chosen) window.open(sourceUrl(e.state.link), '_blank', 'noopener');
+            if (chosen[0]) {
+              close();
+              openSource(chosen[0].state.link);
+            }
           }}
         >
           Open Source
