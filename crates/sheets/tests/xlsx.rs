@@ -51,3 +51,23 @@ fn reads_cells_and_shared_formulas() {
         Value::Text("001".into())
     );
 }
+
+// SHEETS-XLSX-002
+#[test]
+fn styles_on_an_empty_cell() {
+    let styles = format!(
+        r#"<styleSheet xmlns="{NS}"><numFmts><numFmt numFmtId="164" formatCode="0.000"/></numFmts><fonts><font/><font><b/><name val="Arial"/><sz val="14"/></font></fonts><fills><fill/><fill><patternFill patternType="solid"><fgColor rgb="FF33CCAA"/></patternFill></fill></fills><borders><border/><border><bottom style="double"><color rgb="FF123456"/></bottom></border></borders><cellXfs><xf/><xf fontId="1" fillId="1" borderId="1" numFmtId="164"><alignment horizontal="center" wrapText="1" indent="2" textRotation="110"/></xf></cellXfs></styleSheet>"#
+    );
+    let bytes = fixture(
+        r#"<sheetData><row r="3"><c r="B3" s="1"/></row></sheetData>"#,
+        &[("xl/styles.xml", &styles)],
+        &format!(r#"<Relationship Id="style" Type="{REL}/styles" Target="styles.xml"/>"#),
+    );
+    let (book, _) = xlsx::read(&bytes).unwrap();
+    let f = book.format("sheet-1", 2, 1).unwrap();
+    assert_eq!(f.fill_color.as_deref(), Some("#33ccaa"));
+    assert_eq!(f.bold, Some(true));
+    assert_eq!(f.indent, Some(2));
+    assert_eq!(f.number_format.unwrap().pattern.as_deref(), Some("0.000"));
+    assert_eq!(book.borders("sheet-1").unwrap().horizontal[0].row, 3);
+}

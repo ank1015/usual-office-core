@@ -13,6 +13,7 @@ pub(super) fn read(
     sheet: &mut Sheet,
     root: &Element,
     strings: &[String],
+    styles: &super::styles::Styles,
     omitted: &mut Omissions,
 ) -> Result<(), Error> {
     if let Some(color) = root
@@ -81,6 +82,21 @@ pub(super) fn read(
                 None => CellRef::new(index, col)?,
             };
             col = at.col + 1;
+            let index = c.a("s").and_then(|v| v.parse().ok()).unwrap_or(0);
+            if let Some(style) = styles.cells.get(index) {
+                let range = Range {
+                    start_row: at.row,
+                    end_row: at.row,
+                    start_col: at.col,
+                    end_col: at.col,
+                };
+                if !style.format.is_empty() {
+                    sheet.set_format(range, style.format.clone().into())?;
+                }
+                if style.borders != crate::BorderPatch::default() {
+                    sheet.set_borders(range, style.borders.clone())?;
+                }
+            }
             let value = c.child_s("v").map(Element::text).unwrap_or_default();
             let input = if let Some(f) = c.child_s("f") {
                 let expression = f.text();

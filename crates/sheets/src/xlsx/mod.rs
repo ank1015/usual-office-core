@@ -1,6 +1,7 @@
 //! Excel workbook interchange through the shared Office Open XML package reader.
 mod grid;
 mod package;
+mod styles;
 
 use crate::{CalculationMode, DefinedName, Error, Op, Workbook};
 use package::{Relationships, part, relationships};
@@ -82,6 +83,10 @@ pub fn read(bytes: &[u8]) -> Result<(Workbook, Vec<String>), Error> {
             .map(|s| rich_text(s, &mut omitted))
             .collect();
     }
+    let styles = related(&rels, "styles")
+        .map(|path| part(&zip, path).map(|el| styles::read(&el, &mut omitted)))
+        .transpose()?
+        .unwrap_or_default();
     let mut sheets = BTreeMap::new();
     for (index, s) in workbook
         .child_s("sheets")
@@ -105,7 +110,7 @@ pub fn read(bytes: &[u8]) -> Result<(Workbook, Vec<String>), Error> {
             omitted.insert("very hidden state (sheet is hidden)".into());
         }
         let root = part(&zip, &r.target)?;
-        grid::read(sheet, &root, &strings, &mut omitted)?;
+        grid::read(sheet, &root, &strings, &styles, &mut omitted)?;
         sheets.insert(index, id);
     }
     if book.sheets.is_empty() {
