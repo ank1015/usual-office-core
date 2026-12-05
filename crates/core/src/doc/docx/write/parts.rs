@@ -65,6 +65,7 @@ pub(super) struct Stories<'a> {
     pub(super) notes: BTreeMap<&'a str, (NoteKind, usize)>,
     pub(super) bookmarks: BTreeMap<&'a str, usize>,
     pub(super) lists: BTreeMap<String, (usize, u8)>,
+    pub(super) embedded_types: Vec<(String, String)>,
     pub(super) media: Vec<(String, &'a [u8])>,
     pub(super) image_types: BTreeSet<(&'static str, &'static str)>,
 }
@@ -113,6 +114,7 @@ impl<'a> Stories<'a> {
             first_insertions,
             rels: Relationships::default(),
             lists,
+            embedded_types: Vec::new(),
             media: Vec::new(),
             image_types: BTreeSet::new(),
             bookmarks,
@@ -128,6 +130,29 @@ impl<'a> Stories<'a> {
                 .collect(),
         }
     }
+    pub(super) fn attachment(
+        &mut self,
+        markup: &str,
+        parts: &'a [crate::doc::page::EmbeddedPart],
+    ) -> String {
+        let mut ids = std::collections::HashMap::new();
+        for part in parts {
+            let kind = match part.relation.as_str() {
+                "package" => "package",
+                "oleObject" => "oleObject",
+                "aFChunk" => "aFChunk",
+                "image" => "image",
+                _ => continue,
+            };
+            let target = format!("embeddings/part{}/{}", self.media.len() + 1, part.name);
+            self.embedded_types
+                .push((format!("/word/{target}"), part.content_type.clone()));
+            self.media.push((format!("word/{target}"), &part.bytes));
+            ids.insert(part.id.as_str(), self.rels.add(kind, &target));
+        }
+        xml::remap_relationships(markup, &ids).expect("validated embedded object")
+    }
+
     pub(super) fn image(
         &mut self,
         format: crate::ImageFormat,
@@ -223,6 +248,7 @@ pub(crate) fn write(
         );
     }
     let main = document(doc, &mut stories);
+    overrides.append(&mut stories.embedded_types);
     let mut out = zip::Writer::default();
     out.add(
         "[Content_Types].xml",

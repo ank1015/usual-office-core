@@ -25,15 +25,25 @@ test('[DOCS-FILE-027] import shows progress and recovers from an invalid Word fi
 }) => {
   await page.goto('/');
   const workerRequest = page.waitForEvent('worker');
-  await page
-    .getByLabel('Import Word document')
-    .setInputFiles({
-      name: 'bad.docx',
-      mimeType: 'application/octet-stream',
-      buffer: Buffer.from('invalid'),
-    });
+  await page.getByLabel('Import Word document').setInputFiles({
+    name: 'bad.docx',
+    mimeType: 'application/octet-stream',
+    buffer: Buffer.from('invalid'),
+  });
   await workerRequest;
   await expect(page.getByRole('alert')).toContainText('could not be opened');
   await expect(page.getByRole('progressbar')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Import', exact: true })).toBeEnabled();
+});
+
+test('[DOCS-FILE-028] importing an embedded worksheet shows a named attachment', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page
+    .getByLabel('Import Word document')
+    .setInputFiles('crates/core/tests/fixtures/embedded-worksheet.docx');
+  await expect(
+    page.getByText('Microsoft_Office_Excel_97-2003_Worksheet1.xls', { exact: false }).first(),
+  ).toBeVisible();
 });

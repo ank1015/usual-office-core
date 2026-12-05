@@ -1134,6 +1134,8 @@ impl Reader {
                     let id = self.paragraphs.last().unwrap().id.clone();
                     self.sections.push((id, section.clone()));
                 }
+            } else if e.is(W, "altChunk") || e.ns == MATH && e.fragment.is_some() {
+                self.block_object(e);
             } else if e.is(W, "tbl") {
                 blocks.extend(self.take_paragraphs().into_iter().map(DocBlock::Paragraph));
                 if let Some((t, pair)) = table::reviewed(self, e, children.get(at).copied()) {
@@ -1164,6 +1166,27 @@ impl Reader {
             }
         }
     }
+    fn block_object(&mut self, e: &Element) {
+        let object = if e.ns == MATH {
+            e.fragment.as_ref().map(|omml| DocObject::Equation {
+                omml: omml.clone(),
+                linear: None,
+            })
+        } else {
+            self.links.attachment(e)
+        };
+        if let Some(object) = object {
+            let mut paragraph = Paragraph::new(self.paragraph_id(), "Normal".into());
+            paragraph.runs.push(Run {
+                text: "\u{fffc}".into(),
+                marks: Marks {
+                    object: Some(object),
+                    ..Marks::default()
+                },
+            });
+            self.paragraphs.push(paragraph);
+        }
+    }
     fn flat_table(&mut self, e: &Element) {
         self.left_out.tables += 1;
         for row in e.elements().filter(|r| r.is(W, "tr")) {
@@ -1188,6 +1211,7 @@ impl Reader {
             match e.name.as_str() {
                 "commentRangeStart" | "commentRangeEnd" => self.block_comment_marker(e),
                 "p" => self.paragraph(e),
+                "altChunk" => self.block_object(e),
                 "tbl" => self.flat_table(e),
                 "sdt" => {
                     if let Some(content) = e.child(W, "sdtContent") {
@@ -1443,7 +1467,7 @@ impl Reader {
                 continue;
             }
             if e.ns == MATH {
-                if let Some(omml) = &e.math {
+                if let Some(omml) = &e.fragment {
                     building.object(
                         DocObject::Equation {
                             omml: omml.clone(),
@@ -1677,7 +1701,13 @@ impl Reader {
                         building.object(object, marks);
                     }
                 }
-                "drawing" | "pict" | "object" if shown => {
+                "object" if shown => {
+                    if let Some(object) = self.links.attachment(e) {
+                        building.flush(text, marks);
+                        building.object(object, marks);
+                    }
+                }
+                "drawing" | "pict" if shown => {
                     if let Some(object) = self.links.picture(e) {
                         building.flush(text, marks);
                         building.object(object, marks);

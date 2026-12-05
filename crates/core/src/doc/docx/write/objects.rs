@@ -117,6 +117,9 @@ fn content<'a>(x: &mut xml::Writer, run: &'a Run, stories: &mut Stories<'a>) {
                 );
             }
         }
+        Some(DocObject::Attachment { markup, parts, .. }) => {
+            x.fragment(&stories.attachment(markup, parts))
+        }
         Some(DocObject::Equation { .. }) => unreachable!("math is a paragraph child"),
         Some(DocObject::Tab) => x.empty("w:tab", &[]),
         Some(DocObject::Page | DocObject::Pages | DocObject::SectionPages) => {

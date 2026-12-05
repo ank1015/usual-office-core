@@ -1030,6 +1030,22 @@ fn paragraph_element<'a>(
     stories: &mut Stories<'a>,
     note: Option<NoteKind>,
 ) {
+    // altChunk is a block in Word. In the editor its placeholder can also be typed around.
+    let chunk = |r: &'a Run| match &r.marks.object {
+        Some(crate::DocObject::Attachment { markup, parts, .. })
+            if parts.iter().any(|p| p.relation == "aFChunk")
+                || xml::parse(markup.as_bytes()).is_ok_and(|r| r.name == "altChunk") =>
+        {
+            Some((markup, parts))
+        }
+        _ => None,
+    };
+    if let [run] = paragraph.runs.as_slice()
+        && let Some((markup, parts)) = chunk(run)
+    {
+        x.fragment(&stories.attachment(markup, parts));
+        return;
+    }
     // A suggestion on the first paragraph has no preceding Word paragraph mark.
     let first = paragraph
         .inserted
@@ -1072,7 +1088,14 @@ fn paragraph_element<'a>(
     }
     for (i, run) in paragraph.runs.iter().enumerate() {
         stories.anchors.write(x, &paragraph.id, i);
-        objects::run(x, run, stories);
+        if let Some((markup, parts)) = chunk(run) {
+            x.close("w:p");
+            x.fragment(&stories.attachment(markup, parts));
+            x.open("w:p", &[]);
+            paragraph_properties(x, paragraph, stories);
+        } else {
+            objects::run(x, run, stories);
+        }
     }
     stories
         .anchors

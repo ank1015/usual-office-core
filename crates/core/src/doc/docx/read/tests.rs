@@ -574,3 +574,74 @@ fn docs_file_028_office_math_retains_structure_and_surrounding_runs() {
     );
     assert!(again.left_out.is_empty());
 }
+
+#[test]
+fn docs_file_028_embedded_worksheet_and_preview_survive_export() {
+    let original = include_bytes!("../../../../tests/fixtures/embedded-worksheet.docx");
+    let document = read(original).unwrap();
+    let model = crate::Document::from_doc(document.doc, vec![]).unwrap();
+    let bytes = model.docx("Embedded").unwrap();
+    let again = read(&bytes).unwrap();
+    let snapshot = serde_json::to_value(&again.doc).unwrap().to_string();
+    assert!(snapshot.contains("Microsoft_Office_Excel_97-2003_Worksheet1.xls"));
+    assert!(snapshot.contains("image1.emf"));
+    let archive = Archive::new(&bytes).unwrap();
+    let input = Archive::new(original).unwrap();
+    let rels = xml::parse(
+        &archive
+            .read("word/_rels/document.xml.rels")
+            .unwrap()
+            .unwrap(),
+    )
+    .unwrap();
+    for (suffix, source) in [
+        (
+            "oleObject",
+            "word/embeddings/Microsoft_Office_Excel_97-2003_Worksheet1.xls",
+        ),
+        ("image", "word/media/image1.emf"),
+    ] {
+        let rel = rels
+            .elements()
+            .find(|e| e.attr("", "Type").unwrap().ends_with(suffix))
+            .unwrap();
+        assert_eq!(
+            archive
+                .read(&format!("word/{}", rel.attr("", "Target").unwrap()))
+                .unwrap(),
+            input.read(source).unwrap()
+        );
+    }
+}
+
+#[test]
+fn docs_file_028_altchunk_stays_between_paragraphs_with_its_content_type() {
+    let main = format!(
+        r#"<w:document xmlns:w="{W}" xmlns:r="{R}"><w:body><w:p/><w:altChunk r:id="chunk"/><w:p/></w:body></w:document>"#
+    );
+    let rels = format!(
+        r#"<Relationships xmlns="{PACKAGE_RELATIONSHIPS}"><Relationship Id="chunk" Type="{R}/aFChunk" Target="section.html"/></Relationships>"#
+    );
+    let input = docx(&[
+        ("word/document.xml", &main),
+        ("word/_rels/document.xml.rels", &rels),
+        (
+            "[Content_Types].xml",
+            r#"<Types><Default Extension="html" ContentType="text/html"/></Types>"#,
+        ),
+        ("word/section.html", "<p>Embedded HTML</p>"),
+    ]);
+    let model = crate::Document::from_doc(read(&input).unwrap().doc, vec![]).unwrap();
+    let output = model.docx("Chunk").unwrap();
+    let again = read(&output).unwrap();
+    assert_eq!(again.doc.blocks.len(), 3);
+    let Some(DocObject::Attachment { parts, .. }) = &again.doc.blocks[1].paragraph().unwrap().runs
+        [0]
+    .marks
+    .object
+    else {
+        panic!("missing chunk")
+    };
+    assert_eq!(parts[0].bytes, b"<p>Embedded HTML</p>");
+    assert_eq!(parts[0].content_type, "text/html");
+}

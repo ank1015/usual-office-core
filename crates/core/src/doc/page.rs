@@ -46,8 +46,27 @@ impl DocColumns {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub struct EmbeddedPart {
+    pub id: String,
+    pub relation: String,
+    pub name: String,
+    pub content_type: String,
+    #[serde(with = "crate::image::base64")]
+    #[cfg_attr(feature = "tsify", tsify(type = "string"))]
+    pub bytes: Vec<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum DocObject {
+    Attachment {
+        name: String,
+        markup: String,
+        #[serde(default)]
+        parts: Vec<EmbeddedPart>,
+    },
     Equation {
         omml: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -135,9 +154,35 @@ pub(super) fn check_object(text: &str, marks: &super::Marks) -> Result<(), Error
         }
         _ => {
             return match object {
+                Some(DocObject::Attachment { markup, parts, .. }) => {
+                    let root = crate::ooxml::xml::parse(markup.as_bytes()).ok();
+                    if root
+                        .filter(|r| r.ns == crate::ooxml::xml::WORD)
+                        .and_then(|r| r.fragment)
+                        .as_deref()
+                        != Some(markup)
+                        || parts.iter().any(|p| {
+                            !matches!(
+                                p.relation.as_str(),
+                                "oleObject" | "package" | "aFChunk" | "image"
+                            ) || p.name.is_empty()
+                                || matches!(p.name.as_str(), "." | "..")
+                                || p.name.contains(['/', '\\'])
+                        })
+                    {
+                        Err(Error::InvalidDoc("invalid embedded document".into()))
+                    } else {
+                        Ok(())
+                    }
+                }
                 Some(DocObject::Equation { omml, .. }) => {
                     let root = crate::ooxml::xml::parse(omml.as_bytes()).ok();
-                    if root.and_then(|r| r.math).as_deref() == Some(omml) {
+                    if root
+                        .filter(|r| r.ns == crate::ooxml::xml::MATH)
+                        .and_then(|r| r.fragment)
+                        .as_deref()
+                        == Some(omml)
+                    {
                         Ok(())
                     } else {
                         Err(Error::InvalidDoc("invalid Office Math equation".into()))

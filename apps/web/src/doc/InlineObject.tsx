@@ -29,6 +29,29 @@ export function InlineObject({
         }
       : {};
   switch (object.kind) {
+    case 'attachment': {
+      const preview = object.parts.find(
+        (p) =>
+          p.relation === 'image' &&
+          /^image\/(png|jpeg|gif|webp|bmp|svg\+xml)$/i.test(p.contentType),
+      );
+      return (
+        <span
+          data-at={at}
+          data-doc-object="attachment"
+          contentEditable={false}
+          style={style}
+          className="doc-attachment"
+        >
+          {preview ? (
+            <img alt="" src={'data:' + preview.contentType + ';base64,' + preview.bytes} />
+          ) : (
+            <span aria-hidden="true">📎</span>
+          )}{' '}
+          {object.name}
+        </span>
+      );
+    }
     case 'equation':
       return (
         <span
