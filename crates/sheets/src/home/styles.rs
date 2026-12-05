@@ -422,23 +422,7 @@ impl CellStyle {
                 patch.text_color = set(THEME[3].1);
                 None
             }
-            S::Heading1 | S::Heading2 | S::Heading3 | S::Heading4 => {
-                patch.bold = Change::Set(true);
-                patch.font_size = Change::Set(match self {
-                    S::Heading1 => 15.0,
-                    S::Heading2 => 13.0,
-                    _ => 11.0,
-                });
-                patch.text_color = set(THEME[3].1);
-                match self {
-                    S::Heading1 => Some(Edges::Bottom(BorderStyle::SolidThick, accent1.into())),
-                    S::Heading2 => Some(Edges::Bottom(BorderStyle::SolidThick, tint(accent1, 0.5))),
-                    S::Heading3 => {
-                        Some(Edges::Bottom(BorderStyle::SolidMedium, tint(accent1, 0.4)))
-                    }
-                    _ => None,
-                }
-            }
+            S::Heading1 | S::Heading2 | S::Heading3 | S::Heading4 => self.heading(&mut patch),
             S::Total => {
                 patch.bold = Change::Set(true);
                 patch.text_color = set("#000000");
@@ -457,6 +441,24 @@ impl CellStyle {
             }
         };
         Ok((patch, edges.map_or_else(BorderPatch::default, Edges::patch)))
+    }
+
+    fn heading(self, patch: &mut FormatPatch) -> Option<Edges> {
+        use CellStyle as S;
+        patch.bold = Change::Set(true);
+        patch.font_size = Change::Set(match self {
+            S::Heading1 => 15.0,
+            S::Heading2 => 13.0,
+            _ => 11.0,
+        });
+        patch.text_color = Change::Set(THEME[3].1.into());
+        let accent = THEME[4].1;
+        match self {
+            S::Heading1 => Some(Edges::Bottom(BorderStyle::SolidThick, accent.into())),
+            S::Heading2 => Some(Edges::Bottom(BorderStyle::SolidThick, tint(accent, 0.5))),
+            S::Heading3 => Some(Edges::Bottom(BorderStyle::SolidMedium, tint(accent, 0.4))),
+            _ => None,
+        }
     }
 
     /// The number format of a style of the Number Format group.
