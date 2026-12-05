@@ -40,6 +40,7 @@ fn every_kind_of_operation_is_in_the_schema() {
     for kind in [
         "setCell",
         "restore",
+        "setWorksheetView",
         "replaceWorkbook",
         "removeChart",
         "calculateWorkbook",

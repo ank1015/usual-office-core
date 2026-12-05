@@ -16,7 +16,7 @@ use std::rc::Rc;
 
 use serde::{Deserialize, Serialize};
 
-pub(crate) use date::{date_of, months_after};
+pub(crate) use date::{date_of, months_after, serial};
 pub use input::{Typed, read as read_typed};
 use pattern::{DatePart, Pattern, Token, Unit};
 

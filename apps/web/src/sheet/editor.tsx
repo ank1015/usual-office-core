@@ -10,7 +10,7 @@ import {
   type SheetInfo,
   type SheetLayout,
   CoreError,
-  type Workbook,
+  Workbook,
 } from '@usual-office/core/sheets';
 import {
   createContext,
@@ -100,6 +100,9 @@ export type Editor = {
   /** The scale the grid is drawn at (1 is 100%): this person's, not the file's. */
   zoom: number;
   setZoom: (zoom: number) => void;
+  gridlines: boolean;
+  setGridlines: (shown: boolean) => void;
+  exportExcel: () => ReturnType<Workbook['toXlsx']>;
   /** The formula bar's input, which holds the keyboard while the cells have it. */
   cellInput: RefObject<HTMLTextAreaElement | null>;
   /** Selects a cell of the open sheet and scrolls it into view. Set by the grid. */
@@ -190,7 +193,6 @@ export function useEditorState(
   }
   const [error, setError] = useState<Refusal>();
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number }>();
-  const [zoom, setZoom] = useState(1);
   const [edit] = useState(() => new EditStore());
   const [showFormulas, setShowFormulas] = useState(false);
 
@@ -204,6 +206,29 @@ export function useEditorState(
   }, [book]);
 
   const view = useMemo(() => readView(book, sheet, version), [book, sheet, version]);
+
+  const [viewOverrides, setViewOverrides] = useState<
+    Record<string, { zoom: number; gridlines: boolean }>
+  >({});
+  const settings = viewOverrides[sheet] ?? view.layout.view ?? { zoom: 100, gridlines: true };
+  const zoom = settings.zoom / 100;
+  const setZoom = (scale: number) =>
+    setViewOverrides((current) => ({
+      ...current,
+      [sheet]: { ...settings, zoom: Math.round(scale * 100) },
+    }));
+  const setGridlines = (gridlines: boolean) =>
+    setViewOverrides((current) => ({ ...current, [sheet]: { ...settings, gridlines } }));
+  function exportExcel() {
+    const ops: Op[] = sheets.flatMap(({ id }) => {
+      const override = viewOverrides[id];
+      return override ? [{ type: 'setWorksheetView', sheet: id, view: override }] : [];
+    });
+    if (!ops.length) return book.toXlsx();
+    using copy = Workbook.fromJson(book.toJson());
+    copy.apply(ops);
+    return copy.toXlsx();
+  }
 
   function focusGrid() {
     if (keyboard.current !== null) keyboard.current();
@@ -382,6 +407,9 @@ export function useEditorState(
     keyboard,
     zoom,
     setZoom,
+    gridlines: settings.gridlines,
+    setGridlines,
+    exportExcel,
     cellInput,
     goToCell,
     opening,

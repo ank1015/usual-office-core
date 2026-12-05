@@ -28,6 +28,8 @@ struct Cell {
     row: u32,
     col: u32,
     input: String,
+    #[serde(default)]
+    cached: Option<crate::Value>,
 }
 
 /// The file of a workbook, at the current version.
@@ -77,9 +79,15 @@ fn read_cells(workbook: &mut Workbook, id: &str, cells: Vec<Cell>) -> Result<(),
     for cell in cells {
         let at = CellRef::new(cell.row, cell.col).map_err(invalid)?;
         check_input_length(&cell.input).map_err(invalid)?;
+        if cell.cached.is_some() && !cell.input.starts_with('=') {
+            return Err(invalid("a cached result requires a formula"));
+        }
         // These inputs were already interpreted when entered. Formula calculation is deferred
-        // until the workbook is built.
+        // until the workbook is built; a cached result from Excel is kept for it.
         sheet.set_cell(at, cell.input).map_err(invalid)?;
+        if let Some(v) = cell.cached {
+            sheet.cached.insert(at, v);
+        }
     }
     Ok(())
 }

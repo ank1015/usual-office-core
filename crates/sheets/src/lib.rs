@@ -27,6 +27,7 @@ mod structure;
 #[cfg(feature = "verify-reverse")]
 mod verify;
 pub mod workbook;
+pub mod xlsx;
 
 pub use border::{
     Border, BorderEdge, BorderLines, BorderPatch, BorderRegion, BorderRegions, BorderStyle,
@@ -46,7 +47,9 @@ pub use header_codes::{HeaderFooterRun, HeaderFooterRuns, RunScript, RunUnderlin
 pub use history::{CellChange, CellShown, Summarized, Summary, SummaryItem, Touched};
 pub use home::*;
 pub use insert::*;
-pub use layout::{AxisRun, AxisSpan, AxisState, ColumnLayout, RowLayout, SheetLayout};
+pub use layout::{
+    AxisRun, AxisSpan, AxisState, ColumnLayout, RowLayout, SheetLayout, WorksheetView,
+};
 pub use objects::{
     AxisOptions, CellLink, Chart, ChartAnchor, ChartData, ChartKind, ChartSeries, ChartSpec,
     ColorFilter, ColorTarget, ColumnFilter, ColumnType, Comment, CommentThread, Condition,

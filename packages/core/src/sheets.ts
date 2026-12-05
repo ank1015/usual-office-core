@@ -290,9 +290,23 @@ export class Workbook implements Disposable {
     return new Workbook(new WasmWorkbook()).#clocked();
   }
 
-  /** The workbook a file holds, at version 1. */
+  /** The workbook a native snapshot holds. */
   static fromJson(json: string): Workbook {
     return new Workbook(call(() => WasmWorkbook.fromJson(json))).#clocked();
+  }
+
+  static readXlsx(bytes: Uint8Array, prefix = '') {
+    const [content, leftOut] = call(() => WasmWorkbook.readXlsx(bytes, prefix));
+    return { content, leftOut };
+  }
+
+  static appendImported(existing: string, source: string, names: string[]): string {
+    return call(() => WasmWorkbook.appendImported(existing, source, names));
+  }
+
+  toXlsx() {
+    const [bytes, leftOut] = call(() => this.#inner.toXlsx());
+    return { bytes, leftOut };
   }
 
   /** Apply the operations as one edit. Apply the returned reverse to undo it. */
@@ -645,7 +659,7 @@ export function changeDecimals(
   return call(() => wasmChangeDecimals(format, value, more));
 }
 
-/** The version of the workbook file this build writes. */
+/** The highest native workbook version this build supports. */
 export function workbookFileVersion(): number {
   return fileVersion();
 }
