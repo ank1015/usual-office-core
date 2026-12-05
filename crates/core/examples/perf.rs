@@ -68,6 +68,98 @@ fn reverse_and_range(doc: &Document, paragraph: &str) {
     println!("undo\t{:.3}", micros(times[5]));
 }
 
+/// Applies a batch and then its reverse eleven times: the median of each.
+fn edit_and_undo(name: &str, doc: &mut Document, ops: &[Op]) {
+    let (mut forward, mut back) = (Vec::new(), Vec::new());
+    for _ in 0..11 {
+        let start = Instant::now();
+        let undo = black_box(doc.apply(ops.to_vec()).unwrap());
+        forward.push(start.elapsed());
+        let start = Instant::now();
+        black_box(doc.apply(undo).unwrap());
+        back.push(start.elapsed());
+    }
+    forward.sort_unstable();
+    back.sort_unstable();
+    println!("{name}\t{:.3}", micros(forward[5]));
+    println!("{name}_undo\t{:.3}", micros(back[5]));
+}
+
+fn op(value: serde_json::Value) -> Op {
+    serde_json::from_value(value).unwrap()
+}
+
+/// Edits other than typing, at the typing paragraph, each undone before the next.
+fn edits(doc: &mut Document, paragraph: &str) {
+    use serde_json::json;
+    let cases = [
+        (
+            "delete",
+            json!({"type":"deleteText","paragraph":paragraph,"from":24,"to":25}),
+        ),
+        (
+            "split",
+            json!({"type":"splitParagraph","paragraph":paragraph,"at":25,"id":"perf-split"}),
+        ),
+        (
+            "join",
+            json!({"type":"joinParagraphs","paragraph":paragraph}),
+        ),
+        (
+            "format",
+            json!({"type":"formatText","paragraph":paragraph,"from":5,"to":15,"marks":{"bold":true}}),
+        ),
+        (
+            "set_paragraph",
+            json!({"type":"setParagraph","paragraph":paragraph,"settings":{"list":{"kind":"bullet","level":0}}}),
+        ),
+        (
+            "set_style",
+            json!({"type":"setStyle","key":"Heading 2","definition":{"name":"heading 2","basedOn":"Normal","next":"Normal","outlineLevel":1,"run":{"size":15}}}),
+        ),
+        ("reject_all", json!({"type":"rejectSuggestions"})),
+    ];
+    for (name, value) in cases {
+        edit_and_undo(name, doc, &[op(value)]);
+    }
+    let page: Vec<_> = (0..30)
+        .map(|i| json!({"id":format!("paste-{i}"),"style":"Normal","runs":[{"text":"Pasted paragraph of ordinary text, "},{"text":"some of it bold.","bold":true}]}))
+        .collect();
+    edit_and_undo(
+        "paste_page",
+        doc,
+        &[op(
+            json!({"type":"insertParagraphs","after":paragraph,"paragraphs":page}),
+        )],
+    );
+    if doc.to_json().contains("table-60") {
+        let cells: Vec<_> = (0..8)
+            .map(|c| json!({"id":format!("perf-cell-{c}"),"paragraphs":[{"id":format!("perf-cell-p-{c}"),"style":"Normal"}]}))
+            .collect();
+        edit_and_undo(
+            "table_row",
+            doc,
+            &[op(
+                json!({"type":"insertTableRows","table":"table-60","at":2,"rows":[{"id":"perf-row","cells":cells}]}),
+            )],
+        );
+    }
+    // Consecutive Backspace after typing, as the typing loop leaves the paragraph.
+    let mut times = Vec::new();
+    for at in (26..226).rev() {
+        let ops = vec![Op::DeleteText {
+            paragraph: paragraph.into(),
+            from: at - 1,
+            to: at,
+        }];
+        let start = Instant::now();
+        black_box(doc.apply(ops).unwrap());
+        times.push(start.elapsed());
+    }
+    times.sort_unstable();
+    println!("backspace_median\t{:.3}", micros(times[99]));
+}
+
 fn main() {
     println!("verify-reverse={}", cfg!(feature = "verify-reverse"));
     for (name, long, paragraph) in [("small", false, "p-1"), ("long", true, "p-60")] {
@@ -113,6 +205,7 @@ fn main() {
             micros(times[499]),
             micros(times[949])
         );
+        edits(&mut doc, paragraph);
     }
     let real = env::var_os("PERF_REAL").map(PathBuf::from).or_else(|| {
         Some(
