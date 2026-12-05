@@ -562,7 +562,7 @@ export function DocumentTabs() {
                 e.preventDefault();
                 if (savingName.current) return;
                 const value = e.currentTarget.value.trim();
-                if (value === d.name || (!d.sheet && !value)) {
+                if (!d.sheet || value === d.name) {
                   e.currentTarget.blur();
                   return;
                 }
