@@ -473,8 +473,8 @@ test('Ctrl+Alt+R opens the active column’s filter dropdown, and the keyboard m
 async function cellMenu(page: Page, address: string) {
   await cell(page, address).click({ button: 'right' });
   const menu = page.getByRole('menu', { name: 'Cell actions' });
-  await menu.getByRole('menuitem', { name: 'Sort range' }).hover();
-  return page.getByRole('menu', { name: 'Sort range' });
+  await menu.getByRole('menuitem', { name: 'Sort', exact: true }).hover();
+  return page.getByRole('menu', { name: 'Sort', exact: true });
 }
 
 test('Sort range sorts the selected rows by the active cell’s column', async ({ page }) => {
@@ -483,7 +483,7 @@ test('Sort range sorts the selected rows by the active cell’s column', async (
   await cell(page, 'B2').click();
   await cell(page, 'A5').click({ modifiers: ['Shift'] });
   const sort = await cellMenu(page, 'B3');
-  await sort.getByRole('menuitem', { name: 'Sort range by column B (A to Z)' }).click();
+  await sort.getByRole('menuitem', { name: 'Smallest to Largest' }).click();
   await expect.poll(() => column(page, 'B', 5)).toEqual(['Amount', '5', '10', '25', '40']);
   await expect
     .poll(() => column(page, 'A', 5))
@@ -501,14 +501,20 @@ test('advanced range sorting sorts by several columns, under a header row', asyn
   await cell(page, 'A1').click();
   await cell(page, 'B5').click({ modifiers: ['Shift'] });
   const sort = await cellMenu(page, 'A1');
-  await sort.getByRole('menuitem', { name: 'Advanced range sorting options' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Sort range from A1 to B5' });
-  await dialog.getByRole('checkbox', { name: 'Data has header row' }).check();
-  await expect(dialog.getByRole('combobox', { name: 'Sort by' })).toContainText('Name');
-  await dialog.getByRole('button', { name: 'Add another sort column' }).click();
-  await selectIn(dialog.getByRole('combobox', { name: 'Then by 1' }), 'Amount');
-  await dialog.getByRole('radio', { name: 'Z → A' }).nth(1).check();
-  await dialog.getByRole('button', { name: 'Sort', exact: true }).click();
+  await sort.getByRole('menuitem', { name: 'Custom Sort' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Custom Sort' });
+  await dialog.getByRole('checkbox', { name: 'My data has headers' }).check();
+  await expect(
+    dialog.getByRole('listitem', { name: 'Sort by' }).getByRole('combobox', { name: 'Column' }),
+  ).toContainText('Name');
+  await dialog.getByRole('button', { name: 'Add', exact: true }).click();
+  await selectIn(
+    dialog.getByRole('listitem', { name: 'Then by' }).getByRole('combobox', { name: 'Column' }),
+    'Amount',
+  );
+  const thenBy = dialog.getByRole('listitem', { name: 'Then by' });
+  await selectIn(thenBy.getByRole('combobox', { name: 'Order' }), 'Sort Descending');
+  await dialog.getByRole('button', { name: 'OK', exact: true }).click();
   await expect(dialog).toBeHidden();
   await expect
     .poll(() => column(page, 'A', 5))
@@ -525,13 +531,13 @@ test('advanced range sorting sorts by several columns, under a header row', asyn
     .toEqual(['Name', 'banana', 'apple', 'cherry', 'apple']);
 });
 
-test('the column menu sorts the sheet by its column', async ({ page }) => {
+test('the cell menu sorts the selected full column', async ({ page }) => {
   await newSpreadsheet(page);
   await typeRows(page, FRUIT);
   await cell(page, 'A1').click();
-  await page.getByRole('columnheader', { name: 'B', exact: true }).click({ button: 'right' });
-  const menu = page.getByRole('menu', { name: 'Column actions' });
-  await menu.getByRole('menuitem', { name: 'Sort sheet A → Z' }).click();
+  await page.getByRole('columnheader', { name: 'B', exact: true }).click();
+  const sort = await cellMenu(page, 'B2');
+  await sort.getByRole('menuitem', { name: 'Sort A to Z' }).click();
   // Without frozen rows the header row is sorted too, text after numbers.
   await expect.poll(() => column(page, 'B', 5)).toEqual(['5', '10', '25', '40', 'Amount']);
   await page.keyboard.press('ControlOrMeta+z');

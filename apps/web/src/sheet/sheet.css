@@ -911,6 +911,59 @@
     margin: 0;
   }
 
+  .context-surface {
+    position: fixed;
+    inset: auto;
+    max-width: calc(100vw - 8px);
+    margin: 0;
+    padding: 0;
+    border: 0;
+    overflow: visible;
+    background: transparent;
+    color: var(--ink);
+  }
+
+  .context-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px;
+    width: max-content;
+    max-width: 100%;
+    margin: 0 0 4px;
+    padding: 4px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--ribbon-bg, white);
+    box-shadow: 0 4px 12px rgb(0 0 0 / 10%);
+  }
+
+  .context-panel {
+    position: relative;
+    width: max-content;
+    max-width: 100%;
+    max-height: calc(100vh - 90px);
+  }
+
+  .grid-menu .menu-divider {
+    margin-block: 3px;
+  }
+
+  .context-icon {
+    display: inline-flex;
+    width: 16px;
+    flex: none;
+  }
+
+  .context-chevron {
+    width: 6px;
+    height: 6px;
+    margin-inline: 18px 2px;
+    border-block-start: 1px solid currentColor;
+    border-inline-end: 1px solid currentColor;
+    transform: rotate(45deg);
+  }
+
   .color-picker {
     padding: 0 0 4px;
   }

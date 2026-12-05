@@ -138,3 +138,17 @@ cells right and Shift cells down while a copy is active. A floating Paste Option
 bottom-right of the pasted range lets users reapply the last paste in another mode as one undo step.
 It shows a clipboard icon, Ctrl, and a dropdown arrow. The menu lists Paste, the six Paste
 Special commands, and a disabled Split Text to Columns command.
+
+### SHEETS-MENU-001: Cell and header context menus
+
+Right-clicking a cell or header opens its menu with a formatting toolbar. The cell menu groups
+clipboard, insert and delete, filter and sort, formatting, links, and review commands. A submenu
+opens beside its parent only when an action is available. The select-all corner selects the
+whole sheet and opens the cell menu.
+
+### SHEETS-MENU-002: Context actions on selections and annotations
+
+The multi-area menu omits commands that require one area. Clear Contents applies to every area
+and structural line commands apply to the distinct selected rows or columns in one undo step.
+A header menu can unhide lines inside its selection and offers AutoFit and Custom size.
+Commented, noted, and linked cells offer actions for the existing annotation or link.
