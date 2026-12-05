@@ -198,35 +198,37 @@ export function insertChartType(editor: Editor, type: ChartType) {
   insertChart(editor, preset, { excel: true });
 }
 
-function chartTiles(editor: Editor, section: (typeof CHART_SECTIONS)[number], large: boolean) {
-  return (
-    <Tiles
-      label={section.name}
-      items={section.types}
-      columns={large ? 6 : 3}
-      className="insert-chart-tiles"
-      name={(type) => type.name}
-      render={(type) => <Icon icon={`insert:${type.icon}`} size={large ? 44 : 44} />}
-      onPick={(type) => insertChartType(editor, type)}
-    />
-  );
-}
-
-/** One section's chart types: the ribbon's Column, Line… buttons drop these down. */
-export function chartSectionEntries(
-  editor: Editor,
+/** The same chart tiles insert from Insert or apply a preset to the selected chart. */
+export function chartChoices(
   section: (typeof CHART_SECTIONS)[number],
+  onPick: (type: ChartType) => void,
+  large = false,
 ): MenuEntry[] {
   return [
     { type: 'heading', label: section.name },
-    { type: 'custom', label: section.name, render: () => chartTiles(editor, section, false) },
+    {
+      type: 'custom',
+      label: section.name,
+      render: () => (
+        <Tiles
+          label={section.name}
+          items={section.types}
+          columns={large ? 6 : 3}
+          className="insert-chart-tiles"
+          name={(type) => type.name}
+          render={(type) => <Icon icon={'insert:' + type.icon} size={44} />}
+          onPick={onPick}
+        />
+      ),
+    },
   ];
 }
 
-/** Every chart type, by section: the gallery's ⌄. */
-export function chartGalleryEntries(editor: Editor): MenuEntry[] {
-  return CHART_SECTIONS.flatMap((section): MenuEntry[] => [
-    { type: 'heading', label: section.name },
-    { type: 'custom', label: section.name, render: () => chartTiles(editor, section, true) },
-  ]);
+export function chartSectionEntries(editor: Editor, section: (typeof CHART_SECTIONS)[number]) {
+  return chartChoices(section, (type) => insertChartType(editor, type));
+}
+export function chartGalleryEntries(editor: Editor) {
+  return CHART_SECTIONS.flatMap((section) =>
+    chartChoices(section, (type) => insertChartType(editor, type), true),
+  );
 }

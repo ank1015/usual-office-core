@@ -2,9 +2,9 @@ import type { ChartSpec, LabelPosition } from '@usual-office/core/sheets';
 import { useEditor } from '../editor.tsx';
 import { editChart, useSelectedChart } from '../chart/chartStore.ts';
 import { cutOf, recut, specRange } from '../chart/data.ts';
-import { Button, Group, MenuButton, RibbonTab, Tiles } from './controls.tsx';
-import { CHART_SECTIONS, presetNamed } from './insert/galleries.tsx';
-import { Icon } from './Icon.tsx';
+import { Button, Group, MenuButton, RibbonTab } from './controls.tsx';
+import { CHART_SECTIONS, presetNamed, chartChoices } from './insert/galleries.tsx';
+import { withChartPreset } from '../chart/insertChart.ts';
 import type { MenuEntry } from './menu.tsx';
 
 const ACCENTS = ['#4472c4', '#ed7d31', '#70ad47', '#5b9bd5', '#a5a5a5', '#ffc000'];
@@ -39,13 +39,13 @@ function ChartTools({ format }: { format: boolean }) {
               major: !(old?.gridlines?.major ?? field === 'verticalAxis'),
             },
           }
-        : { ...old, hideLabels: !old?.hideLabels },
+        : { ...old, hidden: !old?.hidden },
     });
   };
   const axisMenu = (grid: boolean) =>
     (['horizontalAxis', 'verticalAxis'] as const).map((field, i) => ({
       label: i ? 'Primary Vertical' : 'Primary Horizontal',
-      checked: grid ? (spec[field]?.gridlines?.major ?? i === 1) : !spec[field]?.hideLabels,
+      checked: grid ? (spec[field]?.gridlines?.major ?? i === 1) : !spec[field]?.hidden,
       run: () => axis(field, grid),
     }));
   const noTitle = () => {
@@ -67,10 +67,24 @@ function ChartTools({ format }: { format: boolean }) {
       menu: () => [
         { label: 'None', run: noTitle },
         {
-          label: 'Above Chart',
-          run: () => update({ ...spec, title: spec.title || 'Chart Title' }),
+          label: 'Centered Overlay',
+          run: () =>
+            update({
+              ...spec,
+              title: spec.title || 'Chart Title',
+              insertOptions: { ...spec.insertOptions, overlayTitle: true },
+            }),
         },
-        { label: 'Edit Chart Title…', run: pane },
+        {
+          label: 'Above Chart',
+          run: () =>
+            update({
+              ...spec,
+              title: spec.title || 'Chart Title',
+              insertOptions: { ...spec.insertOptions, overlayTitle: false },
+            }),
+        },
+        { label: 'Edit Chart Title…', run: () => editChart(id, 'customize', true, true) },
       ],
     },
     {
@@ -130,45 +144,12 @@ function ChartTools({ format }: { format: boolean }) {
     { label: 'Gridlines', icon: 'insert:table', menu: () => axisMenu(true) },
   ];
   const gallery = (sections: typeof CHART_SECTIONS): MenuEntry[] =>
-    sections.flatMap((section) => [
-      { type: 'heading' as const, label: section.name },
-      {
-        type: 'custom' as const,
-        label: section.name,
-        render: () => (
-          <Tiles
-            label={section.name}
-            items={section.types}
-            columns={3}
-            className="insert-chart-tiles"
-            name={(t) => t.name}
-            render={(t) => <Icon icon={'insert:' + t.icon} size={44} />}
-            onPick={(t) => {
-              const preset = presetNamed(t.preset);
-              if (!preset) return;
-              update({
-                ...spec,
-                kind: preset.kind,
-                stacking: preset.stacking,
-                insertOptions: {
-                  ...preset.options,
-                  ...(spec.insertOptions?.dataTable ? { dataTable: true } : {}),
-                },
-                series: spec.series.map((series, i) => {
-                  const next = { ...series };
-                  delete next.kind;
-                  delete next.rightAxis;
-                  const kind = preset.seriesKinds[i];
-                  if (kind) next.kind = kind;
-                  if (preset.secondaryAxis && i > 0) next.rightAxis = true;
-                  return next;
-                }),
-              });
-            }}
-          />
-        ),
-      },
-    ]);
+    sections.flatMap((section) =>
+      chartChoices(section, (type) => {
+        const preset = presetNamed(type.preset);
+        if (preset) update(withChartPreset(spec, preset));
+      }),
+    );
   return (
     <RibbonTab label={format ? 'Chart Format tools' : 'Chart Design tools'}>
       {!format && (
@@ -176,7 +157,7 @@ function ChartTools({ format }: { format: boolean }) {
           <Group name="Data">
             <Button
               label="Switch Row/Column"
-              icon="data:sort"
+              icon="insert:area-columns"
               text
               disabled={!range}
               onClick={() =>

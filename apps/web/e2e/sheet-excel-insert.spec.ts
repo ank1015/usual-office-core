@@ -620,7 +620,7 @@ test('Checkbox puts checkboxes in the selected cells', async ({ page }) => {
 
 test('the chart buttons drop down their types, and More Charts has every section', async ({
   page,
-}) => {
+}, info) => {
   await newSpreadsheet(page);
   await typeRows(page, [
     ['Month', 'Sales'],
@@ -643,6 +643,7 @@ test('the chart buttons drop down their types, and More Charts has every section
     'aria-selected',
     'true',
   );
+  await page.screenshot({ path: info.outputPath('chart-design.png'), animations: 'disabled' });
   await page.getByRole('tab', { name: 'Chart Format' }).click();
   await page.getByRole('button', { name: 'Format', exact: true }).click();
   await expect(

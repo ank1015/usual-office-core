@@ -100,7 +100,11 @@ fn chart_xml(book: &Workbook, c: &Chart) -> Result<Option<Vec<u8>>, Error> {
     xml.open("c:chartSpace", &[("xmlns:c", CHART), ("xmlns:a", DML)]);
     xml.open("c:chart", &[]);
     if let Some(title) = &spec.title {
-        chart_title(&mut xml, title);
+        chart_title(
+            &mut xml,
+            title,
+            spec.insert_options.as_ref().and_then(|o| o.overlay_title) == Some(true),
+        );
     }
     xml.open("c:plotArea", &[]);
     xml.empty("c:layout", &[]);
@@ -117,22 +121,7 @@ fn chart_xml(book: &Workbook, c: &Chart) -> Result<Option<Vec<u8>>, Error> {
                 (cat, val, "b", if scatter { "c:valAx" } else { "c:catAx" }),
                 (val, cat, if right { "r" } else { "l" }, "c:valAx"),
             ] {
-                xml.open(axis, &[]);
-                xml.empty("c:axId", &[("val", id)]);
-                xml.open("c:scaling", &[]);
-                xml.empty("c:orientation", &[("val", "minMax")]);
-                xml.close("c:scaling");
-                xml.empty("c:axPos", &[("val", pos)]);
-                if let Some(title) = if id == cat {
-                    spec.x_axis_title.as_deref()
-                } else {
-                    spec.y_axis_title.as_deref()
-                } {
-                    chart_title(&mut xml, title);
-                }
-                xml.empty("c:crossAx", &[("val", cross)]);
-                xml.empty("c:crosses", &[("val", "autoZero")]);
-                xml.close(axis);
+                write_axis(&mut xml, spec, axis, id, cross, pos, id == cat);
             }
         }
     }
@@ -165,7 +154,42 @@ fn chart_xml(book: &Workbook, c: &Chart) -> Result<Option<Vec<u8>>, Error> {
     xml.close("c:chartSpace");
     Ok(Some(xml.finish()))
 }
-fn chart_title(xml: &mut Writer, title: &str) {
+fn write_axis(
+    xml: &mut Writer,
+    spec: &crate::ChartSpec,
+    axis: &str,
+    id: &str,
+    cross: &str,
+    pos: &str,
+    category: bool,
+) {
+    xml.open(axis, &[]);
+    xml.empty("c:axId", &[("val", id)]);
+    xml.open("c:scaling", &[]);
+    xml.empty("c:orientation", &[("val", "minMax")]);
+    xml.close("c:scaling");
+    let options = match pos {
+        "b" => &spec.horizontal_axis,
+        "r" => &spec.right_vertical_axis,
+        _ => &spec.vertical_axis,
+    };
+    if options.hidden {
+        xml.empty("c:delete", &[("val", "1")]);
+    }
+    xml.empty("c:axPos", &[("val", pos)]);
+    if let Some(title) = if category {
+        spec.x_axis_title.as_deref()
+    } else {
+        spec.y_axis_title.as_deref()
+    } {
+        chart_title(xml, title, false);
+    }
+    xml.empty("c:crossAx", &[("val", cross)]);
+    xml.empty("c:crosses", &[("val", "autoZero")]);
+    xml.close(axis);
+}
+
+fn chart_title(xml: &mut Writer, title: &str, overlay: bool) {
     xml.open("c:title", &[]);
     xml.open("c:tx", &[]);
     xml.open("c:rich", &[]);
@@ -178,6 +202,9 @@ fn chart_title(xml: &mut Writer, title: &str) {
     xml.close("a:p");
     xml.close("c:rich");
     xml.close("c:tx");
+    if overlay {
+        xml.empty("c:overlay", &[("val", "1")]);
+    }
     xml.close("c:title");
 }
 fn chart_tag(kind: ChartKind) -> Option<&'static str> {
@@ -374,6 +401,18 @@ fn series(
     Ok(())
 }
 
+fn image_type(format: ImageFormat) -> (&'static str, &'static str) {
+    match format {
+        ImageFormat::Png => ("png", "image/png"),
+        ImageFormat::Jpeg => ("jpeg", "image/jpeg"),
+        ImageFormat::Gif => ("gif", "image/gif"),
+        ImageFormat::Webp => ("webp", "image/webp"),
+        ImageFormat::Bmp => ("bmp", "image/bmp"),
+        ImageFormat::Tiff => ("tiff", "image/tiff"),
+        ImageFormat::Ico => ("ico", "image/x-icon"),
+    }
+}
+
 fn pictures(
     drawing_xml: &mut Writer,
     sheet: &crate::sheet::Sheet,
@@ -391,15 +430,7 @@ fn pictures(
             omitted.insert("shapes and text boxes".into());
             continue;
         };
-        let (ext, kind) = match format {
-            ImageFormat::Png => ("png", "image/png"),
-            ImageFormat::Jpeg => ("jpeg", "image/jpeg"),
-            ImageFormat::Gif => ("gif", "image/gif"),
-            ImageFormat::Webp => ("webp", "image/webp"),
-            ImageFormat::Bmp => ("bmp", "image/bmp"),
-            ImageFormat::Tiff => ("tiff", "image/tiff"),
-            ImageFormat::Ico => ("ico", "image/x-icon"),
-        };
+        let (ext, kind) = image_type(*format);
         package.images += 1;
         let file = format!("media/image{}.{ext}", package.images);
         package.add(&format!("xl/{file}"), kind, bytes);
@@ -478,28 +509,32 @@ fn pictures(
         drawing_xml.open("a:prstGeom", &[("prst", "rect")]);
         drawing_xml.empty("a:avLst", &[]);
         drawing_xml.close("a:prstGeom");
-        if let Some(color) = &d.details.border {
-            drawing_xml.open("a:ln", &[("w", "19050")]);
-            drawing_xml.open("a:solidFill", &[]);
-            drawing_xml.empty("a:srgbClr", &[("val", &color[1..])]);
-            drawing_xml.close("a:solidFill");
-            drawing_xml.close("a:ln");
-        }
-        if d.details.shadow {
-            drawing_xml.open("a:effectLst", &[]);
-            drawing_xml.open(
-                "a:outerShdw",
-                &[("blurRad", "38100"), ("dist", "38100"), ("dir", "2700000")],
-            );
-            drawing_xml.open("a:srgbClr", &[("val", "000000")]);
-            drawing_xml.empty("a:alpha", &[("val", "35000")]);
-            drawing_xml.close("a:srgbClr");
-            drawing_xml.close("a:outerShdw");
-            drawing_xml.close("a:effectLst");
-        }
+        picture_effects(drawing_xml, &d.details);
         drawing_xml.close("xdr:spPr");
         drawing_xml.close("xdr:pic");
         end(drawing_xml);
+    }
+}
+
+fn picture_effects(xml: &mut Writer, details: &crate::DrawingDetails) {
+    if let Some(color) = &details.border {
+        xml.open("a:ln", &[("w", "19050")]);
+        xml.open("a:solidFill", &[]);
+        xml.empty("a:srgbClr", &[("val", &color[1..])]);
+        xml.close("a:solidFill");
+        xml.close("a:ln");
+    }
+    if details.shadow {
+        xml.open("a:effectLst", &[]);
+        xml.open(
+            "a:outerShdw",
+            &[("blurRad", "38100"), ("dist", "38100"), ("dir", "2700000")],
+        );
+        xml.open("a:srgbClr", &[("val", "000000")]);
+        xml.empty("a:alpha", &[("val", "35000")]);
+        xml.close("a:srgbClr");
+        xml.close("a:outerShdw");
+        xml.close("a:effectLst");
     }
 }
 

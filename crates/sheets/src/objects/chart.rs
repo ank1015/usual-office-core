@@ -131,7 +131,14 @@ pub struct ChartSpec {
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "Axis visibility, labels, scale and direction are independent workbook settings"
+)]
 pub struct AxisOptions {
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub hidden: bool,
     /// For an axis of values: where it starts, instead of a round number below the data.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]

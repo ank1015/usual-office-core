@@ -45,6 +45,10 @@ export function revealed(id: string) {
 export type ChartPage = 'setup' | 'customize';
 let page: ChartPage = 'setup';
 let ribbon = false;
+let editingTitle = false;
+export function useEditingChartTitle() {
+  return useSyncExternalStore(subscribe, () => editingTitle);
+}
 export function useChartRibbonPane() {
   return useSyncExternalStore(subscribe, () => ribbon);
 }
@@ -55,7 +59,8 @@ export function setChartPage(next: ChartPage) {
   page = next;
   for (const listener of listeners) listener();
 }
-export function editChart(id: string, tab: ChartPage = 'setup', fromRibbon = false) {
+export function editChart(id: string, tab: ChartPage = 'setup', fromRibbon = false, title = false) {
+  editingTitle = title;
   ribbon = fromRibbon;
   setChartPage(tab);
   selectChart(id);

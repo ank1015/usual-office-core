@@ -186,6 +186,16 @@ function pointLabel(position: LabelPosition, x: number, y: number) {
   }
 }
 
+function displayAxis(options: AxisOptions = NO_OPTIONS): AxisOptions {
+  return options.hidden
+    ? {
+        ...options,
+        hideLabels: true,
+        gridlines: { ...options.gridlines, majorTicks: false, minorTicks: false },
+      }
+    : options;
+}
+
 export function Axes({ spec, data, formats, box, labels, hover, onHover, id }: PlotProps) {
   const grid: ReactNode[] = [];
   const marks: ReactNode[] = [];
@@ -195,9 +205,9 @@ export function Axes({ spec, data, formats, box, labels, hover, onHover, id }: P
   const scatter = spec.kind === 'scatter';
   const stacking = spec.kind === 'combo' || scatter ? 'none' : (spec.stacking ?? 'none');
   const percent = stacking === 'percent';
-  const h = spec.horizontalAxis ?? NO_OPTIONS;
-  const v = spec.verticalAxis ?? NO_OPTIONS;
-  const r = spec.rightVerticalAxis ?? NO_OPTIONS;
+  const h = displayAxis(spec.horizontalAxis);
+  const v = displayAxis(spec.verticalAxis);
+  const r = displayAxis(spec.rightVerticalAxis);
   // The axis of values and the axis of labels (a scatter chart's x is a value axis too).
   const valueOptions = bar ? h : v;
   const labelOptions = bar ? v : h;
@@ -538,13 +548,14 @@ export function Axes({ spec, data, formats, box, labels, hover, onHover, id }: P
 
   // The baseline (zero, or the axis's end) over the columns: a thin axis.
   const base = valueAt(left.log ? left.min : Math.max(left.min, Math.min(0, left.max)));
-  over.push(
-    bar ? (
-      <line key="axis" x1={base} x2={base} y1={plot.top} y2={plot.bottom} stroke={AXIS} />
-    ) : (
-      <line key="axis" x1={plot.left} x2={plot.right} y1={base} y2={base} stroke={AXIS} />
-    ),
-  );
+  if (!labelOptions.hidden)
+    over.push(
+      bar ? (
+        <line key="axis" x1={base} x2={base} y1={plot.top} y2={plot.bottom} stroke={AXIS} />
+      ) : (
+        <line key="axis" x1={plot.left} x2={plot.right} y1={base} y2={base} stroke={AXIS} />
+      ),
+    );
 
   const xOf = (p: number) => (xAt ? xAt(data.x[p] ?? 0) : centerOf(p));
   data.series.forEach((series, s) => {

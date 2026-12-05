@@ -256,7 +256,7 @@ export function DrawingFormatRibbon() {
         )}
         <MenuButton
           label={picture ? 'Picture Border' : 'Outline'}
-          icon="borders"
+          icon="border-color"
           text
           menu={() =>
             palette('Colors', (c) =>

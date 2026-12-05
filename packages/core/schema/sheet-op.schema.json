@@ -2384,6 +2384,9 @@
           "description": "Its gridlines and ticks.",
           "$ref": "#/$defs/Gridlines"
         },
+        "hidden": {
+          "type": "boolean"
+        },
         "hideLabels": {
           "description": "Without its labels.",
           "type": "boolean"
@@ -3190,6 +3193,9 @@
           ]
         },
         "markers": {
+          "type": ["boolean", "null"]
+        },
+        "overlayTitle": {
           "type": ["boolean", "null"]
         },
         "totalPoints": {

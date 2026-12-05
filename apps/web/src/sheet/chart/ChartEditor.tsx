@@ -7,7 +7,7 @@ import { toA1 } from '@usual-office/core/sheets';
 import { useEffect, useId, useLayoutEffect, useRef } from 'react';
 
 import { useEditor } from '../editor.tsx';
-import { closePanel } from '../panels.ts';
+import { closePanel, usePanel } from '../panels.ts';
 import {
   CHART_UI,
   leaveChart,
@@ -15,6 +15,7 @@ import {
   useChartPage,
   setChartPage,
   useChartRibbonPane,
+  useEditingChartTitle,
 } from './chartStore.ts';
 import { seriesColor, seriesName } from './ChartSvg.tsx';
 import { ChartCustomize } from './ChartCustomize.tsx';
@@ -62,6 +63,8 @@ export function ChartEditor() {
   const id = useSelectedChart();
   const view = useCharts().find((v) => v.chart.id === id);
   const tab = useChartPage();
+  const editingTitle = useEditingChartTitle();
+  const { opened } = usePanel();
   const ribbon = useChartRibbonPane();
   const title = ribbon ? 'Chart' : 'Chart editor';
   const aside = useRef<HTMLElement>(null);
@@ -255,7 +258,8 @@ export function ChartEditor() {
           className="chart-icon-button"
           aria-label="Close chart editor"
           onClick={() => {
-            leaveChart('chart');
+            if (ribbon) closePanel();
+            else leaveChart('chart');
             editor.focusGrid();
           }}
         >
@@ -283,7 +287,17 @@ export function ChartEditor() {
         id={`${tabs}-panel`}
         aria-labelledby={`${tabs}-${tab}`}
       >
-        {tab === 'setup' ? setup : <ChartCustomize spec={spec} update={update} nameOf={nameOf} />}
+        {tab === 'setup' ? (
+          setup
+        ) : (
+          <ChartCustomize
+            key={opened}
+            editingTitle={editingTitle}
+            spec={spec}
+            update={update}
+            nameOf={nameOf}
+          />
+        )}
       </div>
     </aside>
   );

@@ -202,11 +202,13 @@ function FormatPicker({
 type AxisKey = 'horizontalAxis' | 'verticalAxis' | 'rightVerticalAxis';
 
 export function ChartCustomize({
+  editingTitle,
   spec,
   update,
   nameOf,
 }: {
   spec: ChartSpec;
+  editingTitle: boolean;
   update: (spec: ChartSpec) => boolean;
   nameOf: (i: number) => string;
 }) {
@@ -371,7 +373,7 @@ export function ChartCustomize({
           </Row>
         </Section>
       ) : null}
-      <Section title="Chart & axis titles">
+      <Section title="Chart & axis titles" initiallyOpen={editingTitle}>
         <Select label="Title type" value={title} options={TITLES} onChange={setTitle} />
         <Row label="Title text">
           <Field

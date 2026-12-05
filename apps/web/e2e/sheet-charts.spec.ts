@@ -234,6 +234,7 @@ test('the chart editor edits the chart, each change undone as one', async ({ pag
   await sidebar(page).getByRole('button', { name: 'Remove Jan' }).click();
   await expect(marks(page, 'Sales by month')).toHaveCount(4);
 
+  await page.getByRole('tab', { name: 'Home', exact: true }).click();
   const undo = page.getByRole('button', { name: 'Undo', exact: true });
   await undo.click();
   await expect(marks(page, 'Sales by month')).toHaveCount(6);
@@ -482,6 +483,7 @@ test('Customize sets the style, data labels and a trendline, kept on reload', as
   await expect(chart(page).getByRole('img', { name: 'Sales trendline' })).toBeVisible();
 
   // Each change is undone as one.
+  await page.getByRole('tab', { name: 'Home', exact: true }).click();
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(chart(page).getByRole('img', { name: 'Sales trendline' })).toHaveCount(0);

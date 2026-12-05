@@ -138,11 +138,19 @@ export function ChartSvg({ chart, data, formats, hover, onHover }: Props) {
 
   if (spec.title) {
     children.push(
-      <text key="title" x={box.left} y={box.top + 16} fontSize={15} fontWeight={500} fill={INK}>
+      <text
+        key="title"
+        textAnchor={spec.insertOptions?.overlayTitle ? 'middle' : undefined}
+        x={spec.insertOptions?.overlayTitle ? width / 2 : box.left}
+        y={box.top + 16}
+        fontSize={15}
+        fontWeight={500}
+        fill={INK}
+      >
         {fit(spec.title, box.right - box.left, 15, 500)}
       </text>,
     );
-    box.top += 26;
+    if (!spec.insertOptions?.overlayTitle) box.top += 26;
   }
   if (spec.subtitle) {
     children.push(
@@ -195,8 +203,8 @@ export function ChartSvg({ chart, data, formats, hover, onHover }: Props) {
           stroke={spec.border}
         />
       ) : null}
-      {children}
       {body}
+      {children}
     </svg>
   );
 }

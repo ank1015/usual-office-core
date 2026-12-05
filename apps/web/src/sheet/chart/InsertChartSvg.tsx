@@ -373,7 +373,7 @@ function drawing(chart: Chart, data: InsertChartData, plot: Plot): ReactNode {
 
 export function InsertChartSvg({ chart, data }: { chart: Chart; data: InsertChartData }) {
   const { width, height, spec } = chart;
-  const top = spec.title ? 40 : 20;
+  const top = spec.title && !spec.insertOptions?.overlayTitle ? 40 : 20;
   const plot = {
     left: 28,
     top,
@@ -391,12 +391,17 @@ export function InsertChartSvg({ chart, data }: { chart: Chart; data: InsertChar
       fill="#282434"
     >
       <rect width={width} height={height} fill={spec.background ?? '#fff'} stroke={spec.border} />
+      {drawing(chart, data, plot)}
       {spec.title ? (
-        <text x={18} y={24} fontSize={16}>
+        <text
+          textAnchor={spec.insertOptions?.overlayTitle ? 'middle' : undefined}
+          x={spec.insertOptions?.overlayTitle ? width / 2 : 18}
+          y={24}
+          fontSize={16}
+        >
           {spec.title}
         </text>
       ) : null}
-      {drawing(chart, data, plot)}
     </svg>
   );
 }
