@@ -82,3 +82,10 @@ the same workbook. Linking a range of over one million cells is refused. Sheet c
 carry a self-contained sheet snapshot between workbooks. The destination assigns the sheet's new
 ID and resolves name and object ID conflicts. The snapshot keeps chart data sources on the
 copied sheet and drops sources on other sheets.
+
+### SHEETS-HOME-005: Number formats when entering cells
+
+A cell takes its own number format, including a format applied to its entire row or column.
+Typing near ordinary formatted cells keeps General. A new row grown into a table can inherit
+the number format shared by the cells in its table column. Guessing a column's data type does
+not itself apply a number format.

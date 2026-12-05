@@ -101,9 +101,7 @@ export function HomeRibbon() {
   const format = activeFormat(editor);
   const value = activeCell(editor)?.value;
   const example = (shown: NumberFormat | null) =>
-    value?.type === 'number'
-      ? formatNumber(value.value, shown ?? undefined).text.trim()
-      : undefined;
+    formatNumber(value?.type === 'number' ? value.value : 1234.5, shown ?? undefined).text.trim();
   const painterOn = usePaintFormat();
   // What the main parts of Borders, Fill Color and Font Color apply: the last chosen, as Excel.
   const [border, setBorder] = useState<(typeof BORDER_PRESETS)[number]>(BOTTOM_BORDER);

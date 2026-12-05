@@ -5,6 +5,7 @@ import {
   changeDecimals as wasmChangeDecimals,
   fileVersion,
   formatNumber as wasmFormatNumber,
+  formattedEntryDisplay as wasmFormattedEntryDisplay,
   fromA1 as wasmFromA1,
   functionCatalog as wasmFunctionCatalog,
   homeNumberFormat as wasmHomeNumberFormat,
@@ -605,6 +606,15 @@ export function translateFormula(input: string, rows: number, cols: number): str
 /** A number as a number format shows it (the automatic format without one). */
 export function formatNumber(value: number, format?: NumberFormat): Shown {
   return call(() => wasmFormatNumber(value, format ?? null));
+}
+
+/** The display of a literal entry that will have a number format. */
+export function formattedEntryDisplay(
+  input: string,
+  format: NumberFormat | undefined,
+  year: number,
+): string | undefined {
+  return call(() => wasmFormattedEntryDisplay(input, format ?? null, year));
 }
 
 /** The pattern a number format shows by: its own, or its kind's; `undefined` for automatic. */

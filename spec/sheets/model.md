@@ -117,6 +117,10 @@ column order. So the bottom of A1 and the top of A2 are one line, `{ row: 1, col
   and 6 gives `{ row: 5, end: 6, hidden: true }`, and a width on every column one entry,
   `{ col: 0, end: 16383, width }`.
 
+An optional `automatic: true` on `setColumnWidth` sets a minimum width for a column that has
+never been manually resized. This width is saved and a later automatic change can grow it.
+An ordinary `setColumnWidth` sets the user's width.
+
 ### SHEETS-MODEL-005: Sheets
 
 Every sheet is a grid. `workbook.sheets()` lists each one as `{ id, name, color, hidden }`.
@@ -143,3 +147,14 @@ The tab colour is `#rrggbb` or `null`, and `hidden` records its visibility.
 A spreadsheet snapshot uses format `usual-office/workbook` and version 1. Writing and reopening
 it preserves all sheet contents and settings, including runs of rows and columns. The reader
 refuses files with any other version.
+
+### SHEETS-MODEL-007: Number entry and display
+
+A date entered with month and day alone uses the current year and displays as day and abbreviated
+month, for example `4-Mar`. Entering a US numeric date with a year displays month/day/year.
+Entered dates before 1900 stay text. A whole amount entered with a currency symbol or percent sign
+displays without decimal places unless the cell already has a matching format.
+
+Numbers in parentheses are negative. Typed numbers preserve their first 15 significant decimal
+digits and zero out the rest before storage. These conversions leave formulas and Text cells
+alone. Negative values formatted as elapsed time render as hash marks.

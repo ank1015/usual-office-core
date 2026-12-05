@@ -211,6 +211,8 @@ test('Format Cells opens a pane of cards, each a page that formats at once', asy
     'BorderFormat Cell border styles',
   ]);
   await pane.getByRole('button', { name: 'Number' }).click();
+  await pane.getByRole('combobox', { name: 'Choose Category' }).click();
+  await page.getByRole('option', { name: 'Custom', exact: true }).click();
   await pane.getByRole('textbox', { name: 'Custom number format' }).fill('0.0');
   await pane.getByRole('button', { name: 'Apply' }).click();
   await expect(cell(page, 'A1')).toHaveText('1234.5');

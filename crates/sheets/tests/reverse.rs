@@ -243,6 +243,7 @@ fn samples(base: &Workbook) -> Vec<Vec<Op>> {
         json!({"type": "autoOutline", "sheet": "list", "id": "auto"}),
         json!({"type": "setOutlineLevel", "sheet": "list", "axis": "rows", "level": 1}),
         json!({"type": "setColumnWidth", "sheet": S, "start": 0, "end": 3, "width": 50}),
+        json!({"type": "setColumnWidth", "sheet": S, "start": 5, "end": 5, "width": 80, "automatic": true}),
         json!({"type": "setRowHeight", "sheet": S, "start": 0, "end": 10, "height": 25}),
         json!({"type": "hideColumns", "sheet": S, "start": 1, "end": 2}),
         json!({"type": "showColumns", "sheet": "list", "start": 3, "end": 4}),

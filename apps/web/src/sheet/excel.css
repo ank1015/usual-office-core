@@ -1048,7 +1048,19 @@
   }
 
   .x-number-menu {
-    width: 156px;
+    width: min(330px, calc(100vw - 16px));
+  }
+
+  .x-number-menu .x-menu-text {
+    flex: 0 0 auto;
+  }
+
+  .x-number-menu .x-menu-note {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-align: right;
+    text-overflow: ellipsis;
   }
 
   /* ─── Tooltips ──────────────────────────────────────────────────────────────────────────── */

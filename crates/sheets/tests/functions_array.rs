@@ -61,6 +61,7 @@ fn spilled_cells_are_listed_and_read() {
         input: String::new(),
         value: n(3.0),
         display: "3".into(),
+        formatted_number: None,
         color: None,
         fill: None,
     }));

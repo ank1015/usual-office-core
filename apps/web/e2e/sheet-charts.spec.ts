@@ -134,16 +134,20 @@ test('Insert chart makes a column chart of the selection, beside it, with the ed
 });
 
 test('one cell selected charts the data around it; dates make a line chart', async ({ page }) => {
-  await open(page, {
-    B2: 'Day',
-    C2: 'Visits',
-    B3: '2027-01-01',
-    C3: '5',
-    B4: '2027-01-02',
-    C4: '9',
-    B5: '2027-01-03',
-    C5: '7',
-  });
+  await open(
+    page,
+    {
+      B2: 'Day',
+      C2: 'Visits',
+      B3: '2027-01-01',
+      C3: '5',
+      B4: '2027-01-02',
+      C4: '9',
+      B5: '2027-01-03',
+      C5: '7',
+    },
+    (sheet) => [{ type: 'setColumnWidth', sheet, start: 1, end: 1, width: 100 }],
+  );
   await cell(page, 'C4').click();
   await insertChart(page, 'C4');
   await expect(sidebar(page).getByRole('combobox', { name: 'Chart type' })).toHaveValue('line');

@@ -1337,6 +1337,10 @@
       "description": "Sets the width of the given columns in pixels.",
       "type": "object",
       "properties": {
+        "automatic": {
+          "description": "A minimum width for a column that has never been manually resized.",
+          "type": ["boolean", "null"]
+        },
         "end": {
           "type": "integer",
           "format": "uint32",
@@ -2339,6 +2343,9 @@
       "description": "Lines `start` to `end` with the same overrides.",
       "type": "object",
       "properties": {
+        "automatic": {
+          "type": ["boolean", "null"]
+        },
         "end": {
           "type": "integer",
           "format": "uint32",

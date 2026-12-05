@@ -602,13 +602,66 @@
     font-variant-numeric: tabular-nums;
   }
 
+  .grid-cell.number > span {
+    text-overflow: clip;
+  }
+
   .grid-cell.bool {
     text-align: center;
   }
 
-  .grid-cell.formula-error {
-    background: #fce8e6;
-    color: #a50e0e;
+  .grid-cell.formula-error::before {
+    position: absolute;
+    top: 0;
+    left: 0;
+    border-top: 7px solid #107c41;
+    border-right: 7px solid transparent;
+    content: '';
+    pointer-events: none;
+  }
+
+  .grid-error-mark {
+    position: absolute;
+    z-index: 4;
+    top: 0;
+    right: 100%;
+    white-space: nowrap;
+  }
+
+  .grid-cell.sheet-left .grid-error-mark {
+    right: auto;
+    left: 100%;
+  }
+
+  .grid-pane-left .grid-cell .grid-error-mark,
+  .grid-pane-corner .grid-cell .grid-error-mark {
+    right: 0;
+    left: auto;
+  }
+
+  .grid-error-mark button,
+  .grid-error-mark [role='status'] {
+    border: 1px solid #b4b4b4;
+    border-radius: 2px;
+    background: white;
+    color: #242424;
+    padding: 0 5px;
+  }
+
+  .grid-error-mark button {
+    color: #986f0b;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .grid-error-mark button::before {
+    content: '!';
+  }
+
+  .grid-error-mark [role='status'] {
+    position: absolute;
+    top: 100%;
+    left: 0;
   }
 
   .grid-cell[aria-selected='true'] {

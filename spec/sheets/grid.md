@@ -128,3 +128,15 @@ of the sheet, up to `XFD1048576`, the grid scrolling there. Invalid input (such 
 or a coordinate past the sheet's last row or column, `XFE1` or `A1048577`) keeps the existing
 selection and gives the keyboard back to the cells. Escape
 leaves the name box as it was and gives the keyboard back to the cells.
+
+### SHEETS-GRID-007: Fitting numbers and showing formula errors
+
+General numbers that are too wide lose decimal places or switch to scientific notation.
+A formatted number or date that cannot fit shows hash marks across the cell. The formula bar
+keeps the input. Entering a number with a format or a date can grow a column that has never
+been resized enough to display it. The new width is saved and can grow further with later
+entries. A column with a user-set width keeps that width, including when it was set to the
+default width. Formatting cells alone does not grow the column.
+
+Formula errors show in the cell's ordinary text and fill with a green corner marker. Selecting
+the cell shows an Error checking button that identifies the error.

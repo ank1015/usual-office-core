@@ -46,6 +46,11 @@ pub struct CellView {
     pub value: Value,
     /// The value as the cell shows it, by its number format.
     pub display: String,
+    /// Present for numbers shown with a format other than General, including inherited formats.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    #[serde(rename = "formattedNumber")]
+    pub formatted_number: Option<bool>,
     /// The colour the number format gives the value (`[Red]`), as `#rrggbb`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
@@ -130,10 +135,16 @@ impl Workbook {
                 start,
                 end,
                 width,
+                automatic,
             } => {
+                let edit = if automatic == Some(true) {
+                    AxisEdit::Grow(width)
+                } else {
+                    AxisEdit::Resize(width)
+                };
                 self.sheet_mut(&sheet)?
                     .columns
-                    .edit(start, end, MAX_COLS, AxisEdit::Resize(width))
+                    .edit(start, end, MAX_COLS, edit)
             }
             Op::SetRowHeight {
                 sheet,
@@ -704,13 +715,17 @@ impl Workbook {
             ) if input.starts_with('=') => self.formulas.inherited_format(&self.sheets, place),
             _ => None,
         };
-        let shown = numfmt::display(&value, inherited.as_ref().or(number_format));
+        let effective = inherited.as_ref().or(number_format);
+        let formatted_number = matches!(value, Value::Number(_))
+            && effective.is_some_and(|f| f.kind != NumberFormatKind::Automatic);
+        let shown = numfmt::display(&value, effective);
         CellView {
             row: place.at.row,
             col: place.at.col,
             input: numfmt::edit_text(input, number_format),
             value,
             display: shown.text,
+            formatted_number: formatted_number.then_some(true),
             color: shown.color,
             fill: shown.fill,
         }
