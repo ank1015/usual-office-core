@@ -1,17 +1,10 @@
-import type { DocTableStyle } from '@usual-office/core';
+import type { Border, DocTableStyle } from '@usual-office/core';
 import { useMemo, useState } from 'react';
 import { useEditor } from '../../editor/editor.tsx';
-import {
-  Button,
-  Group,
-  MenuButton,
-  openDialog,
-  RibbonDialog,
-  RibbonTab,
-} from '../../editor/ribbon/controls.tsx';
+import { Button, Group, MenuButton, RibbonTab } from '../../editor/ribbon/controls.tsx';
 import { colorEntries } from '../../editor/ribbon/home/colors.tsx';
-import { useDocView } from '../docState.ts';
-import { runTable } from './actions.ts';
+import { docView, setDocView, useDocView } from '../docState.ts';
+import { runTable, rowHeights } from './actions.ts';
 import {
   canMerge,
   cellSettings,
@@ -19,11 +12,17 @@ import {
   insertBand,
   mergeCells,
   repeatHeaders,
-  splitCells,
+  alignCells,
+  distribute,
+  fitTable,
+  selectBand,
+  setDimension,
+  updateTable,
   tableSelection,
   tableStyle,
 } from './commands.ts';
-import { borders, setBorders } from './borders.ts';
+import { showTableDialog } from './TableDialogs.tsx';
+import { borders, setBorders, styleOptions } from './borders.ts';
 
 function useTable() {
   const { selection, index } = useDocView();
@@ -62,7 +61,7 @@ function StyleGallery({
   return (
     <Group name="Table Styles">
       <div className="doc-table-gallery" role="radiogroup" aria-label="Table styles">
-        {looks.map((look) => (
+        {looks.slice(0, 5).map((look) => (
           <button
             key={look.name}
             type="button"
@@ -79,12 +78,56 @@ function StyleGallery({
           </button>
         ))}
       </div>
+      <MenuButton
+        label="More Table Styles"
+        icon="insert:table"
+        menu={() => [
+          ...(['Plain', 'Grid', 'List'] as const).map((group) => ({
+            type: 'custom' as const,
+            label: group + ' Tables',
+            render: (close: () => void) => (
+              <section className="doc-expanded-styles">
+                <strong>{group} Tables</strong>
+                <div role="radiogroup" aria-label={group + ' Tables'} className="doc-table-gallery">
+                  {looks
+                    .filter((s) =>
+                      group === 'Plain'
+                        ? s.name.startsWith('Plain') || s.name === 'Table Grid'
+                        : s.name.includes(group) && s.name !== 'Table Grid',
+                    )
+                    .map((s) => (
+                      <button
+                        key={s.name}
+                        type="button"
+                        role="radio"
+                        aria-checked={s.name === current}
+                        aria-label={s.name}
+                        title={s.name}
+                        onPointerDown={(e) => e.preventDefault()}
+                        onClick={() => {
+                          close();
+                          choose(s.name);
+                        }}
+                      >
+                        <Tile look={s} />
+                      </button>
+                    ))}
+                </div>
+              </section>
+            ),
+          })),
+          { type: 'divider' },
+          { label: 'Clear', run: () => choose('Normal Table') },
+        ]}
+      />
     </Group>
   );
 }
 
 export function TableDesign() {
   const selected = useTable();
+  const { borderPainter } = useDocView();
+  const [pen, setPen] = useState<Border>({ style: 'solid', color: '#000000', weight: 4 });
   const { model, focusEditor } = useEditor();
   const looks = useMemo(() => model.docTableStyles(), [model]);
   if (!selected) return null;
@@ -101,6 +144,28 @@ export function TableDesign() {
       />
       <Group name="Formatting">
         <MenuButton
+          label="Table Style Options"
+          icon="insert:table"
+          menu={() =>
+            styleOptions.map(([label, bit]) => ({
+              label,
+              checked: !!((selected.grid.table.look ?? 0x420) & bit) !== bit >= 512,
+              run: () => runTable(updateTable((t) => ({ ...t, look: (t.look ?? 0x420) ^ bit }))),
+            }))
+          }
+        />
+        <MenuButton
+          label="Table Color"
+          icon="font-color"
+          menu={() =>
+            colorEntries({
+              value: pen.color,
+              none: undefined,
+              onPick: (color) => setPen({ ...pen, color: color ?? '#000000' }),
+            })
+          }
+        />
+        <MenuButton
           label="Shading"
           icon="fill-color"
           text
@@ -115,54 +180,104 @@ export function TableDesign() {
             })
           }
         />
+        <Button
+          label="Border Painter"
+          icon="border-all"
+          pressed={!!borderPainter}
+          onClick={() => {
+            setDocView({ borderPainter: borderPainter ? undefined : pen });
+            focusEditor();
+          }}
+        />
         <MenuButton
           label="Borders"
           icon="border-all"
           text
-          menu={() =>
-            borders.map((mode) => ({ label: mode, run: () => runTable(setBorders(mode)) }))
-          }
+          menu={() => [
+            ...borders.map((mode) => ({
+              label: mode,
+              run: () =>
+                runTable(setBorders(mode, pen, looks.find((s) => s.name === current)?.borderColor)),
+            })),
+            {
+              label: 'Weight',
+              submenu: [0.5, 0.75, 1, 1.5, 2.25, 3, 4.5, 6].map((w) => ({
+                label: w + ' pt',
+                checked: pen.weight === w * 8,
+                run: () => setPen({ ...pen, weight: w * 8 }),
+              })),
+            },
+            {
+              label: 'Style',
+              submenu: (['solid', 'dashed', 'dotted', 'double'] as const).map((style) => ({
+                label: style.charAt(0).toUpperCase() + style.slice(1),
+                checked: pen.style === style,
+                run: () => setPen({ ...pen, style }),
+              })),
+            },
+            {
+              label: 'Color',
+              submenu: () =>
+                colorEntries({
+                  value: pen.color,
+                  none: undefined,
+                  onPick: (color) => setPen({ ...pen, color: color ?? '#000000' }),
+                }),
+            },
+          ]}
         />
       </Group>
     </RibbonTab>
   );
 }
 
-function DeleteCells({ close }: { close: () => void }) {
-  const [what, setWhat] = useState<'Columns' | 'Rows'>('Columns');
+function Dimension({ axis, value }: { axis: 'Height' | 'Width'; value: number }) {
   const { focusEditor } = useEditor();
   return (
-    <RibbonDialog
-      title="Delete Cells"
-      action="OK"
-      close={close}
-      submit={() => {
-        close();
-        runTable(deleteBand(what));
-        focusEditor();
-      }}
-    >
-      {(['Columns', 'Rows'] as const).map((option) => (
-        <label key={option}>
-          <input
-            type="radio"
-            name="delete-cells"
-            checked={what === option}
-            onChange={() => setWhat(option)}
-          />{' '}
-          Delete {option}
-        </label>
-      ))}
-    </RibbonDialog>
+    <label className="doc-table-dimension">
+      {axis}
+      <input
+        key={value}
+        aria-label={axis}
+        type="number"
+        min="0.01"
+        step="0.01"
+        defaultValue={Number((value / 72).toFixed(3))}
+        onBlur={(e) => {
+          const v = Number(e.target.value);
+          if (Number.isFinite(v) && v > 0 && v !== Number((value / 72).toFixed(3)))
+            runTable(setDimension(axis, v * 72));
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.currentTarget.blur();
+            focusEditor();
+          }
+        }}
+      />
+      ″
+    </label>
   );
 }
-
 export function TableLayout() {
   const selected = useTable();
   if (!selected) return null;
   const { last, bounds, grid } = selected;
   return (
     <RibbonTab label="Table Layout">
+      <Group name="Table">
+        <MenuButton
+          label="Select"
+          text
+          icon="insert:table"
+          menu={() =>
+            (['Cell', 'Column', 'Row', 'Table'] as const).map((what) => ({
+              label: 'Select ' + what,
+              run: () => docView().finder?.select(selectBand(grid, last, what)),
+            }))
+          }
+        />
+      </Group>
       <Group name="Rows and Columns">
         <MenuButton
           label="Delete"
@@ -171,7 +286,7 @@ export function TableLayout() {
           menu={() => [
             {
               label: 'Delete Cells…',
-              run: () => openDialog((close) => <DeleteCells close={close} />),
+              run: () => showTableDialog('Delete Cells'),
             },
             ...(['Columns', 'Rows', 'Table'] as const).map((what) => ({
               label: 'Delete ' + what,
@@ -179,58 +294,123 @@ export function TableLayout() {
             })),
           ]}
         />
-        {(['Above', 'Below', 'Left', 'Right'] as const).map((side) => (
-          <Button
-            key={side}
-            label={'Insert ' + side}
-            icon={
-              side === 'Above' || side === 'Below' ? 'insert-table-rows' : 'insert-table-columns'
-            }
-            text
-            onClick={() => runTable(insertBand(side))}
-          />
-        ))}
+        <MenuButton
+          label="Insert"
+          text
+          icon="insert-table-rows"
+          menu={() =>
+            (['Above', 'Below', 'Left', 'Right'] as const).map((side) => ({
+              label: 'Insert ' + side,
+              run: () => runTable(insertBand(side)),
+            }))
+          }
+        />
       </Group>
       <Group name="Merge">
         <Button
           label="Merge Cells"
           icon="merge-cells"
-          text
           disabled={!canMerge(selected)}
           onClick={() => runTable(mergeCells)}
         />
         <Button
           label="Split Cells"
           icon="unmerge-cells"
-          text
-          disabled={
-            selected.cells.length !== 1 || (last.cell.span ?? 1) * (last.cell.rowSpan ?? 1) === 1
-          }
-          onClick={() => runTable(splitCells)}
+          onClick={() => showTableDialog('Split Cells')}
         />
       </Group>
       <Group name="Alignment">
-        {(
-          [
-            ['top', 'Align Top', 'align-top'],
-            ['middle', 'Align Center', 'align-middle'],
-            ['bottom', 'Align Bottom', 'align-bottom'],
-          ] as const
-        ).map(([v, label, icon]) => (
-          <Button
-            key={v}
-            label={label}
-            icon={icon}
-            pressed={selected.cells.every((p) => (p.cell.vAlign ?? 'top') === v)}
-            onClick={() => runTable(cellSettings({ vAlign: v }))}
-          />
-        ))}
+        <MenuButton
+          label="Cell Alignment"
+          icon="align-middle"
+          menu={() => [
+            {
+              type: 'custom',
+              label: 'Cell alignment',
+              render: (close) => (
+                <div className="doc-cell-alignment">
+                  {(['top', 'middle', 'bottom'] as const).flatMap((v) =>
+                    (['left', 'center', 'right'] as const).map((h) => {
+                      const name =
+                        'Align ' +
+                        v.charAt(0).toUpperCase() +
+                        v.slice(1) +
+                        ' ' +
+                        h.charAt(0).toUpperCase() +
+                        h.slice(1);
+                      return (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          aria-label={name}
+                          title={name}
+                          key={name}
+                          style={{
+                            alignItems: v === 'top' ? 'start' : v === 'bottom' ? 'end' : 'center',
+                            justifyContent:
+                              h === 'left' ? 'start' : h === 'right' ? 'end' : 'center',
+                          }}
+                          onClick={() => {
+                            close();
+                            runTable(alignCells(v, h));
+                          }}
+                        >
+                          <span aria-hidden="true">≡</span>
+                        </button>
+                      );
+                    }),
+                  )}
+                </div>
+              ),
+            },
+          ]}
+        />
+        <Button
+          label="Cell Margins"
+          icon="insert:table"
+          onClick={() => showTableDialog('Cell Margins')}
+        />
+      </Group>
+      <Group name="Cell Size">
+        <Dimension axis="Height" value={grid.table.rows[last.row]?.height ?? 15} />
+        <Dimension
+          axis="Width"
+          value={grid.table.columns.slice(last.col, last.right).reduce((a, b) => a + b, 0)}
+        />
+        <MenuButton
+          label="Distribute"
+          icon="insert:table"
+          menu={() =>
+            (['Rows', 'Columns'] as const).map((axis) => ({
+              label: 'Distribute ' + axis,
+              run: () => runTable(distribute(axis, axis === 'Rows' ? rowHeights() : undefined)),
+            }))
+          }
+        />
+        <MenuButton
+          label="AutoFit"
+          icon="insert:table"
+          menu={() =>
+            (['Contents', 'Window', 'Fixed'] as const).map((mode) => ({
+              label: mode === 'Fixed' ? 'Fixed Column Width' : 'AutoFit ' + mode,
+              run: () => runTable(fitTable(mode)),
+            }))
+          }
+        />
       </Group>
       <Group name="Data">
+        {(['Table Properties', 'Sort', 'Alt Text'] as const).map((kind) => (
+          <Button
+            key={kind}
+            label={kind}
+            icon={kind === 'Sort' ? 'sort-ascending' : 'insert:table'}
+            disabled={kind === 'Sort' && grid.cells.some((p) => p.bottom - p.row > 1)}
+            onClick={() => showTableDialog(kind)}
+          />
+        ))}
         <Button
           label="Repeat Header Rows"
           icon="insert:table"
-          text
           disabled={bounds.top > 0 && !grid.table.rows.slice(0, bounds.top).every((r) => r.header)}
           pressed={grid.table.rows.slice(0, bounds.bottom).every((r) => r.header)}
           onClick={() => runTable(repeatHeaders)}

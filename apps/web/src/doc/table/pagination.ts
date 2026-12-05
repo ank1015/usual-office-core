@@ -58,14 +58,17 @@ export function tableRowHeights(root: HTMLElement, scale: number) {
 }
 
 export function locateCellParagraphs(index: DocIndex, pieces: Map<string, PieceAt[]>) {
-  for (const { table } of index.tables.values()) {
+  function locate(table: DocTable, parent?: PieceAt) {
     for (const row of table.rows) {
-      const at = pieces.get(row.id)?.[0];
-      const page = at?.page ?? 0;
-      for (const cell of row.cells)
-        for (const p of cell.paragraphs) pieces.set(p.id, [{ ...at, page, margin: 0, from: 0 }]);
+      const at = parent ?? pieces.get(row.id)?.[0];
+      for (const cell of row.cells) {
+        for (const p of cell.paragraphs)
+          pieces.set(p.id, [{ ...at, page: at?.page ?? 0, margin: 0, from: 0 }]);
+        for (const nested of Object.values(cell.tablesBefore ?? {}).flat()) locate(nested, at);
+      }
     }
   }
+  for (const block of index.doc.blocks) if (block.kind === 'table') locate(block);
 }
 
 export function tablePages(table: DocTable, pieces: Pieces) {

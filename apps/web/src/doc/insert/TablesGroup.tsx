@@ -126,9 +126,10 @@ export function TablesGroup() {
         icon="insert:table"
         disabled={
           !selection ||
-          !index?.doc.blocks.some(
-            (b) => b.id === selection.focus.paragraph && b.kind === 'paragraph',
-          )
+          (!index?.cells.has(selection.focus.paragraph) &&
+            !index?.doc.blocks.some(
+              (b) => b.id === selection.focus.paragraph && b.kind === 'paragraph',
+            ))
         }
         menu={() => [
           {

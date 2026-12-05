@@ -1,8 +1,9 @@
 import type { DocCell, DocCellChanges, DocRow, DocTable } from '@usual-office/core';
+import { splitGrid } from './split.ts';
 import { insertBlocks, removeTable } from './blocks.ts';
 import type { Edit } from '../edits.ts';
-import { caretAt, type DocIndex, type DocSelection, lengthOf } from '../model.ts';
-import { cellsBetween, type CellPosition, rectangle, type TableGrid } from './grid.ts';
+import { caretAt, type DocIndex, type DocSelection, lengthOf, marksAt } from '../model.ts';
+import { cellsInBounds, type CellPosition, rectangle, type TableGrid } from './grid.ts';
 
 export type TableCommand = (
   index: DocIndex,
@@ -26,10 +27,16 @@ export const insertTable =
   (columns: number, rows: number): TableCommand =>
   (index, selection) => {
     const { width, margins } = index.doc.page;
+    const parent = index.cells.get(selection.focus.paragraph);
+    const available = parent
+      ? parent.grid.table.columns
+          .slice(parent.position.col, parent.position.right)
+          .reduce((a, b) => a + b, 0) - 10.8
+      : width - margins.left - margins.right;
     const table: DocTable = {
       id: id(),
       style: 'Table Grid',
-      columns: Array<number>(columns).fill((width - margins.left - margins.right) / columns),
+      columns: Array<number>(columns).fill(Math.max(1, available / columns)),
       rows: Array.from({ length: rows }, () => emptyRow(columns)),
     };
     const ops = insertBlocks(index, selection, [{ kind: 'table', ...table }]);
@@ -49,8 +56,14 @@ export function selectedTable(index: DocIndex, selection: DocSelection) {
   const there = index.cells.get(selection.focus.paragraph);
   if (!here || here.grid !== there?.grid || (!selection.cells && here.position === there.position))
     return;
-  const cells = cellsBetween(here.grid, here.position, there.position);
-  return cells.length === here.grid.cells.length ? here.grid.table.id : undefined;
+  const range = tableSelection(index, selection);
+  return range &&
+    range.bounds.left === 0 &&
+    range.bounds.top === 0 &&
+    range.bounds.right === here.grid.table.columns.length &&
+    range.bounds.bottom === here.grid.table.rows.length
+    ? here.grid.table.id
+    : undefined;
 }
 
 export function tableSelection(index: DocIndex, selection: DocSelection) {
@@ -59,12 +72,23 @@ export function tableSelection(index: DocIndex, selection: DocSelection) {
   const anchor = index.cells.get(selection.anchor.paragraph);
   const first = anchor?.grid === focus.grid ? anchor.position : focus.position;
   const last = focus.position;
+  const bounds = rectangle(first, last);
+  const band = selection.band;
+  if (band?.table === focus.grid.table.id) {
+    if (band.axis === 'Row') {
+      bounds.top = band.at;
+      bounds.bottom = band.at + 1;
+    } else {
+      bounds.left = band.at;
+      bounds.right = band.at + 1;
+    }
+  }
   return {
     grid: focus.grid,
     first,
     last,
-    bounds: rectangle(first, last),
-    cells: cellsBetween(focus.grid, first, last),
+    bounds,
+    cells: cellsInBounds(focus.grid, bounds),
   };
 }
 type Selected = NonNullable<ReturnType<typeof tableSelection>>;
@@ -82,10 +106,10 @@ function inTable(run: (ctx: Context) => Edit | undefined): TableCommand {
   };
 }
 export const tableStyle = (style: string) =>
-  inTable(({ selection, table }) => ({
-    ops: [{ type: 'setTable', table: table.id, settings: { style } }],
-    selection,
-  }));
+  updateTable((table) => {
+    const { wordStyle: _imported, ...rest } = table;
+    return { ...rest, style };
+  });
 export const cellSettings = (
   settings: DocCellChanges | ((p: CellPosition, bounds: Selected['bounds']) => DocCellChanges),
 ) =>
@@ -101,12 +125,39 @@ export const cellSettings = (
 export function addRow(grid: TableGrid, at: number, col: number): Edit {
   const covered = grid.cells.filter((p) => p.row < at && p.bottom > at);
   const row: DocRow = { id: id(), cells: [] };
+  const height = grid.table.rows[Math.max(0, at - 1)]?.height;
+  if (height !== undefined) row.height = height;
   let next: DocCell | undefined;
   for (let c = 0; c < grid.table.columns.length; c++) {
     const cell = covered.find((p) => p.col <= c && p.right > c)?.cell;
+    const prior = grid.at(Math.max(0, at - 1), c);
+    const source = prior?.cell;
+    const previous = source?.paragraphs.at(-1);
     const added = cell ?? emptyCell();
+    if (!cell && source && previous) {
+      const {
+        runs: _runs,
+        id: _id,
+        label: _label,
+        inserted: _inserted,
+        joined: _joined,
+        ...paragraph
+      } = previous;
+      const { link: _link, ...marks } = marksAt(previous, lengthOf(previous));
+      Object.assign(added, {
+        shading: source.shading,
+        borders: source.borders,
+        vAlign: source.vAlign,
+        textFormat: previous.runs?.length ? marks : source.textFormat,
+      });
+      added.paragraphs = [{ ...paragraph, id: id() }];
+    }
     if (!cell) row.cells.push(added);
-    if (c === col) next = added;
+    if (!cell && prior && at === grid.table.rows.length && prior.right > c + 1) {
+      added.span = prior.right - c;
+      if (c <= col && col < prior.right) next = added;
+      c = prior.right - 1;
+    } else if (c === col) next = added;
   }
   return {
     ops: [{ type: 'insertTableRows', table: grid.table.id, at, rows: [row] }],
@@ -145,14 +196,24 @@ export const insertBand = (side: 'Above' | 'Below' | 'Left' | 'Right') =>
   });
 
 export const deleteBand = (what: 'Columns' | 'Rows' | 'Table') =>
-  inTable(({ index, grid, table, bounds }) => {
-    const { top, bottom, left, right } = bounds;
+  inTable(({ index, grid, table, bounds, selection, cells }) => {
+    const { top, left } = bounds;
+    const whole = selectedTable(index, selection) === table.id;
+    const one = cells.length === 1 && !whole;
+    const right = one ? left + 1 : bounds.right,
+      bottom = one ? top + 1 : bounds.bottom;
     if (
       what === 'Table' ||
       (what === 'Columns'
         ? right - left === table.columns.length
         : bottom - top === table.rows.length)
     ) {
+      if (
+        what !== 'Table' &&
+        !whole &&
+        cells.some((p) => (p.right - p.col) * (p.bottom - p.row) > 1)
+      )
+        return;
       return removeTable(index, table.id);
     }
     if (what === 'Rows') {
@@ -195,21 +256,15 @@ export const mergeCells = inTable((ctx) => {
     selection: cellCaret(cells[0]?.cell),
   };
 });
-export const splitCells = inTable(({ last }) => {
-  const cell = last.cell;
-  const count = (cell.span ?? 1) * (cell.rowSpan ?? 1) - 1;
-  if (count === 0) return;
-  return {
-    ops: [
-      {
-        type: 'splitTableCell',
-        cell: cell.id,
-        ids: Array.from({ length: count }, () => ({ cell: id(), paragraph: id() })),
-      },
-    ],
-    selection: cellCaret(cell),
-  };
-});
+export const splitCells = (columns: number, rows: number, merge: boolean) =>
+  inTable(({ grid, cells }) => {
+    if (![columns, rows].every((n) => Number.isInteger(n) && n > 0) || columns > 63 || rows > 100)
+      return;
+    return {
+      ops: [{ type: 'restoreDocTable', table: splitGrid(grid, cells, columns, rows, merge) }],
+      selection: cellCaret(cells[0]?.cell),
+    };
+  });
 export const repeatHeaders = inTable(({ table, bounds, selection }) => {
   const enable = !table.rows.slice(0, bounds.bottom).every((r) => r.header);
   // Header flags are row properties. The engine's table replacement preserves the row and cell IDs.
@@ -219,3 +274,104 @@ export const repeatHeaders = inTable(({ table, bounds, selection }) => {
   }));
   return { ops: [{ type: 'restoreDocTable', table: { ...table, rows } }], selection };
 });
+
+export const updateTable = (change: (table: DocTable, ctx: Context) => DocTable) =>
+  inTable((ctx) => ({
+    ops: [{ type: 'restoreDocTable', table: change(ctx.table, ctx) }],
+    selection: ctx.selection,
+  }));
+
+export const setDimension = (axis: 'Height' | 'Width', points: number) =>
+  updateTable((table, { bounds }) =>
+    axis === 'Height'
+      ? {
+          ...table,
+          rows: table.rows.map((r, i) =>
+            i >= bounds.top && i < bounds.bottom ? { ...r, height: points } : r,
+          ),
+        }
+      : {
+          ...table,
+          columns: table.columns.map((w, i) =>
+            i >= bounds.left && i < bounds.right ? points / (bounds.right - bounds.left) : w,
+          ),
+        },
+  );
+
+export const distribute = (axis: 'Rows' | 'Columns', measured?: ReadonlyMap<string, number>) =>
+  updateTable((table, { bounds, cells }) => {
+    const all = cells.length === 1;
+    if (axis === 'Columns') {
+      const left = all ? 0 : bounds.left,
+        right = all ? table.columns.length : bounds.right;
+      const width = table.columns.slice(left, right).reduce((a, b) => a + b, 0) / (right - left);
+      return {
+        ...table,
+        columns: table.columns.map((w, i) => (i >= left && i < right ? width : w)),
+      };
+    }
+    const top = all ? 0 : bounds.top,
+      bottom = all ? table.rows.length : bounds.bottom;
+    const height =
+      table.rows
+        .slice(top, bottom)
+        .reduce((sum, row) => sum + (measured?.get(row.id) ?? row.height ?? 15), 0) /
+      (bottom - top);
+    return {
+      ...table,
+      rows: table.rows.map((row, i) => (i >= top && i < bottom ? { ...row, height } : row)),
+    };
+  });
+
+export const alignCells = (
+  vAlign: NonNullable<DocCell['vAlign']>,
+  align: 'left' | 'center' | 'right',
+) =>
+  inTable(({ cells, selection }) => ({
+    ops: cells.flatMap(({ cell }): import('@usual-office/core').Op[] => [
+      { type: 'setTableCell', cell: cell.id, settings: { vAlign } },
+      ...cell.paragraphs.map((p) => ({
+        type: 'setParagraph' as const,
+        paragraph: p.id,
+        settings: { align },
+      })),
+    ]),
+    selection,
+  }));
+
+export const fitTable = (mode: 'Contents' | 'Window' | 'Fixed') =>
+  updateTable((table, { index }) => {
+    if (mode !== 'Window') return { ...table, autoFit: mode === 'Contents' };
+    const { page } = index.doc;
+    const parent = index.parents.get(table.id);
+    const width = parent
+      ? parent.grid.table.columns
+          .slice(parent.position.col, parent.position.right)
+          .reduce((a, b) => a + b, 0) - 10.8
+      : page.width - page.margins.left - page.margins.right;
+    const total = table.columns.reduce((a, b) => a + b, 0);
+    return {
+      ...table,
+      autoFit: false,
+      columns: table.columns.map((w) => (w * Math.max(1, width)) / total),
+    };
+  });
+
+export function selectBand(
+  grid: TableGrid,
+  p: CellPosition,
+  what: 'Cell' | 'Column' | 'Row' | 'Table',
+) {
+  const across = what === 'Row' || what === 'Table',
+    down = what === 'Column' || what === 'Table';
+  const result = cellSelection(
+    grid.at(down ? 0 : p.row, across ? 0 : p.col)?.cell,
+    grid.at(
+      down ? grid.table.rows.length - 1 : p.row,
+      across ? grid.table.columns.length - 1 : p.col,
+    )?.cell,
+  );
+  if (what === 'Row' || what === 'Column')
+    result.band = { table: grid.table.id, axis: what, at: what === 'Row' ? p.row : p.col };
+  return result;
+}

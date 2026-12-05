@@ -3,7 +3,7 @@
 // zoom. How this person views it, not what the file holds: nothing of it is an operation. The
 // editor (`DocEditor.tsx`) writes it; one document is open at a time.
 
-import type { DocRange, DocStyle, MarkChanges } from '@usual-office/core';
+import type { Border, DocRange, DocStyle, MarkChanges } from '@usual-office/core';
 import { useSyncExternalStore } from 'react';
 
 import type { modes, markups } from './review/actions.ts';
@@ -15,6 +15,7 @@ import type { Pieces } from './Piece.tsx';
 import { DEFAULT_ZOOM } from './zoom.ts';
 
 export type DocView = {
+  borderPainter: Border | undefined;
   mode: (typeof modes)[number];
   markup: (typeof markups)[number];
   activeThread: string | undefined;
@@ -58,6 +59,7 @@ export type DocFinder = {
 };
 
 const DEFAULTS: DocView = {
+  borderPainter: undefined,
   mode: 'Editing',
   markup: 'All Markup',
   activeThread: undefined,

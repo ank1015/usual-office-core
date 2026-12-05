@@ -140,6 +140,7 @@ test('[DOCS-DRAG-005] pasted rows and a cut passage retain table structure acros
   await page.keyboard.press('ControlOrMeta+v');
   await expect(cells).toHaveText(['Red', '42', 'Blue', '73']);
   await cells.first().click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Delete Table' }).click();
   await expect(cells).toHaveCount(0);
   await page.keyboard.press('ControlOrMeta+z');

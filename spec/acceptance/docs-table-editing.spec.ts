@@ -97,10 +97,12 @@ test('[DOCS-TABLE-104] mouse and keyboard menus edit the targeted cell', async (
   await setup(page);
   await page.keyboard.type('keep');
   await cells(page).last().click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Delete Rows', exact: true }).click();
   await expect(cells(page)).toHaveText(['keep', '']);
   await cells(page).first().click();
   await page.keyboard.press('Shift+F10');
+  await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Delete Table', exact: true }).click();
   await expect(table(page)).toHaveCount(0);
   await page.keyboard.press('ControlOrMeta+z');
@@ -150,7 +152,7 @@ test('[DOCS-TABLE-106] copy a row into cells and cut a whole table into body tex
   await page.keyboard.type('B');
   await select(page, 'Select row 1');
   await page.keyboard.press('ControlOrMeta+c');
-  await cells(page).nth(2).click();
+  await select(page, 'Select row 2');
   await page.keyboard.press('ControlOrMeta+v');
   await expect(cells(page)).toHaveText(['A', 'B', 'A', 'B']);
   await select(page, 'Select table');
@@ -252,4 +254,163 @@ test('[DOCS-TABLE-103] Select All twice from a leading table includes the follow
   await page.keyboard.type('New document');
   await expect(table(page)).toHaveCount(0);
   await expect(paragraphs(page)).toHaveText(['New document']);
+});
+
+test('[DOCS-TABLE-107] insert a nested table and type inside it', async ({ page }) => {
+  await setup(page);
+  await insert(page, '2 x 1');
+  await page.keyboard.type('nested');
+  const inner = table(page).first().getByRole('table');
+  await expect(inner.getByRole('cell')).toHaveText(['nested', '']);
+});
+
+test('[DOCS-TABLE-108] Backspace removes a selected band and Delete removes the top paragraph', async ({
+  page,
+}) => {
+  await newDocument(page);
+  await insert(page);
+  await select(page, 'Select row 2');
+  await page.keyboard.press('Backspace');
+  await expect(cells(page)).toHaveCount(2);
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.press('Delete');
+  await expect(paragraphs(page).first()).toHaveAttribute(
+    'data-p',
+    (await cells(page).first().getByRole('paragraph').getAttribute('data-p')) ?? '',
+  );
+});
+
+async function pasteHtml(page: Page, html: string) {
+  await text(page).evaluate((el, content) => {
+    const data = new DataTransfer();
+    data.setData('text/html', content);
+    el.dispatchEvent(
+      new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }),
+    );
+  }, html);
+}
+
+test('[DOCS-TABLE-107] mixed HTML preserves cell structure, rich links, pictures and prose', async ({
+  page,
+}) => {
+  await newDocument(page);
+  const png =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  await pasteHtml(
+    page,
+    '<article><p>Before</p><table><tr><th rowspan="2"><a href="https://example.org/">Tower</a></th><td><img alt="Diagram" src="' +
+      png +
+      '"></td></tr><tr><td><img alt="Flag" src="https://example.org/flag.png"></td></tr></table><p>After</p></article>',
+  );
+  await expect(cells(page)).toHaveCount(3);
+  await expect(cells(page).first()).toHaveAttribute('rowspan', '2');
+  await expect(cells(page).first().getByText('Tower')).toBeVisible();
+  await expect(cells(page).nth(1).getByRole('img', { name: 'Diagram' })).toBeVisible();
+  await expect(cells(page).last().getByText('Flag')).toBeVisible();
+  await expect(paragraphs(page).first()).toHaveText('Before');
+  await expect(paragraphs(page).last()).toHaveText('After');
+  await cells(page).last().click();
+  await pasteHtml(page, '<table><tr><td>Inner</td></tr></table>');
+  await expect(table(page).first().getByRole('table').getByRole('cell')).toHaveText('Inner');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(table(page)).toHaveCount(1);
+});
+
+test('[DOCS-TABLE-109] row spacing, insertion markers, layout fields and table properties', async ({
+  page,
+}) => {
+  await setup(page);
+  const first = cells(page).first();
+  const height = (await box(first)).height;
+  expect(height).toBeGreaterThan(15);
+  expect(height).toBeLessThan(23);
+  await first.hover();
+  await first.getByRole('button', { name: 'Insert row after 1' }).click();
+  await expect(table(page).getByRole('row')).toHaveCount(3);
+  await page.getByRole('tab', { name: 'Table Layout', exact: true }).click();
+  const size = page.getByRole('spinbutton', { name: 'Height', exact: true });
+  await size.fill('0.5');
+  await size.press('Enter');
+  await expect.poll(async () => (await box(cells(page).nth(2))).height).toBeGreaterThanOrEqual(47);
+  await button(page, 'Alt Text').click();
+  const dialog = page.getByRole('dialog', { name: 'Alt Text' });
+  await dialog.getByLabel('Title', { exact: true }).fill('Budget');
+  await dialog.getByRole('button', { name: 'OK' }).click();
+  await expect(text(page).getByRole('table', { name: 'Budget' })).toBeVisible();
+});
+
+test('[DOCS-TABLE-109] gallery, banding options and individual border strokes', async ({
+  page,
+}) => {
+  await setup(page);
+  await page.getByRole('tab', { name: 'Table Design', exact: true }).click();
+  await button(page, 'More Table Styles').click();
+  const grid = page.getByRole('radiogroup', { name: 'Grid Tables', exact: true });
+  await expect(grid.getByRole('radio').first()).toBeVisible();
+  await grid.getByRole('radio', { name: 'Grid Table 4 - Accent 1', exact: true }).click();
+  await expect(cells(page).first()).toHaveCSS('background-color', 'rgb(68, 114, 196)');
+  await button(page, 'Table Style Options').click();
+  await page.getByRole('menuitemradio', { name: 'Header Row', exact: true }).click();
+  await expect(cells(page).first()).not.toHaveCSS('background-color', 'rgb(68, 114, 196)');
+  await button(page, 'Borders').click();
+  await page.getByRole('menuitem', { name: 'Style', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: 'Dotted', exact: true }).click();
+  await button(page, 'Borders').click();
+  await page.getByRole('menuitem', { name: 'Top Border', exact: true }).click();
+  await expect(cells(page).first()).toHaveCSS('border-top-style', 'dotted');
+  await expect(cells(page).first()).toHaveCSS('border-left-style', 'solid');
+  await button(page, 'Border Painter').click();
+  await cells(page)
+    .last()
+    .click({ position: { x: 10, y: 2 } });
+  await expect(cells(page).last()).toHaveCSS('border-top-style', 'dotted');
+});
+
+test('[DOCS-TABLE-108] deleting a selected column shrinks a merged header and keeps its outline', async ({
+  page,
+}) => {
+  await newDocument(page);
+  await insert(page, '3 x 2');
+  await select(page, 'Select row 1');
+  await page.getByRole('tab', { name: 'Table Design', exact: true }).click();
+  await button(page, 'Borders').click();
+  await page.getByRole('menuitem', { name: 'Outside Borders', exact: true }).click();
+  await page.getByRole('tab', { name: 'Table Layout', exact: true }).click();
+  await button(page, 'Merge Cells').click();
+  await expect(cells(page).first()).toHaveAttribute('colspan', '3');
+  await button(page, 'Delete').click();
+  await page.getByRole('menuitem', { name: 'Delete Columns', exact: true }).click();
+  await expect(cells(page).first()).toHaveAttribute('colspan', '2');
+  for (const side of ['top', 'right', 'bottom', 'left'])
+    await expect(cells(page).first()).toHaveCSS('border-' + side + '-style', 'solid');
+  await cells(page).last().click();
+  await button(page, 'Select').click();
+  await page.getByRole('menuitem', { name: 'Select Column', exact: true }).click();
+  await page.keyboard.press('Backspace');
+  await expect(cells(page)).toHaveCount(2);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(cells(page)).toHaveCount(3);
+});
+
+test('[DOCS-TABLE-109] Sort moves complete rows and changing cell margins is undoable', async ({
+  page,
+}) => {
+  await setup(page);
+  for (const value of ['Zebra', '2', 'Ant', '1']) {
+    await page.keyboard.type(value);
+    if (value !== '1') await page.keyboard.press('Tab');
+  }
+  await page.getByRole('tab', { name: 'Table Layout', exact: true }).click();
+  await button(page, 'Sort').click();
+  const dialog = page.getByRole('dialog', { name: 'Sort', exact: true });
+  await dialog.getByLabel('Sort by').selectOption('0');
+  await dialog.getByRole('button', { name: 'OK' }).click();
+  await expect(cells(page)).toHaveText(['Ant', '1', 'Zebra', '2']);
+  await button(page, 'Cell Margins').click();
+  const margins = page.getByRole('dialog', { name: 'Cell Margins' });
+  await margins.getByLabel('Top margin (pt)').fill('9');
+  await margins.getByRole('button', { name: 'OK' }).click();
+  await expect(cells(page).first()).toHaveCSS('padding-top', '12px');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(cells(page).first()).toHaveCSS('padding-top', '0px');
 });

@@ -5,6 +5,7 @@
 import { cellsBetween, type LocatedCell, readingOrder, TableGrid } from './table/grid.ts';
 import type {
   Doc,
+  DocTable,
   DocStyle,
   Marks,
   Paragraph,
@@ -16,7 +17,12 @@ import type {
 export type Place = { paragraph: string; at: number };
 
 /** The selection: where it was started and where it is now (the caret). */
-export type DocSelection = { anchor: Place; focus: Place; cells?: true };
+export type DocSelection = {
+  anchor: Place;
+  focus: Place;
+  cells?: true;
+  band?: { table: string; axis: 'Row' | 'Column'; at: number };
+};
 
 export const samePlace = (a: Place, b: Place) => a.paragraph === b.paragraph && a.at === b.at;
 
@@ -48,17 +54,27 @@ export class DocIndex {
   readonly cells = new Map<string, LocatedCell>();
   readonly tables = new Map<string, TableGrid>();
 
+  readonly parents = new Map<string, LocatedCell>();
+
   constructor(doc: Doc, paragraphs = readingOrder(doc.blocks), container?: string) {
     this.container = container;
     this.doc = doc;
     this.paragraphs = paragraphs;
-    for (const block of container === undefined ? doc.blocks : []) {
-      if (block.kind !== 'table') continue;
-      const { kind: _kind, ...table } = block;
+    const register = (table: DocTable) => {
       const grid = new TableGrid(table);
-      this.tables.set(block.id, grid);
+      this.tables.set(table.id, grid);
       for (const position of grid.cells) {
+        for (const nested of Object.values(position.cell.tablesBefore ?? {}).flat()) {
+          this.parents.set(nested.id, { grid, position });
+          register(nested);
+        }
         for (const p of position.cell.paragraphs) this.cells.set(p.id, { grid, position });
+      }
+    };
+    for (const block of container === undefined ? doc.blocks : []) {
+      if (block.kind === 'table') {
+        const { kind: _kind, ...table } = block;
+        register(table);
       }
     }
     for (const [i, paragraph] of this.paragraphs.entries()) this.#at.set(paragraph.id, i);

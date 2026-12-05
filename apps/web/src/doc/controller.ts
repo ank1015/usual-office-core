@@ -114,7 +114,8 @@ import { choosePicture, readPicture } from './picture/files.ts';
 import { mouseEditing } from './mouse.ts';
 import { dragEdit } from './dragEdit.ts';
 import { openPasteSpecial } from './TextMenu.tsx';
-import { pastedPictures } from './picture/pasted.ts';
+import { webBlocks } from './table/webClipboard.ts';
+import { clipboardPictures, pastedPictures } from './picture/pasted.ts';
 
 import type { DocTextActions } from './ribbonState.ts';
 
@@ -495,6 +496,33 @@ export class DocController {
         : undefined);
     if (blocks) {
       this.#on((current, at) => this.#perform(pasteBlocks(current, at, blocks)));
+      return;
+    }
+    if (html && !plain && !surface.container && /<table[\s>]/i.test(html)) {
+      this.#on((index, at, _id, styles) => {
+        const current = this.#bookmark(at),
+          p = index.paragraph(at.focus.paragraph);
+        if (!p) return;
+        const limit = pictureLimits(index, p, styles, at.focus.at);
+        void clipboardPictures(html, pictures, limit)
+          .then(({ inline, extra }) => {
+            if (!current()) return;
+            const richBlocks = webBlocks(html, limit.width, inline);
+            if (extra.length)
+              richBlocks.push({
+                kind: 'paragraph',
+                id: crypto.randomUUID(),
+                style: 'Normal',
+                runs: extra.map((object) => ({ text: '\uFFFC', object })),
+              });
+            this.#perform(pasteBlocks(index, at, richBlocks));
+            this.focusText();
+          })
+          .catch((error: unknown) => {
+            if (current())
+              this.#editor?.setError({ operation: 'insertText', message: String(error) });
+          });
+      });
       return;
     }
     const ours = html ? documentFragment(html) : undefined;
@@ -913,6 +941,11 @@ export class DocController {
       e.stopPropagation();
     };
 
+    if (e.key === 'Escape' && docView().borderPainter) {
+      done();
+      setDocView({ borderPainter: undefined });
+      return;
+    }
     if ((e.metaKey || e.ctrlKey) && e.altKey && !e.shiftKey && e.code === 'KeyM') {
       done();
       newComment();

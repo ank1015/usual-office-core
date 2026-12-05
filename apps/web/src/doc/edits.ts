@@ -3,7 +3,7 @@
 // the document as it is in, operations out; the editor applies them (`DocEditor.tsx`).
 
 import { removeTable } from './table/blocks.ts';
-import { selectedTable } from './table/commands.ts';
+import { cellCaret, deleteBand, tableSelection, selectedTable } from './table/commands.ts';
 import { deleteAcrossCells, leadingTableInRange } from './table/deleteRange.ts';
 import { readingOrder } from './table/grid.ts';
 import type {
@@ -151,6 +151,9 @@ export function typeText(
   const { start, end } = index.ordered(selection);
   const ops = deleteRange(index, start, end);
   const into = replacementStart(index, start, end);
+  const intoParagraph = index.paragraph(into.paragraph);
+  const cellFormat = index.cells.get(into.paragraph)?.position.cell.textFormat;
+  if (cellFormat && intoParagraph && !lengthOf(intoParagraph)) marks = { ...cellFormat, ...marks };
   ops.push({
     type: 'insertText',
     paragraph: into.paragraph,
@@ -241,6 +244,13 @@ export function backspace(
 ): Edit | undefined {
   const table = selectedTable(index, selection);
   if (table) return removeTable(index, table);
+  const band = tableSelection(index, selection);
+  if (band && (selection.cells || band.first !== band.last)) {
+    if (band.bounds.left === 0 && band.bounds.right === band.grid.table.columns.length)
+      return deleteBand('Rows')(index, selection, documentId);
+    if (band.bounds.top === 0 && band.bounds.bottom === band.grid.table.rows.length)
+      return deleteBand('Columns')(index, selection, documentId);
+  }
   const removed = deleteSelection(index, selection);
   if (removed !== undefined) return removed;
   const { focus } = selection;
@@ -279,6 +289,29 @@ export function deleteForward(
   word = false,
   trailingSpaces = true,
 ): Edit | undefined {
+  const range = tableSelection(index, selection);
+  if (
+    range &&
+    (selection.cells || range.first !== range.last) &&
+    index.cells.get(selection.anchor.paragraph)?.grid === range.grid
+  ) {
+    const ids = new Set(range.cells.map((p) => p.cell.id));
+    const table = range.grid.table;
+    const rows = table.rows.map((row) => ({
+      ...row,
+      cells: row.cells.map((cell) => {
+        const first = cell.paragraphs[0];
+        if (!ids.has(cell.id) || !first) return cell;
+        const { tablesBefore: _tables, ...rest } = cell;
+        const { runs: _runs, ...p } = first;
+        return { ...rest, paragraphs: [p] };
+      }),
+    }));
+    return {
+      ops: [{ type: 'restoreDocTable', table: { ...table, rows } }],
+      selection: cellCaret(range.cells[0]?.cell),
+    };
+  }
   const removed = deleteSelection(index, selection);
   if (removed !== undefined) return removed;
   const { focus } = selection;
@@ -292,6 +325,12 @@ export function deleteForward(
       selection,
     };
   }
+  const firstTable = index.doc.blocks[1];
+  if (!text && index.doc.blocks[0]?.id === paragraph.id && firstTable?.kind === 'table')
+    return {
+      ops: [{ type: 'removeParagraphs', paragraphs: [paragraph.id] }],
+      selection: cellCaret(firstTable.rows[0]?.cells[0]),
+    };
   const toc = adjacentObject(index, paragraph.id, 1);
   if (toc) return { ops: [{ type: 'removeParagraphs', paragraphs: [toc.id] }], selection };
   const next = index.paragraphs[index.indexOf(paragraph.id) + 1];
