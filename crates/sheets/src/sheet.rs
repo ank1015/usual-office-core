@@ -19,10 +19,12 @@ pub(crate) struct Sheet {
     pub(crate) color: Option<String>,
     pub(crate) hidden: bool,
     pub(crate) cells: BTreeMap<CellRef, String>,
+    pub(crate) cached: BTreeMap<CellRef, crate::Value>,
     pub(crate) formats: Regions<CellFormat>,
     pub(crate) horizontal: Regions<Border>,
     pub(crate) vertical: Regions<Border>,
     pub(crate) merges: Vec<Range>,
+    pub(crate) view: crate::layout::WorksheetView,
     pub(crate) rows: Axis,
     pub(crate) page_layout: PageLayout,
     pub(crate) outlines: Vec<crate::OutlineGroup>,
@@ -40,10 +42,12 @@ impl Sheet {
             color: None,
             hidden: false,
             cells: BTreeMap::new(),
+            cached: BTreeMap::new(),
             formats: Regions::default(),
             horizontal: Regions::default(),
             vertical: Regions::default(),
             merges: Vec::new(),
+            view: crate::layout::WorksheetView::default(),
             rows: Axis::new(MAX_ROWS),
             page_layout: PageLayout::default(),
             outlines: Vec::new(),
@@ -61,6 +65,7 @@ impl Sheet {
         {
             return Err(Error::InvalidMerge);
         }
+        self.cached.remove(&at);
         if input.trim().is_empty() {
             self.cells.remove(&at);
             self.objects.links.remove(&at);
@@ -76,6 +81,7 @@ impl Sheet {
         }
         self.cells
             .retain(|&at, _| !ranges.iter().any(|range| range.has(at)));
+        self.cached.retain(|at, _| self.cells.contains_key(at));
         self.objects.insert.clear_pictures(ranges);
         // Clearing a cell takes its link off, as in Sheets.
         self.objects
@@ -166,6 +172,7 @@ impl Sheet {
                     MergeHow::Vertically => at.row == range.start_row,
                 }
         });
+        self.cached.retain(|at, _| self.cells.contains_key(at));
         Ok(())
     }
 
@@ -253,6 +260,7 @@ impl Sheet {
     }
     fn describe_layout(&self, outline: bool) -> SheetLayout {
         SheetLayout {
+            view: (self.view != crate::layout::WorksheetView::default()).then_some(self.view),
             row_count: self.rows.count,
             column_count: self.columns.count,
             rows: self.rows.rows(outline),

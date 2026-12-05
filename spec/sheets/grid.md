@@ -132,15 +132,6 @@ refers to. A valid new name defines a workbook-scoped name for the selection's l
 Invalid addresses and names keep the existing selection. Enter and Escape give the keyboard
 back to the grid.
 
-### SHEETS-GRID-007: Dragging a selection border
-
-Drag a single selection's border to move the cells and select the destination. Alt-drag copies
-the cells with normal relative formula translation. Shift-drag inserts cells at the destination,
-shifting cells down when dragging a horizontal border or right when dragging a vertical border.
-Formulas and defined names referring to a moved cell or a range wholly inside the move follow it,
-including references from another sheet and references written with dollar signs. The move and
-its reference changes undo together.
-
 ### SHEETS-GRID-008: AutoSum from the grid
 
 Alt+= or Cmd+Shift+T proposes a SUM of the contiguous numeric run immediately above the active
@@ -165,3 +156,34 @@ A typical vertical wheel tick scrolls about six default rows at 100% zoom. Ctrl/
 changes sheet zoom in ten-percentage-point steps. A hidden run has a double line at its header
 boundary. Double-clicking the line, or activating it by keyboard, shows the hidden rows or
 columns again.
+
+### SHEETS-GRID-011: Dragging a selection border
+
+Drag a single selection's border to move the cells and select the destination. Alt-drag copies
+the cells with normal relative formula translation. Shift-drag inserts cells at the destination,
+shifting cells down when dragging a horizontal border or right when dragging a vertical border.
+Formulas and defined names referring to a moved cell or a range wholly inside the move follow it,
+including references from another sheet and references written with dollar signs. The move and
+its reference changes undo together.
+
+### SHEETS-CLIP-004: Clipboard commands
+
+Copy and cut show a moving dashed border and a status message. Enter pastes the active copy into
+the selection. The ribbon and context menu offer the same Paste Special choices. Formulas only and
+Link to source are available for a copied range from the workbook. Insert Copied Cells offers Shift
+cells right and Shift cells down while a copy is active. A floating Paste Options button at the
+bottom-right of the pasted range lets users reapply the last paste in another mode as one undo step.
+It shows a clipboard icon, Ctrl, and a dropdown arrow. The menu lists Paste, the six Paste
+Special commands, and a disabled Split Text to Columns command.
+
+### SHEETS-GRID-007: Fitting numbers and showing formula errors
+
+General numbers that are too wide lose decimal places or switch to scientific notation.
+A formatted number or date that cannot fit shows hash marks across the cell. The formula bar
+keeps the input. Entering a number with a format or a date can grow a column that has never
+been resized enough to display it. The new width is saved and can grow further with later
+entries. A column with a user-set width keeps that width, including when it was set to the
+default width. Formatting cells alone does not grow the column.
+
+Formula errors show in the cell's ordinary text and fill with a green corner marker. Selecting
+the cell shows an Error checking button that identifies the error.

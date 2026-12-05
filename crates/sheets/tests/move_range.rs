@@ -13,7 +13,7 @@ const SOURCE: Range = Range {
 
 #[test]
 fn moving_a_range_rewrites_local_and_cross_sheet_references_and_reverses_exactly() {
-    // SHEETS-HOME-005
+    // SHEETS-GRID-011
     let mut book = Workbook::new();
     book.apply(Op::AddSheet {
         id: "other".into(),
@@ -52,7 +52,8 @@ fn moving_a_range_rewrites_local_and_cross_sheet_references_and_reverses_exactly
     let moved = book
         .apply_with_reverse(Op::MoveRange {
             sheet: "sheet-1".into(),
-            source: SOURCE,
+            source_sheet: "sheet-1".into(),
+            sources: vec![SOURCE],
             at: at(1, 4),
             insert: None,
         })
@@ -79,7 +80,7 @@ fn moving_a_range_rewrites_local_and_cross_sheet_references_and_reverses_exactly
 
 #[test]
 fn inserting_a_moved_range_shifts_the_destination_and_keeps_both_references() {
-    // SHEETS-HOME-005
+    // SHEETS-GRID-011
     let mut book = Workbook::new();
     for (row, col, input) in [(1, 1, "2"), (1, 4, "7"), (0, 0, "=B2+E2")] {
         book.apply(Op::SetCell {
@@ -92,7 +93,8 @@ fn inserting_a_moved_range_shifts_the_destination_and_keeps_both_references() {
     }
     book.apply(Op::MoveRange {
         sheet: "sheet-1".into(),
-        source: SOURCE,
+        source_sheet: "sheet-1".into(),
+        sources: vec![SOURCE],
         at: at(1, 4),
         insert: Some(InsertShift::Down),
     })
@@ -106,7 +108,7 @@ fn inserting_a_moved_range_shifts_the_destination_and_keeps_both_references() {
 
 #[test]
 fn moving_overlapping_cells_reads_the_entire_source_before_overwriting() {
-    // SHEETS-HOME-005
+    // SHEETS-GRID-011
     let mut book = Workbook::new();
     for (row, input) in [(1, "2"), (2, "3"), (3, "4")] {
         book.apply(Op::SetCell {
@@ -119,7 +121,8 @@ fn moving_overlapping_cells_reads_the_entire_source_before_overwriting() {
     }
     book.apply(Op::MoveRange {
         sheet: "sheet-1".into(),
-        source: SOURCE,
+        source_sheet: "sheet-1".into(),
+        sources: vec![SOURCE],
         at: at(2, 1),
         insert: None,
     })
@@ -136,7 +139,7 @@ fn moving_overlapping_cells_reads_the_entire_source_before_overwriting() {
 
 #[test]
 fn the_source_merge_moves_and_a_partial_destination_merge_refuses_atomically() {
-    // SHEETS-HOME-005
+    // SHEETS-GRID-011
     let mut book = Workbook::new();
     let merge = |range| Op::Merge {
         sheet: "sheet-1".into(),
@@ -154,7 +157,8 @@ fn the_source_merge_moves_and_a_partial_destination_merge_refuses_atomically() {
     let before = file::to_json(&book);
     let transfer = |col| Op::MoveRange {
         sheet: "sheet-1".into(),
-        source: SOURCE,
+        source_sheet: "sheet-1".into(),
+        sources: vec![SOURCE],
         at: at(1, col),
         insert: None,
     };

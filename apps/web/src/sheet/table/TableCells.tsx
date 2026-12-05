@@ -226,11 +226,20 @@ export function useTableLook() {
         ),
       };
     }
-    const band = (row - dataStart(table)) % 2 === 1;
+    const band =
+      (table.style.showRowStripes !== false && (row - dataStart(table)) % 2 === 1) ||
+      (table.style.showColumnStripes === true && column % 2 === 1);
+    const emphasized =
+      (table.style.showFirstColumn === true && column === 0) ||
+      (table.style.showLastColumn === true && col === table.range.endCol);
     const fill = band ? `color-mix(in srgb, ${color} 12%, white)` : 'white';
     const result: TableLook = {
       className: 'table-cell',
-      style: { '--table-fill': fill, '--table-color': color } as CSSProperties,
+      style: {
+        '--table-fill': fill,
+        '--table-color': color,
+        fontWeight: emphasized ? 'bold' : undefined,
+      } as CSSProperties,
     };
     const reason = invalidReason(type, value);
     if (reason !== undefined) {

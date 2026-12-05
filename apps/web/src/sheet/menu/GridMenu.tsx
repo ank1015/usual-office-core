@@ -7,7 +7,7 @@ import { type Editor, useEditor } from '../editor.tsx';
 import type { Shortcut } from '../shortcuts.ts';
 import { SheetIcon } from '../SheetIcon.tsx';
 import { openFormatCells } from '../ribbon/home/FormatCellsPane.tsx';
-import { Icon } from '../ribbon/Icon.tsx';
+import { Icon, type IconRef } from '../ribbon/Icon.tsx';
 import { shortcutText } from '../ribbon/menu.tsx';
 import { MenuDivider } from '../toolbar/tools.tsx';
 import { clearFormattingItems, clipboardItems, clipboardShortcuts } from './clipboardItems.ts';
@@ -78,7 +78,7 @@ function Submenu({
   close,
 }: {
   label: string;
-  icon: string | undefined;
+  icon: IconRef;
   entries: MenuEntry[];
   open: boolean;
   setOpen: (open: boolean) => void;
@@ -170,21 +170,9 @@ function menuItems(menu: HTMLElement) {
 }
 
 function keyboardSections(editor: Editor): MenuEntry[][] {
-  const icons: Record<string, string> = {
-    Cut: 'cut',
-    Copy: 'copy',
-    Paste: 'paste',
-    'Paste special': 'paste',
-  };
-  const clipboard = clipboardItems(editor).map((entry) => {
-    if (entry === 'divider') return entry;
-    const icon = icons[entry.label];
-    return {
-      ...entry,
-      label: entry.label === 'Paste special' ? 'Paste Special' : entry.label,
-      ...(icon ? { icon } : {}),
-    };
-  });
+  const clipboard = clipboardItems(editor).map((entry) =>
+    entry !== 'divider' && entry.label === 'Paste Special' ? { ...entry, icon: 'paste' } : entry,
+  );
   const { insert, remove } = rowColumnGroups(editor, true);
   const [link, comment, chart] = insertItems(editor);
   const sort = sortItems(editor).map((entry) =>
@@ -222,7 +210,7 @@ function keyboardSections(editor: Editor): MenuEntry[][] {
         label: 'Format Cells',
         icon: 'format-cells-pane',
         shortcut: shortcutText('mod+1'),
-        run: () => openFormatCells(),
+        run: () => openFormatCells('number'),
       },
       ...(link && link !== 'divider'
         ? [{ ...link, icon: 'insert:link', shortcut: shortcutText('mod+k') }]

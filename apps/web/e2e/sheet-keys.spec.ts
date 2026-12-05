@@ -92,7 +92,7 @@ async function dragBorder(page: Page, from: string, to: string, modifier?: strin
   if (modifier) await page.keyboard.up(modifier);
 }
 
-test('SHEETS-GRID-007: border drag moves, copies and inserts, with undo', async ({ page }) => {
+test('SHEETS-GRID-011: border drag moves, copies and inserts, with undo', async ({ page }) => {
   await select(page, 'B2');
   await page.keyboard.type('2\n3\n');
   await select(page, 'D2');
@@ -116,7 +116,7 @@ test('SHEETS-GRID-007: border drag moves, copies and inserts, with undo', async 
   await expect(cell(page, 'E4')).toHaveText('2');
 });
 
-test('SHEETS-GRID-007: Alt-drag copies merged cells as a single undoable edit', async ({
+test('SHEETS-GRID-011: Alt-drag copies merged cells as a single undoable edit', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1512, height: 806 });
@@ -137,7 +137,7 @@ test('SHEETS-GRID-007: Alt-drag copies merged cells as a single undoable edit', 
   await expect(cell(page, 'F2')).toBeVisible();
 });
 
-test('SHEETS-GRID-007: a press on a selection edge needs a drag to move the cells', async ({
+test('SHEETS-GRID-011: a press on a selection edge needs a drag to move the cells', async ({
   page,
 }) => {
   await page.keyboard.type('left\n');
@@ -326,6 +326,42 @@ test('SHEETS-GRID-009: open the active cell menu from the keyboard and return to
   await expect(menu).toBeHidden();
   await page.keyboard.press('ArrowDown');
   await expect(nameBox(page)).toHaveValue('C5');
+});
+
+test('SHEETS-CLIP-004: keyboard Cell actions exposes Paste Special and Insert Copied Cells', async ({
+  page,
+}) => {
+  await page.keyboard.type('copied\n');
+  await select(page, 'A1');
+  await input(page).evaluate((element) =>
+    element.dispatchEvent(
+      new ClipboardEvent('copy', {
+        clipboardData: new DataTransfer(),
+        bubbles: true,
+        cancelable: true,
+      }),
+    ),
+  );
+  await select(page, 'C3');
+  await page.keyboard.press('Shift+F10');
+  const menu = page.getByRole('menu', { name: 'Cell actions' });
+  const special = menu.getByRole('menuitem', { name: 'Paste Special', exact: true });
+  await special.focus();
+  await page.keyboard.press('ArrowRight');
+  const paste = page.getByRole('menu', { name: 'Paste Special', exact: true });
+  await expect(paste.getByRole('menuitem', { name: /^Values only/ })).toBeFocused();
+  await expect(paste.getByRole('menuitem')).toHaveCount(6);
+  await page.keyboard.press('ArrowLeft');
+  await expect(special).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(menu.getByRole('menuitem', { name: 'Insert Copied Cells…' })).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  const insert = page.getByRole('menu', { name: 'Insert Copied Cells…' });
+  await expect(insert.getByRole('menuitem', { name: 'Shift cells right' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(cell(page, 'C3')).toHaveText('copied');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(cell(page, 'C3')).toHaveText('');
 });
 
 test('SHEETS-GRID-009: pane controls accept workbook undo and redo', async ({ page }) => {

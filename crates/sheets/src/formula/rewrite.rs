@@ -8,7 +8,7 @@
 use std::ops::Range;
 
 use crate::structure::Move;
-use crate::{MAX_COLS, MAX_ROWS};
+use crate::{CellRef, MAX_COLS, MAX_ROWS, Range as CellRange};
 
 use super::parse::{Kind, Token, tokenize};
 
@@ -93,6 +93,7 @@ impl Reference {
 enum Rewrite {
     Keep,
     Move(Reference),
+    Rebind(Reference, String),
     /// The reference is to cells that are no longer there: it becomes `#REF!`.
     Invalid,
 }
@@ -315,8 +316,19 @@ fn rewrite(
         match edit(found.sheet.as_deref(), reference) {
             Rewrite::Keep => {}
             Rewrite::Move(moved) if moved == reference => {}
-            Rewrite::Move(moved) => {
-                output.push_str(&input[start..found.first.0.start]);
+            edit @ (Rewrite::Move(_) | Rewrite::Rebind(_, _)) => {
+                let moved = match edit {
+                    Rewrite::Move(moved) => {
+                        output.push_str(&input[start..found.first.0.start]);
+                        moved
+                    }
+                    Rewrite::Rebind(moved, qualifier) => {
+                        output.push_str(&input[start..found.span.start]);
+                        output.push_str(&qualifier);
+                        moved
+                    }
+                    _ => unreachable!(),
+                };
                 moved.first.write_into(&mut output);
                 start = found.first.0.end;
                 if let (Some((span, _)), Some(end)) = (last, moved.last) {
@@ -367,50 +379,109 @@ pub(crate) fn moved_input(
     })
 }
 
-/// References wholly contained in the moved cells follow them, including absolute coordinates.
-pub(crate) fn relocated_input(
+/// A cell move translates contained references, and rebinds local references when
+/// their formula or the reference's target crosses a sheet boundary.
+pub(crate) fn retarget_moved_input(
     input: &str,
-    source: crate::Range,
-    target: crate::Range,
-    refers: impl Fn(Option<&str>) -> bool,
+    placements: &[(CellRange, CellRef)],
+    source_name: &str,
+    target_name: &str,
+    local_before: bool,
+    local_after: bool,
 ) -> Option<String> {
+    let source_lower = source_name.to_lowercase();
+    let same_sheet = source_name == target_name;
+    let qualify = |name: &str| format!("'{}'!", name.replace('\'', "''"));
     rewrite(input, |sheet, reference| {
-        if !refers(sheet) {
+        let refers_to_source = sheet.map_or(local_before, |name| name == source_lower);
+        if !refers_to_source {
             return Rewrite::Keep;
         }
         let first = reference.first;
         let last = reference.last.unwrap_or(first);
-        let bounds = |a: Option<Coord>, b: Option<Coord>, limit: u32| match (a, b) {
-            (Some(a), Some(b)) => (a.index.min(b.index), a.index.max(b.index)),
-            (Some(a), None) => (a.index, limit - 1),
-            (None, Some(b)) => (0, b.index),
-            (None, None) => (0, limit - 1),
+        let bounds = |a: Option<Coord>, b: Option<Coord>, limit: u32| {
+            let a = a.map_or(0, |coord| coord.index);
+            let b = b.map_or(limit - 1, |coord| coord.index);
+            (a.min(b), a.max(b))
         };
         let (start_row, end_row) = bounds(first.row, last.row, MAX_ROWS);
         let (start_col, end_col) = bounds(first.col, last.col, MAX_COLS);
-        if !source.contains(crate::Range {
+        let range = CellRange {
             start_row,
             start_col,
             end_row,
             end_col,
-        }) {
-            return Rewrite::Keep;
-        }
-        let place = |end: Endpoint| Endpoint {
-            row: end.row.map(|row| Coord {
-                index: target.start_row + row.index - source.start_row,
-                ..row
-            }),
-            col: end.col.map(|col| Coord {
-                index: target.start_col + col.index - source.start_col,
-                ..col
-            }),
         };
-        Rewrite::Move(Reference {
-            first: place(first),
-            last: reference.last.map(place),
-        })
+        if let Some(&(from, to)) = placements.iter().find(|(from, _)| from.contains(range)) {
+            let shift = |end: Endpoint| Endpoint {
+                row: end.row.map(|row| Coord {
+                    index: to.row + row.index - from.start_row,
+                    ..row
+                }),
+                col: end.col.map(|col| Coord {
+                    index: to.col + col.index - from.start_col,
+                    ..col
+                }),
+            };
+            let moved = Reference {
+                first: shift(first),
+                last: reference.last.map(shift),
+            };
+            if !same_sheet && (sheet.is_some() || !local_after) {
+                return Rewrite::Rebind(moved, qualify(target_name));
+            }
+            return Rewrite::Move(moved);
+        }
+        if !same_sheet && sheet.is_none() && local_after {
+            return Rewrite::Rebind(reference, qualify(source_name));
+        }
+        Rewrite::Keep
     })
+}
+
+/// Transposes relative formula offsets between a source formula cell and its destination.
+pub fn transpose_formula(input: &str, from: CellRef, to: CellRef) -> String {
+    let transpose = |end: Endpoint| -> Result<Endpoint, ()> {
+        let project = |coord: Option<Coord>, origin: u32, dest: u32, limit: u32| match coord {
+            None => Ok(None),
+            Some(coord) if coord.fixed => Ok(Some(coord)),
+            Some(coord) => {
+                let index = i64::from(dest) + i64::from(coord.index) - i64::from(origin);
+                if (0..i64::from(limit)).contains(&index) {
+                    Ok(Some(Coord {
+                        index: u32::try_from(index).map_err(|_| ())?,
+                        ..coord
+                    }))
+                } else {
+                    Err(())
+                }
+            }
+        };
+        let mixed = end
+            .row
+            .zip(end.col)
+            .is_some_and(|(row, col)| row.fixed != col.fixed);
+        let (row, col, origin_row, origin_col) =
+            if mixed || end.row.or(end.col).is_some_and(|c| c.fixed) {
+                (end.row, end.col, from.row, from.col)
+            } else {
+                (end.col, end.row, from.col, from.row)
+            };
+        Ok(Endpoint {
+            row: project(row, origin_row, to.row, MAX_ROWS)?,
+            col: project(col, origin_col, to.col, MAX_COLS)?,
+        })
+    };
+    rewrite(input, |_, reference| {
+        match (
+            transpose(reference.first),
+            reference.last.map(transpose).transpose(),
+        ) {
+            (Ok(first), Ok(last)) => Rewrite::Move(Reference { first, last }),
+            _ => Rewrite::Invalid,
+        }
+    })
+    .unwrap_or_else(|| input.to_owned())
 }
 
 /// Where a reference goes when rows (or, transposed, columns) move. Rows are worked on here;

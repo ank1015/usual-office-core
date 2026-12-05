@@ -21,7 +21,8 @@ export function CopyMark({
   view: ReturnType<typeof useGridViewport>['view'];
 }) {
   const editor = useEditor();
-  const range = markOf(useSyncExternalStore(subscribe, snapshot), editor);
+  const clipboard = useSyncExternalStore(subscribe, snapshot);
+  const range = markOf(clipboard, editor);
   if (range === undefined) return null;
   const { x, y } = view;
   const left = ROW_HEADER + cols.offset(range.startCol) + x.native - x.logical;
@@ -36,7 +37,7 @@ export function CopyMark({
   if (r <= l || b <= t) return null;
   return (
     <div
-      className="copy-mark"
+      className={clipboard.copied?.cut ? 'copy-mark cut-mark' : 'copy-mark'}
       role="img"
       aria-label="Copied cells"
       style={{ left: l, top: t, width: r - l + 1, height: b - t + 1 }}

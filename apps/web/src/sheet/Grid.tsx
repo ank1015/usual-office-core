@@ -691,8 +691,9 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
     } else {
       applied = editor.apply({
         type: 'moveRange',
+        sourceSheet: sheet,
+        sources: [source],
         sheet,
-        source,
         at,
         ...(e.shiftKey ? { insert: moving.shift } : {}),
       });

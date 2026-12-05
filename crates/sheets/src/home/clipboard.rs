@@ -280,6 +280,7 @@ impl Workbook {
                     start: col,
                     end: col,
                     width,
+                    automatic: None,
                 })?;
             }
         }

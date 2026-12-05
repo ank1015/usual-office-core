@@ -484,6 +484,15 @@
     white-space: nowrap;
   }
 
+  .x-ribbon-row > .x-group[aria-label='Clipboard'] {
+    gap: 2px;
+  }
+
+  .x-ribbon-row > .x-group[aria-label='Clipboard'] .x-btn:not(.x-split-arrow) {
+    min-width: 24px;
+    padding-inline: 2px;
+  }
+
   .x-btn:hover:not(:disabled) {
     background: var(--x-hover);
   }
@@ -1048,7 +1057,61 @@
   }
 
   .x-number-menu {
-    width: 156px;
+    width: min(216px, calc(100vw - 16px));
+  }
+
+  .x-number-options {
+    display: grid;
+    gap: 12px;
+  }
+
+  .x-number-options select[size] {
+    width: 100%;
+    min-width: 0;
+    border: 1px solid var(--x-stroke);
+    border-radius: 4px;
+    background: var(--x-surface);
+    color: var(--x-text);
+    font: inherit;
+  }
+
+  .x-number-options select[size] option {
+    padding: 4px 8px;
+  }
+
+  .x-number-currency {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .x-number-currency input {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .x-number-preview {
+    display: flex;
+    gap: 12px;
+    align-items: baseline;
+    padding: 8px 10px;
+    margin-bottom: 6px;
+    border-radius: 4px;
+    background: var(--x-hover);
+  }
+
+  .x-number-options .x-pane-buttons .x-pane-primary:not(:disabled) {
+    border-color: transparent;
+    background: var(--x-green);
+    color: #fff;
+  }
+
+  .x-number-options .x-pane-buttons .x-pane-primary:disabled {
+    background: var(--x-hover);
+  }
+
+  .x-number-preview output {
+    overflow-wrap: anywhere;
   }
 
   /* ─── Tooltips ──────────────────────────────────────────────────────────────────────────── */
@@ -1928,6 +1991,12 @@
 
   .x-status-bar > .status-spacer {
     flex: 1;
+  }
+
+  .x-status-message {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .x-status-button {

@@ -1,108 +1,202 @@
-//! Transfers the contents of a cell range and rewrites references to its new location.
+//! Moves cells and their references for both a border drag and a clipboard cut.
 
-use crate::formula::relocated_input;
+use crate::formula::retarget_moved_input;
 use crate::sheet::Sheet;
 use crate::{CellRef, Error, InsertShift, MAX_INPUT_LEN, Range, Workbook};
 
 use super::clipboard::{Placement, destination};
 
 impl Workbook {
-    /// Moves a rectangular snapshot, then rebuilds formulas with references to its new place.
-    /// A tentative workbook keeps the change atomic, including a possible structural insertion.
     pub(crate) fn move_range(
         &mut self,
-        id: &str,
-        mut source: Range,
+        source: &str,
+        sources: &[Range],
+        target: &str,
         at: CellRef,
         insert: Option<InsertShift>,
     ) -> Result<(), Error> {
-        let target = destination(source, at)?;
-        let index = self.sheet_index(id)?;
-        if source == target {
+        let from = self.sheet_index(source)?;
+        let to = self.sheet_index(target)?;
+        let (mut placements, area) = move_placements(sources, at, self.sheets[from].bounds())?;
+        if !self.sheets[to].bounds().contains(area) {
+            return Err(Error::Bounds("the move must fit on the destination sheet"));
+        }
+        if from == to && sources == [area] {
             return Ok(());
         }
         let mut next = self.clone();
         if let Some(shift) = insert {
-            source = source_after_insert(source, target, shift)?;
-            next.shift_cells(id, target, shift == InsertShift::Right, true)?;
+            if from == to {
+                for place in &mut placements {
+                    place.source = source_after_insert(place.source, area, shift)?;
+                }
+            }
+            next.shift_cells(target, area, shift == InsertShift::Right, true)?;
         }
-        next.relocate_range(index, source, target)?;
+        next.relocate_ranges(from, to, &placements, area)?;
         *self = next;
         Ok(())
     }
 
-    fn relocate_range(&mut self, index: usize, source: Range, target: Range) -> Result<(), Error> {
-        let id = self.sheets[index].id.clone();
-        let name = self.sheets[index].name.to_lowercase();
-        let place = Placement { source, target };
-        let sheet = &self.sheets[index];
-        if sheet.merges.iter().any(|merge| {
-            !source.contains(*merge)
-                && (source.intersection(*merge).is_some()
-                    || (target.intersection(*merge).is_some() && !target.contains(*merge)))
+    fn relocate_ranges(
+        &mut self,
+        from: usize,
+        to: usize,
+        placements: &[Placement],
+        area: Range,
+    ) -> Result<(), Error> {
+        let source = self.sheets[from].id.clone();
+        let target = self.sheets[to].id.clone();
+        let source_place = |at| {
+            placements
+                .iter()
+                .find(|place| place.source.has(at))
+                .map(|place| place.cell(at))
+        };
+        let merges = moved_merges(&self.sheets[from], placements)?;
+        let source_contains =
+            |merge| from == to && placements.iter().any(|place| place.source.contains(merge));
+        let preserve = |merge: Range| {
+            area.start_row == area.end_row
+                && area.start_col == area.end_col
+                && area.start_row == merge.start_row
+                && area.start_col == merge.start_col
+        };
+        if self.sheets[to].merges.iter().any(|&merge| {
+            area.intersection(merge).is_some()
+                && !source_contains(merge)
+                && !area.contains(merge)
+                && !preserve(merge)
         }) {
             return Err(Error::InvalidMerge);
         }
-        if sheet
-            .objects
-            .tables
-            .iter()
-            .filter(|table| table.has_header)
-            .any(|table| {
-                let header = Range {
-                    end_row: table.range.start_row,
-                    ..table.range
-                };
-                source.intersection(header).is_some() || target.intersection(header).is_some()
-            })
-        {
+        let source_headers = self.sheets[from].table_headers().any(|header| {
+            placements
+                .iter()
+                .any(|place| place.source.intersection(header).is_some())
+        });
+        let target_headers = self.sheets[to]
+            .table_headers()
+            .any(|header| area.intersection(header).is_some());
+        if source_headers || target_headers {
             return Err(Error::InvalidTable(
                 "a range move cannot overwrite a table header",
             ));
         }
-        let snapshot = self.copy_range(&id, source)?;
-        let names = self.names_after_reference_move(
-            &id,
-            |definition| {
-                relocated_input(&definition.refers_to, source, target, |qualified| {
-                    qualified.map_or(definition.sheet == id, |sheet| sheet == name)
-                })
-            },
-            |anchor| {
-                Some(if source.has(anchor) {
-                    place.cell(anchor)
-                } else {
-                    anchor
-                })
-            },
-        )?;
-        self.sheets[index].clear_for_range_move(&place)?;
-        self.paste_range_format(&id, &snapshot, &place)?;
-        self.set_data_validation(&id, source, None)?;
-        self.set_data_validation(&id, target, None)?;
-        for validation in snapshot.validations {
-            self.set_data_validation(&id, place.range(validation.range), Some(validation.rule))?;
+
+        let snapshots = placements
+            .iter()
+            .map(|place| self.copy_range(&source, place.source))
+            .collect::<Result<Vec<_>, _>>()?;
+        self.sheets[to]
+            .merges
+            .retain(|&merge| !area.contains(merge) || preserve(merge));
+        for place in placements {
+            self.sheets[from]
+                .merges
+                .retain(|&merge| !place.source.contains(merge));
+            self.sheets[from].clear_moved_cells(place.source)?;
+            self.set_data_validation(&source, place.source, None)?;
         }
-        for cell in snapshot.cells {
-            let at = place.cell(CellRef {
-                row: cell.row,
-                col: cell.col,
-            });
-            let sheet = &mut self.sheets[index];
-            sheet.cells.insert(at, cell.input);
-            if let Some(link) = cell.link {
-                sheet.objects.links.insert(at, link);
+        self.sheets[to].clear_moved_cells(area)?;
+        self.set_data_validation(&target, area, None)?;
+        self.sheets[to].merges.extend(merges);
+        self.sheets[to].merges.sort_unstable();
+        for (place, snapshot) in placements.iter().zip(snapshots) {
+            self.paste_range_format(&target, &snapshot, place)?;
+            for validation in snapshot.validations {
+                self.set_data_validation(
+                    &target,
+                    place.range(validation.range),
+                    Some(validation.rule),
+                )?;
+            }
+            for cell in snapshot.cells {
+                let at = place.cell(CellRef {
+                    row: cell.row,
+                    col: cell.col,
+                });
+                let sheet = &mut self.sheets[to];
+                sheet.cells.insert(at, cell.input);
+                if let Some(link) = cell.link {
+                    sheet.objects.links.insert(at, link);
+                }
             }
         }
-        for (sheet_index, sheet) in self.sheets.iter_mut().enumerate() {
-            for input in sheet
+        self.move_cell_annotations(from, to, area, source_place);
+        if from == to {
+            self.sheets[from]
+                .objects
+                .insert
+                .relocate_pictures(|at| source_place(at).or_else(|| (!area.has(at)).then_some(at)));
+        }
+        self.retarget_move_references(from, to, placements, area)?;
+        self.formulas.sheets_changed(&self.sheets);
+        self.refresh_pivot_sources();
+        Ok(())
+    }
+
+    fn retarget_move_references(
+        &mut self,
+        from: usize,
+        to: usize,
+        placements: &[Placement],
+        area: Range,
+    ) -> Result<(), Error> {
+        let source = &self.sheets[from].id;
+        let target = &self.sheets[to].id;
+        let references = placements
+            .iter()
+            .map(|place| {
+                (
+                    place.source,
+                    CellRef {
+                        row: place.target.start_row,
+                        col: place.target.start_col,
+                    },
+                )
+            })
+            .collect::<Vec<_>>();
+        let source_name = self.sheets[from].name.clone();
+        let target_name = self.sheets[to].name.clone();
+        let rewrite = |input: &str, before, after| {
+            retarget_moved_input(
+                input,
+                &references,
+                &source_name,
+                &target_name,
+                before,
+                after,
+            )
+        };
+        let names = self.names_after_reference_move(
+            source,
+            |definition| {
+                rewrite(
+                    &definition.refers_to,
+                    definition.sheet == *source,
+                    definition.sheet == *target,
+                )
+            },
+            |at| {
+                if from != to {
+                    return None;
+                }
+                placements
+                    .iter()
+                    .find(|place| place.source.has(at))
+                    .map(|place| place.cell(at))
+            },
+        )?;
+
+        for (index, sheet) in self.sheets.iter_mut().enumerate() {
+            for (&at, input) in sheet
                 .cells
-                .values_mut()
-                .filter(|input| input.starts_with('='))
+                .iter_mut()
+                .filter(|(_, input)| input.starts_with('='))
             {
-                if let Some(next) = relocated_input(input, source, target, |qualified| {
-                    qualified.map_or(sheet_index == index, |sheet| sheet == name)
-                }) {
+                let moved = index == to && area.has(at);
+                if let Some(next) = rewrite(input, index == from || moved, index == to) {
                     let len = next.chars().count();
                     if len > MAX_INPUT_LEN {
                         return Err(Error::InputTooLong { len });
@@ -112,59 +206,123 @@ impl Workbook {
             }
         }
         self.update_name_references(names);
-        self.formulas.sheets_changed(&self.sheets);
-        self.refresh_pivot_sources();
         Ok(())
+    }
+
+    fn move_cell_annotations(
+        &mut self,
+        from: usize,
+        to: usize,
+        area: Range,
+        place: impl Fn(CellRef) -> Option<CellRef>,
+    ) {
+        let source = &mut self.sheets[from].objects;
+        let notes = source
+            .notes
+            .extract_if(.., |at, _| place(*at).is_some())
+            .filter_map(|(at, text)| Some((place(at)?, text)))
+            .collect::<Vec<_>>();
+        let comments = source
+            .comments
+            .extract_if(.., |thread| {
+                let Some(at) = place(CellRef {
+                    row: thread.row,
+                    col: thread.col,
+                }) else {
+                    return false;
+                };
+                thread.row = at.row;
+                thread.col = at.col;
+                true
+            })
+            .collect::<Vec<_>>();
+        let target = &mut self.sheets[to].objects;
+        target.notes.retain(|&at, _| !area.has(at));
+        target.notes.extend(notes);
+        target.comments.retain(|thread| {
+            !area.has(CellRef {
+                row: thread.row,
+                col: thread.col,
+            })
+        });
+        target.comments.extend(comments);
     }
 }
 
 impl Sheet {
-    /// Clears the cells that the snapshot replaces and moves metadata with their addresses.
-    fn clear_for_range_move(&mut self, place: &Placement) -> Result<(), Error> {
-        let Placement { source, target } = *place;
-        self.cells
-            .retain(|&at, _| !source.has(at) && !target.has(at));
+    fn table_headers(&self) -> impl Iterator<Item = Range> + '_ {
         self.objects
-            .links
-            .retain(|&at, _| !source.has(at) && !target.has(at));
-        self.clear_format(source)?;
-        self.set_borders(source, super::no_borders())?;
-        self.merges.retain_mut(|merge| {
-            if source.contains(*merge) {
-                *merge = place.range(*merge);
-                true
-            } else {
-                !target.contains(*merge)
-            }
-        });
-        self.merges.sort_unstable();
-        let keep = |at| {
-            if source.has(at) {
-                Some(place.cell(at))
-            } else if target.has(at) {
-                None
-            } else {
-                Some(at)
-            }
-        };
-        self.objects.notes = std::mem::take(&mut self.objects.notes)
-            .into_iter()
-            .filter_map(|(at, text)| keep(at).map(|at| (at, text)))
-            .collect();
-        self.objects.comments.retain_mut(|thread| {
-            let Some(at) = keep(CellRef {
-                row: thread.row,
-                col: thread.col,
-            }) else {
-                return false;
-            };
-            thread.row = at.row;
-            thread.col = at.col;
-            true
-        });
-        self.objects.insert.relocate_pictures(keep);
-        Ok(())
+            .tables
+            .iter()
+            .filter(|table| table.has_header)
+            .map(|table| Range {
+                end_row: table.range.start_row,
+                ..table.range
+            })
     }
+
+    fn clear_moved_cells(&mut self, range: Range) -> Result<(), Error> {
+        self.cells.retain(|&at, _| !range.has(at));
+        self.cached.retain(|&at, _| !range.has(at));
+        self.objects.links.retain(|&at, _| !range.has(at));
+        self.clear_format(range)?;
+        self.set_borders(range, super::no_borders())
+    }
+}
+
+/// Visible row bands keep their order and pack consecutively at the destination.
+fn move_placements(
+    sources: &[Range],
+    at: CellRef,
+    bounds: Range,
+) -> Result<(Vec<Placement>, Range), Error> {
+    let Some(first) = sources.first() else {
+        return Err(Error::Bounds("a move must contain a range"));
+    };
+    let mut row = at.row;
+    let mut previous_end = None;
+    let mut placements = Vec::with_capacity(sources.len());
+    for &source in sources {
+        source.check()?;
+        if !bounds.contains(source)
+            || source.start_col != first.start_col
+            || source.end_col != first.end_col
+            || previous_end.is_some_and(|end| source.start_row <= end)
+        {
+            return Err(Error::Bounds(
+                "the moved ranges must be ordered bands on the source sheet",
+            ));
+        }
+        let target = destination(source, CellRef { row, col: at.col })?;
+        placements.push(Placement { source, target });
+        row = target.end_row + 1;
+        previous_end = Some(source.end_row);
+    }
+    let area = Range {
+        start_row: at.row,
+        end_row: row - 1,
+        ..placements[0].target
+    };
+    Ok((placements, area))
+}
+
+fn moved_merges(sheet: &Sheet, placements: &[Placement]) -> Result<Vec<Range>, Error> {
+    sheet
+        .merges
+        .iter()
+        .filter_map(|&merge| {
+            placements
+                .iter()
+                .find(|place| place.source.intersection(merge).is_some())
+                .map(|place| {
+                    if place.source.contains(merge) {
+                        Ok(place.range(merge))
+                    } else {
+                        Err(Error::InvalidMerge)
+                    }
+                })
+        })
+        .collect()
 }
 
 /// An insertion can shift all of the source, or leave it alone. It cannot split the source

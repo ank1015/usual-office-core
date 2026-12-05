@@ -190,7 +190,7 @@ fn refused_home_operations(sheet: &str) -> Vec<Op> {
                     family: usual_sheets::TableStyleFamily::Dark,
                     index: 12,
                 }),
-                color: None,
+                ..Default::default()
             },
         },
         Op::ClearFilterCriteria {
@@ -466,6 +466,7 @@ fn layout_refusals(sheet: &str) -> [(Op, &'static str); 8] {
                 start: 0,
                 end: 1,
                 width: 1,
+                automatic: None,
             },
             "out_of_bounds",
         ),

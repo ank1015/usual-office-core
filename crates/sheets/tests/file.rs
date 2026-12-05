@@ -730,3 +730,34 @@ fn a_file_reads_back_as_the_workbook_that_wrote_it() {
     let json = file::to_json(&workbook);
     assert_eq!(file::to_json(&file::from_json(&json).unwrap()), json);
 }
+
+#[test]
+fn native_version_one_keeps_optional_excel_settings_and_reads_older_grids() {
+    let old = include_str!("fixtures/grid.json");
+    let mut workbook = file::from_json(old).unwrap();
+    let before = file::to_json(&workbook);
+    let sheet = workbook.sheets()[0].id.clone();
+    workbook
+        .apply(Op::SetWorksheetView {
+            sheet: sheet.clone(),
+            view: usual_sheets::WorksheetView {
+                zoom: 145,
+                gridlines: false,
+            },
+        })
+        .unwrap();
+    let upgraded = file::to_json(&workbook);
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&upgraded).unwrap()["version"],
+        VERSION
+    );
+    let mut again = file::from_json(&upgraded).unwrap();
+    assert_eq!(file::to_json(&again), upgraded);
+    again
+        .apply(Op::SetWorksheetView {
+            sheet,
+            view: usual_sheets::WorksheetView::default(),
+        })
+        .unwrap();
+    assert_eq!(file::to_json(&again), before);
+}

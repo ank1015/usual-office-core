@@ -168,10 +168,11 @@ pub enum Op {
         source: ClipboardRange,
         mode: PasteMode,
     },
-    /// Moves a range within its sheet, with references following the moved cells.
+    /// Packs ordered source row bands at the destination, with references following the cells.
     MoveRange {
+        source_sheet: String,
+        sources: Vec<Range>,
         sheet: String,
-        source: Range,
         at: CellRef,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "tsify", tsify(optional))]
@@ -384,6 +385,10 @@ pub enum Op {
         end: u32,
         #[serde(deserialize_with = "whole_number")]
         width: u32,
+        /// A minimum width for a column that has never been manually resized.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        automatic: Option<bool>,
     },
     /// Sets the height of the given rows in pixels.
     SetRowHeight {
@@ -426,6 +431,11 @@ pub enum Op {
         start: u32,
         #[serde(deserialize_with = "whole_number")]
         end: u32,
+    },
+    /// Sets worksheet zoom and gridline visibility together.
+    SetWorksheetView {
+        sheet: String,
+        view: crate::layout::WorksheetView,
     },
     /// Sets the number of rows and columns frozen at the top and left.
     Freeze {
