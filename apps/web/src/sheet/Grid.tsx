@@ -17,6 +17,13 @@ import {
 } from 'react';
 
 import { useAutoScroll } from './autoScroll.ts';
+import {
+  applyBorderGesture,
+  type BorderDrawing,
+  type BorderSide,
+  stopBorderDrawing,
+  useBorderDrawing,
+} from './borders/drawing.ts';
 import { clipboardEvents } from './clipboard.ts';
 import { useEditor } from './editor.tsx';
 import { dateInput, DateEntryPicker } from './formula/DateEntryPicker.tsx';
@@ -619,6 +626,29 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
     else focusCells();
   }
 
+  const borderDrawing = useBorderDrawing(editor);
+  const borderDrag = useRef<
+    | {
+        pointer: number;
+        at: CellRef;
+        side: BorderSide;
+        tool: BorderDrawing;
+      }
+    | undefined
+  >(undefined);
+  useEffect(() => {
+    if (!borderDrawing) return;
+    function escape(e: globalThis.KeyboardEvent) {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      borderDrag.current = undefined;
+      stopBorderDrawing();
+    }
+    window.addEventListener('keydown', escape, true);
+    return () => window.removeEventListener('keydown', escape, true);
+  }, [borderDrawing]);
+
   function hit(clientX: number, clientY: number) {
     const grid = viewport.ref.current;
     if (!grid) return;
@@ -636,15 +666,13 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
     const frozen = frozenNow(view);
     const inBodyX = left - ROW_HEADER;
     const inBodyY = top - COLUMN_HEADER;
-    const col = inRowHeader
-      ? cols.nearestShown(0)
-      : cols.at(inBodyX < frozen.width ? inBodyX : x.logical + inBodyX);
-    const row = inColHeader
-      ? rows.nearestShown(0)
-      : rows.at(inBodyY < frozen.height ? inBodyY : y.logical + inBodyY);
+    const gridX = inBodyX < frozen.width ? inBodyX : x.logical + inBodyX;
+    const gridY = inBodyY < frozen.height ? inBodyY : y.logical + inBodyY;
+    const col = inRowHeader ? cols.nearestShown(0) : cols.at(gridX);
+    const row = inColHeader ? rows.nearestShown(0) : rows.at(gridY);
     if (row >= rowCount || col >= columnCount) return;
     const kind: SelectionKind = inRowHeader ? 'row' : inColHeader ? 'col' : 'cell';
-    return { at: { row, col }, kind };
+    return { at: { row, col }, kind, gridX, gridY };
   }
 
   /** Distance to the visible edge of the border, including either side of the ink. */
@@ -759,6 +787,22 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
     tabStart.current = undefined;
     const target = hit(e.clientX, e.clientY);
     if (!target) return;
+    if (borderDrawing && target.kind === 'cell') {
+      const { at, gridX, gridY } = target;
+      const sides = [
+        ['left', gridX - cols.offset(at.col)],
+        ['right', cols.offset(at.col + 1) - gridX],
+        ['top', gridY - rows.offset(at.row)],
+        ['bottom', rows.offset(at.row + 1) - gridY],
+      ] satisfies [BorderSide, number][];
+      const side = sides.reduce((best, edge) => (edge[1] < best[1] ? edge : best))[0];
+      e.preventDefault();
+      commit();
+      focusCells();
+      e.currentTarget.setPointerCapture(e.pointerId);
+      borderDrag.current = { pointer: e.pointerId, at, side, tool: borderDrawing };
+      return;
+    }
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
     dragPointer.current = e.pointerId;
@@ -855,6 +899,14 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
   }
 
   function endDrag(e: PointerEvent<HTMLDivElement>) {
+    const border = borderDrag.current;
+    if (border?.pointer === e.pointerId) {
+      borderDrag.current = undefined;
+      const target = hit(e.clientX, e.clientY);
+      if (target?.kind === 'cell')
+        applyBorderGesture(editor, border.tool, border.at, target.at, border.side);
+      return;
+    }
     if (dragPointer.current === e.pointerId) {
       dragPointer.current = undefined;
       scroller.stop();
@@ -894,7 +946,7 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
     hit,
     rows,
     cols,
-    editing !== undefined,
+    editing !== undefined || borderDrawing !== undefined,
     () => viewport.ref.current,
   );
 
@@ -1114,6 +1166,7 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
             ref={viewport.ref}
             className="grid"
             data-direction={rtl ? 'rtl' : undefined}
+            data-border-drawing={borderDrawing?.mode}
             role="grid"
             aria-label="Sheet"
             aria-rowcount={rowCount + 1}
@@ -1131,6 +1184,7 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
             }}
             onPointerUp={endDrag}
             onLostPointerCapture={(e) => {
+              if (borderDrag.current?.pointer === e.pointerId) borderDrag.current = undefined;
               if (dragPointer.current === e.pointerId) cancelDrag();
             }}
             onPointerCancel={cancelDrag}
@@ -1175,6 +1229,7 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
               editor.setContextMenu({ x: e.clientX, y: e.clientY });
             }}
             onDoubleClick={(e) => {
+              if (borderDrawing) return;
               const target = hit(e.clientX, e.clientY);
               if (target?.kind !== 'cell' || editing !== undefined || ghost) return;
               // A merged cell is edited in its top-left; a dropdown's opens its picker.

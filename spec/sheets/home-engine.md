@@ -118,3 +118,10 @@ A cell takes its own number format, including a format applied to its entire row
 Typing near ordinary formatted cells keeps General. A new row grown into a table can inherit
 the number format shared by the cells in its table column. Guessing a column's data type does
 not itself apply a number format.
+
+### SHEETS-HOME-006: Diagonal borders and hyperlink styles
+
+A cell format can carry diagonal-up and diagonal-down strokes. Each uses the same style and
+color validation as other borders. Diagonals are local to the cell and clear with its format.
+Shrink to fit is a text control alongside wrapping and clipping. Hyperlink and Followed Hyperlink
+apply underline and their respective theme text colors to cells, leaving inputs alone.

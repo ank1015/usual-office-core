@@ -315,8 +315,13 @@ impl Workbook {
     ///
     /// When no sheet has the ID.
     #[wasm_bindgen(unchecked_return_type = "SheetCellLink[]")]
-    pub fn links(&self, sheet: &str) -> Result<JsValue, JsError> {
-        to_js(&self.inner.links(sheet).map_err(error)?)
+    pub fn links(&self, sheet: &str, stored_only: Option<bool>) -> Result<JsValue, JsError> {
+        let links = if stored_only.unwrap_or(false) {
+            self.inner.stored_links(sheet)
+        } else {
+            self.inner.links(sheet)
+        };
+        to_js(&links.map_err(error)?)
     }
 
     /// The comment threads, by cell in row and then column order.

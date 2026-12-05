@@ -16,6 +16,7 @@ import { CellFill } from './CellFill.tsx';
 import { fitNumber } from './numberDisplay.ts';
 import { isFormula } from './formula/tokens.ts';
 import { CellEditor } from './CellEditor.tsx';
+import { CellDiagonals } from './GridBorders.tsx';
 import { FillHandleMark } from './fill/FillMarks.tsx';
 import type { FillHandle } from './fill/useFillHandle.ts';
 import { cellLook, TEXT_PADDING } from './cellStyle.ts';
@@ -103,8 +104,10 @@ export function GridMerges({
         ? input
         : condition?.hideValue
           ? undefined
-          : fitNumber(renderedCell, format, box.width);
-    const look = cellLook(format, value, text);
+          : format?.wrap === 'shrink'
+            ? renderedCell?.display
+            : fitNumber(renderedCell, format, box.width);
+    const look = cellLook(format, value, text, shown ? undefined : box.width);
     const label =
       !asFormula && renderedCell?.fill !== undefined && text === renderedCell.display ? (
         <CellFill fill={renderedCell.fill} />
@@ -141,6 +144,7 @@ export function GridMerges({
           style={{ ...look.box, ...box }}
         >
           <ConditionMarks condition={condition} />
+          <CellDiagonals format={format} />
           {text && !shown ? <span style={textStyle}>{label}</span> : null}
         </div>
       );
@@ -158,6 +162,7 @@ export function GridMerges({
           style={{ ...look.box, ...box }}
         >
           <ConditionMarks condition={condition} />
+          <CellDiagonals format={format} />
           {shown ? (
             <CellEditor
               text={editing}

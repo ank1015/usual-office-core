@@ -125,6 +125,9 @@ test('table gallery moves by column and row and Enter applies the focused style'
   await page.keyboard.press('ArrowDown');
   await expect(page.getByRole('menuitem', { name: 'Light 9', exact: true })).toBeFocused();
   await page.keyboard.press('Enter');
+  const create = page.getByRole('dialog', { name: 'Format As Table' });
+  await expect(create).toBeVisible();
+  await create.getByRole('button', { name: 'OK', exact: true }).click();
   await expect(page.getByRole('tab', { name: 'Table Design' })).toBeVisible();
 });
 
