@@ -128,6 +128,8 @@ Version 1 stores one document under `doc` and an optional array of comment threa
 
 In the mixed 120-page boundary workload, typing a character, splitting a paragraph, pasting a page,
 undoing the paste or toggling bold takes one engine call for the edit and its resolved changes. Applying those
-changes to the editor's view must reproduce a fresh full view, including review data. Edits within
-one save window share a native snapshot. Reopening after an immediate close must retain the last
-edit and its history. Browser storage stays at version 1, so a tab of an earlier build keeps saving.
+changes to the editor's view must reproduce a fresh full view, including review data. An edit is
+saved once its frame has painted; edits made while a save is being written share the next native
+snapshot. Reopening after an immediate close must retain the last edit and its history, and a
+closing save never undoes a rename or delete made in another tab. Browser storage stays at version
+1, so a tab of an earlier build keeps saving.

@@ -55,10 +55,13 @@ export function DocumentScreen({ file, model }: { file: StoredDocument; model: L
   const title = useRef<HTMLInputElement>(null);
   const unsaved = useRef<ContentWrite | undefined>(undefined);
   const pending = useRef<((closing?: boolean) => void) | undefined>(undefined);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // The scheduled save: cancels whichever of its two triggers has not fired.
+  const timer = useRef<(() => void) | undefined>(undefined);
+  // A content write is in IndexedDB; edits meanwhile wait for it, then share one write.
+  const writing = useRef(0);
   const flush = useCallback(
     (closing = false) => {
-      clearTimeout(timer.current);
+      timer.current?.();
       timer.current = undefined;
       const write = pending.current;
       pending.current = undefined;
@@ -120,18 +123,43 @@ export function DocumentScreen({ file, model }: { file: StoredDocument; model: L
       delete latest.current.content;
       setFields((old) => (old.content === 'saving' ? old : { ...old, content: 'saving' }));
       pending.current = (closing) => writeContent(closing);
-      timer.current = setTimeout(flush, 250);
+      if (writing.current === 0) schedule();
     }
   });
+  /**
+   * Save once this edit's frame has painted, so a crash loses at most about one write. A hidden
+   * tab paints no frames, so a timer stands in for it.
+   */
+  function schedule() {
+    if (timer.current) return;
+    let frame = 0,
+      after: ReturnType<typeof setTimeout> | undefined;
+    const late = setTimeout(() => flush(), 100);
+    frame = requestAnimationFrame(() => {
+      after = setTimeout(() => flush());
+    });
+    timer.current = () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(after);
+      clearTimeout(late);
+    };
+  }
   function writeContent(closing = false, onSaved?: () => void) {
     save(
       'content',
       async () => {
         const snapshot = { content: model.toJson(), history: history.current, checkpointed: false };
         unsaved.current = snapshot;
-        await ((closing ? checkpoint(file.id, snapshot) : undefined) ??
-          saveDocument(file.id, snapshot.content, snapshot.history));
-        if (unsaved.current === snapshot) unsaved.current = undefined;
+        writing.current += 1;
+        try {
+          await ((closing ? checkpoint(file.id, snapshot) : undefined) ??
+            saveDocument(file.id, snapshot.content, snapshot.history));
+        } finally {
+          writing.current -= 1;
+          if (unsaved.current === snapshot) unsaved.current = undefined;
+          // Edits made while this was being written.
+          if (pending.current && writing.current === 0) schedule();
+        }
       },
       onSaved,
     );

@@ -111,8 +111,11 @@ export function checkpointSave(
   tx.objectStore(FILES).put(record);
   tx.commit();
   remember(id, record);
-  // A closing page may never see the transaction complete. Later readers queue behind it.
-  announce(id, record.updatedAt);
+  // A closing page may never see the transaction complete. Later readers queue behind it. The
+  // notice says what metadata was written, so a tab that changed it a moment ago can repair it.
+  announce(id, record.updatedAt, {
+    closing: { name: record.name, importNote: !!record.importNote },
+  });
   return new Promise((resolve, reject) => {
     tx.addEventListener('complete', () => resolve());
     tx.addEventListener('abort', () => reject(tx.error ?? new Error('File transaction aborted')));
@@ -130,14 +133,69 @@ export function listFiles(): Promise<FileRecord[]> {
   });
 }
 
-type SaveNotice = { file: string; updatedAt: number };
+type SaveNotice = {
+  file: string;
+  updatedAt: number;
+  /** Set when the file was renamed. */
+  name?: string;
+  /** Set when the file was deleted. */
+  deleted?: true;
+  /** Set by a closing page's write, which could not read the record first: what it wrote. */
+  closing?: { name: string; importNote: boolean };
+};
 const listeners = new Set<(notice: SaveNotice) => void>();
 let channel: BroadcastChannel | undefined;
+
+/**
+ * Metadata this tab changed in the last few seconds. A page closing in another tab writes the
+ * record as it last knew it; if that write lands just after this tab's change, its notice comes
+ * here and this tab writes the change again.
+ */
+const changed = new Map<
+  string,
+  { at: number; name?: string; deleted?: true; noteDismissed?: true }
+>();
+const REPAIR_WINDOW = 10_000;
+function noteChange(id: string, what: { name?: string; deleted?: true; noteDismissed?: true }) {
+  const now = Date.now(),
+    last = changed.get(id);
+  changed.set(id, { ...(last && now - last.at < REPAIR_WINDOW ? last : {}), ...what, at: now });
+}
+function repair(notice: SaveNotice) {
+  const mine = changed.get(notice.file);
+  if (!mine || Date.now() - mine.at > REPAIR_WINDOW || !notice.closing) return;
+  if (mine.deleted) {
+    void deleteFile(notice.file).catch(() => undefined);
+    return;
+  }
+  const name = mine.name !== undefined && notice.closing.name !== mine.name ? mine.name : undefined;
+  const note = mine.noteDismissed && notice.closing.importNote;
+  if (name === undefined && !note) return;
+  void changeFile(notice.file, (file, tx) => {
+    if (name !== undefined) Object.assign(file, { name, updatedAt: Date.now() });
+    if (note) delete file.importNote;
+    tx.objectStore(FILES).put(file);
+    return file;
+  })
+    .then((file) => {
+      if (file && name !== undefined) announce(file.id, file.updatedAt, { name });
+    })
+    .catch(() => undefined);
+}
+
 function saves() {
   if (!channel) {
     channel = new BroadcastChannel('usual-office-document-saves');
     channel.addEventListener('message', ({ data }: MessageEvent<SaveNotice>) => {
+      // A newer rename or delete elsewhere replaces this tab's own.
+      if (data.deleted || (data.name !== undefined && !data.closing)) changed.delete(data.file);
+      // Keep the record a closing write would use current without waiting for a read.
+      const record = known.get(data.file);
+      if (data.deleted) known.delete(data.file);
+      else if (record && data.name !== undefined && !data.closing)
+        known.set(data.file, { ...record, name: data.name });
       if (known.has(data.file)) refresh(data.file);
+      repair(data);
       for (const f of listeners) f(data);
     });
   }
@@ -150,8 +208,8 @@ export function watchSaves(f: (notice: SaveNotice) => void) {
     listeners.delete(f);
   };
 }
-function announce(file: string, updatedAt: number) {
-  const notice = { file, updatedAt };
+function announce(file: string, updatedAt: number, extra?: Omit<SaveNotice, 'file' | 'updatedAt'>) {
+  const notice: SaveNotice = { file, updatedAt, ...extra };
   const broadcasts = saves();
   // BroadcastChannel sends only to listeners in this origin.
   // oxlint-disable-next-line unicorn/require-post-message-target-origin
@@ -220,6 +278,7 @@ export async function updateFile(id: string, changes: { name: string }) {
   // A closing save that starts before this completes writes the new name too.
   const record = known.get(id);
   if (record) known.set(id, { ...record, ...changes });
+  noteChange(id, { name: changes.name });
   const saved = found(
     await changeFile(id, (file, tx) => {
       Object.assign(file, changes, { updatedAt: Date.now() });
@@ -227,7 +286,7 @@ export async function updateFile(id: string, changes: { name: string }) {
       return file;
     }),
   );
-  announce(id, saved.updatedAt);
+  announce(id, saved.updatedAt, { name: saved.name });
   return saved;
 }
 export async function saveDocument(id: string, content: string, history: HistoryEntry[]) {
@@ -247,6 +306,7 @@ export function dismissImportNote(id: string) {
     const { importNote: _, ...rest } = record;
     known.set(id, rest);
   }
+  noteChange(id, { noteDismissed: true });
   return changeFile(id, (file, tx) => {
     delete file.importNote;
     tx.objectStore(FILES).put(file);
@@ -254,9 +314,10 @@ export function dismissImportNote(id: string) {
 }
 export async function deleteFile(id: string) {
   known.delete(id);
+  noteChange(id, { deleted: true });
   await run('readwrite', (tx) => {
     tx.objectStore(FILES).delete(id);
     return () => undefined;
   });
-  announce(id, Date.now());
+  announce(id, Date.now(), { deleted: true });
 }

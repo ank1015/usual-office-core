@@ -171,3 +171,97 @@ test('Download as Word has edits made since the last save', async ({ page }) => 
     'Saved part, unsaved part',
   );
 });
+
+// A crash fires no page events, so what it can lose is what is not yet written. An edit is written
+// once its frame has painted, not after a save window: 150 ms later another tab reads it.
+test('an edit is stored soon after it paints, so a crash would keep it', async ({
+  page,
+  context,
+}) => {
+  await newDocument(page);
+  const id = idOf(page);
+  const other = await context.newPage();
+  await other.goto('/favicon.svg');
+  await page.bringToFront();
+  await page.keyboard.insertText('Before the crash');
+  await saved(page);
+  await page.keyboard.insertText('!');
+  await page.waitForTimeout(150);
+  const file = (await stored(other, id)).file;
+  expect(JSON.parse(file?.content ?? '{}').doc.blocks[0].runs[0].text).toBe('Before the crash!');
+  expect(file?.history.map((h) => h.action)).toEqual(['insertText', 'insertText']);
+});
+
+/**
+ * What a page closing in another tab does: it writes the record as it last knew it, without
+ * reading it first, and announces what it wrote.
+ */
+function closingWrite(page: Page, record: Stored & { id: string }) {
+  return page.evaluate(
+    (file) =>
+      new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open('usual-office-documents', 1);
+        open.addEventListener('success', () => {
+          const tx = open.result.transaction('documents', 'readwrite');
+          const updatedAt = Date.now();
+          tx.objectStore('documents').put({ ...file, updatedAt });
+          tx.addEventListener('complete', () => {
+            open.result.close();
+            const channel = new BroadcastChannel('usual-office-document-saves');
+            const notice = {
+              file: file.id,
+              updatedAt,
+              closing: { name: file.name, importNote: false },
+            };
+            // BroadcastChannel sends only to listeners in this origin.
+            // oxlint-disable-next-line unicorn/require-post-message-target-origin
+            channel.postMessage(notice);
+            channel.close();
+            resolve();
+          });
+          tx.addEventListener('error', () => reject(tx.error));
+        });
+      }),
+    record,
+  );
+}
+
+// A closing write that lands just after a rename or delete in another tab, before that tab's
+// notice reached it, is repaired by the tab that made the change.
+test('a closing write that lands after a rename or delete elsewhere does not undo it', async ({
+  page,
+  context,
+}) => {
+  await newDocument(page);
+  const id = idOf(page);
+  await page.keyboard.insertText('Closing content');
+  await saved(page);
+  const before = (await stored(page, id)).file as Stored & { id: string };
+  await page.close();
+
+  const workspace = await context.newPage();
+  await workspace.goto('/');
+  await workspace.getByRole('button', { name: 'More actions for Untitled document' }).click();
+  await workspace.getByRole('menuitem', { name: 'Rename' }).click();
+  await workspace.getByRole('textbox', { name: 'Document name' }).fill('Renamed just now');
+  await workspace.keyboard.press('Enter');
+  await expect(workspace.getByRole('link', { name: 'Renamed just now' })).toBeVisible();
+
+  const closing = await context.newPage();
+  await closing.goto('/favicon.svg');
+  await closingWrite(closing, before);
+  await expect.poll(async () => (await stored(closing, id)).file?.name).toBe('Renamed just now');
+  expect(
+    JSON.parse((await stored(closing, id)).file?.content ?? '{}').doc.blocks[0].runs[0].text,
+  ).toBe('Closing content');
+
+  await workspace.getByRole('button', { name: 'More actions for Renamed just now' }).click();
+  await workspace.getByRole('menuitem', { name: 'Delete' }).click();
+  await workspace
+    .getByRole('dialog', { name: 'Delete Renamed just now?' })
+    .getByRole('button', { name: 'Delete' })
+    .click();
+  await expect(workspace.getByRole('link', { name: 'Renamed just now' })).toHaveCount(0);
+  await closingWrite(closing, { ...before, name: 'Renamed just now' });
+  await expect.poll(async () => (await stored(closing, id)).file).toBeUndefined();
+});
