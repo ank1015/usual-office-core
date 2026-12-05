@@ -196,7 +196,7 @@ test('zoom steps and its menu, and the formula bar expands', async ({ page }) =>
   await zoom.getByRole('button', { name: 'Zoom in' }).click();
   await expect(zoom.getByRole('button', { name: 'Zoom', exact: true })).toHaveText('110%');
   await zoom.getByRole('button', { name: 'Zoom', exact: true }).click();
-  await page.getByRole('menuitemradio', { name: '75%' }).click();
+  await page.getByRole('menuitem', { name: '75%', exact: true }).click();
   await expect(zoom.getByRole('button', { name: 'Zoom', exact: true })).toHaveText('75%');
 
   const bar = page.getByRole('textbox', { name: 'Cell input' });

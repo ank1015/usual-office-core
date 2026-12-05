@@ -18,10 +18,6 @@ const menuOf = (page: Page, name: string) => page.getByRole('menu', { name: `She
 const item = (page: Page, sheet: string, name: string) =>
   menuOf(page, sheet).getByRole('menuitem', { name, exact: true });
 
-async function saved(page: Page) {
-  await expect(page.getByRole('status')).toHaveText('Saved to this device');
-}
-
 /** Adds sheets until the tabs are Sheet1 … SheetN. */
 async function sheets(page: Page, n: number) {
   for (let i = 2; i <= n; i++) {
@@ -44,19 +40,19 @@ async function choose(page: Page, sheet: string, name: string) {
 test('a sheet tab opens its workbook commands by right-clicking', async ({ page }) => {
   await newSpreadsheet(page);
   await openMenu(page, 'Sheet1');
-  for (const label of [
-    'Rename',
-    'Duplicate',
-    'Move Left',
-    'Move Right',
-    'Move to Group',
-    'Tab Color',
+  await expect(menuOf(page, 'Sheet1').getByRole('menuitem')).toHaveText([
+    'Insert',
+    'Delete',
     'Hide',
     'Unhide…',
-    'Delete',
-  ]) {
-    await expect(item(page, 'Sheet1', label)).toBeVisible();
-  }
+    'Duplicate',
+    'Copy Sheet',
+    'Paste Sheet',
+    'Rename…',
+    'Reorder…',
+    'Tab Color',
+    'Move to Group',
+  ]);
   await page.keyboard.press('Escape');
   await expect(menuOf(page, 'Sheet1')).toBeHidden();
 });
@@ -89,7 +85,7 @@ test('Duplicate opens a copy after the sheet and Rename persists', async ({ page
   await choose(page, 'Sheet1', 'Duplicate');
   await expect(tab(page, 'Copy of Sheet1')).toHaveAttribute('aria-selected', 'true');
   await expect(cell(page, 'A1')).toHaveText('data');
-  await choose(page, 'Copy of Sheet1', 'Rename');
+  await choose(page, 'Copy of Sheet1', 'Rename…');
   const box = tabs(page).getByRole('textbox', { name: 'Sheet name' });
   await box.fill('Backup');
   await box.press('Enter');
@@ -113,72 +109,94 @@ test('Duplicate opens a copy after the sheet and Rename persists', async ({ page
 
 test('Tab Color colours the tab and No Color clears it', async ({ page }) => {
   await newSpreadsheet(page);
-  for (const [name, color] of [
-    ['Blue', 'rgb(0, 112, 192)'],
-    ['No Color', ''],
-  ] as const) {
-    await openMenu(page, 'Sheet1');
-    await item(page, 'Sheet1', 'Tab Color').click();
-    await page
-      .getByRole(name === 'No Color' ? 'menuitem' : 'menuitemradio', { name, exact: true })
-      .click();
-    await expect
-      .poll(() => tab(page, 'Sheet1').evaluate((el) => el.style.borderBottomColor))
-      .toBe(color);
-  }
-  await undo(page);
-  await expect
-    .poll(() => tab(page, 'Sheet1').evaluate((el) => el.style.borderBottomColor))
-    .toBe('rgb(0, 112, 192)');
-});
-
-test('a hidden sheet drops out of the tab strip and Unhide opens it', async ({ page }) => {
-  await newSpreadsheet(page);
   await sheets(page, 2);
-  await choose(page, 'Sheet1', 'Hide');
-  await expect(tab(page, 'Sheet1')).toHaveCount(0);
-  await undo(page);
-  await expect(tab(page, 'Sheet1')).toBeVisible();
-  await redo(page);
-  await expect(tab(page, 'Sheet1')).toHaveCount(0);
-  await choose(page, 'Sheet2', 'Unhide…');
-  const dialog = page.getByRole('dialog', { name: 'Unhide' });
-  await expect(dialog.getByRole('option', { name: 'Sheet1' })).toBeVisible();
-  await dialog.getByRole('button', { name: 'OK' }).click();
-  await expect(tab(page, 'Sheet1')).toHaveAttribute('aria-selected', 'true');
+  await openMenu(page, 'Sheet1');
+  await item(page, 'Sheet1', 'Tab Color').click();
+  await page.getByRole('menuitemradio', { name: 'Blue', exact: true }).click();
+  await expect(tab(page, 'Sheet1')).toHaveCSS('background-image', /linear-gradient/);
+  await tab(page, 'Sheet2').click();
+  await expect(tab(page, 'Sheet1')).toHaveCSS('background-color', 'rgb(0, 112, 192)');
+  await openMenu(page, 'Sheet1');
+  await item(page, 'Sheet1', 'Tab Color').click();
+  await page.getByRole('menuitem', { name: 'No Color', exact: true }).click();
+  await expect(tab(page, 'Sheet1')).toHaveCSS('background-image', 'none');
 });
 
-test('Move Right and Move Left reorder the sheet tabs', async ({ page }) => {
+test('Unhide opens several hidden sheets at once', async ({ page }) => {
   await newSpreadsheet(page);
   await sheets(page, 3);
-  await choose(page, 'Sheet1', 'Move Right');
+  await choose(page, 'Sheet1', 'Hide');
+  await choose(page, 'Sheet2', 'Hide');
+  await expect(tab(page, 'Sheet1')).toHaveCount(0);
+  await expect(tab(page, 'Sheet2')).toHaveCount(0);
+  await choose(page, 'Sheet3', 'Unhide…');
+  const dialog = page.getByRole('dialog', { name: 'Unhide' });
+  await expect(dialog.getByText('Unhide one or more sheets')).toBeVisible();
+  const options = dialog.getByRole('listbox');
+  await options.selectOption([{ label: 'Sheet1' }, { label: 'Sheet2' }]);
+  await dialog.getByRole('button', { name: 'OK' }).click();
+  await expect(tab(page, 'Sheet1')).toHaveAttribute('aria-selected', 'true');
+  await expect(tab(page, 'Sheet2')).toBeVisible();
+  await undo(page);
+  await expect(tab(page, 'Sheet1')).toHaveCount(0);
+  await expect(tab(page, 'Sheet2')).toHaveCount(0);
+});
+
+test('Insert and Reorder work from the sheet tab menu', async ({ page }) => {
+  await newSpreadsheet(page);
+  await sheets(page, 2);
+  await choose(page, 'Sheet2', 'Insert');
   await expect(tabs(page).getByRole('tab')).toHaveText([
     'Document 1',
-    'Sheet2',
     'Sheet1',
     'Sheet3',
+    'Sheet2',
+  ]);
+  await expect(tab(page, 'Sheet3')).toHaveAttribute('aria-selected', 'true');
+  await choose(page, 'Sheet1', 'Reorder…');
+  const reorder = page.getByRole('dialog', { name: 'Reorder selected sheet' });
+  await reorder
+    .getByRole('listbox', { name: 'Before sheet' })
+    .selectOption({ label: '(move to end)' });
+  await reorder.getByRole('button', { name: 'OK' }).click();
+  await expect(tabs(page).getByRole('tab')).toHaveText([
+    'Document 1',
+    'Sheet3',
+    'Sheet2',
+    'Sheet1',
   ]);
   await undo(page);
   await expect(tabs(page).getByRole('tab')).toHaveText([
     'Document 1',
     'Sheet1',
-    'Sheet2',
     'Sheet3',
-  ]);
-  await redo(page);
-  await expect(tabs(page).getByRole('tab')).toHaveText([
-    'Document 1',
     'Sheet2',
-    'Sheet1',
-    'Sheet3',
   ]);
-  await choose(page, 'Sheet1', 'Move Left');
-  await expect(tabs(page).getByRole('tab')).toHaveText([
-    'Document 1',
-    'Sheet1',
-    'Sheet2',
-    'Sheet3',
-  ]);
+});
+
+test('Copy and Paste Sheet preserve cell content', async ({ page }) => {
+  await newSpreadsheet(page);
+  await page.keyboard.type('source\n');
+  await sheets(page, 2);
+  await choose(page, 'Sheet1', 'Copy Sheet');
+  await choose(page, 'Sheet2', 'Paste Sheet');
+  await expect(tab(page, 'Copy of Sheet1')).toHaveAttribute('aria-selected', 'true');
+  await expect(cell(page, 'A1')).toHaveText('source');
+});
+
+test('the tab arrows scroll overflow one tab at a time', async ({ page }) => {
+  await newSpreadsheet(page);
+  await sheets(page, 9);
+  await page.setViewportSize({ width: 680, height: 806 });
+  await tab(page, 'Sheet9').click();
+  const previous = page.getByRole('button', { name: 'Scroll tabs left' });
+  await expect(previous).toBeEnabled();
+  const scroll = () => tabs(page).evaluate((el) => el.scrollLeft);
+  const atEnd = await scroll();
+  await previous.click();
+  await expect.poll(scroll).toBeLessThan(atEnd);
+  await expect(page.getByRole('button', { name: 'Scroll tabs right' })).toBeEnabled();
+  await expect(tab(page, 'Sheet9')).toHaveAttribute('aria-selected', 'true');
 });
 
 test('tabs reorder by dragging and keep their order on reload', async ({ page }) => {
@@ -220,7 +238,7 @@ test('the selection summary: Average, Count and Sum, as Excel; Customize Status 
   await newSpreadsheet(page);
   const summary = page
     .getByRole('group', { name: 'Workbook status' })
-    .getByRole('button', { name: /^(Sum|Average|Min|Max|Count|Numerical)|Customize Status Bar/ });
+    .getByRole('button', { name: /^(Sum|Average|Min|Max|Count|Numerical)/ });
   await page.keyboard.type('1000\n2000.5\nrent\n');
   await cell(page, 'A1').click();
   // One cell: nothing to summarise.
@@ -231,7 +249,8 @@ test('the selection summary: Average, Count and Sum, as Excel; Customize Status 
   await page.keyboard.press('Shift+ArrowDown');
   await expect(summary).toHaveText('Average: 1,500.25Count: 3Sum: 3,000.5');
 
-  await summary.click();
+  await expect(summary).toHaveCSS('user-select', 'none');
+  await summary.click({ button: 'right' });
   const menu = page.getByRole('menu', { name: 'Customize Status Bar' });
   await expect(menu.getByRole('menuitemradio')).toHaveText([
     'Average1,500.25',
@@ -268,17 +287,18 @@ test('the selection summary: Average, Count and Sum, as Excel; Customize Status 
   // Text only: no average, and the count not chosen: nothing shown but the menu's button.
   await cell(page, 'A3').click();
   await page.keyboard.press('Shift+ArrowDown');
-  await expect(summary).toHaveText('');
+  await expect(summary).toHaveCount(0);
 
-  // The choice is kept while the editor is open, not after.
-  await cell(page, 'A1').click();
-  await page.keyboard.press('Shift+ArrowDown');
-  await expect(summary).toHaveText('Average: 1,500.25');
-  await saved(page);
+  // The choice is also kept after reopening the workbook.
   await page.reload();
   await cell(page, 'A1').click();
   await page.keyboard.press('Shift+ArrowDown');
-  await expect(summary).toHaveText('Average: 1,500.25Count: 2Sum: 3,000.5');
+  await expect(summary).toHaveText('Average: 1,500.25');
+  await page.getByRole('button', { name: 'Customize Status Bar' }).click();
+  await expect(menu.getByRole('menuitemradio', { name: 'Count', exact: true })).toHaveAttribute(
+    'aria-checked',
+    'false',
+  );
 });
 
 test('Alt+↓ / Alt+↑ and Ctrl+Shift+PageDown / PageUp go to the next and previous sheet', async ({

@@ -11,8 +11,7 @@ import { Dropdown, MenuEntries, useDropdown } from '../ribbon/menu.tsx';
 import { SelectionSummary } from './SelectionSummary.tsx';
 import { WorkbookStatistics } from './WorkbookStatistics.tsx';
 
-/** The zoom menu's choices. */
-const ZOOMS = [50, 75, 90, 100, 125, 150, 200];
+import { ZOOM_PRESETS } from './zoom.ts';
 
 function useFullScreen() {
   const [on, setOn] = useState(() => document.fullscreenElement !== null);
@@ -81,9 +80,8 @@ export function StatusBar() {
         <Dropdown state={zoomMenu} label="Zoom">
           {() => (
             <MenuEntries
-              entries={ZOOMS.map((z) => ({
+              entries={ZOOM_PRESETS.map((z) => ({
                 label: `${z}%`,
-                checked: z === percent,
                 run: () => changeZoom(z),
               }))}
             />

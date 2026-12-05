@@ -1663,3 +1663,80 @@
 .sheet-active .doc-status .x-status-button:hover {
   background: #ebebeb;
 }
+
+.sheet-active .doc-status {
+  user-select: none;
+}
+
+.sheet-active .doc-tabs[data-scroll-left] {
+  mask-image: linear-gradient(to right, transparent, #000 12px);
+}
+
+.sheet-active .doc-tabs[data-scroll-right] {
+  mask-image: linear-gradient(to left, transparent, #000 12px);
+}
+
+.sheet-active .doc-tabs[data-scroll-left][data-scroll-right] {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 12px,
+    #000 calc(100% - 12px),
+    transparent
+  );
+}
+
+.sheet-active .doc-tabs > button[data-tab-colour] {
+  background-color: var(--sheet-tab-colour);
+  color: contrast-color(var(--sheet-tab-colour));
+}
+
+.sheet-active .doc-tabs > button[data-tab-colour][aria-selected='true'] {
+  background-color: white;
+  background-image: linear-gradient(
+    color-mix(in srgb, var(--sheet-tab-colour) 35%, white),
+    color-mix(in srgb, var(--sheet-tab-colour) 12%, white)
+  );
+  color: #202020;
+}
+
+.sheet-rename-error {
+  position: absolute;
+  z-index: 6;
+  bottom: 24px;
+  left: 16px;
+  max-width: calc(100% - 32px);
+  padding: 9px 12px;
+  border: 1px solid #d7d7d7;
+  border-left: 3px solid #c42b1c;
+  border-radius: 4px;
+  background: white;
+  box-shadow: 0 2px 8px #0002;
+  color: #202020;
+  pointer-events: none;
+}
+
+.sheet-tab-dialog select {
+  width: 100%;
+  min-width: 200px;
+  padding: 3px 0;
+}
+
+.sheet-tab-dialog option {
+  padding: 5px 10px;
+}
+
+.sheet-active .doc-status .x-summary-controls {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  min-width: 0;
+}
+
+.sheet-active .doc-status .x-summary {
+  overflow: hidden;
+}
+
+.sheet-active .doc-status .x-summary-controls > .x-bar-button {
+  flex: none;
+}

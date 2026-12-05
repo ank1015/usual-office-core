@@ -106,12 +106,17 @@ test('[SHEETS-TABS-004] a tab is renamed by double-clicking it', async ({ page }
   await addSheet(page);
   await expect(tabs(page).getByRole('tab')).toHaveText(['Document 1', 'Budget', 'Sheet1']);
   await rename(page, 'Sheet1', 'budget');
-  await expect(page.getByRole('alert')).toBeVisible();
-  await expect(tabs(page).getByRole('tab')).toHaveText(['Document 1', 'Budget', 'Sheet1']);
-
-  // So is a name with a character a sheet's name may not have.
-  await rename(page, 'Sheet1', 'a/b');
-  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveText(
+    'That name is already taken. Try a different one.',
+  );
+  await expect(box).toHaveValue('budget');
+  await box.fill('a/b');
+  await box.press('Enter');
+  await expect(page.getByRole('alert')).toContainText('A sheet name cannot contain');
+  await box.fill('');
+  await box.press('Enter');
+  await expect(page.getByRole('alert')).toHaveText('Sheet name cannot be blank.');
+  await box.press('Escape');
   await expect(tabs(page).getByRole('tab')).toHaveText(['Document 1', 'Budget', 'Sheet1']);
 });
 

@@ -544,7 +544,7 @@ export function addDocument(book: string, content: string, name?: string, note?:
 }
 export const sheetsId = (book: string) => book + '/sheets';
 
-export function addSheet(book: string, pasted?: string) {
+export function addSheet(book: string, pasted?: string, before?: string) {
   return editWorkbook(book, (docs, put, _remove, snapshot, grid) => {
     let n = 1;
     while (hasName(docs, 'Sheet' + n)) n++;
@@ -567,7 +567,24 @@ export function addSheet(book: string, pasted?: string) {
       tab: docs.length,
     };
     put(tab);
+    const at = before === undefined ? -1 : docs.findIndex((doc) => doc.id === before);
+    if (at >= 0) {
+      docs.splice(at, 0, tab);
+      reorder(docs, put);
+    }
     return tab;
+  });
+}
+
+export function showSheets(book: string, ids: string[]) {
+  return editWorkbook(book, (docs, put, _remove, _snapshot, grid) => {
+    const toShow = docs.filter((tab) => tab.sheet && tab.hidden && ids.includes(tab.id));
+    grid().apply(
+      toShow.flatMap((tab) =>
+        tab.sheet ? [{ type: 'showSheet' as const, sheet: tab.sheet }] : [],
+      ),
+    );
+    for (const tab of toShow) put(tab, { hidden: false });
   });
 }
 
@@ -585,16 +602,33 @@ export function setSheetAppearance(
 }
 export function renameDocument(book: string, id: string, name: string) {
   return editWorkbook(book, (docs, put, _remove, _snapshot, grid) => {
-    if (!name.trim()) return;
+    const tab = found(docs.find((d) => d.id === id));
+    if (!name.trim()) {
+      if (tab.sheet) throw new Error('Sheet name cannot be blank.');
+      return;
+    }
     if (
       hasName(
         docs.filter((d) => d.id !== id),
         name,
       )
     )
-      throw new Error('There is already a document named ' + name + '.');
-    const tab = found(docs.find((d) => d.id === id));
-    if (tab.sheet) grid().apply({ type: 'renameSheet', sheet: tab.sheet, name });
+      throw new Error(
+        tab.sheet
+          ? 'That name is already taken. Try a different one.'
+          : 'There is already a document named ' + name + '.',
+      );
+    if (tab.sheet) {
+      if (/[[\]:*?/\\]/.test(name)) {
+        throw new Error(
+          'A sheet name cannot contain any of the following characters: [ ] : * ? / \\',
+        );
+      }
+      if (name.startsWith("'") || name.endsWith("'")) {
+        throw new Error('A sheet name cannot begin or end with an apostrophe.');
+      }
+      grid().apply({ type: 'renameSheet', sheet: tab.sheet, name });
+    }
     put(tab, { name });
   });
 }
@@ -699,6 +733,18 @@ export function moveDocument(book: string, id: string, to: number) {
     reorder(docs, put);
   });
 }
+export function reorderSheet(book: string, id: string, before?: string) {
+  return editWorkbook(book, (docs, put) => {
+    if (id === before) return;
+    const from = docs.findIndex((doc) => doc.id === id);
+    if (from < 0) return;
+    const doc = found(docs.splice(from, 1)[0]);
+    const at = before === undefined ? -1 : docs.findIndex((d) => d.id === before);
+    docs.splice(at < 0 ? docs.length : at, 0, doc);
+    reorder(docs, put);
+  });
+}
+
 export function duplicateDocument(book: string, id: string) {
   return editWorkbook(book, (docs, put, _remove, _snapshot, grid) => {
     const original = found(docs.find((d) => d.id === id));

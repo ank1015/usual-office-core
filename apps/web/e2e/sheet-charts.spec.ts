@@ -389,7 +389,7 @@ test('a chart scrolls with its cells and is drawn at the zoom', async ({ page })
     .toBe(Math.round(before.y - 42));
 
   await page.getByRole('button', { name: 'Zoom', exact: true }).click();
-  await page.getByRole('menuitemradio', { name: '150%' }).click();
+  await page.getByRole('menuitem', { name: '150%' }).click();
   await expect.poll(async () => Math.round((await box(chart(page))).width)).toBe(750);
   // Dragged at 150%, it moves by the pointer's travel on the screen.
   const at = await box(chart(page));

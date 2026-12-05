@@ -1,3 +1,4 @@
+import { clampZoom, readSheetZoom, saveSheetZoom } from './bottom/zoom.ts';
 import type { TabPosition } from '../storage.ts';
 import {
   type Applied,
@@ -190,7 +191,13 @@ export function useEditorState(
   }
   const [error, setError] = useState<Refusal>();
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number }>();
-  const [zoom, setZoom] = useState(1);
+  const [zooms, setZooms] = useState<Record<string, number>>({});
+  const zoom = zooms[sheet] ?? readSheetZoom(handlers.workbookId, sheet);
+  function setZoom(value: number) {
+    const next = clampZoom(value);
+    setZooms((previous) => ({ ...previous, [sheet]: next }));
+    saveSheetZoom(handlers.workbookId, sheet, next);
+  }
   const [edit] = useState(() => new EditStore());
   const [showFormulas, setShowFormulas] = useState(false);
 

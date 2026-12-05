@@ -1,6 +1,16 @@
 import { colorEntries } from '../editor/ribbon/home/colors.tsx';
 import { Document } from '@usual-office/core';
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+import { EditorContext as SheetContext } from '../sheet/editor.tsx';
+import { copiedSheet, copySheet } from '../sheet/sheetClipboard.ts';
 import { useFileInfo } from '../editor/fileInfo.ts';
 import {
   Button,
@@ -25,6 +35,8 @@ import {
   createGroup,
   duplicateDocument,
   moveDocument,
+  reorderSheet,
+  showSheets,
   moveGroup,
   moveToGroup,
   newGroupName,
@@ -75,6 +87,7 @@ type Drag = { doc: string } | { group: string };
 export function DocumentTabs() {
   const info = useFileInfo();
   const route = useRoute();
+  const sheetEditor = useContext(SheetContext);
   const docMenu = useObjectMenu();
   const groupMenu = useObjectMenu();
   const [target, setTarget] = useState('');
@@ -84,6 +97,33 @@ export function DocumentTabs() {
   const [groupMenuKind, setGroupMenuKind] = useState<'list' | 'context'>('list');
   const strip = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const [scroll, setScroll] = useState({ left: false, right: false });
+  const [renameError, setRenameError] = useState('');
+  const savingName = useRef(false);
+  const beginRename = useCallback((id: string) => {
+    setRenameError('');
+    setEditing(id);
+  }, []);
+  function measureTabs() {
+    const el = strip.current;
+    if (!el) return;
+    const left = el.scrollLeft > 1;
+    const right = el.scrollWidth - el.clientWidth - el.scrollLeft > 1;
+    setScroll((previous) =>
+      previous.left === left && previous.right === right ? previous : { left, right },
+    );
+  }
+  function scrollTab(direction: -1 | 1) {
+    const el = strip.current;
+    if (!el) return;
+    const edges = Array.from(el.children, (tab) => tab.getBoundingClientRect());
+    const { left, right } = el.getBoundingClientRect();
+    const edge =
+      direction === -1
+        ? edges.findLast((rect) => rect.left < left - 1)?.left
+        : edges.find((rect) => rect.right > right + 1)?.right;
+    if (edge !== undefined) el.scrollBy({ left: edge - (direction === -1 ? left : right) });
+  }
   const drag = useRef<Drag | null>(null);
   const tabsHidden = useTabsHidden();
   // The tab asked for is selected at once; its document follows when it is ready.
@@ -96,12 +136,21 @@ export function DocumentTabs() {
       ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [showing, info?.docs]);
   useLayoutEffect(() => {
+    const el = strip.current;
+    if (!el || tabsHidden) return;
+    const observer = new ResizeObserver(measureTabs);
+    observer.observe(el);
+    for (const tab of el.children) observer.observe(tab);
+    measureTabs();
+    return () => observer.disconnect();
+  });
+  useLayoutEffect(() => {
     if (editing) input.current?.select();
   }, [editing]);
   useEffect(() => {
     if (!info) return;
     const rename = () => {
-      if (showing) setEditing(showing);
+      if (showing) beginRename(showing);
     };
     const keys = (e: KeyboardEvent) => {
       if (e.isComposing || document.querySelector('dialog[open]')) return;
@@ -130,7 +179,7 @@ export function DocumentTabs() {
       window.removeEventListener('keydown', keys);
       window.removeEventListener('rename-sheet', rename);
     };
-  }, [info, showing]);
+  }, [info, showing, beginRename]);
   if (!info) return null;
   const file = info;
   const { book, docs } = file;
@@ -178,50 +227,51 @@ export function DocumentTabs() {
     const at = members.indexOf(d);
     const left = members[at - 1];
     const right = members[at + 1];
-    // Not in a group, a document moves past a whole group.
-    const leftTo = !left
-      ? -1
-      : d.group || !left.group
-        ? left.tab
-        : docs.findIndex((x) => x.group?.id === left.group?.id);
-    const rightTo = !right
-      ? -1
-      : d.group || !right.group
-        ? right.tab
-        : docs.findLastIndex((x) => x.group?.id === right.group?.id);
     const others = items.filter(
       (i): i is Extract<Item, { kind: 'group' }> =>
         i.kind === 'group' && i.group.id !== d.group?.id,
     );
-    return [
-      {
-        label: 'Rename',
-        icon: 'layout:rename',
-        run: () =>
-          d.group
-            ? openDialog((close) => (
-                <NameDialog
-                  title={d.sheet ? 'Rename Sheet' : 'Rename Document'}
-                  label="Name"
-                  value={d.name}
-                  close={close}
-                  save={(name) => renameDocument(book, d.id, name)}
-                />
-              ))
-            : setEditing(d.id),
-      },
-      {
-        label: 'Duplicate',
-        icon: 'copy',
-        run: () =>
-          void file
-            .flush()
-            .then(() => duplicateDocument(book, d.id))
-            .then((copy) => open(copy.id))
-            .catch(report),
-      },
-      { label: 'Move Left', icon: 'tabs:left', disabled: !left, run: () => move(d.id, leftTo) },
-      { label: 'Move Right', icon: 'tabs:right', disabled: !right, run: () => move(d.id, rightTo) },
+    const rename: MenuEntry = {
+      label: sheet ? 'Rename…' : 'Rename',
+      icon: sheet ? undefined : 'layout:rename',
+      run: () =>
+        d.group
+          ? openDialog((close) => (
+              <NameDialog
+                title={sheet ? 'Rename Sheet' : 'Rename Document'}
+                label="Name"
+                value={d.name}
+                close={close}
+                save={(name) => renameDocument(book, d.id, name)}
+              />
+            ))
+          : beginRename(d.id),
+    };
+    const duplicate: MenuEntry = {
+      label: 'Duplicate',
+      icon: sheet ? undefined : 'copy',
+      run: () =>
+        void duplicateDocument(book, d.id)
+          .then((copy) => open(copy.id))
+          .catch(report),
+    };
+    const remove: MenuEntry = {
+      label: 'Delete',
+      icon: 'layout:delete-file',
+      disabled: docs.length < 2,
+      run: () =>
+        openDialog((close) => (
+          <DeleteDialog
+            file={d}
+            onClose={close}
+            onDelete={async () => {
+              await file.flush();
+              await removeDocument(book, d.id);
+            }}
+          />
+        )),
+    };
+    const groups: MenuEntry[] = [
       {
         label: 'Move to Group',
         icon: 'tabs:group',
@@ -244,53 +294,94 @@ export function DocumentTabs() {
             },
           ]
         : []),
-      ...(sheet
-        ? [
-            {
-              label: 'Tab Color',
-              icon: 'page:sheet',
-              submenu: () =>
-                colorEntries({
-                  value: d.color ?? undefined,
-                  none: 'No Color',
-                  onPick: (color) =>
-                    void setSheetAppearance(book, { type: 'setSheetColor', sheet, color }).catch(
-                      report,
-                    ),
-                }),
-            },
-            {
-              label: 'Hide',
-              disabled: docs.filter((t) => t.sheet && !t.hidden).length < 2,
-              run: () => void setSheetAppearance(book, { type: 'hideSheet', sheet }).catch(report),
-            },
-            {
-              label: 'Unhide…',
-              disabled: !docs.some((t) => t.hidden),
-              run: () =>
-                openDialog((close) => <UnhideDialog docs={docs} close={close} open={open} />),
-            },
-          ]
-        : []),
-      ...(docs.length > 1
-        ? [
-            {
-              label: 'Delete',
-              icon: 'layout:delete-file',
-              run: () =>
-                openDialog((close) => (
-                  <DeleteDialog
-                    file={d}
-                    onClose={close}
-                    onDelete={async () => {
-                      await file.flush();
-                      await removeDocument(book, d.id);
-                    }}
-                  />
-                )),
-            },
-          ]
-        : []),
+    ];
+    if (!sheet) {
+      // Move past a whole group when this document is outside it.
+      const leftTo = !left
+        ? -1
+        : d.group || !left.group
+          ? left.tab
+          : docs.findIndex((x) => x.group?.id === left.group?.id);
+      const rightTo = !right
+        ? -1
+        : d.group || !right.group
+          ? right.tab
+          : docs.findLastIndex((x) => x.group?.id === right.group?.id);
+      return [
+        rename,
+        duplicate,
+        { label: 'Move Left', icon: 'tabs:left', disabled: !left, run: () => move(d.id, leftTo) },
+        {
+          label: 'Move Right',
+          icon: 'tabs:right',
+          disabled: !right,
+          run: () => move(d.id, rightTo),
+        },
+        ...groups,
+        ...(docs.length > 1 ? [remove] : []),
+      ];
+    }
+    return [
+      {
+        label: 'Insert',
+        icon: 'add',
+        run: () =>
+          void addSheet(book, undefined, d.id)
+            .then((tab) => open(tab.id))
+            .catch(report),
+      },
+      remove,
+      {
+        label: 'Hide',
+        disabled: docs.filter((t) => t.sheet && !t.hidden).length < 2,
+        run: () => void setSheetAppearance(book, { type: 'hideSheet', sheet }).catch(report),
+      },
+      {
+        label: 'Unhide…',
+        disabled: !docs.some((t) => t.hidden),
+        run: () => openDialog((close) => <UnhideDialog docs={docs} close={close} open={open} />),
+      },
+      duplicate,
+      { type: 'divider' },
+      {
+        label: 'Copy Sheet',
+        icon: 'copy',
+        disabled: !sheetEditor,
+        run: () => {
+          if (sheetEditor) copySheet(sheetEditor.workbook.copySheet(sheet));
+        },
+      },
+      {
+        label: 'Paste Sheet',
+        icon: 'paste',
+        disabled: copiedSheet() === undefined,
+        run: () => {
+          const snapshot = copiedSheet();
+          if (snapshot !== undefined)
+            void addSheet(book, snapshot)
+              .then((tab) => open(tab.id))
+              .catch(report);
+        },
+      },
+      { type: 'divider' },
+      rename,
+      {
+        label: 'Reorder…',
+        run: () =>
+          openDialog((close) => <ReorderSheetDialog docs={docs} sheet={d} close={close} />),
+      },
+      {
+        label: 'Tab Color',
+        submenu: () =>
+          colorEntries({
+            value: d.color ?? undefined,
+            none: 'No Color',
+            onPick: (color) =>
+              void setSheetAppearance(book, { type: 'setSheetColor', sheet, color }).catch(report),
+          }),
+      },
+      { type: 'divider' },
+      ...groups,
     ];
   }
   const groupCommands = (g: DocGroup): MenuEntry[] => [
@@ -341,6 +432,22 @@ export function DocumentTabs() {
 
   return (
     <>
+      {!tabsHidden && sheetEditor && (
+        <>
+          <Button
+            label="Scroll tabs left"
+            icon="tabs:left"
+            disabled={!scroll.left}
+            onClick={() => scrollTab(-1)}
+          />
+          <Button
+            label="Scroll tabs right"
+            icon="tabs:right"
+            disabled={!scroll.right}
+            onClick={() => scrollTab(1)}
+          />
+        </>
+      )}
       {tabsHidden ? (
         <MenuButton
           label="All Documents"
@@ -371,6 +478,9 @@ export function DocumentTabs() {
         role="tablist"
         aria-label="Documents"
         hidden={tabsHidden}
+        data-scroll-left={sheetEditor && scroll.left ? '' : undefined}
+        data-scroll-right={sheetEditor && scroll.right ? '' : undefined}
+        onScroll={measureTabs}
       >
         {items.map((item, n) => {
           if (item.kind === 'group') {
@@ -430,20 +540,39 @@ export function DocumentTabs() {
               ref={input}
               aria-label={d.sheet ? 'Sheet name' : 'Document name'}
               defaultValue={d.name}
+              maxLength={d.sheet ? 31 : undefined}
+              aria-invalid={renameError !== '' || undefined}
+              onChange={() => setRenameError('')}
               onBlur={(e) => {
+                if (savingName.current) return;
                 const value = e.currentTarget.value.trim();
                 setEditing('');
-                if (!value && d.sheet) report('A sheet needs a name.');
+                setRenameError('');
                 if (value && value !== d.name) void renameDocument(book, d.id, value).catch(report);
               }}
               onKeyDown={(e) => {
                 e.stopPropagation();
                 if (e.nativeEvent.isComposing) return;
-                if (e.key === 'Escape') e.currentTarget.value = d.name;
-                if (e.key === 'Escape' || e.key === 'Enter') {
+                if (e.key === 'Escape') {
                   e.preventDefault();
+                  e.currentTarget.value = d.name;
                   e.currentTarget.blur();
                 }
+                if (e.key !== 'Enter') return;
+                e.preventDefault();
+                if (savingName.current) return;
+                const value = e.currentTarget.value.trim();
+                if (value === d.name || (!d.sheet && !value)) {
+                  e.currentTarget.blur();
+                  return;
+                }
+                savingName.current = true;
+                void renameDocument(book, d.id, value)
+                  .then(() => setEditing(''))
+                  .catch((error: unknown) => setRenameError(message(error)))
+                  .finally(() => {
+                    savingName.current = false;
+                  });
               }}
             />
           ) : (
@@ -455,7 +584,10 @@ export function DocumentTabs() {
               aria-selected={d.id === showing}
               draggable
               data-sheet-id={d.sheet}
-              style={d.color ? { borderBottom: '3px solid ' + d.color } : undefined}
+              data-tab-colour={d.color ? '' : undefined}
+              style={
+                d.color ? ({ '--sheet-tab-colour': d.color } as React.CSSProperties) : undefined
+              }
               onMouseDown={(e) => {
                 if (editing && e.button === 0) {
                   input.current?.blur();
@@ -463,7 +595,7 @@ export function DocumentTabs() {
                 }
               }}
               onDoubleClick={() => {
-                if (d.sheet) setEditing(d.id);
+                if (d.sheet) beginRename(d.id);
               }}
               onClick={() => open(d.id)}
               onKeyDown={(e) => {
@@ -473,6 +605,7 @@ export function DocumentTabs() {
               }}
               onContextMenu={(e) => {
                 e.preventDefault();
+                if (sheetEditor && d.sheet) open(d.id);
                 setTarget(d.id);
                 docMenu.open(e.clientX, e.clientY);
               }}
@@ -489,6 +622,11 @@ export function DocumentTabs() {
           );
         })}
       </div>
+      {editing && renameError && (
+        <p className="sheet-rename-error" role="alert">
+          {renameError}
+        </p>
+      )}
       {!tabsHidden && <MenuButton label="Add Document" icon="add" chevron={false} menu={adding} />}
       {doc && (
         <ObjectMenu
@@ -624,6 +762,43 @@ function NewGroupDialog({
   );
 }
 
+function ReorderSheetDialog({
+  docs,
+  sheet,
+  close,
+}: {
+  docs: FileRecord[];
+  sheet: FileRecord;
+  close: () => void;
+}) {
+  const choices = docs.filter((d) => d.sheet && (!sheet.group || sheet.group.id === d.group?.id));
+  const [before, setBefore] = useState(sheet.id);
+  return (
+    <RibbonDialog
+      title="Reorder selected sheet"
+      action="OK"
+      className="sheet-tab-dialog"
+      close={close}
+      submit={() =>
+        void reorderSheet(sheet.book, sheet.id, before || undefined)
+          .then(close)
+          .catch(report)
+      }
+    >
+      <RibbonField label="Before sheet">
+        <select size={6} value={before} onChange={(e) => setBefore(e.currentTarget.value)}>
+          {choices.map((d) => (
+            <option key={d.id} value={d.id}>
+              {d.name}
+            </option>
+          ))}
+          <option value="">(move to end)</option>
+        </select>
+      </RibbonField>
+    </RibbonDialog>
+  );
+}
+
 function UnhideDialog({
   docs,
   close,
@@ -634,28 +809,33 @@ function UnhideDialog({
   open: (id: string) => void;
 }) {
   const choices = docs.filter((d) => d.hidden && d.sheet);
-  const [id, setId] = useState(choices[0]?.id);
-  const selected = choices.find((d) => d.id === id);
+  const [ids, setIds] = useState(() => (choices[0] ? [choices[0].id] : []));
   return (
     <RibbonDialog
       title="Unhide"
+      action="OK"
+      className="sheet-tab-dialog"
       close={close}
-      disabled={!selected}
+      disabled={ids.length === 0}
       submit={() => {
-        if (selected?.sheet)
-          void setSheetAppearance(selected.book, { type: 'showSheet', sheet: selected.sheet })
+        const first = choices.find((d) => ids.includes(d.id));
+        if (first)
+          void showSheets(first.book, ids)
             .then(() => {
               close();
-              open(selected.id);
+              open(first.id);
             })
             .catch(report);
       }}
     >
-      <RibbonField label="Unhide sheet">
+      <RibbonField label="Unhide one or more sheets">
         <select
-          size={Math.max(2, choices.length)}
-          value={id}
-          onChange={(e) => setId(e.target.value)}
+          multiple
+          size={6}
+          value={ids}
+          onChange={(e) =>
+            setIds(Array.from(e.currentTarget.selectedOptions, (option) => option.value))
+          }
         >
           {choices.map((d) => (
             <option key={d.id} value={d.id}>
