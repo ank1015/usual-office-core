@@ -616,9 +616,7 @@ test('[SHEETS-CLIP-004] Enter pastes the active copy and Paste Options replaces 
   await select(page, 'A1', 'B2');
   await copyForMenu(page);
   await expect(
-    page
-      .getByRole('status')
-      .filter({ hasText: 'Select destination and press ENTER or choose Paste' }),
+    page.getByText('Select destination and press ENTER or choose Paste', { exact: true }),
   ).toBeVisible();
   await expect(mark(page)).toHaveCSS('animation-name', 'copy-march');
   await select(page, 'E4');

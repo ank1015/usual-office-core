@@ -38,11 +38,7 @@ export function StatusBar() {
 
   return (
     <>
-      {copying ? (
-        <span className="x-status-message" role="status">
-          Select destination and press ENTER or choose Paste
-        </span>
-      ) : (
+      {!copying && (
         <button
           type="button"
           className="x-status-button"
@@ -52,6 +48,9 @@ export function StatusBar() {
           Workbook Statistics
         </button>
       )}
+      <span className="x-status-message" aria-live="polite">
+        {copying ? 'Select destination and press ENTER or choose Paste' : ''}
+      </span>
       <span className="status-spacer" />
       <SelectionSummary />
       <div className="status-zoom x-zoom" role="group" aria-label="Zoom">
