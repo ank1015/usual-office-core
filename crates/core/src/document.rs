@@ -2,12 +2,32 @@
 use crate::{Comment, CommentThread, Doc, DocRange, Error, Op, doc};
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Document {
     pub(crate) doc: Doc,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) comments: Vec<CommentThread>,
+    /// The last body paragraph typed in. Only consecutive insertions can reuse this slot.
+    #[serde(skip)]
+    typing_block: Option<usize>,
+}
+
+impl PartialEq for Document {
+    fn eq(&self, other: &Self) -> bool {
+        self.doc == other.doc && self.comments == other.comments
+    }
+}
+
+// Debug and equality describe the document contents, independent of the typing cursor.
+#[allow(clippy::missing_fields_in_debug)]
+impl std::fmt::Debug for Document {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Document")
+            .field("doc", &self.doc)
+            .field("comments", &self.comments)
+            .finish()
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -32,6 +52,7 @@ impl Document {
         let mut document = Self {
             doc,
             comments: vec![],
+            typing_block: None,
         };
         document.restore_comments(comments)?;
         Ok(document)
@@ -84,11 +105,16 @@ impl Document {
 
     fn restore_comments(&mut self, comments: Vec<CommentThread>) -> Result<(), Error> {
         let mut ids = std::collections::BTreeSet::new();
+        if comments.is_empty() {
+            self.comments.clear();
+            return Ok(());
+        }
+        let check_range = doc::review::range_checker(&self.doc);
         for thread in &comments {
             let range = thread
                 .doc_range()
                 .ok_or(Error::InvalidComment("missing text range"))?;
-            doc::review::check_range(&self.doc, &range)?;
+            check_range(&range)?;
             if thread.messages.first().is_none_or(|m| m.id != thread.id) {
                 return Err(Error::InvalidComment("missing initial message"));
             }
@@ -133,23 +159,79 @@ impl Document {
     /// # Errors
     /// If any operation is refused the original document is preserved.
     pub fn apply(&mut self, ops: Vec<Op>) -> Result<Vec<Op>, Error> {
-        let mut next = self.clone();
-        let mut inverse = Vec::new();
-        for op in ops {
-            let back = next.apply_one(op)?;
-            inverse.push(back);
-        }
-        let reverse: Vec<Op> = inverse.into_iter().rev().flatten().collect();
+        #[cfg(feature = "verify-reverse")]
+        let before = self.clone();
+        let reverse = self.apply_batch(ops)?;
         #[cfg(feature = "verify-reverse")]
         {
-            let mut restored = next.clone();
+            let mut restored = self.clone();
             for op in &reverse {
                 restored.apply_one(op.clone())?;
             }
-            assert_eq!(&restored, self, "the reverse must restore the document");
+            assert_eq!(restored, before, "the reverse must restore the document");
         }
-        *self = next;
         Ok(reverse)
+    }
+
+    fn apply_batch(&mut self, mut ops: Vec<Op>) -> Result<Vec<Op>, Error> {
+        let mut typing_block = None;
+        if let [
+            Op::InsertText {
+                paragraph,
+                at,
+                text,
+                marks,
+            },
+        ] = ops.as_mut_slice()
+            && !text.is_empty()
+            && marks
+                .as_ref()
+                .is_none_or(|m| m.object.is_none() && !m.legacy_literal)
+        {
+            if let Some(crate::DocBlock::Paragraph(p)) =
+                self.typing_block.and_then(|i| self.doc.blocks.get_mut(i))
+                && p.id == *paragraph
+                && let Some(end) = at.checked_add(doc::text::length(text))
+            {
+                // An insertion cannot reorder paragraphs or collapse a range. Its deletion
+                // restores both endpoints exactly, including a right-biased point at the cut.
+                let marks = marks.take().map(doc::checked_marks).transpose()?;
+                doc::text::insert(p, *at, std::mem::take(text), marks)?;
+                for bookmark in &mut self.doc.bookmarks {
+                    doc::shift_insert(
+                        &mut bookmark.range.from,
+                        &mut bookmark.range.to,
+                        paragraph,
+                        *at,
+                        end - *at,
+                    );
+                }
+                for thread in &mut self.comments {
+                    if let (Some(from), Some(to)) = (&mut thread.from, &mut thread.to) {
+                        doc::shift_insert(from, to, paragraph, *at, end - *at);
+                    }
+                }
+                return Ok(vec![Op::DeleteText {
+                    paragraph: std::mem::take(paragraph),
+                    from: *at,
+                    to: end,
+                }]);
+            }
+            typing_block = self
+                .doc
+                .blocks
+                .iter()
+                .position(|b| b.paragraph().is_some_and(|p| p.id == *paragraph));
+        }
+        let mut next = self.clone();
+        next.typing_block = None;
+        let mut inverse = Vec::new();
+        for op in ops {
+            inverse.push(next.apply_one(op)?);
+        }
+        next.typing_block = typing_block;
+        *self = next;
+        Ok(inverse.into_iter().rev().flatten().collect())
     }
 
     fn apply_one(&mut self, op: Op) -> Result<Vec<Op>, Error> {

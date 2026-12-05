@@ -184,7 +184,7 @@ impl crate::Document {
                 ];
                 t.rows.len()
             ];
-            super::grid::walk(t, |r, c, cell| {
+            super::grid::walk(t, &mut |r, c, cell| {
                 rows[r][c].text = cell
                     .paragraphs
                     .iter()

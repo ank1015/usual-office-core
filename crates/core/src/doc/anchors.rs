@@ -37,6 +37,22 @@ fn changed_blocks(old: &Doc, new: &Doc) -> Vec<Step> {
         .collect()
 }
 
+pub(crate) fn shift_insert(
+    from: &mut super::DocPlace,
+    to: &mut super::DocPlace,
+    paragraph: &str,
+    at: u32,
+    len: u32,
+) {
+    let point = from == to;
+    if from.paragraph == paragraph && from.at >= at {
+        from.at += len;
+    }
+    if to.paragraph == paragraph && (to.at > at || (point && to.at == at)) {
+        to.at += len;
+    }
+}
+
 fn through_delete(x: u32, from: u32, to: u32) -> u32 {
     if x >= to {
         x - (to - from)

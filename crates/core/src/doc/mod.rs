@@ -7,6 +7,7 @@
 //! only that, whatever else changed in the document since.
 
 mod anchors;
+pub(crate) use anchors::shift_insert;
 mod format_review;
 pub mod links;
 pub use format_review::{FormatProperty, FormatRevision};
@@ -101,38 +102,32 @@ impl Document {
                 p.list.map(|list| (s.name, (list, p.numbering)))
             })
             .collect();
-        let label = |ps: Vec<&mut Paragraph>| {
-            // Number through inherited lists, keeping direct paragraph properties sparse in the view.
-            let mut ps = ps;
-            let mut inherited = vec![];
-            for (i, p) in ps.iter_mut().enumerate() {
-                if p.list.is_none()
-                    && p.suppress_style_list != Some(true)
-                    && let Some((list, numbering)) = styles.get(&p.style)
-                {
-                    p.list = Some(list.clone());
-                    p.numbering.clone_from(numbering);
-                    inherited.push(i);
-                }
-            }
-            label::label(ps.iter_mut().map(|p| &mut **p));
-            for i in inherited {
-                ps[i].list = None;
-                ps[i].numbering = None;
+        let label = |labels: &mut label::Labels, p: &mut Paragraph| {
+            if p.list.is_none()
+                && p.suppress_style_list != Some(true)
+                && let Some((list, numbering)) = styles.get(&p.style)
+            {
+                p.list = Some(list.clone());
+                p.numbering.clone_from(numbering);
+                labels.apply(p);
+                p.list = None;
+                p.numbering = None;
+            } else {
+                labels.apply(p);
             }
         };
-        label(
-            doc.blocks
-                .iter_mut()
-                .filter_map(|block| match block {
-                    DocBlock::Paragraph(p) => Some(p),
-                    _ => None,
-                })
-                .collect(),
-        );
+        let mut body = label::Labels::default();
+        for block in &mut doc.blocks {
+            if let DocBlock::Paragraph(p) = block {
+                label(&mut body, p);
+            }
+        }
         for boxes in [false, true] {
             for (_, list) in doc.lists_mut(boxes) {
-                label(list.iter_mut().collect());
+                let mut labels = label::Labels::default();
+                for p in list {
+                    label(&mut labels, p);
+                }
             }
         }
         references::labels(&mut doc);
@@ -161,15 +156,14 @@ impl Document {
         if self.comments.is_empty() {
             return edit(&mut self.doc, op);
         }
-        let mut cursor = self.doc.clone();
         let mut ranges: Vec<_> = self
             .comments
             .iter()
             .filter_map(crate::CommentThread::doc_range)
             .collect();
-        let changed = review::edit_anchored(&mut cursor, &mut ranges, op)?;
+        // apply_one edits the batch's private copy, including when a review decision expands to several edits.
+        let changed = review::edit_anchored(&mut self.doc, &mut ranges, op)?;
         if changed {
-            self.doc = cursor;
             for (thread, range) in self.comments.iter_mut().zip(ranges) {
                 thread.set_range(range);
             }
@@ -326,16 +320,7 @@ fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
             ..
         } => {
             let marks = marks.map(checked_marks).transpose()?;
-            one(doc, &paragraph, |p| {
-                text::check_offset(p, at)?;
-                text::check_text(&text)?;
-                let marks = marks.unwrap_or_else(|| text::marks_at(p, at));
-                page::check_object(&text, &marks)?;
-                let at = text::cut(&mut p.runs, at);
-                p.runs.insert(at, Run { text, marks });
-                text::normalize(&mut p.runs);
-                Ok(())
-            })
+            one(doc, &paragraph, |p| text::insert(p, at, text, marks))
         }
         Op::DeleteText {
             paragraph,
@@ -1108,6 +1093,10 @@ fn structural(
 ) -> Result<bool, Error> {
     let mut next = doc.clone();
     change(&mut next)?;
+    commit_structural(doc, next)
+}
+
+fn commit_structural(doc: &mut Doc, mut next: Doc) -> Result<bool, Error> {
     if !doc.notes.is_empty() {
         references::prune(&mut next, &references::referenced(doc));
     }
@@ -1262,7 +1251,7 @@ fn checked_paragraph_mark(mark: Marks) -> Result<Marks, Error> {
 }
 
 /// Marks as they are kept: colours as `#RRGGBB`.
-fn checked_marks(mut marks: Marks) -> Result<Marks, Error> {
+pub(crate) fn checked_marks(mut marks: Marks) -> Result<Marks, Error> {
     let invalid = |why: &str| Err(Error::InvalidDoc(why.to_owned()));
     format_review::validate(marks.formatted.as_ref(), true)?;
     review::check_suggestions([marks.inserted.as_deref(), marks.deleted.as_deref()])?;

@@ -338,9 +338,16 @@ pub(super) fn following<'a>(doc: &'a super::Doc, key: &str) -> Option<&'a str> {
 
 /// Resolve only for display. Native files and operations keep the sparse definitions.
 pub(super) fn resolved(doc: &super::Doc) -> Vec<DocStyle> {
-    use super::{Marks, Paragraph, ParagraphChanges};
     let builtins = all();
-    let mut result = builtins.clone();
+    if doc.styles.is_empty() {
+        return builtins;
+    }
+    resolve_custom(doc, &builtins)
+}
+
+fn resolve_custom(doc: &super::Doc, builtins: &[DocStyle]) -> Vec<DocStyle> {
+    use super::{Marks, Paragraph, ParagraphChanges};
+    let mut result = builtins.to_vec();
     for (key, definition) in &doc.styles {
         let mut chain: Vec<&super::NamedStyle> = Vec::new();
         let mut parent = Some(key.as_str());

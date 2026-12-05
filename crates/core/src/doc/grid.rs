@@ -22,7 +22,7 @@ impl Placed {
 /// The first row free in each column accounts for vertical spans without expanding rectangles.
 pub(crate) fn walk(
     table: &DocTable,
-    mut visit: impl FnMut(usize, usize, &DocCell),
+    visit: &mut dyn FnMut(usize, usize, &DocCell),
 ) -> Result<(), Error> {
     let mut occupied = vec![0; table.columns.len()];
     for (r, row) in table.rows.iter().enumerate() {
@@ -56,7 +56,7 @@ pub(crate) fn walk(
 
 fn positions(table: &DocTable) -> Result<Vec<Placed>, Error> {
     let mut out = Vec::new();
-    walk(table, |row, col, cell| {
+    walk(table, &mut |row, col, cell| {
         out.push(Placed {
             row,
             col,

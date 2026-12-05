@@ -25,7 +25,7 @@ impl crate::Document {
             b.range.clone()
         } else {
             let p = doc.paragraph(id)?;
-            crate::DocRange {
+            let range = crate::DocRange {
                 from: crate::DocPlace {
                     paragraph: p.id.clone(),
                     at: 0,
@@ -35,7 +35,9 @@ impl crate::Document {
                     at: super::text::paragraph_length(p),
                 },
                 deleted: false,
-            }
+            };
+            let text = p.runs.iter().map(|r| r.text.as_str()).collect();
+            return Some(crate::ResolvedAnchor { range, text });
         };
         let mut text = String::new();
         for p in doc
@@ -132,7 +134,7 @@ pub(super) fn reference_run(p: &Paragraph, at: u32) -> Option<usize> {
 fn outline_level(doc: &Doc, p: &Paragraph) -> Option<u8> {
     let mut key = p.style.as_str();
     let mut seen = BTreeSet::new();
-    while seen.insert(key) {
+    loop {
         let definition = doc.styles.get(key);
         if let Some(level) = definition.and_then(|s| s.outline_level) {
             return (level < 9).then(|| level + 1);
@@ -143,9 +145,11 @@ fn outline_level(doc: &Doc, p: &Paragraph) -> Option<u8> {
         {
             return Some(level);
         }
+        if !seen.insert(key) {
+            return None;
+        }
         key = definition?.based_on.as_deref()?;
     }
-    None
 }
 
 /// Resolve authored TOC destinations once so subsequent edits to heading text retain the links.
@@ -173,24 +177,36 @@ pub(super) fn bind_contents(doc: &mut Doc) {
 }
 
 fn contents(doc: &mut Doc) {
-    let has_toc = doc.blocks.iter().any(|b| matches!(b, DocBlock::Toc(_)));
-    if !has_toc {
+    let mut tocs = doc
+        .blocks
+        .iter()
+        .filter_map(|b| match b {
+            DocBlock::Toc(t) => Some(t),
+            _ => None,
+        })
+        .peekable();
+    if tocs.peek().is_none() {
         return;
     }
+    let all_candidates = tocs.any(|t| !t.manual_rows.is_empty() || !t.style_levels.is_empty());
     let headings = body(doc)
-        .map(|p| {
-            (
+        .filter_map(|p| {
+            let level = outline_level(doc, p);
+            if level.is_none() && !all_candidates {
+                return None;
+            }
+            Some((
                 doc.styles
                     .get(&p.style)
                     .map_or_else(|| p.style.clone(), |s| s.name.clone()),
-                outline_level(doc, p),
+                level,
                 TocEntry {
                     cached_page: None,
                     paragraph: p.id.clone(),
                     level: 0,
                     text: p.runs.iter().map(|r| r.text.as_str()).collect(),
                 },
-            )
+            ))
         })
         .collect::<Vec<_>>();
     for block in &mut doc.blocks {
@@ -400,6 +416,10 @@ pub(super) fn restore(at: usize, n: &DocNote) -> Op {
 }
 
 pub(crate) fn check_bookmarks(doc: &Doc, bookmarks: &[crate::Bookmark]) -> Result<(), Error> {
+    if bookmarks.is_empty() {
+        return Ok(());
+    }
+    let check_range = super::review::range_checker(doc);
     let old: BTreeSet<_> = doc.bookmarks.iter().map(|b| b.id.as_str()).collect();
     let mut ids: BTreeSet<_> = doc
         .ids()
@@ -414,7 +434,7 @@ pub(crate) fn check_bookmarks(doc: &Doc, bookmarks: &[crate::Bookmark]) -> Resul
                 "duplicate bookmark ID or invalid bookmark name".into(),
             ));
         }
-        super::review::check_range(doc, &b.range)?;
+        check_range(&b.range)?;
     }
     Ok(())
 }

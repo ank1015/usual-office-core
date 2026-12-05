@@ -37,23 +37,49 @@ impl Doc {
 }
 
 pub(crate) fn check_range(doc: &Doc, range: &DocRange) -> Result<(), Error> {
+    let paragraphs: Vec<_> = doc.all_paragraphs().collect();
+    check_endpoints(range, paragraphs.is_empty(), |id| {
+        paragraphs
+            .iter()
+            .copied()
+            .enumerate()
+            .find(|(_, p)| p.id == id)
+    })
+}
+
+/// Opening a file validates many independent ranges on one immutable paragraph order.
+pub(crate) fn range_checker(doc: &Doc) -> impl Fn(&DocRange) -> Result<(), Error> + '_ {
+    let mut paragraphs: Vec<_> = doc.all_paragraphs().enumerate().collect();
+    paragraphs.sort_unstable_by_key(|(_, p)| p.id.as_str());
+    move |range| {
+        check_endpoints(range, paragraphs.is_empty(), |id| {
+            let i = paragraphs
+                .binary_search_by_key(&id, |(_, p)| p.id.as_str())
+                .ok()?;
+            Some(paragraphs[i])
+        })
+    }
+}
+
+fn check_endpoints<'a>(
+    range: &DocRange,
+    empty: bool,
+    find: impl Fn(&str) -> Option<(usize, &'a Paragraph)>,
+) -> Result<(), Error> {
     if range.deleted && range.from != range.to {
         return Err(Error::InvalidComment(
             "a deleted comment range is collapsed",
         ));
     }
-    let paragraphs: Vec<_> = doc.all_paragraphs().collect();
     // A body can consist entirely of tables of contents. Keep the last known place
     // until there is a paragraph again.
-    if range.deleted && paragraphs.is_empty() && range.from.at == 0 {
+    if range.deleted && empty && range.from.at == 0 {
         return Ok(());
     }
     let index = |place: &super::DocPlace| {
-        let i = paragraphs
-            .iter()
-            .position(|p| p.id == place.paragraph)
+        let (i, p) = find(&place.paragraph)
             .ok_or_else(|| Error::UnknownParagraph(place.paragraph.clone()))?;
-        text::check_offset(paragraphs[i], place.at)?;
+        text::check_offset(p, place.at)?;
         Ok::<_, Error>((i, place.at))
     };
     if index(&range.from)? > index(&range.to)? {

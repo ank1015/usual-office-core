@@ -1348,3 +1348,86 @@ fn box_ranges_captions_and_review_decisions_survive_edits() {
     assert_eq!(ps[1]["style"], "Caption");
     assert_eq!(ps[1]["runs"][1]["object"]["kind"], "sequence");
 }
+
+// DOCS-MODEL-004/006. Reopening before each edit forces paragraph lookup and the general
+// anchored transaction. Compare that path with consecutive typing, including all reverse ops.
+#[test]
+fn consecutive_typing_matches_reopened_edits_and_anchor_bias() {
+    let mut doc = hello();
+    let span = json!({"from":{"paragraph":"p1","at":2},"to":{"paragraph":"p1","at":5}});
+    let point =
+        json!({"from":{"paragraph":"p1","at":2},"to":{"paragraph":"p1","at":2},"deleted":true});
+    apply(
+        &mut doc,
+        json!({"type":"setBookmarks","bookmarks":[{"id":"b","name":"passage","range":span}]}),
+    );
+    for (id, range) in [("one", span), ("two", point)] {
+        apply(
+            &mut doc,
+            json!({"type":"addComment","id":id,"from":range["from"],"to":range["to"],"deleted":range["deleted"].as_bool().unwrap_or(false),"author":"A","text":"Message","at":0}),
+        );
+    }
+    let insert = |at, text| json!({"type":"insertText","paragraph":"p1","at":at,"text":text});
+    for edit in [
+        insert(8, "x"),
+        insert(2, "😀"),
+        insert(3, "bad"),
+        insert(7, "y"),
+        insert(4, "\n"),
+        json!({"type":"insertText","paragraph":"p1","at":4,"text":"z","marks":{"bold":true}}),
+        json!({"type":"insertParagraphs","after":null,"paragraphs":[{"kind":"paragraph","id":"first","style":"Normal","runs":[]}]}),
+        insert(0, "w"),
+        json!({"type":"insertText","paragraph":"first","at":0,"text":"m"}),
+        json!({"type":"removeParagraphs","paragraphs":["first"]}),
+        insert(1, "q"),
+        insert(2, "r"),
+    ] {
+        let before = doc.to_json();
+        let mut reopened = Document::from_json(&before).unwrap();
+        let op = op(edit);
+        let result = doc.apply(vec![op.clone()]);
+        let expected = reopened.apply(vec![op]);
+        assert_eq!(result, expected);
+        assert_eq!(doc.to_json(), reopened.to_json());
+        if let Ok(reverse) = result {
+            let mut copy = doc.clone();
+            let redo = copy.apply(reverse).unwrap();
+            assert_eq!(copy.to_json(), before);
+            copy.apply(redo).unwrap();
+            assert_eq!(copy, doc);
+        } else {
+            assert_eq!(doc.to_json(), before);
+        }
+    }
+}
+
+// DOCS-MODEL-008. Range validation on reopen uses reading order even when IDs sort differently.
+#[test]
+fn reopening_checks_range_order_across_body_and_cell_ids() {
+    let doc = written(&json!([
+        {"id":"z","style":"Normal","runs":[{"text":"before"}]},
+        {"kind":"table","id":"table","columns":[36],"rows":[{"id":"r","cells":[
+            {"id":"c","paragraphs":[{"id":"a","style":"Normal","runs":[{"text":"after"}]}]}
+        ]}]}
+    ]));
+    let mut file: Json = serde_json::from_str(&doc.to_json()).unwrap();
+    let first = json!({"paragraph":"z","at":3});
+    let last = json!({"paragraph":"a","at":2});
+    let range = json!({"from":first,"to":last});
+    file["doc"]["bookmarks"] = json!([{"id":"mark","name":"Span","range":range}]);
+    file["comments"] = json!([{"id":"thread","from":first,"to":last,"resolved":false,
+        "messages":[{"id":"thread","author":"Author","at":1,"text":"Check"}]}]);
+    assert!(Document::from_json(&file.to_string()).is_ok());
+    file["comments"][0]["from"] = last.clone();
+    file["comments"][0]["to"] = first.clone();
+    assert!(matches!(
+        Document::from_json(&file.to_string()),
+        Err(Error::InvalidComment(_))
+    ));
+    file["comments"] = json!([]);
+    file["doc"]["bookmarks"][0]["range"] = json!({"from":last,"to":first});
+    assert!(matches!(
+        Document::from_json(&file.to_string()),
+        Err(Error::InvalidComment(_))
+    ));
+}
