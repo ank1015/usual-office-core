@@ -34,11 +34,11 @@ impl Document {
     /// A refused ordinary edit, a different target document, or invalid authorship.
     pub fn suggest_edits(&self, ops: &[Op], mark: &Suggestion) -> Result<Vec<Op>, Error> {
         super::review::check_suggestions([Some(mark), None])?;
-        let mut ordinary = self.doc.clone();
+        let mut ordinary = None;
         let mut state = Suggesting {
             mark,
             spans: BTreeMap::new(),
-            doc: ordinary.clone(),
+            doc: self.doc.clone(),
             edits: Vec::new(),
         };
         for op in ops {
@@ -47,9 +47,11 @@ impl Document {
                     "suggestEdits takes edits to one document".into(),
                 ));
             }
-            let previous = ordinary.clone();
-            super::edit(&mut ordinary, op.clone())?;
-            state.convert(&previous, op)?;
+            let previous = ordinary.as_ref().unwrap_or(&self.doc);
+            let mut next = previous.clone();
+            super::edit(&mut next, op.clone())?;
+            state.convert(previous, op)?;
+            ordinary = Some(next);
         }
         Ok(state.edits)
     }

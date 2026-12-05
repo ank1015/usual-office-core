@@ -37,23 +37,57 @@ impl Doc {
 }
 
 pub(crate) fn check_range(doc: &Doc, range: &DocRange) -> Result<(), Error> {
+    let paragraphs: Vec<_> = doc.all_paragraphs().collect();
+    check_endpoints(range, paragraphs.is_empty(), |id| {
+        paragraphs
+            .iter()
+            .copied()
+            .enumerate()
+            .find(|(_, p)| p.id == id)
+    })
+}
+
+/// Opening a file validates many independent ranges on one immutable paragraph order.
+pub(crate) fn range_checker(doc: &Doc) -> impl Fn(&DocRange) -> Result<(), Error> + '_ {
+    let paragraphs = by_id(doc.all_paragraphs().enumerate().collect());
+    move |range| check_endpoints(range, paragraphs.is_empty(), |id| find_id(&paragraphs, id))
+}
+
+/// Paragraphs with their places, sorted by their (unique) IDs for `find_id`.
+pub(crate) fn by_id(mut paragraphs: Vec<(usize, &Paragraph)>) -> Vec<(usize, &Paragraph)> {
+    paragraphs.sort_unstable_by_key(|(_, p)| p.id.as_str());
+    paragraphs
+}
+
+pub(crate) fn find_id<'a>(
+    paragraphs: &[(usize, &'a Paragraph)],
+    id: &str,
+) -> Option<(usize, &'a Paragraph)> {
+    let i = paragraphs
+        .binary_search_by_key(&id, |(_, p)| p.id.as_str())
+        .ok()?;
+    Some(paragraphs[i])
+}
+
+fn check_endpoints<'a>(
+    range: &DocRange,
+    empty: bool,
+    find: impl Fn(&str) -> Option<(usize, &'a Paragraph)>,
+) -> Result<(), Error> {
     if range.deleted && range.from != range.to {
         return Err(Error::InvalidComment(
             "a deleted comment range is collapsed",
         ));
     }
-    let paragraphs: Vec<_> = doc.all_paragraphs().collect();
     // A body can consist entirely of tables of contents. Keep the last known place
     // until there is a paragraph again.
-    if range.deleted && paragraphs.is_empty() && range.from.at == 0 {
+    if range.deleted && empty && range.from.at == 0 {
         return Ok(());
     }
     let index = |place: &super::DocPlace| {
-        let i = paragraphs
-            .iter()
-            .position(|p| p.id == place.paragraph)
+        let (i, p) = find(&place.paragraph)
             .ok_or_else(|| Error::UnknownParagraph(place.paragraph.clone()))?;
-        text::check_offset(paragraphs[i], place.at)?;
+        text::check_offset(p, place.at)?;
         Ok::<_, Error>((i, place.at))
     };
     if index(&range.from)? > index(&range.to)? {
@@ -68,6 +102,7 @@ fn selected_mark(mark: Option<&Suggestion>, ids: Option<&[String]>) -> bool {
     mark.is_some_and(|m| ids.is_none_or(|ids| ids.contains(&m.id)))
 }
 
+#[allow(clippy::too_many_lines)] // One pass over the runs and breaks of every paragraph.
 pub(crate) fn decision(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
     let (ids, category, accept) = match op {
         Op::AcceptSuggestions { ids, category } => (ids, category, true),
@@ -88,6 +123,9 @@ pub(crate) fn decision(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
         *category != Some(crate::RevisionCategory::Formatting)
             && selected_mark(mark.as_deref(), ids.as_deref())
     };
+    // The paragraph after `p` in reading order. `Doc::following` is either that one or none,
+    // so a join is looked up only when it could be one: `following` scans the document.
+    let mut later: Option<&Paragraph> = None;
     for p in doc.all_paragraphs().rev() {
         let mut to = text::paragraph_length(p);
         for run in p.runs.iter().rev() {
@@ -153,13 +191,20 @@ pub(crate) fn decision(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
                 settings: Some(changes),
             });
         }
-        if let Some(next) = doc.following(&p.id)
+        let may_join = if accept {
+            joined
+        } else {
+            later.is_some_and(|next| selected(&next.inserted))
+        };
+        if may_join
+            && let Some(next) = doc.following(&p.id)
             && ((accept && joined) || (!accept && selected(&next.inserted)))
         {
             ops.push(Op::JoinParagraphs {
                 paragraph: p.id.clone(),
             });
         }
+        later = Some(p);
     }
     if !page.section.is_keep() {
         ops.push(Op::SetDocPage { settings: page });
@@ -223,7 +268,11 @@ pub(crate) fn edit_anchored(doc: &mut Doc, ranges: &mut [DocRange], op: Op) -> R
     };
     let mut changed = false;
     for edit in edits {
-        let before = doc.clone();
+        if ranges.is_empty() {
+            changed |= super::edit(doc, edit)?;
+            continue;
+        }
+        let before = super::anchors::before_edit(doc, &edit);
         if super::edit(doc, edit.clone())? {
             super::anchors::move_ranges(&before, doc, &edit, ranges);
             changed = true;

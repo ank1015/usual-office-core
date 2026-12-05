@@ -17,13 +17,19 @@ const FORMATS: [NumberingFormat; 3] = [
 ];
 
 /// Gives each list paragraph its label (DOCS-MODEL-002).
-pub(crate) fn label<'a>(paragraphs: impl IntoIterator<Item = &'a mut Paragraph>) {
-    let mut counts = [0; LEVELS as usize];
-    let mut instances = std::collections::HashMap::new();
-    for paragraph in paragraphs {
+#[derive(Default)]
+pub(super) struct Labels {
+    counts: [u64; LEVELS as usize],
+    instances: std::collections::HashMap<String, [Option<u64>; LEVELS as usize]>,
+}
+
+impl Labels {
+    pub(super) fn apply(&mut self, paragraph: &mut Paragraph) {
+        let counts = &mut self.counts;
         if let (Some(list), Some(def)) = (&paragraph.list, &mut paragraph.numbering) {
             counts.fill(0);
-            let values = instances
+            let values = self
+                .instances
                 .entry(def.id.clone())
                 .or_insert([None; LEVELS as usize]);
             paragraph.label = Some(instance_label(values, def, list));
@@ -38,15 +44,23 @@ pub(crate) fn label<'a>(paragraphs: impl IntoIterator<Item = &'a mut Paragraph>)
                         .map_or(start, |v| u32::try_from(v).unwrap_or(u32::MAX))
                 })
                 .collect();
-            continue;
+            return;
         }
-        let number = next_number(&mut counts, paragraph);
+        let number = next_number(counts, paragraph);
         paragraph.label = paragraph.list.as_ref().map(|list| match list {
             ParagraphList::Bullet { level, bullet } => bullet_of(*level, bullet.as_deref()),
             ParagraphList::Number { level, format } => {
                 numbered(number.unwrap_or(1), format_of(*level, *format))
             }
         });
+    }
+}
+
+#[cfg(test)]
+pub(super) fn label(paragraphs: &mut [Paragraph]) {
+    let mut labels = Labels::default();
+    for p in paragraphs {
+        labels.apply(p);
     }
 }
 

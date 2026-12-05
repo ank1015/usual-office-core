@@ -1,8 +1,8 @@
-use super::{Doc, Paragraph, text};
+use super::{Doc, DocBlock, Paragraph, text};
 use crate::Op;
 /// What an earlier edit does to the places of a document, one step after another.
 #[derive(Debug)]
-enum Step {
+pub(super) enum Step {
     /// `len` code units of text put in a paragraph at `at`.
     Insert { p: String, at: u32, len: u32 },
     /// Its text from `from` to `to` taken out.
@@ -28,13 +28,38 @@ struct Bias {
 }
 
 fn changed_blocks(old: &Doc, new: &Doc) -> Vec<Step> {
+    // `Doc::paragraph` scans the document. Look each one up in a sorted list of the same
+    // paragraphs instead (IDs are unique), so a table edit is not quadratic in its size.
+    let found = super::review::by_id(
+        new.paragraphs()
+            .chain(new.lists().flat_map(|(_, ps)| ps))
+            .enumerate()
+            .collect(),
+    );
+    let find = |id: &str| super::review::find_id(&found, id).map(|(_, p)| p);
     old.all_paragraphs()
-        .flat_map(|p| match new.paragraph(&p.id) {
+        .flat_map(|p| match find(&p.id) {
             None => vec![Step::Gone { p: p.id.clone() }],
             Some(q) if p.runs != q.runs => rewritten(p, q),
             _ => Vec::new(),
         })
         .collect()
+}
+
+pub(crate) fn shift_insert(
+    from: &mut super::DocPlace,
+    to: &mut super::DocPlace,
+    paragraph: &str,
+    at: u32,
+    len: u32,
+) {
+    let point = from == to;
+    if from.paragraph == paragraph && from.at >= at {
+        from.at += len;
+    }
+    if to.paragraph == paragraph && (to.at > at || (point && to.at == at)) {
+        to.at += len;
+    }
 }
 
 fn through_delete(x: u32, from: u32, to: u32) -> u32 {
@@ -200,11 +225,191 @@ fn point(steps: &[Step], p: &str, at: u32, bias: Bias) -> Option<(String, u32)> 
     Some((p, x))
 }
 
-pub(crate) fn move_ranges(before: &Doc, after: &Doc, op: &Op, ranges: &mut [crate::DocRange]) {
-    let steps = steps(Some(before), op, Some(after));
-    for r in ranges {
-        *r = moved_range(before, after, &steps, r);
+/// What moving anchors through an edit needs from the document before it.
+pub(super) enum Before {
+    /// The edit keeps every paragraph, in order, bar the one a join takes in: the steps it
+    /// takes places through. Anchors never need the document as it was.
+    Steps(Vec<Step>),
+    /// A copy, to find where anchors in paragraphs that go are moved to.
+    Doc(Box<Doc>),
+}
+
+/// Whether an edit keeps every paragraph a document has, in reading order (a join's second
+/// paragraph aside, whose places its step moves), worked out from the document before it.
+/// Edits that may take out a note reference, a drawing or a section's stories do not.
+fn keeps_paragraphs(doc: &Doc, op: &Op) -> bool {
+    // A document without paragraphs keeps a collapsed anchor in a paragraph that is gone, which
+    // only the fallback of `moved_range`, with the document as it was, moves again. Otherwise
+    // every anchor is in a paragraph the document has, in order.
+    if !doc
+        .blocks
+        .iter()
+        .any(|b| matches!(b, DocBlock::Paragraph(_) | DocBlock::Table(_)))
+    {
+        return false;
     }
+    match op {
+        Op::InsertText { text, .. } => !text.contains('\u{fffc}'),
+        Op::DeleteText {
+            paragraph,
+            from,
+            to,
+        } => doc.paragraph(paragraph).is_some_and(|p| {
+            let mut at = 0;
+            p.runs.iter().all(|run| {
+                let start = at;
+                at += text::length(&run.text);
+                at <= *from || start >= *to || !run.text.contains('\u{fffc}')
+            })
+        }),
+        Op::FormatText { marks, .. } => marks.drawing.is_none(),
+        Op::SetParagraph { settings, .. } => {
+            settings.as_ref().is_none_or(|s| s.section_end.is_keep())
+        }
+        Op::JoinParagraphs { paragraph } => doc
+            .paragraph(paragraph)
+            .is_some_and(|p| p.section_end.is_none()),
+        Op::SplitParagraph { .. }
+        | Op::InsertParagraphs { .. }
+        | Op::SetStyle { .. }
+        | Op::InsertTable { .. }
+        | Op::InsertTableRows { .. }
+        | Op::InsertTableColumns { .. } => true,
+        _ => false,
+    }
+}
+
+/// Copying the document is the costly part of moving anchors: only for edits that need it.
+pub(super) fn before_edit(doc: &Doc, op: &Op) -> Before {
+    if keeps_paragraphs(doc, op) {
+        Before::Steps(steps(Some(doc), op, None))
+    } else {
+        Before::Doc(Box::new(doc.clone()))
+    }
+}
+
+pub(crate) fn move_ranges(before: &Before, after: &Doc, op: &Op, ranges: &mut [crate::DocRange]) {
+    match before {
+        Before::Steps(steps) => move_through(after, steps, ranges.iter_mut()),
+        Before::Doc(before) => {
+            let steps = steps(Some(before), op, Some(after));
+            for r in ranges {
+                *r = moved_range(before, after, &steps, r);
+            }
+        }
+    }
+}
+
+/// Moves anchors through steps that keep every paragraph in order. An anchor in paragraphs no
+/// step names stays as it is: it is in order already, as each edit leaves them.
+fn move_through<'a>(
+    after: &Doc,
+    steps: &[Step],
+    ranges: impl Iterator<Item = &'a mut crate::DocRange>,
+) {
+    if steps.is_empty() {
+        return;
+    }
+    for r in ranges {
+        if steps
+            .iter()
+            .any(|s| s.names(&r.from.paragraph) || s.names(&r.to.paragraph))
+        {
+            *r = moved_range(after, after, steps, r);
+        }
+    }
+}
+
+impl Step {
+    fn names(&self, paragraph: &str) -> bool {
+        match self {
+            Self::Insert { p, .. } | Self::Delete { p, .. } | Self::Gone { p } => p == paragraph,
+            Self::Split { p, new, .. } => p == paragraph || new == paragraph,
+            Self::Join { first, next, .. } => first == paragraph || next == paragraph,
+        }
+    }
+}
+
+/// Moves anchors through an edit and then its reverse as editing a copy of the document would,
+/// without the copy: `false` when that needs one. `doc` is the document before the edit.
+///
+/// It takes edits that keep every paragraph in order. Each anchor is then found by its
+/// paragraph ID, which the document before has in the same order, and nothing falls back to
+/// where a paragraph was. The edits a reverse puts back exactly (text put in, a split, and
+/// those that move no place) leave each anchor as it was, as does taking out paragraphs no
+/// anchor is in and putting them back.
+pub(super) fn round_trip(
+    doc: &Doc,
+    op: &Op,
+    back: &[Op],
+    ranges: &mut [&mut [crate::DocRange]],
+) -> bool {
+    if let Op::RemoveParagraphs { paragraphs } = op {
+        return back
+            .iter()
+            .all(|b| matches!(b, Op::InsertParagraphs { .. }))
+            && removed(doc, paragraphs).is_some_and(|gone| {
+                ranges.iter().flat_map(|r| r.iter()).all(|r| {
+                    !gone.contains(r.from.paragraph.as_str())
+                        && !gone.contains(r.to.paragraph.as_str())
+                })
+            });
+    }
+    if !keeps_paragraphs(doc, op) {
+        return false;
+    }
+    let exact = match op {
+        Op::DeleteText { .. } | Op::JoinParagraphs { .. } => false,
+        Op::SplitParagraph { paragraph, .. } => {
+            matches!(back, [Op::JoinParagraphs { paragraph: p }] if p == paragraph)
+        }
+        _ => true,
+    };
+    if exact {
+        return true;
+    }
+    if !back.iter().all(|undo| {
+        matches!(
+            undo,
+            Op::InsertText { .. } | Op::SplitParagraph { .. } | Op::SetParagraph { .. }
+        ) && keeps_paragraphs(doc, undo)
+    }) {
+        return false;
+    }
+    for edit in std::iter::once(op).chain(back) {
+        // Only a join reads the document: the one before it, which `doc` is.
+        let steps = steps(Some(doc), edit, None);
+        move_through(doc, &steps, ranges.iter_mut().flat_map(|r| r.iter_mut()));
+    }
+    true
+}
+
+/// The paragraphs taking these out takes with them, when that is all it takes: `None` when it
+/// may take a section's or a text box's stories too.
+fn removed<'a>(doc: &'a Doc, ids: &'a [String]) -> Option<std::collections::BTreeSet<&'a str>> {
+    let mut gone: std::collections::BTreeSet<&str> = ids.iter().map(String::as_str).collect();
+    let mut paragraphs: Vec<&Paragraph> = doc
+        .all_paragraphs()
+        .filter(|p| gone.contains(p.id.as_str()))
+        .collect();
+    for b in &doc.blocks {
+        if let DocBlock::Table(t) = b {
+            for t in t.descendants().filter(|t| gone.contains(t.id.as_str())) {
+                t.reading_order(&mut paragraphs);
+            }
+        }
+    }
+    for p in paragraphs {
+        if p.section_end.is_some()
+            || p.runs
+                .iter()
+                .any(|r| matches!(r.marks.object, Some(super::DocObject::Shape(_))))
+        {
+            return None;
+        }
+        gone.insert(&p.id);
+    }
+    Some(gone)
 }
 
 fn moved_range(
