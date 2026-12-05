@@ -12,6 +12,39 @@ const wrapped = new WeakMap<
   { key: string; heights: number[]; offsets: Map<number, number | undefined> }
 >();
 
+// A table of contents row's height at a width, for the row element as stamped.
+const rowHeights = new WeakMap<Element, { key: string; height: number }>();
+
+// Neighbour spacing, tab widths and field displays can change a drawn paragraph without a
+// text edit. Each paragraph element has a stamp, renewed by any change to it or inside it,
+// so that a measurement is reused only for the very DOM it was made from. Comparing the
+// markup itself costs the serialisation of every paragraph on every layout.
+const stamps = new WeakMap<Element, number>();
+const watched = new WeakMap<HTMLElement, MutationObserver>();
+let lastStamp = 0;
+function restamp(records: MutationRecord[]) {
+  for (const record of records) {
+    const node = record.target;
+    const p = (node instanceof Element ? node : node.parentElement)?.closest(
+      'p[data-p], [data-toc-row]',
+    );
+    if (p) stamps.set(p, ++lastStamp);
+  }
+}
+function stampOf(element: Element) {
+  let stamp = stamps.get(element);
+  if (stamp === undefined) stamps.set(element, (stamp = ++lastStamp));
+  return stamp;
+}
+/** Bring the stamps up to date with the DOM as it is now. */
+function watch(root: HTMLElement) {
+  const observer = watched.get(root);
+  if (observer) return restamp(observer.takeRecords());
+  const created = new MutationObserver(restamp);
+  created.observe(root, { subtree: true, childList: true, attributes: true, characterData: true });
+  watched.set(root, created);
+}
+
 function cloneParagraph(first: HTMLElement, spans: readonly HTMLElement[], from: number) {
   const copy = first.cloneNode(false) as HTMLElement;
   copy.style.position = 'static';
@@ -65,6 +98,12 @@ export function columnMeasurements(
   const holder = document.createElement('div');
   holder.setAttribute('aria-hidden', 'true');
   holder.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none;top:0;left:0';
+  // Put in the page only to measure something not drawn yet: adding it makes the browser lay
+  // out the text again, even when every paragraph's lines are known.
+  const use = () => {
+    if (!holder.isConnected) root.append(holder);
+    return holder;
+  };
   const tables = [...root.querySelectorAll<HTMLTableElement>('table.doc-table')];
   const contents = new Map(
     [...root.querySelectorAll<HTMLElement>('[data-toc-row]')].map((el) => [
@@ -102,7 +141,7 @@ export function columnMeasurements(
       rowSizes.set(width, rows);
       return rows;
     }
-    holder.replaceChildren(...sectionTables.map((t) => t.cloneNode(true)));
+    use().replaceChildren(...sectionTables.map((t) => t.cloneNode(true)));
     const heights = tableRowHeights(holder, scale);
     const rows = new Map<string, MeasuredParagraph>();
     for (const { table } of body.tables.values()) {
@@ -112,7 +151,7 @@ export function columnMeasurements(
     rowSizes.set(width, rows);
     return rows;
   }
-  root.append(holder);
+  watch(root);
   try {
     return place((source, col, from) => {
       if (source.pageBreakAfter && source.lines.length === 1 && source.lines[0] === 0)
@@ -124,36 +163,39 @@ export function columnMeasurements(
       if (!first || !spans) {
         const row = contents.get(source.id);
         if (row) {
+          const key = width + ' ' + scale + ' ' + stampOf(row);
+          const known = rowHeights.get(row);
+          if (known?.key === key)
+            return { paragraph: { ...source, lines: [known.height] }, start: () => 0 };
           const nav = row.parentElement?.cloneNode(false) as HTMLElement;
           const copy = row.cloneNode(true) as HTMLElement;
           copy.style.position = 'static';
           copy.style.marginTop = '0';
           copy.style.width = '100%';
           nav.append(copy);
-          holder.replaceChildren(nav);
-          return {
-            paragraph: { ...source, lines: [copy.getBoundingClientRect().height / scale] },
-            start: () => 0,
-          };
+          use().replaceChildren(nav);
+          const height = copy.getBoundingClientRect().height / scale;
+          rowHeights.set(row, { key, height });
+          return { paragraph: { ...source, lines: [height] }, start: () => 0 };
         }
         const measured = measureTables(width).get(source.id);
         return measured && { paragraph: measured, start: () => 0 };
       }
-      // Neighbour spacing, tab widths and field displays can change without a
-      // text edit. Compare the actual fragment inputs without reading layout.
-      const key = JSON.stringify([
+      const key = [
         width,
         scale,
         from,
-        first.style.cssText,
-        ...spans.map((p) => [p.dataset['from'], p.dataset['hasObjects'], p.innerHTML]),
-      ]);
+        ...spans.map((p) => (root.contains(p) ? stampOf(p) : p.outerHTML)),
+      ].join(' ');
       // Most paragraphs occupy a single column. Resolve split offsets only when
       // pagination needs them, and keep DOM nodes out of the persistent cache.
       const measure = () => {
         holder.style.width = width + 'pt';
+        // Sized and contained, the copy is laid out alone, not with the page around it.
+        holder.style.height = '0';
+        holder.style.contain = 'strict';
         const copy = cloneParagraph(first, spans, from);
-        holder.replaceChildren(copy);
+        use().replaceChildren(copy);
         return { copy, lines: measureLines([copy], scale) };
       };
       let current: ReturnType<typeof measure> | undefined;
