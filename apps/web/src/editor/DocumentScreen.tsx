@@ -3,8 +3,14 @@ import { useState, useRef, useEffect } from 'react';
 import { DocTabBody, DocTabRibbon, DocTabStatus } from '../doc/DocTab.tsx';
 import { resetDocView, useDocView } from '../doc/docState.ts';
 import { resetFind } from '../doc/findState.ts';
-import { hrefOf } from '../route.ts';
-import { saveDocument, type StoredDocument, type HistoryEntry, updateFile } from '../storage.ts';
+import { hrefOf, navigate } from '../route.ts';
+import {
+  deleteFile,
+  saveDocument,
+  type StoredDocument,
+  type HistoryEntry,
+  updateFile,
+} from '../storage.ts';
 import { openCommentsPane } from './comments/CommentsPane.tsx';
 import { EditorContext, useEditorState } from './editor.tsx';
 import { FileInfoContext } from './fileInfo.ts';
@@ -124,6 +130,12 @@ export function DocumentScreen({ file, model }: { file: StoredDocument; model: L
           updatedAt,
           status: message,
           rename,
+          editName: () => title.current?.focus(),
+          remove: async () => {
+            await saves.current;
+            await deleteFile(file.id);
+            navigate({ page: 'workspace' });
+          },
           current: () => model.toJson(),
         }}
       >

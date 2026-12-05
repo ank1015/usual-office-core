@@ -256,3 +256,13 @@ The last section’s `w:cols` keeps the count, spacing, equal or individual colu
 (`w:col`) and separator. For unequal columns, each column’s following space is kept. Widths and spacing are in twips. A paragraph’s column break
 writes a leading `w:br w:type="column"`. A break within imported text starts a new
 paragraph with the same formatting in the next column.
+
+### DOCS-FILE-026: Local file commands
+
+File › Rename selects the current title. File › Delete asks for confirmation in the app, then
+removes the local document and returns home. Share and Move are absent for local documents.
+
+### DOCS-FILE-027: Import progress
+
+Home shows the current import stage while Word content is being read. Word decoding and native
+snapshot creation run in a worker, leaving the page responsive. Errors leave the workspace usable.
