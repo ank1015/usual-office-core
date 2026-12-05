@@ -33,7 +33,7 @@ export function ColumnsMenu({ page, setPage, disabled }: Setup & { disabled: boo
               ))}
             </span>
           ),
-          description:
+          preview:
             label === 'Left' || label === 'Right'
               ? 'Narrow ' + label.toLowerCase() + ' column'
               : label === 'One'

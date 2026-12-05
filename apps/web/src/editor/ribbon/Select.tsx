@@ -1,6 +1,6 @@
 import { useId, useRef } from 'react';
 import { Icon } from './Icon.tsx';
-import { Dropdown, useDropdown } from './menu.tsx';
+import { Dropdown, typeAhead, useDropdown } from './menu.tsx';
 
 type Choice<V> = { label: string; value: V };
 
@@ -11,12 +11,14 @@ export function Select<V extends string>({
   options,
   onChange,
   disabled,
+  placeholder,
 }: {
   label: string;
   value: V | undefined;
   options: readonly (V | Choice<V>)[];
   onChange: (choice: V) => void;
   disabled?: boolean;
+  placeholder?: string;
 }) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -42,11 +44,17 @@ export function Select<V extends string>({
             e.preventDefault();
             e.stopPropagation();
             menu.show(e.currentTarget);
-          } else if (e.key.length === 1 && e.key.trim() && !e.ctrlKey && !e.metaKey && !e.altKey) {
-            const current = choices.findIndex((c) => c.value === value);
-            const match = [...choices.slice(current + 1), ...choices.slice(0, current + 1)].find(
-              (c) => c.label.toLowerCase().startsWith(e.key.toLowerCase()),
-            );
+          } else {
+            const current = choices.findIndex((choice) => choice.value === value);
+            const match =
+              choices[
+                typeAhead(
+                  e,
+                  e.currentTarget,
+                  choices.map((c) => c.label),
+                  current,
+                )
+              ];
             if (match) {
               e.preventDefault();
               onChange(match.value);
@@ -54,7 +62,9 @@ export function Select<V extends string>({
           }
         }}
       >
-        <span>{choices.find((c) => c.value === value)?.label ?? choices[0]?.label}</span>
+        <span>
+          {choices.find((c) => c.value === value)?.label ?? placeholder ?? choices[0]?.label}
+        </span>
         <Icon icon="chevron-down" size={14} />
       </button>
       <Dropdown id={id} state={menu} label={label} role="listbox">

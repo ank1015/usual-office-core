@@ -1,4 +1,5 @@
-.editor {
+.editor,
+.x-dialog {
   --x-green: #0f7c41;
   --x-green-hover: #0c6a37;
   --x-green-pressed: #0a5a2f;
@@ -44,7 +45,9 @@
   --muted: var(--x-text-3);
   --ribbon-muted: var(--x-text-3);
   --ribbon-surface: var(--x-surface);
+}
 
+.editor {
   background: var(--x-page);
   color: var(--x-text);
   font-family: var(--x-font);
@@ -1009,7 +1012,7 @@
 }
 
 .editor .editor-dialog,
-.editor .x-dialog.editor-dialog {
+.x-dialog.editor-dialog {
   width: min(480px, calc(100vw - 32px));
   min-width: 0;
   max-height: min(720px, calc(100dvh - 48px));
@@ -1023,7 +1026,7 @@
   font-size: 14px;
 }
 
-.editor .editor-dialog[open] {
+.editor-dialog[open] {
   animation: x-dialog-in var(--x-normal) var(--x-ease);
 }
 .editor .editor-dialog[data-modeless] {
@@ -1034,7 +1037,7 @@
   margin: auto;
 }
 
-.editor .editor-dialog::backdrop {
+.editor-dialog::backdrop {
   background: rgb(0 0 0 / 40%);
   animation: x-fade-in var(--x-normal) linear;
 }
@@ -1061,9 +1064,9 @@
 }
 
 .editor .editor-dialog h2,
-.x-dialog-header h2 {
+.x-dialog .x-dialog-header h2 {
   margin: 0;
-  color: var(--x-green);
+  color: var(--x-text);
   font-size: 20px;
   font-weight: 600;
   line-height: 28px;
@@ -1084,25 +1087,25 @@
 .x-dialog-close:hover {
   background: var(--x-hover);
 }
-.editor button.x-dialog-close {
+.x-dialog button.x-dialog-close {
   border: 0;
   background: transparent;
   color: var(--x-text);
 }
 
-.editor button.x-dialog-close:hover {
+.x-dialog button.x-dialog-close:hover {
   background: var(--x-hover);
 }
 
 .editor .editor-dialog-buttons,
-.editor .ribbon-dialog-actions {
+.x-dialog .ribbon-dialog-actions {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
   margin-top: 24px;
 }
 
-.editor .editor-dialog-buttons button {
+.editor-dialog .editor-dialog-buttons button {
   min-width: 80px;
   height: 32px;
   padding: 0 16px;
@@ -1114,27 +1117,27 @@
   font-weight: 600;
 }
 
-.editor .editor-dialog-buttons button:hover:not(:disabled) {
+.editor-dialog .editor-dialog-buttons button:hover:not(:disabled) {
   border-color: #c7c7c7;
   background: var(--x-hover);
 }
 
-.editor .editor-dialog-buttons .primary {
+.editor-dialog .editor-dialog-buttons .primary {
   border-color: transparent;
   background: var(--x-green);
   color: #fff;
 }
 
-.editor .editor-dialog-buttons .primary:hover:not(:disabled) {
+.editor-dialog .editor-dialog-buttons .primary:hover:not(:disabled) {
   border-color: transparent;
   background: var(--x-green-hover);
 }
 
-.editor .editor-dialog-buttons .primary:active:not(:disabled) {
+.editor-dialog .editor-dialog-buttons .primary:active:not(:disabled) {
   background: var(--x-green-pressed);
 }
 
-.editor .editor-dialog-buttons .primary:disabled {
+.editor-dialog .editor-dialog-buttons .primary:disabled {
   background: #f0f0f0;
   color: var(--x-disabled);
 }
@@ -1285,16 +1288,17 @@
 
   .x-pane,
   .x-search-results,
-  .editor .editor-dialog[open] {
+  .editor-dialog[open] {
     animation: x-fade-in var(--x-fast) linear;
   }
 }
 
-.editor .x-dialog.editor-dialog {
+.x-dialog.editor-dialog {
   --x-green: #185abd;
   --x-green-hover: #124a9d;
   --x-green-pressed: #103f82;
   font-size: 16px;
+  overflow-wrap: anywhere;
   accent-color: var(--x-green);
 }
 
@@ -1306,6 +1310,11 @@
 
 .editor .x-dialog .ribbon-field > span {
   font-size: inherit;
+}
+
+.x-menu:has(> .x-menu-row > [data-preview]) {
+  width: min(304px, calc(100vw - 8px));
+  min-width: 0;
 }
 
 .x-menu-item[data-preview] {
@@ -1329,6 +1338,13 @@
   font-size: 13px;
   color: var(--x-text-3);
 }
+.x-menu-item[data-preview] .x-menu-measurements {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 8px;
+  line-height: 18px;
+}
+
 .x-menu-item[data-preview][data-checked] {
   outline: 1px solid #8a8886;
   outline-offset: -2px;

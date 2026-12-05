@@ -49,6 +49,8 @@ export type MenuItemEntry = {
   /** The accessible name, when not the label (a font drawn in itself keeps its name). */
   ariaLabel?: string | undefined;
   description?: string | undefined;
+  /** Gallery caption, with measurements in a two-column grid when given as a list. */
+  preview?: string | readonly string[] | undefined;
   style?: CSSProperties | undefined;
   /** Words the ribbon's search also finds it by. */
   keywords?: string[] | undefined;
@@ -116,6 +118,36 @@ export function focusFirst(menu: HTMLElement) {
 
 const searches = new WeakMap<HTMLElement, { query: string; time: number }>();
 
+/** Find the next prefix match in the whole list, including virtualized options. */
+export function typeAhead(
+  event: KeyboardEvent<HTMLElement>,
+  owner: HTMLElement,
+  labels: readonly string[],
+  current: number,
+) {
+  if (event.key.length !== 1 || !event.key.trim() || event.ctrlKey || event.metaKey || event.altKey)
+    return -1;
+  const time = performance.now();
+  const previous = searches.get(owner);
+  const key = event.key.toLowerCase();
+  let query = (previous && time - previous.time < 650 ? previous.query : '') + key;
+  function match(prefix: string) {
+    const start = prefix.length > 1 && current >= 0 ? current : current + 1;
+    for (let offset = 0; offset < labels.length; offset++) {
+      const i = (start + offset) % labels.length;
+      if (labels[i]?.trim().toLowerCase().startsWith(prefix)) return i;
+    }
+    return -1;
+  }
+  let found = match(query);
+  if (found < 0) {
+    query = key;
+    found = match(key);
+  }
+  searches.set(owner, { query, time });
+  return found;
+}
+
 function onMenuKey(e: KeyboardEvent<HTMLElement>, close: (all: boolean) => void) {
   const menu = e.currentTarget;
   // A key in a submenu is its own.
@@ -172,36 +204,18 @@ function onMenuKey(e: KeyboardEvent<HTMLElement>, close: (all: boolean) => void)
       break;
     default: {
       if (
-        e.key.length !== 1 ||
-        !e.key.trim() ||
-        e.ctrlKey ||
-        e.altKey ||
-        e.metaKey ||
-        (e.target instanceof Element &&
-          e.target.closest('input,textarea,[contenteditable=true]') &&
-          !e.target.closest('button'))
+        e.target instanceof Element &&
+        e.target.closest('input,textarea,[contenteditable=true]') &&
+        !e.target.closest('button')
       )
         return;
-      const now = performance.now();
-      const previous = searches.get(menu);
-      let query =
-        (previous && now - previous.time < 650 ? previous.query : '') + e.key.toLowerCase();
-      const ordered = [...items.slice(at + 1), ...items.slice(0, at + 1)];
-      const match = (prefix: string) =>
-        ordered.find((item) =>
-          (item.getAttribute('aria-label') ?? item.textContent ?? '')
-            .trim()
-            .toLowerCase()
-            .startsWith(prefix),
-        );
-      let found = match(query);
-      if (!found) {
-        query = e.key.toLowerCase();
-        found = match(query);
-      }
-      searches.set(menu, { query, time: now });
-      if (!found) return;
-      next = items.indexOf(found);
+      next = typeAhead(
+        e,
+        menu,
+        items.map((item) => item.getAttribute('aria-label') ?? item.textContent ?? ''),
+        at,
+      );
+      if (next < 0) return;
       break;
     }
   }
@@ -486,7 +500,10 @@ export function MenuItemView({
         aria-checked={radio ? entry.checked : undefined}
         // The name is the label: the shortcut and note beside it are not part of it.
         aria-label={entry.ariaLabel ?? entry.label}
-        aria-description={entry.description}
+        aria-description={
+          entry.description ??
+          (typeof entry.preview === 'string' ? entry.preview : entry.preview?.join(', '))
+        }
         aria-keyshortcuts={entry.shortcut}
         aria-haspopup={hasSub && !split ? 'menu' : undefined}
         aria-expanded={hasSub && !split ? open : undefined}
@@ -494,7 +511,7 @@ export function MenuItemView({
         tabIndex={-1}
         className="x-menu-item"
         data-checked={entry.checked || undefined}
-        data-preview={entry.description ? true : undefined}
+        data-preview={entry.preview ? true : undefined}
         style={entry.style}
         onPointerDown={(e) => e.preventDefault()}
         onClick={choose}
@@ -509,7 +526,17 @@ export function MenuItemView({
         {icon}
         <span className="x-menu-text">
           <span>{entry.label}</span>
-          {entry.description && <small>{entry.description}</small>}
+          {typeof entry.preview === 'string' ? (
+            <small>{entry.preview}</small>
+          ) : (
+            entry.preview && (
+              <small className="x-menu-measurements">
+                {entry.preview.map((measurement) => (
+                  <span key={measurement}>{measurement}</span>
+                ))}
+              </small>
+            )
+          )}
         </span>
         {right}
         {hasSub && !split ? arrow : null}

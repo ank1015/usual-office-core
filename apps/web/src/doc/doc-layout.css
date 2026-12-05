@@ -122,10 +122,6 @@
   accent-color: #0f6cbd;
 }
 
-.editor .doc-layout-dialog .x-dialog-header h2 {
-  color: #0f6cbd;
-}
-
 .editor .doc-layout-dialog .ribbon-dialog-actions > .primary:enabled {
   background: #0f6cbd;
   border-color: #0f6cbd;

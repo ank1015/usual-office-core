@@ -1,3 +1,4 @@
+import { selectIn } from '../../apps/web/e2e/ribbon.ts';
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import { openFixture } from './doc-fixtures.ts';
 import { newDocument, paragraphs, text } from './doc-fixtures.ts';
@@ -403,7 +404,7 @@ test('[DOCS-TABLE-109] Sort moves complete rows and changing cell margins is und
   await page.getByRole('tab', { name: 'Table Layout', exact: true }).click();
   await button(page, 'Sort').click();
   const dialog = page.getByRole('dialog', { name: 'Sort', exact: true });
-  await dialog.getByLabel('Sort by').selectOption('0');
+  await selectIn(dialog.getByRole('combobox', { name: 'Sort by' }), 'Column 1');
   await dialog.getByRole('button', { name: 'OK' }).click();
   await expect(cells(page)).toHaveText(['Ant', '1', 'Zebra', '2']);
   await button(page, 'Cell Margins').click();

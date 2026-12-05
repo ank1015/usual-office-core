@@ -76,7 +76,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 
-import { useEditor } from '../editor.tsx';
+import { EditorContext, useEditor } from '../editor.tsx';
 import { type Command, registerCommand } from './commands.ts';
 import { Icon, type IconRef } from './Icon.tsx';
 import {
@@ -878,6 +878,8 @@ export function RibbonDialog({
   buttons,
   modeless = false,
   closeLabel,
+  busy,
+  focusCancel,
 }: {
   title: string;
   children: ReactNode;
@@ -895,8 +897,11 @@ export function RibbonDialog({
   modeless?: boolean | undefined;
   /** The only footer action for an informational dialog. */
   closeLabel?: string | undefined;
+  busy?: boolean;
+  focusCancel?: boolean;
 }) {
-  const { focusEditor, error } = useEditor();
+  const editor = useContext(EditorContext);
+  const error = editor?.error;
   const [previousError] = useState(error);
   const ref = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
@@ -918,14 +923,15 @@ export function RibbonDialog({
   const drag = useRef<{ x: number; y: number }>(undefined);
 
   function dismiss() {
+    if (busy) return;
     ref.current?.close();
     close();
-    focusEditor();
+    editor?.focusEditor();
   }
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!disabled) submit?.();
+    if (!disabled && !busy) submit?.();
   }
 
   return (
@@ -1003,7 +1009,13 @@ export function RibbonDialog({
           }}
         >
           <h2>{title}</h2>
-          <button type="button" className="x-dialog-close" aria-label="Close" onClick={dismiss}>
+          <button
+            type="button"
+            className="x-dialog-close"
+            aria-label="Close"
+            disabled={busy}
+            onClick={dismiss}
+          >
             <Icon icon="dismiss" />
           </button>
         </header>
@@ -1018,13 +1030,15 @@ export function RibbonDialog({
         <div className="editor-dialog-buttons ribbon-dialog-actions">
           {buttons}
           {submit === undefined ? null : (
-            <button type="submit" className="primary" disabled={disabled}>
+            <button type="submit" className="primary" disabled={disabled || busy}>
               {action}
             </button>
           )}
           <button
             type="button"
             className={closeLabel === undefined ? undefined : 'primary'}
+            data-dialog-initial={focusCancel || undefined}
+            disabled={busy}
             onClick={dismiss}
           >
             {submit === undefined ? (closeLabel ?? 'Close') : 'Cancel'}

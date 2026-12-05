@@ -714,6 +714,13 @@
   cursor: default;
 }
 
+.doc-paragraph-dialog .ribbon-field {
+  grid-template-columns: minmax(5em, 1fr) minmax(5em, 1.3fr) 1.2em;
+  align-items: center;
+}
+.doc-paragraph-dialog .ribbon-field > .x-select {
+  grid-column: 2 / -1;
+}
 .doc-paragraph-dialog fieldset {
   display: grid;
   gap: 5px;
