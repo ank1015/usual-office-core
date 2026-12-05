@@ -42,6 +42,7 @@ export function DocumentText({
           aria-label="Document"
           aria-multiline="true"
           spellCheck
+          lang="en-US"
           onKeyDownCapture={(e) => {
             if (e.target !== e.currentTarget || e.shiftKey || e.altKey || e.metaKey || e.ctrlKey)
               return;

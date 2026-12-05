@@ -1,25 +1,29 @@
-// A right-click menu for an object on the documentId (a shape, a picture, a slicer, a PivotTable),
-// in Excel's menu style, opened at the pointer.
-
-import { type ReactNode, type SyntheticEvent, useRef } from 'react';
+import { type ReactNode, type SyntheticEvent, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 
 import { Dropdown, type MenuEntry, MenuEntries, useDropdown } from '../menu.tsx';
 
 export function useObjectMenu() {
   const state = useDropdown();
-  // What the menu is placed under: a point, moved to the pointer when it opens. Outside the
-  // object, which may be turned: in the page, it is where the pointer is.
-  const anchor = useRef<HTMLSpanElement>(null);
+  const { open, ref } = state;
+  useEffect(() => {
+    if (!open) return;
+    const dismiss = (event: Event) => {
+      if (event.target instanceof Element && event.target.closest('[popover]:popover-open')) return;
+      ref.current?.hidePopover();
+    };
+    document.addEventListener('scroll', dismiss, true);
+    window.addEventListener('resize', dismiss);
+    return () => {
+      document.removeEventListener('scroll', dismiss, true);
+      window.removeEventListener('resize', dismiss);
+    };
+  }, [open, ref]);
   return {
     state,
-    anchor,
     open: (x: number, y: number) => {
-      const el = anchor.current;
-      if (el === null) return;
-      el.style.left = `${x}px`;
-      el.style.top = `${y}px`;
-      state.show(el);
+      state.show({ getBoundingClientRect: () => new DOMRect(x, y, 0, 0) });
+      if (open) state.place();
     },
   };
 }
@@ -51,17 +55,25 @@ export function ObjectMenu({
   menu,
   label,
   entries,
+  toolbar,
 }: {
   menu: ReturnType<typeof useObjectMenu>;
   label: string;
+  toolbar?: ReactNode;
   entries: () => MenuEntry[];
 }) {
-  return (
+  if (!menu.state.open) return null;
+  return createPortal(
     <Apart>
-      {createPortal(<span ref={menu.anchor} className="insert-menu-anchor" />, document.body)}
       <Dropdown state={menu.state} label={label}>
-        {() => <MenuEntries entries={entries()} />}
+        {() => (
+          <>
+            <MenuEntries entries={entries()} />
+            {toolbar}
+          </>
+        )}
       </Dropdown>
-    </Apart>
+    </Apart>,
+    document.querySelector('.editor') ?? document.body,
   );
 }

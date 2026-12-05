@@ -86,6 +86,8 @@ export function PageMargins({ drawing, page }: { drawing: PartsDrawing; page: nu
           aria-multiline={editing || undefined}
           data-active-surface={editing || undefined}
           contentEditable={!!editing}
+          spellCheck
+          lang="en-US"
           suppressContentEditableWarning
         >
           {marginOf(body.doc, sections, i, part, variant).paragraphs.map((paragraph) => (
@@ -134,6 +136,8 @@ function Note({ note, drawing, page }: { note: DocNote; drawing: PartsDrawing; p
         aria-multiline="true"
         data-active-surface={editing || undefined}
         contentEditable={!!editing}
+        spellCheck
+        lang="en-US"
         suppressContentEditableWarning
         onMouseDown={(e) => {
           if (!commands || editing) return;

@@ -9,7 +9,7 @@ import {
 } from '../../../fonts/googleFonts.ts';
 import { fontStack } from '../../fonts.ts';
 import { Icon } from '../Icon.tsx';
-import { MenuItemView, type MenuItemEntry } from '../menu.tsx';
+import { MenuItemView, typeAhead, type MenuItemEntry } from '../menu.tsx';
 
 const ROW_HEIGHT = 32;
 const OVERSCAN = 4;
@@ -204,7 +204,14 @@ function GoogleFontRows({
                       ? index + 1
                       : event.key === 'ArrowUp'
                         ? index - 1
-                        : -1;
+                        : list.current
+                          ? typeAhead(
+                              event,
+                              list.current,
+                              fonts.map((f) => f.family),
+                              index,
+                            )
+                          : -1;
                 if (next < 0 || next >= fonts.length) return;
                 event.stopPropagation();
                 event.preventDefault();

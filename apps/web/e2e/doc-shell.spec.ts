@@ -144,9 +144,11 @@ test('[DOCS-LAYOUT-007] page border custom edges, text distances and first-page 
   await expect(dialog.getByRole('radio')).toHaveCount(5);
   await dialog.getByRole('radio', { name: 'Custom' }).check();
   await dialog.getByRole('checkbox', { name: 'Bottom' }).uncheck();
-  await dialog.getByRole('combobox', { name: 'Apply to' }).selectOption('firstPage');
+  await dialog.getByRole('combobox', { name: 'Apply to' }).click();
+  await dialog.getByRole('option', { name: 'First page only', exact: true }).click();
   await dialog.getByRole('button', { name: 'Options…' }).click();
-  await dialog.getByRole('combobox', { name: 'Measure from' }).selectOption('text');
+  await dialog.getByRole('combobox', { name: 'Measure from' }).click();
+  await dialog.getByRole('option', { name: 'Text', exact: true }).click();
   await dialog.getByRole('spinbutton', { name: 'Top margin' }).fill('12');
   await dialog.getByRole('button', { name: 'OK' }).click();
   const paper = page.getByRole('region', { name: 'Document pages' }).locator('.doc-page');

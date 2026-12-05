@@ -79,7 +79,13 @@ function LinkDialog({
         )}
       </RibbonField>
       <RibbonField label="Address">
-        <input spellCheck={false} value={input} onChange={(e) => setInput(e.currentTarget.value)} />
+        <input
+          data-dialog-initial
+          placeholder="Paste or type a link"
+          spellCheck={false}
+          value={input}
+          onChange={(e) => setInput(e.currentTarget.value)}
+        />
       </RibbonField>
       {changed ? (
         <p className="ribbon-error" role="alert">

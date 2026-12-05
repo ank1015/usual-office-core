@@ -14,8 +14,13 @@ function marginPreset(label: string, icon: string, vertical: number, horizontal:
     left: inches(horizontal),
     right: inches(horizontal),
   };
-  const note = `Top/Bottom ${vertical}″ · Left/Right ${horizontal}″`;
-  return { label, icon, margins, note };
+  const preview = [
+    `Top: ${vertical}″`,
+    `Bottom: ${vertical}″`,
+    `Left: ${horizontal}″`,
+    `Right: ${horizontal}″`,
+  ];
+  return { label, icon, margins, preview };
 }
 
 export const MARGIN_PRESETS = [

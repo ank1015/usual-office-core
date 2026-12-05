@@ -24,10 +24,9 @@ test('[DOCS-TAB-001] a local document can be named, reopened, downloaded and del
   for (const action of ['Cancel', 'Delete']) {
     await menu('Field notes').click();
     await page.getByRole('menuitem', { name: 'Delete' }).click();
-    await page
-      .getByRole('dialog', { name: 'Delete Field notes?' })
-      .getByRole('button', { name: action })
-      .click();
+    const dialog = page.getByRole('dialog', { name: 'Delete Field notes?' });
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    await dialog.getByRole('button', { name: action }).click();
   }
   await expect(page.getByRole('link', { name: 'Field notes' })).toHaveCount(0);
   await page.reload();

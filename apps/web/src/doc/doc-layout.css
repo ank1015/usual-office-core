@@ -110,7 +110,7 @@
   min-width: 0;
 }
 
-.doc-layout-dialog .ribbon-field > :is(input[type='color'], select) {
+.doc-layout-dialog .ribbon-field > :is(input[type='color'], .x-select) {
   grid-column: 2 / -1;
 }
 
@@ -120,10 +120,6 @@
   padding: 6px 10px;
   border: 1px solid var(--x-stroke);
   accent-color: #0f6cbd;
-}
-
-.editor .doc-layout-dialog .x-dialog-header h2 {
-  color: #0f6cbd;
 }
 
 .editor .doc-layout-dialog .ribbon-dialog-actions > .primary:enabled {

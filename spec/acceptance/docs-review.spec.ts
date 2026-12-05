@@ -1,3 +1,4 @@
+import { selectIn } from '../../apps/web/e2e/ribbon.ts';
 import { expect, type Page, test } from '@playwright/test';
 import { newDocument, paragraphs, text } from './doc-fixtures.ts';
 
@@ -5,6 +6,10 @@ const button = (page: Page, name: string) => page.getByRole('button', { name, ex
 async function choose(page: Page, menu: string, name: string) {
   await button(page, menu).click();
   await page.getByRole('menuitemradio', { name, exact: true }).click();
+}
+async function showMarkup(page: Page, name: string) {
+  await page.getByRole('combobox', { name: 'Markup view' }).click();
+  await page.getByRole('option', { name, exact: true }).click();
 }
 test('[DOCS-COMMENT-002/003] reply, resolve, reopen and delete comment threads in the pane', async ({
   page,
@@ -27,14 +32,14 @@ test('[DOCS-COMMENT-002/003] reply, resolve, reopen and delete comment threads i
   await threads.getByRole('button', { name: 'Resolve thread' }).click();
   await expect(threads.getByRole('button', { name: 'Reopen' })).toBeVisible();
   const filter = page.getByRole('combobox', { name: 'Filter comments' });
-  await filter.selectOption('Active');
+  await selectIn(filter, 'Active');
   await expect(threads).toHaveCount(0);
-  await filter.selectOption('Resolved');
+  await selectIn(filter, 'Resolved');
   await threads.getByRole('button', { name: 'Reopen' }).click();
-  await filter.selectOption('Active');
+  await selectIn(filter, 'Active');
   await expect(threads).toContainText('Yes');
   await threads.getByRole('button', { name: 'Resolve thread' }).click();
-  await filter.selectOption('All');
+  await selectIn(filter, 'All');
   await button(page, 'Delete All Resolved').click();
   await expect(threads).toHaveCount(0);
   await text(page).press('ControlOrMeta+z');
@@ -70,9 +75,9 @@ test('[DOCS-SUGGEST-005] markup and review of deleted text, including undo', asy
   await expect(paragraphs(page)).toHaveText(['two']);
   await expect(page.getByText('Deleted: o', { exact: true })).toBeVisible();
   await page.getByRole('tab', { name: 'Review' }).click();
-  await page.getByRole('combobox', { name: 'Markup view' }).selectOption('Simple Markup');
+  await showMarkup(page, 'Simple Markup');
   await expect(paragraphs(page)).toHaveText(['tw'], { useInnerText: true });
-  await page.getByRole('combobox', { name: 'Markup view' }).selectOption('All Markup');
+  await showMarkup(page, 'All Markup');
   const tracking = page.getByRole('group', { name: 'Tracking', exact: true });
   await tracking.getByRole('button', { name: 'Next', exact: true }).click();
   await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe('o');
@@ -131,13 +136,13 @@ test('[DOCS-SUGGEST-005] Replace All is one reviewable change and Reject All res
   await expect(dialog.getByRole('status')).toContainText('2 replacements');
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await page.getByRole('tab', { name: 'Review', exact: true }).click();
-  await page.getByRole('combobox', { name: 'Markup view' }).selectOption('No Markup');
+  await showMarkup(page, 'No Markup');
   await expect(paragraphs(page)).toHaveText(['green red green'], { useInnerText: true });
   await button(page, 'Reject options').click();
   await page.getByRole('menuitem', { name: 'Reject All Changes', exact: true }).click();
   await expect(paragraphs(page)).toHaveText(['blue red blue']);
   await text(page).press('ControlOrMeta+z');
-  await page.getByRole('combobox', { name: 'Markup view' }).selectOption('All Markup');
+  await showMarkup(page, 'All Markup');
   await expect(page.getByRole('article', { name: 'Suggestion' })).toHaveCount(1);
 });
 
@@ -202,7 +207,7 @@ test('[DOCS-SUGGEST-005] Simple Markup repaginates a deletion spanning many para
   await text(page).press('ControlOrMeta+a');
   await page.keyboard.insertText('short');
   await page.getByRole('tab', { name: 'Review', exact: true }).click();
-  await page.getByRole('combobox', { name: 'Markup view' }).selectOption('Simple Markup');
+  await showMarkup(page, 'Simple Markup');
   await expect(status).toContainText('Page 1 of 1');
   await expect(text(page)).toHaveText('short', { useInnerText: true });
 });
@@ -234,7 +239,7 @@ test('[DOCS-SUGGEST-008/010] local author, grouped typing, word replacement and 
   await page.keyboard.press('ControlOrMeta+b');
   await expect(cards.filter({ hasText: 'Formatted: Bold' })).toHaveCount(1);
   await page.getByRole('tab', { name: 'Review', exact: true }).click();
-  await page.getByRole('combobox', { name: 'Markup view' }).selectOption('Original');
+  await showMarkup(page, 'Original');
   await expect(paragraphs(page)).toHaveText(['Alpha', 'Bravo'], { useInnerText: true });
   await button(page, 'Reject options').click();
   await page

@@ -1,11 +1,14 @@
-import { type RefObject, useEffect, useState } from 'react';
+import { Select } from '../editor/ribbon/Select.tsx';
+import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { ObjectMenu, useObjectMenu } from '../editor/ribbon/insert/ObjectMenu.tsx';
 import { openDialog, RibbonDialog, RibbonField } from '../editor/ribbon/controls.tsx';
 import { docView } from './docState.ts';
-import { openParagraph, numberCommands } from './ParagraphDialogs.tsx';
-import { placeAtPoint } from './dom.ts';
-import { paragraphTarget } from './paragraphCommands.ts';
-import { collapsed, caretAt } from './model.ts';
+import { caretAt, type Place } from './model.ts';
+import { placeAtPoint, piecesById, boxesOf, writeSelection } from './dom.ts';
+import { showToast } from '../editor/toast.tsx';
+import { contextEntries } from './contextEntries.tsx';
+import { MiniToolbar, type ToolbarPoint } from './MiniToolbar.tsx';
+import type { useSpelling } from './proofing/useSpelling.ts';
 import type { DocTextActions, PasteMode } from './ribbonState.ts';
 
 function PasteSpecial({ actions, close }: { actions: DocTextActions; close: () => void }) {
@@ -21,11 +24,18 @@ function PasteSpecial({ actions, close }: { actions: DocTextActions; close: () =
       }}
     >
       <RibbonField label="Paste as">
-        <select value={mode} onChange={(e) => setMode(e.target.value as PasteMode)}>
-          <option value="keep">Keep Source Formatting</option>
-          <option value="merge">Merge Formatting</option>
-          <option value="text">Keep Text Only</option>
-        </select>
+        <Select
+          label="Paste as"
+          value={mode}
+          options={
+            [
+              { value: 'keep', label: 'Keep Source Formatting' },
+              { value: 'merge', label: 'Merge Formatting' },
+              { value: 'text', label: 'Keep Text Only' },
+            ] as const
+          }
+          onChange={setMode}
+        />
       </RibbonField>
     </RibbonDialog>
   );
@@ -38,59 +48,162 @@ export function openPasteSpecial(actions: DocTextActions) {
 export function TextMenu({
   content,
   actions,
+  spelling,
 }: {
   content: RefObject<HTMLElement | null>;
   actions: DocTextActions;
+  spelling: ReturnType<typeof useSpelling>;
 }) {
   const menu = useObjectMenu();
+  const [target, setTarget] = useState<{ place: Place; point: ToolbarPoint }>();
+  const [floating, setFloating] = useState<ToolbarPoint>();
+  const hideFloating = useCallback(() => setFloating(undefined), []);
+  const drag = useRef(false);
   useEffect(() => {
-    const el = content.current;
-    function open(e: MouseEvent) {
-      if (
-        e.defaultPrevented ||
-        e.shiftKey ||
-        !(e.target instanceof Element) ||
-        !e.target.closest('[contenteditable=true]') ||
-        e.target.closest('table,.doc-picture,button,a')
-      )
-        return;
-      e.preventDefault();
-      const { finder } = docView(),
-        index = finder?.current(),
-        at = finder?.selection();
-      const place = el && placeAtPoint(el, e.clientX, e.clientY);
-      if (place && index?.has(place.paragraph)) {
-        const range = at && index.ordered(at);
-        if (!range || index.compare(place, range.start) < 0 || index.compare(place, range.end) > 0)
-          finder?.select(caretAt(place), false);
-      }
-      menu.open(e.clientX, e.clientY);
+    const root = content.current;
+    if (!root) return;
+    const events = new AbortController();
+    const options = { signal: events.signal };
+    const surface = (element: EventTarget | null) =>
+      element instanceof Element &&
+      element.closest<HTMLElement>('[contenteditable=true][role=textbox]');
+    function open(place: Place, point: ToolbarPoint) {
+      setFloating(undefined);
+      setTarget({ place, point });
+      menu.open(point.x, point.bottom);
     }
-    el?.addEventListener('contextmenu', open);
-    return () => el?.removeEventListener('contextmenu', open);
-  }, [content, menu]);
+    root.addEventListener(
+      'contextmenu',
+      (e) => {
+        const input =
+          surface(e.target) ??
+          (e.target === root || (e.target instanceof Element && e.target.matches('.doc-text'))
+            ? root.querySelector<HTMLElement>('.doc-body-input[contenteditable=true]')
+            : null);
+        if (
+          !input ||
+          e.defaultPrevented ||
+          e.shiftKey ||
+          !(e.target instanceof Element) ||
+          e.target.closest('table,.doc-picture,button')
+        )
+          return;
+        const at = placeAtPoint(input, e.clientX, e.clientY);
+        const { finder, index } = docView();
+        if (!at || !index?.has(at.paragraph)) return;
+        e.preventDefault();
+        const selection = finder?.selection();
+        const range = selection && index.ordered(selection);
+        if (!range || index.compare(at, range.start) < 0 || index.compare(at, range.end) > 0) {
+          finder?.select(caretAt(at), false);
+          writeSelection(input, caretAt(at));
+        }
+        open(at, { x: e.clientX, top: e.clientY, bottom: e.clientY });
+      },
+      options,
+    );
+    root.addEventListener(
+      'keydown',
+      (e) => {
+        const input = surface(e.target);
+        if (
+          !input ||
+          !(e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10') || e.key === 'F7')
+        )
+          return;
+        const { finder } = docView();
+        const place = finder?.selection()?.focus;
+        if (!place) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const issue = e.key === 'F7' ? spelling.next(place) : undefined;
+        if (e.key === 'F7' && !issue) return showToast('Spelling check complete.');
+        const at = issue ?? place;
+        const pieces = piecesById(input);
+        if (issue) {
+          const selection = {
+            anchor: issue,
+            focus: { paragraph: issue.paragraph, at: issue.at + issue.word.length },
+          };
+          finder?.select(selection);
+          writeSelection(input, selection);
+          pieces
+            .get(at.paragraph)
+            ?.find((el) => Number(el.dataset['to']) >= at.at)
+            ?.scrollIntoView({ block: 'nearest' });
+        }
+        const rect = boxesOf(pieces, at, at, 1)[0];
+        if (!rect) return;
+        const object = !issue && input.querySelector('.doc-picture[data-selected]');
+        const cell = pieces.get(at.paragraph)?.[0]?.closest('td');
+        const owner = !issue && (object || cell);
+        if (owner)
+          owner.dispatchEvent(
+            new MouseEvent('contextmenu', {
+              bubbles: true,
+              cancelable: true,
+              clientX: rect.left,
+              clientY: rect.bottom,
+            }),
+          );
+        else open(at, { x: rect.left, top: rect.top, bottom: rect.bottom });
+      },
+      { ...options, capture: true },
+    );
+    root.addEventListener(
+      'pointerdown',
+      (e) => {
+        drag.current =
+          e.button === 0 &&
+          e.pointerType === 'mouse' &&
+          !!surface(e.target) &&
+          e.target instanceof Element &&
+          !e.target.closest('.doc-picture, [contenteditable=false], button');
+      },
+      options,
+    );
+    document.addEventListener(
+      'mouseup',
+      (e) => {
+        if (!drag.current || e.button !== 0) return;
+        drag.current = false;
+        const selected = document.getSelection();
+        if (
+          !selected ||
+          selected.isCollapsed ||
+          !selected.toString().trim() ||
+          !selected.rangeCount ||
+          !root.contains(selected.anchorNode) ||
+          !root.contains(selected.focusNode)
+        )
+          return;
+        const rect = selected.getRangeAt(0).getBoundingClientRect();
+        if (rect.width)
+          setFloating({
+            x: e.clientX,
+            top: Math.max(rect.top, e.clientY - 18),
+            bottom: e.clientY + 10,
+          });
+      },
+      options,
+    );
+    return () => events.abort();
+  }, [content, menu, spelling]);
   return (
-    <ObjectMenu
-      menu={menu}
-      label="Text options"
-      entries={() => {
-        const { mode, selection } = docView();
-        const empty = !selection || collapsed(selection);
-        return [
-          { label: 'Cut', disabled: empty || mode === 'Viewing', run: actions.cut },
-          { label: 'Copy', disabled: empty, run: actions.copy },
-          { label: 'Paste', disabled: mode === 'Viewing', run: () => actions.paste('keep') },
-          { type: 'divider' },
-          { label: 'Paragraph…', disabled: mode === 'Viewing', run: openParagraph },
-          ...(paragraphTarget()?.first.list?.kind === 'number' ? numberCommands() : []),
-          { type: 'divider' },
-          ...(['bold', 'italic', 'underline'] as const).map((mark) => ({
-            label: mark.charAt(0).toUpperCase() + mark.slice(1),
-            disabled: mode === 'Viewing',
-            run: () => actions.toggleMark(mark),
-          })),
-        ];
-      }}
-    />
+    <>
+      <ObjectMenu
+        menu={menu}
+        label="Text options"
+        entries={() =>
+          contextEntries(actions, target?.place, target ? spelling.entries(target.place) : [], () =>
+            showToast('The link could not be copied.'),
+          )
+        }
+        toolbar={target && <MiniToolbar point={target.point} close={menu.state.close} />}
+      />
+      {floating && !menu.state.open && (
+        <MiniToolbar point={floating} selectionOnly close={hideFloating} />
+      )}
+    </>
   );
 }

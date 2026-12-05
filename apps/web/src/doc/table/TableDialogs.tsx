@@ -1,3 +1,4 @@
+import { Select } from '../../editor/ribbon/Select.tsx';
 import { useState } from 'react';
 import { openDialog, RibbonDialog, RibbonField } from '../../editor/ribbon/controls.tsx';
 import { useEditor } from '../../editor/editor.tsx';
@@ -119,31 +120,31 @@ function Sort({ selected, close }: { selected: Selected; close: () => void }) {
       }}
     >
       <RibbonField label="Sort by">
-        <select value={column} onChange={(e) => setColumn(Number(e.target.value))}>
-          {selected.grid.table.columns.map((_, i) => (
-            <option value={i} key={i}>
-              Column {i + 1}
-            </option>
-          ))}
-        </select>
+        <Select
+          label="Sort by"
+          value={String(column)}
+          options={selected.grid.table.columns.map((_, i) => ({
+            value: String(i),
+            label: `Column ${i + 1}`,
+          }))}
+          onChange={(value) => setColumn(Number(value))}
+        />
       </RibbonField>
       <RibbonField label="Type">
-        <select
+        <Select
+          label="Type"
           value={numeric ? 'Number' : 'Text'}
-          onChange={(e) => setNumeric(e.target.value === 'Number')}
-        >
-          <option>Text</option>
-          <option>Number</option>
-        </select>
+          options={['Text', 'Number']}
+          onChange={(value) => setNumeric(value === 'Number')}
+        />
       </RibbonField>
       <RibbonField label="Order">
-        <select
+        <Select
+          label="Order"
           value={descending ? 'Descending' : 'Ascending'}
-          onChange={(e) => setDescending(e.target.value === 'Descending')}
-        >
-          <option>Ascending</option>
-          <option>Descending</option>
-        </select>
+          options={['Ascending', 'Descending']}
+          onChange={(value) => setDescending(value === 'Descending')}
+        />
       </RibbonField>
       <label>
         <input type="checkbox" checked={header} onChange={(e) => setHeader(e.target.checked)} />{' '}
@@ -189,11 +190,12 @@ function Properties({
     >
       {kind === 'Table Properties' && (
         <RibbonField label="Table alignment">
-          <select value={align} onChange={(e) => setAlign(e.target.value as typeof align)}>
-            {(['left', 'center', 'right'] as const).map((v) => (
-              <option key={v}>{v}</option>
-            ))}
-          </select>
+          <Select
+            label="Table alignment"
+            value={align}
+            options={['left', 'center', 'right'] as const}
+            onChange={setAlign}
+          />
         </RibbonField>
       )}
       {kind !== 'Alt Text' &&

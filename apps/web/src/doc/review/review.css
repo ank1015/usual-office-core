@@ -3,15 +3,6 @@
   align-self: center;
 }
 
-.doc-markup-choice {
-  height: 28px;
-  min-width: 104px;
-  font: inherit;
-  padding: 3px 6px;
-  border: 1px solid var(--x-stroke);
-  border-radius: 4px;
-  background: var(--x-surface);
-}
 .doc-review-marks {
   position: absolute;
   inset: 0;

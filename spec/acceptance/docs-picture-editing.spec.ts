@@ -166,7 +166,7 @@ test('[DOCS-PIC-105] picture options describe, size, replace, rotate and crop in
   }
   await command('Edit Alt Text…');
   await page.getByRole('textbox', { name: 'Alternative text' }).fill('Blue tile');
-  const apply = page.getByRole('button', { name: 'Apply', exact: true });
+  const apply = page.getByRole('button', { name: 'OK', exact: true });
   await apply.click();
   await expect(text(page)).toBeFocused();
   await command('Size and Position…');
@@ -297,12 +297,12 @@ test('[DOCS-PIC-108] insert a text box with its own editable paragraphs and a Dr
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
   await page.getByRole('button', { name: 'Text Box', exact: true }).click();
   await page.getByRole('textbox', { name: 'Text box paragraphs' }).fill('First\nSecond');
-  await page.getByRole('button', { name: 'Apply', exact: true }).click();
+  await page.getByRole('button', { name: 'OK', exact: true }).click();
   const textBox = text(page).getByRole('img', { name: 'Text Box', exact: true });
   await expect(textBox).toHaveText('FirstSecond');
   await textBox.dblclick();
   await page.getByRole('textbox', { name: 'Text box paragraphs' }).fill('Edited');
-  await page.getByRole('button', { name: 'Apply', exact: true }).click();
+  await page.getByRole('button', { name: 'OK', exact: true }).click();
   await expect(textBox).toHaveText('Edited');
   await page.keyboard.press('ArrowRight');
   await page.getByRole('button', { name: 'Shapes', exact: true }).click();
@@ -377,7 +377,7 @@ test('[DOCS-PIC-106] picture styles, free rotation and decorative alt text apply
   await image(page).click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Edit Alt Text…' }).click();
   await page.getByRole('checkbox', { name: 'Mark as decorative' }).check();
-  await page.getByRole('button', { name: 'Apply', exact: true }).click();
+  await page.getByRole('button', { name: 'OK', exact: true }).click();
   await expect(image(page)).toHaveCount(0);
   await expect(text(page).locator('img[alt=""]')).toBeVisible();
 });
@@ -392,7 +392,7 @@ test('[DOCS-PIC-107] Square wraps a line on both sides of a centered picture', a
   await image(page).click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Size and Position…' }).click();
   await page.getByRole('spinbutton', { name: 'Horizontal position (pt)' }).fill('132');
-  await page.getByRole('button', { name: 'Apply', exact: true }).click();
+  await page.getByRole('button', { name: 'OK', exact: true }).click();
   await expect
     .poll(() =>
       paragraphs(page)

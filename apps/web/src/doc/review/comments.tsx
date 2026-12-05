@@ -1,3 +1,4 @@
+import { Select } from '../../editor/ribbon/Select.tsx';
 import { useState } from 'react';
 import { commentTime } from '../../editor/comments/time.ts';
 import type { DocRange } from '@usual-office/core';
@@ -98,15 +99,12 @@ export function DocumentComments() {
     <div className="comments-pane">
       <label>
         Filter{' '}
-        <select
-          aria-label="Filter comments"
+        <Select
+          label="Filter comments"
           value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-        >
-          {['All', 'Active', 'Resolved'].map((label) => (
-            <option key={label}>{label}</option>
-          ))}
-        </select>
+          options={['All', 'Active', 'Resolved']}
+          onChange={setFilter}
+        />
       </label>
       <span>
         {visible.length} {visible.length === 1 ? 'item' : 'items'}

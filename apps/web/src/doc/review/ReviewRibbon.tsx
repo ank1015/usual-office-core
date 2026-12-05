@@ -1,3 +1,4 @@
+import { Select } from '../../editor/ribbon/Select.tsx';
 import { openCommentsPane } from '../../editor/comments/CommentsPane.tsx';
 import { Button, Group, MenuButton, SplitButton } from '../../editor/ribbon/controls.tsx';
 import { closePane, usePaneId } from '../../editor/ribbon/hosts.tsx';
@@ -116,20 +117,15 @@ export function TrackingGroup() {
   return (
     <>
       <Group name="Markup">
-        <select
-          className="doc-markup-choice"
-          aria-label="Markup view"
+        <Select
+          label="Markup view"
           value={view.markup}
-          onChange={(e) => {
-            const markup = markups.find((m) => m === e.target.value);
-            if (markup) setDocView({ markup });
+          options={markups}
+          onChange={(markup) => {
+            setDocView({ markup });
             editor.focusEditor();
           }}
-        >
-          {markups.map((m) => (
-            <option key={m}>{m}</option>
-          ))}
-        </select>
+        />
         <MenuButton
           label="Show Markup"
           icon="review:show-comments"

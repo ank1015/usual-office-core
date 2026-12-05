@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { currentAuthor, setAuthor } from '../comments/author.ts';
-import { RibbonDialog } from './controls.tsx';
+import { RibbonDialog, RibbonField } from './controls.tsx';
 import { openDialog } from './hosts.tsx';
 import { useEditor } from '../editor.tsx';
 import { useFileInfo } from '../fileInfo.ts';
@@ -26,10 +26,9 @@ function Options({ close }: { close: () => void }) {
         close();
       }}
     >
-      <label>
-        Your name
+      <RibbonField label="Your name">
         <input value={name} onChange={(e) => setName(e.target.value)} />
-      </label>
+      </RibbonField>
     </RibbonDialog>
   );
 }
