@@ -96,29 +96,7 @@ pub(super) fn read(
             }
             "comments" => {
                 let notes = part(zip, &r.target)?;
-                for note in notes
-                    .child_s("commentList")
-                    .into_iter()
-                    .flat_map(|l| l.children_s("comment"))
-                {
-                    if let (Some(at), Some(text)) = (
-                        note.a("ref").and_then(|s| CellRef::from_a1(s).ok()),
-                        note.child_s("text"),
-                    ) {
-                        let text = rich_text(text, omitted);
-                        if book
-                            .apply_op(Op::SetNote {
-                                sheet: id.into(),
-                                row: at.row,
-                                col: at.col,
-                                text: Some(text),
-                            })
-                            .is_err()
-                        {
-                            omitted.insert("cell note".into());
-                        }
-                    }
-                }
+                read_notes(book, id, &notes, omitted);
             }
             "threadedComment" | "drawing" | "vmlDrawing" | "hyperlink" => (),
             kind => {
@@ -186,5 +164,31 @@ fn links(
             },
             "hyperlink",
         );
+    }
+}
+
+fn read_notes(book: &mut Workbook, id: &str, notes: &Element, omitted: &mut Omissions) {
+    for note in notes
+        .child_s("commentList")
+        .into_iter()
+        .flat_map(|l| l.children_s("comment"))
+    {
+        if let (Some(at), Some(text)) = (
+            note.a("ref").and_then(|s| CellRef::from_a1(s).ok()),
+            note.child_s("text"),
+        ) {
+            let text = rich_text(text, omitted);
+            if book
+                .apply_op(Op::SetNote {
+                    sheet: id.into(),
+                    row: at.row,
+                    col: at.col,
+                    text: Some(text),
+                })
+                .is_err()
+            {
+                omitted.insert("cell note".into());
+            }
+        }
     }
 }

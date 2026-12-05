@@ -25,9 +25,9 @@ fn timestamp(text: &str) -> Option<f64> {
     let m = fields.next()?.parse::<u8>().ok()?;
     let sec = fields.next()?.parse::<f64>().ok()?;
     Some(
-        f64::from(days) * 86400000.
-            + f64::from(h) * 3600000.
-            + f64::from(m) * 60000.
+        f64::from(days) * 86_400_000.
+            + f64::from(h) * 3_600_000.
+            + f64::from(m) * 60_000.
             + (sec * 1000.).round(),
     )
 }

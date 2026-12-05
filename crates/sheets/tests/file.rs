@@ -95,7 +95,7 @@ fn the_file_keeps_sheet_state_and_the_new_outer_edges_after_shrink() {
     assert_eq!((outer.row, outer.col), (4, 4));
     let written = file::to_json(&workbook);
     let current: serde_json::Value = serde_json::from_str(&written).unwrap();
-    assert_eq!(current["version"], VERSION);
+    assert_eq!(current["version"], file::BASE_VERSION);
     assert_eq!(
         current,
         serde_json::from_str::<serde_json::Value>(json).unwrap()
@@ -143,7 +143,7 @@ fn the_file_keeps_links_comments_the_filter_tables_and_charts() {
     assert_eq!(pie.series[0].values, [Some(5.0), Some(6.0)]);
     let written = file::to_json(&workbook);
     let current: serde_json::Value = serde_json::from_str(&written).unwrap();
-    assert_eq!(current["version"], VERSION);
+    assert_eq!(current["version"], file::BASE_VERSION);
     assert_eq!(
         current,
         serde_json::from_str::<serde_json::Value>(json).unwrap()
@@ -181,7 +181,7 @@ fn the_file_keeps_the_customized_look_of_its_charts() {
     assert_eq!((pie.pie_label, pie.hole), (PieLabel::Value, Some(40)));
     let written = file::to_json(&workbook);
     let current: serde_json::Value = serde_json::from_str(&written).unwrap();
-    assert_eq!(current["version"], VERSION);
+    assert_eq!(current["version"], file::BASE_VERSION);
     assert_eq!(
         current,
         serde_json::from_str::<serde_json::Value>(json).unwrap()
@@ -205,7 +205,7 @@ fn the_file_keeps_its_date_conditions_counted_from_today() {
     );
     let written = file::to_json(&workbook);
     let upgraded: serde_json::Value = serde_json::from_str(&written).unwrap();
-    assert_eq!(upgraded["version"], VERSION);
+    assert_eq!(upgraded["version"], file::BASE_VERSION);
     assert_eq!(
         upgraded,
         serde_json::from_str::<serde_json::Value>(json).unwrap()
@@ -671,7 +671,7 @@ fn the_file_keeps_runs_of_rows_and_columns_on_a_sheet_of_excel_s_size() {
     );
     let saved = file::to_json(&workbook);
     let current = serde_json::from_str::<serde_json::Value>(&saved).unwrap();
-    assert_eq!(current["version"], VERSION);
+    assert_eq!(current["version"], file::BASE_VERSION);
     assert_eq!(
         current,
         serde_json::from_str::<serde_json::Value>(fixture).unwrap()
@@ -729,4 +729,35 @@ fn a_file_reads_back_as_the_workbook_that_wrote_it() {
     }
     let json = file::to_json(&workbook);
     assert_eq!(file::to_json(&file::from_json(&json).unwrap()), json);
+}
+
+#[test]
+fn old_native_grid_upgrades_only_when_it_needs_an_excel_setting() {
+    let old = include_str!("fixtures/grid.json");
+    let mut workbook = file::from_json(old).unwrap();
+    let before = file::to_json(&workbook);
+    let sheet = workbook.sheets()[0].id.clone();
+    workbook
+        .apply(Op::SetWorksheetView {
+            sheet: sheet.clone(),
+            view: usual_sheets::WorksheetView {
+                zoom: 145,
+                gridlines: false,
+            },
+        })
+        .unwrap();
+    let upgraded = file::to_json(&workbook);
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&upgraded).unwrap()["version"],
+        VERSION
+    );
+    let mut again = file::from_json(&upgraded).unwrap();
+    assert_eq!(file::to_json(&again), upgraded);
+    again
+        .apply(Op::SetWorksheetView {
+            sheet,
+            view: usual_sheets::WorksheetView::default(),
+        })
+        .unwrap();
+    assert_eq!(file::to_json(&again), before);
 }

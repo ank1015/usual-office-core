@@ -262,6 +262,7 @@ pub(super) fn write(
             omitted.insert(format!("{:?} chart", c.spec.kind));
             continue;
         };
+        chart_omissions(&c.spec, omitted);
         package.charts += 1;
         let file = format!("charts/chart{}.xml", package.charts);
         package.add(
@@ -438,11 +439,53 @@ fn pictures(
         drawing_xml.close("a:stretch");
         drawing_xml.close("xdr:blipFill");
         drawing_xml.open("xdr:spPr", &[]);
+        drawing_xml.open(
+            "a:xfrm",
+            &[
+                ("rot", &(d.rotation * 60_000.).round().to_string()),
+                ("flipH", bit(d.flip_horizontal)),
+                ("flipV", bit(d.flip_vertical)),
+            ],
+        );
+        drawing_xml.empty("a:off", &[("x", "0"), ("y", "0")]);
+        drawing_xml.empty(
+            "a:ext",
+            &[
+                ("cx", &(u64::from(width) * u64::from(EMU)).to_string()),
+                ("cy", &(u64::from(height) * u64::from(EMU)).to_string()),
+            ],
+        );
+        drawing_xml.close("a:xfrm");
         drawing_xml.open("a:prstGeom", &[("prst", "rect")]);
         drawing_xml.empty("a:avLst", &[]);
         drawing_xml.close("a:prstGeom");
         drawing_xml.close("xdr:spPr");
         drawing_xml.close("xdr:pic");
         end(drawing_xml);
+    }
+}
+
+fn chart_omissions(spec: &crate::ChartSpec, omitted: &mut Omissions) {
+    if spec.subtitle.is_some()
+        || spec.background.is_some()
+        || spec.font.is_some()
+        || spec.border.is_some()
+        || spec.horizontal_axis != crate::AxisOptions::default()
+        || spec.vertical_axis != crate::AxisOptions::default()
+        || spec.right_vertical_axis != crate::AxisOptions::default()
+        || spec.pie_label != crate::PieLabel::default()
+        || spec.series.iter().any(|s| {
+            s.line_width.is_some()
+                || s.point_size.is_some()
+                || s.point_shape.is_some()
+                || s.data_labels.is_some()
+                || s.trendline.is_some()
+        })
+        || spec
+            .insert_options
+            .as_ref()
+            .is_some_and(|o| o.line.is_some() || o.markers.is_some() || o.filled_radar.is_some())
+    {
+        omitted.insert("chart appearance, labels or trendlines".into());
     }
 }

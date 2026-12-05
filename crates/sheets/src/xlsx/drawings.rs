@@ -224,6 +224,10 @@ pub(super) fn read(
                 .and_then(|e| e.a("descr"))
                 .unwrap_or("")
                 .into();
+            let transform = e
+                .child(XDR, "pic")
+                .and_then(|pic| pic.child(XDR, "spPr"))
+                .and_then(|p| p.child(DML, "xfrm"));
             let drawing = Drawing {
                 id: drawing_id,
                 placement: DrawingPlacement::OverCells {
@@ -236,9 +240,12 @@ pub(super) fn read(
                     bytes,
                     alt_text,
                 },
-                rotation: 0.,
-                flip_horizontal: false,
-                flip_vertical: false,
+                rotation: transform
+                    .and_then(|x| x.a("rot")?.parse::<f64>().ok())
+                    .unwrap_or(0.)
+                    / 60_000.,
+                flip_horizontal: transform.is_some_and(|x| x.flag("flipH")),
+                flip_vertical: transform.is_some_and(|x| x.flag("flipV")),
                 lock_aspect: descendant(e, DML, "picLocks")
                     .is_some_and(|e| e.flag("noChangeAspect")),
             };
@@ -255,7 +262,21 @@ pub(super) fn read(
                 omitted.insert("missing chart".into());
                 continue;
             };
-            let Some(spec) = spec(book, &part(zip, &r.target)?) else {
+            let chart_part = part(zip, &r.target)?;
+            if [
+                "trendline",
+                "dLbls",
+                "errBars",
+                "marker",
+                "view3D",
+                "dispUnits",
+            ]
+            .iter()
+            .any(|tag| descendant(&chart_part, CHART, tag).is_some())
+            {
+                omitted.insert("chart appearance, labels or trendlines".into());
+            }
+            let Some(spec) = spec(book, &chart_part) else {
                 omitted.insert("chart kind or source".into());
                 continue;
             };

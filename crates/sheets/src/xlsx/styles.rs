@@ -193,6 +193,22 @@ pub(super) fn read(root: &Element, omitted: &mut Omissions) -> Styles {
     let fonts = list("fonts");
     let fills = list("fills");
     let lines = list("borders");
+    for value in &fills {
+        if value.child_s("gradientFill").is_some()
+            || value
+                .child_s("patternFill")
+                .and_then(|p| p.a("patternType"))
+                .is_some_and(|p| !matches!(p, "none" | "solid" | "gray125"))
+        {
+            omitted.insert("gradient or patterned fills".into());
+        }
+    }
+    if lines
+        .iter()
+        .any(|e| e.flag("diagonalUp") || e.flag("diagonalDown"))
+    {
+        omitted.insert("diagonal borders".into());
+    }
     let mut numbers: BTreeMap<u32, &str> = BUILTINS.iter().copied().collect();
     for n in list("numFmts") {
         if let (Some(id), Some(code)) = (

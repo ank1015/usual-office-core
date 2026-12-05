@@ -288,7 +288,7 @@ export class Workbook implements Disposable {
     return new Workbook(new WasmWorkbook()).#clocked();
   }
 
-  /** The workbook a file holds, at version 1. */
+  /** The workbook a native snapshot holds. */
   static fromJson(json: string): Workbook {
     return new Workbook(call(() => WasmWorkbook.fromJson(json))).#clocked();
   }

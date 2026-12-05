@@ -93,7 +93,7 @@ impl Palette {
 #[allow(clippy::cast_sign_loss)]
 fn tinted(rgb: u32, tint: f64) -> u32 {
     if tint == 0. {
-        return rgb & 0xffffff;
+        return rgb & 0x00ff_ffff;
     }
     let channel = |shift: u32| f64::from((rgb >> shift) & 255) / 255.;
     let values = [channel(16), channel(8), channel(0)];

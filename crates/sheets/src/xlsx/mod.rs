@@ -94,6 +94,7 @@ pub fn read_with_prefix(bytes: &[u8], prefix: &str) -> Result<(Workbook, Vec<Str
     }
     let rels = relationships(&zip, path)?;
     let mut omitted = Omissions::new();
+    workbook_omissions(&rels, &workbook, &mut omitted);
     let mut book = Workbook::without_sheets();
     book.formulas.set_defer_recalc(true);
     let mut strings = Vec::new();
@@ -144,33 +145,7 @@ pub fn read_with_prefix(bytes: &[u8], prefix: &str) -> Result<(Workbook, Vec<Str
         }
         let mut root = part(&zip, &r.target)?;
         palette.resolve(&mut root, &mut omitted);
-        for el in root.elements() {
-            if !matches!(
-                el.name.as_str(),
-                "sheetPr"
-                    | "dimension"
-                    | "sheetViews"
-                    | "sheetFormatPr"
-                    | "cols"
-                    | "sheetData"
-                    | "autoFilter"
-                    | "mergeCells"
-                    | "conditionalFormatting"
-                    | "dataValidations"
-                    | "hyperlinks"
-                    | "printOptions"
-                    | "pageMargins"
-                    | "pageSetup"
-                    | "headerFooter"
-                    | "rowBreaks"
-                    | "colBreaks"
-                    | "drawing"
-                    | "legacyDrawing"
-                    | "tableParts"
-            ) {
-                omitted.insert(format!("worksheet {}", el.name));
-            }
-        }
+        unsupported_worksheet_parts(&root, &mut omitted);
         grid::read(sheet, &root, &strings, &styles, &mut omitted)?;
         outline::read(sheet, &root);
         let sheet_rels = relationships(&zip, &r.target)?;
@@ -296,5 +271,58 @@ fn read_names(
         if book.apply_op(Op::SetDefinedName { definition }).is_err() {
             omitted.insert(format!("defined name {label}"));
         }
+    }
+}
+
+fn unsupported_worksheet_parts(root: &Element, omitted: &mut Omissions) {
+    for el in root.elements() {
+        if !matches!(
+            el.name.as_str(),
+            "sheetPr"
+                | "dimension"
+                | "sheetViews"
+                | "sheetFormatPr"
+                | "cols"
+                | "sheetData"
+                | "autoFilter"
+                | "mergeCells"
+                | "conditionalFormatting"
+                | "dataValidations"
+                | "hyperlinks"
+                | "printOptions"
+                | "pageMargins"
+                | "pageSetup"
+                | "headerFooter"
+                | "rowBreaks"
+                | "colBreaks"
+                | "drawing"
+                | "legacyDrawing"
+                | "tableParts"
+        ) {
+            omitted.insert(format!("worksheet {}", el.name));
+        }
+    }
+}
+
+fn workbook_omissions(rels: &Relationships, workbook: &Element, omitted: &mut Omissions) {
+    for rel in rels.values() {
+        if !matches!(
+            rel.kind.as_str(),
+            "worksheet"
+                | "sharedStrings"
+                | "styles"
+                | "theme"
+                | "person"
+                | "sheetMetadata"
+                | "calcChain"
+        ) {
+            omitted.insert(format!("workbook {}", rel.kind));
+        }
+    }
+    if workbook
+        .child_s("workbookPr")
+        .is_some_and(|e| e.flag("date1904"))
+    {
+        omitted.insert("1904 date system (numeric serials retained)".into());
     }
 }

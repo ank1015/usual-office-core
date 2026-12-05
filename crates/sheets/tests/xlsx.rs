@@ -145,7 +145,12 @@ fn unsupported_formula_cache_survives_native_reload_and_feeds_dependents() {
     let sheet = r#"<sheetData><row r="1"><c r="A1"><f>UNIMPLEMENTED(5)</f><v>9</v></c><c r="B1"><f>A1+1</f><v>10</v></c></row></sheetData>"#;
     let (book, omissions) = xlsx::read(&fixture(sheet, &[], "")).unwrap();
     assert!(omissions.iter().any(|s| s.contains("last Excel result")));
-    let reopened = usual_sheets::file::from_json(&usual_sheets::file::to_json(&book)).unwrap();
+    let saved = usual_sheets::file::to_json(&book);
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&saved).unwrap()["version"],
+        2
+    );
+    let reopened = usual_sheets::file::from_json(&saved).unwrap();
     let again = xlsx::read(&xlsx::write(&reopened).unwrap().0).unwrap().0;
     for book in [&book, &reopened, &again] {
         for (col, expected) in [(0, 9.), (1, 10.)] {
@@ -235,7 +240,10 @@ fn pictures_print_names_notes_tables_and_threads_reopen() {
     let thread = comments.iter().find(|t| t["resolved"] == true).unwrap();
     assert_eq!(thread["messages"][1]["author"], "Ben");
     assert_eq!(thread["messages"][1]["text"], "Yes, checked twice");
-    assert_eq!(thread["messages"][1]["at"].as_f64(), Some(1764000060000.));
+    assert_eq!(
+        thread["messages"][1]["at"].as_f64(),
+        Some(1_764_000_060_000.)
+    );
     assert!(
         !objects["sheets"][0]["charts"]
             .as_array()

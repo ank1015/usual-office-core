@@ -52,7 +52,7 @@ export function SheetEditor({ pending }: { pending: boolean }) {
   const pane = usePaneId();
   const [viewing, view] = useState<SheetVersion>();
   if (viewing && pane !== 'version-history') view(undefined);
-  const gridlines = editor.view.layout.view?.gridlines ?? true;
+  const { gridlines } = editor;
   const changes = useChangesRequest();
   useEffect(() => {
     if (changes)

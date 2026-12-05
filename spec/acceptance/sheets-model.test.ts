@@ -1056,7 +1056,7 @@ describe('[SHEETS-MODEL-006] kept', () => {
     }
   });
 
-  test('newly written files have version 1', () => {
+  test('a new blank workbook fits native version 1', () => {
     using workbook = Workbook.create();
     expect(JSON.parse(workbook.toJson())).toMatchObject({
       format: 'usual-office/workbook',
@@ -1066,7 +1066,7 @@ describe('[SHEETS-MODEL-006] kept', () => {
 
   test('other snapshot versions are refused', () => {
     using book = Workbook.create();
-    for (const version of [0, 2, 20]) {
+    for (const version of [0, 3, 20]) {
       const file = { ...JSON.parse(book.toJson()), version };
       expect(() => Workbook.fromJson(JSON.stringify(file))).toThrow(CoreError);
     }

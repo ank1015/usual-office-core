@@ -172,7 +172,7 @@ export const SheetSession = memo(function SheetSession({
     sheetExport: {
       excel: () => {
         try {
-          const { bytes, leftOut } = session.model.toXlsx();
+          const { bytes, leftOut } = editor.exportExcel();
           saveBlob(
             new Blob([bytes], {
               type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

@@ -41,123 +41,9 @@ pub(super) fn sheet(
     let sheet = &book.sheets[index];
     let mut xml = Writer::new();
     xml.open("worksheet", &[("xmlns", NS), ("xmlns:r", REL)]);
-    if !sheet.objects.insert.pivots.is_empty() {
-        omitted.insert("pivot tables".into());
-    }
-    if !sheet.objects.insert.slicers.is_empty() {
-        omitted.insert("slicers".into());
-    }
-    if sheet.objects.tables.iter().any(|table| {
-        table
-            .columns
-            .iter()
-            .any(|c| c.column_type != crate::ColumnType::Auto)
-    }) {
-        omitted.insert("typed table columns".into());
-    }
-    if sheet
-        .objects
-        .tables
-        .iter()
-        .any(|table| table.style.color.is_some())
-    {
-        omitted.insert("custom table colours".into());
-    }
-    if sheet
-        .objects
-        .comments
-        .iter()
-        .flat_map(|c| &c.messages)
-        .any(|m| m.edited_at.is_some())
-    {
-        omitted.insert("comment edit timestamps".into());
-    }
+    note_omissions(sheet, omitted);
     settings(&mut xml, sheet);
-    let layout = sheet.layout();
-    let mut cells: BTreeSet<_> = sheet.cells.keys().copied().collect();
-    cells.extend(
-        book.formulas
-            .spilled_cells(index)
-            .into_iter()
-            .map(|(at, _)| at),
-    );
-    let mut columns = std::collections::BTreeMap::new();
-    for dim in layout.columns {
-        for c in dim.col..=dim.end.unwrap_or(dim.col) {
-            columns.insert(c, (dim.width, dim.hidden.unwrap_or(false), None));
-        }
-    }
-    for group in &sheet.outlines {
-        if group.axis == crate::DataAxis::Columns {
-            for col in group.start..=group.end {
-                columns.entry(col).or_insert((None, false, None));
-            }
-        }
-    }
-    let mut row_styles = Vec::new();
-    for r in &sheet.formats.0 {
-        if r.range.start_row == 0 && r.range.end_row == crate::MAX_ROWS - 1 {
-            let index = catalog.index(Style {
-                format: r.value.clone(),
-                ..Style::default()
-            });
-            for c in r.range.start_col..=r.range.end_col {
-                columns.entry(c).or_insert((None, false, None)).2 = Some(index);
-            }
-        } else if r.range.start_col == 0 && r.range.end_col == crate::MAX_COLS - 1 {
-            row_styles.push((
-                r.range,
-                catalog.index(Style {
-                    format: r.value.clone(),
-                    ..Style::default()
-                }),
-            ));
-        } else {
-            include(&mut cells, r.range)?;
-        }
-    }
-    for lines in [&sheet.horizontal, &sheet.vertical] {
-        for region in &lines.0 {
-            let mut r = region.range;
-            r.start_row = r.start_row.min(crate::MAX_ROWS - 1);
-            r.end_row = r.end_row.min(crate::MAX_ROWS - 1);
-            r.start_col = r.start_col.min(crate::MAX_COLS - 1);
-            r.end_col = r.end_col.min(crate::MAX_COLS - 1);
-            include(&mut cells, r)?;
-        }
-    }
-    if !columns.is_empty() {
-        xml.open("cols", &[]);
-        for (col, (width, hidden, style)) in columns {
-            let n = (col + 1).to_string();
-            let mut a = vec![("min", n.clone()), ("max", n)];
-            let level = crate::xlsx::outline::level(sheet, crate::DataAxis::Columns, col);
-            if level > 0 {
-                a.push(("outlineLevel", level.to_string()));
-            }
-            if hidden {
-                a.push(("hidden", "1".into()));
-            }
-            if let Some(v) = width {
-                a.push(("width", (f64::from(v) / 7.).to_string()));
-                a.push(("customWidth", "1".into()));
-            }
-            if let Some(v) = style {
-                a.push(("style", v.to_string()));
-            }
-            xml.empty_attrs("col", &a);
-        }
-        xml.close("cols");
-    }
-    rows(
-        &mut xml,
-        book,
-        index,
-        catalog,
-        cells,
-        &layout.rows,
-        &row_styles,
-    );
+    sheet_data(&mut xml, book, index, catalog)?;
     objects::filter(&mut xml, book, sheet, omitted);
     if !sheet.merges.is_empty() {
         xml.open("mergeCells", &[("count", &sheet.merges.len().to_string())]);
@@ -345,4 +231,125 @@ fn rows(
         xml.close("row");
     }
     xml.close("sheetData");
+}
+
+fn note_omissions(sheet: &Sheet, omitted: &mut Omissions) {
+    if !sheet.objects.insert.pivots.is_empty() {
+        omitted.insert("pivot tables".into());
+    }
+    if !sheet.objects.insert.slicers.is_empty() {
+        omitted.insert("slicers".into());
+    }
+    if sheet.objects.tables.iter().any(|table| {
+        table
+            .columns
+            .iter()
+            .any(|c| c.column_type != crate::ColumnType::Auto)
+    }) {
+        omitted.insert("typed table columns".into());
+    }
+    if sheet
+        .objects
+        .tables
+        .iter()
+        .any(|table| table.style.color.is_some())
+    {
+        omitted.insert("custom table colours".into());
+    }
+    if sheet
+        .objects
+        .comments
+        .iter()
+        .flat_map(|c| &c.messages)
+        .any(|m| m.edited_at.is_some())
+    {
+        omitted.insert("comment edit timestamps".into());
+    }
+}
+
+fn sheet_data(
+    xml: &mut Writer,
+    book: &Workbook,
+    index: usize,
+    catalog: &mut Catalog,
+) -> Result<(), Error> {
+    let sheet = &book.sheets[index];
+    let layout = sheet.layout();
+    let mut cells: BTreeSet<_> = sheet.cells.keys().copied().collect();
+    cells.extend(
+        book.formulas
+            .spilled_cells(index)
+            .into_iter()
+            .map(|(at, _)| at),
+    );
+    let mut columns = std::collections::BTreeMap::new();
+    for dim in layout.columns {
+        for c in dim.col..=dim.end.unwrap_or(dim.col) {
+            columns.insert(c, (dim.width, dim.hidden.unwrap_or(false), None));
+        }
+    }
+    for group in &sheet.outlines {
+        if group.axis == crate::DataAxis::Columns {
+            for col in group.start..=group.end {
+                columns.entry(col).or_insert((None, false, None));
+            }
+        }
+    }
+    let mut row_styles = Vec::new();
+    for r in &sheet.formats.0 {
+        if r.range.start_row == 0 && r.range.end_row == crate::MAX_ROWS - 1 {
+            let index = catalog.index(Style {
+                format: r.value.clone(),
+                ..Style::default()
+            });
+            for c in r.range.start_col..=r.range.end_col {
+                columns.entry(c).or_insert((None, false, None)).2 = Some(index);
+            }
+        } else if r.range.start_col == 0 && r.range.end_col == crate::MAX_COLS - 1 {
+            row_styles.push((
+                r.range,
+                catalog.index(Style {
+                    format: r.value.clone(),
+                    ..Style::default()
+                }),
+            ));
+        } else {
+            include(&mut cells, r.range)?;
+        }
+    }
+    for lines in [&sheet.horizontal, &sheet.vertical] {
+        for region in &lines.0 {
+            let mut r = region.range;
+            r.start_row = r.start_row.min(crate::MAX_ROWS - 1);
+            r.end_row = r.end_row.min(crate::MAX_ROWS - 1);
+            r.start_col = r.start_col.min(crate::MAX_COLS - 1);
+            r.end_col = r.end_col.min(crate::MAX_COLS - 1);
+            include(&mut cells, r)?;
+        }
+    }
+    if !columns.is_empty() {
+        xml.open("cols", &[]);
+        for (col, (width, hidden, style)) in columns {
+            let n = (col + 1).to_string();
+            let mut a = vec![("min", n.clone()), ("max", n)];
+            let level = crate::xlsx::outline::level(sheet, crate::DataAxis::Columns, col);
+            if level > 0 {
+                a.push(("outlineLevel", level.to_string()));
+            }
+            if hidden {
+                a.push(("hidden", "1".into()));
+            }
+            if let Some(v) = width {
+                a.push(("width", (f64::from(v) / 7.).to_string()));
+                a.push(("customWidth", "1".into()));
+            }
+            if let Some(v) = style {
+                a.push(("style", v.to_string()));
+            }
+            xml.empty_attrs("col", &a);
+        }
+        xml.close("cols");
+    }
+    rows(xml, book, index, catalog, cells, &layout.rows, &row_styles);
+    Ok(())
 }

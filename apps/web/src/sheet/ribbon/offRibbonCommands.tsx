@@ -75,8 +75,7 @@ function zoomEntries(editor: Editor): MenuEntry[] {
 /** Registers the commands while the editor is open. */
 export function useOffRibbonCommands() {
   const editor = useEditor();
-  const view = editor.view.layout.view ?? { zoom: 100, gridlines: true };
-  const { gridlines } = view;
+  const { gridlines } = editor;
   const fileEntries = useFileMenu();
   const commands = (): Command[] => [
     {
@@ -102,11 +101,7 @@ export function useOffRibbonCommands() {
       icon: 'file:gridlines',
       keywords: [gridlines ? 'hide gridlines' : 'show gridlines'],
       run: () => {
-        editor.apply({
-          type: 'setWorksheetView',
-          sheet: editor.sheet,
-          view: { ...view, gridlines: !gridlines },
-        });
+        editor.setGridlines(!gridlines);
         editor.focusGrid();
       },
       offRibbon: true,

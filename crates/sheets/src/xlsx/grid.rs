@@ -95,20 +95,7 @@ pub(super) fn read(
             sheet.set_cell(at, input)?;
         }
     }
-    for (at, si) in followers {
-        if let Some((master, formula)) = masters.get(&si) {
-            sheet.set_cell(
-                at,
-                translate_formula(
-                    formula,
-                    i64::from(at.row) - i64::from(master.row),
-                    i64::from(at.col) - i64::from(master.col),
-                ),
-            )?;
-        } else {
-            omitted.insert("shared formula with a missing master".into());
-        }
-    }
+    shared_formulas(sheet, followers, &masters, omitted)?;
     sheet.cached = caches;
     for merge in root
         .child_s("mergeCells")
@@ -385,4 +372,27 @@ fn cache(c: &Element, value: &str, at: CellRef, caches: &mut BTreeMap<CellRef, V
             caches.insert(at, v);
         }
     }
+}
+
+fn shared_formulas(
+    sheet: &mut Sheet,
+    followers: Vec<(CellRef, String)>,
+    masters: &BTreeMap<String, (CellRef, String)>,
+    omitted: &mut Omissions,
+) -> Result<(), Error> {
+    for (at, si) in followers {
+        if let Some((master, formula)) = masters.get(&si) {
+            sheet.set_cell(
+                at,
+                translate_formula(
+                    formula,
+                    i64::from(at.row) - i64::from(master.row),
+                    i64::from(at.col) - i64::from(master.col),
+                ),
+            )?;
+        } else {
+            omitted.insert("shared formula with a missing master".into());
+        }
+    }
+    Ok(())
 }

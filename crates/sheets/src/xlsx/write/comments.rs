@@ -20,12 +20,12 @@ impl Comments {
 }
 #[allow(clippy::cast_sign_loss)]
 fn timestamp(ms: f64) -> String {
-    let (y, m, d) = crate::numfmt::date_of(25569. + (ms / 86400000.).floor());
-    let within = (ms.round() % 86400000.) as u32;
+    let (y, m, d) = crate::numfmt::date_of(25569. + (ms / 86_400_000.).floor());
+    let within = (ms.round() % 86_400_000.) as u32;
     format!(
         "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}.{:03}Z",
-        within / 3600000,
-        within / 60000 % 60,
+        within / 3_600_000,
+        within / 60_000 % 60,
         within / 1000 % 60,
         within % 1000
     )

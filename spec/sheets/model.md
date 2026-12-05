@@ -140,6 +140,6 @@ The tab colour is `#rrggbb` or `null`, and `hidden` records its visibility.
 
 ### SHEETS-MODEL-006: Kept
 
-A spreadsheet snapshot uses format `usual-office/workbook` and version 1. Writing and reopening
+A spreadsheet snapshot uses format `usual-office/workbook` and the oldest version that represents its contents. Version 2 adds worksheet views, table display options and cached Excel formula results. Version 1 opens with the default view, table settings and normal recalculation. Writing and reopening
 it preserves all sheet contents and settings, including runs of rows and columns. The reader
-refuses files with any other version.
+reads versions 1 and 2 and refuses other versions.

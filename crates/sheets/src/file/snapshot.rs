@@ -134,13 +134,29 @@ impl<'a> From<&'a Workbook> for FileRef<'a> {
     fn from(workbook: &'a Workbook) -> Self {
         Self {
             format: FORMAT,
-            version: VERSION,
+            version: if workbook.sheets.iter().any(needs_excel_settings) {
+                VERSION
+            } else {
+                super::BASE_VERSION
+            },
             sheets: workbook.sheets.iter().map(SheetRef::from).collect(),
             defined_names: workbook.defined_names(),
             calculation_mode: (workbook.calculation_mode() != CalculationMode::Automatic)
                 .then(|| workbook.calculation_mode()),
         }
     }
+}
+
+fn needs_excel_settings(sheet: &Sheet) -> bool {
+    sheet.view != crate::layout::WorksheetView::default()
+        || !sheet.cached.is_empty()
+        || sheet.objects.tables.iter().any(|t| {
+            let style = &t.style;
+            style.show_row_stripes.is_some()
+                || style.show_column_stripes.is_some()
+                || style.show_first_column.is_some()
+                || style.show_last_column.is_some()
+        })
 }
 
 impl<'a> From<&'a Sheet> for SheetRef<'a> {
