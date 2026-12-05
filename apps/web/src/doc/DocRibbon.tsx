@@ -17,7 +17,7 @@ import type { DocRibbonProps } from './ribbonState.ts';
 import { TableDesign, TableLayout } from './table/TableRibbon.tsx';
 import { useDocView } from './docState.ts';
 
-import { ModeMenu } from './review/ReviewRibbon.tsx';
+import { CommentsButton, ModeMenu } from './review/ReviewRibbon.tsx';
 
 const TABS: readonly RibbonTabSpec[] = [
   { name: 'Home', Commands: DocHome },
@@ -65,6 +65,7 @@ export const DocRibbon = memo(
         <Ribbon
           end={
             <div className="doc-mode">
+              <CommentsButton />
               <ModeMenu />
             </div>
           }

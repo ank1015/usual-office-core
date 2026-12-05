@@ -126,10 +126,6 @@
   white-space: nowrap;
 }
 
-.x-header-comments {
-  margin-inline: auto 12px;
-}
-
 .x-saved[data-state='failed'] {
   display: flex;
   align-items: center;
@@ -160,8 +156,10 @@
   padding: 0 10px 0 12px;
   border: 1px solid transparent;
   border-radius: 4px;
-  background: #fafafa;
-  box-shadow: 0 0 1px rgb(0 0 0 / 22%);
+  background: #fff;
+  box-shadow:
+    0 0 2px rgb(0 0 0 / 12%),
+    0 2px 4px rgb(0 0 0 / 14%);
   transform: translateX(-50%);
   z-index: 30;
 }
@@ -184,7 +182,7 @@
 }
 
 @media (max-width: 650px) {
-  .x-header-comments span {
+  .doc-comments-button span {
     display: none;
   }
 }

@@ -67,3 +67,16 @@ test('[DOCS-TAB-005] the save status is not shown while saving works', async ({ 
   await expect(status).toHaveText('Saved to this device');
   expect((await status.boundingBox())?.width).toBeLessThanOrEqual(1);
 });
+
+test('[DOCS-TAB-001] Comments sits just left of Editing in the tab row', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await newDocument(page);
+  const comments = await page.getByRole('button', { name: 'Comments', exact: true }).boundingBox();
+  const editing = await page.getByRole('button', { name: 'Editing', exact: true }).boundingBox();
+  const home = await page.getByRole('tab', { name: 'Home' }).boundingBox();
+  expect(comments && editing && comments.x + comments.width).toBeLessThan(editing?.x ?? 0);
+  expect(comments && editing && editing.x - (comments.x + comments.width)).toBeLessThan(16);
+  expect(
+    comments && home && Math.abs(comments.y + comments.height / 2 - (home.y + home.height / 2)),
+  ).toBeLessThan(4);
+});

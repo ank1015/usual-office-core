@@ -14,11 +14,10 @@ import {
   type HistoryEntry,
   updateFile,
 } from '../storage.ts';
-import { openCommentsPane } from './comments/CommentsPane.tsx';
 import { EditorContext, useEditorState } from './editor.tsx';
 import { EditorFocus } from './editorFocus.ts';
 import { FileInfoContext } from './fileInfo.ts';
-import { closePane, DialogHost, usePaneId } from './ribbon/hosts.tsx';
+import { DialogHost } from './ribbon/hosts.tsx';
 import { Icon } from './ribbon/Icon.tsx';
 import { SearchBox } from './ribbon/SearchBox.tsx';
 import { Tooltips } from './ribbon/Tooltips.tsx';
@@ -51,7 +50,6 @@ export function DocumentScreen({ file, model }: { file: StoredDocument; model: L
     name: 'saved',
     content: 'saved',
   });
-  const commentsOpen = usePaneId() === 'comments';
   const cancelRename = useRef(false);
   const title = useRef<HTMLInputElement>(null);
   const unsaved = useRef<ContentWrite | undefined>(undefined);
@@ -316,16 +314,6 @@ export function DocumentScreen({ file, model }: { file: StoredDocument; model: L
                 {message}
               </span>
               <SearchBox />
-              <button
-                type="button"
-                className="x-btn x-header-comments"
-                aria-label="Comments"
-                aria-pressed={commentsOpen}
-                onClick={() => (commentsOpen ? closePane() : openCommentsPane())}
-              >
-                <Icon icon="review:show-comments" size={16} />
-                <span>Comments</span>
-              </button>
             </header>
             <div className="x-ribbon-slot">
               <DocTabRibbon />

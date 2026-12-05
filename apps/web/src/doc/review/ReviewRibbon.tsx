@@ -2,10 +2,28 @@ import { Select } from '../../editor/ribbon/Select.tsx';
 import { openCommentsPane } from '../../editor/comments/CommentsPane.tsx';
 import { Button, Group, MenuButton, SplitButton } from '../../editor/ribbon/controls.tsx';
 import { closePane, usePaneId } from '../../editor/ribbon/hosts.tsx';
+import { Icon } from '../../editor/ribbon/Icon.tsx';
 import { setDocView, useDocView } from '../docState.ts';
 import { markups, markupFilters, modes, newComment, selectRange } from './actions.ts';
 import { adjacent } from './ranges.ts';
 import { useReview } from './useReview.ts';
+
+/** Opens and closes the Comments pane, beside the mode menu as in Word. */
+export function CommentsButton() {
+  const open = usePaneId() === 'comments';
+  return (
+    <button
+      type="button"
+      className="x-btn doc-comments-button"
+      aria-label="Comments"
+      aria-pressed={open}
+      onClick={() => (open ? closePane() : openCommentsPane())}
+    >
+      <Icon icon="review:show-comments" size={16} />
+      <span>Comments</span>
+    </button>
+  );
+}
 
 export function ModeMenu({ tracking = false }: { tracking?: boolean }) {
   const { mode } = useDocView();
