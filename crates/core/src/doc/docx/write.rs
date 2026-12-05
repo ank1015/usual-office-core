@@ -236,7 +236,7 @@ fn settings(doc: &Doc) -> Vec<u8> {
 /// Every font the document uses: its styles' and its text's.
 fn font_table(doc: &Doc) -> Vec<u8> {
     let mut fonts: BTreeSet<&str> = BTreeSet::new();
-    let all = styles::all();
+    let all = styles::resolved(doc);
     for style in &all {
         fonts.insert(&style.font);
     }
@@ -261,11 +261,11 @@ fn font_table(doc: &Doc) -> Vec<u8> {
     x.finish()
 }
 
-fn style_id(name: &str) -> &'static str {
+pub(super) fn style_id(name: &str) -> &str {
     STYLE_IDS
         .iter()
         .find(|(ours, _, _)| *ours == name)
-        .map_or("Normal", |(_, id, _)| id)
+        .map_or(name, |(_, id, _)| id)
 }
 
 fn twips(points: f64) -> String {
@@ -369,33 +369,62 @@ fn styles_part(doc: &Doc, table_styles: &[DocTableStyle], lists: &Lists) -> Vec<
     let mut x = xml::Writer::new();
     x.open("w:styles", &[("xmlns:w", W)]);
     x.open("w:docDefaults", &[]);
-    x.open("w:rPrDefault", &[]);
-    x.open("w:rPr", &[]);
-    fonts(&mut x, &normal.font);
-    size(&mut x, normal.size);
-    x.empty(
-        "w:lang",
-        &[
-            ("w:val", "en-US"),
-            ("w:eastAsia", "en-US"),
-            ("w:bidi", "ar-SA"),
-        ],
-    );
-    x.close("w:rPr");
-    x.close("w:rPrDefault");
-    x.open("w:pPrDefault", &[]);
-    x.open("w:pPr", &[]);
-    spacing(
-        &mut x,
-        None,
-        Some(normal.space_after),
-        Some(normal.line_spacing),
-        None,
-    );
-    x.close("w:pPr");
-    x.close("w:pPrDefault");
+    if let Some(defaults) = &doc.style_defaults {
+        x.open("w:rPrDefault", &[]);
+        x.open("w:rPr", &[]);
+        write_marks(&mut x, &defaults.run.given());
+        x.close("w:rPr");
+        x.close("w:rPrDefault");
+        x.open("w:pPrDefault", &[]);
+        named_paragraph(
+            &mut x,
+            &defaults.paragraph.given(),
+            None,
+            None,
+            None,
+            &defaults.cleared_tabs,
+        );
+        x.close("w:pPrDefault");
+    } else {
+        x.open("w:rPrDefault", &[]);
+        x.open("w:rPr", &[]);
+        fonts(&mut x, &normal.font);
+        size(&mut x, normal.size);
+        x.empty(
+            "w:lang",
+            &[
+                ("w:val", "en-US"),
+                ("w:eastAsia", "en-US"),
+                ("w:bidi", "ar-SA"),
+            ],
+        );
+        x.close("w:rPr");
+        x.close("w:rPrDefault");
+        x.open("w:pPrDefault", &[]);
+        x.open("w:pPr", &[]);
+        spacing(
+            &mut x,
+            None,
+            Some(normal.space_after),
+            Some(normal.line_spacing),
+            None,
+        );
+        x.close("w:pPr");
+        x.close("w:pPrDefault");
+    }
     x.close("w:docDefaults");
+    for (key, definition) in &doc.styles {
+        named_style(
+            &mut x,
+            key,
+            definition,
+            lists.style_numbers.get(key).copied(),
+        );
+    }
     for style in &all {
+        if doc.styles.contains_key(&style.name) {
+            continue;
+        }
         let linked = lists.nums.iter().enumerate().find_map(|(i, n)| {
             n.definition
                 .as_ref()?
@@ -404,41 +433,207 @@ fn styles_part(doc: &Doc, table_styles: &[DocTableStyle], lists: &Lists) -> Vec<
                 .find(|l| l.style.as_deref() == Some(style_id(&style.name)))
                 .map(|_| i + 1)
         });
-        style_element(&mut x, style, linked);
+        style_element(
+            &mut x,
+            style,
+            lists.style_numbers.get(&style.name).copied().or(linked),
+        );
     }
-    x.open(
-        "w:style",
-        &[
-            ("w:type", "character"),
-            ("w:default", "1"),
-            ("w:styleId", "DefaultParagraphFont"),
-        ],
-    );
-    x.empty("w:name", &[("w:val", "Default Paragraph Font")]);
-    x.empty("w:uiPriority", &[("w:val", "1")]);
-    x.empty("w:semiHidden", &[]);
-    x.empty("w:unhideWhenUsed", &[]);
-    x.close("w:style");
-    for kind in [NoteKind::Foot, NoteKind::End] {
-        if doc.notes.iter().any(|n| n.kind == kind) {
-            x.open(
-                "w:style",
-                &[("w:type", "character"), ("w:styleId", note_style(kind))],
-            );
-            x.empty(
-                "w:name",
-                &[("w:val", &format!("{} reference", note_name(kind)))],
-            );
-            x.empty("w:basedOn", &[("w:val", "DefaultParagraphFont")]);
-            x.open("w:rPr", &[]);
-            x.empty("w:vertAlign", &[("w:val", "superscript")]);
-            x.close("w:rPr");
-            x.close("w:style");
-        }
-    }
+    reference_styles(&mut x, doc);
     table::styles(&mut x, doc, table_styles);
     x.close("w:styles");
     x.finish()
+}
+
+fn reference_styles(x: &mut xml::Writer, doc: &Doc) {
+    if !doc.styles.contains_key("DefaultParagraphFont") {
+        x.open(
+            "w:style",
+            &[
+                ("w:type", "character"),
+                ("w:default", "1"),
+                ("w:styleId", "DefaultParagraphFont"),
+            ],
+        );
+        x.empty("w:name", &[("w:val", "Default Paragraph Font")]);
+        x.empty("w:uiPriority", &[("w:val", "1")]);
+        x.empty("w:semiHidden", &[]);
+        x.empty("w:unhideWhenUsed", &[]);
+        x.close("w:style");
+    }
+}
+
+pub(super) fn standard_styles() -> &'static xml::Element {
+    static STYLES: std::sync::OnceLock<xml::Element> = std::sync::OnceLock::new();
+    STYLES.get_or_init(|| {
+        let doc = Doc {
+            notes: [NoteKind::Foot, NoteKind::End]
+                .map(|kind| crate::DocNote {
+                    id: String::new(),
+                    kind,
+                    label: None,
+                    paragraphs: vec![],
+                })
+                .into(),
+            ..Doc::default()
+        };
+        xml::parse(&styles_part(&doc, &[], &Lists::default())).expect("valid built-in style sheet")
+    })
+}
+
+fn named_paragraph(
+    x: &mut xml::Writer,
+    p: &Paragraph,
+    level: Option<u8>,
+    number: Option<usize>,
+    extra: Option<&xml::Element>,
+    cleared_tabs: &[f64],
+) {
+    x.open("w:pPr", &[]);
+    toggle(x, "w:keepNext", p.keep_next);
+    toggle(x, "w:keepLines", p.keep_lines);
+    toggle(x, "w:pageBreakBefore", p.page_break_before);
+    toggle(x, "w:widowControl", p.widow_control);
+    if let Some(n) = number {
+        x.open("w:numPr", &[]);
+        if let Some(list) = &p.list {
+            x.empty("w:ilvl", &[("w:val", &list.level().to_string())]);
+        }
+        x.empty("w:numId", &[("w:val", &n.to_string())]);
+        x.close("w:numPr");
+    }
+    paragraph_decoration(x, p, cleared_tabs);
+    toggle(x, "w:bidi", p.bidi);
+    spacing(
+        x,
+        p.space_before,
+        p.space_after,
+        p.line_spacing,
+        p.line_rule,
+    );
+    indent(x, p.indent_left, p.indent_right, p.indent_first);
+    toggle(x, "w:contextualSpacing", p.contextual_spacing);
+    if let Some(a) = p.align {
+        x.empty("w:jc", &[("w:val", jc(a))]);
+    }
+    if let Some(level) = level {
+        x.empty("w:outlineLvl", &[("w:val", &level.to_string())]);
+    }
+    for child in extra.into_iter().flat_map(xml::Element::elements) {
+        super::write_style_element(x, child, false);
+    }
+    x.close("w:pPr");
+}
+
+fn named_style(x: &mut xml::Writer, key: &str, s: &crate::NamedStyle, number: Option<usize>) {
+    if s.word_properties.is_empty() {
+        write_named_style(x, key, s, number);
+    } else {
+        let mut element = projected_style(key, s, number);
+        super::style_properties::restore(&mut element, &s.word_properties);
+        super::write_style_element(x, &element, false);
+    }
+}
+
+pub(super) fn projected_style(
+    key: &str,
+    s: &crate::NamedStyle,
+    number: Option<usize>,
+) -> xml::Element {
+    let mut xml = xml::Writer::new();
+    xml.open("w:styles", &[("xmlns:w", W)]);
+    write_named_style(&mut xml, key, s, number);
+    xml.close("w:styles");
+    xml::parse(&xml.finish())
+        .expect("well-formed styles")
+        .child(W, "style")
+        .expect("one style")
+        .clone()
+}
+
+fn write_named_style(x: &mut xml::Writer, key: &str, s: &crate::NamedStyle, number: Option<usize>) {
+    let extra = s
+        .extra
+        .as_ref()
+        .and_then(|xml| xml::parse(xml.as_bytes()).ok());
+    let extra = extra.as_ref();
+    let kind = if s.character == Some(true) {
+        "character"
+    } else {
+        "paragraph"
+    };
+    let mut attrs = vec![("w:type", kind), ("w:styleId", style_id(key))];
+    if key == "Normal" || key == "DefaultParagraphFont" {
+        attrs.push(("w:default", "1"));
+    }
+    x.open("w:style", &attrs);
+    x.empty("w:name", &[("w:val", &s.name)]);
+    for (tag, reference) in [
+        ("w:basedOn", &s.based_on),
+        ("w:next", &s.next),
+        ("w:link", &s.linked),
+    ] {
+        if let Some(reference) = reference {
+            x.empty(tag, &[("w:val", style_id(reference))]);
+        }
+    }
+    for child in extra
+        .into_iter()
+        .flat_map(xml::Element::elements)
+        .filter(|e| !e.is(W, "pPr") && !e.is(W, "rPr"))
+    {
+        super::write_style_element(x, child, false);
+    }
+    if s.recommended == Some(true)
+        || (s.recommended == Some(false)
+            && extra.is_some_and(|e| e.child(W, "semiHidden").is_some()))
+    {
+        x.empty("w:qFormat", &[]);
+    }
+    if kind == "paragraph" {
+        named_paragraph(
+            x,
+            &s.paragraph.given(),
+            s.outline_level,
+            number.or_else(|| matches!(s.paragraph.list, crate::Change::Clear).then_some(0)),
+            extra.and_then(|e| e.child(W, "pPr")),
+            &s.cleared_tabs,
+        );
+    }
+    x.open("w:rPr", &[]);
+    write_script_marks(x, &s.run.given(), false);
+    if let Some(v) = s.letter_spacing {
+        x.empty("w:spacing", &[("w:val", &twips(v))]);
+    }
+    for child in extra
+        .and_then(|e| e.child(W, "rPr"))
+        .into_iter()
+        .flat_map(xml::Element::elements)
+    {
+        super::write_style_element(x, child, false);
+    }
+    x.close("w:rPr");
+    x.close("w:style");
+}
+
+fn character_element(x: &mut xml::Writer, style: &DocStyle, id: &str, word_name: &str) {
+    x.open("w:style", &[("w:type", "character"), ("w:styleId", id)]);
+    x.empty("w:name", &[("w:val", word_name)]);
+    x.empty("w:basedOn", &[("w:val", "DefaultParagraphFont")]);
+    x.open("w:rPr", &[]);
+    if let Some(run) = &style.run {
+        write_marks(x, run);
+    }
+    if style.color != "#000000" {
+        x.empty("w:color", &[("w:val", color_value(&style.color))]);
+    }
+    toggle(x, "w:b", style.bold);
+    toggle(x, "w:i", style.italic);
+    if style.underline == Some(true) {
+        x.empty("w:u", &[("w:val", "single")]);
+    }
+    x.close("w:rPr");
+    x.close("w:style");
 }
 
 fn style_element(x: &mut xml::Writer, style: &DocStyle, num: Option<usize>) {
@@ -447,15 +642,8 @@ fn style_element(x: &mut xml::Writer, style: &DocStyle, num: Option<usize>) {
         .iter()
         .find(|(ours, _, _)| *ours == style.name)
         .expect("every style has Word's name");
-    if id == "Hyperlink" {
-        x.open("w:style", &[("w:type", "character"), ("w:styleId", id)]);
-        x.empty("w:name", &[("w:val", word_name)]);
-        x.empty("w:basedOn", &[("w:val", "DefaultParagraphFont")]);
-        x.open("w:rPr", &[]);
-        x.empty("w:color", &[("w:val", color_value(&style.color))]);
-        x.empty("w:u", &[("w:val", "single")]);
-        x.close("w:rPr");
-        x.close("w:style");
+    if style.character == Some(true) {
+        character_element(x, style, id, word_name);
         return;
     }
     let normal = id == "Normal";
@@ -483,10 +671,19 @@ fn style_element(x: &mut xml::Writer, style: &DocStyle, num: Option<usize>) {
     x.empty("w:uiPriority", &[("w:val", priority)]);
     x.empty("w:qFormat", &[]);
     x.open("w:pPr", &[]);
+    if let Some(settings) = &style.settings {
+        let p = settings.given();
+        toggle(x, "w:keepNext", p.keep_next);
+        toggle(x, "w:keepLines", p.keep_lines);
+        paragraph_decoration(x, &p, &[]);
+    }
     if let Some(id) = num {
         x.open("w:numPr", &[]);
         x.empty("w:numId", &[("w:val", &id.to_string())]);
         x.close("w:numPr");
+    }
+    if id.starts_with("List") {
+        toggle(x, "w:contextualSpacing", Some(true));
     }
     if matches!(id, "Header" | "Footer") {
         write_margin_tabs(x);
@@ -550,6 +747,7 @@ struct Num {
 #[derive(Debug, Default)]
 struct Lists {
     nums: Vec<Num>,
+    style_numbers: BTreeMap<String, usize>,
     of: Vec<Option<(usize, u8)>>,
 }
 
@@ -567,6 +765,28 @@ impl Lists {
                 }
             }
             lists.nums.extend(group.nums);
+        }
+        let used: BTreeSet<_> = doc.all_paragraphs().map(|p| p.style.as_str()).collect();
+        let styles = styles::resolved(doc);
+        for s in styles {
+            if let Some(named) = doc.styles.get(&s.name) {
+                if !matches!(named.paragraph.list, crate::Change::Set(_)) {
+                    continue;
+                }
+            } else if !used.contains(s.name.as_str()) {
+                continue;
+            }
+            let Some(p) = s
+                .settings
+                .map(|settings| settings.given())
+                .filter(|p| p.list.is_some())
+            else {
+                continue;
+            };
+            let group = Self::of(&[p]);
+            let id = lists.nums.len() + 1;
+            lists.nums.extend(group.nums);
+            lists.style_numbers.insert(s.name, id);
         }
         for p in doc.all_paragraphs().filter(|p| p.formatted.is_some()) {
             let previous = p.original_properties();
@@ -753,6 +973,9 @@ fn level_element(
             (kind, format!("{before}{n}{after}"))
         }
     };
+    let format = definition
+        .and_then(|l| l.word_format.as_deref())
+        .unwrap_or(format);
     x.empty("w:numFmt", &[("w:val", format)]);
     if let Some(restart) = definition.and_then(|l| l.restart) {
         x.empty("w:lvlRestart", &[("w:val", &restart.to_string())]);
@@ -760,11 +983,7 @@ fn level_element(
     if let Some(style) = definition.and_then(|l| l.style.as_deref()) {
         x.empty("w:pStyle", &[("w:val", style)]);
     }
-    let pattern = if matches!(shows, Shows::Bullet(_)) {
-        &text
-    } else {
-        definition.map_or(text.as_str(), |l| l.pattern.as_str())
-    };
+    let pattern = definition.map_or(text.as_str(), |l| l.pattern.as_str());
     x.empty("w:lvlText", &[("w:val", pattern)]);
     // Roman numerals end on the right, as Word's, so that their dots line up.
     let roman = matches!(
@@ -788,6 +1007,11 @@ fn level_element(
         definition.map_or(Some(-18.0), |l| l.indent_first),
     );
     x.close("w:pPr");
+    if let Some(font) = definition.and_then(|l| l.font.as_deref()) {
+        x.open("w:rPr", &[]);
+        fonts(x, font);
+        x.close("w:rPr");
+    }
     x.close("w:lvl");
 }
 
@@ -807,7 +1031,7 @@ fn document<'a>(doc: &'a Doc, stories: &mut Stories<'a>) -> Vec<u8> {
                 &mut x,
                 t,
                 stories,
-                doc.page.width - doc.page.margins.left - doc.page.margins.right,
+                page.width - page.margins.left - page.margins.right,
             ),
         }
     }
@@ -972,7 +1196,7 @@ fn write_columns(x: &mut xml::Writer, page: &crate::DocPage) {
 
 /// A paragraph: its style, list and settings (in the order Word's schema has them), then its
 /// runs.
-fn paragraph_decoration(x: &mut xml::Writer, p: &Paragraph) {
+fn paragraph_decoration(x: &mut xml::Writer, p: &Paragraph, cleared_tabs: &[f64]) {
     use crate::{DocBorderStyle as B, TabAlignment as A, TabLeader as L};
     if let Some(b) = &p.borders {
         x.open("w:pBdr", &[]);
@@ -1011,8 +1235,12 @@ fn paragraph_decoration(x: &mut xml::Writer, p: &Paragraph) {
             &[("w:val", "clear"), ("w:fill", color_value(color))],
         );
     }
-    if let Some(stops) = &p.tab_stops {
+    if p.tab_stops.is_some() || !cleared_tabs.is_empty() {
+        let stops = p.tab_stops.as_deref().unwrap_or_default();
         x.open("w:tabs", &[]);
+        for pos in cleared_tabs {
+            x.empty("w:tab", &[("w:val", "clear"), ("w:pos", &twips(*pos))]);
+        }
         if matches!(p.style.as_str(), "Header" | "Footer") {
             for (_, pos) in MARGIN_TABS {
                 if !stops.iter().any(|s| units(s.position, TWIPS) == pos) {
@@ -1196,6 +1424,7 @@ fn paragraph_properties(x: &mut xml::Writer, paragraph: &Paragraph, stories: &mu
         || paragraph.mark.is_some()
         || style != "Normal"
         || list.is_some()
+        || paragraph.suppress_style_list == Some(true)
         || paragraph.suppress_line_numbers.is_some()
         || has_paragraph_format(paragraph);
     if sets {
@@ -1261,13 +1490,18 @@ fn paragraph_values(
         x.empty("w:numId", &[("w:val", &num.to_string())]);
         x.close("w:numPr");
     }
+    if paragraph.suppress_style_list == Some(true) && list.is_none() {
+        x.open("w:numPr", &[]);
+        x.empty("w:numId", &[("w:val", "0")]);
+        x.close("w:numPr");
+    }
     if let Some(suppressed) = paragraph.suppress_line_numbers {
         x.empty(
             "w:suppressLineNumbers",
             &[("w:val", if suppressed { "1" } else { "0" })],
         );
     }
-    paragraph_decoration(x, paragraph);
+    paragraph_decoration(x, paragraph, &[]);
     if margin_tabs && paragraph.tab_stops.is_none() {
         write_margin_tabs(x);
     }
@@ -1333,28 +1567,46 @@ fn run_properties(x: &mut xml::Writer, marks: &Marks, style: Option<&str>, stori
     }
 }
 fn run_property_values(x: &mut xml::Writer, marks: &Marks, style: Option<&str>) {
-    if let Some(style) = style {
+    if let Some(style) = style.filter(|_| marks.character_style.is_none()) {
         x.empty("w:rStyle", &[("w:val", style)]);
     }
     write_marks(x, marks);
 }
 
 fn write_marks(x: &mut xml::Writer, marks: &Marks) {
+    write_script_marks(x, marks, true);
+}
+
+fn write_script_marks(x: &mut xml::Writer, marks: &Marks, mirror_script: bool) {
+    if let Some(id) = &marks.character_style {
+        x.empty("w:rStyle", &[("w:val", style_id(id))]);
+    }
     if let Some(font) = &marks.font {
         fonts(x, font);
     }
     toggle(x, "w:b", marks.bold);
+    if mirror_script {
+        toggle(x, "w:bCs", marks.bold);
+    }
+    toggle(x, "w:i", marks.italic);
+    if mirror_script {
+        toggle(x, "w:iCs", marks.italic);
+    }
     toggle(x, "w:caps", marks.caps);
     toggle(x, "w:smallCaps", marks.small_caps);
-    toggle(x, "w:bCs", marks.bold);
-    toggle(x, "w:i", marks.italic);
-    toggle(x, "w:iCs", marks.italic);
     toggle(x, "w:strike", marks.strike);
     if let Some(color) = &marks.color {
         x.empty("w:color", &[("w:val", color_value(color))]);
     }
     if let Some(points) = marks.size {
-        size(x, points);
+        if mirror_script {
+            size(x, points);
+        } else {
+            x.empty(
+                "w:sz",
+                &[("w:val", &units(points, HALF_POINTS).max(1).to_string())],
+            );
+        }
     }
     let named = marks.highlight.as_ref().and_then(|color| {
         HIGHLIGHTS
@@ -1635,18 +1887,39 @@ mod tests {
                 "Heading4",
                 "Heading5",
                 "Heading6",
-                "Heading7",
-                "Heading8",
-                "Heading9",
                 "Title",
                 "Subtitle",
                 "Quote",
                 "Header",
                 "Footer",
-                "Caption",
-                "FootnoteText",
-                "EndnoteText",
                 "Hyperlink",
+                "Heading7",
+                "Heading8",
+                "Heading9",
+                "IntenseQuote",
+                "ListParagraph",
+                "ListBullet",
+                "ListNumber",
+                "Caption",
+                "Emphasis",
+                "SubtleEmphasis",
+                "IntenseEmphasis",
+                "Strong",
+                "BookTitle",
+                "FootnoteText",
+                "TOCHeading",
+                "TOC1",
+                "TOC2",
+                "TOC3",
+                "TOC4",
+                "TOC5",
+                "TOC6",
+                "TOC7",
+                "TOC8",
+                "TOC9",
+                "EndnoteText",
+                "FootnoteReference",
+                "EndnoteReference",
                 "DefaultParagraphFont"
             ]
         );

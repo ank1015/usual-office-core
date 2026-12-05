@@ -68,6 +68,9 @@ fn instance_label(
     }
     let n = counts[at].map_or_else(|| start(level), |last| last + 1);
     counts[at] = Some(n);
+    if definition(level).and_then(|l| l.word_format.as_deref()) == Some("none") {
+        return String::new();
+    }
     match list {
         ParagraphList::Bullet { bullet, .. } => bullet_of(level, bullet.as_deref()),
         ParagraphList::Number { format, .. } => {

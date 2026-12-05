@@ -67,3 +67,15 @@ test.each([
     expect(render(true, true)).not.toContain('role="separator"');
   },
 );
+
+test('[DOCS-FONT-009] Word fonts use compatible faces in document pieces', () => {
+  for (const [word, replacement] of [
+    ['Cambria', 'Caladea'],
+    ['Georgia', 'Gelasio'],
+    ['Times New Roman', 'Tinos'],
+    ['Courier New', 'Cousine'],
+    ['Arial', 'Arimo'],
+  ] as const) {
+    expect(fontFamily(word)).toContain(replacement);
+  }
+});

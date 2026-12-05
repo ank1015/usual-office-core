@@ -72,7 +72,12 @@ fn grid<'a>(
         if change.is_some() || row.height.is_some() || row.header.is_some() {
             x.open("w:trPr", &[]);
             if let Some(h) = row.height {
-                x.empty("w:trHeight", &[("w:val", &twips(h))]);
+                let height = twips(h);
+                let mut attrs = vec![("w:val", height.as_str())];
+                if row.exact_height == Some(true) {
+                    attrs.push(("w:hRule", "exact"));
+                }
+                x.empty("w:trHeight", &attrs);
             }
             toggle(x, "w:tblHeader", row.header);
             if let Some((revision, side)) = change {

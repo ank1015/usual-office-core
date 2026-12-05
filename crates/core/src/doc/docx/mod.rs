@@ -6,6 +6,7 @@ mod bands;
 mod names;
 mod read;
 mod review;
+mod style_properties;
 mod write;
 
 use serde::{Deserialize, Serialize};
@@ -54,7 +55,7 @@ const R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relations
 
 /// Each of the document's styles (DOCS-MODEL-003) as Word writes it: its ID, and its name in
 /// `styles.xml` (Word's own names for its built-in ones, in lower case where Word's are).
-const STYLE_IDS: [(&str, &str, &str); 20] = [
+const STYLE_IDS: &[(&str, &str, &str)] = &[
     ("Normal", "Normal", "Normal"),
     ("No Spacing", "NoSpacing", "No Spacing"),
     ("Heading 1", "Heading1", "heading 1"),
@@ -63,18 +64,43 @@ const STYLE_IDS: [(&str, &str, &str); 20] = [
     ("Heading 4", "Heading4", "heading 4"),
     ("Heading 5", "Heading5", "heading 5"),
     ("Heading 6", "Heading6", "heading 6"),
-    ("Heading 7", "Heading7", "heading 7"),
-    ("Heading 8", "Heading8", "heading 8"),
-    ("Heading 9", "Heading9", "heading 9"),
     ("Title", "Title", "Title"),
     ("Subtitle", "Subtitle", "Subtitle"),
     ("Quote", "Quote", "Quote"),
     ("Header", "Header", "header"),
     ("Footer", "Footer", "footer"),
-    ("Caption", "Caption", "caption"),
-    ("Footnote Text", "FootnoteText", "footnote text"),
+    (
+        "Footnote Reference",
+        "FootnoteReference",
+        "footnote reference",
+    ),
+    ("Endnote Reference", "EndnoteReference", "endnote reference"),
     ("Endnote Text", "EndnoteText", "endnote text"),
     ("Hyperlink", "Hyperlink", "Hyperlink"),
+    ("Heading 7", "Heading7", "heading 7"),
+    ("Heading 8", "Heading8", "heading 8"),
+    ("Heading 9", "Heading9", "heading 9"),
+    ("Intense Quote", "IntenseQuote", "Intense Quote"),
+    ("List Paragraph", "ListParagraph", "List Paragraph"),
+    ("List Bullet", "ListBullet", "List Bullet"),
+    ("List Number", "ListNumber", "List Number"),
+    ("Caption", "Caption", "Caption"),
+    ("Emphasis", "Emphasis", "Emphasis"),
+    ("Subtle Emphasis", "SubtleEmphasis", "Subtle Emphasis"),
+    ("Intense Emphasis", "IntenseEmphasis", "Intense Emphasis"),
+    ("Strong", "Strong", "Strong"),
+    ("Book Title", "BookTitle", "Book Title"),
+    ("Footnote Text", "FootnoteText", "Footnote Text"),
+    ("TOC Heading", "TOCHeading", "TOC Heading"),
+    ("TOC 1", "TOC1", "toc 1"),
+    ("TOC 2", "TOC2", "toc 2"),
+    ("TOC 3", "TOC3", "toc 3"),
+    ("TOC 4", "TOC4", "toc 4"),
+    ("TOC 5", "TOC5", "toc 5"),
+    ("TOC 6", "TOC6", "toc 6"),
+    ("TOC 7", "TOC7", "toc 7"),
+    ("TOC 8", "TOC8", "toc 8"),
+    ("TOC 9", "TOC9", "toc 9"),
 ];
 
 /// Word's highlight colours (`w:highlight`), by its names for them.

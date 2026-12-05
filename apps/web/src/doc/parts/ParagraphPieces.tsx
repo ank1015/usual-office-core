@@ -1,11 +1,13 @@
 import type { Paragraph } from '@usual-office/core';
 import { breakNames, sectionsOf } from '../sections.ts';
 import { columnStyle } from '../columns.ts';
-import { useContext } from 'react';
+import { createContext, useContext } from 'react';
 
 import { collapsed, type DocSelection, lengthOf, type Styles, styleOf } from '../model.ts';
 import { type PageLayout, Piece, piecesOf, FormattingMarks } from '../Piece.tsx';
 import { FieldPage, DocumentFields, paragraphLayoutKey } from './Fields.tsx';
+
+export const StylePreview = createContext<ReadonlyMap<string, Paragraph> | undefined>(undefined);
 
 export function ParagraphPieces({
   paragraph,
@@ -26,6 +28,7 @@ export function ParagraphPieces({
   again?: number;
   printPage?: number;
 }) {
+  paragraph = useContext(StylePreview)?.get(paragraph.id) ?? paragraph;
   const fields = useContext(DocumentFields);
   const showMarks = useContext(FormattingMarks);
   const json =

@@ -22,6 +22,7 @@ import {
   withStop,
   numberingValue,
   paragraphBorder,
+  borderSettings,
   BORDER_OPTIONS,
   type BorderOption,
 } from './paragraphCommands.ts';
@@ -57,12 +58,18 @@ function Quantity({
     </RibbonField>
   );
 }
-function Tabs({
+export function Tabs({
   p,
   interval,
+  allowDefault = true,
   close,
   save,
-}: Close & { p: Paragraph; interval: number; save: (stops: TabStop[], interval: number) => void }) {
+}: Close & {
+  p: Paragraph;
+  interval: number;
+  allowDefault?: boolean;
+  save: (stops: TabStop[], interval: number) => void;
+}) {
   const [stops, setStops] = useState(p.tabStops ?? []);
   const [pos, setPos] = useState(0.5),
     [step, setStep] = useState(interval / 72);
@@ -139,12 +146,18 @@ function Tabs({
           Clear All
         </button>
       </div>
-      <Quantity label="Default tab stops" unit="in" value={step} min={0.01} onChange={setStep} />
+      {allowDefault && (
+        <Quantity label="Default tab stops" unit="in" value={step} min={0.01} onChange={setStep} />
+      )}
     </RibbonDialog>
   );
 }
 
-function ParagraphDialog({ p, close }: Close & { p: Paragraph }) {
+export function ParagraphDialog({
+  p,
+  close,
+  save,
+}: Close & { p: Paragraph; save?: (patch: ParagraphChanges) => void }) {
   const shown = shownParagraph(styleOf(stylesByName(docView().styles), p), p);
   const [patch, setPatch] = useState<ParagraphChanges>({});
   const [section, setSection] = useState('Indents and Spacing');
@@ -189,6 +202,7 @@ function ParagraphDialog({ p, close }: Close & { p: Paragraph }) {
       <Tabs
         p={{ ...p, tabStops: patch.tabStops ?? p.tabStops ?? [] }}
         interval={step}
+        allowDefault={!save}
         close={() => setSection('Indents and Spacing')}
         save={(stops, value) => {
           update({ tabStops: stops });
@@ -224,10 +238,12 @@ function ParagraphDialog({ p, close }: Close & { p: Paragraph }) {
         by < 0
       }
       submit={() => {
-        formatParagraphs(
-          patch,
-          step === original ? [] : [{ type: 'setDocPage', defaultTabStop: step }],
-        );
+        if (save) save(patch);
+        else
+          formatParagraphs(
+            patch,
+            step === original ? [] : [{ type: 'setDocPage', defaultTabStop: step }],
+          );
         close();
       }}
       buttons={
@@ -401,8 +417,12 @@ export function DefineBullet({ close, save }: Close & { save: (s: string) => voi
     </RibbonDialog>
   );
 }
-function Borders({ close }: Close) {
-  const p = paragraphTarget()?.first;
+export function Borders({
+  close,
+  paragraph,
+  save,
+}: Close & { paragraph?: Paragraph; save?: (value: ParagraphChanges) => void }) {
+  const p = paragraph ?? paragraphTarget()?.first;
   const current = p?.borders?.bottom ?? p?.borders?.top ?? p?.borders?.left ?? p?.borders?.right;
   const [side, setSide] = useState<BorderOption>('Bottom Border'),
     [style, setStyle] = useState<DocBorderStyle>(current?.style ?? 'single'),
@@ -416,7 +436,9 @@ function Borders({ close }: Close) {
       close={close}
       disabled={!(width > 0)}
       submit={() => {
-        paragraphBorder(side, { style, color, width, offset: current?.offset ?? 0 }, fill);
+        const edge = { style, color, width, offset: current?.offset ?? 0 };
+        if (save && p) save(borderSettings(p, side, edge, fill, 0, 1));
+        else paragraphBorder(side, edge, fill);
         close();
       }}
     >

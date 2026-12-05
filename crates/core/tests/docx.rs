@@ -272,19 +272,19 @@ fn a_word_file_is_read_into_paragraphs_with_their_styles_and_marks() {
     assert_eq!(
         Json::Array(shown),
         json!([
-            { "id": "p1", "style": "Title", "contextualSpacing":true, "runs": [{ "text": "Project plan" }] },
-            { "id": "p2", "style": "Heading 1","keepLines":true,"keepNext":true, "runs": [{ "text": "Goals" }] },
+            { "id": "p1", "style": "Title", "runs": [{ "text": "Project plan" }] },
+            { "id": "p2", "style": "Heading 1", "runs": [{ "text": "Goals" }] },
             { "id": "p3", "style": "Normal", "runs": [
                 { "text": "We ship " },
                 { "text": "on time", "bold": true },
                 { "text": " and " },
-                { "text": "well", "italic": true, "color": "#C00000" },
+                { "text": "well", "characterStyle": "Emphasis", "color": "#C00000" },
                 { "text": ". Tab\tthen\u{2028}break. " },
                 { "text": "Shaded", "highlight": "#FFDAB9" },
                 { "text": " " },
                 { "text": "marked", "highlight": "#00FF00" },
                 { "text": " page " },{ "text":"￼","object":{"kind":"page"} },{ "text": " of the plan, see " },
-                { "text": "the site", "link": "https://example.com/" },
+                { "text": "the site", "characterStyle":"Hyperlink", "link": "https://example.com/" },
                 { "text": "." },{"text":"￼","script":"super","object":{"kind":"note","note":"footnote1"}}
             ] },
             { "id": "p4", "style": "Normal", "align": "center", "runs": [
@@ -294,27 +294,26 @@ fn a_word_file_is_read_into_paragraphs_with_their_styles_and_marks() {
                 { "text": "." }
             ] },
             // Word's List Paragraph has no space between its paragraphs.
-            { "id": "p5", "style": "Normal", "list": { "kind": "bullet", "level": 0 },
-              "contextualSpacing":true,"numberingId":"num1", "runs": [{ "text": "First point" }] },
-            { "id": "p6", "style": "Normal", "list": { "kind": "bullet", "level": 1 },
-              "contextualSpacing":true,"numberingId":"num1", "runs": [{ "text": "Under it" }] },
-            { "id": "p7", "style": "Normal", "list": { "kind": "bullet", "level": 2 },
-              "contextualSpacing":true,"numberingId":"num1", "runs": [{ "text": "Under that" }] },
-            { "id": "p8", "style": "Normal", "list": { "kind": "number", "level": 0 },
-              "contextualSpacing":true,"numberingId":"num2", "runs": [{ "text": "Step one" }] },
-            { "id": "p9", "style": "Normal", "list": { "kind": "number", "level": 1, "format": "a)" },
-              "contextualSpacing":true,"numberingId":"num2", "runs": [{ "text": "Step one, a" }] },
-            // A style not one of the document's: Normal, with what it set.
-            { "id": "p10", "style": "Normal", "spaceBefore": 6.0,
-              "mark": { "bold": true, "color": "#7030A0" }, "runs": [
-                { "text": "My own style", "bold": true, "color": "#7030A0" }
+            { "id": "p5", "style": "List Paragraph", "list": { "kind": "bullet", "level": 0 },
+              "numberingId":"num1", "runs": [{ "text": "First point" }] },
+            { "id": "p6", "style": "List Paragraph", "list": { "kind": "bullet", "level": 1 },
+              "numberingId":"num1", "runs": [{ "text": "Under it" }] },
+            { "id": "p7", "style": "List Paragraph", "list": { "kind": "bullet", "level": 2 },
+              "numberingId":"num1", "runs": [{ "text": "Under that" }] },
+            { "id": "p8", "style": "List Paragraph", "list": { "kind": "number", "level": 0 },
+              "numberingId":"num2", "runs": [{ "text": "Step one" }] },
+            { "id": "p9", "style": "List Paragraph", "list": { "kind": "number", "level": 1, "format": "a)" },
+              "numberingId":"num2", "runs": [{ "text": "Step one, a" }] },
+            // The character and paragraph definitions remain in the document stylesheet.
+            { "id": "p10", "style": "MyStyle", "runs": [
+                { "text": "My own style" }
             ] },
             { "id": "p11", "style": "Normal", "runs": [{ "text": "Cell A1" }] },
             { "id": "p12", "style": "Normal", "runs": [{ "text": "Cell B1" }] },
             { "id": "p13", "style": "Normal", "runs": [{ "text": "After the table, with a box." }, {"text":"￼","object":{"kind":"shape","preset":"rect","width":144.0,"height":36.0,"paragraphs":["In the text box"],"anchor":{"wrap":"square","distance":{"left":9.0,"right":9.0,"top":0.0,"bottom":0.0},"layer":1,"horizontal":{"relativeFrom":"column","offset":0.0},"vertical":{"relativeFrom":"paragraph","offset":0.0}}}}, {"text":"￼","object":{"kind":"picture","width":0.75,"height":0.75,"format":"png","bytes":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="}}] },
             { "id": "p14", "style": "Quote", "pageBreakAfter":true, "runs": [{ "text": "Said and done." }] },
-            { "id": "p16", "style": "Heading 2","keepNext":true,"keepLines":true, "mark": { "font": "Arial" },
-              "runs": [{ "text": "Arial heading", "font": "Arial" }] }
+            { "id": "p16", "style": "Heading 2",
+              "runs": [{ "text": "Arial heading" }] }
         ])
     );
 }
@@ -343,7 +342,7 @@ fn a_word_file_s_lists_page_and_what_is_left_out() {
             links: 0,
             tracked_changes: 0,
             breaks: 0,
-            styles: 1,
+            styles: 0,
         }
     );
 }
@@ -410,7 +409,7 @@ fn docs_para_104_resume_dates_use_right_tabs() {
 #[test]
 fn docs_para_101_paragraph_settings_survive_word_and_exact_undo() {
     let book = written(
-        &json!([{"id":"p1","style":"Quote","bidi":true,"lineRule":"exact","lineSpacing":15.5,"spaceBefore":3,"spaceAfter":7,"contextualSpacing":true,"keepLines":true,"keepNext":true,"widowControl":false,"pageBreakBefore":true,"indentFirst":-12,"indentLeft":24,"indentRight":9,"shading":"#FFEE99","borders":{"bottom":{"width":1.5,"style":"double","offset":3,"color":"#AA2233"}},"tabStops":[{"position":72,"alignment":"decimal","leader":"dot"},{"position":150,"alignment":"bar","leader":"none"}],"runs":[{"text":"Cost\t12.50"}]}]),
+        &json!([{"id":"p1","style":"Quote","bidi":true,"lineRule":"exact","lineSpacing":15.5,"spaceBefore":3,"spaceAfter":7,"widowControl":false,"pageBreakBefore":true,"indentFirst":-12,"indentLeft":24,"indentRight":9,"shading":"#FFEE99","borders":{"bottom":{"width":1.5,"style":"double","offset":3,"color":"#AA2233"}},"tabStops":[{"position":72,"alignment":"decimal","leader":"dot"},{"position":150,"alignment":"bar","leader":"none"}],"runs":[{"text":"Cost\t12.50"}]}]),
         None,
     );
     let (back, left) = round_trip(&book);
@@ -601,6 +600,170 @@ fn docs_section_002_header_tab_stops_replace_or_clear_the_style_defaults() {
         assert_eq!(actual.runs, expected.runs);
     }
     assert_eq!(back.header.len(), 2);
+}
+
+// DOCS-STYLE-003, DOCS-FILE-006: a definition has its own identity and sparse overrides.
+#[test]
+fn named_styles_inherit_roundtrip_and_reverse_exactly() {
+    let mut book = Document::default();
+    let before = book.to_json();
+    let actions = json!([
+        {"type":"setStyle","key":"Base","definition":{"name":"Base prose","basedOn":"Normal","paragraph":{"spaceBefore":6,"indentLeft":18},"run":{"size":14,"font":"Cambria","smallCaps":true,"underline":true,"underlineStyle":"double","underlineColor":"#226699"}}},
+        {"type":"setStyle","key":"Aside","definition":{"name":"Aside text","basedOn":"Base","next":"Base","linked":"AsideChar","paragraph":{"align":"right","tabStops":[{"position":72,"alignment":"right","leader":"dot"}],"borders":{"bottom":{"style":"single","color":"#334455","width":1,"offset":0}}},"run":{"bold":true}}},
+        {"type":"setStyle","key":"AsideChar","definition":{"name":"Aside emphasis","character":true,"linked":"Aside","run":{"italic":true,"caps":true}}},
+        {"type":"setParagraph","paragraph":"p1","style":"Aside"},
+        {"type":"insertText","paragraph":"p1","at":0,"text":"A","marks":{"characterStyle":"AsideChar","underline":true}},
+        {"type":"splitParagraph","paragraph":"p1","at":1,"id":"p2"}
+    ]);
+    let undo = book
+        .apply(serde_json::from_value(actions).unwrap())
+        .unwrap();
+    let read = doc_from_docx(&book.docx("Styles").unwrap()).unwrap();
+    assert_eq!(read.left_out.styles, 0);
+    let again = Document::from_doc(read.doc, vec![]).unwrap();
+    for model in [&book, &again] {
+        let doc = model.view();
+        let p = doc.paragraphs().next().unwrap();
+        assert_eq!(p.style, "Aside");
+        assert_eq!(p.runs[0].marks.font, None);
+        assert_eq!(p.runs[0].marks.small_caps, None);
+        assert_eq!(p.runs[0].marks.caps, None);
+        assert_eq!(
+            p.runs[0].marks.character_style.as_deref(),
+            Some("AsideChar")
+        );
+        assert_eq!(doc.paragraphs().nth(1).unwrap().style, "Base");
+        let s = &doc.styles["Aside"];
+        assert_eq!(s.based_on.as_deref(), Some("Base"));
+        assert_eq!(s.linked.as_deref(), Some("AsideChar"));
+        assert_eq!(s.next.as_deref(), Some("Base"));
+        let look = model
+            .doc_styles()
+            .into_iter()
+            .find(|s| s.name == "Aside")
+            .unwrap();
+        assert_eq!(look.font, "Cambria");
+        assert_eq!(look.size.to_bits(), 14f64.to_bits());
+        assert_eq!(look.bold, Some(true));
+        let marks = look.run.as_ref().unwrap();
+        assert_eq!(marks.small_caps, Some(true));
+        assert_eq!(
+            marks.underline_style,
+            Some(usual_core::UnderlineStyle::Double)
+        );
+        assert_eq!(marks.underline_color.as_deref(), Some("#226699"));
+        assert_eq!(
+            serde_json::to_value(&doc.styles["AsideChar"].run).unwrap()["caps"],
+            true
+        );
+        assert_eq!(look.indent_left, Some(18.));
+        assert_eq!(
+            serde_json::to_value(s).unwrap()["paragraph"]["tabStops"][0]["position"],
+            72.
+        );
+    }
+    let redo = book.apply(undo).unwrap();
+    assert_eq!(book.to_json(), before);
+    book.apply(redo).unwrap();
+    assert_eq!(book.view().styles, again.view().styles);
+    assert_eq!(book.view().style_defaults, again.view().style_defaults);
+}
+
+#[test]
+fn docs_style_003_numbering_belongs_to_the_style() {
+    let mut book = Document::default();
+    apply(
+        &mut book,
+        json!({"type":"setStyle","key":"Steps","definition":{"name":"Steps","basedOn":"Normal","paragraph":{"list":{"kind":"number","level":0,"format":"A."}}}}),
+    );
+    apply(
+        &mut book,
+        json!({"type":"setParagraph","paragraph":"p1","style":"Steps"}),
+    );
+    for model in [
+        &book,
+        &Document::from_doc(
+            doc_from_docx(&book.docx("Steps").unwrap()).unwrap().doc,
+            vec![],
+        )
+        .unwrap(),
+    ] {
+        let view = model.view();
+        assert_eq!(
+            view.styles["Steps"].paragraph.list,
+            book.view().styles["Steps"].paragraph.list
+        );
+        let p = view.paragraphs().next().unwrap();
+        assert_eq!(p.list, None);
+        assert_eq!(p.label.as_deref(), Some("A."));
+    }
+}
+
+#[test]
+fn docs_style_003_symbol_and_unnumbered_levels_survive_style_export() {
+    let mut book = Document::default();
+    let numbering = json!({"id":"chapters","levels":[
+        {"list":{"kind":"bullet","level":0,"bullet":"%"},"wordFormat":"none","pattern":"%1","start":1},
+        {"list":{"kind":"bullet","level":1,"bullet":"•"},"font":"Symbol","pattern":"","start":1}
+    ]});
+    apply(
+        &mut book,
+        json!({"type":"setStyle","key":"Chapters","definition":{"name":"Chapters","paragraph":{"list":{"kind":"bullet","level":0,"bullet":"%"},"numbering":numbering}}}),
+    );
+    apply(
+        &mut book,
+        json!({"type":"setParagraph","paragraph":"p1","style":"Chapters"}),
+    );
+    let again = Document::from_doc(
+        doc_from_docx(&book.docx("Chapters").unwrap()).unwrap().doc,
+        vec![],
+    )
+    .unwrap();
+    assert_eq!(
+        book.view().styles["Chapters"].paragraph.numbering,
+        again.view().styles["Chapters"].paragraph.numbering
+    );
+    assert_eq!(
+        again.view().paragraphs().next().unwrap().label.as_deref(),
+        Some("")
+    );
+}
+
+#[test]
+fn docs_style_003_child_style_adds_and_clears_individual_inherited_tabs() {
+    let mut book = Document::default();
+    apply(
+        &mut book,
+        json!({"type":"setStyle","key":"Stops","definition":{"name":"Stops","basedOn":"Normal","paragraph":{"tabStops":[{"position":36,"alignment":"left","leader":"none"},{"position":72,"alignment":"right","leader":"dot"}],"lineRule":"exact","lineSpacing":18}}}),
+    );
+    apply(
+        &mut book,
+        json!({"type":"setStyle","key":"Child","definition":{"name":"Child","basedOn":"Stops","clearedTabs":[36],"paragraph":{"lineSpacing":1.5,"tabStops":[{"position":108,"alignment":"right","leader":"none"}]}}}),
+    );
+    let again = Document::from_doc(
+        doc_from_docx(&book.docx("Tabs").unwrap()).unwrap().doc,
+        vec![],
+    )
+    .unwrap();
+    for model in [&book, &again] {
+        let look = model
+            .doc_styles()
+            .into_iter()
+            .find(|s| s.name == "Child")
+            .unwrap();
+        let settings = serde_json::to_value(look.settings.unwrap()).unwrap();
+        assert!(settings.get("lineRule").is_none());
+        assert_eq!(
+            settings["tabStops"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v["position"].as_f64().unwrap())
+                .collect::<Vec<_>>(),
+            vec![72., 108.]
+        );
+        assert_eq!(model.view().styles["Child"].cleared_tabs, vec![36.]);
+    }
 }
 
 #[test]

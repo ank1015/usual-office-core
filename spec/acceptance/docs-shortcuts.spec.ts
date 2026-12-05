@@ -175,7 +175,8 @@ for (const mac of [true, false]) {
     await press('Mod+d');
     const dialog = page.getByRole('dialog', { name: 'Font', exact: true });
     await dialog.getByLabel('Size', { exact: true }).fill('24');
-    await dialog.getByLabel('Font style').selectOption('Bold Italic');
+    await dialog.getByRole('combobox', { name: 'Font style' }).click();
+    await dialog.getByRole('option', { name: 'Bold Italic' }).click();
     await dialog.getByRole('button', { name: 'OK', exact: true }).click();
     await expect(sample).toHaveCSS('font-weight', '700');
     await expect(sample).toHaveCSS('font-style', 'italic');

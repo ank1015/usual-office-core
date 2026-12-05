@@ -1,6 +1,7 @@
+import { Fragment, useContext, useRef } from 'react';
+import { StylePreview } from '../parts/ParagraphPieces.tsx';
 import { rowHeights } from './actions.ts';
 import './table.css';
-import { useContext, useRef } from 'react';
 import { CellSpelling } from '../proofing/useSpelling.ts';
 import { placeAtPoint } from '../dom.ts';
 import type { Place } from '../model.ts';
@@ -52,6 +53,7 @@ export function TableBlock({
   print?: boolean;
 }) {
   const { table } = grid;
+  const preview = useContext(StylePreview);
   const { textMarkup } = useContext(ReviewAppearance);
   const { model, focusEditor } = useEditor();
   const menu = useObjectMenu();
@@ -175,6 +177,11 @@ export function TableBlock({
             const { cell } = p;
             const format = condition(table, r, p.col, look);
             const m = table.margins;
+            const exact =
+              row.exactHeight && row.height !== undefined && p.bottom === r + 1
+                ? Math.max(0, row.height - (m?.top ?? 0) - (m?.bottom ?? 0))
+                : undefined;
+            const Wrapper = exact === undefined ? Fragment : 'div';
             return (
               <td
                 key={cell.id}
@@ -189,63 +196,69 @@ export function TableBlock({
                   }),
                 }}
               >
-                {p.row === r &&
-                  cell.paragraphs.flatMap((paragraph) => {
-                    const style = {
-                      ...styleOf(styles, paragraph),
-                      spaceAfter: 0,
-                      lineSpacing: 1,
-                      ...cell.textFormat,
-                    };
-                    const headerStyle = {
-                      ...style,
-                      ...(format.color && { color: format.color }),
-                      ...(format.bold !== undefined && { bold: format.bold }),
-                    };
-                    return [
-                      ...(cell.tablesBefore?.[paragraph.id] ?? []).map((nested) => (
-                        <TableBlock
-                          key={nested.id}
-                          grid={new TableGrid(nested)}
-                          part={{
-                            page: part.page,
-                            start: 0,
-                            end: nested.rows.length,
-                            margin: 0,
-                            repeat: false,
-                          }}
-                          styles={styles}
-                          look={model
-                            .docTableStyles()
-                            .find((s) => s.name === (nested.style ?? 'Table Grid'))}
-                          redrawn={redrawn}
-                          selected={selected}
-                          print={print || replica}
-                        />
-                      )),
-                      <Piece
-                        key={paragraph.id + ':' + (redrawn?.get(paragraph.id) ?? 0)}
-                        paragraph={paragraph}
-                        json={JSON.stringify(paragraph)}
-
-                        cellCaret={
-                          !replica &&
-                          selected?.focus.paragraph === paragraph.id &&
-                          collapsed(selected)
-                            ? selected.focus.at
-                            : undefined
-                        }
-                        style={headerStyle}
-                        from={0}
-                        to={lengthOf(paragraph)}
-                        first
-                        last
-                        margin={0}
-                        page={part.page}
-                        replica={replica}
-                      />,
-                    ];
+                <Wrapper
+                  {...(exact !== undefined && {
+                    style: { maxHeight: exact + 'pt', overflow: 'hidden' },
                   })}
+                >
+                  {p.row === r &&
+                    cell.paragraphs.flatMap((paragraph) => {
+                      paragraph = preview?.get(paragraph.id) ?? paragraph;
+                      const style = {
+                        ...styleOf(styles, paragraph),
+                        spaceAfter: 0,
+                        lineSpacing: 1,
+                        ...cell.textFormat,
+                      };
+                      const headerStyle = {
+                        ...style,
+                        ...(format.color && { color: format.color }),
+                        ...(format.bold !== undefined && { bold: format.bold }),
+                      };
+                      return [
+                        ...(cell.tablesBefore?.[paragraph.id] ?? []).map((nested) => (
+                          <TableBlock
+                            key={nested.id}
+                            grid={new TableGrid(nested)}
+                            part={{
+                              page: part.page,
+                              start: 0,
+                              end: nested.rows.length,
+                              margin: 0,
+                              repeat: false,
+                            }}
+                            styles={styles}
+                            look={model
+                              .docTableStyles()
+                              .find((s) => s.name === (nested.style ?? 'Table Grid'))}
+                            redrawn={redrawn}
+                            selected={selected}
+                            print={print || replica}
+                          />
+                        )),
+                        <Piece
+                          key={paragraph.id + ':' + (redrawn?.get(paragraph.id) ?? 0)}
+                          paragraph={paragraph}
+                          json={JSON.stringify(paragraph)}
+                          page={part.page}
+                          cellCaret={
+                            !replica &&
+                            selected?.focus.paragraph === paragraph.id &&
+                            collapsed(selected)
+                              ? selected.focus.at
+                              : undefined
+                          }
+                          style={headerStyle}
+                          from={0}
+                          to={lengthOf(paragraph)}
+                          first
+                          last
+                          margin={0}
+                          replica={replica}
+                        />,
+                      ];
+                    })}
+                </Wrapper>
                 {!print && !replica && <Handles grid={grid} p={p} focus={focusEditor} />}
               </td>
             );

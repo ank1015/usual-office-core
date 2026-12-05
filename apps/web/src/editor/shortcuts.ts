@@ -117,6 +117,8 @@ export const shortcuts = [
   binding('moveDown', 'Move paragraph down', 'Paragraphs', 'document', 'Alt+Shift+ArrowDown'),
   binding('promote', 'Promote level', 'Paragraphs', 'document', 'Alt+Shift+ArrowLeft'),
   binding('demote', 'Demote level', 'Paragraphs', 'document', 'Alt+Shift+ArrowRight'),
+  binding('applyStyles', 'Apply Styles', 'Paragraphs', 'document', 'Ctrl+Shift+S'),
+  binding('stylesPane', 'Styles Pane', 'Paragraphs', 'document', 'Ctrl+Alt+Shift+S'),
   binding('normal', 'Normal', 'Paragraphs', 'document', 'Mod+Shift+N'),
   binding('heading1', 'Heading 1', 'Paragraphs', 'document', 'Mod+Alt+1'),
   binding('heading2', 'Heading 2', 'Paragraphs', 'document', 'Mod+Alt+2'),

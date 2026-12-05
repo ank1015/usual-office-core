@@ -17,6 +17,8 @@ import {
   textOf,
   type Place,
   runsIn,
+  effectiveMarks,
+  styledParagraph,
   shownMarks,
   shownParagraph,
   paragraphEdges,
@@ -26,7 +28,8 @@ import { ReviewAppearance, revisionStyle } from './review/appearance.ts';
 import { InlineObject } from './InlineObject.tsx';
 
 import { RunLink } from './insert/RunLink.tsx';
-import { cssFontName } from './font.ts';
+import { singleLineRatio } from './lineMetrics.ts';
+import { fontStack, wordFontWeight } from '../editor/fonts.ts';
 import { columnStyle, type ColumnPosition } from './columns.ts';
 import { useTwoSidedWrap, WrapSpace } from './picture/DrawingFlow.tsx';
 import { pixels } from './pages.ts';
@@ -36,14 +39,8 @@ import { surfaceAt } from './parts/indexes.ts';
 import { layoutTabs } from './tabLayout.ts';
 export const FormattingMarks = createContext(false);
 
-/** A line's height in Calibri, of its size: Word's single line spacing. */
-const LINE = 1.22;
-
 /** A font as CSS names it, with what has its metrics where it is not installed. */
-export function fontFamily(font: string): string {
-  const name = cssFontName(font);
-  return font.startsWith('Calibri') ? `${name}, Carlito, sans-serif` : `${name}, sans-serif`;
-}
+export const fontFamily = fontStack;
 
 const px = (points: number) => `${pixels(points)}px`;
 
@@ -52,7 +49,8 @@ function runStyle(style: DocStyle, marks: Marks): CSSProperties {
   if (marks.font !== undefined) css.fontFamily = fontFamily(marks.font);
   if (marks.size !== undefined) css.fontSize = `${marks.size}pt`;
   css.color = marks.color ?? (marks.link === undefined ? undefined : HYPERLINK_COLOR);
-  if (marks.bold !== undefined) css.fontWeight = marks.bold ? 700 : 400;
+  if (marks.bold !== undefined || marks.font !== undefined)
+    css.fontWeight = wordFontWeight(marks.font ?? style.font, marks.bold ?? style.bold);
   if (marks.italic !== undefined) css.fontStyle = marks.italic ? 'italic' : 'normal';
   const underline = marks.underline ?? (marks.link !== undefined || style.underline === true);
   if (marks.caps) css.textTransform = 'uppercase';
@@ -105,6 +103,7 @@ export const Piece = memo(
     ...position
   }: PieceProps) {
     const { textMarkup: markup, person } = useContext(ReviewAppearance);
+    paragraph = styledParagraph(style, paragraph);
     const shown = shownParagraph(style, paragraph);
     const fields = useContext(DocumentFields);
     const showMarks = useContext(FormattingMarks);
@@ -124,7 +123,7 @@ export const Piece = memo(
       };
     }, [paragraph, interval, from, to, showMarks, style]);
     const story = fields && (surfaceAt(fields.body, paragraph.id)?.index ?? fields.body);
-    const edges = paragraphEdges(paragraph, shown, story);
+    const edges = paragraphEdges(paragraph, shown, story, fields?.styles);
     const border = (edge: NonNullable<Paragraph['borders']>['bottom']) =>
       edge &&
       px(edge.width) +
@@ -156,6 +155,7 @@ export const Piece = memo(
             ' 85% 100%)'
         : undefined;
     const bars = paragraph.tabStops?.filter((s) => s.alignment === 'bar') ?? [];
+    const lineRatio = singleLineRatio(style.font);
     const css: CSSProperties = {
       ...columnStyle({ ...position, column, columnTop, page }),
       marginTop: column !== undefined || margin === 0 ? undefined : margin,
@@ -204,15 +204,16 @@ export const Piece = memo(
       fontFamily: fontFamily(style.font),
       fontSize: `${style.size}pt`,
       color: style.color,
-      fontWeight: style.bold === true ? 700 : 400,
+      fontWeight: wordFontWeight(style.font, style.bold),
+      fontVariantLigatures: 'none',
       fontStyle: style.italic === true ? 'italic' : 'normal',
       letterSpacing: style.letterSpacing === undefined ? undefined : `${style.letterSpacing}pt`,
       lineHeight:
         paragraph.lineRule === 'exact'
           ? px(shown.lineSpacing)
           : paragraph.lineRule === 'atLeast'
-            ? px(Math.max(style.size * LINE, shown.lineSpacing))
-            : LINE * shown.lineSpacing,
+            ? px(Math.max(style.size * lineRatio, shown.lineSpacing))
+            : lineRatio * shown.lineSpacing,
       ['--doc-hang' as string]: `${Math.max(0, -pixels(shown.indentFirst))}px`,
     };
     const twoSided = useTwoSidedWrap(page ?? 0);
@@ -238,7 +239,8 @@ export const Piece = memo(
         '--doc-label-color': mark.color,
       });
     }
-    if (runs.length === 0 && paragraph.mark) Object.assign(css, runStyle(style, paragraph.mark));
+    if (runs.length === 0 && paragraph.mark)
+      Object.assign(css, runStyle(style, effectiveMarks(style, paragraph.mark)));
     const breakEnd =
       last && (runs.at(-1)?.text.endsWith(LINE_SEPARATOR) || (from > 0 && from === to));
     const emptyLine =
@@ -264,14 +266,28 @@ export const Piece = memo(
         <WrapSpace id={paragraph.id} from={from} />
         {!breakEnd && (runs.length === 0 || emptyLine) && <br />}
         {runs.map((run) => {
-          const look = runStyle(
+          const direct = markup === 'Original' ? previousFormat(run.marks) : run.marks;
+          const noteId = direct.object?.kind === 'note' ? direct.object.note : undefined;
+          const note = noteId && fields?.body.doc.notes?.find((n) => n.id === noteId);
+          const marks = effectiveMarks(
             style,
-            markup === 'Original' ? previousFormat(run.marks) : run.marks,
+            note
+              ? {
+                  characterStyle: note.kind === 'foot' ? 'Footnote Reference' : 'Endnote Reference',
+                  ...direct,
+                }
+              : direct,
           );
+          const look = runStyle(style, marks);
           if (paragraph.lineRule === 'atLeast')
             look.lineHeight = px(
-              Math.max(shown.lineSpacing, (run.marks.size ?? style.size) * LINE),
+              Math.max(
+                shown.lineSpacing,
+                (marks.size ?? style.size) * singleLineRatio(marks.font ?? style.font),
+              ),
             );
+          if (!paragraph.lineRule && marks.font && marks.font !== style.font)
+            look.lineHeight = singleLineRatio(marks.font) * shown.lineSpacing;
           revisionStyle(look, run.marks, markup, person);
           if (run.marks.object !== undefined) {
             return (
@@ -286,7 +302,7 @@ export const Piece = memo(
           }
           const text = run.text.replaceAll(LINE_SEPARATOR, '\n');
           const parts = text
-            .split(run.marks.underlineStyle === 'words' ? /(\s)/ : showMarks ? /([ \t\n])/ : /(\t)/)
+            .split(marks.underlineStyle === 'words' ? /(\s)/ : showMarks ? /([ \t\n])/ : /(\t)/)
             .filter(Boolean);
           let at = run.from;
           return parts.map((part) => {
@@ -294,8 +310,8 @@ export const Piece = memo(
             at += part.length;
             const mark = showMarks ? { ' ': '·', '\t': '→', '\n': '↵' }[part] : undefined;
             const partLook =
-              run.marks.underlineStyle === 'words' && /^\s+$/.test(part)
-                ? { ...look, textDecorationLine: run.marks.strike ? 'line-through' : 'none' }
+              marks.underlineStyle === 'words' && /^\s+$/.test(part)
+                ? { ...look, textDecorationLine: marks.strike ? 'line-through' : 'none' }
                 : look;
             if (part === '\t' || run.marks.link === undefined)
               return (

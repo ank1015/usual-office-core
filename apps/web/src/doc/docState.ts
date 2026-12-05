@@ -18,6 +18,7 @@ export type ZoomFit = 'width' | 'height' | 'multiple';
 export type PrintMode = 'print' | 'pdf';
 
 export type DocView = {
+  previewStyle?: string | undefined;
   borderPainter: Border | undefined;
   mode: (typeof modes)[number];
   markup: (typeof markups)[number];

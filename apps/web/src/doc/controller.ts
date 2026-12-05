@@ -1,3 +1,4 @@
+import { clearFontMetrics } from './lineMetrics.ts';
 // What a document's editor does (`DocEditor.tsx`), apart from drawing it: the selection kept as
 // places in the text, each thing done to the text made operations (`edits.ts`) and applied
 // through the editor's `apply`, the clipboard, a keyboard composing, others' changes, and the
@@ -29,6 +30,7 @@ import { insertedSymbols, matchShortcut, type Shortcut } from '../editor/shortcu
 import { setRibbonTab } from '../editor/ribbon/commands.ts';
 import { moveParagraphs, moveRows, splitTable } from './shortcutEdits.ts';
 import { applyPreset, clearParagraphFormatting, formatParagraphs } from './paragraphCommands.ts';
+import { openApplyStyles, openStyles } from './StylePane.tsx';
 import { openFontDialog } from './ShortcutDialogs.tsx';
 import { googleFontsLoaded, requestGoogleFonts } from '../fonts/googleFonts.ts';
 import {
@@ -82,6 +84,7 @@ import {
   setParagraphMeasure,
   setSpace,
   setStyle,
+  setCharacterStyle,
   stepSize,
   toggleMark,
   toggleScript,
@@ -126,6 +129,7 @@ import {
   previousWord,
   samePlace,
   shownParagraph,
+  styledParagraph,
   paragraphEdges,
   styleOf,
   type Styles,
@@ -871,7 +875,12 @@ export class DocController {
       setLineSpacing: (lines) => change((d, at, s, st) => setLineSpacing(d, st, at, lines)),
       spaceBefore: (add) => change((d, at, s, st) => setSpace(d, st, at, 'spaceBefore', add)),
       spaceAfter: (add) => change((d, at, s, st) => setSpace(d, st, at, 'spaceAfter', add)),
-      setStyle: (style) => change((d, at) => setStyle(d, at, style)),
+      setStyle: (style) =>
+        this.#on((d, at, _id, styles) => {
+          if (styles.get(style)?.character) {
+            this.#mark(setCharacterStyle(d, styles, at, pendingAt(at), style), at);
+          } else this.#perform(setStyle(d, at, style));
+        }),
       // Written into the DOM as the keyboard is given back (`focusText`).
       selectAll: () => {
         const index = this.#current();
@@ -1333,6 +1342,12 @@ export class DocController {
       case 'endnote':
         this.parts.insertNote(command === 'footnote' ? 'foot' : 'end');
         break;
+      case 'applyStyles':
+        openApplyStyles();
+        return true;
+      case 'stylesPane':
+        openStyles();
+        return true;
       case 'normal':
         act.setStyle('Normal');
         break;
@@ -1789,6 +1804,7 @@ export class DocController {
   }
 
   readonly #fontsLoaded = () => {
+    clearFontMetrics();
     // Where lines break changed: measured again.
     this.#measures.clear();
     this.#host.refresh();
@@ -1824,7 +1840,11 @@ export class DocController {
     // Print hides the editor. Keep its last layout until the text can be measured again.
     if (root.getClientRects().length === 0) return;
     const { margins } = page;
-    const textWidth = JSON.stringify([page.width - margins.left - margins.right, page.columns]);
+    const textWidth = JSON.stringify([
+      page.width - margins.left - margins.right,
+      page.columns,
+      index.doc.styles,
+    ]);
     if (this.#textWidth !== textWidth || this.#markup !== drawing.markup) {
       this.#markup = drawing.markup;
       this.#textWidth = textWidth;
@@ -1875,8 +1895,10 @@ export class DocController {
           measure = { json, lines: lines.length === 0 ? [0] : lines, starts: new Map() };
           this.#measures.set(paragraph.id, measure);
         }
-        const shown = shownParagraph(styleOf(styles, paragraph), paragraph);
-        const edges = paragraphEdges(paragraph, shown, index);
+        const style = styleOf(styles, paragraph);
+        paragraph = styledParagraph(style, paragraph);
+        const shown = shownParagraph(style, paragraph);
+        const edges = paragraphEdges(paragraph, shown, index, styles);
         const measuredParagraph = {
           id: paragraph.id,
           before: pixels(edges.before),

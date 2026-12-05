@@ -52,6 +52,7 @@ export type {
   BorderEdge,
   Comment,
   DocStyle,
+  NamedStyle,
   TextScript,
   UnderlineStyle,
   DocColumns,

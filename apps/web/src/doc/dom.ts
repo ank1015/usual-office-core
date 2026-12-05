@@ -280,8 +280,10 @@ function linesOf(piece: HTMLElement): Box[] {
   const lines: Box[] = [];
   for (const box of boxes) {
     const last = lines.at(-1);
-    // A box below the line so far starts the next one; one beside it (a larger run) is on it.
-    if (last !== undefined && box.top < last.bottom - 0.5) {
+    // Glyph boxes can extend slightly into the next line at single spacing. Compare
+    // the shared vertical extent to the smaller box so a superscript still joins its line.
+    const overlap = last ? Math.min(last.bottom, box.bottom) - Math.max(last.top, box.top) : 0;
+    if (last && overlap > Math.min(box.height, last.bottom - last.top) / 4) {
       last.bottom = Math.max(last.bottom, box.bottom);
       last.top = Math.min(last.top, box.top);
     } else {

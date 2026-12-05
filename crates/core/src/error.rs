@@ -66,10 +66,7 @@ impl fmt::Display for Error {
                 f,
                 "offset {at} of the paragraph {paragraph:?} is inside a character (between the two halves of a pair of UTF-16 code units)"
             ),
-            Self::UnknownStyle(name) => write!(
-                f,
-                "a document has no style {name:?}: its styles are Normal, No Spacing, Heading 1 to Heading 9, Title, Subtitle, Quote, Header, Footer, Caption, Footnote Text, Endnote Text and Hyperlink"
-            ),
+            Self::UnknownStyle(name) => write!(f, "a document has no style {name:?}"),
             Self::InvalidDoc(why) => f.write_str(why),
             Self::InvalidDocx(why) => write!(f, "not a Word document (.docx) this opens: {why}"),
             Self::InvalidFormat(why)

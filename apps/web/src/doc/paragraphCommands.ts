@@ -149,37 +149,48 @@ export function paragraphBorder(
     }
   }
   const ops = target.paragraphs.map((p, i): Op => {
-    const b = { ...p.borders };
-    if (option === 'Outside Borders' || option === 'All Borders') {
-      b.left = edge;
-      b.right = edge;
-      if (i === 0 || option === 'All Borders') b.top = edge;
-      else delete b.top;
-      if (i === target.paragraphs.length - 1 || option === 'All Borders') b.bottom = edge;
-      else delete b.bottom;
-      if (option === 'All Borders') b.between = edge;
-      else delete b.between;
-    } else if (option !== 'No Border') {
-      const side =
-        option === 'Top Border'
-          ? 'top'
-          : option === 'Left Border'
-            ? 'left'
-            : option === 'Right Border'
-              ? 'right'
-              : 'bottom';
-      b[side] = edge;
-    }
     return {
       type: 'setParagraph',
       paragraph: p.id,
-      settings: {
-        borders: option === 'No Border' ? null : b,
-        ...(shading !== undefined && { shading }),
-      },
+      settings: borderSettings(p, option, edge, shading, i, target.paragraphs.length),
     };
   });
   target.perform(ops);
+}
+
+export function borderSettings(
+  p: Paragraph,
+  option: BorderOption,
+  edge: DocBorder,
+  shading: string | null | undefined,
+  i: number,
+  count: number,
+): ParagraphChanges {
+  const b = { ...p.borders };
+  if (option === 'Outside Borders' || option === 'All Borders') {
+    b.left = edge;
+    b.right = edge;
+    if (i === 0 || option === 'All Borders') b.top = edge;
+    else delete b.top;
+    if (i === count - 1 || option === 'All Borders') b.bottom = edge;
+    else delete b.bottom;
+    if (option === 'All Borders') b.between = edge;
+    else delete b.between;
+  } else if (option !== 'No Border') {
+    const side =
+      option === 'Top Border'
+        ? 'top'
+        : option === 'Left Border'
+          ? 'left'
+          : option === 'Right Border'
+            ? 'right'
+            : 'bottom';
+    b[side] = edge;
+  }
+  return {
+    borders: option === 'No Border' ? null : b,
+    ...(shading !== undefined && { shading }),
+  };
 }
 
 export function clearParagraphFormatting() {

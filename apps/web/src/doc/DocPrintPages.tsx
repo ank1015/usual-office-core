@@ -115,7 +115,7 @@ function PrintPages({
   });
   const paper = (
     <ReviewAppearance value={{ markup: 'No Markup', textMarkup: 'No Markup', person }}>
-      <DocumentFields value={{ body: index, layout, pages: layout.pages }}>
+      <DocumentFields value={{ body: index, styles, layout, pages: layout.pages }}>
         {pages.map((pieces, i) => {
           const sheet =
             sectionsOf(index.doc)[layout.sections?.sheets[i]?.section ?? 0]?.page ?? page;

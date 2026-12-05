@@ -1,19 +1,38 @@
+import { cssFontName } from '../doc/font.ts';
+
 export const DEFAULT_FONT = 'Calibri';
 /** The default size in points. */
 export const DEFAULT_FONT_SIZE = 11;
 
-const FALLBACK: Record<string, string> = {
-  // Carlito has Calibri's metrics, where Calibri is not installed (src/fonts.css).
-  Calibri: 'Calibri, Carlito, "Helvetica Neue", Arial, sans-serif',
-  'Calibri Light': '"Calibri Light", Calibri, Carlito, "Helvetica Neue", Arial, sans-serif',
-  Inter: 'Inter, system-ui, sans-serif',
-  Georgia: 'Georgia, serif',
-  'Times New Roman': '"Times New Roman", Times, serif',
-  'Courier New': '"Courier New", Courier, monospace',
+const substitutes: Record<string, [string, string]> = {
+  cambria: ['Caladea', 'Georgia, serif'],
+  calibri: ['Carlito', 'sans-serif'],
+  'calibri light': ['Carlito', 'sans-serif'],
+  arial: ['Arimo', '"Liberation Sans", sans-serif'],
+  'arial black': ['Arimo', 'Arial, sans-serif'],
+  'times new roman': ['Tinos', '"Liberation Serif", Times, serif'],
+  'courier new': ['Cousine', '"Liberation Mono", Courier, monospace'],
+  georgia: ['Gelasio', 'serif'],
+  aptos: ['Carlito', 'sans-serif'],
+  'aptos display': ['Carlito', 'sans-serif'],
+  'segoe ui': ['Selawik', 'sans-serif'],
 };
 
 export function fontStack(family: string) {
-  return FALLBACK[family] ?? `"${family}", ${FALLBACK['Calibri']}`;
+  const fallback = substitutes[family.toLowerCase()];
+  return cssFontName(family) + ', ' + (fallback ? fallback.join(', ') : 'sans-serif');
+}
+
+export function documentFontRequests(families: Iterable<string>) {
+  const local = new Set(installedFonts().map((f) => f.toLowerCase()));
+  return Array.from(families, (family) => {
+    const key = family.toLowerCase();
+    return local.has(key) ? family : (substitutes[key]?.[0] ?? family);
+  });
+}
+
+export function wordFontWeight(family: string, bold?: boolean) {
+  return family.toLowerCase() === 'arial black' ? 900 : bold ? 700 : 400;
 }
 
 const BUNDLED_FONTS = ['Calibri', 'Carlito', 'Inter', 'Segoe UI', 'Selawik'];

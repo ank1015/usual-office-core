@@ -31,8 +31,7 @@ async function create(source?: File, progress?: (stage: string) => void) {
     content = book.toJson();
   }
   progress?.('Saving document…');
-  const file = await createDocument(content, name);
-  if (note) sessionStorage.setItem('import-note:' + file.id, note);
+  const file = await createDocument(content, name, note);
   navigate({ page: 'doc', id: file.id });
 }
 

@@ -543,53 +543,113 @@ fn field_marker(x: &mut xml::Writer, kind: &str) {
     x.close("w:r");
 }
 
+fn toc_instruction(t: &Toc, opts: &crate::TocOptions) -> String {
+    use std::fmt::Write as _;
+    let mut instruction = String::from(" TOC");
+    if t.mapped_only != Some(true) {
+        write!(
+            instruction,
+            r#" \o "{}-{}""#,
+            t.first_level.unwrap_or(1).min(t.levels),
+            t.levels
+        )
+        .unwrap();
+    }
+    if !t.style_levels.is_empty() {
+        let pairs = t
+            .style_levels
+            .iter()
+            .filter(|(_, level)| **level <= t.levels)
+            .map(|(style, n)| format!("{style},{n}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        write!(instruction, r#" \t "{pairs}""#).unwrap();
+    }
+    if opts.hyperlinks {
+        instruction.push_str(r" \h");
+    }
+    if let Some(switches) = &t.word_switches {
+        for switch in switches {
+            instruction.push(' ');
+            instruction.push_str(switch);
+        }
+    } else {
+        instruction.push_str(r" \z");
+        if t.mapped_only != Some(true) {
+            instruction.push_str(r" \u");
+        }
+    }
+    if !opts.page_numbers {
+        instruction.push_str(r" \n");
+    } else if let Some([first, last]) = opts.omit_page_levels {
+        write!(instruction, r#" \n "{first}-{last}""#).unwrap();
+    }
+    if !opts.right_align {
+        write!(
+            instruction,
+            r#" \p "{}""#,
+            opts.separator.as_deref().unwrap_or(" ")
+        )
+        .unwrap();
+    }
+    instruction.push(' ');
+    instruction
+}
+
+fn toc_row(
+    x: &mut xml::Writer,
+    opts: &crate::TocOptions,
+    width: f64,
+    attrs: &[(&str, &str)],
+    level: Option<u8>,
+) {
+    x.open("w:p", attrs);
+    x.open("w:pPr", &[]);
+    if let Some(level) = level {
+        x.empty("w:pStyle", &[("w:val", &format!("TOC{level}"))]);
+    }
+    if opts.right_align && opts.page_numbers {
+        let leader = match opts.leader {
+            crate::TabLeader::Dot => "dot",
+            crate::TabLeader::None => "none",
+            crate::TabLeader::Hyphen => "hyphen",
+            crate::TabLeader::Underscore => "underscore",
+        };
+        x.open("w:tabs", &[]);
+        x.empty(
+            "w:tab",
+            &[
+                ("w:val", "right"),
+                ("w:pos", &super::twips(width)),
+                ("w:leader", leader),
+            ],
+        );
+        x.close("w:tabs");
+    }
+    x.close("w:pPr");
+}
+
 pub(super) fn toc(x: &mut xml::Writer, t: &Toc, stories: &Stories, width: f64) {
     let opts = t.options.clone().unwrap_or_default();
     let saved = t
         .options
         .as_ref()
         .map(|o| serde_json::to_string(o).expect("TOC options"));
-    let attrs: Vec<_> = saved
+    let mut attrs: Vec<_> = saved
         .as_deref()
         .map(|s| ("uo:tocOptions", s))
         .into_iter()
         .collect();
-    let row = |x: &mut xml::Writer, attrs: &[(&str, &str)]| {
-        x.open("w:p", attrs);
-        if opts.right_align && opts.page_numbers {
-            let leader = match opts.leader {
-                crate::TabLeader::Dot => "dot",
-                crate::TabLeader::None => "none",
-                crate::TabLeader::Hyphen => "hyphen",
-                crate::TabLeader::Underscore => "underscore",
-            };
-            x.open("w:pPr", &[]);
-            x.open("w:tabs", &[]);
-            x.empty(
-                "w:tab",
-                &[
-                    ("w:val", "right"),
-                    ("w:pos", &super::twips(width)),
-                    ("w:leader", leader),
-                ],
-            );
-            x.close("w:tabs");
-            x.close("w:pPr");
-        }
-    };
-    row(x, &attrs);
-    let mut instruction = format!(r#" TOC \o "1-{}""#, t.levels);
-    if opts.hyperlinks {
-        instruction.push_str(r" \h");
+    if !t.manual_rows.is_empty() {
+        attrs.push(("uo:authoredRows", "1"));
     }
-    instruction.push_str(r" \z \u");
-    if !opts.page_numbers {
-        instruction.push_str(r" \n");
-    }
-    if !opts.right_align {
-        instruction.push_str(r#" \p " ""#);
-    }
-    instruction.push(' ');
+    toc_row(
+        x,
+        &opts,
+        width,
+        &attrs,
+        t.entries.iter().flatten().next().map(|e| e.level),
+    );
     x.open("w:r", &[]);
     x.empty(
         "w:fldChar",
@@ -597,39 +657,61 @@ pub(super) fn toc(x: &mut xml::Writer, t: &Toc, stories: &Stories, width: f64) {
     );
     x.close("w:r");
     x.open("w:r", &[]);
-    x.leaf("w:instrText", &[("xml:space", "preserve")], &instruction);
+    x.leaf(
+        "w:instrText",
+        &[("xml:space", "preserve")],
+        &toc_instruction(t, &opts),
+    );
     x.close("w:r");
     field_marker(x, "separate");
     for (i, entry) in t.entries.iter().flatten().enumerate() {
         if i > 0 {
             x.close("w:p");
-            row(x, &[]);
+            toc_row(x, &opts, width, &[], Some(entry.level));
         }
-        let name = &stories.anchor_names[entry.paragraph.as_str()];
-        if opts.hyperlinks {
+        let name = stories.anchor_names.get(entry.paragraph.as_str());
+        if let Some(name) = name.filter(|_| opts.hyperlinks) {
             x.open("w:hyperlink", &[("w:anchor", name)]);
         }
-        x.open("w:r", &[]);
+        let cache: Vec<_> = entry
+            .cached_page
+            .as_deref()
+            .map(|page| ("uo:authoredPage", page))
+            .into_iter()
+            .collect();
+        x.open("w:r", &cache);
         x.leaf("w:t", &[("xml:space", "preserve")], &entry.text);
         x.close("w:r");
-        if opts.page_numbers {
+        if opts.page_numbers
+            && !opts
+                .omit_page_levels
+                .is_some_and(|[first, last]| (first..=last).contains(&entry.level))
+        {
             x.open("w:r", &[]);
             if opts.right_align {
                 x.empty("w:tab", &[]);
             } else {
-                x.leaf("w:t", &[("xml:space", "preserve")], " ");
+                x.leaf(
+                    "w:t",
+                    &[("xml:space", "preserve")],
+                    opts.separator.as_deref().unwrap_or(" "),
+                );
             }
             x.close("w:r");
-            x.open(
-                "w:fldSimple",
-                &[("w:instr", &format!("PAGEREF {name}")), ("w:dirty", "true")],
-            );
+            if let Some(name) = name {
+                x.open(
+                    "w:fldSimple",
+                    &[("w:instr", &format!("PAGEREF {name}")), ("w:dirty", "true")],
+                );
+            }
             x.open("w:r", &[]);
-            x.leaf("w:t", &[], "1");
+            x.leaf("w:t", &[], entry.cached_page.as_deref().unwrap_or("1"));
             x.close("w:r");
-            x.close("w:fldSimple");
+            if name.is_some() {
+                x.close("w:fldSimple");
+            }
         }
-        if opts.hyperlinks {
+        if opts.hyperlinks && name.is_some() {
             x.close("w:hyperlink");
         }
     }

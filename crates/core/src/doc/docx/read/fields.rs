@@ -69,7 +69,15 @@ pub(super) fn cache_result(object: &mut DocObject, e: &Element) {
         );
     }
 }
-fn levels(code: &str) -> Option<u8> {
+#[derive(Default)]
+pub(super) struct TocOptions {
+    pub(super) first_level: Option<u8>,
+    pub(super) word_switches: Option<Vec<String>>,
+    pub(super) levels: u8,
+    pub(super) styles: std::collections::BTreeMap<String, u8>,
+    pub(super) mapped_only: Option<bool>,
+}
+fn levels(code: &str) -> Option<TocOptions> {
     let mut words = code.split_whitespace();
     if !words.next()?.eq_ignore_ascii_case("TOC") {
         return None;
@@ -81,19 +89,52 @@ fn levels(code: &str) -> Option<u8> {
     {
         return None;
     }
-    while let Some(word) = words.next() {
-        if word.eq_ignore_ascii_case("\\o") {
-            return Some(
-                words
-                    .next()
-                    .and_then(|s| s.trim_matches('"').strip_prefix("1-"))
-                    .and_then(|s| s.parse().ok())
-                    .filter(|n| (1..=9).contains(n))
-                    .unwrap_or(3),
-            );
+    let mut options = TocOptions::default();
+    let mut extra = Vec::new();
+    let mut switches = code.split('\\').skip(1);
+    for switch in &mut switches {
+        let switch = switch.trim();
+        let (name, value) = switch
+            .split_once(char::is_whitespace)
+            .unwrap_or((switch, ""));
+        let value = value.trim().trim_matches('"');
+        if name.eq_ignore_ascii_case("t") {
+            let mut pairs = value.split(',').map(str::trim);
+            while let (Some(style), Some(n)) = (pairs.next(), pairs.next()) {
+                if let Ok(n @ 1..=9) = n.parse::<u8>() {
+                    options.styles.insert(style.to_owned(), n);
+                }
+            }
+        } else if name.eq_ignore_ascii_case("o") {
+            options.first_level = value
+                .split_once('-')
+                .and_then(|(first, _)| first.parse().ok())
+                .filter(|n| (2..=9).contains(n));
+            options.levels = value
+                .split('-')
+                .next_back()
+                .and_then(|s| s.parse().ok())
+                .filter(|n| (1..=9).contains(n))
+                .unwrap_or(3);
+        } else if !["h", "p", "n"].iter().any(|s| name.eq_ignore_ascii_case(s)) {
+            extra.push(format!("\\{switch}"));
         }
     }
-    Some(3)
+    if !options.styles.is_empty() {
+        options.mapped_only =
+            (options.levels == 0 && !words.any(|w| w.eq_ignore_ascii_case("\\u"))).then_some(true);
+        options.levels = options.levels.max(*options.styles.values().max().unwrap());
+    }
+    let default_switches = if options.mapped_only == Some(true) {
+        &[r"\z"][..]
+    } else {
+        &[r"\z", r"\u"][..]
+    };
+    options.word_switches = (extra != default_switches).then_some(extra);
+    if options.levels == 0 {
+        options.levels = 3;
+    }
+    Some(options)
 }
 fn text_of(e: &Element) -> impl Iterator<Item = &str> {
     e.children.iter().filter_map(|n| match n {
@@ -102,8 +143,143 @@ fn text_of(e: &Element) -> impl Iterator<Item = &str> {
     })
 }
 
+pub(super) fn gallery_options(content: &Element) -> (TocOptions, Option<crate::TocOptions>) {
+    let children: Vec<_> = content.elements().collect();
+    children
+        .iter()
+        .enumerate()
+        .find_map(|(i, p)| {
+            p.is(W, "p")
+                .then(|| toc(p, &children[i + 1..]))
+                .flatten()
+                .map(|t| {
+                    (
+                        t.options,
+                        super::toc_options::read(&children[i..=i + t.following], t.start),
+                    )
+                })
+        })
+        .unwrap_or_else(|| {
+            (
+                TocOptions {
+                    levels: 3,
+                    ..Default::default()
+                },
+                None,
+            )
+        })
+}
+
+/// Empty separator or hand-formatted "label [tabs] page" using a contents style.
+/// Ordinary prose adjacent to the field stays outside it.
+pub(super) enum ManualRow {
+    Blank,
+    Entry(crate::TocEntry),
+}
+impl ManualRow {
+    pub(super) fn entry(self) -> Option<crate::TocEntry> {
+        match self {
+            Self::Blank => None,
+            Self::Entry(row) => Some(row),
+        }
+    }
+}
+pub(super) fn manual_row(p: &Element) -> Option<ManualRow> {
+    let style = p
+        .child(W, "pPr")?
+        .child(W, "pStyle")
+        .and_then(super::val)?
+        .to_ascii_lowercase()
+        .replace(' ', "");
+    let level = style
+        .strip_prefix("toc")
+        .and_then(|s| s.parse::<u8>().ok())
+        .filter(|n| (1..=9).contains(n));
+    if level.is_none() && style != "tableofcontents" {
+        return None;
+    }
+    let target = || {
+        descendants(p)
+            .find(|e| e.is(W, "hyperlink"))
+            .and_then(|e| e.attr(W, "anchor"))
+            .unwrap_or_default()
+            .to_owned()
+    };
+    if let Some((run, page)) =
+        descendants(p).find_map(|r| r.attr(review::UO, "authoredPage").map(|page| (r, page)))
+    {
+        let text = run
+            .elements()
+            .filter(|e| e.is(W, "t"))
+            .flat_map(text_of)
+            .collect::<String>();
+        return Some(ManualRow::Entry(crate::TocEntry {
+            text,
+            level: level.unwrap_or(1),
+            paragraph: target(),
+            cached_page: Some(page.to_owned()),
+        }));
+    }
+    let mut text = String::new();
+    for el in descendants(p)
+        .filter(|r| r.is(W, "r"))
+        .flat_map(Element::elements)
+    {
+        if el.is(W, "tab") {
+            text.push('\t');
+        }
+        if el.is(W, "t") {
+            text.extend(text_of(el));
+        }
+    }
+    if text.trim().is_empty() {
+        return Some(ManualRow::Blank);
+    }
+    let (label, page) = text.rsplit_once('\t')?;
+    let page = page.trim();
+    if page.is_empty()
+        || !page
+            .chars()
+            .all(|c| c.is_ascii_digit() || "ivxlcdmIVXLCDM".contains(c))
+    {
+        return None;
+    }
+    let label_text = label.split_whitespace().collect::<Vec<_>>().join(" ");
+    if label_text.is_empty() {
+        return None;
+    }
+    let level = level.unwrap_or_else(|| if label.starts_with('\t') { 2 } else { 1 });
+    Some(ManualRow::Entry(crate::TocEntry {
+        text: label_text,
+        level,
+        paragraph: target(),
+        cached_page: Some(page.to_owned()),
+    }))
+}
+
+pub(super) fn static_rows(paragraphs: &[&Element]) -> Vec<crate::TocEntry> {
+    if paragraphs
+        .first()
+        .is_none_or(|p| p.attr(review::UO, "authoredRows") != Some("1"))
+        && paragraphs.iter().any(|p| {
+            descendants(p).any(|e| {
+                e.is(W, "hyperlink")
+                    || e.is(W, "fldSimple")
+                        && e.attr(W, "instr")
+                            .is_some_and(|i| i.trim_start().starts_with("PAGEREF"))
+            })
+        })
+    {
+        return vec![];
+    }
+    paragraphs
+        .iter()
+        .filter_map(|p| manual_row(p).and_then(ManualRow::entry))
+        .collect()
+}
+
 pub(super) struct Contents<'a> {
-    pub(super) levels: u8,
+    pub(super) options: TocOptions,
     pub(super) following: usize,
     pub(super) start: &'a Element,
     pub(super) end: &'a Element,
@@ -128,7 +304,7 @@ pub(super) fn toc<'a>(p: &'a Element, following: &[&'a Element]) -> Option<Conte
                 && let Some(n) = e.attr(W, "instr").and_then(levels)
             {
                 return Some(Contents {
-                    levels: n,
+                    options: n,
                     following: 0,
                     start: e,
                     end: e,
@@ -156,9 +332,9 @@ pub(super) fn toc<'a>(p: &'a Element, following: &[&'a Element]) -> Option<Conte
                 Some("end") => {
                     depth = depth.saturating_sub(1);
                     if depth == 0 {
-                        if let Some(n) = limit.or_else(|| levels(&instr)) {
+                        if let Some(n) = limit.take().or_else(|| levels(&instr)) {
                             return Some(Contents {
-                                levels: n,
+                                options: n,
                                 following: i,
                                 start: start?,
                                 end: e,
@@ -170,7 +346,7 @@ pub(super) fn toc<'a>(p: &'a Element, following: &[&'a Element]) -> Option<Conte
                 _ => {}
             }
         }
-        limit?;
+        limit.as_ref()?;
     }
     None
 }

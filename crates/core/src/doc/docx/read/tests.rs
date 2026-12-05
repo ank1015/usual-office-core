@@ -556,6 +556,180 @@ fn docs_table_109_cell_breaks_and_invoice_style() {
     );
 }
 
+// DOCS-FILE-019: a building-block gallery may have cached paragraphs but no field instruction.
+#[test]
+fn toc_gallery_without_field_imports_one_updatable_block() {
+    let main = format!(
+        r#"<w:document xmlns:w="{W}"><w:body>
+    <w:sdt><w:sdtPr><w:docPartObj><w:docPartGallery w:val="Table of Contents"/></w:docPartObj></w:sdtPr>
+    <w:sdtContent><w:p><w:r><w:t>Contents</w:t></w:r></w:p><w:p><w:r><w:t>Old title</w:t></w:r></w:p></w:sdtContent></w:sdt>
+    <w:p><w:pPr><w:pStyle w:val="Heading2"/></w:pPr><w:r><w:t>Current title</w:t></w:r></w:p></w:body></w:document>"#
+    );
+    let result = read(&docx(&[("word/document.xml", &main)])).unwrap();
+    assert!(matches!(
+        result.doc.blocks.as_slice(),
+        [DocBlock::Toc(_), DocBlock::Paragraph(_)]
+    ));
+}
+
+#[test]
+fn docs_file_019_mapped_styles_produce_current_entries_on_word_roundtrip() {
+    let main = format!(
+        r#"<w:document xmlns:w="{W}"><w:body>
+    <w:p><w:fldSimple w:instr='TOC \t "Quote,2"'><w:r><w:t>Stale</w:t></w:r></w:fldSimple></w:p>
+    <w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Ignored</w:t></w:r></w:p>
+    <w:p><w:pPr><w:pStyle w:val="Quote"/></w:pPr><w:r><w:t>Current</w:t></w:r></w:p></w:body></w:document>"#
+    );
+    let doc = read(&docx(&[("word/document.xml", &main)])).unwrap().doc;
+    let book = crate::Document::from_doc(doc, vec![]).unwrap();
+    let again = crate::Document::from_doc(read(&book.docx("Mapped").unwrap()).unwrap().doc, vec![])
+        .unwrap();
+    for model in [&book, &again] {
+        let DocBlock::Toc(t) = &model.view().blocks[0] else {
+            panic!("missing field")
+        };
+        let entries = t.entries.as_ref().unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].text, "Current");
+        assert_eq!(entries[0].level, 2);
+    }
+}
+
+#[test]
+fn docs_page_003_row_heights_round_trip_as_minimum_or_exact() {
+    let main = format!(
+        r#"<w:document xmlns:w="{W}"><w:body><w:tbl><w:tblGrid><w:gridCol w:w="1440"/></w:tblGrid>
+    <w:tr><w:trPr><w:trHeight w:val="240" w:hRule="exact"/></w:trPr><w:tc><w:p/></w:tc></w:tr>
+    <w:tr><w:trPr><w:trHeight w:val="240" w:hRule="atLeast"/></w:trPr><w:tc><w:p/></w:tc></w:tr>
+    </w:tbl></w:body></w:document>"#
+    );
+    let doc = read(&docx(&[("word/document.xml", &main)])).unwrap().doc;
+    let book = crate::Document::from_doc(doc.clone(), vec![]).unwrap();
+    let again = read(&book.docx("Rows").unwrap()).unwrap().doc;
+    for model in [&doc, &again] {
+        let DocBlock::Table(t) = &model.blocks[0] else {
+            panic!("expected a table")
+        };
+        assert_eq!(t.rows[0].height, Some(12.));
+        assert_eq!(t.rows[0].exact_height, Some(true));
+        assert_eq!(t.rows[1].height, Some(12.));
+        assert_eq!(t.rows[1].exact_height, None);
+    }
+}
+
+#[test]
+fn docs_file_030_keeps_rich_word_properties_until_the_property_changes() {
+    let style_xml = format!(
+        r#"<w:styles xmlns:w="{W}">
+    <w:style w:type="character" w:styleId="Proof"><w:name w:val="Proof"/>
+    <w:rPr><w:u w:val="double" w:color="226699"/><w:lang w:val="fr-FR"/></w:rPr></w:style></w:styles>"#
+    );
+    let mut styles = Styles::new(Some(&xml::parse(style_xml.as_bytes()).unwrap()), None);
+    let mut book = crate::Document::default();
+    let mut style = styles.named.remove("Proof").unwrap();
+    for (edited, expected) in [(false, "double"), (true, "none")] {
+        if edited {
+            style.run.underline = crate::Change::Set(false);
+        }
+        book.apply(vec![crate::Op::SetStyle {
+            key: "Proof".into(),
+            definition: Some(Box::new(style.clone())),
+        }])
+        .unwrap();
+        let bytes = book.docx("Proof").unwrap();
+        let part = zip::Archive::new(&bytes)
+            .unwrap()
+            .read("word/styles.xml")
+            .unwrap()
+            .unwrap();
+        let xml = xml::parse(&part).unwrap();
+        let rpr = xml
+            .elements()
+            .find(|s| s.attr(W, "styleId") == Some("Proof"))
+            .unwrap()
+            .child(W, "rPr")
+            .unwrap();
+        assert_eq!(rpr.child(W, "u").and_then(val), Some(expected));
+        if !edited {
+            assert_eq!(rpr.child(W, "u").unwrap().attr(W, "color"), Some("226699"));
+        }
+        assert_eq!(rpr.child(W, "lang").and_then(val), Some("fr-FR"));
+    }
+}
+
+#[test]
+fn docs_file_019_hand_formatted_rows_after_an_empty_field_are_one_updatable_table() {
+    let main = format!(
+        r#"<w:document xmlns:w="{W}"><w:body>
+    <w:p><w:r><w:t>Contents</w:t><w:fldChar w:fldCharType="begin"/><w:instrText> TOC \o "1-3" \h </w:instrText><w:fldChar w:fldCharType="separate"/></w:r></w:p>
+    <w:p><w:pPr><w:pStyle w:val="TableofContents"/></w:pPr><w:r><w:fldChar w:fldCharType="end"/><w:t>Chapter One</w:t><w:tab/><w:t>iv</w:t><w:commentReference w:id="1"/></w:r></w:p>
+    <w:p><w:pPr><w:pStyle w:val="TableofContents"/></w:pPr></w:p>
+    <w:p><w:pPr><w:pStyle w:val="TableofContents"/></w:pPr><w:r><w:t>Appendix</w:t><w:tab/><w:t>9</w:t></w:r></w:p>
+    <w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Chapter One</w:t></w:r></w:p></w:body></w:document>"#
+    );
+    let comments = format!(
+        r#"<w:comments xmlns:w="{W}"><w:comment w:id="1" w:author="Reader"><w:p><w:r><w:t>Review this entry</w:t></w:r></w:p></w:comment></w:comments>"#
+    );
+    let rels = format!(
+        r#"<Relationships xmlns="{PACKAGE_RELATIONSHIPS}"><Relationship Id="c" Type="{R}/comments" Target="comments.xml"/></Relationships>"#
+    );
+    let imported = read(&docx(&[
+        ("word/document.xml", &main),
+        ("word/_rels/document.xml.rels", &rels),
+        ("word/comments.xml", &comments),
+    ]))
+    .unwrap();
+    assert_eq!(imported.comments.len(), 1);
+    assert_eq!(imported.left_out.comments, 0);
+    let mut book = crate::Document::from_doc(imported.doc, imported.comments).unwrap();
+    assert_eq!(book.view().blocks.len(), 3);
+    let again =
+        crate::Document::from_doc(read(&book.docx("Contents").unwrap()).unwrap().doc, vec![])
+            .unwrap();
+    for model in [&book, &again] {
+        let DocBlock::Toc(t) = &model.view().blocks[1] else {
+            panic!("missing table")
+        };
+        let entries = t.entries.as_ref().unwrap();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].text, "Chapter One");
+        assert_eq!(entries[1].text, "Appendix");
+        assert_eq!(entries[0].cached_page.as_deref(), Some("iv"));
+        assert!(!entries[0].paragraph.is_empty());
+    }
+    // Existing cached entries must keep their destinations when heading text changes.
+    let id = book.view().blocks[2].id().to_owned();
+    let edit = serde_json::from_value(
+        serde_json::json!({"type":"insertText","paragraph":id,"at":0,"text":"Revised "}),
+    )
+    .unwrap();
+    book.apply(vec![edit]).unwrap();
+    let reopened =
+        crate::Document::from_doc(read(&book.docx("Revised").unwrap()).unwrap().doc, vec![])
+            .unwrap();
+    let view = reopened.view();
+    let DocBlock::Toc(saved) = &view.blocks[1] else {
+        panic!("missing contents");
+    };
+    let old_entry = &saved.entries.as_ref().unwrap()[0];
+    assert_eq!(old_entry.text, "Chapter One");
+    assert_eq!(old_entry.paragraph, view.blocks[2].id());
+    let before = book.to_json();
+    let undo = book
+        .apply(vec![crate::Op::SetToc {
+            toc: book.view().blocks[1].id().into(),
+            options: crate::Change::Keep,
+            levels: 3,
+        }])
+        .unwrap();
+    let DocBlock::Toc(t) = &book.view().blocks[1] else {
+        panic!("missing table")
+    };
+    assert_eq!(t.entries.as_ref().unwrap().len(), 1);
+    book.apply(undo).unwrap();
+    assert_eq!(before, book.to_json());
+}
+
 #[test]
 fn docs_file_028_office_math_retains_structure_and_surrounding_runs() {
     let formula = "<q:oMathPara><q:oMath><q:f><q:num><q:r><q:t>α</q:t></q:r></q:num><q:den><q:r><q:t>2</q:t></q:r></q:den></q:f></q:oMath></q:oMathPara>";
@@ -716,4 +890,60 @@ fn docs_ref_004_word_toc_settings_come_from_switches_and_tabs() {
     assert_eq!(options.leader, crate::TabLeader::Hyphen);
     assert!(!options.hyperlinks);
     assert!(options.page_numbers);
+}
+
+#[test]
+fn custom_contents_sdt_retains_switches_and_links_to_a_mapped_paragraph() {
+    let source = format!(
+        r#"<w:document xmlns:w="{W}"><w:body><w:sdt><w:sdtPr><w:docPartObj><w:docPartGallery w:val="Table of Contents"/></w:docPartObj></w:sdtPr><w:sdtContent>
+        <w:p><w:fldSimple w:instr='TOC \o "2-3" \t "Quote,2" \h \p " - " \n "3-3"'><w:r><w:t>Old entry</w:t></w:r></w:fldSimple></w:p>
+        </w:sdtContent></w:sdt>
+        <w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Excluded</w:t></w:r></w:p>
+        <w:p><w:pPr><w:pStyle w:val="Quote"/></w:pPr><w:r><w:t>Introduction</w:t></w:r></w:p></w:body></w:document>"#
+    );
+    let mut model = crate::Document::from_doc(
+        read(&docx(&[("word/document.xml", &source)])).unwrap().doc,
+        vec![],
+    )
+    .unwrap();
+    let id = model.view().blocks[0].id().to_owned();
+    model
+        .apply(vec![crate::Op::SetToc {
+            toc: id,
+            levels: 4,
+            options: crate::Change::Keep,
+        }])
+        .unwrap();
+    let bytes = model.docx("Contents").unwrap();
+    let xml = xml::parse(
+        &zip::Archive::new(&bytes)
+            .unwrap()
+            .read("word/document.xml")
+            .unwrap()
+            .unwrap(),
+    )
+    .unwrap();
+    let elements = || descendants(&xml);
+    let link = elements()
+        .find(|e| e.is(W, "hyperlink"))
+        .unwrap()
+        .attr(W, "anchor")
+        .unwrap();
+    assert!(elements().any(|e| e.is(W, "bookmarkStart") && e.attr(W, "name") == Some(link)));
+    assert!(elements().any(|e| e.is(W,"fldSimple") && e.attr(W,"instr")==Some(&format!("PAGEREF {link}"))));
+    let reopened = crate::Document::from_doc(read(&bytes).unwrap().doc, vec![]).unwrap();
+    let view = reopened.view();
+    let DocBlock::Toc(t) = &view.blocks[0] else {
+        panic!("missing TOC")
+    };
+    assert_eq!((t.first_level, t.levels), (Some(2), 4));
+    let display = t.options.as_ref().unwrap();
+    assert!(display.hyperlinks && display.page_numbers && !display.right_align);
+    assert_eq!(display.omit_page_levels, Some([3, 3]));
+    assert_eq!(display.separator.as_deref(), Some(" - "));
+    let entries = t.entries.as_ref().unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].paragraph, view.blocks[2].id());
+    assert_eq!(entries[0].text, "Introduction");
+    assert_eq!(t.word_switches.as_deref(), Some([].as_slice()));
 }

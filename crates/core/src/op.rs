@@ -8,6 +8,12 @@ use serde::{Deserialize, Deserializer, Serialize, de};
     rename_all_fields = "camelCase"
 )]
 pub enum Op {
+    SetStyle {
+        key: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        definition: Option<Box<crate::NamedStyle>>,
+    },
     /// Puts text in a document's paragraph at `at` (UTF-16 code units from its start). With
     /// `marks` (every mark it sets, as a run gives them) the text has those; without, the marks
     /// of the text before `at`, or after it at the paragraph's start, or none in an empty one.

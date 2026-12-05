@@ -1,3 +1,9 @@
+import { useContext } from 'react';
+import { DocumentFields } from './Fields.tsx';
+import { singleLineRatio } from '../lineMetrics.ts';
+import { styleOf } from '../model.ts';
+import { bodySection, sectionsOf, formattedNumber, pageNumber } from '../sections.ts';
+import { fontStack, wordFontWeight } from '../../editor/fonts.ts';
 import type { Toc } from '@usual-office/core';
 import { docView } from '../docState.ts';
 import { columnStyle } from '../columns.ts';
@@ -18,6 +24,17 @@ export function Contents({
   commands?: PartCommands | undefined;
   printPage?: number;
 }) {
+  const fields = useContext(DocumentFields);
+  const doc = fields?.body.doc;
+  const before = doc?.blocks[(doc?.blocks.findIndex((b) => b.id === toc.id) ?? 0) - 1];
+  const hasTitle =
+    before?.kind === 'paragraph' &&
+    /^(table of )?contents$/i.test(
+      (before.runs ?? [])
+        .map((r) => r.text)
+        .join('')
+        .trim(),
+    );
   const options = toc.options;
   return (
     <nav
@@ -59,6 +76,7 @@ export function Contents({
           ...columnStyle(piece ?? {}),
           marginTop: printPage === undefined && piece?.column === undefined ? piece?.margin : 0,
         };
+        if (!entry && hasTitle) return null;
         if (!entry)
           return (
             <h2 key={key} data-toc-row={key} style={style}>
@@ -66,22 +84,71 @@ export function Contents({
             </h2>
           );
         const place = { paragraph: entry.paragraph, at: 0 };
-        const page = pageOf(layout.pieces, place) + 1;
+        const physical = pageOf(layout.pieces, place);
+        const section = doc ? (bodySection(doc, entry.paragraph) ?? 0) : 0;
+        const sections = doc ? sectionsOf(doc) : [];
+        const page =
+          entry.cachedPage ??
+          formattedNumber(
+            pageNumber(sections, layout.sections?.starts ?? [0], section, physical),
+            sections[section]?.page.section?.numberFormat,
+          );
+        const omit = options?.omitPageLevels;
+        const showPage =
+          options?.pageNumbers !== false &&
+          !(omit && entry.level >= omit[0] && entry.level <= omit[1]);
+        const keyStyle = 'TOC ' + entry.level;
+        const look = fields?.styles && styleOf(fields.styles, { id: '', style: keyStyle });
+        const previous = toc.entries?.[i - 2],
+          next = toc.entries?.[i];
+        const prevLook = previous && fields?.styles?.get('TOC ' + previous.level);
+        const context = look?.settings?.contextualSpacing;
+        const spaceBefore =
+          context && previous?.level === entry.level
+            ? 0
+            : Math.max(0, (look?.spaceBefore ?? 0) - (prevLook?.spaceAfter ?? 0));
         return (
           <a
             key={key}
-            href={options?.hyperlinks === false ? undefined : '#' + entry.paragraph}
-            aria-label={options?.pageNumbers === false ? entry.text : entry.text + ' ' + page}
+            href={
+              !entry.paragraph || options?.hyperlinks === false ? undefined : '#' + entry.paragraph
+            }
+            aria-label={showPage ? entry.text + ' ' + page : entry.text}
             data-toc-row={key}
-            style={{ ...style, paddingLeft: (entry.level - 1) * 16 }}
+            data-style={keyStyle}
+            style={{
+              ...style,
+              paddingLeft: (look?.indentLeft ?? (entry.level - 1) * 11) + 'pt',
+              ...(look && {
+                fontFamily: fontStack(look.font),
+                fontSize: look.size + 'pt',
+                fontWeight: wordFontWeight(look.font, look.bold),
+                fontStyle: look.italic ? 'italic' : 'normal',
+                color: look.color,
+                lineHeight:
+                  look.settings?.lineRule === 'exact'
+                    ? look.lineSpacing + 'pt'
+                    : look.settings?.lineRule === 'atLeast'
+                      ? Math.max(look.lineSpacing, look.size * singleLineRatio(look.font)) + 'pt'
+                      : look.lineSpacing * singleLineRatio(look.font),
+                fontVariantLigatures: 'none',
+                paddingTop: spaceBefore + 'pt',
+                paddingBottom:
+                  (context && next?.level === entry.level ? 0 : look.spaceAfter) + 'pt',
+              }),
+            }}
             onClick={(e) => {
               e.preventDefault();
-              if (options?.hyperlinks !== false && (e.ctrlKey || e.metaKey || e.detail === 0))
+              if (
+                entry.paragraph &&
+                options?.hyperlinks !== false &&
+                (e.ctrlKey || e.metaKey || e.detail === 0)
+              )
                 commands?.go(place);
             }}
           >
             <span>{entry.text}</span>
-            {options?.pageNumbers !== false && (
+            {showPage && (
               <>
                 {options?.rightAlign !== false && (
                   <span
@@ -97,6 +164,9 @@ export function Contents({
                       )[options?.leader ?? 'dot'],
                     }}
                   />
+                )}
+                {options?.rightAlign === false && options?.separator && (
+                  <span>{options.separator}</span>
                 )}
                 <span>{page}</span>
               </>

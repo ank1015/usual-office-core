@@ -54,6 +54,7 @@ export function paragraphLayoutKey(p: Paragraph, body: DocIndex, layout: PageLay
 
 export const DocumentFields = createContext<{
   body: DocIndex;
+  styles?: import('../model.ts').Styles;
   pages: number;
   layout?: PageLayout;
   commands?: PartCommands;

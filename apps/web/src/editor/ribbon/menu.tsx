@@ -55,6 +55,7 @@ export type MenuItemEntry = {
   style?: CSSProperties | undefined;
   /** Words the ribbon's search also finds it by. */
   keywords?: string[] | undefined;
+  onPreview?: (active: boolean) => void;
 };
 
 export type MenuEntry =
@@ -461,6 +462,8 @@ export function MenuItemView({
     setOpen(true);
   }
 
+  const leavePreview = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => () => leavePreview.current?.(), []);
   const radio = entry.checked !== undefined;
   const icon =
     entry.icon === undefined ? (
@@ -487,6 +490,10 @@ export function MenuItemView({
       className="x-menu-row"
       data-split={split || undefined}
       onPointerEnter={() => {
+        if (entry.onPreview) {
+          entry.onPreview(true);
+          leavePreview.current = () => entry.onPreview?.(false);
+        }
         if (setByList) onHover?.();
         else if (hasSub) {
           clearTimeout(hoverTimer.current);
@@ -494,6 +501,8 @@ export function MenuItemView({
         }
       }}
       onPointerLeave={() => {
+        leavePreview.current?.();
+        leavePreview.current = undefined;
         if (!setByList) clearTimeout(hoverTimer.current);
       }}
     >

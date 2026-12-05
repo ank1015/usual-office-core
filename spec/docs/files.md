@@ -101,14 +101,7 @@ as the others are.
   by row, and those in content controls. A supported text box keeps its own paragraphs (DOCS-PIC-108).
 - **Text**: a field's shown text, except the fields in DOCS-FILE-016 and 019. A manual line break stays inside the paragraph. Tabs keep their alignment stops in body text, headers and footers. Tracked insertions and deletions keep their marks (DOCS-FILE-023), hidden text is omitted,
   and a symbol (`w:sym`) kept as its character.
-- **Styles**: a paragraph's style is the document's of the same name or ID (Word's names, any
-  case: `heading 1` is Heading 1; "List Paragraph" is Normal); a style that is none of them is
-  the nearest it is based on that is one, else Normal. Then, so that it looks as it did, the
-  paragraph and its text set, as their own, each part of the look where the file's style differs
-  from the document's: font, size, colour, bold, italic, underline, strikethrough, alignment,
-  indents, space before and after, line spacing. The file's style is what it sets, with what it
-  is based on and the file's defaults (and the theme's fonts), else Word's own: Times New Roman
-  10, black, single lines, no space.
+- **Styles**: keep paragraph and character definitions by ID, with their names, parents, following and linked styles, paragraph settings and character properties. Resolve the chain and document defaults for display. Paragraphs and runs retain a reference to their style plus their explicit overrides. Export writes definitions and references back.
 - **Marks and settings**: a run's own formatting and its character style's, and a paragraph's
   own settings, as DOCS-FILE-003 maps them, back. `w:dstrike` is `strike`; any underline but
   `none` is `underline`; shading of a colour on text without a highlight is its `highlight`;
@@ -208,7 +201,12 @@ points, limited to 0.25–12 points wide and 0–31 points from the edge. Page c
 
 A table of contents is a Word field (`TOC \o "1-3"` for three levels), with the headings it
 lists as its cached text. Reading the field restores one toc block at that position with its
-level limit. Its entries are derived from the headings, including after an edit. Caption indexes
+level range. A Word Table of Contents content control also creates one block. Entries follow heading
+levels and explicit style mappings. Rows use their TOC level styles. The field controls links,
+page number visibility and alignment, separators and tab leaders. Export links each matched entry
+to its heading bookmark. An empty field followed by authored contents rows retains those rows
+and their page numbers through export and reopening. Update Table rebuilds entries from current
+headings and layout using the saved settings. Caption indexes
 for figures and tables keep their cached entries so importing a template preserves their extent.
 
 ### DOCS-FILE-020: What is kept and what is counted
@@ -256,6 +254,17 @@ The last section’s `w:cols` keeps the count, spacing, equal or individual colu
 (`w:col`) and separator. For unequal columns, each column’s following space is kept. Widths and spacing are in twips. A paragraph’s column break
 writes a leading `w:br w:type="column"`. A break within imported text starts a new
 paragraph with the same formatting in the next column.
+
+### DOCS-FILE-029: Import information
+
+Show the import report above the opened document until dismissed. Dismissal applies to that local file.
+
+### DOCS-FILE-030: Named style properties
+
+When Word gives a supported property more detail than the editor exposes, retain that detail on
+export while the property is unchanged. For example, editing a style’s font size preserves the
+colour and pattern of its underline. Changing the underline itself writes the new choice. List styles retain the original level
+pattern, symbol font and Word numbering format, including levels with no visible number.
 
 ### DOCS-FILE-026: Local file commands
 

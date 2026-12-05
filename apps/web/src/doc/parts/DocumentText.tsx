@@ -26,7 +26,9 @@ export function DocumentText({
   const { body, layout, styles, commands, redrawn } = drawing;
   const margin = part && 'margin' in part ? part.margin : undefined;
   return (
-    <DocumentFields value={{ body, layout, pages: layout.pages, ...(commands && { commands }) }}>
+    <DocumentFields
+      value={{ body, styles, layout, pages: layout.pages, ...(commands && { commands }) }}
+    >
       <div
         ref={flowRef}
         className="doc-text"

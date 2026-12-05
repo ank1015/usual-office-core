@@ -33,7 +33,20 @@ pub(super) fn read(rows: &[&Element], start: &Element) -> Option<TocOptions> {
             .any(|s| s.eq_ignore_ascii_case(switch))
     };
     options.hyperlinks = has(r"\h");
-    options.page_numbers = !has(r"\n");
+    let argument = |name: &str| {
+        code.split('\\').skip(1).find_map(|switch| {
+            let (key, value) = switch.trim().split_once(char::is_whitespace)?;
+            key.eq_ignore_ascii_case(name)
+                .then(|| value.trim().trim_matches('"'))
+        })
+    };
+    options.omit_page_levels = argument("n").and_then(|range| {
+        let (a, b) = range.split_once('-').unwrap_or((range, range));
+        let levels = [a.parse().ok()?, b.parse().ok()?];
+        (levels[0] > 0 && levels[0] <= levels[1] && levels[1] <= 9).then_some(levels)
+    });
+    options.separator = argument("p").filter(|s| *s != " ").map(str::to_owned);
+    options.page_numbers = !has(r"\n") || options.omit_page_levels.is_some();
     options.right_align = !has(r"\p");
     if options.page_numbers
         && options.right_align

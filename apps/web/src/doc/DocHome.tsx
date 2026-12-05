@@ -33,6 +33,7 @@ import {
 } from './menus.tsx';
 import type { Align, DocRibbonProps } from './ribbonState.ts';
 
+import { openStyles } from './StylePane.tsx';
 import { openParagraph, bordersMenu } from './ParagraphDialogs.tsx';
 import { applyPreset, formatParagraphs, clearParagraphFormatting } from './paragraphCommands.ts';
 import { wordColorEntries } from './menus.tsx';
@@ -369,12 +370,13 @@ export function DocHome() {
           label="Styles"
           icon={
             <span className="doc-style-name" style={look && lookStyle(look, 14)}>
-              {state.style ?? ''}
+              {look?.displayName ?? state.style ?? ''}
             </span>
           }
           menuClassName="doc-styles-menu"
           menu={() => styleEntries(state, actions)}
         />
+        <Button label="Styles Pane" icon={<span>↘</span>} onClick={openStyles} />
       </Group>
       <Group name="Editing">
         <Button label="Find" icon="find" onClick={actions.find} />

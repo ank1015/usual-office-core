@@ -305,6 +305,8 @@ pub struct DocRow {
     pub header: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub height: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exact_height: Option<bool>,
     pub cells: Vec<DocCell>,
 }
 
@@ -482,6 +484,13 @@ impl DocTable {
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TocOptions {
+    /// Optional Word field arguments used by imported tables.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub separator: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub omit_page_levels: Option<[u8; 2]>,
     pub leader: super::TabLeader,
     pub page_numbers: bool,
     pub right_align: bool,
@@ -491,6 +500,8 @@ pub struct TocOptions {
 impl Default for TocOptions {
     fn default() -> Self {
         Self {
+            separator: None,
+            omit_page_levels: None,
             leader: super::TabLeader::Dot,
             page_numbers: true,
             right_align: true,
@@ -503,6 +514,24 @@ impl Default for TocOptions {
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Toc {
+    /// Authored rows supplied alongside an empty field. Update Table replaces these with the live outline.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub manual_rows: Vec<TocEntry>,
+    /// First outline level when the field includes a subrange such as 2–4.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub first_level: Option<u8>,
+    /// Additional Word switches, including outline levels and web view, when different from the defaults.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub word_switches: Option<Vec<String>>,
+    /// Word's explicit style-name to TOC-level mappings.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub style_levels: std::collections::BTreeMap<String, u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mapped_only: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub options: Option<TocOptions>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -516,6 +545,9 @@ pub struct Toc {
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TocEntry {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub cached_page: Option<String>,
     pub paragraph: String,
     pub level: u8,
     pub text: String,

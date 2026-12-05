@@ -10,7 +10,7 @@ import { newDocument } from './doc-fixtures.ts';
 
 const WORD = readFileSync(new URL('../../crates/core/tests/fixtures/word.docx', import.meta.url));
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-const LEFT_OUT = /^Kept as text: 1 paragraph style\.$/;
+const LEFT_OUT = /^Kept as text: 1 link\.$/;
 
 const paragraphs = (page: Page) =>
   page.getByRole('textbox', { name: 'Document' }).getByRole('paragraph');
@@ -32,15 +32,22 @@ async function expectReport(page: Page, name: string) {
   await expect(paragraphs(page).nth(2)).toContainText('We ship on time and well.');
 }
 
-test('[DOCS-FILE-011] a Word import opens its document, saying what was left out', async ({
+test('[DOCS-FILE-011, DOCS-FILE-029] a Word import opens its document, saying what was left out', async ({
   page,
 }) => {
   await page.goto('/');
   await page
     .getByLabel('Import Word document')
-    .setInputFiles({ name: 'Report.docx', mimeType: DOCX, buffer: WORD });
+    .setInputFiles('crates/core/tests/fixtures/unresolved-link.docx');
   await expect(page.getByRole('alert')).toHaveText(LEFT_OUT);
-  await expectReport(page, 'Report');
+  await expect(paragraphs(page).first()).toHaveText('Unresolved link');
+  await page.reload();
+  await expect(page.getByRole('alert')).toHaveText(LEFT_OUT);
+  await page.getByRole('button', { name: 'Dismiss import information' }).click();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await page.reload();
+  await expect(paragraphs(page).first()).toHaveText('Unresolved link');
+  await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
 test('[DOCS-FILE-010] [DOCS-FILE-011] a document downloads as <file name>.docx, and opens again', async ({
@@ -54,7 +61,7 @@ test('[DOCS-FILE-010] [DOCS-FILE-011] a document downloads as <file name>.docx, 
     .setInputFiles({ name: 'Q3 report.docx', mimeType: DOCX, buffer: WORD });
   await expect(page.getByRole('textbox', { name: 'File name' })).toHaveValue('Q3 report');
   await expectReport(page, 'Q3 report');
-  await expect(page.getByRole('alert')).toHaveText(LEFT_OUT);
+  await expect(page.getByRole('alert')).toHaveCount(0);
 
   // Export has the Word file while a document's tab is open, after the model's own.
   await page.getByRole('button', { name: 'File', exact: true }).click();

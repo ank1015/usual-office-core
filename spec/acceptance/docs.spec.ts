@@ -427,7 +427,7 @@ test('[DOCS-STYLE-001] styles: the gallery and the shortcuts', async ({ page }) 
   await expect(button(page, 'Styles')).toContainText('Normal');
   await button(page, 'Styles').click();
   const gallery = page.getByRole('menu', { name: 'Styles' });
-  await expect(gallery.getByRole('menuitemradio')).toHaveText([
+  const styles = [
     'Normal',
     'No Spacing',
     'Heading 1',
@@ -436,7 +436,18 @@ test('[DOCS-STYLE-001] styles: the gallery and the shortcuts', async ({ page }) 
     'Title',
     'Subtitle',
     'Quote',
-  ]);
+    'Intense Quote',
+    'Emphasis',
+    'Strong',
+    'Subtle Emphasis',
+    'Intense Emphasis',
+    'Book Title',
+  ];
+  const items = gallery.getByRole('menuitemradio');
+  await expect(items).toHaveCount(styles.length);
+  for (const [index, name] of styles.entries()) {
+    await expect(items.nth(index)).toHaveAccessibleName(name);
+  }
   await gallery.getByRole('menuitemradio', { name: 'Title', exact: true }).click();
   await expect(button(page, 'Styles')).toContainText('Title');
   await expect(paragraphs(page).nth(0)).toHaveCSS('font-size', /^37\.33/);

@@ -2,6 +2,9 @@
 // 15 colours), Font Color (`spec/reference/word/14-font-color.jpg`), the Bullet Library (`11`),
 // the Numbering Library (`12`), Line and Paragraph Spacing (`13`) and the Styles gallery (`10`).
 
+import { showStylePreview } from './styleSelection.ts';
+import { shortcutForLabel } from '../editor/shortcuts.ts';
+import { openApplyStyles, openStyleEditor, openStyles, updateStyle } from './StylePane.tsx';
 import { DefineBullet, numberCommands, openParagraph } from './ParagraphDialogs.tsx';
 import type { CSSProperties } from 'react';
 
@@ -249,7 +252,9 @@ function listSize(points: number) {
 
 export function styleEntries(state: DocRibbonState, actions: DocRibbonActions): MenuEntry[] {
   const entry = (look: StyleLook) => ({
-    label: look.name,
+    label: look.displayName ?? look.name,
+    shortcut: shortcutForLabel(look.name),
+    onPreview: (on: boolean) => showStylePreview(look.name, on),
     checked: state.style === look.name,
     style: lookStyle(look, listSize(look.size)),
     run: () => actions.setStyle(look.name),
@@ -262,5 +267,13 @@ export function styleEntries(state: DocRibbonState, actions: DocRibbonActions): 
     { type: 'divider' },
     { label: 'See More Styles', submenu: () => docView().styles.map(entry) },
     { label: 'Clear Formatting of Selection', icon: 'clear-formats', run: actions.clearFormatting },
+    { label: 'Apply Styles', shortcut: shortcutForLabel('Apply Styles'), run: openApplyStyles },
+    { label: 'Styles Pane', shortcut: shortcutForLabel('Styles Pane'), run: openStyles },
+    { label: 'Create a Style', run: () => openStyleEditor(undefined) },
+    { label: 'Modify Style…', run: () => openStyleEditor(state.style ?? 'Normal') },
+    {
+      label: 'Update ' + (state.style ?? 'Normal') + ' to Match Selection',
+      run: () => updateStyle(state.style ?? 'Normal'),
+    },
   ];
 }

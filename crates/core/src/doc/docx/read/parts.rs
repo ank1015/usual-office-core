@@ -488,12 +488,27 @@ fn open_reader(
             .transpose()
             .map(Option::flatten)
     };
-    let styles = Styles::new(related("styles")?.as_ref(), related("theme")?.as_ref());
+    let mut styles = Styles::new(related("styles")?.as_ref(), related("theme")?.as_ref());
     let default_tab_stop = settings
         .and_then(|s| s.child(W, "defaultTabStop").and_then(|e| number(e, "val")))
         .filter(|v| *v > 0.0 && (*v - 720.).abs() >= 0.5)
         .map(|v| from_units(v, super::TWIPS));
     let numbering = Numbering::new(related("numbering")?.as_ref());
+    for (id, def) in &styles.by_id {
+        if let Some(named) = styles.named.get_mut(super::style_key(id))
+            && def.para.num.is_some()
+        {
+            let mut p = named.paragraph.given();
+            numbering.apply(
+                &mut p,
+                Some(id),
+                &def.para,
+                &super::ParagraphProps::default(),
+            );
+            named.paragraph.list = p.list.map_or(crate::Change::Clear, crate::Change::Set);
+            named.paragraph.numbering = p.numbering.map_or(crate::Change::Keep, crate::Change::Set);
+        }
+    }
     Ok(Reader {
         in_margin: false,
         sections: Vec::new(),
@@ -569,6 +584,8 @@ pub(super) fn document(archive: &Archive) -> Result<DocxRead, Error> {
         blocks: Vec::new(),
         ..Doc::default()
     };
+    doc.styles.clone_from(&reader.styles.named);
+    doc.style_defaults.clone_from(&reader.styles.defaults);
     reader.body(body, &mut doc.blocks);
     doc.blocks.extend(
         reader
@@ -603,6 +620,7 @@ pub(super) fn document(archive: &Archive) -> Result<DocxRead, Error> {
     doc.notes
         .sort_by_key(|n| reader.note_order.get(&n.id).copied().unwrap_or(usize::MAX));
     reader.finish_bookmarks(&mut doc);
+    reader.bind_contents(&mut doc);
     reader.resolve_anchors(&mut doc);
     let comments = super::comments::threads(
         &doc,
@@ -852,7 +870,55 @@ impl Reader {
             doc.bookmarks.push(bookmark);
         }
     }
+    fn bind_contents(&self, doc: &mut Doc) {
+        for block in &mut doc.blocks {
+            if let DocBlock::Toc(t) = block {
+                for row in &mut t.manual_rows {
+                    if let Some(id) = self.bookmarks.get(&row.paragraph) {
+                        row.paragraph = doc
+                            .bookmarks
+                            .iter()
+                            .find(|b| b.id == *id)
+                            .map_or(id, |b| &b.range.from.paragraph)
+                            .clone();
+                    } else {
+                        row.paragraph.clear();
+                    }
+                }
+            }
+        }
+        crate::doc::references::bind_contents(doc);
+    }
+
     fn resolve_anchors(&mut self, doc: &mut Doc) {
+        // Keep a field-result comment at the nearest editable position beside the contents.
+        for (i, b) in doc.blocks.iter().enumerate() {
+            if let DocBlock::Toc(t) = b {
+                let place = doc.blocks[..i]
+                    .iter()
+                    .rev()
+                    .find_map(DocBlock::paragraph)
+                    .map(|p| crate::DocPlace {
+                        paragraph: p.id.clone(),
+                        at: text::paragraph_length(p),
+                    })
+                    .or_else(|| {
+                        doc.blocks[i + 1..]
+                            .iter()
+                            .find_map(DocBlock::paragraph)
+                            .map(|p| crate::DocPlace {
+                                paragraph: p.id.clone(),
+                                at: 0,
+                            })
+                    });
+                if let Some(place) = place {
+                    for anchor in self.comment_anchors.values_mut() {
+                        anchor.move_end(&t.id, &place);
+                    }
+                }
+            }
+        }
+
         for (name, count) in &self.anchors {
             if !self.bookmarks.contains_key(name) {
                 self.left_out.links += count;

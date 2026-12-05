@@ -129,29 +129,130 @@ pub(super) fn reference_run(p: &Paragraph, at: u32) -> Option<usize> {
     })
 }
 
-pub(super) fn labels(doc: &mut Doc) {
-    number_captions(doc);
+fn outline_level(doc: &Doc, p: &Paragraph) -> Option<u8> {
+    let mut key = p.style.as_str();
+    let mut seen = BTreeSet::new();
+    while seen.insert(key) {
+        let definition = doc.styles.get(key);
+        if let Some(level) = definition.and_then(|s| s.outline_level) {
+            return (level < 9).then(|| level + 1);
+        }
+        if let Some(level) = key
+            .strip_prefix("Heading ")
+            .and_then(|s| s.parse::<u8>().ok())
+        {
+            return Some(level);
+        }
+        key = definition?.based_on.as_deref()?;
+    }
+    None
+}
+
+/// Resolve authored TOC destinations once so subsequent edits to heading text retain the links.
+pub(super) fn bind_contents(doc: &mut Doc) {
+    if !doc
+        .blocks
+        .iter()
+        .any(|b| matches!(b,DocBlock::Toc(t) if !t.manual_rows.is_empty()))
+    {
+        return;
+    }
+    contents(doc);
+    for b in &mut doc.blocks {
+        if let DocBlock::Toc(t) = b {
+            for (row, bound) in t
+                .manual_rows
+                .iter_mut()
+                .zip(t.entries.take().into_iter().flatten())
+            {
+                row.paragraph = bound.paragraph;
+                row.level = bound.level;
+            }
+        }
+    }
+}
+
+fn contents(doc: &mut Doc) {
+    let has_toc = doc.blocks.iter().any(|b| matches!(b, DocBlock::Toc(_)));
+    if !has_toc {
+        return;
+    }
     let headings = body(doc)
-        .filter_map(|p| {
-            let level = p.style.strip_prefix("Heading ")?.parse().ok()?;
-            Some(TocEntry {
-                paragraph: p.id.clone(),
-                level,
-                text: p.runs.iter().map(|r| r.text.as_str()).collect(),
-            })
+        .map(|p| {
+            (
+                doc.styles
+                    .get(&p.style)
+                    .map_or_else(|| p.style.clone(), |s| s.name.clone()),
+                outline_level(doc, p),
+                TocEntry {
+                    cached_page: None,
+                    paragraph: p.id.clone(),
+                    level: 0,
+                    text: p.runs.iter().map(|r| r.text.as_str()).collect(),
+                },
+            )
         })
         .collect::<Vec<_>>();
     for block in &mut doc.blocks {
         if let DocBlock::Toc(t) = block {
+            if !t.manual_rows.is_empty() {
+                let mut rows = t.manual_rows.clone();
+                for row in &mut rows {
+                    if !row.paragraph.is_empty() {
+                        if headings
+                            .iter()
+                            .any(|(_, _, entry)| entry.paragraph == row.paragraph)
+                        {
+                            continue;
+                        }
+                        row.paragraph.clear();
+                    }
+                    let name = row.text.to_lowercase();
+                    if let Some((_, Some(level), entry)) = headings.iter().find(|(_, level, h)| {
+                        level.is_some()
+                            && !h.text.is_empty()
+                            && (h.text.eq_ignore_ascii_case(&row.text)
+                                || name.ends_with(&format!(" {}", h.text.to_lowercase())))
+                    }) {
+                        row.paragraph.clone_from(&entry.paragraph);
+                        row.level = *level;
+                    }
+                }
+                t.entries = Some(rows);
+                continue;
+            }
             t.entries = Some(
                 headings
                     .iter()
-                    .filter(|h| h.level <= t.levels)
-                    .cloned()
+                    .filter_map(|(name, outline, entry)| {
+                        let level = t
+                            .style_levels
+                            .iter()
+                            .find(|(s, _)| s.eq_ignore_ascii_case(name))
+                            .map(|(_, n)| *n)
+                            .or_else(|| {
+                                if t.mapped_only == Some(true) {
+                                    None
+                                } else {
+                                    outline.filter(|level| {
+                                        *level >= t.first_level.unwrap_or(1).min(t.levels)
+                                    })
+                                }
+                            })?;
+                        (level <= t.levels).then(|| TocEntry {
+                            level,
+                            ..entry.clone()
+                        })
+                    })
                     .collect(),
             );
         }
     }
+}
+
+pub(super) fn labels(doc: &mut Doc) {
+    number_captions(doc);
+    contents(doc);
     let mut section = 0;
     let mut ids = Vec::new();
     for p in doc

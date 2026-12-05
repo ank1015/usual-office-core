@@ -25,7 +25,7 @@ export type ListState =
 /** A style's look, as `LocalDocument.docStyles()` gives it: what the gallery draws it with. */
 export type StyleLook = Pick<
   DocStyle,
-  'name' | 'font' | 'size' | 'color' | 'bold' | 'italic' | 'letterSpacing'
+  'displayName' | 'name' | 'font' | 'size' | 'color' | 'bold' | 'italic' | 'letterSpacing'
 >;
 
 /**

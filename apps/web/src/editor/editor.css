@@ -120,3 +120,18 @@
     visibility: hidden;
   }
 }
+
+.doc-import-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 16px;
+  background: #eef6fc;
+  border-bottom: 1px solid #c7e0f4;
+}
+.doc-import-bar button {
+  border: 0;
+  background: transparent;
+  font-size: 18px;
+  cursor: pointer;
+}

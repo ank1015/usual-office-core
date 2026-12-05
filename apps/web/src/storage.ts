@@ -3,6 +3,7 @@ export type FileRecord = {
   id: string;
   name: string;
   content: string;
+  importNote?: string;
   createdAt: number;
   updatedAt: number;
   lastOpenedAt: number;
@@ -121,12 +122,13 @@ export async function openFile(id: string) {
     return file as StoredDocument;
   });
 }
-export async function createDocument(content: string, name: string) {
+export async function createDocument(content: string, name: string, importNote?: string) {
   const now = Date.now(),
     file: StoredDocument = {
       id: crypto.randomUUID(),
       name,
       content,
+      ...(importNote && { importNote }),
       createdAt: now,
       updatedAt: now,
       lastOpenedAt: now,
@@ -154,6 +156,12 @@ export async function saveDocument(id: string, content: string, history: History
       return file;
     }),
   );
+}
+export function dismissImportNote(id: string) {
+  return changeFile(id, (file, tx) => {
+    delete file.importNote;
+    tx.objectStore(FILES).put(file);
+  });
 }
 export function deleteFile(id: string) {
   return run('readwrite', (tx) => {

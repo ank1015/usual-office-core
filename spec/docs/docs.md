@@ -177,9 +177,9 @@ item leaves the label as it was.
 
 ### DOCS-STYLE-001: Styles
 
-The Styles gallery shows Normal, No Spacing, Heading 1, Heading 2, Heading 3, Title, Subtitle and
-Quote, each drawn in its look, the caret's paragraph's one chosen. Choosing one makes the
-selected paragraphs that style. Ctrl+Alt+1, 2 and 3 make them Heading 1, 2 and 3, and
+The Styles gallery shows recommended styles, including Normal, No Spacing, Heading 1–3,
+Title, Subtitle and Quote. Each entry shows its formatting. Choosing a paragraph style applies
+it to the selected paragraphs. Choosing a character style applies it to the selected text. Ctrl+Alt+1, 2 and 3 make them Heading 1, 2 and 3, and
 Ctrl+Shift+N Normal.
 
 ## Finding and replacing
@@ -293,6 +293,35 @@ The header shows “Saving…” during local writes and “Saved to this device
 
 An ellipsis in a ribbon command, menu or status label is drawn with all three dots by a bundled
 font.
+
+### DOCS-FONT-009: Word font substitution
+
+Use a locally installed Word font first, then its metric-compatible substitute when available.
+The document keeps the requested name. Drawing and line measurement disable ligatures.
+
+### DOCS-STYLE-002: Styles pane and gallery preview
+
+Recommended includes the quick styles and styles already used in the document.
+In use lists the paragraph and character styles applied in any story. All styles includes
+the nine heading and contents levels, list styles, caption, reference and emphasis styles.
+Ctrl+Shift+S opens Apply Styles. Ctrl+Alt+Shift+S opens the Styles pane. Their key bindings,
+the Heading 1–3 shortcuts and the Normal shortcut appear in Keyboard shortcuts.
+Hovering a gallery item previews its appearance on the selection until chosen or dismissed.
+
+### DOCS-STYLE-003: Define and update styles
+
+Create a Style registers a named style and applies it to the selection. Modify Style edits
+the definition for all its uses. Format › Font uses the document Font dialog to edit the style draft, including caps and underline effects. The definition carries its name, parent, following paragraph
+style, font and paragraph settings including tabs, borders and numbering. Update to Match
+Selection takes the selection’s formatting. Each command is one reversible document edit.
+
+### DOCS-PAGE-003: Paragraph spacing and font metrics
+
+Adjacent paragraph spacing uses the larger of space after and space before. Contextual
+spacing suppresses the corresponding space between paragraphs of the same style.
+Single and multiple spacing use the actual face’s line metrics. Exact and minimum
+spacing are measured in points. A table row with an exact height clips overflowing text;
+a minimum height can grow to fit the cell contents.
 
 ### DOCS-MENU-001: Context menus and the mini toolbar
 

@@ -95,7 +95,7 @@ macro_rules! properties {
 properties!(
     Bold:bold:bool, Italic:italic:bool, Underline:underline:bool, Caps:caps:bool, SmallCaps:small_caps:bool, UnderlineStyle:underline_style:super::UnderlineStyle, UnderlineColor:underline_color:String, Strike:strike:bool,
     Script:script:TextScript, Font:font:String, Size:size:f64, Color:color:String,
-    Highlight:highlight:String, Link:link:String;
+    Highlight:highlight:String, Link:link:String, CharacterStyle:character_style:String;
     Align:align:ParagraphAlign, IndentLeft:indent_left:f64, IndentRight:indent_right:f64,
     IndentFirst:indent_first:f64, SpaceBefore:space_before:f64, SpaceAfter:space_after:f64,
     LineSpacing:line_spacing:f64, List:list:ParagraphList, PageBreakBefore:page_break_before:bool,
@@ -106,7 +106,7 @@ properties!(
     WidowControl:widow_control:bool, ContextualSpacing:contextual_spacing:bool,
     LineRule:line_rule:super::LineRule, Shading:shading:String,
     Borders:borders:Box<super::ParagraphBorders>, Mark:mark:Box<Marks>,
-    SuppressLineNumbers:suppress_line_numbers:bool
+    SuppressLineNumbers:suppress_line_numbers:bool, SuppressStyleList:suppress_style_list:bool
 );
 
 fn record(
@@ -225,9 +225,6 @@ pub(super) fn validate(
                 let mut changes = ParagraphChanges::default();
                 let mut style = None;
                 changes.restore(value.clone(), &mut style);
-                if let Some(s) = style {
-                    super::check_style(&s)?;
-                }
                 super::check_settings(&changes.given())?;
             }
         }

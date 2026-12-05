@@ -4,7 +4,8 @@ import {
   requestGoogleFonts,
   subscribeGoogleFonts,
 } from '../fonts/googleFonts.ts';
-import { type DocIndex, type Styles, styleOf } from './model.ts';
+import { type DocIndex, type Styles, styleOf, effectiveMarks } from './model.ts';
+import { documentFontRequests } from '../editor/fonts.ts';
 import { allParagraphs } from './parts/indexes.ts';
 
 export function useDocumentFonts(index: DocIndex | undefined, styles: Styles, pending?: string) {
@@ -18,12 +19,13 @@ export function useDocumentFonts(index: DocIndex | undefined, styles: Styles, pe
         const style = styleOf(styles, paragraph);
         if (paragraph.mark?.font) families.add(paragraph.mark.font);
         if (!paragraph.runs?.length || paragraph.label) families.add(style.font);
-        for (const run of paragraph.runs ?? []) families.add(run.font ?? style.font);
+        for (const run of paragraph.runs ?? [])
+          families.add(effectiveMarks(style, run).font ?? style.font);
       }
     }
     if (pending) families.add(pending);
-    names.current = families;
-    requestGoogleFonts(families);
+    names.current = new Set(documentFontRequests(families));
+    requestGoogleFonts(names.current);
   }, [index, styles, pending]);
 
   useEffect(() => {

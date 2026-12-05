@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { CommentThread, MarkChanges } from '@usual-office/core';
 import { RibbonDialog } from '../editor/ribbon/controls.tsx';
+import { Select } from '../editor/ribbon/Select.tsx';
 import { openDialog } from '../editor/ribbon/hosts.tsx';
 import { shortcuts, displayChord, chordOf } from '../editor/shortcuts.ts';
 import { useEditor } from '../editor/editor.tsx';
@@ -62,7 +63,7 @@ export function KeyboardShortcuts({ close }: { close: () => void }) {
 export function openFontDialog(initial: SelectionMarks, apply: (changes: MarkChanges) => void) {
   openDialog((close) => <FontDialog initial={initial} apply={apply} close={close} />);
 }
-function FontDialog({
+export function FontDialog({
   initial,
   apply,
   close,
@@ -101,19 +102,14 @@ function FontDialog({
         </label>
         <label>
           Font style
-          <select
+          <Select
+            label="Font style"
             value={style}
-            onChange={(e) =>
-              update({
-                bold: e.target.value.includes('Bold'),
-                italic: e.target.value.includes('Italic'),
-              })
+            options={['Regular', 'Italic', 'Bold', 'Bold Italic']}
+            onChange={(choice) =>
+              update({ bold: choice.includes('Bold'), italic: choice.includes('Italic') })
             }
-          >
-            {['Regular', 'Italic', 'Bold', 'Bold Italic'].map((s) => (
-              <option key={s}>{s}</option>
-            ))}
-          </select>
+          />
         </label>
         <label>
           Size
@@ -136,22 +132,24 @@ function FontDialog({
         </label>
         <label>
           Underline style
-          <select
+          <Select
+            label="Underline style"
             value={value.underline ? (value.underlineStyle ?? 'single') : 'none'}
-            onChange={(e) => {
-              const s = e.target.value;
+            options={
+              [
+                { value: 'none', label: 'None' },
+                { value: 'single', label: 'Single' },
+                { value: 'double', label: 'Double' },
+                { value: 'words', label: 'Words only' },
+              ] as const
+            }
+            onChange={(choice) =>
               update({
-                underline: s !== 'none',
-                underlineStyle: s === 'double' || s === 'words' ? s : null,
-              });
-            }}
-          >
-            {['none', 'single', 'double', 'words'].map((s) => (
-              <option key={s} value={s}>
-                {{ none: 'None', single: 'Single', double: 'Double', words: 'Words only' }[s]}
-              </option>
-            ))}
-          </select>
+                underline: choice !== 'none',
+                underlineStyle: choice === 'double' || choice === 'words' ? choice : null,
+              })
+            }
+          />
         </label>
         <label>
           Underline color

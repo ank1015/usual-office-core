@@ -70,6 +70,17 @@ pub(super) struct Stories<'a> {
     pub(super) media: Vec<(String, &'a [u8])>,
     pub(super) image_types: BTreeSet<(&'static str, &'static str)>,
 }
+fn toc_targets(doc: &Doc) -> impl Iterator<Item = &str> {
+    doc.blocks
+        .iter()
+        .filter_map(|b| match b {
+            DocBlock::Toc(t) => t.entries.as_ref(),
+            _ => None,
+        })
+        .flatten()
+        .map(|e| e.paragraph.as_str())
+        .filter(|id| !id.is_empty())
+}
 impl<'a> Stories<'a> {
     fn new(doc: &'a Doc, lists: BTreeMap<String, (usize, u8)>, anchors: super::Anchors) -> Self {
         let mut bookmarks = BTreeMap::new();
@@ -98,6 +109,7 @@ impl<'a> Stories<'a> {
         for link in paragraphs()
             .filter(|p| p.style.starts_with("Heading "))
             .map(|p| p.id.as_str())
+            .chain(toc_targets(doc))
             .chain(paragraphs().flat_map(|p| &p.runs).flat_map(|r| {
                 r.marks
                     .link

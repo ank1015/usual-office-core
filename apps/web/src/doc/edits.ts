@@ -402,7 +402,10 @@ function markChange<K extends keyof ShownMarks>(
   value: ShownMarks[K],
   marks?: Marks,
 ): Exclude<MarkChanges[K], undefined> {
-  const defaults = marks?.link === undefined ? {} : { link: marks.link };
+  const defaults = {
+    ...(marks?.link && { link: marks.link }),
+    ...(marks?.characterStyle && { characterStyle: marks.characterStyle }),
+  };
   return (shownMarks(style, defaults)[mark] === value ? null : value) as Exclude<
     MarkChanges[K],
     undefined
@@ -634,7 +637,18 @@ export function stepSize(
   });
 }
 
+export function setCharacterStyle(
+  index: DocIndex,
+  styles: Styles,
+  selection: DocSelection,
+  pending: MarkChanges | undefined,
+  key: string,
+) {
+  return setMarks(index, styles, selection, pending, () => ({ characterStyle: key }));
+}
+
 const NO_MARKS: MarkChanges = {
+  characterStyle: null,
   bold: null,
   italic: null,
   underline: null,
