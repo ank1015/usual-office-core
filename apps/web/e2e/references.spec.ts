@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { newDocument } from '../../../spec/acceptance/doc-fixtures.ts';
+import { newDocument, openFixture } from '../../../spec/acceptance/doc-fixtures.ts';
 
 test('[DOCS-REF-003] bookmark selection, internal link, copy and reopen', async ({
   page,
@@ -112,4 +112,196 @@ test('[DOCS-REF-006] a caption is numbered and Update Field refreshes its cross-
   await page.keyboard.type(' view');
   await button('Update Field').click();
   await expect(field).toHaveText('Figure 1 Harbor view');
+});
+
+test('[DOCS-REF-005/B35] the break marker clears a long footnote and its continuation rule', async ({
+  page,
+}) => {
+  const setup = {
+    width: 612,
+    height: 360,
+    headerDistance: 24,
+    footerDistance: 24,
+    margins: { top: 48, right: 60, bottom: 48, left: 60 },
+  };
+  const noteText = Array.from({ length: 38 }, (_, i) => 'Note line ' + i).join('\u2028');
+  const ref = { text: '\uFFFC', object: { kind: 'note', note: 'n' } };
+  await openFixture(
+    page,
+    'Continued note',
+    JSON.stringify({
+      version: 1,
+      doc: {
+        page: setup,
+        blocks: [
+          { kind: 'paragraph', id: 'source', style: 'Normal', runs: [{ text: 'Source' }, ref] },
+          {
+            kind: 'paragraph',
+            id: 'next',
+            style: 'Normal',
+            pageBreakBefore: true,
+            runs: [{ text: 'Next page' }],
+          },
+        ],
+        notes: [
+          {
+            id: 'n',
+            kind: 'foot',
+            paragraphs: [{ id: 'note', style: 'Footnote Text', runs: [{ text: noteText }] }],
+          },
+        ],
+      },
+    }),
+  );
+  await page.getByRole('button', { name: 'Show/Hide ¶' }).click();
+  const mark = page.getByRole('separator', { name: 'Page Break', exact: true });
+  await expect(mark).toBeVisible();
+  const surface = page.getByRole('region', { name: 'Document pages' });
+  const rules = surface.locator('.doc-note-rule');
+  await expect.poll(() => rules.count()).toBeGreaterThan(1);
+  const rule = surface.locator('.doc-note-rule[data-continued]').first();
+  await expect
+    .poll(async () => (await rule.boundingBox())?.width ?? 0)
+    .toBeGreaterThan((await rules.first().boundingBox())?.width ?? Infinity);
+  await expect
+    .poll(async () => {
+      const marker = await mark.boundingBox();
+      if (!marker) return false;
+      const boxes = await surface
+        .getByRole('textbox', { name: 'Footnote 1', exact: true })
+        .getByRole('paragraph')
+        .evaluateAll((ps) =>
+          ps.map((p) => ({
+            top: p.getBoundingClientRect().top,
+            bottom: p.getBoundingClientRect().bottom,
+          })),
+        );
+      return boxes.every((box) => box.bottom <= marker.y || box.top >= marker.y + marker.height);
+    })
+    .toBe(true);
+});
+
+const note = (id: string) => ({ text: '\uFFFC', object: { kind: 'note', note: id } });
+
+test('[DOCS-REF-005] note numbering restarts on physical pages and section endnotes precede the next section', async ({
+  page,
+}) => {
+  const setup = { width: 612, height: 500, margins: { top: 48, left: 56, bottom: 48, right: 56 } };
+  await openFixture(
+    page,
+    'Section notes',
+    JSON.stringify({
+      version: 1,
+      doc: {
+        page: setup,
+        footnoteOptions: {
+          format: 'symbol',
+          start: 1,
+          placement: 'beneathText',
+          restart: 'eachPage',
+        },
+        endnoteOptions: {
+          format: 'lowerRoman',
+          start: 2,
+          placement: 'sectEnd',
+          restart: 'eachSect',
+        },
+        blocks: [
+          {
+            kind: 'paragraph',
+            id: 'first',
+            style: 'Normal',
+            sectionEnd: setup,
+            runs: [{ text: 'First section' }, note('f1'), note('e1')],
+          },
+          {
+            kind: 'paragraph',
+            id: 'second',
+            style: 'Normal',
+            runs: [{ text: 'Second section' }, note('f2'), note('e2')],
+          },
+        ],
+        notes: ['f1', 'e1', 'f2', 'e2'].map((id) => ({
+          id,
+          kind: id.startsWith('f') ? 'foot' : 'end',
+          paragraphs: [
+            {
+              id: id + 'text',
+              style: id.startsWith('f') ? 'Footnote Text' : 'Endnote Text',
+              runs: [{ text: id }],
+            },
+          ],
+        })),
+      },
+    }),
+  );
+  const body = page.getByRole('textbox', { name: 'Document', exact: true });
+  await expect(body.getByRole('paragraph').first()).toHaveText('First section*ii');
+  await expect(body.getByRole('paragraph').last()).toHaveText('Second section*ii');
+  await page.emulateMedia({ media: 'print' });
+  for (const i of [1, 2]) {
+    const sheet = page.getByRole('group', { name: 'Page ' + i, exact: true });
+    await expect(sheet.getByText('f' + i, { exact: true })).toBeVisible();
+    await expect(sheet.getByText('e' + i, { exact: true })).toBeVisible();
+  }
+});
+
+test('[DOCS-REF-003] renamed headings and hidden bookmarks keep their destinations', async ({
+  page,
+}) => {
+  await openFixture(
+    page,
+    'Destinations',
+    JSON.stringify({
+      version: 1,
+      doc: {
+        page: { width: 612, height: 500, margins: { top: 48, bottom: 48, left: 48, right: 48 } },
+        blocks: [
+          { kind: 'paragraph', id: 'p', style: 'Normal', runs: [{ text: 'Jump', link: '#h' }] },
+          {
+            kind: 'paragraph',
+            id: 'h',
+            style: 'Heading 1',
+            pageBreakBefore: true,
+            runs: [{ text: 'Chapter' }],
+          },
+        ],
+        bookmarks: [
+          {
+            id: 'hidden',
+            name: '_RefChapter',
+            range: { from: { paragraph: 'h', at: 0 }, to: { paragraph: 'h', at: 7 } },
+          },
+        ],
+      },
+    }),
+  );
+  const body = page.getByRole('textbox', { name: 'Document', exact: true });
+  await body.getByText('Chapter', { exact: true }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' One');
+  await body.getByRole('link', { name: 'Jump' }).click({ modifiers: ['ControlOrMeta'] });
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => document.getSelection()?.focusNode?.parentElement?.closest('p')?.dataset['p'],
+      ),
+    )
+    .toBe('h');
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  const bookmark = page.getByRole('button', { name: 'Bookmark', exact: true });
+  await bookmark.click();
+  const dialog = page.getByRole('dialog', { name: 'Bookmark', exact: true });
+  await expect(dialog.getByRole('option', { name: '_RefChapter' })).toHaveCount(0);
+  await dialog.getByRole('checkbox', { name: 'Hidden bookmarks' }).check();
+  await dialog.getByRole('listbox', { name: 'Bookmarks' }).selectOption('hidden');
+  await dialog.getByRole('button', { name: 'Go to' }).click();
+  await expect.poll(() => page.evaluate(() => document.getSelection()?.toString())).toBe('Chapter');
+  await bookmark.click();
+  await dialog.getByRole('checkbox', { name: 'Hidden bookmarks' }).check();
+  await dialog.getByRole('listbox', { name: 'Bookmarks' }).selectOption('hidden');
+  await dialog.getByRole('button', { name: 'Delete' }).click();
+  await bookmark.click();
+  await dialog.getByRole('checkbox', { name: 'Hidden bookmarks' }).check();
+  await expect(dialog.getByRole('option', { name: '_RefChapter' })).toHaveCount(0);
 });

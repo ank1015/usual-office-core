@@ -3,7 +3,6 @@ import { useState, useRef, useEffect } from 'react';
 import { DocTabBody, DocTabRibbon, DocTabStatus } from '../doc/DocTab.tsx';
 import { resetDocView, useDocView } from '../doc/docState.ts';
 import { resetFind } from '../doc/findState.ts';
-import { resolveAnchor } from '../doc/insert/anchors.ts';
 import { hrefOf, useRoute } from '../route.ts';
 import { saveDocument, type StoredDocument, type HistoryEntry, updateFile } from '../storage.ts';
 import { openCommentsPane } from './comments/CommentsPane.tsx';
@@ -92,12 +91,12 @@ export function DocumentScreen({ file, model }: { file: StoredDocument; model: L
       return;
     }
     if (at === visited.current || !view.body || !view.parts || view.documentId !== file.id) return;
-    const target = resolveAnchor(view.body, at);
+    const target = model.resolveAnchor(at);
     if (target) {
       visited.current = at;
       view.parts.go(target.range.from);
     }
-  }, [at, file.id, view.body, view.parts, view.documentId]);
+  }, [at, file.id, model, view.body, view.parts, view.documentId]);
   const editor =
     view.mode === 'Viewing'
       ? {

@@ -22,6 +22,7 @@ export type MeasuredParagraph = {
   lines: readonly number[];
   columnBreakBefore?: boolean | undefined;
   pageBreakAfter?: boolean | undefined;
+  breakClearance?: number | undefined;
   numbered?: boolean;
   sectionBreakAfter?: boolean | undefined;
   pageBreakBefore?: boolean | undefined;
@@ -186,7 +187,8 @@ export function paginate(
           if (group + paragraph.before <= height + SLACK) keep = Math.max(keep, group);
         }
         const together = keep + header <= height + SLACK;
-        const bottom = y - pageTop() + occupied + (together ? keep - line : 0);
+        const clearance = i === paragraph.lines.length - 1 ? (source.breakClearance ?? 0) : 0;
+        const bottom = y - pageTop() + occupied + (together ? keep - line : 0) + clearance;
         const attached = paragraph.footnotes?.get(i);
         const neededNotes = together ? (paragraph.keepNotes ?? attached) : attached;
         const required = notes.required(page, neededNotes);
@@ -240,8 +242,8 @@ export function paginate(
         y += occupied;
         const placed = mine.at(-1);
         if (sectionTop !== undefined && placed) placed.endTop = y - pageTop();
-        bodyBottom.set(page, Math.max(bodyBottom.get(page) ?? 0, y - pageTop()));
-        notes.add(page, Math.max(earlierBottom, y - pageTop()), attached);
+        bodyBottom.set(page, Math.max(bodyBottom.get(page) ?? 0, y - pageTop() + clearance));
+        notes.add(page, Math.max(earlierBottom, y - pageTop() + clearance), attached);
         i++;
         previous = y;
         moved = false;

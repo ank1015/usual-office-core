@@ -2,6 +2,7 @@ import { Button, Group, RibbonTab, openDialog } from '../editor/ribbon/controls.
 import { useDocView } from './docState.ts';
 
 import { CaptionDialog, CrossReferenceDialog, updateFields } from './parts/ReferenceDialogs.tsx';
+import { allParagraphs } from './parts/indexes.ts';
 import { NoteDialog } from './parts/NoteDialog.tsx';
 import { TocDialog } from './parts/TocDialog.tsx';
 
@@ -29,7 +30,7 @@ export function DocReferences() {
         />
         <Button
           label="Custom Table of Contents"
-          icon="parts:contents"
+          icon="parts:options"
           disabled={!inBody && !selectedToc}
           onClick={() => {
             const toc = body?.doc.blocks.find((b) => b.id === selectedToc);
@@ -42,7 +43,7 @@ export function DocReferences() {
       <Group name="Footnotes">
         <Button
           label="Footnote and Endnote Options"
-          icon="parts:footnote"
+          icon="parts:options"
           onClick={() => openDialog((close) => <NoteDialog close={close} />)}
         />
         <Button
@@ -79,7 +80,7 @@ export function DocReferences() {
         <Button
           label="Insert Caption"
           text
-          icon="parts:contents"
+          icon="parts:caption"
           disabled={!inBody}
           onClick={() => openDialog((close) => <CaptionDialog close={close} />)}
         />
@@ -92,11 +93,14 @@ export function DocReferences() {
         />
         <Button
           label="Update Field"
-          icon="parts:contents"
+          icon="parts:update"
           disabled={
-            !body?.paragraphs.some((p) => p.runs?.some((r) => r.object?.kind === 'reference'))
+            !body ||
+            !allParagraphs(body).paragraphs.some((p) =>
+              p.runs?.some((r) => r.object?.kind === 'reference'),
+            )
           }
-          onClick={updateFields}
+          onClick={() => updateFields()}
         />
       </Group>
     </RibbonTab>

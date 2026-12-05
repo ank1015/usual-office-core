@@ -182,10 +182,22 @@ export function DocEditor() {
         layout,
         layoutRefresh,
         markup: view.markup,
+        showMarks: view.showMarks,
         redrawn,
         flowRoot: flow.current,
       }),
-    [control, index, styles, scale, layout, layoutRefresh, redrawn, view.markup, pageGap],
+    [
+      control,
+      index,
+      styles,
+      scale,
+      layout,
+      layoutRefresh,
+      redrawn,
+      view.markup,
+      view.showMarks,
+      pageGap,
+    ],
   );
   useLayoutEffect(
     () => control.afterDrawing(selected, layout, index),

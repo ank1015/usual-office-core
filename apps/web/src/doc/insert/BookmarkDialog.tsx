@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import type { Bookmark } from '@usual-office/core';
 import { RibbonDialog, RibbonField } from '../../editor/ribbon/controls.tsx';
+import { useEditor } from '../../editor/editor.tsx';
 import { useDocView } from '../docState.ts';
 import { allParagraphs } from '../parts/indexes.ts';
 import { insertTarget } from './insertEdit.ts';
 
 export function BookmarkDialog({ close }: { close: () => void }) {
+  const { focusEditor } = useEditor();
   const { body, finder } = useDocView();
   const [name, setName] = useState('');
   const [location, setLocation] = useState(false);
@@ -25,8 +27,10 @@ export function BookmarkDialog({ close }: { close: () => void }) {
         ops: [{ type: 'setBookmarks', bookmarks: list }],
         selection: target.selection,
       })
-    )
+    ) {
       close();
+      queueMicrotask(focusEditor);
+    }
   }
   return (
     <RibbonDialog
@@ -59,6 +63,7 @@ export function BookmarkDialog({ close }: { close: () => void }) {
               if (selected) {
                 close();
                 finder?.select({ anchor: selected.range.from, focus: selected.range.to });
+                queueMicrotask(focusEditor);
               }
             }}
           >

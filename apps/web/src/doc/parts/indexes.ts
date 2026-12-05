@@ -98,7 +98,10 @@ export function noteName(note: DocNote, label = note.label) {
 }
 
 /** Undo can return the caret to a different part than the one currently open. */
+const allIndexes = new WeakMap<DocIndex, DocIndex>();
 export function allParagraphs(body: DocIndex) {
+  const previous = allIndexes.get(body);
+  if (previous) return previous;
   const other = [
     ...sectionsOf(body.doc).flatMap(
       (s) => s.page.section?.stories?.flatMap((story) => story.paragraphs) ?? [],
@@ -107,5 +110,7 @@ export function allParagraphs(body: DocIndex) {
     ...(body.doc.footer ?? []),
     ...(body.doc.notes ?? []).flatMap((note) => note.paragraphs),
   ];
-  return other.length ? new DocIndex(body.doc, [...body.paragraphs, ...other]) : body;
+  const index = other.length ? new DocIndex(body.doc, [...body.paragraphs, ...other]) : body;
+  allIndexes.set(body, index);
+  return index;
 }

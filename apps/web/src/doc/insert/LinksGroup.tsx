@@ -10,7 +10,7 @@ export function LinksGroup() {
       <Button
         label="Bookmark"
         text
-        icon="insert:link"
+        icon="parts:bookmark"
         onClick={() => openDialog((close) => <BookmarkDialog close={close} />)}
       />
     </Group>

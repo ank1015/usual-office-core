@@ -71,19 +71,27 @@ function result(
 }
 
 type Target = { id: string; name: string; range: DocRange; value: string; note?: boolean };
-function targets(body: DocIndex, kind: string): Target[] {
+function targets(body: DocIndex, kind: string, display: ReferenceDisplay): Target[] {
   if (kind === 'Footnote') {
     const parts = partsOf(body);
     return [...parts.references].flatMap(([id, place]) => {
       const note = parts.notes.get(id);
       if (note?.kind !== 'foot') return [];
-      const value = noteLabel(note, body, docView().pieces) ?? '';
+      const number = noteLabel(note, body, docView().pieces) ?? '';
+      const first = note.paragraphs[0],
+        last = note.paragraphs.at(-1);
+      if (!first || !last) return [];
+      const text = note.paragraphs.map(textOf).join('\n');
+      const range =
+        display === 'text'
+          ? { from: { paragraph: first.id, at: 0 }, to: { paragraph: last.id, at: lengthOf(last) } }
+          : { from: place, to: { ...place, at: place.at + 1 } };
       return [
         {
           id,
-          name: value + ' ' + note.paragraphs.map(textOf).join(' '),
-          range: { from: place, to: { ...place, at: place.at + 1 } },
-          value,
+          name: number + ' ' + text,
+          range,
+          value: text,
           note: true,
         },
       ];
@@ -114,7 +122,7 @@ export function CrossReferenceDialog({ close }: { close: () => void }) {
   const [kind, setKind] = useState('Heading'),
     [display, setDisplay] = useState<ReferenceDisplay>('text'),
     [chosen, choose] = useState('');
-  const options = body ? targets(body, kind) : [],
+  const options = body ? targets(body, kind, display) : [],
     selected = options.find((o) => o.id === chosen) ?? options[0];
   function insert() {
     const target = insertTarget();
@@ -128,6 +136,7 @@ export function CrossReferenceDialog({ close }: { close: () => void }) {
           b.name.startsWith('_Ref') &&
           b.range.from.paragraph === selected.range.from.paragraph &&
           b.range.from.at === selected.range.from.at &&
+          b.range.to.paragraph === selected.range.to.paragraph &&
           b.range.to.at === selected.range.to.at,
       );
       anchor = existing?.id ?? crypto.randomUUID();
@@ -188,15 +197,16 @@ export function CrossReferenceDialog({ close }: { close: () => void }) {
   );
 }
 
-export function updateFields() {
+export function updateFields(only?: Place) {
   const { body, selection, finder } = docView();
   if (!body || !selection || !finder) return;
   const ops: Op[] = [];
   for (const p of allParagraphs(body).paragraphs) {
+    if (only && p.id !== only.paragraph) continue;
     let at = 0;
     for (const run of p.runs ?? []) {
       const field = run.object;
-      if (field?.kind === 'reference') {
+      if (field?.kind === 'reference' && (!only || only.at === at)) {
         const target = resolveAnchor(body, field.anchor, docView().pieces);
         const value = target
           ? result(body, target.range, target.text, field.display, { paragraph: p.id, at })

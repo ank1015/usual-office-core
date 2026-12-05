@@ -5,7 +5,8 @@ import { docView } from './docState.ts';
 import { openParagraph, numberCommands } from './ParagraphDialogs.tsx';
 import { placeAtPoint } from './dom.ts';
 import { paragraphTarget } from './paragraphCommands.ts';
-import { collapsed, caretAt } from './model.ts';
+import { updateFields } from './parts/ReferenceDialogs.tsx';
+import { collapsed, caretAt, type Place } from './model.ts';
 import type { DocTextActions, PasteMode } from './ribbonState.ts';
 
 function PasteSpecial({ actions, close }: { actions: DocTextActions; close: () => void }) {
@@ -43,6 +44,7 @@ export function TextMenu({
   actions: DocTextActions;
 }) {
   const menu = useObjectMenu();
+  const [field, setField] = useState<Place>();
   useEffect(() => {
     const el = content.current;
     function open(e: MouseEvent) {
@@ -64,6 +66,9 @@ export function TextMenu({
         if (!range || index.compare(place, range.start) < 0 || index.compare(place, range.end) > 0)
           finder?.select(caretAt(place), false);
       }
+      const node = e.target.closest<HTMLElement>('[data-doc-object="reference"]');
+      const paragraph = node?.closest<HTMLElement>('p[data-p]')?.dataset['p'];
+      setField(node && paragraph ? { paragraph, at: Number(node.dataset['at']) } : undefined);
       menu.open(e.clientX, e.clientY);
     }
     el?.addEventListener('contextmenu', open);
@@ -81,6 +86,15 @@ export function TextMenu({
           { label: 'Copy', disabled: empty, run: actions.copy },
           { label: 'Paste', disabled: mode === 'Viewing', run: () => actions.paste('keep') },
           { type: 'divider' },
+          ...(field
+            ? [
+                {
+                  label: 'Update Field',
+                  disabled: mode === 'Viewing',
+                  run: () => updateFields(field),
+                },
+              ]
+            : []),
           { label: 'Paragraph…', disabled: mode === 'Viewing', run: openParagraph },
           ...(paragraphTarget()?.first.list?.kind === 'number' ? numberCommands() : []),
           { type: 'divider' },
