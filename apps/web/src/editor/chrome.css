@@ -1488,6 +1488,9 @@
   overflow-x: auto;
   scrollbar-width: none;
 }
+.doc-tabs[hidden] {
+  display: none;
+}
 .doc-tabs > button,
 .doc-tabs > input {
   flex: none;

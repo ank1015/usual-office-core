@@ -34,6 +34,9 @@ export const shortcuts = [
   binding('shortcuts', 'Keyboard Shortcuts', 'View', 'global', 'Mod+Slash'),
   binding('focusNext', 'Next focus area', 'View', 'global', 'F6'),
   binding('focusPrevious', 'Previous focus area', 'View', 'global', 'Shift+F6'),
+  // Option or Alt with an arrow moves by word, and the browser takes Ctrl+Page Up/Down.
+  binding('nextDocument', 'Next document', 'Navigation', 'global', 'Ctrl+Alt+ArrowRight'),
+  binding('previousDocument', 'Previous document', 'Navigation', 'global', 'Ctrl+Alt+ArrowLeft'),
   binding('keyTips', 'Key tips', 'View', 'global', 'Ctrl+Alt', 'Meta+Alt'),
   binding('bold', 'Bold', 'Characters', 'document', 'Mod+B'),
   binding('italic', 'Italic', 'Characters', 'document', 'Mod+I'),

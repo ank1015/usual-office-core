@@ -9,6 +9,7 @@ import { useEditor } from '../editor/editor.tsx';
 import { copied, fragmentText } from './clipboard.ts';
 import { useFileInfo } from '../editor/fileInfo.ts';
 import { matchShortcut } from '../editor/shortcuts.ts';
+import { navigate } from '../route.ts';
 import { openDialog } from '../editor/ribbon/hosts.tsx';
 import { stepZoom } from './zoom.ts';
 import { GoToDialog } from './ShortcutDialogs.tsx';
@@ -170,6 +171,14 @@ function useDocKeys() {
         case 'wordCount':
           openWordCount();
           break;
+        case 'nextDocument':
+        case 'previousDocument': {
+          if (!file) return;
+          const at = file.docs.findIndex((d) => d.id === file.id);
+          const next = file.docs[at + (entry.command === 'nextDocument' ? 1 : -1)];
+          if (next) navigate({ page: 'doc', book: file.book, id: next.id });
+          break;
+        }
         case 'goTo':
           view.finder?.selection();
           openDialog((close) => <GoToDialog close={close} />);

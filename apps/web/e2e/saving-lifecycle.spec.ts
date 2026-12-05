@@ -286,7 +286,8 @@ test('[DOCS-BOOK-003] a stale checkpoint cannot undo tab order, document name or
   await page.keyboard.insertText('Pending text');
   await saved(page);
   const stale = (await stored(page, id)).file as Stored & { id: string };
-  await page.getByRole('button', { name: 'New Document', exact: true }).click();
+  await page.getByRole('button', { name: 'Add Document', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'New Document', exact: true }).click();
   const tab = page.getByRole('tab', { name: 'Document 1', exact: true });
   await tab.dblclick();
   await page.getByRole('textbox', { name: 'Document name' }).fill('First draft');

@@ -2,4 +2,5 @@
   <symbol id="list" viewBox="0 0 20 20"><path d="M6.5 5.5h10m-10 4h10m-10 4h10" fill="none" stroke="currentColor" stroke-linecap="round"/><path d="M3 5h1.5v1.5H3zm0 4h1.5v1.5H3zm0 4h1.5v1.5H3z" fill="currentColor"/></symbol>
   <symbol id="left" viewBox="0 0 20 20"><path d="M16 10H4m5-5-5 5 5 5" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" fill="none"/></symbol>
   <symbol id="right" viewBox="0 0 20 20"><path d="M4 10h12m-5-5 5 5-5 5" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" fill="none"/></symbol>
+  <symbol id="expand" viewBox="0 0 20 20"><path d="M3.5 6.5h13a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1z" fill="none" stroke="currentColor"/><path d="M8.5 6.5v7m5-7v7" stroke="currentColor"/><path d="M4.5 13.5h4" stroke="var(--x-icon-accent, #0f6cbd)" stroke-width="2"/></symbol>
 </svg>

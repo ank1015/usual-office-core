@@ -1,8 +1,8 @@
 import { Document } from '@usual-office/core';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useFileInfo } from '../editor/fileInfo.ts';
-import { Icon } from '../editor/ribbon/Icon.tsx';
-import { MenuButton, openDialog } from '../editor/ribbon/controls.tsx';
+import { Button, MenuButton, openDialog } from '../editor/ribbon/controls.tsx';
+import type { MenuEntry } from '../editor/ribbon/menu.tsx';
 import { ObjectMenu, useObjectMenu } from '../editor/ribbon/insert/ObjectMenu.tsx';
 import { openFromDevice } from '../editor/ribbon/FileMenu.tsx';
 import { showToast } from '../editor/toast.tsx';
@@ -18,6 +18,23 @@ import {
 
 const report = (e: unknown) => showToast(e instanceof Error ? e.message : String(e));
 
+/** Whether the document tabs are folded away, for every workbook in this browser tab. */
+let hidden = false;
+const hiddenListeners = new Set<() => void>();
+function setHidden(value: boolean) {
+  hidden = value;
+  for (const f of hiddenListeners) f();
+}
+function useTabsHidden() {
+  return useSyncExternalStore(
+    (f) => {
+      hiddenListeners.add(f);
+      return () => hiddenListeners.delete(f);
+    },
+    () => hidden,
+  );
+}
+
 export function DocumentTabs() {
   const info = useFileInfo();
   const menu = useObjectMenu();
@@ -27,6 +44,7 @@ export function DocumentTabs() {
   const input = useRef<HTMLInputElement>(null);
   const click = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const drag = useRef('');
+  const tabsHidden = useTabsHidden();
   useEffect(() => () => clearTimeout(click.current), []);
   useLayoutEffect(() => {
     if (!info?.id) return;
@@ -44,31 +62,41 @@ export function DocumentTabs() {
     using blank = Document.create();
     open((await addDocument(book, blank.toJson())).id);
   }
+  const adding = (): MenuEntry[] => [
+    { label: 'New Document', icon: 'layout:new', run: () => void add().catch(report) },
+    { label: 'Upload From Device…', icon: 'layout:upload', run: () => openFromDevice(book) },
+  ];
   const doc = docs.find((d) => d.id === target);
   const move = (docId: string, to: number) => void moveDocument(book, docId, to).catch(report);
   return (
     <>
-      <MenuButton
-        label="All Documents"
-        icon="tabs:list"
-        chevron={false}
-        menu={() => [
-          ...docs.map((d) => ({
-            label: d.name,
-            checked: d.id === id,
-            icon: d.id === id ? 'checkmark' : 'layout:docx',
-            run: () => open(d.id),
-          })),
-          { type: 'divider' },
-          { label: 'New Document', icon: 'layout:new', run: () => void add().catch(report) },
-          {
-            label: 'Add From This Device…',
-            icon: 'layout:upload',
-            run: () => openFromDevice(book),
-          },
-        ]}
-      />
-      <div ref={strip} className="doc-tabs" role="tablist" aria-label="Documents">
+      {tabsHidden ? (
+        <MenuButton
+          label="All Documents"
+          icon="tabs:list"
+          chevron={false}
+          menu={() => [
+            ...docs.map((d) => ({
+              label: d.name,
+              checked: d.id === id,
+              icon: d.id === id ? 'checkmark' : 'layout:docx',
+              run: () => open(d.id),
+            })),
+            { type: 'divider' },
+            { label: 'New', icon: 'add', submenu: adding },
+            { label: 'Show Document Tabs', icon: 'tabs:expand', run: () => setHidden(false) },
+          ]}
+        />
+      ) : (
+        <Button label="Hide Document Tabs" icon="tabs:list" onClick={() => setHidden(true)} />
+      )}
+      <div
+        ref={strip}
+        className="doc-tabs"
+        role="tablist"
+        aria-label="Documents"
+        hidden={tabsHidden}
+      >
         {docs.map((d, i) =>
           editing === d.id ? (
             <input
@@ -145,15 +173,7 @@ export function DocumentTabs() {
           ),
         )}
       </div>
-      <button
-        type="button"
-        className="x-bar-button doc-add-tab"
-        aria-label="New Document"
-        data-tip="New Document"
-        onClick={() => void add().catch(report)}
-      >
-        <Icon icon="add" size={16} />
-      </button>
+      {!tabsHidden && <MenuButton label="Add Document" icon="add" chevron={false} menu={adding} />}
       {doc && (
         <ObjectMenu
           menu={menu}

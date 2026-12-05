@@ -35,9 +35,9 @@ test('[DOCS-TAB-003] the status bar spans the window with the zoom at its right,
   expect(zoom && focus && focus.x - (zoom.x + zoom.width)).toBeLessThan(16);
   const fit = await status.getByRole('button', { name: /Fit/ }).boundingBox();
   expect(fit && fit.x + fit.width).toBeLessThanOrEqual(1280);
-  // Page and word counts follow the document strip.
+  // Page and word counts sit at the right, after the document strip.
   const words = await status.getByText(/\bwords?$/).boundingBox();
-  const add = await status.getByRole('button', { name: 'New Document' }).boundingBox();
+  const add = await status.getByRole('button', { name: 'Add Document' }).boundingBox();
   expect(add && add.x + add.width).toBeLessThan(words?.x ?? 0);
   expect(words && zoom && words.x + words.width).toBeLessThan(zoom?.x ?? 0);
   await expect(status.getByRole('button', { name: /^Accessibility:/ })).toHaveCount(0);

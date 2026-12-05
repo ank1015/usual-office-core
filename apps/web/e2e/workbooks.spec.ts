@@ -143,12 +143,12 @@ test('[DOCS-BOOK-003] other windows follow membership, order, names and deletion
   await expect(button(page, 'New workbook')).toBeVisible();
 });
 
-test('[DOCS-BOOK-004] All Documents, keyboard selection and the scrolling tab strip', async ({
+test('[DOCS-BOOK-004] Add Document, keyboard selection and the scrolling tab strip', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 900, height: 700 });
   await newDocument(page);
-  await button(page, 'All Documents').click();
+  await button(page, 'Add Document').click();
   await item(page, 'New Document').click();
   await expect(tab(page, 'Document 2')).toHaveAttribute('aria-selected', 'true');
   await newTab(page);
@@ -160,10 +160,48 @@ test('[DOCS-BOOK-004] All Documents, keyboard selection and the scrolling tab st
   await expect(tab(page, 'Document 2')).toHaveAttribute('aria-selected', 'true');
   for (let i = 0; i < 5; i++) await newTab(page);
   expect(await tabs(page).evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
-  await button(page, 'All Documents').click();
-  await expect(page.getByRole('menuitemradio', { name: 'Document 8' })).toBeChecked();
-  await page.getByRole('menuitemradio', { name: 'Document 1', exact: true }).click();
+});
+
+test('[DOCS-BOOK-004] Ctrl+Option+arrows show the next and previous document', async ({ page }) => {
+  await newDocument(page);
+  await newTab(page);
+  await text(page).pressSequentially('one two');
+  await page.keyboard.press('Control+Alt+ArrowLeft');
   await expect(tab(page, 'Document 1')).toHaveAttribute('aria-selected', 'true');
+  await expect(text(page)).toBeFocused();
+  await page.keyboard.press('Control+Alt+ArrowLeft');
+  await expect(tab(page, 'Document 1')).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Control+Alt+ArrowRight');
+  await expect(tab(page, 'Document 2')).toHaveAttribute('aria-selected', 'true');
+  await expect(paragraphs(page)).toHaveText('One two');
+});
+
+test('[DOCS-BOOK-004] the list button hides the tabs, and All Documents shows them again', async ({
+  page,
+}) => {
+  await newDocument(page);
+  await newTab(page);
+  await button(page, 'Hide Document Tabs').click();
+  await expect(tabs(page)).toBeHidden();
+  await expect(button(page, 'Add Document')).toHaveCount(0);
+  await button(page, 'All Documents').click();
+  await item(page, 'New').hover();
+  await item(page, 'New Document').click();
+  await expect(page.getByRole('menuitemradio')).toHaveCount(0);
+  await button(page, 'All Documents').click();
+  await expect(page.getByRole('menuitemradio', { name: 'Document 3' })).toBeChecked();
+  await page.keyboard.press('Escape');
+  await button(page, 'All Documents').click();
+  await expect(page.getByRole('menuitemradio', { name: 'Document 3' })).toBeChecked();
+  await page.getByRole('menuitemradio', { name: 'Document 1', exact: true }).click();
+  await expect(page.getByRole('menuitemradio', { name: 'Document 1' })).toHaveCount(0);
+  await expect(tabs(page)).toBeHidden();
+  await button(page, 'All Documents').click();
+  await expect(page.getByRole('menuitemradio', { name: 'Document 1' })).toBeChecked();
+  await item(page, 'Show Document Tabs').click();
+  await expect(tab(page, 'Document 1')).toHaveAttribute('aria-selected', 'true');
+  await expect(button(page, 'Hide Document Tabs')).toBeVisible();
+  await expect(button(page, 'Add Document')).toBeVisible();
 });
 
 test('[DOCS-BOOK-005] rename, duplicate, move, drag and confirm deletion', async ({ page }) => {
@@ -199,9 +237,9 @@ test('[DOCS-BOOK-006] add a Word file, report loss and deduplicate its tab name'
   await newDocument(page);
   const book = bookUrl(page);
   for (const name of ['unresolved-link', 'unresolved-link (2)']) {
-    await button(page, 'All Documents').click();
+    await button(page, 'Add Document').click();
     const picker = page.waitForEvent('filechooser');
-    await item(page, 'Add From This Device…').click();
+    await item(page, 'Upload From Device…').click();
     await (await picker).setFiles('crates/core/tests/fixtures/unresolved-link.docx');
     await expect(tab(page, name)).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByRole('alert')).toHaveText('Kept as text: 1 link.');

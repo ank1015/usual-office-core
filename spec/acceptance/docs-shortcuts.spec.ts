@@ -40,7 +40,7 @@ for (const mac of [true, false]) {
     await press('F6');
     const statusBar = page
       .getByRole('group', { name: 'Document status' })
-      .getByRole('button', { name: 'All Documents' });
+      .getByRole('button', { name: 'Hide Document Tabs' });
     await expect(statusBar).toBeFocused();
     await press('Shift+F6');
     await expect(text(page)).toBeFocused();

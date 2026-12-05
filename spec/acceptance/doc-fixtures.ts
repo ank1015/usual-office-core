@@ -56,7 +56,8 @@ export async function openFixture(page: Page, name: string, content: string, sou
 
 export async function newTab(page: Page) {
   const url = page.url();
-  await page.getByRole('button', { name: 'New Document', exact: true }).click();
+  await page.getByRole('button', { name: 'Add Document', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'New Document', exact: true }).click();
   await expect(page).not.toHaveURL(url);
   await expect(text(page)).toBeFocused();
 }

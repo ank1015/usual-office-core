@@ -147,7 +147,7 @@ Home offers Download (each of the workbook's documents, DOCS-BOOK-007). File > E
 
 ### DOCS-FILE-011: Opening a .docx
 
-Home offers Import. A supported Word file opens as a new workbook holding one document, both named after the file without its extension; "Add From This Device…" adds one to the workbook showing (DOCS-BOOK-006). The app reports what was left out and what was retained as text. An invalid file produces an error.
+Home offers Import. A supported Word file opens as a new workbook holding one document, both named after the file without its extension; Add Document › "Upload From Device…" adds one to the workbook showing (DOCS-BOOK-006). The app reports what was left out and what was retained as text. An invalid file produces an error.
 
 ## Blocks, objects and the other parts of a document
 

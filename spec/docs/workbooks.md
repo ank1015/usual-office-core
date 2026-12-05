@@ -35,13 +35,19 @@ none is left.
 
 The status bar is 32 px tall. At its left, in order:
 
-- **All Documents** (a list icon): a menu of the workbook's documents in tab order, the one showing
-  checked, then "New Document" and "Add From This Device…". Choosing a document shows it.
+- **The list button** (a list icon). While the tabs show, it is "Hide Document Tabs": clicking it
+  folds the tabs away. While they are hidden it is **All Documents**: a menu of the workbook's
+  documents in tab order, the one showing checked (choosing one shows it), then "New", a submenu
+  with Add Document's two items, and "Show Document Tabs", which brings the tabs back. Add Document
+  is hidden with the tabs. Hidden or not holds for every workbook until the page reloads.
 - **The tabs**, one per document, in order, as a `tablist`. The document showing is the selected
   tab: white, its name in the accent colour with a bar under it, as Excel's current sheet. Clicking a
   tab shows its document. Arrow keys move between tabs and Enter or Space shows one. Tabs that do not
-  fit scroll sideways; All Documents reaches every document.
-- **New Document** (+): adds a document after the last tab and shows it.
+  fit scroll sideways. Ctrl+Option+→ and Ctrl+Option+← (Ctrl+Alt+→ and ← on Windows and Linux)
+  show the next and previous document, from anywhere in the editor; at the first or last document
+  they do nothing. Option or Alt with an arrow keeps moving by word.
+- **Add Document** (+): a menu of "New Document", which adds a document after the last tab and
+  shows it, and "Upload From Device…" (DOCS-BOOK-006).
 
 At its right, as before workbooks: "Page N of M" and the word count (DOCS-TAB-003), then the zoom
 and Focus.
@@ -58,7 +64,7 @@ document's Undo.
 
 ### DOCS-BOOK-006: A document from this device
 
-"Add From This Device…" opens the file picker for a Word file (.docx). The chosen file is added
+Add Document › "Upload From Device…" opens the file picker for a Word file (.docx). The chosen file is added
 as a document named after the file without its extension (made unique as in DOCS-BOOK-001), and
 shown. What was left out is reported as when opening a Word file (DOCS-FILE-011).
 
