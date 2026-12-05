@@ -1,0 +1,84 @@
+//! Engine timings in microseconds. PERF_FIXTURES exports the same inputs for Chromium.
+#[path = "perf/workloads.rs"]
+mod workloads;
+
+use std::{
+    env, fs,
+    hint::black_box,
+    path::PathBuf,
+    time::{Duration, Instant},
+};
+use usual_core::{Document, Op, doc_from_docx};
+
+fn median<T>(name: &str, mut f: impl FnMut() -> T) {
+    let mut times = Vec::new();
+    for _ in 0..11 {
+        let start = Instant::now();
+        let value = black_box(f());
+        times.push(start.elapsed());
+        drop(value);
+    }
+    times.sort_unstable();
+    println!("{name}\t{:.3}", micros(times[5]));
+}
+
+fn micros(d: Duration) -> f64 {
+    d.as_secs_f64() * 1e6
+}
+
+fn main() {
+    println!("verify-reverse={}", cfg!(feature = "verify-reverse"));
+    for (name, long, paragraph) in [("small", false, "p-1"), ("long", true, "p-60")] {
+        let mut doc = workloads::workload(long);
+        let json = doc.to_json();
+        let word = doc.docx("Benchmark").unwrap();
+        if let Some(dir) = env::var_os("PERF_FIXTURES") {
+            let dir = PathBuf::from(dir);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join(format!("{name}.json")), &json).unwrap();
+            fs::write(dir.join(format!("{name}.docx")), &word).unwrap();
+            fs::write(
+                dir.join(format!("{name}.view.json")),
+                serde_json::to_vec(&doc.view()).unwrap(),
+            )
+            .unwrap();
+        }
+        println!("{name}");
+        median("view", || doc.view());
+        median("to_json", || doc.to_json());
+        median("from_json", || Document::from_json(&json).unwrap());
+        median("docx_write", || doc.docx("Benchmark").unwrap());
+        median("docx_read", || doc_from_docx(&word).unwrap());
+        median("resolve_anchor", || doc.resolve_anchor(paragraph).unwrap());
+        median("styles", || doc.doc_styles());
+        let mut times = Vec::new();
+        for at in 25..1025 {
+            let ops = vec![Op::InsertText {
+                paragraph: paragraph.into(),
+                at,
+                text: "x".into(),
+                marks: None,
+            }];
+            let start = Instant::now();
+            let inverse = black_box(doc.apply(ops).unwrap());
+            times.push(start.elapsed());
+            drop(inverse);
+        }
+        times.sort_unstable();
+        println!(
+            "insert_median\t{:.3}\ninsert_p95\t{:.3}",
+            micros(times[499]),
+            micros(times[949])
+        );
+    }
+    if let Some(dir) = env::var_os("PERF_REAL") {
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy();
+            if name.starts_with("Thesis") || name.starts_with("Assurance") {
+                let bytes = fs::read(&path).unwrap();
+                median(&name, || doc_from_docx(&bytes).unwrap());
+            }
+        }
+    }
+}
