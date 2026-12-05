@@ -1,10 +1,9 @@
 // English word forms from SCOWL (see public/dictionaries/SCOWL-license.txt).
 import words from './english.txt?raw';
-import type { Place } from '../model.ts';
 
 const lexicon = new Set(words.trim().split('\n'));
 const storageKey = 'usual-office-spelling-dictionary';
-const normalize = (word: string) => word.toLowerCase().replaceAll('’', "'");
+export const normalizeWord = (word: string) => word.toLowerCase().replaceAll('’', "'");
 const added = new Set<string>();
 try {
   const saved: unknown = JSON.parse(globalThis.localStorage?.getItem(storageKey) ?? '[]');
@@ -13,9 +12,8 @@ try {
   /* The dictionary still works without local storage. */
 }
 
-export type SpellingWord = Place & { word: string };
 export function acceptWord(word: string) {
-  added.add(normalize(word));
+  added.add(normalizeWord(word));
   try {
     localStorage.setItem(storageKey, JSON.stringify([...added]));
   } catch {
@@ -27,7 +25,7 @@ export function markedWords(text: string, ignored: ReadonlySet<string>) {
   const result: { at: number; word: string }[] = [];
   for (const token of text.matchAll(/[\p{L}\p{M}\d_]+(?:['’][\p{L}\p{M}]+)*/gu)) {
     const word = token[0],
-      lower = normalize(word);
+      lower = normalizeWord(word);
     if (
       !/^[a-z]+(?:'[a-z]+)*$/.test(lower) ||
       lower.length < 2 ||
@@ -46,7 +44,7 @@ export function markedWords(text: string, ignored: ReadonlySet<string>) {
 // Look up adjacent transpositions, missing, extra and mistyped letters in the bundled set.
 // Preserve the case of the original word when accepting a correction.
 export function suggestions(word: string) {
-  const lower = normalize(word);
+  const lower = normalizeWord(word);
   if (lower.length > 48) return [];
   const hits = new Set<string>();
   const add = (s: string) => {

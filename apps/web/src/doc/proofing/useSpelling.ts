@@ -4,8 +4,8 @@ import { createContext, type RefObject, useEffect, useMemo, useState } from 'rea
 import { piecesById, rangeOf } from '../dom.ts';
 import { docView, useDocView } from '../docState.ts';
 import { caretAt, textOf, type Place } from '../model.ts';
-import type { SpellingWord } from './spelling.ts';
-const loadDictionary = () => import('./spelling.ts');
+type SpellingWord = Place & { word: string };
+const loadDictionary = () => import('../../proofing/spelling.ts');
 
 export const CellSpelling = createContext<(at: Place) => MenuEntry[]>(() => []);
 export function useSpelling(content: RefObject<HTMLElement | null>) {
@@ -65,10 +65,9 @@ export function useSpelling(content: RefObject<HTMLElement | null>) {
 
   return useMemo(() => {
     function accept(issue: SpellingWord, persist: boolean) {
-      if (persist) dictionary?.acceptWord(issue.word);
-      setIgnored(
-        (previous) => new Set([...previous, issue.word.toLowerCase().replaceAll('’', "'")]),
-      );
+      if (!dictionary) return;
+      if (persist) dictionary.acceptWord(issue.word);
+      setIgnored((previous) => new Set([...previous, dictionary.normalizeWord(issue.word)]));
     }
 
     return {

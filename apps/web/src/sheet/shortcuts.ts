@@ -10,6 +10,7 @@ import { fillShortcuts } from './fill/fill.ts';
 import { gridMenuShortcuts } from './menu/GridMenu.tsx';
 import { linkShortcuts } from './ribbon/insert/InsertLink.tsx';
 import { panelShortcuts } from './panels.ts';
+import { spellingShortcuts } from './proofing/SpellingPane.tsx';
 import { filterShortcuts } from './filter/sheetFilter.ts';
 import { dataShortcuts } from './ribbon/data/shortcuts.ts';
 import { formulasShortcuts } from './ribbon/formulas/shortcuts.ts';
@@ -41,6 +42,7 @@ const all: Shortcut[] = [
   ...panelShortcuts,
   ...fillShortcuts,
   ...commentShortcuts,
+  ...spellingShortcuts,
   ...linkShortcuts,
   ...tableShortcuts,
 ];
