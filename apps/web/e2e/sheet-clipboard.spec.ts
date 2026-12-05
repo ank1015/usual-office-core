@@ -552,6 +552,29 @@ test('[SHEETS-CLIP-002] Values only uses General for percent and date serials', 
   await expect(bold(page, 'A4')).toHaveCSS('font-style', 'italic');
 });
 
+test('[SHEETS-CLIP-004] Cut and Copy have their own Home controls and Paste opens the clipboard modes in order', async ({
+  page,
+}) => {
+  await open(page, sample);
+  await select(page, 'A1');
+  const clipboardGroup = page.getByRole('group', { name: 'Clipboard', exact: true });
+  await expect(clipboardGroup.getByRole('button', { name: 'Cut', exact: true })).toBeVisible();
+  await clipboardGroup.getByRole('button', { name: 'Copy', exact: true }).press('Enter');
+  await expect(input(page)).toBeFocused();
+  await expect(mark(page)).toBeVisible();
+  await clipboardGroup.getByRole('button', { name: 'Paste options', exact: true }).click();
+  const items = page.getByRole('menu', { name: 'Paste', exact: true }).getByRole('menuitem');
+  await expect(items).toHaveText([
+    /^Paste/,
+    /^Values only/,
+    'Formulas only',
+    'Formatting only',
+    'Link to source',
+    'Keep Source Column Widths',
+    'Transpose Rows and Columns',
+  ]);
+});
+
 test('[SHEETS-CLIP-004] formulas and links are enabled and have the same labels in both menus', async ({
   page,
 }) => {
@@ -624,8 +647,20 @@ test('[SHEETS-CLIP-004] Enter pastes the active copy and Paste Options replaces 
   await expect(cell(page, 'E4')).toHaveText('Item');
   await expect(cell(page, 'F4')).toHaveText('6');
   const options = page.getByRole('button', { name: 'Paste Options', exact: true });
-  await expect(options).toHaveText('(Ctrl)');
+  await expect(options).toHaveText('Ctrl');
   await options.click();
+  const pasteMenu = page.getByRole('menu', { name: 'Paste Options', exact: true });
+  await expect(pasteMenu.getByRole('menuitem')).toHaveText([
+    /^Paste/,
+    /^Values only/,
+    'Formulas only',
+    'Formatting only',
+    'Link to source',
+    'Keep Source Column Widths',
+    'Transpose Rows and Columns',
+    'Split Text to Columns',
+  ]);
+  await expect(pasteMenu.getByRole('menuitem', { name: 'Split Text to Columns' })).toBeDisabled();
   await page
     .getByRole('menu', { name: 'Paste Options' })
     .getByRole('menuitem', { name: 'Values only' })

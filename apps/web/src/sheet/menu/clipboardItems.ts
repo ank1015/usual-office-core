@@ -30,13 +30,29 @@ export const clipboardShortcuts: Shortcut[] = [
 export function clipboardItems(editor: Editor): MenuEntry[] {
   const insert = canInsertCopy(editor);
   return [
-    { label: 'Cut', shortcut: `${MOD}X`, run: () => copyFromMenu(editor, true) },
-    { label: 'Copy', shortcut: `${MOD}C`, run: () => copyFromMenu(editor, false) },
-    { label: 'Paste', shortcut: `${MOD}V`, run: () => void pasteFromMenu(editor, 'all') },
+    {
+      label: 'Cut',
+      icon: 'cut',
+      shortcut: shortcutText('mod+x'),
+      run: () => copyFromMenu(editor, true),
+    },
+    {
+      label: 'Copy',
+      icon: 'copy',
+      shortcut: shortcutText('mod+c'),
+      run: () => copyFromMenu(editor, false),
+    },
+    {
+      label: 'Paste',
+      icon: 'paste',
+      shortcut: shortcutText('mod+v'),
+      run: () => void pasteFromMenu(editor, 'all'),
+    },
     {
       label: 'Paste Special',
-      submenu: pasteSpecialCommands.map(({ label, shortcut, mode }) => ({
+      submenu: pasteSpecialCommands.map(({ label, icon, shortcut, mode }) => ({
         label,
+        icon,
         ...(shortcut ? { shortcut: shortcutText(shortcut) } : {}),
         ...(canPaste(editor, mode) ? { run: () => void pasteFromMenu(editor, mode) } : {}),
       })),

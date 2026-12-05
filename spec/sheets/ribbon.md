@@ -61,9 +61,9 @@ shows only for the keyboard. With reduced motion, only fades.
 Home's controls, left to right, are Excel's, with Excel's menus and items
 (the source repository’s `spec/reference/excel/README.md`, screenshots 01–03, 20, 21, 30–44, 50):
 
-Undo ⌄ (Undo, Redo) · Paste ⌄ (Cut, Copy, Paste; Paste Special: Values only, Formulas only,
-Formatting only, Link to source, Keep Source Column Widths, Transpose Rows and Columns) · Format
-Painter | Font box · Font Size box · Bold · Borders ⌄ (the 16 border presets; Border Color ›,
+Undo ⌄ (Undo, Redo) · Paste ⌄ (Paste; Paste Special: Values only, Formulas only, Formatting
+only, Link to source, Keep Source Column Widths, Transpose Rows and Columns) · Cut · Copy ·
+Format Painter | Font box · Font Size box · Bold · Borders ⌄ (the 16 border presets; Border Color ›,
 Border Style ›, More Border Styles) · Fill Color ⌄ · Font Color ⌄ (Theme Colors, Standard
 Colors, No Fill or Automatic, More Colors…) · More Font Options (Grow Font, Shrink Font, Italic,
 Underline, Strikethrough, Double Underline, Superscript, Subscript, More Font Styles) |

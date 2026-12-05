@@ -484,6 +484,15 @@
     white-space: nowrap;
   }
 
+  .x-ribbon-row > .x-group[aria-label='Clipboard'] {
+    gap: 2px;
+  }
+
+  .x-ribbon-row > .x-group[aria-label='Clipboard'] .x-btn:not(.x-split-arrow) {
+    min-width: 24px;
+    padding-inline: 2px;
+  }
+
   .x-btn:hover:not(:disabled) {
     background: var(--x-hover);
   }

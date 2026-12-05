@@ -1,6 +1,6 @@
 // Home, as Excel for the web's simplified ribbon has it (spec/reference/excel, 01–03, 20, 21,
-// 30–44): Undo · Paste · Format Painter | Font · Size · Bold · Borders · Fill Color · Font Color
-// · More Font Options | Alignment · Wrap Text · Merge & Center | Number Format · Accounting ·
+// 30–44): Undo · Paste · Cut · Copy · Format Painter | Font · Size · Bold · Borders · Fill Color
+// · Font Color · More Font Options | Alignment · Wrap Text · Merge & Center | Number Format · Accounting ·
 // Decrease and Increase Decimal | Conditional Formatting · Cell Styles · Format As Table |
 // Insert · Format (Delete in ⋯) | AutoSum · Sort & Filter · Find & Select (Clear in ⋯).
 
@@ -9,6 +9,7 @@ import { type CSSProperties, useEffect, useState, useSyncExternalStore } from 'r
 
 import { DEFAULT_FONT_SIZE } from '../cellStyle.ts';
 import {
+  copyFromMenu,
   paintSelection,
   painting,
   pasteFromMenu,
@@ -113,6 +114,11 @@ export function HomeRibbon() {
   const size = format.fontSize ?? DEFAULT_FONT_SIZE;
   const wrapped = format.wrap === 'wrap';
 
+  function copyCells(cut: boolean) {
+    copyFromMenu(editor, cut);
+    editor.focusGrid();
+  }
+
   const applyBorder = (preset: (typeof BORDER_PRESETS)[number]) => {
     setBorder(preset);
     editor.apply(
@@ -161,6 +167,8 @@ export function HomeRibbon() {
           onClick={() => void pasteFromMenu(editor, 'all')}
           menu={() => pasteEntries(editor)}
         />
+        <Button label="Cut" icon="cut" shortcut="mod+x" onClick={() => copyCells(true)} />
+        <Button label="Copy" icon="copy" shortcut="mod+c" onClick={() => copyCells(false)} />
         <Button
           label="Format Painter"
           icon="format-painter"

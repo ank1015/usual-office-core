@@ -4,6 +4,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 
 import { useEditor } from '../editor.tsx';
+import { Icon } from '../ribbon/Icon.tsx';
 import type { Shortcut } from '../shortcuts.ts';
 import { SheetIcon } from '../SheetIcon.tsx';
 import { MenuDivider } from '../toolbar/tools.tsx';
@@ -47,6 +48,7 @@ export function Entries({
           entry.run();
         }}
       >
+        {entry.icon ? <Icon icon={entry.icon} size={16} /> : null}
         <span className="menu-text">{entry.label}</span>
         {entry.shortcut === undefined ? null : <span className="menu-key">{entry.shortcut}</span>}
       </button>

@@ -48,7 +48,7 @@ export function StatusBar() {
           Workbook Statistics
         </button>
       )}
-      <span className="x-status-message" aria-live="polite">
+      <span className="x-status-message" aria-live="polite" aria-atomic="true">
         {copying ? 'Select destination and press ENTER or choose Paste' : ''}
       </span>
       <span className="status-spacer" />

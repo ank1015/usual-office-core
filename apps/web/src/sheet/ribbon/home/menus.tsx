@@ -12,7 +12,7 @@ import {
 } from '@usual-office/core/sheets';
 import { useState } from 'react';
 
-import { canPaste, copyFromMenu, pasteFromMenu, snapshot } from '../../clipboard.ts';
+import { canPaste, pasteFromMenu, snapshot } from '../../clipboard.ts';
 import { type Editor, useEditor } from '../../editor.tsx';
 import { sheetFilter, toggleFilter } from '../../filter/sheetFilter.ts';
 import { addressOf } from '../../formula/tokens.ts';
@@ -46,9 +46,8 @@ export { cellStylesEntries, formatTableEntries };
 
 export function pasteEntries(editor: Editor): MenuEntry[] {
   return [
-    { label: 'Cut', icon: 'cut', shortcut: 'mod+x', run: () => copyFromMenu(editor, true) },
-    { label: 'Copy', icon: 'copy', shortcut: 'mod+c', run: () => copyFromMenu(editor, false) },
     { ...pasteCommand, run: () => void pasteFromMenu(editor, 'all') },
+    { type: 'divider' },
     { type: 'heading', label: 'Paste Special' },
     ...pasteSpecialCommands.map(({ mode, ...command }) => ({
       ...command,

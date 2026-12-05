@@ -136,3 +136,5 @@ the selection. The ribbon and context menu offer the same Paste Special choices.
 Link to source are available for a copied range from the workbook. Insert Copied Cells offers Shift
 cells right and Shift cells down while a copy is active. A floating Paste Options button at the
 bottom-right of the pasted range lets users reapply the last paste in another mode as one undo step.
+It shows a clipboard icon, Ctrl, and a dropdown arrow. The menu lists Paste, the six Paste
+Special commands, and a disabled Split Text to Columns command.

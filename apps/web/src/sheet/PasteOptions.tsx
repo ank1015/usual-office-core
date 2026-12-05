@@ -8,6 +8,9 @@ import { Icon } from './ribbon/Icon.tsx';
 import { Dropdown, MenuEntries, useDropdown } from './ribbon/menu.tsx';
 import type { useGridViewport } from './useGridViewport.ts';
 
+const BUTTON_WIDTH = 72;
+const BUTTON_HEIGHT = 28;
+
 export function PasteOptions({
   rows,
   cols,
@@ -44,13 +47,15 @@ export function PasteOptions({
         aria-haspopup="menu"
         aria-expanded={menu.open}
         style={{
-          left: x.native + Math.min(right + 3, x.size - 58),
-          top: y.native + Math.min(bottom + 3, y.size - 25),
+          left: x.native + Math.min(right + 3, x.size - BUTTON_WIDTH - 3),
+          top: y.native + Math.min(bottom + 3, y.size - BUTTON_HEIGHT - 3),
+          width: BUTTON_WIDTH,
+          height: BUTTON_HEIGHT,
         }}
         onClick={(event) => menu.toggle(event.currentTarget)}
       >
         <Icon icon="paste" size={16} />
-        (Ctrl)
+        Ctrl
         <Icon icon="chevron-down" size={10} />
       </button>
       <Dropdown state={menu} label="Paste Options">
@@ -58,8 +63,11 @@ export function PasteOptions({
           <MenuEntries
             entries={[
               ...entries.slice(0, 1),
+              { type: 'divider' },
               { type: 'heading', label: 'Paste Special' },
               ...entries.slice(1),
+              { type: 'divider' },
+              { label: 'Split Text to Columns', icon: 'data:text-to-columns', disabled: true },
             ]}
           />
         )}
