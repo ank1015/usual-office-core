@@ -1,6 +1,5 @@
 //! Unpacking DEFLATE (RFC 1951), as zip compresses the parts of the files other apps write.
-//! Its codes are read a bit at a time, as zlib's `puff` reads them: plain, and fast enough for
-//! a document's parts.
+//! Short Huffman codes use an eight-bit lookup. Longer codes use the canonical counts.
 
 /// Lengths of a match, by its symbol (257 to 285): the shortest, and how many bits more.
 const LENGTH_BASE: [u16; 29] = [
@@ -57,6 +56,8 @@ impl Bits<'_> {
 struct Huffman {
     counts: [u16; MAX_BITS + 1],
     symbols: Vec<u16>,
+    /// Packed (symbol, bit length) for codes up to eight bits, zero for a longer code.
+    short: [u16; 256],
 }
 
 impl Huffman {
@@ -87,10 +88,36 @@ impl Huffman {
             }
         }
         counts[0] = 0;
-        Ok(Self { counts, symbols })
+        let mut short = [0; 256];
+        let mut first = 0_u16;
+        let mut index = 0;
+        for length in 1..=8 {
+            first = (first + counts[length - 1]) << 1;
+            for n in 0..counts[length] {
+                let prefix = (first + n).reverse_bits() >> (16 - length);
+                let packed = (symbols[index] << 4) | length as u16;
+                for slot in short[usize::from(prefix)..].iter_mut().step_by(1 << length) {
+                    *slot = packed;
+                }
+                index += 1;
+            }
+        }
+        Ok(Self {
+            counts,
+            symbols,
+            short,
+        })
     }
 
     fn decode(&self, bits: &mut Bits) -> Result<u16, &'static str> {
+        // Peek without advancing into the next block. bits() still detects a truncated code.
+        let byte = bits.data.get(bits.at).copied().unwrap_or(0);
+        let prefix = (bits.buffer | (u32::from(byte) << bits.count)) & 255;
+        let packed = self.short[prefix as usize];
+        if packed != 0 {
+            bits.bits(u32::from(packed & 15))?;
+            return Ok(packed >> 4);
+        }
         let (mut code, mut first, mut index) = (0_i32, 0_i32, 0_i32);
         for &count in &self.counts[1..] {
             code |= i32::try_from(bits.bits(1)?).unwrap_or(0);
@@ -236,10 +263,13 @@ fn codes(
         if out.len() + length > size {
             return Err("it unpacks larger than it says");
         }
-        // A match may overlap what it makes: copied a byte at a time.
+        // An overlapping match repeats its prefix. Each copy makes more of it available.
         let start = out.len() - distance;
-        for i in 0..length {
-            out.push(out[start + i]);
+        let mut remaining = length;
+        while remaining != 0 {
+            let count = remaining.min(out.len() - start);
+            out.extend_from_within(start..start + count);
+            remaining -= count;
         }
     }
 }
