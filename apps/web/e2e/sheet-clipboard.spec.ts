@@ -403,7 +403,7 @@ test('paint format gives the next selection the format, once', async ({ page }) 
   await expect(bold(page, 'A5')).not.toHaveCSS('font-weight', '600');
 });
 
-test('clear formatting clears every selected range, by Ctrl+\\ and the menu', async ({ page }) => {
+test('clear formatting clears every selected range, by Ctrl+\\', async ({ page }) => {
   await open(page, (sheet) => [
     ...sample(sheet),
     { type: 'setCell', sheet, row: 3, col: 3, input: 'far' },
@@ -421,7 +421,7 @@ test('clear formatting clears every selected range, by Ctrl+\\ and the menu', as
   await expect(bold(page, 'D4')).toHaveCSS('font-weight', '600');
 
   await select(page, 'A1', 'B2');
-  await menu(page, 'B2', 'Clear formatting');
+  await page.keyboard.press('ControlOrMeta+\\');
   await expect(bold(page, 'B1')).not.toHaveCSS('font-weight', '600');
   await expect(cell(page, 'B2')).not.toHaveCSS('background-color', 'rgb(255, 0, 0)');
   await select(page, 'A1', 'B2');

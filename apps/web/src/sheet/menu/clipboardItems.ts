@@ -14,7 +14,6 @@ import type { Editor } from '../editor.tsx';
 import { pasteSpecialCommands } from '../pasteCommands.ts';
 import { shortcutText } from '../ribbon/menu.tsx';
 import type { Shortcut } from '../shortcuts.ts';
-import { MOD } from '../toolbar/tools.tsx';
 import type { MenuEntry } from './entries.ts';
 
 // Ctrl+C, X and V (and Ctrl+Shift+V, values only) are the browser's own: the clipboard events
@@ -27,7 +26,7 @@ export const clipboardShortcuts: Shortcut[] = [
   { keys: 'escape', run: (editor) => void dismiss(editor) },
 ];
 
-export function clipboardItems(editor: Editor): MenuEntry[] {
+export function clipboardItems(editor: Editor, allowInsert = true): MenuEntry[] {
   const insert = canInsertCopy(editor);
   return [
     {
@@ -50,6 +49,7 @@ export function clipboardItems(editor: Editor): MenuEntry[] {
     },
     {
       label: 'Paste Special',
+      icon: 'paste',
       submenu: pasteSpecialCommands.map(({ label, icon, shortcut, mode }) => ({
         label,
         icon,
@@ -57,22 +57,23 @@ export function clipboardItems(editor: Editor): MenuEntry[] {
         ...(canPaste(editor, mode) ? { run: () => void pasteFromMenu(editor, mode) } : {}),
       })),
     },
-    {
-      label: 'Insert Copied Cells…',
-      submenu: [
-        {
-          label: 'Shift cells right',
-          ...(insert ? { run: () => insertCopy(editor, 'right') } : {}),
-        },
-        {
-          label: 'Shift cells down',
-          ...(insert ? { run: () => insertCopy(editor, 'down') } : {}),
-        },
-      ],
-    },
+    ...(allowInsert
+      ? [
+          {
+            label: 'Insert Copied Cells…',
+            icon: 'insert-copied',
+            submenu: [
+              {
+                label: 'Shift cells right',
+                ...(insert ? { run: () => insertCopy(editor, 'right') } : {}),
+              },
+              {
+                label: 'Shift cells down',
+                ...(insert ? { run: () => insertCopy(editor, 'down') } : {}),
+              },
+            ],
+          },
+        ]
+      : []),
   ];
-}
-
-export function clearFormattingItems(editor: Editor): MenuEntry[] {
-  return [{ label: 'Clear formatting', shortcut: `${MOD}\\`, run: () => clearFormatting(editor) }];
 }

@@ -3,6 +3,7 @@
 
 import { type Op, type Range, toA1 } from '@usual-office/core/sheets';
 
+import { insertChart } from '../chart/insertChart.ts';
 import type { Editor } from '../editor.tsx';
 import type { Selection } from '../gridSelection.ts';
 import type { Shortcut } from '../shortcuts.ts';
@@ -17,22 +18,6 @@ export function span(editor: Editor, axis: Axis): [number, number] {
 }
 
 const columnName = (col: number) => toA1(0, col).replace(/\d+$/, '');
-
-/** How Sheets names the rows or columns in a menu: `row`, or `rows 2 - 4`; `columns B - D`. */
-export function linesName(editor: Editor, axis: Axis): string {
-  const [start, end] = span(editor, axis);
-  const name = axis === 'row' ? (i: number) => String(i + 1) : columnName;
-  const noun = axis === 'row' ? 'row' : 'column';
-  return start === end ? noun : `${noun}s ${name(start)} - ${name(end)}`;
-}
-
-/** `1 row`, `3 columns`: how many the last range covers. */
-export function countName(editor: Editor, axis: Axis): string {
-  const [start, end] = span(editor, axis);
-  const n = end - start + 1;
-  const noun = axis === 'row' ? 'row' : 'column';
-  return `${n} ${n === 1 ? noun : `${noun}s`}`;
-}
 
 function fit(range: Range, rows: number, cols: number, before: { rows: number; cols: number }) {
   // A whole column (or row) stays whole.
@@ -49,7 +34,7 @@ function fit(range: Range, rows: number, cols: number, before: { rows: number; c
 }
 
 /** Applies a structural change, then keeps the selection on the sheet's new size. */
-function change(editor: Editor, op: Op) {
+function change(editor: Editor, op: Op | Op[]) {
   const { layout } = editor.view;
   const before = { rows: layout.rowCount, cols: layout.columnCount };
   if (!editor.apply(op)) return;
@@ -124,55 +109,106 @@ export const rowColumnShortcuts: Shortcut[] = [
   },
 ];
 
-export function rowColumnItems(editor: Editor): MenuEntry[] {
-  const { insert, remove } = rowColumnGroups(editor, false);
-  return [...insert, 'divider', ...remove];
+/** Distinct line runs, ordered from the end so earlier coordinates stay valid. */
+export function selectedLines(editor: Editor, axis: Axis): [number, number][] {
+  const ranges = editor.ranges
+    .map((range): [number, number] =>
+      axis === 'row' ? [range.startRow, range.endRow] : [range.startCol, range.endCol],
+    )
+    .toSorted(([a], [b]) => a - b);
+  const runs: [number, number][] = [];
+  for (const [start, end] of ranges) {
+    const previous = runs.at(-1);
+    if (previous && previous[1] >= start) previous[1] = Math.max(previous[1], end);
+    else runs.push([start, end]);
+  }
+  return runs.toReversed();
 }
 
-const titleCase = (text: string) => text.replace(/\b[a-z]/g, (first) => first.toUpperCase());
+export function contextLineName(editor: Editor, axis: Axis) {
+  const [start, end] = span(editor, axis);
+  const label = axis === 'row' ? 'Row' : 'Column';
+  const name = axis === 'row' ? (i: number) => String(i + 1) : columnName;
+  return start === end ? `${label} ${name(start)}` : `${label}s ${name(start)} - ${name(end)}`;
+}
 
-/** The compact keyboard menu groups structural commands without lengthening the main menu. */
-export function rowColumnGroups(editor: Editor, compact: boolean) {
-  const rows = countName(editor, 'row');
-  const cols = countName(editor, 'col');
-  const insertLabel = (lines: string, direction: string) =>
-    compact ? titleCase(`${lines} ${direction}`) : `Insert ${lines} ${direction}`;
-  const deleteLabel = (axis: Axis) =>
-    compact ? titleCase(linesName(editor, axis)) : `Delete ${linesName(editor, axis)}`;
-  const insert: MenuEntry[] = [
-    { label: insertLabel(rows, 'above'), run: () => insertLines(editor, 'row', false) },
-    { label: insertLabel(rows, 'below'), run: () => insertLines(editor, 'row', true) },
-    { label: insertLabel(cols, 'left'), run: () => insertLines(editor, 'col', false) },
-    { label: insertLabel(cols, 'right'), run: () => insertLines(editor, 'col', true) },
+export function insertLineItems(editor: Editor, axis: Axis, header = false): MenuEntry[] {
+  const runs = selectedLines(editor, axis);
+  const count = runs.reduce((n, [start, end]) => n + end - start + 1, 0);
+  const unit = axis === 'row' ? 'Row' : 'Column';
+  const noun = `${count} ${unit}${count === 1 ? '' : 's'}`;
+  return [false, true].map((after) => ({
+    label: `${header ? 'Insert ' : ''}${noun} ${axis === 'row' ? (after ? 'Below' : 'Above') : after ? 'Right' : 'Left'}`,
+    icon: axis === 'row' ? 'insert-rows' : 'insert-columns',
+    run: () =>
+      change(
+        editor,
+        runs.map(([start, end]) => ({
+          type: axis === 'row' ? 'insertRows' : 'insertColumns',
+          sheet: editor.sheet,
+          at: after ? end + 1 : start,
+          count: end - start + 1,
+        })),
+      ),
+  }));
+}
+
+export function deleteLineItem(editor: Editor, axis: Axis, header = false): MenuEntry {
+  return {
+    label: `${header ? 'Delete ' : ''}${contextLineName(editor, axis)}`,
+    icon: axis === 'row' ? 'delete-rows' : 'delete-columns',
+    run: () =>
+      change(
+        editor,
+        selectedLines(editor, axis).map(([start, end]) => ({
+          type: axis === 'row' ? 'deleteRows' : 'deleteColumns',
+          sheet: editor.sheet,
+          start,
+          end,
+        })),
+      ),
+  };
+}
+
+export function rowColumnItems(editor: Editor): MenuEntry[] {
+  const single = editor.selection.prior.length === 0;
+  const shift = (label: string, icon: string, op: 'insertCells' | 'deleteCells', axis: Axis) => ({
+    label,
+    icon,
+    ...(single ? { run: () => shiftCells(editor, op, axis) } : {}),
+  });
+  return [
+    {
+      label: 'Insert',
+      icon: 'insert-cells',
+      submenu: [
+        ...insertLineItems(editor, 'row'),
+        ...insertLineItems(editor, 'col'),
+        'divider',
+        shift('Shift Cells Right', 'insert-shift-right', 'insertCells', 'col'),
+        shift('Shift Cells Down', 'insert-shift-down', 'insertCells', 'row'),
+        ...(single
+          ? [
+              'divider' as const,
+              {
+                label: 'Insert chart',
+                icon: 'insert:chart-column',
+                run: () => insertChart(editor),
+              },
+            ]
+          : []),
+      ],
+    },
+    {
+      label: 'Delete',
+      icon: 'delete-cells',
+      submenu: [
+        deleteLineItem(editor, 'row'),
+        deleteLineItem(editor, 'col'),
+        'divider',
+        shift('Shift Cells Left', 'delete-shift-left', 'deleteCells', 'col'),
+        shift('Shift Cells Up', 'delete-shift-up', 'deleteCells', 'row'),
+      ],
+    },
   ];
-  const remove: MenuEntry[] = [
-    { label: deleteLabel('row'), run: () => deleteLines(editor, 'row') },
-    { label: deleteLabel('col'), run: () => deleteLines(editor, 'col') },
-  ];
-  const down = () => shiftCells(editor, 'insertCells', 'row');
-  const right = () => shiftCells(editor, 'insertCells', 'col');
-  const up = () => shiftCells(editor, 'deleteCells', 'row');
-  const left = () => shiftCells(editor, 'deleteCells', 'col');
-  if (compact) {
-    insert.push(
-      'divider',
-      { label: 'Shift cells right', run: right },
-      { label: 'Shift cells down', run: down },
-    );
-    remove.push(
-      'divider',
-      { label: 'Shift cells left', run: left },
-      { label: 'Shift cells up', run: up },
-    );
-  } else {
-    insert.push(
-      { label: 'Insert cells and shift down', run: down },
-      { label: 'Insert cells and shift right', run: right },
-    );
-    remove.push(
-      { label: 'Delete cells and shift up', run: up },
-      { label: 'Delete cells and shift left', run: left },
-    );
-  }
-  return { insert, remove };
 }

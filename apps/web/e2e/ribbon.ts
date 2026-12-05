@@ -64,6 +64,10 @@ export async function insertChart(page: Page, address: string) {
   await page.getByRole('gridcell', { name: address, exact: true }).click({ button: 'right' });
   await page
     .getByRole('menu', { name: 'Cell actions' })
+    .getByRole('menuitem', { name: 'Insert', exact: true })
+    .click();
+  await page
+    .getByRole('menu', { name: 'Insert', exact: true })
     .getByRole('menuitem', { name: 'Insert chart' })
     .click();
 }

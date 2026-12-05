@@ -19,7 +19,7 @@ The header has, from the left: a link named "Back to the workspace", in the plac
 48px square of Excel's app launcher (with its hover), showing the app's logo (logo A, as on the
 workspace page), an image named "Usual Office", which opens the workspace; the text box "File
 name" and the local save status
-(`role="status"`). What the file name and the status do is as before.
+(`role="status"`). The status beside the title shows Saving…, Saved to this device, or Not saved.
 
 ### SHEETS-CHROME-003: The toolbar
 
@@ -29,10 +29,11 @@ ribbon is narrow. See SHEETS-RIBBON-001 and SHEETS-RIBBON-002.
 
 ### SHEETS-CHROME-004: Collapsing the ribbon
 
-"Ribbon Display Options" at the ribbon's right end has Always Show and Collapse. Collapse hides
-the ribbon: the formula bar moves up below the command tabs, and the grid takes the height that
-was the ribbon's. Choosing a tab, or "Show the ribbon" in the tab row, shows it again. Both
-return focus to the cell input. Reopening starts with Home shown.
+"Ribbon Display Options" at the ribbon's right end offers Always Show, Show tabs only, and
+Automatically hide. The tabs-only mode hides the command row until a tab is chosen or the
+expand button is used. It collapses again when the user clicks into the grid. Automatically
+hide keeps the row shown in a tall viewport and collapses it in a short viewport. The ribbon
+uses a single command row and reopening a workbook starts with Home shown.
 
 ### SHEETS-CHROME-005: The formula bar
 
@@ -53,3 +54,14 @@ keeps the title bar and status bar in place.
 The grid and its row and column headers use Calibri (Carlito where Calibri is not installed).
 Cells show their text at 11 points
 (14⅔ CSS pixels), as the Font box ("Calibri (Body)") and the Font Size box say.
+
+### SHEETS-CHROME-008: Help and keyboard shortcuts
+
+The Help tab offers Help, Keyboard Shortcuts, Function List, What's New, and About. Function
+List opens Insert Function. Ctrl+/ (Command+/ on a Mac) opens the searchable Keyboard Shortcuts
+dialog with categories and browser overrides.
+
+### SHEETS-CHROME-009: Complete command search
+
+Search includes actions in nested ribbon menus and shows their paths. It lists unavailable
+commands with their disabled state so the user can discover where those commands are found.

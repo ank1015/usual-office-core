@@ -1103,7 +1103,14 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
             onContextMenu={(e) => {
               e.preventDefault();
               const target = hit(e.clientX, e.clientY);
-              if (target === undefined) return;
+              if (target === undefined) {
+                if (e.target instanceof Element && e.target.closest('.grid-corner')) {
+                  commit();
+                  setSelection({ active: ORIGIN, prior: [], last: all });
+                  editor.setContextMenu({ x: e.clientX, y: e.clientY });
+                }
+                return;
+              }
               if (target.kind !== 'cell') {
                 const { kind, at } = target;
                 // Right-clicking a header outside the selected columns (rows) selects it first.

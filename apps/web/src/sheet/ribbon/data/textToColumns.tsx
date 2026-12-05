@@ -22,7 +22,8 @@ import { Select } from '../Select.tsx';
 
 export function openTextToColumns(editor: Editor) {
   const range = editor.selection.last;
-  openDialog((close) => <TextToColumnsDialog range={range} close={close} />);
+  const delimiter = detectDelimiter(editor, range);
+  openDialog((close) => <TextToColumnsDialog range={range} delimiter={delimiter} close={close} />);
 }
 
 const DELIMITERS: [Exclude<SplitDelimiter['type'], 'custom'>, string][] = [
@@ -31,6 +32,41 @@ const DELIMITERS: [Exclude<SplitDelimiter['type'], 'custom'>, string][] = [
   ['comma', 'Comma'],
   ['space', 'Space'],
 ];
+
+/** Prefer a consistently used separator in a sample; quoted text is a single field. */
+function detectDelimiter(editor: Editor, range: Range) {
+  const rows = editor.view.cells
+    .filter(
+      ({ row, col, value }) =>
+        row >= range.startRow &&
+        row <= range.endRow &&
+        col === range.startCol &&
+        value.type === 'text',
+    )
+    .slice(0, 40)
+    .map(({ value }) =>
+      value.type === 'text' ? value.value.replace(/"(?:""|[^"])*"/g, '').trim() : '',
+    )
+    .filter(Boolean);
+  const candidates = [
+    ['tab', '\t'],
+    ['semicolon', ';'],
+    ['comma', ','],
+    ['space', ' '],
+  ] as const;
+  const ranked = candidates.map(([type, separator]) => {
+    const counts = new Map<number, number>();
+    for (const row of rows) {
+      const count = row.split(separator).length - 1;
+      if (count > 0) counts.set(count, (counts.get(count) ?? 0) + 1);
+    }
+    return { type, matches: Math.max(0, ...counts.values()) };
+  });
+  const explicit = ranked
+    .filter(({ type, matches }) => type !== 'space' && matches > 0)
+    .toSorted((a, b) => b.matches - a.matches);
+  return explicit[0]?.type ?? (ranked.at(-1)?.matches ? 'space' : 'tab');
+}
 
 const ORDERS: DateOrder[] = ['mdy', 'dmy', 'ymd', 'myd', 'dym', 'ydm'];
 
@@ -47,10 +83,18 @@ function formatName(format: SplitColumnFormat): string {
   }
 }
 
-function TextToColumnsDialog({ range, close }: { range: Range; close: () => void }) {
+function TextToColumnsDialog({
+  range,
+  delimiter,
+  close,
+}: {
+  range: Range;
+  delimiter: string;
+  close: () => void;
+}) {
   const editor = useEditor();
   const [kind, setKind] = useState<'delimited' | 'fixed'>('delimited');
-  const [chosen, setChosen] = useState<Set<string>>(() => new Set(['tab']));
+  const [chosen, setChosen] = useState<Set<string>>(() => new Set([delimiter]));
   const [other, setOther] = useState('');
   const [consecutive, setConsecutive] = useState(false);
   const [qualifier, setQualifier] = useState<SplitQualifier>('doubleQuote');
