@@ -613,3 +613,15 @@ test('[SHEETS-FORMULA-010] outlines blocked and successful spills and shows the 
   await cell(page, 'F3').click();
   await expect(page.getByRole('img', { name: 'Spill range E2:E4' })).toHaveCount(0);
 });
+
+test('autocomplete inserts a LAMBDA helper from the function catalog', async ({ page }) => {
+  await newSpreadsheet(page);
+  await page.keyboard.type('=makearr');
+  await expect(
+    suggestions(page).getByRole('option', { name: 'MAKEARRAY', exact: true }),
+  ).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(bar(page)).toHaveValue('=MAKEARRAY(');
+  await page.keyboard.type('2,2,LAMBDA(i,j,i*j))\n');
+  await expect(cell(page, 'B2')).toHaveText('4');
+});
