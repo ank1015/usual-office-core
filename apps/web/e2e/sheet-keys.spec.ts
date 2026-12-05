@@ -306,10 +306,10 @@ test('SHEETS-GRID-009: open the active cell menu from the keyboard and return to
   await select(page, 'C4');
   await page.keyboard.press('Shift+F10');
   await expect(menu).toBeVisible();
-  const first = menu.getByRole('menuitem', { name: /^Cut/ });
+  const first = menu.getByRole('menuitem', { name: 'Cut', exact: true });
   await expect(first).toBeFocused();
   await page.keyboard.press('ArrowDown');
-  await expect(menu.getByRole('menuitem', { name: /^Copy/ })).toBeFocused();
+  await expect(menu.getByRole('menuitem', { name: 'Copy', exact: true })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(menu).toBeHidden();
   await expect(input(page)).toBeFocused();
