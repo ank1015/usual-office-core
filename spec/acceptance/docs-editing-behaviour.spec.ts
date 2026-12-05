@@ -328,3 +328,23 @@ test('[DOCS-AUTO-001] table cells capitalize and AutoCorrect options persist', a
   await page.keyboard.type(' "straight"');
   await expect(paragraphs(page).last()).toHaveText('After "straight"');
 });
+
+test('[DOCS-AUTO-002] border lines are editable, undoable and optional', async ({ page }) => {
+  await newDocument(page);
+  await page.keyboard.type('===');
+  await key(page, 'Enter');
+  await expect(paragraphs(page).first()).toHaveText('');
+  await expect(paragraphs(page).first()).toHaveCSS('border-bottom-style', 'double');
+  await key(page, 'ControlOrMeta+z');
+  await expect(paragraphs(page).first()).toHaveText('===');
+  await key(page, 'ControlOrMeta+Shift+z');
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Options', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'AutoCorrect', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'AutoCorrect' });
+  await dialog.getByRole('checkbox', { name: 'Border lines' }).uncheck();
+  await dialog.getByRole('button', { name: 'OK' }).click();
+  await page.keyboard.type('---');
+  await key(page, 'Enter');
+  await expect(paragraphs(page).nth(1)).toHaveText('---');
+});

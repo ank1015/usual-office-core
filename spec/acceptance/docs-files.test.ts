@@ -359,7 +359,6 @@ describe('[DOCS-FILE-008] what is left out, counted', () => {
       pictures: 0,
       tables: 0,
       textBoxes: 0,
-      equations: 0,
       notes: 0,
       comments: 0,
       headersAndFooters: 0,

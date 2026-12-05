@@ -5,6 +5,7 @@ import { openDialog, openPane } from '../editor/ribbon/hosts.tsx';
 import { Icon } from '../editor/ribbon/Icon.tsx';
 import { docView, setDocView, setZoom, useDocView, zoomOf } from './docState.ts';
 import { toggleNavigation, useFind } from './findState.ts';
+import { openAccessibility } from './review/AccessibilityPane.tsx';
 import { CommentGroup, TrackingGroup } from './review/ReviewRibbon.tsx';
 import { documentCount } from './words.ts';
 import { MAX_ZOOM, MIN_ZOOM } from './zoom.ts';
@@ -151,6 +152,13 @@ export function DocReview() {
       </Group>
       <CommentGroup />
       <TrackingGroup />
+      <Group name="Accessibility">
+        <Button
+          label="Check Accessibility"
+          icon="review:accessibility"
+          onClick={openAccessibility}
+        />
+      </Group>
       <Group name="Changes">
         <Button
           label="Show Changes"

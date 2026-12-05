@@ -1,22 +1,37 @@
 import { useState } from 'react';
 
-import { Tiles } from '../../editor/ribbon/controls.tsx';
-
 type Emoji = [glyph: string, name: string];
 
+export const commonEmoji: Emoji[] = [
+  ['😀', 'Grinning face'],
+  ['😃', 'Grinning face with big eyes'],
+  ['😄', 'Grinning face with smiling eyes'],
+  ['😁', 'Beaming face'],
+  ['😆', 'Laughing face'],
+  ['😅', 'Grinning face with sweat'],
+  ['😂', 'Face with tears of joy'],
+  ['🤣', 'Rolling on the floor laughing'],
+  ['😊', 'Smiling face with smiling eyes'],
+  ['😇', 'Smiling face with halo'],
+  ['🙂', 'Slightly smiling face'],
+  ['🙃', 'Upside-down face'],
+  ['😉', 'Winking face'],
+  ['😌', 'Relieved face'],
+  ['😍', 'Smiling face with heart-eyes'],
+  ['🥰', 'Smiling face with hearts'],
+  ['😘', 'Face blowing a kiss'],
+  ['😋', 'Face savoring food'],
+  ['😎', 'Smiling face with sunglasses'],
+  ['🤩', 'Star-struck'],
+  ['🥳', 'Partying face'],
+  ['😮', 'Face with open mouth'],
+  ['😢', 'Crying face'],
+  ['🤔', 'Thinking face'],
+  ['😴', 'Sleeping face'],
+];
+
 const GROUPS: [name: string, emoji: Emoji[]][] = [
-  [
-    'Smileys & Emotion',
-    [
-      ['😀', 'Grinning face'],
-      ['😂', 'Face with tears of joy'],
-      ['😊', 'Smiling face with smiling eyes'],
-      ['😍', 'Smiling face with heart-eyes'],
-      ['🤔', 'Thinking face'],
-      ['😢', 'Crying face'],
-      ['❤️', 'Red heart'],
-    ],
-  ],
+  ['Smileys & Emotion', [...commonEmoji, ['❤️', 'Red heart']]],
   [
     'People & Body',
     [
@@ -109,13 +124,16 @@ const GROUPS: [name: string, emoji: Emoji[]][] = [
 
 export function EmojiPicker({ pick }: { pick: (glyph: string) => void }) {
   const [search, setSearch] = useState('');
+  const [category, setCategory] = useState('All');
   const term = search.trim().toLowerCase();
-  const visible = GROUPS.map(([group, items]) => ({
-    group,
-    items: items.filter(([glyph, name]) =>
-      `${group} ${name} ${glyph}`.toLowerCase().includes(term),
-    ),
-  })).filter(({ items }) => items.length > 0);
+  const visible = GROUPS.filter(([name]) => category === 'All' || name === category)
+    .map(([group, items]) => ({
+      group,
+      items: items.filter(([glyph, name]) =>
+        `${group} ${name} ${glyph}`.toLowerCase().includes(term),
+      ),
+    }))
+    .filter(({ items }) => items.length > 0);
 
   return (
     <div className="doc-emoji-picker">
@@ -125,25 +143,49 @@ export function EmojiPicker({ pick }: { pick: (glyph: string) => void }) {
         placeholder="Search emoji"
         data-focusable=""
         value={search}
-        onChange={(e) => setSearch(e.currentTarget.value)}
+        onChange={(e) => {
+          setSearch(e.currentTarget.value);
+          setCategory('All');
+        }}
         onKeyDown={(e) => {
           if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) e.stopPropagation();
         }}
       />
+      <div className="emoji-categories">
+        {['All', ...GROUPS.map(([name]) => name)].map((name) => (
+          <button
+            type="button"
+            key={name}
+            aria-pressed={category === name}
+            onClick={() => {
+              setCategory(name);
+              setSearch('');
+            }}
+          >
+            {name}
+          </button>
+        ))}
+      </div>
       <div className="doc-emoji-results">
         {visible.map(({ group, items }) => (
           <div key={group}>
             <div className="x-menu-heading" aria-hidden="true">
               {group}
             </div>
-            <Tiles
-              label={group}
-              items={items}
-              columns={7}
-              name={([, name]) => name}
-              render={([glyph]) => glyph}
-              onPick={([glyph]) => pick(glyph)}
-            />
+            <div role="group" aria-label={group}>
+              {items.map(([glyph, name]) => (
+                <button
+                  type="button"
+                  className="x-tile"
+                  key={name}
+                  aria-label={name}
+                  title={name}
+                  onClick={() => pick(glyph)}
+                >
+                  {glyph}
+                </button>
+              ))}
+            </div>
           </div>
         ))}
         {visible.length === 0 ? <p role="status">No emoji found</p> : null}

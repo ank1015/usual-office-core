@@ -986,6 +986,8 @@ fn paragraph_decoration(x: &mut xml::Writer, p: &Paragraph) {
             if let Some(e) = edge {
                 let style = match e.style {
                     B::Single => "single",
+                    B::Wave => "wave",
+                    B::ThinThickThinSmallGap => "thinThickThinSmallGap",
                     B::Double => "double",
                     B::Dashed => "dashed",
                     B::Dotted => "dotted",
@@ -1064,36 +1066,11 @@ fn has_paragraph_format(paragraph: &Paragraph) -> bool {
         || paragraph.tab_stops.is_some()
 }
 
-fn paragraph_element<'a>(
+fn paragraph_bookmark(
     x: &mut xml::Writer,
-    paragraph: &'a Paragraph,
-    stories: &mut Stories<'a>,
-    note: Option<NoteKind>,
-) {
-    // A suggestion on the first paragraph has no preceding Word paragraph mark.
-    let first = paragraph
-        .inserted
-        .as_ref()
-        .filter(|_| stories.first_insertions.contains(paragraph.id.as_str()))
-        .map(|mark| serde_json::to_string(mark).expect("a checked suggestion"));
-    let formatted = paragraph
-        .formatted
-        .as_ref()
-        .map(|r| serde_json::to_string(r).expect("checked revision"));
-    let mut attrs = Vec::new();
-    if let Some(first) = &first {
-        attrs.push(("uo:inserted", first.as_str()));
-    }
-    if let Some(formatted) = &formatted {
-        attrs.push(("uo:formatted", formatted.as_str()));
-    }
-    x.open("w:p", &attrs);
-    paragraph_properties(x, paragraph, stories);
-    if paragraph.column_break_before == Some(true) {
-        x.open("w:r", &[]);
-        x.empty("w:br", &[("w:type", "column")]);
-        x.close("w:r");
-    }
+    paragraph: &Paragraph,
+    stories: &Stories,
+) -> Option<String> {
     let bookmark = stories
         .bookmarks
         .get(paragraph.id.as_str())
@@ -1108,6 +1085,70 @@ fn paragraph_element<'a>(
             ],
         );
     }
+    bookmark
+}
+
+fn paragraph_element<'a>(
+    x: &mut xml::Writer,
+    paragraph: &'a Paragraph,
+    stories: &mut Stories<'a>,
+    note: Option<NoteKind>,
+) {
+    // altChunk is a block in Word. In the editor its placeholder can also be typed around.
+    let chunk = |r: &'a Run| match &r.marks.object {
+        Some(crate::DocObject::Attachment { markup, parts, .. })
+            if parts.iter().any(|p| p.relation == "aFChunk")
+                || xml::parse(markup.as_bytes()).is_ok_and(|r| r.name == "altChunk") =>
+        {
+            Some((markup, parts))
+        }
+        _ => None,
+    };
+    if let [run] = paragraph.runs.as_slice()
+        && let Some((markup, parts)) = chunk(run)
+    {
+        let bookmark = paragraph_bookmark(x, paragraph, stories);
+        stories.anchors.write(x, &paragraph.id, 0);
+        x.fragment(&stories.attachment(markup, parts));
+        stories.anchors.write(x, &paragraph.id, 1);
+        if let Some(id) = bookmark {
+            x.empty("w:bookmarkEnd", &[("w:id", &id)]);
+        }
+        return;
+    }
+    // A suggestion on the first paragraph has no preceding Word paragraph mark.
+    let first = paragraph
+        .inserted
+        .as_ref()
+        .filter(|_| stories.first_insertions.contains(paragraph.id.as_str()))
+        .map(|mark| serde_json::to_string(mark).expect("a checked suggestion"));
+    let formatted = paragraph
+        .formatted
+        .as_ref()
+        .map(|r| serde_json::to_string(r).expect("checked revision"));
+    let scope = objects::equation_namespaces(&paragraph.runs);
+    let declarations: Vec<_> = scope
+        .iter()
+        .map(|(prefix, uri)| (xml::namespace_attr(prefix), uri.as_str()))
+        .collect();
+    let mut attrs: Vec<_> = declarations
+        .iter()
+        .map(|(attr, uri)| (attr.as_str(), *uri))
+        .collect();
+    if let Some(first) = &first {
+        attrs.push(("uo:inserted", first.as_str()));
+    }
+    if let Some(formatted) = &formatted {
+        attrs.push(("uo:formatted", formatted.as_str()));
+    }
+    x.open("w:p", &attrs);
+    paragraph_properties(x, paragraph, stories);
+    if paragraph.column_break_before == Some(true) {
+        x.open("w:r", &[]);
+        x.empty("w:br", &[("w:type", "column")]);
+        x.close("w:r");
+    }
+    let bookmark = paragraph_bookmark(x, paragraph, stories);
     if let Some(kind) = note {
         x.open("w:r", &[]);
         run_properties(x, &Marks::default(), Some(note_style(kind)), stories);
@@ -1116,7 +1157,14 @@ fn paragraph_element<'a>(
     }
     for (i, run) in paragraph.runs.iter().enumerate() {
         stories.anchors.write(x, &paragraph.id, i);
-        objects::run(x, run, stories);
+        if let Some((markup, parts)) = chunk(run) {
+            x.close("w:p");
+            x.fragment(&stories.attachment(markup, parts));
+            x.open("w:p", &attrs);
+            paragraph_properties(x, paragraph, stories);
+        } else {
+            objects::run(x, run, stories, &scope);
+        }
     }
     stories
         .anchors

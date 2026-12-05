@@ -86,3 +86,74 @@
     display: none;
   }
 }
+.equation-preview {
+  min-height: 3em;
+  display: grid;
+  place-content: center;
+  padding: 12px;
+  border: 1px solid #ccc;
+  margin-block: 8px;
+  font-size: 1.4em;
+}
+.equation-symbols {
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+.equation-symbols button {
+  min-width: 2em;
+  font-size: 1.1em;
+}
+.symbol-filters,
+.symbol-recent,
+.emoji-categories {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.symbol-dialog .symbol-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(1.7em, 1fr));
+  max-height: 190px;
+  overflow: auto;
+  border: 1px solid #ccc;
+  margin-block: 12px;
+}
+.symbol-grid button,
+.symbol-recent button {
+  font: inherit;
+  font-size: 19px;
+  background: white;
+  border: 1px solid #ddd;
+  min-height: 28px;
+}
+.symbol-grid button[aria-pressed='true'],
+.emoji-categories button[aria-pressed='true'] {
+  background: #deecff;
+  outline: 1px solid #185abd;
+}
+.symbol-recent {
+  min-height: 30px;
+  margin: 5px 0 12px;
+}
+.emoji-categories {
+  margin: 8px 0;
+  max-width: 400px;
+}
+.doc-emoji-results {
+  width: auto;
+}
+.doc-attachment {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  border: 1px solid #bcbcbc;
+  border-radius: 3px;
+  padding: 2px 6px;
+  vertical-align: middle;
+}
+.doc-attachment img {
+  max-width: 8em;
+  max-height: 3em;
+  object-fit: contain;
+}

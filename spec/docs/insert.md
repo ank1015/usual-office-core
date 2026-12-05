@@ -68,8 +68,18 @@ footer one with the page's number (and the number of pages) in it, aligned so.
 
 ### DOCS-INSERT-008: Symbols and emoji
 
-"Symbol" opens a menu of Word's common symbols (© ® ™ § ¶ € £ ¥ ° ± × ÷ ≠ ≤ ≥ ∞ … — – • → ←), a
-click typing it. "Emoji" opens a picker of emoji by group, with a search box; a click types it.
+Symbol and Emoji open compact galleries. Choosing a glyph replaces the selection with it.
+
+### DOCS-INSERT-010: More Symbols and More Emojis
+
+More Symbols opens the Symbol dialog with a font, Unicode subset, character grid, recently used
+symbols and hexadecimal character code. More Emojis opens a searchable picker with categories.
+
+### DOCS-INSERT-009: Equations
+
+Insert › Equation accepts a linear expression with fractions, radicals, subscripts and powers,
+previews its typeset form, and offers common equations and symbols. Double-click opens an
+existing equation for editing. Each equation occupies one text position.
 
 ## Layout
 

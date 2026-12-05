@@ -557,6 +557,135 @@ fn docs_table_109_cell_breaks_and_invoice_style() {
 }
 
 #[test]
+fn docs_file_028_office_math_retains_structure_and_surrounding_runs() {
+    let formula = "<q:oMathPara><q:oMath><q:f><q:num><q:r><q:t>α</q:t></q:r></q:num><q:den><q:r><q:t>2</q:t></q:r></q:den></q:f></q:oMath></q:oMathPara>";
+    let main = format!(
+        r#"<w:document xmlns:w="{W}" xmlns:q="{MATH}"><w:body><w:p><w:r><w:t>Before</w:t></w:r>{formula}<w:r><w:t>After</w:t></w:r></w:p></w:body></w:document>"#
+    );
+    let imported = read(&docx(&[("word/document.xml", &main)])).unwrap();
+    let runs = &imported.doc.paragraphs().next().unwrap().runs;
+    assert_eq!(runs.len(), 3);
+    let object = runs[1].marks.object.clone();
+    let model = crate::Document::from_doc(imported.doc, vec![]).unwrap();
+    let bytes = model.docx("Math").unwrap();
+    let main = Archive::new(&bytes)
+        .unwrap()
+        .read("word/document.xml")
+        .unwrap()
+        .unwrap();
+    assert!(
+        std::str::from_utf8(&main).unwrap().contains(formula),
+        "retain the exact original OMML"
+    );
+    let again = read(&bytes).unwrap();
+    assert_eq!(
+        again.doc.paragraphs().next().unwrap().runs[1].marks.object,
+        object
+    );
+    assert!(again.left_out.is_empty());
+}
+
+#[test]
+fn docs_file_028_word_text_box_keeps_its_equation_as_an_object() {
+    let main = format!(
+        r#"<w:document xmlns:w="{W}" xmlns:m="{MATH}" xmlns:v="urn:schemas-microsoft-com:vml"><w:body>
+        <w:p><w:r><w:pict><v:rect style="width:100pt;height:50pt"><v:textbox><w:txbxContent>
+        <w:p><m:oMath><m:r><m:t>x</m:t></m:r></m:oMath></w:p>
+        </w:txbxContent></v:textbox></v:rect></w:pict></w:r></w:p></w:body></w:document>"#
+    );
+    let opened = read(&docx(&[("word/document.xml", &main)])).unwrap();
+    let model = crate::Document::from_doc(opened.doc, vec![]).unwrap();
+    let again = read(&model.docx("Math in a text box").unwrap()).unwrap();
+    let Some(DocObject::Shape(shape)) = &again.doc.blocks[0].paragraph().unwrap().runs[0]
+        .marks
+        .object
+    else {
+        panic!("missing text box");
+    };
+    let story = shape.story.as_ref().expect("text box with Office Math");
+    assert!(matches!(
+        story.paragraphs[0].runs[0].marks.object,
+        Some(DocObject::Equation { .. })
+    ));
+}
+
+#[test]
+fn docs_file_028_embedded_worksheet_and_preview_survive_export() {
+    let original = include_bytes!("../../../../tests/fixtures/embedded-worksheet.docx");
+    let document = read(original).unwrap();
+    let model = crate::Document::from_doc(document.doc, vec![]).unwrap();
+    let bytes = model.docx("Embedded").unwrap();
+    let again = read(&bytes).unwrap();
+    let snapshot = serde_json::to_value(&again.doc).unwrap().to_string();
+    assert!(snapshot.contains("Microsoft_Office_Excel_97-2003_Worksheet1.xls"));
+    assert!(snapshot.contains("image1.emf"));
+    let archive = Archive::new(&bytes).unwrap();
+    let input = Archive::new(original).unwrap();
+    let rels = xml::parse(
+        &archive
+            .read("word/_rels/document.xml.rels")
+            .unwrap()
+            .unwrap(),
+    )
+    .unwrap();
+    for (suffix, source) in [
+        (
+            "oleObject",
+            "word/embeddings/Microsoft_Office_Excel_97-2003_Worksheet1.xls",
+        ),
+        ("image", "word/media/image1.emf"),
+    ] {
+        let rel = rels
+            .elements()
+            .find(|e| e.attr("", "Type").unwrap().ends_with(suffix))
+            .unwrap();
+        assert_eq!(
+            archive
+                .read(&format!("word/{}", rel.attr("", "Target").unwrap()))
+                .unwrap(),
+            input.read(source).unwrap()
+        );
+    }
+}
+
+#[test]
+fn docs_file_028_altchunk_stays_between_paragraphs_with_its_content_type() {
+    let main = format!(
+        r#"<w:document xmlns:w="{W}" xmlns:r="{R}"><w:body><w:p/><w:bookmarkStart w:id="1" w:name="Attachment"/><w:altChunk r:id="chunk"/><w:bookmarkEnd w:id="1"/><w:p/></w:body></w:document>"#
+    );
+    let rels = format!(
+        r#"<Relationships xmlns="{PACKAGE_RELATIONSHIPS}"><Relationship Id="chunk" Type="{R}/aFChunk" Target="section.html"/></Relationships>"#
+    );
+    let input = docx(&[
+        ("word/document.xml", &main),
+        ("word/_rels/document.xml.rels", &rels),
+        (
+            "[Content_Types].xml",
+            r#"<Types><Default Extension="html" ContentType="text/html"/></Types>"#,
+        ),
+        ("word/section.html", "<p>Embedded HTML</p>"),
+    ]);
+    let model = crate::Document::from_doc(read(&input).unwrap().doc, vec![]).unwrap();
+    let output = model.docx("Chunk").unwrap();
+    let again = read(&output).unwrap();
+    assert_eq!(again.doc.blocks.len(), 3);
+    let p = again.doc.blocks[1].paragraph().unwrap();
+    let mark = &again.doc.bookmarks[0];
+    assert_eq!(mark.name, "Attachment");
+    assert_eq!((&mark.range.from.paragraph, mark.range.from.at), (&p.id, 0));
+    assert_eq!((&mark.range.to.paragraph, mark.range.to.at), (&p.id, 1));
+    let Some(DocObject::Attachment { parts, .. }) = &again.doc.blocks[1].paragraph().unwrap().runs
+        [0]
+    .marks
+    .object
+    else {
+        panic!("missing chunk")
+    };
+    assert_eq!(parts[0].bytes, b"<p>Embedded HTML</p>");
+    assert_eq!(parts[0].content_type, "text/html");
+}
+
+#[test]
 fn docs_ref_003_block_bookmarks_and_utf16_offsets() {
     let xml = format!(
         r#"<w:document xmlns:w="{W}"><w:body>

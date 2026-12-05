@@ -21,6 +21,7 @@ fn part(archive: &Archive, name: &str) -> Result<Option<Element>, Error> {
 #[derive(Default)]
 pub(super) struct Links {
     rels: Vec<Relation>,
+    embedded: HashMap<String, crate::doc::page::EmbeddedPart>,
     images: HashMap<String, (crate::ImageFormat, Vec<u8>)>,
 }
 struct Relation {
@@ -78,7 +79,83 @@ impl Links {
                 });
             }
         }
+        if links
+            .rels
+            .iter()
+            .any(|r| matches!(r.kind.as_str(), "oleObject" | "package" | "aFChunk"))
+        {
+            let types = part(archive, "[Content_Types].xml")?;
+            for rel in links.rels.iter().filter(|r| {
+                !r.external
+                    && matches!(
+                        r.kind.as_str(),
+                        "oleObject" | "package" | "aFChunk" | "image"
+                    )
+            }) {
+                let Some(bytes) = archive.read(&rel.target).map_err(invalid)? else {
+                    continue;
+                };
+                let name = rel.target.rsplit('/').next().unwrap_or("Attachment");
+                let mime = types
+                    .as_ref()
+                    .and_then(|t| {
+                        let path = format!("/{}", rel.target);
+                        t.elements()
+                            .find(|e| e.attr("", "PartName") == Some(&path))
+                            .or_else(|| {
+                                t.elements().find(|e| {
+                                    e.attr("", "Extension").is_some_and(|ext| {
+                                        name.rsplit_once('.')
+                                            .is_some_and(|(_, n)| n.eq_ignore_ascii_case(ext))
+                                    })
+                                })
+                            })
+                            .and_then(|e| e.attr("", "ContentType"))
+                    })
+                    .unwrap_or("application/octet-stream");
+                links.embedded.insert(
+                    rel.id.clone(),
+                    crate::doc::page::EmbeddedPart {
+                        id: rel.id.clone(),
+                        relation: rel.kind.clone(),
+                        name: name.into(),
+                        content_type: mime.into(),
+                        bytes,
+                    },
+                );
+            }
+        }
         Ok(links)
+    }
+    pub(super) fn attachment(&self, e: &Element) -> Option<DocObject> {
+        let fragment = e.fragment.as_ref()?;
+        let markup = xml::standalone(&fragment.source, &fragment.namespaces);
+        let mut parts = Vec::new();
+        for attr in descendants(e)
+            .flat_map(|n| &n.attributes)
+            .filter(|a| a.ns == R)
+        {
+            if let Some(part) = self.embedded.get(&attr.value)
+                && !parts.contains(part)
+            {
+                parts.push(part.clone());
+            }
+        }
+        let name = parts
+            .iter()
+            .find(|p| p.relation != "image")
+            .map(|p| p.name.clone())
+            .or_else(|| {
+                descendants(e)
+                    .find_map(|n| n.attr("", "ProgID"))
+                    .map(str::to_owned)
+            })
+            .unwrap_or_else(|| "Embedded document".into());
+        Some(DocObject::Attachment {
+            name,
+            markup,
+            parts,
+        })
     }
     fn target(&self, kind: &str, id: Option<&str>) -> Option<&str> {
         self.rels
@@ -118,8 +195,16 @@ impl Links {
             .then(|| Box::new(drawing_anchor(frame)));
         let data = frame.child(A, "graphic")?.child(A, "graphicData")?;
         let props = frame.child(WP, "docPr");
+        let decorative = props
+            .and_then(|p| {
+                descendants(p).find(|e| e.name == "decorative" && e.attr("", "val") == Some("1"))
+            })
+            .map(|_| true);
+        let alt = props.and_then(|p| p.attr("", "descr")).map(str::to_owned);
         if let Some(shape) = data.elements().find(|n| n.name == "wsp") {
             return Some(DocObject::Shape(crate::DrawingShape {
+                alt,
+                decorative,
                 preset: descendants(shape)
                     .find(|n| n.is(A, "prstGeom"))
                     .and_then(|n| n.attr("", "prst"))
@@ -184,13 +269,8 @@ impl Links {
             height,
             anchor,
             border,
-            decorative: props
-                .and_then(|p| {
-                    descendants(p)
-                        .find(|e| e.name == "decorative" && e.attr("", "val") == Some("1"))
-                })
-                .map(|_| true),
-            alt: props.and_then(|p| p.attr("", "descr")).map(str::to_owned),
+            decorative,
+            alt,
         })
     }
 
@@ -263,6 +343,8 @@ impl Links {
             width,
             height,
             anchor,
+            alt: shape.attr("", "alt").map(str::to_owned),
+            decorative: None,
             preset: match shape.name.as_str() {
                 "oval" => "ellipse",
                 "line" => "line",
@@ -886,6 +968,8 @@ pub(super) fn border(section: &Element) -> Option<DocBorder> {
 
 pub(super) fn border_edge(edge: &Element) -> Option<DocBorder> {
     let style = match val(edge)? {
+        "wave" => DocBorderStyle::Wave,
+        "thinThickThinSmallGap" => DocBorderStyle::ThinThickThinSmallGap,
         "single" => DocBorderStyle::Single,
         "double" => DocBorderStyle::Double,
         "dashed" => DocBorderStyle::Dashed,

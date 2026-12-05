@@ -3,6 +3,7 @@
 
 import './doc.css';
 
+import { AccessibilityStatus } from './review/AccessibilityPane.tsx';
 import { Icon } from '../editor/ribbon/Icon.tsx';
 import { pageStatus } from './pages.ts';
 import { wordStatus } from './words.ts';
@@ -41,6 +42,7 @@ export function DocStatus({
     <div className="model-status x-status-bar doc-status" role="group" aria-label="Document status">
       {separatePages && <span className="x-status-text">{pageStatus(page, pages)}</span>}
       <span className="x-status-text">{wordStatus(words, selectedWords)}</span>
+      <AccessibilityStatus />
       <span className="status-spacer" />
       <div className="x-zoom doc-zoom" role="group" aria-label="Zoom">
         <button

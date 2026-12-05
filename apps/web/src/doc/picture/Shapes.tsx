@@ -183,11 +183,14 @@ export function ShapeObject({ shape, place }: { shape: DrawingShape; place: Plac
     <span
       className="doc-shape"
       style={style}
-      role="img"
+      role={shape.decorative ? 'presentation' : 'img'}
       aria-label={
-        story || shape.paragraphs
-          ? 'Text Box'
-          : (shapes.find(([, key]) => key === shape.preset)?.[0] ?? 'Shape')
+        shape.decorative
+          ? undefined
+          : shape.alt ||
+            (story || shape.paragraphs
+              ? 'Text Box'
+              : (shapes.find(([, key]) => key === shape.preset)?.[0] ?? 'Shape'))
       }
       data-selected={selected || undefined}
       onClick={(event) => {

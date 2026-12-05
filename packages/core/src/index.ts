@@ -2,6 +2,7 @@ import init, {
   initSync,
   Document as WasmDocument,
   docFromDocx as wasmDocFromDocx,
+  snapshotFromDocx as wasmSnapshotFromDocx,
   type Doc,
   type DocRange,
   type Op,
@@ -208,6 +209,9 @@ export class Document implements Disposable {
   [Symbol.dispose]() {
     this.free();
   }
+}
+export function snapshotFromDocx(bytes: Uint8Array) {
+  return call(() => wasmSnapshotFromDocx(bytes));
 }
 export function docFromDocx(bytes: Uint8Array): DocxRead {
   return call(() => wasmDocFromDocx(bytes));

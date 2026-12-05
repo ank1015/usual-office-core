@@ -32,7 +32,7 @@ use crate::{
 };
 
 const MC: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
-const MATH: &str = "http://schemas.openxmlformats.org/officeDocument/2006/math";
+use crate::ooxml::xml::MATH;
 const DRAWING: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
 const PACKAGE_RELATIONSHIPS: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
 
@@ -1142,6 +1142,8 @@ impl Reader {
                     let id = self.paragraphs.last().unwrap().id.clone();
                     self.sections.push((id, section.clone()));
                 }
+            } else if e.is(W, "altChunk") || e.ns == MATH && e.fragment.is_some() {
+                self.block_object(e);
             } else if e.is(W, "tbl") {
                 blocks.extend(self.take_paragraphs().into_iter().map(DocBlock::Paragraph));
                 if let Some((t, pair)) = table::reviewed(self, e, children.get(at).copied()) {
@@ -1174,6 +1176,28 @@ impl Reader {
             }
         }
     }
+    fn inline_object(&self, e: &Element) -> Option<DocObject> {
+        let fragment = e.fragment.as_ref()?;
+        if e.ns == MATH {
+            Some(DocObject::Equation {
+                omml: fragment.source.clone(),
+                namespaces: fragment.namespaces.clone(),
+                linear: None,
+            })
+        } else {
+            self.links.attachment(e)
+        }
+    }
+
+    fn block_object(&mut self, e: &Element) {
+        let object = self.inline_object(e);
+        if let Some(object) = object {
+            let paragraph = Paragraph::new(self.paragraph_id(), "Normal".into());
+            let mut building = self.start_paragraph(&paragraph.id);
+            building.object(object, &Marks::default());
+            self.finish_paragraph(&paragraph, building);
+        }
+    }
     fn flat_table(&mut self, e: &Element) {
         self.left_out.tables += 1;
         for row in e.elements().filter(|r| r.is(W, "tr")) {
@@ -1192,6 +1216,10 @@ impl Reader {
                 }
                 continue;
             }
+            if e.ns == MATH && e.fragment.is_some() {
+                self.block_object(e);
+                continue;
+            }
             if e.ns != W {
                 continue;
             }
@@ -1199,6 +1227,7 @@ impl Reader {
                 "bookmarkStart" | "bookmarkEnd" => self.block_bookmark(e),
                 "commentRangeStart" | "commentRangeEnd" => self.block_comment_marker(e),
                 "p" => self.paragraph(e),
+                "altChunk" => self.block_object(e),
                 "tbl" => self.flat_table(e),
                 "sdt" => {
                     if let Some(content) = e.child(W, "sdtContent") {
@@ -1458,10 +1487,8 @@ impl Reader {
                 }
                 continue;
             }
-            if e.ns == MATH {
-                if e.name == "oMath" || e.name == "oMathPara" {
-                    self.left_out.equations += 1;
-                }
+            if let Some(object) = self.inline_object(e) {
+                building.object(object, base);
                 continue;
             }
             if e.is(review::UO, "rangeEnd") {
@@ -1686,7 +1713,8 @@ impl Reader {
             && let Some(content) = text_boxes(e).into_iter().next()
             && (content.attr(review::UO, "story").is_some()
                 || descendants(content).any(|n| {
-                    n.is(W, "bookmarkStart")
+                    n.fragment.is_some()
+                        || n.is(W, "bookmarkStart")
                         || n.is(W, "fldSimple")
                         || n.is(W, "fldChar")
                         || (n.is(W, "pStyle")
@@ -1734,10 +1762,15 @@ impl Reader {
                 }
                 continue;
             }
+            let shown = self.fields.iter().all(fields::Field::shown);
+            if shown && let Some(object) = self.inline_object(e) {
+                building.flush(text, marks);
+                building.object(object, marks);
+                continue;
+            }
             if e.ns != W {
                 continue;
             }
-            let shown = self.fields.iter().all(fields::Field::shown);
             if (e.is(W, "t") || e.is(W, "delText"))
                 && !shown
                 && let Some(object) = fields::cached_object(&mut self.fields, e)
@@ -1776,7 +1809,7 @@ impl Reader {
                         building.object(object, marks);
                     }
                 }
-                "drawing" | "pict" | "object" if shown => {
+                "drawing" | "pict" if shown => {
                     if let Some(object) = self.drawing(e) {
                         building.flush(text, marks);
                         building.object(object, marks);

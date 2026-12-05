@@ -192,6 +192,7 @@ pub(super) fn beside(p: &Element, marker: &Element, before: bool) -> Option<Elem
                 Some(part)
             };
             let mut result = Element {
+                fragment: None,
                 ns: e.ns.clone(),
                 name: e.name.clone(),
                 attributes: e.attributes.clone(),
