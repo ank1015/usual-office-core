@@ -199,7 +199,8 @@ export function DocTabStatus() {
   const onFit = useCallback(() => docView().fit?.('width'), []);
   const onZoom = useCallback((percent: number) => setZoom(documentId, percent), [documentId]);
   const { index, selection } = view;
-  const body = view.parts?.body() ?? index;
+  // The body as drawn: `parts.body()` reads the engine again between an edit and its drawing.
+  const body = view.body ?? index;
   const words = useMemo(
     () => (body === undefined ? 0 : countWords(body.paragraphs.map(textOf).join('\n'))),
     [body],
