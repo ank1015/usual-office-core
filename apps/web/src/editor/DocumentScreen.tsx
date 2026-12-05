@@ -177,7 +177,7 @@ export function DocumentScreen(
                   titleRef={titleRef}
                 />
               )}
-              {props.contentReady && sheet && sheetFrame ? <SheetEditor /> : null}
+              {sheet && sheetFrame ? <SheetEditor pending={!props.contentReady} /> : null}
               {!sheet && docFrame && (
                 <div
                   className="x-ribbon-slot"
@@ -189,7 +189,7 @@ export function DocumentScreen(
                   />
                 </div>
               )}
-              {props.contentReady && !sheet && props.document && (
+              {!sheet && props.document && (
                 <DocumentSession
                   key={props.document.file.id}
                   {...props}
@@ -231,8 +231,10 @@ const DocumentSession = memo(function DocumentSession({
   undo,
   titleRef,
   publish,
+  contentReady,
   flushBeforeOpenRef,
 }: SessionProps & {
+  contentReady: boolean;
   titleRef: RefObject<HTMLInputElement | null>;
   publish: (values: FrameValues) => void;
 }) {
@@ -505,7 +507,7 @@ const DocumentSession = memo(function DocumentSession({
           </button>
         </aside>
       )}
-      <DocTabBody />
+      <DocTabBody pending={!contentReady} />
     </SessionContexts>
   );
 });

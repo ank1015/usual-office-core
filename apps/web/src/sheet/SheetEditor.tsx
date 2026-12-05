@@ -47,7 +47,7 @@ function Changes() {
   );
 }
 
-export function SheetEditor() {
+export function SheetEditor({ pending }: { pending: boolean }) {
   const editor = useEditor();
   const info = useFileInfo();
   const pane = usePaneId();
@@ -71,6 +71,7 @@ export function SheetEditor() {
     <VersionContext value={{ viewing, view }}>
       <div
         className="sheet-surface editor"
+        inert={pending}
         data-sheet={editor.sheet}
         data-gridlines={gridlines ? undefined : 'hidden'}
       >

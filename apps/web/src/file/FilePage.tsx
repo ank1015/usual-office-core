@@ -63,6 +63,7 @@ export function FilePage({ book, id }: Address) {
   useEffect(() => {
     let live = true;
     let refreshId = 0;
+    const openingFocus = document.activeElement;
     flushBeforeOpenRef.current?.();
     void grids.current?.flush().catch(() => undefined);
     async function reload(initial: boolean, gridChanged = false) {
@@ -97,6 +98,12 @@ export function FilePage({ book, id }: Address) {
       const previous = active.current;
       const replace = !file.sheet && previous?.file.id !== file.id;
       const model = replace ? LocalDocument.openEditor(openedFile.content) : undefined;
+      // Opening a document focuses its text. Keep a later keyboard move in the shared tab list.
+      const focus = document.activeElement;
+      const tabFocus =
+        focus instanceof HTMLElement && focus !== openingFocus && focus.closest('.doc-tabs')
+          ? focus
+          : undefined;
       flushSync(() => {
         if (model) {
           resetDocView(!!previous);
@@ -114,6 +121,7 @@ export function FilePage({ book, id }: Address) {
         setOpened(openedFile);
         setDocs(files);
       });
+      if (replace && tabFocus?.isConnected) tabFocus.focus({ preventScroll: true });
       if (replace) previous?.model.free();
       if (!files.some((d) => d.sheet) && grids.current) {
         const old = grids.current;

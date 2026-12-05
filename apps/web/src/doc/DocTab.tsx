@@ -186,13 +186,13 @@ function useDocKeys() {
   }, [file]);
 }
 
-export function DocTabBody() {
+export function DocTabBody({ pending }: { pending: boolean }) {
   const editor = useEditor();
   const { pane } = useFind();
   const focus = useFocusView();
   useDocKeys();
   return (
-    <div className="doc-body">
+    <div className="doc-body" inert={pending}>
       <RibbonKeyTips />
       {pane && !focus ? <FindPane /> : null}
 
