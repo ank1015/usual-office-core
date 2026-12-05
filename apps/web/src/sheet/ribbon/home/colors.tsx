@@ -1,9 +1,7 @@
-// Excel's colour dropdown (Fill Color, Font Color, Border Color): "Theme Colors" (the theme's
-// ten, each with five lighter and darker), "Standard Colors", then No Fill (Automatic for text),
-// More Colors… and Eyedropper. Round swatches, named as Excel names them.
+// Excel's fill, font, and border palettes, with theme and standard swatches and custom colors.
 
 import { themeColors } from '@usual-office/core/sheets';
-import { useState } from 'react';
+import { type CSSProperties, type PointerEvent, useState } from 'react';
 
 import { openDialog, RibbonDialog, RibbonField } from '../controls.tsx';
 import type { MenuEntry } from '../menu.tsx';
@@ -87,7 +85,36 @@ export function Swatches({
   );
 }
 
-/** Asks for any colour, as More Colors… does. */
+const clamp = (n: number) => Math.max(0, Math.min(1, n));
+const channels = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const hexOf = (rgb: number[]) =>
+  '#' + rgb.map((n) => Math.round(n).toString(16).padStart(2, '0')).join('');
+
+function toHsv(hex: string) {
+  const [r = 0, g = 0, b = 0] = channels(hex).map((c) => c / 255);
+  const max = Math.max(r, g, b);
+  const diff = max - Math.min(r, g, b);
+  const sector =
+    diff === 0
+      ? 0
+      : max === r
+        ? (g - b) / diff
+        : max === g
+          ? (b - r) / diff + 2
+          : (r - g) / diff + 4;
+  return { hue: ((sector + 6) % 6) * 60, saturation: max === 0 ? 0 : diff / max, brightness: max };
+}
+
+function fromHsv({ hue, saturation, brightness }: ReturnType<typeof toHsv>) {
+  return hexOf(
+    [5, 3, 1].map((n) => {
+      const k = (n + hue / 60) % 6;
+      return (brightness - brightness * saturation * Math.max(0, Math.min(k, 4 - k, 1))) * 255;
+    }),
+  );
+}
+
+/** The custom picker keeps Hex, RGB, and the saturation/brightness control in sync. */
 function MoreColors({
   value,
   onPick,
@@ -97,29 +124,103 @@ function MoreColors({
   onPick: (color: string) => void;
   close: () => void;
 }) {
-  const [color, setColor] = useState(value ?? '#000000');
+  const initial = value ?? '#000000';
+  const [hsv, setHsv] = useState(() => toHsv(initial));
+  const color = fromHsv(hsv);
+  const [hex, setHex] = useState(initial);
+  const [rgb, setRgb] = useState(() => channels(initial).map(String));
+  const valid =
+    /^#[0-9a-f]{6}$/i.test(hex) && rgb.every((c) => /^\d{1,3}$/.test(c) && Number(c) <= 255);
+  const setPicker = (next: typeof hsv) => {
+    const picked = fromHsv(next);
+    setHsv(next);
+    setHex(picked);
+    setRgb(channels(picked).map(String));
+  };
+  const pick = (e: PointerEvent<HTMLDivElement>) => {
+    const bounds = e.currentTarget.getBoundingClientRect();
+    setPicker({
+      ...hsv,
+      saturation: clamp((e.clientX - bounds.left) / bounds.width),
+      brightness: clamp(1 - (e.clientY - bounds.top) / bounds.height),
+    });
+  };
+
   return (
     <RibbonDialog
-      title="Colors"
+      title="Custom Colors"
+      className="x-custom-colors"
       close={close}
       action="OK"
+      disabled={!valid}
       submit={() => {
         close();
         onPick(color);
       }}
     >
-      <RibbonField label="Color">
-        <input type="color" value={color} onChange={(e) => setColor(e.currentTarget.value)} />
-      </RibbonField>
-      <RibbonField label="Hex">
+      <div
+        className="x-color-gradient"
+        role="group"
+        aria-label="Saturation and brightness"
+        style={{ '--hue': hsv.hue } as CSSProperties}
+        onPointerDown={(e) => {
+          if (e.button !== 0) return;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          pick(e);
+        }}
+        onPointerMove={(e) => {
+          if (e.currentTarget.hasPointerCapture(e.pointerId)) pick(e);
+        }}
+      >
+        <span style={{ left: `${hsv.saturation * 100}%`, top: `${(1 - hsv.brightness) * 100}%` }} />
+      </div>
+      <RibbonField label="Hue">
         <input
-          value={color}
-          onChange={(e) => {
-            const typed = e.currentTarget.value.trim();
-            if (/^#[0-9a-f]{6}$/i.test(typed)) setColor(typed.toLowerCase());
-          }}
+          className="x-color-hue"
+          type="range"
+          min={0}
+          max={359}
+          value={Math.round(hsv.hue)}
+          onChange={(e) => setPicker({ ...hsv, hue: e.currentTarget.valueAsNumber })}
         />
       </RibbonField>
+      <div className="x-color-preview" role="img" aria-label="Color preview">
+        <span style={{ background: initial }} />
+        <span style={{ background: color }} />
+      </div>
+      <div className="x-color-channels">
+        <RibbonField label="Hex">
+          <input
+            value={hex}
+            spellCheck={false}
+            onChange={(e) => {
+              const typed = e.currentTarget.value;
+              setHex(typed);
+              if (/^#[0-9a-f]{6}$/i.test(typed)) {
+                setHsv(toHsv(typed));
+                setRgb(channels(typed).map(String));
+              }
+            }}
+          />
+        </RibbonField>
+        {['Red', 'Green', 'Blue'].map((label, i) => (
+          <RibbonField label={label} key={label}>
+            <input
+              inputMode="numeric"
+              value={rgb[i]}
+              onChange={(e) => {
+                const next = rgb.map((c, index) => (index === i ? e.currentTarget.value : c));
+                setRgb(next);
+                if (next.every((c) => /^\d{1,3}$/.test(c) && Number(c) <= 255)) {
+                  const picked = hexOf(next.map(Number));
+                  setHex(picked);
+                  setHsv(toHsv(picked));
+                }
+              }}
+            />
+          </RibbonField>
+        ))}
+      </div>
     </RibbonDialog>
   );
 }
@@ -142,7 +243,13 @@ export function colorEntries({
   /** Fill Color's "Highlight when…", which opens conditional formatting. */
   highlight?: () => void;
 }): MenuEntry[] {
+  const automatic: MenuEntry = {
+    label: 'Automatic',
+    icon: <span className="x-automatic-dot" aria-hidden="true" />,
+    run: () => onPick(null),
+  };
   return [
+    ...(none === 'Automatic' ? [automatic, { type: 'divider' } as const] : []),
     { type: 'heading', label: 'Theme Colors' },
     {
       type: 'custom',
@@ -165,12 +272,12 @@ export function colorEntries({
       ),
     },
     { type: 'divider' },
-    ...(none === undefined
+    ...(none !== 'No Fill'
       ? []
       : [
           {
             label: none,
-            icon: none === 'No Fill' ? 'no-fill' : 'automatic-color',
+            icon: 'no-fill',
             run: () => onPick(null),
           },
         ]),
@@ -186,7 +293,5 @@ export function colorEntries({
       icon: 'more-colors',
       run: () => openMoreColors(value, onPick),
     },
-    { type: 'divider' },
-    { label: 'Eyedropper', icon: 'eyedropper', disabled: true },
   ];
 }

@@ -27,6 +27,7 @@ import {
   RibbonTab,
   SplitButton,
 } from './controls.tsx';
+import { fillEntries } from './home/fill.tsx';
 import { colorEntries } from './home/colors.tsx';
 import {
   activeCell,
@@ -44,6 +45,7 @@ import {
   accountingEntries,
   accountingFormat,
   alignmentEntries,
+  applyBorders,
   autoSum,
   autoSumEntries,
   bordersEntries,
@@ -115,15 +117,7 @@ export function HomeRibbon() {
 
   const applyBorder = (preset: (typeof BORDER_PRESETS)[number]) => {
     setBorder(preset);
-    editor.apply(
-      editor.ranges.map((range) => ({
-        type: 'applyBorderPreset',
-        sheet: editor.sheet,
-        range,
-        preset: preset.preset,
-        pen,
-      })),
-    );
+    applyBorders(editor, preset.preset, pen);
     editor.focusGrid();
   };
 
@@ -173,15 +167,16 @@ export function HomeRibbon() {
           <ComboBox
             label="Font"
             value={fontDisplayName(format.fontFamily)}
-            width={127}
+            width={108}
             menuClassName="x-font-menu"
             menu={() => fontEntries(editor, format.fontFamily)}
             onCommit={(name) => formatSelection(editor, { fontFamily: name })}
           />
           <ComboBox
             label="Font Size"
+            menuClassName="x-font-size-menu"
             value={String(size)}
-            width={56}
+            width={48}
             menu={() =>
               SIZES.map((s) => ({
                 label: String(s),
@@ -345,16 +340,14 @@ export function HomeRibbon() {
           menu={() => formatTableEntries(editor)}
         />
       </Group>
-      <Group
-        name="Cells"
-        more={<MenuButton label="Delete" icon="delete-cells" menu={() => deleteEntries(editor)} />}
-      >
+      <Group name="Cells">
         <SplitButton
           label="Insert"
           icon="insert-cells"
           onClick={() => insertCells(editor)}
           menu={() => insertEntries(editor)}
         />
+        <MenuButton label="Delete" icon="delete-cells" menu={() => deleteEntries(editor)} />
         <MenuButton label="Format" icon="format-cells" menu={() => formatEntries(editor)} />
       </Group>
       <Group
@@ -368,6 +361,7 @@ export function HomeRibbon() {
           onClick={() => autoSum(editor, 'SUM')}
           menu={() => autoSumEntries(editor)}
         />
+        <MenuButton label="Fill" icon="data:arrow-down" menu={() => fillEntries(editor)} />
         <MenuButton
           label="Sort & Filter"
           icon="sort-filter"

@@ -15,7 +15,7 @@ import { cellLook } from './cellStyle.ts';
 import { CommentMarks } from './comments/CommentMarks.tsx';
 import { ChartLayers } from './chart/ChartLayer.tsx';
 import { CopyMark } from './CopyMark.tsx';
-import { GridBorders } from './GridBorders.tsx';
+import { CellDiagonals, GridBorders } from './GridBorders.tsx';
 import { FillHandleMark, FillMarks } from './fill/FillMarks.tsx';
 import { FilterMarks } from './filter/FilterMarks.tsx';
 import type { FillHandle } from './fill/useFillHandle.ts';
@@ -470,7 +470,7 @@ function GridPane({
             const key = cellKey(row, col);
             const condition = conditions.get(key);
             const format = effectiveCellFormat(formatAt(row, col), condition);
-            const look = cellLook(format, value, text);
+            const look = cellLook(format, value, text, shown ? undefined : width);
             const picture = pictures.get(key);
             const table = tableLook(row, col, cell, value, `${label}${row + 1}`);
             // Text overflows into the empty cells to its right, unless it wraps or is clipped.
@@ -493,6 +493,7 @@ function GridPane({
                 style={{ ...table?.style, ...look.box, left, width }}
               >
                 <ConditionMarks condition={condition} />
+                <CellDiagonals format={format} />
                 {shown ? (
                   <CellEditor
                     text={editing}

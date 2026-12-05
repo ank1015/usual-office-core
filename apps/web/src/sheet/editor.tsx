@@ -37,7 +37,10 @@ type Refusal = { operation: Op['type']; message: string; code?: string };
 
 type TabOrder = { before: TabPosition[]; after: TabPosition[] };
 type Step = { tabs?: TabOrder; ops: Op[]; sheet: string; group?: string | undefined };
-export type ApplyOptions = { group?: string | undefined };
+export type ApplyOptions = {
+  group?: string | undefined;
+  onApplied?: (reverse: Op[]) => void;
+};
 export type ChangeHandlers = {
   onChange: (ops: Op[], summary: Summary, structure: boolean, positions?: TabPosition[]) => void;
   navigate: (sheet: string) => void;
@@ -306,6 +309,7 @@ export function useEditorState(
         ? [...undos.slice(0, -1), { ...last, ops: [...result.applied.reverse, ...last.ops] }]
         : [...undos, { ops: result.applied.reverse, sheet, group }].slice(-HISTORY);
     record({ undos: joined, redos: [] });
+    options?.onApplied?.(result.applied.reverse);
     changed(result.applied.changed, ops, sheet);
     return true;
   }

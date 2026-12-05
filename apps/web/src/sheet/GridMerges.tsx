@@ -10,6 +10,7 @@ import {
 } from '@usual-office/core/sheets';
 
 import { CellEditor } from './CellEditor.tsx';
+import { CellDiagonals } from './GridBorders.tsx';
 import { FillHandleMark } from './fill/FillMarks.tsx';
 import type { FillHandle } from './fill/useFillHandle.ts';
 import { cellLook, TEXT_PADDING } from './cellStyle.ts';
@@ -79,7 +80,9 @@ export function GridMerges({
     const isActive = row === active.row && col === active.col;
     const shown = isActive && editing !== undefined;
     const text = shown ? editing : cell === undefined ? undefined : display(cell);
-    const look = cellLook(formatAt(row, col), value, text);
+    const format = formatAt(row, col);
+    const box = rangeBox(at, merge);
+    const look = cellLook(format, value, text, shown ? undefined : box.width);
     const kind = value?.type === 'error' ? 'formula-error' : (value?.type ?? '');
     let selected = false;
     let edges = '';
@@ -93,7 +96,6 @@ export function GridMerges({
       if (merge.endCol === range.endCol) edges += ' edge-right';
     }
     edges += sheetEdges(at.rows, at.cols, row, col);
-    const box = rangeBox(at, merge);
     const className = `grid-cell grid-merged ${shown ? 'editing' : kind}${isActive ? ' active-cell' : ''}${edges}${links.has(`${row}:${col}`) ? ' linked' : ''}`;
     if (!contains(own, row, col)) {
       // Crossing the frozen rows or columns: the part in this pane, drawn, not a cell again.
@@ -105,6 +107,7 @@ export function GridMerges({
           className={`${className} grid-merge-part`}
           style={{ ...look.box, ...box }}
         >
+          <CellDiagonals format={format} />
           {text && !shown ? (
             <span
               style={{ ...look.text, paddingInline: Math.min(TEXT_PADDING, (box.width - 1) / 2) }}
@@ -127,6 +130,7 @@ export function GridMerges({
           className={className}
           style={{ ...look.box, ...box }}
         >
+          <CellDiagonals format={format} />
           {shown ? (
             <CellEditor
               text={editing}

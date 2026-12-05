@@ -32,3 +32,35 @@
     pointer-events: none;
   }
 }
+
+.x-series-options {
+  display: flex;
+  gap: 12px;
+}
+.x-series-options fieldset {
+  flex: 1;
+  border: 1px solid var(--line);
+}
+.x-series-options label {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  margin-block: 4px;
+}
+
+@scope (body:has(.sheet-active)) {
+  .fill-options {
+    position: absolute;
+    z-index: 6;
+    border: 1px solid var(--line, #d1d1d1);
+    background: var(--paper, #fff);
+    border-radius: 3px;
+  }
+
+  .fill-options .x-btn {
+    width: 24px;
+    min-width: 0;
+    height: 24px;
+    padding: 2px;
+  }
+}

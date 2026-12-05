@@ -5,7 +5,8 @@
 import type { Range } from '@usual-office/core/sheets';
 
 import type { PaneColumn, PaneRow } from '../GridWindow.tsx';
-import type { FillHandle } from './useFillHandle.ts';
+import { MenuButton } from '../ribbon/controls.tsx';
+import type { FillHandle, FillOption } from './useFillHandle.ts';
 import './fill.css';
 
 /** How far past a pane's drawn cells a side may go: out of sight there. */
@@ -40,8 +41,37 @@ export function FillMarks({
   const { target, cleared } = fill;
   const outline = target && paneRect(target, rowItems, colItems);
   const shade = cleared && paneRect(cleared, rowItems, colItems);
+  const row = rowItems.find(({ index }) => index === fill.corner?.row);
+  const col = colItems.find(({ index }) => index === fill.corner?.col);
   return (
     <>
+      {fill.options && row && col ? (
+        <div
+          className="fill-options"
+          style={{ top: row.top + row.size + 4, left: col.left + col.size - 20 }}
+          onPointerDown={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => e.stopPropagation()}
+        >
+          <MenuButton
+            label="Auto Fill Options"
+            icon="data:arrow-down"
+            chevron={false}
+            menu={() =>
+              (
+                [
+                  ['Copy Cells', 'copy'],
+                  ['Fill Series', 'series'],
+                  ['Fill Formatting Only', 'formatting'],
+                  ['Fill Without Formatting', 'keep'],
+                ] satisfies [string, FillOption][]
+              ).map(([label, option]) => ({
+                label,
+                run: () => fill.options?.(option),
+              }))
+            }
+          />
+        </div>
+      ) : null}
       {shade ? <div className="fill-cleared" style={shade} /> : null}
       {outline ? (
         <div role="img" aria-label="Cells to fill" className="fill-outline" style={outline} />

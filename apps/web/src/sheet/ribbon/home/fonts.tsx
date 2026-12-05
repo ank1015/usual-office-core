@@ -92,6 +92,7 @@ function FontList({
         label: name,
         ariaLabel: name,
         note,
+        icon: <Icon icon="chevron-right" size={12} />,
         checked: isCurrent(family),
         style: { fontFamily: fontStack(name) },
         run: () => onPick(family),

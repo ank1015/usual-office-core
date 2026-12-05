@@ -10,9 +10,10 @@ import {
 import type { CSSProperties } from 'react';
 
 import type { Editor } from '../../editor.tsx';
-import { convertToTable, sheetTables } from '../../table/tableActions.ts';
+import { sheetTables } from '../../table/tableActions.ts';
 import { tableAt } from '../../table/tableModel.ts';
 import { Tiles } from '../controls.tsx';
+import { openCreateTable } from '../insert/CreateTable.tsx';
 import type { MenuEntry } from '../menu.tsx';
 import { eachRange } from './format.ts';
 
@@ -57,6 +58,13 @@ function styleTile(style: CellStyle): { name: string; look: CSSProperties } {
       };
     case 'explanatoryText':
       return { name: 'Explanatory Text', look: { color: '#7f7f7f', fontStyle: 'italic' } };
+    case 'followedHyperlink':
+      return {
+        name: 'Followed Hyperlink',
+        look: { color: '#954f72', textDecoration: 'underline' },
+      };
+    case 'hyperlink':
+      return { name: 'Hyperlink', look: { color: '#0563c1', textDecoration: 'underline' } };
     case 'input':
       return {
         name: 'Input',
@@ -150,24 +158,26 @@ function styleTile(style: CellStyle): { name: string; look: CSSProperties } {
 }
 
 const SECTIONS: [string, CellStyle['type'][], number][] = [
-  ['Good, Bad and Neutral', ['normal', 'bad', 'good', 'neutral'], 6],
+  ['Good, Bad and Neutral', ['normal', 'bad', 'good', 'neutral'], 4],
   [
     'Data and Model',
     [
       'calculation',
       'checkCell',
       'explanatoryText',
+      'followedHyperlink',
+      'hyperlink',
       'input',
       'linkedCell',
       'note',
       'output',
       'warningText',
     ],
-    6,
+    4,
   ],
-  ['Titles and Headings', ['heading1', 'heading2', 'heading3', 'heading4', 'title', 'total'], 6],
-  ['Themed Cell Styles', ['accent'], 6],
-  ['Number Format', ['comma', 'commaZero', 'currency', 'currencyZero', 'percent'], 6],
+  ['Titles and Headings', ['heading1', 'heading2', 'heading3', 'heading4', 'title', 'total'], 4],
+  ['Themed Cell Styles', ['accent'], 4],
+  ['Number Format', ['comma', 'commaZero', 'currency', 'currencyZero', 'percent'], 4],
 ];
 
 export function cellStylesEntries(editor: Editor): MenuEntry[] {
@@ -241,7 +251,7 @@ export function formatTableEntries(editor: Editor): MenuEntry[] {
     if (inTable !== undefined) {
       editor.apply({ type: 'setTableStyle', table: inTable.id, style: { preset, color } });
     } else {
-      convertToTable(editor, { preset, color });
+      openCreateTable(editor, { preset, color });
     }
     editor.focusGrid();
   };

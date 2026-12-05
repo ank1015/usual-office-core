@@ -150,10 +150,26 @@ test('Cell Styles applies a style drawn in its tile', async ({ page }) => {
 
 test('Format As Table makes a table of the data', async ({ page }) => {
   await newSpreadsheet(page);
-  await page.keyboard.type('Name\tScore\nAda\t3\n');
+  for (const [label, value] of [
+    ['Name', 'Score'],
+    ['Ada', '3'],
+  ] as const) {
+    await page.keyboard.type(label);
+    await page.keyboard.press('Tab');
+    await page.keyboard.type(value);
+    await page.keyboard.press('Enter');
+  }
+  await expect(cell(page, 'B2')).toHaveText('3');
   await cell(page, 'A1').click();
   await page.getByRole('button', { name: 'Format As Table' }).click();
   await page.getByRole('menuitem', { name: 'Medium 2', exact: true }).click();
+  const create = page.getByRole('dialog', { name: 'Create Table' });
+  await expect(
+    create.getByRole('textbox', { name: 'Where is the data for your table?' }),
+  ).toHaveValue('=$A$1:$B$2');
+  await expect(create.getByRole('checkbox', { name: 'My table has headers' })).toBeChecked();
+  await expect(page.getByRole('button', { name: 'Table1' })).toHaveCount(0);
+  await create.getByRole('button', { name: 'OK' }).click();
   await expect(page.getByRole('button', { name: 'Table1' })).toBeVisible();
 });
 
@@ -164,9 +180,8 @@ test('Insert and Delete add and remove rows and sheets', async ({ page }) => {
   await page.getByRole('button', { name: 'Insert options' }).click();
   await menu(page, 'Insert').getByRole('menuitem', { name: 'Insert Rows Above' }).click();
   await expect(cell(page, 'A2')).toHaveText('top');
-  await page.getByRole('button', { name: 'More options' }).click();
-  await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
-  await menu(page, 'Delete').getByRole('menuitem', { name: 'Delete Rows' }).click();
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await menu(page, 'Delete').getByRole('menuitem', { name: 'Delete Sheet Rows' }).click();
   await expect(cell(page, 'A1')).toHaveText('top');
   await page.getByRole('button', { name: 'Insert options' }).click();
   await menu(page, 'Insert').getByRole('menuitem', { name: 'Insert Sheet' }).click();
@@ -178,14 +193,18 @@ test('Format sets row height and column width, and renames the sheet', async ({ 
   await page.getByRole('button', { name: 'Format', exact: true }).click();
   await menu(page, 'Format').getByRole('menuitem', { name: 'Row Height...' }).click();
   const height = page.getByRole('dialog', { name: 'Row Height' });
-  await height.getByRole('textbox', { name: 'Row height in pixels' }).fill('40');
+  await expect(height.getByRole('textbox', { name: 'Value' })).toHaveValue('15');
+  await height.getByRole('radio', { name: 'Pixels' }).check();
+  await expect(height.getByRole('textbox', { name: 'Value' })).toHaveValue('20');
+  await height.getByRole('textbox', { name: 'Value' }).fill('40');
   await height.getByRole('button', { name: 'OK' }).click();
   expect((await cell(page, 'A1').boundingBox())?.height).toBe(40);
 
   await page.getByRole('button', { name: 'Format', exact: true }).click();
   await menu(page, 'Format').getByRole('menuitem', { name: 'Column Width...' }).click();
   const width = page.getByRole('dialog', { name: 'Column Width' });
-  await width.getByRole('textbox', { name: 'Column width in pixels' }).fill('120');
+  await expect(width.getByRole('textbox', { name: 'Value' })).toHaveValue('8.43');
+  await width.getByRole('textbox', { name: 'Value' }).fill('16.43');
   await width.getByRole('button', { name: 'OK' }).click();
   expect((await cell(page, 'A1').boundingBox())?.width).toBe(120);
 
@@ -232,7 +251,9 @@ test('AutoSum sums the numbers above', async ({ page }) => {
   await expect(cell(page, 'A3')).toHaveText('3');
   await cell(page, 'B3').click();
   await page.getByRole('button', { name: 'AutoSum options' }).click();
-  await menu(page, 'AutoSum').getByRole('menuitem', { name: 'Max' }).click();
+  const sum = menu(page, 'AutoSum');
+  await expect(sum.getByRole('menuitem', { name: 'Average' })).toHaveText('Average');
+  await sum.getByRole('menuitem', { name: 'Max' }).click();
   await page.keyboard.press('Enter');
   // The number left of it: A3.
   await expect(cell(page, 'B3')).toHaveText('3');
@@ -241,7 +262,9 @@ test('AutoSum sums the numbers above', async ({ page }) => {
 test('Find & Select goes to a cell', async ({ page }) => {
   await newSpreadsheet(page);
   await page.getByRole('button', { name: 'Find & Select' }).click();
-  await menu(page, 'Find & Select').getByRole('menuitem', { name: 'Go to' }).click();
+  const find = menu(page, 'Find & Select');
+  await expect(find.getByText('Find & Select', { exact: true })).toBeVisible();
+  await find.getByRole('menuitem', { name: 'Go to' }).click();
   const dialog = page.getByRole('dialog', { name: 'Go To' });
   await dialog.getByRole('textbox', { name: 'Reference' }).fill('C5');
   await dialog.getByRole('button', { name: 'OK' }).click();
@@ -253,10 +276,12 @@ test('Sort & Filter sorts and makes a filter', async ({ page }) => {
   await page.keyboard.type('b\na\n');
   await cell(page, 'A1').click();
   await page.getByRole('button', { name: 'Sort & Filter' }).click();
-  await menu(page, 'Sort & Filter').getByRole('menuitem', { name: 'Sort Ascending' }).click();
+  const sort = menu(page, 'Sort & Filter');
+  await expect(sort.getByText('Sort & Filter', { exact: true })).toBeVisible();
+  await sort.getByRole('menuitem', { name: 'Sort Ascending' }).click();
   await expect(cell(page, 'A1')).toHaveText('a');
   await page.getByRole('button', { name: 'Sort & Filter' }).click();
-  await menu(page, 'Sort & Filter').getByRole('menuitemradio', { name: 'Filter' }).click();
+  await menu(page, 'Sort & Filter').getByRole('menuitemradio', { name: 'Create Filter' }).click();
   await expect(page.getByRole('button', { name: 'Filter column A' })).toBeVisible();
 });
 

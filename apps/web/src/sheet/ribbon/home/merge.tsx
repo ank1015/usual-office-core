@@ -6,6 +6,7 @@ import type { MergeHow, Op, Range } from '@usual-office/core/sheets';
 import type { Editor } from '../../editor.tsx';
 import { contains, mergesIn, sameRange } from '../../gridSelection.ts';
 import { openDialog, RibbonDialog } from '../controls.tsx';
+import { Icon } from '../Icon.tsx';
 import type { MenuEntry } from '../menu.tsx';
 
 type How = MergeHow | 'center';
@@ -94,7 +95,8 @@ function merge(editor: Editor, how: How) {
   }
   openDialog((close) => (
     <RibbonDialog
-      title="Merge cells"
+      title="Excel"
+      className="x-merge-warning"
       action="OK"
       close={close}
       submit={() => {
@@ -102,7 +104,10 @@ function merge(editor: Editor, how: How) {
         apply();
       }}
     >
-      <p>{LOSS[how]}</p>
+      <div className="x-merge-message">
+        <Icon icon="layout:info" />
+        <p>{LOSS[how]}</p>
+      </div>
     </RibbonDialog>
   ));
 }

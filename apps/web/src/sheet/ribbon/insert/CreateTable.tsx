@@ -3,7 +3,7 @@
 // header row is put above the data (its cells pushed down), named Column 1, Column 2…, as
 // Excel does. The table takes Excel's default style, Medium 2.
 
-import { type Op, type Range, tableStyleCatalog } from '@usual-office/core/sheets';
+import { type Op, type Range, type TableStyle, tableStyleCatalog } from '@usual-office/core/sheets';
 import { useState } from 'react';
 
 import { cellKey, type Editor, useEditor } from '../../editor.tsx';
@@ -27,10 +27,15 @@ function looksLikeHeaders(editor: Editor, range: Range) {
   return text > 0;
 }
 
-export function openCreateTable(editor: Editor) {
+export function openCreateTable(editor: Editor, style?: TableStyle) {
   const range = rangeToConvert(editor);
   openDialog((close) => (
-    <CreateTable close={close} initial={range} headers={looksLikeHeaders(editor, range)} />
+    <CreateTable
+      close={close}
+      initial={range}
+      headers={looksLikeHeaders(editor, range)}
+      style={style}
+    />
   ));
 }
 
@@ -38,10 +43,12 @@ function CreateTable({
   close,
   initial,
   headers,
+  style,
 }: {
   close: () => void;
   initial: Range;
   headers: boolean;
+  style: TableStyle | undefined;
 }) {
   const editor = useEditor();
   const [reference, setReference] = useState(`=${absolute(initial)}`);
@@ -89,8 +96,9 @@ function CreateTable({
         (view.used?.row ?? -1) + shift,
       ),
     );
-    if (medium2 !== undefined)
-      ops.push({ type: 'setTableStyle', table: id, style: { preset: medium2, color: '#4472c4' } });
+    const appliedStyle = style ?? (medium2 && { preset: medium2, color: '#4472c4' });
+    if (appliedStyle !== undefined)
+      ops.push({ type: 'setTableStyle', table: id, style: appliedStyle });
     if (editor.apply(ops)) {
       close();
       editor.focusGrid();

@@ -12,14 +12,14 @@ import {
 } from '@usual-office/core/sheets';
 
 import { isSpilled, valueInput } from '../clipboard.ts';
-import { cellKey, type Editor, type SheetView } from '../editor.tsx';
+import { type ApplyOptions, cellKey, type Editor, type SheetView } from '../editor.tsx';
 import { contains } from '../gridSelection.ts';
 import { linksOf } from '../links/links.ts';
 import { clipWholeToUsed, setLinesOp } from '../sheetData.ts';
 import type { Shortcut } from '../shortcuts.ts';
 import { fillLine, type FillMode, type LineCell } from './series.ts';
 
-type Direction = 'down' | 'up' | 'right' | 'left';
+export type Direction = 'down' | 'up' | 'right' | 'left';
 
 const same = (a: Range, b: Range) =>
   a.startRow === b.startRow &&
@@ -293,6 +293,17 @@ export function fillOps(
   const near = { down: 'top', up: 'bottom', right: 'left', left: 'right' } as const;
   delete clearLines[near[direction]];
 
+  if (mode.format === 'only') {
+    return [
+      { type: 'clearFormat', sheet, range: area },
+      { type: 'setBorders', sheet, range: area, borders: clearLines },
+      ...formats,
+      ...borders,
+    ];
+  }
+  if (mode.format === 'keep') {
+    return [{ type: 'clearCells', sheet, ranges: [area] }, ...setCells, ...setLinks];
+  }
   return [
     ...unmerge,
     { type: 'clearCells', sheet, ranges: [area] },
@@ -307,11 +318,11 @@ export function fillOps(
 }
 
 /** Fills the selection's single range to `target`, as one change, and selects the target. */
-export function fillTo(editor: Editor, target: Range, mode: FillMode) {
+export function fillTo(editor: Editor, target: Range, mode: FillMode, options?: ApplyOptions) {
   const { selection, sheet, view } = editor;
   if (selection.prior.length > 0 || same(selection.last, target)) return;
   const ops = fillOps(sheet, view, selection.last, target, mode, linksOf(editor));
-  if (ops.length > 0 && !editor.apply(ops)) return;
+  if (ops.length > 0 && !editor.apply(ops, options)) return;
   const active = contains(target, selection.active.row, selection.active.col)
     ? selection.active
     : { row: target.startRow, col: target.startCol };
@@ -344,27 +355,36 @@ export function fillDownTarget(view: SheetView, source: Range): Range | undefine
   return end === source.endRow ? undefined : { ...source, endRow: end };
 }
 
-/**
- * Ctrl+D (`down`) and Ctrl+R: each selected range gets its top row (left column) copied into
- * the rest; a range of one row (column) gets the row above (column left of) it.
- */
-export function fillCopy(editor: Editor, down: boolean) {
+/** Copies from the edge opposite the direction of travel. */
+export function fillCopy(editor: Editor, direction: Direction, fromNeighbor = false) {
   const { sheet, view } = editor;
+  const vertical = direction === 'down' || direction === 'up';
+  const forward = direction === 'down' || direction === 'right';
+  const links = linksOf(editor);
   const ops = editor.ranges.flatMap((range) => {
-    const first = down ? range.startRow : range.startCol;
-    const last = down ? range.endRow : range.endCol;
-    if (first === last && first === 0) return [];
-    const line = first === last ? first - 1 : first;
-    const source = down
-      ? { ...range, startRow: line, endRow: line }
-      : { ...range, startCol: line, endCol: line };
-    const target = down ? { ...range, startRow: line } : { ...range, startCol: line };
-    return fillOps(sheet, view, source, target, { series: false }, linksOf(editor));
+    const [first, last] = alongOf(vertical, range);
+    const across = acrossOf(vertical, range);
+    let line = forward ? first : last;
+    let target = range;
+    if (first === last) {
+      if (!fromNeighbor || first === 0) return [];
+      line -= 1;
+      target = rect(vertical, [line, last], across);
+    }
+    return fillOps(
+      sheet,
+      view,
+      rect(vertical, [line, line], across),
+      target,
+      { series: false },
+      links,
+    );
   });
   if (ops.length > 0) editor.apply(ops);
+  editor.focusGrid();
 }
 
 export const fillShortcuts: Shortcut[] = [
-  { keys: 'mod+d', run: (editor) => fillCopy(editor, true) },
-  { keys: 'mod+r', run: (editor) => fillCopy(editor, false) },
+  { keys: 'mod+d', run: (editor) => fillCopy(editor, 'down', true) },
+  { keys: 'mod+r', run: (editor) => fillCopy(editor, 'right', true) },
 ];

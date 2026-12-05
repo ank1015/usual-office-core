@@ -219,7 +219,7 @@ test('text rotation: the choices and a custom angle', async ({ page }) => {
 
   // Format Cells takes any angle.
   const pane = await alignmentPane(page);
-  const angle = pane.getByRole('spinbutton', { name: 'Custom angle' });
+  const angle = pane.getByRole('spinbutton', { name: 'Orientation (degrees)' });
   await expect(angle).toHaveValue('90');
   await angle.fill('30');
   await angle.press('Enter');
@@ -371,7 +371,7 @@ test('merging: the warning, one cell drawn, selecting and moving over it', async
 
   // Merging cells that hold more than the top-left value asks first.
   await merge.click();
-  const warning = page.getByRole('dialog', { name: 'Merge cells' });
+  const warning = page.getByRole('dialog', { name: 'Excel' });
   await expect(warning).toContainText('only keeps the upper-left value');
   await warning.getByRole('button', { name: 'Cancel' }).click();
   await expect(warning).toBeHidden();

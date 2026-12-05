@@ -57,7 +57,7 @@ async function expectFilter(page: Page, on: boolean) {
   await expect(
     page
       .getByRole('menu', { name: 'Sort & Filter' })
-      .getByRole('menuitemradio', { name: 'Filter' }),
+      .getByRole('menuitemradio', { name: on ? 'Filter' : 'Create Filter', exact: true }),
   ).toHaveAttribute('aria-checked', String(on));
   await page.keyboard.press('Escape');
 }
