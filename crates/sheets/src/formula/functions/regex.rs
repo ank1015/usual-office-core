@@ -49,20 +49,28 @@ enum Atom {
     Set(Vec<SetItem>, bool),
     Any,
     Boundary(bool),
-    Start,
-    End,
+    Start(bool),
+    End(bool, bool),
     Back(usize),
     Group(usize, Vec<Vec<Term>>),
     Assert(bool, bool, Vec<Vec<Term>>),
 }
+#[derive(Clone, Copy, Default)]
+struct Flags {
+    insensitive: bool,
+    multiline: bool,
+    dot_all: bool,
+}
 #[derive(Clone)]
 struct Term {
+    flags: Flags,
     atom: Atom,
     min: usize,
     max: Option<usize>,
     greedy: bool,
 }
 struct Parser {
+    flags: Flags,
     chars: Vec<char>,
     i: usize,
     groups: usize,
@@ -106,6 +114,7 @@ impl Parser {
         loop {
             let mut sequence = Vec::new();
             while !matches!(self.peek(), None | Some(')' | '|')) {
+                let flags = self.flags;
                 let atom = self.atom(depth)?;
                 let (min, max) = match self.peek() {
                     Some('*') => {
@@ -140,6 +149,7 @@ impl Parser {
                     _ => (1, Some(1)),
                 };
                 sequence.push(Term {
+                    flags,
                     atom,
                     min,
                     max,
@@ -210,13 +220,35 @@ impl Parser {
             Ok(SetItem::Range(c, c))
         }
     }
+    fn read_flags(&mut self) {
+        let mut enabled = true;
+        while let Some(ch) = self.peek() {
+            match ch {
+                'i' => self.flags.insensitive = enabled,
+                'm' => self.flags.multiline = enabled,
+                's' => self.flags.dot_all = enabled,
+                '-' => enabled = false,
+                _ => break,
+            }
+            self.i += 1;
+        }
+    }
     fn group(&mut self, depth: usize) -> Result<Atom> {
+        let previous = self.flags;
         let mut capture = true;
         let mut assertion = None;
         let mut name = None;
         if self.take('?') {
             capture = false;
-            if !self.take(':') {
+            if matches!(self.peek(), Some('i' | 'm' | 's' | '-')) {
+                self.read_flags();
+                if self.take(')') {
+                    return Ok(Atom::Group(0, vec![vec![]]));
+                }
+                if !self.take(':') {
+                    return Err(Code::Value);
+                }
+            } else if !self.take(':') {
                 let behind = self.take('<');
                 if behind && !matches!(self.peek(), Some('=' | '!')) {
                     capture = true;
@@ -248,6 +280,7 @@ impl Parser {
             return Err(Code::Value);
         }
         let body = self.alternatives(depth + 1)?;
+        self.flags = previous;
         if !self.take(')') {
             return Err(Code::Value);
         }
@@ -287,12 +320,9 @@ impl Parser {
                 Some('b' | 'B') => Atom::Boundary(self.next()? == 'b'),
                 Some('A') => {
                     self.i += 1;
-                    Atom::Start
+                    Atom::Start(true)
                 }
-                Some('z' | 'Z') => {
-                    self.i += 1;
-                    Atom::End
-                }
+                Some('z' | 'Z') => Atom::End(true, self.next()? == 'z'),
                 Some('k') => {
                     self.i += 1;
                     if !self.take('<') {
@@ -305,8 +335,8 @@ impl Parser {
                 _ => Atom::Set(vec![self.escape()?], false),
             },
             '.' => Atom::Any,
-            '^' => Atom::Start,
-            '$' => Atom::End,
+            '^' => Atom::Start(false),
+            '$' => Atom::End(false, false),
             '*' | '+' | '?' => return Err(Code::Value),
             c => Self::literal(c),
         })
@@ -314,7 +344,7 @@ impl Parser {
 }
 
 enum Inst {
-    Test(Atom, usize),
+    Test(Atom, Flags, usize),
     Split(usize, usize),
     Save(usize, usize),
     Look(bool, bool, usize, usize),
@@ -322,7 +352,6 @@ enum Inst {
 }
 struct Program {
     code: Vec<Inst>,
-    insensitive: bool,
     groups: usize,
 }
 impl Program {
@@ -341,12 +370,12 @@ impl Program {
             for term in seq.iter().rev() {
                 if let Some(max) = term.max {
                     for _ in term.min..max {
-                        let body = self.atom(&term.atom, pc)?;
+                        let body = self.atom(&term.atom, term.flags, pc)?;
                         pc = self.split(body, pc, term.greedy)?;
                     }
                 } else {
                     let split = self.emit(Inst::Match)?;
-                    let body = self.atom(&term.atom, split)?;
+                    let body = self.atom(&term.atom, term.flags, split)?;
                     self.code[split] = if term.greedy {
                         Inst::Split(body, pc)
                     } else {
@@ -355,7 +384,7 @@ impl Program {
                     pc = split;
                 }
                 for _ in 0..term.min {
-                    pc = self.atom(&term.atom, pc)?;
+                    pc = self.atom(&term.atom, term.flags, pc)?;
                 }
             }
             alternative = Some(if let Some(other) = alternative {
@@ -373,7 +402,7 @@ impl Program {
             Inst::Split(b, a)
         })
     }
-    fn atom(&mut self, atom: &Atom, end: usize) -> Result<usize> {
+    fn atom(&mut self, atom: &Atom, flags: Flags, end: usize) -> Result<usize> {
         match atom {
             Atom::Group(0, body) => self.options(body, end),
             Atom::Group(i, body) => {
@@ -385,7 +414,7 @@ impl Program {
                 let body = self.options(body, 0)?;
                 self.emit(Inst::Look(*pos, *behind, body, end))
             }
-            _ => self.emit(Inst::Test(atom.clone(), end)),
+            _ => self.emit(Inst::Test(atom.clone(), flags, end)),
         }
     }
 }
@@ -414,16 +443,21 @@ type Captures = Rc<Vec<Option<usize>>>;
 fn word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
-impl Program {
-    fn eq(&self, a: char, b: char) -> bool {
+impl Flags {
+    fn eq(self, a: char, b: char) -> bool {
         a == b || self.insensitive && a.to_lowercase().eq(b.to_lowercase())
     }
-    fn test(&self, atom: &Atom, s: &Subject, at: usize, caps: &[Option<usize>]) -> Option<usize> {
+    fn test(self, atom: &Atom, s: &Subject, at: usize, caps: &[Option<usize>]) -> Option<usize> {
         let ch = s.chars.get(at).copied();
         let pass = match atom {
-            Atom::Start => return (at == 0).then_some(at),
-            Atom::End => {
-                return (at == s.chars.len() || at + 1 == s.chars.len() && ch == Some('\n'))
+            Atom::Start(absolute) => {
+                return (at == 0 || !absolute && self.multiline && s.chars[at - 1] == '\n')
+                    .then_some(at);
+            }
+            Atom::End(absolute, strict) => {
+                return (at == s.chars.len()
+                    || ch == Some('\n')
+                        && (!strict && at + 1 == s.chars.len() || !absolute && self.multiline))
                     .then_some(at);
             }
             Atom::Boundary(boundary) => {
@@ -442,7 +476,7 @@ impl Program {
                     .all(|(&a, &b)| self.eq(a, b))
                     .then_some(end);
             }
-            Atom::Any => ch? != '\n',
+            Atom::Any => ch? != '\n' || self.dot_all,
             Atom::Set(items, negated) => {
                 let c = ch?;
                 let member = items.iter().any(|item| match item {
@@ -469,6 +503,8 @@ impl Program {
         };
         pass.then_some(at + 1)
     }
+}
+impl Program {
     fn matched(
         &self,
         entry: usize,
@@ -527,8 +563,8 @@ impl Program {
                         }
                         pc = *next;
                     }
-                    Inst::Test(atom, next) => {
-                        if let Some(end) = self.test(atom, s, at, &caps) {
+                    Inst::Test(atom, flags, next) => {
+                        if let Some(end) = flags.test(atom, s, at, &caps) {
                             at = end;
                             pc = *next;
                         } else {
@@ -638,6 +674,10 @@ fn regex(c: &Call, mode: Mode) -> Result<Operand> {
         return Err(Code::Value);
     }
     let mut parser = Parser {
+        flags: Flags {
+            insensitive: matches!(sensitivity, 1.0),
+            ..Flags::default()
+        },
         names: HashMap::new(),
         chars: pattern.chars().collect(),
         i: 0,
@@ -649,7 +689,6 @@ fn regex(c: &Call, mode: Mode) -> Result<Operand> {
     }
     let mut program = Program {
         code: vec![Inst::Match],
-        insensitive: matches!(sensitivity, 1.0),
         groups: parser.groups,
     };
     let entry = program.options(&expression, 0)?;

@@ -760,3 +760,33 @@ fn trimrange_retains_reference_coordinates() {
     );
     assert_eq!(eval("=ROWS(TRIMRANGE(A1:F8,2,0))", &inputs), n(5.0));
 }
+
+// SHEETS-FORMULA-032
+#[test]
+fn regex_flags_have_lexical_scope() {
+    assert_eq!(calc(r#"=REGEXTEST("AbC","^(?i:ab)C$")"#), b(true));
+    assert_eq!(calc(r#"=REGEXTEST("Abc","^(?i:ab)C$")"#), b(false));
+    assert_eq!(calc(r#"=REGEXTEST("a"&CHAR(10)&"B","(?im)^b$")"#), b(true));
+    assert_eq!(calc(r#"=REGEXTEST("a"&CHAR(10)&"b","(?s)^a.b$")"#), b(true));
+}
+
+// SHEETS-FORMULA-018, SHEETS-FORMULA-019, SHEETS-FORMULA-023
+#[test]
+fn invalid_distribution_parameters_and_statistical_coercion() {
+    each(&[
+        ("=NORM.S.INV(0)", NUM),
+        ("=NORM.DIST(0,0,0,TRUE)", NUM),
+        ("=BINOM.DIST(4,3,0.5,TRUE)", NUM),
+        ("=CHISQ.DIST(-1,2,TRUE)", NUM),
+        ("=PERCENTILE.EXC({1;2;3},0.1)", NUM),
+        ("=FISHER(1)", NUM),
+        ("=MODE.SNGL(1,2,3)", NA),
+        ("=VAR.S(1)", DIV0),
+        ("=VAR.S(1,TRUE,\"4\")", n(3.0)),
+        ("=VAR.S({1;TRUE;\"4\";3})", n(2.0)),
+        ("=VAR.S({1;#N/A;3})", NA),
+        ("=XIRR({10;20},{40000;40365})", NUM),
+        ("=MDETERM({1,2,3;4,5,6})", VALUE),
+        ("=MINVERSE({1,2;2,4})", NUM),
+    ]);
+}
