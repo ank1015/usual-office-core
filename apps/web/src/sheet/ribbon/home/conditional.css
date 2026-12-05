@@ -219,8 +219,14 @@
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
+  .cf-format-style .cf-presets button {
+    padding: 0;
+  }
+
   .cf-format-style .cf-format-preview {
     width: 100%;
+    min-height: 28px;
+    border-color: transparent;
     background-clip: padding-box;
   }
 

@@ -72,10 +72,10 @@ export const ICON_GROUPS: [string, IconChoice[]][] = [
       ['threeArrows', '3 Arrows (Colored)', 3],
       ['threeArrowsGray', '3 Arrows (Gray)', 3],
       ['threeTriangles', '3 Triangles', 3],
-      ['fourArrows', '4 Arrows (Colored)', 4],
       ['fourArrowsGray', '4 Arrows (Gray)', 4],
-      ['fiveArrows', '5 Arrows (Colored)', 5],
+      ['fourArrows', '4 Arrows (Colored)', 4],
       ['fiveArrowsGray', '5 Arrows (Gray)', 5],
+      ['fiveArrows', '5 Arrows (Colored)', 5],
     ],
   ],
   [
@@ -107,8 +107,6 @@ export const ICON_GROUPS: [string, IconChoice[]][] = [
     ],
   ],
 ];
-
-export const ICON_SETS = ICON_GROUPS.flatMap(([, items]) => items);
 
 export function iconPreset(
   set: IconSet,

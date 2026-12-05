@@ -28,7 +28,6 @@ import {
   barPreset,
   FormatPreview,
   ICON_GROUPS,
-  ICON_SETS,
   IconPreview,
   iconPreset,
   SCALES,
@@ -137,11 +136,11 @@ function describe({ effect }: ConditionalRule): string {
       return effect.below ? 'Below Average' : 'Above Average';
     }
     case 'dataBar':
-      return effect.gradient ? 'Gradient Data Bar' : 'Solid Data Bar';
+      return 'Data Bar';
     case 'colorScale':
       return `${effect.stops.length}-Color Scale`;
     case 'icons':
-      return ICON_SETS.find(([id]) => id === effect.set)?.[1] ?? 'Icon Set';
+      return 'Icon Set';
   }
 }
 
@@ -207,8 +206,8 @@ function RulesOnSheet({
         <label className="ribbon-field">
           <span>Manage Rules in</span>
           <Select value={scope} onChange={(e) => setScope(e.currentTarget.value)}>
-            <option value="selection">Selection</option>
-            <option value="sheet">This sheet</option>
+            <option value="selection">selection</option>
+            <option value="sheet">this sheet</option>
           </Select>
         </label>
         <button
