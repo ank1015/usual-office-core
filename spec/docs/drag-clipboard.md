@@ -22,7 +22,7 @@ Tabular clipboard data pasted into body text retain their rows and columns. Cutt
 
 ### DOCS-DRAG-006: Rich and plain clipboard representations
 
-Pasting Word or Google Docs HTML retains headings, lists, emphasis, supported font sizes, colors and hyperlinks. Text and embedded pictures retain their order. When captions and a picture arrive separately, both are inserted together. Cmd/Ctrl+Shift+V inserts only text. Paste Special (Cmd/Ctrl+Alt+V) offers formatted and text-only paste.
+Pasting Word or Google Docs HTML retains headings, lists, emphasis, supported font sizes, colors and hyperlinks. Text and embedded pictures retain their order. When captions and a picture arrive separately, both are inserted together. Cmd/Ctrl+Shift+V inserts only text when it is not applying copied formatting (DOCS-FONT-003). Paste Special (Cmd/Ctrl+Alt+V) offers formatted and text-only paste.
 
 ### DOCS-DRAG-007: Undo and redo selections
 
@@ -31,3 +31,11 @@ Undo restores the caret or directed selection from before the edit. Redo restore
 ### DOCS-DRAG-008: Text context menu
 
 Right-clicking a text selection preserves it and offers Cut, Copy and Paste, plus bold, italic and underline. The picture and table menus remain available on their objects.
+
+### DOCS-DRAG-009: Paste options
+
+The Paste menu offers Keep Source Formatting, Merge Formatting, and Keep Text Only. Merge
+Formatting uses the destination's paragraph style and font while keeping source emphasis,
+links, lists, tables and pictures. Keep Text Only inserts plain text in the typing format at the
+destination. A Paste Options button appears at the end of the paste. Choosing another mode there
+changes the last paste in place. One Undo restores the original content and selection.

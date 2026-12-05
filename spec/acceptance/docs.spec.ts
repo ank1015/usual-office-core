@@ -306,8 +306,7 @@ test('[DOCS-FONT-001] [DOCS-FONT-002] the font of the selection, and changing it
   await expect(marked).toHaveCSS('text-decoration-line', 'underline line-through');
   const more = button(page, 'More options');
   const options = page.getByRole('menu', { name: 'More options' });
-  await more.click();
-  await options.getByRole('menuitem', { name: 'Increase Font Size' }).click();
+  await button(page, 'Increase Font Size').click();
   await expect(size).toHaveValue('12');
   await size.fill('20');
   await size.press('Enter');

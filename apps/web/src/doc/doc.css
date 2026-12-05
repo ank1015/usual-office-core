@@ -181,6 +181,11 @@
   min-width: var(--doc-hang);
   text-indent: 0;
   content: attr(data-label);
+  font-family: var(--doc-label-font);
+  font-size: var(--doc-label-size);
+  font-weight: var(--doc-label-weight);
+  font-style: var(--doc-label-style);
+  color: var(--doc-label-color);
 }
 
 /* Wider than the caret, for the pointer to find it. */
@@ -595,4 +600,50 @@
 }
 .doc-content[data-drag-cursor='margin'] {
   cursor: default;
+}
+
+.doc-paste-options {
+  position: absolute;
+  z-index: 4;
+}
+
+.doc-paste-options > button {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--x-stroke);
+  border-radius: 4px;
+  background: var(--x-surface, #fff);
+  color: var(--x-text);
+}
+
+/* Keep all six groups on the Home row at the standard desktop width. */
+.x-ribbon-row[aria-label='Document formatting'] {
+  & .x-group {
+    gap: 2px;
+  }
+
+  & .x-group ~ .x-group {
+    padding-left: 13px;
+  }
+
+  & .x-btn:not(.x-menu-button, .x-split-main, .x-split-arrow) {
+    min-width: 28px;
+    padding-inline: 4px;
+  }
+
+  & .x-menu-button {
+    padding-inline: 2px 0;
+  }
+
+  & .x-split-main {
+    min-width: 25px;
+    padding-inline: 2px;
+  }
+
+  & .x-split-arrow {
+    width: 14px;
+    min-width: 14px;
+  }
 }

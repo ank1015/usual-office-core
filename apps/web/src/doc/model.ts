@@ -16,7 +16,7 @@ import type {
 export type Place = { paragraph: string; at: number };
 
 /** The selection: where it was started and where it is now (the caret). */
-export type DocSelection = { anchor: Place; focus: Place; cells?: true };
+export type DocSelection = { anchor: Place; focus: Place; cells?: true; throughMark?: true };
 
 export const samePlace = (a: Place, b: Place) => a.paragraph === b.paragraph && a.at === b.at;
 
@@ -185,7 +185,7 @@ export function marksAt(paragraph: Paragraph, at: number): Marks {
     }
     start = end;
   }
-  return {};
+  return paragraph.mark ?? {};
 }
 
 /** The runs of a paragraph's text from `from` to `to`, cut at their ends. */

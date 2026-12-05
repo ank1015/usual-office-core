@@ -8,7 +8,12 @@ type Step = {
   group?: string | undefined;
   selection?: TravelSelection | undefined;
 };
-export type ApplyOptions = { selection?: TravelSelection | undefined; group?: string | undefined };
+export type ApplyOptions = {
+  selection?: TravelSelection | undefined;
+  group?: string | undefined;
+  /** Replace the edit at the top of history, applying the alternative to its original input. */
+  replaceGroup?: string | undefined;
+};
 const HISTORY = 100;
 type Refusal = { operation: Op['type']; message: string; code?: string };
 export function useEditorState(
@@ -44,7 +49,11 @@ export function useEditorState(
   function apply(input: Op | Op[], options?: ApplyOptions): boolean {
     if (Array.isArray(input) && input.length === 0) return true;
     const ops = Array.isArray(input) ? input : [input];
-    const result = commit(ops);
+    const { undos } = steps.current;
+    const last = undos.at(-1);
+    const replace = options?.replaceGroup;
+    if (replace !== undefined && last?.group !== replace) return false;
+    const result = commit(replace && last ? [...last.ops, ...ops] : ops, ops[0]?.type);
     if ('refused' in result) {
       const e = result.refused;
       // The engine says which operation it refused only by its message: the first is named.
@@ -56,9 +65,7 @@ export function useEditorState(
       return false;
     }
     setError(undefined);
-    const { undos } = steps.current;
-    const last = undos.at(-1);
-    const group = options?.group;
+    const group = options?.group ?? replace;
     const bookmark = options?.selection && {
       from: options.selection.to,
       to: options.selection.from,

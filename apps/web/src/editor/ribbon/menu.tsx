@@ -258,12 +258,14 @@ export function Dropdown({
   label,
   role = 'menu',
   className,
+  onDismiss,
   children,
 }: {
   state: DropdownState;
   label: string;
   role?: 'menu' | 'dialog' | undefined;
   className?: string | undefined;
+  onDismiss?: (() => void) | undefined;
   children: () => ReactNode;
 }) {
   return (
@@ -273,7 +275,10 @@ export function Dropdown({
       role={role}
       aria-label={label}
       popover="auto"
-      onToggle={state.onToggle}
+      onToggle={(event) => {
+        state.onToggle(event);
+        if (event.target === event.currentTarget && event.newState === 'closed') onDismiss?.();
+      }}
       onKeyDown={(e) => onMenuKey(e, () => state.close())}
     >
       {state.open ? (

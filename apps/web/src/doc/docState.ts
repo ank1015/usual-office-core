@@ -9,7 +9,7 @@ import { useSyncExternalStore } from 'react';
 import type { modes, markups } from './review/actions.ts';
 import type { PartCommands } from './parts/commands.ts';
 import type { Edit } from './edits.ts';
-import type { DocTextActions } from './ribbonState.ts';
+import type { DocTextActions, PasteMode } from './ribbonState.ts';
 import { DocIndex, type DocSelection, type Place } from './model.ts';
 import type { Pieces } from './Piece.tsx';
 import { DEFAULT_ZOOM } from './zoom.ts';
@@ -25,6 +25,9 @@ export type DocView = {
   documentId: string | undefined;
 
   selectedToc: string | undefined;
+  painting: boolean;
+  pasteOptions:
+    { at: Place; mode: PasteMode; hasText: boolean; pick: (mode: PasteMode) => void } | undefined;
   index: DocIndex | undefined;
   body: DocIndex | undefined;
   styles: readonly DocStyle[];
@@ -68,6 +71,8 @@ const DEFAULTS: DocView = {
   documentId: undefined,
 
   selectedToc: undefined,
+  painting: false,
+  pasteOptions: undefined,
   body: undefined,
   index: undefined,
   styles: [],

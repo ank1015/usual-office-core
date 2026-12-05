@@ -136,8 +136,12 @@ export function mouseEditing(root: HTMLElement, content: HTMLElement, host: Mous
         e.preventDefault();
         host.select(
           e.detail >= 3
-            ? { anchor: index.start(), focus: index.end() }
-            : { anchor: { paragraph: p.id, at: 0 }, focus: { paragraph: p.id, at: lengthOf(p) } },
+            ? { anchor: index.start(), focus: index.end(), throughMark: true }
+            : {
+                anchor: { paragraph: p.id, at: 0 },
+                focus: { paragraph: p.id, at: lengthOf(p) },
+                throughMark: true,
+              },
         );
         return;
       }

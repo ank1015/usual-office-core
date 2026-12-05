@@ -14,6 +14,7 @@ import { setDocView, setZoom, useDocView, zoomOf } from './docState.ts';
 import { ReviewLayer } from './review/ReviewLayer.tsx';
 import { ReviewAppearance, person } from './review/appearance.ts';
 import { reviewAuthor } from './review/author.ts';
+import { PasteOptions } from './PasteOptions.tsx';
 import { TextMenu } from './TextMenu.tsx';
 import { DocPages } from './DocPages.tsx';
 import { textColumns } from './columns.ts';
@@ -229,6 +230,9 @@ export function DocEditor() {
         </PictureEditing>
         <ReviewLayer content={content} index={index} scale={scale} />
         <FindMarks root={content} index={index} layout={layout} />
+        {view.pasteOptions && (
+          <PasteOptions paste={view.pasteOptions} content={content} scale={scale} />
+        )}
       </DocPages>
       <TextMenu content={content} actions={control.actions} />
       <DocPrintPages

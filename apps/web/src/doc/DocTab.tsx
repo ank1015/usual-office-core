@@ -36,6 +36,8 @@ const NO_ACTIONS: DocTextActions = {
   undo: nothing,
   redo: nothing,
   paste: nothing,
+  formatPainter: nothing,
+  changeCase: nothing,
   cut: nothing,
   copy: nothing,
   setFont: nothing,
@@ -93,6 +95,8 @@ export function DocTabRibbon() {
       canCopy: ready && !collapsed(at),
       font: marks?.font,
       size: marks?.size,
+      color: marks?.color,
+      painting: view.painting,
       bold: marks?.bold,
       italic: marks?.italic,
       underline: marks?.underline,
@@ -106,7 +110,7 @@ export function DocTabRibbon() {
       spaceAfter: paragraphs?.spaceAfter,
       styles: gallery,
     };
-  }, [editor.canUndo, editor.canRedo, index, selection, pending, styles, gallery]);
+  }, [editor.canUndo, editor.canRedo, index, selection, pending, styles, gallery, view.painting]);
   const actions: DocRibbonActions = useMemo(
     () => ({ ...(view.actions ?? NO_ACTIONS), find: openFindPane, replace: openReplace }),
     [view.actions],

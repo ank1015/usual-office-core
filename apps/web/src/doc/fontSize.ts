@@ -1,9 +1,9 @@
 // A document's font and size boxes, as Word's (DOCS-FONT-001): the theme's fonts named as Word
 // names them, the list of sizes Increase Font Size and Decrease Font Size step through, and any
-// size typed from 1 to 1638 points.
+// size typed, clamped to 1–1638 points.
 
 import { BODY_FONT, HEADINGS_FONT } from '../editor/ribbon/home/fonts.tsx';
-import { parseSize, type SizeScale, stepSize } from '../editor/ribbon/home/format.ts';
+import { MIN_SIZE, type SizeScale, stepSize } from '../editor/ribbon/home/format.ts';
 
 /** What the Font box shows: the theme's fonts as "Calibri (Body)", blank when mixed. */
 export function fontBoxText(font: string | undefined): string {
@@ -27,5 +27,11 @@ export function stepDocSize(size: number, direction: 1 | -1): number {
 
 /** A size typed in the Font Size box, when it is one. */
 export function parseDocSize(text: string): number | undefined {
-  return parseSize(text, WORD);
+  const trimmed = text.trim();
+  if (!/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(trimmed)) return undefined;
+  return clampDocSize(Number(trimmed));
+}
+
+export function clampDocSize(size: number): number {
+  return Math.max(MIN_SIZE, Math.min(MAX_DOC_SIZE, size));
 }

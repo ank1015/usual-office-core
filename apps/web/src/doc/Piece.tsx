@@ -10,6 +10,7 @@ import {
   textOf,
   type Place,
   runsIn,
+  shownMarks,
   shownParagraph,
 } from './model.ts';
 import { ReviewAppearance, revisionStyle } from './review/appearance.ts';
@@ -111,6 +112,17 @@ export const Piece = memo(
       ['--doc-hang' as string]: `${Math.max(0, -pixels(shown.indentFirst))}px`,
     };
     const runs = runsIn(paragraph, from, to);
+    if (first && paragraph.label !== undefined) {
+      const mark = shownMarks(style, paragraph.mark ?? {});
+      Object.assign(css, {
+        '--doc-label-font': fontFamily(mark.font),
+        '--doc-label-size': `${mark.size}pt`,
+        '--doc-label-weight': mark.bold ? 700 : 400,
+        '--doc-label-style': mark.italic ? 'italic' : 'normal',
+        '--doc-label-color': mark.color,
+      });
+    }
+    if (runs.length === 0 && paragraph.mark) Object.assign(css, runStyle(style, paragraph.mark));
     const breakEnd =
       last && (runs.at(-1)?.text.endsWith(LINE_SEPARATOR) || (from > 0 && from === to));
     const emptyLine = markup !== 'All Markup' && runs.every((run) => run.marks.deleted);

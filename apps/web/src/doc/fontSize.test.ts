@@ -36,11 +36,12 @@ test('past 72 sizes step by ten up to 1638, and under 8 by one down to 1', () =>
   expect(stepDocSize(1, -1)).toBe(1);
 });
 
-test('a typed size is one from 1 to 1638 points', () => {
+test('[DOCS-FONT-006] typed sizes clamp to 1–1638 points and accept half points', () => {
   expect(parseDocSize('11')).toBe(11);
   expect(parseDocSize(' 10.5 ')).toBe(10.5);
   expect(parseDocSize('1638')).toBe(1638);
-  expect(parseDocSize('1639')).toBeUndefined();
-  expect(parseDocSize('0.5')).toBeUndefined();
+  expect(parseDocSize('2000')).toBe(1638);
+  expect(parseDocSize('0')).toBe(1);
+  expect(parseDocSize('0.5')).toBe(1);
   expect(parseDocSize('big')).toBeUndefined();
 });

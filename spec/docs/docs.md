@@ -15,8 +15,8 @@ While a document is open, the ribbon has File, then "Home" and the tabs of DOCS-
 fit move into "More options" from the right.
 
 Home keeps Undo, Clipboard, Font, Paragraph, Styles and Editing in that order. Redo is in Undo's
-menu. "More options" has Cut and Copy under Clipboard, and Increase Font Size, Decrease Font Size,
-Clear All Formatting, Subscript and Superscript under Font. All six groups fit at 1280 pixels.
+menu. "More options" has Cut and Copy under Clipboard, and Clear All Formatting, Subscript and
+Superscript under Font. All six groups fit at 1280 pixels.
 File provides Open, Export and Print.
 
 ### DOCS-TAB-003: Its status bar
@@ -73,7 +73,8 @@ Ctrl+X, Ctrl+C and Ctrl+V cut, copy and paste the selection. Copied, it is text 
 on lines of their own) and HTML (bold, italic, underline, strikethrough, colour, font, size,
 headings and lists). Pasted: from a document, with its marks, styles and lists; from elsewhere,
 HTML keeps bold, italic, underline, strikethrough, headings and lists, and other text is
-plain; each line of plain text a paragraph. Ctrl+Shift+V pastes text only.
+plain; each line of plain text a paragraph. Ctrl+Shift+V pastes text only unless it is
+applying copied formatting to a selection (DOCS-FONT-003).
 
 ### DOCS-EDIT-005: Undo and redo
 
@@ -95,11 +96,48 @@ all of it has that mark. Font names are listed in their own font; sizes are 8, 9
 Each control in the Font group sets its mark on the selected text, or on what is typed next at
 the caret: Font, Font Size, Increase Font Size and Decrease Font Size (the next size of the
 list), Bold (Ctrl+B), Italic (Ctrl+I), Underline (Ctrl+U), Strikethrough, Subscript (Ctrl+=),
-Superscript (Ctrl+Shift+=), Text Highlight Color (yellow, and its menu of Word's 15 colours
+Superscript (Ctrl+Shift+=), Highlight Color (yellow, and its menu of Word's 15 colours
 and "No Color") and Font Color (red, and its menu as Word's: Automatic, theme colours,
 standard colours, `spec/reference/word/14-font-color.jpg`). Bold, Italic, Underline and the
 others take the mark off when all of the selection has it. Clear All Formatting takes out every
 mark and makes the paragraphs Normal.
+
+### DOCS-FONT-003: Format Painter
+
+Click Format Painter beside Paste to copy the selection's character formatting and apply it to
+the next selection. A click in a word paints that word. Double-click the ribbon button to keep
+painting new selections until Escape or another click on Format Painter. When both source and
+destination include an entire paragraph and its mark, the formatting includes its style, list,
+alignment, indents and spacing. Ctrl/⌘+Shift+C copies formatting. Ctrl/⌘+Shift+V applies it to a
+selection when formatting has been copied. Each application is one undoable edit.
+
+### DOCS-FONT-004: Change Case
+
+The Change Case menu offers “Sentence case.”, “lowercase”, “UPPERCASE”, “Capitalize Each Word”
+and “tOGGLE cASE”. It changes the selection or the word at the caret and retains the formatting,
+links and inline objects. Shift+F3 cycles through lowercase, title case and uppercase. Each
+change is one undo step and keeps the text selected.
+
+### DOCS-FONT-005: Font sizing and clearing shortcuts
+
+Increase Font Size and Decrease Font Size sit beside the size box. Ctrl/⌘+Shift+> and
+Ctrl/⌘+Shift+< step through the size list. Ctrl/⌘+] and Ctrl/⌘+[ change the size by one point.
+Ctrl/⌘+Space clears direct character formatting, including color and highlight, while retaining
+links and paragraph settings.
+
+### DOCS-FONT-006: Entering a size and choosing a font
+
+The Font Size box accepts half points and clamps numeric entries to 1–1,638 points. An invalid
+entry leaves the old size and shows “This is not a valid number.” The font dropdown lists Theme
+Fonts with Headings and Body labels, Most Recently Used fonts, and All Fonts. All Fonts includes
+the bundled families and common installed families detected in the browser. Each entry is
+shown in its own font. Typing filters the list and Enter accepts the typed name.
+
+### DOCS-FONT-007: Custom Colors
+
+Font Color and Highlight Color use square color swatches. More Colors opens the Custom Colors
+dialog with the selection's current font color, a color spectrum, a Hue slider, a preview, and
+editable Hex, Red, Green and Blue fields. The controls stay in sync and are keyboard operable.
 
 ### DOCS-PARA-001: Lists
 
@@ -118,6 +156,12 @@ pressed for the selection's paragraphs. Line and Paragraph Spacing
 (`spec/reference/word/13-line-spacing.jpg`): 1, 1.15, 1.5, 2, 2.5 and 3, the paragraphs' one
 checked, and "Add Space Before Paragraph" (12 points) and "Remove Space After Paragraph", each
 becoming its opposite when the paragraphs have that space.
+
+### DOCS-PARA-003: List marker formatting
+
+A bullet or number uses the paragraph mark's font, size, weight, italic and color. Formatting a
+selection that includes a paragraph mark formats the label with it. Formatting text within the
+item leaves the label as it was.
 
 ### DOCS-STYLE-001: Styles
 
