@@ -23,7 +23,7 @@ File provides Open, Export and Print.
 
 Under the tab bar, at its left: "Page N of M" (the page the caret is on, of all of them) and
 "N words" ("X of N words" while text is selected; a word is what is between spaces); at its
-right, the zoom: "Zoom Out", a slider, "Zoom In" and its percentage, 10% at a time from 50% to
+right, the zoom: "Zoom Out", a slider, "Zoom In" and its percentage, 10% at a time from 10% to
 500%, 100% as a document opens. Zoom makes the pages and their text larger or smaller.
 
 ## Pages
@@ -95,8 +95,8 @@ all of it has that mark. Font names are listed in their own font; sizes are 8, 9
 
 Each control in the Font group sets its mark on the selected text, or on what is typed next at
 the caret: Font, Font Size, Increase Font Size and Decrease Font Size (the next size of the
-list), Bold (Ctrl+B), Italic (Ctrl+I), Underline (Ctrl+U), Strikethrough, Subscript (Ctrl+=),
-Superscript (Ctrl+Shift+=), Highlight Color (yellow, and its menu of Word's 15 colours
+list), Bold (Ctrl+B), Italic (Ctrl+I), Underline (Ctrl+U), Strikethrough, Subscript and
+Superscript (DOCS-KEY-012), Highlight Color (yellow, and its menu of Word's 15 colours
 and "No Color") and Font Color (red, and its menu as Word's: Automatic, theme colours,
 standard colours, `spec/reference/word/14-font-color.jpg`). Bold, Italic, Underline and the
 others take the mark off when all of the selection has it. Clear All Formatting takes out every
@@ -250,7 +250,7 @@ Tabs align following text to a left, centre, right or decimal stop, with optiona
 dashed or underlined leaders. Bar stops draw a rule. Tabs offers Set, Clear, Clear All and
 the default interval. Ruler clicks add stops and dragging moves them. Word interchange
 keeps stops and tab characters. Pasting text and replacing matches preserve literal tabs. Show/Hide ¶ toggles paragraph and whitespace marks in the
-editor, including manual breaks. Ctrl+Shift+8 or Cmd+8 toggles the same setting.
+editor, including manual breaks. Ctrl+Shift+8 or Cmd+Shift+8 toggles the same setting.
 
 ## Continuing to type
 
