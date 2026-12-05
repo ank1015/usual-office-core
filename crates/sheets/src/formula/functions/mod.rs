@@ -14,6 +14,7 @@ mod logic;
 mod lookup;
 mod math;
 mod matrix;
+mod regex;
 mod regression;
 mod stats;
 mod text;
@@ -780,6 +781,9 @@ static SPECS: &[Spec] = &[
     spec(Text, "UNICHAR", 1, 1, "s", text::char, "UNICHAR(number)", "Returns the Unicode character corresponding to a number."),
     spec(Text, "VALUETOTEXT", 1, 2, "es", text::valuetotext, "VALUETOTEXT(value, [format])", "Converts a value to text."),
     spec(Text, "ARRAYTOTEXT", 1, 2, "rs", text::arraytotext, "ARRAYTOTEXT(array, [format])", "Returns a text representation of an array."),
+    spec(Text, "REGEXTEST", 2, 3, "sss", regex::regextest, "REGEXTEST(text, pattern, [case_sensitivity])", "Checks whether any part of the text matches a regular expression."),
+    spec(Text, "REGEXEXTRACT", 2, 4, "ssss", regex::regexextract, "REGEXEXTRACT(text, pattern, [return_mode], [case_sensitivity])", "Extracts the first match, all matches, or capture groups from text."),
+    spec(Text, "REGEXREPLACE", 3, 5, "sssss", regex::regexreplace, "REGEXREPLACE(text, pattern, replacement, [occurrence], [case_sensitivity])", "Replaces matches of a regular expression in text."),
     // Lookup
     spec(Lookup, "VLOOKUP", 3, 4, "srss", lookup::vlookup, "VLOOKUP(lookup_value, table_array, col_index_num, [range_lookup])", "Searches the first column of a table and returns a value from the matching row."),
     spec(Lookup, "HLOOKUP", 3, 4, "srss", lookup::hlookup, "HLOOKUP(lookup_value, table_array, row_index_num, [range_lookup])", "Searches the top row of a table and returns a value from the matching column."),

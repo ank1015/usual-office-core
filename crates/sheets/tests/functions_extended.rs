@@ -452,3 +452,23 @@ fn irregular_coupons() {
         0.0,
     );
 }
+
+// SHEETS-FORMULA-032
+#[test]
+fn regular_expressions() {
+    assert_eq!(
+        calc("=REGEXTEST(\"Order AB-34\",\"^[a-z]+ [a-z]{2}-[0-9]+$\",1)"),
+        b(true),
+        "REGEXTEST(\"Order AB-34\",\"^[a-z]+ [a-z]{{2}}-[0-9]+$\",1)"
+    );
+    assert_eq!(
+        calc("=REGEXEXTRACT(\"SKU: AB-34\",\"[A-Z]{2}-[0-9]+\")"),
+        t("AB-34"),
+        "REGEXEXTRACT(\"SKU: AB-34\",\"[A-Z]{{2}}-[0-9]+\")"
+    );
+    assert_eq!(
+        calc("=REGEXREPLACE(\"a12b34\",\"([0-9]+)\",\"<$1>\",2)"),
+        t("a12b<34>"),
+        "REGEXREPLACE(\"a12b34\",\"([0-9]+)\",\"<$1>\",2)"
+    );
+}

@@ -270,3 +270,9 @@ Filtered rows are excluded. Order statistics use the additional k or quart argum
 ODDFPRICE, ODDFYIELD, ODDLPRICE and ODDLYIELD account for irregular first or last
 coupon periods and accrued interest. AMORLINC prorates the first accounting period.
 ISPMT calculates periodic interest for an equal-principal loan.
+
+### SHEETS-FORMULA-032: Regular expressions
+
+REGEXTEST checks for a match, REGEXEXTRACT returns matches or capture groups, and
+REGEXREPLACE substitutes matches by occurrence. Groups in a replacement are referenced
+with a dollar sign and group number. Invalid patterns produce #VALUE!.
