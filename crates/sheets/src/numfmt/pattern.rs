@@ -97,11 +97,20 @@ impl Comparison {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum DateLocale {
+    #[default]
+    English,
+    French,
+    German,
+}
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub(crate) struct Section {
     pub tokens: Vec<Token>,
     pub color: Option<&'static str>,
     pub condition: Option<(Comparison, f64)>,
+    pub date_locale: DateLocale,
 }
 
 impl Section {
@@ -292,8 +301,15 @@ fn bracket(section: &mut Section, inside: &str) -> Result<(), PatternError> {
     }
     if let Some(currency) = inside.strip_prefix('$') {
         // `[$€-407]`: a currency symbol and the locale it is from.
-        let symbol = currency.split('-').next().unwrap_or_default();
-        section.tokens.push(Token::Literal(symbol.into()));
+        let (symbol, locale) = currency.split_once('-').unwrap_or((currency, ""));
+        section.date_locale = match locale.to_ascii_lowercase().trim_start_matches('0') {
+            "40c" => DateLocale::French,
+            "407" => DateLocale::German,
+            _ => DateLocale::English,
+        };
+        if !symbol.is_empty() {
+            section.tokens.push(Token::Literal(symbol.into()));
+        }
         return Ok(());
     }
     for (op, comparison) in [

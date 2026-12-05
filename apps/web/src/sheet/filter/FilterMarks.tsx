@@ -2,11 +2,14 @@
 // opens that column's filter dropdown, as Excel's: a small square with a ⌄; a funnel beside it
 // when the column is filtered, an arrow when the filter is sorted by it.
 
+import { useSheetTables } from '../table/tableActions.ts';
+import { tableAt } from '../table/tableModel.ts';
 import { type GridPlacement } from '../GridMerges.tsx';
 import { columnName, openFilterMenu, useFilterPopup, useSheetFilter } from './sheetFilter.ts';
 import './filter.css';
 
 const BUTTON = 17;
+export const FILTER_BUTTON_ROOM = BUTTON + 2;
 
 export function FilterIcon({ state }: { state: 'none' | 'filtered' | 'ascending' | 'descending' }) {
   return (
@@ -31,6 +34,7 @@ export function FilterIcon({ state }: { state: 'none' | 'filtered' | 'ascending'
 
 export function FilterMarks(placement: GridPlacement) {
   const { filter } = useSheetFilter();
+  const tables = useSheetTables();
   const popup = useFilterPopup();
   if (filter === null) return null;
   const { range } = filter;
@@ -47,6 +51,13 @@ export function FilterMarks(placement: GridPlacement) {
   const columns: number[] = [];
   if (headerShown) {
     for (let col = shown.startCol; col <= shown.endCol; col++) {
+      const table = tableAt(tables, header, col);
+      if (
+        table &&
+        table.range.startRow === header &&
+        (!table.hasHeader || table.style.filterButton === false)
+      )
+        continue;
       if (cols.size(col) >= BUTTON) columns.push(col);
     }
   }
@@ -85,7 +96,7 @@ export function FilterMarks(placement: GridPlacement) {
             aria-expanded={popup?.kind === 'menu' && popup.column === col}
             data-on={on}
             style={{
-              left: placement.left + cols.offset(col + 1) - BUTTON - 2,
+              left: placement.left + cols.offset(col + 1) - FILTER_BUTTON_ROOM,
               top,
               width: BUTTON,
               height: Math.min(BUTTON, height),

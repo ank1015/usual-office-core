@@ -23,7 +23,7 @@ function scale(values: number[], top: number, height: number, zero = false) {
   return (value: number) => top + height * (1 - (value - minimum) / (maximum - minimum));
 }
 
-function bars(data: Bars[], plot: Plot, line?: readonly number[]) {
+function bars(data: Bars[], plot: Plot, line?: readonly number[], gap = 0.2) {
   const xs = plot.width / Math.max(1, data.length);
   const y = scale(
     data.flatMap(({ start, end }) => [start, end]),
@@ -37,9 +37,9 @@ function bars(data: Bars[], plot: Plot, line?: readonly number[]) {
       {data.map(({ label, start, end, color: ink }, index) => (
         <g key={index}>
           <rect
-            x={plot.left + xs * (index + 0.1)}
+            x={plot.left + xs * (index + gap / 2)}
             y={Math.min(y(start), y(end))}
-            width={xs * 0.8}
+            width={xs * (1 - gap)}
             height={Math.max(1, Math.abs(y(start) - y(end)))}
             fill={ink ?? color(0)}
           >
@@ -291,12 +291,14 @@ function drawing(chart: Chart, data: InsertChartData, plot: Plot): ReactNode {
       return bubble(data.data, data.sizes, plot);
     case 'histogram':
       return bars(
-        data.bins.slice(0, 500).map((bin) => ({
-          label: `${Number(bin.start.toPrecision(3))}`,
+        data.bins.map((bin, index) => ({
+          label: `${index === 0 ? '[' : '('}${Number(bin.start.toPrecision(6))}, ${Number(bin.end.toPrecision(6))}]`,
           start: 0,
           end: bin.count,
         })),
         plot,
+        undefined,
+        0,
       );
     case 'pareto': {
       const points = data.points.slice(0, 500);

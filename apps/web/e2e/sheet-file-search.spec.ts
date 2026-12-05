@@ -61,16 +61,14 @@ async function abortNextFileWrite(page: Page) {
 }
 
 test.describe('the top bar', () => {
-  test('has no saved icon: the status is for screen readers, a failed save shows', async ({
-    page,
-  }) => {
+  test('[SHEETS-CHROME-002] the title bar shows saved and failed save status', async ({ page }) => {
     await newSpreadsheet(page);
     const header = page.getByRole('banner');
     await expect(header.locator('use[href*="cloud"]')).toHaveCount(0);
     const status = page.getByRole('status');
     await saved(page);
-    // There, but not drawn.
-    expect((await status.boundingBox())?.width).toBeLessThanOrEqual(1);
+    expect((await status.boundingBox())?.width).toBeGreaterThan(40);
+    await expect(status).toHaveCSS('clip-path', 'none');
 
     await abortNextFileWrite(page);
     await page.keyboard.type('lost\n');
@@ -187,8 +185,9 @@ test.describe('the search box', () => {
 
     await search(page, 'apple');
     await found.getByRole('option', { name: 'See all results' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Find and replace' });
-    await expect(dialog.getByLabel('Find', { exact: true })).toHaveValue('apple');
+    const dialog = page.getByRole('dialog', { name: 'Find and Replace' });
+    await expect(dialog.getByRole('textbox', { name: 'Find', exact: true })).toHaveValue('apple');
+    await expect(dialog.getByRole('table').getByRole('button')).toHaveText(['A1', 'C4']);
   });
 
   test('lists recent searches; the arrows, Enter and Escape work it', async ({ page }) => {
@@ -387,4 +386,52 @@ test('Info counts each kind of tab and opens the workbook location', async ({ pa
   ).toHaveText('2');
   await info.getByRole('menuitem', { name: 'Open file location' }).click();
   await expect(page.getByRole('button', { name: 'New workbook' })).toBeVisible();
+});
+
+test('[SHEETS-CHROME-008] the shortcut and Help tab open the workbook help tools', async ({
+  page,
+}) => {
+  await newSpreadsheet(page);
+  await page.keyboard.press('ControlOrMeta+/');
+  const shortcuts = page.getByRole('dialog', { name: 'Keyboard Shortcuts' });
+  const find = shortcuts.getByRole('searchbox', { name: 'Search keyboard shortcuts' });
+  await expect(find).toBeFocused();
+  await expect(shortcuts.getByRole('table')).toBeVisible();
+  if (process.env.PARITY_SCREENSHOTS === '1')
+    await page.screenshot({ path: 'target/keyboard-shortcuts.png', animations: 'disabled' });
+  await find.fill('Flash Fill');
+  await expect(shortcuts.getByRole('row', { name: /Flash Fill/ })).toBeVisible();
+  await expect(shortcuts.getByRole('row', { name: /Format Cells/ })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(shortcuts).toBeHidden();
+
+  await page.getByRole('tab', { name: 'Help', exact: true }).click();
+  const help = page.getByRole('toolbar', { name: 'Help tools' });
+  await expect(help.getByRole('button', { name: "What's New" })).toBeVisible();
+  if (process.env.PARITY_SCREENSHOTS === '1')
+    await page.screenshot({ path: 'target/help-tab-and-save-status.png', animations: 'disabled' });
+  await help.getByRole('button', { name: 'About', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'About Usual Office' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await help.getByRole('button', { name: 'Function List' }).click();
+  await expect(page.getByRole('dialog', { name: 'Insert Function' })).toBeVisible();
+});
+
+test('[SHEETS-CHROME-009] Merge Cells is searchable before and after selecting a range', async ({
+  page,
+}) => {
+  await newSpreadsheet(page);
+  await search(page, 'merge cells');
+  const merge = results(page).getByRole('option', { name: 'Merge Cells', exact: true });
+  await expect(merge).toHaveText(/Home › Merge & Center/);
+  await expect(merge).toBeDisabled();
+  if (process.env.PARITY_SCREENSHOTS === '1')
+    await page.screenshot({ path: 'target/command-search-merge.png', animations: 'disabled' });
+  await page.keyboard.press('Escape');
+  await cell(page, 'A1').click();
+  await cell(page, 'B2').click({ modifiers: ['Shift'] });
+  await search(page, 'merge cells');
+  await expect(merge).toBeEnabled();
+  await merge.click();
+  await expect(cell(page, 'A1')).toHaveAttribute('aria-colspan', '2');
 });

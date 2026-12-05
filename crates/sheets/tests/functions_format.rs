@@ -38,7 +38,7 @@ fn format(workbook: &mut Workbook, address: &str, kind: K) {
 #[test]
 fn a_formula_takes_the_format_of_the_cells_it_uses() {
     let mut workbook = book(&[
-        ("A1", "$10"),
+        ("A1", "$10.00"),
         ("A2", "$2.50"),
         ("B1", "1/2/2027"),
         ("B2", "1/9/2027"),

@@ -8,6 +8,37 @@ use crate::Error;
 
 pub(crate) const MAX_FROZEN: u32 = 100;
 
+const DEFAULT_COLUMN_WIDTH: u32 = 64;
+
+/// View saved with a worksheet by Excel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WorksheetView {
+    pub gridlines: bool,
+    pub zoom: u16,
+}
+impl Default for WorksheetView {
+    fn default() -> Self {
+        Self {
+            gridlines: true,
+            zoom: 100,
+        }
+    }
+}
+impl WorksheetView {
+    pub(crate) fn check(self) -> Result<(), Error> {
+        if (10..=400).contains(&self.zoom) {
+            Ok(())
+        } else {
+            Err(Error::Bounds(
+                "worksheet zoom must be from 10 to 400 percent",
+            ))
+        }
+    }
+}
+
 /// Size and dimension overrides for one sheet. Every sheet has Excel's 1,048,576 rows and 16,384
 /// columns. Unlisted rows are 20 pixels high and unlisted columns are 64 pixels wide. Hidden
 /// entries do not change those defaults.
@@ -16,6 +47,9 @@ pub(crate) const MAX_FROZEN: u32 = 100;
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SheetLayout {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub view: Option<WorksheetView>,
     pub row_count: u32,
     pub column_count: u32,
     pub columns: Vec<ColumnLayout>,
@@ -38,6 +72,10 @@ pub struct ColumnLayout {
     pub width: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hidden: Option<bool>,
+    /// The width was grown on entry, so a later entry may grow it further.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub automatic: Option<bool>,
 }
 
 /// Overrides for one row, or for each of a run of them, from `row` to `end`.
@@ -81,6 +119,9 @@ pub struct AxisRun {
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub pixels: Option<u32>,
     pub hidden: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub automatic: Option<bool>,
 }
 
 /// Lines `start` to `end`.
@@ -114,6 +155,7 @@ pub(crate) struct Axis {
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 struct Dimension {
     pixels: Option<u32>,
+    automatic: bool,
     hidden: bool,
 }
 
@@ -126,6 +168,7 @@ impl Dimension {
 #[derive(Clone, Copy)]
 pub(crate) enum AxisEdit {
     Resize(u32),
+    Grow(u32),
     Hide,
     Show,
 }
@@ -143,6 +186,7 @@ impl Axis {
                     end: run.end,
                     pixels: run.dim.pixels,
                     hidden: run.dim.hidden,
+                    automatic: run.dim.automatic.then_some(true),
                 })
                 .collect(),
             outline_hidden: self
@@ -172,6 +216,10 @@ impl Axis {
         };
         let last = spans.len() - 1;
         if state.frozen > MAX_FROZEN
+            || state
+                .runs
+                .iter()
+                .any(|run| run.automatic == Some(true) && run.pixels.is_none())
             || !ordered(&spans)
             || spans[..last].iter().any(|&(_, end)| end >= self.count)
             || !ordered(&hidden)
@@ -196,6 +244,7 @@ impl Axis {
                 dim: Dimension {
                     pixels: run.pixels,
                     hidden: run.hidden,
+                    automatic: run.pixels.is_some() && run.automatic == Some(true),
                 },
             })
             .collect();
@@ -293,15 +342,30 @@ impl Axis {
             ));
         }
         match edit {
-            AxisEdit::Resize(pixels) => {
+            AxisEdit::Resize(pixels) | AxisEdit::Grow(pixels) => {
                 if !(2..=2000).contains(&pixels) {
                     return Err(Error::Bounds(
                         "a row height or column width must be from 2 to 2000 pixels",
                     ));
                 }
-                update(&mut self.runs, start, end, |dim| Dimension {
-                    pixels: Some(pixels),
-                    ..dim
+                let automatic = matches!(edit, AxisEdit::Grow(_));
+                if automatic && pixels <= DEFAULT_COLUMN_WIDTH {
+                    return Ok(());
+                }
+                update(&mut self.runs, start, end, |dim| {
+                    if automatic
+                        && (dim.hidden
+                            || dim
+                                .pixels
+                                .is_some_and(|size| !dim.automatic || size >= pixels))
+                    {
+                        return dim;
+                    }
+                    Dimension {
+                        pixels: Some(pixels),
+                        automatic,
+                        ..dim
+                    }
                 });
             }
             AxisEdit::Hide => update(&mut self.runs, start, end, |dim| Dimension {
@@ -389,6 +453,7 @@ impl Axis {
                 col: run.start,
                 end: (run.end > run.start).then_some(run.end),
                 width: run.dim.pixels,
+                automatic: run.dim.automatic.then_some(true),
                 hidden: run.dim.hidden.then_some(true),
             })
             .collect()

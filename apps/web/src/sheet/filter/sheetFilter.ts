@@ -142,7 +142,8 @@ export const columnName = (col: number) => toA1(0, col).replace(/\d+$/, '');
 
 // Which popup is open. Kept outside React: a shortcut is given only the editor.
 export type FilterPopup =
-  { kind: 'menu'; column: number; at: { x: number; y: number } } | { kind: 'sort'; range: Range };
+  | { kind: 'menu'; range?: Range | undefined; column: number; at: { x: number; y: number } }
+  | { kind: 'sort'; range: Range };
 
 let popup: FilterPopup | undefined;
 const listeners = new Set<() => void>();
@@ -152,8 +153,8 @@ function setPopup(next: FilterPopup | undefined) {
   for (const listener of listeners) listener();
 }
 
-export function openFilterMenu(column: number, at: { x: number; y: number }) {
-  setPopup({ kind: 'menu', column, at });
+export function openFilterMenu(column: number, at: { x: number; y: number }, range?: Range) {
+  setPopup({ kind: 'menu', column, at, range });
 }
 
 export function openSortDialog(range: Range) {

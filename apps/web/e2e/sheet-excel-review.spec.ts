@@ -533,7 +533,7 @@ test('[SHEETS-REVIEW-004] the grid’s Notes submenu edits, shows, converts and 
   await cell(page, 'B2').click({ button: 'right' });
   await openNotes();
   await expect(
-    notesMenu().getByRole('menuitem', { name: 'Convert Note to Comment' }),
+    notesMenu().getByRole('menuitem', { name: 'Convert Note', exact: true }),
   ).toBeEnabled();
   await notesMenu().getByRole('menuitem', { name: 'Delete Note' }).click();
   await expect(noteMark(page, 'B2')).toHaveCount(0);

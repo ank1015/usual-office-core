@@ -5,6 +5,7 @@
 
 import { Fragment, useLayoutEffect, useRef } from 'react';
 
+import { Icon } from '../ribbon/Icon.tsx';
 import { SheetIcon } from '../SheetIcon.tsx';
 import { argumentIndex, type FunctionInfo, type Suggestion, syntaxParts } from './catalog.ts';
 
@@ -15,6 +16,7 @@ export function FormulaAssist({
   typed,
   suggestions,
   chosen,
+  autoSum,
   onChoose,
   help,
   collapsed,
@@ -25,6 +27,7 @@ export function FormulaAssist({
   typed: string;
   suggestions: Suggestion[];
   chosen: number;
+  autoSum: boolean;
   onChoose: (suggestion: Suggestion) => void;
   help: Help | undefined;
   collapsed: boolean;
@@ -50,10 +53,15 @@ export function FormulaAssist({
         <FunctionHelp {...help} collapsed={collapsed} onToggle={onToggleHelp} />
       )}
       {suggestions.length === 0 ? null : (
-        <div className="formula-suggestions" role="listbox" aria-label="Suggestions">
+        <div
+          className="formula-suggestions"
+          data-autosum={autoSum || undefined}
+          role="listbox"
+          aria-label="Suggestions"
+        >
           {suggestions.map((info, i) => (
             <Fragment key={`${info.group}:${info.name}`}>
-              {info.group === suggestions[i - 1]?.group ? null : (
+              {autoSum || info.group === suggestions[i - 1]?.group ? null : (
                 <div className="formula-assist-head">{info.group}</div>
               )}
               <div
@@ -66,11 +74,14 @@ export function FormulaAssist({
                   onChoose(info);
                 }}
               >
+                {autoSum ? <Icon icon="more-functions" size={16} /> : null}
                 <span className="formula-suggestion-name">
                   <b>{info.name.slice(0, typed.length)}</b>
                   {info.name.slice(typed.length)}
                 </span>
-                <span className="formula-suggestion-about">{info.description}</span>
+                {!autoSum || i === chosen ? (
+                  <span className="formula-suggestion-about">{info.description}</span>
+                ) : null}
               </div>
             </Fragment>
           ))}

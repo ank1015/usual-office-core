@@ -1,15 +1,16 @@
-//! Sorting a range's rows, as Sheets' Sort range does.
+//! Sorting a range by rows or columns.
 
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::formula::{Place, translate_sorted};
 use crate::range::{Region, Regions};
 use crate::sheet::Sheet;
 use crate::{
-    CellRef, Change, DataAxis, Error, MAX_INPUT_LEN, Range, RuleIcon, Value, Workbook,
-    translate_formula,
+    CellRef, Change, DataAxis, Error, MAX_INPUT_LEN, NumberFormatKind, Range, RuleIcon, Value,
+    Workbook, translate_formula,
 };
 
 /// One column to sort by. Later keys decide between rows the earlier ones find equal.
@@ -283,7 +284,7 @@ impl Workbook {
             return Ok(());
         }
         let destinations = destinations(block, &lines);
-        self.relocate_data(index, block, axis, &destinations)
+        self.relocate_data(index, block, axis, &destinations, true)
     }
 
     fn sort_key_values(
@@ -424,7 +425,17 @@ impl Workbook {
                 "remove duplicates needs key columns inside a worksheet range",
             ));
         }
-        let Some(range) = self.clip_to_used(self.sheet_index(sheet)?, range) else {
+        let range = if data
+            .objects
+            .tables
+            .iter()
+            .any(|t| t.range == range || t.style.filter_range(t.range) == range)
+        {
+            Some(range)
+        } else {
+            self.clip_to_used(self.sheet_index(sheet)?, range)
+        };
+        let Some(range) = range else {
             return Ok(Vec::new());
         };
         let first = range.start_row + u32::from(has_header);
@@ -477,7 +488,11 @@ impl Workbook {
         if removed.is_empty() {
             return Ok(());
         }
-        let range = self.clip_to_used(index, range).unwrap_or(range);
+        let range = if table.is_some() {
+            range
+        } else {
+            self.clip_to_used(index, range).unwrap_or(range)
+        };
         let block = Range {
             start_row: range.start_row + u32::from(has_header),
             ..range
@@ -486,7 +501,13 @@ impl Workbook {
         let kept: Vec<_> = (block.start_row..=block.end_row)
             .filter(|row| removed.binary_search(row).is_err())
             .collect();
-        self.relocate_data(index, block, DataAxis::Rows, &destinations(block, &kept))?;
+        self.relocate_data(
+            index,
+            block,
+            DataAxis::Rows,
+            &destinations(block, &kept),
+            false,
+        )?;
         if let Some(at) = table {
             let table = &mut self.sheets[index].objects.tables[at];
             table.range.end_row = block.start_row + kept.len() as u32 - 1;
@@ -502,11 +523,13 @@ impl Workbook {
         block: Range,
         axis: DataAxis,
         destinations: &[Option<u32>],
+        sorting: bool,
     ) -> Result<(), Error> {
         let to = |line: u32| destinations[(line - block.start_row) as usize];
         let area = axis.orient(block);
         let data = &self.sheets[index];
         let mut inputs = BTreeMap::new();
+        let mut inherited_formats = Vec::new();
         for (&at, input) in data.cells.range(
             CellRef {
                 row: area.start_row,
@@ -523,11 +546,27 @@ impl Workbook {
                 continue;
             }
             let input = if input.starts_with('=') {
-                let moved = translate_formula(
-                    input,
-                    i64::from(dest.row) - i64::from(at.row),
-                    i64::from(dest.col) - i64::from(at.col),
-                );
+                let place = Place { sheet: index, at };
+                if sorting
+                    && dest != at
+                    && data
+                        .formats
+                        .get(at)
+                        .and_then(|f| f.number_format.as_ref())
+                        .is_none_or(|f| f.kind == NumberFormatKind::Automatic)
+                    && matches!(self.formulas.value(place, input), Value::Number(_))
+                    && let Some(format) = self.formulas.inherited_format(&self.sheets, place)
+                {
+                    inherited_formats.push((dest, format));
+                }
+
+                let rows = i64::from(dest.row) - i64::from(at.row);
+                let cols = i64::from(dest.col) - i64::from(at.col);
+                let moved = if sorting {
+                    translate_sorted(input, rows, cols, &data.name)
+                } else {
+                    translate_formula(input, rows, cols)
+                };
                 let len = moved.chars().count();
                 if len > MAX_INPUT_LEN {
                     return Err(Error::InputTooLong { len });
@@ -540,6 +579,26 @@ impl Workbook {
         }
         self.sheets[index].relocate_lines(block, axis, &to, inputs);
         self.formulas.sheets_changed(&self.sheets);
+        // A moved formula keeps its number format when its rewritten references would change it.
+        for (at, number_format) in inherited_formats {
+            let place = Place { sheet: index, at };
+            if self.formulas.inherited_format(&self.sheets, place).as_ref() == Some(&number_format)
+            {
+                continue;
+            }
+            let formats = &mut self.sheets[index].formats;
+            let mut format = formats.get(at).cloned().unwrap_or_default();
+            format.number_format = Some(number_format);
+            formats.set(
+                Range {
+                    start_row: at.row,
+                    end_row: at.row,
+                    start_col: at.col,
+                    end_col: at.col,
+                },
+                Some(format),
+            );
+        }
         Ok(())
     }
 

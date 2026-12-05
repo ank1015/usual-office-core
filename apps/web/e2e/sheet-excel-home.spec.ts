@@ -211,6 +211,8 @@ test('Format Cells opens a pane of cards, each a page that formats at once', asy
     'BorderFormat Cell border styles',
   ]);
   await pane.getByRole('button', { name: 'Number' }).click();
+  await pane.getByRole('combobox', { name: 'Choose Category' }).click();
+  await page.getByRole('option', { name: 'Custom', exact: true }).click();
   await pane.getByRole('textbox', { name: 'Custom number format' }).fill('0.0');
   await pane.getByRole('button', { name: 'Apply' }).click();
   await expect(cell(page, 'A1')).toHaveText('1234.5');
@@ -241,9 +243,11 @@ test('AutoSum sums the numbers above', async ({ page }) => {
 test('Find & Select goes to a cell', async ({ page }) => {
   await newSpreadsheet(page);
   await page.getByRole('button', { name: 'Find & Select' }).click();
-  await menu(page, 'Find & Select').getByRole('menuitem', { name: 'Go to' }).click();
+  const choices = menu(page, 'Find & Select');
+  await expect(choices.getByText('Find & Select', { exact: true })).toBeVisible();
+  await choices.getByRole('menuitem', { name: 'Go to' }).click();
   const dialog = page.getByRole('dialog', { name: 'Go To' });
-  await dialog.getByRole('textbox', { name: 'Reference' }).fill('C5');
+  await dialog.getByRole('textbox', { name: 'Range:' }).fill('C5');
   await dialog.getByRole('button', { name: 'OK' }).click();
   await expect(page.getByRole('textbox', { name: 'Name box' })).toHaveValue('C5');
 });

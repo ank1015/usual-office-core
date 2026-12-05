@@ -8,6 +8,7 @@ import {
   type PivotData,
   type PivotTable,
   type SheetLayout,
+  type Value,
   Workbook,
 } from '@usual-office/core/sheets';
 
@@ -22,6 +23,7 @@ const FONT = '14.67px Calibri, Carlito, "Helvetica Neue", Arial, sans-serif';
 /** A cell's padding and a ⌄ button, beside its text. */
 const PADDING = 8;
 const MENU_WIDTH = 18;
+const GROUP_BUTTON_WIDTH = 20;
 /** Excel's widest column. */
 const MOST_WIDTH = 1789;
 
@@ -38,12 +40,16 @@ export function pivotNumber(pivot: PivotTable) {
   return (n: number | undefined, measure: number) => {
     if (n === undefined) return '';
     const showAs = pivot.measures[measure]?.showAs ?? 'normal';
-    return formatNumber(n, showAs === 'normal' ? undefined : PERCENT).text.trim();
+    return formatNumber(n, showAs.startsWith('percent') ? PERCENT : undefined).text.trim();
   };
 }
 
-export function reportLayout(pivot: PivotTable, data: PivotData): ReportLayout {
-  return layoutReport(pivot, data, display, pivotNumber(pivot));
+export function reportLayout(
+  pivot: PivotTable,
+  data: PivotData,
+  label?: (value: Value, field: number) => string,
+): ReportLayout {
+  return layoutReport(pivot, data, display, pivotNumber(pivot), label);
 }
 
 /** The width each of the report's columns needs for what it shows. */
@@ -59,6 +65,7 @@ export function fittedWidths(layout: Extract<ReportLayout, { placeholder: false 
             textWidth(cell.text, cell.strong === true) +
             PADDING +
             (cell.depth ?? 0) * 10 +
+            (cell.group ? GROUP_BUTTON_WIDTH : 0) +
             (cell.menu === undefined ? 0 : MENU_WIDTH)
           );
         }),

@@ -83,7 +83,7 @@ export function ShapeSvg({
                 ? darker(fill)
                 : fill
           }
-          stroke={part.paint === 'plain' ? 'none' : color}
+          stroke={part.paint === 'plain' && !outline ? 'none' : color}
           strokeWidth={strokeWidth}
           strokeLinejoin="round"
           vectorEffect="non-scaling-stroke"

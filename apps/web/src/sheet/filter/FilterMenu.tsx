@@ -4,9 +4,11 @@
 // search and the column's values with checkboxes, applied on OK. A column has one kind of
 // filter at a time, as in Excel: choosing one replaces the other.
 
-import type { ColorFilter, FilterCriteria } from '@usual-office/core/sheets';
+import type { ColorFilter, FilterCriteria, Filter, Range, Op } from '@usual-office/core/sheets';
 import { Fragment, type KeyboardEvent, useLayoutEffect, useRef, useState } from 'react';
 
+import { sameRange } from '../gridSelection.ts';
+import { showToast } from '../toast.tsx';
 import { useEditor } from '../editor.tsx';
 import { openCustomSort } from '../ribbon/data/sort.tsx';
 import { Icon } from '../ribbon/Icon.tsx';
@@ -106,10 +108,27 @@ function colorSection(
   ];
 }
 
-export function FilterMenu({ column, at }: { column: number; at: { x: number; y: number } }) {
+export function FilterMenu({
+  column,
+  at,
+  tableRange,
+}: {
+  tableRange?: Range | undefined;
+  column: number;
+  at: { x: number; y: number };
+}) {
   const editor = useEditor();
   const { sheet, workbook } = editor;
-  const { filter } = useSheetFilter();
+  const { filter: active } = useSheetFilter();
+  const needsRange = tableRange && (!active || !sameRange(active.range, tableRange));
+  const filter: Filter | null = needsRange ? { range: tableRange, criteria: [] } : active;
+  function applyFilter(op: Op) {
+    if (needsRange && active?.criteria.length) {
+      showToast('Clear the sheet’s current filter before filtering another range.');
+      return;
+    }
+    editor.apply(needsRange ? [{ type: 'setFilter', sheet, range: tableRange }, op] : op);
+  }
   const menu = useRef<HTMLDivElement>(null);
   const saved = filter?.criteria.find((c) => c.column === column)?.criteria;
   // Read once, as the menu opens.
@@ -139,6 +158,7 @@ export function FilterMenu({ column, at }: { column: number; at: { x: number; y:
   const where = placeOf(column, filter.range.startRow, filter.range.endRow);
   const chosen = chosenOf(saved?.condition, where, kind);
   const target: FilterTarget = {
+    applyFilter,
     sheet,
     column,
     name,
@@ -154,7 +174,7 @@ export function FilterMenu({ column, at }: { column: number; at: { x: number; y:
   }
 
   function setCriteria(criteria: FilterCriteria | null) {
-    editor.apply({ type: 'setFilterCriteria', sheet, column, criteria });
+    applyFilter({ type: 'setFilterCriteria', sheet, column, criteria });
   }
 
   const { range } = filter;
@@ -356,12 +376,12 @@ export function FilterMenu({ column, at }: { column: number; at: { x: number; y:
     {
       label: ascending,
       icon: 'sort-ascending',
-      run: () => editor.apply({ type: 'sortFilter', sheet, column, ascending: true }),
+      run: () => applyFilter({ type: 'sortFilter', sheet, column, ascending: true }),
     },
     {
       label: descending,
       icon: 'sort-descending',
-      run: () => editor.apply({ type: 'sortFilter', sheet, column, ascending: false }),
+      run: () => applyFilter({ type: 'sortFilter', sheet, column, ascending: false }),
     },
     { label: 'Sort by Color', disabled: !anyColor, submenu: sortColorEntries },
     { type: 'divider' },

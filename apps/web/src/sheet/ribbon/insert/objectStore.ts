@@ -3,6 +3,7 @@
 // being edited, and the PivotTable selected. The ribbon, the grid's object layer and the
 // PivotTable Fields pane all read and set it.
 
+import type { Drawing, DrawingPlacement } from '@usual-office/core/sheets';
 import { useSyncExternalStore } from 'react';
 
 /** What a drag on the grid draws next: a shape of the catalog, or a text box. */
@@ -10,8 +11,10 @@ export type DrawRequest = { kind: 'shape'; shape: string } | { kind: 'textBox' }
 
 type State = {
   draw: DrawRequest | undefined;
+  insert: DrawRequest | undefined;
   /** The selected drawing's ID. */
   drawing: string | undefined;
+  drawings: string[];
   /** The drawing whose text is being typed, and the text that started it, if any. */
   editing: { id: string; typed: string } | undefined;
   /** The selected PivotTable's ID. */
@@ -20,7 +23,9 @@ type State = {
 
 let state: State = {
   draw: undefined,
+  insert: undefined,
   drawing: undefined,
+  drawings: [],
   editing: undefined,
   pivot: undefined,
 };
@@ -46,28 +51,49 @@ export function objects() {
 export function startDrawing(request: DrawRequest) {
   set({
     draw: request,
+    insert: undefined,
     drawing: undefined,
+    drawings: [],
     editing: undefined,
     pivot: undefined,
   });
+}
+
+export function insertDrawing(request: DrawRequest) {
+  set({ draw: undefined, insert: request });
+}
+
+export function clearInsert() {
+  set({ insert: undefined });
 }
 
 export function stopDrawing() {
   if (state.draw !== undefined) set({ draw: undefined });
 }
 
-export function selectDrawing(id: string | undefined) {
-  if (state.drawing === id && state.editing?.id !== id) return;
+export function selectDrawings(ids: string[], active = ids.at(-1)) {
+  if (
+    state.drawing === active &&
+    state.editing === undefined &&
+    ids.length === state.drawings.length &&
+    ids.every((id) => state.drawings.includes(id))
+  )
+    return;
   set({
-    drawing: id,
+    drawing: active,
+    drawings: ids,
     editing: undefined,
-    ...(id === undefined ? {} : { pivot: undefined }),
+    ...(active ? { pivot: undefined } : {}),
   });
+}
+
+export function selectDrawing(id: string | undefined) {
+  selectDrawings(id === undefined ? [] : [id]);
 }
 
 /** Starts typing in a drawing's text, with `typed` as its first keys (or its text as it is). */
 export function editDrawingText(id: string, typed = '') {
-  set({ drawing: id, editing: { id, typed } });
+  set({ drawing: id, drawings: [id], editing: { id, typed } });
 }
 
 export function stopEditingText() {
@@ -78,12 +104,23 @@ export function selectPivot(id: string | undefined) {
   if (state.pivot === id) return;
   set({
     pivot: id,
-    ...(id === undefined ? {} : { drawing: undefined, editing: undefined }),
+    ...(id === undefined ? {} : { drawing: undefined, drawings: [], editing: undefined }),
   });
 }
 
 /** Leaves every object: a click on the cells does. */
 export function leaveObjects() {
   if (state.drawing !== undefined || state.pivot !== undefined || state.editing !== undefined)
-    set({ drawing: undefined, editing: undefined, pivot: undefined });
+    set({ drawing: undefined, drawings: [], editing: undefined, pivot: undefined });
+}
+
+type CopiedDrawing = Drawing & { placement: Extract<DrawingPlacement, { type: 'overCells' }> };
+let clipboard: CopiedDrawing[] = [];
+
+export function copiedDrawings() {
+  return clipboard;
+}
+
+export function copyDrawings(drawings: CopiedDrawing[]) {
+  clipboard = drawings;
 }

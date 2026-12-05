@@ -15,6 +15,7 @@ export function FilterPopups() {
       key={`${popup.column}:${popup.at.x}:${popup.at.y}`}
       column={popup.column}
       at={popup.at}
+      tableRange={popup.range}
     />
   );
 }

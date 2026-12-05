@@ -69,13 +69,19 @@ test('a Home dropdown stays open when its submenu closes', async ({ page }) => {
 
 test('the cell menu stays open when its submenu closes', async ({ page }) => {
   await newSpreadsheet(page);
-  await page.getByRole('gridcell', { name: 'B3', exact: true }).click({ button: 'right' });
+  const cell = page.getByRole('gridcell', { name: 'B3', exact: true });
+  await cell.click();
+  await page.keyboard.type('example');
+  await page.keyboard.press('Enter');
+  await cell.click();
+  await page.keyboard.press('ControlOrMeta+c');
+  await cell.click({ button: 'right' });
   const cells = menu(page, 'Cell actions');
   await hoverThrough(page, cells, [
-    ['Paste special', 'Paste special'],
+    ['Paste Special', 'Paste Special'],
     ['Copy', null],
-    ['Paste special', 'Paste special'],
-    ['Delete row', null],
+    ['Paste Special', 'Paste Special'],
+    ['Clear Contents', null],
   ]);
 });
 

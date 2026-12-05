@@ -8,15 +8,18 @@ import {
   type ClearMode,
   type HomeNumberFormat,
   homeNumberFormat,
+  type Op,
   type Range,
 } from '@usual-office/core/sheets';
 import { useState } from 'react';
 
-import { copyFromMenu, pasteFromMenu, snapshot } from '../../clipboard.ts';
+import { canPaste, pasteFromMenu, snapshot } from '../../clipboard.ts';
 import { type Editor, useEditor } from '../../editor.tsx';
 import { sheetFilter, toggleFilter } from '../../filter/sheetFilter.ts';
+import { openGoTo } from '../../find/GoToDialog.tsx';
 import { addressOf } from '../../formula/tokens.ts';
 import { fitOps } from '../../gridFit.ts';
+import { pasteCommand, pasteSpecialCommands } from '../../pasteCommands.ts';
 import { columnAt, rowAt } from '../../sheetData.ts';
 import { DEFAULT_COLUMN_WIDTH, DEFAULT_ROW_HEIGHT } from '../../gridGeometry.ts';
 import { parseSelection } from '../../gridSelection.ts';
@@ -45,38 +48,14 @@ export { cellStylesEntries, formatTableEntries };
 
 export function pasteEntries(editor: Editor): MenuEntry[] {
   return [
-    { label: 'Cut', icon: 'cut', shortcut: 'mod+x', run: () => copyFromMenu(editor, true) },
-    { label: 'Copy', icon: 'copy', shortcut: 'mod+c', run: () => copyFromMenu(editor, false) },
-    {
-      label: 'Paste',
-      icon: 'paste',
-      shortcut: 'mod+v',
-      run: () => void pasteFromMenu(editor, 'all'),
-    },
+    { ...pasteCommand, run: () => void pasteFromMenu(editor, 'all') },
+    { type: 'divider' },
     { type: 'heading', label: 'Paste Special' },
-    {
-      label: 'Values only',
-      icon: 'paste-values',
-      shortcut: 'mod+shift+v',
-      run: () => void pasteFromMenu(editor, 'values'),
-    },
-    { label: 'Formulas only', icon: 'paste-formulas', disabled: true },
-    {
-      label: 'Formatting only',
-      icon: 'paste-formatting',
-      run: () => void pasteFromMenu(editor, 'format'),
-    },
-    { label: 'Link to source', icon: 'paste-link', disabled: true },
-    {
-      label: 'Keep Source Column Widths',
-      icon: 'paste-widths',
-      run: () => void pasteFromMenu(editor, 'widths'),
-    },
-    {
-      label: 'Transpose Rows and Columns',
-      icon: 'paste-transpose',
-      run: () => void pasteFromMenu(editor, 'transposed'),
-    },
+    ...pasteSpecialCommands.map(({ mode, ...command }) => ({
+      ...command,
+      disabled: !canPaste(editor, mode),
+      run: () => void pasteFromMenu(editor, mode),
+    })),
   ];
 }
 
@@ -779,6 +758,35 @@ const OPERATORS = { ADD: '+', MINUS: '-', MULTIPLY: '*', DIVIDE: '/' } as const;
  */
 export function autoSum(editor: Editor, name: string) {
   const { active } = editor.selection;
+  const { last } = editor.selection;
+  const { sheet } = editor;
+  if (name === 'SUM' && (last.endRow > last.startRow || last.endCol > last.startCol)) {
+    const { rowCount, columnCount } = editor.view.layout;
+    const ops: Op[] = [];
+    if (last.startRow === last.endRow && last.endCol + 1 < columnCount) {
+      ops.push({
+        type: 'setCell',
+        sheet,
+        row: last.startRow,
+        col: last.endCol + 1,
+        input: `=SUM(${addressOf(last, 'cell')})`,
+      });
+    } else if (last.endRow + 1 < rowCount) {
+      for (let col = last.startCol; col <= last.endCol; col++) {
+        const input = addressOf({ ...last, startCol: col, endCol: col }, 'cell');
+        ops.push({ type: 'setCell', sheet, row: last.endRow + 1, col, input: `=SUM(${input})` });
+      }
+    }
+    if (ops.length) {
+      if (editor.apply(ops)) {
+        const first = ops[0];
+        if (first?.type === 'setCell')
+          editor.goToCell.current?.({ row: first.row, col: first.col });
+      }
+      editor.focusGrid();
+      return;
+    }
+  }
   const range = editor.workbook.autoSumRange(editor.sheet, active) ?? undefined;
   const initial =
     editor.view.cells.find((c) => c.row === active.row && c.col === active.col)?.input ?? '';
@@ -801,6 +809,7 @@ export function autoSum(editor: Editor, name: string) {
     initial,
     caret,
     place: 'cell',
+    ...(name === 'SUM' ? { autoSum: true } : {}),
     pointing:
       range === undefined || name in OPERATORS
         ? undefined
@@ -914,48 +923,13 @@ export function goToRange(editor: Editor, range: Range) {
   editor.focusGrid();
 }
 
-/** Go To: a reference (A1, B2:D5) or a name defined in the workbook. */
-function GoToDialog({ close }: { close: () => void }) {
-  const editor = useEditor();
-  const [text, setText] = useState('');
-  const names = reachableNames(editor);
-  const found = rangeOf(editor, text);
-  return (
-    <RibbonDialog
-      title="Go To"
-      action="OK"
-      close={close}
-      disabled={found === undefined}
-      submit={() => {
-        if (found === undefined) return;
-        close();
-        goToRange(editor, found);
-      }}
-    >
-      {names.length === 0 ? null : (
-        <div className="ribbon-list" role="listbox" aria-label="Go to">
-          {names.map((n) => (
-            <button key={n.id} type="button" onClick={() => setText(n.name)}>
-              {n.name}
-            </button>
-          ))}
-        </div>
-      )}
-      <RibbonField label="Reference">
-        <input autoFocus value={text} onChange={(e) => setText(e.currentTarget.value)} />
-      </RibbonField>
-    </RibbonDialog>
-  );
-}
-
-export function openGoTo() {
-  openDialog((close) => <GoToDialog close={close} />);
-}
+export { openGoTo };
 
 export function findEntries(_editor: Editor): MenuEntry[] {
   return [
+    { type: 'heading', label: 'Find & Select' },
     { label: 'Find', icon: 'find', shortcut: 'mod+f', run: () => openPanel('find') },
-    { label: 'Replace', icon: 'replace', shortcut: 'mod+h', run: () => openPanel('replace') },
+    { label: 'Replace', icon: 'replace', run: () => openPanel('replace') },
     { label: 'Go to', icon: 'go-to', shortcut: 'mod+g', run: openGoTo },
   ];
 }

@@ -370,6 +370,92 @@ export function createSheetWorkbook(content: string, name: string, grids: Workbo
   return storeNewWorkbook(tab, [doc, tab, snapshot]);
 }
 
+export async function importExcelWorkbook(
+  content: string,
+  name: string,
+  note?: string,
+  destination?: string,
+) {
+  using imported = Workbook.fromJson(content);
+  const ids = new Set(imported.sheets().map((s) => s.id));
+  const makeTabs = (
+    book: string,
+    bookName: string,
+    createdAt: number,
+    offset: number,
+    sheets: ReturnType<Workbook['sheets']>,
+  ) => {
+    const tabs = sheets
+      .filter((s) => ids.has(s.id))
+      .map((sheet, i) => ({
+        ...newRecord(book, bookName, sheet.name, ''),
+        kind: 'sheet' as const,
+        sheet: sheet.id,
+        hidden: sheet.hidden,
+        color: sheet.color,
+        tab: offset + i,
+        createdAt,
+      }));
+    const active = found(tabs.find((s) => !s.hidden));
+    if (note) active.importNote = note;
+    return { tabs, active };
+  };
+  if (destination) {
+    return editWorkbook(destination, (docs, put, _remove, snapshot, grid) => {
+      const wb = grid();
+      const current = found(docs[0]);
+      // A workbook containing only documents has no grids record yet.
+      // Use the imported workbook directly unless a document name also needs resolving.
+      let merged: string;
+      if (snapshot)
+        merged = Workbook.appendImported(
+          wb.toJson(),
+          content,
+          docs.map((d) => d.name),
+        );
+      else {
+        for (const sheet of imported.sheets()) {
+          if (!hasName(docs, sheet.name)) continue;
+          for (let n = 2; ; n++) {
+            const suffix = ' (' + n + ')';
+            const candidate =
+              Array.from(sheet.name)
+                .slice(0, 31 - suffix.length)
+                .join('') + suffix;
+            if (
+              !hasName(docs, candidate) &&
+              !imported.sheets().some((s) => s.name.toLowerCase() === candidate.toLowerCase())
+            ) {
+              imported.apply({ type: 'renameSheet', sheet: sheet.id, name: candidate });
+              break;
+            }
+          }
+        }
+        merged = imported.toJson();
+      }
+      wb.apply({ type: 'replaceWorkbook', file: merged });
+      const { tabs, active } = makeTabs(
+        destination,
+        current.bookName,
+        current.createdAt,
+        docs.length,
+        wb.sheets(),
+      );
+      for (const tab of tabs) put(tab);
+      return active;
+    });
+  }
+  const book = crypto.randomUUID();
+  const { tabs, active } = makeTabs(book, name, Date.now(), 0, imported.sheets());
+  const snapshot = {
+    ...newRecord(book, name, '', content),
+    id: sheetsId(book),
+    kind: 'sheets' as const,
+    tab: -1,
+  };
+  return storeNewWorkbook(active, [snapshot, ...tabs]);
+}
+
 async function storeNewWorkbook(active: StoredDocument, records: StoredDocument[]) {
   await run('readwrite', (tx) => {
     const store = tx.objectStore(FILES);

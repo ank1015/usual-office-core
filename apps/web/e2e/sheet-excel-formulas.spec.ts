@@ -120,9 +120,9 @@ test('each category lists its functions A–Z, scrolling, and one asks for its a
   await menu(page, 'Math & Trig').getByRole('menuitem', { name: 'ROUND', exact: true }).click();
   const args = page.getByRole('dialog', { name: 'Function Arguments' });
   await expect(args.getByRole('heading', { name: 'ROUND' })).toBeVisible();
-  await args.getByRole('textbox', { name: 'Value' }).fill('A1');
+  await args.getByRole('textbox', { name: 'Number', exact: true }).fill('A1');
   await expect(args.getByText('= 3.14159')).toBeVisible();
-  await args.getByRole('textbox', { name: 'Places' }).fill('2');
+  await args.getByRole('textbox', { name: 'Num_digits' }).fill('2');
   await expect(args.getByLabel('Formula result')).toHaveText('3.14');
   await args.getByRole('button', { name: 'OK' }).click();
   await expect(args).toBeHidden();
@@ -189,7 +189,7 @@ test('Insert function finds a function by category or search; Next asks for its 
   const list = dialog.getByRole('listbox', { name: 'Functions' });
   await expect(list.getByRole('option')).toHaveText(['SUM', 'AVERAGE', 'COUNT', 'MAX', 'MIN']);
   await expect(list.getByRole('option', { name: 'SUM' })).toHaveAttribute('aria-selected', 'true');
-  await expect(dialog.getByText('SUM(value1, [value2, ...])')).toBeVisible();
+  await expect(dialog.getByText('SUM(number1, [number2], ...)')).toBeVisible();
   await expect(dialog.getByRole('link', { name: 'Learn more' })).toHaveAttribute(
     'href',
     /support\.microsoft\.com/,
@@ -214,9 +214,12 @@ test('Insert function finds a function by category or search; Next asks for its 
   await expect(category).toHaveText('Logical');
   await expect(list.getByRole('option').first()).toHaveText('AND');
   await list.getByRole('option', { name: 'IF', exact: true }).click();
-  await expect(
-    dialog.getByText('IF(logical_expression, value_if_true, [value_if_false])'),
-  ).toBeVisible();
+  await expect(dialog.getByText('IF(logical_test, value_if_true, [value_if_false])')).toBeVisible();
+
+  for (const name of ['SPLIT', 'ARRAYFORMULA']) {
+    await search.fill(name);
+    await expect(list.getByRole('option', { name, exact: true })).toHaveCount(0);
+  }
 
   // A search lists what it finds, the function of that name first.
   await search.fill('round');
@@ -234,12 +237,12 @@ test('Insert function finds a function by category or search; Next asks for its 
   await expect(dialog).toBeHidden();
   const args = page.getByRole('dialog', { name: 'Function Arguments' });
   await expect(args.getByRole('heading', { name: 'SUM' })).toBeVisible();
-  await args.getByRole('textbox', { name: 'Value1' }).fill('A1:A3');
+  await args.getByRole('textbox', { name: 'Number1' }).fill('A1:A3');
   await expect(args.getByText('= {1,2,3}')).toBeVisible();
   // Each box of a repeating argument filled, another follows.
-  await expect(args.getByRole('textbox', { name: 'Value3' })).toHaveCount(0);
-  await args.getByRole('textbox', { name: 'Value2' }).fill('10');
-  await expect(args.getByRole('textbox', { name: 'Value3' })).toBeVisible();
+  await expect(args.getByRole('textbox', { name: 'Number3' })).toHaveCount(0);
+  await args.getByRole('textbox', { name: 'Number2' }).fill('10');
+  await expect(args.getByRole('textbox', { name: 'Number3' })).toBeVisible();
   await expect(args.getByLabel('Formula result')).toHaveText('16');
   await args.getByRole('button', { name: 'OK' }).click();
   await expect(cell(page, 'C1')).toHaveText('16');
@@ -248,7 +251,7 @@ test('Insert function finds a function by category or search; Next asks for its 
   // The cell's function opens with its arguments; Cancel leaves the cell as it was.
   await page.getByRole('button', { name: 'Insert function', exact: true }).click();
   await dialog.getByRole('button', { name: 'Next' }).click();
-  await expect(args.getByRole('textbox', { name: 'Value1' })).toHaveValue('A1:A3');
+  await expect(args.getByRole('textbox', { name: 'Number1' })).toHaveValue('A1:A3');
   await args.getByRole('button', { name: 'Cancel' }).click();
   await expect(args).toBeHidden();
   await expect(cell(page, 'C1')).toHaveText('16');
@@ -465,7 +468,7 @@ test('Function Arguments takes a range picked on the grid into the box with the 
     .getByRole('button', { name: 'Next' })
     .click();
   const args = page.getByRole('dialog', { name: 'Function Arguments' });
-  const first = args.getByRole('textbox', { name: 'Value1' });
+  const first = args.getByRole('textbox', { name: 'Number1' });
   await first.click();
 
   // Dragged over A1:A3, the box takes the range, and the keyboard is back in it.
@@ -482,7 +485,7 @@ test('Function Arguments takes a range picked on the grid into the box with the 
   await expect(args.getByText('= {1,2,3}')).toBeVisible();
 
   // A click on a cell, for the next box.
-  const second = args.getByRole('textbox', { name: 'Value2' });
+  const second = args.getByRole('textbox', { name: 'Number2' });
   await second.click();
   await cell(page, 'B1').click();
   await expect(second).toHaveValue('B1');

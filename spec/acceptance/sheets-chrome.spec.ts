@@ -103,13 +103,12 @@ test('[SHEETS-CHROME-001] the editor fills the window and the grid scrolls witho
 
   await page.setViewportSize({ width: 800, height: 600 });
   const sheet = grid(page);
-  const a1 = cell(page, 'A1');
-  const before = await box(a1);
   const gridBefore = await box(sheet);
+  const before = await sheet.evaluate((el) => ({ top: el.scrollTop, left: el.scrollLeft }));
   await sheet.hover();
   await page.mouse.wheel(120, 160);
-  await expect.poll(async () => (await box(a1)).top).toBeLessThan(before.top);
-  await expect.poll(async () => (await box(a1)).left).toBeLessThan(before.left);
+  await expect.poll(() => sheet.evaluate((el) => el.scrollTop)).toBeGreaterThan(before.top);
+  await expect.poll(() => sheet.evaluate((el) => el.scrollLeft)).toBeGreaterThan(before.left);
   expect(await box(sheet)).toEqual(gridBefore);
   expect(await page.evaluate(() => [window.scrollX, window.scrollY])).toEqual([0, 0]);
 });
@@ -243,7 +242,9 @@ test('[SHEETS-CHROME-003] narrow ribbons keep overflowing commands reachable', a
   expect(await page.evaluate(() => [window.scrollX, window.scrollY])).toEqual([0, 0]);
 });
 
-test('[SHEETS-CHROME-004] Collapse hides the ribbon, a tab brings it back', async ({ page }) => {
+test('[SHEETS-CHROME-004] Show tabs only hides the ribbon, a tab brings it back', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await newSpreadsheet(page);
   // Use a cell other than the initial selection: resetting to A1 must not pass.
@@ -255,7 +256,7 @@ test('[SHEETS-CHROME-004] Collapse hides the ribbon, a tab brings it back', asyn
   const gridBefore = await box(grid(page));
 
   await page.getByRole('button', { name: 'Ribbon Display Options' }).click();
-  await page.getByRole('menuitemradio', { name: 'Collapse' }).click();
+  await page.getByRole('menuitemradio', { name: 'Show tabs only' }).click();
   await expect(toolbar(page)).toBeHidden();
   const show = page.getByRole('button', { name: 'Show the ribbon' });
   await expect(show).toBeVisible();
@@ -282,7 +283,7 @@ test('[SHEETS-CHROME-004] Collapse hides the ribbon, a tab brings it back', asyn
 
   // Not kept: collapsed again, then opened again, the ribbon is shown.
   await page.getByRole('button', { name: 'Ribbon Display Options' }).click();
-  await page.getByRole('menuitemradio', { name: 'Collapse' }).click();
+  await page.getByRole('menuitemradio', { name: 'Show tabs only' }).click();
   await expect(toolbar(page)).toBeHidden();
   await expect(page.getByRole('status')).toHaveText('Saved to this device');
   await page.reload();
@@ -387,4 +388,27 @@ test('[SHEETS-CHROME-007] the cells show their text in Calibri, at 11 points', a
       }),
     )
     .toEqual({ family: 'calibri', calibriLoaded: true, elevenPoints: true });
+});
+
+test('[SHEETS-CHROME-004] Automatically hide adapts the single command row to the viewport', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 806 });
+  await newSpreadsheet(page);
+  await page.getByRole('button', { name: 'Ribbon Display Options' }).click();
+  const options = page.getByRole('menu', { name: 'Ribbon Display Options' });
+  await expect(options.getByRole('menuitemradio')).toHaveText([
+    'Always Show',
+    'Show tabs only',
+    'Automatically hide',
+  ]);
+  if (process.env.PARITY_SCREENSHOTS === '1')
+    await page.screenshot({ path: 'target/ribbon-display-options.png', animations: 'disabled' });
+  await options.getByRole('menuitemradio', { name: 'Automatically hide' }).click();
+  await expect(toolbar(page)).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await expect(toolbar(page)).toBeHidden();
+  await expect(commandTabs(page)).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 806 });
+  await expect(toolbar(page)).toBeVisible();
 });

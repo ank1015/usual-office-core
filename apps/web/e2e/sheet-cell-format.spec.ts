@@ -41,7 +41,8 @@ async function reload(page: Page) {
 async function select(page: Page, range: string, selected = range) {
   await nameBox(page).fill(range);
   await nameBox(page).press('Enter');
-  await expect(nameBox(page)).toHaveValue(selected);
+  if (selected.includes(':')) await expect(nameBox(page)).toHaveAttribute('title', selected);
+  else await expect(nameBox(page)).toHaveValue(selected);
 }
 
 async function type(page: Page, at: string, text: string) {
@@ -408,10 +409,10 @@ test('merging: the warning, one cell drawn, selecting and moving over it', async
   // A selection grows to take in the merged cells it touches.
   await select(page, 'C2');
   await page.keyboard.press('Shift+ArrowLeft');
-  await expect(nameBox(page)).toHaveValue('A1:C2');
+  await expect(nameBox(page)).toHaveAttribute('title', 'A1:C2');
   // Shrinking leaves the merged cell whole; the rows it took in stay.
   await page.keyboard.press('Shift+ArrowRight');
-  await expect(nameBox(page)).toHaveValue('C1:C2');
+  await expect(nameBox(page)).toHaveAttribute('title', 'C1:C2');
   await select(page, 'B2:C3', 'A1:C3');
 
   // Editing goes to the top-left.

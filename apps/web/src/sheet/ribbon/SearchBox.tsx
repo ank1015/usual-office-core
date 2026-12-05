@@ -58,7 +58,7 @@ function actionsOf(commands: Command[], run: (command: Command, does?: () => voi
   const actions: Action[] = [];
   for (const command of commands) {
     const does = command.run ?? command.open;
-    if (!command.disabled && !command.menuOnly && does !== undefined)
+    if (!command.menuOnly && (does !== undefined || command.disabled))
       actions.push({
         key: `${command.tab}|${command.label}`,
         label: command.label,
@@ -66,12 +66,17 @@ function actionsOf(commands: Command[], run: (command: Command, does?: () => voi
         icon: command.icon,
         shortcut: command.shortcut,
         keywords: command.keywords,
+        disabled: command.disabled,
         depth: 0,
         run: () => run(command, does),
       });
     if (command.entries === undefined) continue;
     const under = command.menuOnly ? [command.tab] : [command.tab, command.label];
-    for (const { entry, path } of searchableItems(command.entries())) {
+    for (const { entry, path, disabled } of searchableItems(
+      command.entries(),
+      [],
+      command.disabled,
+    )) {
       actions.push({
         key: [...under, ...path, entry.label].join('|'),
         label: entry.label,
@@ -79,6 +84,7 @@ function actionsOf(commands: Command[], run: (command: Command, does?: () => voi
         icon: entry.icon ?? command.icon,
         shortcut: entry.shortcut,
         keywords: entry.keywords,
+        disabled,
         depth: path.length + (command.menuOnly ? 0 : 1),
         run: () => run(command, entry.run),
       });
@@ -184,14 +190,15 @@ export function SearchBox() {
   function choose(option: Option) {
     switch (option.kind) {
       case 'action':
-        return option.action.run();
+        if (!option.action.disabled) option.action.run();
+        return;
       case 'cell':
         return goTo(option.match);
       case 'all':
         remember(query);
         rememberQuery(query.trim());
         leave();
-        return openPanel('replace');
+        return openPanel('find-all');
       case 'recent':
         setQuery(option.text);
         setAt(0);
@@ -207,6 +214,7 @@ export function SearchBox() {
         role="option"
         aria-selected={i === active}
         aria-label={label}
+        aria-disabled={option.kind === 'action' && option.action.disabled ? true : undefined}
         className="x-search-result"
         data-kind={option.kind}
         onPointerDown={(e) => e.preventDefault()}

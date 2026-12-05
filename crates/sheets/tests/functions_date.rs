@@ -264,7 +264,7 @@ fn a_date_typed_without_a_year_is_in_the_clocks_year() {
     workbook.set_clock(clock(2021, 6, 15, 12, 0));
     assert_eq!(value(&workbook, "A1"), n(43832.0));
     let shown = |w: &Workbook, row| w.cell(FIRST, row, 0).unwrap().unwrap();
-    assert_eq!(shown(&workbook, 0).display, "1/2");
+    assert_eq!(shown(&workbook, 0).display, "2-Jan");
     assert_eq!(shown(&workbook, 0).input, "1/2/2020");
     assert_eq!(shown(&workbook, 1).display, "Jan 2");
     assert_eq!(shown(&workbook, 2).display, "2-Jan");

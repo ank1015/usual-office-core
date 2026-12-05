@@ -16,6 +16,7 @@ export type Action = {
   icon?: IconRef | undefined;
   shortcut?: string | undefined;
   keywords?: string[] | undefined;
+  disabled?: boolean | undefined;
   /** How many menus deep it is: a button is 0. Of two alike, the shallower is shown. */
   depth: number;
   run: () => void;
@@ -206,6 +207,7 @@ export function rankActions(query: string, actions: Action[], most: number): Act
   scored.sort(
     (a, b) =>
       a.score - b.score ||
+      Number(a.action.disabled === true) - Number(b.action.disabled === true) ||
       a.popular - b.popular ||
       a.action.depth - b.action.depth ||
       a.order - b.order,

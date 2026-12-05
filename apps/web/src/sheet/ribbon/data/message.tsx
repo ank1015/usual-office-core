@@ -14,7 +14,7 @@ function Message({ title, text, close }: { title: string; text: string; close: (
       action="OK"
       submit={() => {
         close();
-        focusGrid();
+        queueMicrotask(focusGrid);
       }}
     >
       <p className="x-message-text" role="status">

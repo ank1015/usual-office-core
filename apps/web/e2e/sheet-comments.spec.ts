@@ -428,7 +428,11 @@ test('[SHEETS-REVIEW-003/008/009] a copied comment link finds a thread after its
   await cell(page, 'A3').click({ button: 'right' });
   await page
     .getByRole('menu', { name: 'Cell actions' })
-    .getByRole('menuitem', { name: 'Insert 1 row above', exact: true })
+    .getByRole('menuitem', { name: 'Insert', exact: true })
+    .click();
+  await page
+    .getByRole('menu', { name: 'Insert', exact: true })
+    .getByRole('menuitem', { name: '1 Row Above', exact: true })
     .click();
   await expect(mark(page, 'C3')).toHaveCount(0);
   await expect(mark(page, 'C4')).toBeVisible();
