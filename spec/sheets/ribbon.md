@@ -61,9 +61,9 @@ shows only for the keyboard. With reduced motion, only fades.
 Home's controls, left to right, are Excel's, with Excel's menus and items
 (the source repository’s `spec/reference/excel/README.md`, screenshots 01–03, 20, 21, 30–44, 50):
 
-Undo ⌄ (Undo, Redo) · Paste ⌄ (Cut, Copy, Paste; Paste Special: Values only, Formulas only,
-Formatting only, Link to source, Keep Source Column Widths, Transpose Rows and Columns) · Format
-Painter | Font box · Font Size box · Bold · Borders ⌄ (the 16 border presets; Border Color ›,
+Undo ⌄ (Undo, Redo) · Paste ⌄ (Paste; Paste Special: Values only, Formulas only, Formatting
+only, Link to source, Keep Source Column Widths, Transpose Rows and Columns) · Cut · Copy ·
+Format Painter | Font box · Font Size box · Bold · Borders ⌄ (the 16 border presets; Border Color ›,
 Border Style ›, More Border Styles) · Fill Color ⌄ · Font Color ⌄ (Theme Colors, Standard
 Colors, No Fill or Automatic, More Colors…) · More Font Options (Grow Font, Shrink Font, Italic,
 Underline, Strikethrough, Double Underline, Superscript, Subscript, More Font Styles) |
@@ -122,3 +122,16 @@ prompt and warning when applicable. Split and duplicate cleanup show a preview b
 the changes. The group and ungroup menus operate on the selected rows or columns, and groups
 can be opened and closed. External queries, linked workbooks and live data types need
 connection services.
+
+### SHEETS-RIBBON-007: Number formats
+
+Home's Number Format menu lists the format names in ribbon order. More Number Formats and
+Ctrl+1 open the Number page of Format Cells. Its category and controls track the selected cell. General, Number, Currency, Accounting, Date, Time, Percentage, Fraction, Scientific, Text,
+Special, and Custom are available.
+
+Number, Currency, Accounting, Percentage, and Scientific let the user set decimal places.
+Number offers grouping. Number and Currency show a list of negative styles. Currency and
+Accounting offer a symbol. Date, Time, and Special offer a type list and a locale. Fraction lists
+variable and fixed denominator types. Custom shows a sample of the entered code and a list of
+built-in and saved codes. A user can apply a code, cancel a draft, or delete a saved code from
+the list. Increase and Decrease Decimal on a General value do not add a thousands separator.

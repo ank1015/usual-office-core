@@ -2,7 +2,7 @@
 
 use super::date::{MONTHS, Moment, WEEKDAYS, moment};
 use super::digits::{Digits, general};
-use super::pattern::{DatePart, Pattern, Placeholder, Section, Token, Unit};
+use super::pattern::{DateLocale, DatePart, Pattern, Placeholder, Section, Token, Unit};
 
 /// Marks where a fill (`*x`) is in a rendered text: the character after it is the one repeated
 /// to fill the cell's width. A character of Unicode's private use area, which no pattern holds.
@@ -13,8 +13,23 @@ pub(crate) const FILL_MARK: char = '\u{10FFFD}';
 pub(crate) fn number(pattern: &Pattern, n: f64) -> Option<(String, Option<&'static str>)> {
     let (section, minus) = pick(pattern, n)?;
     let text = if section.is_date() {
-        // One section for all: dates before day 0 and negative durations keep their sign.
-        date(section, if minus { n } else { n.abs() })?
+        if n < 0.0
+            && section.tokens.iter().any(|token| {
+                matches!(
+                    token,
+                    Token::Date(
+                        DatePart::Hour(_)
+                            | DatePart::Minute(_)
+                            | DatePart::Second(_)
+                            | DatePart::Elapsed(..)
+                    )
+                )
+            })
+        {
+            "########".into()
+        } else {
+            date(section, if minus { n } else { n.abs() })?
+        }
     } else if section.tokens.contains(&Token::General) {
         let mut out = String::new();
         for token in &section.tokens {
@@ -507,6 +522,69 @@ fn literal(token: &Token) -> String {
     }
 }
 
+const FRENCH_MONTHS: [(&str, &str); 12] = [
+    ("janv.", "janvier"),
+    ("févr.", "février"),
+    ("mars", "mars"),
+    ("avr.", "avril"),
+    ("mai", "mai"),
+    ("juin", "juin"),
+    ("juil.", "juillet"),
+    ("août", "août"),
+    ("sept.", "septembre"),
+    ("oct.", "octobre"),
+    ("nov.", "novembre"),
+    ("déc.", "décembre"),
+];
+const GERMAN_MONTHS: [(&str, &str); 12] = [
+    ("Jan", "Januar"),
+    ("Feb", "Februar"),
+    ("Mär", "März"),
+    ("Apr", "April"),
+    ("Mai", "Mai"),
+    ("Jun", "Juni"),
+    ("Jul", "Juli"),
+    ("Aug", "August"),
+    ("Sep", "September"),
+    ("Okt", "Oktober"),
+    ("Nov", "November"),
+    ("Dez", "Dezember"),
+];
+const FRENCH_DAYS: [(&str, &str); 7] = [
+    ("dim.", "dimanche"),
+    ("lun.", "lundi"),
+    ("mar.", "mardi"),
+    ("mer.", "mercredi"),
+    ("jeu.", "jeudi"),
+    ("ven.", "vendredi"),
+    ("sam.", "samedi"),
+];
+const GERMAN_DAYS: [(&str, &str); 7] = [
+    ("So", "Sonntag"),
+    ("Mo", "Montag"),
+    ("Di", "Dienstag"),
+    ("Mi", "Mittwoch"),
+    ("Do", "Donnerstag"),
+    ("Fr", "Freitag"),
+    ("Sa", "Samstag"),
+];
+
+fn month_name(locale: DateLocale, month: usize) -> (&'static str, &'static str) {
+    match locale {
+        DateLocale::English => (&MONTHS[month][..3], MONTHS[month]),
+        DateLocale::French => FRENCH_MONTHS[month],
+        DateLocale::German => GERMAN_MONTHS[month],
+    }
+}
+
+fn week_day(locale: DateLocale, day: usize) -> (&'static str, &'static str) {
+    match locale {
+        DateLocale::English => (&WEEKDAYS[day][..3], WEEKDAYS[day]),
+        DateLocale::French => FRENCH_DAYS[day],
+        DateLocale::German => GERMAN_DAYS[day],
+    }
+}
+
 fn date(section: &Section, serial: f64) -> Option<String> {
     let places = section.second_places();
     let m: Moment = moment(serial, places)?;
@@ -534,19 +612,23 @@ fn date(section: &Section, serial: f64) -> Option<String> {
             DatePart::Year(2) => out.push_str(&pad(i64::from(m.year.rem_euclid(100)), 2)),
             DatePart::Year(_) => out.push_str(&pad(i64::from(m.year), 4)),
             DatePart::Month(n) => {
-                let name = MONTHS[usize::try_from(m.month - 1).unwrap_or(0)];
+                let (short, name) = month_name(
+                    section.date_locale,
+                    usize::try_from(m.month - 1).unwrap_or(0),
+                );
                 match n {
                     1 | 2 => out.push_str(&pad(i64::from(m.month), n)),
-                    3 => out.push_str(&name[..3]),
+                    3 => out.push_str(short),
                     4 => out.push_str(name),
-                    _ => out.push_str(&name[..1]),
+                    _ => out.extend(name.chars().take(1)),
                 }
             }
             DatePart::Day(n) => {
-                let name = WEEKDAYS[usize::try_from(m.weekday).unwrap_or(0)];
+                let (short, name) =
+                    week_day(section.date_locale, usize::try_from(m.weekday).unwrap_or(0));
                 match n {
                     1 | 2 => out.push_str(&pad(i64::from(m.day), n)),
-                    3 => out.push_str(&name[..3]),
+                    3 => out.push_str(short),
                     _ => out.push_str(name),
                 }
             }

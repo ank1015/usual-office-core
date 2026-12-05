@@ -596,6 +596,7 @@ impl Evaluation {
 
     fn enter(&mut self, formula: &Formula, node: Node, book: &Book) {
         match &formula.nodes[node] {
+            Expr::Invalid => self.push(Err(Code::Value)),
             Expr::Literal(value) => self.push(Ok(value.clone())),
             Expr::Reference(None) => self.push(Err(Code::Reference)),
             Expr::Reference(Some(area)) => self.operands.push(Operand::Ref(*area)),

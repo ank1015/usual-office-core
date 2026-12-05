@@ -428,6 +428,22 @@ test('[SHEETS-FORMULA-009] reports an active circular reference and clears it wh
   const warning = page.getByText('Circular References: D4', { exact: true });
   await expect(warning).toHaveRole('status');
   await expect(warning).toBeVisible();
+  // SHEETS-CLIP-004: the paste hint and circular warning can share the status bar.
+  await cell(page, 'D4').click();
+  await bar(page).evaluate((input) =>
+    input.dispatchEvent(
+      new ClipboardEvent('copy', {
+        clipboardData: new DataTransfer(),
+        bubbles: true,
+        cancelable: true,
+      }),
+    ),
+  );
+  await expect(
+    page.getByText('Select destination and press ENTER or choose Paste', { exact: true }),
+  ).toBeVisible();
+  await expect(warning).toBeVisible();
+  await page.keyboard.press('Escape');
   await typeColumn(page, 'D4', ['7']);
   await expect(cell(page, 'D4')).toHaveText('7');
   await expect(warning).toHaveCount(0);
@@ -449,6 +465,11 @@ test('[SHEETS-FORMULA-010] outlines blocked and successful spills and shows the 
     'border-top-style',
     'dashed',
   );
+  const errorChecking = cell(page, 'E2').getByRole('button', { name: 'Error checking' });
+  await errorChecking.click();
+  await expect(cell(page, 'E2').getByRole('status')).toHaveText('#SPILL!');
+  await errorChecking.press('Escape');
+  await expect(cell(page, 'E2').getByRole('status')).toHaveCount(0);
   await cell(page, 'E3').click();
   await page.keyboard.press('Delete');
   await expect(cell(page, 'E3')).toHaveText('2');

@@ -612,7 +612,7 @@ impl Formula {
         resolve: impl Fn(&str) -> Option<usize>,
     ) -> Self {
         Self::try_parse(input, local_sheet, resolve).unwrap_or_else(|| Self {
-            nodes: vec![Expr::Literal(Value::Error(FormulaError::Value))],
+            nodes: vec![Expr::Invalid],
             root: 0,
             names: Vec::new(),
         })

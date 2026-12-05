@@ -602,6 +602,10 @@
     font-variant-numeric: tabular-nums;
   }
 
+  .grid-cell.number > span {
+    text-overflow: clip;
+  }
+
   .grid-cell.bool {
     text-align: center;
   }
@@ -611,10 +615,54 @@
     z-index: 1;
     inset-block-start: 0;
     inset-inline-start: 0;
-    border-block-start: 6px solid var(--x-green, #107c41);
-    border-inline-end: 6px solid transparent;
+    border-block-start: 7px solid #107c41;
+    border-inline-end: 7px solid transparent;
     pointer-events: none;
     content: '';
+  }
+
+  .grid-error-mark {
+    position: absolute;
+    z-index: 4;
+    top: 0;
+    right: 100%;
+    white-space: nowrap;
+  }
+
+  .grid-cell.sheet-left .grid-error-mark {
+    right: auto;
+    left: 100%;
+  }
+
+  .grid-pane-left .grid-cell .grid-error-mark,
+  .grid-pane-corner .grid-cell .grid-error-mark {
+    right: 0;
+    left: auto;
+  }
+
+  .grid-error-mark button,
+  .grid-error-mark [role='status'] {
+    border: 1px solid #b4b4b4;
+    border-radius: 2px;
+    background: white;
+    color: #242424;
+    padding: 0 5px;
+  }
+
+  .grid-error-mark button {
+    color: #986f0b;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .grid-error-mark button::before {
+    content: '!';
+  }
+
+  .grid-error-mark [role='status'] {
+    position: absolute;
+    top: 100%;
+    left: 0;
   }
 
   .grid-cell[aria-selected='true'] {
@@ -983,7 +1031,7 @@
     box-shadow: inset 0 0 0 1px var(--line);
   }
 
-  /* The cells copied or cut: a dashed border that moves, as in Sheets. */
+  /* The cells copied or cut: a moving dashed border. */
   .copy-mark {
     position: absolute;
     z-index: 2;
@@ -1004,6 +1052,37 @@
       2px 8px,
       2px 8px;
     animation: copy-march 0.6s linear infinite;
+  }
+
+  .cut-mark {
+    background-color: rgb(255 255 255 / 45%);
+  }
+
+  .paste-options-layer {
+    display: contents;
+  }
+
+  .paste-options {
+    position: absolute;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 0 4px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--x-surface);
+    color: var(--x-text);
+    box-shadow: 0 1px 3px rgb(0 0 0 / 16%);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+  }
+
+  .paste-options:hover,
+  .paste-options[aria-expanded='true'] {
+    background: var(--x-hover);
   }
 
   @keyframes copy-march {

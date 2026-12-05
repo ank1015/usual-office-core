@@ -15,7 +15,6 @@ import { WorkbookRibbon } from './ribbon/WorkbookRibbon.tsx';
 import { closeDialog, closePane, DialogHost, openPane } from './ribbon/hosts.tsx';
 import { closeChanges, useChangesRequest } from './history/request.ts';
 import { useEditor } from './editor.tsx';
-import { useViewOptions } from './viewOptions.ts';
 import { useFileInfo } from '../editor/fileInfo.ts';
 import { Toasts } from './toast.tsx';
 import './sheet.css';
@@ -53,7 +52,7 @@ export function SheetEditor({ pending }: { pending: boolean }) {
   const pane = usePaneId();
   const [viewing, view] = useState<SheetVersion>();
   if (viewing && pane !== 'version-history') view(undefined);
-  const { gridlines } = useViewOptions();
+  const { gridlines } = editor;
   const changes = useChangesRequest();
   useEffect(() => {
     if (changes)

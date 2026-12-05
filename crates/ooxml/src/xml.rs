@@ -8,9 +8,9 @@
 use std::borrow::Cow;
 
 /// The namespace of `xml:space`.
-pub(crate) const WORD: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
-pub(crate) const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
-pub(crate) const MATH: &str = "http://schemas.openxmlformats.org/officeDocument/2006/math";
+pub const WORD: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+pub const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+pub const MATH: &str = "http://schemas.openxmlformats.org/officeDocument/2006/math";
 const XML: &str = "http://www.w3.org/XML/1998/namespace";
 
 /// The deepest elements are nested: far deeper than any document's, and shallow enough to read
@@ -19,7 +19,11 @@ const MAX_DEPTH: usize = 400;
 
 /// Office's Strict namespaces, read as their Transitional ones: the same elements, so that a
 /// Strict file is read as any other.
-const STRICT: [(&str, &str); 5] = [
+const STRICT: [(&str, &str); 6] = [
+    (
+        "http://purl.oclc.org/ooxml/spreadsheetml/main",
+        "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
+    ),
     (
         "http://purl.oclc.org/ooxml/wordprocessingml/main",
         "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
@@ -42,15 +46,15 @@ const STRICT: [(&str, &str); 5] = [
     ),
 ];
 
-pub(crate) type Namespaces = std::collections::BTreeMap<String, String>;
+pub type Namespaces = std::collections::BTreeMap<String, String>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Fragment {
+pub struct Fragment {
     pub source: String,
     pub namespaces: Namespaces,
 }
 
-pub(crate) fn namespace_attr(prefix: &str) -> String {
+pub fn namespace_attr(prefix: &str) -> String {
     if prefix.is_empty() {
         "xmlns".into()
     } else {
@@ -58,7 +62,7 @@ pub(crate) fn namespace_attr(prefix: &str) -> String {
     }
 }
 
-pub(crate) fn standalone(source: &str, namespaces: &Namespaces) -> String {
+pub fn standalone(source: &str, namespaces: &Namespaces) -> String {
     let end = source
         .find(|c: char| c.is_whitespace() || c == '>' || c == '/')
         .unwrap_or(source.len());
@@ -76,7 +80,7 @@ pub(crate) fn standalone(source: &str, namespaces: &Namespaces) -> String {
 
 /// An element: its namespace (empty for none), its local name, its attributes and what is in it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Element {
+pub struct Element {
     pub fragment: Option<Box<Fragment>>,
     pub ns: Cow<'static, str>,
     pub name: String,
@@ -85,26 +89,26 @@ pub(crate) struct Element {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Attribute {
+pub struct Attribute {
     pub ns: Cow<'static, str>,
     pub name: String,
     pub value: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Node {
+pub enum Node {
     Element(Element),
     Text(String),
 }
 
 impl Element {
     /// Whether it is this element.
-    pub(crate) fn is(&self, ns: &str, name: &str) -> bool {
+    pub fn is(&self, ns: &str, name: &str) -> bool {
         self.name == name && self.ns == ns
     }
 
     /// An attribute's value.
-    pub(crate) fn attr(&self, ns: &str, name: &str) -> Option<&str> {
+    pub fn attr(&self, ns: &str, name: &str) -> Option<&str> {
         self.attributes
             .iter()
             .find(|a| a.name == name && a.ns == ns)
@@ -112,7 +116,7 @@ impl Element {
     }
 
     /// The elements in it, in order.
-    pub(crate) fn elements(&self) -> impl Iterator<Item = &Element> {
+    pub fn elements(&self) -> impl Iterator<Item = &Element> {
         self.children.iter().filter_map(|node| match node {
             Node::Element(element) => Some(element),
             Node::Text(_) => None,
@@ -120,12 +124,12 @@ impl Element {
     }
 
     /// The first element in it of this name.
-    pub(crate) fn child(&self, ns: &str, name: &str) -> Option<&Element> {
+    pub fn child(&self, ns: &str, name: &str) -> Option<&Element> {
         self.elements().find(|e| e.is(ns, name))
     }
 
     /// Its text: the text in it, outside the elements in it.
-    pub(crate) fn text(&self) -> String {
+    pub fn text(&self) -> String {
         self.children
             .iter()
             .filter_map(|node| match node {
@@ -138,7 +142,7 @@ impl Element {
 
 /// Text as XML writes it between tags. What XML cannot hold at all (control characters but tab
 /// and line breaks, and U+FFFE and U+FFFF) is left out.
-pub(crate) fn escape(text: &str) -> String {
+pub fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     push_escaped(&mut out, text);
     out
@@ -167,12 +171,18 @@ fn is_char(c: char) -> bool {
 
 /// A part being written: a declaration, then elements, each closed by the writer.
 #[derive(Debug)]
-pub(crate) struct Writer {
+pub struct Writer {
     out: String,
 }
 
+impl Default for Writer {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Writer {
-    pub(crate) fn new() -> Self {
+    pub fn new() -> Self {
         Self {
             out: "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\r\n".to_owned(),
         }
@@ -191,35 +201,35 @@ impl Writer {
     }
 
     /// Opens an element, to be closed by `close`.
-    pub(crate) fn open(&mut self, name: &str, attributes: &[(&str, &str)]) {
+    pub fn open(&mut self, name: &str, attributes: &[(&str, &str)]) {
         self.tag(name, attributes);
         self.out.push('>');
     }
 
-    pub(crate) fn close(&mut self, name: &str) {
+    pub fn close(&mut self, name: &str) {
         self.out.push_str("</");
         self.out.push_str(name);
         self.out.push('>');
     }
 
     /// An element with nothing in it.
-    pub(crate) fn empty(&mut self, name: &str, attributes: &[(&str, &str)]) {
+    pub fn empty(&mut self, name: &str, attributes: &[(&str, &str)]) {
         self.tag(name, attributes);
         self.out.push_str("/>");
     }
 
     /// An element with only text in it.
-    pub(crate) fn leaf(&mut self, name: &str, attributes: &[(&str, &str)], text: &str) {
+    pub fn leaf(&mut self, name: &str, attributes: &[(&str, &str)], text: &str) {
         self.open(name, attributes);
         push_escaped(&mut self.out, text);
         self.close(name);
     }
 
-    pub(crate) fn fragment(&mut self, xml: &str) {
+    pub fn fragment(&mut self, xml: &str) {
         self.out.push_str(xml);
     }
 
-    pub(crate) fn finish(self) -> Vec<u8> {
+    pub fn finish(self) -> Vec<u8> {
         self.out.into_bytes()
     }
 }
@@ -237,7 +247,7 @@ struct Open<'a> {
 /// # Errors
 ///
 /// Why it is not XML this reads.
-pub(crate) fn parse(bytes: &[u8]) -> Result<Element, String> {
+pub fn parse(bytes: &[u8]) -> Result<Element, String> {
     let text = std::str::from_utf8(bytes)
         .map_err(|_| "a part is not text in UTF-8".to_owned())?
         .trim_start_matches('\u{FEFF}');
@@ -258,9 +268,13 @@ impl<'a> Parser<'a> {
     }
 }
 
-pub(crate) fn remap_relationships(
+/// Replaces relationship attribute values in a parsed XML document.
+///
+/// # Errors
+/// Returns a parse error for malformed XML.
+pub fn remap_relationships<S: std::hash::BuildHasher>(
     source: &str,
-    ids: &std::collections::HashMap<&str, String>,
+    ids: &std::collections::HashMap<&str, String, S>,
 ) -> Result<String, String> {
     let mut parser = Parser::new(source);
     parser.relationship_values = Some(Vec::new());

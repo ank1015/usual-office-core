@@ -2,8 +2,9 @@
 // the zoom and full screen on the right.
 
 import { toA1 } from '@usual-office/core/sheets';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 
+import { activeMark, snapshot, subscribe } from '../clipboard.ts';
 import { useEditor } from '../editor.tsx';
 import { openDialog } from '../ribbon/controls.tsx';
 import { Icon } from '../ribbon/Icon.tsx';
@@ -25,8 +26,10 @@ function useFullScreen() {
 }
 
 export function StatusBar() {
-  const { zoom, setZoom, focusGrid, workbook, sheet } = useEditor();
+  const editor = useEditor();
+  const { zoom, setZoom, focusGrid, workbook, sheet } = editor;
   const circular = workbook.circularReference(sheet);
+  const copying = activeMark(useSyncExternalStore(subscribe, snapshot), editor) !== undefined;
   const zoomMenu = useDropdown();
   const fullScreen = useFullScreen();
   const percent = Math.round(zoom * 100);
@@ -37,14 +40,19 @@ export function StatusBar() {
 
   return (
     <>
-      <button
-        type="button"
-        className="x-status-button"
-        onPointerDown={(e) => e.preventDefault()}
-        onClick={() => openDialog((close) => <WorkbookStatistics close={close} />)}
-      >
-        Workbook Statistics
-      </button>
+      {!copying && (
+        <button
+          type="button"
+          className="x-status-button"
+          onPointerDown={(e) => e.preventDefault()}
+          onClick={() => openDialog((close) => <WorkbookStatistics close={close} />)}
+        >
+          Workbook Statistics
+        </button>
+      )}
+      <span className="x-status-message" aria-live="polite" aria-atomic="true">
+        {copying ? 'Select destination and press ENTER or choose Paste' : ''}
+      </span>
       {circular ? (
         <span role="status" className="x-status-circular">
           {circular.sheet === sheet

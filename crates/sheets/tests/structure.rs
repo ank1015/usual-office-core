@@ -792,6 +792,7 @@ fn sizes_and_hidden_rows_and_columns_move_with_them() {
             start: 1,
             end: 1,
             width: 200,
+            automatic: None,
         },
         Op::HideColumns {
             sheet: S.into(),

@@ -3,7 +3,7 @@ import { expect, type Page, test } from '@playwright/test';
 import { loadCoreNode } from '@usual-office/core/node';
 import { Workbook } from '@usual-office/core/sheets';
 
-import { optionsOf, selectIn, toggleFilter } from './ribbon.ts';
+import { choose, optionsOf, selectIn, toggleFilter } from './ribbon.ts';
 
 // Excel's reference window, where Home shows all its groups (spec/reference/excel).
 test.use({ viewport: { width: 1512, height: 806 } });
@@ -582,6 +582,11 @@ test('Date Filters: the periods follow today while the sheet is open; Before... 
     ['11/20/2026'],
     ['10/22/2026'],
   ]);
+  await cell(page, 'B1').click();
+  await choose(page, 'Format', 'Column Width...');
+  const width = page.getByRole('dialog', { name: 'Column Width' });
+  await width.getByRole('textbox', { name: 'Column width in pixels' }).fill('100');
+  await width.getByRole('button', { name: 'OK' }).click();
   await expect(cell(page, 'B1')).toHaveText('11/28/2026');
   await cell(page, 'A2').click();
   await toggleFilter(page);

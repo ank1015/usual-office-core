@@ -318,7 +318,7 @@ fn durations() {
     assert_eq!(by("[h]:mm", 2.0 + 30.0 / 1440.0), "48:30");
     assert_eq!(by("[mm]:ss", 1.0 / 24.0), "60:00");
     assert_eq!(by("[s]", 1.0 / 1440.0), "60");
-    assert_eq!(by("[h]:mm:ss", -0.5), "-12:00:00");
+    assert_eq!(by("[h]:mm:ss", -0.5), "########");
     assert_eq!(by("[hh]:mm", 1.0 / 24.0), "01:00");
 }
 
@@ -363,10 +363,10 @@ fn with(kind: K, pattern: Option<&str>) -> NumberFormat {
 fn typed_numbers_are_read_as_sheets_reads_them() {
     for (input, number, format) in [
         ("$1,234.50", 1234.5, with(K::Currency, None)),
-        ("$5", 5.0, with(K::Currency, None)),
-        ("-$5", -5.0, with(K::Currency, None)),
+        ("$5", 5.0, with(K::CurrencyRounded, None)),
+        ("-$5", -5.0, with(K::CurrencyRounded, None)),
         ("$-5.25", -5.25, with(K::Currency, None)),
-        ("$ 12", 12.0, with(K::Currency, None)),
+        ("$ 12", 12.0, with(K::CurrencyRounded, None)),
         ("12%", 0.12, with(K::Percent, Some("0%"))),
         ("12.5%", 0.125, with(K::Percent, None)),
         ("-3 %", -0.03, with(K::Percent, Some("0%"))),
@@ -415,9 +415,9 @@ fn typed_dates_and_times_are_read_as_sheets_reads_them() {
         ("2027-01-02 15:59", day + t1559, with(K::DateTime, None)),
         ("Jan 2, 2027 3:59 PM", day + t1559, with(K::DateTime, None)),
         // Without a year: this year's.
-        ("1/2", day, with(K::Date, Some("M/d"))),
-        ("01/02", day, with(K::Date, Some("M/d"))),
-        ("1-2", day, with(K::Date, Some("M/d"))),
+        ("1/2", day, with(K::Date, Some("d-mmm"))),
+        ("01/02", day, with(K::Date, Some("d-mmm"))),
+        ("1-2", day, with(K::Date, Some("d-mmm"))),
         ("Jan 2", day, with(K::Date, Some("mmm d"))),
         ("january 2", day, with(K::Date, Some("mmmm d"))),
         ("2 Jan", day, with(K::Date, Some("d mmm"))),
@@ -606,7 +606,7 @@ fn the_format_stays_when_a_plain_number_is_typed_after() {
     let mut workbook = Workbook::new();
     set(&mut workbook, 0, 0, "$5");
     set(&mut workbook, 0, 0, "7");
-    assert_eq!(cell(&workbook, 0, 0).2, "$7.00");
+    assert_eq!(cell(&workbook, 0, 0).2, "$7");
     // A date in a cell of dates keeps that cell's way of writing them.
     set(&mut workbook, 1, 0, "2027-01-02");
     set(&mut workbook, 1, 0, "3/4/2027");
@@ -641,7 +641,7 @@ fn plain_text_cells_keep_what_is_typed_as_text() {
 #[test]
 fn formula_results_show_with_their_cells_format() {
     let mut workbook = Workbook::new();
-    set(&mut workbook, 0, 0, "$10");
+    set(&mut workbook, 0, 0, "$10.00");
     set(&mut workbook, 0, 1, "=A1*3");
     format_cell(&mut workbook, 0, 1, kind(K::Currency));
     assert_eq!(cell(&workbook, 0, 1).0, "=A1*3");
@@ -714,6 +714,17 @@ fn typed_values_come_back_the_same_from_the_file() {
 }
 
 #[test]
+fn reopening_existing_numbers_does_not_apply_entry_precision() {
+    let mut workbook = Workbook::new();
+    set(&mut workbook, 0, 0, "1");
+    let mut file: serde_json::Value =
+        serde_json::from_str(&usual_sheets::file::to_json(&workbook)).unwrap();
+    file["sheets"][0]["cells"][0]["input"] = serde_json::json!("12345678901234567");
+    let opened = usual_sheets::file::from_json(&file.to_string()).unwrap();
+    assert_eq!(cell(&opened, 0, 0).0, "12345678901234567");
+}
+
+#[test]
 fn colours_reach_the_cell() {
     let mut workbook = Workbook::new();
     set(&mut workbook, 0, 0, "-3");
@@ -732,21 +743,21 @@ fn decimal_places_change_as_sheets_changes_them() {
     // From automatic, one place more or fewer than the value shows.
     assert_eq!(
         decimals(None, 5.0, true),
-        Some(with(K::Number, Some("#,##0.0")))
+        Some(with(K::Number, Some("0.0")))
     );
     assert_eq!(
         decimals(None, 1234.5678, true),
-        Some(with(K::Number, Some("#,##0.00000")))
+        Some(with(K::Number, Some("0.00000")))
     );
     assert_eq!(
         decimals(None, 1234.5678, false),
-        Some(with(K::Number, Some("#,##0.000")))
+        Some(with(K::Number, Some("0.000")))
     );
-    assert_eq!(decimals(None, 1.5, true), Some(with(K::Number, None)));
     assert_eq!(
-        decimals(None, 5.0, false),
-        Some(with(K::Number, Some("#,##0")))
+        decimals(None, 1.5, true),
+        Some(with(K::Number, Some("0.00")))
     );
+    assert_eq!(decimals(None, 5.0, false), Some(with(K::Number, Some("0"))));
     // Other kinds keep their kind, with a pattern of their own.
     assert_eq!(
         decimals(Some(&kind(K::Currency)), 5.0, true),
@@ -798,7 +809,7 @@ fn decimal_places_change_as_sheets_changes_them() {
     }
     assert_eq!(
         numfmt::change_decimals(None, Some(&Value::Text("x".into())), true),
-        Some(with(K::Number, Some("#,##0.0")))
+        Some(with(K::Number, Some("0.0")))
     );
 }
 
@@ -834,4 +845,72 @@ fn an_input_kept_as_text_must_fit_with_its_apostrophe() {
         Err(usual_sheets::Error::InputTooLong { .. })
     ));
     assert_eq!(workbook, before);
+}
+
+// SHEETS-MODEL-007
+#[test]
+fn excel_entry_and_negative_elapsed_time() {
+    let mut workbook = Workbook::new();
+    for (row, (input, edit, display)) in [
+        ("12345678901234567", "12345678901234500", "1.23457E+16"),
+        ("(5)", "-5", "-5"),
+        ("(1,234.50)", "-1234.5", "-1,234.50"),
+        ("$5", "5", "$5"),
+        ("5%", "5%", "5%"),
+        ("1/1/1850", "1/1/1850", "1/1/1850"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let row = u32::try_from(row).unwrap();
+        set(&mut workbook, row, 0, input);
+        let actual = cell(&workbook, row, 0);
+        assert_eq!((actual.0.as_str(), actual.2.as_str()), (edit, display));
+    }
+    assert_eq!(cell(&workbook, 5, 0).1, Value::Text("1/1/1850".into()));
+    assert_eq!(by("[h]:mm", -0.5), "########");
+    set(&mut workbook, 6, 0, "-0.5");
+    format_cell(&mut workbook, 6, 0, custom("[h]:mm"));
+    let (edit, _, display) = cell(&workbook, 6, 0);
+    assert_eq!((edit.as_str(), display.as_str()), ("-0.5", "########"));
+}
+
+#[test]
+fn date_names_follow_the_formats_locale() {
+    assert_eq!(
+        by("[$-40C]dddd d mmmm yyyy", 40982.0),
+        "mercredi 14 mars 2012"
+    );
+    assert_eq!(by("[$-407]ddd, d. mmm yyyy", 40982.0), "Mi, 14. Mär 2012");
+}
+
+// SHEETS-GRID-007
+#[test]
+fn entry_widths_grow_until_a_manual_resize_and_round_trip() {
+    let mut workbook = Workbook::new();
+    let width = |width, automatic| Op::SetColumnWidth {
+        sheet: SHEET.into(),
+        start: 0,
+        end: 0,
+        width,
+        automatic,
+    };
+    workbook.apply(width(50, Some(true))).unwrap();
+    assert!(workbook.layout(SHEET).unwrap().columns.is_empty());
+    workbook.apply(width(80, Some(true))).unwrap();
+    workbook.apply(width(76, Some(true))).unwrap();
+    assert_eq!(workbook.layout(SHEET).unwrap().columns[0].width, Some(80));
+    let mut opened =
+        usual_sheets::file::from_json(&usual_sheets::file::to_json(&workbook)).unwrap();
+    assert_eq!(
+        opened.layout(SHEET).unwrap(),
+        workbook.layout(SHEET).unwrap()
+    );
+    opened.apply(width(110, Some(true))).unwrap();
+    assert_eq!(opened.layout(SHEET).unwrap().columns[0].width, Some(110));
+    opened.apply(width(64, None)).unwrap();
+    opened.apply(width(120, Some(true))).unwrap();
+    let layout = opened.layout(SHEET).unwrap();
+    assert_eq!(layout.columns[0].width, Some(64));
+    assert_eq!(layout.columns[0].automatic, None);
 }

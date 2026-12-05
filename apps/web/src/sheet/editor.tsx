@@ -10,7 +10,7 @@ import {
   type SheetInfo,
   type SheetLayout,
   CoreError,
-  type Workbook,
+  Workbook,
 } from '@usual-office/core/sheets';
 import {
   createContext,
@@ -22,6 +22,7 @@ import {
   useState,
 } from 'react';
 
+import { widenNumberEntry } from './numberDisplay.ts';
 import { EditStore } from './formula/editStore.ts';
 import { type Selection, single } from './gridSelection.ts';
 import { CellBorders, CellFormats, usedEnd } from './sheetData.ts';
@@ -37,8 +38,13 @@ type Refusal = { operation: Op['type']; message: string; code?: string };
 
 type TabOrder = { before: TabPosition[]; after: TabPosition[] };
 type Step = { tabs?: TabOrder; ops: Op[]; sheet: string; group?: string | undefined };
-export type ApplyOptions = { group?: string | undefined };
+export type ApplyOptions = {
+  group?: string | undefined;
+  replaceGroup?: boolean | undefined;
+  typedEntry?: true;
+};
 export type ChangeHandlers = {
+  workbookId?: string;
   onChange: (ops: Op[], summary: Summary, structure: boolean, positions?: TabPosition[]) => void;
   navigate: (sheet: string) => void;
   tabCommand: (op: Op) => boolean;
@@ -61,6 +67,7 @@ export type Editor = {
   recordTabs: (ops: Op[], tabs: TabOrder) => void;
   /** The workbook. Read it freely; change it only with `apply`. */
   workbook: Workbook;
+  workbookId: string | undefined;
   /** The open sheet's ID. */
   sheet: string;
   sheets: SheetInfo[];
@@ -93,6 +100,9 @@ export type Editor = {
   /** The scale the grid is drawn at (1 is 100%): this person's, not the file's. */
   zoom: number;
   setZoom: (zoom: number) => void;
+  gridlines: boolean;
+  setGridlines: (shown: boolean) => void;
+  exportExcel: () => ReturnType<Workbook['toXlsx']>;
   /** The formula bar's input, which holds the keyboard while the cells have it. */
   cellInput: RefObject<HTMLTextAreaElement | null>;
   /** Selects a cell of the open sheet and scrolls it into view. Set by the grid. */
@@ -183,7 +193,6 @@ export function useEditorState(
   }
   const [error, setError] = useState<Refusal>();
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number }>();
-  const [zoom, setZoom] = useState(1);
   const [edit] = useState(() => new EditStore());
   const [showFormulas, setShowFormulas] = useState(false);
 
@@ -197,6 +206,29 @@ export function useEditorState(
   }, [book]);
 
   const view = useMemo(() => readView(book, sheet, version), [book, sheet, version]);
+
+  const [viewOverrides, setViewOverrides] = useState<
+    Record<string, { zoom: number; gridlines: boolean }>
+  >({});
+  const settings = viewOverrides[sheet] ?? view.layout.view ?? { zoom: 100, gridlines: true };
+  const zoom = settings.zoom / 100;
+  const setZoom = (scale: number) =>
+    setViewOverrides((current) => ({
+      ...current,
+      [sheet]: { ...settings, zoom: Math.round(scale * 100) },
+    }));
+  const setGridlines = (gridlines: boolean) =>
+    setViewOverrides((current) => ({ ...current, [sheet]: { ...settings, gridlines } }));
+  function exportExcel() {
+    const ops: Op[] = sheets.flatMap(({ id }) => {
+      const override = viewOverrides[id];
+      return override ? [{ type: 'setWorksheetView', sheet: id, view: override }] : [];
+    });
+    if (!ops.length) return book.toXlsx();
+    using copy = Workbook.fromJson(book.toJson());
+    copy.apply(ops);
+    return copy.toXlsx();
+  }
 
   function focusGrid() {
     if (keyboard.current !== null) keyboard.current();
@@ -279,8 +311,21 @@ export function useEditorState(
     if (!Array.isArray(input) && handlers.tabCommand(input)) return true;
     if (Array.isArray(input) && input.length === 0) return true;
     // A table grows when typed directly below or right of it.
-    const ops = growTables(book, Array.isArray(input) ? input : [input]);
-    const result = commit(ops);
+    const entered = Array.isArray(input) ? input : [input];
+    const ops = growTables(book, entered);
+    if (options?.typedEntry) {
+      const entry = entered.find((op) => op.type === 'setCell');
+      if (entry) {
+        const width = widenNumberEntry(book, entry, ops);
+        if (width) ops.push(width);
+      }
+    }
+    const { undos } = steps.current;
+    const last = undos.at(-1);
+    const group = options?.group;
+    const sameGroup = group !== undefined && last?.group === group && last.sheet === sheet;
+    if (options?.replaceGroup && !sameGroup) return false;
+    const result = commit(options?.replaceGroup && last ? [...last.ops, ...ops] : ops);
     if ('refused' in result) {
       const e = result.refused;
       // The engine says which operation it refused only by its message: the first is named.
@@ -297,14 +342,10 @@ export function useEditorState(
         ? previous
         : undefined,
     );
-    const { undos } = steps.current;
-    const last = undos.at(-1);
-    const group = options?.group;
     // Joined to the change before, its reverse first: undone, this one is undone before that.
-    const joined =
-      group !== undefined && last?.group === group && last.sheet === sheet
-        ? [...undos.slice(0, -1), { ...last, ops: [...result.applied.reverse, ...last.ops] }]
-        : [...undos, { ops: result.applied.reverse, sheet, group }].slice(-HISTORY);
+    const joined = sameGroup
+      ? [...undos.slice(0, -1), { ...last, ops: [...result.applied.reverse, ...last.ops] }]
+      : [...undos, { ops: result.applied.reverse, sheet, group }].slice(-HISTORY);
     record({ undos: joined, redos: [] });
     changed(result.applied.changed, ops, sheet);
     return true;
@@ -348,6 +389,7 @@ export function useEditorState(
       record({ undos: [...steps.current.undos, { ops, sheet, tabs }].slice(-HISTORY), redos: [] });
     },
     workbook: book,
+    workbookId: handlers.workbookId,
     sheet,
     sheets,
     view,
@@ -365,6 +407,9 @@ export function useEditorState(
     keyboard,
     zoom,
     setZoom,
+    gridlines: settings.gridlines,
+    setGridlines,
+    exportExcel,
     cellInput,
     goToCell,
     opening,

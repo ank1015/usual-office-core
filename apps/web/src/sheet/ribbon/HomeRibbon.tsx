@@ -1,14 +1,15 @@
 // Home, as Excel for the web's simplified ribbon has it (spec/reference/excel, 01–03, 20, 21,
-// 30–44): Undo · Paste · Format Painter | Font · Size · Bold · Borders · Fill Color · Font Color
-// · More Font Options | Alignment · Wrap Text · Merge & Center | Number Format · Accounting ·
+// 30–44): Undo · Paste · Cut · Copy · Format Painter | Font · Size · Bold · Borders · Fill Color
+// · Font Color · More Font Options | Alignment · Wrap Text · Merge & Center | Number Format · Accounting ·
 // Decrease and Increase Decimal | Conditional Formatting · Cell Styles · Format As Table |
 // Insert · Format (Delete in ⋯) | AutoSum · Sort & Filter · Find & Select (Clear in ⋯).
 
-import { type Border, formatNumber, type NumberFormat } from '@usual-office/core/sheets';
+import type { Border } from '@usual-office/core/sheets';
 import { type CSSProperties, useEffect, useState, useSyncExternalStore } from 'react';
 
 import { DEFAULT_FONT_SIZE } from '../cellStyle.ts';
 import {
+  copyFromMenu,
   paintSelection,
   painting,
   pasteFromMenu,
@@ -29,7 +30,6 @@ import {
 } from './controls.tsx';
 import { colorEntries } from './home/colors.tsx';
 import {
-  activeCell,
   activeFormat,
   changePlaces,
   formatSelection,
@@ -99,11 +99,6 @@ function usePaintFormat() {
 export function HomeRibbon() {
   const editor = useEditor();
   const format = activeFormat(editor);
-  const value = activeCell(editor)?.value;
-  const example = (shown: NumberFormat | null) =>
-    value?.type === 'number'
-      ? formatNumber(value.value, shown ?? undefined).text.trim()
-      : undefined;
   const painterOn = usePaintFormat();
   // What the main parts of Borders, Fill Color and Font Color apply: the last chosen, as Excel.
   const [border, setBorder] = useState<(typeof BORDER_PRESETS)[number]>(BOTTOM_BORDER);
@@ -112,6 +107,11 @@ export function HomeRibbon() {
   const [fontColor, setFontColor] = useState('#ff0000');
   const size = format.fontSize ?? DEFAULT_FONT_SIZE;
   const wrapped = format.wrap === 'wrap';
+
+  function copyCells(cut: boolean) {
+    copyFromMenu(editor, cut);
+    editor.focusGrid();
+  }
 
   const applyBorder = (preset: (typeof BORDER_PRESETS)[number]) => {
     setBorder(preset);
@@ -161,6 +161,8 @@ export function HomeRibbon() {
           onClick={() => void pasteFromMenu(editor, 'all')}
           menu={() => pasteEntries(editor)}
         />
+        <Button label="Cut" icon="cut" shortcut="mod+x" onClick={() => copyCells(true)} />
+        <Button label="Copy" icon="copy" shortcut="mod+c" onClick={() => copyCells(false)} />
         <Button
           label="Format Painter"
           icon="format-painter"
@@ -294,8 +296,6 @@ export function HomeRibbon() {
               label: name,
               icon,
               checked: numberFormatName(format.numberFormat) === name,
-              // The active cell's number in each, as Excel's desktop list shows it.
-              note: example(make()),
               run: () => formatSelection(editor, { numberFormat: make() }),
             })),
             { type: 'divider' as const },

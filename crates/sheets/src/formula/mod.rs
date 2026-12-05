@@ -12,7 +12,7 @@ mod structured;
 
 use std::ops::Range;
 
-use crate::{CellRef, Value};
+use crate::{CellRef, FormulaError, Value};
 
 pub(crate) use detached::{evaluate, evaluate_values};
 
@@ -30,8 +30,8 @@ use functions::Function;
 pub use functions::{FunctionCategory, FunctionInfo, function_catalog};
 pub use names::{CalculationMode, DefinedName};
 pub(crate) use names::{key_of as name_key, renamed_qualifiers};
-pub use rewrite::translate_formula;
-pub(crate) use rewrite::{moved_input, removed_sheet, translate_sorted};
+pub(crate) use rewrite::{moved_input, removed_sheet, retarget_cut_input, translate_sorted};
+pub use rewrite::{translate_formula, transpose_formula};
 pub(crate) use structured::Rename;
 use structured::TableRef;
 
@@ -82,6 +82,7 @@ type Node = usize;
 
 #[derive(Debug, Clone, PartialEq)]
 enum Expr {
+    Invalid,
     Literal(Value),
     Reference(Option<Area>),
     /// An array literal, such as `{1, 2; 3, 4}`: its rows of items.
@@ -126,6 +127,12 @@ struct Formula {
 }
 
 impl Formula {
+    /// Imported Excel results can stand in for syntax and names the engine cannot resolve.
+    fn needs_imported_result(&self, result: &Value) -> bool {
+        matches!(result, Value::Error(FormulaError::Name))
+            || matches!(self.nodes[self.root], Expr::Invalid)
+    }
+
     /// Whether what it reads is known only by working it out: it computes references
     /// (`INDIRECT`, `OFFSET`) or names tables, which can move.
     fn computes_references(&self) -> bool {

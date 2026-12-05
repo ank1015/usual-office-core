@@ -32,6 +32,39 @@ impl Workbook {
             inner: usual_sheets::file::from_json(json).map_err(error)?,
         })
     }
+    /// Decode Excel on the importing worker.
+    #[wasm_bindgen(js_name=readXlsx,unchecked_return_type="[string, string[]]")]
+    pub fn read_xlsx(bytes: &[u8], prefix: &str) -> Result<JsValue, JsError> {
+        let (book, omitted) = usual_sheets::xlsx::read_with_prefix(bytes, prefix).map_err(error)?;
+        to_js(&(usual_sheets::file::to_json(&book), omitted))
+    }
+
+    /// Prepare a single replaceWorkbook edit containing all the new sheets.
+    #[wasm_bindgen(js_name=appendImported)]
+    pub fn append_imported(
+        existing: &str,
+        source: &str,
+        names: Vec<String>,
+    ) -> Result<String, JsError> {
+        let dest = usual_sheets::file::from_json(existing).map_err(error)?;
+        let source = usual_sheets::file::from_json(source).map_err(error)?;
+        let combined = usual_sheets::xlsx::append(dest, source, names).map_err(error)?;
+        Ok(usual_sheets::file::to_json(&combined))
+    }
+
+    #[wasm_bindgen(js_name=toXlsx,unchecked_return_type="[Uint8Array<ArrayBuffer>, string[]]")]
+    pub fn to_xlsx(&self) -> Result<JsValue, JsError> {
+        struct Bytes(Vec<u8>);
+        impl serde::Serialize for Bytes {
+            fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+                s.serialize_bytes(&self.0)
+            }
+        }
+        let (bytes, omitted) = usual_sheets::xlsx::write(&self.inner).map_err(error)?;
+        serde_wasm_bindgen::to_value(&(Bytes(bytes), omitted))
+            .map_err(|e| JsError::new(&e.to_string()))
+    }
+
     /// The workbook's file, at the current version.
     #[wasm_bindgen(js_name = toJson)]
     pub fn to_json(&self) -> String {
@@ -730,6 +763,28 @@ pub fn translate_formula(input: &str, rows: i32, cols: i32) -> String {
     usual_sheets::translate_formula(input, i64::from(rows), i64::from(cols))
 }
 
+/// A formula moved from one cell to another while transposing a copied range.
+#[wasm_bindgen(js_name = transposeFormula)]
+pub fn transpose_formula(
+    input: &str,
+    from_row: u32,
+    from_col: u32,
+    to_row: u32,
+    to_col: u32,
+) -> String {
+    usual_sheets::transpose_formula(
+        input,
+        CellRef {
+            row: from_row,
+            col: from_col,
+        },
+        CellRef {
+            row: to_row,
+            col: to_col,
+        },
+    )
+}
+
 /// A number as a format shows it (the automatic format for `null`): its text and colour.
 ///
 /// # Errors
@@ -742,6 +797,25 @@ pub fn format_number(
 ) -> Result<JsValue, JsValue> {
     let format: Option<NumberFormat> = from_js(format)?;
     Ok(to_js(&numfmt::format_number(value, format.as_ref()))?)
+}
+
+/// The display of a typed formatted number, for choosing its column's width.
+///
+/// # Errors
+///
+/// When the format is not a number format.
+#[wasm_bindgen(js_name = formattedEntryDisplay)]
+pub fn formatted_entry_display(
+    input: &str,
+    #[wasm_bindgen(unchecked_param_type = "SheetNumberFormat | null")] format: JsValue,
+    year: i32,
+) -> Result<Option<String>, JsValue> {
+    let format: Option<NumberFormat> = from_js(format)?;
+    Ok(numfmt::formatted_entry_display(
+        input,
+        format.as_ref(),
+        year,
+    ))
 }
 
 /// The pattern a number format shows by: its own, or its kind's; `undefined` for automatic.
@@ -846,7 +920,7 @@ pub fn insert_chart_catalog() -> Result<JsValue, JsError> {
     to_js(&usual_sheets::insert_chart_catalog())
 }
 
-/// The version of the workbook file this build writes.
+/// The highest native workbook version this build supports.
 #[wasm_bindgen(js_name = fileVersion)]
 pub fn file_version() -> u32 {
     usual_sheets::file::VERSION
