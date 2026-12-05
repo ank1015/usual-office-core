@@ -219,3 +219,10 @@ at the beginning of the period. CUMIPMT and CUMPRINC sum those components inclus
 XNPV and XIRR discount each payment from its actual date using a 365-day denominator.
 MIRR uses separate finance and reinvestment rates. Depreciation functions respect salvage
 value and allow the applicable fixed, declining-balance or straight-line convention.
+
+### SHEETS-FORMULA-024: Securities and coupons
+
+Coupon dates follow maturity at annual, semiannual or quarterly intervals. PRICE
+deducts accrued interest from discounted future cash flows. YIELD inverts this price.
+Duration weights the payment times by present value. Discount, maturity-interest and
+Treasury bill functions use the applicable settlement, maturity and day-count basis.

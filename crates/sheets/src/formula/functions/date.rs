@@ -354,7 +354,7 @@ fn iso_week(date: f64) -> f64 {
 pub(super) fn isoweeknum(c: &mut Call) -> Result<Operand> {
     num(iso_week(date_arg(c, 0)?.floor()))
 }
-fn days_360(start: f64, end: f64, european: bool) -> f64 {
+pub(super) fn days_360(start: f64, end: f64, european: bool) -> f64 {
     let (y1, m1, mut d1) = civil(start);
     let (y2, m2, mut d2) = civil(end);
     let last_feb = |y, m, d| m == 2 && d == days_in_month(y, m);

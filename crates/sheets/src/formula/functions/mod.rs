@@ -3,6 +3,7 @@
 
 mod array;
 mod bessel;
+mod bond;
 mod criteria;
 pub(super) mod date;
 mod distribution;
@@ -857,6 +858,28 @@ static SPECS: &[Spec] = &[
     spec(Financial, "PDURATION", 3, 3, "sss", financial::pduration, "PDURATION(rate, pv, fv)", "Returns the number of periods required to reach a specified investment value."),
     spec(Financial, "DOLLARDE", 2, 2, "ss", financial::dollarde, "DOLLARDE(fractional_dollar, fraction)", "Converts a fractional dollar price to a decimal dollar price."),
     spec(Financial, "DOLLARFR", 2, 2, "ss", financial::dollarfr, "DOLLARFR(decimal_dollar, fraction)", "Converts a decimal dollar price to a fractional dollar price."),
+    spec(Financial, "COUPDAYBS", 3, 4, "ssss", bond::coupdaybs, "COUPDAYBS(settlement, maturity, frequency, [basis])", "Returns days from the beginning of the coupon period to settlement."),
+    spec(Financial, "COUPDAYS", 3, 4, "ssss", bond::coupdays, "COUPDAYS(settlement, maturity, frequency, [basis])", "Returns the number of days in the coupon period."),
+    spec(Financial, "COUPDAYSNC", 3, 4, "ssss", bond::coupdaysnc, "COUPDAYSNC(settlement, maturity, frequency, [basis])", "Returns days from settlement to the next coupon date."),
+    spec(Financial, "COUPNCD", 3, 4, "ssss", bond::coupncd, "COUPNCD(settlement, maturity, frequency, [basis])", "Returns the next coupon date after settlement."),
+    spec(Financial, "COUPNUM", 3, 4, "ssss", bond::coupnum, "COUPNUM(settlement, maturity, frequency, [basis])", "Returns the number of coupons payable between settlement and maturity."),
+    spec(Financial, "COUPPCD", 3, 4, "ssss", bond::couppcd, "COUPPCD(settlement, maturity, frequency, [basis])", "Returns the previous coupon date before settlement."),
+    spec(Financial, "PRICE", 6, 7, "sssssss", bond::price, "PRICE(settlement, maturity, rate, yld, redemption, frequency, [basis])", "Returns the price per $100 face value of a security paying periodic interest."),
+    spec(Financial, "YIELD", 6, 7, "sssssss", bond::yield_, "YIELD(settlement, maturity, rate, pr, redemption, frequency, [basis])", "Returns the yield on a security paying periodic interest."),
+    spec(Financial, "DURATION", 5, 6, "ssssss", bond::duration, "DURATION(settlement, maturity, coupon, yld, frequency, [basis])", "Returns the annual Macaulay duration of a security."),
+    spec(Financial, "MDURATION", 5, 6, "ssssss", bond::mduration, "MDURATION(settlement, maturity, coupon, yld, frequency, [basis])", "Returns the modified duration of a security."),
+    spec(Financial, "DISC", 4, 5, "sssss", bond::disc, "DISC(settlement, maturity, pr, redemption, [basis])", "Returns the discount rate for a security."),
+    spec(Financial, "INTRATE", 4, 5, "sssss", bond::intrate, "INTRATE(settlement, maturity, investment, redemption, [basis])", "Returns the interest rate for a fully invested security."),
+    spec(Financial, "RECEIVED", 4, 5, "sssss", bond::received, "RECEIVED(settlement, maturity, investment, discount, [basis])", "Returns the amount received at maturity for a fully invested security."),
+    spec(Financial, "PRICEDISC", 4, 5, "sssss", bond::pricedisc, "PRICEDISC(settlement, maturity, discount, redemption, [basis])", "Returns the price per $100 face value of a discounted security."),
+    spec(Financial, "YIELDDISC", 4, 5, "sssss", bond::yielddisc, "YIELDDISC(settlement, maturity, pr, redemption, [basis])", "Returns the annual yield of a discounted security."),
+    spec(Financial, "ACCRINTM", 4, 5, "sssss", bond::accrintm, "ACCRINTM(issue, settlement, rate, par, [basis])", "Returns the accrued interest for a security that pays interest at maturity."),
+    spec(Financial, "ACCRINT", 6, 8, "ssssssss", bond::accrint, "ACCRINT(issue, first_interest, settlement, rate, par, frequency, [basis], [calc_method])", "Returns the accrued interest on a security paying periodic interest."),
+    spec(Financial, "PRICEMAT", 5, 6, "ssssss", bond::pricemat, "PRICEMAT(settlement, maturity, issue, rate, yld, [basis])", "Returns the price per $100 face value of a security paying interest at maturity."),
+    spec(Financial, "YIELDMAT", 5, 6, "ssssss", bond::yieldmat, "YIELDMAT(settlement, maturity, issue, rate, pr, [basis])", "Returns the annual yield of a security paying interest at maturity."),
+    spec(Financial, "TBILLPRICE", 3, 3, "sss", bond::tbillprice, "TBILLPRICE(settlement, maturity, discount)", "Returns the price per $100 face value of a Treasury bill."),
+    spec(Financial, "TBILLYIELD", 3, 3, "sss", bond::tbillyield, "TBILLYIELD(settlement, maturity, pr)", "Returns the yield for a Treasury bill."),
+    spec(Financial, "TBILLEQ", 3, 3, "sss", bond::tbilleq, "TBILLEQ(settlement, maturity, discount)", "Returns the bond-equivalent yield for a Treasury bill."),
     // Engineering
     spec(Engineering, "BIN2DEC", 1, 1, "s", engineering::bin2dec, "BIN2DEC(number)", "Converts a binary number to decimal."),
     spec(Engineering, "BIN2HEX", 1, 2, "ss", engineering::bin2hex, "BIN2HEX(number, [places])", "Converts a binary number to hexadecimal."),
