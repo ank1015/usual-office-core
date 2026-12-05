@@ -12,6 +12,11 @@ import init, {
   type DocxRead,
 } from '../wasm/usual_wasm.js';
 export type {
+  SectionOptions,
+  SectionStart,
+  MarginStory,
+  MarginVariant,
+  PageNumberFormat,
   DocxRead,
   CommentThread,
   DocRange,

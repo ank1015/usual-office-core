@@ -276,7 +276,7 @@ fn a_word_file_is_read_into_paragraphs_with_their_styles_and_marks() {
                 { "text": "on time", "bold": true },
                 { "text": " and " },
                 { "text": "well", "italic": true, "color": "#C00000" },
-                { "text": ". Tab then break. " },
+                { "text": ". Tab then\u{2028}break. " },
                 { "text": "Shaded", "highlight": "#FFDAB9" },
                 { "text": " " },
                 { "text": "marked", "highlight": "#00FF00" },
@@ -310,8 +310,8 @@ fn a_word_file_is_read_into_paragraphs_with_their_styles_and_marks() {
             { "id": "p12", "style": "Normal", "runs": [{ "text": "Cell B1" }] },
             { "id": "p13", "style": "Normal", "runs": [{ "text": "After the table, with a box." }, {"text":"￼","object":{"kind":"picture","width":0.75,"height":0.75,"format":"png","bytes":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="}}] },
             { "id": "p14", "style": "Normal", "runs": [{ "text": "In the text box" }] },
-            { "id": "p15", "style": "Quote", "runs": [{ "text": "Said and done." }] },
-            { "id": "p16", "style": "Heading 2", "mark": { "font": "Arial" },
+            { "id": "p15", "style": "Quote", "pageBreakAfter":true, "runs": [{ "text": "Said and done." }] },
+            { "id": "p17", "style": "Heading 2", "mark": { "font": "Arial" },
               "runs": [{ "text": "Arial heading", "font": "Arial" }] }
         ])
     );
@@ -341,7 +341,7 @@ fn a_word_file_s_lists_page_and_what_is_left_out() {
             headers_and_footers: 0,
             links: 0,
             tracked_changes: 0,
-            breaks: 1,
+            breaks: 0,
             styles: 1,
         }
     );

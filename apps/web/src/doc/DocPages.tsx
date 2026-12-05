@@ -20,6 +20,7 @@ import { LETTER, pixels, PAGE_GAP } from './pages.ts';
 
 export function DocPages({
   pages,
+  sections,
   layout,
   zoom,
   page = LETTER,
@@ -30,6 +31,7 @@ export function DocPages({
   children,
 }: {
   pages: number;
+  sections?: { page: DocPage }[];
   layout?: PageLayout;
   /** In percent. */
   zoom: number;
@@ -53,18 +55,33 @@ export function DocPages({
     >
       {ruler}
       <div className="doc-page-inset">
-        <div className="doc-pages" style={style}>
-          {Array.from({ length: Math.max(1, pages) }, (_, i) => (
-            <div
-              key={i}
-              className="doc-page"
-              aria-hidden="true"
-              data-border-hidden={borderHidden(page, i) || undefined}
-            >
-              <ColumnRules page={page} layout={layout} number={i} />
-              <PageLineNumbers page={page} layout={layout} number={i} />
-            </div>
-          ))}
+        <div
+          className="doc-pages"
+          style={{
+            ...style,
+            ...(sections && { width: pixels(Math.max(...sections.map((s) => s.page.width))) }),
+          }}
+        >
+          {Array.from({ length: Math.max(1, pages) }, (_, i) => {
+            const sheet = sections?.[layout?.sections?.sheets[i]?.section ?? 0]?.page ?? page;
+            return (
+              <div
+                key={i}
+                className="doc-page"
+                style={{ ...pageStyles(sheet, separatePages ? PAGE_GAP : 0), alignSelf: 'center' }}
+                aria-hidden="true"
+                data-border-hidden={
+                  borderHidden(
+                    sheet,
+                    i - (layout?.sections?.starts[layout.sections.sheets[i]?.section ?? 0] ?? 0),
+                  ) || undefined
+                }
+              >
+                <ColumnRules page={sheet} layout={layout} number={i} />
+                <PageLineNumbers page={sheet} layout={layout} number={i} />
+              </div>
+            );
+          })}
           <div ref={contentRef} className="doc-content" {...clicks}>
             {children}
           </div>
@@ -155,19 +172,18 @@ export function PageLineNumbers({
   layout: PageLayout | undefined;
   number: number;
 }) {
-  if (!page.lineNumbers) return null;
   const lines = layout?.lineNumbers?.get(number);
   if (!lines?.length) return null;
   const columns = textColumns(page);
-  const distance = page.lineNumbers.distance ?? 6;
+  const distance = page.lineNumbers?.distance ?? 6;
   return (
     <div className="doc-line-numbers" aria-hidden="true">
-      {lines.map(({ value, column, top, height }, i) => (
+      {lines.map(({ value, column, top, height, left }, i) => (
         <span
           key={i}
           data-line-number={value}
           style={{
-            left: pixels(page.margins.left + (columns[column]?.left ?? 0) - distance),
+            left: left ?? pixels(page.margins.left + (columns[column]?.left ?? 0) - distance),
             top: pixels(page.margins.top) + top,
             lineHeight: `${height}px`,
           }}

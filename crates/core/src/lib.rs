@@ -16,8 +16,9 @@ pub use doc::{
     DocBorderStyle, DocCell, DocCellChanges, DocColumns, DocLineNumbers, DocMargins, DocNote,
     DocObject, DocPage, DocPageChanges, DocPart, DocPictureSize, DocPlace, DocRange, DocRow,
     DocStyle, DocTable, DocTableChanges, DocTableStyle, DocxLeftOut, DocxRead, LETTER,
-    LineNumberRestart, MarkChanges, Marks, NoteKind, NumberingFormat, Paragraph, ParagraphAlign,
-    ParagraphChanges, ParagraphList, Run, SplitCellIds, Suggestion, TextScript, Toc, TocEntry,
+    LineNumberRestart, MarginStory, MarginVariant, MarkChanges, Marks, NoteKind, NumberingFormat,
+    PageNumberFormat, Paragraph, ParagraphAlign, ParagraphChanges, ParagraphList, Run,
+    SectionOptions, SectionStart, SplitCellIds, Suggestion, TextScript, Toc, TocEntry,
     doc_from_docx, doc_styles,
 };
 pub use document::Document;

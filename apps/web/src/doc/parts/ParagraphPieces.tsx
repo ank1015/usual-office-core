@@ -1,4 +1,5 @@
 import type { Paragraph } from '@usual-office/core';
+import { breakNames, sectionsOf } from '../sections.ts';
 import { columnStyle } from '../columns.ts';
 import { useContext } from 'react';
 
@@ -41,7 +42,6 @@ export function ParagraphPieces({
           paragraph={paragraph}
           style={styleOf(styles, paragraph)}
           json={json}
-
           cellCaret={
             selected?.focus.paragraph === paragraph.id && collapsed(selected)
               ? selected.focus.at
@@ -57,6 +57,46 @@ export function ParagraphPieces({
     : paragraph.columnBreakBefore
       ? 'Column Break'
       : undefined;
+  if (
+    (paragraph.sectionEnd || paragraph.pageBreakAfter) &&
+    fields &&
+    layout &&
+    printPage === undefined
+  ) {
+    const sections = sectionsOf(fields.body.doc);
+    const next = sections[sections.findIndex((s) => s.end === paragraph.id) + 1];
+    const last = pieces.at(-1);
+    const sectionLabel = paragraph.sectionEnd
+      ? 'Section Break (' + breakNames[next?.page.section?.start ?? 'nextPage'] + ')'
+      : 'Page Break';
+    return (
+      <>
+        {lines}
+        <span
+          role="separator"
+          tabIndex={0}
+          aria-label={sectionLabel}
+          className="doc-break-marker doc-section-break"
+          contentEditable={false}
+          style={
+            last?.column === undefined
+              ? undefined
+              : columnStyle({ ...last, columnTop: last.endTop ?? last.columnTop })
+          }
+          onKeyDown={(e) => {
+            if (e.key === 'Delete' || e.key === 'Backspace') {
+              e.preventDefault();
+              e.stopPropagation();
+              fields.commands?.deleteBreak(
+                paragraph.id,
+                paragraph.sectionEnd ? 'sectionEnd' : 'pageBreakAfter',
+              );
+            }
+          }}
+        />
+      </>
+    );
+  }
   if (!label || printPage !== undefined) return lines;
   const first = pieces[0];
   return (

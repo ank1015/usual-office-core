@@ -97,8 +97,8 @@ import { marksForTyping } from './insert/linkEdits.ts';
 import { PartCommands } from './parts/commands.ts';
 import { documentFlow } from './parts/flow.ts';
 import { allParagraphs, surfaceAt } from './parts/indexes.ts';
-import { columnMeasurements } from './columnMeasure.ts';
-import { paginate, sameLayout } from './layout.ts';
+import { layoutSections } from './sectionLayout.ts';
+import { sameLayout } from './layout.ts';
 import {
   caretAt,
   collapsed,
@@ -1384,6 +1384,11 @@ export class DocController {
       done();
       // In a list, at a paragraph's start or over several: a level in, or out (DOCS-PARA-001).
       const { start, end } = index.ordered(at);
+      const part = surfaceAt(this.parts.body(), start.paragraph)?.part;
+      if (part && 'margin' in part) {
+        if (!e.shiftKey) this.#perform(typeText(index, at, '\uFFFC', { object: { kind: 'tab' } }));
+        return;
+      }
       const inList = index.between(start, end).some((p) => p.list !== undefined);
       if (collapsed(at) ? at.focus.at === 0 : inList) act.indent(e.shiftKey ? -1 : 1);
       else if (!e.shiftKey) this.#insertSpacing('    ', at);
@@ -1635,23 +1640,17 @@ export class DocController {
           after: pixels(shown.spaceAfter),
           lines: measure.lines,
           pageBreakBefore: paragraph.pageBreakBefore,
+          pageBreakAfter: paragraph.pageBreakAfter,
           columnBreakBefore: paragraph.columnBreakBefore,
         };
+        if (paragraph.pageBreakAfter && !paragraph.runs?.length) {
+          return { ...measuredParagraph, before: 0, after: 0, lines: [0] };
+        }
         return joined ? joinedFlow(measuredParagraph, first) : measuredParagraph;
       },
       (id, line) => linesOf(id).start(line),
     );
-    const height = pixels(page.height - margins.top - margins.bottom);
-    const laid = columnMeasurements(page, root, index, pieces, measured, scale, (wrap) =>
-      paginate(
-        measured,
-        height,
-        pixels(page.height) + drawing.pageGap,
-        page.columns?.count,
-        wrap,
-        page.lineNumbers,
-      ),
-    );
+    const laid = layoutSections(index, root, pieces, measured, scale, drawing.pageGap);
     // Lines to where they start in the text, read from the paragraphs as drawn.
     const next = new Map<string, PieceAt[]>();
     const splitParagraphs = new Map<string, string>();
@@ -1678,6 +1677,7 @@ export class DocController {
       pieces: next,
       pages: laid.pages,
       splitParagraphs,
+      ...(laid.sections && { sections: laid.sections }),
       ...(laid.lineNumbers && { lineNumbers: laid.lineNumbers }),
     };
     if (samePieces(result, layout)) {
@@ -1703,6 +1703,7 @@ export class DocController {
     if (root === null || selection === undefined || index === undefined) return;
     const part = surfaceAt(index, selection.focus.paragraph)?.part;
     setDocView({
+      sectionLayout: layout.sections,
       page:
         part && 'margin' in part
           ? Math.min(docView().marginPage, layout.pages)
@@ -1769,6 +1770,7 @@ function plainLayout(x: PageLayout) {
 }
 
 function samePieces(a: PageLayout, b: PageLayout): boolean {
+  if (JSON.stringify(a.sections) !== JSON.stringify(b.sections)) return false;
   for (const [id, json] of a.splitParagraphs) if (b.splitParagraphs.get(id) !== json) return false;
   return sameLayout(plainLayout(a), plainLayout(b));
 }

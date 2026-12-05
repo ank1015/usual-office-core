@@ -159,6 +159,14 @@ fn settings(doc: &Doc) -> Vec<u8> {
         x.empty("w:displayBackgroundShape", &[]);
     }
     x.empty("w:defaultTabStop", &[("w:val", "720")]);
+    if doc
+        .paragraphs()
+        .filter_map(|p| p.section_end.as_deref())
+        .chain(std::iter::once(&doc.page))
+        .any(|p| p.section.as_ref().and_then(|s| s.different_even) == Some(true))
+    {
+        x.empty("w:evenAndOddHeaders", &[]);
+    }
     x.empty("w:characterSpacingControl", &[("w:val", "doNotCompress")]);
     for (kind, tag, fmt) in [
         (NoteKind::Foot, "w:footnotePr", "decimal"),
@@ -411,6 +419,9 @@ fn style_element(x: &mut xml::Writer, style: &DocStyle) {
     x.empty("w:uiPriority", &[("w:val", priority)]);
     x.empty("w:qFormat", &[]);
     x.open("w:pPr", &[]);
+    if matches!(id, "Header" | "Footer") {
+        write_margin_tabs(x);
+    }
     spacing(
         x,
         Some(style.space_before),
@@ -632,32 +643,61 @@ fn document<'a>(doc: &'a Doc, stories: &mut Stories<'a>) -> Vec<u8> {
     x.open("w:body", &[]);
     for block in &doc.blocks {
         match block {
-            DocBlock::Paragraph(p) => {
-                let section = (p.section_break_after == Some(true)).then_some(page);
-                paragraph_with_section(&mut x, p, stories, None, section);
-            }
+            DocBlock::Paragraph(p) => paragraph_element(&mut x, p, stories, None),
             DocBlock::Table(t) => table::write(&mut x, t, stories),
             DocBlock::Toc(t) => objects::toc(&mut x, t, &stories.anchors),
         }
     }
-    x.open("w:sectPr", &[]);
-    for (kind, name, tag, paragraphs) in [
-        ("header", "header1.xml", "w:headerReference", &doc.header),
-        ("footer", "footer1.xml", "w:footerReference", &doc.footer),
-    ] {
-        if !paragraphs.is_empty() {
-            let id = stories.rels.add(kind, name);
-            x.empty(tag, &[("w:type", "default"), ("r:id", &id)]);
-        }
-    }
-    section_layout(&mut x, page);
-    x.close("w:sectPr");
+    write_section(&mut x, page, "", stories);
     x.close("w:body");
     x.close("w:document");
     x.finish()
 }
 
+fn write_section(x: &mut xml::Writer, page: &crate::DocPage, key: &str, stories: &Stories) {
+    use crate::SectionStart;
+    let options = page.section.as_deref();
+    let even = options.and_then(|s| s.different_even);
+    let attrs = even
+        .map(|v| if v { "1" } else { "0" })
+        .or(stories.mixed_even.then_some("absent"))
+        .map(|v| [("uo:differentEven", v)]);
+    x.open("w:sectPr", attrs.as_slice().as_flattened());
+    for r in stories.section_refs.get(key).into_iter().flatten() {
+        let mut attrs = vec![("w:type", r.variant), ("r:id", r.rel.as_str())];
+        if let Some(original) = &r.original_even {
+            attrs.push(("uo:originalEven", original));
+        }
+        x.empty(
+            if r.kind == "header" {
+                "w:headerReference"
+            } else {
+                "w:footerReference"
+            },
+            &attrs,
+        );
+    }
+    if let Some(kind) = options.and_then(|s| s.start) {
+        x.empty(
+            "w:type",
+            &[(
+                "w:val",
+                match kind {
+                    SectionStart::NextPage => "nextPage",
+                    SectionStart::OddPage => "oddPage",
+                    SectionStart::EvenPage => "evenPage",
+                    SectionStart::Continuous => "continuous",
+                },
+            )],
+        );
+    }
+    section_layout(x, page);
+    x.close("w:sectPr");
+}
+
 fn section_layout(x: &mut xml::Writer, page: &DocPage) {
+    use crate::PageNumberFormat;
+    let options = page.section.as_deref();
     let mut size = vec![("w:w", twips(page.width)), ("w:h", twips(page.height))];
     if page.width > page.height {
         size.push(("w:orient", "landscape".to_owned()));
@@ -698,6 +738,34 @@ fn section_layout(x: &mut xml::Writer, page: &DocPage) {
         }
         x.empty("w:lnNumType", &attributes);
     }
+    if let Some(s) = options {
+        let mut attrs = Vec::new();
+        let start = s.number_start.map(|n| n.to_string());
+        if let Some(start) = &start {
+            attrs.push(("w:start", start.as_str()));
+        }
+        if let Some(fmt) = s.number_format {
+            attrs.push((
+                "w:fmt",
+                match fmt {
+                    PageNumberFormat::Decimal => "decimal",
+                    PageNumberFormat::LowerRoman => "lowerRoman",
+                    PageNumberFormat::UpperRoman => "upperRoman",
+                    PageNumberFormat::LowerLetter => "lowerLetter",
+                    PageNumberFormat::UpperLetter => "upperLetter",
+                },
+            ));
+        }
+        if !attrs.is_empty() {
+            x.empty("w:pgNumType", &attrs);
+        }
+    }
+    write_columns(x, page);
+    toggle(x, "w:titlePg", options.and_then(|s| s.different_first));
+    x.empty("w:docGrid", &[("w:linePitch", "360")]);
+}
+
+fn write_columns(x: &mut xml::Writer, page: &crate::DocPage) {
     if let Some(cols) = &page.columns {
         let count = cols.count.to_string();
         let space = twips(cols.spacing);
@@ -737,7 +805,6 @@ fn section_layout(x: &mut xml::Writer, page: &DocPage) {
     } else {
         x.empty("w:cols", &[("w:space", "720")]);
     }
-    x.empty("w:docGrid", &[("w:linePitch", "360")]);
 }
 
 /// A paragraph: its style, list and settings (in the order Word's schema has them), then its
@@ -747,16 +814,6 @@ fn paragraph_element<'a>(
     paragraph: &'a Paragraph,
     stories: &mut Stories<'a>,
     note: Option<NoteKind>,
-) {
-    paragraph_with_section(x, paragraph, stories, note, None);
-}
-
-fn paragraph_with_section<'a>(
-    x: &mut xml::Writer,
-    paragraph: &'a Paragraph,
-    stories: &mut Stories<'a>,
-    note: Option<NoteKind>,
-    section: Option<&DocPage>,
 ) {
     // A suggestion on the first paragraph has no preceding Word paragraph mark.
     let first = paragraph
@@ -769,7 +826,7 @@ fn paragraph_with_section<'a>(
     } else {
         x.open("w:p", &[]);
     }
-    paragraph_properties(x, paragraph, stories, section);
+    paragraph_properties(x, paragraph, stories);
     if paragraph.column_break_before == Some(true) {
         x.open("w:r", &[]);
         x.empty("w:br", &[("w:type", "column")]);
@@ -798,6 +855,11 @@ fn paragraph_with_section<'a>(
     stories
         .anchors
         .write(x, &paragraph.id, paragraph.runs.len());
+    if paragraph.page_break_after == Some(true) {
+        x.open("w:r", &[]);
+        x.empty("w:br", &[("w:type", "page")]);
+        x.close("w:r");
+    }
     if let Some(id) = &bookmark {
         x.empty("w:bookmarkEnd", &[("w:id", id)]);
     }
@@ -808,12 +870,17 @@ fn paragraph_properties<'a>(
     x: &mut xml::Writer,
     paragraph: &'a Paragraph,
     stories: &mut Stories<'a>,
-    section: Option<&DocPage>,
 ) {
     let list = stories.lists.get(&paragraph.id).copied();
     let inserted = stories.inserted_breaks.get(paragraph.id.as_str()).copied();
     let style = style_id(&paragraph.style);
-    let sets = inserted.is_some()
+    let margin_tabs = paragraph
+        .runs
+        .iter()
+        .any(|r| matches!(r.marks.object, Some(crate::DocObject::Tab)));
+    let sets = margin_tabs
+        || paragraph.section_end.is_some()
+        || inserted.is_some()
         || paragraph.joined.is_some()
         || paragraph.mark.is_some()
         || style != "Normal"
@@ -826,7 +893,6 @@ fn paragraph_properties<'a>(
         || paragraph.indent_right.is_some()
         || paragraph.indent_first.is_some()
         || paragraph.suppress_line_numbers.is_some()
-        || section.is_some()
         || paragraph.align.is_some();
     if sets {
         x.open("w:pPr", &[]);
@@ -845,6 +911,9 @@ fn paragraph_properties<'a>(
                 "w:suppressLineNumbers",
                 &[("w:val", if suppressed { "1" } else { "0" })],
             );
+        }
+        if margin_tabs {
+            write_margin_tabs(x);
         }
         spacing(
             x,
@@ -874,14 +943,18 @@ fn paragraph_properties<'a>(
             }
             x.close("w:rPr");
         }
-        if let Some(page) = section {
-            x.open("w:sectPr", &[]);
-            x.empty("w:type", &[("w:val", "continuous")]);
-            section_layout(x, page);
-            x.close("w:sectPr");
+        if let Some(page) = &paragraph.section_end {
+            write_section(x, page, &paragraph.id, stories);
         }
         x.close("w:pPr");
     }
+}
+
+fn write_margin_tabs(x: &mut xml::Writer) {
+    x.open("w:tabs", &[]);
+    x.empty("w:tab", &[("w:val", "center"), ("w:pos", "4680")]);
+    x.empty("w:tab", &[("w:val", "right"), ("w:pos", "9360")]);
+    x.close("w:tabs");
 }
 
 /// A toggle (bold, italic, strikethrough): on, or off where the style's is on.

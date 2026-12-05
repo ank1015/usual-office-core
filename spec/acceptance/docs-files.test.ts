@@ -267,8 +267,8 @@ describe('[DOCS-FILE-006] what is read', () => {
     expect(paragraphs.map((p) => (p.runs ?? []).map((r) => r.text).join(''))).toEqual([
       'Project plan',
       'Goals',
-      // A tab and a line break as spaces, the field's shown page number, no hidden text.
-      'We ship on time and well. Tab then break. Shaded marked page ￼ of the plan, see the site.￼',
+      // A tab as a space and a manual line break, the field's shown page number, no hidden text.
+      'We ship on time and well. Tab then\u2028break. Shaded marked page ￼ of the plan, see the site.￼',
       // Both revisions stay available for review.
       'Kept text, removed inserted.',
       'First point',
@@ -356,7 +356,7 @@ describe('[DOCS-FILE-008] what is left out, counted', () => {
       headersAndFooters: 0,
       links: 0,
       trackedChanges: 0,
-      breaks: 1,
+      breaks: 0,
       styles: 1,
     });
   });

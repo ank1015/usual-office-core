@@ -2,8 +2,7 @@
 use super::{
     A, Archive, Doc, DocBlock, DocNote, DocObject, DocxLeftOut, DocxRead, EMU, Element, Error,
     HashMap, IMAGES, LETTER, NoteKind, Numbering, PACKAGE_RELATIONSHIPS, PIC, Paragraph, R, Reader,
-    Styles, W, WP, descendants, from_units, hex, invalid, note_name, number, page_of, styles, text,
-    val, xml,
+    Styles, W, WP, from_units, hex, invalid, note_name, number, page_of, styles, text, val, xml,
 };
 use crate::{
     DocBorder, DocBorderDisplay, DocBorderEffect, DocBorderSide, DocBorderStyle, DocMargins,
@@ -149,6 +148,8 @@ fn open_reader(archive: &Archive, links: Links) -> Result<Reader, Error> {
     let styles = Styles::new(related("styles")?.as_ref(), related("theme")?.as_ref());
     let numbering = Numbering::new(related("numbering")?.as_ref());
     Ok(Reader {
+        in_margin: false,
+        sections: Vec::new(),
         in_cell: false,
         styles,
         comment_anchors: HashMap::new(),
@@ -188,6 +189,10 @@ pub(super) fn document(archive: &Archive) -> Result<DocxRead, Error> {
             .transpose()
             .map(Option::flatten)
     };
+    let even = related("settings")?
+        .as_ref()
+        .and_then(|s| s.child(W, "evenAndOddHeaders"))
+        .is_some_and(super::on);
     let comments = related("comments")?;
     let extended = related("commentsExtended")?;
     let mut reader = open_reader(archive, links)?;
@@ -221,30 +226,11 @@ pub(super) fn document(archive: &Archive) -> Result<DocxRead, Error> {
             "Normal".into(),
         )));
     }
-    doc.page = body.child(W, "sectPr").and_then(page_of).unwrap_or(LETTER);
+    read_sections(archive, &mut reader, &mut doc, body, even)?;
     doc.page.color = xml
         .child(W, "background")
         .and_then(|e| e.attr(W, "color"))
         .and_then(hex);
-    for (kind, ps) in [("header", &mut doc.header), ("footer", &mut doc.footer)] {
-        let tag = format!("{kind}Reference");
-        let id = descendants(body)
-            .filter(|s| s.is(W, "sectPr"))
-            .flat_map(Element::elements)
-            .filter(|e| e.is(W, &tag) && e.attr(W, "type") == Some("default"))
-            .last()
-            .and_then(|e| e.attr(R, "id"));
-        if let Some(path) = id.and_then(|id| reader.links.target(kind, Some(id)))
-            && let Some(story) = part(archive, path)?
-        {
-            let links = Links::read(archive, path)?;
-            let main = std::mem::replace(&mut reader.links, links);
-            *ps = reader.story(&story);
-            reader.links = main;
-            reader.left_out.headers_and_footers =
-                reader.left_out.headers_and_footers.saturating_sub(1);
-        }
-    }
     for (kind, path, xml) in note_parts {
         reader.links = Links::read(archive, &path)?;
         for (id, e) in note_elements(&xml, kind) {
@@ -272,6 +258,146 @@ pub(super) fn document(archive: &Archive) -> Result<DocxRead, Error> {
         doc,
         left_out: reader.left_out,
     })
+}
+
+fn read_sections(
+    archive: &Archive,
+    reader: &mut Reader,
+    doc: &mut Doc,
+    body: &Element,
+    even: bool,
+) -> Result<(), Error> {
+    let mut first = true;
+    let mut sections = std::mem::take(&mut reader.sections).into_iter().peekable();
+    for block in &mut doc.blocks {
+        if let DocBlock::Paragraph(p) = block
+            && sections.peek().is_some_and(|(id, _)| id == &p.id)
+        {
+            let (_, section) = sections.next().unwrap();
+            p.section_break_after = Some(true);
+            p.section_end = Some(Box::new(read_section(
+                archive,
+                reader,
+                &section,
+                even,
+                first,
+                &mut doc.header,
+                &mut doc.footer,
+            )?));
+            first = false;
+        }
+    }
+    if let Some(section) = body.child(W, "sectPr") {
+        doc.page = read_section(
+            archive,
+            reader,
+            section,
+            even,
+            first,
+            &mut doc.header,
+            &mut doc.footer,
+        )?;
+    }
+    Ok(())
+}
+
+fn read_section(
+    archive: &Archive,
+    reader: &mut Reader,
+    section: &Element,
+    even: bool,
+    first: bool,
+    header: &mut Vec<Paragraph>,
+    footer: &mut Vec<Paragraph>,
+) -> Result<crate::DocPage, Error> {
+    use crate::{
+        DocPart, MarginStory, MarginVariant, PageNumberFormat, SectionOptions, SectionStart,
+    };
+    let mut page = page_of(section).unwrap_or(LETTER);
+    let numbering = section.child(W, "pgNumType");
+    let mut options = SectionOptions {
+        start: section
+            .child(W, "type")
+            .and_then(val)
+            .and_then(|v| match v {
+                "nextPage" => Some(SectionStart::NextPage),
+                "continuous" => Some(SectionStart::Continuous),
+                "oddPage" => Some(SectionStart::OddPage),
+                "evenPage" => Some(SectionStart::EvenPage),
+                _ => None,
+            }),
+        different_first: section.child(W, "titlePg").map(super::on),
+        different_even: match section.attr(super::review::UO, "differentEven") {
+            Some("absent") => None,
+            Some(v) => Some(v == "1"),
+            None => even.then_some(true),
+        },
+        number_start: numbering.and_then(|n| super::integer(n, "start")),
+        number_format: numbering
+            .and_then(|n| n.attr(W, "fmt"))
+            .and_then(|v| match v {
+                "decimal" => Some(PageNumberFormat::Decimal),
+                "lowerRoman" => Some(PageNumberFormat::LowerRoman),
+                "upperRoman" => Some(PageNumberFormat::UpperRoman),
+                "lowerLetter" => Some(PageNumberFormat::LowerLetter),
+                "upperLetter" => Some(PageNumberFormat::UpperLetter),
+                _ => None,
+            }),
+        stories: Vec::new(),
+    };
+    for e in section.elements() {
+        let (part, kind) = if e.is(W, "headerReference") {
+            (DocPart::Header, "header")
+        } else if e.is(W, "footerReference") {
+            (DocPart::Footer, "footer")
+        } else {
+            continue;
+        };
+        let variant = match e.attr(W, "type") {
+            Some("default") => MarginVariant::Default,
+            Some("first") => MarginVariant::First,
+            Some("even") => MarginVariant::Even,
+            _ => continue,
+        };
+        let original = e.attr(super::review::UO, "originalEven");
+        if original == Some("") {
+            reader.left_out.headers_and_footers =
+                reader.left_out.headers_and_footers.saturating_sub(1);
+            continue;
+        }
+        let Some(path) = original
+            .or_else(|| e.attr(R, "id"))
+            .and_then(|id| reader.links.target(kind, Some(id)))
+        else {
+            continue;
+        };
+        let Some(story) = self::part(archive, path)? else {
+            continue;
+        };
+        let links = Links::read(archive, path)?;
+        let main = std::mem::replace(&mut reader.links, links);
+        reader.in_margin = true;
+        let paragraphs = reader.story(&story);
+        reader.in_margin = false;
+        reader.links = main;
+        if first && variant == MarginVariant::Default {
+            *if part == DocPart::Header {
+                &mut *header
+            } else {
+                &mut *footer
+            } = paragraphs;
+        } else {
+            options.stories.push(MarginStory {
+                id: reader.id(kind),
+                part,
+                variant,
+                paragraphs,
+            });
+        }
+        reader.left_out.headers_and_footers = reader.left_out.headers_and_footers.saturating_sub(1);
+    }
+    page.section = (options != SectionOptions::default()).then(|| Box::new(options));
+    Ok(page)
 }
 
 fn note_elements(xml: &Element, kind: NoteKind) -> impl Iterator<Item = (i32, &Element)> {

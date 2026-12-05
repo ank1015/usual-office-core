@@ -37,9 +37,10 @@ use crate::{Document, Error, Op};
 
 pub use docx::{DocxLeftOut, DocxRead, doc_from_docx};
 pub use model::{
-    Doc, DocMargins, DocPage, DocPictureSize, DocPlace, DocRange, DocStyle, LETTER, MarkChanges,
-    Marks, NumberingFormat, Paragraph, ParagraphAlign, ParagraphChanges, ParagraphList, Run,
-    Suggestion, TextScript,
+    Doc, DocMargins, DocPage, DocPictureSize, DocPlace, DocRange, DocStyle, LETTER, MarginStory,
+    MarginVariant, MarkChanges, Marks, NumberingFormat, PageNumberFormat, Paragraph,
+    ParagraphAlign, ParagraphChanges, ParagraphList, Run, SectionOptions, SectionStart, Suggestion,
+    TextScript,
 };
 
 /// The ID of a new document's one paragraph.
@@ -317,6 +318,8 @@ fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
                 _ => p.style.clone(),
             };
             let mut new = Paragraph::new(id, style).setting_as(&p);
+            p.page_break_after = None;
+            p.section_end = None;
             new.inserted = None;
             new.joined = p.joined.take();
             new.section_break_after = p.section_break_after.take();
@@ -338,6 +341,8 @@ fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
                     "{paragraph:?} is the document's last paragraph: there is none after it to join"
                 ))
             })?;
+            p.page_break_after = next.page_break_after;
+            p.section_end.clone_from(&next.section_end);
             p.joined.clone_from(&next.joined);
             p.section_break_after = next.section_break_after;
             p.runs.extend(next.runs.clone());
@@ -359,6 +364,22 @@ fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
                 **mark = checked_paragraph_mark(std::mem::take(mark.as_mut()))?;
             }
             check_settings(&settings.given())?;
+            if !settings.section_end.is_keep() {
+                return structural(doc, |d| {
+                    let (list, index) = d.location(&paragraph)?;
+                    if list.is_some() {
+                        return Err(Error::InvalidDoc("a section must end in the body".into()));
+                    }
+                    let DocBlock::Paragraph(p) = &mut d.blocks[index] else {
+                        return Err(Error::UnknownParagraph(paragraph));
+                    };
+                    if let Some(style) = style {
+                        p.style = style;
+                    }
+                    settings.apply(p);
+                    Ok(())
+                });
+            }
             one(doc, &paragraph, |p| {
                 if let Some(style) = &style {
                     p.style.clone_from(style);
@@ -408,8 +429,8 @@ fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
                 Ok(())
             })
         }
-        Op::SetDocPage { settings, .. } => settings.edit(&mut doc.page, false),
-        Op::RestoreDocPage { settings, .. } => settings.edit(&mut doc.page, true),
+        Op::SetDocPage { settings } => set_page(doc, settings, false),
+        Op::RestoreDocPage { settings } => set_page(doc, settings, true),
         Op::SetDocPart {
             part, paragraphs, ..
         } => structural(doc, |d| {
@@ -522,13 +543,24 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
                 at: text::paragraph_length(first),
                 id: next.id.clone(),
             }];
-            if first.joined.is_some() || first.section_break_after.is_some() {
+            if first.joined.is_some()
+                || first.section_break_after.is_some()
+                || first.section_end.is_some()
+                || first.page_break_after.is_some()
+            {
                 back.push(Op::SetParagraph {
                     paragraph: paragraph.clone(),
                     style: None,
                     settings: Some(ParagraphChanges {
+                        page_break_after: first
+                            .page_break_after
+                            .map_or(crate::Change::Keep, crate::Change::Set),
                         joined: first
                             .joined
+                            .clone()
+                            .map_or(crate::Change::Keep, crate::Change::Set),
+                        section_end: first
+                            .section_end
                             .clone()
                             .map_or(crate::Change::Keep, crate::Change::Set),
                         section_break_after: first
@@ -540,6 +572,8 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
             }
             let mut made = first.clone();
             made.inserted = None;
+            made.page_break_after = next.page_break_after;
+            made.section_end.clone_from(&next.section_end);
             made.joined.clone_from(&next.joined);
             made.section_break_after = next.section_break_after;
             if next.runs.is_empty()
@@ -812,6 +846,13 @@ fn paragraph_of<'a>(doc: &'a Doc, id: &str) -> Result<&'a Paragraph, Error> {
         .ok_or_else(|| Error::UnknownParagraph(id.to_owned()))
 }
 
+fn set_page(doc: &mut Doc, settings: DocPageChanges, restoring: bool) -> Result<bool, Error> {
+    if settings.section.is_keep() {
+        return settings.edit(&mut doc.page, restoring);
+    }
+    structural(doc, |d| settings.edit(&mut d.page, restoring).map(|_| ()))
+}
+
 fn structural(
     doc: &mut Doc,
     change: impl FnOnce(&mut Doc) -> Result<(), Error>,
@@ -883,6 +924,9 @@ pub(crate) fn normalize_doc(doc: &mut Doc) -> Result<(), Error> {
             ));
         }
         for p in list {
+            if p.section_end.is_some() {
+                return Err(Error::InvalidDoc("a section must end in the body".into()));
+            }
             normalize_paragraph(p)?;
         }
     }
@@ -954,6 +998,13 @@ fn checked_marks(mut marks: Marks) -> Result<Marks, Error> {
 
 /// Refuses what a paragraph cannot set apart from its style.
 fn check_settings(paragraph: &Paragraph) -> Result<(), Error> {
+    if paragraph
+        .section_end
+        .as_ref()
+        .is_some_and(|page| !is_page(page))
+    {
+        return Err(Error::InvalidDoc("invalid section page setup".into()));
+    }
     review::check_suggestions([paragraph.inserted.as_deref(), paragraph.joined.as_deref()])?;
     let invalid = |why: String| Err(Error::InvalidDoc(why));
     for (name, value) in [

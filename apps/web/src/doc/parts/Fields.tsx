@@ -1,10 +1,30 @@
-import type { DocObject, Paragraph } from '@usual-office/core';
+import type { Doc, DocObject, Paragraph } from '@usual-office/core';
 import { createContext, type CSSProperties, useContext } from 'react';
+import { pageNumber, formattedNumber, sectionsOf, bodySection } from '../sections.ts';
 import { noteName, partsOf } from './indexes.ts';
 import { type DocIndex } from '../model.ts';
 import type { PartCommands } from './commands.ts';
 
 import { pageOf, type PageLayout } from '../Piece.tsx';
+
+function pageField(
+  kind: 'page' | 'pages' | 'sectionPages',
+  doc: Doc,
+  layout: PageLayout | undefined,
+  total: number,
+  page: number,
+  paragraph: string,
+) {
+  if (kind === 'pages') return total;
+  const sections = sectionsOf(doc);
+  const placement = layout?.sections;
+  const section = bodySection(doc, paragraph) ?? placement?.sheets[page]?.section ?? 0;
+  if (kind === 'sectionPages') return placement?.counts[section] ?? total;
+  return formattedNumber(
+    pageNumber(sections, placement?.starts ?? [0], section, page),
+    sections[section]?.page.section?.numberFormat,
+  );
+}
 
 /** Both drawing and measurement use the values of fields as displayed on this layout. */
 export function paragraphLayoutKey(p: Paragraph, body: DocIndex, layout: PageLayout) {
@@ -12,8 +32,17 @@ export function paragraphLayoutKey(p: Paragraph, body: DocIndex, layout: PageLay
   let at = 0;
   for (const run of p.runs ?? []) {
     const object = run.object;
-    if (object?.kind === 'page') labels.push(pageOf(layout.pieces, { paragraph: p.id, at }) + 1);
-    if (object?.kind === 'pages') labels.push(layout.pages);
+    if (object?.kind === 'page' || object?.kind === 'pages' || object?.kind === 'sectionPages')
+      labels.push(
+        pageField(
+          object.kind,
+          body.doc,
+          layout,
+          layout.pages,
+          pageOf(layout.pieces, { paragraph: p.id, at }),
+          p.id,
+        ),
+      );
     if (object?.kind === 'note') labels.push(partsOf(body).notes.get(object.note)?.label ?? '');
     at += run.text.length;
   }
@@ -23,6 +52,7 @@ export function paragraphLayoutKey(p: Paragraph, body: DocIndex, layout: PageLay
 export const DocumentFields = createContext<{
   body: DocIndex;
   pages: number;
+  layout?: PageLayout;
   commands?: PartCommands;
 } | null>(null);
 export const FieldPage = createContext(0);
@@ -31,17 +61,21 @@ export const FieldPage = createContext(0);
 export function Field({
   object,
   at,
+  paragraph,
   style,
 }: {
   object: DocObject;
   at: number;
+  paragraph: string;
   style: CSSProperties;
 }) {
   const doc = useContext(DocumentFields);
   const page = useContext(FieldPage);
   const note = object.kind === 'note' && doc ? partsOf(doc.body).notes.get(object.note) : undefined;
   const label =
-    object.kind === 'page' ? page + 1 : object.kind === 'pages' ? doc?.pages : note?.label;
+    doc && (object.kind === 'page' || object.kind === 'pages' || object.kind === 'sectionPages')
+      ? pageField(object.kind, doc.body.doc, doc.layout, doc.pages, page, paragraph)
+      : note?.label;
   return (
     <span
       data-at={at}

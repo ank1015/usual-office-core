@@ -17,6 +17,7 @@ import { ReviewAppearance, person } from './review/appearance.ts';
 import { reviewAuthor } from './review/author.ts';
 import { PasteOptions } from './PasteOptions.tsx';
 import { TextMenu } from './TextMenu.tsx';
+import { sectionsOf, sectionOf } from './sections.ts';
 import { DocPages } from './DocPages.tsx';
 import { textColumns } from './columns.ts';
 import { DocRuler } from './DocRuler.tsx';
@@ -214,28 +215,36 @@ export function DocEditor() {
     redrawn,
     active: part,
     marginPage,
+    marginSection: view.marginSection,
     pageGap,
   };
   const active = editingIndex?.paragraph(selected?.focus.paragraph ?? '');
   const caret = selected?.focus;
   const at =
     caret && layout.pieces.get(caret.paragraph)?.findLast((piece) => piece.from <= caret.at);
-  const col = at?.column === undefined ? undefined : textColumns(doc.page)[at.column];
+  const currentPage =
+    sectionsOf(doc)[
+      margin
+        ? (layout.sections?.sheets[marginPage]?.section ?? 0)
+        : sectionOf(doc, caret?.paragraph)
+    ]?.page ?? doc.page;
+  const col = at?.column === undefined ? undefined : textColumns(currentPage)[at.column];
   const rulerPage = col
     ? {
-        ...doc.page,
+        ...currentPage,
         margins: {
-          ...doc.page.margins,
-          left: doc.page.margins.left + col.left,
-          right: doc.page.width - doc.page.margins.left - col.left - col.width,
+          ...currentPage.margins,
+          left: currentPage.margins.left + col.left,
+          right: currentPage.width - currentPage.margins.left - col.left - col.width,
         },
       }
-    : doc.page;
+    : currentPage;
   const indents =
     active === undefined ? undefined : shownParagraph(styleOf(styles, active), active);
   return (
     <ReviewAppearance value={appearance}>
       <DocPages
+        sections={sectionsOf(doc)}
         layout={layout}
         pages={layout.pages}
         zoom={zoom}

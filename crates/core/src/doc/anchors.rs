@@ -53,6 +53,20 @@ fn steps(base: Option<&Doc>, past: &Op, after: Option<&Doc>) -> Vec<Step> {
             at: *at,
             len: 1,
         }],
+        Op::SetParagraph {
+            settings: Some(settings),
+            ..
+        } if !settings.section_end.is_keep() => base
+            .zip(after)
+            .map(|(a, b)| changed_blocks(a, b))
+            .unwrap_or_default(),
+        Op::SetDocPage { settings } | Op::RestoreDocPage { settings }
+            if !settings.section.is_keep() =>
+        {
+            base.zip(after)
+                .map(|(a, b)| changed_blocks(a, b))
+                .unwrap_or_default()
+        }
         Op::SetDocPart { .. }
         | Op::RestoreDocTable { .. }
         | Op::RestoreDocNote { .. }

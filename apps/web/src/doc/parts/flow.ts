@@ -19,7 +19,7 @@ export function documentFlow(
   const measureBody = (paragraph: Paragraph): MeasuredParagraph => ({
     ...measure(paragraph),
     numbered: !paragraph.suppressLineNumbers,
-    sectionBreakAfter: paragraph.sectionBreakAfter,
+    sectionBreakAfter: !paragraph.sectionEnd && paragraph.sectionBreakAfter,
   });
   if (!body.tables.size && !parts.notes.size && !body.doc.blocks.some((b) => b.kind === 'toc'))
     return body.paragraphs.map(measureBody);

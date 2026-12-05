@@ -468,17 +468,31 @@ impl Doc {
                 .iter()
                 .map(|n| (n.id.as_str(), n.paragraphs.as_slice())),
         )
+        .chain(self.blocks.iter().flat_map(|block| {
+            match block {
+                DocBlock::Table(t) => t
+                    .descendants()
+                    .flat_map(|table| &table.rows)
+                    .flat_map(|r| r.cells.iter())
+                    .map(|c| (c.id.as_str(), c.paragraphs.as_slice()))
+                    .collect::<Vec<_>>(),
+                DocBlock::Paragraph(p) => p
+                    .section_end
+                    .as_ref()
+                    .and_then(|p| p.section.as_ref())
+                    .into_iter()
+                    .flat_map(|s| s.stories.iter())
+                    .map(|s| (s.id.as_str(), s.paragraphs.as_slice()))
+                    .collect(),
+                DocBlock::Toc(_) => Vec::new(),
+            }
+        }))
         .chain(
-            self.blocks
+            self.page
+                .section
                 .iter()
-                .filter_map(|b| match b {
-                    DocBlock::Table(t) => Some(t),
-                    _ => None,
-                })
-                .flat_map(DocTable::descendants)
-                .flat_map(|t| &t.rows)
-                .flat_map(|r| &r.cells)
-                .map(|c| (c.id.as_str(), c.paragraphs.as_slice())),
+                .flat_map(|s| s.stories.iter())
+                .map(|s| (s.id.as_str(), s.paragraphs.as_slice())),
         )
     }
 
@@ -490,9 +504,28 @@ impl Doc {
                 .map(|n| (n.id.as_str(), &mut n.paragraphs)),
         );
         for b in &mut self.blocks {
-            if let DocBlock::Table(t) = b {
-                t.cell_lists_mut(&mut lists);
+            match b {
+                DocBlock::Table(t) => t.cell_lists_mut(&mut lists),
+                DocBlock::Paragraph(p) => {
+                    if let Some(section) = p.section_end.as_mut().and_then(|p| p.section.as_mut()) {
+                        lists.extend(
+                            section
+                                .stories
+                                .iter_mut()
+                                .map(|s| (s.id.as_str(), &mut s.paragraphs)),
+                        );
+                    }
+                }
+                DocBlock::Toc(_) => {}
             }
+        }
+        if let Some(section) = &mut self.page.section {
+            lists.extend(
+                section
+                    .stories
+                    .iter_mut()
+                    .map(|s| (s.id.as_str(), &mut s.paragraphs)),
+            );
         }
         lists.into_iter()
     }

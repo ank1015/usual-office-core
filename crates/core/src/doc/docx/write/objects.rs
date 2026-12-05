@@ -25,6 +25,7 @@ pub(super) fn run<'a>(x: &mut xml::Writer, run: &'a Run, stories: &mut Stories<'
     }
     let field = match marks.object {
         Some(DocObject::Page) => Some("PAGE"),
+        Some(DocObject::SectionPages) => Some("SECTIONPAGES"),
         Some(DocObject::Pages) => Some("NUMPAGES"),
         _ => None,
     };
@@ -111,7 +112,10 @@ fn content<'a>(x: &mut xml::Writer, run: &'a Run, stories: &mut Stories<'a>) {
                 );
             }
         }
-        Some(DocObject::Page | DocObject::Pages) => x.leaf(text, &[], "1"),
+        Some(DocObject::Tab) => x.empty("w:tab", &[]),
+        Some(DocObject::Page | DocObject::Pages | DocObject::SectionPages) => {
+            x.leaf(text, &[], "1");
+        }
         None => {
             for (i, line) in run.text.split('\u{2028}').enumerate() {
                 if i > 0 {
