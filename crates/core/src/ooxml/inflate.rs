@@ -281,6 +281,39 @@ mod tests {
     use super::*;
 
     #[test]
+    fn prefix_lookup_agrees_with_the_canonical_codes() {
+        let mut fixed = [8; 288];
+        fixed[144..256].fill(9);
+        fixed[256..280].fill(7);
+        for lengths in [fixed.as_slice(), &[1, 8, 9, 15]] {
+            let lookup = Huffman::new(lengths).unwrap();
+            let mut bitwise = Huffman::new(lengths).unwrap();
+            bitwise.short.fill(0);
+            for prefix in 0..=u8::MAX {
+                let data = [prefix, prefix.reverse_bits(), 0xff];
+                for len in 1..=data.len() {
+                    for skip in 0..8 {
+                        let bits = || Bits {
+                            data: &data[..len],
+                            at: 0,
+                            buffer: 0,
+                            count: 0,
+                        };
+                        let (mut a, mut b) = (bits(), bits());
+                        a.bits(skip).unwrap();
+                        b.bits(skip).unwrap();
+                        let decoded = lookup.decode(&mut a);
+                        assert_eq!(decoded, bitwise.decode(&mut b));
+                        if decoded.is_ok() {
+                            assert_eq!((a.at, a.count, a.buffer), (b.at, b.count, b.buffer));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_fixed_code_block_is_unpacked() {
         let packed = [0xcb, 0x48, 0xcd, 0xc9, 0xc9, 0x57, 0xc8, 0x40, 0x90, 0x00];
         assert_eq!(inflate(&packed, 17).unwrap(), b"hello hello hello");
