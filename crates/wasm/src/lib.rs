@@ -20,7 +20,7 @@ impl Document {
     #[wasm_bindgen(js_name = fromJson)]
     pub fn from_json(json: &str) -> Result<Document, JsError> {
         Ok(Self {
-            inner: usual_core::Document::from_json(json).map_err(error)?,
+            inner: timed(|| usual_core::Document::from_json(json)).map_err(error)?,
         })
     }
 
@@ -36,14 +36,11 @@ impl Document {
             JsValue,
         >,
     ) -> Result<Document, JsValue> {
-        let doc: usual_core::Doc = serde_wasm_bindgen::from_value(doc)?;
+        let doc: usual_core::Doc = from_js(doc)?;
         Ok(Self {
             inner: usual_core::Document::from_doc(
                 doc,
-                comments
-                    .map(serde_wasm_bindgen::from_value)
-                    .transpose()?
-                    .unwrap_or_default(),
+                comments.map(from_js).transpose()?.unwrap_or_default(),
             )
             .map_err(error)?,
         })
@@ -52,7 +49,7 @@ impl Document {
     /// The document's file, at the current version.
     #[wasm_bindgen(js_name = toJson)]
     pub fn to_json(&self) -> String {
-        self.inner.to_json()
+        timed(|| self.inner.to_json())
     }
 
     /// Applies an operation. Throws, having changed nothing, when it is refused.
@@ -65,7 +62,7 @@ impl Document {
         &mut self,
         #[wasm_bindgen(unchecked_param_type = "Op[]")] op: JsValue,
     ) -> Result<JsValue, JsValue> {
-        let op: Vec<Op> = serde_wasm_bindgen::from_value(op)?;
+        let op: Vec<Op> = from_js(op)?;
         Ok(to_js(&self.inner.apply(op).map_err(error)?)?)
     }
 
@@ -111,8 +108,8 @@ impl Document {
         #[wasm_bindgen(unchecked_param_type = "Op[]")] ops: JsValue,
         #[wasm_bindgen(unchecked_param_type = "Suggestion")] mark: JsValue,
     ) -> Result<JsValue, JsValue> {
-        let ops: Vec<Op> = serde_wasm_bindgen::from_value(ops)?;
-        let mark = serde_wasm_bindgen::from_value(mark)?;
+        let ops: Vec<Op> = from_js(ops)?;
+        let mark = from_js(mark)?;
         Ok(to_js(
             &self.inner.suggest_edits(&ops, &mark).map_err(error)?,
         )?)
@@ -162,11 +159,11 @@ impl Document {
         #[wasm_bindgen(unchecked_param_type = "DocRange")] range: JsValue,
         #[wasm_bindgen(unchecked_param_type = "Op[]")] ops: JsValue,
     ) -> Result<JsValue, JsValue> {
-        let ops: Vec<Op> = serde_wasm_bindgen::from_value(ops)?;
+        let ops: Vec<Op> = from_js(ops)?;
         Ok(to_js(
             &self
                 .inner
-                .range_after(serde_wasm_bindgen::from_value(range)?, &ops)
+                .range_after(from_js(range)?, &ops)
                 .map_err(error)?,
         )?)
     }
@@ -197,7 +194,7 @@ pub fn snapshot_from_docx(bytes: &[u8]) -> Result<JsValue, JsError> {
     let read = usual_core::doc_from_docx(bytes).map_err(error)?;
     let model = usual_core::Document::from_doc(read.doc, read.comments).map_err(error)?;
     to_js(&Snapshot {
-        content: model.to_json(),
+        content: timed(|| model.to_json()),
         left_out: read.left_out,
     })
 }
@@ -209,7 +206,28 @@ fn error(e: usual_core::Error) -> JsError {
 }
 
 fn to_js<T: serde::Serialize>(value: &T) -> Result<JsValue, JsError> {
-    value
-        .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+    timed(|| value.serialize(&serde_wasm_bindgen::Serializer::json_compatible()))
         .map_err(|e| JsError::new(&e.to_string()))
+}
+
+#[inline(always)]
+fn timed<T>(f: impl FnOnce() -> T) -> T {
+    #[cfg(feature = "boundary-perf")]
+    #[wasm_bindgen]
+    extern "C" {
+        #[wasm_bindgen(js_namespace = performance)]
+        fn now() -> f64;
+        #[wasm_bindgen(js_name = boundarySerde)]
+        fn record(ms: f64);
+    }
+    #[cfg(feature = "boundary-perf")]
+    let start = now();
+    let result = f();
+    #[cfg(feature = "boundary-perf")]
+    record(now() - start);
+    result
+}
+
+fn from_js<T: serde::de::DeserializeOwned>(value: JsValue) -> Result<T, serde_wasm_bindgen::Error> {
+    timed(|| serde_wasm_bindgen::from_value(value))
 }

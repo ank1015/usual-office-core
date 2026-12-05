@@ -9,6 +9,9 @@ publish.workspace = true
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[features]
+boundary-perf = []
+
 [dependencies]
 usual-core = { path = "../core", features = ["tsify"] }
 serde = { version = "1", features = ["derive"] }

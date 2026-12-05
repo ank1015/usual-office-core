@@ -108,6 +108,17 @@ export type {
   Op,
   VerticalAlign,
 } from '../wasm/usual_wasm.js';
+// Vite folds this branch away in ordinary builds, including the timing wrappers.
+const perf = import.meta.env?.['VITE_BOUNDARY_PERF'] === '1';
+import { instrument, measure } from './boundaryPerf.ts';
+if (perf) instrument(WasmDocument);
+const createDocument = perf
+  ? measure('new', () => new WasmDocument(), true)
+  : () => new WasmDocument();
+const importSnapshot = perf
+  ? measure('snapshotFromDocx', wasmSnapshotFromDocx)
+  : wasmSnapshotFromDocx;
+const importDocx = perf ? measure('docFromDocx', wasmDocFromDocx) : wasmDocFromDocx;
 let loading: Promise<void> | undefined;
 
 /**
@@ -173,7 +184,7 @@ export class Document implements Disposable {
     this.#inner = inner;
   }
   static create() {
-    return new Document(new WasmDocument());
+    return new Document(createDocument());
   }
   static fromJson(json: string) {
     return new Document(call(() => WasmDocument.fromJson(json)));
@@ -222,8 +233,8 @@ export class Document implements Disposable {
   }
 }
 export function snapshotFromDocx(bytes: Uint8Array) {
-  return call(() => wasmSnapshotFromDocx(bytes));
+  return call(() => importSnapshot(bytes));
 }
 export function docFromDocx(bytes: Uint8Array): DocxRead {
-  return call(() => wasmDocFromDocx(bytes));
+  return call(() => importDocx(bytes));
 }
