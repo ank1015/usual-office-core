@@ -15,9 +15,15 @@ import { readFile } from '../storage.ts';
 export type Place = { id: string; name: string; kind: 'Heading' | 'Bookmark' | 'Table' };
 export type Entry = { target: LinkTarget; state: LinkState };
 export type Resolution = { value?: LinkValue; error?: LinkError; shown?: string };
-export type Query = { ref: LinkReference; consumer?: string | undefined };
+export type Query = { book: string; ref: LinkReference; consumer?: string | undefined };
 export function shown(name: string, place: string) {
-  return '[' + name.replaceAll(']', ']]') + ']#' + place;
+  const title = /^[\p{L}\p{N}]+$/u.test(name) ? name : "'" + name.replaceAll("'", "''") + "'";
+  return title + '#' + place;
+}
+export function parseShown(address: string) {
+  const match = /^(?:'((?:[^']|'')+)'|([\p{L}\p{N}]+))#(.+)$/su.exec(address);
+  if (match?.[3])
+    return { name: match[1]?.replaceAll("''", "'") ?? match[2] ?? '', place: match[3] };
 }
 export function entries(body: DocIndex): Entry[] {
   const result: Entry[] = [];
@@ -86,11 +92,11 @@ function source(file: NonNullable<Awaited<ReturnType<typeof readFile>>>) {
       })
       .map((l) => l.state.link);
   }
-  return { model, locations, dependencies, name: file.name };
+  return { model, locations, dependencies, name: file.name, book: file.book };
 }
-export async function listPlaces(file: string) {
+export async function listPlaces(book: string, file: string) {
   const record = await readFile(file);
-  if (!record) return [];
+  if (record?.book !== book) return [];
   const s = source(record);
   try {
     return s.locations;
@@ -114,16 +120,16 @@ export async function resolveBatch(queries: Query[], read = readFile): Promise<R
     path: Set<string>,
     checked: Set<string>,
   ): Promise<boolean> {
-    if (!('anchor' in ref.at) || ref.part !== undefined) return false;
-    const key = JSON.stringify([ref.file, ref.at.anchor]);
+    if (!('anchor' in ref.at) || !ref.part) return false;
+    const key = JSON.stringify([ref.part, ref.at.anchor]);
     if (path.has(key)) return true;
     if (checked.has(key)) return false;
-    const s = await load(ref.file);
-    if (!s) return false;
+    const s = await load(ref.part);
+    if (s?.book !== ref.file) return false;
     path.add(key);
     try {
       for (const dep of s.dependencies(ref.at.anchor))
-        if (await cycle(dep, path, checked)) return true;
+        if (dep.file === ref.file && (await cycle(dep, path, checked))) return true;
       checked.add(key);
       return false;
     } finally {
@@ -132,10 +138,11 @@ export async function resolveBatch(queries: Query[], read = readFile): Promise<R
   }
   try {
     return await Promise.all(
-      queries.map(async ({ ref, consumer }): Promise<Resolution> => {
-        const s = await load(ref.file);
-        if (!s) return { error: 'missingFile' };
-        if (!('anchor' in ref.at) || ref.part !== undefined) return { error: 'missingAddress' };
+      queries.map(async ({ ref, consumer, book }): Promise<Resolution> => {
+        if (ref.file !== book || !ref.part) return { error: 'missingFile' };
+        const s = await load(ref.part);
+        if (s?.book !== book) return { error: 'missingFile' };
+        if (!('anchor' in ref.at)) return { error: 'missingAddress' };
         const id = ref.at.anchor;
         let value: LinkValue;
         try {
@@ -143,7 +150,7 @@ export async function resolveBatch(queries: Query[], read = readFile): Promise<R
         } catch {
           return { error: 'missingAddress' };
         }
-        if (ref.file === consumer || (await cycle(ref, new Set(), new Set())))
+        if (ref.part === consumer || (await cycle(ref, new Set(), new Set())))
           return { error: 'cycle' };
         const name = s.locations.find((p) => p.id === id)?.name ?? id;
         return { value, shown: shown(s.name, name) };

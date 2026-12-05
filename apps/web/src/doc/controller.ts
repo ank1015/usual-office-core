@@ -653,7 +653,7 @@ export class DocController {
             }),
           ),
         );
-    } else this.#paste(contents, how);
+    } else this.#paste(contents, how === 'link' && !clipboardLink(contents.html) ? 'keep' : how);
     this.focusText();
   }
 

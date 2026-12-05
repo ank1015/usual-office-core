@@ -8,12 +8,12 @@ export type DocumentRow = {
   id: string;
   name: string;
   opened: number;
-  sequence: number;
+  docs: Pick<import('../storage.ts').FileRecord, 'id' | 'name'>[];
 };
 
 type Actions = {
   rename: (file: DocumentRow, name: string) => void;
-  download: (file: DocumentRow) => void;
+  download: (file: DocumentRow['docs'][number]) => void;
   remove: (file: DocumentRow) => void;
 };
 
@@ -25,13 +25,13 @@ function selectName(input: HTMLInputElement | null) {
 function FileEntry({ file, date, actions }: { file: DocumentRow; date: string; actions: Actions }) {
   const [renaming, setRenaming] = useState(false);
   const refocus = useRef(false);
-  const route = { page: 'doc', id: file.id } as const;
+  const route = { page: 'doc', book: file.id } as const;
 
   const name = renaming ? (
     <input
       ref={selectName}
       className="file-name"
-      aria-label="Document name"
+      aria-label="Workbook name"
       defaultValue={file.name}
       onBlur={() => setRenaming(false)}
       onKeyDown={(e) => {
@@ -65,7 +65,19 @@ function FileEntry({ file, date, actions }: { file: DocumentRow; date: string; a
       items={[
         { label: 'Open', icon: 'open', action: () => navigate(route) },
         { label: 'Rename', icon: 'rename', action: () => setRenaming(true) },
-        { label: 'Download', icon: 'download', action: () => actions.download(file) },
+        {
+          label: 'Download',
+          icon: 'download',
+          action: () => {
+            if (file.docs[0]) actions.download(file.docs[0]);
+          },
+          ...(file.docs.length > 1 && {
+            submenu: file.docs.map((doc) => ({
+              label: doc.name,
+              action: () => actions.download(doc),
+            })),
+          }),
+        },
         { label: 'Delete', icon: 'delete', action: () => actions.remove(file), danger: true },
       ]}
     >
@@ -91,7 +103,7 @@ export function FileList({ files, actions }: { files: DocumentRow[]; actions: Ac
   const today = useSyncExternalStore(subscribeToLocalDay, localDay);
   const format = openDates(new Date(today), navigator.languages);
   return (
-    <table aria-label="Documents">
+    <table aria-label="Workbooks">
       <colgroup>
         <col className="name" />
         <col className="opened" />

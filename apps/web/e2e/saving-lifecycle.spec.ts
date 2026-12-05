@@ -1,10 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { docFromDocx, loadCoreNode } from '../../../packages/core/src/node.ts';
-import { newDocument, paragraphs, text } from '../../../spec/acceptance/doc-fixtures.ts';
+import { newDocument, paragraphs } from '../../../spec/acceptance/doc-fixtures.ts';
 
 type Stored = {
   name: string;
+  bookName: string;
+  tab: number;
   content: string;
   updatedAt: number;
   history: { action: string; count?: number }[];
@@ -125,9 +127,9 @@ test('a closing save keeps a rename from another tab and never brings a deleted 
   const id = idOf(page);
   const other = await context.newPage();
   await other.goto('/');
-  await other.getByRole('button', { name: 'More actions for Untitled document' }).click();
+  await other.getByRole('button', { name: 'More actions for Untitled workbook' }).click();
   await other.getByRole('menuitem', { name: 'Rename' }).click();
-  await other.getByRole('textbox', { name: 'Document name' }).fill('Renamed elsewhere');
+  await other.getByRole('textbox', { name: 'Workbook name' }).fill('Renamed elsewhere');
   await other.keyboard.press('Enter');
   await expect(other.getByRole('link', { name: 'Renamed elsewhere' })).toBeVisible();
 
@@ -136,7 +138,7 @@ test('a closing save keeps a rename from another tab and never brings a deleted 
   await page.keyboard.insertText('!');
   await page.close({ runBeforeUnload: true });
   const file = (await stored(other, id)).file;
-  expect(file?.name).toBe('Renamed elsewhere');
+  expect(file?.bookName).toBe('Renamed elsewhere');
   expect(JSON.parse(file?.content ?? '{}').doc.blocks[0].runs[0].text).toBe('Edited!');
 
   const editor = await context.newPage();
@@ -149,10 +151,7 @@ test('a closing save keeps a rename from another tab and never brings a deleted 
     .getByRole('button', { name: 'Delete' })
     .click();
   await expect(other.getByRole('link', { name: 'Renamed elsewhere' })).toHaveCount(0);
-  await text(editor).click();
-  await editor.keyboard.insertText(' again');
-  await expect(editor.getByRole('status').first()).toHaveText('Not saved');
-  await editor.keyboard.insertText('?');
+  await expect(editor.getByRole('button', { name: 'New workbook' })).toBeVisible();
   await editor.close({ runBeforeUnload: true });
   expect((await stored(other, id)).file).toBeUndefined();
 });
@@ -216,7 +215,12 @@ function closingWrite(page: Page, record: Stored & { id: string }) {
             const notice = {
               file: file.id,
               updatedAt,
-              closing: { name: file.name, importNote: false },
+              closing: {
+                name: file.name,
+                bookName: file.bookName,
+                tab: file.tab,
+                importNote: false,
+              },
             };
             // BroadcastChannel sends only to listeners in this origin.
             // oxlint-disable-next-line unicorn/require-post-message-target-origin
@@ -246,16 +250,18 @@ test('a closing write that lands after a rename or delete elsewhere does not und
 
   const workspace = await context.newPage();
   await workspace.goto('/');
-  await workspace.getByRole('button', { name: 'More actions for Untitled document' }).click();
+  await workspace.getByRole('button', { name: 'More actions for Untitled workbook' }).click();
   await workspace.getByRole('menuitem', { name: 'Rename' }).click();
-  await workspace.getByRole('textbox', { name: 'Document name' }).fill('Renamed just now');
+  await workspace.getByRole('textbox', { name: 'Workbook name' }).fill('Renamed just now');
   await workspace.keyboard.press('Enter');
   await expect(workspace.getByRole('link', { name: 'Renamed just now' })).toBeVisible();
 
   const closing = await context.newPage();
   await closing.goto('/favicon.svg');
   await closingWrite(closing, before);
-  await expect.poll(async () => (await stored(closing, id)).file?.name).toBe('Renamed just now');
+  await expect
+    .poll(async () => (await stored(closing, id)).file?.bookName)
+    .toBe('Renamed just now');
   expect(
     JSON.parse((await stored(closing, id)).file?.content ?? '{}').doc.blocks[0].runs[0].text,
   ).toBe('Closing content');
@@ -267,6 +273,34 @@ test('a closing write that lands after a rename or delete elsewhere does not und
     .getByRole('button', { name: 'Delete' })
     .click();
   await expect(workspace.getByRole('link', { name: 'Renamed just now' })).toHaveCount(0);
-  await closingWrite(closing, { ...before, name: 'Renamed just now' });
+  await closingWrite(closing, { ...before, bookName: 'Renamed just now' });
   await expect.poll(async () => (await stored(closing, id)).file).toBeUndefined();
+});
+
+test('[DOCS-BOOK-003] a stale checkpoint cannot undo tab order, document name or workbook name', async ({
+  page,
+  context,
+}) => {
+  await newDocument(page);
+  const id = idOf(page);
+  await page.keyboard.insertText('Pending text');
+  await saved(page);
+  const stale = (await stored(page, id)).file as Stored & { id: string };
+  await page.getByRole('button', { name: 'New Document', exact: true }).click();
+  const tab = page.getByRole('tab', { name: 'Document 1', exact: true });
+  await tab.dblclick();
+  await page.getByRole('textbox', { name: 'Document name' }).fill('First draft');
+  await page.keyboard.press('Enter');
+  await page.getByRole('tab', { name: 'First draft' }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Move Right' }).click();
+  await page.getByRole('textbox', { name: 'File name' }).fill('Drafts');
+  await page.keyboard.press('Enter');
+  const metadata = { bookName: 'Drafts', name: 'First draft', tab: 1 };
+  await expect.poll(async () => (await stored(page, id)).file).toMatchObject(metadata);
+  const closing = await context.newPage();
+  await closing.goto('/favicon.svg');
+  await closingWrite(closing, stale);
+  await expect
+    .poll(async () => (await stored(closing, id)).file)
+    .toMatchObject({ ...metadata, content: stale.content });
 });

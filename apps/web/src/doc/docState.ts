@@ -30,6 +30,7 @@ export type DocView = {
   marginPage: number;
   marginSection?: number;
   sectionLayout?: import('./sections.ts').SectionLayout | undefined;
+  workbook?: string | undefined;
   documentName?: string;
   documentId: string | undefined;
 

@@ -57,12 +57,14 @@ const NOT_LAID_OUT: PageLayout = { pieces: new Map(), pages: 1, splitParagraphs:
 
 export function DocEditor() {
   const editor = useEditor();
-  const name = useFileInfo()?.name ?? 'Document';
+  const file = useFileInfo();
+  const workbook = file?.book;
+  const name = file?.name ?? 'Document';
   const { model, documentId, version, position, onTravel, keyboard } = editor;
   const view = useDocView();
   useLayoutEffect(() => {
-    setDocView({ documentName: name });
-  }, [name]);
+    setDocView({ documentName: name, workbook });
+  }, [name, workbook]);
   const textMarkup =
     view.markup === 'All Markup' && view.hiddenMarkup.includes('Insertions and Deletions')
       ? 'No Markup'

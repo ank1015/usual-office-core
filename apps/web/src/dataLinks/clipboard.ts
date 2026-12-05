@@ -1,4 +1,5 @@
 import type { LinkState, LinkReference } from '@usual-office/core';
+import { docView } from '../doc/docState.ts';
 export const linkMime = 'application/x-usual-office-link';
 export function clipboardLink(html: string | undefined): LinkState | undefined {
   if (!html?.includes('data-usual-office-link')) return;
@@ -9,7 +10,8 @@ export function clipboardLink(html: string | undefined): LinkState | undefined {
     const state = JSON.parse(raw ?? 'null') as LinkState | null;
     if (
       state &&
-      typeof state.link?.file === 'string' &&
+      state.link?.file === docView().workbook &&
+      typeof state.link?.part === 'string' &&
       typeof state.link.shown === 'string' &&
       state.link.at &&
       'anchor' in state.link.at
@@ -27,7 +29,10 @@ export function parseReference(raw: string): LinkReference | undefined {
       value &&
       typeof value === 'object' &&
       'file' in value &&
+      value.file === docView().workbook &&
       typeof value.file === 'string' &&
+      'part' in value &&
+      typeof value.part === 'string' &&
       'at' in value &&
       value.at &&
       typeof value.at === 'object' &&
@@ -36,7 +41,12 @@ export function parseReference(raw: string): LinkReference | undefined {
       'shown' in value &&
       typeof value.shown === 'string'
     )
-      return { file: value.file, at: { anchor: value.at.anchor }, shown: value.shown };
+      return {
+        file: value.file,
+        part: value.part,
+        at: { anchor: value.at.anchor },
+        shown: value.shown,
+      };
   } catch {
     /* Other apps may supply a different representation. */
   }

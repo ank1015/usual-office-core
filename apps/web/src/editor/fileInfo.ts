@@ -6,6 +6,10 @@ import { createContext, useContext } from 'react';
 
 export type FileInfo = {
   id: string;
+  book: string;
+  bookName: string;
+  docs: import('../storage.ts').FileRecord[];
+  flush: () => Promise<void>;
   history: import('../storage.ts').HistoryEntry[];
   name: string;
   /** Milliseconds since the epoch. */

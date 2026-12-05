@@ -78,6 +78,9 @@ test('a version-one database opens unchanged, keeping its history', async ({ pag
           const tx = open.result.transaction('documents', 'readwrite');
           tx.objectStore('documents').put({
             id: 'old',
+            book: 'test',
+            bookName: 'Original title',
+            tab: 0,
             name: 'Original title',
             content: json,
             createdAt: 1,
@@ -94,7 +97,7 @@ test('a version-one database opens unchanged, keeping its history', async ({ pag
       }),
     content,
   );
-  await page.goto('/#/doc/old');
+  await page.goto('/#/book/test/old');
   await expect(paragraphs(page)).toHaveText('Version one');
   await expect(page.getByRole('textbox', { name: 'File name' })).toHaveValue('Original title');
   await paragraphs(page).click();
@@ -102,7 +105,7 @@ test('a version-one database opens unchanged, keeping its history', async ({ pag
   await page.keyboard.insertText('!');
   await page.close({ runBeforeUnload: true });
   const reopened = await page.context().newPage();
-  await reopened.goto('/#/doc/old');
+  await reopened.goto('/#/book/test/old');
   await expect(paragraphs(reopened)).toHaveText('Version one!');
   const stored = await reopened.evaluate(
     () =>

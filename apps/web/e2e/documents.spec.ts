@@ -9,9 +9,9 @@ test('[DOCS-TAB-001] a local document can be named, reopened, downloaded and del
   await expect(page.getByRole('status').first()).toHaveText('Saved to this device');
   await page.getByRole('link', { name: 'Back to the workspace' }).click();
   const menu = (name: string) => page.getByRole('button', { name: 'More actions for ' + name });
-  await menu('Untitled document').click();
+  await menu('Untitled workbook').click();
   await page.getByRole('menuitem', { name: 'Rename' }).click();
-  const title = page.getByRole('textbox', { name: 'Document name' });
+  const title = page.getByRole('textbox', { name: 'Workbook name' });
   await title.fill('Field notes');
   await title.press('Enter');
   await page.getByRole('link', { name: 'Field notes' }).click();
@@ -20,7 +20,7 @@ test('[DOCS-TAB-001] a local document can be named, reopened, downloaded and del
   await menu('Field notes').click();
   const downloading = page.waitForEvent('download');
   await page.getByRole('menuitem', { name: 'Download' }).click();
-  expect((await downloading).suggestedFilename()).toBe('Field notes.docx');
+  expect((await downloading).suggestedFilename()).toBe('Document 1.docx');
   for (const action of ['Cancel', 'Delete']) {
     await menu('Field notes').click();
     await page.getByRole('menuitem', { name: 'Delete' }).click();
@@ -30,6 +30,6 @@ test('[DOCS-TAB-001] a local document can be named, reopened, downloaded and del
   }
   await expect(page.getByRole('link', { name: 'Field notes' })).toHaveCount(0);
   await page.reload();
-  await expect(page.getByRole('button', { name: 'New document' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'New workbook' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Field notes' })).toHaveCount(0);
 });

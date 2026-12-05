@@ -4,9 +4,12 @@ import {
   listFiles,
   lastOpened,
   readFile,
-  createDocument,
-  updateFile,
-  deleteFile,
+  createWorkbook,
+  recentWorkbooks,
+  workbookDocuments,
+  watchSaves,
+  renameWorkbook,
+  deleteWorkbook,
   type FileRecord,
 } from '../storage.ts';
 import { DOCX_TYPE, withoutDocx } from '../file/docx.ts';
@@ -20,7 +23,7 @@ import { readWordFile } from '../file/readWordFile.ts';
 import './workspace.css';
 async function create(source?: File, progress?: (stage: string) => void) {
   let content: string;
-  let name = 'Untitled document';
+  let name;
   let note;
   if (source) {
     const read = await readWordFile(source, progress);
@@ -33,11 +36,11 @@ async function create(source?: File, progress?: (stage: string) => void) {
     content = book.toJson();
   }
   progress?.('Saving document…');
-  const file = await createDocument(content, name, note);
-  navigate({ page: 'doc', id: file.id });
+  const file = await createWorkbook(content, name, note);
+  navigate({ page: 'doc', book: file.book, id: file.id });
 }
 
-async function download(row: DocumentRow) {
+async function download(row: Pick<FileRecord, 'id' | 'name'>) {
   const found = await readFile(row.id);
   if (!found) throw new Error('Document not found');
   const bytes = await writeWordFile({ content: found.content, pending: [] }, row.name);
@@ -54,24 +57,19 @@ export function Workspace({ blocked }: { blocked: boolean }) {
   const report = (cause: unknown) =>
     setError(cause instanceof Error ? cause.message : String(cause));
   useEffect(() => {
-    void listFiles().then(setFiles, (cause: unknown) => setError(String(cause)));
+    const refresh = () =>
+      void listFiles().then(setFiles, (cause: unknown) => setError(String(cause)));
+    refresh();
+    return watchSaves((n) => {
+      if (n.book) refresh();
+    });
   }, []);
-  async function rename(file: DocumentRow, name: string) {
-    await updateFile(file.id, { name });
-    setFiles(await listFiles());
-  }
-  async function remove(file: DocumentRow) {
-    await deleteFile(file.id);
-    setFiles(await listFiles());
-  }
-  const rows = (files ?? [])
-    .map((file) => ({
-      id: file.id,
-      name: file.name,
-      opened: lastOpened(file),
-      sequence: 0,
-    }))
-    .toSorted((a, b) => b.opened - a.opened || b.sequence - a.sequence);
+  const rows = recentWorkbooks(files ?? []).map((file) => ({
+    id: file.book,
+    name: file.bookName,
+    docs: workbookDocuments(files ?? [], file.book),
+    opened: lastOpened(file),
+  }));
   const listed = rows.filter((f) => f.name.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
   return (
     <div className="home">
@@ -84,7 +82,7 @@ export function Workspace({ blocked }: { blocked: boolean }) {
           <Artwork name="search" />
           <input
             type="search"
-            aria-label="Search documents"
+            aria-label="Search workbooks"
             placeholder="Search"
             value={query}
             onChange={(e) => setQuery(e.currentTarget.value)}
@@ -111,7 +109,7 @@ export function Workspace({ blocked }: { blocked: boolean }) {
           }}
         />
         <div className="title-row">
-          <h1>Documents</h1>
+          <h1>Workbooks</h1>
           <div className="actions">
             <button
               type="button"
@@ -120,7 +118,7 @@ export function Workspace({ blocked }: { blocked: boolean }) {
               onClick={() => void create().catch(report)}
             >
               <Artwork name="plus" />
-              New document
+              New workbook
             </button>
             <button
               type="button"
@@ -144,7 +142,7 @@ export function Workspace({ blocked }: { blocked: boolean }) {
             <FileList
               files={listed}
               actions={{
-                rename: (file, name) => void rename(file, name).catch(report),
+                rename: (file, name) => void renameWorkbook(file.id, name).catch(report),
                 download: (file) => void download(file).catch(report),
                 remove: setToDelete,
               }}
@@ -152,14 +150,15 @@ export function Workspace({ blocked }: { blocked: boolean }) {
           ) : (
             <div className="empty">
               <Artwork name="empty-book" />
-              <p>{rows.length === 0 && !query ? 'No documents yet' : 'No documents match'}</p>
+              <p>{rows.length === 0 && !query ? 'No workbooks yet' : 'No workbooks match'}</p>
             </div>
           ))}
       </main>
       {toDelete !== undefined && (
         <DeleteDialog
           file={toDelete}
-          onDelete={() => remove(toDelete)}
+          count={toDelete.docs.length}
+          onDelete={() => deleteWorkbook(toDelete.id)}
           onClose={() => setToDelete(undefined)}
         />
       )}

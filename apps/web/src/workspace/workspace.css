@@ -584,3 +584,10 @@
     }
   }
 }
+.home .workspace-menu .workspace-menu {
+  position-area: left span-bottom;
+  margin: 0 3px;
+}
+.download-submenu span {
+  margin-left: auto;
+}

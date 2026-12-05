@@ -17,7 +17,7 @@ test('the app works with no network once it has been opened', async ({ page, con
       return fonts.some((font) => font.status === 'loaded');
     }),
   ).toBe(true);
-  await page.getByRole('button', { name: 'New document' }).click();
+  await page.getByRole('button', { name: 'New workbook' }).click();
   await expect(page.getByRole('textbox', { name: 'Document' })).toBeFocused();
   await page.keyboard.type('offline');
   await expect(page.getByRole('status').first()).toHaveText('Saved to this device');
@@ -33,7 +33,7 @@ test('the parts loaded on first use open with no network', async ({ page, contex
   });
   await context.setOffline(true);
   await page.reload();
-  await page.getByRole('button', { name: 'New document' }).click();
+  await page.getByRole('button', { name: 'New workbook' }).click();
   await expect(page.getByRole('textbox', { name: 'Document' })).toBeFocused();
 
   await page.keyboard.insertText('A mispelled word');

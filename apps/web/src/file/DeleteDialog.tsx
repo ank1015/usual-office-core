@@ -3,9 +3,11 @@ import { RibbonDialog } from '../editor/ribbon/controls.tsx';
 
 export function DeleteDialog({
   file,
+  count,
   onDelete,
   onClose,
 }: {
+  count?: number;
   file: { name: string };
   onDelete: () => Promise<void>;
   onClose: () => void;
@@ -33,7 +35,12 @@ export function DeleteDialog({
       focusCancel
       submit={() => void confirm()}
     >
-      <p>This document will be deleted from this browser.</p>
+      <p>
+        {count === undefined
+          ? 'This document'
+          : `This workbook and its ${count} document${count === 1 ? '' : 's'}`}{' '}
+        will be deleted from this browser.
+      </p>
       {error !== undefined && <p role="alert">{error}</p>}
     </RibbonDialog>
   );

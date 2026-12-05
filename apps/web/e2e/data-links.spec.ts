@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { newDocument, openFixture, text } from '../../../spec/acceptance/doc-fixtures.ts';
+import { newDocument, newTab, openFixture, text } from '../../../spec/acceptance/doc-fixtures.ts';
 
 const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true });
 const item = (p: Page, name: string) => p.getByRole('menuitem', { name, exact: true });
@@ -39,7 +39,8 @@ test('[LINK-UI-001, LINK-UI-002, LINK-UI-004, LINK-UI-005, LINK-RESOLVE-002, LIN
 }, info) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await newDocument(a);
-  await a.getByRole('textbox', { name: 'File name' }).fill('Q3 report');
+  await a.getByRole('tab', { name: 'Document 1' }).dblclick();
+  await a.getByRole('textbox', { name: 'Document name' }).fill('Q3 report');
   await a.keyboard.press('Enter');
   await text(a).focus();
   await a.keyboard.type('Quarterly sales');
@@ -60,9 +61,14 @@ test('[LINK-UI-001, LINK-UI-002, LINK-UI-004, LINK-UI-005, LINK-RESOLVE-002, LIN
     const copied = (await navigator.clipboard.read()).find((i) => i.types.includes(type));
     return copied && JSON.parse(await (await copied.getType(type)).text());
   });
-  expect(reference).toMatchObject({ file: a.url().split('/').at(-1), shown: '[Q3 report]#Sales' });
+  expect(reference).toMatchObject({
+    file: a.url().split('/').at(-2),
+    part: a.url().split('/').at(-1),
+    shown: "'Q3 report'#Sales",
+  });
   const b = await context.newPage();
-  await newDocument(b);
+  await b.goto(a.url());
+  await newTab(b);
   await pasteLink(b);
   const link = text(b).locator('[data-doc-object="link"]');
   await expect(link).toHaveText('Quarterly sales');
@@ -80,7 +86,7 @@ test('[LINK-UI-001, LINK-UI-002, LINK-UI-004, LINK-UI-005, LINK-RESOLVE-002, LIN
   await item(b, 'Info').click();
   await item(b, 'Edit Links to Files').click();
   const links = b.getByRole('dialog', { name: 'Edit Links to Files' });
-  await expect(links).toContainText('[Q3 report]#Sales');
+  await expect(links).toContainText("'Q3 report'#Sales");
   await shot(b, 'edit-links');
   await links.getByRole('button', { name: 'Close', exact: true }).last().click();
   await button(b, 'Editing').click();
@@ -135,7 +141,7 @@ test('[LINK-UI-001, LINK-UI-002, LINK-UI-004, LINK-UI-005, LINK-RESOLVE-002, LIN
   await link.hover();
   await expect(link).toHaveAttribute('title', 'Sales is no longer in Q3 report.');
   await shot(b, 'link-error');
-  await button(a, 'File').click();
+  await a.getByRole('tab', { name: 'Q3 report' }).click({ button: 'right' });
   await item(a, 'Delete').click();
   await a.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
   await expect(link).toHaveAttribute('data-error', 'missingFile');
@@ -183,7 +189,8 @@ test('[LINK-ANCHOR-001, LINK-ANCHOR-002, LINK-DOC-002, LINK-UI-003, LINK-VALUE-0
     }),
   );
   const b = await context.newPage();
-  await newDocument(b);
+  await b.goto(a.url());
+  await newTab(b);
   await b.getByRole('tab', { name: 'Insert', exact: true }).click();
   await button(b, 'Link options').click();
   await b.getByRole('menuitem', { name: 'Linked Content…' }).click();
@@ -218,7 +225,12 @@ test('[LINK-RESOLVE-002, LINK-RESOLVE-003, LINK-RESOLVE-004] offscreen updates a
   const p = await context.newPage();
   const state = {
     kind: 'link',
-    link: { file: sourceId, at: { anchor: 'p1' }, shown: '[Source]#p1' },
+    link: {
+      file: source.url().split('/').at(-2),
+      part: sourceId,
+      at: { anchor: 'p1' },
+      shown: 'Source#p1',
+    },
     cached: { type: 'text', paragraphs: [{ text: 'Earlier' }] },
     checked: 1,
   };
@@ -241,6 +253,7 @@ test('[LINK-RESOLVE-002, LINK-RESOLVE-003, LINK-RESOLVE-004] offscreen updates a
         ],
       },
     }),
+    source.url(),
   );
   const link = text(p).locator('[data-doc-object="link"]');
   await expect(link).toHaveText('Earlier');

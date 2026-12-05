@@ -15,16 +15,21 @@ import { blockInsertion } from '../doc/table/blocks.ts';
 import { clipboardSelection } from '../doc/table/clipboard.ts';
 import { selectBand } from '../doc/table/commands.ts';
 import { resolver } from './resolver.ts';
-import { type Entry, type Resolution, entries, exactAnchor } from './sources.ts';
+import { type Entry, type Resolution, entries, exactAnchor, parseShown } from './sources.ts';
 import { hrefOf } from '../route.ts';
 import { showToast } from '../editor/toast.tsx';
 
 import { linkMime } from './clipboard.ts';
 export function sourceUrl(ref: LinkReference) {
-  return new URL(
-    hrefOf({ page: 'doc', id: ref.file, ...('anchor' in ref.at && { at: ref.at.anchor }) }),
-    location.href,
-  ).href;
+  return hrefOf({
+    page: 'doc',
+    book: ref.file,
+    ...(ref.part && { id: ref.part }),
+    ...('anchor' in ref.at && { at: ref.at.anchor }),
+  });
+}
+export function openSource(ref: LinkReference) {
+  if (ref.file === docView().workbook && ref.part) location.hash = sourceUrl(ref);
 }
 export function display(value: LinkValue | undefined, fallback: string) {
   if (value?.type === 'table')
@@ -35,12 +40,12 @@ export function display(value: LinkValue | undefined, fallback: string) {
   return value?.type === 'value' ? String(value.value) : fallback;
 }
 export function errorMessage(state: LinkState) {
-  const m = /^\[((?:[^\]]|\]\])*)\]#(.*)$/s.exec(state.link.shown);
-  const name = m?.[1]?.replaceAll(']]', ']') ?? state.link.file;
-  const place = m?.[2] ?? state.link.shown;
+  const address = parseShown(state.link.shown);
+  const name = address?.name ?? state.link.shown;
+  const place = address?.place ?? state.link.shown;
   switch (state.error) {
     case 'missingFile':
-      return 'The file ' + name + ' was not found.';
+      return name + ' is not in this workbook.';
     case 'missingAddress':
       return place + ' is no longer in ' + name + '.';
     case 'noAccess':
