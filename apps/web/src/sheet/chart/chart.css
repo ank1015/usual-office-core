@@ -18,6 +18,14 @@
     z-index: 6;
   }
 
+  .grid[data-no-headings] :is(.chart-layer-top, .chart-layer-corner) {
+    top: 0;
+  }
+
+  .grid[data-no-headings] :is(.chart-layer-left, .chart-layer-corner) {
+    left: 0;
+  }
+
   .chart-layer-top {
     top: 20px;
   }
@@ -40,6 +48,11 @@
     touch-action: none;
   }
 
+  .grid-stage[data-chart-selected] .active-cell::after,
+  .grid-stage[data-chart-selected] .fill-handle {
+    display: none;
+  }
+
   .chart-frame > svg {
     display: block;
   }
@@ -48,8 +61,10 @@
     outline: 1px solid rgb(0 0 0 / 8%);
   }
 
-  .chart-frame.selected {
+  .chart-frame.selected,
+  .chart-frame.selected:focus-visible {
     outline: 2px solid var(--accent);
+    outline-offset: 0;
     cursor: move;
   }
 
@@ -59,6 +74,7 @@
     height: 8px;
     margin: -4px 0 0 -4px;
     border: 1px solid var(--accent);
+    border-radius: 50%;
     background: white;
   }
 

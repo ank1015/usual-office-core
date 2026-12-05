@@ -1,7 +1,4 @@
-// The commands the search box finds that are on none of our tabs: the File menu's, and those of
-// Excel's tabs the editor leaves out (View: Freeze Panes, Gridlines, Zoom; Insert's Link, until
-// that tab has it). Registered as the tabs' controls
-// register theirs (`commands.ts`), but run where they are, with no tab shown.
+// Commands shared with search that have no control on a ribbon tab.
 
 import { useEffect, useLayoutEffect, useRef } from 'react';
 

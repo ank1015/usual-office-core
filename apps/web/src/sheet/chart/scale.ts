@@ -89,6 +89,8 @@ export type AxisChoices = {
   log?: boolean | undefined;
   /** Minor ticks between two major ones; none when 0. */
   minorCount?: number | undefined;
+  majorUnit?: number | undefined;
+  minorUnit?: number | undefined;
 };
 
 const EPSILON = 1e-9;
@@ -153,7 +155,25 @@ export function valueScale(low: number, high: number, choices: AxisChoices): Axi
       ticks.push(clean(i * step, step));
     scale = { min, max, step, ticks };
   }
-  return { ...scale, minor: between(scale.ticks, minorCount, false), log: false };
+  const { min, max } = scale;
+  const major = choices.majorUnit;
+  const minor = choices.minorUnit;
+  if (major && major > 0 && (max - min) / major < 300) {
+    scale = { min, max, step: major, ticks: unitTicks(min, max, major) };
+  }
+  const minors =
+    minor && minor > 0 && (max - min) / minor < 500
+      ? unitTicks(min, max, minor).filter((value) => !scale.ticks.includes(value))
+      : between(scale.ticks, minorCount, false);
+  return { ...scale, minor: minors, log: false };
+}
+
+function unitTicks(min: number, max: number, unit: number) {
+  const first = Math.ceil(min / unit - EPSILON) * unit;
+  const count = Math.floor((max - first) / unit + EPSILON) + 1;
+  return Array.from({ length: Math.max(0, count) }, (_, index) =>
+    clean(first + index * unit, unit),
+  );
 }
 
 /** Where a value is along an axis drawn from `start` (its minimum) to `end` pixels. */

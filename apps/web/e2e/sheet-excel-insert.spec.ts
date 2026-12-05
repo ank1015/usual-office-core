@@ -21,6 +21,15 @@ function insert(page: Page) {
   return page.getByRole('toolbar', { name: 'Insert tools' });
 }
 
+async function insertAction(page: Page, name: string) {
+  const direct = insert(page).getByRole('button', { name, exact: true });
+  if (await direct.isVisible()) return direct;
+  await insert(page).getByRole('button', { name: 'More options', exact: true }).click();
+  return page
+    .getByRole('menu', { name: 'More options', exact: true })
+    .getByRole('menuitem', { name, exact: true });
+}
+
 function menu(page: Page, name: string) {
   return page.getByRole('menu', { name, exact: true });
 }
@@ -101,15 +110,52 @@ test('Insert has Excel’s controls, in its order', async ({ page }) => {
     'Bar',
     'Statistical',
     'Combo',
-    'More Charts',
-    'Slicer',
-    'Link',
-    'New Comment',
-    'Text Box',
+    'Other Charts',
+    'More options',
   ]);
+  const chartButtons = insert(page).locator('.insert-chart-buttons > button');
+  await expect(chartButtons).toHaveText([
+    'Column',
+    'Line',
+    'Scatter',
+    'Pie',
+    'Bar',
+    'Statistical',
+    'Combo',
+    'Other Charts',
+  ]);
+  const positions = await chartButtons.evaluateAll((buttons) =>
+    buttons.map((button) => {
+      const { left, right, top } = button.getBoundingClientRect();
+      return { left, right, top };
+    }),
+  );
+  for (const [index, { left, top }] of positions.entries()) {
+    const previous = positions[index - 1];
+    if (previous) {
+      expect(left).toBeGreaterThanOrEqual(previous.right);
+      expect(top).toBeCloseTo(previous.top, 0);
+    }
+  }
   // Forms need Microsoft's service; Slicer needs a PivotTable or a table.
   await expect(insert(page).getByRole('button', { name: 'Forms' })).toBeDisabled();
-  await expect(insert(page).getByRole('button', { name: 'Slicer' })).toBeDisabled();
+  await expect(await insertAction(page, 'Slicer')).toBeDisabled();
+  const overflow = menu(page, 'More options');
+  const actions = overflow.getByRole('menuitem');
+  await expect(actions).toHaveCount(4);
+  for (const [index, name] of ['Slicer', 'Link', 'New Comment', 'Text Box'].entries())
+    await expect(actions.nth(index)).toHaveAccessibleName(name);
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 710, height: 806 });
+  await insert(page).getByRole('button', { name: 'More options', exact: true }).click();
+  const first = overflow.getByRole('menuitem', { name: 'Column', exact: true });
+  const last = overflow.getByRole('menuitem', { name: 'Other Charts', exact: true });
+  await expect(first).toBeVisible();
+  await expect(last).toBeInViewport();
+  const [firstX, firstY] = await center(first);
+  const [lastX, lastY] = await center(last);
+  expect(lastX).toBeCloseTo(firstX, 0);
+  expect(lastY).toBeGreaterThan(firstY);
 });
 
 /** A PivotTable of SALES on a new sheet, its Fields pane open. */
@@ -548,7 +594,7 @@ test('a line is drawn from where the drag starts to where it ends', async ({ pag
 
 test('Text Box is drawn by dragging and takes its text at once', async ({ page }) => {
   await newSpreadsheet(page);
-  await insert(page).getByRole('button', { name: 'Text Box' }).click();
+  await (await insertAction(page, 'Text Box')).click();
   const at = await center(cell(page, 'D5'));
   await drag(page, at, [at[0] + 200, at[1] + 60]);
   await expect(page.getByRole('textbox', { name: 'Text Box text' })).toBeFocused();
@@ -561,7 +607,7 @@ test('Text Box is drawn by dragging and takes its text at once', async ({ page }
 
 test('Escape stops drawing a shape', async ({ page }) => {
   await newSpreadsheet(page);
-  await insert(page).getByRole('button', { name: 'Text Box' }).click();
+  await (await insertAction(page, 'Text Box')).click();
   await expect(page.getByRole('application', { name: 'Draw Text Box' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('application', { name: 'Draw Text Box' })).toHaveCount(0);
@@ -579,9 +625,7 @@ test('Checkbox puts checkboxes in the selected cells', async ({ page }) => {
   await expect(page.getByRole('checkbox', { name: 'Checkbox B3' })).toBeVisible();
 });
 
-test('the chart buttons drop down their types, and More Charts has every section', async ({
-  page,
-}) => {
+test('the chart buttons open galleries for their chart types', async ({ page }) => {
   await newSpreadsheet(page);
   await typeRows(page, [
     ['Month', 'Sales'],
@@ -600,11 +644,16 @@ test('the chart buttons drop down their types, and More Charts has every section
   expect([Math.round(box?.width ?? 0), Math.round(box?.height ?? 0)]).toEqual([480, 288]);
   await expect(page.getByRole('complementary', { name: 'Chart editor' })).toHaveCount(0);
 
-  await insert(page).getByRole('button', { name: 'More Charts' }).click();
-  const all = menu(page, 'More Charts');
-  for (const section of ['Column', 'Line', 'Scatter', 'Pie', 'Bar', 'Statistical', 'Combo'])
+  await insert(page).getByRole('button', { name: 'Scatter', exact: true }).click();
+  await expect(
+    menu(page, 'Scatter').getByRole('group', { name: 'Bubble', exact: true }),
+  ).toBeVisible();
+  await page.keyboard.press('Escape');
+  await insert(page).getByRole('button', { name: 'Other Charts' }).click();
+  const all = menu(page, 'Other Charts');
+  for (const section of ['Area', 'Hierarchical', 'Waterfall', 'Radar', 'Funnel'])
     await expect(all.getByRole('group', { name: section, exact: true })).toBeAttached();
-  await all.getByRole('menuitem', { name: 'Doughnut' }).click();
+  await all.getByRole('menuitem', { name: 'Waterfall', exact: true }).click();
   await expect(page.getByRole('figure')).toHaveCount(2);
 });
 
@@ -615,7 +664,7 @@ test('Slicer makes slicers for a table’s fields; one filters its rows', async 
   await insert(page).getByRole('button', { name: 'Table', exact: true }).click();
   await dialog(page, 'Create Table').getByRole('button', { name: 'OK' }).click();
   await cell(page, 'B3').click();
-  await insert(page).getByRole('button', { name: 'Slicer' }).click();
+  await (await insertAction(page, 'Slicer')).click();
   const slicers = dialog(page, 'Insert Slicers');
   await slicers.getByRole('checkbox', { name: 'Region' }).check();
   await slicers.getByRole('button', { name: 'OK' }).click();
@@ -648,7 +697,7 @@ test('Slicer works on the selected PivotTable', async ({ page }) => {
   const pane = page.getByRole('complementary', { name: 'PivotTable Fields' });
   await pane.getByRole('checkbox', { name: 'Rep' }).check();
   await pane.getByRole('checkbox', { name: 'Sales' }).check();
-  await insert(page).getByRole('button', { name: 'Slicer' }).click();
+  await (await insertAction(page, 'Slicer')).click();
   const slicers = dialog(page, 'Insert Slicers');
   await slicers.getByRole('checkbox', { name: 'Region' }).check();
   await slicers.getByRole('button', { name: 'OK' }).click();
@@ -664,7 +713,7 @@ test('Link inserts a link in Excel’s dialog, to an address or a place in this 
 }) => {
   await newSpreadsheet(page);
   await cell(page, 'A1').click();
-  await insert(page).getByRole('button', { name: 'Link' }).click();
+  await (await insertAction(page, 'Link')).click();
   const link = dialog(page, 'Insert Link');
   await link.getByRole('textbox', { name: 'Text to display' }).fill('Example');
   await link.getByRole('textbox', { name: 'Address' }).fill('https://example.com/');
@@ -673,7 +722,7 @@ test('Link inserts a link in Excel’s dialog, to an address or a place in this 
   await expect(cell(page, 'A1').locator('span')).toHaveCSS('text-decoration-line', 'underline');
 
   await cell(page, 'A2').click();
-  await insert(page).getByRole('button', { name: 'Link' }).click();
+  await (await insertAction(page, 'Link')).click();
   await dialog(page, 'Insert Link').getByRole('tab', { name: 'Place in this document' }).click();
   await dialog(page, 'Insert Link')
     .getByRole('textbox', { name: 'Type the cell reference' })
@@ -685,7 +734,7 @@ test('Link inserts a link in Excel’s dialog, to an address or a place in this 
 test('New Comment opens the comment card on the cell', async ({ page }) => {
   await newSpreadsheet(page);
   await cell(page, 'B2').click();
-  await insert(page).getByRole('button', { name: 'New Comment' }).click();
+  await (await insertAction(page, 'New Comment')).click();
   const card = page.getByRole('dialog', { name: 'Comment', exact: true });
   await expect(card.getByRole('textbox', { name: 'Comment' })).toBeFocused();
 });

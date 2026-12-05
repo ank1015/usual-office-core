@@ -10,21 +10,31 @@ import {
   type SeriesKind,
 } from '@usual-office/core/sheets';
 
-/** The series' colours when the spec sets none: the app's green first, then calm hues. */
 export const SERIES_COLORS = [
-  '#1f6f43',
-  '#3b7dd8',
-  '#e3a23b',
-  '#d0533f',
-  '#7a5fb3',
-  '#2fa39a',
-  '#c45d8f',
-  '#7d8b3a',
-  '#5f6368',
-  '#9c6b3f',
+  '#4472c4',
+  '#ed7d31',
+  '#a5a5a5',
+  '#ffc000',
+  '#5b9bd5',
+  '#70ad47',
+  '#264478',
+  '#9e480e',
+  '#636363',
+  '#997300',
 ];
 
-export const FONT = 'Inter, system-ui, sans-serif';
+export const FONT = 'Calibri, Carlito, system-ui, sans-serif';
+export type ChartTextStyle = NonNullable<NonNullable<ChartSpec['appearance']>['titleText']>;
+
+export function svgText(style: ChartTextStyle | undefined, fontSize: number, fill: string) {
+  return {
+    fontSize: style?.size ?? fontSize,
+    fontWeight: style?.bold ? 700 : undefined,
+    fontStyle: style?.italic ? 'italic' : undefined,
+    fill: style?.color ?? fill,
+  } as const;
+}
+
 export const INK = '#202124';
 export const MUTED = '#5f6368';
 export const GRID = '#e8eaed';

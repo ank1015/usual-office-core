@@ -1,3 +1,4 @@
+import { useSelectedChart } from './chart/chartStore.ts';
 import { PageBreakGuides } from './print/PageBreakGuides.tsx';
 import {
   type CellFormat,
@@ -168,6 +169,7 @@ export function GridWindow({
     () => readPictures(workbook, sheet, version),
     [workbook, sheet, version],
   );
+  const selectedChart = useSelectedChart();
   const { active, prior, last } = selection;
   const ranges = [...prior, last];
   const { x, y } = viewport.view;
@@ -241,6 +243,7 @@ export function GridWindow({
     view: viewport.view,
     frozenRows: frozen.rows,
     frozenColumns: frozen.columns,
+    headings,
   };
   // Where the view ends on the right, in each pane: the cell editor grows up to it.
   const viewRight = x.native + x.size;
@@ -254,6 +257,11 @@ export function GridWindow({
   return (
     <div
       className="grid-stage"
+      data-chart-selected={
+        selectedChart && workbook.charts(sheet).some((chart) => chart.id === selectedChart)
+          ? ''
+          : undefined
+      }
       style={{ width: viewport.stageWidth, height: viewport.stageHeight, zoom: viewport.zoom }}
     >
       <GridGuides

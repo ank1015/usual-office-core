@@ -1,4 +1,4 @@
-import { Workbook, type Op as SheetOp } from '@usual-office/core/sheets';
+import { Workbook, type Chart, type Op as SheetOp } from '@usual-office/core/sheets';
 // The local document database is versioned independently of native document files.
 /** A named group of a workbook's documents (DOCS-BOOK-008). */
 export type DocGroup = { id: string; name: string };
@@ -544,11 +544,18 @@ export function addDocument(book: string, content: string, name?: string, note?:
 }
 export const sheetsId = (book: string) => book + '/sheets';
 
-export function addSheet(book: string, pasted?: string, before?: string) {
+export function addSheet(
+  book: string,
+  pasted?: string,
+  before?: string,
+  move?: { chart: Chart; name: string },
+) {
   return editWorkbook(book, (docs, put, _remove, snapshot, grid) => {
     let n = 1;
     while (hasName(docs, 'Sheet' + n)) n++;
-    let name = 'Sheet' + n;
+    let name = move?.name ?? 'Sheet' + n;
+    if (move && hasName(docs, name))
+      throw new Error('That name is already taken. Try a different one.');
     const wb = grid();
     const sheet = snapshot ? crypto.randomUUID() : found(wb.sheets()[0]).id;
     if (pasted && snapshot) {
@@ -558,6 +565,12 @@ export function addSheet(book: string, pasted?: string, before?: string) {
       else wb.apply({ type: 'renameSheet', sheet, name });
     } else if (snapshot) wb.apply({ type: 'addSheet', id: sheet, name });
     else if (wb.sheets()[0]?.name !== name) wb.apply({ type: 'renameSheet', sheet, name });
+    if (move) {
+      wb.apply([
+        { type: 'removeChart', chart: move.chart.id },
+        { type: 'addChart', sheet, ...move.chart },
+      ]);
+    }
     const first = found(docs[0]);
     const tab = {
       ...newRecord(book, first.bookName, name, ''),

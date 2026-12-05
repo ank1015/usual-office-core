@@ -11,6 +11,7 @@ import {
 } from 'react';
 
 import { useAutoScroll } from './autoScroll.ts';
+import { pasteChart } from './chart/chartClipboard.ts';
 import { clipboardEvents } from './clipboard.ts';
 import { useEditor } from './editor.tsx';
 import { FormulaBarField } from './formula/FormulaBarField.tsx';
@@ -711,6 +712,12 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
               onKey(e);
               // Never a new line from Enter: it is the cells' key.
               if (e.key === 'Enter' && !e.defaultPrevented) e.preventDefault();
+            }}
+            onPasteCapture={(event) => {
+              if (editing === undefined && pasteChart(editor, event.clipboardData)) {
+                event.preventDefault();
+                event.stopPropagation();
+              }
             }}
             {...clipboardEvents(editor, editing !== undefined)}
           />
