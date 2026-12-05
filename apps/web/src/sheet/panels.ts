@@ -1,11 +1,11 @@
-// Which of the find box, the find and replace dialog and the print view is open. One at a time.
+// Which of Find and Replace, and the print view is open. One at a time.
 // It is kept outside React because shortcuts are given only the editor; `SheetPanels` shows it.
 
 import { useSyncExternalStore } from 'react';
 
 import type { Shortcut } from './shortcuts.ts';
 
-export type Panel = 'find' | 'replace' | 'print' | 'chart' | 'function';
+export type Panel = 'find' | 'replace' | 'find-all' | 'print' | 'chart' | 'function';
 
 /** `opened` counts openings: opening what is already open brings the keyboard back to it. */
 type State = { panel: Panel | undefined; opened: number };
@@ -22,11 +22,15 @@ export function openPanel(panel: Panel) {
   set({ panel, opened: state.opened + 1 });
 }
 
+export function switchFindTab(panel: 'find' | 'replace') {
+  set({ ...state, panel });
+}
+
 export function closePanel() {
   if (state.panel !== undefined) set({ ...state, panel: undefined });
 }
 
-// What was last searched for, in the find box or the dialog: each starts with it.
+// What was last searched for, in Find and Replace: each tab starts with it.
 let query = '';
 
 export function lastQuery() {

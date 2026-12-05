@@ -1,58 +1,4 @@
 @scope (body:has(.sheet-active)) {
-  .find-box {
-    position: fixed;
-    z-index: 10;
-    display: flex;
-    align-items: center;
-    gap: 2px;
-    padding: 6px 6px 6px 8px;
-    border: 1px solid var(--line);
-    border-radius: 4px;
-    background: white;
-    box-shadow: 0 4px 12px rgb(0 0 0 / 10%);
-  }
-
-  .find-field {
-    display: flex;
-    align-items: center;
-    width: 260px;
-    height: 30px;
-    padding: 0 8px;
-    border: 1px solid #c7c9c8;
-    border-radius: 4px;
-  }
-
-  .find-field:focus-within {
-    border-color: var(--accent);
-    box-shadow: inset 0 0 0 1px var(--accent);
-  }
-
-  .find-field input {
-    flex: 1;
-    min-width: 0;
-    padding: 0;
-    border: 0;
-    outline: none;
-    font: inherit;
-    color: inherit;
-    background: none;
-  }
-
-  .find-count {
-    flex: none;
-    margin-left: 8px;
-    color: var(--muted);
-    font-size: 12px;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .find-divider {
-    width: 1px;
-    height: 20px;
-    margin: 0 2px;
-    background: var(--line);
-  }
-
   .sheet-dialog {
     padding: 0;
     border: 1px solid var(--line);
@@ -114,23 +60,61 @@
     background: #185a3a;
   }
 
-  .replace-dialog {
-    width: min(500px, calc(100% - 32px));
+  dialog.sheet-dialog.find-dialog {
+    position: fixed;
+    z-index: 40;
+    inset: 169px 20px auto auto;
+    width: min(630px, calc(100vw - 40px));
+    max-height: calc(100dvh - 191px);
+    margin: 0;
+    padding: 0;
+    overflow: auto;
   }
 
-  .replace-fields {
+  .find-dialog .dialog-head {
+    padding: 14px 16px 8px 20px;
+  }
+
+  .find-dialog .dialog-head h2 {
+    color: var(--accent);
+  }
+
+  .find-tabs {
+    display: flex;
+    gap: 12px;
+    padding: 0 20px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .find-dialog .find-tabs .sheet-tool {
+    width: auto;
+    height: 34px;
+    padding: 0 8px;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    font: inherit;
+  }
+
+  .find-dialog .find-tabs [aria-selected='true'] {
+    border-bottom-color: var(--accent);
+    font-weight: 600;
+  }
+
+  .find-body {
     display: grid;
-    grid-template-columns: 104px 1fr;
+    gap: 10px;
+    padding: 14px 20px 16px;
+  }
+
+  .find-field,
+  .find-options > label {
+    display: grid;
+    grid-template-columns: 106px minmax(0, 1fr);
     align-items: center;
-    gap: 12px 8px;
-    padding: 8px 24px 0;
+    gap: 8px;
   }
 
-  .replace-fields .x-select {
-    width: 100%;
-  }
-
-  .replace-fields input:not([type='checkbox']) {
+  .find-body input:not([type='checkbox']) {
     width: 100%;
     height: 32px;
     padding: 0 8px;
@@ -141,49 +125,142 @@
     background: white;
   }
 
-  .replace-fields input:not([type='checkbox']):focus {
+  .find-body input:not([type='checkbox']):focus {
     border-color: var(--accent);
     outline: 1px solid var(--accent);
   }
 
-  .replace-scope {
-    display: grid;
-    gap: 8px;
+  .find-hint {
+    margin: -4px 0 0 114px;
+    color: var(--muted);
+    font-size: 12px;
   }
 
-  .replace-options {
+  .find-body summary {
+    width: fit-content;
+    color: var(--accent);
+    cursor: pointer;
+  }
+
+  .find-options {
     display: grid;
-    gap: 10px;
+    grid-template-columns: repeat(auto-fit, minmax(min(235px, 100%), 1fr));
+    gap: 8px 14px;
+    margin-top: 8px;
+  }
+
+  .find-options .x-select {
+    width: 100%;
+  }
+
+  .find-checks {
+    display: flex;
+    flex-wrap: wrap;
+    grid-column: 1 / -1;
+    gap: 8px 16px;
     padding-top: 4px;
   }
 
-  .replace-option {
+  .find-checks label {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
   }
 
-  .replace-option input,
+  .find-checks input,
   .print-check input,
   .print-radios input {
     margin: 0;
     accent-color: var(--accent);
   }
 
-  .replace-message {
-    min-height: 20px;
-    margin: 12px 24px 0;
-    color: var(--muted);
+  .find-message {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin: 0;
+    padding: 8px 12px;
+    border-radius: 4px;
+    background: #f2f2f2;
     overflow-wrap: anywhere;
   }
 
-  .replace-buttons {
-    display: flex;
-    gap: 8px;
-    padding: 12px 24px 20px;
+  .find-message[data-success] {
+    background: var(--accent-soft);
+    color: var(--accent);
   }
 
-  .replace-buttons .primary {
-    margin-left: auto;
+  .find-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .find-results h3 {
+    margin: 0 0 6px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .find-result-scroll {
+    max-height: 215px;
+    overflow: auto;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+  }
+
+  .find-result-scroll table {
+    width: 100%;
+    border-spacing: 0;
+    font-size: 12px;
+    text-align: left;
+  }
+
+  .find-result-scroll th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: #f5f5f5;
+    font-weight: 600;
+  }
+
+  .find-result-scroll :is(th, td) {
+    max-width: 210px;
+    padding: 4px 7px;
+    border-bottom: 1px solid var(--line);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .find-result-scroll tbody tr {
+    cursor: pointer;
+  }
+
+  .find-result-scroll tbody tr:hover,
+  .find-result-scroll tbody tr:focus-within {
+    background: var(--accent-soft);
+  }
+
+  .find-result-scroll .find-result-cell {
+    width: auto;
+    height: auto;
+    color: var(--accent);
+    text-decoration: underline;
+  }
+
+  dialog.sheet-dialog.x-dialog.go-to-dialog {
+    width: min(380px, calc(100vw - 32px));
+  }
+
+  .go-to-dialog input[aria-invalid='true'] {
+    border-color: #a4262c;
+  }
+
+  .go-to-dialog #go-to-error {
+    margin: 0;
+    color: #a4262c;
+    font-size: 12px;
   }
 }

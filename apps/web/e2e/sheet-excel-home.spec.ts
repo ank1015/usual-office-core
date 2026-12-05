@@ -243,7 +243,7 @@ test('Find & Select goes to a cell', async ({ page }) => {
   await page.getByRole('button', { name: 'Find & Select' }).click();
   await menu(page, 'Find & Select').getByRole('menuitem', { name: 'Go to' }).click();
   const dialog = page.getByRole('dialog', { name: 'Go To' });
-  await dialog.getByRole('textbox', { name: 'Reference' }).fill('C5');
+  await dialog.getByRole('textbox', { name: 'Reference:' }).fill('C5');
   await dialog.getByRole('button', { name: 'OK' }).click();
   await expect(page.getByRole('textbox', { name: 'Name box' })).toHaveValue('C5');
 });

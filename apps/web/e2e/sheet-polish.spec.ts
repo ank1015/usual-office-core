@@ -295,19 +295,21 @@ test.describe('find', () => {
     await cell(page, 'A1').click();
     await page.keyboard.press('ControlOrMeta+f');
     await page.keyboard.type('needle');
+    await page.keyboard.press('Enter');
     await expectWholeMergeSelected('B2');
     await page.keyboard.press('Escape');
 
     await cell(page, 'A1').click();
     await page.keyboard.press('ControlOrMeta+Shift+h');
-    const dialog = page.getByRole('dialog', { name: 'Find and replace' });
+    const dialog = page.getByRole('dialog', { name: 'Find and Replace' });
     await dialog.getByRole('textbox', { name: 'Find', exact: true }).fill('needle');
-    await selectIn(dialog.getByRole('combobox', { name: 'Search' }), 'All sheets');
-    await dialog.getByRole('button', { name: 'Find', exact: true }).click();
+    await dialog.getByText('Search options', { exact: true }).click();
+    await selectIn(dialog.getByRole('combobox', { name: 'Within' }), 'Workbook');
+    await dialog.getByRole('button', { name: 'Find next', exact: true }).click();
     await expect(nameBox(page)).toHaveValue('B2');
-    await dialog.getByRole('button', { name: 'Find', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Find next', exact: true }).click();
     await expect(page.getByRole('tab', { name: 'Other', selected: true })).toBeVisible();
-    await dialog.getByRole('button', { name: 'Done' }).click();
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
     await expectWholeMergeSelected('D5');
   });
 });

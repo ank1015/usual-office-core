@@ -15,6 +15,7 @@ import { useState } from 'react';
 import { copyFromMenu, pasteFromMenu, snapshot } from '../../clipboard.ts';
 import { type Editor, useEditor } from '../../editor.tsx';
 import { sheetFilter, toggleFilter } from '../../filter/sheetFilter.ts';
+import { openGoTo } from '../../find/GoToDialog.tsx';
 import { addressOf } from '../../formula/tokens.ts';
 import { fitOps } from '../../gridFit.ts';
 import { columnAt, rowAt } from '../../sheetData.ts';
@@ -914,43 +915,7 @@ export function goToRange(editor: Editor, range: Range) {
   editor.focusGrid();
 }
 
-/** Go To: a reference (A1, B2:D5) or a name defined in the workbook. */
-function GoToDialog({ close }: { close: () => void }) {
-  const editor = useEditor();
-  const [text, setText] = useState('');
-  const names = reachableNames(editor);
-  const found = rangeOf(editor, text);
-  return (
-    <RibbonDialog
-      title="Go To"
-      action="OK"
-      close={close}
-      disabled={found === undefined}
-      submit={() => {
-        if (found === undefined) return;
-        close();
-        goToRange(editor, found);
-      }}
-    >
-      {names.length === 0 ? null : (
-        <div className="ribbon-list" role="listbox" aria-label="Go to">
-          {names.map((n) => (
-            <button key={n.id} type="button" onClick={() => setText(n.name)}>
-              {n.name}
-            </button>
-          ))}
-        </div>
-      )}
-      <RibbonField label="Reference">
-        <input autoFocus value={text} onChange={(e) => setText(e.currentTarget.value)} />
-      </RibbonField>
-    </RibbonDialog>
-  );
-}
-
-export function openGoTo() {
-  openDialog((close) => <GoToDialog close={close} />);
-}
+export { openGoTo };
 
 export function findEntries(_editor: Editor): MenuEntry[] {
   return [
