@@ -1383,7 +1383,7 @@ impl Workbook {
                 };
                 vec![words(sheet, text, range)]
             }
-            Op::RemoveTable { table }
+            Op::RemoveTable { table, .. }
             | Op::RenameTable { table, .. }
             | Op::ResizeTable { table, .. }
             | Op::SetTableHeader { table, .. }

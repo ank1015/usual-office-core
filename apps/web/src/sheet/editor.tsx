@@ -29,9 +29,15 @@ import {
 import { widenNumberEntry } from './numberDisplay.ts';
 import { EditStore } from './formula/editStore.ts';
 import { readViewOptions } from './viewOptions.ts';
-import { type Selection, single } from './gridSelection.ts';
+import { type Selection, sameRange, single } from './gridSelection.ts';
+import { tableDataRange } from './table/tableTotals.ts';
 import { CellBorders, CellFormats, usedEnd } from './sheetData.ts';
-import { growTables } from './table/tableActions.ts';
+import {
+  calculatedColumn,
+  continuingFormulas,
+  growTables,
+  type TableExpansion,
+} from './table/tableActions.ts';
 
 /** How many changes can be undone. */
 const HISTORY = 100;
@@ -96,6 +102,7 @@ export type Editor = {
   accessProtection: (range: string | undefined, password: string, resume?: boolean) => void;
   unlockedAreas: Range[];
   canUndo: boolean;
+  tableExpansion: TableExpansion | undefined;
   canRedo: boolean;
   /** Opens a sheet: its A1 selected, the keyboard on its cells. */
   openSheet: (sheet: string, selection?: Selection) => void;
@@ -225,6 +232,7 @@ export function useEditorState(
     }
   }
   const [error, setError] = useState<Refusal>();
+  const [tableExpansion, setTableExpansion] = useState<TableExpansion>();
   const [contextMenu, setContextMenu] = useState<Editor['contextMenu']>();
   const [edit] = useState(() => new EditStore());
   const [showFormulas, setShowFormulas] = useState(false);
@@ -344,15 +352,31 @@ export function useEditorState(
   function apply(input: Op | Op[], options?: ApplyOptions): boolean {
     if (!Array.isArray(input) && handlers.tabCommand(input)) return true;
     if (Array.isArray(input) && input.length === 0) return true;
-    // A table grows when typed directly below or right of it.
     const entered = Array.isArray(input) ? input : [input];
-    const ops = guarded ? entered : growTables(book, entered);
-    if (options?.typedEntry && (!guarded || policy.allowed.includes('formatColumns'))) {
-      const entry = entered.find((op) => op.type === 'setCell');
-      if (entry) {
-        const width = widenNumberEntry(book, entry, ops);
-        if (width) ops.push(width);
-      }
+    const typed = options?.typedEntry ? entered.find((op) => op.type === 'setCell') : undefined;
+    const ops = typed && !guarded ? growTables(book, entered) : [...entered];
+    const resize = typed ? ops.find((op) => op.type === 'resizeTable') : undefined;
+    const table =
+      typed && resize
+        ? book.tables(typed.sheet).find((candidate) => candidate.id === resize.table)
+        : undefined;
+    const filter = typed && table ? book.filter(typed.sheet) : null;
+    const tableFilter =
+      table && filter && sameRange(filter.range, tableDataRange(table)) ? filter : null;
+    if (typed && table && resize && tableFilter)
+      ops.push({
+        type: 'setFilter',
+        sheet: typed.sheet,
+        range: tableDataRange({ ...table, range: resize.range }),
+      });
+    const continuation =
+      typed && resize && table && resize.range.endRow > table.range.endRow
+        ? continuingFormulas(book, typed.sheet, typed.row, typed.col, table)
+        : [];
+    if (typed && (!guarded || policy.allowed.includes('formatColumns'))) {
+      const width = widenNumberEntry(book, typed, ops);
+      if (width) ops.push(width);
+      ops.push(...continuation);
     }
     const { undos } = steps.current;
     const last = undos.at(-1);
@@ -391,6 +415,25 @@ export function useEditorState(
     record({ undos: policyChange ? [] : joined, redos: [] });
     if (policyChange) edit.set(undefined);
     changed(result.applied.changed, ops, sheet);
+    const fill = typed && !guarded ? calculatedColumn(book, typed) : [];
+    const filled = fill.length > 0 && apply(fill);
+    if (typed && table && resize) {
+      const undo: Op[] = [{ type: 'resizeTable', table: table.id, range: table.range }];
+      if (tableFilter)
+        undo.push({ type: 'setFilter', sheet: typed.sheet, range: tableFilter.range });
+      for (const op of ops) {
+        if (op.type === 'setFormat') undo.push({ ...op, format: { numberFormat: null } });
+        if (op.type === 'setCell' && !entered.includes(op)) undo.push({ ...op, input: '' });
+      }
+      for (const op of fill) undo.push({ ...op, input: '' });
+      setTableExpansion({
+        at: typed,
+        sheet: typed.sheet,
+        version: version + (filled ? 2 : 1),
+        undo,
+      });
+    }
+
     return true;
   }
 
@@ -451,6 +494,7 @@ export function useEditorState(
       record({ undos: [], redos: [] });
     },
     canUndo: history.undos.length > 0,
+    tableExpansion: tableExpansion?.version === version ? tableExpansion : undefined,
     canRedo: history.redos.length > 0,
     openSheet,
     focusGrid,

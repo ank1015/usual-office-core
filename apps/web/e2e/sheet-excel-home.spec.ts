@@ -166,9 +166,9 @@ test('Format As Table makes a table of the data', async ({ page }) => {
   const create = page.getByRole('dialog', { name: 'Format As Table' });
   await expect(create).toContainText('The data for your table is in the following range: A1:B2');
   await expect(create.getByRole('checkbox', { name: 'My table has headers' })).toBeChecked();
-  await expect(page.getByRole('button', { name: 'Table1' })).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: 'Table Design', exact: true })).toHaveCount(0);
   await create.getByRole('button', { name: 'OK' }).click();
-  await expect(page.getByRole('button', { name: 'Table1' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Table Design', exact: true })).toBeVisible();
 });
 
 test('Insert and Delete add and remove rows and sheets', async ({ page }) => {

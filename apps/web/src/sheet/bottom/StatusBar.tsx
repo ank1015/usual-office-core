@@ -6,6 +6,8 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 
 import { activeMark, snapshot, subscribe } from '../clipboard.ts';
 import { useEditor } from '../editor.tsx';
+import { useSheetFilter } from '../filter/sheetFilter.ts';
+import { filteredRowCount } from '../filter/visibleRows.ts';
 import { openDialog } from '../ribbon/controls.tsx';
 import { Icon } from '../ribbon/Icon.tsx';
 import { Dropdown, MenuEntries, useDropdown } from '../ribbon/menu.tsx';
@@ -37,6 +39,18 @@ export function StatusBar() {
         : entry.pointing
           ? 'Point'
           : 'Enter';
+  const { filter, filtered } = useSheetFilter();
+  const filterStatus =
+    filter?.criteria.length === 1
+      ? (() => {
+          const { startRow, endRow } = filter.range;
+          const total = endRow - startRow;
+          const count = filteredRowCount(filtered, startRow + 1, endRow);
+          return `${total - count} of ${total} records found`;
+        })()
+      : filter?.criteria.length || filtered.length
+        ? 'Filters applied'
+        : undefined;
   const copying = activeMark(useSyncExternalStore(subscribe, snapshot), editor) !== undefined;
   const zoomMenu = useDropdown();
   const fullScreen = useFullScreen();
@@ -64,6 +78,12 @@ export function StatusBar() {
       <span className="x-status-message" aria-live="polite" aria-atomic="true">
         {copying ? 'Select destination and press ENTER or choose Paste' : ''}
       </span>
+      {filterStatus && !copying ? (
+        <span className="x-status-message" aria-live="polite">
+          <Icon icon="filter" size={14} />
+          {filterStatus}
+        </span>
+      ) : null}
       {circular ? (
         <span role="status" className="x-status-circular">
           {circular.sheet === sheet

@@ -472,6 +472,8 @@ impl Workbook {
         );
         check_input_length(&input)?;
         let headers = self.header_names_at(sheet, at);
+        let input = self.unique_header_input(sheet, at, input);
+        check_input_length(&input)?;
         self.sheets[sheet].set_cell(at, input)?;
         if let Some(number_format) = number_format {
             let patch = FormatPatch {

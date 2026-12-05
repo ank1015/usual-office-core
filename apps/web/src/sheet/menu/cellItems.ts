@@ -4,6 +4,7 @@ import type { FilterCriteria } from '@usual-office/core/sheets';
 import type { Editor } from '../editor.tsx';
 import { columnValues } from '../filter/filterValues.ts';
 import { newFilterRange, sheetFilter } from '../filter/sheetFilter.ts';
+import { visibleBands } from '../filter/visibleRows.ts';
 import { openFormatCells } from '../ribbon/home/FormatCellsPane.tsx';
 import { shortcutText } from '../ribbon/menu.tsx';
 import type { MenuEntry } from './entries.ts';
@@ -14,7 +15,11 @@ export function clearContents(editor: Editor): MenuEntry {
     disabled: !selectionEditable(editor),
     icon: 'clear-contents',
     shortcut: 'Delete',
-    run: () => editor.apply({ type: 'clearCells', sheet: editor.sheet, ranges: editor.ranges }),
+    run: () => {
+      const { filtered } = sheetFilter(editor);
+      const ranges = editor.ranges.flatMap((range) => visibleBands(range, filtered));
+      if (ranges.length) editor.apply({ type: 'clearCells', sheet: editor.sheet, ranges });
+    },
   };
 }
 
@@ -31,7 +36,7 @@ export function filterItem(editor: Editor): MenuEntry {
   const { row, col } = editor.selection.active;
   const { sheet, workbook, view } = editor;
   const { filter } = sheetFilter(editor);
-  const range = filter?.range ?? newFilterRange(editor);
+  const range = filter?.range ?? newFilterRange(editor) ?? editor.selection.last;
   const inside =
     (!protectedSheet(editor) || (filter !== null && may(editor, 'useAutoFilter'))) &&
     row > range.startRow &&

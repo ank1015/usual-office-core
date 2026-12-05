@@ -207,8 +207,6 @@ export function FilterMenu({
   const sortColorEntries = (): MenuEntry[] => [
     ...colorSection('Sort by Cell Color', 'fill', fills, undefined, (c) => sortByColor('fill', c)),
     ...colorSection('Sort by Font Color', 'text', fonts, undefined, (c) => sortByColor('text', c)),
-    { type: 'divider' },
-    { label: 'Custom Sort...', icon: 'custom-sort', run: () => openCustomSort(editor, range) },
   ];
 
   const byColor = (color: ColorFilter) => setCriteria({ color });
@@ -288,9 +286,7 @@ export function FilterMenu({
       customItem('Equals...', 'eq'),
       customItem('Does Not Equal...', 'ne'),
       customItem('Greater Than...', 'gt'),
-      customItem('Greater Than Or Equal To...', 'ge'),
       customItem('Less Than...', 'lt'),
-      customItem('Less Than Or Equal To...', 'le'),
       customItem('Between...', 'ge', 'le'),
       {
         label: 'Top 10...',
@@ -390,16 +386,23 @@ export function FilterMenu({
       icon: 'sort-descending',
       run: () => applyFilter({ type: 'sortFilter', sheet, column, ascending: false }),
     },
-    { label: 'Sort by Color', disabled: !canSort || !anyColor, submenu: sortColorEntries },
-    { type: 'divider' },
+    { label: 'Sort By Color', disabled: !canSort || !anyColor, submenu: sortColorEntries },
     {
-      label: `Clear Filter From "${name}"`,
+      label: 'Custom Sort',
+      disabled: !canSort,
+      icon: 'custom-sort',
+      run: () => openCustomSort(editor, range),
+    },
+    { type: 'divider' },
+    { label: 'Sheet View', disabled: true, submenu: () => [] },
+    {
+      label: `Clear Filter from '${name}'`,
       icon: 'clear-filter',
       disabled: saved === undefined,
       run: () => setCriteria(null),
     },
     {
-      label: 'Filter by Color',
+      label: 'Filter By Color',
       disabled: !anyColor,
       ...(saved?.color === undefined ? {} : { checked: true }),
       submenu: filterColorEntries,
@@ -526,7 +529,7 @@ export function FilterMenu({
                 setMarks(next);
               }}
             />
-            {searching ? '(Select All Search Results)' : '(Select All)'}
+            {searching ? 'Select All Search Results' : 'Select All'}
           </label>
         )}
         {searching || kind !== 'date' ? (
@@ -545,10 +548,7 @@ export function FilterMenu({
       </div>
       <div className="filter-buttons">
         <button type="button" className="primary" disabled={nothing} onClick={ok}>
-          OK
-        </button>
-        <button type="button" onClick={close}>
-          Cancel
+          Apply
         </button>
       </div>
     </div>
@@ -644,13 +644,13 @@ function ValueBox({
  * checkbox, the years and months folded until opened; then the column's other values.
  */
 function DateValues({ values, ...marks }: Marks & { values: ListedValue[] }) {
-  const [open, setOpen] = useState<Set<string>>(new Set());
+  const { years, rest } = dateTree(values);
+  const [open, setOpen] = useState(() => new Set(years.map((year) => String(year.year))));
   const toggle = (key: string) => {
     const next = new Set(open);
     if (!next.delete(key)) next.add(key);
     setOpen(next);
   };
-  const { years, rest } = dateTree(values);
   return (
     <>
       {years.map((y) => {

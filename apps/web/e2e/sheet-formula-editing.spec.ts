@@ -469,7 +469,7 @@ test('table references are coloured and outline the part of the table they name;
   }
   await cell(page, 'C3').click();
   await convertToTable(page);
-  await expect(page.getByRole('button', { name: 'Table1', exact: true })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Table Design', exact: true })).toBeVisible();
 
   await cell(page, 'E2').click();
   await page.keyboard.type('=SUM(Tab');

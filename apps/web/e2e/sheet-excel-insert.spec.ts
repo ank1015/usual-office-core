@@ -421,10 +421,10 @@ test('Table makes a table of the data in Excel’s Create Table dialog', async (
   const create = dialog(page, 'Create Table');
   await expect(
     create.getByRole('textbox', { name: 'Where is the data for your table?' }),
-  ).toHaveValue('=$A$1:$C$5');
+  ).toHaveValue('A1:C5');
   await expect(create.getByRole('checkbox', { name: 'My table has headers' })).toBeChecked();
   await create.getByRole('button', { name: 'OK' }).click();
-  await expect(page.getByRole('button', { name: 'Table1', exact: true })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Table Design', exact: true })).toBeVisible();
   await expect(cell(page, 'A1')).toHaveText('Region');
 });
 

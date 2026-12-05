@@ -9,7 +9,6 @@ import type {
   TableView,
 } from '@usual-office/core/sheets';
 import type { Editor } from '../editor.tsx';
-import { sameRange } from '../gridSelection.ts';
 import { setLinesOp } from '../sheetData.ts';
 import { dataStart, tableColor } from './tableModel.ts';
 import { tablePalette } from './tableStyles.ts';
@@ -105,9 +104,6 @@ export function convertToRange(editor: Editor, table: TableView) {
       );
     }
   }
-  const filter = editor.workbook.filter(sheet);
-  if (filter && sameRange(filter.range, tableDataRange(table)))
-    ops.push({ type: 'setFilter', sheet, range: null });
-  ops.push({ type: 'removeTable', table: table.id });
+  ops.push({ type: 'removeTable', table: table.id, convertReferences: true });
   return editor.apply(ops);
 }

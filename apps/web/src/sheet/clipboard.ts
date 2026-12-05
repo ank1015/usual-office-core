@@ -29,6 +29,7 @@ import type { ClipboardEvent, KeyboardEvent } from 'react';
 import type { Editor } from './editor.tsx';
 import { DEFAULT_COLUMN_WIDTH } from './gridGeometry.ts';
 import { sheetFilter } from './filter/sheetFilter.ts';
+import { filteredRowCount, pasteRows } from './filter/visibleRows.ts';
 import { clearedLinks } from './links/links.ts';
 import { withTypedLink } from './links/linkUrl.ts';
 import {
@@ -611,8 +612,14 @@ function cellRange(row: number, col: number): Range {
  * whole columns (rows) selected, a smaller copy is repeated only as far as the sheet's used end:
  * each copy is written cell by cell, and past the used end there would be a million.
  */
-function tiling(target: Range, rows: number, cols: number, used: CellRef | undefined) {
-  let height = target.endRow - target.startRow + 1;
+function tiling(
+  target: Range,
+  rows: number,
+  cols: number,
+  used: CellRef | undefined,
+  hiddenRows: number,
+) {
+  let height = Math.max(1, target.endRow - target.startRow + 1 - hiddenRows);
   let width = target.endCol - target.startCol + 1;
   if (target.endRow >= SHEET_ROWS - 1 && rows < height) {
     const reach = (used?.row ?? target.startRow) - target.startRow + 1;
@@ -686,32 +693,56 @@ const isTyped = (mode: Mode) =>
 const isTranspose = (mode: Mode) => mode === 'transposed' || mode === 'typedTranspose';
 const fullPaste = (mode: Mode) => mode === 'all' || mode === 'widths' || mode === 'transposed';
 
-function linkOps(sheet: string, c: Copied, top: number, left: number): Op[] {
-  return runsOf(c.range, c.hiddenRows).map(({ from, to, at }) => ({
-    type: 'pasteRange',
-    sheet,
-    at: { row: top + at, col: left },
-    mode: 'linkToSource',
-    // The engine only reads the source address for a linked paste.
-    source: {
-      sheet: c.sheet,
-      range: { ...c.range, startRow: from, endRow: to },
-      cells: [],
-      formats: [],
-      borders: [],
-      widths: [],
-    },
-  }));
+type PasteRows = ReturnType<typeof pasteRows>;
+
+function linkOps(sheet: string, c: Copied, top: number, left: number, shown: PasteRows): Op[] {
+  return runsOf(c.range, c.hiddenRows).flatMap(({ from, to, at }) => {
+    const dense = {
+      startRow: top + at,
+      endRow: top + at + to - from,
+      startCol: left,
+      endCol: left,
+    };
+    let source = from;
+    return shown.bands(dense).map((band): Op => {
+      const end = source + band.endRow - band.startRow;
+      const op: Op = {
+        type: 'pasteRange',
+        sheet,
+        at: { row: band.startRow, col: left },
+        mode: 'linkToSource',
+        source: {
+          sheet: c.sheet,
+          range: { ...c.range, startRow: source, endRow: end },
+          cells: [],
+          formats: [],
+          borders: [],
+          widths: [],
+        },
+      };
+      source = end + 1;
+      return op;
+    });
+  });
 }
 
 /** Ops to paste a copy into one tile at (top, left). */
-function tileOps(editor: Editor, c: Copied, mode: Mode, top: number, left: number): Op[] {
+function tileOps(
+  editor: Editor,
+  c: Copied,
+  mode: Mode,
+  top: number,
+  left: number,
+  shown: PasteRows,
+): Op[] {
   const { sheet } = editor;
-  if (mode === 'link') return linkOps(sheet, c, top, left);
+  if (mode === 'link') return linkOps(sheet, c, top, left, shown);
   const transposed = isTranspose(mode);
   const typed = isTyped(mode);
   const place = (row: number, col: number) =>
-    transposed ? { row: top + col, col: left + row } : { row: top + row, col: left + col };
+    transposed
+      ? { row: shown.rowAt(top + col), col: left + row }
+      : { row: shown.rowAt(top + row), col: left + col };
   const ops: Op[] = [];
   if (mode !== 'format') {
     // A spill is recalculated if its formula is pasted too.
@@ -747,7 +778,8 @@ function tileOps(editor: Editor, c: Copied, mode: Mode, top: number, left: numbe
   }
   if (fullPaste(mode) || mode === 'format' || mode === 'typed' || mode === 'typedTranspose') {
     for (const { range, format } of c.formats) {
-      ops.push({ type: 'setFormat', sheet, range: placed(range, top, left, transposed), format });
+      for (const band of shown.bands(placed(range, top, left, transposed)))
+        ops.push({ type: 'setFormat', sheet, range: band, format });
     }
   }
   if (fullPaste(mode) || mode === 'format') {
@@ -758,11 +790,15 @@ function tileOps(editor: Editor, c: Copied, mode: Mode, top: number, left: numbe
     ];
     for (const { range, border, vertical } of lines) {
       const to = placed(range, top, left, transposed);
-      ops.push(
-        vertical
-          ? setLinesOp(sheet, true, [to.startCol, to.endCol], [to.startRow, to.endRow], border)
-          : setLinesOp(sheet, false, [to.startRow, to.endRow], [to.startCol, to.endCol], border),
-      );
+      for (const band of shown.bands(to)) {
+        const rows: [number, number] = [band.startRow, band.endRow];
+        const cols: [number, number] = [band.startCol, band.endCol];
+        ops.push(
+          vertical
+            ? setLinesOp(sheet, true, cols, rows, border)
+            : setLinesOp(sheet, false, rows, cols, border),
+        );
+      }
     }
   }
   return ops;
@@ -805,6 +841,13 @@ function cutOps(editor: Editor, c: Copied, sourceMerges: Range[]) {
   const { sheet, selection } = editor;
   const { startRow: row, startCol: col } = selection.last;
   const area = { startRow: row, endRow: row + c.rows - 1, startCol: col, endCol: col + c.cols - 1 };
+  if (filteredRowCount(sheetFilter(editor).filtered, area.startRow, area.endRow)) {
+    editor.setError({
+      operation: 'moveRange',
+      message: "This action won't work on multiple selections.",
+    });
+    return;
+  }
   const existingMerges = editor.view.merges.filter(
     (merge) => sheet !== c.sheet || !sourceMerges.some((source) => sameRange(source, merge)),
   );
@@ -847,6 +890,7 @@ function pasteOps(editor: Editor, c: Copied, mode: Mode) {
   let needRows = editor.view.layout.rowCount;
   let needCols = editor.view.layout.columnCount;
   const body: Op[] = [];
+  const { filtered } = sheetFilter(editor);
   const existingMerges = editor.view.merges;
   for (const target of editor.ranges) {
     const merge = existingMerges.find(
@@ -856,36 +900,70 @@ function pasteOps(editor: Editor, c: Copied, mode: Mode) {
           inside(m, target.startRow, target.startCol)),
     );
     const anchor = merge ? cellRange(merge.startRow, merge.startCol) : target;
-    const { down, across, area } = tiling(anchor, rows, cols, editor.view.used);
+    const hidden = filteredRowCount(filtered, anchor.startRow, anchor.endRow);
+    if (
+      hidden === anchor.endRow - anchor.startRow + 1 &&
+      !sameRange(anchor, cellRange(anchor.startRow, anchor.startCol))
+    )
+      continue;
+    const shown = pasteRows(filtered, anchor.startRow);
+    const used = editor.view.used;
+    const {
+      down,
+      across,
+      area: dense,
+    } = tiling(
+      anchor,
+      rows,
+      cols,
+      used && { ...used, row: used.row - filteredRowCount(filtered, anchor.startRow, used.row) },
+      hidden,
+    );
+    const area = {
+      ...dense,
+      startRow: shown.rowAt(dense.startRow),
+      endRow: shown.rowAt(dense.endRow),
+    };
+    const bands = shown.bands(dense);
     areas.push(merge && rows === 1 && cols === 1 ? merge : area);
     needRows = Math.max(needRows, area.endRow + 1);
     needCols = Math.max(needCols, area.endCol + 1);
-    const rules = fullPaste(mode) && !transposed && c.hiddenRows === undefined;
-    if (rules) body.push({ type: 'setDataValidation', sheet, range: area });
+    const rules =
+      fullPaste(mode) && !transposed && c.hiddenRows === undefined && bands.length === 1;
+    if (rules && bands[0]) body.push({ type: 'setDataValidation', sheet, range: bands[0] });
     if (mode !== 'format' && mode !== 'formulas' && mode !== 'link')
-      body.push({ type: 'clearCells', sheet, ranges: [area] });
+      body.push({ type: 'clearCells', sheet, ranges: bands });
     if (fullPaste(mode) || mode === 'format') {
-      body.push(
-        { type: 'clearFormat', sheet, range: area },
-        { type: 'setBorders', sheet, range: area, borders: NO_BORDERS },
-      );
+      for (const range of bands)
+        body.push(
+          { type: 'clearFormat', sheet, range },
+          { type: 'setBorders', sheet, range, borders: NO_BORDERS },
+        );
     }
     if (mode === 'values' || mode === 'typedValues')
-      body.push({ type: 'setFormat', sheet, range: area, format: { numberFormat: null } });
+      for (const range of bands)
+        body.push({ type: 'setFormat', sheet, range, format: { numberFormat: null } });
     const newMerges: Range[] = [];
     for (let i = 0; i < down; i++) {
       for (let j = 0; j < across; j++) {
-        const top = area.startRow + i * rows;
+        const top = dense.startRow + i * rows;
         const left = area.startCol + j * cols;
         if (fullPaste(mode)) {
-          for (const m of c.merges ?? []) newMerges.push(placed(m, top, left, transposed));
+          for (const m of c.merges ?? []) {
+            const [range, gap] = shown.bands(placed(m, top, left, transposed));
+            if (!range || gap) {
+              refusePasteMerge(editor);
+              return;
+            }
+            newMerges.push(range);
+          }
         }
-        body.push(...tileOps(editor, c, mode, top, left));
+        body.push(...tileOps(editor, c, mode, top, left, shown));
         if (rules && c.validations !== undefined)
           body.push({
             type: 'pasteValidations',
             sheet,
-            at: { row: top, col: left },
+            at: { row: shown.rowAt(top), col: left },
             source: c.range,
             validations: c.validations,
           });
@@ -893,7 +971,7 @@ function pasteOps(editor: Editor, c: Copied, mode: Mode) {
     }
     const crossesMerge = existingMerges.some(
       (m) =>
-        intersect(m, area) &&
+        bands.some((band) => intersect(m, band)) &&
         !(m === merge && rows === 1 && cols === 1) &&
         !newMerges.some((next) => sameRange(next, m)),
     );
@@ -907,7 +985,8 @@ function pasteOps(editor: Editor, c: Copied, mode: Mode) {
       }
     }
     if (mode === 'values' || mode === 'typedValues')
-      body.push({ type: 'setFormat', sheet, range: area, format: { numberFormat: null } });
+      for (const range of bands)
+        body.push({ type: 'setFormat', sheet, range, format: { numberFormat: null } });
     if (mode === 'widths') {
       // Columns side by side of one width are set together.
       for (let i = 0; i < across * cols; i++) {
