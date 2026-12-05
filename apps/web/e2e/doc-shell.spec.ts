@@ -13,7 +13,7 @@ test('[DOCS-TAB-005] clicking a title selects it, Enter saves, and Escape cancel
       input.value.slice(input.selectionStart ?? 0, input.selectionEnd ?? 0),
     );
   await name.click();
-  await expect.poll(selected).toBe('Untitled document');
+  await expect.poll(selected).toBe('Untitled workbook');
   await page.keyboard.type('Draft');
   await name.press('ControlOrMeta+a');
   await expect.poll(selected).toBe('Draft');

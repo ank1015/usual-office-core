@@ -17,7 +17,7 @@ test('[DOCS-FILE-026] File renames and confirms deletion', async ({ page }) => {
   await file.click();
   await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
   await dialog.getByRole('button', { name: 'Delete' }).click();
-  await expect(page.getByText('No documents yet')).toBeVisible();
+  await expect(page.getByText('No workbooks yet')).toBeVisible();
 });
 
 test('[DOCS-FILE-027] import shows progress and recovers from an invalid Word file', async ({

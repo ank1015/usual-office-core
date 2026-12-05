@@ -5,11 +5,11 @@ import { expect, test } from '@playwright/test';
 
 import { newDocument, text } from './doc-fixtures.ts';
 
-test('[DOCS-TAB-001] Home is styled: New document is a filled button beside Import', async ({
+test('[DOCS-TAB-001] Home is styled: New workbook is a filled button beside Import', async ({
   page,
 }) => {
   await page.goto('/');
-  const create = page.getByRole('button', { name: 'New document', exact: true });
+  const create = page.getByRole('button', { name: 'New workbook', exact: true });
   await expect(create).toBeVisible();
   await expect(create).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   const created = await create.boundingBox();
@@ -25,7 +25,7 @@ test('[DOCS-TAB-003] the status bar spans the window with the zoom at its right,
   await newDocument(page);
   const status = page.getByRole('group', { name: 'Document status' });
   const bar = await status.boundingBox();
-  expect(bar?.height).toBeLessThanOrEqual(24);
+  expect(bar?.height).toBe(32);
   const zoom = await status.getByRole('group', { name: 'Zoom' }).boundingBox();
   // Focus (DOCS-TAB-008) is last, at the very right, just after the zoom.
   const focus = await status.getByRole('button', { name: 'Focus', exact: true }).boundingBox();
@@ -35,9 +35,10 @@ test('[DOCS-TAB-003] the status bar spans the window with the zoom at its right,
   expect(zoom && focus && focus.x - (zoom.x + zoom.width)).toBeLessThan(16);
   const fit = await status.getByRole('button', { name: /Fit/ }).boundingBox();
   expect(fit && fit.x + fit.width).toBeLessThanOrEqual(1280);
-  // As in Word, the page and word counts sit at the right too, before the zoom.
+  // Page and word counts follow the document strip.
   const words = await status.getByText(/\bwords?$/).boundingBox();
-  expect(words && words.x).toBeGreaterThan(1280 / 2);
+  const add = await status.getByRole('button', { name: 'New Document' }).boundingBox();
+  expect(add && add.x + add.width).toBeLessThan(words?.x ?? 0);
   expect(words && zoom && words.x + words.width).toBeLessThan(zoom?.x ?? 0);
   await expect(status.getByRole('button', { name: /^Accessibility:/ })).toHaveCount(0);
   await expect(status.getByRole('slider')).toHaveCount(0);

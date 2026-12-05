@@ -63,7 +63,7 @@ test('[DOCS-FILE-026] Export downloads Markdown and plain text', async ({ page }
     const download = page.waitForEvent('download');
     await file(page, 'Export', item);
     const saved = await download;
-    expect(saved.suggestedFilename()).toBe('Untitled document' + ending);
+    expect(saved.suggestedFilename()).toBe('Document 1' + ending);
     expect(readFileSync(await saved.path(), 'utf8')).toMatch(body);
   }
 });

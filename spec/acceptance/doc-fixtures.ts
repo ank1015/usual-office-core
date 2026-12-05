@@ -5,16 +5,19 @@ export const paragraphs = (page: Page) => text(page).getByRole('paragraph');
 
 export async function newDocument(page: Page) {
   await page.goto('/');
-  await page.getByRole('button', { name: 'New document', exact: true }).click();
+  await page.getByRole('button', { name: 'New workbook', exact: true }).click();
   await expect(text(page)).toBeFocused();
 }
 export async function addDocument(page: Page) {
   await page.getByRole('link', { name: 'Back to the workspace' }).click();
-  await page.getByRole('button', { name: 'New document', exact: true }).click();
+  await page.getByRole('button', { name: 'New workbook', exact: true }).click();
   await expect(text(page)).toBeFocused();
 }
-export async function openFixture(page: Page, name: string, content: string) {
-  await newDocument(page);
+export async function openFixture(page: Page, name: string, content: string, sourceUrl?: string) {
+  if (sourceUrl) {
+    await page.goto(sourceUrl);
+    await newTab(page);
+  } else await newDocument(page);
   const id = page.url().split('/').at(-1);
   if (!id) throw new Error('Missing document ID');
   await page.evaluate(
@@ -39,7 +42,21 @@ export async function openFixture(page: Page, name: string, content: string) {
         open.addEventListener('error', () => reject(open.error));
       });
     },
-    { id, name, content },
+    {
+      id,
+      name,
+      content,
+      book: page.url().split('/').at(-2),
+      bookName: sourceUrl ? 'Untitled workbook' : name,
+      tab: sourceUrl ? 1 : 0,
+    },
   );
   await page.reload();
+}
+
+export async function newTab(page: Page) {
+  const url = page.url();
+  await page.getByRole('button', { name: 'New Document', exact: true }).click();
+  await expect(page).not.toHaveURL(url);
+  await expect(text(page)).toBeFocused();
 }

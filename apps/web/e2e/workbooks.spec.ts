@@ -1,0 +1,356 @@
+import { expect, test, type Page } from '@playwright/test';
+import {
+  newDocument,
+  newTab,
+  openFixture,
+  paragraphs,
+  text,
+} from '../../../spec/acceptance/doc-fixtures.ts';
+import type { StoredDocument } from '../src/storage.ts';
+
+const tabs = (p: Page) => p.getByRole('tablist', { name: 'Documents' });
+const tab = (p: Page, name: string) => tabs(p).getByRole('tab', { name, exact: true });
+const item = (p: Page, name: string) => p.getByRole('menuitem', { name, exact: true });
+const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true });
+const title = (p: Page) => p.getByRole('textbox', { name: 'File name' });
+const home = (p: Page) => p.getByRole('link', { name: 'Back to the workspace' }).click();
+const bookUrl = (p: Page) => p.url().split('/').slice(0, -1).join('/');
+
+async function fileMenu(p: Page, ...path: string[]) {
+  await button(p, 'File').click();
+  for (const name of path) await item(p, name).click();
+}
+async function records(p: Page) {
+  return p.evaluate(
+    () =>
+      new Promise<StoredDocument[]>((resolve, reject) => {
+        const open = indexedDB.open('usual-office-documents');
+        open.onsuccess = () => {
+          const db = open.result;
+          const req = db.transaction('documents').objectStore('documents').getAll();
+          req.onsuccess = () => {
+            resolve(req.result);
+            db.close();
+          };
+          req.addEventListener('error', () => reject(req.error));
+        };
+        open.addEventListener('error', () => reject(open.error));
+      }),
+  );
+}
+async function renameTab(p: Page, old: string, name: string) {
+  await tab(p, old).dblclick();
+  const input = p.getByRole('textbox', { name: 'Document name' });
+  await input.fill(name);
+  await input.press('Enter');
+}
+async function command(p: Page, doc: string, action: string) {
+  await tab(p, doc).click({ button: 'right' });
+  await item(p, action).click();
+}
+async function selectTab(p: Page, name: string) {
+  await tab(p, name).click();
+  await expect(tab(p, name)).toHaveAttribute('aria-selected', 'true');
+  await expect(text(p)).toBeVisible();
+}
+
+test('[DOCS-BOOK-001] unique document names and the smallest available number', async ({
+  page,
+}) => {
+  await newDocument(page);
+  await expect(title(page)).toHaveValue('Untitled workbook');
+  await expect(tabs(page).getByRole('tab')).toHaveText(['Document 1']);
+  await expect(paragraphs(page)).toHaveText('');
+  await newTab(page);
+  await renameTab(page, 'Document 2', 'Notes');
+  await newTab(page);
+  await expect(tabs(page).getByRole('tab')).toHaveText(['Document 1', 'Notes', 'Document 2']);
+  await renameTab(page, 'Document 2', 'nOtEs');
+  await expect(page.getByRole('alert')).toHaveText('There is already a document named nOtEs.');
+  await renameTab(page, 'Document 2', '   ');
+  await expect(tab(page, 'Document 2')).toHaveAttribute('aria-selected', 'true');
+});
+
+test('[DOCS-BOOK-002] workbook addresses reopen the last tab and reject unknown or pre-workbook records', async ({
+  page,
+}) => {
+  await newDocument(page);
+  const book = bookUrl(page);
+  await newTab(page);
+  const second = page.url();
+  await home(page);
+  await page.getByRole('link', { name: 'Untitled workbook' }).click();
+  await expect(page).toHaveURL(second);
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open('usual-office-documents');
+        open.onsuccess = () => {
+          const tx = open.result.transaction('documents', 'readwrite');
+          tx.objectStore('documents').put({ id: 'legacy', name: 'Legacy document', content: '{}' });
+          tx.oncomplete = () => {
+            open.result.close();
+            resolve();
+          };
+          tx.addEventListener('abort', () => reject(tx.error));
+        };
+      }),
+  );
+  for (const url of [book + '/legacy', book + '/unknown', '/#/book/unknown', '/#/doc/legacy']) {
+    await page.goto(url);
+    await expect(button(page, 'New workbook')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Legacy document' })).toHaveCount(0);
+  }
+});
+
+test('[DOCS-BOOK-003] tab switching saves only the edited document and keeps its undo', async ({
+  page,
+}) => {
+  await newDocument(page);
+  await page.keyboard.insertText('First draft');
+  await newTab(page);
+  const first = (await records(page)).find((d) => d.tab === 0);
+  expect(first).toBeDefined();
+  await page.keyboard.insertText('Second draft');
+  await expect(page.getByRole('status').first()).toHaveText('Saved to this device');
+  expect((await records(page)).find((d) => d.tab === 0)).toEqual(first);
+  await selectTab(page, 'Document 1');
+  await expect(paragraphs(page)).toHaveText('First draft');
+  await text(page).press('ControlOrMeta+z');
+  await expect(paragraphs(page)).toHaveText('');
+  await selectTab(page, 'Document 2');
+  await expect(paragraphs(page)).toHaveText('Second draft');
+  await text(page).press('ControlOrMeta+z');
+  await expect(paragraphs(page)).toHaveText('');
+});
+
+test('[DOCS-BOOK-003] other windows follow membership, order, names and deletion', async ({
+  page,
+  context,
+}) => {
+  await newDocument(page);
+  const other = await context.newPage();
+  await other.goto(page.url());
+  await newTab(other);
+  await renameTab(other, 'Document 2', 'Notes');
+  await command(other, 'Notes', 'Move Left');
+  await expect(tabs(page).getByRole('tab')).toHaveText(['Notes', 'Document 1']);
+  await command(other, 'Document 1', 'Delete');
+  await other.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+  await expect(tab(page, 'Notes')).toHaveAttribute('aria-selected', 'true');
+  await fileMenu(other, 'Delete');
+  await other.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+  await expect(button(page, 'New workbook')).toBeVisible();
+});
+
+test('[DOCS-BOOK-004] All Documents, keyboard selection and the scrolling tab strip', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 900, height: 700 });
+  await newDocument(page);
+  await button(page, 'All Documents').click();
+  await item(page, 'New Document').click();
+  await expect(tab(page, 'Document 2')).toHaveAttribute('aria-selected', 'true');
+  await newTab(page);
+  await tab(page, 'Document 3').focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(tab(page, 'Document 2')).toBeFocused();
+  await expect(tab(page, 'Document 3')).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Space');
+  await expect(tab(page, 'Document 2')).toHaveAttribute('aria-selected', 'true');
+  for (let i = 0; i < 5; i++) await newTab(page);
+  expect(await tabs(page).evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+  await button(page, 'All Documents').click();
+  await expect(page.getByRole('menuitemradio', { name: 'Document 8' })).toBeChecked();
+  await page.getByRole('menuitemradio', { name: 'Document 1', exact: true }).click();
+  await expect(tab(page, 'Document 1')).toHaveAttribute('aria-selected', 'true');
+});
+
+test('[DOCS-BOOK-005] rename, duplicate, move, drag and confirm deletion', async ({ page }) => {
+  await newDocument(page);
+  await tab(page, 'Document 1').click({ button: 'right' });
+  await expect(item(page, 'Delete')).toHaveCount(0);
+  await item(page, 'Rename').click();
+  const name = page.getByRole('textbox', { name: 'Document name' });
+  await name.fill('Discarded');
+  await name.press('Escape');
+  await renameTab(page, 'Document 1', 'Plan');
+  await text(page).pressSequentially('Draft');
+  await command(page, 'Plan', 'Duplicate');
+  await expect(tab(page, 'Plan (2)')).toHaveAttribute('aria-selected', 'true');
+  await expect(paragraphs(page)).toHaveText('Draft');
+  await command(page, 'Plan', 'Duplicate');
+  await expect(tabs(page).getByRole('tab')).toHaveText(['Plan', 'Plan (3)', 'Plan (2)']);
+  await command(page, 'Plan (3)', 'Move Right');
+  await expect(tabs(page).getByRole('tab')).toHaveText(['Plan', 'Plan (2)', 'Plan (3)']);
+  await tab(page, 'Plan (3)').dragTo(tab(page, 'Plan'));
+  await expect(tabs(page).getByRole('tab')).toHaveText(['Plan (3)', 'Plan', 'Plan (2)']);
+  await command(page, 'Plan', 'Delete');
+  await page
+    .getByRole('dialog', { name: 'Delete Plan?' })
+    .getByRole('button', { name: 'Cancel' })
+    .click();
+  await expect(tab(page, 'Plan')).toBeVisible();
+});
+
+test('[DOCS-BOOK-006] add a Word file, report loss and deduplicate its tab name', async ({
+  page,
+}) => {
+  await newDocument(page);
+  const book = bookUrl(page);
+  for (const name of ['unresolved-link', 'unresolved-link (2)']) {
+    await button(page, 'All Documents').click();
+    const picker = page.waitForEvent('filechooser');
+    await item(page, 'Add From This Device…').click();
+    await (await picker).setFiles('crates/core/tests/fixtures/unresolved-link.docx');
+    await expect(tab(page, name)).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('alert')).toHaveText('Kept as text: 1 link.');
+    expect(bookUrl(page)).toBe(book);
+  }
+});
+
+test('[DOCS-BOOK-007] workbook facts, Home download submenu, File New and recent workbooks', async ({
+  page,
+}) => {
+  await newDocument(page);
+  await newTab(page);
+  await title(page).fill('Annual review');
+  await title(page).press('Enter');
+  await fileMenu(page, 'Info');
+  const info = page.getByLabel('File info');
+  await expect(info).toContainText('Annual review');
+  await expect(
+    info.locator('div').filter({ has: page.getByText('Documents', { exact: true }) }),
+  ).toHaveText('Documents2');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await fileMenu(page, 'New', 'Blank workbook');
+  await expect(title(page)).toHaveValue('Untitled workbook');
+  await fileMenu(page, 'Open', 'Annual review');
+  await expect(tab(page, 'Document 2')).toHaveAttribute('aria-selected', 'true');
+  await home(page);
+  const more = button(page, 'More actions for Annual review');
+  await more.click();
+  await item(page, 'Download').click();
+  const download = page.waitForEvent('download');
+  await item(page, 'Document 1').click();
+  expect((await download).suggestedFilename()).toBe('Document 1.docx');
+  await more.click();
+  await item(page, 'Delete').click();
+  await expect(page.getByRole('dialog')).toContainText('2 documents');
+});
+
+test('[LINK-REF-001] [LINK-REF-002] [LINK-REF-003] [LINK-RESOLVE-001] [LINK-UI-003] [LINK-UI-004] typed references and Open Source follow a copied workbook', async ({
+  page,
+}) => {
+  const name = "Q3's report";
+  await openFixture(
+    page,
+    name,
+    JSON.stringify({
+      version: 1,
+      doc: {
+        page: { width: 612, height: 792, margins: { top: 72, right: 72, bottom: 72, left: 72 } },
+        blocks: [
+          { kind: 'paragraph', id: 'p1', style: 'Heading 1', runs: [{ text: 'Revenue summary' }] },
+        ],
+      },
+    }),
+  );
+  const original = bookUrl(page);
+  await newTab(page);
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  await button(page, 'Link options').click();
+  await item(page, 'Linked Content…').click();
+  const dialog = page.getByRole('dialog', { name: 'Linked Content' });
+  await dialog.getByLabel('Address').fill("'Unknown doc'#Intro");
+  await expect(dialog.getByLabel('Preview')).toHaveText('Unknown doc is not in this workbook.');
+  await dialog.getByLabel('Address').fill("'Q3''s report'#Revenue summary");
+  await expect(dialog.getByLabel('Preview')).toHaveText('Revenue summary');
+  await dialog.getByRole('button', { name: 'Insert', exact: true }).click();
+  const link = text(page).locator('[data-doc-object=link]');
+  await expect(link).toHaveText('Revenue summary');
+  await renameTab(page, name, 'Notes');
+  await command(page, 'Notes', 'Move Right');
+  await expect
+    .poll(async () => (await records(page)).find((d) => d.name === 'Document 1')?.content)
+    .toContain('Notes#Revenue summary');
+  await fileMenu(page, 'Create a Copy', 'Create a copy on this device');
+  await expect(title(page)).toHaveValue("Copy of Q3's report");
+  expect(bookUrl(page)).not.toBe(original);
+  const book = page.url().split('/').at(-2);
+  const copy = (await records(page)).filter((d) => d.book === book);
+  expect(copy).toHaveLength(2);
+  const copied = JSON.parse(copy.find((d) => d.name !== 'Notes')?.content ?? '{}').doc.blocks[0]
+    .runs[0].object.link;
+  expect(copied).toMatchObject({ file: book, part: copy.find((d) => d.name === 'Notes')?.id });
+  await fileMenu(page, 'Info', 'Edit Links to Files');
+  await button(page, 'Open Source').click();
+  await expect(page).toHaveURL(new RegExp(copied.part + '\\?at=p1$'));
+  await expect(tab(page, 'Notes')).toHaveAttribute('aria-selected', 'true');
+  await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe('Revenue summary');
+});
+
+test('[LINK-UI-001] [LINK-UI-002] [LINK-ERROR-001] [LINK-ERROR-002] foreign links keep their cache and paste as copies', async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await newDocument(page);
+  await text(page).pressSequentially('Quarterly sales');
+  await page.keyboard.press('Shift+Home');
+  await page.keyboard.press('ContextMenu');
+  await item(page, 'Copy Link').click();
+  const hash = new URL(page.url()).hash;
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toMatch(new RegExp('^' + hash + '\\?at='));
+  const other = await context.newPage();
+  const ref = {
+    file: page.url().split('/').at(-2),
+    part: page.url().split('/').at(-1),
+    at: { anchor: 'p1' },
+    shown: "'Document 1'#Intro",
+  };
+  await openFixture(
+    other,
+    'Elsewhere',
+    JSON.stringify({
+      version: 1,
+      doc: {
+        page: { width: 612, height: 792, margins: { top: 72, right: 72, bottom: 72, left: 72 } },
+        blocks: [
+          {
+            kind: 'paragraph',
+            id: 'p1',
+            style: 'Normal',
+            runs: [
+              {
+                text: '\uFFFC',
+                object: {
+                  kind: 'link',
+                  link: ref,
+                  checked: 1,
+                  cached: { type: 'text', paragraphs: [{ text: 'Cached' }] },
+                },
+              },
+            ],
+          },
+        ],
+      },
+    }),
+  );
+  const broken = text(other).locator('[data-doc-object=link]');
+  await expect(broken).toHaveAttribute('data-error', 'missingFile');
+  await expect(broken).toContainText('Cached');
+  await expect(broken).toHaveAttribute('title', 'Document 1 is not in this workbook.');
+  await text(other).focus();
+  await other.keyboard.press('End');
+  await other.keyboard.press('ControlOrMeta+Alt+v');
+  await other.getByRole('combobox', { name: 'Paste as' }).click();
+  await expect(other.getByRole('option', { name: 'Paste Link' })).toHaveCount(0);
+  await other.keyboard.press('Escape');
+  await other.getByRole('dialog').getByRole('button', { name: 'Paste', exact: true }).click();
+  await expect(text(other)).toContainText('Quarterly sales');
+  await expect(broken).toHaveCount(1);
+});

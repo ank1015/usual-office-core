@@ -286,7 +286,7 @@ test('[DOCS-PRINT-001] Print and its shortcut print the pages without editor chr
   await expect(preview.getByRole('group', { name: /^Page / })).toHaveCount(2);
   expect(await printed()).toBeUndefined();
   await preview.getByRole('button', { name: 'Print', exact: true }).click();
-  await expect.poll(printed).toBe('Untitled document');
+  await expect.poll(printed).toBe('Document 1');
   await preview.getByRole('button', { name: 'Close' }).click();
   await expect(text(page)).toBeFocused();
   await page.evaluate(() => delete document.body.dataset['printedTitle']);
@@ -330,7 +330,7 @@ test('[DOCS-PRINT-002] Download as PDF suggests the document name and uses the s
   await preview.getByRole('button', { name: 'Print', exact: true }).click();
   await expect
     .poll(() => page.evaluate(() => document.body.dataset['printedTitle']))
-    .toBe('Untitled document');
+    .toBe('Document 1');
   await expect(page).toHaveTitle(title);
   await preview.getByRole('button', { name: 'Close' }).click();
   await button(page, 'File').click();
@@ -339,7 +339,7 @@ test('[DOCS-PRINT-002] Download as PDF suggests the document name and uses the s
   await page
     .getByRole('menuitem', { name: 'Download as Word Document (.docx)', exact: true })
     .click();
-  expect((await wordFile).suggestedFilename()).toBe('Untitled document.docx');
+  expect((await wordFile).suggestedFilename()).toBe('Document 1.docx');
   await page.emulateMedia({ media: 'print' });
   await expect(printPages(page)).toHaveCount(1);
   await expect(printPages(page).getByRole('paragraph')).toHaveText('PDF draft');
