@@ -28,7 +28,7 @@ export function SymbolsGroup() {
   return (
     <>
       <Group name="Symbols">
-        <Button label="Equation" icon={<span>π</span>} onClick={() => openEquation()} />
+        <Button label="Equation" icon="doc:equation" onClick={() => openEquation()} />
         <MenuButton
           label="Symbol"
           icon="doc:symbol"

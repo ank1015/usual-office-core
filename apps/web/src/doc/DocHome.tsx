@@ -90,7 +90,7 @@ export function DocHome() {
     <>
       <MenuButton
         label="Multilevel List"
-        icon={<span>1.₁</span>}
+        icon="doc:multilevel-list"
         menuLabel="List Library"
         menu={() => [
           { type: 'heading', label: 'List Library' },
@@ -107,23 +107,23 @@ export function DocHome() {
     <>
       <Button
         label="Left-to-right"
-        icon={<span>¶→</span>}
+        icon="doc:left-to-right"
         pressed={!active?.bidi}
         onClick={() => formatParagraphs({ bidi: false })}
       />
       <Button
         label="Right-to-left"
-        icon={<span>←¶</span>}
+        icon="doc:right-to-left"
         pressed={active?.bidi === true}
         onClick={() => formatParagraphs({ bidi: true })}
       />
       <Button
         label="Show/Hide ¶"
-        icon={<span>¶</span>}
+        icon="doc:show-marks"
         pressed={view.showMarks}
         onClick={() => setDocView({ showMarks: !view.showMarks })}
       />
-      <Button label="Paragraph…" icon={<span>↘</span>} onClick={openParagraph} />
+      <Button label="Paragraph…" icon="doc:dialog-launcher" onClick={openParagraph} />
     </>
   );
   return (
@@ -376,7 +376,7 @@ export function DocHome() {
           menuClassName="doc-styles-menu"
           menu={() => styleEntries(state, actions)}
         />
-        <Button label="Styles Pane" icon={<span>↘</span>} onClick={openStyles} />
+        <Button label="Styles Pane" icon="doc:dialog-launcher" onClick={openStyles} />
       </Group>
       <Group name="Editing">
         <Button label="Find" icon="find" onClick={actions.find} />
