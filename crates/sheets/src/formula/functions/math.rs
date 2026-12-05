@@ -549,17 +549,17 @@ pub(super) fn sumsq(c: &mut Call) -> Result<Operand> {
     num(numbers(c, 0, Take::Numbers)?.iter().map(|v| v * v).sum())
 }
 
-fn paired_sum(c: &Call, f: impl Fn(f64, f64) -> f64) -> Result<Operand> {
-    let a = c.grid(0).to_array(c.book)?;
-    let b = c.grid(1).to_array(c.book)?;
-    if a.values.len() != b.values.len() {
+fn paired_sum(call: &Call, combine: impl Fn(f64, f64) -> f64) -> Result<Operand> {
+    let left = call.grid(0).to_array(call.book)?;
+    let right = call.grid(1).to_array(call.book)?;
+    if left.values.len() != right.values.len() {
         return Err(Code::NotAvailable);
     }
     let mut total = 0.0;
-    for (x, y) in a.values.iter().zip(&b.values) {
+    for (x, y) in left.values.iter().zip(&right.values) {
         match (x, y) {
             (Value::Error(e), _) | (_, Value::Error(e)) => return Err(*e),
-            (Value::Number(x), Value::Number(y)) => total += f(*x, *y),
+            (Value::Number(x), Value::Number(y)) => total += combine(*x, *y),
             _ => {}
         }
     }

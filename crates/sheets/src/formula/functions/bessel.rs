@@ -70,20 +70,20 @@ fn series(x: f64, n: i32, modified: bool) -> f64 {
     }
     sum
 }
-fn base(x: f64, n: i32, kind: Kind) -> f64 {
+fn base(x: f64, order: i32, kind: Kind) -> f64 {
     if x >= 16.0 {
-        return large(x, n, kind);
+        return large(x, order, kind);
     }
     if matches!(kind, Kind::J | Kind::I) {
-        return series(x, n, kind == Kind::I);
+        return series(x, order, kind == Kind::I);
     }
     if kind == Kind::K && x > 2.0 {
         // K_n(x) = integral exp(-x cosh(t)) cosh(nt) dt. The
         // integrand is even and decays double-exponentially.
         let mut s = 0.5 * (-x).exp();
-        for k in 1..=256 {
-            let t = f64::from(k) / 16.0;
-            let term = (-x * t.cosh()).exp() * (f64::from(n) * t).cosh();
+        for step in 1..=256 {
+            let t = f64::from(step) / 16.0;
+            let term = (-x * t.cosh()).exp() * (f64::from(order) * t).cosh();
             s += term;
             if term < s * 1e-18 {
                 break;
@@ -94,24 +94,24 @@ fn base(x: f64, n: i32, kind: Kind) -> f64 {
     let modified = kind == Kind::K;
     let z = if modified { x * x / 4.0 } else { -x * x / 4.0 };
     let (mut term, mut harmonic, mut sum, mut derivative) = (1.0, 0.0, 0.0, 0.0);
-    for k in 1..=128 {
-        let k = f64::from(k);
-        harmonic += 1.0 / k;
-        term *= z / (k * k);
+    for step in 1..=128 {
+        let step = f64::from(step);
+        harmonic += 1.0 / step;
+        term *= z / (step * step);
         sum += term * harmonic;
-        derivative += 2.0 * k * term * harmonic / x;
+        derivative += 2.0 * step * term * harmonic / x;
         if term.abs() < 1e-18 {
             break;
         }
     }
     let log = (x / 2.0).ln() + EULER;
-    let a = series(x, 0, modified);
-    let b = series(x, 1, modified);
-    match (kind, n) {
-        (Kind::Y, 0) => 2.0 / PI * (log * a - sum),
-        (Kind::Y, _) => 2.0 / PI * (log * b - a / x + derivative),
-        (Kind::K, 0) => sum - log * a,
-        _ => a / x + log * b - derivative,
+    let zero_order = series(x, 0, modified);
+    let first_order = series(x, 1, modified);
+    match (kind, order) {
+        (Kind::Y, 0) => 2.0 / PI * (log * zero_order - sum),
+        (Kind::Y, _) => 2.0 / PI * (log * first_order - zero_order / x + derivative),
+        (Kind::K, 0) => sum - log * zero_order,
+        _ => zero_order / x + log * first_order - derivative,
     }
 }
 fn bessel(c: &Call, kind: Kind) -> Result<Operand> {

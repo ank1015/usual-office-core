@@ -106,10 +106,7 @@ pub(super) fn error_type(c: &mut Call) -> Result<Operand> {
     }
 }
 pub(super) fn isomitted(c: &mut Call) -> Result<Operand> {
-    Ok(Operand::Value(Value::Bool(matches!(
-        c.args[0],
-        Operand::Omitted
-    ))))
+    val(Ok(Value::Bool(matches!(c.args[0], Operand::Omitted))))
 }
 
 pub(super) fn isnontext(c: &mut Call) -> Result<Operand> {

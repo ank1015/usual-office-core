@@ -7,144 +7,150 @@ fn positive(x: f64) -> Result<f64> {
 fn nonnegative(x: f64) -> Result<f64> {
     if x >= 0.0 { Ok(x) } else { Err(Code::Number) }
 }
-fn basis(c: &Call, i: usize) -> Result<i32> {
-    let v = c.num_or(i, 0.0)?.trunc();
+fn basis(call: &Call, i: usize) -> Result<i32> {
+    let v = call.num_or(i, 0.0)?.trunc();
     if (0.0..=4.0).contains(&v) {
         Ok(v as i32)
     } else {
         Err(Code::Number)
     }
 }
-fn dates(c: &Call) -> Result<(f64, f64)> {
-    let s = date::date_arg(c, 0)?.floor();
-    let m = date::date_arg(c, 1)?.floor();
-    if s >= m {
+fn dates(call: &Call) -> Result<(f64, f64)> {
+    let settlement = date::date_arg(call, 0)?.floor();
+    let maturity = date::date_arg(call, 1)?.floor();
+    if settlement >= maturity {
         Err(Code::Number)
     } else {
-        Ok((s, m))
+        Ok((settlement, maturity))
     }
 }
-fn days(s: f64, m: f64, b: i32) -> f64 {
-    if matches!(b, 0 | 4) {
-        date::days_360(s, m, b == 4)
+fn days(settlement: f64, maturity: f64, convention: i32) -> f64 {
+    if matches!(convention, 0 | 4) {
+        date::days_360(settlement, maturity, convention == 4)
     } else {
-        m - s
+        maturity - settlement
     }
 }
-fn frequency(c: &Call, i: usize) -> Result<i32> {
-    match c.num(i)?.trunc() as i32 {
-        f @ (1 | 2 | 4) => Ok(f),
+fn frequency(call: &Call, i: usize) -> Result<i32> {
+    match call.num(i)?.trunc() as i32 {
+        payments_per_year @ (1 | 2 | 4) => Ok(payments_per_year),
         _ => Err(Code::Number),
     }
 }
-fn span(a: f64, b: f64, basis: i32) -> Result<f64> {
-    date::year_fraction(a, b, f64::from(basis))
+fn span(a: f64, convention: f64, basis: i32) -> Result<f64> {
+    date::year_fraction(a, convention, f64::from(basis))
 }
 struct Coupon {
     previous: f64,
     next: f64,
-    n: i32,
+    periods: i32,
     elapsed: f64,
     remaining: f64,
     length: f64,
 }
-fn coupon(s: f64, m: f64, f: i32, b: i32) -> Result<Coupon> {
-    let (y, month, day) = date::civil(m);
-    let (sy, sm, _) = date::civil(s);
-    let eom = day == date::days_in_month(y, month);
-    let step = 12 / i64::from(f);
-    let months = 12 * (y - sy) + i64::from(month) - i64::from(sm);
-    let mut n = i32::try_from(months.div_euclid(step)).map_err(|_| Code::Number)?;
-    let shift = |n: i32| date::add_months(m, -i64::from(n) * step, eom);
-    let mut previous = shift(n)?;
-    if previous > s {
-        n += 1;
-        previous = shift(n)?;
+fn coupon(
+    settlement: f64,
+    maturity: f64,
+    payments_per_year: i32,
+    convention: i32,
+) -> Result<Coupon> {
+    let (year, month, day) = date::civil(maturity);
+    let (sy, sm, _) = date::civil(settlement);
+    let eom = day == date::days_in_month(year, month);
+    let step = 12 / i64::from(payments_per_year);
+    let months = 12 * (year - sy) + i64::from(month) - i64::from(sm);
+    let mut periods = i32::try_from(months.div_euclid(step)).map_err(|_| Code::Number)?;
+    let shift = |periods: i32| date::add_months(maturity, -i64::from(periods) * step, eom);
+    let mut previous = shift(periods)?;
+    if previous > settlement {
+        periods += 1;
+        previous = shift(periods)?;
     }
-    let next = shift(n - 1)?;
-    let elapsed = days(previous, s, b);
-    let length = match b {
+    let next = shift(periods - 1)?;
+    let elapsed = days(previous, settlement, convention);
+    let length = match convention {
         1 => next - previous,
-        3 => 365.0 / f64::from(f),
-        _ => 360.0 / f64::from(f),
+        3 => 365.0 / f64::from(payments_per_year),
+        _ => 360.0 / f64::from(payments_per_year),
     };
-    let remaining = if matches!(b, 0 | 4) {
+    let remaining = if matches!(convention, 0 | 4) {
         length - elapsed
     } else {
-        next - s
+        next - settlement
     };
     Ok(Coupon {
         previous,
         next,
-        n,
+        periods,
         elapsed,
         remaining,
         length,
     })
 }
-fn period(c: &Call) -> Result<Coupon> {
-    let (s, m) = dates(c)?;
-    coupon(s, m, frequency(c, 2)?, basis(c, 3)?)
+fn period(call: &Call) -> Result<Coupon> {
+    let (settlement, maturity) = dates(call)?;
+    coupon(settlement, maturity, frequency(call, 2)?, basis(call, 3)?)
 }
-pub(super) fn coupdaybs(c: &mut Call) -> Result<Operand> {
-    num(period(c)?.elapsed)
+pub(super) fn coupdaybs(call: &mut Call) -> Result<Operand> {
+    num(period(call)?.elapsed)
 }
-pub(super) fn coupdays(c: &mut Call) -> Result<Operand> {
-    num(period(c)?.length)
+pub(super) fn coupdays(call: &mut Call) -> Result<Operand> {
+    num(period(call)?.length)
 }
-pub(super) fn coupdaysnc(c: &mut Call) -> Result<Operand> {
-    num(period(c)?.remaining)
+pub(super) fn coupdaysnc(call: &mut Call) -> Result<Operand> {
+    num(period(call)?.remaining)
 }
-pub(super) fn coupncd(c: &mut Call) -> Result<Operand> {
-    num(period(c)?.next)
+pub(super) fn coupncd(call: &mut Call) -> Result<Operand> {
+    num(period(call)?.next)
 }
-pub(super) fn couppcd(c: &mut Call) -> Result<Operand> {
-    num(period(c)?.previous)
+pub(super) fn couppcd(call: &mut Call) -> Result<Operand> {
+    num(period(call)?.previous)
 }
-pub(super) fn coupnum(c: &mut Call) -> Result<Operand> {
-    num(f64::from(period(c)?.n))
+pub(super) fn coupnum(call: &mut Call) -> Result<Operand> {
+    num(f64::from(period(call)?.periods))
 }
 
-fn bond_price(p: &Coupon, interest: f64, y: f64, redemption: f64) -> f64 {
-    let t = p.remaining / p.length;
-    let accrued = interest * p.elapsed / p.length;
-    if p.n == 1 {
-        return (redemption + interest) / (1.0 + t * y) - accrued;
+fn bond_price(period: &Coupon, interest: f64, period_yield: f64, redemption: f64) -> f64 {
+    let t = period.remaining / period.length;
+    let accrued = interest * period.elapsed / period.length;
+    if period.periods == 1 {
+        return (redemption + interest) / (1.0 + t * period_yield) - accrued;
     }
-    let n = f64::from(p.n);
-    let log = y.ln_1p();
-    let annuity = if y == 0.0 {
-        n
+    let periods = f64::from(period.periods);
+    let log = period_yield.ln_1p();
+    let annuity = if period_yield == 0.0 {
+        periods
     } else {
-        -(-n * log).exp_m1() / y
+        -(-periods * log).exp_m1() / period_yield
     };
-    ((1.0 - t) * log).exp() * (interest * annuity + redemption * (-n * log).exp()) - accrued
+    ((1.0 - t) * log).exp() * (interest * annuity + redemption * (-periods * log).exp()) - accrued
 }
-fn trade(c: &Call, yielding: bool) -> Result<Operand> {
-    let (s, m) = dates(c)?;
-    let f = frequency(c, 5)?;
-    let p = coupon(s, m, f, basis(c, 6)?)?;
-    let rate = nonnegative(c.num(2)?)? * 100.0 / f64::from(f);
-    let redemption = positive(c.num(4)?)?;
+fn trade(call: &Call, yielding: bool) -> Result<Operand> {
+    let (settlement, maturity) = dates(call)?;
+    let payments_per_year = frequency(call, 5)?;
+    let period = coupon(settlement, maturity, payments_per_year, basis(call, 6)?)?;
+    let rate = nonnegative(call.num(2)?)? * 100.0 / f64::from(payments_per_year);
+    let redemption = positive(call.num(4)?)?;
     if !yielding {
         return num(bond_price(
-            &p,
+            &period,
             rate,
-            nonnegative(c.num(3)?)? / f64::from(f),
+            nonnegative(call.num(3)?)? / f64::from(payments_per_year),
             redemption,
         ));
     }
-    let price = positive(c.num(3)?)?;
-    if p.n == 1 {
+    let price = positive(call.num(3)?)?;
+    if period.periods == 1 {
         return num(
-            ((redemption + rate) / (price + rate * p.elapsed / p.length) - 1.0) * p.length
-                / p.remaining
-                * f64::from(f),
+            ((redemption + rate) / (price + rate * period.elapsed / period.length) - 1.0)
+                * period.length
+                / period.remaining
+                * f64::from(payments_per_year),
         );
     }
     let mut lo = -0.999_999_999;
     let mut hi = 1.0;
-    while bond_price(&p, rate, hi, redemption) > price {
+    while bond_price(&period, rate, hi, redemption) > price {
         hi *= 2.0;
         if !hi.is_finite() {
             return Err(Code::Number);
@@ -152,142 +158,150 @@ fn trade(c: &Call, yielding: bool) -> Result<Operand> {
     }
     for _ in 0..128 {
         let mid = f64::midpoint(lo, hi);
-        if bond_price(&p, rate, mid, redemption) > price {
+        if bond_price(&period, rate, mid, redemption) > price {
             lo = mid;
         } else {
             hi = mid;
         }
     }
-    num(f64::midpoint(lo, hi) * f64::from(f))
+    num(f64::midpoint(lo, hi) * f64::from(payments_per_year))
 }
-pub(super) fn price(c: &mut Call) -> Result<Operand> {
-    trade(c, false)
+pub(super) fn price(call: &mut Call) -> Result<Operand> {
+    trade(call, false)
 }
-pub(super) fn yield_(c: &mut Call) -> Result<Operand> {
-    trade(c, true)
+pub(super) fn yield_(call: &mut Call) -> Result<Operand> {
+    trade(call, true)
 }
-fn duration_of(c: &Call, modified: bool) -> Result<Operand> {
-    let (s, m) = dates(c)?;
-    let f = frequency(c, 4)?;
-    let p = coupon(s, m, f, basis(c, 5)?)?;
-    let rate = nonnegative(c.num(2)?)? / f64::from(f);
-    let y = nonnegative(c.num(3)?)? / f64::from(f);
+fn duration_of(call: &Call, modified: bool) -> Result<Operand> {
+    let (settlement, maturity) = dates(call)?;
+    let payments_per_year = frequency(call, 4)?;
+    let period = coupon(settlement, maturity, payments_per_year, basis(call, 5)?)?;
+    let rate = nonnegative(call.num(2)?)? / f64::from(payments_per_year);
+    let period_yield = nonnegative(call.num(3)?)? / f64::from(payments_per_year);
     let mut weighted = 0.0;
     let mut total = 0.0;
-    for k in 0..p.n {
-        let t = f64::from(k) + p.remaining / p.length;
-        let value = (rate + f64::from(k == p.n - 1)) * (-t * y.ln_1p()).exp();
+    for k in 0..period.periods {
+        let t = f64::from(k) + period.remaining / period.length;
+        let value = (rate + f64::from(k == period.periods - 1)) * (-t * period_yield.ln_1p()).exp();
         weighted += t * value;
         total += value;
     }
-    num(weighted / (total * f64::from(f) * if modified { 1.0 + y } else { 1.0 }))
+    num(weighted
+        / (total * f64::from(payments_per_year) * if modified { 1.0 + period_yield } else { 1.0 }))
 }
-pub(super) fn duration(c: &mut Call) -> Result<Operand> {
-    duration_of(c, false)
+pub(super) fn duration(call: &mut Call) -> Result<Operand> {
+    duration_of(call, false)
 }
-pub(super) fn mduration(c: &mut Call) -> Result<Operand> {
-    duration_of(c, true)
+pub(super) fn mduration(call: &mut Call) -> Result<Operand> {
+    duration_of(call, true)
 }
-fn discount(c: &Call, f: impl Fn(f64, f64, f64) -> f64) -> Result<Operand> {
-    let (s, m) = dates(c)?;
-    let t = span(s, m, basis(c, 4)?)?;
-    num(f(positive(c.num(2)?)?, positive(c.num(3)?)?, t))
+fn discount(call: &Call, calculate: impl Fn(f64, f64, f64) -> f64) -> Result<Operand> {
+    let (settlement, maturity) = dates(call)?;
+    let t = span(settlement, maturity, basis(call, 4)?)?;
+    num(calculate(
+        positive(call.num(2)?)?,
+        positive(call.num(3)?)?,
+        t,
+    ))
 }
-pub(super) fn disc(c: &mut Call) -> Result<Operand> {
-    discount(c, |p, r, t| (r - p) / r / t)
+pub(super) fn disc(call: &mut Call) -> Result<Operand> {
+    discount(call, |period, r, t| (r - period) / r / t)
 }
-pub(super) fn intrate(c: &mut Call) -> Result<Operand> {
-    discount(c, |p, r, t| (r - p) / p / t)
+pub(super) fn intrate(call: &mut Call) -> Result<Operand> {
+    discount(call, |period, r, t| (r - period) / period / t)
 }
-pub(super) fn received(c: &mut Call) -> Result<Operand> {
-    discount(c, |p, r, t| {
+pub(super) fn received(call: &mut Call) -> Result<Operand> {
+    discount(call, |period, r, t| {
         if t * r >= 1.0 {
             f64::NAN
         } else {
-            p / (1.0 - t * r)
+            period / (1.0 - t * r)
         }
     })
 }
-pub(super) fn pricedisc(c: &mut Call) -> Result<Operand> {
-    discount(c, |d, r, t| r * (1.0 - d * t))
+pub(super) fn pricedisc(call: &mut Call) -> Result<Operand> {
+    discount(call, |d, r, t| r * (1.0 - d * t))
 }
-pub(super) fn yielddisc(c: &mut Call) -> Result<Operand> {
-    intrate(c)
+pub(super) fn yielddisc(call: &mut Call) -> Result<Operand> {
+    intrate(call)
 }
-pub(super) fn accrintm(c: &mut Call) -> Result<Operand> {
-    let (s, m) = dates(c)?;
-    num(span(s, m, basis(c, 4)?)? * positive(c.num(2)?)? * positive(c.num_or(3, 1000.0)?)?)
+pub(super) fn accrintm(call: &mut Call) -> Result<Operand> {
+    let (settlement, maturity) = dates(call)?;
+    num(span(settlement, maturity, basis(call, 4)?)?
+        * positive(call.num(2)?)?
+        * positive(call.num_or(3, 1000.0)?)?)
 }
-pub(super) fn accrint(c: &mut Call) -> Result<Operand> {
-    let issue = date::date_arg(c, 0)?.floor();
-    let first = date::date_arg(c, 1)?.floor();
-    let s = date::date_arg(c, 2)?.floor();
-    if issue >= s || issue >= first {
+pub(super) fn accrint(call: &mut Call) -> Result<Operand> {
+    let issue = date::date_arg(call, 0)?.floor();
+    let first = date::date_arg(call, 1)?.floor();
+    let settlement = date::date_arg(call, 2)?.floor();
+    if issue >= settlement || issue >= first {
         return Err(Code::Number);
     }
-    let rate = positive(c.num(3)?)?;
-    let par = positive(c.num(4)?)?;
-    let f = frequency(c, 5)?;
-    let b = basis(c, 6)?;
-    let start = if !c.truth_or(7, true)? && s > first {
+    let rate = positive(call.num(3)?)?;
+    let par = positive(call.num(4)?)?;
+    let payments_per_year = frequency(call, 5)?;
+    let convention = basis(call, 6)?;
+    let start = if !call.truth_or(7, true)? && settlement > first {
         first
     } else {
         issue
     };
-    let (y, m, d) = date::civil(first);
-    let (ey, em, _) = date::civil(s);
-    let delta = 12 * (ey - y) + i64::from(em) - i64::from(m);
-    let step = 12 / i64::from(f);
+    let (year, month, d) = date::civil(first);
+    let (ey, em, _) = date::civil(settlement);
+    let delta = 12 * (ey - year) + i64::from(em) - i64::from(month);
+    let step = 12 / i64::from(payments_per_year);
     let anchor = date::add_months(
         first,
         ((delta.div_euclid(step) + 2) * step).max(0),
-        d == date::days_in_month(y, m),
+        d == date::days_in_month(year, month),
     )?;
-    let from = coupon(start, anchor, f, b)?;
-    let to = coupon(s, anchor, f, b)?;
-    let periods = f64::from(from.n - to.n) + to.elapsed / to.length - from.elapsed / from.length;
-    num(par * rate * periods / f64::from(f))
+    let from = coupon(start, anchor, payments_per_year, convention)?;
+    let to = coupon(settlement, anchor, payments_per_year, convention)?;
+    let periods =
+        f64::from(from.periods - to.periods) + to.elapsed / to.length - from.elapsed / from.length;
+    num(par * rate * periods / f64::from(payments_per_year))
 }
-fn at_maturity(c: &Call, yielding: bool) -> Result<Operand> {
-    let (s, m) = dates(c)?;
-    let issue = date::date_arg(c, 2)?.floor();
-    if issue > s {
+fn at_maturity(call: &Call, yielding: bool) -> Result<Operand> {
+    let (settlement, maturity) = dates(call)?;
+    let issue = date::date_arg(call, 2)?.floor();
+    if issue > settlement {
         return Err(Code::Number);
     }
-    let b = basis(c, 5)?;
-    let rate = nonnegative(c.num(3)?)?;
-    let redemption = 100.0 * (1.0 + rate * span(issue, m, b)?);
-    let accrued = 100.0 * rate * span(issue, s, b)?;
-    let t = span(s, m, b)?;
+    let convention = basis(call, 5)?;
+    let rate = nonnegative(call.num(3)?)?;
+    let redemption = 100.0 * (1.0 + rate * span(issue, maturity, convention)?);
+    let accrued = 100.0 * rate * span(issue, settlement, convention)?;
+    let t = span(settlement, maturity, convention)?;
     if yielding {
-        num((redemption / (positive(c.num(4)?)? + accrued) - 1.0) / t)
+        num((redemption / (positive(call.num(4)?)? + accrued) - 1.0) / t)
     } else {
-        num(redemption / (1.0 + t * nonnegative(c.num(4)?)?) - accrued)
+        num(redemption / (1.0 + t * nonnegative(call.num(4)?)?) - accrued)
     }
 }
-pub(super) fn pricemat(c: &mut Call) -> Result<Operand> {
-    at_maturity(c, false)
+pub(super) fn pricemat(call: &mut Call) -> Result<Operand> {
+    at_maturity(call, false)
 }
-pub(super) fn yieldmat(c: &mut Call) -> Result<Operand> {
-    at_maturity(c, true)
+pub(super) fn yieldmat(call: &mut Call) -> Result<Operand> {
+    at_maturity(call, true)
 }
-fn bill(c: &Call) -> Result<(f64, f64)> {
-    let (s, m) = dates(c)?;
-    if m > date::add_months(s, 12, false)? {
+fn bill(call: &Call) -> Result<(f64, f64)> {
+    let (settlement, maturity) = dates(call)?;
+    if maturity > date::add_months(settlement, 12, false)? {
         return Err(Code::Number);
     }
-    Ok((m - s, positive(c.num(2)?)?))
+    Ok((maturity - settlement, positive(call.num(2)?)?))
 }
-pub(super) fn tbillprice(c: &mut Call) -> Result<Operand> {
-    let (d, r) = bill(c)?;
+pub(super) fn tbillprice(call: &mut Call) -> Result<Operand> {
+    let (d, r) = bill(call)?;
     num(positive(100.0 * (1.0 - d * r / 360.0))?)
 }
-pub(super) fn tbillyield(c: &mut Call) -> Result<Operand> {
-    let (d, p) = bill(c)?;
-    num((100.0 - p) / p * 360.0 / d)
+pub(super) fn tbillyield(call: &mut Call) -> Result<Operand> {
+    let (d, period) = bill(call)?;
+    num((100.0 - period) / period * 360.0 / d)
 }
-pub(super) fn tbilleq(c: &mut Call) -> Result<Operand> {
-    let (d, r) = bill(c)?;
+pub(super) fn tbilleq(call: &mut Call) -> Result<Operand> {
+    let (d, r) = bill(call)?;
     let price = positive(1.0 - d * r / 360.0)?;
     if d <= 182.0 {
         return num(365.0 * r / (360.0 * price));
@@ -297,21 +311,21 @@ pub(super) fn tbilleq(c: &mut Call) -> Result<Operand> {
     num(2.0 * gain / (years + (years * years + (2.0 * years - 1.0) * gain).sqrt()))
 }
 
-pub(super) fn ispmt(c: &mut Call) -> Result<Operand> {
-    let periods = c.num(2)?;
+pub(super) fn ispmt(call: &mut Call) -> Result<Operand> {
+    let periods = call.num(2)?;
     if periods == 0.0 {
         return Err(Code::DivideByZero);
     }
-    num(c.num(0)? * c.num(3)? * (c.num(1)? / periods - 1.0))
+    num(call.num(0)? * call.num(3)? * (call.num(1)? / periods - 1.0))
 }
-pub(super) fn amorlinc(c: &mut Call) -> Result<Operand> {
-    let cost = positive(c.num(0)?)?;
-    let bought = date::date_arg(c, 1)?;
-    let first = date::date_arg(c, 2)?;
-    let salvage = nonnegative(c.num(3)?)?;
-    let period = nonnegative(c.num(4)?.trunc())?;
-    let rate = positive(c.num(5)?)?;
-    let basis = basis(c, 6)?;
+pub(super) fn amorlinc(call: &mut Call) -> Result<Operand> {
+    let cost = positive(call.num(0)?)?;
+    let bought = date::date_arg(call, 1)?;
+    let first = date::date_arg(call, 2)?;
+    let salvage = nonnegative(call.num(3)?)?;
+    let period = nonnegative(call.num(4)?.trunc())?;
+    let rate = positive(call.num(5)?)?;
+    let basis = basis(call, 6)?;
     if first < bought || salvage > cost || basis == 2 {
         return Err(Code::Number);
     }
@@ -323,77 +337,79 @@ pub(super) fn amorlinc(c: &mut Call) -> Result<Operand> {
         (cost - salvage - initial - (period - 1.0) * annual).clamp(0.0, annual)
     })
 }
-fn odd(c: &Call, first: bool, yielding: bool) -> Result<Operand> {
-    let (s, m) = dates(c)?;
+fn odd(call: &Call, first: bool, yielding: bool) -> Result<Operand> {
+    let (settlement, maturity) = dates(call)?;
     let offset = usize::from(first);
-    let anchor = date::date_arg(c, 2)?;
-    let f = frequency(c, 6 + offset)?;
-    let b = basis(c, 7 + offset)?;
-    let rate = nonnegative(c.num(3 + offset)?)? * 100.0 / f64::from(f);
-    let red = positive(c.num(5 + offset)?)?;
+    let anchor = date::date_arg(call, 2)?;
+    let payments_per_year = frequency(call, 6 + offset)?;
+    let convention = basis(call, 7 + offset)?;
+    let rate = nonnegative(call.num(3 + offset)?)? * 100.0 / f64::from(payments_per_year);
+    let red = positive(call.num(5 + offset)?)?;
     let price_at = if first {
-        let first_coupon = date::date_arg(c, 3)?;
-        if anchor >= s || s >= first_coupon || first_coupon >= m {
+        let first_coupon = date::date_arg(call, 3)?;
+        if anchor >= settlement || settlement >= first_coupon || first_coupon >= maturity {
             return Err(Code::Number);
         }
-        let remaining = coupon(first_coupon, m, f, b)?;
-        if remaining.previous != first_coupon {
+        let remaining = coupon(first_coupon, maturity, payments_per_year, convention)?;
+        if remaining.previous.total_cmp(&first_coupon).is_ne() {
             return Err(Code::Number);
         }
-        let from = coupon(anchor, first_coupon, f, b)?;
-        let settle = coupon(s, first_coupon, f, b)?;
-        let time = f64::from(settle.n - 1) + settle.remaining / settle.length;
-        let length = f64::from(from.n - 1) + from.remaining / from.length;
+        let from = coupon(anchor, first_coupon, payments_per_year, convention)?;
+        let current_period = coupon(settlement, first_coupon, payments_per_year, convention)?;
+        let time = f64::from(current_period.periods - 1)
+            + current_period.remaining / current_period.length;
+        let length = f64::from(from.periods - 1) + from.remaining / from.length;
         let accrued = rate * (length - time);
-        let count = f64::from(remaining.n);
+        let count = f64::from(remaining.periods);
         (time, length, accrued, count)
     } else {
-        if anchor > s {
+        if anchor > settlement {
             return Err(Code::Number);
         }
-        let (y, month, day) = date::civil(anchor);
-        let (ey, em, _) = date::civil(m);
-        let months = 12 * (ey - y) + i64::from(em) - i64::from(month);
-        let step = 12 / i64::from(f);
+        let (year, month, day) = date::civil(anchor);
+        let (ey, em, _) = date::civil(maturity);
+        let months = 12 * (ey - year) + i64::from(em) - i64::from(month);
+        let step = 12 / i64::from(payments_per_year);
         let next = date::add_months(
             anchor,
             (months.div_euclid(step) + 1) * step,
-            day == date::days_in_month(y, month),
+            day == date::days_in_month(year, month),
         )?;
-        let start = coupon(anchor, next, f, b)?;
-        let stop = coupon(m, next, f, b)?;
-        let settle = coupon(s, next, f, b)?;
-        let distance = |p: &Coupon| {
-            f64::from(start.n - p.n) + p.elapsed / p.length - start.elapsed / start.length
+        let start = coupon(anchor, next, payments_per_year, convention)?;
+        let maturity_period = coupon(maturity, next, payments_per_year, convention)?;
+        let current_period = coupon(settlement, next, payments_per_year, convention)?;
+        let distance = |period: &Coupon| {
+            f64::from(start.periods - period.periods) + period.elapsed / period.length
+                - start.elapsed / start.length
         };
-        let length = distance(&stop);
-        let accrued = distance(&settle);
+        let length = distance(&maturity_period);
+        let accrued = distance(&current_period);
         (length - accrued, length, rate * accrued, 0.0)
     };
     let (time, length, accrued, regular) = price_at;
     let price = |annual: f64| {
-        let y = annual / f64::from(f);
+        let period_yield = annual / f64::from(payments_per_year);
         if !first {
-            return (red + rate * length) / (1.0 + time * y) - accrued;
+            return (red + rate * length) / (1.0 + time * period_yield) - accrued;
         }
-        let log = y.ln_1p();
-        let coupons = if y == 0.0 {
+        let log = period_yield.ln_1p();
+        let coupons = if period_yield == 0.0 {
             regular
         } else {
-            -(-regular * log).exp_m1() / y
+            -(-regular * log).exp_m1() / period_yield
         };
         (-time * log).exp() * (length * rate + coupons * rate + red * (-regular * log).exp())
             - accrued
     };
-    let arg = c.num(4 + offset)?;
+    let arg = call.num(4 + offset)?;
     if !yielding {
         return num(price(nonnegative(arg)?));
     }
     positive(arg)?;
     let mut lo = if first {
-        -0.999_999 * f64::from(f)
+        -0.999_999 * f64::from(payments_per_year)
     } else {
-        -0.999_999 * f64::from(f) / time
+        -0.999_999 * f64::from(payments_per_year) / time
     };
     let mut hi = 1.0;
     while price(hi) > arg {
@@ -412,15 +428,15 @@ fn odd(c: &Call, first: bool, yielding: bool) -> Result<Operand> {
     }
     num(f64::midpoint(lo, hi))
 }
-pub(super) fn oddfprice(c: &mut Call) -> Result<Operand> {
-    odd(c, true, false)
+pub(super) fn oddfprice(call: &mut Call) -> Result<Operand> {
+    odd(call, true, false)
 }
-pub(super) fn oddfyield(c: &mut Call) -> Result<Operand> {
-    odd(c, true, true)
+pub(super) fn oddfyield(call: &mut Call) -> Result<Operand> {
+    odd(call, true, true)
 }
-pub(super) fn oddlprice(c: &mut Call) -> Result<Operand> {
-    odd(c, false, false)
+pub(super) fn oddlprice(call: &mut Call) -> Result<Operand> {
+    odd(call, false, false)
 }
-pub(super) fn oddlyield(c: &mut Call) -> Result<Operand> {
-    odd(c, false, true)
+pub(super) fn oddlyield(call: &mut Call) -> Result<Operand> {
+    odd(call, false, true)
 }

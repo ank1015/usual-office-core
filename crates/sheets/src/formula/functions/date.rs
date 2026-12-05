@@ -383,7 +383,7 @@ pub(super) fn days360(c: &mut Call) -> Result<Operand> {
 pub(super) fn year_fraction(start: f64, end: f64, basis: f64) -> Result<f64> {
     let (start, end) = (start.min(end).floor(), start.max(end).floor());
     Ok(match basis.trunc() {
-        0.0 | 4.0 => days_360(start, end, basis.trunc() == 4.0) / 360.0,
+        0.0 | 4.0 => days_360(start, end, matches!(basis.trunc(), 4.0)) / 360.0,
         2.0 => (end - start) / 360.0,
         3.0 => (end - start) / 365.0,
         1.0 => {
@@ -445,7 +445,7 @@ fn weekend(c: &Call) -> Result<[bool; 7]> {
     }
     Ok(off)
 }
-fn network_span(start: f64, end: f64, off: &[bool; 7], holidays: &[f64]) -> f64 {
+fn network_span(start: f64, end: f64, off: [bool; 7], holidays: &[f64]) -> f64 {
     let length = end - start + 1.0;
     let weeks = (length / 7.0).floor();
     let free_days = count(off.iter().filter(|&&b| !b).count());
@@ -471,7 +471,7 @@ pub(super) fn networkdays_intl(c: &mut Call) -> Result<Operand> {
     let mut h = holidays(c, 3)?;
     h.sort_by(f64::total_cmp);
     h.dedup();
-    let days = network_span(start.min(end), start.max(end), &off, &h);
+    let days = network_span(start.min(end), start.max(end), off, &h);
     num(if start > end { -days } else { days })
 }
 pub(super) fn workday_intl(c: &mut Call) -> Result<Operand> {
@@ -492,9 +492,9 @@ pub(super) fn workday_intl(c: &mut Call) -> Result<Operand> {
     let mut hi = if n < 0.0 { start } else { 2_958_465.0 - start };
     let available = |span: f64| {
         if n < 0.0 {
-            network_span(start - span, start - 1.0, &off, &h)
+            network_span(start - span, start - 1.0, off, &h)
         } else {
-            network_span(start + 1.0, start + span, &off, &h)
+            network_span(start + 1.0, start + span, off, &h)
         }
     };
     if available(hi) < n.abs() {

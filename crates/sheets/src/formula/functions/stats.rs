@@ -462,16 +462,16 @@ pub(super) fn percentile_exc(c: &mut Call) -> Result<Operand> {
 pub(super) fn quartile_exc(c: &mut Call) -> Result<Operand> {
     exclusive(c, c.num(1)?.trunc() / 4.0)
 }
-pub(super) fn rank_avg(c: &mut Call) -> Result<Operand> {
-    let x = c.num(0)?;
-    let ties = data(c, 1)?
+pub(super) fn rank_avg(call: &mut Call) -> Result<Operand> {
+    let x = call.num(0)?;
+    let ties = data(call, 1)?
         .iter()
         .filter(|v| v.total_cmp(&x).is_eq())
         .count();
-    let Operand::Value(Value::Number(r)) = rank(c)? else {
+    let Operand::Value(Value::Number(rank_value)) = rank(call)? else {
         unreachable!()
     };
-    num(r + (counted(ties) - 1.0) / 2.0)
+    num(rank_value + (counted(ties) - 1.0) / 2.0)
 }
 pub(super) fn mode_mult(c: &mut Call) -> Result<Operand> {
     let values = numbers(c, 0, Take::Numbers)?;
@@ -514,24 +514,31 @@ pub(super) fn geomean(c: &mut Call) -> Result<Operand> {
 pub(super) fn harmean(c: &mut Call) -> Result<Operand> {
     positive_mean(c, false)
 }
-fn moment(c: &Call, power: i32, sample: bool) -> Result<Operand> {
-    let a = numbers(c, 0, Take::Numbers)?;
-    let n = counted(a.len());
-    let m = mean(&a)?;
+fn moment(call: &Call, power: i32, sample: bool) -> Result<Operand> {
+    let sample_values = numbers(call, 0, Take::Numbers)?;
+    let n = counted(sample_values.len());
+    let average = mean(&sample_values)?;
     if power == 1 {
-        return num(a.iter().map(|v| (v - m).abs()).sum::<f64>() / n);
+        return num(sample_values
+            .iter()
+            .map(|v| (v - average).abs())
+            .sum::<f64>()
+            / n);
     }
     if power == 2 {
-        return num(a.iter().map(|v| (v - m).powi(2)).sum());
+        return num(sample_values.iter().map(|v| (v - average).powi(2)).sum());
     }
     if n < f64::from(power) {
         return Err(Code::DivideByZero);
     }
-    let sd = variance(&a, sample)?.sqrt();
+    let sd = variance(&sample_values, sample)?.sqrt();
     if sd == 0.0 {
         return Err(Code::DivideByZero);
     }
-    let z = a.iter().map(|v| ((v - m) / sd).powi(power)).sum::<f64>();
+    let z = sample_values
+        .iter()
+        .map(|v| ((v - average) / sd).powi(power))
+        .sum::<f64>();
     num(match (power, sample) {
         (4, _) => {
             (n * (n + 1.0) * z / (n - 1.0) - 3.0 * (n - 1.0).powi(2)) / ((n - 2.0) * (n - 3.0))
@@ -610,27 +617,27 @@ pub(super) fn trimmean(c: &mut Call) -> Result<Operand> {
     num(mean(&sorted[trim..sorted.len() - trim])?)
 }
 fn percent_rank(c: &Call, exclusive: bool) -> Result<Operand> {
-    let a = sorted(data(c, 0)?);
+    let observations = sorted(data(c, 0)?);
     let x = c.num(1)?;
     let digits = c.num_or(2, 3.0)?.trunc();
-    if digits < 1.0 || a.is_empty() {
+    if digits < 1.0 || observations.is_empty() {
         return Err(Code::Number);
     }
-    if x < a[0] || x > a[a.len() - 1] {
+    if x < observations[0] || x > observations[observations.len() - 1] {
         return Err(Code::NotAvailable);
     }
-    let i = a.partition_point(|&v| v < x);
-    let rank = if a[i] == x {
+    let i = observations.partition_point(|&v| v < x);
+    let rank = if observations[i] <= x {
         counted(i)
     } else {
-        counted(i - 1) + (x - a[i - 1]) / (a[i] - a[i - 1])
+        counted(i - 1) + (x - observations[i - 1]) / (observations[i] - observations[i - 1])
     };
     let p = if exclusive {
-        (rank + 1.0) / (counted(a.len()) + 1.0)
-    } else if a.len() == 1 {
+        (rank + 1.0) / (counted(observations.len()) + 1.0)
+    } else if observations.len() == 1 {
         0.0
     } else {
-        rank / counted(a.len() - 1)
+        rank / counted(observations.len() - 1)
     };
     let scale = 10.0_f64.powf(digits.min(15.0));
     num((p * scale).trunc() / scale)

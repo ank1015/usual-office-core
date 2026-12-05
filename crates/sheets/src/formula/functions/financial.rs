@@ -205,7 +205,7 @@ impl Annuity {
             + self.payment * growth / self.rate
     }
     fn interest(&self, k: f64) -> f64 {
-        if k == 1.0 && self.due {
+        if matches!(k, 1.0) && self.due {
             0.0
         } else {
             -self.rate * self.balance(k - 1.0)
@@ -297,7 +297,7 @@ pub(super) fn db(c: &mut Call) -> Result<Operand> {
     }
     let rate = ((1.0 - (salvage / cost).powf(1.0 / life)) * 1000.0).round() / 1000.0;
     let first = cost * rate * months / 12.0;
-    num(if period == 1.0 {
+    num(if matches!(period, 1.0) {
         first
     } else {
         (cost - first)
@@ -347,7 +347,7 @@ fn declining(c: &Call, variable: bool) -> Result<Operand> {
     if switch {
         while lo < hi {
             let mid = f64::midpoint(lo, hi).floor();
-            if mid >= hi || mid + 1.0 == mid {
+            if mid >= hi || mid + 1.0 <= mid {
                 break;
             }
             if book(mid) * rate < (book(mid) - salvage) / (life - mid) {

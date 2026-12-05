@@ -555,7 +555,7 @@ fn regex(c: &Call, mode: Mode) -> Result<Operand> {
     }
     let mut program = Program {
         code: vec![Inst::Match],
-        insensitive: sensitivity == 1.0,
+        insensitive: matches!(sensitivity, 1.0),
         groups: parser.groups,
     };
     let entry = program.options(&expression, 0)?;
@@ -568,7 +568,7 @@ fn regex(c: &Call, mode: Mode) -> Result<Operand> {
     if !matches!(extract, 0.0 | 1.0 | 2.0) {
         return Err(Code::Value);
     }
-    let matches = program.matches(entry, &s, mode != Mode::Replace && extract != 1.0)?;
+    let matches = program.matches(entry, &s, mode != Mode::Replace && !matches!(extract, 1.0))?;
     if mode == Mode::Test {
         return Ok(Operand::Value(Value::Bool(!matches.is_empty())));
     }
