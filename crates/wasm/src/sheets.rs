@@ -739,6 +739,25 @@ pub fn format_number(
     Ok(to_js(&numfmt::format_number(value, format.as_ref()))?)
 }
 
+/// The display of a typed formatted number, for choosing its column's width.
+///
+/// # Errors
+///
+/// When the format is not a number format.
+#[wasm_bindgen(js_name = formattedEntryDisplay)]
+pub fn formatted_entry_display(
+    input: &str,
+    #[wasm_bindgen(unchecked_param_type = "SheetNumberFormat | null")] format: JsValue,
+    year: i32,
+) -> Result<Option<String>, JsValue> {
+    let format: Option<NumberFormat> = from_js(format)?;
+    Ok(numfmt::formatted_entry_display(
+        input,
+        format.as_ref(),
+        year,
+    ))
+}
+
 /// The pattern a number format shows by: its own, or its kind's; `undefined` for automatic.
 ///
 /// # Errors

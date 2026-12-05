@@ -104,3 +104,10 @@ replies. A cut moves notes and comment threads with their identities. Pasting on
 merged cell writes to the merge anchor. An incompatible paste reports the merged-cell restriction
 before changing the workbook. HTML table paste reads input as typed and preserves basic emphasis
 and cell colors.
+
+### SHEETS-HOME-005: Number formats when entering cells
+
+A cell takes its own number format, including a format applied to its entire row or column.
+Typing near ordinary formatted cells keeps General. A new row grown into a table can inherit
+the number format shared by the cells in its table column. Guessing a column's data type does
+not itself apply a number format.

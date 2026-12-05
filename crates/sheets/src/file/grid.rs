@@ -145,6 +145,9 @@ fn read_layout(workbook: &mut Workbook, id: &str, layout: SheetLayout) -> Result
                 "a column override is outside the sheet or reversed",
             ));
         }
+        if col.automatic == Some(true) && col.width.is_none() {
+            return Err(invalid("an automatic column width needs a width"));
+        }
         if let Some(width) = col.width {
             workbook
                 .apply(Op::SetColumnWidth {
@@ -152,6 +155,7 @@ fn read_layout(workbook: &mut Workbook, id: &str, layout: SheetLayout) -> Result
                     start: col.col,
                     end,
                     width,
+                    automatic: col.automatic,
                 })
                 .map_err(invalid)?;
         }

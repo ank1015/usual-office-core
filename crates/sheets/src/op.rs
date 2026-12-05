@@ -383,6 +383,10 @@ pub enum Op {
         end: u32,
         #[serde(deserialize_with = "whole_number")]
         width: u32,
+        /// A minimum width for a column that has never been manually resized.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        automatic: Option<bool>,
     },
     /// Sets the height of the given rows in pixels.
     SetRowHeight {

@@ -10,6 +10,8 @@ import {
 import { type CSSProperties, useMemo } from 'react';
 
 import { CellEditor } from './CellEditor.tsx';
+import { FormulaErrorMark } from './FormulaErrorMark.tsx';
+import { fitNumber } from './numberDisplay.ts';
 import { CellFill } from './CellFill.tsx';
 import { cellLook } from './cellStyle.ts';
 import { CommentMarks } from './comments/CommentMarks.tsx';
@@ -462,16 +464,16 @@ function GridPane({
             const isActive = row === active.row && col === active.col;
             const shown = isActive && editing !== undefined;
             const { selected, edges } = selectionStyle(ranges, row, col, rows, cols);
+            const key = cellKey(row, col);
+            const condition = conditions.get(key);
+            const format = effectiveCellFormat(formatAt(row, col), condition);
             const text = shown
               ? editing
               : cell === undefined
                 ? undefined
                 : asFormula
                   ? input
-                  : display(cell);
-            const key = cellKey(row, col);
-            const condition = conditions.get(key);
-            const format = effectiveCellFormat(formatAt(row, col), condition);
+                  : fitNumber(cell, format, width);
             const look = cellLook(format, value, text);
             const picture = pictures.get(key);
             const table = tableLook(row, col, cell, value, `${label}${row + 1}`);
@@ -540,8 +542,15 @@ function GridPane({
                       maxWidth,
                     }}
                   >
-                    {!asFormula && cell?.fill !== undefined ? <CellFill fill={cell.fill} /> : text}
+                    {!asFormula && cell?.fill !== undefined && text === cell.display ? (
+                      <CellFill fill={cell.fill} />
+                    ) : (
+                      text
+                    )}
                   </span>
+                ) : null}
+                {isActive && !shown && value?.type === 'error' && text ? (
+                  <FormulaErrorMark message={text} />
                 ) : null}
                 {table?.extra}
                 <FillHandleMark fill={fill} row={row} col={col} />
@@ -565,7 +574,6 @@ function GridPane({
             formatAt={(row, col) =>
               effectiveCellFormat(formatAt(row, col), conditions.get(cellKey(row, col)))
             }
-            display={display}
           />
           <GridBorders {...placement} borders={borders} merges={shownMerges} />
           <FilterMarks {...placement} />

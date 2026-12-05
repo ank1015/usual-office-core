@@ -264,13 +264,41 @@ pub(crate) fn entry(
     if input.starts_with(['\'', '=']) {
         return (input, None);
     }
+    let trimmed = input.trim();
+    if input::is_plain_number(trimmed)
+        && let Some(limited) = input::limit_precision(trimmed)
+        && let Ok(number) = limited.parse::<f64>()
+        && number.is_finite()
+    {
+        return (plain_number(number), None);
+    }
     let Some(typed) = read_typed(&input, this_year) else {
         return (input, None);
     };
     let keep = current
         .and_then(family)
         .is_some_and(|f| Some(f) == family(&typed.format));
-    (plain_number(typed.number), (!keep).then_some(typed.format))
+    (
+        plain_number(typed.number),
+        (!keep && typed.format.kind != NumberFormatKind::Automatic).then_some(typed.format),
+    )
+}
+
+/// The formatted number a literal entry will show, if any, for measuring its column.
+pub fn formatted_entry_display(
+    input: &str,
+    current: Option<&NumberFormat>,
+    year: i32,
+) -> Option<String> {
+    let (input, new_format) = entry(input.to_owned(), current, year);
+    let format = new_format.as_ref().or(current)?;
+    if format.kind == NumberFormatKind::Automatic {
+        return None;
+    }
+    let Value::Number(number) = Value::parse(&input)? else {
+        return None;
+    };
+    Some(format_number(number, Some(format)).text)
 }
 
 /// A number written so that it reads back the same, in decimal.
@@ -359,6 +387,14 @@ pub(crate) fn edit_text(input: &str, format: Option<&NumberFormat>) -> String {
     let Some(Value::Number(n)) = Value::parse(input) else {
         return input.to_owned();
     };
+    if n < 0.0
+        && matches!(
+            style,
+            EditStyle::Time | EditStyle::DateTime | EditStyle::Duration
+        )
+    {
+        return input.to_owned();
+    }
     let pattern = match style {
         EditStyle::Percent => return format!("{}%", digits::plain(n * 100.0)),
         EditStyle::Date => "M/d/yyyy",
@@ -405,9 +441,9 @@ pub fn change_decimals(
             base.saturating_sub(1)
         };
         let pattern = if places == 0 {
-            "#,##0".to_owned()
+            "0".to_owned()
         } else {
-            format!("#,##0.{}", "0".repeat(places))
+            format!("0.{}", "0".repeat(places))
         };
         return Some(normalized(K::Number, pattern));
     };

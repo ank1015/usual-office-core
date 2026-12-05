@@ -10,9 +10,11 @@ export const DEFAULT_FONT = 'Calibri';
 /** The default size in points. */
 export const DEFAULT_FONT_SIZE = 11;
 
+export const GRID_FALLBACK_FONT = '"Helvetica Neue", Arial, sans-serif';
+
 const FALLBACK: Record<string, string> = {
   // Carlito has Calibri's metrics, where Calibri is not installed (src/fonts.css).
-  Calibri: 'Calibri, Carlito, "Helvetica Neue", Arial, sans-serif',
+  Calibri: `Calibri, Carlito, ${GRID_FALLBACK_FONT}`,
   'Calibri Light': '"Calibri Light", Calibri, Carlito, "Helvetica Neue", Arial, sans-serif',
   Inter: 'Inter, system-ui, sans-serif',
   Georgia: 'Georgia, serif',
@@ -59,10 +61,14 @@ export function lineHeight(format: CellFormat) {
 let measure: CanvasRenderingContext2D | null | undefined;
 
 /** How wide the text is drawn in the format's font, in pixels. */
-export function textWidth(text: string, format: CellFormat) {
+export function textWidth(
+  text: string,
+  format: CellFormat,
+  family = fontStack(format.fontFamily ?? DEFAULT_FONT),
+) {
   measure ??= document.createElement('canvas').getContext('2d');
   if (!measure) return text.length * fontPixels(format) * 0.6;
-  measure.font = `${format.italic === true ? 'italic ' : ''}${format.bold === true ? 600 : 400} ${fontPixels(format)}px ${fontStack(format.fontFamily ?? DEFAULT_FONT)}`;
+  measure.font = `${format.italic === true ? 'italic ' : ''}${format.bold === true ? 600 : 400} ${fontPixels(format)}px ${family}`;
   return measure.measureText(text).width;
 }
 

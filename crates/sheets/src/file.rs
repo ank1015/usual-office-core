@@ -1,11 +1,12 @@
-//! The native spreadsheet file, version 1. Rebuild and validate its contents through operations.
+//! The native spreadsheet file, version 1. Rebuild and validate its stored contents.
 mod grid;
 mod snapshot;
 use std::borrow::Cow;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, Op, Workbook};
+use crate::cell::check_input_length;
+use crate::{CellRef, Error, Workbook};
 
 /// What every workbook file says it is.
 pub const FORMAT: &str = "usual-office/workbook";
@@ -72,15 +73,13 @@ fn empty_workbook(empty: bool) -> Result<Workbook, Error> {
 }
 
 fn read_cells(workbook: &mut Workbook, id: &str, cells: Vec<Cell>) -> Result<(), Error> {
+    let sheet = workbook.sheet_mut(id).map_err(invalid)?;
     for cell in cells {
-        workbook
-            .apply(Op::SetCell {
-                sheet: id.to_owned(),
-                row: cell.row,
-                col: cell.col,
-                input: cell.input,
-            })
-            .map_err(invalid)?;
+        let at = CellRef::new(cell.row, cell.col).map_err(invalid)?;
+        check_input_length(&cell.input).map_err(invalid)?;
+        // These inputs were already interpreted when entered. Formula calculation is deferred
+        // until the workbook is built.
+        sheet.set_cell(at, cell.input).map_err(invalid)?;
     }
     Ok(())
 }

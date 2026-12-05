@@ -22,6 +22,7 @@ import {
   useState,
 } from 'react';
 
+import { widenNumberEntry } from './numberDisplay.ts';
 import { EditStore } from './formula/editStore.ts';
 import { type Selection, single } from './gridSelection.ts';
 import { CellBorders, CellFormats, usedEnd } from './sheetData.ts';
@@ -37,8 +38,13 @@ type Refusal = { operation: Op['type']; message: string; code?: string };
 
 type TabOrder = { before: TabPosition[]; after: TabPosition[] };
 type Step = { tabs?: TabOrder; ops: Op[]; sheet: string; group?: string | undefined };
-export type ApplyOptions = { group?: string | undefined; replaceGroup?: boolean | undefined };
+export type ApplyOptions = {
+  group?: string | undefined;
+  replaceGroup?: boolean | undefined;
+  typedEntry?: true;
+};
 export type ChangeHandlers = {
+  workbookId?: string;
   onChange: (ops: Op[], summary: Summary, structure: boolean, positions?: TabPosition[]) => void;
   navigate: (sheet: string) => void;
   tabCommand: (op: Op) => boolean;
@@ -61,6 +67,7 @@ export type Editor = {
   recordTabs: (ops: Op[], tabs: TabOrder) => void;
   /** The workbook. Read it freely; change it only with `apply`. */
   workbook: Workbook;
+  workbookId: string | undefined;
   /** The open sheet's ID. */
   sheet: string;
   sheets: SheetInfo[];
@@ -279,7 +286,15 @@ export function useEditorState(
     if (!Array.isArray(input) && handlers.tabCommand(input)) return true;
     if (Array.isArray(input) && input.length === 0) return true;
     // A table grows when typed directly below or right of it.
-    const ops = growTables(book, Array.isArray(input) ? input : [input]);
+    const entered = Array.isArray(input) ? input : [input];
+    const ops = growTables(book, entered);
+    if (options?.typedEntry) {
+      const entry = entered.find((op) => op.type === 'setCell');
+      if (entry) {
+        const width = widenNumberEntry(book, entry, ops);
+        if (width) ops.push(width);
+      }
+    }
     const { undos } = steps.current;
     const last = undos.at(-1);
     const group = options?.group;
@@ -349,6 +364,7 @@ export function useEditorState(
       record({ undos: [...steps.current.undos, { ops, sheet, tabs }].slice(-HISTORY), redos: [] });
     },
     workbook: book,
+    workbookId: handlers.workbookId,
     sheet,
     sheets,
     view,

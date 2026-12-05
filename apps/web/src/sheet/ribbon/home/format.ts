@@ -206,6 +206,7 @@ export function numberFormatName(format: NumberFormat | undefined): string {
     case 'currencyRounded':
       return 'Currency';
     case 'date':
+      return format.pattern === 'd-mmm' ? 'Custom' : 'Date';
     case 'dateTime':
       return 'Date';
     case 'time':

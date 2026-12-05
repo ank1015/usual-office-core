@@ -9,6 +9,11 @@ import {
   toA1,
 } from '@usual-office/core/sheets';
 
+import { useEditor } from './editor.tsx';
+import { FormulaErrorMark } from './FormulaErrorMark.tsx';
+import { CellFill } from './CellFill.tsx';
+import { fitNumber } from './numberDisplay.ts';
+import { isFormula } from './formula/tokens.ts';
 import { CellEditor } from './CellEditor.tsx';
 import { FillHandleMark } from './fill/FillMarks.tsx';
 import type { FillHandle } from './fill/useFillHandle.ts';
@@ -55,7 +60,6 @@ type Props = GridPlacement & {
   fill: FillHandle;
   cellAt: (row: number, col: number) => CellView | undefined;
   formatAt: (row: number, col: number) => CellFormat | undefined;
-  display: (cell: CellView) => string;
 };
 
 export function GridMerges({
@@ -68,18 +72,34 @@ export function GridMerges({
   fill,
   cellAt,
   formatAt,
-  display,
   ...at
 }: Props) {
   const links = useLinks();
+  const { showFormulas } = useEditor();
   return mergesIn(merges, at.window).map((merge) => {
     const { startRow: row, startCol: col } = merge;
     const cell = cellAt(row, col);
-    const value = cell?.value;
+    const input = cell?.input;
+    const asFormula = showFormulas && isFormula(input);
+    const value =
+      asFormula && input !== undefined ? { type: 'text' as const, value: input } : cell?.value;
     const isActive = row === active.row && col === active.col;
     const shown = isActive && editing !== undefined;
-    const text = shown ? editing : cell === undefined ? undefined : display(cell);
-    const look = cellLook(formatAt(row, col), value, text);
+    const box = rangeBox(at, merge);
+    const format = formatAt(row, col);
+    const text = shown ? editing : asFormula ? input : fitNumber(cell, format, box.width);
+    const look = cellLook(format, value, text);
+    const label =
+      !asFormula && cell?.fill !== undefined && text === cell.display ? (
+        <CellFill fill={cell.fill} />
+      ) : (
+        text
+      );
+    const textStyle = {
+      ...look.text,
+      paddingInline: Math.min(TEXT_PADDING, (box.width - 1) / 2),
+      ...(!asFormula && cell?.color ? { color: cell.color } : {}),
+    };
     const kind = value?.type === 'error' ? 'formula-error' : (value?.type ?? '');
     let selected = false;
     let edges = '';
@@ -93,7 +113,6 @@ export function GridMerges({
       if (merge.endCol === range.endCol) edges += ' edge-right';
     }
     edges += sheetEdges(at.rows, at.cols, row, col);
-    const box = rangeBox(at, merge);
     const className = `grid-cell grid-merged ${shown ? 'editing' : kind}${isActive ? ' active-cell' : ''}${edges}${links.has(`${row}:${col}`) ? ' linked' : ''}`;
     if (!contains(own, row, col)) {
       // Crossing the frozen rows or columns: the part in this pane, drawn, not a cell again.
@@ -105,13 +124,7 @@ export function GridMerges({
           className={`${className} grid-merge-part`}
           style={{ ...look.box, ...box }}
         >
-          {text && !shown ? (
-            <span
-              style={{ ...look.text, paddingInline: Math.min(TEXT_PADDING, (box.width - 1) / 2) }}
-            >
-              {text}
-            </span>
-          ) : null}
+          {text && !shown ? <span style={textStyle}>{label}</span> : null}
         </div>
       );
     }
@@ -136,11 +149,10 @@ export function GridMerges({
               room={viewRight - box.left}
             />
           ) : text ? (
-            <span
-              style={{ ...look.text, paddingInline: Math.min(TEXT_PADDING, (box.width - 1) / 2) }}
-            >
-              {text}
-            </span>
+            <span style={textStyle}>{label}</span>
+          ) : null}
+          {isActive && !shown && value?.type === 'error' && text ? (
+            <FormulaErrorMark message={text} />
           ) : null}
           <FillHandleMark fill={fill} row={merge.endRow} col={merge.endCol} />
         </div>

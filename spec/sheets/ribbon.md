@@ -122,3 +122,16 @@ prompt and warning when applicable. Split and duplicate cleanup show a preview b
 the changes. The group and ungroup menus operate on the selected rows or columns, and groups
 can be opened and closed. External queries, linked workbooks and live data types need
 connection services.
+
+### SHEETS-RIBBON-007: Number formats
+
+Home's Number Format menu lists the format names in ribbon order. More Number Formats and
+Ctrl+1 open the Number page of Format Cells. Its category and controls track the selected cell. General, Number, Currency, Accounting, Date, Time, Percentage, Fraction, Scientific, Text,
+Special, and Custom are available.
+
+Number, Currency, Accounting, Percentage, and Scientific let the user set decimal places.
+Number offers grouping. Number and Currency show a list of negative styles. Currency and
+Accounting offer a symbol. Date, Time, and Special offer a type list and a locale. Fraction lists
+variable and fixed denominator types. Custom shows a sample of the entered code and a list of
+built-in and saved codes. A user can apply a code, cancel a draft, or delete a saved code from
+the list. Increase and Decrease Decimal on a General value do not add a thousands separator.

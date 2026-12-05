@@ -104,6 +104,7 @@ export const SheetSession = memo(function SheetSession({
     session.model,
     {
       onChange: session.edit,
+      workbookId: book,
       tabCommand,
       nameTaken: (candidate) =>
         docs.some((d) => !d.sheet && d.name.toLowerCase() === candidate.toLowerCase()),

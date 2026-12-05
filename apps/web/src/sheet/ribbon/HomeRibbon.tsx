@@ -4,7 +4,7 @@
 // Decrease and Increase Decimal | Conditional Formatting · Cell Styles · Format As Table |
 // Insert · Format (Delete in ⋯) | AutoSum · Sort & Filter · Find & Select (Clear in ⋯).
 
-import { type Border, formatNumber, type NumberFormat } from '@usual-office/core/sheets';
+import type { Border } from '@usual-office/core/sheets';
 import { type CSSProperties, useEffect, useState, useSyncExternalStore } from 'react';
 
 import { DEFAULT_FONT_SIZE } from '../cellStyle.ts';
@@ -30,7 +30,6 @@ import {
 } from './controls.tsx';
 import { colorEntries } from './home/colors.tsx';
 import {
-  activeCell,
   activeFormat,
   changePlaces,
   formatSelection,
@@ -100,11 +99,6 @@ function usePaintFormat() {
 export function HomeRibbon() {
   const editor = useEditor();
   const format = activeFormat(editor);
-  const value = activeCell(editor)?.value;
-  const example = (shown: NumberFormat | null) =>
-    value?.type === 'number'
-      ? formatNumber(value.value, shown ?? undefined).text.trim()
-      : undefined;
   const painterOn = usePaintFormat();
   // What the main parts of Borders, Fill Color and Font Color apply: the last chosen, as Excel.
   const [border, setBorder] = useState<(typeof BORDER_PRESETS)[number]>(BOTTOM_BORDER);
@@ -302,8 +296,6 @@ export function HomeRibbon() {
               label: name,
               icon,
               checked: numberFormatName(format.numberFormat) === name,
-              // The active cell's number in each, as Excel's desktop list shows it.
-              note: example(make()),
               run: () => formatSelection(editor, { numberFormat: make() }),
             })),
             { type: 'divider' as const },
