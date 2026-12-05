@@ -634,7 +634,12 @@ impl Doc {
     }
 
     pub(crate) fn box_paragraphs(&self) -> impl DoubleEndedIterator<Item = &Paragraph> {
-        self.box_lists().flat_map(|(_, ps)| ps)
+        // Text boxes are found by walking every run, so only once a search reaches them.
+        std::iter::once(()).flat_map(|()| {
+            self.box_lists()
+                .flat_map(|(_, ps)| ps)
+                .collect::<Vec<_>>()
+        })
     }
 
     fn box_lists(&self) -> impl DoubleEndedIterator<Item = (&str, &[Paragraph])> {
