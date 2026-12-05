@@ -37,20 +37,73 @@
 
   /* ─── Galleries ─────────────────────────────────────────────────────────────────────────── */
 
+  .editor .x-dialog.sheet-dialog.insert-link-dialog {
+    width: min(480px, calc(100vw - 32px));
+    min-width: 0;
+  }
+
+  .editor .x-dialog.insert-link-dialog .ribbon-field {
+    margin-bottom: 4px;
+  }
+
+  .insert-link-targets {
+    border: 0;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 10px;
+  }
+
+  .insert-link-targets legend {
+    font-weight: 600;
+    margin-bottom: 10px;
+  }
+
+  .insert-link-target {
+    display: grid;
+    align-items: center;
+    gap: 8px;
+    grid-template-columns: 18px minmax(0, 1fr);
+  }
+
+  .insert-link-target input {
+    margin: 0;
+  }
+
+  .insert-link-target input[type='radio'] {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--x-green);
+  }
+
+  .insert-link-target input:not([type='radio']) {
+    min-width: 0;
+    height: 32px;
+    padding-inline: 8px;
+    border: 1px solid var(--x-stroke);
+    background: var(--x-surface);
+    font: inherit;
+  }
+
+  .insert-link-target input:disabled {
+    opacity: 0.45;
+  }
+
   .insert-shapes-gallery {
-    width: 316px;
+    width: min(386px, calc(100vw - 12px));
+    scrollbar-gutter: stable;
   }
 
   .insert-shape-tiles {
     gap: 0;
-    padding: 2px 10px 6px;
+    padding: 2px 4px 6px;
   }
 
   .insert-shape-tiles .x-tile {
-    width: 24px;
-    min-width: 24px;
-    height: 24px;
-    min-height: 24px;
+    width: 100%;
+    min-width: 0;
+    height: 28px;
+    min-height: 28px;
     padding: 0;
     color: var(--x-text-2);
   }
@@ -471,6 +524,16 @@
     background: #fff;
     color: #616161;
     cursor: grab;
+  }
+
+  .insert-crop-preview {
+    position: relative;
+    height: 140px;
+    overflow: hidden;
+  }
+
+  .insert-drawing-content:has(.sheet-object-picture) {
+    overflow: hidden;
   }
 
   .insert-draw-layer {

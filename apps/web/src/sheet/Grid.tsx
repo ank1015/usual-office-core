@@ -15,6 +15,8 @@ import { clipboardEvents } from './clipboard.ts';
 import { useEditor } from './editor.tsx';
 import { FormulaBarField } from './formula/FormulaBarField.tsx';
 import { openPanel } from './panels.ts';
+import { drawingName } from './ribbon/insert/drawingActions.ts';
+import { useObjects } from './ribbon/insert/objectStore.ts';
 import { BAR_LINES, BarResize, barHeight, NameBoxList } from './ribbon/FormulaBarParts.tsx';
 import { TaskPaneHost } from './ribbon/hosts.tsx';
 import { Icon } from './ribbon/Icon.tsx';
@@ -91,6 +93,11 @@ function address(range: Range, merges: Range[]) {
  * at the start of editing would lose the keys typed before it could take focus. */
 export function Grid({ readOnly = false }: { readOnly?: boolean }) {
   const editor = useEditor();
+  const objectId = useObjects().drawing;
+  const sheetDrawings = objectId === undefined ? [] : editor.workbook.drawings(editor.sheet);
+  const namedObject = sheetDrawings.find((item) => item.id === objectId);
+  const objectName =
+    namedObject === undefined ? undefined : drawingName(namedObject, sheetDrawings);
   const { sheet, selection, setSelection } = editor;
   const rtl = editor.workbook.pageLayout(sheet).rightToLeft;
   const input = editor.cellInput;
@@ -387,6 +394,31 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
   function onNameKey(e: KeyboardEvent<HTMLInputElement>) {
     if (e.nativeEvent.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return;
     e.preventDefault();
+    if (namedObject !== undefined) {
+      const name = e.currentTarget.value.trim();
+      if (
+        e.key === 'Enter' &&
+        name &&
+        name !== objectName &&
+        !sheetDrawings.some(
+          (item) =>
+            item.id !== namedObject.id &&
+            drawingName(item, sheetDrawings).toLowerCase() === name.toLowerCase(),
+        )
+      ) {
+        editor.apply({
+          type: 'setDrawing',
+          sheet: editor.sheet,
+          drawing: { ...namedObject, details: { ...namedObject.details, name } },
+        });
+      }
+      setNameDraft(undefined);
+      e.currentTarget.blur();
+      document
+        .querySelector<HTMLElement>(`[data-drawing-id="${CSS.escape(namedObject.id)}"]`)
+        ?.focus();
+      return;
+    }
     if (e.key === 'Enter') {
       const parsed = parseSelection(e.currentTarget.value, rowCount, columnCount);
       if (parsed) {
@@ -619,7 +651,7 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
         <div className="name-box x-name-box">
           <input
             aria-label="Name box"
-            value={nameDraft ?? address(last, merges)}
+            value={nameDraft ?? objectName ?? address(last, merges)}
             onFocus={(e) => e.currentTarget.select()}
             onChange={(e) => setNameDraft(e.currentTarget.value)}
             onBlur={() => setNameDraft(undefined)}

@@ -5,6 +5,7 @@
 import type { ImageFormat } from '@usual-office/core/sheets';
 
 import type { Editor } from '../../editor.tsx';
+import { newDrawingName } from './drawingActions.ts';
 import { selectDrawing } from './objectStore.ts';
 
 const ACCEPT = '.png,.jpg,.jpeg,.gif,.webp,.bmp,.tiff,.tif,.ico';
@@ -72,6 +73,7 @@ export async function insertPicture(editor: Editor, file: File, inCell: boolean)
   const bytes = base64(new Uint8Array(await file.arrayBuffer()));
   const at = editor.selection.active;
   const id = crypto.randomUUID();
+  const content = { type: 'picture' as const, format, bytes, altText: '' };
   const size = inCell ? undefined : await sizeOf(file);
   const applied = editor.apply({
     type: 'setDrawing',
@@ -82,7 +84,8 @@ export async function insertPicture(editor: Editor, file: File, inCell: boolean)
         size === undefined
           ? { type: 'inCell', cell: at }
           : { type: 'overCells', anchor: { ...at, dx: 0, dy: 0 }, ...size },
-      content: { type: 'picture', format, bytes, altText: '' },
+      content,
+      details: { name: newDrawingName(content, editor.workbook.drawings(editor.sheet)) },
       ...(inCell ? {} : { lockAspect: true }),
     },
   });

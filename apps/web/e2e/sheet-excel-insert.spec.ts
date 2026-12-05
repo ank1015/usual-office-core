@@ -418,6 +418,24 @@ test('Pictures places a picture from this device over the cells, or in a cell', 
   ).toHaveAttribute('aria-checked', 'true');
   await page.keyboard.press('Escape');
 
+  // SHEETS-OBJECTS-002
+  await picture.click({ button: 'right' });
+  await menu(page, 'Picture menu').getByRole('menuitem', { name: 'Alt Text…' }).click();
+  const alt = dialog(page, 'Alternative Text');
+  await alt.getByRole('textbox', { name: 'Description' }).fill('A small dot');
+  await alt.getByRole('button', { name: 'OK' }).click();
+  await expect(picture.getByRole('img', { name: 'A small dot' })).toBeVisible();
+
+  await picture.click({ button: 'right' });
+  await menu(page, 'Picture menu').getByRole('menuitem', { name: 'Crop', exact: true }).click();
+  const crop = dialog(page, 'Crop');
+  await crop.getByRole('spinbutton', { name: 'Left (%)' }).fill('20');
+  await crop.getByRole('button', { name: 'OK' }).click();
+  await expect(picture.getByRole('img')).toHaveCSS('position', 'absolute');
+  await picture.click({ button: 'right' });
+  await menu(page, 'Picture menu').getByRole('menuitem', { name: 'Reset Picture' }).click();
+  await expect(picture.getByRole('img')).toHaveCSS('position', 'static');
+
   await cell(page, 'D6').click();
   await insert(page).getByRole('button', { name: 'Pictures' }).click();
   await menu(page, 'Pictures').getByRole('menuitem', { name: 'Place in Cell' }).click();
@@ -433,6 +451,8 @@ test('Shapes has Excel’s sections; a shape is drawn by dragging, then moved, r
   await newSpreadsheet(page);
   await insert(page).getByRole('button', { name: 'Shapes' }).click();
   const gallery = menu(page, 'Shapes');
+  if (process.env.PARITY_SCREENSHOTS === '1')
+    await page.screenshot({ path: 'target/insert-shapes.png' });
   for (const section of [
     'Lines',
     'Rectangles',
@@ -447,7 +467,7 @@ test('Shapes has Excel’s sections; a shape is drawn by dragging, then moved, r
   await gallery
     .getByRole('group', { name: 'Basic Shapes' })
     .getByRole('menuitem', { name: 'Oval' })
-    .click();
+    .click({ modifiers: ['Shift'] });
   await expect(page.getByRole('application', { name: 'Draw Oval' })).toBeVisible();
   const start = await center(cell(page, 'C4'));
   await drag(page, start, [start[0] + 150, start[1] + 100]);
@@ -502,7 +522,7 @@ test('shapes are brought forward and sent backward from their menu', async ({ pa
     await menu(page, 'Shapes')
       .getByRole('group', { name: 'Shapes', exact: true })
       .getByRole('menuitem', { name: shape, exact: true })
-      .click();
+      .click({ modifiers: ['Shift'] });
     const at = await center(cell(page, address));
     await drag(page, at, [at[0] + 100, at[1] + 80]);
   }
@@ -510,7 +530,7 @@ test('shapes are brought forward and sent backward from their menu', async ({ pa
     page
       .locator('.sheet-object-layer [role=group]')
       .evaluateAll((all) => all.map((g) => g.getAttribute('aria-label')));
-  await expect.poll(order).toEqual(['Rectangle', 'Isosceles Triangle']);
+  await expect.poll(order).toEqual(['Rectangle 1', 'Isosceles Triangle 2']);
   await page
     .getByRole('group', { name: 'Rectangle' })
     .click({ button: 'right', position: { x: 10, y: 10 } });
@@ -518,14 +538,14 @@ test('shapes are brought forward and sent backward from their menu', async ({ pa
     .getByRole('menuitem', { name: 'Bring to Front options' })
     .click();
   await menu(page, 'Bring to Front').getByRole('menuitem', { name: 'Bring Forward' }).click();
-  await expect.poll(order).toEqual(['Isosceles Triangle', 'Rectangle']);
+  await expect.poll(order).toEqual(['Isosceles Triangle 2', 'Rectangle 1']);
   await page
     .getByRole('group', { name: 'Rectangle' })
     .click({ button: 'right', position: { x: 10, y: 10 } });
   await menu(page, 'Rectangle menu')
     .getByRole('menuitem', { name: 'Send to Back', exact: true })
     .click();
-  await expect.poll(order).toEqual(['Rectangle', 'Isosceles Triangle']);
+  await expect.poll(order).toEqual(['Rectangle 1', 'Isosceles Triangle 2']);
 });
 
 test('a line is drawn from where the drag starts to where it ends', async ({ page }) => {
@@ -534,7 +554,7 @@ test('a line is drawn from where the drag starts to where it ends', async ({ pag
   await menu(page, 'Shapes')
     .getByRole('group', { name: 'Lines' })
     .getByRole('menuitem', { name: 'Arrow', exact: true })
-    .click();
+    .click({ modifiers: ['Shift'] });
   const at = await center(cell(page, 'E8'));
   // Up and to the left: the line is flipped both ways.
   await drag(page, at, [at[0] - 120, at[1] - 60]);
@@ -548,20 +568,28 @@ test('a line is drawn from where the drag starts to where it ends', async ({ pag
 
 test('Text Box is drawn by dragging and takes its text at once', async ({ page }) => {
   await newSpreadsheet(page);
-  await insert(page).getByRole('button', { name: 'Text Box' }).click();
+  await insert(page).getByRole('button', { name: 'Shapes' }).click();
+  await menu(page, 'Shapes')
+    .getByRole('group', { name: 'Shapes', exact: true })
+    .getByRole('menuitem', { name: 'Text Box', exact: true })
+    .click({ modifiers: ['Shift'] });
   const at = await center(cell(page, 'D5'));
   await drag(page, at, [at[0] + 200, at[1] + 60]);
   await expect(page.getByRole('textbox', { name: 'Text Box text' })).toBeFocused();
   await page.keyboard.type('Some notes');
   await cell(page, 'A20').click();
-  await expect(page.getByRole('group', { name: 'Text Box' })).toHaveText('Some notes');
+  await expect(page.getByRole('group', { name: 'TextBox' })).toHaveText('Some notes');
   await reload(page);
-  await expect(page.getByRole('group', { name: 'Text Box' })).toHaveText('Some notes');
+  await expect(page.getByRole('group', { name: 'TextBox' })).toHaveText('Some notes');
 });
 
 test('Escape stops drawing a shape', async ({ page }) => {
   await newSpreadsheet(page);
-  await insert(page).getByRole('button', { name: 'Text Box' }).click();
+  await insert(page).getByRole('button', { name: 'Shapes' }).click();
+  await menu(page, 'Shapes')
+    .getByRole('group', { name: 'Shapes', exact: true })
+    .getByRole('menuitem', { name: 'Text Box', exact: true })
+    .click({ modifiers: ['Shift'] });
   await expect(page.getByRole('application', { name: 'Draw Text Box' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('application', { name: 'Draw Text Box' })).toHaveCount(0);
@@ -577,6 +605,14 @@ test('Checkbox puts checkboxes in the selected cells', async ({ page }) => {
     'false',
   );
   await expect(page.getByRole('checkbox', { name: 'Checkbox B3' })).toBeVisible();
+
+  await cell(page, 'C2').click();
+  await page.getByRole('textbox', { name: 'Cell input' }).fill('TRUE');
+  await insert(page).getByRole('button', { name: 'Checkbox' }).click();
+  const checked = page.getByRole('checkbox', { name: 'Checkbox C2' });
+  await expect(checked).toHaveAttribute('aria-checked', 'true');
+  await page.keyboard.press('Space');
+  await expect(checked).toHaveAttribute('aria-checked', 'false');
 });
 
 test('the chart buttons drop down their types, and More Charts has every section', async ({
@@ -665,20 +701,23 @@ test('Link inserts a link in Excel’s dialog, to an address or a place in this 
   await newSpreadsheet(page);
   await cell(page, 'A1').click();
   await insert(page).getByRole('button', { name: 'Link' }).click();
-  const link = dialog(page, 'Insert Link');
-  await link.getByRole('textbox', { name: 'Text to display' }).fill('Example');
-  await link.getByRole('textbox', { name: 'Address' }).fill('https://example.com/');
+  const link = dialog(page, 'Insert link');
+  await expect(link.getByRole('textbox', { name: 'URL' })).toBeFocused();
+  if (process.env.PARITY_SCREENSHOTS === '1')
+    await page.screenshot({ path: 'target/insert-link.png' });
+  await link.getByRole('textbox', { name: 'Display Text' }).fill('Example');
+  await link.getByRole('textbox', { name: 'URL' }).fill('https://example.com/');
   await link.getByRole('button', { name: 'OK' }).click();
   await expect(cell(page, 'A1')).toHaveText('Example');
   await expect(cell(page, 'A1').locator('span')).toHaveCSS('text-decoration-line', 'underline');
 
   await cell(page, 'A2').click();
   await insert(page).getByRole('button', { name: 'Link' }).click();
-  await dialog(page, 'Insert Link').getByRole('tab', { name: 'Place in this document' }).click();
-  await dialog(page, 'Insert Link')
-    .getByRole('textbox', { name: 'Type the cell reference' })
+  await dialog(page, 'Insert link').getByRole('radio', { name: 'Location in this file' }).click();
+  await dialog(page, 'Insert link')
+    .getByRole('combobox', { name: 'Location in this file' })
     .fill('C5');
-  await dialog(page, 'Insert Link').getByRole('button', { name: 'OK' }).click();
+  await dialog(page, 'Insert link').getByRole('button', { name: 'OK' }).click();
   await expect(cell(page, 'A2')).toHaveText('Sheet1!C5');
 });
 
@@ -688,4 +727,68 @@ test('New Comment opens the comment card on the cell', async ({ page }) => {
   await insert(page).getByRole('button', { name: 'New Comment' }).click();
   const card = page.getByRole('dialog', { name: 'Comment', exact: true });
   await expect(card.getByRole('textbox', { name: 'Comment' })).toBeFocused();
+});
+
+test('[SHEETS-OBJECTS-001] a gallery click inserts a named shape and the Name box renames it', async ({
+  page,
+}) => {
+  await newSpreadsheet(page);
+  await insert(page).getByRole('button', { name: 'Shapes' }).click();
+  await menu(page, 'Shapes')
+    .getByRole('group', { name: 'Shapes', exact: true })
+    .getByRole('menuitem', { name: 'Rectangle', exact: true })
+    .click();
+  const name = page.getByRole('textbox', { name: 'Name box' });
+  await expect(name).toHaveValue('Rectangle 1');
+  await name.fill('Quarterly targets');
+  await name.press('Enter');
+  await expect(page.getByRole('group', { name: 'Quarterly targets', exact: true })).toBeVisible();
+  await reload(page);
+  await expect(page.getByRole('group', { name: 'Quarterly targets', exact: true })).toBeVisible();
+});
+
+test('[SHEETS-OBJECTS-002] selected text uses Home Bold and a grouped selection moves together', async ({
+  page,
+}) => {
+  await newSpreadsheet(page);
+  await insert(page).getByRole('button', { name: 'Text Box' }).click();
+  const text = page.getByRole('group', { name: 'TextBox 1', exact: true });
+  await page.keyboard.type('Forecast');
+  await page.keyboard.press('Escape');
+  await page.getByRole('tab', { name: 'Home', exact: true }).click();
+  await page.getByRole('button', { name: 'Bold', exact: true }).click();
+  await expect(text.getByText('Forecast')).toHaveCSS('font-weight', '700');
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  await insert(page).getByRole('button', { name: 'Shapes' }).click();
+  await menu(page, 'Shapes')
+    .getByRole('group', { name: 'Shapes', exact: true })
+    .getByRole('menuitem', { name: 'Rectangle', exact: true })
+    .click({ modifiers: ['Shift'] });
+  const start = await center(cell(page, 'D5'));
+  await drag(page, start, [start[0] + 110, start[1] + 60]);
+  const rectangle = page.getByRole('group', { name: 'Rectangle 2', exact: true });
+  await text.click({ modifiers: ['Shift'] });
+  await rectangle.click({ button: 'right' });
+  await menu(page, 'Rectangle menu').getByRole('menuitem', { name: 'Group', exact: true }).hover();
+  await menu(page, 'Group').getByRole('menuitem', { name: 'Group', exact: true }).click();
+  const beforeText = await text.boundingBox();
+  const beforeRectangle = await rectangle.boundingBox();
+  await rectangle.click();
+  await page.keyboard.press('ArrowRight');
+  expect((await text.boundingBox())?.x).toBe((beforeText?.x ?? 0) + 4);
+  expect((await rectangle.boundingBox())?.x).toBe((beforeRectangle?.x ?? 0) + 4);
+});
+
+test('[SHEETS-OBJECTS-003] inserts an email link', async ({ page }) => {
+  await newSpreadsheet(page);
+  await insert(page).getByRole('button', { name: 'Link', exact: true }).click();
+  const link = dialog(page, 'Insert link');
+  await link.getByRole('radio', { name: 'Email address' }).check();
+  await link.getByRole('textbox', { name: 'Email address' }).fill('person@example.com');
+  await link.getByRole('button', { name: 'OK' }).click();
+  await expect(cell(page, 'A1')).toHaveText('mailto:person@example.com');
+  await expect(page.getByRole('link', { name: 'mailto:person@example.com' })).toHaveAttribute(
+    'href',
+    'mailto:person@example.com',
+  );
 });

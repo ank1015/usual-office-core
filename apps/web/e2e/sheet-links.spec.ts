@@ -29,7 +29,7 @@ async function open(page: Page, ops: (sheet: string) => Op[] = () => []) {
 const cell = (page: Page, address: string) =>
   page.getByRole('gridcell', { name: address, exact: true });
 const text = (page: Page, address: string) => cell(page, address).locator('span');
-const box = (page: Page, name = 'Insert Link') => page.getByRole('dialog', { name });
+const box = (page: Page, name = 'Insert link') => page.getByRole('dialog', { name });
 const chip = (page: Page) => page.getByRole('group', { name: 'Link' });
 const nameBox = (page: Page) => page.getByRole('textbox', { name: 'Name box' });
 
@@ -68,8 +68,8 @@ test('Ctrl+K opens the Insert Link dialog on a cell: shown as a link, undone, ke
 
   const dialog = box(page);
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole('textbox', { name: 'Text to display' })).toHaveValue('Docs');
-  await dialog.getByRole('textbox', { name: 'Address' }).fill('example.com');
+  await expect(dialog.getByRole('textbox', { name: 'Display Text' })).toHaveValue('Docs');
+  await dialog.getByRole('textbox', { name: 'URL' }).fill('example.com');
   await dialog.getByRole('button', { name: 'OK' }).click();
 
   await expect(dialog).toHaveCount(0);
@@ -99,8 +99,8 @@ test('Ctrl+K and the grid menu open the dialog; its text is the cell text', asyn
   await expect(box(page)).toBeVisible();
   // The old Sheets-style box is gone: this is the dialog Insert › Link opens.
   await expect(page.getByRole('combobox', { name: 'Link' })).toHaveCount(0);
-  await box(page).getByRole('textbox', { name: 'Text to display' }).fill('Home page');
-  await box(page).getByRole('textbox', { name: 'Address' }).fill('https://example.com/home');
+  await box(page).getByRole('textbox', { name: 'Display Text' }).fill('Home page');
+  await box(page).getByRole('textbox', { name: 'URL' }).fill('https://example.com/home');
   await page.keyboard.press('Enter');
   await expect(cell(page, 'B2')).toHaveText('Home page');
   await shownAsLink(page, 'B2');
@@ -109,7 +109,7 @@ test('Ctrl+K and the grid menu open the dialog; its text is the cell text', asyn
   await cell(page, 'C3').click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Insert link' }).click();
   await expect(box(page)).toBeVisible();
-  await box(page).getByRole('textbox', { name: 'Address' }).fill('www.example.org');
+  await box(page).getByRole('textbox', { name: 'URL' }).fill('www.example.org');
   await page.keyboard.press('Enter');
   await expect(cell(page, 'C3')).toHaveText('www.example.org');
   await shownAsLink(page, 'C3');
@@ -117,7 +117,7 @@ test('Ctrl+K and the grid menu open the dialog; its text is the cell text', asyn
   // Escape closes it, changing nothing.
   await cell(page, 'D4').click();
   await page.keyboard.press('ControlOrMeta+K');
-  await box(page).getByRole('textbox', { name: 'Address' }).fill('example.com');
+  await box(page).getByRole('textbox', { name: 'URL' }).fill('example.com');
   await page.keyboard.press('Escape');
   await expect(box(page)).toHaveCount(0);
   await expect(cell(page, 'D4')).toHaveText('');
@@ -131,8 +131,8 @@ test('Ctrl+K while typing in a cell puts the text in, then links it', async ({ p
   await cell(page, 'A1').click();
   await page.keyboard.type('Docs');
   await page.keyboard.press('ControlOrMeta+K');
-  await expect(box(page).getByRole('textbox', { name: 'Text to display' })).toHaveValue('Docs');
-  await box(page).getByRole('textbox', { name: 'Address' }).fill('example.com');
+  await expect(box(page).getByRole('textbox', { name: 'Display Text' })).toHaveValue('Docs');
+  await box(page).getByRole('textbox', { name: 'URL' }).fill('example.com');
   await page.keyboard.press('Enter');
   await expect(cell(page, 'A1')).toHaveText('Docs');
   await shownAsLink(page, 'A1');
@@ -146,8 +146,8 @@ test('several cells selected: each filled one is linked, keeping its text', asyn
   await cell(page, 'A1').click();
   await cell(page, 'A3').click({ modifiers: ['Shift'] });
   await page.keyboard.press('ControlOrMeta+K');
-  await expect(box(page).getByRole('textbox', { name: 'Text to display' })).toBeDisabled();
-  await box(page).getByRole('textbox', { name: 'Address' }).fill('example.com');
+  await expect(box(page).getByRole('textbox', { name: 'Display Text' })).toBeDisabled();
+  await box(page).getByRole('textbox', { name: 'URL' }).fill('example.com');
   await page.keyboard.press('Enter');
   await expect(cell(page, 'A1')).toHaveText('One');
   await expect(cell(page, 'A2')).toHaveText('Two');
@@ -160,12 +160,8 @@ test('a link to a place in the spreadsheet goes there', async ({ page }) => {
   await open(page, twoSheets);
   await cell(page, 'B2').click();
   await page.keyboard.press('ControlOrMeta+K');
-  await box(page).getByRole('tab', { name: 'Place in this document' }).click();
-  await box(page).getByRole('textbox', { name: 'Type the cell reference' }).fill('C3:D5');
-  await box(page)
-    .getByRole('listbox', { name: 'Sheets' })
-    .getByRole('option', { name: 'Totals' })
-    .click();
+  await box(page).getByRole('radio', { name: 'Location in this file' }).click();
+  await box(page).getByRole('combobox', { name: 'Location in this file' }).fill('Totals!C3:D5');
   await box(page).getByRole('button', { name: 'OK' }).click();
 
   await expect(cell(page, 'B2')).toHaveText('Totals!C3:D5');
@@ -218,9 +214,9 @@ test('the chip opens, copies, edits and removes the link', async ({ page }) => {
     .toBe('https://example.com/a');
 
   await chip(page).getByRole('button', { name: 'Edit link' }).click();
-  const edit = box(page, 'Edit Link');
-  await expect(edit.getByRole('textbox', { name: 'Address' })).toHaveValue('https://example.com/a');
-  await edit.getByRole('textbox', { name: 'Address' }).fill('https://example.com/b');
+  const edit = box(page, 'Edit link');
+  await expect(edit.getByRole('textbox', { name: 'URL' })).toHaveValue('https://example.com/a');
+  await edit.getByRole('textbox', { name: 'URL' }).fill('https://example.com/b');
   await edit.getByRole('button', { name: 'OK' }).click();
   await expect(chip(page).getByRole('link', { name: 'https://example.com/b' })).toBeVisible();
 

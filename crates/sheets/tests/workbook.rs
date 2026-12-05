@@ -212,6 +212,7 @@ fn refused_insert_operations(sheet: &str) -> Vec<Op> {
     let drawing = |placement, content, rotation| Op::SetDrawing {
         sheet: sheet.to_owned(),
         drawing: Drawing {
+            details: usual_sheets::DrawingDetails::default(),
             id: "image".into(),
             placement,
             content,

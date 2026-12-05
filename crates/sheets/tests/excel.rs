@@ -958,6 +958,7 @@ fn picture(id: &str) -> usual_sheets::Drawing {
     let mut bytes = b"\x89PNG\r\n\x1a\n".to_vec();
     bytes.extend_from_slice(&[0; 8]);
     usual_sheets::Drawing {
+        details: usual_sheets::DrawingDetails::default(),
         id: id.into(),
         placement: usual_sheets::DrawingPlacement::OverCells {
             anchor: usual_sheets::ChartAnchor {
@@ -1305,6 +1306,7 @@ fn a_formula_is_worked_out_in_a_cell_without_being_put_there() {
 
 fn shape(id: &str, rotation: f64) -> usual_sheets::Drawing {
     usual_sheets::Drawing {
+        details: usual_sheets::DrawingDetails::default(),
         id: id.into(),
         content: usual_sheets::DrawingContent::Shape {
             shape: "Line".into(),
@@ -2019,4 +2021,32 @@ fn a_table_slicer_is_refused_outside_its_table_and_goes_with_it() {
         .unwrap();
     assert!(workbook.slicers(FIRST).unwrap().is_empty());
     assert!(workbook.filtered_rows(FIRST).unwrap().is_empty());
+}
+
+#[test]
+fn drawing_names_and_picture_crops_survive_a_native_round_trip() {
+    let mut workbook = Workbook::new();
+    let mut drawing = picture("named-picture");
+    drawing.details.name = Some("  Budget image  ".into());
+    drawing.details.crop = Some([10.0, 0.0, 20.0, 5.0]);
+    workbook
+        .apply(Op::SetDrawing {
+            sheet: FIRST.into(),
+            drawing,
+        })
+        .unwrap();
+    let expected = workbook.drawings(FIRST).unwrap();
+    assert_eq!(expected[0].details.name.as_deref(), Some("Budget image"));
+    let reopened = file::from_json(&file::to_json(&workbook)).unwrap();
+    assert_eq!(reopened.drawings(FIRST).unwrap(), expected);
+    let mut bad = expected[0].clone();
+    bad.details.crop = Some([60.0, 0.0, 40.0, 0.0]);
+    assert!(
+        workbook
+            .apply(Op::SetDrawing {
+                sheet: FIRST.into(),
+                drawing: bad
+            })
+            .is_err()
+    );
 }

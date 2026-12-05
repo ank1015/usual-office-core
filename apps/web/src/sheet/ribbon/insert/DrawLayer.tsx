@@ -7,8 +7,9 @@ import { type PointerEvent, useEffect, useRef, useState } from 'react';
 
 import { useEditor } from '../../editor.tsx';
 import type { GridAxis } from '../../gridGeometry.ts';
-import { anchorAt, type Box, DRAG_START, type Point, type ToSheet } from './geometry.ts';
-import { type DrawRequest, editDrawingText, selectDrawing, stopDrawing } from './objectStore.ts';
+import { type Box, DRAG_START, type Point, type ToSheet } from './geometry.ts';
+import { addDrawing, drawingPlacement } from './drawingActions.ts';
+import { type DrawRequest, editDrawingText, stopDrawing } from './objectStore.ts';
 import { isLine } from './shapes.ts';
 import { ShapeSvg } from './ShapeSvg.tsx';
 
@@ -77,29 +78,14 @@ export function DrawLayer({
   }, []);
 
   function finish(result: Drawn) {
-    const id = crypto.randomUUID();
     const content: DrawingContent =
       shape === undefined ? { type: 'textBox', text: '' } : { type: 'shape', shape };
     stopDrawing();
-    const applied = editor.apply({
-      type: 'setDrawing',
-      sheet: editor.sheet,
-      drawing: {
-        id,
-        placement: {
-          type: 'overCells',
-          anchor: anchorAt(rows, cols, result.box.x, result.box.y),
-          width: Math.round(result.box.width),
-          height: Math.round(result.box.height),
-        },
-        content,
-        ...(result.flipH ? { flipHorizontal: true } : {}),
-        ...(result.flipV ? { flipVertical: true } : {}),
-      },
+    const id = addDrawing(editor, content, drawingPlacement(rows, cols, result.box), {
+      ...(result.flipH ? { flipHorizontal: true } : {}),
+      ...(result.flipV ? { flipVertical: true } : {}),
     });
-    if (!applied) return;
-    if (shape === undefined) editDrawingText(id);
-    else selectDrawing(id);
+    if (id !== undefined && shape === undefined) editDrawingText(id);
   }
 
   function onDown(e: PointerEvent<HTMLDivElement>) {

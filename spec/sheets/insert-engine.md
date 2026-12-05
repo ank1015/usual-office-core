@@ -65,3 +65,23 @@ Pareto with cumulative fractions, quartiles/whiskers and outliers for box plots,
 start/end points for waterfall, and multilevel hierarchy totals for treemap and sunburst.
 Radar and funnel can use the standard chart label and series data. All chart inputs are
 local sheet ranges. Rendering the new chart kinds is a later editor change.
+
+### SHEETS-OBJECTS-001: Drawing names and selection
+
+A Shapes gallery click inserts and selects a drawing near the viewport center. Shift-click
+arms the crosshair for drawing a custom size. The Name box shows the selected drawing's name
+and accepts a replacement. Shift or Command-click selects multiple drawings. A group moves
+and is deleted as one selection. Drawing names, groups, text formatting, alternative text
+and picture crops persist in native workbook files.
+
+### SHEETS-OBJECTS-002: Picture and text commands
+
+The drawing menu exposes Cut, Copy, Paste, Alt Text, stacking order, and checked aspect
+locking. Picture crops are reversible and Reset Picture clears the crop and orientation.
+Formatting controls apply font and emphasis to the selected drawing's text. A checkbox
+command ends editing and leaves focus on the sheet. A slicer starts beside its report or table.
+
+### SHEETS-OBJECTS-003: Insert link destinations
+
+The link dialog provides a URL, a workbook location, or an email address. A workbook location
+can be a cell, range, table, or defined name.

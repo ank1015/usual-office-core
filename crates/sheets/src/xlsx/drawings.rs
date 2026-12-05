@@ -3,8 +3,8 @@ use super::{
     package::{part, relationships},
 };
 use crate::{
-    ChartAnchor, ChartSpec, DataRange, Drawing, DrawingContent, DrawingPlacement, Error,
-    ImageFormat, Op, Workbook, parse_range,
+    ChartAnchor, ChartSpec, DataRange, Drawing, DrawingContent, DrawingDetails, DrawingPlacement,
+    Error, ImageFormat, Op, Workbook, parse_range,
 };
 use serde_json::json;
 use usual_ooxml::{
@@ -199,6 +199,7 @@ pub(super) fn read(
                 .and_then(|pic| pic.child(XDR, "spPr"))
                 .and_then(|p| p.child(DML, "xfrm"));
             let drawing = Drawing {
+                details: DrawingDetails::default(),
                 id: format!(
                     "{id}-picture-{}",
                     book.sheet(id)?.objects.insert.drawings.len() + 1
