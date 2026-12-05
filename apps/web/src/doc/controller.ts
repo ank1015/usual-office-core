@@ -1109,6 +1109,14 @@ export class DocController {
           dragging = false;
         },
       ],
+      // A link or other native drag ends the press without a mouseup.
+      [
+        root,
+        'dragstart',
+        () => {
+          if (dragging) finishSelection();
+        },
+      ],
       [
         document,
         'selectionchange',
