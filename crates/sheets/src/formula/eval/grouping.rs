@@ -251,6 +251,34 @@ impl Arguments<'_> {
         }
         Ok((source, has_header, show))
     }
+    fn column_groups(
+        &self,
+        pivot: bool,
+        row_count: usize,
+        source: &[usize],
+    ) -> Result<(Option<Rc<Array>>, Vec<Group>)> {
+        if pivot {
+            let fields = self.array(1)?;
+            if fields.rows != row_count {
+                return Err(Code::Value);
+            }
+            let groups = axis(
+                &fields,
+                source,
+                self.int(7, 1)?,
+                &self.sort(8, fields.cols)?,
+                false,
+            )?;
+            Ok((Some(fields), groups))
+        } else {
+            let column = Group {
+                prefix: 0,
+                label: vec![],
+                records: source.to_vec(),
+            };
+            Ok((None, vec![column]))
+        }
+    }
     fn sort(&self, i: usize, width: usize) -> Result<Vec<(usize, bool)>> {
         if self.omitted(i) {
             return Ok(Vec::new());
@@ -291,19 +319,7 @@ impl Groups {
             &a.sort(values_index + 4, fields.cols)?,
             table,
         )?;
-        let column_fields = if pivot { Some(a.array(1)?) } else { None };
-        let columns = if let Some(cf) = &column_fields {
-            if cf.rows != n {
-                return Err(Code::Value);
-            }
-            axis(cf, &source, a.int(7, 1)?, &a.sort(8, cf.cols)?, false)?
-        } else {
-            vec![Group {
-                prefix: 0,
-                label: vec![],
-                records: source.clone(),
-            }]
-        };
+        let (column_fields, columns) = a.column_groups(pivot, n, &source)?;
         let label_cols = fields.cols;
         let header_rows = column_fields.as_ref().map_or(0, |cf| cf.cols) + usize::from(show);
         let cols = label_cols + columns.len().saturating_mul(measures.cols);
