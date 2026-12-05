@@ -9,7 +9,8 @@ import {
 } from '../../editor/ribbon/controls.tsx';
 import { docView, useDocView } from '../docState.ts';
 import { deleteRange } from '../edits.ts';
-import { type Place } from '../model.ts';
+import { ParagraphPieces } from '../parts/ParagraphPieces.tsx';
+import { caretAt, stylesByName, type Place } from '../model.ts';
 import { floating } from './placement.ts';
 import { pictureSelection } from './edits.ts';
 
@@ -24,15 +25,30 @@ function TextBoxDialog({
   paragraphs,
   close,
   save,
+  editInDocument,
 }: {
   paragraphs: string[];
   close: () => void;
   save: (ps: string[]) => void;
+  editInDocument?: (ps: string[]) => void;
 }) {
   const [value, setValue] = useState(paragraphs.join('\n'));
   return (
     <RibbonDialog
       title="Text Box"
+      buttons={
+        editInDocument && (
+          <button
+            type="button"
+            onClick={() => {
+              close();
+              editInDocument(value.split('\n'));
+            }}
+          >
+            Edit in document
+          </button>
+        )
+      }
       close={close}
       submit={() => {
         save(value.split('\n'));
@@ -94,20 +110,56 @@ export function ShapeCommands() {
   );
 }
 export function ShapeObject({ shape, place }: { shape: DrawingShape; place: Place }) {
-  const { selection, mode, finder } = useDocView();
+  const { selection, mode, finder, styles } = useDocView();
+  const story = shape.story;
+  const active = !!story?.paragraphs.some((p) => p.id === selection?.focus.paragraph);
   const selected =
     selection?.anchor.paragraph === place.paragraph &&
     selection.anchor.at === place.at &&
     selection.focus.paragraph === place.paragraph &&
     selection.focus.at === place.at + 1;
-  const ink = shape.fill ?? (shape.paragraphs ? 'white' : '#4472c4');
+  const ink = shape.fill ?? (story || shape.paragraphs ? 'white' : '#4472c4');
   const style = { width: shape.width + 'pt', height: shape.height + 'pt' };
   function edit() {
-    if (!finder || mode === 'Viewing' || !shape.paragraphs) return;
+    if (!finder || mode === 'Viewing') return;
+    if (story?.paragraphs[0]) {
+      if (!active) finder.select(caretAt({ paragraph: story.paragraphs[0].id, at: 0 }));
+      return;
+    }
+    if (!shape.paragraphs) return;
     const index = finder.current();
     openDialog((close) => (
       <TextBoxDialog
         paragraphs={shape.paragraphs ?? []}
+        editInDocument={(lines) => {
+          if (finder.current() !== index) return;
+          const { paragraphs: _, ...drawing } = shape;
+          const paragraphs = lines.map((text) => ({
+            id: crypto.randomUUID(),
+            style: 'Normal',
+            runs: text ? [{ text }] : [],
+          }));
+          const id = paragraphs[0]?.id;
+          if (id)
+            finder.perform({
+              ops: [
+                {
+                  type: 'formatText',
+                  paragraph: place.paragraph,
+                  from: place.at,
+                  to: place.at + 1,
+                  marks: {
+                    drawing: {
+                      ...drawing,
+                      kind: 'shape',
+                      story: { id: crypto.randomUUID(), paragraphs },
+                    },
+                  },
+                },
+              ],
+              selection: caretAt({ paragraph: id, at: 0 }),
+            });
+        }}
         close={close}
         save={(paragraphs) => {
           if (finder.current() === index)
@@ -131,14 +183,20 @@ export function ShapeObject({ shape, place }: { shape: DrawingShape; place: Plac
     <span
       className="doc-shape"
       style={style}
-      role="img"
+      role={shape.decorative ? 'presentation' : 'img'}
       aria-label={
-        shape.paragraphs
-          ? 'Text Box'
-          : (shapes.find(([, key]) => key === shape.preset)?.[0] ?? 'Shape')
+        shape.decorative
+          ? undefined
+          : shape.alt ||
+            (story || shape.paragraphs
+              ? 'Text Box'
+              : (shapes.find(([, key]) => key === shape.preset)?.[0] ?? 'Shape'))
       }
       data-selected={selected || undefined}
-      onClick={() => docView().finder?.select(pictureSelection(place))}
+      onClick={(event) => {
+        if (active || (event.target as Element).closest('[data-box-text]')) return;
+        docView().finder?.select(pictureSelection(place));
+      }}
       onDoubleClick={edit}
     >
       <svg
@@ -160,6 +218,35 @@ export function ShapeObject({ shape, place }: { shape: DrawingShape; place: Plac
           <rect x=".5" y=".5" width="99" height="99" />
         )}
       </svg>
+      {story && (
+        <span
+          data-box-text
+          className="doc-box-content"
+          role="textbox"
+          aria-label="Text box content"
+          aria-multiline="true"
+          contentEditable={active && mode !== 'Viewing'}
+          suppressContentEditableWarning
+          data-active-surface={active || undefined}
+          onClick={(event) => {
+            if (active) return;
+            event.stopPropagation();
+            const p =
+              (event.target as Element).closest<HTMLElement>('p[data-p]')?.dataset['p'] ??
+              story.paragraphs[0]?.id;
+            if (p) finder?.select(caretAt({ paragraph: p, at: 0 }));
+          }}
+        >
+          {story.paragraphs.map((p) => (
+            <ParagraphPieces
+              key={p.id}
+              paragraph={p}
+              selected={selection}
+              styles={stylesByName(styles)}
+            />
+          ))}
+        </span>
+      )}
       {shape.paragraphs && (
         <span className="doc-box-content">
           {shape.paragraphs.map((p, i) => (

@@ -46,8 +46,44 @@ impl DocColumns {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub struct EmbeddedPart {
+    pub id: String,
+    pub relation: String,
+    pub name: String,
+    pub content_type: String,
+    #[serde(with = "crate::image::base64")]
+    #[cfg_attr(feature = "tsify", tsify(type = "string"))]
+    pub bytes: Vec<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum DocObject {
+    Attachment {
+        name: String,
+        markup: String,
+        #[serde(default)]
+        parts: Vec<EmbeddedPart>,
+    },
+    Equation {
+        omml: String,
+        #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+        #[cfg_attr(feature = "tsify", tsify(type = "Record<string, string>", optional))]
+        namespaces: std::collections::BTreeMap<String, String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        linear: Option<String>,
+    },
+    Sequence {
+        label: CaptionLabel,
+        value: String,
+    },
+    Reference {
+        anchor: String,
+        display: ReferenceDisplay,
+        value: String,
+    },
     Picture {
         format: ImageFormat,
         #[serde(with = "crate::image::base64")]
@@ -78,6 +114,32 @@ pub enum DocObject {
     },
 }
 
+#[derive(Debug, Clone, Copy, Ord, PartialOrd, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+pub enum CaptionLabel {
+    Figure,
+    Table,
+    Equation,
+}
+impl CaptionLabel {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Figure => "Figure",
+            Self::Table => "Table",
+            Self::Equation => "Equation",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub enum ReferenceDisplay {
+    Text,
+    Page,
+    Position,
+}
+
 pub(super) fn check_object(text: &str, marks: &super::Marks) -> Result<(), Error> {
     let object = marks.object.as_ref();
     if marks.legacy_literal && object.is_none() && text == "\u{fffc}" {
@@ -98,6 +160,7 @@ pub(super) fn check_object(text: &str, marks: &super::Marks) -> Result<(), Error
                 height: s.height,
             })
             .valid()
+                || (s.story.is_some() && s.paragraphs.is_some())
                 || s.preset.is_empty()
                 || s.fill
                     .as_ref()
@@ -128,12 +191,7 @@ pub(super) fn check_object(text: &str, marks: &super::Marks) -> Result<(), Error
             }
             anchor
         }
-        _ => {
-            return match object {
-                Some(DocObject::Note { note }) => crate::validate::check_id(note),
-                _ => Ok(()),
-            };
-        }
+        _ => return check_inline_content(object),
     };
     if anchor
         .as_ref()
@@ -159,6 +217,60 @@ pub(super) fn check_object(text: &str, marks: &super::Marks) -> Result<(), Error
             Err(Error::InvalidDoc(
                 "a picture needs matching image bytes and positive dimensions".into(),
             ))
+        }
+        Some(DocObject::Reference { anchor, .. }) => crate::validate::check_id(anchor),
+        Some(DocObject::Note { note }) => crate::validate::check_id(note),
+        _ => Ok(()),
+    }
+}
+
+fn check_inline_content(object: Option<&DocObject>) -> Result<(), Error> {
+    match object {
+        Some(DocObject::Attachment { markup, parts, .. }) => {
+            let root = crate::ooxml::xml::parse(markup.as_bytes()).ok();
+            if root
+                .filter(|r| r.ns == crate::ooxml::xml::WORD)
+                .and_then(|r| r.fragment)
+                .is_none_or(|f| f.source != *markup)
+                || parts.iter().any(|p| {
+                    !matches!(
+                        p.relation.as_str(),
+                        "oleObject" | "package" | "aFChunk" | "image"
+                    ) || p.name.is_empty()
+                        || matches!(p.name.as_str(), "." | "..")
+                        || p.name.contains(['/', '\\'])
+                })
+            {
+                Err(Error::InvalidDoc("invalid embedded document".into()))
+            } else {
+                Ok(())
+            }
+        }
+        Some(DocObject::Equation {
+            omml, namespaces, ..
+        }) => {
+            if namespaces.keys().any(|p| {
+                p == "xmlns"
+                    || p == "xml"
+                    || !p
+                        .chars()
+                        .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.'))
+            }) {
+                return Err(Error::InvalidDoc(
+                    "invalid equation namespace prefix".into(),
+                ));
+            }
+            let expanded = crate::ooxml::xml::standalone(omml, namespaces);
+            let root = crate::ooxml::xml::parse(expanded.as_bytes()).ok();
+            if root
+                .filter(|r| r.ns == crate::ooxml::xml::MATH)
+                .and_then(|r| r.fragment)
+                .is_some_and(|f| f.source == expanded)
+            {
+                Ok(())
+            } else {
+                Err(Error::InvalidDoc("invalid Office Math equation".into()))
+            }
         }
         Some(DocObject::Note { note }) => crate::validate::check_id(note),
         _ => Ok(()),
@@ -195,6 +307,8 @@ pub(super) fn check_link(link: &str) -> Result<(), Error> {
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase")]
 pub enum DocBorderStyle {
+    Wave,
+    ThinThickThinSmallGap,
     Single,
     Double,
     Dotted,

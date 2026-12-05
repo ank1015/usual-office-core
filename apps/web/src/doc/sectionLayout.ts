@@ -21,6 +21,8 @@ export function layoutSections(
 ): Layout {
   const { doc } = index;
   const sections = sectionsOf(doc);
+  const notes = flow.filter((p) => p.endnoteSection !== undefined);
+  const body = notes.length ? flow.filter((p) => p.endnoteSection === undefined) : flow;
   const pieces = new Map<string, Piece[]>();
   const placement: SectionLayout = { sheets: [], starts: [], counts: [] };
   const canvas = Math.max(...sections.map((s) => s.page.width));
@@ -33,9 +35,9 @@ export function layoutSections(
     const page = section.page;
     const previous = sections[i - 1]?.page;
     const end = section.end
-      ? flow.findIndex((p, j) => j >= cursor && p.id === section.end) + 1
-      : flow.length;
-    const content = flow.slice(cursor, end);
+      ? body.findIndex((p, j) => j >= cursor && p.id === section.end) + 1
+      : body.length;
+    const content = body.slice(cursor, end).concat(notes.filter((p) => p.endnoteSection === i));
     const nextStart = sections[i + 1]?.page.section?.start;
     const last = content.at(-1);
     // A terminal run break and a next-page section boundary share one transition.
@@ -87,6 +89,7 @@ export function layoutSections(
             (continuous && page.lineNumbers?.restart === 'newPage')
             ? nextLineNumber
             : undefined,
+          doc.footnoteOptions?.placement === 'beneathText',
         ),
       multiple,
     );

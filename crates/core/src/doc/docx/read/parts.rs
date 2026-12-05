@@ -21,6 +21,7 @@ fn part(archive: &Archive, name: &str) -> Result<Option<Element>, Error> {
 #[derive(Default)]
 pub(super) struct Links {
     rels: Vec<Relation>,
+    embedded: HashMap<String, crate::doc::page::EmbeddedPart>,
     images: HashMap<String, (crate::ImageFormat, Vec<u8>)>,
 }
 struct Relation {
@@ -78,7 +79,83 @@ impl Links {
                 });
             }
         }
+        if links
+            .rels
+            .iter()
+            .any(|r| matches!(r.kind.as_str(), "oleObject" | "package" | "aFChunk"))
+        {
+            let types = part(archive, "[Content_Types].xml")?;
+            for rel in links.rels.iter().filter(|r| {
+                !r.external
+                    && matches!(
+                        r.kind.as_str(),
+                        "oleObject" | "package" | "aFChunk" | "image"
+                    )
+            }) {
+                let Some(bytes) = archive.read(&rel.target).map_err(invalid)? else {
+                    continue;
+                };
+                let name = rel.target.rsplit('/').next().unwrap_or("Attachment");
+                let mime = types
+                    .as_ref()
+                    .and_then(|t| {
+                        let path = format!("/{}", rel.target);
+                        t.elements()
+                            .find(|e| e.attr("", "PartName") == Some(&path))
+                            .or_else(|| {
+                                t.elements().find(|e| {
+                                    e.attr("", "Extension").is_some_and(|ext| {
+                                        name.rsplit_once('.')
+                                            .is_some_and(|(_, n)| n.eq_ignore_ascii_case(ext))
+                                    })
+                                })
+                            })
+                            .and_then(|e| e.attr("", "ContentType"))
+                    })
+                    .unwrap_or("application/octet-stream");
+                links.embedded.insert(
+                    rel.id.clone(),
+                    crate::doc::page::EmbeddedPart {
+                        id: rel.id.clone(),
+                        relation: rel.kind.clone(),
+                        name: name.into(),
+                        content_type: mime.into(),
+                        bytes,
+                    },
+                );
+            }
+        }
         Ok(links)
+    }
+    pub(super) fn attachment(&self, e: &Element) -> Option<DocObject> {
+        let fragment = e.fragment.as_ref()?;
+        let markup = xml::standalone(&fragment.source, &fragment.namespaces);
+        let mut parts = Vec::new();
+        for attr in descendants(e)
+            .flat_map(|n| &n.attributes)
+            .filter(|a| a.ns == R)
+        {
+            if let Some(part) = self.embedded.get(&attr.value)
+                && !parts.contains(part)
+            {
+                parts.push(part.clone());
+            }
+        }
+        let name = parts
+            .iter()
+            .find(|p| p.relation != "image")
+            .map(|p| p.name.clone())
+            .or_else(|| {
+                descendants(e)
+                    .find_map(|n| n.attr("", "ProgID"))
+                    .map(str::to_owned)
+            })
+            .unwrap_or_else(|| "Embedded document".into());
+        Some(DocObject::Attachment {
+            name,
+            markup,
+            parts,
+        })
     }
     fn target(&self, kind: &str, id: Option<&str>) -> Option<&str> {
         self.rels
@@ -118,8 +195,16 @@ impl Links {
             .then(|| Box::new(drawing_anchor(frame)));
         let data = frame.child(A, "graphic")?.child(A, "graphicData")?;
         let props = frame.child(WP, "docPr");
+        let decorative = props
+            .and_then(|p| {
+                descendants(p).find(|e| e.name == "decorative" && e.attr("", "val") == Some("1"))
+            })
+            .map(|_| true);
+        let alt = props.and_then(|p| p.attr("", "descr")).map(str::to_owned);
         if let Some(shape) = data.elements().find(|n| n.name == "wsp") {
             return Some(DocObject::Shape(crate::DrawingShape {
+                alt,
+                decorative,
                 preset: descendants(shape)
                     .find(|n| n.is(A, "prstGeom"))
                     .and_then(|n| n.attr("", "prst"))
@@ -129,6 +214,7 @@ impl Links {
                 height,
                 anchor,
                 paragraphs: box_paragraphs(shape),
+                story: None,
                 fill: descendants(shape)
                     .find(|n| n.is(A, "solidFill"))
                     .and_then(|n| n.child(A, "srgbClr"))
@@ -183,13 +269,8 @@ impl Links {
             height,
             anchor,
             border,
-            decorative: props
-                .and_then(|p| {
-                    descendants(p)
-                        .find(|e| e.name == "decorative" && e.attr("", "val") == Some("1"))
-                })
-                .map(|_| true),
-            alt: props.and_then(|p| p.attr("", "descr")).map(str::to_owned),
+            decorative,
+            alt,
         })
     }
 
@@ -262,6 +343,8 @@ impl Links {
             width,
             height,
             anchor,
+            alt: shape.attr("", "alt").map(str::to_owned),
+            decorative: None,
             preset: match shape.name.as_str() {
                 "oval" => "ellipse",
                 "line" => "line",
@@ -270,6 +353,7 @@ impl Links {
             }
             .into(),
             paragraphs: box_paragraphs(shape),
+            story: None,
             fill: shape
                 .attr("", "fillcolor")
                 .and_then(|c| hex(c.trim_start_matches('#'))),
@@ -430,6 +514,9 @@ fn open_reader(
         note_ids: HashMap::new(),
         note_order: HashMap::new(),
         bookmarks: HashMap::new(),
+        named_ranges: Vec::new(),
+        open_bookmarks: HashMap::new(),
+        pending_bookmarks: Vec::new(),
         anchors: HashMap::new(),
         next_paragraph: 0,
         next_block: 0,
@@ -476,8 +563,12 @@ pub(super) fn document(archive: &Archive) -> Result<DocxRead, Error> {
             note_parts.push((kind, path.to_owned(), xml));
         }
     }
-    let mut doc = Doc::default();
-    doc.blocks.clear();
+    let mut doc = Doc {
+        footnote_options: note_options(settings.as_ref(), body.child(W, "sectPr"), NoteKind::Foot),
+        endnote_options: note_options(settings.as_ref(), body.child(W, "sectPr"), NoteKind::End),
+        blocks: Vec::new(),
+        ..Doc::default()
+    };
     reader.body(body, &mut doc.blocks);
     doc.blocks.extend(
         reader
@@ -511,6 +602,7 @@ pub(super) fn document(archive: &Archive) -> Result<DocxRead, Error> {
     }
     doc.notes
         .sort_by_key(|n| reader.note_order.get(&n.id).copied().unwrap_or(usize::MAX));
+    reader.finish_bookmarks(&mut doc);
     reader.resolve_anchors(&mut doc);
     let comments = super::comments::threads(
         &doc,
@@ -523,6 +615,60 @@ pub(super) fn document(archive: &Archive) -> Result<DocxRead, Error> {
         comments,
         doc,
         left_out: reader.left_out,
+    })
+}
+
+fn note_options(
+    settings: Option<&Element>,
+    section: Option<&Element>,
+    kind: NoteKind,
+) -> Option<crate::NoteOptions> {
+    use crate::{NoteFormat, NoteOptions, NotePlacement, NoteRestart};
+    let foot = kind == NoteKind::Foot;
+    let tag = if foot { "footnotePr" } else { "endnotePr" };
+    let val = |name| {
+        [section, settings]
+            .into_iter()
+            .flatten()
+            .find_map(|e| e.child(W, tag)?.child(W, name)?.attr(W, "val"))
+    };
+    let format = match val("numFmt") {
+        Some("decimal") => NoteFormat::Decimal,
+        Some("lowerLetter") => NoteFormat::LowerLetter,
+        Some("chicago" | "symbol") => NoteFormat::Symbol,
+        Some("lowerRoman") => NoteFormat::LowerRoman,
+        _ if foot => NoteFormat::Decimal,
+        _ => NoteFormat::LowerRoman,
+    };
+    if val("pos").is_none()
+        && val("numStart").is_none()
+        && val("numRestart").is_none()
+        && format
+            == if foot {
+                NoteFormat::Decimal
+            } else {
+                NoteFormat::LowerRoman
+            }
+    {
+        return None;
+    }
+    Some(NoteOptions {
+        format,
+        start: val("numStart")
+            .and_then(|s| s.parse().ok())
+            .filter(|n| *n > 0)
+            .unwrap_or(1),
+        restart: match val("numRestart") {
+            Some("eachSect") => NoteRestart::EachSect,
+            Some("eachPage") => NoteRestart::EachPage,
+            _ => NoteRestart::Continuous,
+        },
+        placement: match (foot, val("pos")) {
+            (true, Some("beneathText")) => NotePlacement::BeneathText,
+            (true, _) => NotePlacement::PageBottom,
+            (false, Some("sectEnd")) => NotePlacement::SectEnd,
+            _ => NotePlacement::DocEnd,
+        },
     })
 }
 
@@ -678,9 +824,34 @@ impl Reader {
     fn story(&mut self, root: &Element) -> Vec<Paragraph> {
         self.last_place = None;
         self.pending_starts.clear();
+        self.pending_bookmarks.clear();
+        self.open_bookmarks.clear();
         self.paragraph_list(root)
     }
 
+    fn finish_bookmarks(&mut self, doc: &mut Doc) {
+        // Stories can share a Word part. Retain its first valid destination and avoid
+        // collisions between extension IDs and local paragraph IDs assigned during import.
+        let mut used: std::collections::HashSet<_> =
+            doc.ids().into_iter().map(str::to_owned).collect();
+        let mut names = std::collections::HashSet::new();
+        for mut bookmark in std::mem::take(&mut self.named_ranges) {
+            if bookmark.name.trim().is_empty()
+                || crate::doc::review::check_range(doc, &bookmark.range).is_err()
+                || !names.insert(bookmark.name.to_lowercase())
+            {
+                continue;
+            }
+            while !crate::validate::is_valid_object_id(&bookmark.id)
+                || !used.insert(bookmark.id.clone())
+            {
+                bookmark.id = self.id("bookmark");
+            }
+            self.bookmarks
+                .insert(bookmark.name.clone(), bookmark.id.clone());
+            doc.bookmarks.push(bookmark);
+        }
+    }
     fn resolve_anchors(&mut self, doc: &mut Doc) {
         for (name, count) in &self.anchors {
             if !self.bookmarks.contains_key(name) {
@@ -699,6 +870,11 @@ impl Reader {
                 p.inserted = Some(mark);
             }
             for r in &mut p.runs {
+                if let Some(DocObject::Reference { anchor, .. }) = &mut r.marks.object
+                    && let Some(id) = self.bookmarks.get(anchor)
+                {
+                    anchor.clone_from(id);
+                }
                 if let Some(name) = r.marks.link.as_deref().and_then(|l| l.strip_prefix('#')) {
                     r.marks.link = self.bookmarks.get(name).map(|id| format!("#{id}"));
                 }
@@ -710,9 +886,11 @@ impl Reader {
                 resolve(p);
             }
         }
-        for (_, ps) in doc.lists_mut() {
-            for p in ps {
-                resolve(p);
+        for boxes in [false, true] {
+            for (_, ps) in doc.lists_mut(boxes) {
+                for p in ps {
+                    resolve(p);
+                }
             }
         }
     }
@@ -790,6 +968,8 @@ pub(super) fn border(section: &Element) -> Option<DocBorder> {
 
 pub(super) fn border_edge(edge: &Element) -> Option<DocBorder> {
     let style = match val(edge)? {
+        "wave" => DocBorderStyle::Wave,
+        "thinThickThinSmallGap" => DocBorderStyle::ThinThickThinSmallGap,
         "single" => DocBorderStyle::Single,
         "double" => DocBorderStyle::Double,
         "dashed" => DocBorderStyle::Dashed,

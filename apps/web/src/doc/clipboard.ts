@@ -271,6 +271,33 @@ export function cleanText(text: string): string {
   return text.replace(/[\u0000-\u0008\u000a-\u001f\u007f]/g, '');
 }
 
+/** A copied drawing owns fresh paragraphs. Its links to its own text follow the copy. */
+export function copyBoxStories<P extends Paragraph>(p: P): P {
+  if (!p.runs?.some((r) => r.object?.kind === 'shape' && r.object.story)) return p;
+  const runs = p.runs.map((run) => {
+    const shape = run.object;
+    if (shape?.kind !== 'shape' || !shape.story) return run;
+    const ids = new Map(shape.story.paragraphs.map((inner) => [inner.id, crypto.randomUUID()]));
+    const paragraphs = shape.story.paragraphs.map((inner) => ({
+      ...inner,
+      id: ids.get(inner.id) ?? inner.id,
+      ...(inner.runs && {
+        runs: inner.runs.map((r) => {
+          const target = r.link?.startsWith('#') && ids.get(r.link.slice(1));
+          const anchor = r.object?.kind === 'reference' && ids.get(r.object.anchor);
+          return {
+            ...r,
+            ...(target && { link: '#' + target }),
+            ...(anchor && r.object?.kind === 'reference' && { object: { ...r.object, anchor } }),
+          };
+        }),
+      }),
+    }));
+    return { ...run, object: { ...shape, story: { id: crypto.randomUUID(), paragraphs } } };
+  });
+  return { ...p, runs };
+}
+
 /**
  * Paste (DOCS-EDIT-004): the fragment in place of the selection. Its first paragraph's text
  * goes on the caret's paragraph, its last's before the text after the caret, those between as
@@ -283,8 +310,10 @@ export function paste(
   selection: DocSelection,
   fragment: Fragment,
   suggesting = false,
+  moving = false,
 ): Edit | undefined {
-  const { paragraphs, exact } = fragment;
+  const { exact } = fragment;
+  const paragraphs = moving ? fragment.paragraphs : fragment.paragraphs.map(copyBoxStories);
   const first = paragraphs[0];
   const last = paragraphs.at(-1);
   if (first === undefined || last === undefined) return undefined;

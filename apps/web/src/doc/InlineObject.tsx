@@ -1,6 +1,7 @@
 import type { DocObject } from '@usual-office/core';
 import type { CSSProperties } from 'react';
 
+import { MathPreview, openEquation } from './insert/Equation.tsx';
 import { Field } from './parts/Fields.tsx';
 import { ShapeObject } from './picture/Shapes.tsx';
 import { drawingPlacement } from './picture/placement.ts';
@@ -28,6 +29,46 @@ export function InlineObject({
         }
       : {};
   switch (object.kind) {
+    case 'attachment': {
+      const preview = object.parts?.find(
+        (p) =>
+          p.relation === 'image' &&
+          /^image\/(png|jpeg|gif|webp|bmp|svg\+xml)$/i.test(p.contentType),
+      );
+      return (
+        <span
+          data-at={at}
+          data-doc-object="attachment"
+          contentEditable={false}
+          style={style}
+          className="doc-attachment"
+        >
+          {preview ? (
+            <img alt="" src={'data:' + preview.contentType + ';base64,' + preview.bytes} />
+          ) : (
+            <span aria-hidden="true">📎</span>
+          )}{' '}
+          {object.name}
+        </span>
+      );
+    }
+    case 'equation':
+      return (
+        <span
+          data-at={at}
+          data-doc-object="equation"
+          contentEditable={false}
+          aria-label="Equation"
+          style={style}
+          onDoubleClick={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            openEquation(object, place);
+          }}
+        >
+          <MathPreview omml={object.omml} namespaces={object.namespaces} />
+        </span>
+      );
     case 'tab':
       return (
         <span
@@ -68,6 +109,8 @@ export function InlineObject({
         </span>
       );
     case 'note':
+    case 'reference':
+    case 'sequence':
     case 'page':
     case 'sectionPages':
     case 'pages':

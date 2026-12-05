@@ -225,11 +225,17 @@ fn every_document_has_word_s_built_in_styles() {
             "Heading 4",
             "Heading 5",
             "Heading 6",
+            "Heading 7",
+            "Heading 8",
+            "Heading 9",
             "Title",
             "Subtitle",
             "Quote",
             "Header",
             "Footer",
+            "Caption",
+            "Footnote Text",
+            "Endnote Text",
             "Hyperlink"
         ]
     );
@@ -580,10 +586,10 @@ fn what_cannot_be_done_to_a_document_is_refused_saying_why() {
         "duplicate_id"
     );
     assert_eq!(
-        say(&mut book, json!({ "type": "setParagraph", "paragraph": "p1", "style": "Heading 9" })),
+        say(&mut book, json!({ "type": "setParagraph", "paragraph": "p1", "style": "Heading 10" })),
         (
             "unknown_style",
-            "a document has no style \"Heading 9\": its styles are Normal, No Spacing, Heading 1 to Heading 6, Title, Subtitle, Quote, Header, Footer and Hyperlink".into()
+            "a document has no style \"Heading 10\": its styles are Normal, No Spacing, Heading 1 to Heading 9, Title, Subtitle, Quote, Header, Footer, Caption, Footnote Text, Endnote Text and Hyperlink".into()
         )
     );
     assert_eq!(
@@ -1059,6 +1065,130 @@ fn section_boundaries_follow_paragraph_splits_and_undo() {
     assert_eq!(book, original);
 }
 
+// DOCS-REF-003
+#[test]
+fn bookmark_range_moves_and_round_trips_with_its_identity() {
+    let mut doc = hello();
+    let range = json!({"from":{"paragraph":"p1","at":2},"to":{"paragraph":"p1","at":8}});
+    apply(
+        &mut doc,
+        json!({"type":"setBookmarks","bookmarks":[{"id":"anchor1","name":"_RefExample","range":range}]}),
+    );
+    let before = doc.clone();
+    let undo = doc
+        .apply(vec![op(
+            json!({"type":"splitParagraph","paragraph":"p1","at":5,"id":"next"}),
+        )])
+        .unwrap();
+    let view = serde_json::to_value(doc.view()).unwrap();
+    assert_eq!(doc.resolve_anchor("anchor1").unwrap().text, "llo\n wo");
+    assert_eq!(
+        view["bookmarks"][0]["range"]["to"],
+        json!({"paragraph":"next","at":3})
+    );
+    let imported = usual_core::doc_from_docx(&doc.docx("Ranges").unwrap()).unwrap();
+    let bookmark = serde_json::to_value(imported.doc).unwrap()["bookmarks"][0].clone();
+    assert_eq!(bookmark["id"], "anchor1");
+    assert_eq!(bookmark["name"], "_RefExample");
+    assert_eq!(bookmark["range"]["from"]["at"], 2);
+    assert_eq!(bookmark["range"]["to"]["at"], 3);
+    doc.apply(undo).unwrap();
+    assert_eq!(doc, before);
+}
+
+// DOCS-REF-004
+#[test]
+fn custom_contents_retains_its_settings_and_ninth_level() {
+    let mut doc = written(
+        &json!([{"kind":"toc","id":"contents","levels":3},{"id":"h","style":"Normal","runs":[{"text":"Deep heading"}]}]),
+    );
+    let options =
+        json!({"leader":"hyphen","pageNumbers":false,"rightAlign":false,"hyperlinks":false});
+    apply(
+        &mut doc,
+        json!({"type":"setToc","toc":"contents","levels":9,"options":options}),
+    );
+    apply(
+        &mut doc,
+        json!({"type":"setParagraph","paragraph":"h","style":"Heading 9"}),
+    );
+    let contents = &serde_json::to_value(doc.view()).unwrap()["blocks"][0];
+    assert_eq!(contents["options"], options);
+    assert_eq!(contents["entries"][0]["paragraph"], "h");
+    let imported = usual_core::doc_from_docx(&doc.docx("Contents").unwrap()).unwrap();
+    assert_eq!(
+        serde_json::to_value(imported.doc).unwrap()["blocks"][0]["options"],
+        options
+    );
+}
+
+// DOCS-REF-005
+#[test]
+fn note_numbering_and_placement_survive_word_export() {
+    let mut doc = book();
+    let options =
+        json!({"format":"lowerLetter","start":3,"restart":"eachSect","placement":"beneathText"});
+    apply(
+        &mut doc,
+        json!({"type":"setNoteOptions","kind":"foot","options":options}),
+    );
+    apply(
+        &mut doc,
+        json!({"type":"insertNote","paragraph":"p1","at":0,"note":{"id":"n","kind":"foot","paragraphs":[{"id":"np","style":"Footnote Text"}]}}),
+    );
+    assert_eq!(doc.view().notes[0].label.as_deref(), Some("c"));
+    let imported = usual_core::doc_from_docx(&doc.docx("Notes").unwrap()).unwrap();
+    assert_eq!(
+        serde_json::to_value(imported.doc).unwrap()["footnoteOptions"],
+        options
+    );
+}
+
+// DOCS-REF-006
+#[test]
+fn reference_fields_keep_targets_and_cached_results_through_word() {
+    let doc = written(&json!([
+      {"id":"h","style":"Heading 1","runs":[{"text":"Intro"}]},
+      {"id":"c","style":"Caption","runs":[{"text":"Figure "},{"text":"￼","object":{"kind":"sequence","label":"Figure","value":"1"}}]},
+      {"id":"r","style":"Normal","runs":[{"text":"￼","object":{"kind":"reference","anchor":"h","display":"text","value":"Intro"}}]}
+    ]));
+    let read = usual_core::doc_from_docx(&doc.docx("Fields").unwrap()).unwrap();
+    let blocks = &serde_json::to_value(read.doc).unwrap()["blocks"];
+    assert_eq!(blocks[1]["runs"][1]["object"]["kind"], "sequence");
+    assert_eq!(
+        blocks[2]["runs"][0]["object"],
+        json!({"kind":"reference","anchor":"p1","display":"text","value":"Intro"})
+    );
+}
+
+// DOCS-REF-003
+#[test]
+fn deleting_bookmarked_text_and_undoing_preserves_other_bookmarks() {
+    let mut doc = hello();
+    let mark = |id: &str, name: &str, start: u32, end: u32| json!({"id":id,"name":name,"range":{"from":{"paragraph":"p1","at":start},"to":{"paragraph":"p1","at":end}}});
+    let first = mark("one", "First", 1, 6);
+    let last = mark("last", "Last", 8, 10);
+    apply(
+        &mut doc,
+        json!({"type":"setBookmarks","bookmarks":[first,last]}),
+    );
+    let undo = doc
+        .apply(vec![op(
+            json!({"type":"deleteText","paragraph":"p1","from":0,"to":7}),
+        )])
+        .unwrap();
+    assert!(doc.resolve_anchor("one").unwrap().range.deleted);
+    assert_eq!(doc.resolve_anchor("last").unwrap().text, "rl");
+    let redo = doc.apply(undo).unwrap();
+    assert_eq!(doc.resolve_anchor("one").unwrap().text, "ello ");
+    doc.apply(redo).unwrap();
+    assert!(doc.resolve_anchor("one").unwrap().range.deleted);
+    refused(
+        &mut doc,
+        json!({"type":"setBookmarks","bookmarks":[mark("p1","Duplicate",0,0)]}),
+    );
+}
+
 // DOCS-SUGGEST-008/009. Commands added by the sections, lists and tables work in Reviewing.
 #[test]
 fn reviewing_extended_paragraph_properties_and_sections() {
@@ -1147,4 +1277,50 @@ fn nested_table_row_and_parent_column_survive_review() {
         assert_eq!(nested[0].rows.len(), 1);
         assert_eq!(nested[0].rows[0].cells[0].paragraphs[0].runs[0].text, "one");
     }
+}
+
+// DOCS-REF-003, DOCS-REF-006, DOCS-PIC-108, DOCS-SUGGEST-008
+#[test]
+fn box_ranges_captions_and_review_decisions_survive_edits() {
+    let mut doc = written(
+        &json!([{"id":"host","style":"Normal","runs":[{"text":"￼","object":{"kind":"shape","preset":"rect","height":72,"width":144,"story":{"id":"box","paragraphs":[{"id":"inside","style":"Normal","runs":[{"text":"Box text"}]}]}}}]}]),
+    );
+    apply(
+        &mut doc,
+        json!({"type":"setBookmarks","bookmarks":[{"id":"bookmark","name":"BoxText","range":{"from":{"paragraph":"inside","at":4},"to":{"paragraph":"inside","at":8}}}]}),
+    );
+    apply(
+        &mut doc,
+        json!({"type":"insertText","paragraph":"inside","at":0,"text":"New "}),
+    );
+    assert_eq!(doc.resolve_anchor("bookmark").unwrap().text, "text");
+    let caption = op(
+        json!({"type":"insertParagraphs","after":"inside","paragraphs":[{"id":"caption","style":"Caption","runs":[{"text":"Figure "},{"text":"￼","object":{"kind":"sequence","label":"Figure","value":"1"}}]}]}),
+    );
+    let field = op(
+        json!({"type":"insertText","paragraph":"host","at":1,"text":"￼","marks":{"object":{"kind":"reference","anchor":"bookmark","display":"text","value":"text"}}}),
+    );
+    let edits = vec![caption, field];
+    let mut review = doc.clone();
+    let suggestion = usual_core::Suggestion {
+        id: "s".into(),
+        author: "You".into(),
+        time: 1.0,
+    };
+    review
+        .apply(review.suggest_edits(&edits, &suggestion).unwrap())
+        .unwrap();
+    let mut rejected = review.clone();
+    apply(&mut rejected, json!({"type":"rejectSuggestions"}));
+    assert_eq!(rejected, doc);
+    doc.apply(edits).unwrap();
+    apply(&mut review, json!({"type":"acceptSuggestions"}));
+    assert_eq!(review, doc);
+    let read = usual_core::doc_from_docx(&doc.docx("Box").unwrap()).unwrap();
+    let back = Document::from_doc(read.doc, vec![]).unwrap();
+    assert_eq!(back.resolve_anchor("bookmark").unwrap().text, "text");
+    let box_view = serde_json::to_value(back.view()).unwrap();
+    let ps = &box_view["blocks"][0]["runs"][0]["object"]["story"]["paragraphs"];
+    assert_eq!(ps[1]["style"], "Caption");
+    assert_eq!(ps[1]["runs"][1]["object"]["kind"], "sequence");
 }

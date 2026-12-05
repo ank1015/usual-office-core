@@ -1,3 +1,4 @@
+import { DeleteDialog } from '../../file/DeleteDialog.tsx';
 import { useState } from 'react';
 import { currentAuthor, setAuthor } from '../comments/author.ts';
 import { RibbonDialog, RibbonField } from './controls.tsx';
@@ -35,7 +36,8 @@ function Options({ close }: { close: () => void }) {
 
 export function useFileMenu(_open: boolean): () => MenuEntry[] {
   const editor = useEditor();
-  const name = useFileInfo()?.name ?? 'Document';
+  const info = useFileInfo();
+  const name = info?.name ?? 'Document';
   return () => [
     {
       label: 'Open',
@@ -56,6 +58,13 @@ export function useFileMenu(_open: boolean): () => MenuEntry[] {
         },
         { label: 'Download as PDF (.pdf)', run: () => openPrintPreview('pdf') },
       ],
+    },
+    { label: 'Rename', run: () => info?.editName() },
+    {
+      label: 'Delete',
+      run: () =>
+        info &&
+        openDialog((close) => <DeleteDialog file={info} onClose={close} onDelete={info.remove} />),
     },
     { label: 'Print', run: () => openPrintPreview('print') },
     {

@@ -1,5 +1,12 @@
 import type { DocBlock, DocTable, Op, Paragraph } from '@usual-office/core';
-import { copied, textFragment, fragmentHtml, fragmentText, isParagraph } from '../clipboard.ts';
+import {
+  copyBoxStories,
+  copied,
+  textFragment,
+  fragmentHtml,
+  fragmentText,
+  isParagraph,
+} from '../clipboard.ts';
 import { fromTsv } from '../../editor/clipboard.ts';
 import { caretAt, type DocIndex, type DocSelection, type Place, type Styles } from '../model.ts';
 import {
@@ -192,7 +199,7 @@ function cloneCell(c: import('@usual-office/core').DocCell, anchors?: Map<string
     anchors?.set(p.id, { paragraph: id, at: 0 });
     const nested = c.tablesBefore?.[p.id];
     if (nested) tablesBefore[id] = nested.map((t) => cloneTable(t, anchors));
-    return { ...p, id };
+    return { ...copyBoxStories(p), id };
   });
   return { ...c, id: fresh(), paragraphs, tablesBefore };
 }
@@ -211,7 +218,7 @@ function newBlock(block: Block, anchors?: Map<string, Place>): Block {
   if (block.kind !== 'table') {
     const id = fresh();
     anchors?.set(block.id, { paragraph: id, at: 0 });
-    return { ...block, id };
+    return { ...copyBoxStories(block), id };
   }
   return { ...cloneTable(block, anchors), kind: 'table' };
 }

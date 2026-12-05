@@ -79,6 +79,14 @@ impl Document {
         to_js(&self.inner.view())
     }
 
+    /// Resolves an anchor in the open file to its current text and range.
+    /// # Errors
+    /// When the result cannot be serialized.
+    #[wasm_bindgen(js_name=resolveAnchor, unchecked_return_type="ResolvedAnchor | null")]
+    pub fn resolve_anchor(&self, id: &str) -> Result<JsValue, JsError> {
+        to_js(&self.inner.resolve_anchor(id))
+    }
+
     /// Converts ordinary document edits to suggestions on their common starting document.
     ///
     /// # Errors
@@ -157,6 +165,28 @@ impl Document {
 #[wasm_bindgen(js_name = docFromDocx, unchecked_return_type = "DocxRead")]
 pub fn doc_from_docx(bytes: &[u8]) -> Result<JsValue, JsError> {
     to_js(&usual_core::doc_from_docx(bytes).map_err(error)?)
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Snapshot {
+    content: String,
+    left_out: usual_core::DocxLeftOut,
+}
+
+/// Read Word directly into a native snapshot for local storage. The intermediate document
+/// stays in wasm, including image data and embedded parts.
+///
+/// # Errors
+/// When the Word file cannot be read or the document cannot be validated.
+#[wasm_bindgen(js_name = snapshotFromDocx, unchecked_return_type = "{ content: string; leftOut: DocxLeftOut }")]
+pub fn snapshot_from_docx(bytes: &[u8]) -> Result<JsValue, JsError> {
+    let read = usual_core::doc_from_docx(bytes).map_err(error)?;
+    let model = usual_core::Document::from_doc(read.doc, read.comments).map_err(error)?;
+    to_js(&Snapshot {
+        content: model.to_json(),
+        left_out: read.left_out,
+    })
 }
 
 // By value, as `map_err` passes it.

@@ -689,10 +689,10 @@
   width: var(--doc-column-width-0);
 }
 
-.doc-text[data-columns] > .doc-note {
+.doc-text[data-columns] .doc-endnotes > .doc-note {
   position: static;
 }
-.doc-text[data-columns] > .doc-note .doc-p {
+.doc-text[data-columns] .doc-endnotes > .doc-note .doc-p {
   --doc-note-inset: 1.2em;
 }
 

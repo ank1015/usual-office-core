@@ -137,7 +137,7 @@ as the others are.
 
 `leftOut` counts each unsupported item once (DOCS-FILE-020). Its counts are `pictures`
 (unsupported pictures, shapes and charts), `tables` (flattened), `textBoxes` (text kept),
-`equations`, `notes` (unresolved references), `comments` (unusable comments or references), `headersAndFooters` (unused or
+`notes` (unresolved references), `comments` (unusable comments or references), `headersAndFooters` (unused or
 unresolved references), `links` (unsupported links, text kept), `trackedChanges` (unsupported revisions read as accepted), `breaks` (unsupported break kinds), and `styles`
 (paragraphs of an unknown style, DOCS-FILE-006).
 
@@ -177,7 +177,7 @@ DOCS-PIC-108 covers floating drawings, shapes, first-page cover artwork and text
 
 Linked runs are in a `w:hyperlink` with their marks. A web or mail address is an external
 relationship of the part containing the link; a place in the document is a bookmark and anchor.
-Reading restores the link, with an anchor naming the imported paragraph.
+Reading restores the link to its bookmark ID or automatic paragraph anchor (DOCS-REF-003).
 
 ### DOCS-FILE-015: Headers and footers
 
@@ -256,3 +256,19 @@ The last section’s `w:cols` keeps the count, spacing, equal or individual colu
 (`w:col`) and separator. For unequal columns, each column’s following space is kept. Widths and spacing are in twips. A paragraph’s column break
 writes a leading `w:br w:type="column"`. A break within imported text starts a new
 paragraph with the same formatting in the next column.
+
+### DOCS-FILE-026: Local file commands
+
+File › Rename selects the current title. File › Delete asks for confirmation in the app, then
+removes the local document and returns home. Share and Move are absent for local documents.
+
+### DOCS-FILE-027: Import progress
+
+Home shows the current import stage while Word content is being read. Word decoding and native
+snapshot creation run in a worker, leaving the page responsive. Errors leave the workspace usable.
+
+### DOCS-FILE-028: Office Math and embedded documents
+
+Inline and display Office Math retain their OMML through native save and Word export. The editor
+renders the structure as MathML. Embedded OLE objects and alternative-format chunks occupy a
+position in the document and show a name with a preview or file icon. Export retains their parts.

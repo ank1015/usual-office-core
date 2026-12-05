@@ -61,7 +61,12 @@ export function DocumentText({
               setDocView({ selectedToc: undefined });
           }}
           onMouseDown={(e) => {
-            if (!part) return;
+            if (
+              !part ||
+              (e.target instanceof Element &&
+                e.target.closest('[data-box-text][data-active-surface]'))
+            )
+              return;
             e.preventDefault();
             if (margin) return;
             const at = placeAtPoint(e.currentTarget, e.clientX, e.clientY);

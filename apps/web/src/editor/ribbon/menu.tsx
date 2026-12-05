@@ -324,6 +324,7 @@ export function Dropdown({
   label,
   id,
   role = 'menu',
+  popover = 'auto',
   className,
   onDismiss,
   children,
@@ -331,6 +332,7 @@ export function Dropdown({
   state: DropdownState;
   label: string;
   id?: string;
+  popover?: 'manual' | 'auto';
   role?: 'menu' | 'dialog' | 'listbox' | undefined;
   className?: string | undefined;
   onDismiss?: (() => void) | undefined;
@@ -343,7 +345,7 @@ export function Dropdown({
       className={className === undefined ? 'x-menu' : `x-menu ${className}`}
       role={role}
       aria-label={label}
-      popover="auto"
+      popover={popover}
       onToggle={(event) => {
         state.onToggle(event);
         if (event.target === event.currentTarget && event.newState === 'closed') onDismiss?.();

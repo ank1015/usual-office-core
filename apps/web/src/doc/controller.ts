@@ -1809,6 +1809,7 @@ export class DocController {
     pageGap: number;
     layout: PageLayout;
     layoutRefresh: number;
+    showMarks?: boolean;
     markup?: string;
     redrawn: unknown;
 
@@ -1885,6 +1886,11 @@ export class DocController {
           lines: measure.lines,
           pageBreakBefore: paragraph.pageBreakBefore,
           pageBreakAfter: paragraph.pageBreakAfter,
+          breakClearance:
+            drawing.showMarks &&
+            (paragraph.pageBreakAfter || paragraph.sectionEnd || paragraph.sectionBreakAfter)
+              ? pixels(edges.after) + 16
+              : 0,
           columnBreakBefore: paragraph.columnBreakBefore,
         };
         if (paragraph.pageBreakAfter && !paragraph.runs?.length) {

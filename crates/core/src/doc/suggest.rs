@@ -246,6 +246,14 @@ impl Suggesting<'_> {
                     .map(|p| p.id.clone())
                     .collect();
                 for b in &mut paragraphs {
+                    if let DocBlock::Paragraph(p) = b
+                        && p.style == "Caption"
+                    {
+                        p.inserted = Some(Box::new(self.mark.clone()));
+                        for run in &mut p.runs {
+                            run.marks.inserted.clone_from(&p.inserted);
+                        }
+                    }
                     if let DocBlock::Table(table) = b {
                         super::table_review::inserted(table, self.mark, &empty);
                     }

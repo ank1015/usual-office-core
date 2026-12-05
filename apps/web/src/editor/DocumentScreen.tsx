@@ -3,8 +3,14 @@ import { useState, useRef, useEffect } from 'react';
 import { DocTabBody, DocTabRibbon, DocTabStatus } from '../doc/DocTab.tsx';
 import { resetDocView, useDocView } from '../doc/docState.ts';
 import { resetFind } from '../doc/findState.ts';
-import { hrefOf } from '../route.ts';
-import { saveDocument, type StoredDocument, type HistoryEntry, updateFile } from '../storage.ts';
+import { hrefOf, navigate, useRoute } from '../route.ts';
+import {
+  deleteFile,
+  saveDocument,
+  type StoredDocument,
+  type HistoryEntry,
+  updateFile,
+} from '../storage.ts';
 import { openCommentsPane } from './comments/CommentsPane.tsx';
 import { EditorContext, useEditorState } from './editor.tsx';
 import { FileInfoContext } from './fileInfo.ts';
@@ -81,8 +87,24 @@ export function DocumentScreen({ file, model }: { file: StoredDocument; model: L
       await saveDocument(file.id, content, next);
     });
   });
+  const view = useDocView();
+  const route = useRoute();
+  const at = route.page === 'doc' && route.id === file.id ? route.at : undefined;
+  const visited = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!at) {
+      visited.current = undefined;
+      return;
+    }
+    if (at === visited.current || !view.body || !view.parts || view.documentId !== file.id) return;
+    const target = model.resolveAnchor(at);
+    if (target) {
+      visited.current = at;
+      view.parts.go(target.range.from);
+    }
+  }, [at, file.id, model, view.body, view.parts, view.documentId]);
   const editor =
-    useDocView().mode === 'Viewing'
+    view.mode === 'Viewing'
       ? {
           ...changing,
           apply: () => false,
@@ -124,6 +146,12 @@ export function DocumentScreen({ file, model }: { file: StoredDocument; model: L
           updatedAt,
           status: message,
           rename,
+          editName: () => title.current?.focus(),
+          remove: async () => {
+            await saves.current;
+            await deleteFile(file.id);
+            navigate({ page: 'workspace' });
+          },
           current: () => model.toJson(),
           saveNow: () => {
             title.current?.blur();

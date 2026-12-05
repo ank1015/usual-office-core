@@ -127,7 +127,34 @@ export const Piece = memo(
     const edges = paragraphEdges(paragraph, shown, story);
     const border = (edge: NonNullable<Paragraph['borders']>['bottom']) =>
       edge &&
-      px(edge.width) + ' ' + (edge.style === 'single' ? 'solid' : edge.style) + ' ' + edge.color;
+      px(edge.width) +
+        ' ' +
+        (edge.style === 'single' || edge.style === 'wave'
+          ? 'solid'
+          : edge.style === 'thinThickThinSmallGap'
+            ? 'double'
+            : edge.style) +
+        ' ' +
+        edge.color;
+    const bottom = last && edges.bottom;
+    const pattern =
+      bottom && (bottom.style === 'wave' || bottom.style === 'thinThickThinSmallGap')
+        ? bottom.style === 'wave'
+          ? 'url("data:image/svg+xml,' +
+            encodeURIComponent(
+              '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 3"><path d="M-2 1.5Q0 -1 2 1.5T6 1.5T10 1.5" fill="none" stroke="' +
+                bottom.color +
+                '"/></svg>',
+            ) +
+            '")'
+          : 'linear-gradient(to bottom,' +
+            bottom.color +
+            ' 0 15%,transparent 15% 32%,' +
+            bottom.color +
+            ' 32% 68%,transparent 68% 85%,' +
+            bottom.color +
+            ' 85% 100%)'
+        : undefined;
     const bars = paragraph.tabStops?.filter((s) => s.alignment === 'bar') ?? [];
     const css: CSSProperties = {
       ...columnStyle({ ...position, column, columnTop, page }),
@@ -142,6 +169,23 @@ export const Piece = memo(
       backgroundSize: bars.map(() => '1px 100%').join(','),
       backgroundPosition: bars.map((s) => px(s.position) + ' top').join(','),
       backgroundRepeat: 'no-repeat',
+      ...(pattern &&
+        bottom && {
+          borderBottomColor: 'transparent',
+          backgroundImage: [
+            pattern,
+            ...bars.map(() => 'linear-gradient(currentColor,currentColor)'),
+          ].join(','),
+          backgroundSize: [
+            (bottom.style === 'wave' ? '8px ' : '100% ') + px(bottom.width),
+            ...bars.map(() => '1px 100%'),
+          ].join(','),
+          backgroundPosition: ['left bottom', ...bars.map((s) => px(s.position) + ' top')].join(
+            ',',
+          ),
+          backgroundOrigin: 'border-box',
+          backgroundRepeat: ['repeat-x', ...bars.map(() => 'no-repeat')].join(','),
+        }),
       paddingTop: first ? px(edges.before) : 0,
       paddingBottom: last ? px(edges.after) : 0,
       paddingLeft:
