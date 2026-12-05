@@ -1,3 +1,11 @@
+import { DocumentTabs } from '../doc/DocumentTabs.tsx';
+import { SheetSession, type SheetFrame } from '../sheet/SheetSession.tsx';
+import type { SheetBook } from '../sheet/SheetBook.ts';
+import { SheetEditor } from '../sheet/SheetEditor.tsx';
+import { EditorContext as SheetContext } from '../sheet/editor.tsx';
+import { Tooltips as SheetTips } from '../sheet/ribbon/Tooltips.tsx';
+import { StatusBar as SheetStatus } from '../sheet/bottom/StatusBar.tsx';
+import { SearchBox as SheetSearch } from '../sheet/ribbon/SearchBox.tsx';
 import { type Document as LocalDocument } from '@usual-office/core';
 import {
   memo,
@@ -94,30 +102,108 @@ function SessionContexts({
 }
 const noFocus = () => undefined;
 
-export function DocumentScreen(props: SessionProps) {
-  const [frame, publish] = useState<FrameValues>();
+export function DocumentScreen(
+  props: Omit<SessionProps, 'model'> & {
+    document: { file: StoredDocument; model: LocalDocument } | undefined;
+    grids: SheetBook | undefined;
+  },
+) {
+  const [docFrame, publish] = useState<FrameValues>();
+  const [publishedSheet, publishSheet] = useState<SheetFrame>();
+  const sheetFrame =
+    publishedSheet?.editor.workbook === props.grids?.model ? publishedSheet : undefined;
   const titleRef = useRef<HTMLInputElement>(null);
   const focus = useFocusView();
+  const sheet = !!props.file.sheet;
+  const frame = sheet ? (sheetFrame ?? docFrame) : docFrame;
+  const info = frame?.info;
   return (
-    <SessionContexts session={frame}>
-      <div className="editor" data-focus={focus || undefined}>
-        {frame && <WorkbookHeader frame={frame} titleRef={titleRef} />}
-        {frame && (
-          <div className="x-ribbon-slot">
-            <DocTabRibbon canUndo={frame.editor.canUndo} canRedo={frame.editor.canRedo} />
-          </div>
-        )}
-        <DocumentSession key={props.file.id} {...props} publish={publish} titleRef={titleRef} />
-        {frame && (
-          <div className="x-status-bar">
-            <DocTabStatus />
-          </div>
-        )}
-        {frame?.editor.error && <p role="alert">{frame.editor.error.message}</p>}
-        <DialogHost />
-        <Toasts />
-        <Tooltips />
-      </div>
+    <SessionContexts session={sheet && sheetFrame ? undefined : docFrame}>
+      <EditorFocus
+        value={
+          sheet
+            ? (sheetFrame?.editor.focusGrid ?? noFocus)
+            : (docFrame?.commands.focusEditor ?? noFocus)
+        }
+      >
+        <SheetContext value={sheet ? (sheetFrame?.editor ?? null) : null}>
+          <FileInfoContext value={info}>
+            <div
+              className={'editor' + (sheet ? ' sheet-active' : '')}
+              data-focus={(!sheet && focus) || undefined}
+            >
+              {frame && (
+                <WorkbookHeader
+                  info={frame.info}
+                  requestedName={frame.requestedName}
+                  state={
+                    sheet
+                      ? frame.info.status === 'Saving…'
+                        ? 'saving'
+                        : frame.info.status === 'Not saved'
+                          ? 'failed'
+                          : 'saved'
+                      : (docFrame?.state ?? 'saved')
+                  }
+                  nameFailed={!!frame.nameFailed}
+                  focus={
+                    sheet
+                      ? (sheetFrame?.editor.focusGrid ?? noFocus)
+                      : (docFrame?.editor.focusEditor ?? noFocus)
+                  }
+                  sheet={sheet && !!sheetFrame}
+                  titleRef={titleRef}
+                />
+              )}
+              {props.grids && (
+                <SheetSession
+                  session={props.grids}
+                  docs={props.docs}
+                  file={props.file}
+                  publish={publishSheet}
+                  titleRef={titleRef}
+                />
+              )}
+              {sheet && sheetFrame ? <SheetEditor /> : null}
+              {!sheet && docFrame && (
+                <div className="x-ribbon-slot">
+                  <DocTabRibbon
+                    canUndo={docFrame.editor.canUndo}
+                    canRedo={docFrame.editor.canRedo}
+                  />
+                </div>
+              )}
+              {!sheet && props.document && (
+                <DocumentSession
+                  key={props.document.file.id}
+                  {...props}
+                  {...props.document}
+                  publish={publish}
+                  titleRef={titleRef}
+                />
+              )}
+              {frame && (
+                <div className="x-status-bar">
+                  <div
+                    className="model-status x-status-bar doc-status"
+                    role="group"
+                    aria-label={sheet ? 'Workbook status' : 'Document status'}
+                  >
+                    <DocumentTabs />
+                    {sheet ? sheetFrame && <SheetStatus /> : <DocTabStatus />}
+                  </div>
+                </div>
+              )}
+              {!sheet && docFrame?.editor.error && (
+                <p role="alert">{docFrame.editor.error.message}</p>
+              )}
+              <DialogHost />
+              <Toasts />
+              {sheet ? <SheetTips /> : <Tooltips />}
+            </div>
+          </FileInfoContext>
+        </SheetContext>
+      </EditorFocus>
     </SessionContexts>
   );
 }
@@ -409,13 +495,22 @@ const DocumentSession = memo(function DocumentSession({
 });
 
 function WorkbookHeader({
-  frame,
+  info,
+  requestedName,
+  state,
+  nameFailed,
+  focus,
   titleRef,
+  sheet,
 }: {
-  frame: FrameValues;
+  info: FileInfo;
+  requestedName: RefObject<string>;
+  state: Status;
+  nameFailed: boolean;
+  focus: () => void;
+  sheet: boolean;
   titleRef: RefObject<HTMLInputElement | null>;
 }) {
-  const { editor, info, state, requestedName, nameFailed } = frame;
   const cancelRename = useRef(false);
   return (
     <header className="editor-header x-top-bar">
@@ -458,7 +553,7 @@ function WorkbookHeader({
             e.stopPropagation();
             cancelRename.current = key === 'escape';
             e.currentTarget.blur();
-            editor.focusEditor();
+            focus();
           }
         }}
       />
@@ -471,7 +566,7 @@ function WorkbookHeader({
         {state === 'failed' ? <Icon icon="file:not-saved" size={16} /> : null}
         {info.status}
       </span>
-      <SearchBox />
+      {sheet ? <SheetSearch /> : <SearchBox />}
     </header>
   );
 }

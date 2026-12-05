@@ -1,0 +1,238 @@
+// What a person does to tables from the editor: Convert to table, toggling checkboxes, and
+// the table growing as it is typed next to. Every change goes through `editor.apply`.
+
+import {
+  type CellRef,
+  type CellView,
+  type Op,
+  type Range,
+  type TableStyle,
+  type TableView,
+  toA1,
+  type Workbook,
+} from '@usual-office/core/sheets';
+import { useMemo } from 'react';
+
+import { cellKey, type Editor, useEditor } from '../editor.tsx';
+import { clipWholeToUsed } from '../sheetData.ts';
+import type { Shortcut } from '../shortcuts.ts';
+import {
+  contains,
+  convertOps,
+  dataRegion,
+  dataStart,
+  freeTableName,
+  overlaps,
+  tableAt,
+  withGrowth,
+} from './tableModel.ts';
+import { anchorOf, openTablePopup } from './tableStore.ts';
+
+/** The open sheet's tables, as of the last change. */
+export function useSheetTables(): TableView[] {
+  const { workbook, sheet, version } = useEditor();
+  return useMemo(() => tablesOf(workbook, sheet, version), [workbook, sheet, version]);
+}
+
+function tablesOf(workbook: Workbook, sheet: string, _version: number) {
+  return workbook.tables(sheet);
+}
+
+export function sheetTables(editor: Editor) {
+  return editor.workbook.tables(editor.sheet);
+}
+
+export function findTable(editor: Editor, id: string) {
+  return sheetTables(editor).find((t) => t.id === id);
+}
+
+/** Every table name in the workbook. */
+function tableNames(editor: Editor) {
+  return editor.sheets.flatMap((s) => editor.workbook.tables(s.id).map((t) => t.name));
+}
+
+/** How big an empty table Convert to table makes where there is no data. */
+const EMPTY_COLUMNS = 4;
+const EMPTY_ROWS = 5;
+
+/** The range Convert to table makes a table of: the selection, or the data around the cell. */
+export function rangeToConvert(editor: Editor): Range {
+  const { selection, view } = editor;
+  const { rowCount, columnCount } = view.layout;
+  const byPlace = new Map(view.cells.map((c) => [cellKey(c.row, c.col), c]));
+  const cellAt = (row: number, col: number) => byPlace.get(cellKey(row, col));
+  const { last, active } = selection;
+  const filled = view.cells.filter((c) => c.input !== '' && contains(last, c.row, c.col));
+  if (last.startRow !== last.endRow || last.startCol !== last.endCol) {
+    // Whole rows or columns are cut to the data in them.
+    const whole =
+      (last.startRow === 0 && last.endRow === rowCount - 1) ||
+      (last.startCol === 0 && last.endCol === columnCount - 1);
+    if (!whole || filled.length === 0) return last;
+    return {
+      startRow: Math.min(...filled.map((c) => c.row)),
+      endRow: Math.max(...filled.map((c) => c.row)),
+      startCol: Math.min(...filled.map((c) => c.col)),
+      endCol: Math.max(...filled.map((c) => c.col)),
+    };
+  }
+  const region = dataRegion(cellAt, active, rowCount, columnCount);
+  const single = region.startRow === region.endRow && region.startCol === region.endCol;
+  if (!single || (cellAt(active.row, active.col)?.input ?? '') !== '') return region;
+  // Nothing around: an empty table, where it fits.
+  const empty: Range = {
+    ...region,
+    endRow: region.startRow + EMPTY_ROWS - 1,
+    endCol: region.startCol + EMPTY_COLUMNS - 1,
+  };
+  const fits =
+    empty.endRow < rowCount &&
+    empty.endCol < columnCount &&
+    !view.cells.some((c) => c.input !== '' && contains(empty, c.row, c.col)) &&
+    !view.merges.some((m) => overlaps(m, empty)) &&
+    !sheetTables(editor).some((t) => overlaps(t.range, empty));
+  return fits ? empty : region;
+}
+
+/** Whether Convert to table can be used: not with the active cell already in a table, as in
+ * Sheets. */
+export function canConvertToTable(editor: Editor) {
+  const { row, col } = editor.selection.active;
+  return tableAt(sheetTables(editor), row, col) === undefined;
+}
+
+/** Convert to table (Ctrl/⌘+Alt+T), and Home's Format As Table, which gives it a `style`. */
+export function convertToTable(editor: Editor, style?: TableStyle) {
+  if (!canConvertToTable(editor)) return;
+  const { sheet, view } = editor;
+  const range = rangeToConvert(editor);
+  const byPlace = new Map(view.cells.map((c) => [cellKey(c.row, c.col), c]));
+  const id = crypto.randomUUID();
+  editor.apply([
+    ...convertOps(
+      sheet,
+      range,
+      id,
+      freeTableName(tableNames(editor)),
+      (row, col) => byPlace.get(cellKey(row, col)),
+      (row, col) => view.formats.at(row, col),
+      view.used?.row ?? -1,
+    ),
+    ...(style === undefined ? [] : [{ type: 'setTableStyle', table: id, style } as const]),
+  ]);
+  editor.focusGrid();
+}
+
+/** The selected data cells of checkbox columns, each with its table. */
+function selectedCheckboxes(editor: Editor) {
+  const found: { row: number; col: number }[] = [];
+  const tables = sheetTables(editor);
+  for (const table of tables) {
+    table.columns.forEach((column, i) => {
+      if (column.columnType.type !== 'checkbox') return;
+      const col = table.range.startCol + i;
+      for (const selected of editor.ranges) {
+        // Whole columns selected only as far as the used end: a table over whole columns has a
+        // million rows.
+        const range = clipWholeToUsed(selected, editor.view.used);
+        if (range === undefined || col < range.startCol || col > range.endCol) continue;
+        const from = Math.max(range.startRow, dataStart(table));
+        const to = Math.min(range.endRow, table.range.endRow);
+        for (let row = from; row <= to; row++) found.push({ row, col });
+      }
+    });
+  }
+  return found;
+}
+
+function isActiveCheckbox(editor: Editor) {
+  const { row, col } = editor.selection.active;
+  const table = tableAt(sheetTables(editor), row, col);
+  if (table === undefined || row < dataStart(table)) return false;
+  return table.columns[col - table.range.startCol]?.columnType.type === 'checkbox';
+}
+
+/** The table of a data cell of a dropdown column, if the cell is one. */
+function dropdownTable(editor: Editor, at: CellRef) {
+  const table = tableAt(sheetTables(editor), at.row, at.col);
+  if (table === undefined || at.row < dataStart(table)) return undefined;
+  return table.columns[at.col - table.range.startCol]?.columnType.type === 'dropdown'
+    ? table
+    : undefined;
+}
+
+/**
+ * Opens the picker of a dropdown cell, as Enter or a double-click on it does in Sheets, under
+ * the cell as drawn. Says whether it did: a cell of another kind is edited instead.
+ */
+export function openPickerAt(editor: Editor, at: CellRef): boolean {
+  const table = dropdownTable(editor, at);
+  if (table === undefined) return false;
+  const shown = document.querySelector(
+    `.grid [role="gridcell"][aria-label="${toA1(at.row, at.col)}"]`,
+  );
+  if (shown === null) return false;
+  openTablePopup({
+    kind: 'picker',
+    table: table.id,
+    row: at.row,
+    col: at.col,
+    at: anchorOf(shown),
+  });
+  return true;
+}
+
+/** Checks the given checkboxes, or unchecks them when all are checked, as Sheets does. */
+export function toggleCheckboxes(editor: Editor, cells: { row: number; col: number }[]) {
+  if (cells.length === 0) return;
+  const byPlace = new Map(editor.view.cells.map((c) => [cellKey(c.row, c.col), c]));
+  const checked = (at: { row: number; col: number }) => {
+    const value = byPlace.get(cellKey(at.row, at.col))?.value;
+    return value?.type === 'bool' && value.value;
+  };
+  const input = cells.every(checked) ? 'FALSE' : 'TRUE';
+  editor.apply(cells.map((at) => ({ type: 'setCell', sheet: editor.sheet, ...at, input })));
+}
+
+export const tableShortcuts: Shortcut[] = [
+  // On a Mac, Option+T types †.
+  { keys: ['mod+alt+t', 'mod+alt+†'], run: convertToTable },
+  {
+    keys: 'enter',
+    when: (editor) => dropdownTable(editor, editor.selection.active) !== undefined,
+    run: (editor) => openPickerAt(editor, editor.selection.active),
+  },
+  {
+    keys: ' ',
+    when: isActiveCheckbox,
+    run: (editor) => toggleCheckboxes(editor, selectedCheckboxes(editor)),
+  },
+];
+
+/**
+ * The ops of a change, with the growth of a table typed next to: what `apply` applies. Reads
+ * the workbook only when a cell is typed next to a table.
+ */
+export function growTables(workbook: Workbook, ops: Op[]): Op[] {
+  const tables = new Map<string, TableView[]>();
+  const cells = new Map<string, Map<string, CellView>>();
+  return withGrowth(ops, {
+    tables: (sheet) => {
+      let found = tables.get(sheet);
+      if (found === undefined) {
+        found = workbook.tables(sheet);
+        tables.set(sheet, found);
+      }
+      return found;
+    },
+    merges: (sheet) => workbook.merges(sheet),
+    cellAt: (sheet, row, col) => {
+      let byPlace = cells.get(sheet);
+      if (byPlace === undefined) {
+        byPlace = new Map(workbook.cells(sheet).map((c) => [cellKey(c.row, c.col), c]));
+        cells.set(sheet, byPlace);
+      }
+      return byPlace.get(cellKey(row, col));
+    },
+  });
+}

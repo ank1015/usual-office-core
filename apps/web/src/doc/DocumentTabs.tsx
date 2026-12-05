@@ -1,5 +1,5 @@
 import { Document } from '@usual-office/core';
-import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useFileInfo } from '../editor/fileInfo.ts';
 import {
   Button,
@@ -14,11 +14,13 @@ import { ObjectMenu, useObjectMenu } from '../editor/ribbon/insert/ObjectMenu.ts
 import { openFromDevice } from '../editor/ribbon/FileMenu.tsx';
 import { showToast } from '../editor/toast.tsx';
 import { DeleteDialog } from '../file/DeleteDialog.tsx';
-import { navigate, useRoute } from '../route.ts';
+import { navigate, parseRoute, useRoute } from '../route.ts';
 import {
   type DocGroup,
   type FileRecord,
   addDocument,
+  addSheet,
+  setSheetAppearance,
   createGroup,
   duplicateDocument,
   moveDocument,
@@ -87,18 +89,51 @@ export function DocumentTabs() {
   const showing =
     route.page === 'doc' && route.book === info?.book && route.id ? route.id : info?.id;
   useLayoutEffect(() => {
-    if (!showing) return;
+    if (!info?.docs.some((d) => d.id === showing)) return;
     strip.current
       ?.querySelector('[aria-selected="true"]')
       ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [showing]);
+  }, [showing, info?.docs]);
   useLayoutEffect(() => {
     if (editing) input.current?.select();
   }, [editing]);
+  useEffect(() => {
+    if (!info) return;
+    const rename = () => {
+      if (showing) setEditing(showing);
+    };
+    const keys = (e: KeyboardEvent) => {
+      if (e.isComposing || document.querySelector('dialog[open]')) return;
+      const address = parseRoute(window.location.hash);
+      const current = address.page === 'doc' ? address.id : showing;
+      const sheet = info.docs.find((d) => d.id === current)?.sheet;
+      if (sheet && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        info.saveNow();
+        return;
+      }
+      const page = e.ctrlKey && ['PageUp', 'PageDown'].includes(e.key);
+      const arrow = e.ctrlKey && e.altKey && ['ArrowLeft', 'ArrowRight'].includes(e.key);
+      const alt =
+        sheet && e.altKey && ['ArrowDown', 'ArrowUp'].includes(e.key) && !e.defaultPrevented;
+      if (!page && !arrow && !alt) return;
+      const visible = info.docs.filter((d) => !d.hidden);
+      const direction = ['ArrowRight', 'PageDown', 'ArrowDown'].includes(e.key) ? 1 : -1;
+      const next = visible[visible.findIndex((d) => d.id === current) + direction];
+      e.preventDefault();
+      if (next) navigate({ page: 'doc', book: info.book, id: next.id });
+    };
+    window.addEventListener('keydown', keys);
+    window.addEventListener('rename-sheet', rename);
+    return () => {
+      window.removeEventListener('keydown', keys);
+      window.removeEventListener('rename-sheet', rename);
+    };
+  }, [info, showing]);
   if (!info) return null;
   const file = info;
   const { book, docs } = file;
-  const items = itemsOf(docs);
+  const items = itemsOf(docs.filter((d) => !d.hidden));
   const open = (doc: string) => {
     if (doc !== showing) navigate({ page: 'doc', book, id: doc });
   };
@@ -112,13 +147,21 @@ export function DocumentTabs() {
     ));
   const adding = (): MenuEntry[] => [
     { label: 'New Document', icon: 'layout:new', run: () => void add().catch(report) },
+    {
+      label: 'New Sheet',
+      icon: 'page:sheet',
+      run: () =>
+        void addSheet(book)
+          .then((d) => open(d.id))
+          .catch(report),
+    },
     { label: 'Upload From Device…', icon: 'layout:upload', run: () => openFromDevice(book) },
     { label: 'New Group…', icon: 'tabs:group', run: () => newGroup() },
   ];
   const docItem = (d: FileRecord): MenuEntry => ({
     label: d.name,
     checked: d.id === showing,
-    icon: d.id === showing ? 'checkmark' : 'layout:docx',
+    icon: d.sheet ? 'page:sheet' : 'layout:docx',
     run: () => open(d.id),
   });
   const move = (docId: string, to: number) => void moveDocument(book, docId, to).catch(report);
@@ -129,10 +172,11 @@ export function DocumentTabs() {
 
   /** A document's own commands (DOCS-BOOK-005, DOCS-BOOK-008). */
   function docEntries(d: FileRecord): MenuEntry[] {
-    const members = d.group ? docs.filter((x) => x.group?.id === d.group?.id) : [];
-    const at = d.group ? members.indexOf(d) : d.tab;
-    const left = d.group ? members[at - 1] : docs[d.tab - 1];
-    const right = d.group ? members[at + 1] : docs[d.tab + 1];
+    const sheet = d.sheet;
+    const members = docs.filter((x) => !x.hidden && (!d.group || x.group?.id === d.group.id));
+    const at = members.indexOf(d);
+    const left = members[at - 1];
+    const right = members[at + 1];
     // Not in a group, a document moves past a whole group.
     const leftTo = !left
       ? -1
@@ -156,7 +200,7 @@ export function DocumentTabs() {
           d.group
             ? openDialog((close) => (
                 <NameDialog
-                  title="Rename Document"
+                  title={d.sheet ? 'Rename Sheet' : 'Rename Document'}
                   label="Name"
                   value={d.name}
                   close={close}
@@ -196,6 +240,48 @@ export function DocumentTabs() {
               label: 'Remove from Group',
               icon: 'tabs:ungroup',
               run: () => void moveToGroup(book, d.id, null).catch(report),
+            },
+          ]
+        : []),
+      ...(sheet
+        ? [
+            {
+              label: 'Tab Color',
+              icon: 'page:sheet',
+              submenu: () =>
+                (
+                  [
+                    ['No Color', null],
+                    ['Red', '#ff0000'],
+                    ['Orange', '#ffc000'],
+                    ['Yellow', '#ffff00'],
+                    ['Green', '#00b050'],
+                    ['Blue', '#0070c0'],
+                    ['Purple', '#7030a0'],
+                  ] as const
+                ).map(([name, color]): MenuEntry => ({
+                  label: name,
+                  icon: color ? (
+                    <span style={{ background: color, width: 16, height: 16 }} />
+                  ) : undefined,
+                  run: () =>
+                    void setSheetAppearance(book, {
+                      type: 'setSheetColor',
+                      sheet,
+                      color: color ?? null,
+                    }).catch(report),
+                })),
+            },
+            {
+              label: 'Hide',
+              disabled: docs.filter((t) => t.sheet && !t.hidden).length < 2,
+              run: () => void setSheetAppearance(book, { type: 'hideSheet', sheet }).catch(report),
+            },
+            {
+              label: 'Unhide…',
+              disabled: !docs.some((t) => t.hidden),
+              run: () =>
+                openDialog((close) => <UnhideDialog docs={docs} close={close} open={open} />),
             },
           ]
         : []),
@@ -355,11 +441,12 @@ export function DocumentTabs() {
             <input
               key={d.id}
               ref={input}
-              aria-label="Document name"
+              aria-label={d.sheet ? 'Sheet name' : 'Document name'}
               defaultValue={d.name}
               onBlur={(e) => {
                 const value = e.currentTarget.value.trim();
                 setEditing('');
+                if (!value && d.sheet) report('A sheet needs a name.');
                 if (value && value !== d.name) void renameDocument(book, d.id, value).catch(report);
               }}
               onKeyDown={(e) => {
@@ -380,6 +467,17 @@ export function DocumentTabs() {
               tabIndex={d.id === showing ? 0 : -1}
               aria-selected={d.id === showing}
               draggable
+              data-sheet-id={d.sheet}
+              style={d.color ? { borderBottom: '3px solid ' + d.color } : undefined}
+              onMouseDown={(e) => {
+                if (editing && e.button === 0) {
+                  input.current?.blur();
+                  open(d.id);
+                }
+              }}
+              onDoubleClick={() => {
+                if (d.sheet) setEditing(d.id);
+              }}
               onClick={() => open(d.id)}
               onKeyDown={(e) => {
                 if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
@@ -396,14 +494,21 @@ export function DocumentTabs() {
               onDrop={(e) => drop(e, d)}
               onDragEnd={dragEnd}
             >
-              {d.name}
+              <Icon icon={d.sheet ? 'page:sheet' : 'layout:docx'} size={14} />{' '}
+              <span className="workbook-tab-name" data-name={d.name}>
+                {d.name}
+              </span>
             </button>
           );
         })}
       </div>
       {!tabsHidden && <MenuButton label="Add Document" icon="add" chevron={false} menu={adding} />}
       {doc && (
-        <ObjectMenu menu={docMenu} label="Document options" entries={() => docEntries(doc)} />
+        <ObjectMenu
+          menu={docMenu}
+          label={doc.sheet ? 'Sheet ' + doc.name : 'Document options'}
+          entries={() => docEntries(doc)}
+        />
       )}
       {group && (
         <ObjectMenu
@@ -515,7 +620,7 @@ function NewGroupDialog({
                   setChosen(next);
                 }}
               />
-              <Icon icon="layout:docx" size={16} />
+              <Icon icon={d.sheet ? 'page:sheet' : 'layout:docx'} size={16} />
               <span className="doc-group-doc">{d.name}</span>
               {d.group && (
                 <span className="doc-group-of">
@@ -528,6 +633,50 @@ function NewGroupDialog({
         </div>
       </div>
       {error !== undefined && <p role="alert">{error}</p>}
+    </RibbonDialog>
+  );
+}
+
+function UnhideDialog({
+  docs,
+  close,
+  open,
+}: {
+  docs: FileRecord[];
+  close: () => void;
+  open: (id: string) => void;
+}) {
+  const choices = docs.filter((d) => d.hidden && d.sheet);
+  const [id, setId] = useState(choices[0]?.id);
+  const selected = choices.find((d) => d.id === id);
+  return (
+    <RibbonDialog
+      title="Unhide"
+      close={close}
+      disabled={!selected}
+      submit={() => {
+        if (selected?.sheet)
+          void setSheetAppearance(selected.book, { type: 'showSheet', sheet: selected.sheet })
+            .then(() => {
+              close();
+              open(selected.id);
+            })
+            .catch(report);
+      }}
+    >
+      <RibbonField label="Unhide sheet">
+        <select
+          size={Math.max(2, choices.length)}
+          value={id}
+          onChange={(e) => setId(e.target.value)}
+        >
+          {choices.map((d) => (
+            <option key={d.id} value={d.id}>
+              {d.name}
+            </option>
+          ))}
+        </select>
+      </RibbonField>
     </RibbonDialog>
   );
 }

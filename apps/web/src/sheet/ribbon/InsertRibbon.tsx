@@ -1,0 +1,154 @@
+// Insert, as Excel for the web's simplified ribbon has it (spec/reference/excel, 10, 11, 60–62):
+// PivotTable · Table · Forms · Pictures · Shapes · Checkbox | the chart buttons (Column, Line,
+// Scatter, Pie, Bar, Statistical, Combo) and ⌄ for every chart | Slicer · Link · New Comment ·
+// Text Box.
+
+import { insertComment } from '../comments/threads.ts';
+import { useEditor } from '../editor.tsx';
+import { Button, Gallery, Group, MenuButton, RibbonTab } from './controls.tsx';
+import { openCreateTable } from './insert/CreateTable.tsx';
+import {
+  CHART_SECTIONS,
+  chartGalleryEntries,
+  chartSectionEntries,
+  shapesEntries,
+} from './insert/galleries.tsx';
+import { openInsertLink } from './insert/InsertLink.tsx';
+import { openInsertSlicers, slicerSource } from './insert/InsertSlicers.tsx';
+import { startDrawing, useObjects } from './insert/objectStore.ts';
+import { pickPicture } from './insert/pictures.ts';
+import { openCreatePivot } from './insert/pivot/CreatePivot.tsx';
+import './insert/insert.css';
+
+/** The ribbon's chart buttons: the gallery's first seven sections. */
+const RIBBON_CHARTS = CHART_SECTIONS.slice(0, 7);
+
+export function InsertRibbon() {
+  const editor = useEditor();
+  // The selected PivotTable enables Slicer.
+  useObjects();
+  const slicerFor = slicerSource(editor);
+
+  return (
+    <RibbonTab>
+      <Group name="Tables">
+        <MenuButton
+          label="PivotTable"
+          icon="insert:pivot-table"
+          text
+          menu={() => [
+            { type: 'heading', label: 'PivotTable' },
+            {
+              label: 'From Table/Range',
+              icon: 'insert:from-range',
+              run: () => openCreatePivot(editor),
+            },
+          ]}
+        />
+        <Button label="Table" icon="insert:table" text onClick={() => openCreateTable(editor)} />
+        {/* Forms are Microsoft's service: shown as Excel shows them, not available here. */}
+        <MenuButton label="Forms" icon="insert:forms" text disabled menu={() => []} />
+      </Group>
+      <Group name="Illustrations">
+        <MenuButton
+          label="Pictures"
+          icon="insert:pictures"
+          text
+          menu={() => [
+            {
+              label: 'Place in Cell',
+              icon: 'insert:place-in-cell',
+              submenu: [
+                {
+                  label: 'This Device...',
+                  icon: 'insert:this-device',
+                  run: () => pickPicture(editor, true),
+                },
+              ],
+            },
+            {
+              label: 'Place over Cells',
+              icon: 'insert:place-over-cells',
+              submenu: [
+                {
+                  label: 'This Device...',
+                  icon: 'insert:this-device',
+                  run: () => pickPicture(editor, false),
+                },
+              ],
+            },
+          ]}
+        />
+        <Gallery
+          label="Shapes"
+          icon="insert:shapes"
+          text
+          menuClassName="insert-shapes-gallery"
+          menu={shapesEntries}
+        />
+        <Button
+          label="Checkbox"
+          icon="insert:checkbox"
+          text
+          onClick={() =>
+            editor.apply({
+              type: 'setCheckboxes',
+              sheet: editor.sheet,
+              ranges: editor.ranges,
+              enabled: true,
+            })
+          }
+        />
+      </Group>
+      <Group name="Charts">
+        <div className="insert-chart-buttons">
+          {RIBBON_CHARTS.map((section) => (
+            <Gallery
+              key={section.name}
+              label={section.name}
+              icon={`insert:${section.types[0]?.icon ?? ''}`}
+              chevron={false}
+              menuClassName="insert-chart-gallery"
+              menu={() => chartSectionEntries(editor, section)}
+            />
+          ))}
+          <Gallery
+            label="More Charts"
+            icon="chevron-down"
+            chevron={false}
+            menuClassName="insert-chart-gallery"
+            menu={() => chartGalleryEntries(editor)}
+          />
+        </div>
+      </Group>
+      <Group name="Filters, Links and Comments">
+        <Button
+          label="Slicer"
+          icon="insert:slicer"
+          text
+          disabled={slicerFor === undefined}
+          onClick={() => openInsertSlicers(editor)}
+        />
+        <Button
+          label="Link"
+          icon="insert:link"
+          text
+          shortcut="mod+k"
+          onClick={() => openInsertLink(editor)}
+        />
+        <Button
+          label="New Comment"
+          icon="insert:new-comment"
+          text
+          onClick={() => insertComment(editor)}
+        />
+        <Button
+          label="Text Box"
+          icon="insert:text-box"
+          text
+          onClick={() => startDrawing({ kind: 'textBox' })}
+        />
+      </Group>
+    </RibbonTab>
+  );
+}

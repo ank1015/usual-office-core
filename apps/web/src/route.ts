@@ -25,13 +25,21 @@ export function hrefOf(route: Route) {
         (route.id ? '/' + encodeURIComponent(route.id) : '') +
         (route.at ? '?' + new URLSearchParams({ at: route.at }) : '');
 }
+// The address changes synchronously. Publish it before the browser's later hashchange
+// so the next pointer or keyboard event reaches the newly selected grid.
+const navigation = new EventTarget();
 export function navigate(route: Route): void {
   window.location.hash = hrefOf(route);
+  navigation.dispatchEvent(new Event('navigate'));
 }
 
 function subscribe(onChange: () => void): () => void {
   window.addEventListener('hashchange', onChange);
-  return () => window.removeEventListener('hashchange', onChange);
+  navigation.addEventListener('navigate', onChange);
+  return () => {
+    window.removeEventListener('hashchange', onChange);
+    navigation.removeEventListener('navigate', onChange);
+  };
 }
 
 export function useRoute(): Route {

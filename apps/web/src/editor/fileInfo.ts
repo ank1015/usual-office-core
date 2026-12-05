@@ -19,6 +19,8 @@ export type FileInfo = {
   status: string;
   /** Renames the file, as typing a name in the top bar does. */
   rename: (name: string) => void;
+  versionHistory?: () => void;
+  sheetExport?: { csv: () => void; native: () => void; print: () => void };
   saveNow: () => void;
   editName: () => void;
   remove: () => Promise<void>;

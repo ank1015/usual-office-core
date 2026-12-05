@@ -4,6 +4,7 @@ import {
   listFiles,
   lastOpened,
   readFile,
+  sheetsId,
   createWorkbook,
   recentWorkbooks,
   workbookDocuments,
@@ -43,6 +44,15 @@ async function create(source?: File, progress?: (stage: string) => void) {
 async function download(row: Pick<FileRecord, 'id' | 'name'>) {
   const found = await readFile(row.id);
   if (!found) throw new Error('Document not found');
+  if (found.sheet) {
+    const grids = await readFile(sheetsId(found.book));
+    if (!grids) throw new Error('Sheet data is unavailable.');
+    saveBlob(
+      new Blob([grids.content], { type: 'application/json' }),
+      fileName(found.bookName, 'usheet'),
+    );
+    return;
+  }
   const bytes = await writeWordFile({ content: found.content, pending: [] }, row.name);
   saveBlob(new Blob([bytes], { type: DOCX_TYPE }), fileName(row.name, 'docx'));
 }
@@ -157,7 +167,8 @@ export function Workspace({ blocked }: { blocked: boolean }) {
       {toDelete !== undefined && (
         <DeleteDialog
           file={toDelete}
-          count={toDelete.docs.length}
+          count={toDelete.docs.filter((d) => !d.sheet).length}
+          sheets={toDelete.docs.filter((d) => d.sheet).length}
           onDelete={() => deleteWorkbook(toDelete.id)}
           onClose={() => setToDelete(undefined)}
         />

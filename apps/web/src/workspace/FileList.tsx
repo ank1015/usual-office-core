@@ -8,7 +8,7 @@ export type DocumentRow = {
   id: string;
   name: string;
   opened: number;
-  docs: Pick<import('../storage.ts').FileRecord, 'id' | 'name'>[];
+  docs: Pick<import('../storage.ts').FileRecord, 'id' | 'name' | 'sheet'>[];
 };
 
 type Actions = {

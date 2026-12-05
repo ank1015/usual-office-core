@@ -1,0 +1,59 @@
+@scope (body:has(.sheet-active)) {
+  /* A linked cell's text: Sheets' link blue, underlined. A text colour or line set on the cell
+   (inline) wins, as in Sheets. */
+  .grid-cell.linked:not(.editing) > span {
+    color: #1155cc;
+    text-decoration-line: underline;
+  }
+
+  .link-chip {
+    position: fixed;
+    z-index: 10;
+    top: 0;
+    left: 0;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: white;
+    box-shadow: 0 4px 12px rgb(0 0 0 / 12%);
+    font-size: 13px;
+  }
+
+  .link-chip {
+    /* Until it is placed by its cell: hidden while the cell is out of view. */
+    visibility: hidden;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    max-width: 440px;
+    padding: 4px 4px 4px 12px;
+  }
+
+  .link-chip-url {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    margin-right: 6px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: #1155cc;
+    font: inherit;
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  .link-chip-url span {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .link-chip-url:hover span {
+    text-decoration: underline;
+  }
+
+  .link-chip-url svg {
+    flex: none;
+  }
+}

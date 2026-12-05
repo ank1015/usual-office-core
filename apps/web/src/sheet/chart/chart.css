@@ -1,0 +1,342 @@
+@scope (body:has(.sheet-active)) {
+  /* Charts over the grid, in layers placed as the stage's other overlays: the scrolling one over
+   the main pane (and under the frozen panes), the frozen ones stuck to the top or left of the
+   cells, over every pane and under the headers (z-index 6, before them). */
+  .chart-layer {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 0;
+    height: 0;
+    pointer-events: none;
+  }
+
+  .chart-layer-top,
+  .chart-layer-left,
+  .chart-layer-corner {
+    position: sticky;
+    z-index: 6;
+  }
+
+  .chart-layer-top {
+    top: 20px;
+  }
+
+  .chart-layer-left {
+    left: 42px;
+  }
+
+  .chart-layer-corner {
+    top: 20px;
+    left: 42px;
+  }
+
+  .chart-frame {
+    position: absolute;
+    pointer-events: auto;
+    outline: 1px solid rgb(0 0 0 / 8%);
+    background: white;
+    cursor: default;
+    touch-action: none;
+  }
+
+  .chart-frame > svg {
+    display: block;
+  }
+
+  .chart-frame:focus {
+    outline: 1px solid rgb(0 0 0 / 8%);
+  }
+
+  .chart-frame.selected {
+    outline: 2px solid var(--accent);
+    cursor: move;
+  }
+
+  .chart-handle {
+    position: absolute;
+    width: 8px;
+    height: 8px;
+    margin: -4px 0 0 -4px;
+    border: 1px solid var(--accent);
+    background: white;
+  }
+
+  .chart-handle-nw {
+    left: 0;
+    top: 0;
+    cursor: nwse-resize;
+  }
+
+  .chart-handle-n {
+    left: 50%;
+    top: 0;
+    cursor: ns-resize;
+  }
+
+  .chart-handle-ne {
+    left: 100%;
+    top: 0;
+    cursor: nesw-resize;
+  }
+
+  .chart-handle-e {
+    left: 100%;
+    top: 50%;
+    cursor: ew-resize;
+  }
+
+  .chart-handle-se {
+    left: 100%;
+    top: 100%;
+    cursor: nwse-resize;
+  }
+
+  .chart-handle-s {
+    left: 50%;
+    top: 100%;
+    cursor: ns-resize;
+  }
+
+  .chart-handle-sw {
+    left: 0;
+    top: 100%;
+    cursor: nesw-resize;
+  }
+
+  .chart-handle-w {
+    left: 0;
+    top: 50%;
+    cursor: ew-resize;
+  }
+
+  .chart-more {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--muted);
+    fill: currentColor;
+  }
+
+  .chart-more:hover,
+  .chart-more[aria-expanded='true'] {
+    background: var(--hover);
+  }
+
+  .chart-menu.at-pointer {
+    position-area: none;
+    margin: 0;
+  }
+
+  /* The chart editor: a sidebar right of the grid, which makes room for it. */
+  .editor:has(.chart-editor) :is(.formula, .grid, .sheet-footer) {
+    margin-right: 320px;
+  }
+
+  .chart-editor {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 9;
+    display: flex;
+    flex-direction: column;
+    width: 320px;
+    border-left: 1px solid var(--line);
+    background: white;
+    color: var(--ink);
+    font-size: 13px;
+  }
+
+  .chart-editor-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 12px 4px 20px;
+  }
+
+  .chart-editor-head h2 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 500;
+  }
+
+  .chart-tabs {
+    display: flex;
+    gap: 4px;
+    padding: 0 12px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .chart-tabs [role='tab'] {
+    padding: 10px 8px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    background: none;
+    color: var(--muted);
+    font-weight: 500;
+  }
+
+  .chart-tabs [role='tab'][aria-selected='true'] {
+    border-bottom-color: var(--accent);
+    color: var(--accent);
+  }
+
+  .chart-editor-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 12px 20px 24px;
+  }
+
+  .chart-row {
+    display: grid;
+    gap: 6px;
+    margin-bottom: 16px;
+  }
+
+  .chart-label {
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 500;
+  }
+
+  .chart-field,
+  .chart-select {
+    width: 100%;
+    min-width: 0;
+    height: 32px;
+    padding: 0 8px;
+    border: 1px solid #c7c9c8;
+    border-radius: 4px;
+    background: white;
+    color: inherit;
+    font: inherit;
+  }
+
+  .chart-field:focus,
+  .chart-select:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: inset 0 0 0 1px var(--accent);
+  }
+
+  .chart-field[aria-invalid='true'] {
+    border-color: #b3261e;
+  }
+
+  .chart-line {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .chart-series {
+    display: grid;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .chart-swatch {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    border: 1px solid rgb(0 0 0 / 10%);
+    border-radius: 3px;
+  }
+
+  .chart-icon-button {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    color: var(--muted);
+  }
+
+  .chart-icon-button:hover {
+    background: var(--hover);
+  }
+
+  .chart-add {
+    justify-self: start;
+    padding: 6px 10px;
+    border-color: var(--line);
+    color: var(--accent);
+    font-weight: 500;
+  }
+
+  .chart-checks {
+    display: grid;
+    gap: 10px;
+    padding-top: 4px;
+  }
+
+  .chart-check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .chart-check input {
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    accent-color: var(--accent);
+  }
+
+  .chart-section {
+    border-bottom: 1px solid var(--line);
+  }
+
+  .chart-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    padding: 14px 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    color: inherit;
+    font-weight: 500;
+    text-align: left;
+  }
+
+  .chart-section-body {
+    display: grid;
+    gap: 12px;
+    padding-bottom: 16px;
+  }
+
+  .chart-section-body .chart-row {
+    margin-bottom: 0;
+  }
+
+  .chart-color {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 32px;
+    padding: 0 10px;
+    border-color: #c7c9c8;
+    border-radius: 4px;
+    color: inherit;
+    text-align: left;
+  }
+}

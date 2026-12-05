@@ -1602,3 +1602,64 @@
   font-size: 12px;
   white-space: nowrap;
 }
+
+.editor.sheet-surface {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+.doc-tabs .workbook-tab-name {
+  display: inline-flex;
+  flex-direction: column;
+}
+.doc-tabs .workbook-tab-name::after {
+  content: attr(data-name);
+  font-weight: 600;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+
+/* Leave room for a complete selected tab on small screens. */
+.doc-tabs {
+  scroll-padding-inline: 1px;
+  padding-inline-end: 1px;
+}
+@media (max-width: 600px) {
+  .editor.sheet-active > .x-status-bar > .doc-status {
+    gap: 2px;
+  }
+  .sheet-active .doc-status .x-status-button:not(.x-summary) {
+    width: 28px;
+    overflow: hidden;
+    font-size: 0;
+  }
+  .sheet-active .doc-status .x-status-button:not(.x-summary)::before {
+    content: 'Σ';
+    font-size: 16px;
+  }
+  .sheet-active .doc-status .x-summary {
+    max-width: 70px;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  .sheet-active .doc-status .x-zoom .x-bar-button {
+    display: none;
+  }
+}
+
+.sheet-active .doc-status .x-status-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  height: 24px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  padding: 0 6px;
+  font: inherit;
+  white-space: nowrap;
+}
+.sheet-active .doc-status .x-status-button:hover {
+  background: #ebebeb;
+}

@@ -3,7 +3,7 @@
 // browser, so Share and Move File, which need an account, are left out.
 
 import { Document as LocalDocument } from '@usual-office/core';
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 
 import { openEditLinks } from '../../dataLinks/dialogs.tsx';
 import { openAutoCorrectOptions } from '../../doc/AutoCorrectOptions.tsx';
@@ -28,9 +28,11 @@ import {
   type FileRecord,
   lastOpened,
   listFiles,
+  readFile,
+  sheetsId,
 } from '../../storage.ts';
 import { currentAuthor, setAuthor } from '../comments/author.ts';
-import { type Editor, useEditor } from '../editor.tsx';
+import { type Editor, EditorContext } from '../editor.tsx';
 import { type FileInfo, useFileInfo } from '../fileInfo.ts';
 import { showToast } from '../toast.tsx';
 import { RibbonDialog, RibbonField } from './controls.tsx';
@@ -130,16 +132,27 @@ function sizeText(bytes: number) {
 }
 
 function InfoCard({ file }: { file: FileInfo }) {
+  const [sheetBytes, setSheetBytes] = useState(0);
+  const [sheetModified, setSheetModified] = useState(0);
   const [docs, setDocs] = useState(file.docs);
   useEffect(() => {
     let live = true;
     const refresh = () =>
-      void listFiles().then((files) => {
-        if (live) setDocs(workbookDocuments(files, file.book));
+      void Promise.all([listFiles(), readFile(sheetsId(file.book))]).then(([files, grids]) => {
+        if (live) {
+          setDocs(workbookDocuments(files, file.book));
+          setSheetModified(grids?.updatedAt ?? 0);
+          setSheetBytes(new Blob([grids?.content ?? '']).size);
+        }
       }, report);
     refresh();
     const stop = watchSaves((notice) => {
-      if (notice.book === file.book || file.docs.some((d) => d.id === notice.file)) refresh();
+      if (
+        notice.file === sheetsId(file.book) ||
+        notice.book === file.book ||
+        file.docs.some((d) => d.id === notice.file)
+      )
+        refresh();
     });
     return () => {
       live = false;
@@ -148,14 +161,20 @@ function InfoCard({ file }: { file: FileInfo }) {
   }, [file.book, file.docs]);
   const rows: [string, string][] = [
     ['Name', file.bookName],
-    ['Documents', String(docs.length)],
+    ['Documents', String(docs.filter((d) => d.kind !== 'sheet').length)],
+    ...(docs.some((d) => d.sheet)
+      ? [['Sheets', String(docs.filter((d) => d.sheet).length)] as [string, string]]
+      : []),
     ['Location', 'This device'],
     [
       'Size',
-      sizeText(new Blob(docs.map((d) => (d.id === file.id ? file.current() : d.content))).size),
+      sizeText(
+        new Blob(docs.map((d) => (d.id === file.id && !d.sheet ? file.current() : d.content)))
+          .size + sheetBytes,
+      ),
     ],
     ['Created', when(Math.min(...docs.map((d) => d.createdAt)))],
-    ['Modified', when(Math.max(file.updatedAt, ...docs.map((d) => d.updatedAt)))],
+    ['Modified', when(Math.max(file.updatedAt, sheetModified, ...docs.map((d) => d.updatedAt)))],
   ];
   return (
     <dl className="x-file-info" aria-label="File info">
@@ -176,7 +195,7 @@ function savedLine(status: string | undefined) {
 }
 
 export function fileMenu(
-  editor: Editor,
+  editor: Editor | null,
   file: FileInfo | undefined,
   recent: readonly FileRecord[],
 ): MenuEntry[] {
@@ -251,33 +270,60 @@ export function fileMenu(
         {
           label: 'Download a copy',
           icon: 'layout:download',
-          run: () => downloadWord(editor, name),
+          run: () =>
+            file?.sheetExport ? file.sheetExport.native() : editor && downloadWord(editor, name),
         },
       ],
     },
     {
       label: 'Export',
       icon: 'layout:export',
-      submenu: () => [
-        {
-          label: 'Download as Word Document (.docx)',
-          icon: 'layout:docx',
-          run: () => downloadWord(editor, name),
-        },
-        { label: 'Download as PDF (.pdf)', icon: 'layout:pdf', run: () => openPrintPreview('pdf') },
-        {
-          label: 'Download as Markdown (.md)',
-          icon: 'layout:markdown',
-          run: () => downloadText(name, true),
-        },
-        {
-          label: 'Download as Plain Text (.txt)',
-          icon: 'layout:text-file',
-          run: () => downloadText(name, false),
-        },
-      ],
+      submenu: () =>
+        file?.sheetExport
+          ? [
+              {
+                label: 'Download as Workbook (.usheet)',
+                icon: 'page:sheet',
+                run: file.sheetExport.native,
+              },
+              {
+                label: 'Download as CSV UTF-8 (.csv)',
+                icon: 'layout:csv',
+                run: file.sheetExport.csv,
+              },
+              { label: 'Download as PDF (.pdf)', icon: 'layout:pdf', run: file.sheetExport.print },
+            ]
+          : [
+              {
+                label: 'Download as Word Document (.docx)',
+                icon: 'layout:docx',
+                run: () => editor && downloadWord(editor, name),
+              },
+              {
+                label: 'Download as PDF (.pdf)',
+                icon: 'layout:pdf',
+                run: () => openPrintPreview('pdf'),
+              },
+              {
+                label: 'Download as Markdown (.md)',
+                icon: 'layout:markdown',
+                run: () => downloadText(name, true),
+              },
+              {
+                label: 'Download as Plain Text (.txt)',
+                icon: 'layout:text-file',
+                run: () => downloadText(name, false),
+              },
+            ],
     },
-    { label: 'Print', icon: 'layout:print-blue', run: () => openPrintPreview('print') },
+    ...(file?.versionHistory
+      ? [{ label: 'Version History', icon: 'layout:version-history', run: file.versionHistory }]
+      : []),
+    {
+      label: 'Print',
+      icon: 'layout:print-blue',
+      run: () => (file?.sheetExport ? file.sheetExport.print() : openPrintPreview('print')),
+    },
     { type: 'divider' },
     { label: 'Rename', icon: 'layout:rename', run: () => file?.editName() },
     {
@@ -289,7 +335,8 @@ export function fileMenu(
         openDialog((close) => (
           <DeleteDialog
             file={{ name: file.bookName }}
-            count={file.docs.length}
+            count={file.docs.filter((d) => !d.sheet).length}
+            sheets={file.docs.filter((d) => d.sheet).length}
             onClose={close}
             onDelete={file.remove}
           />
@@ -305,7 +352,9 @@ export function fileMenu(
               { type: 'custom', label: 'File info', render: () => <InfoCard file={file} /> },
               { type: 'divider' },
             ] as MenuEntry[])),
-        { label: 'Edit Links to Files', icon: 'file:link', run: () => openEditLinks() },
+        ...(file?.sheetExport
+          ? []
+          : [{ label: 'Edit Links to Files', icon: 'file:link', run: () => openEditLinks() }]),
         { label: 'Open file location', icon: 'file:folder', run: workspace },
       ],
     },
@@ -325,7 +374,9 @@ export function fileMenu(
           icon: downloadGoogleFontsWhenUsed() ? 'checkmark' : undefined,
           run: () => setDownloadGoogleFontsWhenUsed(!downloadGoogleFontsWhenUsed()),
         },
-        { label: 'AutoCorrect', icon: 'layout:autocorrect', run: openAutoCorrectOptions },
+        ...(file?.sheetExport
+          ? []
+          : [{ label: 'AutoCorrect', icon: 'layout:autocorrect', run: openAutoCorrectOptions }]),
       ],
     },
   ];
@@ -336,7 +387,7 @@ export function fileMenu(
  * opens, for Open's recent files.
  */
 export function useFileMenu(): () => MenuEntry[] {
-  const editor = useEditor();
+  const editor = useContext(EditorContext);
   const file = useFileInfo();
   const [recent, setRecent] = useState<FileRecord[]>([]);
   useEffect(() => {

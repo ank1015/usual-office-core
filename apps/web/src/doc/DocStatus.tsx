@@ -1,5 +1,5 @@
 import './doc.css';
-import { DocumentTabs } from './DocumentTabs.tsx';
+
 import { memo } from 'react';
 
 import { Icon } from '../editor/ribbon/Icon.tsx';
@@ -40,8 +40,7 @@ export const DocStatus = memo(function DocStatus({
 }: DocStatusProps) {
   const zoomMenu = useDropdown();
   return (
-    <div className="model-status x-status-bar doc-status" role="group" aria-label="Document status">
-      <DocumentTabs />
+    <>
       <span className="status-spacer" />
       {separatePages && <span className="x-status-text">{pageStatus(page, pages)}</span>}
       <span className="x-status-text">{wordStatus(words, selectedWords)}</span>
@@ -113,6 +112,6 @@ export const DocStatus = memo(function DocStatus({
       >
         <Icon icon="full-screen" size={16} />
       </button>
-    </div>
+    </>
   );
 });

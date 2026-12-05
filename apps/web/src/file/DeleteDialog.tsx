@@ -4,11 +4,13 @@ import { RibbonDialog } from '../editor/ribbon/controls.tsx';
 export function DeleteDialog({
   file,
   count,
+  sheets = 0,
   onDelete,
   onClose,
 }: {
   count?: number;
-  file: { name: string };
+  sheets?: number;
+  file: { name: string; kind?: string };
   onDelete: () => Promise<void>;
   onClose: () => void;
 }) {
@@ -37,8 +39,10 @@ export function DeleteDialog({
     >
       <p>
         {count === undefined
-          ? 'This document'
-          : `This workbook and its ${count} document${count === 1 ? '' : 's'}`}{' '}
+          ? file.kind === 'sheet'
+            ? 'This sheet'
+            : 'This document'
+          : `This workbook and its ${count} document${count === 1 ? '' : 's'}${sheets ? ' and ' + sheets + ' sheet' + (sheets === 1 ? '' : 's') : ''}`}{' '}
         will be deleted from this browser.
       </p>
       {error !== undefined && <p role="alert">{error}</p>}
