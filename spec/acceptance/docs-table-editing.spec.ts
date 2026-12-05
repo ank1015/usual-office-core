@@ -189,7 +189,7 @@ test('[DOCS-TABLE-101] an older file ending in a table accepts a click and text 
   await page.mouse.click(rect.x + 15, rect.y + rect.height + 65);
   await page.keyboard.type('Below');
   await expect(paragraphs(page)).toHaveText(['Cell', 'Below']);
-  await expect(page.getByRole('status').first()).toHaveText('All changes saved');
+  await expect(page.getByRole('status').first()).toHaveText('Saved to this device');
   await page.reload();
   await expect(paragraphs(page)).toHaveText(['Cell', 'Below']);
 });

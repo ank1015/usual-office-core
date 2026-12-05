@@ -100,7 +100,7 @@ import {
   type Styles,
   textOf,
 } from './model.ts';
-import { PAGE_GAP, pixels } from './pages.ts';
+import { pixels } from './pages.ts';
 import { type PageLayout, pageOf, type PieceAt } from './Piece.tsx';
 import {
   editPicture,
@@ -1284,6 +1284,7 @@ export class DocController {
     index: DocIndex | undefined;
     styles: Styles;
     scale: number;
+    pageGap: number;
     layout: PageLayout;
     layoutRefresh: number;
     markup?: string;
@@ -1356,7 +1357,14 @@ export class DocController {
     );
     const height = pixels(page.height - margins.top - margins.bottom);
     const laid = columnMeasurements(page, root, index, pieces, measured, scale, (wrap) =>
-      paginate(measured, height, pixels(page.height) + PAGE_GAP, page.columns?.count, wrap),
+      paginate(
+        measured,
+        height,
+        pixels(page.height) + drawing.pageGap,
+        page.columns?.count,
+        wrap,
+        page.lineNumbers,
+      ),
     );
     // Lines to where they start in the text, read from the paragraphs as drawn.
     const next = new Map<string, PieceAt[]>();
@@ -1380,7 +1388,12 @@ export class DocController {
       if (mine.length > 1 && measure !== undefined) splitParagraphs.set(id, measure.json);
     }
     locateCellParagraphs(index, next);
-    const result = { pieces: next, pages: laid.pages, splitParagraphs };
+    const result = {
+      pieces: next,
+      pages: laid.pages,
+      splitParagraphs,
+      ...(laid.lineNumbers && { lineNumbers: laid.lineNumbers }),
+    };
     if (samePieces(result, layout)) {
       this.#layouts = 0;
       return;
@@ -1466,7 +1479,7 @@ function plainLayout(x: PageLayout) {
       at.map((p) => ({ ...p, line: p.from })),
     );
   }
-  return { pieces, pages: x.pages };
+  return { pieces, pages: x.pages, ...(x.lineNumbers && { lineNumbers: x.lineNumbers }) };
 }
 
 function samePieces(a: PageLayout, b: PageLayout): boolean {

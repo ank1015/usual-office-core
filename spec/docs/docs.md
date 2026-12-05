@@ -164,3 +164,17 @@ find what you were looking for." What is put in has the marks of the text it rep
 character's). Each Replace, and each Replace All, is one change, undone at once (DOCS-EDIT-005).
 Its matches are highlighted as the Find pane's are; Escape, Cancel and ✕ close it, the keyboard
 back in the text.
+
+## Document shell
+
+### DOCS-TAB-005: Rename, save status and comments
+
+Clicking the file name selects the complete name. Cmd/Ctrl+A selects the name while the field has
+focus. Enter or leaving the field saves a nonempty name. Escape restores the previous name.
+The header shows “Saving…” during local writes and “Saved to this device” when they finish.
+“Comments” opens the document’s comments pane.
+
+### DOCS-TAB-006: Ellipsis in the interface
+
+An ellipsis in a ribbon command, menu or status label is drawn with all three dots by a bundled
+font.

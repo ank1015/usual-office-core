@@ -202,7 +202,7 @@ test('[DOCS-PIC-105] picture options describe, size, replace, rotate and crop in
   await page.keyboard.press('ControlOrMeta+z');
   expect(await box(replaced)).toMatchObject({ width: 60, height: 80 });
   await expect(paragraphs(page)).toHaveText('LR');
-  await expect(page.getByText('All changes saved', { exact: true })).toBeVisible();
+  await expect(page.getByText('Saved to this device', { exact: true })).toBeVisible();
   await page.reload();
   await expect(text(page)).toBeVisible();
   await expect(replaced).toBeVisible();

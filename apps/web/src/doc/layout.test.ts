@@ -123,3 +123,29 @@ test('[DOCS-LAYOUT-004] a footnote in the second column reserves the foot of bot
   expect(layout.pieces.get('reference')?.[0]).toMatchObject({ page: 0, column: 1, columnTop: 40 });
   expect(layout.pieces.get('note')?.[0]).toMatchObject({ page: 0, noteTop: 92 });
 });
+
+test('[DOCS-LAYOUT-008] section numbering follows visual lines and skips unnumbered rows', () => {
+  const drawing = paginate(
+    [
+      { id: 'first', before: 5, after: 0, lines: lines(2), numbered: true },
+      { id: 'table-row', before: 0, after: 0, lines: [20] },
+      { id: 'last', before: 0, after: 0, lines: lines(1), numbered: true, sectionBreakAfter: true },
+      { id: 'suppressed', before: 0, after: 0, lines: lines(1) },
+      { id: 'new-section', before: 0, after: 0, lines: lines(2), numbered: true },
+    ],
+    HEIGHT,
+    STRIDE,
+    1,
+    undefined,
+    { restart: 'newSection', start: 1, countBy: 1 },
+  );
+  expect(drawing.lineNumbers?.get(0)?.map(({ value, top }) => [value, top])).toEqual([
+    [1, 5],
+    [2, 25],
+    [3, 65],
+  ]);
+  expect(drawing.lineNumbers?.get(1)?.map(({ value, top }) => [value, top])).toEqual([
+    [1, 20],
+    [2, 40],
+  ]);
+});

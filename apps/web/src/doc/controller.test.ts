@@ -7,6 +7,7 @@ import * as dom from './dom.ts';
 import { docView, resetDocView, setDocView } from './docState.ts';
 import { DocIndex, textOf } from './model.ts';
 import { fragmentHtml } from './clipboard.ts';
+import { PAGE_GAP } from './pages.ts';
 
 const documentId = 'doc';
 const at = (offset: number, paragraph = 'a') => ({ paragraph, at: offset });
@@ -234,7 +235,15 @@ function measuredPieces(doc: ReturnType<typeof open>, count: number) {
 }
 
 function layOut(doc: ReturnType<typeof open>) {
-  doc.control.layOut({ index: doc.draw(), styles, layout, scale: 1, layoutRefresh: 0, redrawn: 0 });
+  doc.control.layOut({
+    index: doc.draw(),
+    styles,
+    layout,
+    scale: 1,
+    pageGap: PAGE_GAP,
+    layoutRefresh: 0,
+    redrawn: 0,
+  });
 }
 
 test('a 300-page paragraph reads each piece geometry once per layout', () => {

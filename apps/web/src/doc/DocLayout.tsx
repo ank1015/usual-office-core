@@ -4,7 +4,8 @@ import { useEditor } from '../editor/editor.tsx';
 import { Button, Group, MenuButton, RibbonTab } from '../editor/ribbon/controls.tsx';
 import { openDialog } from '../editor/ribbon/hosts.tsx';
 import { ColumnsMenu } from './DocColumns.tsx';
-import { CustomMargins, PageBorders } from './DocLayoutDialogs.tsx';
+import { CustomMargins, PageBorders, PaperSize } from './DocLayoutDialogs.tsx';
+import { LineNumbersMenu } from './LineNumbersMenu.tsx';
 import { LayoutParagraph } from './DocLayoutParagraph.tsx';
 import { docView, useDocView } from './docState.ts';
 import { wordColorEntries } from './menus.tsx';
@@ -85,8 +86,8 @@ export function DocLayout() {
           icon="layout:paper"
           text
           disabled={disabled}
-          menu={() =>
-            PAPER_PRESETS.map(({ label, note, width, height }) => {
+          menu={() => [
+            ...PAPER_PRESETS.map(({ label, note, width, height }) => {
               const size = orientPaper({ width, height }, landscape);
               return {
                 label,
@@ -95,8 +96,14 @@ export function DocLayout() {
                 checked: samePaper(page, size),
                 run: () => setPage(size),
               };
-            })
-          }
+            }),
+            { type: 'divider' },
+            {
+              label: 'More Paper Sizes…',
+              run: () =>
+                openDialog((close) => <PaperSize page={page} setPage={setPage} close={close} />),
+            },
+          ]}
         />
         <ColumnsMenu page={page} setPage={setPage} disabled={disabled} />
         <MenuButton
@@ -113,6 +120,7 @@ export function DocLayout() {
             },
           ]}
         />
+        <LineNumbersMenu page={page} setPage={setPage} disabled={disabled} />
       </Group>
       <LayoutParagraph
         documentId={documentId}

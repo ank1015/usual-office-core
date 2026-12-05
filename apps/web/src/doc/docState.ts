@@ -14,6 +14,9 @@ import { DocIndex, type DocSelection, type Place } from './model.ts';
 import type { Pieces } from './Piece.tsx';
 import { DEFAULT_ZOOM } from './zoom.ts';
 
+export type ZoomFit = 'width' | 'height' | 'multiple';
+export type PrintMode = 'print' | 'pdf';
+
 export type DocView = {
   mode: (typeof modes)[number];
   markup: (typeof markups)[number];
@@ -37,7 +40,10 @@ export type DocView = {
   pieces: Pieces;
   ruler: boolean;
   reader: boolean;
-  fit: ((axis: 'width' | 'height') => void) | undefined;
+  printMode: PrintMode | undefined;
+  separatePages: boolean;
+  zoomFit: ZoomFit | undefined;
+  fit: ((mode: ZoomFit) => void) | undefined;
   /** Each document's zoom, in percent: 100 as the file opens (DOCS-TAB-003). */
   zooms: ReadonlyMap<string, number>;
   /** What the ribbon's controls do, while a document is drawn. */
@@ -78,6 +84,9 @@ const DEFAULTS: DocView = {
   pieces: new Map(),
   ruler: false,
   reader: false,
+  printMode: undefined,
+  separatePages: true,
+  zoomFit: undefined,
   fit: undefined,
   zooms: new Map(),
   actions: undefined,
@@ -112,8 +121,15 @@ export function zoomOf(of: DocView, documentId: string): number {
   return of.zooms.get(documentId) ?? DEFAULT_ZOOM;
 }
 
-export function setZoom(documentId: string, zoom: number) {
-  setDocView({ zooms: new Map(view.zooms).set(documentId, zoom) });
+export function setZoom(documentId: string, zoom: number, zoomFit?: ZoomFit) {
+  if (zoomOf(view, documentId) === zoom && view.zoomFit === zoomFit) return;
+  setDocView({ zooms: new Map(view.zooms).set(documentId, zoom), zoomFit });
+}
+
+export function openPrintPreview(mode: PrintMode) {
+  if (view.reader || view.printMode) return;
+  view.finder?.selection();
+  setDocView({ printMode: mode });
 }
 
 /** As a model opens. */

@@ -102,9 +102,38 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--doc-page-gap);
   width: var(--doc-page-width);
   margin: 0 auto;
+}
+
+.doc-canvas[data-continuous] .doc-page-inset {
+  padding-block: 0;
+}
+
+.doc-canvas[data-continuous] .doc-page {
+  box-shadow: none;
+}
+
+.doc-zoom .doc-fit,
+.doc-ribbon-zoom-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.doc-zoom .doc-fit {
+  width: auto;
+  height: 20px;
+  padding-inline: 4px;
+}
+
+.doc-zoom .doc-fit[aria-pressed='true'] {
+  background: var(--x-checked);
+}
+
+.x-overflow-menu .doc-ribbon-zoom-label {
+  display: none;
 }
 
 /* The border is outside the page, so that the page is its size. */
@@ -120,11 +149,13 @@
   background: var(--doc-page-color, #fff);
 }
 
-:is(.doc-page, .doc-print-page)::before {
+:is(.doc-page, .doc-print-page):not([data-border-hidden])::before {
   position: absolute;
   inset: var(--doc-page-border-offset, 0);
-  border: var(--doc-page-border-width, 0) var(--doc-page-border-style, none)
-    var(--doc-page-border-color, transparent);
+  border-width: var(--doc-page-border-width, 0);
+  border-style: var(--doc-page-border-style, none);
+  border-color: var(--doc-page-border-color, transparent);
+  box-shadow: var(--doc-page-border-shadow);
   content: '';
   pointer-events: none;
 }
@@ -465,8 +496,8 @@
   padding: 0;
   overflow: hidden;
   border: 0;
-  background: #fdfbf5;
-  color: var(--x-text);
+  background: var(--reader-background, #fff);
+  color: var(--reader-foreground, var(--x-text));
 }
 
 .doc-reader[open] {
@@ -503,6 +534,7 @@
 
 .doc-reader-text {
   width: min(100%, 66ch);
+  font-family: var(--reader-font);
   margin: auto;
   padding: 2rem clamp(1rem, 4vw, 3rem);
   white-space: pre-wrap;
@@ -511,6 +543,26 @@
 
 .doc-reader-text .doc-p {
   line-height: 1.8 !important;
+}
+
+.doc-reader-text .doc-p,
+.doc-reader-text .doc-p span,
+.doc-reader-text .doc-p a {
+  color: var(--reader-foreground) !important;
+  font-family: var(--reader-font) !important;
+}
+
+.doc-reader-text[data-spacing] .doc-p {
+  letter-spacing: 0.12em !important;
+  word-spacing: 0.2em;
+  line-height: 2.2 !important;
+}
+
+.doc-reader-voice {
+  justify-content: center;
+  border-top: 1px solid var(--x-stroke);
+  border-bottom: 0;
+  color: var(--x-text);
 }
 
 .doc-reader-spotlight {
@@ -524,6 +576,54 @@
   display: none;
 }
 
+.doc-print-preview {
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: var(--x-page);
+  color: var(--x-text);
+}
+
+.doc-print-preview[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.doc-print-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--x-stroke);
+  background: var(--x-surface);
+}
+
+.doc-print-toolbar :is(h2, p) {
+  margin: 0;
+}
+
+.doc-print-toolbar > div {
+  display: flex;
+  gap: 8px;
+  margin-inline-start: auto;
+}
+
+.doc-print-toolbar .doc-print-button {
+  background: #0f6cbd;
+  color: white;
+}
+
+.doc-print-preview-pages {
+  flex: 1;
+  overflow: auto;
+  padding-block: 16px;
+}
+
 @media print {
   body:has(> .doc-print) > :not(.doc-print) {
     display: none !important;
@@ -535,10 +635,6 @@
   }
 
   .doc-print-page {
-    position: relative;
-    width: var(--doc-page-width);
-    height: var(--doc-page-height);
-    overflow: hidden;
     page: usual-document;
     break-after: page;
   }
@@ -557,6 +653,16 @@
 
 .doc-print-page {
   --doc-page-stride: 0px;
+
+  position: relative;
+  width: var(--doc-page-width);
+  height: var(--doc-page-height);
+  overflow: hidden;
+}
+
+.doc-print-preview-pages .doc-print-page {
+  margin: 0 auto 16px;
+  box-shadow: 0 0 0 1px #d2d2d2;
 }
 
 .doc-text[data-columns] {
@@ -595,4 +701,20 @@
 }
 .doc-content[data-drag-cursor='margin'] {
   cursor: default;
+}
+
+.doc-line-numbers {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  font:
+    10pt Calibri,
+    Carlito,
+    sans-serif;
+  pointer-events: none;
+}
+
+.doc-line-numbers > span {
+  position: absolute;
+  translate: -100% 0;
 }

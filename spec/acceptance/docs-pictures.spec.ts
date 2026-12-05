@@ -62,7 +62,7 @@ test('[DOCS-INSERT-004] a file is inserted at the caret and can be resized, desc
   await dialog.getByRole('button', { name: 'Apply', exact: true }).click();
   const described = doc(page).getByRole('img', { name: 'Blue bar' });
   await expect(described).toBeVisible();
-  await expect(page.getByText('All changes saved', { exact: true })).toBeVisible();
+  await expect(page.getByText('Saved to this device', { exact: true })).toBeVisible();
   await page.reload();
   await expect(page.getByRole('textbox', { name: 'Document' })).toBeVisible();
   await expect(described).toBeVisible();

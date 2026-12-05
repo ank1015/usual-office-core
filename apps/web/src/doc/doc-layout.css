@@ -1,8 +1,17 @@
+/* Keep the Page Setup and Page Background groups on the single-row ribbon. */
+.x-ribbon-row[aria-label='Layout'] .x-group {
+  gap: 2px;
+}
+
+.x-ribbon-row[aria-label='Layout'] .x-btn {
+  padding-inline: 3px;
+}
+
 .doc-layout-paragraph {
   display: flex;
   align-items: center;
   gap: 6px;
-  margin: 0 4px;
+  margin: 0 2px;
 }
 
 .doc-layout-icon {
@@ -28,7 +37,7 @@
 
 .doc-layout-number {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 14px;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   height: 28px;
   padding-inline: 5px 13px;
@@ -128,4 +137,52 @@
 .doc-columns-dialog .ribbon-dialog-fields {
   max-height: 65vh;
   overflow-y: auto;
+}
+
+.doc-layout-error {
+  position: fixed;
+  z-index: 10;
+  top: 112px;
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--x-stroke);
+  border-radius: 4px;
+  box-shadow: var(--x-shadow-card);
+  background: var(--x-surface);
+  color: var(--x-red);
+}
+
+.doc-page-border-dialog .ribbon-dialog-fields {
+  max-height: 65vh;
+  overflow-y: auto;
+}
+
+.doc-page-border-dialog .ribbon-field {
+  grid-template-columns: 105px minmax(0, 1fr) 18px;
+}
+
+.doc-page-border-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 110px;
+  align-items: center;
+  gap: 20px;
+}
+
+.doc-page-border-fields .ribbon-field {
+  grid-template-columns: 55px minmax(0, 1fr) 18px;
+}
+
+.doc-page-border-sample {
+  height: 125px;
+  padding: 10px;
+  border: 1px solid var(--x-stroke);
+  background: white;
+}
+
+.doc-page-border-sample > div {
+  height: 100%;
+}
+
+.doc-page-border-options {
+  border: 1px solid var(--x-stroke);
 }
