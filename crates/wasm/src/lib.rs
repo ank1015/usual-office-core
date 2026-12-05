@@ -295,8 +295,10 @@ fn from_js<T: serde::de::DeserializeOwned>(value: JsValue) -> Result<T, serde_wa
     timed!(serde_wasm_bindgen::from_value(value))
 }
 
-// Conversion-only probes: construct the same edit without charging document mutation or
-// view computation to either input encoding.
+/// Decode a structured batch for the conversion-only benchmark.
+///
+/// # Errors
+/// Returns the serde error if the input cannot be decoded as an operation batch.
 #[cfg(feature = "boundary-perf")]
 #[wasm_bindgen(js_name = probeOps)]
 pub fn probe_ops(ops: JsValue) -> Result<(), JsValue> {

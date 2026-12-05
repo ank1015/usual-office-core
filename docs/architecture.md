@@ -4,13 +4,19 @@ Home creates a blank document or reads a Word file through `@usual-office/core`.
 
 Typing, ribbon commands, comments and review actions produce `Op` values. The editor submits an ordered batch to Rust. Rust validates and applies the batch atomically and returns its reverse in undo order. Undo and redo apply those reverse operations through the same engine. The editor groups typing and retains up to 100 undo steps for the open session.
 
+## The engine and app boundary
+
+Opening the editor reads the resolved document and comments once. The wasm handle keeps that projection. Each successful operation batch returns its reverse and a change record computed against the previous resolved view. Body blocks, margin paragraphs, notes and comment threads use stable IDs. A change carries the new values at their final indices and, when order changes, one splice with the replacement IDs. Changes to page settings, bookmarks and styles carry the affected fields. Clearing an optional field removes it from the mirror. Rust resolves list labels, references, TOC entries and review marks before comparing views, so changes can reach beyond the operation's target.
+
+The TypeScript wrapper patches the editor's mirror synchronously and shares unchanged objects with the previous revision. Consumers treat the mirror as read-only. Undo, redo and automatic link updates use the same batch path. A future network caller can submit an ordered batch through this interface. Independent callers can still request a fresh full view.
+
 ## Files and storage
 
 Native JSON has a top-level `version` of 1, a `doc` object and an optional `comments` array. The document contains page settings, ordered body blocks, header and footer paragraphs and notes. Paragraph runs hold formatting, revision marks and inline objects. Comment threads anchor to paragraph IDs and UTF-16 offsets. Default-valued and empty fields may be omitted. `Document.fromJson` validates the file, and `toJson` writes it.
 
-The IndexedDB database `usual-office-documents` is version 1. Its `documents` store keys each file by an ID. Each record holds its title, creation, last-edit and last-open times, native JSON and up to 100 local change descriptions. A save writes the snapshot and change descriptions in one transaction. Document IDs in home URLs belong to that browser.
+The IndexedDB database `usual-office-documents` is version 2. The upgrade preserves all version 1 records and adds the `pendingSaves` store. Its `documents` store keys each file by an ID. Each record holds its title, creation, last-edit and last-open times, native JSON and up to 100 local change descriptions. The first edit starts a 250 ms save window. Edits in that window share one snapshot and IndexedDB transaction, including all their history entries. Hiding the page, leaving the editor and explicit Save flush pending edits immediately. On page teardown the browser explicitly commits the latest content and history to `pendingSaves` before returning from the lifecycle event. Readers overlay that checkpoint, and the next update folds it into the document record atomically. The checkpoint carries only content fields, so a separate rename survives recovery. Document IDs in home URLs belong to that browser.
 
-Word import decodes the zipped Office Open XML parts into the document model and reports unsupported content. Word export serializes the document and its comments as a `.docx` with the local file title. PDF export uses the browser's print dialog and the paginated print view.
+Word import decodes the zipped Office Open XML parts into the document model and reports unsupported content. Word export runs in a worker. It opens the latest native checkpoint, replays any operations captured between that checkpoint and the download click, and transfers the Word bytes back to the browser. PDF export uses the browser's print dialog and the paginated print view.
 
 ## Running offline
 
