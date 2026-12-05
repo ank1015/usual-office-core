@@ -1,14 +1,21 @@
 // Cut, copy, paste, paste special; and clearing formats.
 
-import { clearFormatting, copyFromMenu, dismiss, pasteFromMenu, pasteKept } from '../clipboard.ts';
+import {
+  canInsertCopy,
+  canPaste,
+  clearFormatting,
+  copyFromMenu,
+  dismiss,
+  insertCopy,
+  pasteFromMenu,
+  pasteKept,
+} from '../clipboard.ts';
 import type { Editor } from '../editor.tsx';
+import { pasteSpecialCommands } from '../pasteCommands.ts';
+import { shortcutText } from '../ribbon/menu.tsx';
 import type { Shortcut } from '../shortcuts.ts';
 import { MOD } from '../toolbar/tools.tsx';
 import type { MenuEntry } from './entries.ts';
-
-const MAC = MOD === '⌘';
-const SHIFT = MAC ? '⇧' : 'Shift+';
-const ALT = MAC ? '⌥' : 'Alt+';
 
 // Ctrl+C, X and V (and Ctrl+Shift+V, values only) are the browser's own: the clipboard events
 // they fire on the cell input are handled by `clipboardEvents`, as only those can read and
@@ -21,26 +28,30 @@ export const clipboardShortcuts: Shortcut[] = [
 ];
 
 export function clipboardItems(editor: Editor): MenuEntry[] {
+  const insert = canInsertCopy(editor);
   return [
     { label: 'Cut', shortcut: `${MOD}X`, run: () => copyFromMenu(editor, true) },
     { label: 'Copy', shortcut: `${MOD}C`, run: () => copyFromMenu(editor, false) },
     { label: 'Paste', shortcut: `${MOD}V`, run: () => void pasteFromMenu(editor, 'all') },
     {
-      label: 'Paste special',
+      label: 'Paste Special',
+      submenu: pasteSpecialCommands.map(({ label, shortcut, mode }) => ({
+        label,
+        ...(shortcut ? { shortcut: shortcutText(shortcut) } : {}),
+        ...(canPaste(editor, mode) ? { run: () => void pasteFromMenu(editor, mode) } : {}),
+      })),
+    },
+    {
+      label: 'Insert Copied Cells…',
       submenu: [
         {
-          label: 'Values only',
-          shortcut: `${MOD}${SHIFT}V`,
-          run: () => void pasteFromMenu(editor, 'values'),
+          label: 'Shift cells right',
+          ...(insert ? { run: () => insertCopy(editor, 'right') } : {}),
         },
         {
-          label: 'Format only',
-          shortcut: `${MOD}${ALT}V`,
-          run: () => void pasteFromMenu(editor, 'format'),
+          label: 'Shift cells down',
+          ...(insert ? { run: () => insertCopy(editor, 'down') } : {}),
         },
-        { label: 'Transposed', run: () => void pasteFromMenu(editor, 'transposed') },
-        { label: 'Column widths only', run: () => void pasteFromMenu(editor, 'widths') },
-        { label: 'All except borders', run: () => void pasteFromMenu(editor, 'noBorders') },
       ],
     },
   ];

@@ -37,7 +37,7 @@ type Refusal = { operation: Op['type']; message: string; code?: string };
 
 type TabOrder = { before: TabPosition[]; after: TabPosition[] };
 type Step = { tabs?: TabOrder; ops: Op[]; sheet: string; group?: string | undefined };
-export type ApplyOptions = { group?: string | undefined };
+export type ApplyOptions = { group?: string | undefined; replaceGroup?: boolean | undefined };
 export type ChangeHandlers = {
   onChange: (ops: Op[], summary: Summary, structure: boolean, positions?: TabPosition[]) => void;
   navigate: (sheet: string) => void;
@@ -280,7 +280,12 @@ export function useEditorState(
     if (Array.isArray(input) && input.length === 0) return true;
     // A table grows when typed directly below or right of it.
     const ops = growTables(book, Array.isArray(input) ? input : [input]);
-    const result = commit(ops);
+    const { undos } = steps.current;
+    const last = undos.at(-1);
+    const group = options?.group;
+    const sameGroup = group !== undefined && last?.group === group && last.sheet === sheet;
+    if (options?.replaceGroup && !sameGroup) return false;
+    const result = commit(options?.replaceGroup && last ? [...last.ops, ...ops] : ops);
     if ('refused' in result) {
       const e = result.refused;
       // The engine says which operation it refused only by its message: the first is named.
@@ -297,14 +302,10 @@ export function useEditorState(
         ? previous
         : undefined,
     );
-    const { undos } = steps.current;
-    const last = undos.at(-1);
-    const group = options?.group;
     // Joined to the change before, its reverse first: undone, this one is undone before that.
-    const joined =
-      group !== undefined && last?.group === group && last.sheet === sheet
-        ? [...undos.slice(0, -1), { ...last, ops: [...result.applied.reverse, ...last.ops] }]
-        : [...undos, { ops: result.applied.reverse, sheet, group }].slice(-HISTORY);
+    const joined = sameGroup
+      ? [...undos.slice(0, -1), { ...last, ops: [...result.applied.reverse, ...last.ops] }]
+      : [...undos, { ops: result.applied.reverse, sheet, group }].slice(-HISTORY);
     record({ undos: joined, redos: [] });
     changed(result.applied.changed, ops, sheet);
     return true;

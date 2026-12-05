@@ -1,8 +1,9 @@
 // A grid's status bar, as Excel's: Workbook Statistics on the left; the selection's statistics,
 // the zoom and full screen on the right.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 
+import { activeMark, snapshot, subscribe } from '../clipboard.ts';
 import { useEditor } from '../editor.tsx';
 import { openDialog } from '../ribbon/controls.tsx';
 import { Icon } from '../ribbon/Icon.tsx';
@@ -24,7 +25,9 @@ function useFullScreen() {
 }
 
 export function StatusBar() {
-  const { zoom, setZoom, focusGrid } = useEditor();
+  const editor = useEditor();
+  const { zoom, setZoom, focusGrid } = editor;
+  const copying = activeMark(useSyncExternalStore(subscribe, snapshot), editor) !== undefined;
   const zoomMenu = useDropdown();
   const fullScreen = useFullScreen();
   const percent = Math.round(zoom * 100);
@@ -35,14 +38,20 @@ export function StatusBar() {
 
   return (
     <>
-      <button
-        type="button"
-        className="x-status-button"
-        onPointerDown={(e) => e.preventDefault()}
-        onClick={() => openDialog((close) => <WorkbookStatistics close={close} />)}
-      >
-        Workbook Statistics
-      </button>
+      {copying ? (
+        <span className="x-status-message" role="status">
+          Select destination and press ENTER or choose Paste
+        </span>
+      ) : (
+        <button
+          type="button"
+          className="x-status-button"
+          onPointerDown={(e) => e.preventDefault()}
+          onClick={() => openDialog((close) => <WorkbookStatistics close={close} />)}
+        >
+          Workbook Statistics
+        </button>
+      )}
       <span className="status-spacer" />
       <SelectionSummary />
       <div className="status-zoom x-zoom" role="group" aria-label="Zoom">

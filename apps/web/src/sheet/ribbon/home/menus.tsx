@@ -12,11 +12,12 @@ import {
 } from '@usual-office/core/sheets';
 import { useState } from 'react';
 
-import { copyFromMenu, pasteFromMenu, snapshot } from '../../clipboard.ts';
+import { canPaste, copyFromMenu, pasteFromMenu, snapshot } from '../../clipboard.ts';
 import { type Editor, useEditor } from '../../editor.tsx';
 import { sheetFilter, toggleFilter } from '../../filter/sheetFilter.ts';
 import { addressOf } from '../../formula/tokens.ts';
 import { fitOps } from '../../gridFit.ts';
+import { pasteCommand, pasteSpecialCommands } from '../../pasteCommands.ts';
 import { columnAt, rowAt } from '../../sheetData.ts';
 import { DEFAULT_COLUMN_WIDTH, DEFAULT_ROW_HEIGHT } from '../../gridGeometry.ts';
 import { parseSelection } from '../../gridSelection.ts';
@@ -47,36 +48,13 @@ export function pasteEntries(editor: Editor): MenuEntry[] {
   return [
     { label: 'Cut', icon: 'cut', shortcut: 'mod+x', run: () => copyFromMenu(editor, true) },
     { label: 'Copy', icon: 'copy', shortcut: 'mod+c', run: () => copyFromMenu(editor, false) },
-    {
-      label: 'Paste',
-      icon: 'paste',
-      shortcut: 'mod+v',
-      run: () => void pasteFromMenu(editor, 'all'),
-    },
+    { ...pasteCommand, run: () => void pasteFromMenu(editor, 'all') },
     { type: 'heading', label: 'Paste Special' },
-    {
-      label: 'Values only',
-      icon: 'paste-values',
-      shortcut: 'mod+shift+v',
-      run: () => void pasteFromMenu(editor, 'values'),
-    },
-    { label: 'Formulas only', icon: 'paste-formulas', disabled: true },
-    {
-      label: 'Formatting only',
-      icon: 'paste-formatting',
-      run: () => void pasteFromMenu(editor, 'format'),
-    },
-    { label: 'Link to source', icon: 'paste-link', disabled: true },
-    {
-      label: 'Keep Source Column Widths',
-      icon: 'paste-widths',
-      run: () => void pasteFromMenu(editor, 'widths'),
-    },
-    {
-      label: 'Transpose Rows and Columns',
-      icon: 'paste-transpose',
-      run: () => void pasteFromMenu(editor, 'transposed'),
-    },
+    ...pasteSpecialCommands.map(({ mode, ...command }) => ({
+      ...command,
+      disabled: !canPaste(editor, mode),
+      run: () => void pasteFromMenu(editor, mode),
+    })),
   ];
 }
 

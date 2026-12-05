@@ -294,6 +294,133 @@ impl Workbook {
         Ok(())
     }
 
+    pub(super) fn retarget_cut(
+        &mut self,
+        source: &str,
+        ranges: &[Range],
+        target: &str,
+        at: CellRef,
+    ) -> Result<(), Error> {
+        let from = self.sheet_index(source)?;
+        let to = self.sheet_index(target)?;
+        let Some(first) = ranges.first() else {
+            return Err(Error::Bounds("a cut must contain a range"));
+        };
+        let mut row = at.row;
+        let mut placements = Vec::with_capacity(ranges.len());
+        let mut previous_end = None;
+        for &range in ranges {
+            range.check()?;
+            if range.start_col != first.start_col
+                || range.end_col != first.end_col
+                || previous_end.is_some_and(|end| range.start_row <= end)
+                || !self.sheets[from].bounds().contains(range)
+            {
+                return Err(Error::Bounds(
+                    "the cut ranges must be ordered bands on the source sheet",
+                ));
+            }
+            CellRef::new(row, at.col)?;
+            placements.push((range, CellRef { row, col: at.col }));
+            row += range.end_row - range.start_row + 1;
+            previous_end = Some(range.end_row);
+        }
+        let destination = Range {
+            start_row: at.row,
+            start_col: at.col,
+            end_row: row - 1,
+            end_col: at.col + first.end_col - first.start_col,
+        };
+        if !self.sheets[to].bounds().contains(destination) {
+            return Err(Error::Bounds("the cut must fit on the destination sheet"));
+        }
+        let mut rewritten = Vec::new();
+        for (sheet, data) in self.sheets.iter().enumerate() {
+            for (&at, input) in data
+                .cells
+                .iter()
+                .filter(|(_, input)| input.starts_with('='))
+            {
+                let moved = sheet == to && destination.has(at);
+                if let Some(input) = crate::formula::retarget_cut_input(
+                    input,
+                    &placements,
+                    &self.sheets[from].name,
+                    &self.sheets[to].name,
+                    sheet == from || moved,
+                    sheet == to,
+                ) {
+                    let len = input.chars().count();
+                    if len > MAX_INPUT_LEN {
+                        return Err(Error::InputTooLong { len });
+                    }
+                    rewritten.push((sheet, at, input));
+                }
+            }
+        }
+        if !rewritten.is_empty() {
+            for (sheet, at, input) in rewritten {
+                self.sheets[sheet].cells.insert(at, input);
+            }
+            self.formulas.reindex(&self.sheets);
+        }
+        self.move_cut_annotations(from, to, |at| {
+            placements.iter().find_map(|&(range, to)| {
+                range.has(at).then(|| CellRef {
+                    row: to.row + at.row - range.start_row,
+                    col: to.col + at.col - range.start_col,
+                })
+            })
+        });
+        Ok(())
+    }
+
+    fn move_cut_annotations(
+        &mut self,
+        from: usize,
+        to: usize,
+        relocate: impl Fn(CellRef) -> Option<CellRef>,
+    ) {
+        let objects = &mut self.sheets[from].objects;
+        let notes: Vec<_> = objects
+            .notes
+            .extract_if(.., |at, _| relocate(*at).is_some())
+            .collect();
+        self.sheets[to].objects.notes.extend(
+            notes
+                .into_iter()
+                .filter_map(|(at, text)| Some((relocate(at)?, text))),
+        );
+        if from == to {
+            for thread in &mut self.sheets[from].objects.comments {
+                if let Some(at) = relocate(CellRef {
+                    row: thread.row,
+                    col: thread.col,
+                }) {
+                    thread.row = at.row;
+                    thread.col = at.col;
+                }
+            }
+        } else {
+            let threads: Vec<_> = self.sheets[from]
+                .objects
+                .comments
+                .extract_if(.., |thread| {
+                    let Some(at) = relocate(CellRef {
+                        row: thread.row,
+                        col: thread.col,
+                    }) else {
+                        return false;
+                    };
+                    thread.row = at.row;
+                    thread.col = at.col;
+                    true
+                })
+                .collect();
+            self.sheets[to].objects.comments.extend(threads);
+        }
+    }
+
     /// A full paste's validation: the copied cells' rules, in place of the target's, their
     /// relative references moved as the cells are.
     pub(super) fn paste_validations(

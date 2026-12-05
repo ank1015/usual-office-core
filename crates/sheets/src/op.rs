@@ -183,6 +183,14 @@ pub enum Op {
         source: Range,
         validations: Vec<crate::ClipboardValidation>,
     },
+    /// Finishes a cut-paste after the cell inputs and formats have been placed.
+    /// Source ranges are row bands of one cut, packed at the destination in order.
+    RetargetCut {
+        source_sheet: String,
+        sources: Vec<Range>,
+        sheet: String,
+        at: CellRef,
+    },
     /// Adds a sheet from a sheet clipboard snapshot.
     PasteSheet { id: String, snapshot: String },
     /// Adds checkbox formatting, or clears it while keeping the cells' inputs.

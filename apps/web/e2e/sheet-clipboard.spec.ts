@@ -206,9 +206,9 @@ test('cut then paste moves the cells, and the marker goes', async ({ page }) => 
   }
   await expect(cell(page, 'B2')).not.toHaveCSS('background-color', 'rgb(255, 0, 0)');
   await expect(mark(page)).toHaveCount(0);
-  // A moved formula keeps its references.
+  // The formula follows B2 because B2 moved with it.
   await select(page, 'E3');
-  await expect(input(page)).toHaveValue('=B2');
+  await expect(input(page)).toHaveValue('=E2');
 
   await page.keyboard.press('ControlOrMeta+Z');
   await expect(cell(page, 'A1')).toHaveText('Item');
@@ -276,7 +276,7 @@ test('Paste special: values only, by the menu and by Ctrl+Shift+V', async ({ pag
   ]);
   await select(page, 'A1', 'B1');
   await page.keyboard.press('ControlOrMeta+C');
-  await menu(page, 'A6', 'Paste special', 'Values only');
+  await menu(page, 'A6', 'Paste Special', 'Values only');
   await expect(cell(page, 'A6')).toHaveText('Item');
   await expect(cell(page, 'B6')).toHaveText('6');
   // The value, not the formula; the cells keep their own format.
@@ -301,7 +301,7 @@ test('Paste special: format only, by the menu and by Ctrl+Alt+V', async ({ page 
   ]);
   await select(page, 'A1');
   await page.keyboard.press('ControlOrMeta+C');
-  await menu(page, 'A6', 'Paste special', 'Format only');
+  await menu(page, 'A6', 'Paste Special', 'Formatting only');
   await expect(cell(page, 'A6')).toHaveText('kept');
   await expect(bold(page, 'A6')).toHaveCSS('font-weight', '600');
 
@@ -311,7 +311,7 @@ test('Paste special: format only, by the menu and by Ctrl+Alt+V', async ({ page 
   await expect(bold(page, 'A8')).toHaveCSS('font-weight', '600');
 });
 
-test('Paste special: transposed, column widths only, all except borders', async ({ page }) => {
+test('Paste special: transpose and keep source column widths', async ({ page }) => {
   await open(page, (sheet) => [
     ...sample(sheet),
     { type: 'setColumnWidth', sheet, start: 0, end: 0, width: 160 },
@@ -319,7 +319,7 @@ test('Paste special: transposed, column widths only, all except borders', async 
   await select(page, 'A1', 'B2');
   await page.keyboard.press('ControlOrMeta+C');
 
-  await menu(page, 'D1', 'Paste special', 'Transposed');
+  await menu(page, 'D1', 'Paste Special', 'Transpose Rows and Columns');
   await expect(cell(page, 'D1')).toHaveText('Item');
   await expect(cell(page, 'D2')).toHaveText('6');
   await expect(cell(page, 'E1')).toHaveText('Rent');
@@ -333,17 +333,10 @@ test('Paste special: transposed, column widths only, all except borders', async 
 
   await select(page, 'A1', 'B2');
   await page.keyboard.press('ControlOrMeta+C');
-  await menu(page, 'G1', 'Paste special', 'Column widths only');
-  await expect(cell(page, 'G1')).toHaveText('');
+  await menu(page, 'G1', 'Paste Special', 'Keep Source Column Widths');
+  await expect(cell(page, 'G1')).toHaveText('Item');
   await expect.poll(async () => (await cell(page, 'G1').boundingBox())?.width).toBe(160);
   expect((await cell(page, 'H1').boundingBox())?.width).toBe(64);
-
-  await menu(page, 'A10', 'Paste special', 'All except borders');
-  await expect(cell(page, 'A10')).toHaveText('Item');
-  await expect(bold(page, 'A10')).toHaveCSS('font-weight', '600');
-  await select(page, 'A10', 'B11');
-  await page.keyboard.press('ControlOrMeta+C');
-  expect((await clipboard(page)).html).not.toMatch(BORDER_LINE);
 });
 
 test("the grid menu's Cut, Copy and Paste use the system clipboard", async ({ page }) => {
@@ -452,4 +445,302 @@ test('a pasted formula moves its relative references, and keeps $ ones', async (
   await select(page, 'A2');
   await page.keyboard.press('ControlOrMeta+V');
   await expect(input(page)).toHaveValue('=#REF!+A1+$A$1');
+});
+
+/** Keeps each regression's clipboard isolated from other browser workers. */
+async function transfer(page: Page, kind: 'copy' | 'cut', at: string) {
+  const data = await input(page).evaluate((element, type) => {
+    const clipboardData = new DataTransfer();
+    element.dispatchEvent(
+      new ClipboardEvent(type, { clipboardData, bubbles: true, cancelable: true }),
+    );
+    return { html: clipboardData.getData('text/html'), text: clipboardData.getData('text/plain') };
+  }, kind);
+  await select(page, at);
+  await input(page).evaluate((element, { html, text }) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/html', html);
+    clipboardData.setData('text/plain', text);
+    element.dispatchEvent(
+      new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }),
+    );
+  }, data);
+}
+
+test('[SHEETS-CLIP-001] a cut retargets complete references and undo restores them', async ({
+  page,
+}) => {
+  await open(page, (sheet) => [
+    { type: 'setCell', sheet, row: 0, col: 0, input: '1' },
+    { type: 'setCell', sheet, row: 1, col: 0, input: '2' },
+    { type: 'setCell', sheet, row: 2, col: 0, input: '3' },
+    { type: 'setCell', sheet, row: 0, col: 2, input: '=$A$1+A2' },
+    { type: 'setCell', sheet, row: 1, col: 2, input: '=SUM(A1:A3)' },
+  ]);
+  await select(page, 'A1', 'A2');
+  await transfer(page, 'cut', 'E1');
+  await expect(cell(page, 'C1')).toHaveText('3');
+  await expect(cell(page, 'C2')).toHaveText('3');
+  await select(page, 'C1');
+  await expect(input(page)).toHaveValue('=$E$1+E2');
+  await page.keyboard.press('ControlOrMeta+Z');
+  await select(page, 'C1');
+  await expect(input(page)).toHaveValue('=$A$1+A2');
+  await page.keyboard.press('ControlOrMeta+Shift+Z');
+  await expect(input(page)).toHaveValue('=$E$1+E2');
+});
+
+test('[SHEETS-CLIP-002] a transposed formula points at the transposed cells', async ({ page }) => {
+  await open(page, (sheet) => [
+    { type: 'setCell', sheet, row: 4, col: 0, input: '5' },
+    { type: 'setCell', sheet, row: 5, col: 0, input: '7' },
+    { type: 'setCell', sheet, row: 4, col: 1, input: '=A5*2' },
+    { type: 'setCell', sheet, row: 5, col: 1, input: '=A6*2' },
+  ]);
+  await select(page, 'A5', 'B6');
+  await page.keyboard.press('ControlOrMeta+C');
+  await menu(page, 'E5', 'Paste Special', 'Transpose Rows and Columns');
+  await expect(cell(page, 'E6')).toHaveText('10');
+  await expect(cell(page, 'F6')).toHaveText('14');
+  await select(page, 'F6');
+  await expect(input(page)).toHaveValue('=F5*2');
+});
+
+async function copyForMenu(page: Page, kind: 'copy' | 'cut' = 'copy') {
+  await input(page).evaluate((element, type) => {
+    element.dispatchEvent(
+      new ClipboardEvent(type, {
+        clipboardData: new DataTransfer(),
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  }, kind);
+}
+
+async function ribbonPaste(page: Page, choice: string) {
+  await page.getByRole('button', { name: 'Paste options', exact: true }).click();
+  const item = page
+    .getByRole('menu', { name: 'Paste', exact: true })
+    .getByRole('menuitem', { name: choice });
+  await expect(item).toBeEnabled();
+  await item.click();
+}
+
+test('[SHEETS-CLIP-002] Values only uses General for percent and date serials', async ({
+  page,
+}) => {
+  await open(page, (sheet) => [
+    { type: 'setCell', sheet, row: 0, col: 0, input: '15%' },
+    { type: 'setCell', sheet, row: 0, col: 1, input: '1/5/2025' },
+    {
+      type: 'setFormat',
+      sheet,
+      range: range(3, 0, 3, 1),
+      format: {
+        numberFormat: { kind: 'date', pattern: 'yyyy-mm-dd' },
+        italic: true,
+      },
+    },
+  ]);
+  await select(page, 'A1', 'B1');
+  await copyForMenu(page);
+  await select(page, 'A4');
+  await ribbonPaste(page, 'Values only');
+  await expect(cell(page, 'A4')).toHaveText('0.15');
+  await expect(cell(page, 'B4')).toHaveText('45662');
+  await expect(bold(page, 'A4')).toHaveCSS('font-style', 'italic');
+});
+
+test('[SHEETS-CLIP-004] formulas and links are enabled and have the same labels in both menus', async ({
+  page,
+}) => {
+  await open(page, (sheet) => [
+    { type: 'setCell', sheet, row: 0, col: 0, input: '3' },
+    { type: 'setCell', sheet, row: 0, col: 1, input: '=A1*2' },
+    { type: 'setCell', sheet, row: 0, col: 3, input: '4' },
+  ]);
+  await select(page, 'A1', 'B1');
+  await copyForMenu(page);
+  await select(page, 'D1');
+  await ribbonPaste(page, 'Formulas only');
+  await expect(cell(page, 'D1')).toHaveText('4');
+  await expect(cell(page, 'E1')).toHaveText('8');
+  await select(page, 'G1');
+  await ribbonPaste(page, 'Link to source');
+  await expect(cell(page, 'G1')).toHaveText('3');
+  await expect(cell(page, 'H1')).toHaveText('6');
+  await select(page, 'A1');
+  await page.keyboard.type('9');
+  await page.keyboard.press('Tab');
+  await expect(cell(page, 'G1')).toHaveText('9');
+  await expect(cell(page, 'H1')).toHaveText('18');
+
+  await cell(page, 'G4').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Paste Special', exact: true }).click();
+  const choices = page
+    .getByRole('menu', { name: 'Paste Special', exact: true })
+    .getByRole('menuitem');
+  await expect(choices).toHaveCount(6);
+  await expect(choices).toHaveText([
+    /^Values only/,
+    'Formulas only',
+    'Formatting only',
+    'Link to source',
+    'Keep Source Column Widths',
+    'Transpose Rows and Columns',
+  ]);
+});
+
+test('[SHEETS-CLIP-003] a single cell pastes into a merge and an incompatible paste reports the clash', async ({
+  page,
+}) => {
+  await open(page, (sheet) => [
+    { type: 'setCell', sheet, row: 0, col: 0, input: 'Item' },
+    { type: 'setCell', sheet, row: 0, col: 1, input: 'Second item' },
+    { type: 'merge', sheet, range: range(3, 2, 3, 3), how: 'all' },
+  ]);
+  await select(page, 'A1');
+  await transfer(page, 'copy', 'C4');
+  await expect(cell(page, 'C4')).toHaveText('Item');
+  await select(page, 'A1', 'B1');
+  await transfer(page, 'copy', 'C4');
+  await expect(page.getByRole('alert')).toHaveText("We can't do that to a merged cell.");
+  await expect(cell(page, 'C4')).toHaveText('Item');
+});
+
+test('[SHEETS-CLIP-004] Enter pastes the active copy and Paste Options replaces it in one undo step', async ({
+  page,
+}) => {
+  await open(page, sample);
+  await select(page, 'A1', 'B2');
+  await copyForMenu(page);
+  await expect(
+    page
+      .getByRole('status')
+      .filter({ hasText: 'Select destination and press ENTER or choose Paste' }),
+  ).toBeVisible();
+  await expect(mark(page)).toHaveCSS('animation-name', 'copy-march');
+  await select(page, 'E4');
+  await page.keyboard.press('Enter');
+  await expect(cell(page, 'E4')).toHaveText('Item');
+  await expect(cell(page, 'F4')).toHaveText('6');
+  const options = page.getByRole('button', { name: 'Paste Options', exact: true });
+  await expect(options).toHaveText('(Ctrl)');
+  await options.click();
+  await page
+    .getByRole('menu', { name: 'Paste Options' })
+    .getByRole('menuitem', { name: 'Values only' })
+    .click();
+  await expect(cell(page, 'F4')).toHaveText('6');
+  await expect(bold(page, 'F4')).not.toHaveCSS('font-weight', '600');
+  await page.keyboard.press('ControlOrMeta+Z');
+  await expect(cell(page, 'E4')).toHaveText('');
+  await expect(cell(page, 'F4')).toHaveText('');
+
+  await select(page, 'A1');
+  await copyForMenu(page, 'cut');
+  await expect(mark(page)).toHaveCSS('animation-name', 'copy-march');
+  await expect(mark(page)).toHaveCSS('background-color', 'rgba(255, 255, 255, 0.45)');
+  await page.keyboard.press('Escape');
+  await expect(mark(page)).toHaveCount(0);
+  await expect(page.getByText('Select destination and press ENTER or choose Paste')).toHaveCount(0);
+});
+
+for (const [direction, shifted] of [
+  ['right', 'D3'],
+  ['down', 'C4'],
+] as const) {
+  test(`[SHEETS-CLIP-004] Insert Copied Cells shifts ${direction} and undoes in one step`, async ({
+    page,
+  }) => {
+    await open(page, (sheet) => [
+      { type: 'setCell', sheet, row: 0, col: 0, input: 'copied' },
+      { type: 'setCell', sheet, row: 2, col: 2, input: 'existing' },
+    ]);
+    await select(page, 'A1');
+    await copyForMenu(page);
+    await menu(page, 'C3', 'Insert Copied Cells…', `Shift cells ${direction}`);
+    await expect(cell(page, 'C3')).toHaveText('copied');
+    await expect(cell(page, shifted)).toHaveText('existing');
+    await page.keyboard.press('ControlOrMeta+Z');
+    await expect(cell(page, 'C3')).toHaveText('existing');
+    await expect(cell(page, shifted)).toHaveText('');
+  });
+}
+
+test('[SHEETS-CLIP-003] notes and comment threads copy and then follow a cut', async ({ page }) => {
+  await open(page, (sheet) => [
+    { type: 'setCell', sheet, row: 0, col: 0, input: 'data' },
+    { type: 'addComment', sheet, row: 0, col: 0, id: 'comment', author: 'A', text: 'First', at: 1 },
+    {
+      type: 'replyComment',
+      thread: 'comment',
+      id: 'reply',
+      author: 'B',
+      text: 'Reply text',
+      at: 2,
+    },
+    { type: 'setNote', sheet, row: 0, col: 1, text: 'A note' },
+  ]);
+  await select(page, 'A1', 'B1');
+  await transfer(page, 'copy', 'A3');
+  await expect(page.getByRole('img', { name: 'Comment in A1' })).toHaveCount(1);
+  await expect(page.getByRole('img', { name: 'Comment in A3' })).toHaveCount(1);
+  await expect(page.getByRole('img', { name: 'Note in B3' })).toHaveCount(1);
+  await cell(page, 'A3').hover();
+  await expect(page.getByText('Reply text')).toBeVisible();
+  await select(page, 'A3', 'B3');
+  await transfer(page, 'cut', 'A5');
+  await expect(page.getByRole('img', { name: 'Comment in A3' })).toHaveCount(0);
+  await expect(page.getByRole('img', { name: 'Note in B3' })).toHaveCount(0);
+  await expect(page.getByRole('img', { name: 'Comment in A5' })).toHaveCount(1);
+  await expect(page.getByRole('img', { name: 'Note in B5' })).toHaveCount(1);
+  await page.keyboard.press('ControlOrMeta+Z');
+  await expect(page.getByRole('img', { name: 'Comment in A3' })).toHaveCount(1);
+  await expect(page.getByRole('img', { name: 'Note in B3' })).toHaveCount(1);
+});
+
+test('[SHEETS-CLIP-003] HTML tables preserve emphasis and fill and parse grouped numbers', async ({
+  page,
+}) => {
+  await open(page);
+  await select(page, 'A1');
+  await input(page).evaluate((element) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData(
+      'text/html',
+      '<table><tr><th>Header</th><td style="background-color: yellow"><b>68,000,000</b></td></tr></table>',
+    );
+    element.dispatchEvent(
+      new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }),
+    );
+  });
+  await expect(bold(page, 'A1')).toHaveCSS('font-weight', '600');
+  await expect(bold(page, 'B1')).toHaveCSS('font-weight', '600');
+  await expect(cell(page, 'B1')).toHaveCSS('background-color', 'rgb(255, 255, 0)');
+  await select(page, 'C1');
+  await page.keyboard.type('=B1/1000000');
+  await page.keyboard.press('Tab');
+  await expect(cell(page, 'C1')).toHaveText('68');
+});
+
+test('[SHEETS-CLIP-004] Link to source follows edits on another sheet', async ({ page }) => {
+  await open(page, (sheet) => [
+    { type: 'setCell', sheet, row: 0, col: 0, input: '7' },
+    { type: 'addSheet', id: 'other', name: "Sam's Sheet" },
+  ]);
+  await select(page, 'A1');
+  await copyForMenu(page);
+  await page.getByRole('tab', { name: "Sam's Sheet" }).click();
+  await expect(cell(page, 'A1')).toHaveText('');
+  await select(page, 'B1');
+  await ribbonPaste(page, 'Link to source');
+  await expect(cell(page, 'B1')).toHaveText('7');
+  await page.getByRole('tab', { name: 'Sheet1' }).click();
+  await select(page, 'A1');
+  await page.keyboard.type('11');
+  await page.keyboard.press('Tab');
+  await page.getByRole('tab', { name: "Sam's Sheet" }).click();
+  await expect(cell(page, 'B1')).toHaveText('11');
 });

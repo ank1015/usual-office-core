@@ -1926,6 +1926,12 @@
     flex: 1;
   }
 
+  .x-status-message {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   .x-status-button {
     height: 20px;
     padding: 0 10px;

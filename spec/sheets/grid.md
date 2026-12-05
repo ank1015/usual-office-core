@@ -128,3 +128,11 @@ of the sheet, up to `XFD1048576`, the grid scrolling there. Invalid input (such 
 or a coordinate past the sheet's last row or column, `XFE1` or `A1048577`) keeps the existing
 selection and gives the keyboard back to the cells. Escape
 leaves the name box as it was and gives the keyboard back to the cells.
+
+### SHEETS-CLIP-004: Clipboard commands
+
+Copy and cut show a moving dashed border and a status message. Enter pastes the active copy into
+the selection. The ribbon and context menu offer the same Paste Special choices. Formulas only and
+Link to source are available for a copied range from the workbook. Insert Copied Cells offers Shift
+cells right and Shift cells down while a copy is active. A floating Paste Options button at the
+bottom-right of the pasted range lets users reapply the last paste in another mode as one undo step.
