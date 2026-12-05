@@ -5734,6 +5734,12 @@
         "grandRows": {
           "type": ["boolean", "null"]
         },
+        "indent": {
+          "type": ["integer", "null"],
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
         "layout": {
           "anyOf": [
             {

@@ -377,7 +377,10 @@ function ReportRows({
                 data-kind={cell?.kind}
                 data-strong={cell?.strong || undefined}
                 data-number={cell?.number || undefined}
-                style={{ width, paddingInlineStart: 4 + (cell?.depth ?? 0) * 10 }}
+                style={{
+                  width,
+                  paddingInlineStart: 4 + (cell?.depth ?? 0) * (pivot.design?.indent ?? 1) * 10,
+                }}
                 onPointerDown={(e) => {
                   if (e.button !== 0) return;
                   e.stopPropagation();

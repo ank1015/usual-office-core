@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import type { PivotTable, TableStylePreset } from '@usual-office/core/sheets';
+import type { PivotTable, TableStylePreset, PivotDesign } from '@usual-office/core/sheets';
 import { Field } from '../chart/controls.tsx';
 import { useEditor } from '../editor.tsx';
 import { showToast } from '../toast.tsx';
@@ -24,7 +24,6 @@ import { PivotLocation } from './insert/pivot/PivotLocation.tsx';
 import { showDetails } from './insert/pivot/ShowDetails.ts';
 import { families, pivotStyle } from './insert/pivot/styles.ts';
 
-type Design = NonNullable<PivotTable['design']>;
 function usePivot() {
   const editor = useEditor();
   const { pivot: id, detail } = useObjects();
@@ -32,7 +31,7 @@ function usePivot() {
   const pivot = pivots.find((p) => p.id === id);
   const set = (patch: Partial<PivotTable>) =>
     pivot && editor.apply(pivotOps(editor.workbook, editor.sheet, { ...pivot, ...patch }));
-  const design = (options: Design) => set({ design: { ...pivot?.design, ...options } });
+  const design = (options: PivotDesign) => set({ design: { ...pivot?.design, ...options } });
   return { editor, pivot, detail, design, set, name: id ? pivotName(pivots, id) : '' };
 }
 const SUBTOTALS = [
@@ -72,6 +71,7 @@ function PivotSettings({ close }: { close: () => void }) {
   }, [pivot, close]);
   if (!pivot) return null;
   const d = pivot.design ?? {};
+  const single = (d.layout ?? 'compact') === 'compact';
   return (
     <div className="object-format-pane">
       <PivotName name={name} save={(next) => set({ name: next })} />
@@ -96,29 +96,40 @@ function PivotSettings({ close }: { close: () => void }) {
         <select
           value={d.subtotals ?? 'top'}
           onChange={(e) =>
-            design({ subtotals: e.target.value as NonNullable<Design['subtotals']> })
+            design({ subtotals: e.target.value as NonNullable<PivotDesign['subtotals']> })
           }
         >
-          {SUBTOTALS.map(([v, t]) => (
+          {SUBTOTALS.map(([v]) => (
             <option key={v} value={v}>
-              {t}
+              {{ none: "Don't show", top: 'On top', bottom: 'On bottom' }[v]}
             </option>
           ))}
         </select>
       </label>
       <h3>Layout</h3>
       <label>
-        Report Layout
+        Display row fields in
         <select
-          value={d.layout ?? 'compact'}
-          onChange={(e) => design({ layout: e.target.value as NonNullable<Design['layout']> })}
+          value={single ? 'single' : 'separate'}
+          onChange={(e) => design({ layout: e.target.value === 'single' ? 'compact' : 'tabular' })}
         >
-          {LAYOUT.map(([v, t]) => (
-            <option key={v} value={v}>
-              {t}
-            </option>
-          ))}
+          <option value="single">Single column</option>
+          <option value="separate">Separate columns</option>
         </select>
+      </label>
+      <label>
+        Indent row labels
+        <input
+          type="number"
+          min={0}
+          max={255}
+          disabled={!single}
+          value={d.indent ?? 1}
+          onChange={(e) => {
+            const value = e.currentTarget.valueAsNumber;
+            if (Number.isInteger(value) && value >= 0 && value <= 255) design({ indent: value });
+          }}
+        />
       </label>
       {(
         [

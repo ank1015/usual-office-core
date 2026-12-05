@@ -272,6 +272,9 @@ pub struct PivotDesign {
     pub layout: Option<PivotLayout>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub indent: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
     pub subtotals: Option<PivotSubtotals>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
@@ -512,15 +515,7 @@ impl Workbook {
         }))
     }
 
-    pub(super) fn set_pivot(&mut self, sheet: &str, pivot: PivotTable) -> Result<(), Error> {
-        let index = self.sheet_index(sheet)?;
-        arm_id(
-            &pivot.id,
-            "pivot table",
-            self.sheets.iter().enumerate().any(|(i, s)| {
-                i != index && s.objects.insert.pivots.iter().any(|p| p.id == pivot.id)
-            }),
-        )?;
+    fn check_pivot_design(&self, pivot: &PivotTable) -> Result<(), Error> {
         if let Some(name) = &pivot.name {
             if name.trim() != name || name.is_empty() || name.chars().count() > 255 {
                 return Err(invalid("a PivotTable name must have 1 to 255 characters"));
@@ -547,6 +542,19 @@ impl Workbook {
         {
             return Err(invalid("a PivotTable style must be between 1 and 28"));
         }
+        Ok(())
+    }
+
+    pub(super) fn set_pivot(&mut self, sheet: &str, pivot: PivotTable) -> Result<(), Error> {
+        let index = self.sheet_index(sheet)?;
+        arm_id(
+            &pivot.id,
+            "pivot table",
+            self.sheets.iter().enumerate().any(|(i, s)| {
+                i != index && s.objects.insert.pivots.iter().any(|p| p.id == pivot.id)
+            }),
+        )?;
+        self.check_pivot_design(&pivot)?;
         let data = &self.sheets[index];
         if !data.bounds().has(pivot.anchor) {
             return Err(Error::Bounds("a pivot table's anchor must be on the sheet"));

@@ -1015,6 +1015,9 @@ test('[SHEETS-PIVOT-003] source and settings update the report and survive reope
   await expect(report.getByRole('cell', { name: 'Grand Total', exact: true })).toBeVisible();
   await tools.getByRole('button', { name: 'Settings', exact: true }).click();
   const settings = page.getByRole('complementary', { name: 'PivotTable Settings' });
+  await settings.getByRole('spinbutton', { name: 'Indent row labels' }).fill('2');
+  await settings.getByLabel('Display row fields in').selectOption('separate');
+  await expect(settings.getByRole('spinbutton', { name: 'Indent row labels' })).toBeDisabled();
   await settings.getByLabel('Show grand totals for columns').uncheck();
   await expect(report.getByRole('cell', { name: 'Grand Total', exact: true })).toHaveCount(0);
   await reload(page);

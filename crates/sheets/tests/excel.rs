@@ -2116,6 +2116,7 @@ fn pivot_design_and_timeline_reopen_and_filter_new_source_values() {
     pivot.name = Some("SalesReport".into());
     pivot.design = Some(PivotDesign {
         layout: Some(PivotLayout::Tabular),
+        indent: Some(2),
         subtotals: Some(PivotSubtotals::Bottom),
         grand_rows: Some(false),
         banded_rows: Some(true),

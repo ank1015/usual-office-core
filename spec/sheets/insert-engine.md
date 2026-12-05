@@ -122,5 +122,6 @@ Selecting a report opens its contextual tools. Analyze names, refreshes, moves a
 report source, opens source details for the selected value and controls its field list, headings
 and expand buttons. Design and PivotTable Settings share subtotal position, grand totals, compact,
 outline or tabular form, repeated labels, blank lines, style, header and banding options.
+The Settings pane controls row-label indentation in single-column layout.
 A timeline filters a date field by an inclusive range at year, quarter, month or day granularity.
 Report settings and timelines persist in native workbooks and participate in normal undo.
