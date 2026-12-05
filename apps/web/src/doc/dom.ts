@@ -96,7 +96,9 @@ export function domOf(
     const start = numberOf(run, 'at');
     const length = runLength(run);
     if (place.at < start || place.at > start + length) continue;
-    if (isObject(run)) {
+    if (run.hasAttribute('data-tab') && place.at === start + length && run.nextElementSibling)
+      continue;
+    if (isObject(run) || run.hasAttribute('data-tab')) {
       // A native caret can sit on either side of the non-editable object.
       const index = [...piece.childNodes].indexOf(run);
       return { node: piece, offset: index + place.at - start };
@@ -304,6 +306,25 @@ export function lineBounds(piece: HTMLElement, scale: number): number[] {
   }
   bounds.push(bottom);
   return bounds;
+}
+
+/** Chromium's lineboundary navigation stops inside an inline-block tab. Use the same drawn lines as pagination. */
+export function tabbedLineEdge(root: HTMLElement, place: Place, end: boolean): Place | undefined {
+  const piece = pieceAt(piecesById(root).get(place.paragraph) ?? [], place.at);
+  if (!piece?.querySelector('[data-tab]')) return;
+  const scale = piece.getBoundingClientRect().width / (piece.offsetWidth || 1);
+  const lines = measureLines([piece], scale);
+  let from = numberOf(piece, 'from');
+  for (let i = 1; i < lines.heights.length; i++) {
+    const next = lines.start(i);
+    if (next === undefined) continue;
+    if (next > place.at) {
+      const hardBreak = piece.textContent?.[next - 1 - numberOf(piece, 'from')] === '\n';
+      return { paragraph: place.paragraph, at: end ? next - Number(hardBreak) : from };
+    }
+    from = next;
+  }
+  return { paragraph: place.paragraph, at: end ? numberOf(piece, 'to') : from };
 }
 
 /** Move to the neighboring drawn line in reading order, keeping x relative to the column. */

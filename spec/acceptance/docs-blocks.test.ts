@@ -171,13 +171,16 @@ function tableOf(book: LocalDocument) {
 }
 test('[DOCS-TABLE-001] table cells cover a rectangle and have editable paragraphs', () => {
   using book = memo();
-  expect(book.docTableStyles().map((s) => s.name)).toEqual([
-    'Table Grid',
-    'Plain Table 1',
-    'Grid Table 1 Light',
-    'Grid Table 4 - Accent 1',
-    'List Table 3 - Accent 1',
-  ]);
+  expect(book.docTableStyles().length).toBeGreaterThanOrEqual(21);
+  expect(book.docTableStyles().map((s) => s.name)).toEqual(
+    expect.arrayContaining([
+      'Table Grid',
+      'Plain Table 1',
+      'Grid Table 1 Light',
+      'Grid Table 4 - Accent 1',
+      'List Table 3 - Accent 1',
+    ]),
+  );
   const insert = { type: 'insertTable', after: 'p1' } as const;
   expect(() => book.apply({ ...insert, table: { ...grid, rows: [row('r', 'only')] } })).toThrow();
   book.apply({ ...insert, table: { kind: 'table', ...grid } });

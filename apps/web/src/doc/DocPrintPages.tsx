@@ -6,6 +6,7 @@ import { tablePages } from './table/pagination.ts';
 import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 
+import { sectionsOf } from './sections.ts';
 import type { PrintMode } from './docState.ts';
 import { printDocument } from './print.ts';
 import { person, ReviewAppearance } from './review/appearance.ts';
@@ -85,7 +86,6 @@ function PrintPages({
             <TableBlock
               key={block.id + part.start}
               grid={grid}
-
               part={part}
               styles={styles}
               look={look}
@@ -100,14 +100,7 @@ function PrintPages({
       for (const piece of piecesOf(paragraph, layout, json)) {
         byPage[piece.page]?.push(
           <FieldPage key={`${paragraph.id}:${piece.from}`} value={piece.page}>
-            <Piece
-              paragraph={paragraph}
-              json={json}
-              style={style}
-
-              {...piece}
-              margin={0}
-            />
+            <Piece paragraph={paragraph} json={json} style={style} {...piece} margin={0} />
           </FieldPage>,
         );
       }
@@ -118,24 +111,37 @@ function PrintPages({
   useLayoutEffect(() => {
     document
       .querySelectorAll<HTMLElement>('.doc-print-page')
-      .forEach((el) => positionDrawings(el, page, 1, true));
+      .forEach((el) => positionDrawings(el, index, 1));
   });
   const paper = (
     <ReviewAppearance value={{ markup: 'No Markup', person }}>
-      <DocumentFields value={{ body: index, pages: layout.pages }}>
+      <DocumentFields value={{ body: index, layout, pages: layout.pages }}>
         {pages.map((pieces, i) => {
+          const sheet =
+            sectionsOf(index.doc)[layout.sections?.sheets[i]?.section ?? 0]?.page ?? page;
           const drawing = { body: index, styles, layout, printPage: i };
           return (
             <div
               key={i}
+              style={{
+                ...pageStyles(sheet),
+                ['--doc-page-stride' as string]: '0px',
+                page: 'sheet-' + i,
+              }}
               className="doc-print-page"
-              data-border-hidden={borderHidden(page, i) || undefined}
+              data-border-hidden={
+                borderHidden(
+                  sheet,
+                  i - (layout.sections?.starts[layout.sections.sheets[i]?.section ?? 0] ?? 0),
+                ) || undefined
+              }
               role="group"
               aria-label={`Page ${i + 1}`}
             >
-              <ColumnRules page={page} layout={layout} number={i} />
-              <PageLineNumbers page={page} layout={layout} number={i} />
-              <div className="doc-text" data-columns={(page.columns?.count ?? 1) > 1 || undefined}>
+              <style>{`@page sheet-${i} { size: ${sheet.width}pt ${sheet.height}pt; margin: 0; }`}</style>
+              <ColumnRules page={sheet} layout={layout} number={i} />
+              <PageLineNumbers page={sheet} layout={layout} number={i} />
+              <div className="doc-text" data-columns={(sheet.columns?.count ?? 1) > 1 || undefined}>
                 <DrawingFlow body={index} layout={layout}>
                   <FieldPage value={i}>{pieces}</FieldPage>
                 </DrawingFlow>

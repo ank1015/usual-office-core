@@ -9,10 +9,12 @@ import type { Place } from './model.ts';
 
 export function InlineObject({
   object,
+  showMarks,
   place,
   style,
 }: {
   object: DocObject;
+  showMarks?: boolean;
   place: Place;
   style: CSSProperties;
 }) {
@@ -26,6 +28,19 @@ export function InlineObject({
         }
       : {};
   switch (object.kind) {
+    case 'tab':
+      return (
+        <span
+          data-at={at}
+          data-tab="true"
+          data-mark={showMarks ? '→' : undefined}
+          data-doc-object="tab"
+          contentEditable={false}
+          style={{ display: 'inline-block', width: 0 }}
+        >
+          {'\u200b'}
+        </span>
+      );
     case 'picture':
       return (
         <span
@@ -54,7 +69,8 @@ export function InlineObject({
       );
     case 'note':
     case 'page':
+    case 'sectionPages':
     case 'pages':
-      return <Field object={object} at={at} style={style} />;
+      return <Field paragraph={place.paragraph} object={object} at={at} style={style} />;
   }
 }

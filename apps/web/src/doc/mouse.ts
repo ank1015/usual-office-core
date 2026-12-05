@@ -1,3 +1,4 @@
+import { pageOfParagraph } from './sections.ts';
 import type { DrawingAnchor } from '@usual-office/core';
 import { boxesOf, piecesById, placeAtPoint, placeOf, readSelection } from './dom.ts';
 import {
@@ -271,7 +272,7 @@ export function mouseEditing(root: HTMLElement, content: HTMLElement, host: Mous
             .item(Number(p?.dataset['drawingPage'] ?? 0))
             ?.getBoundingClientRect();
           if (!page || !p) return;
-          const points = drag.index.doc.page.width / page.width;
+          const points = pageOfParagraph(drag.index.doc, target.paragraph).width / page.width;
           const fixed =
             was.vertical.relativeFrom === 'page' || was.vertical.relativeFrom === 'margin';
           anchor = {

@@ -227,8 +227,13 @@ test('[DOCS-INSERT-001] Page Break is unavailable in cells, headers and footers'
       .getByRole('group', { name: region + ', page 1', exact: true })
       .getByText(region + ' text')
       .dblclick();
+    await expect(page.getByRole('tab', { name: 'Header & Footer' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await insert(page);
     await expect(button).toBeDisabled();
-    await key(page, 'Escape');
+    await page.getByRole('textbox', { name: region + ', page 1', exact: true }).press('Escape');
   }
 });
 

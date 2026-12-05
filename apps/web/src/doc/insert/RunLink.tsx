@@ -11,11 +11,13 @@ import { changeLink, linkTarget } from './linkEdits.ts';
 
 export function RunLink({
   address,
+  mark,
   at,
   style,
   children,
 }: {
   address: string;
+  mark?: string | undefined;
   at?: number;
   style: CSSProperties;
   children: ReactNode;
@@ -54,6 +56,7 @@ export function RunLink({
       <a
         className="doc-link"
         data-at={at}
+        data-mark={mark}
         role="link"
         href={href}
         target="_blank"

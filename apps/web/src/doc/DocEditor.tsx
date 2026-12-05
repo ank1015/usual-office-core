@@ -15,8 +15,10 @@ import { docView, setDocView, setZoom, useDocView, zoomOf, type ZoomFit } from '
 import { ReviewLayer } from './review/ReviewLayer.tsx';
 import { ReviewAppearance, person } from './review/appearance.ts';
 import { reviewAuthor } from './review/author.ts';
+import { FormattingMarks } from './Piece.tsx';
 import { PasteOptions } from './PasteOptions.tsx';
 import { TextMenu } from './TextMenu.tsx';
+import { sectionsOf, sectionOf } from './sections.ts';
 import { DocPages } from './DocPages.tsx';
 import { textColumns } from './columns.ts';
 import { DocRuler } from './DocRuler.tsx';
@@ -32,6 +34,7 @@ import { type PageLayout } from './Piece.tsx';
 import { surfaceAt } from './parts/indexes.ts';
 import { DocumentText } from './parts/DocumentText.tsx';
 import { marginName } from './parts/Surfaces.tsx';
+import { useDocumentFonts } from './useDocumentFonts.ts';
 import './parts/parts.css';
 
 const NOT_LAID_OUT: PageLayout = { pieces: new Map(), pages: 1, splitParagraphs: new Map() };
@@ -76,6 +79,11 @@ export function DocEditor() {
   const styleList = useMemo(() => model.docStyles(), [model]);
   const tableStyles = useMemo(() => model.docTableStyles(), [model]);
   const styles = useMemo(() => stylesByName(styleList), [styleList]);
+  useDocumentFonts(
+    liveIndex,
+    styles,
+    view.documentId === documentId ? (view.pending?.marks.font ?? undefined) : undefined,
+  );
 
   const selected = view.documentId === documentId ? view.selection : undefined;
   const surface = surfaceAt(index, selected?.focus.paragraph);
@@ -209,28 +217,36 @@ export function DocEditor() {
     redrawn,
     active: part,
     marginPage,
+    marginSection: view.marginSection,
     pageGap,
   };
   const active = editingIndex?.paragraph(selected?.focus.paragraph ?? '');
   const caret = selected?.focus;
   const at =
     caret && layout.pieces.get(caret.paragraph)?.findLast((piece) => piece.from <= caret.at);
-  const col = at?.column === undefined ? undefined : textColumns(doc.page)[at.column];
+  const currentPage =
+    sectionsOf(doc)[
+      margin
+        ? (layout.sections?.sheets[marginPage]?.section ?? 0)
+        : sectionOf(doc, caret?.paragraph)
+    ]?.page ?? doc.page;
+  const col = at?.column === undefined ? undefined : textColumns(currentPage)[at.column];
   const rulerPage = col
     ? {
-        ...doc.page,
+        ...currentPage,
         margins: {
-          ...doc.page.margins,
-          left: doc.page.margins.left + col.left,
-          right: doc.page.width - doc.page.margins.left - col.left - col.width,
+          ...currentPage.margins,
+          left: currentPage.margins.left + col.left,
+          right: currentPage.width - currentPage.margins.left - col.left - col.width,
         },
       }
-    : doc.page;
+    : currentPage;
   const indents =
     active === undefined ? undefined : shownParagraph(styleOf(styles, active), active);
   return (
     <ReviewAppearance value={appearance}>
       <DocPages
+        sections={sectionsOf(doc)}
         layout={layout}
         pages={layout.pages}
         zoom={zoom}
@@ -252,6 +268,7 @@ export function DocEditor() {
                 page={rulerPage}
                 scale={scale}
                 indents={indents}
+                tabStops={active?.tabStops}
                 onIndent={control.rulerIndent}
               />
             ) : null}
@@ -259,7 +276,9 @@ export function DocEditor() {
         }
       >
         <PictureEditing value={control.pictureEditing}>
-          <DocumentText drawing={drawing} part={part} bodyRef={root} flowRef={flow} />
+          <FormattingMarks value={view.showMarks}>
+            <DocumentText drawing={drawing} part={part} bodyRef={root} flowRef={flow} />
+          </FormattingMarks>
         </PictureEditing>
         <ReviewLayer content={content} index={index} scale={scale} />
         <FindMarks root={content} index={index} layout={layout} />

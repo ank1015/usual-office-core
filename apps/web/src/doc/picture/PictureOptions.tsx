@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { styleGallery } from './styles.tsx';
 import type { DocPictureSize } from '@usual-office/core';
 import { type ReactNode, useState } from 'react';
@@ -77,7 +78,7 @@ export function pictureCommands(
           .item(Number(paragraph?.dataset['drawingPage'] ?? 0));
         if (!frame || !paragraph || !paper) return;
         const zoom =
-          paper.getBoundingClientRect().width / pixels(docView().index?.doc.page.width ?? 612);
+          paper.getBoundingClientRect().width / parseFloat(getComputedStyle(paper).width);
         const top = (i ? paper : paragraph).getBoundingClientRect().top;
         withAnchor({
           ...anchor,
@@ -274,7 +275,7 @@ export function PictureOptions({
   ...tools
 }: PictureTools & { menu: ReturnType<typeof useObjectMenu>; layoutOnly: boolean }) {
   const editor = useEditor();
-  return (
+  return createPortal(
     <ObjectMenu
       menu={menu}
       label={layoutOnly ? 'Layout Options' : 'Picture options'}
@@ -282,7 +283,8 @@ export function PictureOptions({
         const commands = pictureCommands(tools, editor);
         return layoutOnly ? commands.wrap : commands.entries;
       }}
-    />
+    />,
+    document.querySelector('.editor') ?? document.body,
   );
 }
 

@@ -19,6 +19,8 @@ import {
   sameMargins,
   samePaper,
 } from './pageSetup.ts';
+import { sectionsOf, sectionOf, breakNames } from './sections.ts';
+import type { SectionStart, DocPage } from '@usual-office/core';
 import { LETTER } from './pages.ts';
 
 export function DocLayout() {
@@ -26,15 +28,42 @@ export function DocLayout() {
   const { documentId, apply, focusEditor } = editor;
   const view = useDocView();
   const current = view.documentId === documentId ? view.index : undefined;
-  const page = current?.doc.page ?? LETTER;
+  const section =
+    current &&
+    (view.parts?.context()?.section ??
+      sectionsOf(current.doc)[sectionOf(current.doc, view.selection?.focus.paragraph)]);
+  const page = section?.page ?? LETTER;
   const disabled = current === undefined;
   const landscape = page.width > page.height;
   function setPage(settings: LayoutPageChanges): boolean {
     const live = docView();
     if (live.documentId !== documentId) return false;
-    const now = live.finder?.current()?.doc.page;
+    const liveIndex = live.finder?.current();
+    const activeSection =
+      liveIndex &&
+      (live.parts?.context()?.section ??
+        sectionsOf(liveIndex.doc)[
+          sectionOf(liveIndex.doc, live.finder?.selection()?.focus.paragraph)
+        ]);
+    const now = activeSection?.page;
     if (now === undefined) return false;
-    return !changesPage(now, settings) || apply({ type: 'setDocPage', ...settings });
+    if (!changesPage(now, settings)) return true;
+    if (!activeSection?.end) return apply({ type: 'setDocPage', ...settings });
+    const { columns, border, color, lineNumbers, ...dimensions } = settings;
+    const updated: DocPage = { ...now, ...dimensions };
+    if (columns === null) delete updated.columns;
+    else if (columns) updated.columns = columns;
+    if (border === null) delete updated.border;
+    else if (border) updated.border = border;
+    if (lineNumbers === null) delete updated.lineNumbers;
+    else if (lineNumbers) updated.lineNumbers = lineNumbers;
+    if (color === null) delete updated.color;
+    else if (color) updated.color = color;
+    return apply({
+      type: 'setParagraph',
+      paragraph: activeSection.end,
+      settings: { sectionEnd: updated },
+    });
   }
 
   return (
@@ -118,6 +147,11 @@ export function DocLayout() {
               icon: 'layout:columns',
               run: () => insertPageBreak(editor, 'column'),
             },
+            { type: 'heading', label: 'Section Breaks' },
+            ...(Object.keys(breakNames) as SectionStart[]).map((kind) => ({
+              label: breakNames[kind],
+              run: () => insertPageBreak(editor, kind),
+            })),
           ]}
         />
         <LineNumbersMenu page={page} setPage={setPage} disabled={disabled} />

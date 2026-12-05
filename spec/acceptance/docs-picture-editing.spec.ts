@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, type Locator, type Page, test } from '@playwright/test';
-import { newDocument, paragraphs, text } from './doc-fixtures.ts';
+import { newDocument, openFixture, paragraphs, text } from './doc-fixtures.ts';
 
 const image = (page: Page) => text(page).getByRole('img');
 const handles = (page: Page) => text(page).getByRole('button', { name: /^Resize picture/ });
@@ -421,4 +421,115 @@ test('[DOCS-PIC-107] Square wraps a line on both sides of a centered picture', a
         }),
     )
     .toBe(true);
+});
+
+const picture = (alt: string, relativeFrom: string, offset: number, top: number, wrap: string) => ({
+  text: '\uFFFC',
+  object: {
+    kind: 'picture',
+    format: 'gif',
+    bytes: 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7',
+    width: 45,
+    height: 45,
+    alt,
+    anchor: {
+      wrap,
+      horizontal: { relativeFrom, offset },
+      vertical: { relativeFrom: 'page', offset: top },
+      layer: 1,
+    },
+  },
+});
+
+test('[DOCS-PIC-107] mixed section paper, margins and columns place and wrap pictures on screen and in print', async ({
+  page,
+}) => {
+  const setup = {
+    width: 720,
+    height: 500,
+    margins: { top: 50, left: 48, right: 36, bottom: 36 },
+    columns: { count: 2, spacing: 24 },
+    section: {
+      start: 'nextPage',
+      stories: [
+        {
+          id: 'letterhead',
+          part: 'header',
+          variant: 'default',
+          paragraphs: [
+            {
+              id: 'letterhead-logo',
+              style: 'Header',
+              runs: [picture('Header logo', 'page', 144, 12, 'inFrontOfText')],
+            },
+          ],
+        },
+      ],
+    },
+  };
+  const cover = { width: 480, height: 650, margins: { top: 40, left: 30, right: 30, bottom: 30 } };
+  const doc = {
+    page: setup,
+    blocks: [
+      {
+        kind: 'paragraph',
+        id: 'cover',
+        style: 'Normal',
+        sectionEnd: cover,
+        sectionBreakAfter: true,
+        runs: [picture('Cover', 'page', 30, 40, 'inFrontOfText'), { text: 'Cover page' }],
+      },
+      {
+        kind: 'paragraph',
+        id: 'left',
+        style: 'Normal',
+        runs: [picture('Page fixed', 'page', 12, 100, 'inFrontOfText'), { text: 'Left column' }],
+      },
+      {
+        kind: 'paragraph',
+        id: 'right',
+        style: 'Normal',
+        columnBreakBefore: true,
+        runs: [picture('Column square', 'column', 0, 50, 'square'), { text: 'Alongside' }],
+      },
+      { kind: 'paragraph', id: 'below', style: 'Normal', runs: [{ text: 'Following' }] },
+    ],
+  };
+  await openFixture(page, 'Positioned drawings', JSON.stringify({ version: 1, doc }));
+  for (const mode of ['editor', 'preview', 'print']) {
+    const preview = page.getByRole('dialog', { name: 'Print Preview' });
+    if (mode === 'preview') {
+      await page.getByRole('button', { name: 'File', exact: true }).click();
+      await page.getByRole('menuitem', { name: 'Print', exact: true }).click();
+    } else if (mode === 'print') {
+      await preview.getByRole('button', { name: 'Close', exact: true }).click();
+      await page.emulateMedia({ media: 'print' });
+    }
+    const story =
+      mode === 'preview'
+        ? preview
+        : mode === 'print'
+          ? page.getByRole('region', { name: 'Printable document' })
+          : page.getByRole('region', { name: 'Document pages' });
+    const sheets = story.locator(mode === 'editor' ? '.doc-pages > .doc-page' : '.doc-print-page');
+    await expect(sheets).toHaveCount(2);
+    const first = await box(sheets.first()),
+      second = await box(sheets.last());
+    const scale = second.width / 720;
+    for (const [label, paper, x, y] of [
+      ['Cover', first, 30, 40],
+      ['Header logo', second, 144, 12],
+      ['Page fixed', second, 12, 100],
+      ['Column square', second, 378, 50],
+    ] as const) {
+      const shape = await box(story.getByRole('img', { name: label, exact: true }));
+      expect(Math.abs(shape.x - paper.x - x * scale)).toBeLessThan(2);
+      expect(Math.abs(shape.y - paper.y - y * scale)).toBeLessThan(2);
+    }
+    const thumb = await box(story.getByRole('img', { name: 'Column square' }));
+    for (const word of ['Alongside', 'Following']) {
+      const words = await box(story.getByText(word, { exact: true }).last());
+      expect(words.y < thumb.y + thumb.height && words.x >= thumb.x + thumb.width - 1).toBe(true);
+    }
+  }
 });

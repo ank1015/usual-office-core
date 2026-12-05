@@ -28,6 +28,9 @@ const TABS: readonly RibbonTabSpec[] = [
   { name: 'View', Commands: DocViewRibbon },
 ];
 
+import { HeaderFooterTab } from './insert/HeaderFooterTab.tsx';
+import { surfaceAt } from './parts/indexes.ts';
+const MARGIN_TABS = [...TABS, { name: 'Header & Footer', Commands: HeaderFooterTab }];
 const TABLE_TABS = [
   ...TABS,
   { name: 'Table Design', Commands: TableDesign },
@@ -35,9 +38,10 @@ const TABLE_TABS = [
 ];
 
 export function DocRibbon(props: DocRibbonProps) {
-  const { index, selection } = useDocView();
+  const { index, selection, body } = useDocView();
+  const part = surfaceAt(body, selection?.focus.paragraph)?.part;
   const inside = selection && index?.cells.has(selection.focus.paragraph);
-  const tabs = inside ? TABLE_TABS : TABS;
+  const tabs = part && 'margin' in part ? MARGIN_TABS : inside ? TABLE_TABS : TABS;
   const picture = Boolean(index && selection && selectedPictureEnd(index, selection));
   useEffect(() => {
     if (picture) setRibbonTab({ tab: 'Picture', collapsed: false });

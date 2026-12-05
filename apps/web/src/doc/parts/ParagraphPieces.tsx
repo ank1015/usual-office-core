@@ -1,9 +1,10 @@
 import type { Paragraph } from '@usual-office/core';
+import { breakNames, sectionsOf } from '../sections.ts';
 import { columnStyle } from '../columns.ts';
 import { useContext } from 'react';
 
 import { collapsed, type DocSelection, lengthOf, type Styles, styleOf } from '../model.ts';
-import { type PageLayout, Piece, piecesOf } from '../Piece.tsx';
+import { type PageLayout, Piece, piecesOf, FormattingMarks } from '../Piece.tsx';
 import { FieldPage, DocumentFields, paragraphLayoutKey } from './Fields.tsx';
 
 export function ParagraphPieces({
@@ -26,6 +27,7 @@ export function ParagraphPieces({
   printPage?: number;
 }) {
   const fields = useContext(DocumentFields);
+  const showMarks = useContext(FormattingMarks);
   const json =
     fields && layout
       ? paragraphLayoutKey(paragraph, fields.body, layout)
@@ -41,7 +43,6 @@ export function ParagraphPieces({
           paragraph={paragraph}
           style={styleOf(styles, paragraph)}
           json={json}
-
           cellCaret={
             selected?.focus.paragraph === paragraph.id && collapsed(selected)
               ? selected.focus.at
@@ -57,22 +58,56 @@ export function ParagraphPieces({
     : paragraph.columnBreakBefore
       ? 'Column Break'
       : undefined;
-  if (!label || printPage !== undefined) return lines;
+  if (!showMarks || printPage !== undefined) return lines;
+  const section = paragraph.sectionEnd || paragraph.sectionBreakAfter;
+  const after = section || paragraph.pageBreakAfter;
+  if (!label && !after) return lines;
+  const sections = paragraph.sectionEnd && fields ? sectionsOf(fields.body.doc) : [];
+  const next = sections[sections.findIndex((s) => s.end === paragraph.id) + 1];
+  const start = paragraph.sectionEnd ? (next?.page.section?.start ?? 'nextPage') : 'continuous';
+  const sectionLabel = section ? 'Section Break (' + breakNames[start] + ')' : 'Page Break';
+  const last = pieces.at(-1);
   const first = pieces[0];
   return (
     <>
-      <span
-        className="doc-break-marker"
-        role="separator"
-        aria-label={label}
-        contentEditable={false}
-        style={
-          first?.column === undefined
-            ? undefined
-            : { ...columnStyle(first), transform: 'translateY(-100%)' }
-        }
-      />
+      {label && (
+        <span
+          className="doc-break-marker"
+          role="separator"
+          aria-label={label}
+          contentEditable={false}
+          style={
+            first?.column === undefined
+              ? undefined
+              : { ...columnStyle(first), transform: 'translateY(-100%)' }
+          }
+        />
+      )}
       {lines}
+      {after ? (
+        <span
+          role="separator"
+          tabIndex={0}
+          aria-label={sectionLabel}
+          className="doc-break-marker doc-section-break"
+          contentEditable={false}
+          style={
+            last?.column === undefined
+              ? undefined
+              : columnStyle({ ...last, columnTop: last.endTop ?? last.columnTop })
+          }
+          onKeyDown={(e) => {
+            if (e.key === 'Delete' || e.key === 'Backspace') {
+              e.preventDefault();
+              e.stopPropagation();
+              fields?.commands?.deleteBreak(
+                paragraph.id,
+                section ? 'sectionEnd' : 'pageBreakAfter',
+              );
+            }
+          }}
+        />
+      ) : null}
     </>
   );
 }

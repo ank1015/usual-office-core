@@ -132,13 +132,18 @@ test('[DOCS-INSERT-003] rectangular selections, styles, cell settings, merge and
   await expect(cells.first()).toHaveCSS('border-top-style', 'solid');
   await expect(cells.first()).toHaveCSS('border-right-style', 'hidden');
   await tab(page, 'Table Layout').click();
-  await button(page, 'Align Bottom').click();
+  await button(page, 'Cell Alignment').click();
+  await page.getByRole('menuitem', { name: 'Align Bottom Left' }).click();
   await expect(cells.nth(4)).toHaveCSS('vertical-align', 'bottom');
   await button(page, 'Merge Cells').click();
   await expect(cells).toHaveCount(3);
   await expect(cells.first()).toHaveAttribute('colspan', '2');
   await expect(cells.first()).toHaveAttribute('rowspan', '2');
   await button(page, 'Split Cells').click();
+  await page
+    .getByRole('dialog', { name: 'Split Cells' })
+    .getByRole('button', { name: 'OK' })
+    .click();
   await expect(cells).toHaveCount(6);
   await expect(cells.first()).toHaveText('First');
 });
@@ -149,8 +154,10 @@ test('[DOCS-INSERT-003] insert and delete rows and columns, delete table and und
   await pick(page, 2, 2);
   const table = body(page).getByRole('table');
   await tab(page, 'Table Layout').click();
-  for (const side of ['Above', 'Below', 'Left', 'Right'])
-    await button(page, 'Insert ' + side).click();
+  for (const side of ['Above', 'Below', 'Left', 'Right']) {
+    await button(page, 'Insert').click();
+    await page.getByRole('menuitem', { name: 'Insert ' + side, exact: true }).click();
+  }
   await expect(table.getByRole('row')).toHaveCount(4);
   await expect(table.getByRole('cell')).toHaveCount(16);
   await button(page, 'Delete').click();
@@ -176,7 +183,7 @@ test('[DOCS-INSERT-003] repeated header rows follow changes on continuation page
   await page.getByRole('menuitem', { name: 'Insert Table…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Insert Table' });
   await dialog.getByRole('spinbutton', { name: 'Number of columns' }).fill('2');
-  await dialog.getByRole('spinbutton', { name: 'Number of rows' }).fill('65');
+  await dialog.getByRole('spinbutton', { name: 'Number of rows' }).fill('100');
   await dialog.getByRole('button', { name: 'OK' }).click();
   await page.keyboard.type('Heading');
   const tables = body(page).getByRole('table');

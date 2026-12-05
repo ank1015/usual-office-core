@@ -54,7 +54,7 @@ type Style = (
     Option<&'static str>,
     Option<&'static str>,
 );
-pub(super) const STYLES: [Style; 5] = [
+pub(super) const STYLES: &[Style] = &[
     ("Table Grid", Some("#000000"), None, None, None),
     ("Plain Table 1", None, None, None, None),
     (
@@ -78,6 +78,141 @@ pub(super) const STYLES: [Style; 5] = [
         Some("#FFFFFF"),
         Some("#D9E2F3"),
     ),
+    (
+        "Plain Table 2",
+        Some("#333333"),
+        None,
+        None,
+        Some("#F5F5F5"),
+    ),
+    (
+        "Plain Table 3",
+        Some("#BFBFBF"),
+        Some("#EEEEEE"),
+        None,
+        None,
+    ),
+    (
+        "Plain Table 4",
+        Some("#777777"),
+        Some("#DDDDDD"),
+        None,
+        Some("#F5F5F5"),
+    ),
+    ("Plain Table 5", Some("#333333"), None, None, None),
+    (
+        "Plain Table 6",
+        Some("#BFBFBF"),
+        Some("#EEEEEE"),
+        None,
+        Some("#F5F5F5"),
+    ),
+    (
+        "Plain Table 7",
+        Some("#777777"),
+        Some("#DDDDDD"),
+        None,
+        None,
+    ),
+    (
+        "Grid Table 1 - Accent 1",
+        Some("#4472C4"),
+        Some("#4472C4"),
+        Some("#FFFFFF"),
+        Some("#D9E2F3"),
+    ),
+    (
+        "Grid Table 2 - Accent 2",
+        Some("#ED7D31"),
+        Some("#ED7D31"),
+        Some("#FFFFFF"),
+        Some("#FCE4D6"),
+    ),
+    (
+        "Grid Table 3 - Accent 3",
+        Some("#A5A5A5"),
+        Some("#A5A5A5"),
+        Some("#FFFFFF"),
+        Some("#E7E6E6"),
+    ),
+    (
+        "Grid Table 5 - Accent 6",
+        Some("#70AD47"),
+        Some("#70AD47"),
+        Some("#FFFFFF"),
+        Some("#E2EFDA"),
+    ),
+    (
+        "Grid Table 6 - Accent 5",
+        Some("#5B9BD5"),
+        Some("#5B9BD5"),
+        Some("#FFFFFF"),
+        Some("#DDEBF7"),
+    ),
+    (
+        "Grid Table 7 - Accent 4",
+        Some("#8064A2"),
+        Some("#8064A2"),
+        Some("#FFFFFF"),
+        Some("#E5DFEC"),
+    ),
+    (
+        "List Table 1 - Accent 1",
+        None,
+        Some("#4472C4"),
+        Some("#FFFFFF"),
+        Some("#D9E2F3"),
+    ),
+    (
+        "List Table 2 - Accent 2",
+        None,
+        Some("#ED7D31"),
+        Some("#FFFFFF"),
+        Some("#FCE4D6"),
+    ),
+    (
+        "List Table 3 - Accent 3",
+        None,
+        Some("#A5A5A5"),
+        Some("#FFFFFF"),
+        Some("#E7E6E6"),
+    ),
+    (
+        "List Table 4 - Accent 1",
+        None,
+        Some("#4472C4"),
+        Some("#FFFFFF"),
+        Some("#D9E2F3"),
+    ),
+    (
+        "List Table 5 - Accent 6",
+        None,
+        Some("#70AD47"),
+        Some("#FFFFFF"),
+        Some("#E2EFDA"),
+    ),
+    (
+        "List Table 6 - Accent 5",
+        None,
+        Some("#5B9BD5"),
+        Some("#FFFFFF"),
+        Some("#DDEBF7"),
+    ),
+    (
+        "List Table 7 - Accent 4",
+        None,
+        Some("#8064A2"),
+        Some("#FFFFFF"),
+        Some("#E5DFEC"),
+    ),
+    (
+        "Light Grid Accent 1",
+        Some("#4F81BD"),
+        None,
+        None,
+        Some("#D3DFEE"),
+    ),
+    ("Normal Table", None, None, None, None),
 ];
 impl Document {
     /// Built-in table styles, in gallery order.
@@ -122,6 +257,9 @@ impl DocTableChanges {
                 target.columns.fill(average);
             }
             Change::Set(widths) => target.columns.clone_from(widths),
+        }
+        if !self.style.is_keep() {
+            target.word_style = None;
         }
         self.style.apply_to(&mut target.style);
         self.align.apply_to(&mut target.align);
@@ -194,6 +332,13 @@ impl DocCellChanges {
 }
 
 pub(super) fn validate(t: &DocTable) -> Result<(), Error> {
+    if t.margins.is_some_and(|m| {
+        [m.top, m.left, m.bottom, m.right]
+            .iter()
+            .any(|n| !n.is_finite() || *n < 0.0)
+    }) {
+        return Err(invalid("cell margins must be nonnegative lengths"));
+    }
     if t.rows.is_empty()
         || t.columns.is_empty()
         || t.columns.iter().any(|w| !w.is_finite() || *w <= 0.0)
@@ -202,7 +347,7 @@ pub(super) fn validate(t: &DocTable) -> Result<(), Error> {
     }
     if t.style
         .as_ref()
-        .is_some_and(|s| !STYLES.iter().any(|v| v.0 == s))
+        .is_some_and(|s| t.word_style.is_none() && !STYLES.iter().any(|v| v.0 == s))
         || t.align == Some(ParagraphAlign::Justify)
         || t.indent.is_some_and(|x| !x.is_finite())
     {
@@ -213,6 +358,16 @@ pub(super) fn validate(t: &DocTable) -> Result<(), Error> {
             return Err(invalid("a row height must be zero or more points"));
         }
         for cell in &row.cells {
+            for (before, nested) in &cell.tables_before {
+                if !cell.paragraphs.iter().any(|p| &p.id == before) {
+                    return Err(invalid(
+                        "a nested table needs a following paragraph in its cell",
+                    ));
+                }
+                for table in nested {
+                    validate(table)?;
+                }
+            }
             if cell
                 .shading
                 .as_ref()
@@ -236,8 +391,8 @@ pub(crate) fn table_of<'a>(doc: &'a Doc, op: &Op) -> Option<&'a DocTable> {
         let DocBlock::Table(t) = b else {
             return None;
         };
-        match op {
-            Op::RestoreDocTable { table, .. } if table.id == t.id => Some(t),
+        t.descendants().find(|&t| match op {
+            Op::RestoreDocTable { table, .. } if table.id == t.id => true,
             Op::InsertTableRows { table, .. }
             | Op::RemoveTableRows { table, .. }
             | Op::InsertTableColumns { table, .. }
@@ -246,15 +401,15 @@ pub(crate) fn table_of<'a>(doc: &'a Doc, op: &Op) -> Option<&'a DocTable> {
             | Op::SetTable { table, .. }
                 if table == &t.id =>
             {
-                Some(t)
+                true
             }
             Op::SplitTableCell { cell, .. } | Op::SetTableCell { cell, .. }
                 if t.rows.iter().flat_map(|r| &r.cells).any(|c| &c.id == cell) =>
             {
-                Some(t)
+                true
             }
-            _ => None,
-        }
+            _ => false,
+        })
     })
 }
 
@@ -278,7 +433,7 @@ pub(super) fn edit(doc: &mut Doc, op: Op) -> Result<bool, Error> {
             .blocks
             .iter_mut()
             .find_map(|b| match b {
-                DocBlock::Table(t) if t.id == id => Some(t),
+                DocBlock::Table(t) => t.find_mut(&id),
                 _ => None,
             })
             .expect("located table");
@@ -323,6 +478,9 @@ pub(super) fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
             at: *at,
             count: widths.len(),
         },
+        Op::SetTable { settings, .. } if !settings.style.is_keep() && t.word_style.is_some() => {
+            Op::RestoreDocTable { table: t.clone() }
+        }
         Op::SetTable { settings, .. } => Op::SetTable {
             table: t.id.clone(),
             settings: settings.undoing(t),

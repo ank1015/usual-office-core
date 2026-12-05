@@ -1,3 +1,5 @@
+import type { SectionStart } from '@usual-office/core';
+import { sectionsOf, sectionOf, sectionEdit } from './sections.ts';
 import type { Editor } from '../editor/editor.tsx';
 import { docView } from './docState.ts';
 import { deleteRange, type Edit, splitParagraphOps } from './edits.ts';
@@ -14,7 +16,7 @@ export function canInsertBreak(index: DocIndex | undefined, selection: DocSelect
 export function pageBreakEdit(
   index: DocIndex,
   selection: DocSelection,
-  kind: 'page' | 'column' = 'page',
+  kind: 'page' | 'column' | SectionStart = 'page',
 ): Edit | undefined {
   if (!canInsertBreak(index, selection)) return undefined;
   const { start, end } = index.ordered(selection);
@@ -23,14 +25,35 @@ export function pageBreakEdit(
     return undefined;
   const id = newParagraphId(index);
   const ops = deleteRange(index, start, end);
-  ops.push(...splitParagraphOps(paragraph, start.at, id, kind));
+  const ordinary = kind === 'page' || kind === 'column';
+  ops.push(...splitParagraphOps(paragraph, start.at, id, ordinary ? kind : undefined));
+  if (!ordinary) {
+    const old = sectionsOf(index.doc)[sectionOf(index.doc, end.paragraph)];
+    if (!old) return;
+    const { stories: _stories, numberStart: _start, ...shared } = old.page.section ?? {};
+    const next = { ...old.page, section: { ...shared, start: kind } };
+    ops.push(
+      sectionEdit(
+        {
+          ...old,
+          ...(old.end === end.paragraph || old.end === start.paragraph ? { end: id } : {}),
+        },
+        next,
+      ),
+    );
+    ops.push({
+      type: 'setParagraph',
+      paragraph: start.paragraph,
+      settings: { sectionEnd: old.page },
+    });
+  }
   return { ops, selection: caretAt({ paragraph: id, at: 0 }) };
 }
 
 /** The Page Break command, shared by the document ribbon's entry points. */
 export function insertPageBreak(
   { documentId, focusEditor }: Pick<Editor, 'documentId' | 'focusEditor'>,
-  kind: 'page' | 'column' = 'page',
+  kind: 'page' | 'column' | SectionStart = 'page',
 ) {
   const view = docView();
   if (view.documentId !== documentId) return;

@@ -81,11 +81,11 @@ describe('[DOCS-FIND-003] replacing', () => {
     const before = doc.model.view();
     const index = doc.index();
     const reverse = doc.apply(replaceOps(index, findAll(index, 'cat', PLAIN), 'dog\tcow'));
-    expect(doc.texts()).toEqual(['a dog cow and a dog cow', 'dog cow']);
+    expect(doc.texts()).toEqual(['a dog\tcow and a dog\tcow', 'dog\tcow']);
     expect(bodyParagraphs(doc.model.view().blocks)[0]?.runs).toEqual([
       { text: 'a ' },
-      { text: 'dog cow', bold: true },
-      { text: ' and a dog cow' },
+      { text: 'dog\tcow', bold: true },
+      { text: ' and a dog\tcow' },
     ]);
     doc.apply(reverse);
     expect(doc.model.view()).toEqual(before);

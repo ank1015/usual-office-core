@@ -3,6 +3,7 @@ import type { DocPage, DrawingAxis, DrawingAnchor } from '@usual-office/core';
 import type { DocIndex } from '../model.ts';
 import { pageOf, type PageLayout } from '../Piece.tsx';
 import { textColumns } from '../columns.ts';
+import { pageOfParagraph, sectionsOf } from '../sections.ts';
 import { pixels } from '../pages.ts';
 
 type Bounds = { x: number; y: number; width: number; height: number };
@@ -67,11 +68,32 @@ export function DrawingFlow({
     const both = new Set<number>();
     const first = new Map<number, string>();
     const byPiece = new Map<string, Band[]>();
-    const page = body.doc.page;
-    const columns = textColumns(page);
+    const positioned = new Map<
+      number,
+      { id: string; left: number; width: number; top: number }[]
+    >();
+    for (const block of body.paragraphs) {
+      if (body.cells.has(block.id)) continue;
+      for (const piece of layout.pieces.get(block.id) ?? []) {
+        if (piece.columnTop === undefined) continue;
+        const page = pageOfParagraph(body.doc, block.id);
+        const col = textColumns(page)[piece.column ?? 0];
+        if (!col) continue;
+        const onPage = positioned.get(piece.page) ?? [];
+        onPage.push({
+          id: key(block.id, piece.from),
+          left: page.margins.left + col.left,
+          width: col.width,
+          top: page.margins.top + piece.columnTop / pixels(1),
+        });
+        positioned.set(piece.page, onPage);
+      }
+    }
     for (const block of body.paragraphs) {
       const cell = body.cells.get(block.id);
-      const pieces = layout.pieces.get(block.id) ?? [{ page: 0, from: 0, column: 0 }];
+      const pieces = layout.pieces.get(block.id) ?? [
+        { page: 0, from: 0, column: 0, columnTop: undefined },
+      ];
       for (const piece of pieces)
         if (!cell && !first.has(piece.page)) first.set(piece.page, key(block.id, piece.from));
       let at = 0;
@@ -87,51 +109,67 @@ export function DrawingFlow({
         const owner = key(block.id, piece?.from ?? 0);
         const local = a.vertical.relativeFrom === 'paragraph' || a.vertical.relativeFrom === 'line';
         const host = (local || cell ? owner : first.get(number)) ?? owner;
-        const col = columns[piece?.column ?? 0];
+        const page = pageOfParagraph(body.doc, block.id);
+        const col = textColumns(page)[piece?.column ?? 0];
         const available = cell
           ? cell.grid.table.columns
               .slice(cell.position.col, cell.position.right)
               .reduce((sum, width) => sum + width, 0)
           : (col?.width ?? page.width - page.margins.left - page.margins.right);
         const rect = drawingBounds(a, page, object.width, object.height, 0, {
-          left: 0,
+          left: col?.left ?? 0,
           width: available,
         });
-        const full = a.wrap === 'topAndBottom';
-        const distance = a.distance;
-        if (
-          !full &&
-          !a.wrapSide &&
-          rect.x - (distance?.left ?? 0) > 0 &&
-          rect.x + rect.width + (distance?.right ?? 0) < available
-        ) {
-          both.add(number);
-          continue;
+        const locations =
+          cell || piece?.columnTop === undefined ? undefined : positioned.get(number);
+        if (locations) {
+          // Positioned paragraphs cannot inherit a float from their predecessor.
+          // Intersect on physical paper so drawings can straddle unequal columns
+          // or a continuous section boundary with different margins.
+          const x = rect.x + page.margins.left;
+          const y = rect.y + page.margins.top + (local ? (piece?.columnTop ?? 0) / pixels(1) : 0);
+          for (const target of locations) {
+            reserve(
+              target.id,
+              number,
+              a,
+              { ...rect, x: x - target.left, y: y - target.top },
+              target.width,
+            );
+          }
+        } else {
+          reserve(host, number, a, { ...rect, x: rect.x - (col?.left ?? 0) }, available);
         }
-        const right =
-          !full &&
-          (a.wrapSide === 'left' ||
-            (a.wrapSide !== 'right' && rect.x + rect.width / 2 > available / 2));
-        const band: Band = {
-          side: right ? 'right' : 'left',
-          width: full
-            ? available
-            : Math.min(
-                available,
-                Math.max(
-                  0,
-                  right
-                    ? available - rect.x + (distance?.left ?? 0)
-                    : rect.x + rect.width + (distance?.right ?? 0),
-                ),
-              ),
-          top: Math.max(0, rect.y - (distance?.top ?? 0)),
-          bottom: Math.max(0, rect.y + rect.height + (distance?.bottom ?? 0)),
-        };
-        const bands = byPiece.get(host) ?? [];
-        bands.push(band);
-        byPiece.set(host, bands);
       }
+    }
+    function reserve(
+      id: string,
+      number: number,
+      anchor: DrawingAnchor,
+      rect: Bounds,
+      available: number,
+    ) {
+      const left = rect.x - (anchor.distance?.left ?? 0);
+      const right = rect.x + rect.width + (anchor.distance?.right ?? 0);
+      const bottom = rect.y + rect.height + (anchor.distance?.bottom ?? 0);
+      if (bottom <= 0 || right <= 0 || left >= available) return;
+      const full = anchor.wrap === 'topAndBottom';
+      if (!full && !anchor.wrapSide && left > 0 && right < available) {
+        both.add(number);
+        return;
+      }
+      const atRight =
+        !full &&
+        (anchor.wrapSide === 'left' ||
+          (anchor.wrapSide !== 'right' && (left + right) / 2 > available / 2));
+      const bands = byPiece.get(id) ?? [];
+      bands.push({
+        side: atRight ? 'right' : 'left',
+        width: full ? available : Math.min(available, atRight ? available - left : right),
+        top: Math.max(0, rect.y - (anchor.distance?.top ?? 0)),
+        bottom,
+      });
+      byPiece.set(id, bands);
     }
     return { byPiece, both };
   }, [body, layout]);
@@ -188,16 +226,18 @@ export function WrapSpace({ id, from }: { id: string; from: number }) {
 
 /** The paragraph supplies the containing block. Resolve page offsets against its
  * physical paper before measuring and when building the print tree. */
-export function positionDrawings(
-  root: HTMLElement,
-  page: DocPage,
-  scale: number,
-  printing = false,
-) {
-  const story = root.matches('.doc-text') ? root : root.querySelector<HTMLElement>('.doc-text');
-  if (!story) return;
-  const origin = story.getBoundingClientRect(),
-    stride = parseFloat(getComputedStyle(story).getPropertyValue('--doc-page-stride'));
+export function positionDrawings(root: HTMLElement, body: DocIndex, scale: number) {
+  const scope = root.closest('.doc-content') ?? root;
+  for (const story of scope.querySelectorAll<HTMLElement>('.doc-text,.doc-margin-text')) {
+    if (story.querySelector('[data-drawing-anchor]')) positionStory(story, body, scale);
+  }
+}
+
+function positionStory(story: HTMLElement, body: DocIndex, scale: number) {
+  const margin = story.dataset['marginSection'];
+  const setup = margin === undefined ? undefined : sectionsOf(body.doc)[Number(margin)]?.page;
+  const printSheet = story.closest<HTMLElement>('.doc-print-page');
+  const sheets = story.closest('.doc-pages')?.querySelectorAll<HTMLElement>(':scope > .doc-page');
   const holes: DOMRect[] = [];
   for (const word of story.querySelectorAll<HTMLElement>('[data-wrap-gap]')) {
     word.style.removeProperty('--doc-wrap-gap');
@@ -209,8 +249,15 @@ export function positionDrawings(
     if (!p || !stored) continue;
     const a: DrawingAnchor = JSON.parse(stored);
     const bounds = p.getBoundingClientRect();
-    const top = (printing ? 0 : Number(p.dataset['drawingPage'] ?? 0)) * stride;
-    const localY = (bounds.top - origin.top) / scale - top;
+    const paper = printSheet ?? sheets?.item(Number(p.dataset['drawingPage'] ?? 0));
+    if (!paper) continue;
+    const page = setup ?? pageOfParagraph(body.doc, p.dataset['p']);
+    const sheet = paper.getBoundingClientRect();
+    const origin = {
+      left: sheet.left + scale * pixels(page.margins.left),
+      top: sheet.top + scale * pixels(page.margins.top),
+    };
+    const localY = (bounds.top - origin.top) / scale;
     const box = drawingBounds(
       a,
       page,
@@ -232,11 +279,9 @@ export function positionDrawings(
       const b = el.getBoundingClientRect();
       const left = b.left - pixels(a.distance?.left ?? 0) * scale;
       const right = b.right + pixels(a.distance?.right ?? 0) * scale;
-      if (left > bounds.left && right < bounds.right) {
-        const y = b.top - pixels(a.distance?.top ?? 0) * scale;
-        const bottom = b.bottom + pixels(a.distance?.bottom ?? 0) * scale;
-        holes.push(new DOMRect(left, y, right - left, bottom - y));
-      }
+      const y = b.top - pixels(a.distance?.top ?? 0) * scale;
+      const bottom = b.bottom + pixels(a.distance?.bottom ?? 0) * scale;
+      holes.push(new DOMRect(left, y, right - left, bottom - y));
     }
   }
   if (holes.length)

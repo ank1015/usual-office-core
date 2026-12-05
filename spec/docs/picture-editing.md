@@ -47,6 +47,7 @@ centered picture and respects the Word drawing’s distance from text. Tight and
 use the same rectangular boundary. Top and Bottom reserves the full line width. Behind Text
 and In Front of Text leave text flow unchanged. Position, alignment, stacking and dragging
 set the placement. An anchor may move with its paragraph or be positioned relative to the page.
+The editor and print use the anchor section’s paper, margins and columns for placement and wrapping.
 
 ### DOCS-PIC-108: Word drawings
 

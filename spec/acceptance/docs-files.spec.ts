@@ -10,7 +10,7 @@ import { newDocument } from './doc-fixtures.ts';
 
 const WORD = readFileSync(new URL('../../crates/core/tests/fixtures/word.docx', import.meta.url));
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-const LEFT_OUT = /^Left out: 1 break\. Kept as text: 1 paragraph style\.$/;
+const LEFT_OUT = /^Kept as text: 1 paragraph style\.$/;
 
 const paragraphs = (page: Page) =>
   page.getByRole('textbox', { name: 'Document' }).getByRole('paragraph');

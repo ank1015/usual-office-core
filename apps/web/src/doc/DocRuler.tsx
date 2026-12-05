@@ -1,5 +1,7 @@
 import { type PointerEvent, useRef, useState } from 'react';
 
+import type { TabStop } from '@usual-office/core';
+import { formatParagraphs, withStop } from './paragraphCommands.ts';
 import { type PageSize, pixels } from './pages.ts';
 import {
   type Indent,
@@ -21,8 +23,10 @@ export function DocRuler({
   scale,
   indents,
   onIndent,
+  tabStops = [],
 }: {
   page: PageSize;
+  tabStops?: TabStop[] | undefined;
   scale: number;
   indents: Indents;
   onIndent: (key: Indent, value: number) => void;
@@ -34,6 +38,12 @@ export function DocRuler({
   const shown = preview === undefined ? indents : { ...indents, [preview.key]: preview.value };
   const position = (points: number) => pixels(points) * scale;
 
+  const [movingStop, setMovingStop] = useState<{ old: number; position: number }>();
+  const tabPosition = (x: number, el: HTMLElement | null) =>
+    snapIndent((x - (el?.getBoundingClientRect().left ?? x)) / position(1) - page.margins.left, {
+      min: 0,
+      max: page.width - page.margins.left - page.margins.right,
+    });
   function move(e: PointerEvent<HTMLButtonElement>, commit: boolean) {
     const held = drag.current;
     if (held === undefined || held.id !== e.pointerId) return;
@@ -59,6 +69,18 @@ export function DocRuler({
         className="doc-ruler"
         role="group"
         aria-label="Ruler"
+        onPointerDown={(e) => {
+          if (e.button !== 0 || (e.target as Element).closest('button')) return;
+          e.preventDefault();
+          const pos = tabPosition(e.clientX, e.currentTarget);
+          formatParagraphs((p) => ({
+            tabStops: withStop(p.tabStops ?? [], {
+              position: pos,
+              alignment: 'left',
+              leader: 'none',
+            }),
+          }));
+        }}
         style={{ width: position(page.width) }}
       >
         <div className="doc-ruler-margin" style={{ left: 0, width: position(page.margins.left) }} />
@@ -77,6 +99,60 @@ export function DocRuler({
           >
             {i % 8 === 0 ? i / 8 : undefined}
           </span>
+        ))}
+        {tabStops.map((stop) => (
+          <button
+            type="button"
+            role="slider"
+            className="doc-ruler-stop"
+            key={stop.position}
+            aria-label={stop.alignment + ' tab stop'}
+            aria-valuemin={0}
+            aria-valuemax={page.width}
+            aria-valuenow={stop.position}
+            style={{
+              left: position(
+                page.margins.left +
+                  (movingStop?.old === stop.position ? movingStop.position : stop.position),
+              ),
+            }}
+            onPointerDown={(e) => {
+              e.preventDefault();
+              e.currentTarget.setPointerCapture(e.pointerId);
+              setMovingStop({ old: stop.position, position: stop.position });
+            }}
+            onPointerMove={(e) => {
+              if (e.currentTarget.hasPointerCapture(e.pointerId))
+                setMovingStop({
+                  old: stop.position,
+                  position: tabPosition(e.clientX, e.currentTarget.parentElement),
+                });
+            }}
+            onPointerUp={(e) => {
+              if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+              const pos = tabPosition(e.clientX, e.currentTarget.parentElement);
+              formatParagraphs((p) => ({
+                tabStops: withStop(
+                  (p.tabStops ?? []).filter((s) => s.position !== stop.position),
+                  { ...stop, position: pos },
+                ),
+              }));
+              setMovingStop(undefined);
+            }}
+            onKeyDown={(e) => {
+              if (!['ArrowLeft', 'ArrowRight', 'Delete'].includes(e.key)) return;
+              e.preventDefault();
+              const pos = Math.max(0, stop.position + (e.key === 'ArrowLeft' ? -9 : 9));
+              formatParagraphs((p) => {
+                const kept = (p.tabStops ?? []).filter((s) => s.position !== stop.position);
+                return {
+                  tabStops: e.key === 'Delete' ? kept : withStop(kept, { ...stop, position: pos }),
+                };
+              });
+            }}
+          >
+            {{ left: '└', right: '┘', center: '┴', decimal: '⊥', bar: '│' }[stop.alignment]}
+          </button>
         ))}
         {MARKERS.map(([key, label]) => {
           const limits = indentLimits(key, page, indents);

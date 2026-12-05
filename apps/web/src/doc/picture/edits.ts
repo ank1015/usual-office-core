@@ -1,3 +1,4 @@
+import { pageOfParagraph } from '../sections.ts';
 import type { DocPictureSize, MarkChanges, Op, Paragraph } from '@usual-office/core';
 
 import { deleteRange, type Edit } from '../edits.ts';
@@ -39,7 +40,7 @@ export function pictureLimits(
   styles: Styles,
   at: number,
 ): DocPictureSize {
-  const { width, height, margins } = index.doc.page;
+  const { width, height, margins } = pageOfParagraph(index.doc, paragraph.id);
   const { indentLeft, indentRight, indentFirst } = shownParagraph(
     styleOf(styles, paragraph),
     paragraph,

@@ -225,6 +225,35 @@ pub(crate) fn merge(t: &mut DocTable, from: &str, to: &str) -> Result<(), Error>
         a.bottom().max(b.bottom()),
         a.right().max(b.right()),
     );
+    // The top-left cell may have only two sides of an explicitly applied outline.
+    // Take each edge from the cell that actually touched that edge before the merge.
+    let mut outline = crate::BorderLines {
+        horizontal: Vec::new(),
+        vertical: Vec::new(),
+    };
+    let mut explicit = false;
+    for p in placed
+        .iter()
+        .filter(|p| p.row >= top && p.col >= left && p.bottom() <= bottom && p.right() <= right)
+    {
+        if let Some(lines) = &p.cell.borders {
+            explicit = true;
+            for e in &lines.horizontal {
+                if ((e.row == 0 && p.row == top) || (e.row == 1 && p.bottom() == bottom))
+                    && !outline.horizontal.iter().any(|prev| prev.row == e.row)
+                {
+                    outline.horizontal.push(e.clone());
+                }
+            }
+            for e in &lines.vertical {
+                if ((e.col == 0 && p.col == left) || (e.col == 1 && p.right() == right))
+                    && !outline.vertical.iter().any(|prev| prev.col == e.col)
+                {
+                    outline.vertical.push(e.clone());
+                }
+            }
+        }
+    }
     let mut anchor: Option<Placed> = None;
     let mut keep = Vec::new();
     for p in placed {
@@ -236,12 +265,16 @@ pub(crate) fn merge(t: &mut DocTable, from: &str, to: &str) -> Result<(), Error>
             return Err(invalid("the merge rectangle cuts through a cell"));
         }
         if let Some(a) = &mut anchor {
+            a.cell.tables_before.extend(p.cell.tables_before);
             a.cell.paragraphs.extend(p.cell.paragraphs);
         } else {
             anchor = Some(p);
         }
     }
     let mut a = anchor.expect("rectangle has a corner");
+    if explicit {
+        a.cell.borders = Some(outline);
+    }
     a.cell.span = (right - left > 1).then_some(right - left);
     a.cell.row_span = (bottom - top > 1).then_some(bottom - top);
     keep.push(a);

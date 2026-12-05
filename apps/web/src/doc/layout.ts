@@ -9,6 +9,9 @@ import { FootnoteLayout, type MeasuredNote } from './parts/footnoteLayout.ts';
 export type MeasuredParagraph = {
   id: string;
   before: number;
+  widowControl?: boolean | undefined;
+  keepNext?: boolean | undefined;
+  keepLines?: boolean | undefined;
   /** Space occupied by a table’s heading rows when this row starts a new page. */
   headerHeight?: number;
   /** Rows joined by a merged cell or heading should move together if they fit. */
@@ -17,6 +20,7 @@ export type MeasuredParagraph = {
   after: number;
   lines: readonly number[];
   columnBreakBefore?: boolean | undefined;
+  pageBreakAfter?: boolean | undefined;
   numbered?: boolean;
   sectionBreakAfter?: boolean | undefined;
   pageBreakBefore?: boolean | undefined;
@@ -28,24 +32,34 @@ export type MeasuredParagraph = {
  * A piece of a paragraph on one page: from its line `line` (0 for its start), pushed down by
  * `margin` pixels from where it would be, onto page `page` (from 0).
  */
-export type Piece = {
+export type Piece = import('./columns.ts').ColumnPosition & {
   line: number;
   from?: number;
   margin: number;
   page: number;
   column?: number;
   columnTop?: number;
+  endTop?: number;
   repeat?: boolean;
   noteTop?: number;
 };
 
-export type LineNumber = { value: number; column: number; top: number; height: number };
+export type LineNumber = {
+  value: number;
+  column: number;
+  top: number;
+  height: number;
+  left?: number;
+};
 export type PageLineNumbers = ReadonlyMap<number, readonly LineNumber[]>;
 
 export type Layout = {
   /** Each paragraph's pieces, its first from line 0. */
   pieces: ReadonlyMap<string, readonly Piece[]>;
   pages: number;
+  endY?: number;
+  nextLineNumber?: number;
+  sections?: import('./sections.ts').SectionLayout;
   lineNumbers?: PageLineNumbers;
 };
 
@@ -68,6 +82,8 @@ export function paginate(
   columns = 1,
   reflow?: (source: MeasuredParagraph, column: number, from: number) => ColumnMeasure | undefined,
   numbering?: DocLineNumbers,
+  sectionTop?: number,
+  firstLineNumber?: number,
 ): Layout {
   const reservations = new Map<number, number>();
   // A reference in a later column can shorten a column already placed on the page.
@@ -80,12 +96,12 @@ export function paginate(
   function place(): Layout | undefined {
     const pieces = new Map<string, Piece[]>();
     const lineNumbers = numbering && new Map<number, LineNumber[]>();
-    let nextNumber = numbering?.start ?? 1;
+    let nextNumber = firstLineNumber ?? numbering?.start ?? 1;
     let page = 0;
     let column = 0;
     let earlierBottom = 0;
     // Where the next thing goes, from the first page's text's top.
-    let y = 0;
+    let y = sectionTop ?? 0;
     const pageTop = () => page * stride;
     function advance(newPage = false) {
       earlierBottom = Math.max(earlierBottom, y - pageTop());
@@ -96,14 +112,15 @@ export function paginate(
         if (numbering?.restart === 'newPage') nextNumber = numbering.start;
         earlierBottom = 0;
       }
-      y = pageTop();
+      y = pageTop() + (page === 0 ? (sectionTop ?? 0) : 0);
     }
     const notes = new FootnoteLayout(height);
-    for (const source of paragraphs) {
+    let pendingPage = false;
+    for (const [sourceIndex, source] of paragraphs.entries()) {
       const mine: Piece[] = [];
       let previous = y;
       let moved = false;
-      if (source.pageBreakBefore && pieces.size > 0) {
+      if ((source.pageBreakBefore || pendingPage) && (pieces.size > 0 || (sectionTop ?? 0) > 0)) {
         advance(true);
         moved = true;
       } else if (source.columnBreakBefore && !source.pageBreakBefore) {
@@ -120,7 +137,51 @@ export function paginate(
         const header = first ? (paragraph.headerHeight ?? 0) : 0;
         const repeat = moved && header > 0 && header + line <= height + SLACK;
         const occupied = line + (first ? paragraph.before : 0) + (repeat ? header : 0);
-        const keep = first ? (paragraph.keepHeight ?? line) : line;
+        let keep = first ? (paragraph.keepHeight ?? line) : line;
+        // Include the first and last pair of lines in the fit decision.
+        if (paragraph.widowControl && (i === 0 || i === paragraph.lines.length - 2))
+          keep = Math.max(keep, line + (paragraph.lines[i + 1] ?? 0));
+        if (
+          first &&
+          (paragraph.keepLines || (paragraph.widowControl && paragraph.lines.length === 3))
+        )
+          keep = Math.max(
+            keep,
+            paragraph.lines.reduce((a, b) => a + b, 0),
+          );
+        if (source.keepNext && i === paragraph.lines.length - 1) {
+          const following = paragraphs[sourceIndex + 1];
+          if (following && !following.pageBreakBefore && !following.columnBreakBefore) {
+            const count = following.keepLines
+              ? following.lines.length
+              : following.widowControl
+                ? 2
+                : 1;
+            keep = Math.max(
+              keep,
+              line +
+                source.after +
+                following.before +
+                following.lines.slice(0, count).reduce((a, b) => a + b, 0),
+            );
+          }
+        }
+        if (first && source.keepNext) {
+          let group = paragraph.lines.reduce((a, b) => a + b, 0);
+          let previousParagraph = source;
+          for (let j = sourceIndex + 1; previousParagraph.keepNext && j < paragraphs.length; j++) {
+            const next = paragraphs[j];
+            if (!next || next.pageBreakBefore || next.columnBreakBefore) break;
+            const count =
+              next.keepNext || next.keepLines ? next.lines.length : next.widowControl ? 2 : 1;
+            group +=
+              previousParagraph.after +
+              next.before +
+              next.lines.slice(0, count).reduce((a, b) => a + b, 0);
+            previousParagraph = next;
+          }
+          if (group + paragraph.before <= height + SLACK) keep = Math.max(keep, group);
+        }
         const together = keep + header <= height + SLACK;
         const bottom = y - pageTop() + occupied + (together ? keep - line : 0);
         const attached = paragraph.footnotes?.get(i);
@@ -157,7 +218,7 @@ export function paginate(
             page,
             margin: y - previous,
             ...(fragment && { from }),
-            ...(columns > 1 && { column, columnTop: y - pageTop() }),
+            ...((columns > 1 || sectionTop !== undefined) && { column, columnTop: y - pageTop() }),
             ...(repeat && { repeat }),
           });
         if (lineNumbers && numbering && source.numbered) {
@@ -174,6 +235,8 @@ export function paginate(
           nextNumber++;
         }
         y += occupied;
+        const placed = mine.at(-1);
+        if (sectionTop !== undefined && placed) placed.endTop = y - pageTop();
         notes.add(page, Math.max(earlierBottom, y - pageTop()), attached);
         i++;
         previous = y;
@@ -183,9 +246,15 @@ export function paginate(
       pieces.set(source.id, mine);
       if (source.sectionBreakAfter && numbering?.restart === 'newSection')
         nextNumber = numbering.start;
+      pendingPage = !!source.pageBreakAfter;
     }
     notes.appendPieces(pieces, stride);
-    return { pieces, pages: Math.max(page + 1, notes.pages), ...(lineNumbers && { lineNumbers }) };
+    return {
+      pieces,
+      ...(lineNumbers && { lineNumbers, nextLineNumber: nextNumber }),
+      ...(sectionTop !== undefined && { endY: Math.max(earlierBottom, y - pageTop()) }),
+      pages: Math.max(page + (pendingPage ? 2 : 1), notes.pages),
+    };
   }
 }
 
@@ -202,6 +271,7 @@ export function sameLayout(a: Layout, b: Layout): boolean {
           !item ||
           line.value !== item.value ||
           line.column !== item.column ||
+          line.left !== item.left ||
           Math.abs(line.top - item.top) > SLACK ||
           Math.abs(line.height - item.height) > SLACK
         );
@@ -221,6 +291,11 @@ export function sameLayout(a: Layout, b: Layout): boolean {
         other.page !== piece.page ||
         other.repeat !== piece.repeat ||
         other.column !== piece.column ||
+        Math.abs((other.endTop ?? 0) - (piece.endTop ?? 0)) > SLACK ||
+        other.left !== piece.left ||
+        other.width !== piece.width ||
+        other.originY !== piece.originY ||
+        other.originX !== piece.originX ||
         Math.abs((other.columnTop ?? 0) - (piece.columnTop ?? 0)) > SLACK ||
         Math.abs((other.noteTop ?? 0) - (piece.noteTop ?? 0)) > SLACK ||
         Math.abs(other.margin - piece.margin) > SLACK

@@ -24,6 +24,7 @@ import type { RefObject } from 'react';
 import type { EditorPosition } from '../editor/editorPosition.ts';
 import type { Editor, TravelPosition } from '../editor/editor.tsx';
 import { IS_MAC } from '../editor/ribbon/menu.tsx';
+import { googleFontsLoaded, requestGoogleFonts } from '../fonts/googleFonts.ts';
 import {
   type ClipboardContents,
   destinationFormatting,
@@ -42,6 +43,7 @@ import { type DocFinder, type DocView, docView, setDocView } from './docState.ts
 import {
   columnLine,
   domOf,
+  tabbedLineEdge,
   measureLines,
   piecesById,
   placeAtPoint,
@@ -97,8 +99,8 @@ import { marksForTyping } from './insert/linkEdits.ts';
 import { PartCommands } from './parts/commands.ts';
 import { documentFlow } from './parts/flow.ts';
 import { allParagraphs, surfaceAt } from './parts/indexes.ts';
-import { columnMeasurements } from './columnMeasure.ts';
-import { paginate, sameLayout } from './layout.ts';
+import { layoutSections } from './sectionLayout.ts';
+import { sameLayout } from './layout.ts';
 import {
   caretAt,
   collapsed,
@@ -113,6 +115,7 @@ import {
   previousWord,
   samePlace,
   shownParagraph,
+  paragraphEdges,
   styleOf,
   type Styles,
   textOf,
@@ -131,7 +134,8 @@ import { choosePicture, readPicture } from './picture/files.ts';
 import { mouseEditing } from './mouse.ts';
 import { dragEdit } from './dragEdit.ts';
 import { openPasteSpecial } from './TextMenu.tsx';
-import { pastedPictures } from './picture/pasted.ts';
+import { webBlocks } from './table/webClipboard.ts';
+import { clipboardPictures, pastedPictures } from './picture/pasted.ts';
 
 import type { DocTextActions, PasteMode } from './ribbonState.ts';
 
@@ -644,6 +648,27 @@ export class DocController {
         });
       };
 
+      if (html && !blocks && how !== 'text' && !index.container && /<table[\s>]/i.test(html)) {
+        const limit = pictureLimits(index, into, styles, start.at);
+        void clipboardPictures(html, pictures, limit)
+          .then(({ inline, extra }) => {
+            if (!current()) return;
+            const richBlocks = webBlocks(html, limit.width, inline);
+            if (extra.length)
+              richBlocks.push({
+                kind: 'paragraph',
+                id: crypto.randomUUID(),
+                style: 'Normal',
+                runs: extra.map((object) => ({ text: '\uFFFC', object })),
+              });
+            if (this.#perform(pasteBlocks(index, at, richBlocks))) this.focusText();
+          })
+          .catch((error: unknown) => {
+            if (current())
+              this.#editor?.setError({ operation: 'insertText', message: String(error) });
+          });
+        return;
+      }
       if (!ours && !blocks && (pictures.length || (html && /<img[\s>]/i.test(html)))) {
         void pastedPictures(html, text, pictures, pictureLimits(index, into, styles, start.at))
           .then((paragraphs) => insert(paragraphs.length ? paragraphs : source))
@@ -723,7 +748,12 @@ export class DocController {
       changeCase: (how) => this.#changeCase(how),
       cut: () => this.#copy(true),
       copy: () => this.#copy(false),
-      setFont: (font) => marks((d, at, s, st) => setMark(d, st, at, pendingAt(at), 'font', font)),
+      setFont: (font) =>
+        this.#on((index, at, _documentId, styles) => {
+          if (docView().mode === 'Viewing') return;
+          this.#mark(setMark(index, styles, at, pendingAt(at), 'font', font), at);
+          requestGoogleFonts([font], true);
+        }),
       setSize: (size) => marks((d, at, s, st) => setMark(d, st, at, pendingAt(at), 'size', size)),
       stepSize: (direction) =>
         marks((d, at, s, st) => stepSize(d, st, at, pendingAt(at), direction)),
@@ -952,6 +982,7 @@ export class DocController {
       ],
       [canvas ?? content, 'mousedown', (e: MouseEvent) => this.#pageDown(e, content)],
       [document.fonts, 'loadingdone', this.#fontsLoaded],
+      [googleFontsLoaded, 'load', this.#fontsLoaded],
       [window.matchMedia('print'), 'change', this.#printMediaChanged],
     ];
     for (const [target, type, run] of listen) target.addEventListener(type, run as EventListener);
@@ -1093,6 +1124,11 @@ export class DocController {
       e.stopPropagation();
     };
 
+    if (e.key === 'Escape' && docView().borderPainter) {
+      done();
+      setDocView({ borderPainter: undefined });
+      return;
+    }
     if ((e.metaKey || e.ctrlKey) && e.altKey && !e.shiftKey && e.code === 'KeyM') {
       done();
       newComment();
@@ -1290,6 +1326,12 @@ export class DocController {
       (e.metaKey && !e.altKey && (key === 'ArrowLeft' || key === 'ArrowRight'))
     ) {
       done();
+      const edge =
+        this.#root && tabbedLineEdge(this.#root, at.focus, key === 'End' || key === 'ArrowRight');
+      if (edge) {
+        this.#moveTo(edge, e.shiftKey);
+        return;
+      }
       const dom = document.getSelection();
       const { anchorNode, anchorOffset } = dom ?? {};
       if (
@@ -1356,9 +1398,14 @@ export class DocController {
       done();
       // In a list, at a paragraph's start or over several: a level in, or out (DOCS-PARA-001).
       const { start, end } = index.ordered(at);
+      const part = surfaceAt(this.parts.body(), start.paragraph)?.part;
+      if (part && 'margin' in part) {
+        if (!e.shiftKey) this.#perform(typeText(index, at, '\uFFFC', { object: { kind: 'tab' } }));
+        return;
+      }
       const inList = index.between(start, end).some((p) => p.list !== undefined);
-      if (collapsed(at) ? at.focus.at === 0 : inList) act.indent(e.shiftKey ? -1 : 1);
-      else if (!e.shiftKey) this.#insertSpacing('    ', at);
+      if (inList && (!collapsed(at) || at.focus.at === 0)) act.indent(e.shiftKey ? -1 : 1);
+      else if (!e.shiftKey) this.#insertSpacing('\t', at);
     }
   };
 
@@ -1574,7 +1621,11 @@ export class DocController {
       }
     }
     const hasDrawings = root.querySelector('[data-drawing-anchor]') !== null;
-    if (hasDrawings) positionDrawings(root, page, scale);
+    if (
+      hasDrawings ||
+      drawing.flowRoot?.parentElement?.querySelector('.doc-margin [data-drawing-anchor]')
+    )
+      positionDrawings(root, index, scale);
     // Removing the last float also releases its exclusion in later paragraphs.
     if (this.#previouslyWrapped && !hasDrawings) this.#measures.clear();
     this.#previouslyWrapped = hasDrawings;
@@ -1606,29 +1657,27 @@ export class DocController {
           this.#measures.set(paragraph.id, measure);
         }
         const shown = shownParagraph(styleOf(styles, paragraph), paragraph);
+        const edges = paragraphEdges(paragraph, shown, index);
         const measuredParagraph = {
           id: paragraph.id,
-          before: pixels(shown.spaceBefore),
-          after: pixels(shown.spaceAfter),
+          before: pixels(edges.before),
+          after: pixels(edges.after),
+          widowControl: paragraph.widowControl ?? true,
+          keepNext: paragraph.keepNext,
+          keepLines: paragraph.keepLines,
           lines: measure.lines,
           pageBreakBefore: paragraph.pageBreakBefore,
+          pageBreakAfter: paragraph.pageBreakAfter,
           columnBreakBefore: paragraph.columnBreakBefore,
         };
+        if (paragraph.pageBreakAfter && !paragraph.runs?.length) {
+          return { ...measuredParagraph, before: 0, after: 0, lines: [0] };
+        }
         return joined ? joinedFlow(measuredParagraph, first) : measuredParagraph;
       },
       (id, line) => linesOf(id).start(line),
     );
-    const height = pixels(page.height - margins.top - margins.bottom);
-    const laid = columnMeasurements(page, root, index, pieces, measured, scale, (wrap) =>
-      paginate(
-        measured,
-        height,
-        pixels(page.height) + drawing.pageGap,
-        page.columns?.count,
-        wrap,
-        page.lineNumbers,
-      ),
-    );
+    const laid = layoutSections(index, root, pieces, measured, scale, drawing.pageGap);
     // Lines to where they start in the text, read from the paragraphs as drawn.
     const next = new Map<string, PieceAt[]>();
     const splitParagraphs = new Map<string, string>();
@@ -1655,6 +1704,7 @@ export class DocController {
       pieces: next,
       pages: laid.pages,
       splitParagraphs,
+      ...(laid.sections && { sections: laid.sections }),
       ...(laid.lineNumbers && { lineNumbers: laid.lineNumbers }),
     };
     if (samePieces(result, layout)) {
@@ -1680,6 +1730,7 @@ export class DocController {
     if (root === null || selection === undefined || index === undefined) return;
     const part = surfaceAt(index, selection.focus.paragraph)?.part;
     setDocView({
+      sectionLayout: layout.sections,
       page:
         part && 'margin' in part
           ? Math.min(docView().marginPage, layout.pages)
@@ -1746,6 +1797,7 @@ function plainLayout(x: PageLayout) {
 }
 
 function samePieces(a: PageLayout, b: PageLayout): boolean {
+  if (JSON.stringify(a.sections) !== JSON.stringify(b.sections)) return false;
   for (const [id, json] of a.splitParagraphs) if (b.splitParagraphs.get(id) !== json) return false;
   return sameLayout(plainLayout(a), plainLayout(b));
 }
