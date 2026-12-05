@@ -3,4 +3,6 @@
   <symbol id="left" viewBox="0 0 20 20"><path d="M16 10H4m5-5-5 5 5 5" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" fill="none"/></symbol>
   <symbol id="right" viewBox="0 0 20 20"><path d="M4 10h12m-5-5 5 5-5 5" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" fill="none"/></symbol>
   <symbol id="expand" viewBox="0 0 20 20"><path d="M3.5 6.5h13a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1z" fill="none" stroke="currentColor"/><path d="M8.5 6.5v7m5-7v7" stroke="currentColor"/><path d="M4.5 13.5h4" stroke="var(--x-icon-accent, #0f6cbd)" stroke-width="2"/></symbol>
+  <symbol id="group" viewBox="0 0 20 20"><path d="M2.5 5.5a1 1 0 0 1 1-1h3.8l1.7 1.7h7.5a1 1 0 0 1 1 1v7.8a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-linejoin="round"/><path d="M2.5 8.5h15" stroke="currentColor"/></symbol>
+  <symbol id="ungroup" viewBox="0 0 20 20"><path d="M2.5 5.5a1 1 0 0 1 1-1h3.8l1.7 1.7h7.5a1 1 0 0 1 1 1v7.8a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-linejoin="round"/><path d="m8.2 9.7 3.6 3.6m0-3.6-3.6 3.6" stroke="var(--x-icon-accent, #0f6cbd)" stroke-linecap="round"/></symbol>
 </svg>

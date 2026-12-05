@@ -39,7 +39,8 @@ test('[LINK-UI-001, LINK-UI-002, LINK-UI-004, LINK-UI-005, LINK-RESOLVE-002, LIN
 }, info) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await newDocument(a);
-  await a.getByRole('tab', { name: 'Document 1' }).dblclick();
+  await a.getByRole('tab', { name: 'Document 1' }).click({ button: 'right' });
+  await a.getByRole('menuitem', { name: 'Rename' }).click();
   await a.getByRole('textbox', { name: 'Document name' }).fill('Q3 report');
   await a.keyboard.press('Enter');
   await text(a).focus();

@@ -1,8 +1,12 @@
 // The local document database is versioned independently of native document files.
+/** A named group of a workbook's documents (DOCS-BOOK-008). */
+export type DocGroup = { id: string; name: string };
 export type FileRecord = {
   book: string;
   bookName: string;
   tab: number;
+  /** The group the document is in; null or absent when it is in none. */
+  group?: DocGroup | null;
   id: string;
   name: string;
   content: string;
@@ -127,6 +131,7 @@ export function checkpointSave(
     closing: {
       bookName: record.bookName,
       tab: record.tab,
+      group: record.group ?? null,
       name: record.name,
       importNote: !!record.importNote,
     },
@@ -148,7 +153,9 @@ export function listFiles(): Promise<FileRecord[]> {
   });
 }
 
-type Metadata = Partial<Pick<FileRecord, 'name' | 'bookName' | 'tab'>>;
+type Metadata = Partial<Pick<FileRecord, 'name' | 'bookName' | 'tab' | 'group'>>;
+const sameGroup = (a: DocGroup | null | undefined, b: DocGroup | null | undefined) =>
+  (a?.id ?? null) === (b?.id ?? null) && (a?.name ?? null) === (b?.name ?? null);
 type Change = Metadata & { book?: string; deleted?: true; noteDismissed?: true };
 type SaveNotice = Metadata & {
   book?: string;
@@ -186,6 +193,8 @@ function repair(notice: SaveNotice) {
   if (mine.bookName !== undefined && mine.bookName !== notice.closing.bookName)
     metadata.bookName = mine.bookName;
   if (mine.tab !== undefined && mine.tab !== notice.closing.tab) metadata.tab = mine.tab;
+  if (mine.group !== undefined && !sameGroup(mine.group, notice.closing.group))
+    metadata.group = mine.group;
   const note = mine.noteDismissed && notice.closing.importNote;
   if (!Object.keys(metadata).length && !note) return;
   void changeFile(notice.file, (file, tx) => {
@@ -211,7 +220,7 @@ function saves() {
         known.delete(data.file);
       } else if (!data.closing) {
         const mine = changed.get(data.file);
-        for (const key of ['name', 'bookName', 'tab'] as const) {
+        for (const key of ['name', 'bookName', 'tab', 'group'] as const) {
           if (data[key] === undefined) continue;
           if (mine) delete mine[key];
           if (record) Object.assign(record, { [key]: data[key] });
@@ -418,9 +427,97 @@ export function renameDocument(book: string, id: string, name: string) {
     put(found(docs.find((d) => d.id === id)), { name });
   });
 }
+/**
+ * Number the tabs in this order, keeping each group's documents together where its first one is
+ * (DOCS-BOOK-008).
+ */
 function reorder(docs: StoredDocument[], put: (doc: StoredDocument, fields: Metadata) => void) {
-  docs.forEach((doc, tab) => {
+  const order: StoredDocument[] = [];
+  for (const doc of docs) {
+    if (order.includes(doc)) continue;
+    const id = doc.group?.id;
+    if (id) order.push(...docs.filter((d) => d.group?.id === id));
+    else order.push(doc);
+  }
+  order.forEach((doc, tab) => {
     if (doc.tab !== tab) put(doc, { tab });
+  });
+}
+function groupsOf(docs: FileRecord[]) {
+  const groups = new Map<string, DocGroup>();
+  for (const doc of docs) if (doc.group) groups.set(doc.group.id, doc.group);
+  return [...groups.values()];
+}
+function checkGroupName(docs: FileRecord[], name: string, except?: string) {
+  if (!name.trim()) throw new Error('A group needs a name.');
+  if (
+    groupsOf(docs).some(
+      (g) => g.id !== except && g.name.toLowerCase() === name.trim().toLowerCase(),
+    )
+  )
+    throw new Error('There is already a group named ' + name.trim() + '.');
+}
+/** The name a new group gets: "Group N", with the smallest N not used. */
+export function newGroupName(docs: FileRecord[]) {
+  const used = new Set(groupsOf(docs).map((g) => g.name.toLowerCase()));
+  for (let n = 1; ; n++) if (!used.has('group ' + n)) return 'Group ' + n;
+}
+/** Make a group of these documents, which leave their old groups, where the first of them is. */
+export function createGroup(book: string, name: string, ids: string[]) {
+  return editWorkbook(book, (docs, put) => {
+    checkGroupName(docs, name);
+    const members = docs.filter((d) => ids.includes(d.id));
+    if (!members.length) throw new Error('Choose the documents to put in the group.');
+    const group = { id: crypto.randomUUID(), name: name.trim() };
+    for (const doc of members) put(doc, { group });
+    const first = docs.indexOf(found(members[0]));
+    const rest = docs.filter((d) => !members.includes(d));
+    rest.splice(Math.min(first, rest.length), 0, ...members);
+    // Take the members out of their old groups' runs before the old groups are put together.
+    reorder(rest, put);
+    return group;
+  });
+}
+/** Put a document at the end of a group, or, with null, right after the group it is in. */
+export function moveToGroup(book: string, id: string, group: string | null) {
+  return editWorkbook(book, (docs, put) => {
+    const doc = found(docs.find((d) => d.id === id));
+    const target = group ? groupsOf(docs).find((g) => g.id === group) : null;
+    if (group && !target) throw new Error('There is no such group.');
+    const anchorGroup = target?.id ?? doc.group?.id;
+    if (!anchorGroup || (target && doc.group?.id === target.id)) return;
+    const last = docs.findLastIndex((d) => d !== doc && d.group?.id === anchorGroup);
+    put(doc, { group: target ?? null });
+    const rest = docs.filter((d) => d !== doc);
+    const at = last < 0 ? rest.length : rest.indexOf(found(docs[last])) + 1;
+    rest.splice(at, 0, doc);
+    reorder(rest, put);
+  });
+}
+export function renameGroup(book: string, group: string, name: string) {
+  return editWorkbook(book, (docs, put) => {
+    checkGroupName(docs, name, group);
+    for (const doc of docs)
+      if (doc.group?.id === group) put(doc, { group: { id: group, name: name.trim() } });
+  });
+}
+export function ungroup(book: string, group: string) {
+  return editWorkbook(book, (docs, put) => {
+    for (const doc of docs) if (doc.group?.id === group) put(doc, { group: null });
+  });
+}
+/** Move a whole group so that it starts where the document `before` is. */
+export function moveGroup(book: string, group: string, before: string) {
+  return editWorkbook(book, (docs, put) => {
+    const members = docs.filter((d) => d.group?.id === group);
+    if (members.some((d) => d.id === before)) return;
+    const rest = docs.filter((d) => d.group?.id !== group);
+    const at = rest.findIndex((d) => d.id === before);
+    const from = docs.indexOf(found(members[0]));
+    // Dropped on a tab to its right, the group goes after that tab, as a dragged tab does.
+    const target = at < 0 ? rest.length : docs.indexOf(found(rest[at])) > from ? at + 1 : at;
+    rest.splice(target, 0, ...members);
+    reorder(rest, put);
   });
 }
 export function moveDocument(book: string, id: string, to: number) {

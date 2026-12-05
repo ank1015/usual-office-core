@@ -1,22 +1,38 @@
 import { Document } from '@usual-office/core';
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useFileInfo } from '../editor/fileInfo.ts';
-import { Button, MenuButton, openDialog } from '../editor/ribbon/controls.tsx';
+import {
+  Button,
+  MenuButton,
+  RibbonDialog,
+  RibbonField,
+  openDialog,
+} from '../editor/ribbon/controls.tsx';
+import { Icon } from '../editor/ribbon/Icon.tsx';
 import type { MenuEntry } from '../editor/ribbon/menu.tsx';
 import { ObjectMenu, useObjectMenu } from '../editor/ribbon/insert/ObjectMenu.tsx';
 import { openFromDevice } from '../editor/ribbon/FileMenu.tsx';
 import { showToast } from '../editor/toast.tsx';
 import { DeleteDialog } from '../file/DeleteDialog.tsx';
-import { navigate } from '../route.ts';
+import { navigate, useRoute } from '../route.ts';
 import {
+  type DocGroup,
+  type FileRecord,
   addDocument,
+  createGroup,
   duplicateDocument,
   moveDocument,
+  moveGroup,
+  moveToGroup,
+  newGroupName,
   removeDocument,
   renameDocument,
+  renameGroup,
+  ungroup,
 } from '../storage.ts';
 
 const report = (e: unknown) => showToast(e instanceof Error ? e.message : String(e));
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** Whether the document tabs are folded away, for every workbook in this browser tab. */
 let hidden = false;
@@ -35,39 +51,221 @@ function useTabsHidden() {
   );
 }
 
+/** What the tab bar shows: a document not in a group, or a group with its documents. */
+type Item =
+  { kind: 'doc'; doc: FileRecord } | { kind: 'group'; group: DocGroup; docs: FileRecord[] };
+
+function itemsOf(docs: FileRecord[]): Item[] {
+  const items: Item[] = [];
+  for (const doc of docs) {
+    const group = doc.group;
+    if (!group) items.push({ kind: 'doc', doc });
+    else if (!items.some((i) => i.kind === 'group' && i.group.id === group.id))
+      items.push({ kind: 'group', group, docs: docs.filter((d) => d.group?.id === group.id) });
+  }
+  return items;
+}
+
+/** What is being dragged: a document's tab or a group's. */
+type Drag = { doc: string } | { group: string };
+
 export function DocumentTabs() {
   const info = useFileInfo();
-  const menu = useObjectMenu();
+  const route = useRoute();
+  const docMenu = useObjectMenu();
+  const groupMenu = useObjectMenu();
   const [target, setTarget] = useState('');
+  const [groupTarget, setGroupTarget] = useState('');
   const [editing, setEditing] = useState('');
+  /** The group's menu: its documents under its tab, or its right-click menu. */
+  const [groupMenuKind, setGroupMenuKind] = useState<'list' | 'context'>('list');
   const strip = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
-  const click = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const drag = useRef('');
+  const drag = useRef<Drag | null>(null);
   const tabsHidden = useTabsHidden();
-  useEffect(() => () => clearTimeout(click.current), []);
+  // The tab asked for is selected at once; its document follows when it is ready.
+  const showing =
+    route.page === 'doc' && route.book === info?.book && route.id ? route.id : info?.id;
   useLayoutEffect(() => {
-    if (!info?.id) return;
+    if (!showing) return;
     strip.current
       ?.querySelector('[aria-selected="true"]')
       ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [info?.id]);
+  }, [showing]);
   useLayoutEffect(() => {
     if (editing) input.current?.select();
   }, [editing]);
   if (!info) return null;
-  const { book, docs, id } = info;
-  const open = (doc: string) => navigate({ page: 'doc', book, id: doc });
+  const file = info;
+  const { book, docs } = file;
+  const items = itemsOf(docs);
+  const open = (doc: string) => {
+    if (doc !== showing) navigate({ page: 'doc', book, id: doc });
+  };
   async function add() {
     using blank = Document.create();
     open((await addDocument(book, blank.toJson())).id);
   }
+  const newGroup = (ticked: string[] = []) =>
+    openDialog((close) => (
+      <NewGroupDialog docs={docs} ticked={ticked} close={close} book={book} open={open} />
+    ));
   const adding = (): MenuEntry[] => [
     { label: 'New Document', icon: 'layout:new', run: () => void add().catch(report) },
     { label: 'Upload From Device…', icon: 'layout:upload', run: () => openFromDevice(book) },
+    { label: 'New Group…', icon: 'tabs:group', run: () => newGroup() },
   ];
-  const doc = docs.find((d) => d.id === target);
+  const docItem = (d: FileRecord): MenuEntry => ({
+    label: d.name,
+    checked: d.id === showing,
+    icon: d.id === showing ? 'checkmark' : 'layout:docx',
+    run: () => open(d.id),
+  });
   const move = (docId: string, to: number) => void moveDocument(book, docId, to).catch(report);
+  const doc = docs.find((d) => d.id === target);
+  const group = items.find(
+    (i): i is Extract<Item, { kind: 'group' }> => i.kind === 'group' && i.group.id === groupTarget,
+  );
+
+  /** A document's own commands (DOCS-BOOK-005, DOCS-BOOK-008). */
+  function docEntries(d: FileRecord): MenuEntry[] {
+    const members = d.group ? docs.filter((x) => x.group?.id === d.group?.id) : [];
+    const at = d.group ? members.indexOf(d) : d.tab;
+    const left = d.group ? members[at - 1] : docs[d.tab - 1];
+    const right = d.group ? members[at + 1] : docs[d.tab + 1];
+    // Not in a group, a document moves past a whole group.
+    const leftTo = !left
+      ? -1
+      : d.group || !left.group
+        ? left.tab
+        : docs.findIndex((x) => x.group?.id === left.group?.id);
+    const rightTo = !right
+      ? -1
+      : d.group || !right.group
+        ? right.tab
+        : docs.findLastIndex((x) => x.group?.id === right.group?.id);
+    const others = items.filter(
+      (i): i is Extract<Item, { kind: 'group' }> =>
+        i.kind === 'group' && i.group.id !== d.group?.id,
+    );
+    return [
+      {
+        label: 'Rename',
+        icon: 'layout:rename',
+        run: () =>
+          d.group
+            ? openDialog((close) => (
+                <NameDialog
+                  title="Rename Document"
+                  label="Name"
+                  value={d.name}
+                  close={close}
+                  save={(name) => renameDocument(book, d.id, name)}
+                />
+              ))
+            : setEditing(d.id),
+      },
+      {
+        label: 'Duplicate',
+        icon: 'copy',
+        run: () =>
+          void file
+            .flush()
+            .then(() => duplicateDocument(book, d.id))
+            .then((copy) => open(copy.id))
+            .catch(report),
+      },
+      { label: 'Move Left', icon: 'tabs:left', disabled: !left, run: () => move(d.id, leftTo) },
+      { label: 'Move Right', icon: 'tabs:right', disabled: !right, run: () => move(d.id, rightTo) },
+      {
+        label: 'Move to Group',
+        icon: 'tabs:group',
+        submenu: () => [
+          ...others.map((g): MenuEntry => ({
+            label: g.group.name,
+            icon: 'tabs:group',
+            run: () => void moveToGroup(book, d.id, g.group.id).catch(report),
+          })),
+          ...(others.length ? [{ type: 'divider' } as const] : []),
+          { label: 'New Group…', icon: 'add', run: () => newGroup([d.id]) },
+        ],
+      },
+      ...(d.group
+        ? [
+            {
+              label: 'Remove from Group',
+              icon: 'tabs:ungroup',
+              run: () => void moveToGroup(book, d.id, null).catch(report),
+            },
+          ]
+        : []),
+      ...(docs.length > 1
+        ? [
+            {
+              label: 'Delete',
+              icon: 'layout:delete-file',
+              run: () =>
+                openDialog((close) => (
+                  <DeleteDialog
+                    file={d}
+                    onClose={close}
+                    onDelete={async () => {
+                      await file.flush();
+                      await removeDocument(book, d.id);
+                    }}
+                  />
+                )),
+            },
+          ]
+        : []),
+    ];
+  }
+  const groupCommands = (g: DocGroup): MenuEntry[] => [
+    {
+      label: 'Rename Group…',
+      icon: 'layout:rename',
+      run: () =>
+        openDialog((close) => (
+          <NameDialog
+            title="Rename Group"
+            label="Name"
+            value={g.name}
+            close={close}
+            save={(name) => renameGroup(book, g.id, name)}
+          />
+        )),
+    },
+    { label: 'Ungroup', icon: 'tabs:ungroup', run: () => void ungroup(book, g.id).catch(report) },
+  ];
+  function focusTab(from: HTMLElement, step: number) {
+    const tabs = [...(strip.current?.querySelectorAll<HTMLElement>('[role=tab]') ?? [])];
+    tabs[(tabs.indexOf(from) + step + tabs.length) % tabs.length]?.focus();
+  }
+  const dragging = (what: Drag) => (e: React.DragEvent) => {
+    drag.current = what;
+    e.dataTransfer.setData('text/plain', 'doc' in what ? what.doc : what.group);
+    e.dataTransfer.effectAllowed = 'move';
+  };
+  const dragOver = (e: React.DragEvent) => {
+    if (drag.current) e.preventDefault();
+  };
+  const dragEnd = () => {
+    drag.current = null;
+  };
+  /** Dropped on a document's tab, or with `group`, on a group's tab. */
+  function drop(e: React.DragEvent, onto: FileRecord, into?: DocGroup) {
+    e.preventDefault();
+    const what = drag.current;
+    drag.current = null;
+    if (!what) return;
+    if ('doc' in what) {
+      if (into) void moveToGroup(book, what.doc, into.id).catch(report);
+      else if (what.doc !== onto.id) move(what.doc, onto.tab);
+    } else if (what.group !== into?.id) {
+      void moveGroup(book, what.group, onto.id).catch(report);
+    }
+  }
+
   return (
     <>
       {tabsHidden ? (
@@ -76,15 +274,19 @@ export function DocumentTabs() {
           icon="tabs:list"
           chevron={false}
           menu={() => [
-            ...docs.map((d) => ({
-              label: d.name,
-              checked: d.id === id,
-              icon: d.id === id ? 'checkmark' : 'layout:docx',
-              run: () => open(d.id),
-            })),
+            ...items.map((i): MenuEntry =>
+              i.kind === 'doc'
+                ? docItem(i.doc)
+                : {
+                    label: i.group.name,
+                    icon: 'tabs:group',
+                    checked: i.docs.some((d) => d.id === showing),
+                    submenu: () => i.docs.map(docItem),
+                  },
+            ),
             { type: 'divider' },
             { label: 'New', icon: 'add', submenu: adding },
-            { label: 'Show Document Tabs', icon: 'tabs:expand', run: () => setHidden(false) },
+            { label: 'Expand Tabs', icon: 'tabs:expand', run: () => setHidden(false) },
           ]}
         />
       ) : (
@@ -97,8 +299,59 @@ export function DocumentTabs() {
         aria-label="Documents"
         hidden={tabsHidden}
       >
-        {docs.map((d, i) =>
-          editing === d.id ? (
+        {items.map((item, n) => {
+          if (item.kind === 'group') {
+            const { group: g, docs: members } = item;
+            const current = members.find((d) => d.id === showing);
+            const first = members[0];
+            if (!first) return null;
+            const openList = (el: HTMLElement) => {
+              setGroupTarget(g.id);
+              setGroupMenuKind('list');
+              groupMenu.state.show(el);
+            };
+            return (
+              <button
+                key={g.id}
+                role="tab"
+                type="button"
+                className="doc-group-tab"
+                aria-haspopup="menu"
+                aria-selected={!!current}
+                aria-label={current ? `${g.name}: ${current.name}` : g.name}
+                tabIndex={current || (!showing && n === 0) ? 0 : -1}
+                draggable
+                onClick={(e) => openList(e.currentTarget)}
+                onKeyDown={(e) => {
+                  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+                    e.preventDefault();
+                    focusTab(e.currentTarget, e.key === 'ArrowLeft' ? -1 : 1);
+                  } else if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    openList(e.currentTarget);
+                  }
+                }}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  setGroupTarget(g.id);
+                  setGroupMenuKind('context');
+                  groupMenu.open(e.clientX, e.clientY);
+                }}
+                onDragStart={dragging({ group: g.id })}
+                onDragOver={dragOver}
+                onDrop={(e) => drop(e, first, g)}
+                onDragEnd={dragEnd}
+              >
+                <Icon icon="tabs:group" size={16} />
+                <span className="doc-group-name">{current ? current.name : g.name}</span>
+                <span className="doc-group-chevron">
+                  <Icon icon="chevron-down" size={12} />
+                </span>
+              </button>
+            );
+          }
+          const d = item.doc;
+          return editing === d.id ? (
             <input
               key={d.id}
               ref={input}
@@ -124,106 +377,157 @@ export function DocumentTabs() {
               key={d.id}
               role="tab"
               type="button"
-              tabIndex={d.id === id ? 0 : -1}
-              aria-selected={id === d.id}
+              tabIndex={d.id === showing ? 0 : -1}
+              aria-selected={d.id === showing}
               draggable
-              onClick={(e) => {
-                clearTimeout(click.current);
-                if (d.id !== id) {
-                  if (e.detail === 0) open(d.id);
-                  else click.current = setTimeout(() => open(d.id), 260);
-                }
-              }}
-              onDoubleClick={() => {
-                clearTimeout(click.current);
-                setEditing(d.id);
-              }}
+              onClick={() => open(d.id)}
               onKeyDown={(e) => {
                 if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
                 e.preventDefault();
-                const buttons = strip.current?.querySelectorAll<HTMLButtonElement>('[role=tab]');
-                buttons?.[
-                  (i + (e.key === 'ArrowLeft' ? -1 : 1) + docs.length) % docs.length
-                ]?.focus();
+                focusTab(e.currentTarget, e.key === 'ArrowLeft' ? -1 : 1);
               }}
               onContextMenu={(e) => {
                 e.preventDefault();
                 setTarget(d.id);
-                menu.open(e.clientX, e.clientY);
+                docMenu.open(e.clientX, e.clientY);
               }}
-              onDragStart={(e) => {
-                drag.current = d.id;
-                e.dataTransfer.setData('text/plain', d.id);
-                e.dataTransfer.effectAllowed = 'move';
-              }}
-              onDragOver={(e) => {
-                if (drag.current) e.preventDefault();
-              }}
-              onDrop={(e) => {
-                e.preventDefault();
-                if (drag.current && drag.current !== d.id) move(drag.current, i);
-                drag.current = '';
-              }}
-              onDragEnd={() => {
-                drag.current = '';
-              }}
+              onDragStart={dragging({ doc: d.id })}
+              onDragOver={dragOver}
+              onDrop={(e) => drop(e, d)}
+              onDragEnd={dragEnd}
             >
               {d.name}
             </button>
-          ),
-        )}
+          );
+        })}
       </div>
       {!tabsHidden && <MenuButton label="Add Document" icon="add" chevron={false} menu={adding} />}
       {doc && (
+        <ObjectMenu menu={docMenu} label="Document options" entries={() => docEntries(doc)} />
+      )}
+      {group && (
         <ObjectMenu
-          menu={menu}
-          label="Document options"
-          entries={() => [
-            { label: 'Rename', icon: 'layout:rename', run: () => setEditing(doc.id) },
-            {
-              label: 'Duplicate',
-              icon: 'copy',
-              run: () =>
-                void info
-                  .flush()
-                  .then(() => duplicateDocument(book, doc.id))
-                  .then((d) => open(d.id))
-                  .catch(report),
-            },
-            {
-              label: 'Move Left',
-              icon: 'tabs:left',
-              disabled: doc.tab === 0,
-              run: () => move(doc.id, doc.tab - 1),
-            },
-            {
-              label: 'Move Right',
-              icon: 'tabs:right',
-              disabled: doc.tab === docs.length - 1,
-              run: () => move(doc.id, doc.tab + 1),
-            },
-            ...(docs.length > 1
-              ? [
-                  {
-                    label: 'Delete',
-                    icon: 'layout:delete-file',
-                    run: () =>
-                      openDialog((close) => (
-                        <DeleteDialog
-                          file={doc}
-                          onClose={close}
-                          onDelete={async () => {
-                            await info.flush();
-                            await removeDocument(book, doc.id);
-                          }}
-                        />
-                      )),
-                  },
-                ]
-              : []),
-          ]}
+          menu={groupMenu}
+          label={groupMenuKind === 'list' ? group.group.name : 'Group options'}
+          entries={() => {
+            if (groupMenuKind === 'list')
+              return [
+                ...group.docs.map(docItem),
+                { type: 'divider' },
+                ...groupCommands(group.group),
+              ];
+            const current = group.docs.find((d) => d.id === showing);
+            return [
+              ...(current ? [...docEntries(current), { type: 'divider' } as const] : []),
+              ...groupCommands(group.group),
+            ];
+          }}
         />
       )}
     </>
+  );
+}
+
+/** Asks for a name: Rename Group, and Rename for a document in a group. */
+function NameDialog({
+  title,
+  label,
+  value,
+  close,
+  save,
+}: {
+  title: string;
+  label: string;
+  value: string;
+  close: () => void;
+  save: (name: string) => Promise<unknown>;
+}) {
+  const [name, setName] = useState(value);
+  const [error, setError] = useState<string>();
+  return (
+    <RibbonDialog
+      title={title}
+      className="doc-group-dialog"
+      close={close}
+      disabled={!name.trim()}
+      submit={() =>
+        void save(name.trim())
+          .then(close)
+          .catch((e: unknown) => setError(message(e)))
+      }
+    >
+      <RibbonField label={label}>
+        <input value={name} onChange={(e) => setName(e.target.value)} />
+      </RibbonField>
+      {error !== undefined && <p role="alert">{error}</p>}
+    </RibbonDialog>
+  );
+}
+
+/** New Group…: a name and the documents to put in it (DOCS-BOOK-008). */
+function NewGroupDialog({
+  book,
+  docs,
+  ticked,
+  close,
+  open,
+}: {
+  book: string;
+  docs: FileRecord[];
+  ticked: string[];
+  close: () => void;
+  open: (doc: string) => void;
+}) {
+  const [name, setName] = useState(() => newGroupName(docs));
+  const [chosen, setChosen] = useState(() => new Set(ticked));
+  const [error, setError] = useState<string>();
+  return (
+    <RibbonDialog
+      title="New Group"
+      className="doc-group-dialog"
+      close={close}
+      disabled={!name.trim() || chosen.size === 0}
+      submit={() => {
+        const ids = docs.filter((d) => chosen.has(d.id)).map((d) => d.id);
+        void createGroup(book, name.trim(), ids)
+          .then(() => {
+            close();
+            if (ids[0]) open(ids[0]);
+          })
+          .catch((e: unknown) => setError(message(e)));
+      }}
+    >
+      <RibbonField label="Name">
+        <input value={name} onChange={(e) => setName(e.target.value)} />
+      </RibbonField>
+      <div className="ribbon-field">
+        <span id="doc-group-documents">Documents</span>
+        <div className="doc-group-choices" role="group" aria-labelledby="doc-group-documents">
+          {docs.map((d) => (
+            <label key={d.id}>
+              <input
+                type="checkbox"
+                checked={chosen.has(d.id)}
+                onChange={(e) => {
+                  const next = new Set(chosen);
+                  if (e.target.checked) next.add(d.id);
+                  else next.delete(d.id);
+                  setChosen(next);
+                }}
+              />
+              <Icon icon="layout:docx" size={16} />
+              <span className="doc-group-doc">{d.name}</span>
+              {d.group && (
+                <span className="doc-group-of">
+                  <Icon icon="tabs:group" size={14} />
+                  {d.group.name}
+                </span>
+              )}
+            </label>
+          ))}
+        </div>
+      </div>
+      {error !== undefined && <p role="alert">{error}</p>}
+    </RibbonDialog>
   );
 }

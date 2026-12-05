@@ -39,7 +39,8 @@ async function records(p: Page) {
   );
 }
 async function renameTab(p: Page, old: string, name: string) {
-  await tab(p, old).dblclick();
+  await tab(p, old).click({ button: 'right' });
+  await item(p, 'Rename').click();
   const input = p.getByRole('textbox', { name: 'Document name' });
   await input.fill(name);
   await input.press('Enter');
@@ -198,7 +199,7 @@ test('[DOCS-BOOK-004] the list button hides the tabs, and All Documents shows th
   await expect(tabs(page)).toBeHidden();
   await button(page, 'All Documents').click();
   await expect(page.getByRole('menuitemradio', { name: 'Document 1' })).toBeChecked();
-  await item(page, 'Show Document Tabs').click();
+  await item(page, 'Expand Tabs').click();
   await expect(tab(page, 'Document 1')).toHaveAttribute('aria-selected', 'true');
   await expect(button(page, 'Hide Document Tabs')).toBeVisible();
   await expect(button(page, 'Add Document')).toBeVisible();
@@ -483,4 +484,133 @@ test('[LINK-UI-001] [LINK-UI-002] [LINK-ERROR-001] [LINK-ERROR-002] foreign link
   await other.getByRole('dialog').getByRole('button', { name: 'Paste', exact: true }).click();
   await expect(text(other)).toContainText('Quarterly sales');
   await expect(broken).toHaveCount(1);
+});
+
+/** The tab order with each document's group: "Group 1/Document 2". */
+async function order(p: Page) {
+  return (await records(p))
+    .toSorted((a, b) => a.tab - b.tab)
+    .map((r) => (r.group ? `${r.group.name}/${r.name}` : r.name));
+}
+const dialog = (p: Page, name: string) => p.getByRole('dialog', { name });
+
+test('[DOCS-BOOK-008] New Group, the group tab and its menu, renaming and ungrouping', async ({
+  page,
+}) => {
+  await newDocument(page);
+  await newTab(page);
+  await newTab(page);
+  await button(page, 'Add Document').click();
+  await item(page, 'New Group…').click();
+  const make = dialog(page, 'New Group');
+  await expect(make.getByRole('textbox', { name: 'Name' })).toHaveValue('Group 1');
+  await expect(make.getByRole('button', { name: 'OK' })).toBeDisabled();
+  await make.getByRole('checkbox', { name: 'Document 1' }).check();
+  await make.getByRole('checkbox', { name: 'Document 3' }).check();
+  await make.getByRole('button', { name: 'OK' }).click();
+  await expect(tab(page, 'Group 1: Document 1')).toHaveAttribute('aria-selected', 'true');
+  await expect(tabs(page).getByRole('tab')).toHaveText(['Document 1', 'Document 2']);
+  expect(await order(page)).toEqual(['Group 1/Document 1', 'Group 1/Document 3', 'Document 2']);
+
+  await tab(page, 'Group 1: Document 1').click();
+  await expect(page.getByRole('menuitemradio', { name: 'Document 1' })).toBeChecked();
+  await page.getByRole('menuitemradio', { name: 'Document 3' }).click();
+  await expect(tab(page, 'Group 1: Document 3')).toHaveAttribute('aria-selected', 'true');
+  await selectTab(page, 'Document 2');
+  await expect(tab(page, 'Group 1')).toHaveAttribute('aria-selected', 'false');
+  await text(page).focus();
+  await page.keyboard.press('Control+Alt+ArrowLeft');
+  await expect(tab(page, 'Group 1: Document 3')).toHaveAttribute('aria-selected', 'true');
+
+  await tab(page, 'Document 2').focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(tab(page, 'Group 1: Document 3')).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('menuitemradio', { name: 'Document 3' })).toBeChecked();
+  await page.keyboard.press('Escape');
+
+  await tab(page, 'Group 1: Document 3').click({ button: 'right' });
+  await item(page, 'Rename Group…').click();
+  await dialog(page, 'Rename Group').getByRole('textbox', { name: 'Name' }).fill('Drafts');
+  await page.keyboard.press('Enter');
+  await expect(tab(page, 'Drafts: Document 3')).toBeVisible();
+  await tab(page, 'Drafts: Document 3').click({ button: 'right' });
+  await item(page, 'Rename').click();
+  await dialog(page, 'Rename Document').getByRole('textbox', { name: 'Name' }).fill('Notes');
+  await page.keyboard.press('Enter');
+  await expect(tab(page, 'Drafts: Notes')).toBeVisible();
+
+  await button(page, 'Add Document').click();
+  await item(page, 'New Group…').click();
+  await make.getByRole('textbox', { name: 'Name' }).fill('drafts');
+  await make.getByRole('checkbox', { name: 'Document 2' }).check();
+  await make.getByRole('button', { name: 'OK' }).click();
+  await expect(make.getByRole('alert')).toHaveText('There is already a group named drafts.');
+  await make.getByRole('button', { name: 'Cancel' }).click();
+
+  await button(page, 'Hide Document Tabs').click();
+  await button(page, 'All Documents').click();
+  await page.getByRole('menuitemradio', { name: 'Drafts' }).hover();
+  await page.getByRole('menuitemradio', { name: 'Document 1' }).click();
+  await button(page, 'All Documents').click();
+  await item(page, 'Expand Tabs').click();
+  await expect(tab(page, 'Drafts: Document 1')).toHaveAttribute('aria-selected', 'true');
+
+  await tab(page, 'Drafts: Document 1').click();
+  await item(page, 'Ungroup').click();
+  await expect(tabs(page).getByRole('tab')).toHaveText(['Document 1', 'Notes', 'Document 2']);
+  expect(await order(page)).toEqual(['Document 1', 'Notes', 'Document 2']);
+});
+
+test('[DOCS-BOOK-008] Move to Group, Remove from Group, Move Left and Right, and dragging', async ({
+  page,
+}) => {
+  await newDocument(page);
+  for (let i = 0; i < 3; i++) await newTab(page);
+  await tab(page, 'Document 2').click({ button: 'right' });
+  await item(page, 'Move to Group').hover();
+  await item(page, 'New Group…').click();
+  const make = dialog(page, 'New Group');
+  await expect(make.getByRole('checkbox', { name: 'Document 2' })).toBeChecked();
+  await make.getByRole('button', { name: 'OK' }).click();
+  await expect(tab(page, 'Group 1: Document 2')).toHaveAttribute('aria-selected', 'true');
+
+  await tab(page, 'Document 4').click({ button: 'right' });
+  await item(page, 'Move to Group').hover();
+  await item(page, 'Group 1').click();
+  await expect
+    .poll(() => order(page))
+    .toEqual(['Document 1', 'Group 1/Document 2', 'Group 1/Document 4', 'Document 3']);
+
+  await command(page, 'Document 1', 'Move Right');
+  await expect
+    .poll(() => order(page))
+    .toEqual(['Group 1/Document 2', 'Group 1/Document 4', 'Document 1', 'Document 3']);
+  await command(page, 'Document 1', 'Move Left');
+  await expect
+    .poll(() => order(page))
+    .toEqual(['Document 1', 'Group 1/Document 2', 'Group 1/Document 4', 'Document 3']);
+
+  await tab(page, 'Group 1: Document 2').click();
+  await page.getByRole('menuitemradio', { name: 'Document 4' }).click();
+  await tab(page, 'Group 1: Document 4').click({ button: 'right' });
+  await item(page, 'Move Left').click();
+  await expect
+    .poll(() => order(page))
+    .toEqual(['Document 1', 'Group 1/Document 4', 'Group 1/Document 2', 'Document 3']);
+  await tab(page, 'Group 1: Document 4').click({ button: 'right' });
+  await item(page, 'Remove from Group').click();
+  await expect
+    .poll(() => order(page))
+    .toEqual(['Document 1', 'Group 1/Document 2', 'Document 4', 'Document 3']);
+
+  await tab(page, 'Document 3').dragTo(tab(page, 'Group 1'));
+  await expect
+    .poll(() => order(page))
+    .toEqual(['Document 1', 'Group 1/Document 2', 'Group 1/Document 3', 'Document 4']);
+  await tab(page, 'Group 1').dragTo(tab(page, 'Document 4'));
+  await expect
+    .poll(() => order(page))
+    .toEqual(['Document 1', 'Document 4', 'Group 1/Document 2', 'Group 1/Document 3']);
+  await expect(tabs(page).getByRole('tab')).toHaveText(['Document 1', 'Document 4', 'Group 1']);
 });

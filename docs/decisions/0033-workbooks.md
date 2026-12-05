@@ -9,6 +9,9 @@ kinds too, as the closed product's workbook does. Data links work within one wor
   as now. A document that belongs to a workbook names it: `book` (the workbook's ID), `bookName`
   and `tab` (its place among the tabs). Typing saves only the document being edited, and each
   document keeps its own undo and Show Changes history.
+- **Groups are a field of each document.** A document in a group carries `group: { id, name }`;
+  a group exists while some document carries it, so it needs no record of its own, and its
+  documents are kept next to each other in `tab` order (DOCS-BOOK-008).
 - **No compatibility with documents saved before workbooks.** Every document record names its
   workbook; a record without one is not listed or opened. The app had no users to keep.
 - **The database stays at version 1.** A document record carries its workbook, so no store is
