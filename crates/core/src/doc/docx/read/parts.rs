@@ -444,6 +444,34 @@ impl Reader {
     }
 
     fn resolve_anchors(&mut self, doc: &mut Doc) {
+        // Keep a field-result comment at the nearest editable position beside the contents.
+        for (i, b) in doc.blocks.iter().enumerate() {
+            if let DocBlock::Toc(t) = b {
+                let place = doc.blocks[..i]
+                    .iter()
+                    .rev()
+                    .find_map(DocBlock::paragraph)
+                    .map(|p| crate::DocPlace {
+                        paragraph: p.id.clone(),
+                        at: text::paragraph_length(p),
+                    })
+                    .or_else(|| {
+                        doc.blocks[i + 1..]
+                            .iter()
+                            .find_map(DocBlock::paragraph)
+                            .map(|p| crate::DocPlace {
+                                paragraph: p.id.clone(),
+                                at: 0,
+                            })
+                    });
+                if let Some(place) = place {
+                    for anchor in self.comment_anchors.values_mut() {
+                        anchor.move_end(&t.id, &place);
+                    }
+                }
+            }
+        }
+
         for (name, count) in &self.anchors {
             if !self.bookmarks.contains_key(name) {
                 self.left_out.links += count;

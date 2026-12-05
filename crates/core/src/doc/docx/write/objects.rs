@@ -189,17 +189,27 @@ fn field_marker(x: &mut xml::Writer, kind: &str) {
     x.close("w:r");
 }
 
-fn toc_style(x: &mut xml::Writer, level: u8) {
+fn toc_style(x: &mut xml::Writer, level: u8, width: f64) {
     x.open("w:pPr", &[]);
     x.empty("w:pStyle", &[("w:val", &format!("TOC{level}"))]);
+    x.open("w:tabs", &[]);
+    x.empty(
+        "w:tab",
+        &[
+            ("w:val", "right"),
+            ("w:leader", "dot"),
+            ("w:pos", &super::twips(width)),
+        ],
+    );
+    x.close("w:tabs");
     x.close("w:pPr");
 }
 
-pub(super) fn toc(x: &mut xml::Writer, t: &Toc, anchors: &super::Anchors) {
+pub(super) fn toc(x: &mut xml::Writer, t: &Toc, anchors: &super::Anchors, width: f64) {
     use std::fmt::Write as _;
     x.open("w:p", &[]);
     if let Some(entry) = t.entries.iter().flatten().next() {
-        toc_style(x, entry.level);
+        toc_style(x, entry.level, width);
     }
     field_marker(x, "begin");
     x.open("w:r", &[]);
@@ -224,10 +234,14 @@ pub(super) fn toc(x: &mut xml::Writer, t: &Toc, anchors: &super::Anchors) {
         if i > 0 {
             x.close("w:p");
             x.open("w:p", &[]);
-            toc_style(x, entry.level);
+            toc_style(x, entry.level, width);
         }
         x.open("w:r", &[]);
         x.leaf("w:t", &[("xml:space", "preserve")], &entry.text);
+        if let Some(page) = &entry.cached_page {
+            x.empty("w:tab", &[]);
+            x.leaf("w:t", &[], page);
+        }
         x.close("w:r");
     }
     anchors.write(x, &t.id, 0);

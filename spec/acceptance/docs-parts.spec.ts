@@ -64,6 +64,7 @@ test('[DOCS-TAB-004] References exposes the contents and note commands', async (
   for (const name of [
     'Insert Table of Contents',
     'Remove Table of Contents',
+    'Update Table',
     'Insert Footnote',
     'Insert Endnote',
     'Show Footnotes',

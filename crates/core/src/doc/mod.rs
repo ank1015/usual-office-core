@@ -504,7 +504,8 @@ fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
                     _ => None,
                 })
                 .ok_or_else(|| Error::InvalidDoc(format!("no table of contents {toc:?}")))?;
-            let changed = t.levels != levels;
+            let changed = t.levels != levels || !t.manual_rows.is_empty();
+            t.manual_rows.clear();
             t.levels = levels;
             Ok(changed)
         }
@@ -763,13 +764,24 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
                 blocks: doc.blocks.clone(),
             },
         }],
-        Op::SetToc { toc, .. } => vec![Op::SetToc {
-            toc: toc.clone(),
-            levels: doc.blocks.iter().find_map(|b| match b {
-                DocBlock::Toc(t) if &t.id == toc => Some(t.levels),
+        Op::SetToc { toc, .. } => {
+            let t = doc.blocks.iter().find_map(|b| match b {
+                DocBlock::Toc(t) if &t.id == toc => Some(t),
                 _ => None,
-            })?,
-        }],
+            })?;
+            if t.manual_rows.is_empty() {
+                vec![Op::SetToc {
+                    toc: toc.clone(),
+                    levels: t.levels,
+                }]
+            } else {
+                vec![Op::SetDoc {
+                    paragraphs: DocBody::Blocks {
+                        blocks: doc.blocks.clone(),
+                    },
+                }]
+            }
+        }
         Op::InsertNote {
             paragraph,
             at,

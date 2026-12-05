@@ -200,7 +200,7 @@ points, limited to 0.25–12 points wide and 0–31 points from the edge. Page c
 
 A table of contents is a Word field (`TOC \o "1-3"` for three levels), with the headings it
 lists as its cached text. Reading the field restores one toc block at that position with its
-level limit. A Word Table of Contents content control also creates one block. Entries follow heading levels and explicit style mappings in the field. Each row uses its TOC level style and a right-aligned section page number with dot leaders. Updating the table uses the current headings and layout. Caption indexes
+level limit. A Word Table of Contents content control also creates one block. Entries follow heading levels and explicit style mappings in the field. Each row uses its TOC level style and a right-aligned section page number with dot leaders. An empty field followed by contents-style rows with tab-separated page numbers imports the authored list once. Update Table rebuilds the entries from current headings and layout. Caption indexes
 for figures and tables keep their cached entries so importing a template preserves their extent.
 
 ### DOCS-FILE-020: What is kept and what is counted

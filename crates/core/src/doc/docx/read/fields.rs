@@ -104,6 +104,84 @@ pub(super) fn gallery_options(content: &Element) -> TocOptions {
         })
 }
 
+/// Empty separator or hand-formatted "label [tabs] page" using a contents style.
+/// Ordinary prose adjacent to the field stays outside it.
+pub(super) enum ManualRow {
+    Blank,
+    Entry(crate::TocEntry),
+}
+impl ManualRow {
+    pub(super) fn entry(self) -> Option<crate::TocEntry> {
+        match self {
+            Self::Blank => None,
+            Self::Entry(row) => Some(row),
+        }
+    }
+}
+pub(super) fn manual_row(p: &Element) -> Option<ManualRow> {
+    let style = p
+        .child(W, "pPr")?
+        .child(W, "pStyle")
+        .and_then(super::val)?
+        .to_ascii_lowercase()
+        .replace(' ', "");
+    let level = style
+        .strip_prefix("toc")
+        .and_then(|s| s.parse::<u8>().ok())
+        .filter(|n| (1..=9).contains(n));
+    if level.is_none() && style != "tableofcontents" {
+        return None;
+    }
+    let mut text = String::new();
+    for el in descendants(p)
+        .filter(|r| r.is(W, "r"))
+        .flat_map(Element::elements)
+    {
+        if el.is(W, "tab") {
+            text.push('\t');
+        }
+        if el.is(W, "t") {
+            text.extend(text_of(el));
+        }
+    }
+    if text.trim().is_empty() {
+        return Some(ManualRow::Blank);
+    }
+    let (label, page) = text.rsplit_once('\t')?;
+    let page = page.trim();
+    if page.is_empty()
+        || !page
+            .chars()
+            .all(|c| c.is_ascii_digit() || "ivxlcdmIVXLCDM".contains(c))
+    {
+        return None;
+    }
+    let label_text = label.split_whitespace().collect::<Vec<_>>().join(" ");
+    if label_text.is_empty() {
+        return None;
+    }
+    let level = level.unwrap_or_else(|| if label.starts_with('\t') { 2 } else { 1 });
+    Some(ManualRow::Entry(crate::TocEntry {
+        text: label_text,
+        level,
+        paragraph: String::new(),
+        cached_page: Some(page.to_owned()),
+    }))
+}
+
+pub(super) fn static_rows(paragraphs: &[&Element]) -> Vec<crate::TocEntry> {
+    if paragraphs
+        .iter()
+        .any(|p| descendants(p).any(|e| e.is(W, "hyperlink")))
+    {
+        return vec![];
+    }
+    paragraphs
+        .iter()
+        .filter_map(|p| manual_row(p).and_then(ManualRow::entry))
+        .collect()
+}
+
 pub(super) struct Contents<'a> {
     pub(super) options: TocOptions,
     pub(super) following: usize,
@@ -217,22 +295,26 @@ pub(super) fn beside(p: &Element, marker: &Element, before: bool) -> Option<Elem
         None
     }
     let result = slice(p, marker, before)?;
-    let has_content = descendants(&result).any(|e| {
-        e.ns == W
-            && matches!(
-                e.name.as_str(),
-                "t" | "delText"
-                    | "tab"
-                    | "br"
-                    | "drawing"
-                    | "pict"
-                    | "sym"
-                    | "fldSimple"
-                    | "fldChar"
-                    | "footnoteReference"
-                    | "endnoteReference"
-            )
-    });
+    let has_content = result
+        .elements()
+        .filter(|e| !e.is(W, "pPr"))
+        .flat_map(descendants)
+        .any(|e| {
+            e.ns == W
+                && matches!(
+                    e.name.as_str(),
+                    "t" | "delText"
+                        | "tab"
+                        | "br"
+                        | "drawing"
+                        | "pict"
+                        | "sym"
+                        | "fldSimple"
+                        | "fldChar"
+                        | "footnoteReference"
+                        | "endnoteReference"
+                )
+        });
     has_content.then_some(result)
 }
 

@@ -18,6 +18,13 @@ export function DocReferences() {
         />
 
         <Button
+          label="Update Table"
+          text
+          icon="parts:contents"
+          disabled={!inBody || !index?.doc.blocks.some((b) => b.kind === 'toc')}
+          onClick={() => parts?.updateContents()}
+        />
+        <Button
           label="Remove Table of Contents"
           text
           icon="parts:remove"

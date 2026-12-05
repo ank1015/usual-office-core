@@ -1322,6 +1322,74 @@ impl Reader {
         }
         ps
     }
+    fn read_contents(
+        &mut self,
+        children: &[&Element],
+        first: usize,
+        at: &mut usize,
+        toc: &fields::Contents<'_>,
+        blocks: &mut Vec<DocBlock>,
+    ) {
+        if let Some(before) = fields::beside(children[first], toc.start, true) {
+            self.paragraph(&before);
+        }
+        blocks.extend(self.take_paragraphs().into_iter().map(DocBlock::Paragraph));
+        *at += toc.following;
+        let last = *at - 1;
+        let after = fields::beside(children[last], toc.end, false);
+        let after_row = after.as_ref().and_then(fields::manual_row);
+        let is_row = after_row.is_some();
+        let mut manual_rows: Vec<_> = after_row
+            .and_then(fields::ManualRow::entry)
+            .into_iter()
+            .collect();
+        if after.is_none() || is_row {
+            // Some templates end the field before the displayed entries. Consume only consecutive
+            // contents-style rows with page numbers and the blank separators between them.
+            for (i, p) in children[*at..].iter().enumerate() {
+                match fields::manual_row(p) {
+                    Some(fields::ManualRow::Entry(row)) => {
+                        manual_rows.push(row);
+                        *at = last + 2 + i;
+                    }
+                    Some(fields::ManualRow::Blank) => (),
+                    None => break,
+                }
+            }
+        }
+        if manual_rows.is_empty() {
+            // A previously exported authored list is wholly inside the field.
+            manual_rows = fields::static_rows(&children[first..=last]);
+        }
+        let id = self.id("toc");
+        let include_tail = is_row || *at > last + 1;
+        let covered = children[first..*at]
+            .iter()
+            .flat_map(|p| descendants(p))
+            .skip_while(|e| !std::ptr::eq(*e, toc.start))
+            .take_while(|e| include_tail || !std::ptr::eq(*e, toc.end));
+        self.contents_comments(covered, &id);
+        blocks.push(DocBlock::Toc(Toc {
+            id,
+            levels: toc.options.levels,
+            style_levels: toc.options.styles.clone(),
+            mapped_only: toc.options.mapped_only,
+            manual_rows,
+            entries: None,
+        }));
+        if !is_row && let Some(after) = after {
+            self.paragraph(&after);
+        }
+        if (*at > last + 1 || is_row)
+            && descendants(children[*at - 1])
+                .any(|e| e.is(W, "br") && e.attr(W, "type") == Some("page"))
+        {
+            let mut boundary = Paragraph::new(self.paragraph_id(), "Normal".into());
+            boundary.page_break_after = Some(true);
+            self.paragraphs.push(boundary);
+        }
+    }
+
     fn body(&mut self, parent: &Element, blocks: &mut Vec<DocBlock>) {
         let children: Vec<_> = parent.elements().collect();
         let mut at = 0;
@@ -1329,21 +1397,7 @@ impl Reader {
             at += 1;
             if e.is(W, "p") {
                 if let Some(toc) = fields::toc(e, &children[at..]) {
-                    if let Some(before) = fields::beside(e, toc.start, true) {
-                        self.paragraph(&before);
-                    }
-                    blocks.extend(self.take_paragraphs().into_iter().map(DocBlock::Paragraph));
-                    at += toc.following;
-                    blocks.push(DocBlock::Toc(Toc {
-                        id: self.id("toc"),
-                        levels: toc.options.levels,
-                        style_levels: toc.options.styles,
-                        mapped_only: toc.options.mapped_only,
-                        entries: None,
-                    }));
-                    if let Some(after) = fields::beside(children[at - 1], toc.end, false) {
-                        self.paragraph(&after);
-                    }
+                    self.read_contents(&children, at - 1, &mut at, &toc, blocks);
                 } else {
                     self.paragraph(e);
                 }
@@ -1376,8 +1430,11 @@ impl Reader {
                     }) {
                         let options = fields::gallery_options(c);
                         blocks.extend(self.take_paragraphs().into_iter().map(DocBlock::Paragraph));
+                        let id = self.id("toc");
+                        self.contents_comments(descendants(c), &id);
                         blocks.push(DocBlock::Toc(Toc {
-                            id: self.id("toc"),
+                            id,
+                            manual_rows: fields::static_rows(&c.elements().collect::<Vec<_>>()),
                             levels: options.levels,
                             style_levels: options.styles,
                             mapped_only: options.mapped_only,
@@ -1696,6 +1753,26 @@ impl Reader {
                     }
                 }
                 _ => self.content(e, base, building),
+            }
+        }
+    }
+
+    fn contents_comments<'a>(&mut self, nodes: impl Iterator<Item = &'a Element>, toc: &str) {
+        for e in nodes.filter(|e| {
+            e.ns == W
+                && matches!(
+                    e.name.as_str(),
+                    "commentRangeStart" | "commentRangeEnd" | "commentReference"
+                )
+        }) {
+            if let Some(id) = e.attr(W, "id") {
+                self.comment_anchors.entry(id.into()).or_default().mark(
+                    &e.name,
+                    crate::DocPlace {
+                        paragraph: toc.into(),
+                        at: 0,
+                    },
+                );
             }
         }
     }

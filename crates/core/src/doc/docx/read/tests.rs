@@ -580,7 +580,7 @@ fn docs_page_003_row_heights_round_trip_as_minimum_or_exact() {
 }
 
 #[test]
-fn docs_style_003_keeps_rich_word_properties_until_the_property_changes() {
+fn docs_file_027_keeps_rich_word_properties_until_the_property_changes() {
     let style_xml = format!(
         r#"<w:styles xmlns:w="{W}">
     <w:style w:type="character" w:styleId="Proof"><w:name w:val="Proof"/>
@@ -617,4 +617,57 @@ fn docs_style_003_keeps_rich_word_properties_until_the_property_changes() {
         }
         assert_eq!(rpr.child(W, "lang").and_then(val), Some("fr-FR"));
     }
+}
+
+#[test]
+fn docs_file_019_hand_formatted_rows_after_an_empty_field_are_one_updatable_table() {
+    let main = format!(
+        r#"<w:document xmlns:w="{W}"><w:body>
+    <w:p><w:r><w:t>Contents</w:t><w:fldChar w:fldCharType="begin"/><w:instrText> TOC \o "1-3" </w:instrText><w:fldChar w:fldCharType="separate"/></w:r></w:p>
+    <w:p><w:pPr><w:pStyle w:val="TableofContents"/></w:pPr><w:r><w:fldChar w:fldCharType="end"/><w:t>Chapter One</w:t><w:tab/><w:t>iv</w:t><w:commentReference w:id="1"/></w:r></w:p>
+    <w:p><w:pPr><w:pStyle w:val="TableofContents"/></w:pPr></w:p>
+    <w:p><w:pPr><w:pStyle w:val="TableofContents"/></w:pPr><w:r><w:t>Appendix</w:t><w:tab/><w:t>9</w:t></w:r></w:p>
+    <w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Chapter One</w:t></w:r></w:p></w:body></w:document>"#
+    );
+    let comments = format!(
+        r#"<w:comments xmlns:w="{W}"><w:comment w:id="1" w:author="Reader"><w:p><w:r><w:t>Review this entry</w:t></w:r></w:p></w:comment></w:comments>"#
+    );
+    let rels = format!(
+        r#"<Relationships xmlns="{PACKAGE_RELATIONSHIPS}"><Relationship Id="c" Type="{R}/comments" Target="comments.xml"/></Relationships>"#
+    );
+    let imported = read(&docx(&[
+        ("word/document.xml", &main),
+        ("word/_rels/document.xml.rels", &rels),
+        ("word/comments.xml", &comments),
+    ]))
+    .unwrap();
+    assert_eq!(imported.comments.len(), 1);
+    assert_eq!(imported.left_out.comments, 0);
+    let mut book = crate::Document::from_doc(imported.doc, imported.comments).unwrap();
+    assert_eq!(book.view().blocks.len(), 3);
+    let again =
+        crate::Document::from_doc(read(&book.docx("Contents").unwrap()).unwrap().doc, vec![])
+            .unwrap();
+    for model in [&book, &again] {
+        let DocBlock::Toc(t) = &model.view().blocks[1] else {
+            panic!("missing table")
+        };
+        let entries = t.entries.as_ref().unwrap();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].text, "Chapter One");
+        assert_eq!(entries[1].text, "Appendix");
+    }
+    let before = book.to_json();
+    let undo = book
+        .apply(vec![crate::Op::SetToc {
+            toc: book.view().blocks[1].id().into(),
+            levels: 3,
+        }])
+        .unwrap();
+    let DocBlock::Toc(t) = &book.view().blocks[1] else {
+        panic!("missing table")
+    };
+    assert_eq!(t.entries.as_ref().unwrap().len(), 1);
+    book.apply(undo).unwrap();
+    assert_eq!(before, book.to_json());
 }

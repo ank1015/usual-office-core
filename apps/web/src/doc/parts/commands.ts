@@ -390,6 +390,23 @@ export class PartCommands {
     setDocView({ selectedToc: id });
   }
 
+  updateContents() {
+    const body = this.body();
+    const selection = this.#finder.selection();
+    if (!body || !selection) return;
+    const pos = body.doc.blocks.findIndex((b) => b.id === selection.focus.paragraph);
+    const toc =
+      body.doc.blocks.find((b) => b.kind === 'toc' && b.id === docView().selectedToc) ??
+      body.doc.blocks.slice(0, pos + 1).findLast((b) => b.kind === 'toc') ??
+      body.doc.blocks.find((b) => b.kind === 'toc');
+    if (toc?.kind === 'toc')
+      this.#finder.perform({
+        ops: [{ type: 'setToc', toc: toc.id, levels: toc.levels ?? 3 }],
+        selection,
+      });
+    this.#focus();
+  }
+
   contents(remove: boolean) {
     const body = this.body();
     const documentId = docView().documentId;

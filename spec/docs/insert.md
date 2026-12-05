@@ -142,8 +142,7 @@ The native document preserves the settings and Word interchange uses `w:lnNumTyp
 "Table of Contents" ("Insert Table of Contents") puts one in at the caret's paragraph, with a
 "Contents" heading before it; "Remove Table of Contents" takes it out. It lists the headings
 (levels 1 to 3), each with dots to its page's number at the right; a click on an entry goes to
-its heading. It changes as headings and pages do. Update Table of Contents is not there: it is
-never out of date.
+its heading. It changes as headings and pages do. An imported hand-formatted contents list\nkeeps its text and page numbers until Update Table rebuilds it from the headings. Undo restores\nthe imported list.
 
 ### DOCS-REF-002: Footnotes and endnotes
 

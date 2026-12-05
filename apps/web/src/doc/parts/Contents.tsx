@@ -86,16 +86,26 @@ export function Contents({
         const physical = pageOf(layout.pieces, place);
         const section = doc ? (bodySection(doc, entry.paragraph) ?? 0) : 0;
         const sections = doc ? sectionsOf(doc) : [];
-        const page = formattedNumber(
-          pageNumber(sections, layout.sections?.starts ?? [0], section, physical),
-          sections[section]?.page.section?.numberFormat,
-        );
+        const page =
+          entry.cachedPage ??
+          formattedNumber(
+            pageNumber(sections, layout.sections?.starts ?? [0], section, physical),
+            sections[section]?.page.section?.numberFormat,
+          );
         const keyStyle = 'TOC ' + entry.level;
         const look = fields?.styles && styleOf(fields.styles, { id: '', style: keyStyle });
+        const previous = toc.entries?.[i - 2],
+          next = toc.entries?.[i];
+        const prevLook = previous && fields?.styles?.get('TOC ' + previous.level);
+        const context = look?.settings?.contextualSpacing;
+        const spaceBefore =
+          context && previous?.level === entry.level
+            ? 0
+            : Math.max(0, (look?.spaceBefore ?? 0) - (prevLook?.spaceAfter ?? 0));
         return (
           <a
             key={key}
-            href={'#' + entry.paragraph}
+            href={entry.paragraph ? '#' + entry.paragraph : undefined}
             aria-label={entry.text + ' ' + page}
             data-toc-row={key}
             data-style={keyStyle}
@@ -115,12 +125,15 @@ export function Contents({
                       ? Math.max(look.lineSpacing, look.size * singleLineRatio(look.font)) + 'pt'
                       : look.lineSpacing * singleLineRatio(look.font),
                 fontVariantLigatures: 'none',
-                paddingBottom: look.spaceAfter + 'pt',
+                paddingTop: spaceBefore + 'pt',
+                paddingBottom:
+                  (context && next?.level === entry.level ? 0 : look.spaceAfter) + 'pt',
               }),
             }}
             onClick={(e) => {
               e.preventDefault();
-              if (e.ctrlKey || e.metaKey || e.detail === 0) commands?.go(place);
+              if (entry.paragraph && (e.ctrlKey || e.metaKey || e.detail === 0))
+                commands?.go(place);
             }}
           >
             <span>{entry.text}</span>

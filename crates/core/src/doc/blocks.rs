@@ -392,6 +392,10 @@ impl DocTable {
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Toc {
+    /// Authored rows supplied alongside an empty field. Update Table replaces these with the live outline.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub manual_rows: Vec<TocEntry>,
     /// Word's explicit style-name to TOC-level mappings.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
@@ -409,6 +413,9 @@ pub struct Toc {
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TocEntry {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub cached_page: Option<String>,
     pub paragraph: String,
     pub level: u8,
     pub text: String,

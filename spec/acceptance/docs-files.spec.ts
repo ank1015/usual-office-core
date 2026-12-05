@@ -32,7 +32,7 @@ async function expectReport(page: Page, name: string) {
   await expect(paragraphs(page).nth(2)).toContainText('We ship on time and well.');
 }
 
-test('[DOCS-FILE-011] a Word import opens its document, saying what was left out', async ({
+test('[DOCS-FILE-011, DOCS-FILE-026] a Word import opens its document, saying what was left out', async ({
   page,
 }) => {
   await page.goto('/');

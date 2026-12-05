@@ -991,7 +991,12 @@ fn document<'a>(doc: &'a Doc, stories: &mut Stories<'a>) -> Vec<u8> {
         match block {
             DocBlock::Paragraph(p) => paragraph_element(&mut x, p, stories, None),
             DocBlock::Table(t) => table::write(&mut x, t, stories),
-            DocBlock::Toc(t) => objects::toc(&mut x, t, &stories.anchors),
+            DocBlock::Toc(t) => objects::toc(
+                &mut x,
+                t,
+                &stories.anchors,
+                page.width - page.margins.left - page.margins.right,
+            ),
         }
     }
     write_section(&mut x, page, "", stories);

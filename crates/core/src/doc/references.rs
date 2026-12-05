@@ -60,6 +60,7 @@ fn contents(doc: &mut Doc) {
                     .map_or_else(|| p.style.clone(), |s| s.name.clone()),
                 outline_level(doc, p),
                 TocEntry {
+                    cached_page: None,
                     paragraph: p.id.clone(),
                     level: 0,
                     text: p.runs.iter().map(|r| r.text.as_str()).collect(),
@@ -69,6 +70,23 @@ fn contents(doc: &mut Doc) {
         .collect::<Vec<_>>();
     for block in &mut doc.blocks {
         if let DocBlock::Toc(t) = block {
+            if !t.manual_rows.is_empty() {
+                let mut rows = t.manual_rows.clone();
+                for row in &mut rows {
+                    let name = row.text.to_lowercase();
+                    if let Some((_, Some(level), entry)) = headings.iter().find(|(_, level, h)| {
+                        level.is_some()
+                            && !h.text.is_empty()
+                            && (h.text.eq_ignore_ascii_case(&row.text)
+                                || name.ends_with(&format!(" {}", h.text.to_lowercase())))
+                    }) {
+                        row.paragraph.clone_from(&entry.paragraph);
+                        row.level = *level;
+                    }
+                }
+                t.entries = Some(rows);
+                continue;
+            }
             t.entries = Some(
                 headings
                     .iter()

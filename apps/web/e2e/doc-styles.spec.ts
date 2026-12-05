@@ -1,5 +1,10 @@
 import { expect, test } from '@playwright/test';
-import { newDocument, paragraphs, text } from '../../../spec/acceptance/doc-fixtures.ts';
+import {
+  newDocument,
+  openFixture,
+  paragraphs,
+  text,
+} from '../../../spec/acceptance/doc-fixtures.ts';
 
 test('[DOCS-STYLE-002/003] preview, create, modify and undo a named style', async ({ page }) => {
   await newDocument(page);
@@ -54,4 +59,37 @@ test('[DOCS-STYLE-003] update Heading 1 from a different style and undo the defi
     'font-style',
     'normal',
   );
+});
+
+test('[DOCS-FILE-019] Update Table refreshes authored contents and Undo restores them', async ({
+  page,
+}) => {
+  await openFixture(
+    page,
+    'Contents',
+    JSON.stringify({
+      version: 1,
+      doc: {
+        page: { width: 612, height: 792, margins: { top: 72, right: 72, bottom: 72, left: 72 } },
+        blocks: [
+          { id: 'p1', style: 'Normal', runs: [{ text: 'Contents' }] },
+          {
+            kind: 'toc',
+            id: 'contents',
+            levels: 3,
+            manualRows: [{ text: 'Earlier edition', paragraph: '', cachedPage: 'iv', level: 1 }],
+          },
+          { id: 'p2', style: 'Heading 1', runs: [{ text: 'Revised heading' }] },
+        ],
+      },
+    }),
+  );
+  const toc = text(page).getByRole('navigation', { name: 'Table of Contents' });
+  await expect(toc).toContainText('Earlier edition');
+  await expect(toc).toContainText('iv');
+  await page.getByRole('tab', { name: 'References', exact: true }).click();
+  await page.getByRole('button', { name: 'Update Table', exact: true }).click();
+  await expect(toc.getByRole('link', { name: 'Revised heading 1' })).toBeVisible();
+  await text(page).press('ControlOrMeta+z');
+  await expect(toc).toContainText('Earlier edition');
 });
