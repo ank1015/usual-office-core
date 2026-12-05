@@ -5,6 +5,7 @@ import {
   changeDecimals as wasmChangeDecimals,
   fileVersion,
   formatNumber as wasmFormatNumber,
+  formattedEntryDisplay as wasmFormattedEntryDisplay,
   fromA1 as wasmFromA1,
   functionCatalog as wasmFunctionCatalog,
   homeNumberFormat as wasmHomeNumberFormat,
@@ -16,6 +17,7 @@ import {
   themeColors as wasmThemeColors,
   toA1 as wasmToA1,
   translateFormula as wasmTranslateFormula,
+  transposeFormula as wasmTransposeFormula,
   Workbook as WasmWorkbook,
 } from '../wasm/usual_wasm.js';
 import type {
@@ -30,6 +32,8 @@ import type {
   SheetConditionalRule as ConditionalRule,
   SheetCellRef as CellRef,
   SheetCellView as CellView,
+  SheetCircularReference as CircularReference,
+  SheetSpillRange as SpillRange,
   SheetClock as Clock,
   SheetChart as Chart,
   SheetChartData as ChartData,
@@ -129,6 +133,8 @@ export type {
   SheetClipboardValidation as ClipboardValidation,
   SheetCellRef as CellRef,
   SheetCellView as CellView,
+  SheetCircularReference as CircularReference,
+  SheetSpillRange as SpillRange,
   SheetChange as Change,
   SheetClock as Clock,
   SheetChart as Chart,
@@ -288,9 +294,23 @@ export class Workbook implements Disposable {
     return new Workbook(new WasmWorkbook()).#clocked();
   }
 
-  /** The workbook a file holds, at version 1. */
+  /** The workbook a native snapshot holds. */
   static fromJson(json: string): Workbook {
     return new Workbook(call(() => WasmWorkbook.fromJson(json))).#clocked();
+  }
+
+  static readXlsx(bytes: Uint8Array, prefix = '') {
+    const [content, leftOut] = call(() => WasmWorkbook.readXlsx(bytes, prefix));
+    return { content, leftOut };
+  }
+
+  static appendImported(existing: string, source: string, names: string[]): string {
+    return call(() => WasmWorkbook.appendImported(existing, source, names));
+  }
+
+  toXlsx() {
+    const [bytes, leftOut] = call(() => this.#inner.toXlsx());
+    return { bytes, leftOut };
   }
 
   /** Apply the operations as one edit. Apply the returned reverse to undo it. */
@@ -312,6 +332,16 @@ export class Workbook implements Disposable {
    */
   readRange(sheet: string, address: string): RangeRead {
     return call(() => this.#inner.readRange(sheet, address));
+  }
+
+  /** The selected array's outline and anchor formula, including blocked spills. */
+  spillRange(sheet: string, at: CellRef): SpillRange | undefined {
+    return call(() => this.#inner.spillRange(sheet, at));
+  }
+
+  /** The first circular reference, preferring the current sheet. */
+  circularReference(sheet: string): CircularReference | undefined {
+    return call(() => this.#inner.circularReference(sheet));
   }
 
   /** What a sheet, given by its ID or name, holds, in short: its used range, tables, charts… */
@@ -586,8 +616,8 @@ export function clockNow(): Clock {
 }
 
 /**
- * Every function formulas can call, by category, with its syntax (`SUM(value1, [value2, …])`)
- * and a one-sentence description, as Sheets' help gives them.
+ * The Excel function catalog, with syntax (`SUM(number1, [number2], …)`)
+ * and a short description for each listed function.
  */
 export function functionCatalog(): FunctionInfo[] {
   return wasmFunctionCatalog();
@@ -602,9 +632,23 @@ export function translateFormula(input: string, rows: number, cols: number): str
   return wasmTranslateFormula(input, rows, cols);
 }
 
+/** Copies a formula with its relative row and column offsets transposed. */
+export function transposeFormula(input: string, from: CellRef, to: CellRef): string {
+  return wasmTransposeFormula(input, from.row, from.col, to.row, to.col);
+}
+
 /** A number as a number format shows it (the automatic format without one). */
 export function formatNumber(value: number, format?: NumberFormat): Shown {
   return call(() => wasmFormatNumber(value, format ?? null));
+}
+
+/** The display of a literal entry that will have a number format. */
+export function formattedEntryDisplay(
+  input: string,
+  format: NumberFormat | undefined,
+  year: number,
+): string | undefined {
+  return call(() => wasmFormattedEntryDisplay(input, format ?? null, year));
 }
 
 /** The pattern a number format shows by: its own, or its kind's; `undefined` for automatic. */
@@ -629,7 +673,7 @@ export function changeDecimals(
   return call(() => wasmChangeDecimals(format, value, more));
 }
 
-/** The version of the workbook file this build writes. */
+/** The highest native workbook version this build supports. */
 export function workbookFileVersion(): number {
   return fileVersion();
 }

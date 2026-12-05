@@ -19,7 +19,6 @@ type LastFill = {
   group: string;
   version: number;
   target: Range;
-  reverse: Op[];
   make: (mode: FillMode) => Op[];
   mode: FillMode;
 };
@@ -102,18 +101,15 @@ export function useFillHandle(
         const { sheet, view, version } = editor;
         const links = linksOf(editor);
         const filled = target;
-        fillTo(editor, filled, mode, {
-          group,
-          onApplied: (reverse) =>
-            setLastFill({
-              group,
-              version: version + 1,
-              target: filled,
-              reverse,
-              mode,
-              make: (option) => fillOps(sheet, view, source, filled, option, links),
-            }),
-        });
+        if (fillTo(editor, filled, mode, { group })) {
+          setLastFill({
+            group,
+            version: version + 1,
+            target: filled,
+            mode,
+            make: (option) => fillOps(sheet, view, source, filled, option, links),
+          });
+        }
       }
       editor.focusGrid();
     };
@@ -135,7 +131,7 @@ export function useFillHandle(
 
   function applyOption(option: FillOption) {
     if (!lastFill || lastFill.version !== editor.version) return;
-    const { group, make, reverse, mode } = lastFill;
+    const { group, make, mode } = lastFill;
     const next: FillMode =
       option === 'copy'
         ? { series: false }
@@ -147,7 +143,7 @@ export function useFillHandle(
               countSingle: mode.countSingle,
               format: option === 'formatting' ? 'only' : 'keep',
             };
-    if (editor.apply([...reverse, ...make(next)], { group })) {
+    if (editor.apply(make(next), { group, replaceGroup: true })) {
       setLastFill({ ...lastFill, mode: next, version: editor.version + 1 });
     }
     editor.focusGrid();

@@ -243,13 +243,15 @@ impl Workbook {
             return Err(Error::InvalidTable("cells in a table cannot be merged"));
         }
         self.prune_cells(id, |s| s.merge(range, how))?;
-        let sheet = self.sheet_mut(id)?;
+        let index = self.sheet_index(id)?;
+        let sheet = &mut self.sheets[index];
         let merges = &sheet.merges;
         sheet.objects.links.retain(|&at, _| {
             !merges
                 .iter()
                 .any(|m| m.has(at) && (m.start_row, m.start_col) != (at.row, at.col))
         });
+        self.formulas.merges_changed(&self.sheets, index, range);
         Ok(())
     }
 

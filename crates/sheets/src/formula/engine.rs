@@ -8,7 +8,7 @@
 //! - **Volatile functions** (`TODAY`, `NOW`, `RAND`, `RANDBETWEEN`): their formulas are worked
 //!   out again on every edit and every clock change, as Sheets recalculates them on every change.
 //! - **Spilled arrays**: a formula whose answer is an array shows it in the cells below and to the
-//!   right of it, when those are empty; otherwise it gives `#REF!`. A change to what an array
+//!   right of it, when those are empty; otherwise it gives `#SPILL!`. A change to what an array
 //!   covers makes the formulas that read those cells be worked out again, in another pass.
 
 use std::cell::RefCell;
@@ -18,7 +18,9 @@ use std::rc::Rc;
 use serde::{Deserialize, Serialize};
 
 use crate::sheet::Sheet;
-use crate::{CellRef, Error, FormulaError, MAX_COLS, MAX_INPUT_LEN, MAX_ROWS, NumberFormat, Value};
+use crate::{
+    CellRef, Error, FormulaError, MAX_COLS, MAX_INPUT_LEN, MAX_ROWS, NumberFormat, Range, Value,
+};
 
 use super::eval::{Answer, Array, Evaluation, Step};
 use super::names::{Names, compile};
@@ -57,7 +59,7 @@ const MAX_PASSES: usize = 16;
 #[derive(Debug, Clone, PartialEq)]
 struct Computed {
     formula: Formula,
-    /// What the cell shows: an array's first value, or `#REF!` when it cannot spill.
+    /// What the cell shows: an array's first value, or `#SPILL!` when it cannot spill.
     value: Value,
     /// The formula's array answer, spilled or not.
     array: Option<Rc<Array>>,
@@ -71,6 +73,15 @@ struct Computed {
 impl Computed {
     fn footprint(&self, anchor: Place) -> Option<Area> {
         self.array.as_ref().map(|array| footprint(anchor, array))
+    }
+}
+
+fn range_of(area: Area) -> Range {
+    Range {
+        start_row: area.first.row,
+        start_col: area.first.col,
+        end_row: area.last.row,
+        end_col: area.last.col,
     }
 }
 
@@ -269,6 +280,7 @@ pub(crate) struct Formulas {
     volatile: BTreeSet<Place>,
     /// Formulas whose answer is an array, spilled or not.
     anchors: BTreeSet<Place>,
+    circular: BTreeSet<Place>,
     clock: Option<Clock>,
     /// The local day volatile formulas were last worked out on.
     volatile_day: Option<f64>,
@@ -289,6 +301,7 @@ impl PartialEq for Formulas {
             && self.ranges == other.ranges
             && self.volatile == other.volatile
             && self.anchors == other.anchors
+            && self.circular == other.circular
     }
 }
 
@@ -382,14 +395,14 @@ impl Book<'_> {
     }
 
     /// A cell's value, once worked out. One still waiting for its formula is in a loop with the
-    /// formula reading it: `#REF!`.
+    /// formula reading it: 0.
     pub(super) fn value(&self, place: Place) -> Value {
-        let reference = Value::Error(FormulaError::Reference);
+        let circular = Value::Number(0.0);
         if let Some(input) = self.sheets[place.sheet].cells.get(&place.at) {
             if input.starts_with('=') {
                 if let Some(computed) = self.cells.get(&place) {
                     return if self.busy(place) {
-                        reference
+                        circular
                     } else {
                         computed.value.clone()
                     };
@@ -399,7 +412,7 @@ impl Book<'_> {
             }
         } else if let Some(computed) = self.cells.get(&place) {
             return if self.busy(place) {
-                reference
+                circular
             } else {
                 computed.value.clone()
             };
@@ -408,7 +421,7 @@ impl Book<'_> {
             return Value::Empty;
         }
         match spill_at(self.cells, self.anchors, place) {
-            Some((anchor, _)) if self.busy(anchor) => reference,
+            Some((anchor, _)) if self.busy(anchor) => circular,
             Some((_, value)) => value,
             None => Value::Empty,
         }
@@ -565,7 +578,7 @@ impl Book<'_> {
             return Ok(());
         }
         let sheet = &self.sheets[area.sheet];
-        let reference = Value::Error(FormulaError::Reference);
+        let circular = Value::Number(0.0);
         let all_ready = self.ready(area) || (self.pending.is_empty() && self.open.is_empty());
         // Lockstep merge-scan over `sheet.cells` and `self.cells` avoids O(log F) random lookups
         // per formula cell inside large ranges like `SUM($A$1:A1500)`.
@@ -598,7 +611,7 @@ impl Book<'_> {
                 {
                     formulas.next();
                     if !all_ready && self.busy(*place) {
-                        f(&reference)?;
+                        f(&circular)?;
                     } else if !matches!(computed.value, Value::Empty) {
                         f(&computed.value)?;
                     }
@@ -638,7 +651,7 @@ impl Book<'_> {
                             continue;
                         }
                         if busy {
-                            f(&reference)?;
+                            f(&circular)?;
                         } else {
                             let value = array.get(
                                 (row - anchor.at.row) as usize,
@@ -819,7 +832,7 @@ impl Book<'_> {
 
     fn read_cells(&self, area: Area) -> Vec<(CellRef, Value)> {
         let sheet = &self.sheets[area.sheet];
-        let reference = Value::Error(FormulaError::Reference);
+        let circular = Value::Number(0.0);
         let mut cells: Vec<(CellRef, Value)> = Vec::new();
         for (&at, input) in sheet.cells.range(area.first..=area.last) {
             if !area.contains(at) {
@@ -831,7 +844,7 @@ impl Book<'_> {
                     at,
                 };
                 match self.cells.get(&place) {
-                    Some(_) if self.busy(place) => reference.clone(),
+                    Some(_) if self.busy(place) => circular.clone(),
                     Some(computed) => computed.value.clone(),
                     None => Value::Empty,
                 }
@@ -872,7 +885,7 @@ impl Book<'_> {
                             continue;
                         }
                         let value = if busy {
-                            Value::Error(FormulaError::Reference)
+                            Value::Number(0.0)
                         } else {
                             array
                                 .get(
@@ -1009,21 +1022,30 @@ fn spill_at(
     anchors: &BTreeSet<Place>,
     place: Place,
 ) -> Option<(Place, Value)> {
+    let anchor = spill_anchor(cells, anchors, place)?;
+    let array = cells[&anchor].array.as_ref()?;
+    let value = array.get(
+        (place.at.row - anchor.at.row) as usize,
+        (place.at.col - anchor.at.col) as usize,
+    );
+    Some((anchor, value.clone()))
+}
+
+fn spill_anchor(
+    cells: &BTreeMap<Place, Computed>,
+    anchors: &BTreeSet<Place>,
+    place: Place,
+) -> Option<Place> {
     let first = Place {
         sheet: place.sheet,
         at: CellRef { row: 0, col: 0 },
     };
-    anchors.range(first..place).find_map(|&anchor| {
+    anchors.range(first..place).copied().find(|&anchor| {
         let computed = &cells[&anchor];
-        let array = computed.array.as_ref().filter(|_| computed.spilled)?;
-        let region = footprint(anchor, array);
-        region.contains(place.at).then(|| {
-            let value = array.get(
-                (place.at.row - anchor.at.row) as usize,
-                (place.at.col - anchor.at.col) as usize,
-            );
-            (anchor, value.clone())
-        })
+        computed.spilled
+            && computed
+                .footprint(anchor)
+                .is_some_and(|area| area.contains(place.at))
     })
 }
 
@@ -1043,6 +1065,18 @@ impl Formulas {
                 })
                 .collect()
         })
+    }
+
+    pub(crate) fn seed_cache(&mut self, place: Place, value: &Value) {
+        if let Some(c) = self.cells.get_mut(&place) {
+            c.value = value.clone();
+        }
+    }
+
+    pub(crate) fn needs_imported_result(&self, place: Place, result: &Value) -> bool {
+        self.cells
+            .get(&place)
+            .is_some_and(|computed| computed.formula.needs_imported_result(result))
     }
 
     pub(crate) fn value(&self, place: Place, input: &str) -> Value {
@@ -1080,9 +1114,48 @@ impl Formulas {
             .collect()
     }
 
+    /// A spill containing this cell, or the intended range of a blocked anchor.
+    pub(crate) fn spill_range(&self, place: Place) -> Option<(crate::Range, bool)> {
+        let anchor = if self.anchors.contains(&place) {
+            place
+        } else {
+            spill_anchor(&self.cells, &self.anchors, place)?
+        };
+        let computed = &self.cells[&anchor];
+        Some((range_of(computed.footprint(anchor)?), !computed.spilled))
+    }
+
+    /// A circular cell of the current sheet, falling back to the first in the workbook.
+    pub(crate) fn circular_reference(&self, sheet: usize) -> Option<Place> {
+        let first = Place {
+            sheet,
+            at: CellRef { row: 0, col: 0 },
+        };
+        self.circular
+            .range(first..)
+            .next()
+            .filter(|place| place.sheet == sheet)
+            .or_else(|| self.circular.first())
+            .copied()
+    }
+
     /// The value an array spills into a cell with no input.
     pub(crate) fn spilled(&self, place: Place) -> Option<Value> {
         spill_at(&self.cells, &self.anchors, place).map(|(_, value)| value)
+    }
+
+    pub(crate) fn spill_last(&self, place: Place) -> Option<CellRef> {
+        let cell = self.cells.get(&place)?;
+        cell.spilled
+            .then(|| cell.footprint(place))
+            .flatten()
+            .map(|area| area.last)
+    }
+
+    pub(crate) fn has_spills(&self) -> bool {
+        self.anchors
+            .iter()
+            .any(|place| self.spill_last(*place).is_some())
     }
 
     /// The cells of a sheet that show a spilled value, not empty, in row and column order.
@@ -1210,6 +1283,7 @@ impl Formulas {
             self.unindex(place, &old.deps);
             self.volatile.remove(&place);
             self.anchors.remove(&place);
+            self.circular.remove(&place);
             if old.spilled {
                 spilled_area = old.footprint(place);
             }
@@ -1230,6 +1304,7 @@ impl Formulas {
             {
                 // A cached spill cannot cover a cell the person just populated.
                 computed.spilled = false;
+                computed.value = Value::Error(FormulaError::Spill);
             }
             return;
         }
@@ -1344,6 +1419,7 @@ impl Formulas {
     }
 
     fn rebuild_index(&mut self, sheets: &[Sheet], keep_cache: bool) {
+        let circular = keep_cache.then(|| std::mem::take(&mut self.circular));
         let mut previous = if keep_cache {
             std::mem::take(&mut self.cells)
         } else {
@@ -1363,6 +1439,12 @@ impl Formulas {
                     self.insert(place, input, sheets);
                     if let Some(old) = previous.remove(&place) {
                         self.keep_cached_value(place, old);
+                        if circular
+                            .as_ref()
+                            .is_some_and(|cells| cells.contains(&place))
+                        {
+                            self.circular.insert(place);
+                        }
                     }
                 }
             }
@@ -1464,8 +1546,7 @@ impl Formulas {
         changes
     }
 
-    /// After a table was added, removed, resized or retyped: what names tables is worked out
-    /// again.
+    /// A changed table can affect structured references and obstruct or free a spill.
     pub(crate) fn tables_changed(&mut self, sheets: &[Sheet]) {
         if self.defer_recalc || self.mode == CalculationMode::Manual {
             return;
@@ -1473,8 +1554,31 @@ impl Formulas {
         let seeds: Vec<Place> = self
             .cells
             .iter()
-            .filter(|(_, computed)| computed.formula.names_tables())
+            .filter(|(place, computed)| {
+                computed.formula.names_tables() || self.anchors.contains(place)
+            })
             .map(|(&place, _)| place)
+            .collect();
+        if !seeds.is_empty() {
+            let dirty = self.affected(&seeds, &[]);
+            self.recalculate(sheets, dirty);
+        }
+    }
+
+    pub(crate) fn merges_changed(&mut self, sheets: &[Sheet], sheet: usize, range: Range) {
+        if self.defer_recalc || self.mode == CalculationMode::Manual || self.anchors.is_empty() {
+            return;
+        }
+        let seeds: Vec<_> = self
+            .anchors
+            .iter()
+            .copied()
+            .filter(|&anchor| {
+                anchor.sheet == sheet
+                    && self.cells[&anchor]
+                        .footprint(anchor)
+                        .is_some_and(|area| range_of(area).intersection(range).is_some())
+            })
             .collect();
         if !seeds.is_empty() {
             let dirty = self.affected(&seeds, &[]);
@@ -1732,11 +1836,14 @@ impl Formulas {
                         let link = frame.eval.link().map(str::to_owned);
                         let cyclic = walk.finish();
                         let answer = if cyclic {
-                            Answer::Value(Value::Error(FormulaError::Reference))
+                            self.circular.insert(place);
+                            Answer::Value(Value::Number(0.0))
                         } else {
+                            self.circular.remove(&place);
                             answer
                         };
-                        self.cells.get_mut(&place).expect("evaluated formula").link = link;
+                        self.cells.get_mut(&place).expect("evaluated formula").link =
+                            if cyclic { None } else { link };
                         if let Some(region) = self.store(sheets, place, answer, read) {
                             changed.push(region);
                         }
@@ -1773,7 +1880,15 @@ impl Formulas {
         };
         if array.is_none() && self.cells[&place].array.is_none() {
             let computed = self.cells.get_mut(&place).expect("evaluated formula");
-            computed.value = value;
+            computed.value = if computed.formula.needs_imported_result(&value) {
+                sheets[place.sheet]
+                    .cached
+                    .get(&place.at)
+                    .cloned()
+                    .unwrap_or(value)
+            } else {
+                value
+            };
             computed.spilled = false;
             return None;
         }
@@ -1781,7 +1896,7 @@ impl Formulas {
             .as_ref()
             .is_some_and(|array| self.can_spill(sheets, place, array));
         let value = if array.is_some() && !spilled {
-            Value::Error(FormulaError::Reference)
+            Value::Error(FormulaError::Spill)
         } else {
             value
         };
@@ -1820,8 +1935,7 @@ impl Formulas {
         Some(region)
     }
 
-    /// Whether an array at `anchor` has room: inside the sheet, over no input and no other
-    /// spilled array.
+    /// Whether an array at `anchor` has room to spill.
     fn can_spill(&self, sheets: &[Sheet], anchor: Place, array: &Array) -> bool {
         let fits = |start: u32, len: usize, max: u32| {
             u32::try_from(len).is_ok_and(|len| u64::from(start) + u64::from(len) <= u64::from(max))
@@ -1831,7 +1945,17 @@ impl Formulas {
             return false;
         }
         let region = footprint(anchor, array);
-        let inputs = sheets[anchor.sheet]
+        let sheet = &sheets[anchor.sheet];
+        let range = range_of(region);
+        if sheet
+            .merges
+            .iter()
+            .chain(sheet.objects.tables.iter().map(|table| &table.range))
+            .any(|other| range.intersection(*other).is_some())
+        {
+            return false;
+        }
+        let inputs = sheet
             .cells
             .range(region.first..=region.last)
             .any(|(&at, _)| at != anchor.at && region.contains(at));

@@ -167,7 +167,9 @@ export function useCellEditing(
     const sheet = s.origin.sheet,
       at = cellOf(s);
     const proceed = () =>
-      editor.apply(withTypedLink({ type: 'setCell', sheet, ...at, input: text }));
+      editor.apply(withTypedLink({ type: 'setCell', sheet, ...at, input: text }), {
+        typedEntry: true,
+      });
     if (text.trim() && editor.workbook.dataValidation(sheet, at)?.errorAlert !== undefined) {
       let result;
       try {

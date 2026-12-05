@@ -1,33 +1,18 @@
 // Format Cells, as Excel for the web has it (50): a task pane of cards, Number, Alignment, Font
 // and Border, each opening its page. What is changed there applies at once to the selection.
 
-import {
-  type BorderStyle,
-  type CellFormat,
-  type FormatPatch,
-  formatNumber,
-  isValidNumberFormat,
-  type NumberFormat,
-  numberFormatPattern,
-} from '@usual-office/core/sheets';
+import { type BorderStyle, type CellFormat, type FormatPatch } from '@usual-office/core/sheets';
 import { useState } from 'react';
 
 import { DEFAULT_FONT_SIZE } from '../../cellStyle.ts';
 import { type Editor, useEditor } from '../../editor.tsx';
 import { Button, ComboBox, MenuButton, openPane } from '../controls.tsx';
 import { Icon } from '../Icon.tsx';
-import {
-  activeCell,
-  activeFormat,
-  NUMBER_FORMATS,
-  numberFormatName,
-  parseSize,
-  SIZES,
-  stepSize,
-} from './format.ts';
+import { activeFormat, parseSize, SIZES, stepSize } from './format.ts';
 import { colorEntries } from './colors.tsx';
 import { mergeEntries } from './merge.tsx';
 import { applyBorders, BORDER_PRESETS, LINE_STYLES, LineSample } from './menus.tsx';
+import { NumberPage } from './NumberPage.tsx';
 import { OFFICE_FONTS } from './fonts.tsx';
 import { Select } from '../Select.tsx';
 
@@ -106,69 +91,6 @@ function FormatCells({ initial }: { initial: FormatPage | undefined }) {
       {page === 'font' ? <FontPage /> : null}
       {page === 'border' ? <BorderPage /> : null}
     </div>
-  );
-}
-
-/** What the custom format's preview shows when the active cell holds no number. */
-const SAMPLE = 1235.98;
-
-function NumberPage() {
-  const editor = useEditor();
-  const format: NumberFormat | undefined = activeFormat(editor).numberFormat;
-  const shown = numberFormatName(format);
-  const [pattern, setPattern] = useState(() =>
-    format === undefined ? '' : (numberFormatPattern(format) ?? ''),
-  );
-  const valid = isValidNumberFormat(pattern);
-  const value = activeCell(editor)?.value;
-  const number = value?.type === 'number' ? value.value : SAMPLE;
-  const preview = valid ? formatNumber(number, { kind: 'custom', pattern }) : undefined;
-  return (
-    <>
-      <fieldset className="x-pane-field">
-        <legend>Category</legend>
-        <div className="x-pane-options" role="radiogroup" aria-label="Category">
-          {NUMBER_FORMATS.map(({ name, format: make }) => (
-            <label key={name}>
-              <input
-                type="radio"
-                name="number-category"
-                checked={shown === name}
-                onChange={() => patch(editor, { numberFormat: make() })}
-              />
-              {name}
-            </label>
-          ))}
-        </div>
-      </fieldset>
-      <form
-        className="x-pane-field"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (valid) patch(editor, { numberFormat: { kind: 'custom', pattern } });
-        }}
-      >
-        <label htmlFor="custom-number-format">Custom</label>
-        <input
-          id="custom-number-format"
-          aria-label="Custom number format"
-          aria-invalid={pattern !== '' && !valid}
-          value={pattern}
-          spellCheck={false}
-          autoComplete="off"
-          onChange={(e) => setPattern(e.currentTarget.value)}
-        />
-        <output
-          aria-label="Preview"
-          style={preview?.color === undefined ? undefined : { color: preview.color }}
-        >
-          {preview?.text}
-        </output>
-        <button type="submit" className="x-pane-primary" disabled={!valid}>
-          Apply
-        </button>
-      </form>
-    </>
   );
 }
 

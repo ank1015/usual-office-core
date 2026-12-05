@@ -7,7 +7,7 @@ use usual_sheets::{
 
 #[test]
 fn home_direct_formats_round_trip_and_undo() {
-    // SHEETS-HOME-005
+    // SHEETS-HOME-006
     let mut workbook = book(&[("A1", "sample")]);
     let at = CellRef { row: 0, col: 0 };
     let area = Range {
@@ -52,7 +52,7 @@ fn home_direct_formats_round_trip_and_undo() {
 
 #[test]
 fn remove_hyperlinks_can_distinguish_the_links_a_formula_computes() {
-    // SHEETS-RIBBON-008
+    // SHEETS-HOME-UI-002
     let mut workbook = book(&[
         ("A1", "https://example.com"),
         ("B1", "=HYPERLINK(\"https://example.com\",\"Website\")"),

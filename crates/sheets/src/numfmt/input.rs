@@ -35,7 +35,7 @@ pub fn read(input: &str, this_year: i32) -> Option<Typed> {
 }
 
 /// Fast check for plain integers and decimals (`42`, `-1.5`): they never produce a typed format.
-fn is_plain_number(input: &str) -> bool {
+pub(super) fn is_plain_number(input: &str) -> bool {
     let bytes = input.as_bytes();
     let mut i = usize::from(matches!(bytes.first(), Some(b'+' | b'-')));
     let mut digits = false;
@@ -78,32 +78,51 @@ fn fraction(input: &str) -> Option<Typed> {
     })
 }
 
+struct NumberPrefix<'a> {
+    rest: &'a str,
+    negative: bool,
+    currency: bool,
+    parenthesized: bool,
+}
+
+fn number_prefix(input: &str) -> Option<NumberPrefix<'_>> {
+    let enclosed = input
+        .strip_prefix('(')
+        .and_then(|inside| inside.strip_suffix(')'))
+        .map(str::trim);
+    let input = enclosed.unwrap_or(input);
+    let parenthesized = enclosed.is_some();
+    let sign = input.starts_with(['-', '+']);
+    let negative = input.starts_with('-');
+    let rest = input.strip_prefix(['-', '+']).unwrap_or(input);
+    let currency = rest.strip_prefix('$').map(str::trim_start);
+    let mut rest = currency.unwrap_or(rest);
+    if parenthesized && (sign || rest.starts_with(['-', '+'])) {
+        return None;
+    }
+    let negative = if currency.is_some() && !sign && !parenthesized {
+        let negative = rest.starts_with('-');
+        rest = rest.strip_prefix(['-', '+']).unwrap_or(rest);
+        negative
+    } else {
+        negative || parenthesized
+    };
+    Some(NumberPrefix {
+        rest,
+        negative,
+        currency: currency.is_some(),
+        parenthesized,
+    })
+}
+
 /// `$1,234.50`, `-$5`, `12%`, `1,234`, `1.5e3`.
 fn number(input: &str) -> Option<Typed> {
-    let mut rest = input;
-    let mut negative = false;
-    let mut sign = |rest: &mut &str| {
-        if let Some(r) = rest.strip_prefix('-') {
-            negative = !negative;
-            *rest = r;
-            true
-        } else if let Some(r) = rest.strip_prefix('+') {
-            *rest = r;
-            true
-        } else {
-            false
-        }
-    };
-    let signed = sign(&mut rest);
-    let currency = if let Some(r) = rest.strip_prefix('$') {
-        rest = r.trim_start();
-        true
-    } else {
-        false
-    };
-    if currency && !signed {
-        sign(&mut rest);
-    }
+    let NumberPrefix {
+        mut rest,
+        negative,
+        currency,
+        parenthesized,
+    } = number_prefix(input)?;
     let percent = if let Some(r) = rest.strip_suffix('%') {
         rest = r.trim_end();
         true
@@ -146,11 +165,15 @@ fn number(input: &str) -> Option<Typed> {
         }
     }
     let kinds = usize::from(currency) + usize::from(percent);
-    if kinds > 1 || (kinds == 0 && !commas && exponent.is_none()) {
+    if kinds > 1 || (kinds == 0 && !commas && exponent.is_none() && !parenthesized) {
         return None;
     }
     let plain: String = rest.chars().filter(|&c| c != ',').collect();
-    let mut n: f64 = plain.parse().ok()?;
+    let mut n: f64 = limit_precision(&plain)
+        .as_deref()
+        .unwrap_or(&plain)
+        .parse()
+        .ok()?;
     if !n.is_finite() {
         return None;
     }
@@ -162,15 +185,52 @@ fn number(input: &str) -> Option<Typed> {
     }
     let decimals = fraction.is_some_and(|f| !f.is_empty());
     let format = if currency {
-        format(NumberFormatKind::Currency, None)
+        format(
+            if decimals {
+                NumberFormatKind::Currency
+            } else {
+                NumberFormatKind::CurrencyRounded
+            },
+            None,
+        )
     } else if percent {
         format(NumberFormatKind::Percent, (!decimals).then_some("0%"))
     } else if exponent.is_some() {
         format(NumberFormatKind::Scientific, None)
-    } else {
+    } else if commas {
         format(NumberFormatKind::Number, (!decimals).then_some("#,##0"))
+    } else {
+        format(NumberFormatKind::Automatic, None)
     };
     Some(Typed { number: n, format })
+}
+
+/// Replaces digits after the fifteenth significant digit before conversion to a double.
+pub(super) fn limit_precision(input: &str) -> Option<String> {
+    let end = input.find(['e', 'E']).unwrap_or(input.len());
+    let mut significant = 0;
+    let mut first_discarded = None;
+    for (i, b) in input.bytes().take(end).enumerate() {
+        if b.is_ascii_digit() && (significant > 0 || b != b'0') {
+            significant += 1;
+            if significant > 15 && b != b'0' {
+                first_discarded = Some(i);
+                break;
+            }
+        }
+    }
+    let start = first_discarded?;
+    let mut bytes = input.as_bytes().to_vec();
+    for b in &mut bytes[start..end] {
+        if b.is_ascii_digit() {
+            *b = b'0';
+        }
+    }
+    String::from_utf8(bytes).ok()
+}
+
+fn entered_date(year: i32, month: i32, day: i32) -> Option<i32> {
+    (year >= 1900).then(|| serial(year, month, day)).flatten()
 }
 
 /// A date, a time, both, or a duration (a time of 24 hours or more).
@@ -247,18 +307,18 @@ fn numeric_date(word: &str, this_year: i32) -> Option<(i32, Option<&'static str>
     let separator = if word.contains('/') { '/' } else { '-' };
     let parts: Vec<&str> = word.split(separator).collect();
     if let [a, b] = parts[..] {
-        let day = serial(this_year, number_of(a, 2)?, number_of(b, 2)?)?;
-        return Some((day, Some("M/d")));
+        let day = entered_date(this_year, number_of(a, 2)?, number_of(b, 2)?)?;
+        return Some((day, Some("d-mmm")));
     }
     let [a, b, c] = parts[..] else {
         return None;
     };
     if a.len() == 4 {
-        let day = serial(year_of(a)?, number_of(b, 2)?, number_of(c, 2)?)?;
+        let day = entered_date(year_of(a)?, number_of(b, 2)?, number_of(c, 2)?)?;
         let pattern = (separator == '-').then_some("yyyy-mm-dd");
         return Some((day, pattern));
     }
-    let day = serial(year_of(c)?, number_of(a, 2)?, number_of(b, 2)?)?;
+    let day = entered_date(year_of(c)?, number_of(a, 2)?, number_of(b, 2)?)?;
     Some((day, None))
 }
 
@@ -301,18 +361,18 @@ fn dashed_date(word: &str, this_year: i32) -> Option<(i32, Option<&'static str>)
         Some(y) => year_of(y)?,
         None => this_year,
     };
-    Some((serial(year, month, day)?, Some(pattern)))
+    Some((entered_date(year, month, day)?, Some(pattern)))
 }
 
 /// `Jan 2, 2027`, `January 2 2027`, `2 Jan 2027`, and `Jan 2` or `2 Jan` in this year.
 fn named_date(words: &[&str], this_year: i32) -> Option<(i32, Option<&'static str>)> {
     if let [a, b] = words {
         if let Some((month, full)) = month_of(a) {
-            let day = serial(this_year, month, number_of(b, 2)?)?;
+            let day = entered_date(this_year, month, number_of(b, 2)?)?;
             return Some((day, Some(if full { "mmmm d" } else { "mmm d" })));
         }
         let (month, full) = month_of(b)?;
-        let day = serial(this_year, month, number_of(a, 2)?)?;
+        let day = entered_date(this_year, month, number_of(a, 2)?)?;
         return Some((day, Some(if full { "d mmmm" } else { "d mmm" })));
     }
     let [a, b, c] = words else {
@@ -320,11 +380,11 @@ fn named_date(words: &[&str], this_year: i32) -> Option<(i32, Option<&'static st
     };
     if let Some((month, full)) = month_of(a) {
         let day = number_of(b.strip_suffix(',').unwrap_or(b), 2)?;
-        let day = serial(year_of(c)?, month, day)?;
+        let day = entered_date(year_of(c)?, month, day)?;
         return Some((day, Some(if full { "mmmm d, yyyy" } else { "mmm d, yyyy" })));
     }
     let (month, full) = month_of(b)?;
-    let day = serial(year_of(c)?, month, number_of(a, 2)?)?;
+    let day = entered_date(year_of(c)?, month, number_of(a, 2)?)?;
     Some((day, Some(if full { "d mmmm yyyy" } else { "d mmm yyyy" })))
 }
 

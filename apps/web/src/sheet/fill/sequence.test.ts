@@ -3,12 +3,12 @@ import { type Sequence, sequenceValue } from './sequence.ts';
 
 const settings: Sequence = { across: false, kind: 'linear', unit: 'day', step: 2, stop: undefined };
 
-test('SHEETS-RIBBON-007 evaluates the requested linear and growth step', () => {
+test('SHEETS-HOME-UI-001 evaluates the requested linear and growth step', () => {
   expect(sequenceValue(10, 3, { ...settings, step: -0.5 })).toBe(8.5);
   expect(sequenceValue(3, 4, { ...settings, kind: 'growth' })).toBe(48);
 });
 
-test('SHEETS-RIBBON-007 date steps skip weekends and clamp the day in shorter months', () => {
+test('SHEETS-HOME-UI-001 date steps skip weekends and clamp the day in shorter months', () => {
   // 2025-01-31 (Friday) and 2025-02-03 (Monday).
   expect(sequenceValue(45688, 1, { ...settings, kind: 'date', unit: 'weekday', step: 1 })).toBe(
     45691,

@@ -112,15 +112,15 @@ test('inside a function’s parentheses, its help shows the argument being typed
   await page.keyboard.type('=SUM(');
   const help = page.getByRole('tooltip', { name: 'SUM help' });
   await expect(help).toBeVisible();
-  await expect(help.locator('b')).toHaveText('value1');
-  await expect(help).toContainText('Returns the sum of a series of numbers and/or cells.');
+  await expect(help.locator('b')).toHaveText('number1');
+  await expect(help).toContainText('Adds all the numbers in a range of cells.');
 
   await page.keyboard.type('1,');
-  await expect(help.locator('b')).toHaveText('[value2, …]');
+  await expect(help.locator('b')).toHaveText('[number2]');
 
   // Collapsed, it shows only the syntax, and stays so.
   await help.getByRole('button', { name: 'Collapse function help' }).click();
-  await expect(help).not.toContainText('Returns the sum');
+  await expect(help).not.toContainText('Adds all the numbers');
   await expect(bar(page)).toBeFocused();
   await page.keyboard.type('2)+ROUND(');
   const round = page.getByRole('tooltip', { name: 'ROUND help' });
@@ -275,7 +275,7 @@ test('AutoSum’s menu starts a formula, proposing the numbers above', async ({ 
     .getByRole('menuitem', { name: 'ABS', exact: true })
     .click();
   const args = page.getByRole('dialog', { name: 'Function Arguments' });
-  await args.getByRole('textbox', { name: 'Value' }).fill('-3');
+  await args.getByRole('textbox', { name: 'Number' }).fill('-3');
   await args.getByRole('button', { name: 'OK' }).click();
   await expect(cell(page, 'F1')).toHaveText('3');
   await expect(bar(page)).toHaveValue('=ABS(-3)');
@@ -417,4 +417,72 @@ test('typed in the cell, the caret shows in the cell where it is; typed in the b
   await page.keyboard.type('abc');
   await expect(cell(page, 'B2').locator('.grid-editor')).toHaveText('abc');
   await expect(cell(page, 'B2').locator('.grid-editor-caret')).toHaveCount(0);
+});
+
+test('[SHEETS-FORMULA-009] reports an active circular reference and clears it when repaired', async ({
+  page,
+}) => {
+  await newSpreadsheet(page);
+  await typeColumn(page, 'D4', ['=D4+1']);
+  await expect(cell(page, 'D4')).toHaveText('0');
+  const warning = page.getByText('Circular References: D4', { exact: true });
+  await expect(warning).toHaveRole('status');
+  await expect(warning).toBeVisible();
+  // SHEETS-CLIP-004: the paste hint and circular warning can share the status bar.
+  await cell(page, 'D4').click();
+  await bar(page).evaluate((input) =>
+    input.dispatchEvent(
+      new ClipboardEvent('copy', {
+        clipboardData: new DataTransfer(),
+        bubbles: true,
+        cancelable: true,
+      }),
+    ),
+  );
+  await expect(
+    page.getByText('Select destination and press ENTER or choose Paste', { exact: true }),
+  ).toBeVisible();
+  await expect(warning).toBeVisible();
+  await page.keyboard.press('Escape');
+  await typeColumn(page, 'D4', ['7']);
+  await expect(cell(page, 'D4')).toHaveText('7');
+  await expect(warning).toHaveCount(0);
+});
+
+test('[SHEETS-FORMULA-010] outlines blocked and successful spills and shows the anchor formula', async ({
+  page,
+}) => {
+  await newSpreadsheet(page);
+  await typeColumn(page, 'E3', ['x']);
+  await typeColumn(page, 'E2', ['=SEQUENCE(3)']);
+  await cell(page, 'E2').click();
+  const error = cell(page, 'E2').getByText('#SPILL!', { exact: true });
+  await expect(error).toBeVisible();
+  await expect
+    .poll(() => error.evaluate((label) => label.scrollWidth <= label.clientWidth))
+    .toBe(true);
+  await expect(page.getByRole('img', { name: 'Blocked spill range E2:E4' })).toHaveCSS(
+    'border-top-style',
+    'dashed',
+  );
+  const errorChecking = cell(page, 'E2').getByRole('button', { name: 'Error checking' });
+  await errorChecking.click();
+  await expect(cell(page, 'E2').getByRole('status')).toHaveText('#SPILL!');
+  await errorChecking.press('Escape');
+  await expect(cell(page, 'E2').getByRole('status')).toHaveCount(0);
+  await cell(page, 'E3').click();
+  await page.keyboard.press('Delete');
+  await expect(cell(page, 'E3')).toHaveText('2');
+  await expect(cell(page, 'E4')).toHaveText('3');
+  await expect(page.getByRole('img', { name: 'Spill range E2:E4' })).toHaveCSS(
+    'border-top-style',
+    'solid',
+  );
+  await expect(bar(page)).toHaveValue('=SEQUENCE(3)');
+  await expect(bar(page)).toHaveCSS('color', 'rgb(117, 117, 117)');
+  await expect(bar(page)).not.toBeEditable();
+  await bar(page).click();
+  await expect(bar(page)).toHaveValue('=SEQUENCE(3)');
+  await cell(page, 'F3').click();
+  await expect(page.getByRole('img', { name: 'Spill range E2:E4' })).toHaveCount(0);
 });

@@ -69,7 +69,7 @@ pub(super) fn na(_: &mut Call) -> Result<Operand> {
 
 pub(super) fn type_(c: &mut Call) -> Result<Operand> {
     let grid = c.grid(0);
-    if grid.size() > 1 {
+    if matches!(grid, Grid::Array(_)) || grid.size() > 1 {
         return num(64.0);
     }
     let value = match grid {
@@ -84,7 +84,7 @@ pub(super) fn type_(c: &mut Call) -> Result<Operand> {
     })
 }
 
-/// Sheets' number for each error: 1 is `#NULL!`, which this engine never gives.
+/// Excel's ERROR.TYPE number for each supported error.
 pub(super) fn error_number(code: Code) -> f64 {
     match code {
         Code::DivideByZero => 2.0,
@@ -93,7 +93,9 @@ pub(super) fn error_number(code: Code) -> f64 {
         Code::Name => 5.0,
         Code::Number => 6.0,
         Code::NotAvailable => 7.0,
-        Code::Parse => 8.0,
+        Code::Null => 1.0,
+        Code::Spill => 9.0,
+        Code::Calc => 14.0,
     }
 }
 

@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::cell::check_input_length;
 use crate::format::normalize_color;
 use crate::formula::{Clock, Formulas, Place, moved_input};
 use crate::layout::AxisEdit;
@@ -46,6 +47,11 @@ pub struct CellView {
     pub value: Value,
     /// The value as the cell shows it, by its number format.
     pub display: String,
+    /// Present for numbers shown with a format other than General, including inherited formats.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    #[serde(rename = "formattedNumber")]
+    pub formatted_number: Option<bool>,
     /// The colour the number format gives the value (`[Red]`), as `#rrggbb`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
@@ -124,16 +130,27 @@ impl Workbook {
                 borders,
             } => self.sheet_mut(&sheet)?.set_borders(range, borders),
             Op::Merge { sheet, range, how } => self.merge_cells(&sheet, range, how),
-            Op::Unmerge { sheet, range } => self.sheet_mut(&sheet)?.unmerge(range),
+            Op::Unmerge { sheet, range } => {
+                let index = self.sheet_index(&sheet)?;
+                self.sheets[index].unmerge(range)?;
+                self.formulas.merges_changed(&self.sheets, index, range);
+                Ok(())
+            }
             Op::SetColumnWidth {
                 sheet,
                 start,
                 end,
                 width,
+                automatic,
             } => {
+                let edit = if automatic == Some(true) {
+                    AxisEdit::Grow(width)
+                } else {
+                    AxisEdit::Resize(width)
+                };
                 self.sheet_mut(&sheet)?
                     .columns
-                    .edit(start, end, MAX_COLS, AxisEdit::Resize(width))
+                    .edit(start, end, MAX_COLS, edit)
             }
             Op::SetRowHeight {
                 sheet,
@@ -163,6 +180,11 @@ impl Workbook {
                 self.sheet_mut(&sheet)?
                     .rows
                     .edit(start, end, MAX_ROWS, AxisEdit::Show)
+            }
+            Op::SetWorksheetView { sheet, view } => {
+                view.check()?;
+                self.sheet_mut(&sheet)?.view = view;
+                Ok(())
             }
             Op::Freeze {
                 sheet,
@@ -375,12 +397,7 @@ impl Workbook {
         input: String,
     ) -> Result<(), Error> {
         let at = CellRef::new(row, col)?;
-        if input.len() > MAX_INPUT_LEN {
-            let len = input.chars().count();
-            if len > MAX_INPUT_LEN {
-                return Err(Error::InputTooLong { len });
-            }
-        }
+        check_input_length(&input)?;
         let sheet = self.sheet_index(id)?;
         // Typed as a person types it: `$5` is the number 5, and the cell becomes currency.
         let current = self.sheets[sheet].formats.get(at);
@@ -389,12 +406,7 @@ impl Workbook {
             current.and_then(|f| f.number_format.as_ref()),
             self.formulas.this_year(),
         );
-        if input.len() > MAX_INPUT_LEN {
-            let len = input.chars().count();
-            if len > MAX_INPUT_LEN {
-                return Err(Error::InputTooLong { len });
-            }
-        }
+        check_input_length(&input)?;
         let headers = self.header_names_at(sheet, at);
         self.sheets[sheet].set_cell(at, input)?;
         if let Some(number_format) = number_format {
@@ -704,13 +716,17 @@ impl Workbook {
             ) if input.starts_with('=') => self.formulas.inherited_format(&self.sheets, place),
             _ => None,
         };
-        let shown = numfmt::display(&value, inherited.as_ref().or(number_format));
+        let effective = inherited.as_ref().or(number_format);
+        let formatted_number = matches!(value, Value::Number(_))
+            && effective.is_some_and(|f| f.kind != NumberFormatKind::Automatic);
+        let shown = numfmt::display(&value, effective);
         CellView {
             row: place.at.row,
             col: place.at.col,
             input: numfmt::edit_text(input, number_format),
             value,
             display: shown.text,
+            formatted_number: formatted_number.then_some(true),
             color: shown.color,
             fill: shown.fill,
         }

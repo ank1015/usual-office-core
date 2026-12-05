@@ -8,7 +8,7 @@ import * as core from '@usual-office/core/sheets';
 export type FunctionInfo = {
   name: string;
   category: string;
-  /** As Sheets writes it: `SUM(value1, [value2, …])`. */
+  /** Excel syntax: `SUM(number1, [number2], …)`. */
   syntax: string;
   description: string;
 };
@@ -17,84 +17,80 @@ const FALLBACK: FunctionInfo[] = [
   {
     name: 'SUM',
     category: 'Math',
-    syntax: 'SUM(value1, [value2, …])',
-    description: 'Returns the sum of a series of numbers and/or cells.',
+    syntax: 'SUM(number1, [number2], …)',
+    description: 'Adds all the numbers in a range of cells.',
   },
   {
     name: 'AVERAGE',
     category: 'Statistical',
-    syntax: 'AVERAGE(value1, [value2, …])',
-    description: 'Returns the numerical average value in a dataset, ignoring text.',
+    syntax: 'AVERAGE(number1, [number2], …)',
+    description: 'Returns the arithmetic mean of the numbers.',
   },
   {
     name: 'MIN',
     category: 'Statistical',
-    syntax: 'MIN(value1, [value2, …])',
-    description: 'Returns the minimum value in a numeric dataset.',
+    syntax: 'MIN(number1, [number2], …)',
+    description: 'Returns the smallest number.',
   },
   {
     name: 'MAX',
     category: 'Statistical',
-    syntax: 'MAX(value1, [value2, …])',
-    description: 'Returns the maximum value in a numeric dataset.',
+    syntax: 'MAX(number1, [number2], …)',
+    description: 'Returns the largest number.',
   },
   {
     name: 'COUNT',
     category: 'Statistical',
-    syntax: 'COUNT(value1, [value2, …])',
-    description: 'Returns a count of the number of numeric values in a dataset.',
+    syntax: 'COUNT(value1, [value2], …)',
+    description: 'Counts cells and arguments that contain numbers.',
   },
   {
     name: 'COUNTA',
     category: 'Statistical',
-    syntax: 'COUNTA(value1, [value2, …])',
-    description: 'Returns a count of the number of values in a dataset.',
+    syntax: 'COUNTA(value1, [value2], …)',
+    description: 'Counts cells that contain a value.',
   },
   {
     name: 'IF',
     category: 'Logical',
-    syntax: 'IF(logical_expression, value_if_true, value_if_false)',
-    description: 'Returns one value if a logical expression is TRUE and another if it is FALSE.',
+    syntax: 'IF(logical_test, value_if_true, [value_if_false])',
+    description: 'Returns one value when a test is true and another when it is false.',
   },
   {
     name: 'AND',
     category: 'Logical',
-    syntax: 'AND(logical_expression1, [logical_expression2, …])',
-    description:
-      'Returns true if all of the provided arguments are logically true, and false if any of the provided arguments are logically false.',
+    syntax: 'AND(logical1, [logical2], …)',
+    description: 'Returns TRUE when all arguments are true.',
   },
   {
     name: 'OR',
     category: 'Logical',
-    syntax: 'OR(logical_expression1, [logical_expression2, …])',
-    description:
-      'Returns true if any of the provided arguments are logically true, and false if all of the provided arguments are logically false.',
+    syntax: 'OR(logical1, [logical2], …)',
+    description: 'Returns TRUE when at least one argument is true.',
   },
   {
     name: 'NOT',
     category: 'Logical',
-    syntax: 'NOT(logical_expression)',
-    description:
-      'Returns the opposite of a logical value: NOT(TRUE) returns FALSE; NOT(FALSE) returns TRUE.',
+    syntax: 'NOT(logical)',
+    description: 'Reverses the logical value of its argument.',
   },
   {
     name: 'ROUND',
     category: 'Math',
-    syntax: 'ROUND(value, [places])',
-    description:
-      'Rounds a number to a certain number of decimal places according to standard rules.',
+    syntax: 'ROUND(number, num_digits)',
+    description: 'Rounds a number to the specified number of digits.',
   },
   {
     name: 'ABS',
     category: 'Math',
-    syntax: 'ABS(value)',
+    syntax: 'ABS(number)',
     description: 'Returns the absolute value of a number.',
   },
   {
     name: 'CONCATENATE',
     category: 'Text',
-    syntax: 'CONCATENATE(string1, [string2, …])',
-    description: 'Appends strings to one another.',
+    syntax: 'CONCATENATE(text1, [text2], …)',
+    description: 'Joins several text strings into one.',
   },
   {
     name: 'LEN',
@@ -199,7 +195,6 @@ const POPULAR = [
   'FILTER',
   'SORT',
   'ISBLANK',
-  'SPLIT',
 ];
 
 const RANK = new Map(POPULAR.map((name, i) => [name, i]));
@@ -258,6 +253,8 @@ export function syntaxParts(syntax: string): { name: string; args: string[] } {
 
 /** Which written argument the n-th one typed is: past the end, the repeating ones again. */
 export function argumentIndex(args: string[], typed: number): number | undefined {
+  const last = args.at(-1);
+  if ((last === '…' || last === '...') && typed >= args.length - 1) return args.length - 2;
   if (typed < args.length) return typed;
   const repeating = args.flatMap((a, i) => (/…|\.\.\./.test(a) ? [i] : []));
   const first = repeating[0];

@@ -315,7 +315,14 @@ fn index_arg(c: &Call, i: usize) -> Result<usize> {
 }
 
 pub(super) fn index(c: &mut Call) -> Result<Operand> {
-    let grid = c.grid(0);
+    let area = index_arg(c, 3)?;
+    let grid = match &c.args[0] {
+        Operand::Union(areas) => {
+            c.grid_of(areas.get(area.saturating_sub(1)).ok_or(Code::Reference)?)
+        }
+        _ if area <= 1 => c.grid(0),
+        _ => return Err(Code::Reference),
+    };
     if let Grid::Value(Value::Error(code)) = grid {
         return Err(code);
     }
@@ -537,10 +544,13 @@ fn reference(c: &Call, i: usize) -> Result<Area> {
     }
 }
 
-/// Numbers from `first`, one per row (or column), in `ARRAYFORMULA` as an array.
-fn numbering(c: &Call, first: u32, len: u32, down: bool) -> Result<Operand> {
-    if !c.array_mode || len == 1 {
+/// Numbers from `first`, one per row or column.
+fn numbering(first: u32, len: u32, down: bool) -> Result<Operand> {
+    if len == 1 {
         return num(f64::from(first));
+    }
+    if len as usize > super::super::eval::MAX_ARRAY {
+        return Err(Code::Number);
     }
     let values: Vec<Value> = (first..first + len)
         .map(|n| Value::Number(f64::from(n)))
@@ -555,7 +565,7 @@ pub(super) fn row(c: &mut Call) -> Result<Operand> {
         return num(f64::from(c.place.at.row + 1));
     }
     let area = reference(c, 0)?;
-    numbering(c, area.first.row + 1, area.rows(), true)
+    numbering(area.first.row + 1, area.rows(), true)
 }
 
 pub(super) fn column(c: &mut Call) -> Result<Operand> {
@@ -563,7 +573,7 @@ pub(super) fn column(c: &mut Call) -> Result<Operand> {
         return num(f64::from(c.place.at.col + 1));
     }
     let area = reference(c, 0)?;
-    numbering(c, area.first.col + 1, area.cols(), false)
+    numbering(area.first.col + 1, area.cols(), false)
 }
 
 fn dimension(c: &Call, rows: bool) -> Result<Operand> {

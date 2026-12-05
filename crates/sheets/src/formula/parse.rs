@@ -47,8 +47,11 @@ pub(super) struct Token {
 
 /// The error values as they are written, which a formula may also hold as literals: a
 /// reference to deleted cells is rewritten as `#REF!`.
-const ERROR_LITERALS: [(&str, FormulaError); 7] = [
-    ("#ERROR!", FormulaError::Parse),
+const ERROR_LITERALS: [(&str, FormulaError); 10] = [
+    ("#ERROR!", FormulaError::Value),
+    ("#NULL!", FormulaError::Null),
+    ("#SPILL!", FormulaError::Spill),
+    ("#CALC!", FormulaError::Calc),
     ("#DIV/0!", FormulaError::DivideByZero),
     ("#VALUE!", FormulaError::Value),
     ("#REF!", FormulaError::Reference),
@@ -281,6 +284,15 @@ impl Level {
         Some(())
     }
 
+    fn expression(&mut self, formula: &mut Formula) -> Option<Node> {
+        let last = self.finish(formula)?;
+        if self.args.is_empty() {
+            return Some(last);
+        }
+        self.args.push(last);
+        Some(formula.push(Expr::Union(std::mem::take(&mut self.args))))
+    }
+
     fn finish(&mut self, formula: &mut Formula) -> Option<Node> {
         if self.needs_term {
             return None;
@@ -392,7 +404,7 @@ impl<F: Fn(&str) -> Option<usize>> Parser<'_, F> {
                     let mut closed = levels.pop()?;
                     let node = match closed.group {
                         Group::Root | Group::Array => return None,
-                        Group::Parentheses => closed.finish(&mut self.formula)?,
+                        Group::Parentheses => closed.expression(&mut self.formula)?,
                         Group::Call(function) => {
                             if !closed.needs_term {
                                 let arg = closed.finish(&mut self.formula)?;
@@ -428,7 +440,7 @@ impl<F: Fn(&str) -> Option<usize>> Parser<'_, F> {
                     let empty = self.formula.push(Expr::Literal(Value::Empty));
                     level.args.push(empty);
                 }
-                Kind::Comma if matches!(level.group, Group::Call(_) | Group::Array) => {
+                Kind::Comma => {
                     let arg = level.finish(&mut self.formula)?;
                     level.args.push(arg);
                 }
@@ -440,6 +452,13 @@ impl<F: Fn(&str) -> Option<usize>> Parser<'_, F> {
                 }
                 Kind::OpenBrace if level.needs_term => levels.push(Level::new(Group::Array)),
                 Kind::Open if level.needs_term => levels.push(Level::new(Group::Parentheses)),
+                Kind::Open if level.terms.last().is_some_and(|&node| {
+                    matches!(self.formula.nodes[node], Expr::Call(function, _) if function.spec().is_none())
+                }) => {
+                    // An invocation of an unavailable function (such as LAMBDA(…)(…)).
+                    level.terms.pop();
+                    levels.push(Level::new(Group::Call(Function::UNKNOWN)));
+                }
                 Kind::Word if level.needs_term && self.next_is(Kind::Open) => {
                     self.tokens.next();
                     let name = &self.input[token.span];
@@ -476,7 +495,7 @@ impl<F: Fn(&str) -> Option<usize>> Parser<'_, F> {
         if levels.len() != 1 {
             return None;
         }
-        self.formula.root = levels.pop()?.finish(&mut self.formula)?;
+        self.formula.root = levels.pop()?.expression(&mut self.formula)?;
         Some(self.formula)
     }
 
@@ -593,7 +612,7 @@ impl Formula {
         resolve: impl Fn(&str) -> Option<usize>,
     ) -> Self {
         Self::try_parse(input, local_sheet, resolve).unwrap_or_else(|| Self {
-            nodes: vec![Expr::Literal(Value::Error(FormulaError::Parse))],
+            nodes: vec![Expr::Invalid],
             root: 0,
             names: Vec::new(),
         })

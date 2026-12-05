@@ -327,6 +327,7 @@ export function fillTo(editor: Editor, target: Range, mode: FillMode, options?: 
     ? selection.active
     : { row: target.startRow, col: target.startCol };
   editor.setSelection({ active, prior: [], last: target });
+  return true;
 }
 
 /**

@@ -357,7 +357,12 @@ impl Workbook {
                 Ok(InsertChartData::Bubble { data, sizes })
             }
             ChartKind::Histogram => Ok(InsertChartData::Histogram {
-                bins: histogram(first, options.bins),
+                bins: histogram(
+                    data.series
+                        .iter()
+                        .flat_map(|series| numbers(&series.values)),
+                    options.bins,
+                ),
             }),
             ChartKind::Pareto => Ok(InsertChartData::Pareto {
                 points: pareto(&data.labels, first, spec.labels.is_some(), options.bins)?,
@@ -398,12 +403,12 @@ impl Workbook {
     }
 }
 
-fn numbers(values: &[Option<f64>]) -> impl Iterator<Item = f64> + '_ {
+fn numbers(values: &[Option<f64>]) -> impl Iterator<Item = f64> + Clone + '_ {
     values.iter().flatten().copied().filter(|v| v.is_finite())
 }
 
-fn histogram(data: &[Option<f64>], bins: Option<u32>) -> Vec<ChartBin> {
-    let mut values = numbers(data);
+fn histogram(data: impl Iterator<Item = f64> + Clone, bins: Option<u32>) -> Vec<ChartBin> {
+    let mut values = data.clone();
     let Some(first) = values.next() else {
         return Vec::new();
     };
@@ -417,33 +422,49 @@ fn histogram(data: &[Option<f64>], bins: Option<u32>) -> Vec<ChartBin> {
             count,
         }];
     }
-    // Excel's automatic bins follow Scott's rule: a width of 3.5 standard deviations over the
-    // cube root of the count.
-    let n = bins.unwrap_or_else(|| {
-        let values = numbers(data).collect::<Vec<_>>();
-        let mean = values.iter().sum::<f64>() / f64::from(count);
-        let spread = (values.iter().map(|v| (v - mean).powi(2)).sum::<f64>()
-            / f64::from(count.saturating_sub(1).max(1)))
+
+    // Normalize before taking differences so the full range of finite cell values is usable.
+    let scale = min.abs().max(max.abs());
+    let (low, high) = (min / scale, max / scale);
+    let span = high - low;
+    if span == 0.0 {
+        return vec![ChartBin {
+            start: min,
+            end: max,
+            count,
+        }];
+    }
+    let (count, width) = if let Some(bins) = bins {
+        (bins, span / f64::from(bins))
+    } else {
+        // Excel uses Scott's rule for the automatic width.
+        let mean = data.clone().map(|n| n / scale).sum::<f64>() / f64::from(count);
+        let spread = (data
+            .clone()
+            .map(|n| (n / scale - mean).powi(2))
+            .sum::<f64>()
+            / f64::from(count - 1))
         .sqrt();
         let width = 3.5 * spread / f64::from(count).cbrt();
-        let wanted = ((max - min) / width).ceil();
+        let wanted = (span / width).ceil().clamp(1.0, 512.0);
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        let wanted = if wanted.is_finite() { wanted as u32 } else { 1 };
-        wanted.clamp(1, 512)
-    });
-    let point = |i| {
-        let t = f64::from(i) / f64::from(n);
-        min * (1.0 - t) + max * t
+        let bins = wanted as u32;
+        (bins, width.max(span / f64::from(bins)))
     };
-    let mut bins = (0..n)
+    let point = |index| match index {
+        0 => min,
+        i if i == count => max,
+        _ => (low + f64::from(index) * width).min(high) * scale,
+    };
+    let mut bins = (0..count)
         .map(|i| ChartBin {
             start: point(i),
             end: point(i + 1),
             count: 0,
         })
         .collect::<Vec<_>>();
-    // As Excel's, a bin holds its end and not its start; the first holds the lowest value too.
-    for value in numbers(data) {
+    // Each bin includes its upper bound. The first also includes the minimum.
+    for value in data {
         let index = bins
             .partition_point(|bin| bin.end < value)
             .min(bins.len() - 1);
@@ -471,7 +492,7 @@ fn pareto(
     let mut list = if named {
         counts.into_iter().collect::<Vec<_>>()
     } else {
-        histogram(values, bins)
+        histogram(numbers(values), bins)
             .into_iter()
             .map(|bin| (format!("{}–{}", bin.start, bin.end), f64::from(bin.count)))
             .collect()

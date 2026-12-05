@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::cell::column_name;
+use crate::formula::Place;
 use crate::{
     CellFormat, CellRef, ChartKind, DrawingContent, DrawingPlacement, Error, MAX_COLS, MAX_ROWS,
     Range, Value, Workbook,
@@ -125,6 +126,25 @@ pub struct NameSummary {
     pub scoped: bool,
 }
 
+/// The array formula and the range it spills into, or would if unobstructed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
+#[serde(rename_all = "camelCase")]
+pub struct SpillRange {
+    pub range: Range,
+    pub formula: String,
+    pub blocked: bool,
+}
+
+/// The address of a cell taking part in a circular calculation.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
+#[serde(rename_all = "camelCase")]
+pub struct CircularReference {
+    pub sheet: String,
+    pub cell: CellRef,
+}
+
 /// A range's address: `B3` for one cell, `A1:D20`, `A:C` for whole columns, `2:4` for rows.
 pub fn range_a1(range: Range) -> String {
     let whole_columns = range.start_row == 0 && range.end_row == MAX_ROWS - 1;
@@ -205,6 +225,49 @@ pub fn parse_range(address: &str) -> Result<Range, Error> {
 }
 
 impl Workbook {
+    /// A spill result's anchor formula and outline, including blocked arrays at their anchor.
+    ///
+    /// # Errors
+    ///
+    /// When the cell or sheet is unknown.
+    pub fn spill_range(&self, sheet: &str, at: CellRef) -> Result<Option<SpillRange>, Error> {
+        let sheet = self.sheet_index(sheet)?;
+        let at = CellRef::new(at.row, at.col)?;
+        Ok(self
+            .formulas
+            .spill_range(Place { sheet, at })
+            .and_then(|(range, blocked)| {
+                let anchor = CellRef {
+                    row: range.start_row,
+                    col: range.start_col,
+                };
+                self.sheets[sheet]
+                    .cells
+                    .get(&anchor)
+                    .map(|input| SpillRange {
+                        range,
+                        blocked,
+                        formula: input.clone(),
+                    })
+            }))
+    }
+
+    /// A circular reference, preferring the current sheet's first circular cell.
+    ///
+    /// # Errors
+    ///
+    /// When no sheet has the ID.
+    pub fn circular_reference(&self, sheet: &str) -> Result<Option<CircularReference>, Error> {
+        let sheet = self.sheet_index(sheet)?;
+        Ok(self
+            .formulas
+            .circular_reference(sheet)
+            .map(|place| CircularReference {
+                sheet: self.sheets[place.sheet].id.clone(),
+                cell: place.at,
+            }))
+    }
+
     /// The ID of a sheet given by its ID or, failing that, its name (without case).
     ///
     /// # Errors

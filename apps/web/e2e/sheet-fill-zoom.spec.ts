@@ -132,7 +132,10 @@ test.describe('the fill handle', () => {
   });
 
   test('continues dates by day, and by month when a month apart', async ({ page }) => {
-    await open(page, inputs({ A1: '1/31/2027', B1: '1/15/2027', B2: '2/15/2027' }));
+    await open(page, (sheet) => [
+      ...inputs({ A1: '1/31/2027', B1: '1/15/2027', B2: '2/15/2027' })(sheet),
+      { type: 'setColumnWidth', sheet, start: 0, end: 1, width: 96 },
+    ]);
     await select(page, 'A1');
     await dragHandle(page, 'A3');
     await expectTexts(page, ['A2', 'A3'], ['2/1/2027', '2/2/2027']);

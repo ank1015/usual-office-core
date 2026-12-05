@@ -24,7 +24,7 @@ test.beforeEach(async ({ page }) => {
   await expect(cell(page, 'A1')).toBeVisible();
 });
 
-test('SHEETS-RIBBON-007 Fill copies from the chosen edge and makes a bounded series', async ({
+test('SHEETS-HOME-UI-001 Fill copies from the chosen edge and makes a bounded series', async ({
   page,
 }) => {
   await page.keyboard.type('2\n');
@@ -47,7 +47,9 @@ test('SHEETS-RIBBON-007 Fill copies from the chosen edge and makes a bounded ser
   await expect(cell(page, 'C1')).toHaveText('18');
 });
 
-test('SHEETS-RIBBON-007 Auto Fill Options replaces the drag as one undo step', async ({ page }) => {
+test('SHEETS-HOME-UI-001 Auto Fill Options replaces the drag as one undo step', async ({
+  page,
+}) => {
   await page.keyboard.type('5\n');
   await cell(page, 'A1').click();
   await button(page, 'Bold').click();
@@ -73,7 +75,7 @@ test('SHEETS-RIBBON-007 Auto Fill Options replaces the drag as one undo step', a
   await expect(cell(page, 'A1')).toHaveText('5');
 });
 
-test('SHEETS-RIBBON-008 Remove Hyperlinks keeps URL text and is undoable', async ({ page }) => {
+test('SHEETS-HOME-UI-002 Remove Hyperlinks keeps URL text and is undoable', async ({ page }) => {
   let clear = await clearMenu(page);
   await expect(clear.getByRole('menuitem', { name: 'Clear Comments', exact: true })).toBeDisabled();
   await expect(clear.getByRole('menuitem', { name: 'Clear Notes', exact: true })).toBeDisabled();
@@ -93,7 +95,7 @@ test('SHEETS-RIBBON-008 Remove Hyperlinks keeps URL text and is undoable', async
   await expect(clear.getByRole('menuitem', { name: 'Remove Hyperlinks' })).toBeEnabled();
 });
 
-test('SHEETS-RIBBON-009 the color palettes and custom picker update cell formatting', async ({
+test('SHEETS-HOME-UI-003 the color palettes and custom picker update cell formatting', async ({
   page,
 }) => {
   await page.keyboard.type('sample\n');
@@ -124,7 +126,7 @@ test('SHEETS-RIBBON-009 the color palettes and custom picker update cell formatt
   expect(sample.x + sample.width).toBeLessThanOrEqual(name.x);
 });
 
-test('SHEETS-RIBBON-009 font lists and hyperlink styles apply the displayed formatting', async ({
+test('SHEETS-HOME-UI-003 font lists and hyperlink styles apply the displayed formatting', async ({
   page,
 }) => {
   await page.keyboard.type('sample\n');
@@ -160,7 +162,7 @@ test('SHEETS-RIBBON-009 font lists and hyperlink styles apply the displayed form
   await expect(text).toHaveCSS('text-decoration-line', 'underline');
 });
 
-test('SHEETS-RIBBON-009 Format Cells changes font, fit, merges, and diagonals', async ({
+test('SHEETS-HOME-UI-003 Format Cells changes font, fit, merges, and diagonals', async ({
   page,
 }) => {
   await page.keyboard.type('A long value in a narrow column\n');
