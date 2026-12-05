@@ -205,3 +205,252 @@ pub(super) fn arrayformula(c: &mut Call) -> Result<Operand> {
         grid => array(grid.to_array(c.book)?.as_ref().clone()),
     })
 }
+
+fn rectangle(
+    rows: usize,
+    cols: usize,
+    mut at: impl FnMut(usize, usize) -> Value,
+) -> Result<Operand> {
+    if rows == 0 || cols == 0 {
+        return Err(Code::Calc);
+    }
+    if rows.saturating_mul(cols) > MAX_ARRAY {
+        return Err(Code::Number);
+    }
+    let mut values = Vec::with_capacity(rows * cols);
+    for row in 0..rows {
+        for col in 0..cols {
+            let value = at(row, col);
+            values.push(if matches!(value, Value::Empty) {
+                Value::Number(0.0)
+            } else {
+                value
+            });
+        }
+    }
+    Ok(Operand::Array(Rc::new(Array::new(rows, cols, values)?)))
+}
+
+fn bounds(c: &Call, i: usize, length: usize, drop: bool) -> Result<(usize, usize)> {
+    if matches!(c.args.get(i), None | Some(Operand::Value(Value::Empty))) {
+        return Ok((0, length));
+    }
+    let n = c.num(i)?.trunc();
+    let size = whole(n.abs()).unwrap_or(usize::MAX).min(length);
+    let offset = match (drop, n < 0.0) {
+        (true, false) => size,
+        (false, true) => length - size,
+        _ => 0,
+    };
+    Ok((offset, if drop { length - size } else { size }))
+}
+fn slice(c: &Call, drop: bool) -> Result<Operand> {
+    let a = c.grid(0).to_array(c.book)?;
+    let (top, rows) = bounds(c, 1, a.rows, drop)?;
+    let (left, cols) = bounds(c, 2, a.cols, drop)?;
+    rectangle(rows, cols, |r, col| a.get(top + r, left + col).clone())
+}
+pub(super) fn take(c: &mut Call) -> Result<Operand> {
+    slice(c, false)
+}
+pub(super) fn drop(c: &mut Call) -> Result<Operand> {
+    slice(c, true)
+}
+
+fn choose_axis(c: &Call, by_row: bool) -> Result<Operand> {
+    let a = c.grid(0).to_array(c.book)?;
+    let length = if by_row { a.rows } else { a.cols };
+    let mut indices = Vec::new();
+    for i in 1..c.len() {
+        for value in &c.grid(i).to_array(c.book)?.values {
+            let n = super::number(value)?.trunc();
+            let index = whole(n.abs())
+                .filter(|v| (1..=length).contains(v))
+                .ok_or(Code::Value)?;
+            indices.push(if n < 0.0 { length - index } else { index - 1 });
+        }
+    }
+    if by_row {
+        rectangle(indices.len(), a.cols, |r, c| a.get(indices[r], c).clone())
+    } else {
+        rectangle(a.rows, indices.len(), |r, c| a.get(r, indices[c]).clone())
+    }
+}
+pub(super) fn chooserows(c: &mut Call) -> Result<Operand> {
+    choose_axis(c, true)
+}
+pub(super) fn choosecols(c: &mut Call) -> Result<Operand> {
+    choose_axis(c, false)
+}
+
+fn stack(c: &Call, vertical: bool) -> Result<Operand> {
+    let mut ends = Vec::new();
+    let mut pieces = Vec::new();
+    let (mut length, mut width) = (0usize, 0);
+    for i in 0..c.len() {
+        let a = c.grid(i).to_array(c.book)?;
+        length = length.saturating_add(if vertical { a.rows } else { a.cols });
+        width = width.max(if vertical { a.cols } else { a.rows });
+        ends.push(length);
+        pieces.push(a);
+    }
+    let (rows, cols) = if vertical {
+        (length, width)
+    } else {
+        (width, length)
+    };
+    rectangle(rows, cols, |r, c| {
+        let index = if vertical { r } else { c };
+        let i = ends.partition_point(|&end| end <= index);
+        let offset = if i == 0 { 0 } else { ends[i - 1] };
+        let a = &pieces[i];
+        let (r, c) = if vertical {
+            (r - offset, c)
+        } else {
+            (r, c - offset)
+        };
+        if r < a.rows && c < a.cols {
+            a.get(r, c).clone()
+        } else {
+            Value::Error(Code::NotAvailable)
+        }
+    })
+}
+pub(super) fn hstack(c: &mut Call) -> Result<Operand> {
+    stack(c, false)
+}
+pub(super) fn vstack(c: &mut Call) -> Result<Operand> {
+    stack(c, true)
+}
+
+fn flatten(c: &Call, column: bool) -> Result<Operand> {
+    let a = c.grid(0).to_array(c.book)?;
+    let ignore = whole(c.num_or(1, 0.0)?)
+        .filter(|n| *n <= 3)
+        .ok_or(Code::Value)?;
+    let by_col = c.truth_or(2, false)?;
+    let mut values = Vec::new();
+    for i in 0..a.values.len() {
+        let v = if by_col {
+            a.get(i % a.rows, i / a.rows)
+        } else {
+            &a.values[i]
+        };
+        if (ignore & 1 != 0 && matches!(v, Value::Empty))
+            || (ignore & 2 != 0 && matches!(v, Value::Error(_)))
+        {
+            continue;
+        }
+        values.push(if matches!(v, Value::Empty) {
+            Value::Number(0.0)
+        } else {
+            v.clone()
+        });
+    }
+    if values.is_empty() {
+        return Err(Code::Calc);
+    }
+    let (rows, cols) = if column {
+        (values.len(), 1)
+    } else {
+        (1, values.len())
+    };
+    Ok(Operand::Array(Rc::new(Array::new(rows, cols, values)?)))
+}
+pub(super) fn tocol(c: &mut Call) -> Result<Operand> {
+    flatten(c, true)
+}
+pub(super) fn torow(c: &mut Call) -> Result<Operand> {
+    flatten(c, false)
+}
+
+fn pad(c: &Call, index: usize) -> Value {
+    if c.has(index) {
+        c.value(index)
+    } else {
+        Value::Error(Code::NotAvailable)
+    }
+}
+fn wrap(c: &Call, column: bool) -> Result<Operand> {
+    let a = c.grid(0).to_array(c.book)?;
+    if a.rows > 1 && a.cols > 1 {
+        return Err(Code::Value);
+    }
+    let width = whole(c.num(1)?)
+        .filter(|n| *n > 0)
+        .ok_or(Code::Number)?
+        .min(a.values.len());
+    let lines = a.values.len().div_ceil(width);
+    let (rows, cols) = if column {
+        (width, lines)
+    } else {
+        (lines, width)
+    };
+    let padding = pad(c, 2);
+    rectangle(rows, cols, |r, col| {
+        a.values
+            .get(if column {
+                col * rows + r
+            } else {
+                r * cols + col
+            })
+            .unwrap_or(&padding)
+            .clone()
+    })
+}
+pub(super) fn wrapcols(c: &mut Call) -> Result<Operand> {
+    wrap(c, true)
+}
+pub(super) fn wraprows(c: &mut Call) -> Result<Operand> {
+    wrap(c, false)
+}
+pub(super) fn expand(c: &mut Call) -> Result<Operand> {
+    let a = c.grid(0).to_array(c.book)?;
+    let dim = |i, n| {
+        whole(optional_number(c, i, super::super::eval::count(n))?)
+            .filter(|&v| v >= n)
+            .ok_or(Code::Value)
+    };
+    let (rows, cols) = (dim(1, a.rows)?, dim(2, a.cols)?);
+    let padding = pad(c, 3);
+    rectangle(rows, cols, |r, col| {
+        if r < a.rows && col < a.cols {
+            a.get(r, col).clone()
+        } else {
+            padding.clone()
+        }
+    })
+}
+pub(super) fn sortby(c: &mut Call) -> Result<Operand> {
+    let a = c.grid(0).to_array(c.book)?;
+    let mut keys = Vec::new();
+    let by_col = c.grid(1).cols() > 1;
+    let length = if by_col { a.cols } else { a.rows };
+    for i in (1..c.len()).step_by(2) {
+        let key = c.grid(i).to_array(c.book)?;
+        if key.values.len() != length || (if by_col { key.rows } else { key.cols }) != 1 {
+            return Err(Code::Value);
+        }
+        let ascending = match optional_number(c, i + 1, 1.0)? {
+            1.0 => true,
+            -1.0 => false,
+            _ => return Err(Code::Value),
+        };
+        keys.push((key, ascending));
+    }
+    let mut order: Vec<_> = (0..length).collect();
+    order.sort_by(|&l, &r| {
+        keys.iter()
+            .map(|(key, asc)| sort_order(&key.values[l], &key.values[r], *asc))
+            .find(|o| !o.is_eq())
+            .unwrap_or(Ordering::Equal)
+    });
+    rectangle(a.rows, a.cols, |r, c| {
+        if by_col {
+            a.get(r, order[c])
+        } else {
+            a.get(order[r], c)
+        }
+        .clone()
+    })
+}

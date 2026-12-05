@@ -24,7 +24,7 @@ const LIBRARY: [(FunctionCategory, &str); 10] = [
     (
         FunctionCategory::Text,
         "CONCATENATE CONCAT TEXTJOIN LEFT RIGHT MID LEN LOWER UPPER PROPER TRIM CLEAN SUBSTITUTE \
-         REPLACE FIND SEARCH REPT EXACT VALUE TEXT CHAR CODE T",
+         REPLACE FIND SEARCH REPT EXACT VALUE TEXT CHAR CODE T TEXTBEFORE TEXTAFTER TEXTSPLIT",
     ),
     (
         FunctionCategory::Lookup,
@@ -122,7 +122,7 @@ fn excel_catalog_uses_excel_arguments_and_hides_legacy_functions() {
     assert!(
         !catalog
             .iter()
-            .any(|f| matches!(f.name.as_str(), "SPLIT" | "ARRAYFORMULA"))
+            .any(|f| matches!(f.name.as_str(), "SPLIT" | "ARRAYFORMULA TAKE DROP CHOOSECOLS CHOOSEROWS HSTACK VSTACK TOCOL TOROW WRAPROWS WRAPCOLS EXPAND SORTBY"))
     );
     each(&[
         ("=ARRAYFORMULA(1+2)", n(3.0)),

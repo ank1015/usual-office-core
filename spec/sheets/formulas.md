@@ -171,3 +171,12 @@ LET evaluates each binding once. LAMBDA captures local names and accepts argumen
 called inline, from a LET binding or through a workbook name. ISOMITTED distinguishes
 an omitted argument from zero. MAP, BYROW, BYCOL and MAKEARRAY apply the function at
 each position. REDUCE returns the final accumulator and SCAN returns each intermediate value.
+
+### SHEETS-FORMULA-017: Dynamic array layout and text delimiters
+
+TAKE and DROP count from the end for negative arguments. CHOOSEROWS and CHOOSECOLS
+preserve index order and duplicates. SORTBY applies successive keys to break ties.
+HSTACK, VSTACK, WRAPROWS, WRAPCOLS and EXPAND pad missing positions with #N/A by
+default. TOROW and TOCOL support both scan orders and can skip blanks and errors.
+TEXTSPLIT uses separate column and row delimiters. TEXTBEFORE and TEXTAFTER count
+delimiter occurrences from either end and accept an optional fallback.

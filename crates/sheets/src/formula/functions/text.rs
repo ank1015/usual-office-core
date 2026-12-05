@@ -286,3 +286,137 @@ pub(super) fn split(c: &mut Call) -> Result<Operand> {
     }
     Ok(array(Array::new(1, values.len(), values)?))
 }
+
+fn delimiter_length(input: &str, delimiter: &str, fold: bool) -> Option<usize> {
+    if !fold {
+        return input.starts_with(delimiter).then_some(delimiter.len());
+    }
+    let mut chars = input.chars();
+    for expected in delimiter.chars() {
+        if !chars.next()?.to_lowercase().eq(expected.to_lowercase()) {
+            return None;
+        }
+    }
+    Some(input.len() - chars.as_str().len())
+}
+
+fn relative_text(c: &Call, after: bool) -> Result<Operand> {
+    let source = c.text(0)?;
+    let delimiter = c.text(1)?;
+    let instance = if matches!(c.args.get(2), None | Some(Operand::Value(Value::Empty))) {
+        1.0
+    } else {
+        c.num(2)?.trunc()
+    };
+    if instance == 0.0 || (!source.is_empty() && instance.abs() > count(source.chars().count())) {
+        return Err(Code::Value);
+    }
+    let fold = c.truth_or(3, false)?;
+    let end = c.truth_or(4, false)?;
+    let mut matches = Vec::new();
+    if delimiter.is_empty() {
+        let at = if instance > 0.0 { 0 } else { source.len() };
+        matches.push((at, at));
+    } else {
+        let mut pos = 0;
+        while pos < source.len() {
+            let rest = &source[pos..];
+            if let Some(len) = delimiter_length(rest, &delimiter, fold) {
+                matches.push((pos, pos + len));
+                pos += len;
+            } else {
+                pos += rest.chars().next().expect("nonempty").len_utf8();
+            }
+        }
+    }
+    if instance < 0.0 {
+        matches.reverse();
+    }
+    if end {
+        let pos = if instance > 0.0 { source.len() } else { 0 };
+        matches.push((pos, pos));
+    }
+    let index = whole(instance.abs()).ok_or(Code::Value)? - 1;
+    match matches.get(index) {
+        Some(&(left, right)) => txt(Ok(if after {
+            &source[right..]
+        } else {
+            &source[..left]
+        }
+        .to_owned())),
+        None => c.args.get(5).cloned().ok_or(Code::NotAvailable),
+    }
+}
+pub(super) fn textafter(c: &mut Call) -> Result<Operand> {
+    relative_text(c, true)
+}
+pub(super) fn textbefore(c: &mut Call) -> Result<Operand> {
+    relative_text(c, false)
+}
+
+pub(super) fn textsplit(c: &mut Call) -> Result<Operand> {
+    let source = c.text(0)?;
+    let ignore = c.truth_or(3, false)?;
+    let fold = c.truth_or(4, false)?;
+    let mut delimiters = Vec::new();
+    for i in [2, 1] {
+        if matches!(c.args.get(i), None | Some(Operand::Value(Value::Empty))) {
+            continue;
+        }
+        for v in c.grid(i).values(c.book) {
+            let d = to_text(v)?;
+            if d.is_empty() {
+                return Err(Code::Value);
+            }
+            delimiters.push((d, i == 2));
+        }
+    }
+    if delimiters.is_empty() {
+        return Err(Code::Value);
+    }
+    let mut rows = Vec::new();
+    let mut row = Vec::new();
+    let (mut start, mut pos) = (0, 0);
+    while pos < source.len() {
+        let rest = &source[pos..];
+        if let Some((len, vertical)) = delimiters
+            .iter()
+            .find_map(|(d, v)| delimiter_length(rest, d, fold).map(|len| (len, *v)))
+        {
+            if !ignore || start < pos {
+                row.push(Value::Text(source[start..pos].into()));
+            }
+            if vertical && (!ignore || !row.is_empty()) {
+                rows.push(std::mem::take(&mut row));
+            }
+            pos += len;
+            start = pos;
+        } else {
+            pos += rest.chars().next().expect("nonempty").len_utf8();
+        }
+    }
+    if !ignore || start < pos {
+        row.push(Value::Text(source[start..].into()));
+    }
+    if !row.is_empty() {
+        rows.push(row);
+    }
+    let width = rows.iter().map(Vec::len).max().ok_or(Code::Calc)?;
+    let height = rows.len();
+    if width.saturating_mul(height) > super::super::eval::MAX_ARRAY {
+        return Err(Code::Number);
+    }
+    let padding = if c.has(5) {
+        c.value(5)
+    } else {
+        Value::Error(Code::NotAvailable)
+    };
+    let values = rows
+        .into_iter()
+        .flat_map(|mut row| {
+            row.resize(width, padding.clone());
+            row
+        })
+        .collect();
+    Ok(array(Array::new(height, width, values)?))
+}
