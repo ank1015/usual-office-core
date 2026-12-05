@@ -31,7 +31,7 @@ pub use functions::{FunctionCategory, FunctionInfo, function_catalog};
 pub use names::{CalculationMode, DefinedName};
 pub(crate) use names::{key_of as name_key, renamed_qualifiers};
 pub use rewrite::translate_formula;
-pub(crate) use rewrite::{moved_input, removed_sheet};
+pub(crate) use rewrite::{moved_input, removed_sheet, translate_sorted};
 pub(crate) use structured::Rename;
 use structured::TableRef;
 
@@ -86,6 +86,7 @@ enum Expr {
     Reference(Option<Area>),
     /// An array literal, such as `{1, 2; 3, 4}`: its rows of items.
     Array(Vec<Vec<Node>>),
+    Union(Vec<Node>),
     Unary(Unary, Node),
     Binary(Binary, Node, Node),
     Call(Function, Vec<Node>),

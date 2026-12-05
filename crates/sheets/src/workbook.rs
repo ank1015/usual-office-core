@@ -124,7 +124,12 @@ impl Workbook {
                 borders,
             } => self.sheet_mut(&sheet)?.set_borders(range, borders),
             Op::Merge { sheet, range, how } => self.merge_cells(&sheet, range, how),
-            Op::Unmerge { sheet, range } => self.sheet_mut(&sheet)?.unmerge(range),
+            Op::Unmerge { sheet, range } => {
+                let index = self.sheet_index(&sheet)?;
+                self.sheets[index].unmerge(range)?;
+                self.formulas.merges_changed(&self.sheets, index, range);
+                Ok(())
+            }
             Op::SetColumnWidth {
                 sheet,
                 start,

@@ -84,18 +84,27 @@ fn spilled_cells_are_listed_and_read() {
 }
 
 #[test]
-fn a_blocked_array_gives_ref_until_its_cells_are_free() {
+fn a_blocked_array_gives_spill_until_its_cells_are_free() {
     let mut workbook = book(&[("A3", "x"), ("A1", "=SEQUENCE(3)"), ("C1", "=A1")]);
-    assert_eq!(value(&workbook, "A1"), REF);
+    assert_eq!(
+        value(&workbook, "A1"),
+        err(usual_sheets::FormulaError::Spill)
+    );
     assert_eq!(value(&workbook, "A2"), Value::Empty);
-    assert_eq!(value(&workbook, "C1"), REF);
+    assert_eq!(
+        value(&workbook, "C1"),
+        err(usual_sheets::FormulaError::Spill)
+    );
     set(&mut workbook, "A3", "");
     assert_eq!(value(&workbook, "A1"), n(1.0));
     assert_eq!(value(&workbook, "A3"), n(3.0));
     assert_eq!(value(&workbook, "C1"), n(1.0));
     // Typing into a spilled cell blocks the array again.
     set(&mut workbook, "A2", "y");
-    assert_eq!(value(&workbook, "A1"), REF);
+    assert_eq!(
+        value(&workbook, "A1"),
+        err(usual_sheets::FormulaError::Spill)
+    );
     assert_eq!(value(&workbook, "A2"), t("y"));
     assert_eq!(value(&workbook, "A3"), Value::Empty);
     // So does another array, and an array past the sheet's edge.
@@ -103,10 +112,16 @@ fn a_blocked_array_gives_ref_until_its_cells_are_free() {
     set(&mut workbook, "B1", "={1;2}");
     set(&mut workbook, "A5", "={1,2,3}");
     set(&mut workbook, "B4", "=SEQUENCE(2)");
-    assert_eq!(value(&workbook, "B4"), REF);
+    assert_eq!(
+        value(&workbook, "B4"),
+        err(usual_sheets::FormulaError::Spill)
+    );
     assert_eq!(value(&workbook, "C5"), n(3.0));
     set(&mut workbook, "A1048576", "=SEQUENCE(2)");
-    assert_eq!(value(&workbook, "A1048576"), REF);
+    assert_eq!(
+        value(&workbook, "A1048576"),
+        err(usual_sheets::FormulaError::Spill)
+    );
 }
 
 #[test]
@@ -210,7 +225,7 @@ fn sequence() {
     each(&[
         ("=SEQUENCE(1)", n(1.0)),
         ("=SUM(SEQUENCE(100))", n(5050.0)),
-        ("=SEQUENCE(0)", VALUE),
+        ("=SEQUENCE(0)", err(usual_sheets::FormulaError::Calc)),
         ("=SEQUENCE(2000000)", NUM),
         ("=SUM(SEQUENCE(3)*2)", n(12.0)),
     ]);
@@ -271,12 +286,12 @@ fn sort() {
         grid(&workbook, &["D1", "D2", "D3", "E1"]),
         [t("apple"), t("fig"), t("pear"), n(3.0)]
     );
-    set(&mut workbook, "G1", "=SORT(A1:B3, 2, FALSE)");
+    set(&mut workbook, "G1", "=SORT(A1:B3, 2, -1)");
     assert_eq!(
         grid(&workbook, &["G1", "G2", "G3"]),
         [t("apple"), t("pear"), t("fig")]
     );
-    set(&mut workbook, "J1", "=SORT(A1:A3, B1:B3, TRUE)");
+    set(&mut workbook, "J1", "=INDEX(SORT(A1:B3, 2), 0, 1)");
     assert_eq!(
         grid(&workbook, &["J1", "J2", "J3"]),
         [t("fig"), t("pear"), t("apple")]
@@ -287,13 +302,13 @@ fn sort() {
         grid(&workbook, &["L1", "L2", "L3", "L4", "L5"]),
         [n(1.0), n(3.0), t("a"), t("b"), b(true)]
     );
-    set(&mut workbook, "M1", "=SORT(A1:A4, 1, FALSE)");
+    set(&mut workbook, "M1", "=SORT(A1:A4, 1, -1)");
     assert_eq!(
         grid(&workbook, &["M1", "M3", "M4"]),
         [t("pear"), t("apple"), Value::Empty]
     );
     each(&[
-        ("=SORT({3;1;2}, 2, TRUE)", VALUE),
+        ("=SORT({3;1;2}, 2, 1)", VALUE),
         ("=INDEX(SORT({3;1;2}), 1, 1)", n(1.0)),
     ]);
 }
@@ -314,10 +329,13 @@ fn filter() {
         grid(&workbook, &["D1", "E1", "D2", "E2", "D3"]),
         [t("b"), n(15.0), t("c"), n(25.0), Value::Empty]
     );
-    set(&mut workbook, "G1", "=FILTER(A1:A3, B1:B3>10, B1:B3<20)");
+    set(&mut workbook, "G1", "=FILTER(A1:A3, (B1:B3>10)*(B1:B3<20))");
     assert_eq!(grid(&workbook, &["G1", "G2"]), [t("b"), Value::Empty]);
     set(&mut workbook, "H1", "=FILTER(A1:A3, B1:B3>100)");
-    assert_eq!(value(&workbook, "H1"), NA);
+    assert_eq!(
+        value(&workbook, "H1"),
+        err(usual_sheets::FormulaError::Calc)
+    );
     set(&mut workbook, "I1", "=FILTER({1,2,3}, {TRUE,FALSE,TRUE})");
     assert_eq!(grid(&workbook, &["I1", "J1"]), [n(1.0), n(3.0)]);
     // The filter follows its data.
@@ -361,9 +379,11 @@ fn whole_column_arrays_stop_at_the_sheet_contents() {
 #[test]
 fn an_array_that_feeds_its_own_size_is_a_loop() {
     let mut workbook = book(&[("B1", "=A2"), ("A1", "=SEQUENCE(2 + B1)")]);
-    assert_eq!(value(&workbook, "A1"), REF);
-    assert_eq!(value(&workbook, "B1"), REF);
+    assert_eq!(value(&workbook, "A1"), n(0.0));
+    assert_eq!(value(&workbook, "B1"), n(0.0));
+    assert!(workbook.circular_reference(FIRST).unwrap().is_some());
     set(&mut workbook, "B1", "1");
+    assert!(workbook.circular_reference(FIRST).unwrap().is_none());
     assert_eq!(
         grid(&workbook, &["A1", "A3", "A4"]),
         [n(1.0), n(3.0), Value::Empty]

@@ -4,6 +4,7 @@ import {
   type DrawingContent,
   type Workbook,
   type Range,
+  type SpillRange,
   toA1,
   type Value,
 } from '@usual-office/core/sheets';
@@ -32,7 +33,7 @@ import {
   type HiddenRun,
   ROW_HEADER,
 } from './gridGeometry.ts';
-import { GridMerges, type GridPlacement } from './GridMerges.tsx';
+import { GridMerges, type GridPlacement, rangeBox } from './GridMerges.tsx';
 import {
   contains,
   type Dimension,
@@ -86,6 +87,7 @@ type Props = {
   formatAt: (row: number, col: number) => CellFormat | undefined;
   nextInputColumn: (row: number, col: number) => number | undefined;
   editing: string | undefined;
+  spill: SpillRange | undefined;
   merges: Range[];
   borders: CellBorders;
   frozenRows: number;
@@ -146,6 +148,7 @@ export function GridWindow({
   formatAt,
   nextInputColumn,
   editing,
+  spill,
   merges,
   borders,
   frozenRows,
@@ -215,6 +218,7 @@ export function GridWindow({
     formatAt,
     nextInputColumn,
     editing,
+    spill,
     merges,
     borders,
     fill,
@@ -368,6 +372,7 @@ type PaneProps = {
   formatAt: (row: number, col: number) => CellFormat | undefined;
   nextInputColumn: (row: number, col: number) => number | undefined;
   editing: string | undefined;
+  spill: SpillRange | undefined;
   merges: Range[];
   borders: CellBorders;
   fill: FillHandle;
@@ -413,6 +418,7 @@ function GridPane({
   formatAt,
   nextInputColumn,
   editing,
+  spill,
   merges,
   borders,
   fill,
@@ -456,7 +462,9 @@ function GridPane({
             const asFormula = showFormulas && isFormula(input);
             const value: Value | undefined =
               asFormula && input !== undefined ? { type: 'text', value: input } : cell?.value;
-            const style = value?.type === 'error' ? 'formula-error' : (value?.type ?? '');
+            const spillError = value?.type === 'error' && value.value === '#SPILL!';
+            const style =
+              value?.type === 'error' && !spillError ? 'formula-error' : (value?.type ?? '');
             const isActive = row === active.row && col === active.col;
             const shown = isActive && editing !== undefined;
             const { selected, edges } = selectionStyle(ranges, row, col, rows, cols);
@@ -493,6 +501,7 @@ function GridPane({
                 style={{ ...table?.style, ...look.box, left, width }}
               >
                 <ConditionMarks condition={condition} />
+                {spillError ? <span className="spill-error-mark" aria-hidden="true" /> : null}
                 {shown ? (
                   <CellEditor
                     text={editing}
@@ -565,6 +574,7 @@ function GridPane({
             }
             display={display}
           />
+          {spill ? <SpillOutline spill={spill} at={placement} active={active} /> : null}
           <GridBorders {...placement} borders={borders} merges={shownMerges} />
           <FilterMarks {...placement} />
           <ValidationMarks {...placement} active={active} own={own} />
@@ -574,5 +584,44 @@ function GridPane({
       <CommentMarks cols={cols} rowItems={renderedRows} colItems={renderedCols} />
       <NoteMarks cols={cols} rowItems={renderedRows} colItems={renderedCols} />
     </div>
+  );
+}
+
+function SpillOutline({
+  spill,
+  at,
+  active,
+}: {
+  spill: SpillRange;
+  at: GridPlacement;
+  active: { row: number; col: number };
+}) {
+  const { range, blocked } = spill;
+  const drawn = {
+    startRow: Math.max(range.startRow, at.window.startRow),
+    startCol: Math.max(range.startCol, at.window.startCol),
+    endRow: Math.min(range.endRow, at.window.endRow),
+    endCol: Math.min(range.endCol, at.window.endCol),
+  };
+  if (drawn.startRow > drawn.endRow || drawn.startCol > drawn.endCol) return null;
+  const primary = contains(drawn, active.row, active.col);
+  const address = `${toA1(range.startRow, range.startCol)}:${toA1(range.endRow, range.endCol)}`;
+  return (
+    <div
+      className="spill-outline"
+      data-blocked={blocked || undefined}
+      role={primary ? 'img' : undefined}
+      aria-label={
+        primary ? `${blocked ? 'Blocked spill range' : 'Spill range'} ${address}` : undefined
+      }
+      aria-hidden={primary ? undefined : true}
+      style={{
+        ...rangeBox(at, drawn),
+        borderTopColor: drawn.startRow === range.startRow ? undefined : 'transparent',
+        borderBottomColor: drawn.endRow === range.endRow ? undefined : 'transparent',
+        borderLeftColor: drawn.startCol === range.startCol ? undefined : 'transparent',
+        borderRightColor: drawn.endCol === range.endCol ? undefined : 'transparent',
+      }}
+    />
   );
 }

@@ -47,6 +47,36 @@
     border-style: dashed;
   }
 
+  .x-formula-bar .cell-input[data-spill-ghost] {
+    color: #757575;
+  }
+
+  .spill-outline {
+    position: absolute;
+    z-index: 2;
+    box-sizing: border-box;
+    border: 1px solid #2b62c8;
+    pointer-events: none;
+  }
+
+  .spill-outline[data-blocked] {
+    border-style: dashed;
+  }
+
+  .spill-error-mark {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    border-block-start: 6px solid #107c41;
+    border-inline-end: 6px solid transparent;
+    pointer-events: none;
+  }
+
+  .x-status-circular {
+    padding-inline: 8px;
+    white-space: nowrap;
+  }
+
   .formula-assist {
     position: fixed;
     z-index: 20;

@@ -23,6 +23,10 @@ formatting. Equal levels preserve original order. A header row can be kept for a
 sort. An Excel table cannot be sorted horizontally. Inputs, links, notes, comments, applicable
 formats and one-line merges move as they do in the current value sort.
 
+During a sort, local relative references in moved formulas shift along the sorted axis. Absolute
+coordinates and references to other sheets keep their addresses. Range endpoints that would move
+outside the grid stop at its edge.
+
 ### SHEETS-DATA-002: Data Validation
 
 The `setDataValidation` operation sets a rule for a rectangle, or clears rules there. Later

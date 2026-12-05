@@ -1,6 +1,7 @@
 // A grid's status bar, as Excel's: Workbook Statistics on the left; the selection's statistics,
 // the zoom and full screen on the right.
 
+import { toA1 } from '@usual-office/core/sheets';
 import { useEffect, useState } from 'react';
 
 import { useEditor } from '../editor.tsx';
@@ -24,7 +25,8 @@ function useFullScreen() {
 }
 
 export function StatusBar() {
-  const { zoom, setZoom, focusGrid } = useEditor();
+  const { zoom, setZoom, focusGrid, workbook, sheet } = useEditor();
+  const circular = workbook.circularReference(sheet);
   const zoomMenu = useDropdown();
   const fullScreen = useFullScreen();
   const percent = Math.round(zoom * 100);
@@ -43,6 +45,13 @@ export function StatusBar() {
       >
         Workbook Statistics
       </button>
+      {circular ? (
+        <span role="status" className="x-status-circular">
+          {circular.sheet === sheet
+            ? `Circular References: ${toA1(circular.cell.row, circular.cell.col)}`
+            : 'Circular References'}
+        </span>
+      ) : null}
       <span className="status-spacer" />
       <SelectionSummary />
       <div className="status-zoom x-zoom" role="group" aria-label="Zoom">

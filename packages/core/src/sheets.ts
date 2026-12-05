@@ -30,6 +30,8 @@ import type {
   SheetConditionalRule as ConditionalRule,
   SheetCellRef as CellRef,
   SheetCellView as CellView,
+  SheetCircularReference as CircularReference,
+  SheetSpillRange as SpillRange,
   SheetClock as Clock,
   SheetChart as Chart,
   SheetChartData as ChartData,
@@ -129,6 +131,8 @@ export type {
   SheetClipboardValidation as ClipboardValidation,
   SheetCellRef as CellRef,
   SheetCellView as CellView,
+  SheetCircularReference as CircularReference,
+  SheetSpillRange as SpillRange,
   SheetChange as Change,
   SheetClock as Clock,
   SheetChart as Chart,
@@ -312,6 +316,16 @@ export class Workbook implements Disposable {
    */
   readRange(sheet: string, address: string): RangeRead {
     return call(() => this.#inner.readRange(sheet, address));
+  }
+
+  /** The selected array's outline and anchor formula, including blocked spills. */
+  spillRange(sheet: string, at: CellRef): SpillRange | undefined {
+    return call(() => this.#inner.spillRange(sheet, at));
+  }
+
+  /** The first circular reference, preferring the current sheet. */
+  circularReference(sheet: string): CircularReference | undefined {
+    return call(() => this.#inner.circularReference(sheet));
   }
 
   /** What a sheet, given by its ID or name, holds, in short: its used range, tables, charts… */
@@ -586,8 +600,8 @@ export function clockNow(): Clock {
 }
 
 /**
- * Every function formulas can call, by category, with its syntax (`SUM(value1, [value2, …])`)
- * and a one-sentence description, as Sheets' help gives them.
+ * The Excel function catalog, with syntax (`SUM(number1, [number2], …)`)
+ * and a short description for each listed function.
  */
 export function functionCatalog(): FunctionInfo[] {
   return wasmFunctionCatalog();

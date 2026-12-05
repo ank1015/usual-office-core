@@ -1,10 +1,11 @@
-//! Sorting a range's rows, as Sheets' Sort range does.
+//! Sorting a range by rows or columns.
 
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::formula::translate_sorted;
 use crate::range::{Region, Regions};
 use crate::sheet::Sheet;
 use crate::{
@@ -283,7 +284,7 @@ impl Workbook {
             return Ok(());
         }
         let destinations = destinations(block, &lines);
-        self.relocate_data(index, block, axis, &destinations)
+        self.relocate_data(index, block, axis, &destinations, true)
     }
 
     fn sort_key_values(
@@ -486,7 +487,13 @@ impl Workbook {
         let kept: Vec<_> = (block.start_row..=block.end_row)
             .filter(|row| removed.binary_search(row).is_err())
             .collect();
-        self.relocate_data(index, block, DataAxis::Rows, &destinations(block, &kept))?;
+        self.relocate_data(
+            index,
+            block,
+            DataAxis::Rows,
+            &destinations(block, &kept),
+            false,
+        )?;
         if let Some(at) = table {
             let table = &mut self.sheets[index].objects.tables[at];
             table.range.end_row = block.start_row + kept.len() as u32 - 1;
@@ -502,6 +509,7 @@ impl Workbook {
         block: Range,
         axis: DataAxis,
         destinations: &[Option<u32>],
+        sorting: bool,
     ) -> Result<(), Error> {
         let to = |line: u32| destinations[(line - block.start_row) as usize];
         let area = axis.orient(block);
@@ -523,11 +531,13 @@ impl Workbook {
                 continue;
             }
             let input = if input.starts_with('=') {
-                let moved = translate_formula(
-                    input,
-                    i64::from(dest.row) - i64::from(at.row),
-                    i64::from(dest.col) - i64::from(at.col),
-                );
+                let rows = i64::from(dest.row) - i64::from(at.row);
+                let cols = i64::from(dest.col) - i64::from(at.col);
+                let moved = if sorting {
+                    translate_sorted(input, rows, cols, &data.name)
+                } else {
+                    translate_formula(input, rows, cols)
+                };
                 let len = moved.chars().count();
                 if len > MAX_INPUT_LEN {
                     return Err(Error::InputTooLong { len });

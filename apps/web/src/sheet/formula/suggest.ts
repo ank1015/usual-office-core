@@ -5,8 +5,8 @@ import { type Suggestion, suggestionsFor } from './catalog.ts';
 import { columnAtCaret, escapeColumn, type RefContext, tableNamed } from './tableRefs.ts';
 import { isFormula, nameAtCaret, tokenize } from './tokens.ts';
 
-/** Sheets' special items of a table, offered when `#` is typed in its brackets. */
-const SPECIFIERS = ['#All', '#Data', '#Headers', '#This Row'];
+/** Excel's special items of a table, offered when `#` is typed in its brackets. */
+const SPECIFIERS = ['#All', '#Data', '#Headers', '#This Row', '#Totals'];
 
 export type Offered = {
   /** Where what is typed starts: a suggestion takes its place, up to the caret. */

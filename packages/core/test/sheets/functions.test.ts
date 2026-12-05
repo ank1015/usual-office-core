@@ -13,15 +13,17 @@ const cell = (row: number, col: number, input: string, n: number) => ({
 });
 
 describe('the function library through the wasm engine', () => {
-  test('lists every function with its category, syntax and description', () => {
+  test('[SHEETS-FORMULA-014] lists Excel functions with their category, syntax and description', () => {
     const catalog = functionCatalog();
     const sum = catalog.find((f) => f.name === 'SUM');
     expect(sum).toEqual({
       name: 'SUM',
       category: 'Math',
-      syntax: 'SUM(value1, [value2, …])',
-      description: 'Returns the sum of a series of numbers and/or cells.',
+      syntax: 'SUM(number1, [number2], …)',
+      description: 'Adds all the numbers in a range of cells.',
     });
+    expect(catalog.map((f) => f.name)).not.toContain('SPLIT');
+    expect(catalog.map((f) => f.name)).not.toContain('ARRAYFORMULA');
     const categories = new Set<FunctionCategory>(catalog.map((f) => f.category));
     expect([...categories].toSorted()).toEqual([
       'Compatibility',
