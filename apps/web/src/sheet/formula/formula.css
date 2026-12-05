@@ -112,6 +112,15 @@
     padding: 6px 0;
   }
 
+  .formula-suggestions[data-autosum] {
+    width: 320px;
+    padding-block: 0;
+  }
+
+  .formula-suggestions[data-autosum] [role='option'] > .x-icon {
+    flex: none;
+  }
+
   .formula-assist-head {
     padding: 6px 14px 4px;
     color: var(--muted, #5f6368);

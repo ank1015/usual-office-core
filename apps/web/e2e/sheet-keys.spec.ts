@@ -64,6 +64,12 @@ test('SHEETS-GRID-008: AutoSum proposes a contiguous range and totals a selectio
   await page.keyboard.type('1\n2\n');
   await page.keyboard.press('Alt+=');
   await expect(input(page)).toHaveValue('=SUM(A1:A2)');
+  const suggestions = page.getByRole('listbox', { name: 'Suggestions' });
+  await expect(suggestions.getByRole('option', { name: 'SUM', exact: true })).toBeVisible();
+  await expect(suggestions.getByRole('option', { name: 'SUMIF', exact: true })).toBeVisible();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Tab');
+  await expect(input(page)).toHaveValue('=SUMIF(A1:A2)');
   await page.keyboard.press('Escape');
   await select(page, 'A1:B2');
   await page.keyboard.press('Alt+=');
@@ -108,6 +114,27 @@ test('SHEETS-GRID-007: border drag moves, copies and inserts, with undo', async 
   await dragBorder(page, 'B2', 'E2', 'Shift');
   await expect(cell(page, 'B2')).toHaveText('');
   await expect(cell(page, 'E4')).toHaveText('2');
+});
+
+test('SHEETS-GRID-007: Alt-drag copies merged cells as a single undoable edit', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1512, height: 806 });
+  await select(page, 'B2');
+  await page.keyboard.type('merged\n');
+  await select(page, 'B2:C2');
+  await page.getByRole('button', { name: 'Merge & Center options', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Merge Cells', exact: true }).click();
+  await expect(cell(page, 'B2')).toHaveAttribute('aria-colspan', '2');
+  // The merge's top edge spans two columns. Hold it over the second column of the destination.
+  await dragBorder(page, 'B2', 'F2', 'Alt');
+  await expect(cell(page, 'B2')).toHaveText('merged');
+  await expect(cell(page, 'E2')).toHaveText('merged');
+  await expect(cell(page, 'E2')).toHaveAttribute('aria-colspan', '2');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(cell(page, 'B2')).toHaveAttribute('aria-colspan', '2');
+  await expect(cell(page, 'E2')).toHaveText('');
+  await expect(cell(page, 'F2')).toBeVisible();
 });
 
 test('SHEETS-GRID-007: a press on a selection edge needs a drag to move the cells', async ({
@@ -168,6 +195,44 @@ test('SHEETS-GRID-003: the Name box shows the active cell and compact whole-line
   await select(page, 'B:D');
   await expect(nameBox(page)).toHaveValue('B1');
   await expect(nameBox(page)).toHaveAttribute('title', 'B:D');
+});
+
+test('SHEETS-GRID-003: the Name box shows dimensions while a selection is extended', async ({
+  page,
+}) => {
+  await select(page, 'B2');
+  await page.keyboard.down('Shift');
+  await page.keyboard.down('ArrowDown');
+  await expect(nameBox(page)).toHaveValue('2R x 1C');
+  await page.keyboard.up('ArrowDown');
+  await page.keyboard.up('Shift');
+  await expect(nameBox(page)).toHaveValue('B2');
+});
+
+test('SHEETS-GRID-009: the date shortcut opens a calendar and a date can be chosen', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date(2026, 11, 5, 13, 7));
+  await page.keyboard.press('Control+;');
+  const calendar = page.getByRole('dialog', { name: 'Date picker' });
+  await expect(calendar).toBeVisible();
+  await expect(input(page)).toHaveValue('12/5/2026');
+  const goToToday = calendar.getByRole('button', { name: 'Go to Today' });
+  await expect(goToToday).toBeDisabled();
+  await calendar.getByRole('button', { name: 'Previous month' }).click();
+  await expect(calendar.getByText('November 2026')).toBeVisible();
+  await goToToday.click();
+  await expect(calendar.getByText('December 2026')).toBeVisible();
+  await input(page).focus();
+  await page.keyboard.press('Alt+ArrowDown');
+  await expect(calendar.getByRole('button', { name: 'Saturday, December 5, 2026' })).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Enter');
+  await expect(calendar).toBeHidden();
+  await expect(input(page)).toHaveValue('12/6/2026');
+  await expect(input(page)).toBeFocused();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(input(page)).toHaveValue('');
 });
 
 test('SHEETS-GRID-009: format, date, time and sheet insertion shortcuts', async ({ page }) => {
@@ -250,7 +315,14 @@ test('SHEETS-GRID-009: open the active cell menu from the keyboard and return to
   await expect(input(page)).toBeFocused();
   await page.keyboard.press('ContextMenu');
   await expect(menu).toBeVisible();
-  await menu.getByRole('menuitem', { name: /^Clear formatting/ }).click();
+  const insert = menu.getByRole('menuitem', { name: 'Insert', exact: true });
+  await insert.focus();
+  await page.keyboard.press('ArrowRight');
+  const insertMenu = page.getByRole('menu', { name: 'Insert', exact: true });
+  await expect(insertMenu.getByRole('menuitem', { name: '1 Row Above' })).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(insert).toBeFocused();
+  await menu.getByRole('menuitem', { name: 'Clear Contents' }).click();
   await expect(menu).toBeHidden();
   await page.keyboard.press('ArrowDown');
   await expect(nameBox(page)).toHaveValue('C5');

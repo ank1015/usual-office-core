@@ -831,6 +831,7 @@ export function autoSum(editor: Editor, name: string) {
     initial,
     caret,
     place: 'cell',
+    ...(name === 'SUM' ? { autoSum: true } : {}),
     pointing:
       range === undefined || name in OPERATORS
         ? undefined

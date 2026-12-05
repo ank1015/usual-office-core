@@ -102,8 +102,8 @@ export type Editor = {
   error: Refusal | undefined;
   setError: (error: Refusal | undefined) => void;
   /** Where the grid's right-click menu is open, in window pixels; `undefined` when closed. */
-  contextMenu: { x: number; y: number } | undefined;
-  setContextMenu: (at: { x: number; y: number } | undefined) => void;
+  contextMenu: { x: number; y: number; keyboard?: boolean } | undefined;
+  setContextMenu: (at: Editor['contextMenu']) => void;
   /** The edit of a cell under way, if any: see `formula/editStore.ts`. */
   edit: EditStore;
   /** Whether cells with formulas show their formulas instead of their values. */
@@ -182,7 +182,7 @@ export function useEditorState(
     }
   }
   const [error, setError] = useState<Refusal>();
-  const [contextMenu, setContextMenu] = useState<{ x: number; y: number }>();
+  const [contextMenu, setContextMenu] = useState<Editor['contextMenu']>();
   const [zoom, setZoom] = useState(1);
   const [edit] = useState(() => new EditStore());
   const [showFormulas, setShowFormulas] = useState(false);

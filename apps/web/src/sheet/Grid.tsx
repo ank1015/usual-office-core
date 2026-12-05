@@ -1,4 +1,10 @@
-import { type CellRef, type InsertShift, type Range, toA1 } from '@usual-office/core/sheets';
+import {
+  type CellRef,
+  type InsertShift,
+  type Op,
+  type Range,
+  toA1,
+} from '@usual-office/core/sheets';
 import {
   type KeyboardEvent,
   type PointerEvent,
@@ -13,6 +19,7 @@ import {
 import { useAutoScroll } from './autoScroll.ts';
 import { clipboardEvents } from './clipboard.ts';
 import { useEditor } from './editor.tsx';
+import { dateInput, DateEntryPicker } from './formula/DateEntryPicker.tsx';
 import { FormulaBarField } from './formula/FormulaBarField.tsx';
 import { openPanel } from './panels.ts';
 import { BAR_LINES, BarResize, barHeight, NameBoxList } from './ribbon/FormulaBarParts.tsx';
@@ -42,6 +49,7 @@ import {
   extend,
   growToMerges,
   indexCells,
+  mergesIn,
   sameRange,
   type Selection,
   type SelectionKind,
@@ -141,6 +149,8 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
   const pendingAddress = useRef<{ sheet: string; cell: CellRef; top?: number; left?: number }>(
     undefined,
   );
+  const [sizing, setSizing] = useState(false);
+  const [datePicker, setDatePicker] = useState<{ today: Date; anchor: DOMRect }>();
   const [nameDraft, setNameDraft] = useState<string>();
   // Renders the grid again for a cell to bring into view (`pendingAddress`).
   const [, setReach] = useState(0);
@@ -347,6 +357,15 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
     else reveal(next.active, clamp(start, 0, scroll.logicalMax));
   }
 
+  function activeRect() {
+    const grid = viewport.ref.current;
+    return (
+      grid
+        ?.querySelector(`[role="gridcell"][aria-label="${toA1(active.row, active.col)}"]`)
+        ?.getBoundingClientRect() ?? grid?.getBoundingClientRect()
+    );
+  }
+
   function onKey(e: KeyboardEvent<HTMLTextAreaElement>) {
     if (e.nativeEvent.isComposing) return;
     if (rangeDrag.current !== undefined) {
@@ -354,6 +373,16 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
       e.preventDefault();
       return;
     }
+    if (datePicker !== undefined && e.altKey && e.key === 'ArrowDown') {
+      e.preventDefault();
+      const picker = e.currentTarget.ownerDocument.querySelector('.grid-date-picker');
+      (
+        picker?.querySelector<HTMLButtonElement>('[aria-current="date"]') ??
+        picker?.querySelector<HTMLButtonElement>('[data-date-day]')
+      )?.focus();
+      return;
+    }
+    if (e.key === 'Escape' || e.key === 'Enter' || e.key === 'Tab') setDatePicker(undefined);
     if (formula.onKey(e)) return;
     if (e.ctrlKey && !e.altKey && !e.metaKey && !readOnly) {
       if (e.code === 'Semicolon' || e.key === ';' || e.key === ':') {
@@ -363,9 +392,12 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
         const minutes = String(now.getMinutes()).padStart(2, '0');
         const text = e.shiftKey
           ? `${hour % 12 || 12}:${minutes} ${hour < 12 ? 'AM' : 'PM'}`
-          : `${now.getMonth() + 1}/${now.getDate()}/${now.getFullYear()}`;
-        if (editing === undefined) setEditing(text);
-        else {
+          : dateInput(now);
+        if (editing === undefined) {
+          setEditing(text);
+          const anchor = activeRect();
+          if (!e.shiftKey && anchor) setDatePicker({ today: now, anchor });
+        } else {
           const field = e.currentTarget;
           field.setRangeText(text, field.selectionStart, field.selectionEnd, 'end');
           editor.edit.update({ text: field.value, caret: field.selectionEnd, pointing: undefined });
@@ -433,12 +465,9 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
       e.preventDefault();
       reveal(active);
       requestAnimationFrame(() => {
-        const grid = viewport.ref.current;
-        const rect =
-          grid
-            ?.querySelector(`[role="gridcell"][aria-label="${toA1(active.row, active.col)}"]`)
-            ?.getBoundingClientRect() ?? grid?.getBoundingClientRect();
-        if (rect) editor.setContextMenu({ x: rtl ? rect.right : rect.left, y: rect.bottom });
+        const rect = activeRect();
+        if (rect)
+          editor.setContextMenu({ x: rtl ? rect.left : rect.right, y: rect.top, keyboard: true });
       });
       return;
     }
@@ -455,6 +484,7 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
           delta < 0 ? -1 : 1,
         );
       if (e.shiftKey) {
+        setSizing(true);
         setSelection(extendOver(axis, ctrl ? jump : (from) => step(from, axis, delta)));
         reveal(active);
       } else go(ctrl ? jump(active) : leave(active, axis, delta));
@@ -638,31 +668,35 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
     setDrop(undefined);
     if (sameRange(source, destination)) return;
     const at = { row: destination.startRow, col: destination.startCol };
-    const applied = e.altKey
-      ? editor.apply(
-          e.shiftKey
-            ? {
-                type: 'insertCopiedCells',
-                sheet,
-                at,
-                source: editor.workbook.copyRange(sheet, source),
-                shift: moving.shift,
-              }
-            : {
-                type: 'pasteRange',
-                sheet,
-                at,
-                source: editor.workbook.copyRange(sheet, source),
-                mode: 'all',
-              },
-        )
-      : editor.apply({
-          type: 'moveRange',
-          sheet,
-          source,
-          at,
-          ...(e.shiftKey ? { insert: moving.shift } : {}),
-        });
+    let applied: boolean;
+    if (e.altKey) {
+      const snapshot = editor.workbook.copyRange(sheet, source);
+      const paste: Op = e.shiftKey
+        ? { type: 'insertCopiedCells', sheet, at, source: snapshot, shift: moving.shift }
+        : { type: 'pasteRange', sheet, at, source: snapshot, mode: 'all' };
+      const rowOffset = at.row - source.startRow;
+      const colOffset = at.col - source.startCol;
+      const copiedMerges = mergesIn(merges, source).map((merge): Op => ({
+        type: 'merge',
+        sheet,
+        how: 'all',
+        range: {
+          startRow: merge.startRow + rowOffset,
+          endRow: merge.endRow + rowOffset,
+          startCol: merge.startCol + colOffset,
+          endCol: merge.endCol + colOffset,
+        },
+      }));
+      applied = editor.apply([paste, ...copiedMerges]);
+    } else {
+      applied = editor.apply({
+        type: 'moveRange',
+        sheet,
+        source,
+        at,
+        ...(e.shiftKey ? { insert: moving.shift } : {}),
+      });
+    }
     if (applied) {
       const next = {
         row: at.row + origin.row - source.startRow,
@@ -779,6 +813,7 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
     )
       return;
     commit();
+    setSizing(true);
     setSelection({ ...selection, last: next });
   }
 
@@ -796,12 +831,14 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
     const gesture = drag.current;
     if (gesture?.pointer !== e.pointerId) return;
     updateDrag(e);
+    setSizing(false);
     // Scrolling at pointerdown would shift the cells the pointer is about to drag across.
     if (gesture.clickToReveal) reveal(gesture.clickToReveal);
     drag.current = undefined;
   }
 
   function cancelDrag() {
+    setSizing(false);
     const pointerId = dragPointer.current;
     drag.current = undefined;
     rangeDrag.current = undefined;
@@ -899,6 +936,14 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
     focusCells();
   }
 
+  const selectedAddress = selectionAddress(last, rowCount, columnCount);
+  const nameBoxValue = sizing
+    ? (last.startCol === 0 && last.endCol === columnCount - 1) ||
+      (last.startRow === 0 && last.endRow === rowCount - 1)
+      ? selectedAddress
+      : `${last.endRow - last.startRow + 1}R x ${last.endCol - last.startCol + 1}C`
+    : toA1(active.row, active.col);
+
   return (
     <>
       <div
@@ -909,8 +954,8 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
         <div className="name-box x-name-box">
           <input
             aria-label="Name box"
-            value={nameDraft ?? toA1(active.row, active.col)}
-            title={selectionAddress(last, rowCount, columnCount)}
+            value={nameDraft ?? nameBoxValue}
+            title={selectedAddress}
             onFocus={(e) => e.currentTarget.select()}
             onChange={(e) => setNameDraft(e.currentTarget.value)}
             onBlur={() => setNameDraft(undefined)}
@@ -972,7 +1017,14 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
             wrap={barExpanded ? 'soft' : 'off'}
             spellCheck={false}
             value={editing ?? current?.input ?? ''}
-            onChange={formula.onChange}
+            onChange={(event) => {
+              setDatePicker(undefined);
+              formula.onChange(event);
+            }}
+            onBlur={() => setSizing(false)}
+            onKeyUp={(event) => {
+              if (event.key === 'Shift' || MOVES[event.key] !== undefined) setSizing(false);
+            }}
             onSelect={formula.onSelect}
             onPointerDown={formula.onBarPointerDown}
             onKeyDown={(e) => {
@@ -996,6 +1048,21 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
         </button>
         {barExpanded ? <BarResize lines={barLines} onLines={setBarLines} /> : null}
       </div>
+      {datePicker !== undefined && editing !== undefined ? (
+        <DateEntryPicker
+          anchor={datePicker.anchor}
+          today={datePicker.today}
+          dismiss={() => setDatePicker(undefined)}
+          restoreFocus={focusCells}
+          choose={(date) => {
+            const text = dateInput(date);
+            editor.edit.update({ text, caret: text.length, pointing: undefined });
+            commit();
+            setDatePicker(undefined);
+            focusCells();
+          }}
+        />
+      ) : null}
       <div className="x-main">
         <OutlineFrame
           rows={rows}
@@ -1016,7 +1083,10 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
             style={{
               scrollPadding: `${(COLUMN_HEADER + frozenTop) * zoom}px 0 0 ${(ROW_HEADER + frozenLeft) * zoom}px`,
             }}
-            onScroll={viewport.sync}
+            onScroll={() => {
+              setDatePicker(undefined);
+              viewport.sync();
+            }}
             onPointerDown={startDrag}
             onPointerMove={(e) => {
               onDragMove(e);

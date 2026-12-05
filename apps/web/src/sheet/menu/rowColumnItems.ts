@@ -125,19 +125,54 @@ export const rowColumnShortcuts: Shortcut[] = [
 ];
 
 export function rowColumnItems(editor: Editor): MenuEntry[] {
+  const { insert, remove } = rowColumnGroups(editor, false);
+  return [...insert, 'divider', ...remove];
+}
+
+const titleCase = (text: string) => text.replace(/\b[a-z]/g, (first) => first.toUpperCase());
+
+/** The compact keyboard menu groups structural commands without lengthening the main menu. */
+export function rowColumnGroups(editor: Editor, compact: boolean) {
   const rows = countName(editor, 'row');
   const cols = countName(editor, 'col');
-  return [
-    { label: `Insert ${rows} above`, run: () => insertLines(editor, 'row', false) },
-    { label: `Insert ${rows} below`, run: () => insertLines(editor, 'row', true) },
-    { label: `Insert ${cols} left`, run: () => insertLines(editor, 'col', false) },
-    { label: `Insert ${cols} right`, run: () => insertLines(editor, 'col', true) },
-    { label: 'Insert cells and shift down', run: () => shiftCells(editor, 'insertCells', 'row') },
-    { label: 'Insert cells and shift right', run: () => shiftCells(editor, 'insertCells', 'col') },
-    'divider',
-    { label: `Delete ${linesName(editor, 'row')}`, run: () => deleteLines(editor, 'row') },
-    { label: `Delete ${linesName(editor, 'col')}`, run: () => deleteLines(editor, 'col') },
-    { label: 'Delete cells and shift up', run: () => shiftCells(editor, 'deleteCells', 'row') },
-    { label: 'Delete cells and shift left', run: () => shiftCells(editor, 'deleteCells', 'col') },
+  const insertLabel = (lines: string, direction: string) =>
+    compact ? titleCase(`${lines} ${direction}`) : `Insert ${lines} ${direction}`;
+  const deleteLabel = (axis: Axis) =>
+    compact ? titleCase(linesName(editor, axis)) : `Delete ${linesName(editor, axis)}`;
+  const insert: MenuEntry[] = [
+    { label: insertLabel(rows, 'above'), run: () => insertLines(editor, 'row', false) },
+    { label: insertLabel(rows, 'below'), run: () => insertLines(editor, 'row', true) },
+    { label: insertLabel(cols, 'left'), run: () => insertLines(editor, 'col', false) },
+    { label: insertLabel(cols, 'right'), run: () => insertLines(editor, 'col', true) },
   ];
+  const remove: MenuEntry[] = [
+    { label: deleteLabel('row'), run: () => deleteLines(editor, 'row') },
+    { label: deleteLabel('col'), run: () => deleteLines(editor, 'col') },
+  ];
+  const down = () => shiftCells(editor, 'insertCells', 'row');
+  const right = () => shiftCells(editor, 'insertCells', 'col');
+  const up = () => shiftCells(editor, 'deleteCells', 'row');
+  const left = () => shiftCells(editor, 'deleteCells', 'col');
+  if (compact) {
+    insert.push(
+      'divider',
+      { label: 'Shift cells right', run: right },
+      { label: 'Shift cells down', run: down },
+    );
+    remove.push(
+      'divider',
+      { label: 'Shift cells left', run: left },
+      { label: 'Shift cells up', run: up },
+    );
+  } else {
+    insert.push(
+      { label: 'Insert cells and shift down', run: down },
+      { label: 'Insert cells and shift right', run: right },
+    );
+    remove.push(
+      { label: 'Delete cells and shift up', run: up },
+      { label: 'Delete cells and shift left', run: left },
+    );
+  }
+  return { insert, remove };
 }

@@ -3,6 +3,7 @@
 export type MenuEntry =
   | {
       label: string;
+      icon?: string;
       /** Without it, the item is shown disabled: a later change makes it work. */
       run?: () => void;
       shortcut?: string;

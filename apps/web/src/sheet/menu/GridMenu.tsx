@@ -3,15 +3,18 @@
 
 import { useLayoutEffect, useRef, useState } from 'react';
 
-import { useEditor } from '../editor.tsx';
+import { type Editor, useEditor } from '../editor.tsx';
 import type { Shortcut } from '../shortcuts.ts';
 import { SheetIcon } from '../SheetIcon.tsx';
+import { openFormatCells } from '../ribbon/home/FormatCellsPane.tsx';
+import { Icon } from '../ribbon/Icon.tsx';
+import { shortcutText } from '../ribbon/menu.tsx';
 import { MenuDivider } from '../toolbar/tools.tsx';
 import { clearFormattingItems, clipboardItems, clipboardShortcuts } from './clipboardItems.ts';
 import type { MenuEntry } from './entries.ts';
 import { insertItems } from './insertItems.ts';
 import { reviewItems } from './reviewItems.ts';
-import { rowColumnItems, rowColumnShortcuts } from './rowColumnItems.ts';
+import { rowColumnGroups, rowColumnItems, rowColumnShortcuts } from './rowColumnItems.ts';
 import { sortItems } from './sortItems.ts';
 
 export const gridMenuShortcuts: Shortcut[] = [...clipboardShortcuts, ...rowColumnShortcuts];
@@ -47,6 +50,7 @@ export function Entries({
           entry.run();
         }}
       >
+        {entry.icon ? <Icon icon={entry.icon} size={16} /> : null}
         <span className="menu-text">{entry.label}</span>
         {entry.shortcut === undefined ? null : <span className="menu-key">{entry.shortcut}</span>}
       </button>
@@ -54,6 +58,7 @@ export function Entries({
       <Submenu
         key={entry.label}
         label={entry.label}
+        icon={entry.icon}
         entries={entry.submenu}
         open={open === entry.label}
         setOpen={(shown) => setOpen(shown ? entry.label : undefined)}
@@ -66,12 +71,14 @@ export function Entries({
 /** An item that opens more items beside it: on hover, on click, or with the right arrow. */
 function Submenu({
   label,
+  icon,
   entries,
   open,
   setOpen,
   close,
 }: {
   label: string;
+  icon: string | undefined;
   entries: MenuEntry[];
   open: boolean;
   setOpen: (open: boolean) => void;
@@ -122,9 +129,10 @@ function Submenu({
           );
         }}
       >
+        {icon ? <Icon icon={icon} size={16} /> : null}
         <span className="menu-text">{label}</span>
         <span className="menu-key">
-          <SheetIcon name="caret" size={10} />
+          {icon ? <Icon icon="chevron-right" size={12} /> : <SheetIcon name="caret" size={10} />}
         </span>
       </button>
       <div
@@ -136,11 +144,7 @@ function Submenu({
         onKeyDown={(e) => {
           // Its own items only: the menu around it moves among its own.
           e.stopPropagation();
-          const items = Array.from(
-            e.currentTarget.querySelectorAll<HTMLElement>(
-              '[role="menuitem"]:not([aria-disabled="true"])',
-            ),
-          );
+          const items = menuItems(e.currentTarget);
           const i = items.findIndex((el) => el === document.activeElement);
           if (e.key === 'Escape' || e.key === 'ArrowLeft') {
             e.preventDefault();
@@ -157,6 +161,88 @@ function Submenu({
       </div>
     </>
   );
+}
+
+function menuItems(menu: HTMLElement) {
+  return [
+    ...menu.querySelectorAll<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])'),
+  ].filter((item) => item.closest('[role="menu"]') === menu);
+}
+
+function keyboardSections(editor: Editor): MenuEntry[][] {
+  const icons: Record<string, string> = {
+    Cut: 'cut',
+    Copy: 'copy',
+    Paste: 'paste',
+    'Paste special': 'paste',
+  };
+  const clipboard = clipboardItems(editor).map((entry) => {
+    if (entry === 'divider') return entry;
+    const icon = icons[entry.label];
+    return {
+      ...entry,
+      label: entry.label === 'Paste special' ? 'Paste Special' : entry.label,
+      ...(icon ? { icon } : {}),
+    };
+  });
+  const { insert, remove } = rowColumnGroups(editor, true);
+  const [link, comment, chart] = insertItems(editor);
+  const sort = sortItems(editor).map((entry) =>
+    entry === 'divider' ? entry : { ...entry, label: 'Sort', icon: 'sort-filter' },
+  );
+  const review = reviewItems(editor).map((entry) =>
+    entry === 'divider'
+      ? entry
+      : {
+          ...entry,
+          icon: entry.label === 'Show Changes' ? 'review:show-changes' : 'review:new-note',
+        },
+  );
+  const showChanges = review.pop();
+  return [
+    clipboard,
+    [
+      { label: 'Insert', icon: 'insert-cells', submenu: insert },
+      { label: 'Delete', icon: 'delete-cells', submenu: remove },
+      {
+        label: 'Clear Contents',
+        icon: 'clear-contents',
+        run: () =>
+          editor.apply({
+            type: 'clearSelection',
+            sheet: editor.sheet,
+            ranges: editor.ranges,
+            mode: 'contents',
+          }),
+      },
+    ],
+    sort,
+    [
+      {
+        label: 'Format Cells',
+        icon: 'format-cells-pane',
+        shortcut: shortcutText('mod+1'),
+        run: () => openFormatCells(),
+      },
+      ...(link && link !== 'divider'
+        ? [{ ...link, icon: 'insert:link', shortcut: shortcutText('mod+k') }]
+        : []),
+    ],
+    [
+      ...(comment && comment !== 'divider'
+        ? [{ ...comment, icon: 'insert:new-comment', label: 'New Comment' }]
+        : []),
+      ...review,
+    ],
+    [
+      ...(showChanges ? [showChanges] : []),
+      {
+        label: 'More Cell Actions',
+        icon: 'more',
+        submenu: [...(chart ? [chart] : []), ...clearFormattingItems(editor)],
+      },
+    ],
+  ];
 }
 
 export function GridMenu() {
@@ -186,18 +272,21 @@ export function GridMenu() {
     editor.setContextMenu(undefined);
     editor.focusGrid();
   };
-  const sections: MenuEntry[][] = [
-    clipboardItems(editor),
-    rowColumnItems(editor),
-    sortItems(editor),
-    insertItems(editor),
-    reviewItems(editor),
-    clearFormattingItems(editor),
-  ];
+  const sections: MenuEntry[][] = at.keyboard
+    ? keyboardSections(editor)
+    : [
+        clipboardItems(editor),
+        rowColumnItems(editor),
+        sortItems(editor),
+        insertItems(editor),
+        reviewItems(editor),
+        clearFormattingItems(editor),
+      ];
   return (
     <div
       ref={menu}
       className="sheet-popup grid-menu"
+      data-keyboard={at.keyboard || undefined}
       role="menu"
       aria-label="Cell actions"
       popover="auto"
@@ -211,11 +300,7 @@ export function GridMenu() {
         }
       }}
       onKeyDown={(e) => {
-        const items = Array.from(
-          e.currentTarget.querySelectorAll<HTMLElement>(
-            '[role="menuitem"]:not([aria-disabled="true"])',
-          ),
-        );
+        const items = menuItems(e.currentTarget);
         const i = items.findIndex((item) => item === document.activeElement);
         if (e.key === 'Escape') {
           e.preventDefault();
