@@ -108,6 +108,7 @@ export function StatusBar() {
         <button
           type="button"
           className="x-zoom-box"
+          data-sheet-key-tip="ZB"
           aria-label="Zoom"
           aria-haspopup="menu"
           aria-expanded={zoomMenu.open}
