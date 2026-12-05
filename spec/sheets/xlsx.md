@@ -20,7 +20,8 @@ notes, pictures, supported charts and print settings through their SpreadsheetML
 ### SHEETS-XLSX-004: Download an Excel workbook
 
 Write a standard Excel workbook containing the workbook's sheets, with typed cached results for
-formulas. Opening it again preserves the supported worksheet features.
+formulas. Opening it again preserves the supported worksheet features. Native workbook version 1
+keeps Excel views, table display options and cached formula results as optional fields.
 
 ### SHEETS-XLSX-005: Open, upload and download in the app
 

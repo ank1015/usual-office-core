@@ -149,7 +149,7 @@ fn unsupported_formula_cache_survives_native_reload_and_feeds_dependents() {
     let saved = usual_sheets::file::to_json(&book);
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(&saved).unwrap()["version"],
-        2
+        1
     );
     let reopened = usual_sheets::file::from_json(&saved).unwrap();
     let again = xlsx::read(&xlsx::write(&reopened).unwrap().0).unwrap().0;

@@ -9,10 +9,8 @@ use crate::{Error, Op, Workbook};
 
 /// What every workbook file says it is.
 pub const FORMAT: &str = "usual-office/workbook";
-/// The highest native version this engine reads and writes.
-pub const VERSION: u32 = 2;
-/// Version used when all contents fit the original native format.
-pub const BASE_VERSION: u32 = 1;
+/// The version of the file this app writes, for every workbook.
+pub const VERSION: u32 = 1;
 
 /// Lightweight header parsed directly from JSON without materializing a `serde_json::Value` DOM.
 #[derive(Deserialize)]
@@ -60,7 +58,7 @@ pub fn from_json(json: &str) -> Result<Workbook, Error> {
         .and_then(|v| u32::try_from(v).ok())
         .ok_or_else(|| Error::InvalidFile("it has no version".into()))?;
     match version {
-        BASE_VERSION | VERSION => snapshot::read(json),
+        VERSION => snapshot::read(json),
         v if v > VERSION => Err(Error::NewerFile { version: v }),
         v => Err(Error::InvalidFile(format!("there is no version {v}"))),
     }
