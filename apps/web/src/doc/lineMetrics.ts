@@ -1,7 +1,11 @@
 import { fontStack } from '../editor/fonts.ts';
 
+let revision = 0;
+export const fontMetricsRevision = () => revision;
+
 const heights = new Map<string, number>();
 export function clearFontMetrics() {
+  revision++;
   heights.clear();
 }
 

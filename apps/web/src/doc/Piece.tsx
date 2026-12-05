@@ -37,6 +37,7 @@ import { pixels } from './pages.ts';
 import { DocumentFields } from './parts/Fields.tsx';
 import { surfaceAt } from './parts/indexes.ts';
 import { layoutTabs } from './tabLayout.ts';
+export const FontMetricsRevision = createContext(0);
 export const FormattingMarks = createContext(false);
 
 /** A font as CSS names it, with what has its metrics where it is not installed. */
@@ -85,8 +86,35 @@ export type PieceProps = ColumnPosition & {
   cellCaret?: number | undefined;
 };
 
-export const Piece = memo(
-  function Piece({
+export function Piece(props: PieceProps) {
+  const fields = useContext(DocumentFields);
+  const paragraph = styledParagraph(props.style, props.paragraph);
+  const story = fields && (surfaceAt(fields.body, paragraph.id)?.index ?? fields.body);
+  const edges = paragraphEdges(
+    paragraph,
+    shownParagraph(props.style, paragraph),
+    story,
+    fields?.styles,
+  );
+  const noteKinds: Record<string, string> = {};
+  for (const run of paragraph.runs ?? []) {
+    if (run.object?.kind !== 'note') continue;
+    const id = run.object.note;
+    const kind = fields?.body.doc.notes?.find((n) => n.id === id)?.kind;
+    if (kind) noteKinds[id] = kind;
+  }
+  return (
+    <ParagraphText
+      {...props}
+      edges={edges}
+      interval={fields?.body.doc.page.defaultTabStop ?? 36}
+      noteKinds={noteKinds}
+    />
+  );
+}
+
+const ParagraphText = memo(
+  function ParagraphText({
     paragraph,
     style,
     from,
@@ -100,15 +128,21 @@ export const Piece = memo(
     column,
     columnTop,
     page,
+    edges,
+    interval,
+    noteKinds,
     ...position
-  }: PieceProps) {
+  }: PieceProps & {
+    edges: ReturnType<typeof paragraphEdges>;
+    interval: number;
+    noteKinds: Record<string, string>;
+  }) {
+    useContext(FontMetricsRevision);
     const { textMarkup: markup, person } = useContext(ReviewAppearance);
     paragraph = styledParagraph(style, paragraph);
     const shown = shownParagraph(style, paragraph);
-    const fields = useContext(DocumentFields);
     const showMarks = useContext(FormattingMarks);
     const el = useRef<HTMLParagraphElement>(null);
-    const interval = fields?.body.doc.page.defaultTabStop ?? 36;
     useLayoutEffect(() => {
       const p = el.current;
       if (!p || !p.querySelector('[data-tab]')) return;
@@ -121,9 +155,7 @@ export const Piece = memo(
         observer.disconnect();
         document.fonts.removeEventListener('loadingdone', measure);
       };
-    }, [paragraph, interval, from, to, showMarks, style]);
-    const story = fields && (surfaceAt(fields.body, paragraph.id)?.index ?? fields.body);
-    const edges = paragraphEdges(paragraph, shown, story, fields?.styles);
+    });
     const border = (edge: NonNullable<Paragraph['borders']>['bottom']) =>
       edge &&
       px(edge.width) +
@@ -268,12 +300,12 @@ export const Piece = memo(
         {runs.map((run) => {
           const direct = markup === 'Original' ? previousFormat(run.marks) : run.marks;
           const noteId = direct.object?.kind === 'note' ? direct.object.note : undefined;
-          const note = noteId && fields?.body.doc.notes?.find((n) => n.id === noteId);
+          const note = noteId && noteKinds[noteId];
           const marks = effectiveMarks(
             style,
             note
               ? {
-                  characterStyle: note.kind === 'foot' ? 'Footnote Reference' : 'Endnote Reference',
+                  characterStyle: note === 'foot' ? 'Footnote Reference' : 'Endnote Reference',
                   ...direct,
                 }
               : direct,
@@ -348,6 +380,12 @@ export const Piece = memo(
   },
   (a, b) =>
     a.json === b.json &&
+    a.interval === b.interval &&
+    a.edges.before === b.edges.before &&
+    a.edges.after === b.edges.after &&
+    JSON.stringify(a.edges.top) === JSON.stringify(b.edges.top) &&
+    JSON.stringify(a.edges.bottom) === JSON.stringify(b.edges.bottom) &&
+    JSON.stringify(a.noteKinds) === JSON.stringify(b.noteKinds) &&
     a.replica === b.replica &&
     a.style === b.style &&
     a.from === b.from &&

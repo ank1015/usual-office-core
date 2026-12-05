@@ -5,6 +5,47 @@ import type { ColumnMeasure, Layout, MeasuredParagraph } from './layout.ts';
 import type { DocIndex } from './model.ts';
 import { measureRows, tableRowHeights } from './table/pagination.ts';
 
+// The controller replaces the source line array when text, style, fonts or wrapping
+// change. Keep one destination width and offset per measurement, including across edits.
+const wrapped = new WeakMap<
+  readonly number[],
+  { key: string; heights: number[]; offsets: Map<number, number | undefined> }
+>();
+
+function cloneParagraph(first: HTMLElement, spans: readonly HTMLElement[], from: number) {
+  const copy = first.cloneNode(false) as HTMLElement;
+  copy.style.position = 'static';
+  copy.style.width = '100%';
+  copy.style.marginTop = '0';
+  copy.dataset['from'] = String(from);
+  if (from) {
+    delete copy.dataset['label'];
+    copy.style.textIndent = '0';
+    copy.style.paddingTop = '0';
+  }
+  for (const piece of spans) {
+    if (piece.dataset['hasObjects']) copy.dataset['hasObjects'] = 'true';
+    for (const run of piece.children) {
+      if (!(run instanceof HTMLElement)) continue;
+      if (run.hasAttribute('data-wrap-space') && Number(piece.dataset['from']) === from) {
+        copy.append(run.cloneNode(true));
+        continue;
+      }
+      const at = Number(run.dataset['at']);
+      if (!Number.isFinite(at)) continue;
+      const node = run.cloneNode(true) as HTMLElement;
+      if (at < from) {
+        if (run.dataset['docObject'] || at + (run.textContent?.length ?? 0) <= from) continue;
+        node.textContent = run.textContent?.slice(from - at) ?? '';
+        node.dataset['at'] = String(from);
+      }
+      copy.append(node);
+    }
+  }
+  if (!copy.childNodes.length) copy.append(document.createElement('br'));
+  return copy;
+}
+
 /** Wrap the unplaced text at the width of its destination column. The temporary copy
  * inherits the editor's fonts, zoom and markup, without moving the user's selection. */
 export function columnMeasurements(
@@ -36,7 +77,32 @@ export function columnMeasurements(
   function measureTables(width: number) {
     const cached = rowSizes.get(width);
     if (cached) return cached;
-    holder.replaceChildren(...tables.map((t) => t.cloneNode(true)));
+    // Table fragments already drawn at this column width supplied their row
+    // heights to documentFlow. Keep nested tables in their original cells.
+    const sectionTables = tables.filter(
+      (t) =>
+        !t.parentElement?.closest('table') &&
+        [...t.rows].some((r) => byId.has(r.dataset['docRow'] ?? '')),
+    );
+    if (
+      sectionTables.length &&
+      sectionTables.every(
+        (t) =>
+          Math.abs(
+            (t.parentElement?.getBoundingClientRect().width ?? 0) / scale - (width * 96) / 72,
+          ) < 0.01,
+      )
+    ) {
+      const rows = new Map<string, MeasuredParagraph>();
+      for (const t of sectionTables)
+        for (const row of t.rows) {
+          const source = byId.get(row.dataset['docRow'] ?? '');
+          if (source) rows.set(source.id, source);
+        }
+      rowSizes.set(width, rows);
+      return rows;
+    }
+    holder.replaceChildren(...sectionTables.map((t) => t.cloneNode(true)));
     const heights = tableRowHeights(holder, scale);
     const rows = new Map<string, MeasuredParagraph>();
     for (const { table } of body.tables.values()) {
@@ -73,38 +139,38 @@ export function columnMeasurements(
         const measured = measureTables(width).get(source.id);
         return measured && { paragraph: measured, start: () => 0 };
       }
-      const copy = first.cloneNode(false) as HTMLElement;
-      copy.style.position = 'static';
-      copy.style.width = '100%';
-      copy.style.marginTop = '0';
-      copy.dataset['from'] = String(from);
-      if (from) {
-        delete copy.dataset['label'];
-        copy.style.textIndent = '0';
-        copy.style.paddingTop = '0';
+      // Neighbour spacing, tab widths and field displays can change without a
+      // text edit. Compare the actual fragment inputs without reading layout.
+      const key = JSON.stringify([
+        width,
+        scale,
+        from,
+        first.style.cssText,
+        ...spans.map((p) => [p.dataset['from'], p.dataset['hasObjects'], p.innerHTML]),
+      ]);
+      // Most paragraphs occupy a single column. Resolve split offsets only when
+      // pagination needs them, and keep DOM nodes out of the persistent cache.
+      const measure = () => {
+        holder.style.width = width + 'pt';
+        const copy = cloneParagraph(first, spans, from);
+        holder.replaceChildren(copy);
+        return { copy, lines: measureLines([copy], scale) };
+      };
+      let current: ReturnType<typeof measure> | undefined;
+      let cached = wrapped.get(source.lines);
+      if (cached?.key !== key) {
+        current = measure();
+        cached = { key, heights: current.lines.heights, offsets: new Map() };
+        wrapped.set(source.lines, cached);
       }
-      for (const piece of spans) {
-        if (piece.dataset['hasObjects']) copy.dataset['hasObjects'] = 'true';
-        for (const run of piece.children) {
-          if (!(run instanceof HTMLElement)) continue;
-          if (run.hasAttribute('data-wrap-space') && Number(piece.dataset['from']) === from) {
-            copy.append(run.cloneNode(true));
-            continue;
-          }
-          const at = Number(run.dataset['at']);
-          if (!Number.isFinite(at)) continue;
-          const node = run.cloneNode(true) as HTMLElement;
-          if (at < from) {
-            if (run.dataset['docObject'] || at + (run.textContent?.length ?? 0) <= from) continue;
-            node.textContent = run.textContent?.slice(from - at) ?? '';
-            node.dataset['at'] = String(from);
-          }
-          copy.append(node);
+      const { heights, offsets } = cached;
+      function start(line: number) {
+        if (!offsets.has(line)) {
+          if (!current || current.copy.parentNode !== holder) current = measure();
+          offsets.set(line, current.lines.start(line));
         }
+        return offsets.get(line);
       }
-      if (!copy.childNodes.length) copy.append(document.createElement('br'));
-      holder.replaceChildren(copy);
-      const { heights, start } = measureLines([copy], scale);
       const notes: Map<number, NonNullable<MeasuredParagraph['keepNotes']>> = new Map();
       for (const [at, attached] of source.noteOffsets ?? []) {
         if (at < from) continue;

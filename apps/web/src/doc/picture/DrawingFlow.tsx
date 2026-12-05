@@ -8,6 +8,8 @@ import { pixels } from '../pages.ts';
 
 type Bounds = { x: number; y: number; width: number; height: number };
 type Band = { side: 'left' | 'right'; width: number; top: number; bottom: number };
+const noBands = new Map<string, Band[]>();
+const noTwoSidedPages = new Set<number>();
 const Reservations = createContext<ReadonlyMap<string, Band[]>>(new Map());
 const TwoSidedPages = createContext<ReadonlySet<number>>(new Set());
 export function useTwoSidedWrap(page: number) {
@@ -174,8 +176,10 @@ export function DrawingFlow({
     return { byPiece, both };
   }, [body, layout]);
   return (
-    <TwoSidedPages value={reservations.both}>
-      <Reservations value={reservations.byPiece}>{children}</Reservations>
+    <TwoSidedPages value={reservations.both.size ? reservations.both : noTwoSidedPages}>
+      <Reservations value={reservations.byPiece.size ? reservations.byPiece : noBands}>
+        {children}
+      </Reservations>
     </TwoSidedPages>
   );
 }
