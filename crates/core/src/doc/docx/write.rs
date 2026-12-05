@@ -16,7 +16,7 @@ use super::{HALF_POINTS, HIGHLIGHTS, LINES, R, STYLE_IDS, TWIPS, W, units};
 use crate::doc::label::{self, LEVELS};
 use crate::doc::model::{
     Doc, DocStyle, Marks, NumberingFormat, Paragraph, ParagraphAlign, ParagraphList, Run,
-    TextScript,
+    TextScript, UnderlineStyle,
 };
 use crate::doc::styles;
 use crate::ooxml::{xml, zip};
@@ -1344,6 +1344,8 @@ fn write_marks(x: &mut xml::Writer, marks: &Marks) {
         fonts(x, font);
     }
     toggle(x, "w:b", marks.bold);
+    toggle(x, "w:caps", marks.caps);
+    toggle(x, "w:smallCaps", marks.small_caps);
     toggle(x, "w:bCs", marks.bold);
     toggle(x, "w:i", marks.italic);
     toggle(x, "w:iCs", marks.italic);
@@ -1364,7 +1366,18 @@ fn write_marks(x: &mut xml::Writer, marks: &Marks) {
         x.empty("w:highlight", &[("w:val", name)]);
     }
     match marks.underline {
-        Some(true) => x.empty("w:u", &[("w:val", "single")]),
+        Some(true) => {
+            let style = match marks.underline_style {
+                Some(UnderlineStyle::Double) => "double",
+                Some(UnderlineStyle::Words) => "words",
+                None => "single",
+            };
+            if let Some(color) = &marks.underline_color {
+                x.empty("w:u", &[("w:val", style), ("w:color", color_value(color))]);
+            } else {
+                x.empty("w:u", &[("w:val", style)]);
+            }
+        }
         Some(false) => x.empty("w:u", &[("w:val", "none")]),
         None => {}
     }

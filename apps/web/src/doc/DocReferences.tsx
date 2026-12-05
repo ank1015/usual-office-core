@@ -51,7 +51,6 @@ export function DocReferences() {
           text
           icon="parts:footnote"
           disabled={!inBody}
-          shortcut="mod+alt+f"
           onClick={() => parts?.insertNote('foot')}
         />
 
@@ -60,7 +59,6 @@ export function DocReferences() {
           text
           icon="parts:endnote"
           disabled={!inBody}
-          shortcut="mod+alt+d"
           onClick={() => parts?.insertNote('end')}
         />
         <Button

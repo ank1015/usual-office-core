@@ -18,7 +18,7 @@ import { closePane, DialogHost, usePaneId } from './ribbon/hosts.tsx';
 import { Icon } from './ribbon/Icon.tsx';
 import { SearchBox } from './ribbon/SearchBox.tsx';
 import { Tooltips } from './ribbon/Tooltips.tsx';
-import { Toasts } from './toast.tsx';
+import { Toasts, showToast } from './toast.tsx';
 import './editor.css';
 import './ribbon/ribbon.css';
 import './chrome.css';
@@ -153,6 +153,18 @@ export function DocumentScreen({ file, model }: { file: StoredDocument; model: L
             navigate({ page: 'workspace' });
           },
           current: () => model.toJson(),
+          saveNow: () => {
+            title.current?.blur();
+            const content = model.toJson(),
+              changes = history.current;
+            save(
+              'content',
+              async () => {
+                await saveDocument(file.id, content, changes);
+              },
+              () => showToast('Saved'),
+            );
+          },
         }}
       >
         <div className="editor">

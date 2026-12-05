@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { type ReactNode, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 
 import { useEditor } from '../editor.tsx';
@@ -6,7 +6,8 @@ import { openFindPane, setFind } from '../../doc/findState.ts';
 import { type Action, rankActions, withRecent } from './commandSearch.ts';
 import { allCommands, type Command, setRibbonTab } from './commands.ts';
 import { Icon } from './Icon.tsx';
-import { IS_MAC, searchableItems, shortcutText } from './menu.tsx';
+import { displayChord, shortcutForLabel } from '../shortcuts.ts';
+import { searchableItems, shortcutText } from './menu.tsx';
 
 const MOST_ACTIONS = 8;
 
@@ -77,18 +78,6 @@ export function SearchBox() {
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState(0);
-
-  useEffect(() => {
-    // Captured, before the cells take Option+Q as typing (on a Mac it types œ).
-    const onKey = (e: KeyboardEvent) => {
-      if (!e.altKey || e.ctrlKey || e.metaKey || e.code !== 'KeyQ') return;
-      e.preventDefault();
-      e.stopPropagation();
-      input.current?.focus();
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, []);
 
   function leave() {
     setQuery('');
@@ -219,7 +208,7 @@ export function SearchBox() {
         aria-controls={`${id}-results`}
         aria-autocomplete="list"
         aria-activedescendant={shown && active !== undefined ? `${id}-${active}` : undefined}
-        placeholder={`Search for tools, help, and more (${IS_MAC ? 'Option' : 'Alt'} + Q)`}
+        placeholder={`Search for tools, help, and more (${displayChord(shortcutForLabel('Search for tools, help, and more') ?? '')})`}
         value={query}
         onFocus={() => {
           setAt(0);

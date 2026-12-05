@@ -1,3 +1,4 @@
+import { shortcutForLabel } from '../editor/shortcuts.ts';
 import { Icon } from '../editor/ribbon/Icon.tsx';
 import { openParagraph, numberCommands } from './ParagraphDialogs.tsx';
 import type { MenuEntry } from '../editor/ribbon/menu.tsx';
@@ -107,6 +108,7 @@ export function contextEntries(
       ? [
           {
             label: 'Update Field',
+            shortcut: shortcutForLabel('Update Field'),
             disabled: readOnly,
             run: () => updateFields(at),
           },

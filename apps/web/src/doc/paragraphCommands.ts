@@ -24,7 +24,7 @@ export function paragraphTarget() {
     selection,
     paragraphs,
     first,
-    perform: (ops: Op[]) => finder.perform({ selection, ops }),
+    perform: (ops: Op[], repeat?: () => void) => finder.perform({ selection, ops }, repeat),
   };
 }
 export function formatParagraphs(
@@ -33,14 +33,17 @@ export function formatParagraphs(
 ) {
   const target = paragraphTarget();
   if (!target) return;
-  target.perform([
-    ...extra,
-    ...target.paragraphs.map((p): Op => ({
-      type: 'setParagraph',
-      paragraph: p.id,
-      settings: typeof settings === 'function' ? settings(p) : settings,
-    })),
-  ]);
+  target.perform(
+    [
+      ...extra,
+      ...target.paragraphs.map((p): Op => ({
+        type: 'setParagraph',
+        paragraph: p.id,
+        settings: typeof settings === 'function' ? settings(p) : settings,
+      })),
+    ],
+    extra.length ? undefined : () => formatParagraphs(settings),
+  );
 }
 
 export function withStop(stops: TabStop[], stop: TabStop) {
@@ -177,4 +180,29 @@ export function paragraphBorder(
     };
   });
   target.perform(ops);
+}
+
+export function clearParagraphFormatting() {
+  formatParagraphs({
+    align: null,
+    indentFirst: null,
+    indentLeft: null,
+    indentRight: null,
+    spaceBefore: null,
+    spaceAfter: null,
+    lineSpacing: null,
+    lineRule: null,
+    numbering: null,
+    list: null,
+    borders: null,
+    shading: null,
+    tabStops: null,
+    bidi: null,
+    keepNext: null,
+    keepLines: null,
+    widowControl: null,
+    contextualSpacing: null,
+    pageBreakBefore: null,
+    suppressLineNumbers: null,
+  });
 }

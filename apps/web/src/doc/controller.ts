@@ -25,7 +25,11 @@ import type { RefObject } from 'react';
 
 import type { EditorPosition } from '../editor/editorPosition.ts';
 import type { Editor, TravelPosition } from '../editor/editor.tsx';
-import { IS_MAC } from '../editor/ribbon/menu.tsx';
+import { insertedSymbols, matchShortcut, type Shortcut } from '../editor/shortcuts.ts';
+import { setRibbonTab } from '../editor/ribbon/commands.ts';
+import { moveParagraphs, moveRows, splitTable } from './shortcutEdits.ts';
+import { applyPreset, clearParagraphFormatting, formatParagraphs } from './paragraphCommands.ts';
+import { openFontDialog } from './ShortcutDialogs.tsx';
 import { googleFontsLoaded, requestGoogleFonts } from '../fonts/googleFonts.ts';
 import {
   type ClipboardContents,
@@ -68,6 +72,8 @@ import {
   enter,
   indent,
   type MarkEdit,
+  selectionMarks,
+  setMarks,
   selectionAfter,
   setAlign,
   setLineSpacing,
@@ -92,10 +98,13 @@ import {
   pasteBlocks,
 } from './table/clipboard.ts';
 import { tableEndOp, withTableEnd } from './table/blocks.ts';
-import { cellSelection, selectedTable } from './table/commands.ts';
+import { cellCaret, cellSelection, selectedTable } from './table/commands.ts';
 import { openCellMenu, tableKey } from './table/keys.ts';
 import { paragraphLayoutKey } from './parts/Fields.tsx';
 
+import { openBookmark } from './insert/BookmarkDialog.tsx';
+import { openEquation } from './insert/Equation.tsx';
+import { updateFields } from './parts/ReferenceDialogs.tsx';
 import { openDocLink } from './insert/LinkDialog.tsx';
 import { marksForTyping } from './insert/linkEdits.ts';
 import { PartCommands } from './parts/commands.ts';
@@ -158,7 +167,7 @@ export type Host = {
 /** What the component draws with, as it last drew it. */
 export type Drawn = {
   author?: () => string;
-  editor: Pick<Editor, 'documentId' | 'model' | 'apply' | 'undo' | 'redo' | 'setError'>;
+  editor: Pick<Editor, 'documentId' | 'model' | 'apply' | 'undo' | 'redo' | 'setError' | 'canRedo'>;
   liveIndex: DocIndex | undefined;
   styles: Styles;
   page: DocPage | undefined;
@@ -189,6 +198,9 @@ export class DocController {
   #root: HTMLDivElement | null = null;
   /** After a change not drawn yet: the model is read for the document, not what is drawn. */
   #stale = false;
+  #repeat: (() => void) | undefined;
+  #editNumber = 0;
+  #typed: { group: string; text: string } | undefined;
   #composing: { selection: DocSelection; paragraph: string } | undefined;
   /** The undo group typing goes in: a word at a time (DOCS-EDIT-005). */
   #typing: { id: string; time: number; mode: DocView['mode']; caret: Place } | undefined;
@@ -220,7 +232,14 @@ export class DocController {
     const wrapped: Record<string, unknown> = {};
     for (const key of Object.keys(actions) as (keyof DocTextActions)[]) {
       wrapped[key] = (...args: unknown[]) => {
+        const before = this.#editNumber,
+          pending = docView().pending;
         const result = (actions[key] as (...a: unknown[]) => void | Promise<void>)(...args);
+        if (this.#editNumber !== before || (docView().pending && pending !== docView().pending)) {
+          this.#repeat = () => {
+            (wrapped[key] as (...a: unknown[]) => void)(...args);
+          };
+        }
         if (key !== 'paste') this.focusText();
         return result;
       };
@@ -393,6 +412,8 @@ export class DocController {
     )
       return false;
     setDocView({ pasteOptions: undefined });
+    this.#repeat = undefined;
+    this.#editNumber++;
     this.#stale = true;
     this.#clipboardVersion++;
     this.#typing = undefined;
@@ -444,8 +465,14 @@ export class DocController {
       autoCorrect(paragraph, start, input.text, edit.selection, chosen, mode === 'Editing');
     if (correction && mode === 'Reviewing') edit.ops.push(...correction.ops);
     if (!this.#perform(edit, group)) return;
+    const typed = this.#typed?.group === group.id ? this.#typed.text + text : text;
+    this.#typed = { group: group.id, text: typed };
+    this.#repeat = () => this.#on((_d, selection) => this.#insertSpacing(typed, selection));
     setDocView({ pending: undefined });
-    if (correction && mode === 'Editing' && this.#perform(correction)) return;
+    if (correction && mode === 'Editing' && this.#perform(correction)) {
+      this.#repeat = () => this.#on((_d, s) => this.#insertSpacing(typed, s));
+      return;
+    }
     if (!/\s$/.test(text)) {
       this.#typing = { ...group, mode, caret: keptSelection()?.focus ?? edit.selection.focus };
     } else {
@@ -491,8 +518,10 @@ export class DocController {
         ? autoCorrect(paragraph, start, undefined, edit.selection, undefined, mode === 'Editing')
         : undefined;
     if (correction && mode === 'Reviewing') edit.ops.push(...correction.ops);
-    if (this.#perform(edit, undefined, undefined, carry) && correction && mode === 'Editing')
-      this.#perform(correction, undefined, undefined, carry);
+    if (this.#perform(edit, undefined, undefined, carry)) {
+      if (correction && mode === 'Editing') this.#perform(correction, undefined, undefined, carry);
+      this.#repeat = () => this.#on((d, s, id) => this.#enter(d, id, s));
+    }
   }
 
   #insertSpacing(text: string, at: DocSelection) {
@@ -546,9 +575,12 @@ export class DocController {
     try {
       const pictures = await Promise.all(files.map(readPicture));
       if (!valid()) return;
-      this.#on((index, selection, documentId, styles) =>
-        this.#perform(insertPictures(index, selection, styles, pictures)),
-      );
+      const insert = () =>
+        this.#on((index, selection, _id, styles) => {
+          if (this.#perform(insertPictures(index, selection, styles, pictures)))
+            this.#repeat = insert;
+        });
+      insert();
       this.#root?.focus({ preventScroll: true });
     } catch (error) {
       if (!valid()) return;
@@ -867,7 +899,11 @@ export class DocController {
    */
   readonly finder: DocFinder = {
     select: (selection, reveal = true) => this.#keep(selection, reveal),
-    perform: (edit) => this.#perform(edit),
+    perform: (edit, repeat) => {
+      const changed = this.#perform(edit);
+      if (changed && repeat) this.#repeat = repeat;
+      return changed;
+    },
     current: () => this.#current(),
     // Kept as read, so that the text's last move is not lost as the keyboard leaves it: its
     // `selectionchange` comes after the key that opened the pane.
@@ -1168,6 +1204,258 @@ export class DocController {
     if (root !== null) writeSelection(root, next);
   }
 
+  #applyMarks(changes: MarkChanges) {
+    this.#on((d, at, _id, styles) =>
+      this.#mark(
+        setMarks(d, styles, at, pendingAt(at), () => changes),
+        at,
+      ),
+    );
+    this.#repeat = () => this.#applyMarks(changes);
+  }
+  #shortcut(command: Shortcut['command'], index: DocIndex, at: DocSelection): boolean {
+    const act = this.actions;
+    const styles = this.#drawn?.styles;
+    if (!styles) return false;
+    const marks = () => selectionMarks(index, styles, at, pendingAt(at));
+    const cell = index.cells.get(at.focus.paragraph);
+    const before = this.#editNumber;
+    const symbol = insertedSymbols[command];
+    if (symbol) {
+      this.#insertSpacing(symbol, at);
+      return true;
+    }
+    switch (command) {
+      case 'enter':
+        this.#on((d, s, id) => this.#enter(d, id, s));
+        return true;
+      case 'softBreak':
+        this.#insertSpacing(LINE_SEPARATOR, at);
+        return true;
+      case 'cut':
+      case 'copy':
+      case 'paste':
+        return false; // Native clipboard events carry the system clipboard.
+      case 'bold':
+      case 'italic':
+      case 'underline':
+        act.toggleMark(command);
+        break;
+      case 'sub':
+      case 'super':
+        act.toggleScript(command);
+        break;
+      case 'caps':
+      case 'smallCaps':
+        this.#applyMarks({
+          [command]: !marks()[command],
+          [command === 'caps' ? 'smallCaps' : 'caps']: null,
+        });
+        return true;
+      case 'double':
+      case 'words': {
+        const current = marks(),
+          enabled = !current.underline || current.underlineStyle !== command;
+        this.#applyMarks({ underline: enabled, underlineStyle: enabled ? command : null });
+        return true;
+      }
+      case 'equation':
+        openEquation();
+        return true;
+      case 'bookmark':
+        openBookmark();
+        return true;
+      case 'updateField':
+        updateFields('selection');
+        return true;
+      case 'fontDialog':
+        openFontDialog(marks(), (changes) => {
+          this.#applyMarks(changes);
+          this.focusText();
+        });
+        return true;
+      case 'fontBox':
+      case 'sizeBox':
+        setRibbonTab({ tab: 'Home', collapsed: false });
+        requestAnimationFrame(() =>
+          document
+            .querySelector<HTMLInputElement>(
+              '[role="combobox"][aria-label="' +
+                (command === 'fontBox' ? 'Font' : 'Font Size') +
+                '"]',
+            )
+            ?.focus(),
+        );
+        return true;
+      case 'tracking':
+        this.#consecutive = undefined;
+        toggleTracking();
+        return true;
+      case 'comment':
+        newComment();
+        return true;
+      case 'cellMenu':
+        return openCellMenu(this.#root, at.focus);
+      case 'leavePicture': {
+        const end = selectedPictureEnd(index, at);
+        if (end) this.#moveTo(end, false);
+        return !!end;
+      }
+      case 'cycleCase':
+        this.#changeCase('cycle');
+        break;
+      case 'clearChars':
+        this.#mark(clearCharacterFormatting(index, styles, at, pendingAt(at)), at);
+        break;
+      case 'grow':
+      case 'shrink':
+        act.stepSize(command === 'grow' ? 1 : -1);
+        break;
+      case 'growPoint':
+      case 'shrinkPoint':
+        this.#mark(
+          stepSize(index, styles, at, pendingAt(at), command === 'growPoint' ? 1 : -1, true),
+          at,
+        );
+        break;
+      case 'copyFormat':
+        this.#copiedFormatting = copyFormatting(index, styles, at, pendingAt(at));
+        return true;
+      case 'pasteFormatOrText':
+        if (this.#copiedFormatting && (!collapsed(at) || at.throughMark))
+          this.#mark(paintFormatting(index, styles, at, pendingAt(at), this.#copiedFormatting), at);
+        else void this.#pasteFromClipboard('text');
+        break;
+      case 'pasteSpecial':
+        openPasteSpecial(act);
+        return true;
+      case 'footnote':
+      case 'endnote':
+        this.parts.insertNote(command === 'footnote' ? 'foot' : 'end');
+        break;
+      case 'normal':
+        act.setStyle('Normal');
+        break;
+      case 'heading1':
+      case 'heading2':
+      case 'heading3':
+        act.setStyle('Heading ' + command.at(-1));
+        break;
+      case 'pageBreak':
+      case 'columnBreak':
+        this.#perform(pageBreakEdit(index, at, command === 'columnBreak' ? 'column' : 'page'));
+        break;
+      case 'link':
+        openDocLink();
+        return true;
+      case 'left':
+      case 'center':
+      case 'right':
+      case 'justify':
+        act.setAlign(command);
+        break;
+      case 'indent':
+      case 'outdent':
+        act.indent(command === 'indent' ? 1 : -1);
+        break;
+      case 'hanging':
+      case 'unhang':
+        formatParagraphs((p) => {
+          const look = shownParagraph(styleOf(styles, p), p);
+          const delta = command === 'hanging' ? 36 : -Math.min(36, Math.max(0, -look.indentFirst));
+          return {
+            indentLeft: Math.max(0, look.indentLeft + delta),
+            indentFirst: look.indentFirst - delta,
+          };
+        });
+        break;
+      case 'clearPara':
+        clearParagraphFormatting();
+        break;
+      case 'bullets':
+        applyPreset('bullets');
+        break;
+      case 'moveUp':
+      case 'moveDown':
+        this.#perform(moveParagraphs(index, at, command === 'moveDown'));
+        break;
+      case 'rowUp':
+      case 'rowDown':
+        this.#perform(moveRows(index, at, command === 'rowDown'));
+        break;
+      case 'promote':
+      case 'demote': {
+        const delta = command === 'demote' ? 1 : -1;
+        const { start, end } = index.ordered(at);
+        const ops = index.between(start, end).flatMap((p): Op[] => {
+          if (p.list)
+            return indent(index, styles, caretAt({ paragraph: p.id, at: 0 }), delta)?.ops ?? [];
+          const level = /^Heading ([1-9])$/.exec(p.style);
+          return level
+            ? [
+                {
+                  type: 'setParagraph',
+                  paragraph: p.id,
+                  style: 'Heading ' + Math.min(6, Math.max(1, Number(level[1]) + delta)),
+                },
+              ]
+            : [];
+        });
+        this.#perform({ ops, selection: at });
+        break;
+      }
+      case 'splitTable':
+        this.#perform(splitTable(index, at));
+        break;
+      case 'firstInRow':
+      case 'lastInRow':
+      case 'firstInColumn':
+      case 'lastInColumn': {
+        if (!cell) return false;
+        const { grid, position: p } = cell;
+        const row =
+          command === 'firstInColumn'
+            ? 0
+            : command === 'lastInColumn'
+              ? grid.table.rows.length - 1
+              : p.row;
+        const col =
+          command === 'firstInRow'
+            ? 0
+            : command === 'lastInRow'
+              ? grid.table.columns.length - 1
+              : p.col;
+        const target = grid.at(row, col);
+        if (target) this.#moveTo(cellCaret(target.cell).focus, false);
+        return true;
+      }
+      case 'selectAll':
+        act.selectAll();
+        return true;
+      case 'undo':
+        act.undo();
+        return true;
+      case 'redo':
+        act.redo();
+        return true;
+      case 'redoRepeat':
+        if (this.#editor?.canRedo) {
+          act.redo();
+          return true;
+        }
+        this.#repeat?.();
+        return true;
+      case 'repeat':
+        this.#repeat?.();
+        return true;
+      default:
+        return false;
+    }
+    if (this.#editNumber !== before)
+      this.#repeat = () => this.#on((d, s) => this.#shortcut(command, d, s));
+    return true;
+  }
+
   readonly #keyDown = (e: KeyboardEvent) => {
     if (e.isComposing || this.#composing !== undefined) return;
     const index = this.#current();
@@ -1175,43 +1463,30 @@ export class DocController {
     const editor = this.#editor;
     if (index === undefined || at === undefined || editor === undefined) return;
     const { documentId } = editor;
-    const act = this.actions;
-    const mod = IS_MAC ? e.metaKey : e.ctrlKey;
     const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     const done = () => {
       e.preventDefault();
       e.stopPropagation();
     };
 
-    if ((e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && key === 'e') {
+    const cellBinding = index.cells.has(at.focus.paragraph) ? matchShortcut(e, 'table') : undefined;
+    const pictureBinding =
+      !cellBinding && selectedPictureEnd(index, at) ? matchShortcut(e, 'picture') : undefined;
+    const binding = cellBinding ?? pictureBinding ?? matchShortcut(e, 'document');
+    if (binding && this.#shortcut(binding.command, index, at)) {
       done();
-      this.#consecutive = undefined;
-      toggleTracking();
       return;
     }
-    if (e.key === 'Escape' && docView().borderPainter) {
+    if (binding?.command === 'cancel' && docView().borderPainter) {
       done();
       setDocView({ borderPainter: undefined });
       return;
     }
-    if ((e.metaKey || e.ctrlKey) && e.altKey && !e.shiftKey && e.code === 'KeyM') {
-      done();
-      newComment();
-      return;
-    }
-    if (
-      e.shiftKey &&
-      e.key === 'F10' &&
-      index.cells.has(at.focus.paragraph) &&
-      openCellMenu(this.#root, at.focus)
-    ) {
-      done();
-      return;
-    }
-    const vertical =
-      !e.metaKey && !e.ctrlKey && !e.altKey && (key === 'ArrowUp' || key === 'ArrowDown');
+    const vertical = binding?.command === 'arrows' && (key === 'ArrowUp' || key === 'ArrowDown');
     if (!vertical && key !== 'Shift') this.#columnCaret = undefined;
-    const tableMove = !e.metaKey && !e.ctrlKey && !e.altKey && tableKey(index, at, e, this.#root);
+    const tableMove =
+      (binding?.command === 'arrows' || binding?.command === 'tableTab') &&
+      tableKey(index, at, e, this.#root);
     if (tableMove) {
       done();
       if ('ops' in tableMove) this.#perform(tableMove);
@@ -1235,150 +1510,24 @@ export class DocController {
         return;
       }
     }
-    if (key === 'Escape' && (this.#painter || docView().pasteOptions)) {
+    if (binding?.command === 'cancel' && (this.#painter || docView().pasteOptions)) {
       done();
       this.#cancelPainter();
       setDocView({ pasteOptions: undefined });
       return;
     }
-    if (key === 'F3' && e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
-      done();
-      this.#changeCase('cycle');
-      return;
-    }
-    if ((mod || e.ctrlKey) && !e.altKey) {
-      if (!e.shiftKey && (e.code === 'Space' || key === ' ')) {
-        done();
-        this.#on((d, selection, _id, styles) =>
-          this.#mark(
-            clearCharacterFormatting(d, styles, selection, pendingAt(selection)),
-            selection,
-          ),
-        );
-        return;
-      }
-      if (e.shiftKey && (key === '>' || key === '<' || e.code === 'Period' || e.code === 'Comma')) {
-        done();
-        act.stepSize(key === '>' || e.code === 'Period' ? 1 : -1);
-        return;
-      }
-      if (!e.shiftKey && (key === '[' || key === ']')) {
-        done();
-        this.#on((d, selection, _id, styles) =>
-          this.#mark(
-            stepSize(d, styles, selection, pendingAt(selection), key === ']' ? 1 : -1, true),
-            selection,
-          ),
-        );
-        return;
-      }
-      if (e.shiftKey && e.code === 'KeyC') {
-        done();
-        this.#on((d, selection, _id, styles) => {
-          this.#copiedFormatting = copyFormatting(d, styles, selection, pendingAt(selection));
-        });
-        return;
-      }
-      if (
-        e.shiftKey &&
-        e.code === 'KeyV' &&
-        this.#copiedFormatting &&
-        (!collapsed(at) || at.throughMark)
-      ) {
-        done();
-        const format = this.#copiedFormatting;
-        this.#on((d, selection, _id, styles) =>
-          this.#mark(
-            paintFormatting(d, styles, selection, pendingAt(selection), format),
-            selection,
-          ),
-        );
-        return;
-      }
-    }
-    if (e.key === 'Escape') {
-      const afterPicture = selectedPictureEnd(index, at);
-      if (afterPicture) {
-        done();
-        this.#moveTo(afterPicture, false);
-        return;
-      }
-    }
-    if (e.key === 'Escape' && surfaceAt(this.#body(), at.focus.paragraph)) {
+    if (binding?.command === 'cancel' && surfaceAt(this.#body(), at.focus.paragraph)) {
       done();
       this.parts.close();
       return;
     }
-    if (
-      (e.ctrlKey || e.metaKey) &&
-      e.altKey &&
-      !e.shiftKey &&
-      (e.code === 'KeyF' || e.code === 'KeyD')
-    ) {
-      done();
-      this.parts.insertNote(e.code === 'KeyF' ? 'foot' : 'end');
-      return;
-    }
-    if (mod && e.altKey && !e.shiftKey && /^Digit[1-3]$/.test(e.code)) {
-      done();
-      act.setStyle(`Heading ${e.code.slice(5)}`);
-      return;
-    }
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (key === 'Enter' || key === 'k')) {
-      done();
-      if (key === 'Enter') {
-        const edit = pageBreakEdit(index, at);
-        if (edit !== undefined) this.#perform(edit);
-      } else openDocLink();
-      return;
-    }
-    if (mod && e.altKey && !e.shiftKey && e.code === 'KeyV') {
-      done();
-      openPasteSpecial(this.actions);
-      return;
-    }
-    if ((mod || e.ctrlKey) && !e.altKey && e.shiftKey && key === 'v') {
-      done();
-      void this.#pasteFromClipboard('text');
-      return;
-    }
-    if (mod && !e.altKey) {
-      if (e.code === 'Equal') {
-        done();
-        act.toggleScript(e.shiftKey ? 'super' : 'sub');
-        return;
-      }
-      if (e.shiftKey && key === 'n') {
-        done();
-        act.setStyle('Normal');
-        return;
-      }
-      const shortcuts: Partial<Record<string, () => void>> = {
-        b: () => act.toggleMark('bold'),
-        i: () => act.toggleMark('italic'),
-        u: () => act.toggleMark('underline'),
-        e: () => act.setAlign('center'),
-        l: () => act.setAlign('left'),
-        r: () => act.setAlign('right'),
-        j: () => act.setAlign('justify'),
-        y: () => editor.redo(),
-        z: () => (e.shiftKey ? editor.redo() : editor.undo()),
-        a: () => act.selectAll(),
-      };
-      const run = e.shiftKey && key !== 'z' ? undefined : shortcuts[key];
-      if (run !== undefined) {
-        done();
-        run();
-        return;
-      }
-    }
     // The document's start and end (Ctrl+Home, Ctrl+End; on a Mac with ⌘ too).
-    if ((e.ctrlKey || e.metaKey) && (e.key === 'Home' || e.key === 'End')) {
+    if (binding?.command === 'docEdge') {
       done();
       this.#moveTo(e.key === 'Home' ? index.start() : index.end(), e.shiftKey);
       return;
     }
-    if ((e.ctrlKey || e.metaKey || e.altKey) && (key === 'ArrowUp' || key === 'ArrowDown')) {
+    if (binding?.command === 'paraStop' || binding?.command === 'optionPara') {
       done();
       const modifier = e.metaKey ? 'meta' : e.ctrlKey ? 'ctrl' : 'alt';
       this.#moveTo(paragraphStop(index, at.focus, key === 'ArrowUp', modifier), e.shiftKey);
@@ -1386,10 +1535,7 @@ export class DocController {
     }
     // Home and End to the line's start and end, Page Up and Page Down a screen up and down,
     // as Word on every system (a Mac's browser scrolls the page with them).
-    if (
-      (!mod && !e.altKey && (key === 'Home' || key === 'End')) ||
-      (e.metaKey && !e.altKey && (key === 'ArrowLeft' || key === 'ArrowRight'))
-    ) {
+    if (binding?.command === 'lineEdge') {
       done();
       const edge =
         this.#root && tabbedLineEdge(this.#root, at.focus, key === 'End' || key === 'ArrowRight');
@@ -1439,18 +1585,18 @@ export class DocController {
       this.#reveal = true;
       return;
     }
-    if (!mod && !e.altKey && (e.key === 'PageUp' || e.key === 'PageDown')) {
+    if (binding?.command === 'screen') {
       done();
       this.#page(e.key === 'PageUp' ? -1 : 1, e.shiftKey);
       return;
     }
     // A word at a time (Ctrl+← and Ctrl+→), as Word does on every system.
-    if ((e.ctrlKey || e.altKey) && !e.metaKey && (key === 'ArrowLeft' || key === 'ArrowRight')) {
+    if (binding?.command === 'wordStop' || binding?.command === 'optionWord') {
       done();
       this.#moveTo(wordFrom(index, at.focus, key === 'ArrowLeft' ? -1 : 1, e.ctrlKey), e.shiftKey);
       return;
     }
-    if ((e.ctrlKey || e.altKey) && !e.metaKey && (e.key === 'Backspace' || e.key === 'Delete')) {
+    if (binding?.command === 'deleteWord') {
       done();
       this.#perform(
         e.key === 'Backspace'
@@ -1459,7 +1605,7 @@ export class DocController {
       );
       return;
     }
-    if (e.key === 'Tab' && !mod && !e.altKey) {
+    if (binding?.command === 'tab') {
       done();
       // In a list, at a paragraph's start or over several: a level in, or out (DOCS-PARA-001).
       const { start, end } = index.ordered(at);
@@ -1469,7 +1615,7 @@ export class DocController {
         return;
       }
       const inList = index.between(start, end).some((p) => p.list !== undefined);
-      if (inList && (!collapsed(at) || at.focus.at === 0)) act.indent(e.shiftKey ? -1 : 1);
+      if (inList && (!collapsed(at) || at.focus.at === 0)) this.actions.indent(e.shiftKey ? -1 : 1);
       else if (!e.shiftKey) this.#insertSpacing('\t', at);
     }
   };

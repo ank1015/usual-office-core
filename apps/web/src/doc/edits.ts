@@ -555,7 +555,7 @@ export function withPending(marks: Marks, pending: MarkChanges | undefined): Mar
  */
 export type MarkEdit = { edit: Edit | undefined } | { pending: MarkChanges };
 
-function setMarks(
+export function setMarks(
   index: DocIndex,
   styles: Styles,
   selection: DocSelection,
@@ -638,6 +638,10 @@ const NO_MARKS: MarkChanges = {
   bold: null,
   italic: null,
   underline: null,
+  caps: null,
+  smallCaps: null,
+  underlineStyle: null,
+  underlineColor: null,
   strike: null,
   script: null,
   font: null,
@@ -700,6 +704,10 @@ function appearanceChanges(style: DocStyle, look: ShownMarks, marks: Marks): Mar
     bold: markChange(style, 'bold', look.bold),
     italic: markChange(style, 'italic', look.italic),
     underline: markChange(style, 'underline', look.underline, marks),
+    caps: look.caps || null,
+    smallCaps: look.smallCaps || null,
+    underlineStyle: look.underlineStyle,
+    underlineColor: look.underlineColor,
     strike: look.strike || null,
     script: look.script,
     highlight: look.highlight,

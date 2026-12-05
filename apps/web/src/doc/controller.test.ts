@@ -39,7 +39,15 @@ function open(texts = ['cat']) {
     for (const op of Array.isArray(input) ? input : [input]) model.apply(op);
     return true;
   });
-  const editor = { model, documentId, apply, undo: vi.fn(), redo: vi.fn(), setError: vi.fn() };
+  const editor = {
+    model,
+    documentId,
+    canRedo: false,
+    apply,
+    undo: vi.fn(),
+    redo: vi.fn(),
+    setError: vi.fn(),
+  };
   const root = Object.assign(new EventTarget(), {
     focus: vi.fn(),
     querySelector: () => null,

@@ -182,7 +182,12 @@ test('[DOCS-FONT-005] ribbon and keyboard size changes and Ctrl+Space reset', as
   await expect(size).toHaveValue('11');
   for (const [key, points] of [
     ['Control+Shift+Period', '12'],
-    ['Control+Shift+Comma', '11'],
+    [
+      (await page.evaluate(() => navigator.platform.includes('Mac')))
+        ? 'Control+Shift+Comma'
+        : 'Control+Shift+BracketLeft',
+      '11',
+    ],
     ['Control+BracketLeft', '10'],
     ['Control+BracketRight', '11'],
   ] as const) {

@@ -22,7 +22,7 @@ use super::{
 use crate::doc::label::{self, LEVELS};
 use crate::doc::model::{
     Doc, DocMargins, DocPage, DocStyle, LETTER, Marks, NumberingFormat, Paragraph, ParagraphAlign,
-    ParagraphList, Run, TextScript,
+    ParagraphList, Run, TextScript, UnderlineStyle,
 };
 use crate::doc::{MAX_FONT_SIZE, is_page, styles, text};
 use crate::ooxml::xml::{self, Element, Node};
@@ -169,6 +169,10 @@ struct RunProps {
     bold: Option<bool>,
     italic: Option<bool>,
     underline: Option<bool>,
+    caps: Option<bool>,
+    small_caps: Option<bool>,
+    underline_style: Option<Option<UnderlineStyle>>,
+    underline_color: Option<Option<String>>,
     strike: Option<bool>,
     script: Option<Option<TextScript>>,
     font: Option<String>,
@@ -189,7 +193,20 @@ impl RunProps {
             };
         }
         take!(
-            bold, italic, underline, strike, script, font, size, color, highlight, hidden
+            bold,
+            italic,
+            caps,
+            small_caps,
+            underline,
+            underline_style,
+            underline_color,
+            strike,
+            script,
+            font,
+            size,
+            color,
+            highlight,
+            hidden
         );
     }
     fn over(self, base: &Marks) -> Marks {
@@ -197,6 +214,12 @@ impl RunProps {
             bold: self.bold.or(base.bold),
             italic: self.italic.or(base.italic),
             underline: self.underline.or(base.underline),
+            caps: self.caps.or(base.caps),
+            small_caps: self.small_caps.or(base.small_caps),
+            underline_style: self.underline_style.unwrap_or(base.underline_style),
+            underline_color: self
+                .underline_color
+                .unwrap_or_else(|| base.underline_color.clone()),
             strike: self.strike.or(base.strike),
             script: self.script.unwrap_or(base.script),
             font: self.font.or_else(|| base.font.clone()),
@@ -291,7 +314,17 @@ fn run_props(rpr: &Element, theme: &ThemeFonts) -> RunProps {
             "i" => props.italic = Some(on(e)),
             "strike" => props.strike = Some(on(e)),
             "dstrike" if on(e) => props.strike = Some(true),
-            "u" => props.underline = Some(val(e) != Some("none")),
+            "caps" => props.caps = Some(on(e)),
+            "smallCaps" => props.small_caps = Some(on(e)),
+            "u" => {
+                props.underline = Some(val(e) != Some("none"));
+                props.underline_style = Some(match val(e) {
+                    Some("double") => Some(UnderlineStyle::Double),
+                    Some("words") => Some(UnderlineStyle::Words),
+                    _ => None,
+                });
+                props.underline_color = Some(e.attr(W, "color").and_then(hex));
+            }
             "vertAlign" => {
                 props.script = Some(match val(e) {
                     Some("subscript") => Some(TextScript::Sub),
@@ -1374,6 +1407,10 @@ impl Reader {
             size: unless_length(look.size, our_look.size, HALF_POINTS),
             color: unless(look.color.clone(), &our_look.color),
             script: style_run.script.flatten(),
+            caps: style_run.caps,
+            small_caps: style_run.small_caps,
+            underline_style: style_run.underline_style.flatten(),
+            underline_color: style_run.underline_color.clone().flatten(),
             highlight: style_run.highlight.clone().flatten(),
             ..Marks::default()
         };

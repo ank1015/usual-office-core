@@ -983,3 +983,36 @@
 .doc-paste-icons button:hover {
   background: var(--x-hover);
 }
+
+.doc-shortcut-list {
+  max-height: min(55vh, 34rem);
+  overflow: auto;
+}
+.doc-shortcut-list dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 2rem;
+  padding: 0.2rem 0;
+}
+.doc-shortcut-fields,
+.doc-shortcut-fields fieldset {
+  display: grid;
+  gap: 0.65rem;
+}
+.doc-shortcut-fields label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.doc-key-tips kbd {
+  position: fixed;
+  z-index: 1000;
+  pointer-events: none;
+  transform: translateX(-50%);
+  background: #fff;
+  color: #222;
+  border: 1px solid #777;
+  padding: 1px 4px;
+  border-radius: 3px;
+}

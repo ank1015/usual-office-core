@@ -99,6 +99,9 @@ test('[DOCS-REF-006] a caption is numbered and Update Field refreshes its cross-
   await button('OK').click();
   const caption = body.getByRole('paragraph').filter({ hasText: 'Figure 1 Harbor' });
   await expect(caption).toBeVisible();
+  await page.keyboard.press('F4');
+  await expect(body.getByRole('paragraph').filter({ hasText: 'Figure 2 Harbor' })).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+z');
   await caption.click();
   await page.keyboard.press('End');
   await page.keyboard.press('Enter');
@@ -109,6 +112,10 @@ test('[DOCS-REF-006] a caption is numbered and Update Field refreshes its cross-
   await dialog.getByRole('button', { name: 'Insert' }).click();
   const field = body.locator('[data-doc-object="reference"]');
   await expect(field).toHaveText('Figure 1 Harbor');
+  await page.keyboard.press('End');
+  await page.keyboard.press('F4');
+  await expect(field).toHaveText(['Figure 1 Harbor', 'Figure 1 Harbor']);
+  await page.keyboard.press('ControlOrMeta+z');
   await caption.first().click();
   await page.keyboard.press('End');
   await page.keyboard.type(' view');

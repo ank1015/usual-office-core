@@ -6,6 +6,13 @@ import { useEffect, useMemo } from 'react';
 import { TaskPaneHost } from '../editor/ribbon/hosts.tsx';
 import { useEditor } from '../editor/editor.tsx';
 import { copied, fragmentText } from './clipboard.ts';
+import { useFileInfo } from '../editor/fileInfo.ts';
+import { matchShortcut } from '../editor/shortcuts.ts';
+import { openDialog } from '../editor/ribbon/hosts.tsx';
+import { stepZoom } from './zoom.ts';
+import { GoToDialog, KeyboardShortcuts } from './ShortcutDialogs.tsx';
+import { cycleFocus, RibbonKeyTips } from './ShortcutFocus.tsx';
+import { openWordCount } from './DocReviewView.tsx';
 import { DocEditor } from './DocEditor.tsx';
 import { DocRibbon } from './DocRibbon.tsx';
 import { docView, openPrintPreview, setDocView, setZoom, useDocView, zoomOf } from './docState.ts';
@@ -117,37 +124,72 @@ export function DocTabRibbon() {
   return <DocRibbon state={state} actions={actions} />;
 }
 
-/**
- * Ctrl+F and Ctrl+H (⌘+Shift+H too, as ⌘+H hides the app on a Mac) wherever the keyboard is
- * in the editor, as the browser would find in the page itself (DOCS-FIND-001).
- */
 function useDocKeys() {
+  const file = useFileInfo();
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || !(e.ctrlKey || e.metaKey) || e.altKey) return;
-      const key = e.key.toLowerCase();
-      if (
-        (e.metaKey && !e.shiftKey && key === '8') ||
-        (e.ctrlKey && e.shiftKey && (e.code === 'Digit8' || key === '*' || key === '8'))
-      ) {
-        e.preventDefault();
-        setDocView({ showMarks: !docView().showMarks });
-      } else if (key === 'p' && !e.shiftKey) {
-        e.preventDefault();
-        openPrintPreview('print');
-      } else if (docView().reader || docView().printMode) {
+    const key = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing) return;
+      const entry = matchShortcut(event, 'global');
+      if (!entry) return;
+      const view = docView(),
+        id = view.documentId;
+      if (!id) return;
+      if (entry.command === 'save') {
+        event.preventDefault();
+        file?.saveNow();
         return;
-      } else if (key === 'f' && !e.shiftKey) {
-        e.preventDefault();
-        openFindPane();
-      } else if (key === 'h') {
-        e.preventDefault();
-        openReplace();
       }
+      if (document.querySelector('dialog[open]') || view.reader || view.printMode) return;
+      switch (entry.command) {
+        case 'print':
+          openPrintPreview('print');
+          break;
+        case 'marks':
+          setDocView({ showMarks: !view.showMarks });
+          break;
+        case 'find':
+          openFindPane();
+          break;
+        case 'replace':
+          openReplace();
+          break;
+        case 'search':
+          document
+            .querySelector<HTMLInputElement>('[aria-label="Search for tools, help, and more"]')
+            ?.focus();
+          break;
+        case 'zoomIn':
+        case 'zoomOut':
+          setZoom(id, stepZoom(zoomOf(view, id), entry.command === 'zoomIn' ? 1 : -1));
+          break;
+        case 'actualSize':
+          setZoom(id, 100);
+          break;
+        case 'fit':
+          view.fit?.('width');
+          break;
+        case 'focusNext':
+        case 'focusPrevious':
+          cycleFocus(entry.command === 'focusPrevious');
+          break;
+        case 'wordCount':
+          openWordCount();
+          break;
+        case 'goTo':
+          view.finder?.selection();
+          openDialog((close) => <GoToDialog close={close} />);
+          break;
+        case 'shortcuts':
+          openDialog((close) => <KeyboardShortcuts close={close} />);
+          break;
+        default:
+          return;
+      }
+      event.preventDefault();
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [file]);
 }
 
 export function DocTabBody() {
@@ -156,6 +198,7 @@ export function DocTabBody() {
   useDocKeys();
   return (
     <div className="doc-body">
+      <RibbonKeyTips />
       {pane ? <FindPane /> : null}
 
       <DocEditor key={`${editor.documentId}`} />

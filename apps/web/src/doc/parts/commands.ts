@@ -423,7 +423,7 @@ export class PartCommands {
         [{ kind: 'toc', id: newId(), levels: 3, ...settings }],
         'after',
       );
-      if (edit) this.#finder.perform(edit);
+      if (edit) this.#finder.perform(edit, () => this.contents(false));
     }
     this.#focus();
   }
@@ -437,17 +437,20 @@ export class PartCommands {
       id: newId(),
       style: kind === 'foot' ? 'Footnote Text' : 'Endnote Text',
     };
-    this.#finder.perform({
-      ops: [
-        {
-          type: 'insertNote',
-          paragraph: at.paragraph,
-          at: at.at,
-          note: { id: newId(), kind, paragraphs: [paragraph] },
-        },
-      ],
-      selection: caretAt({ paragraph: paragraph.id, at: 0 }),
-    });
+    this.#finder.perform(
+      {
+        ops: [
+          {
+            type: 'insertNote',
+            paragraph: at.paragraph,
+            at: at.at,
+            note: { id: newId(), kind, paragraphs: [paragraph] },
+          },
+        ],
+        selection: caretAt({ paragraph: paragraph.id, at: 0 }),
+      },
+      () => this.insertNote(kind),
+    );
     this.#focus();
   }
 

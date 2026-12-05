@@ -5,8 +5,16 @@ import { RibbonDialog, RibbonField } from '../../editor/ribbon/controls.tsx';
 import { useDocView, docView } from '../docState.ts';
 import { typeText } from '../edits.ts';
 import { resolveAnchor } from '../insert/anchors.ts';
-import { insertTarget, insertionMarks } from '../insert/insertEdit.ts';
-import { lengthOf, textOf, type DocIndex, type Place, caretAt } from '../model.ts';
+import { insertEdit, insertionMarks } from '../insert/insertEdit.ts';
+import {
+  lengthOf,
+  textOf,
+  type DocIndex,
+  type Place,
+  caretAt,
+  runsIn,
+  collapsed,
+} from '../model.ts';
 import { pageOf } from '../Piece.tsx';
 import { bodySection, formattedNumber, pageNumber, sectionsOf } from '../sections.ts';
 import { allParagraphs, partsOf, noteLabel, surfaceAt } from './indexes.ts';
@@ -15,22 +23,20 @@ export function CaptionDialog({ close }: { close: () => void }) {
   const [label, setLabel] = useState<CaptionLabel>('Figure');
   const [caption, setCaption] = useState('');
   function insert() {
-    const target = insertTarget();
-    if (!target) return;
-    const id = crypto.randomUUID(),
-      after = target.selection.focus.paragraph;
-    const runs = [
-      { text: label + ' ' },
-      { text: '\uFFFC', object: { kind: 'sequence' as const, label, value: '1' } },
-      ...(caption ? [{ text: ' ' + caption }] : []),
-    ];
-    if (
-      target.finder.perform({
-        ops: [{ type: 'insertParagraphs', after, paragraphs: [{ id, style: 'Caption', runs }] }],
-        selection: caretAt({ paragraph: id, at: runs.reduce((n, r) => n + r.text.length, 0) }),
-      })
-    )
-      close();
+    const applied = insertEdit((_index, _documentId, at) => {
+      const id = crypto.randomUUID();
+      const runs = [
+        { text: label + ' ' },
+        { text: '\uFFFC', object: { kind: 'sequence' as const, label, value: '1' } },
+        ...(caption ? [{ text: ' ' + caption }] : []),
+      ];
+      const paragraph = { id, style: 'Caption', runs };
+      return {
+        ops: [{ type: 'insertParagraphs', after: at.focus.paragraph, paragraphs: [paragraph] }],
+        selection: caretAt({ paragraph: id, at: lengthOf(paragraph) }),
+      };
+    });
+    if (applied) close();
   }
   return (
     <RibbonDialog title="Insert Caption" action="OK" close={close} submit={insert}>
@@ -130,36 +136,42 @@ export function CrossReferenceDialog({ close }: { close: () => void }) {
   const options = body ? targets(body, kind, display) : [],
     selected = options.find((o) => o.id === chosen) ?? options[0];
   function insert() {
-    const target = insertTarget();
-    if (!body || !target || !selected) return;
-    const ops: Op[] = [];
-    let anchor = selected.id;
-    if (selected.note) {
-      const bookmarks = body.doc.bookmarks ?? [];
-      const existing = bookmarks.find(
-        (b) =>
-          b.name.startsWith('_Ref') &&
-          b.range.from.paragraph === selected.range.from.paragraph &&
-          b.range.from.at === selected.range.from.at &&
-          b.range.to.paragraph === selected.range.to.paragraph &&
-          b.range.to.at === selected.range.to.at,
-      );
-      anchor = existing?.id ?? crypto.randomUUID();
-      if (!existing) {
-        const b: Bookmark = {
-          id: anchor,
-          name: '_Ref' + anchor.replaceAll('-', ''),
-          range: selected.range,
-        };
-        ops.push({ type: 'setBookmarks', bookmarks: [...bookmarks, b] });
+    if (!selected) return;
+    const applied = insertEdit((index, _documentId, at) => {
+      const current = docView().body;
+      if (!current) return;
+      const source = targets(current, kind, display).find((item) => item.id === selected.id);
+      if (!source) return;
+      const ops: Op[] = [];
+      let anchor = source.id;
+      if (source.note) {
+        const bookmarks = current.doc.bookmarks ?? [];
+        const existing = bookmarks.find(
+          (b) =>
+            b.name.startsWith('_Ref') &&
+            b.range.from.paragraph === source.range.from.paragraph &&
+            b.range.from.at === source.range.from.at &&
+            b.range.to.paragraph === source.range.to.paragraph &&
+            b.range.to.at === source.range.to.at,
+        );
+        anchor = existing?.id ?? crypto.randomUUID();
+        if (!existing) {
+          const b: Bookmark = {
+            id: anchor,
+            name: '_Ref' + anchor.replaceAll('-', ''),
+            range: source.range,
+          };
+          ops.push({ type: 'setBookmarks', bookmarks: [...bookmarks, b] });
+        }
       }
-    }
-    const value = result(body, selected.range, selected.value, display, target.selection.focus);
-    const edit = typeText(target.index, target.selection, '\uFFFC', {
-      ...insertionMarks(target.index, target.selection),
-      object: { kind: 'reference', anchor, display, value },
+      const value = result(current, source.range, source.value, display, at.focus);
+      const edit = typeText(index, at, '\uFFFC', {
+        ...insertionMarks(index, at),
+        object: { kind: 'reference', anchor, display, value },
+      });
+      return edit && { ...edit, ops: [...ops, ...edit.ops] };
     });
-    if (edit && target.finder.perform({ ...edit, ops: [...ops, ...edit.ops] })) close();
+    if (applied) close();
   }
   return (
     <RibbonDialog
@@ -206,23 +218,37 @@ export function CrossReferenceDialog({ close }: { close: () => void }) {
   );
 }
 
-export function updateFields(only?: Place) {
-  const { body, selection, finder } = docView();
+export function updateFields(only?: Place | 'selection') {
+  const { body, finder } = docView();
+  const selection = finder?.selection();
   if (!body || !selection || !finder) return;
+  const index = allParagraphs(body);
+  let ranges;
+  if (only === 'selection') {
+    ranges = finder.current()?.pieces(selection) ?? [];
+  } else if (only) {
+    const paragraph = index.paragraph(only.paragraph);
+    ranges = paragraph ? [{ paragraph, from: only.at, to: only.at + 1 }] : [];
+  } else {
+    ranges = index.paragraphs.map((paragraph) => ({ paragraph, from: 0, to: lengthOf(paragraph) }));
+  }
   const ops: Op[] = [];
-  for (const p of allParagraphs(body).paragraphs) {
-    if (only && p.id !== only.paragraph) continue;
-    let at = 0;
-    for (const run of p.runs ?? []) {
-      const field = run.object;
-      if (field?.kind === 'reference' && (!only || only.at === at)) {
-        const target = resolveAnchor(body, field.anchor, docView().pieces);
-        const value = target
-          ? result(body, target.range, target.text, field.display, { paragraph: p.id, at })
-          : 'Error! Reference source not found.';
-        if (value !== field.value) ops.push({ type: 'updateField', paragraph: p.id, at, value });
-      }
-      at += run.text.length;
+  for (const { paragraph, from, to } of ranges) {
+    let runs = runsIn(paragraph, from, to);
+    if (only === 'selection' && collapsed(selection)) {
+      // Prefer the following field when the caret is between two adjacent fields.
+      runs = runsIn(paragraph, from, from + 1);
+      if (runs[0]?.marks.object?.kind !== 'reference') runs = runsIn(paragraph, from - 1, from);
+    }
+    for (const run of runs) {
+      const field = run.marks.object;
+      if (field?.kind !== 'reference') continue;
+      const place = { paragraph: paragraph.id, at: run.from };
+      const target = resolveAnchor(body, field.anchor, docView().pieces);
+      const value = target
+        ? result(body, target.range, target.text, field.display, place)
+        : 'Error! Reference source not found.';
+      if (value !== field.value) ops.push({ type: 'updateField', ...place, value });
     }
   }
   if (ops.length) finder.perform({ selection, ops });

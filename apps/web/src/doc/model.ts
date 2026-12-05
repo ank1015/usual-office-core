@@ -257,6 +257,10 @@ export type ShownMarks = {
   bold: boolean;
   italic: boolean;
   underline: boolean;
+  caps: boolean;
+  smallCaps: boolean;
+  underlineStyle: NonNullable<Marks['underlineStyle']> | null;
+  underlineColor: string | null;
   strike: boolean;
   script: 'sub' | 'super' | null;
   font: string;
@@ -272,6 +276,10 @@ export function shownMarks(style: DocStyle, marks: Marks): ShownMarks {
     bold: marks.bold ?? style.bold ?? false,
     italic: marks.italic ?? style.italic ?? false,
     underline: marks.underline ?? (marks.link !== undefined || style.underline === true),
+    caps: marks.caps ?? false,
+    smallCaps: marks.smallCaps ?? false,
+    underlineStyle: marks.underlineStyle ?? null,
+    underlineColor: marks.underlineColor ?? null,
     strike: marks.strike ?? false,
     script: marks.script ?? null,
     font: marks.font ?? style.font,

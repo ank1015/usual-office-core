@@ -217,13 +217,13 @@ test('[DOCS-REVIEW-001] Word Count counts the document and then just its selecti
   const dialog = page.getByRole('dialog', { name: 'Word Count' });
   await count.click();
   // Twelve characters including the space. The empty paragraph and paragraph breaks add none.
-  await expect(dialog.getByRole('definition')).toHaveText(['1', '3', '11', '12', '2']);
+  await expect(dialog.getByRole('definition')).toHaveText(['1', '3', '11', '12', '2', '3']);
   await dialog.getByRole('button', { name: 'OK' }).click();
   await expect(text(page)).toBeFocused();
   await page.keyboard.press('Shift+ArrowLeft');
   await page.keyboard.press('Shift+ArrowLeft');
   await count.click();
-  await expect(dialog.getByRole('definition')).toHaveText(['1', '1', '2', '2', '1']);
+  await expect(dialog.getByRole('definition')).toHaveText(['1', '1', '2', '2', '1', '1']);
 });
 
 test('[DOCS-REVIEW-002] Review shows the local document changes', async ({ page }) => {

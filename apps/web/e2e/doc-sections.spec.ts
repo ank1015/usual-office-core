@@ -28,7 +28,7 @@ test('[DOCS-SECTION-001] an odd-page section changes only the following paper an
   await expect(mark).toBeVisible();
   await page.keyboard.press('Control+Shift+8');
   await expect(mark).toHaveCount(0);
-  await page.keyboard.press('Meta+8');
+  await page.keyboard.press('ControlOrMeta+Shift+8');
   await expect(mark).toHaveCount(1);
   await mark.focus();
   await page.keyboard.press('Delete');

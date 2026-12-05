@@ -67,7 +67,7 @@ export type DocFinder = {
   /** Puts the selection on a match and shows it, the keyboard left where it is. */
   select: (selection: DocSelection, reveal?: boolean) => void;
   /** Applies a change as one, its selection after; false when none of it was taken. */
-  perform: (edit: Edit) => boolean;
+  perform: (edit: Edit, repeat?: () => void) => boolean;
   /** The document as it is now, a change just applied too. */
   current: () => DocIndex | undefined;
   selection: () => DocSelection | undefined;
