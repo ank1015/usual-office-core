@@ -140,8 +140,8 @@ test('Remove Duplicates keeps the total at the end of the table and undoes in on
   await design(page).getByRole('button', { name: 'Remove Duplicates' }).click();
   const dialog = page.getByRole('dialog', { name: 'Remove Duplicates' });
   await dialog.getByRole('checkbox', { name: 'Units' }).uncheck();
-  await dialog.getByRole('button', { name: 'OK' }).click();
-  await expect(dialog).toContainText('1 duplicate value found and removed');
+  await dialog.getByRole('button', { name: 'Apply' }).click();
+  await expect(dialog).toContainText('1 duplicate values found and removed');
   await dialog.getByRole('button', { name: 'OK' }).click();
   await expect(cell(page, 'A3')).toHaveText('Total');
   await expect(cell(page, 'B3')).toContainText('2');

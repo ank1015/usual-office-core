@@ -138,7 +138,7 @@ the list. Increase and Decrease Decimal on a General value do not add a thousand
 
 ### SHEETS-RIBBON-008: Contextual tabs and Table Design
 
-The selected object determines which contextual tabs follow Review. Selecting a table cell
+The selected object determines which contextual tabs follow the standard ribbon tabs. Selecting a table cell
 makes Table Design available. Leaving the table while that tab is active returns to Home.
 Table Design edits the selected table's name, range and alt text, opens Remove Duplicates
 for its data, and converts it to a range. Its options control Header Row, Total Row, Banded
@@ -149,3 +149,20 @@ Total Row adds a final row with Total at the left and a sum in the last column. 
 cell offers None, Average, Count, Count Numbers, Max, Min, StdDev, Sum, Var and More Functions.
 The selected aggregate is an editable SUBTOTAL formula over that column's data. Table design
 changes are undoable and persist in version 1 workbooks.
+
+### SHEETS-DATA-UI-001: Data controls
+
+Create Filter and Remove Filter share a toggle. Clear and Reapply are direct commands.
+Filtered header text stops before the dropdown button. Group and Ungroup offer explicit
+row and column commands. Queries & Connections shows the workbook's connection status.
+
+### SHEETS-DATA-UI-002: Sort and validation inputs
+
+Custom Sort selects its source range while configuring the sort. Added levels start without a
+column or row. Validation provides reference pickers for list sources and comparison bounds.
+An invalid input uses the rule's custom alert, or the standard validation message.
+
+### SHEETS-DATA-UI-003: Data cleanup
+
+Split Text to Columns detects a delimiter from the source and allows changing it before applying.
+Remove Duplicates shows a Select all columns checkbox and reports the duplicate and unique values.

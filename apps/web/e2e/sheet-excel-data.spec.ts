@@ -45,7 +45,9 @@ async function column(page: Page, col: string, count: number) {
   return texts;
 }
 
-test('the Data tab has Excel’s controls, in its order, and its ⋯ the rest', async ({ page }) => {
+test('[SHEETS-DATA-UI-001] the Data tab has direct filter and outline controls', async ({
+  page,
+}) => {
   await newSpreadsheet(page);
   await openData(page);
   const tools = page.getByRole('toolbar', { name: 'Data tools' });
@@ -53,25 +55,26 @@ test('the Data tab has Excel’s controls, in its order, and its ⋯ the rest', 
     'Sort Ascending',
     'Sort Descending',
     'Custom Sort',
-    'Filter',
+    'Create Filter',
+    'Group',
     'Data Validation',
     'Split Text to Columns',
     'Flash Fill',
     'Remove Duplicates',
   ])
     await expect(tools.getByRole('button', { name, exact: true })).toBeEnabled();
-  // No external data here: Refresh All and Queries & Connections are shown, disabled.
+  await expect(tools.getByRole('button', { name: 'Clear', exact: true })).toBeDisabled();
+  await expect(tools.getByRole('button', { name: 'Reapply', exact: true })).toBeDisabled();
+  await expect(tools.getByRole('button', { name: 'Ungroup', exact: true })).toBeDisabled();
   await expect(tools.getByRole('button', { name: 'Refresh All', exact: true })).toBeDisabled();
-  await expect(
-    tools.getByRole('button', { name: 'Queries & Connections', exact: true }),
-  ).toBeDisabled();
+  await expect(tools.getByRole('button', { name: 'Refresh All options' })).toHaveCount(0);
+  await tools.getByRole('button', { name: 'Queries & Connections', exact: true }).click();
+  const connections = page.getByRole('complementary', { name: 'Queries & Connections' });
+  await expect(connections.getByText('No queries or connections in this workbook.')).toBeVisible();
   await tools.getByRole('button', { name: 'More options' }).click();
   const more = menu(page, 'More options');
   await expect(more.getByRole('menuitem', { name: 'Workbook Links' })).toBeDisabled();
   await expect(more.getByRole('menuitem', { name: 'Convert to Data Type' })).toBeDisabled();
-  await expect(more.getByRole('menuitem', { name: 'Group', exact: true })).toBeVisible();
-  await expect(more.getByRole('menuitem', { name: 'Ungroup', exact: true })).toBeVisible();
-  await expect(more.getByText('Outline', { exact: true })).toBeVisible();
 });
 
 test('Sort Ascending and Descending sort the data around the cell, keeping its header', async ({
@@ -94,7 +97,9 @@ test('Sort Ascending and Descending sort the data around the cell, keeping its h
   expect(await column(page, 'B', 4)).toEqual(['Score', '1', '2', '3']);
 });
 
-test('Custom Sort sorts by levels, with Add, Copy, Delete and move', async ({ page }) => {
+test('[SHEETS-DATA-UI-002] Custom Sort sorts by levels, with Add, Copy, Delete and move', async ({
+  page,
+}) => {
   await newSpreadsheet(page);
   await typeRows(page, [
     ['Team', 'Name'],
@@ -106,6 +111,10 @@ test('Custom Sort sorts by levels, with Add, Copy, Delete and move', async ({ pa
   await openData(page);
   await page.getByRole('button', { name: 'Custom Sort', exact: true }).click();
   const sort = dialog(page, 'Custom Sort');
+  await expect(page.locator('[role="gridcell"][aria-label="B4"]')).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
   // All text: Excel does not take the first row for headers until told.
   await expect(sort.getByRole('checkbox', { name: 'My data has headers' })).not.toBeChecked();
   await sort.getByRole('checkbox', { name: 'My data has headers' }).check();
@@ -116,6 +125,8 @@ test('Custom Sort sorts by levels, with Add, Copy, Delete and move', async ({ pa
   await sort.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(levels).toHaveCount(2);
   await expect(levels.nth(1)).toHaveAccessibleName('Then by');
+  await expect(levels.nth(1).getByRole('combobox', { name: 'Column' })).toHaveText('');
+  await expect(sort.getByRole('button', { name: 'OK', exact: true })).toBeDisabled();
   await selectIn(levels.nth(1).getByRole('combobox', { name: 'Column' }), 'Name');
   await selectIn(levels.nth(1).getByRole('combobox', { name: 'Order' }), 'Sort Descending');
   await sort.getByRole('button', { name: 'Copy', exact: true }).click();
@@ -191,23 +202,27 @@ test('Custom Sort by cell colour puts that colour on top', async ({ page }) => {
   expect(await column(page, 'A', 3)).toEqual(['c', 'a', 'b']);
 });
 
-test('Filter turns the filter on and off; its menu clears and reapplies', async ({ page }) => {
+test('[SHEETS-DATA-UI-001] Filter is a toggle and fits its header text beside the dropdown', async ({
+  page,
+}) => {
   await newSpreadsheet(page);
-  await typeRows(page, [['Name'], ['a'], ['b']]);
+  await typeRows(page, [['Long header name'], ['a'], ['b']]);
   await cell(page, 'A1').click();
   await openData(page);
-  const filter = page.getByRole('button', { name: 'Filter', exact: true });
-  await filter.click();
+  await page.getByRole('button', { name: 'Create Filter', exact: true }).click();
+  const filter = page.getByRole('button', { name: 'Remove Filter', exact: true });
   await expect(filter).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByRole('button', { name: 'Filter column A' })).toBeVisible();
-  await page.getByRole('button', { name: 'Filter options' }).click();
-  const options = menu(page, 'Filter');
-  await expect(options.getByRole('menuitem', { name: 'Clear' })).toBeDisabled();
-  await expect(options.getByRole('menuitem', { name: 'Reapply' })).toBeEnabled();
-  await options.getByRole('menuitemradio', { name: 'Filter' }).click();
-  await expect(page.getByRole('button', { name: 'Filter column A' })).toBeHidden();
-  await page.getByRole('button', { name: 'Filter', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Filter column A' })).toBeVisible();
+  const button = page.getByRole('button', { name: 'Filter column A' });
+  await expect(button).toBeVisible();
+  const textBounds = await cell(page, 'A1').getByText('Long header name').boundingBox();
+  const buttonBounds = await button.boundingBox();
+  expect(textBounds && textBounds.x + textBounds.width).toBeLessThanOrEqual(buttonBounds?.x ?? 0);
+  await expect(page.getByRole('button', { name: 'Clear', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Reapply', exact: true })).toBeEnabled();
+  await filter.click();
+  await expect(button).toBeHidden();
+  await page.getByRole('button', { name: 'Create Filter', exact: true }).click();
+  await expect(button).toBeVisible();
 });
 
 test('Data Validation: a whole number rule, with Excel’s Stop alert, Retry and Cancel', async ({
@@ -224,7 +239,7 @@ test('Data Validation: a whole number rule, with Excel’s Stop alert, Retry and
   await expect(form.getByRole('combobox', { name: 'Data', exact: true })).toBeDisabled();
   await expect(form.getByRole('checkbox', { name: 'Ignore blank' })).toBeDisabled();
   await selectIn(form.getByRole('combobox', { name: 'Allow', exact: true }), 'Whole number');
-  await expect(form.getByRole('combobox', { name: 'Data', exact: true })).toHaveText('between');
+  await expect(form.getByRole('combobox', { name: 'Data', exact: true })).toHaveText('Between');
   await form.getByRole('textbox', { name: 'Minimum', exact: true }).fill('1');
   await form.getByRole('textbox', { name: 'Maximum', exact: true }).fill('10');
   await form.getByRole('tab', { name: 'Error Alert' }).click();
@@ -260,10 +275,7 @@ test('Data Validation: Warning asks to continue, Information keeps the value', a
     await page.getByRole('button', { name: 'Data Validation', exact: true }).click();
     const form = dialog(page, 'Data Validation');
     await selectIn(form.getByRole('combobox', { name: 'Allow', exact: true }), 'Text length');
-    await selectIn(
-      form.getByRole('combobox', { name: 'Data', exact: true }),
-      'less than or equal to',
-    );
+    await selectIn(form.getByRole('combobox', { name: 'Data', exact: true }), 'Less than or equal');
     await form.getByRole('textbox', { name: 'Maximum', exact: true }).fill('3');
     await form.getByRole('tab', { name: 'Error Alert' }).click();
     await selectIn(form.getByRole('combobox', { name: 'Style' }), style);
@@ -292,7 +304,7 @@ test('Data Validation: a list with its in-cell dropdown, its input message, from
   await page.getByRole('button', { name: 'Data Validation', exact: true }).click();
   const form = dialog(page, 'Data Validation');
   await selectIn(form.getByRole('combobox', { name: 'Allow', exact: true }), 'List');
-  await expect(form.getByRole('checkbox', { name: 'In-cell dropdown' })).toBeChecked();
+  await expect(form.getByRole('checkbox', { name: 'In-cell drop-down' })).toBeChecked();
   // The dialog steps aside while the Source is picked on the sheet.
   await form.getByRole('button', { name: 'Select a range for Source' }).click();
   await expect(form).toBeHidden();
@@ -303,9 +315,7 @@ test('Data Validation: a list with its in-cell dropdown, its input message, from
   await picker.getByRole('button', { name: 'Return to the dialog' }).click();
   await expect(form.getByRole('textbox', { name: 'Source' })).toHaveValue('=$A$1:$A$3');
   await form.getByRole('tab', { name: 'Input Message' }).click();
-  await expect(
-    form.getByRole('checkbox', { name: 'Show input message when cell is selected' }),
-  ).toBeChecked();
+  await expect(form.getByRole('checkbox', { name: 'Show Message' })).toBeChecked();
   await form.getByRole('textbox', { name: 'Title', exact: true }).fill('Region');
   await form.getByRole('textbox', { name: 'Input message' }).fill('Pick one.');
   await form.getByRole('button', { name: 'Apply', exact: true }).click();
@@ -452,13 +462,14 @@ test('Remove Duplicates removes them and says how many', async ({ page }) => {
   await page.getByRole('button', { name: 'Remove Duplicates', exact: true }).click();
   const remove = dialog(page, 'Remove Duplicates');
   await remove.getByRole('checkbox', { name: 'My data has headers' }).check();
-  await remove.getByRole('button', { name: 'Unselect All' }).click();
-  await expect(remove.getByRole('button', { name: 'OK', exact: true })).toBeDisabled();
-  await remove.getByRole('button', { name: 'Select All', exact: true }).click();
+  const all = remove.getByRole('checkbox', { name: 'Select all columns' });
+  await all.uncheck();
+  await expect(remove.getByRole('button', { name: 'Apply', exact: true })).toBeDisabled();
+  await all.check();
   await expect(remove.getByRole('checkbox', { name: 'City' })).toBeChecked();
-  await remove.getByRole('button', { name: 'OK', exact: true }).click();
+  await remove.getByRole('button', { name: 'Apply', exact: true }).click();
   await expect(dialog(page, 'Remove Duplicates').getByRole('status')).toHaveText(
-    '1 duplicate value found and removed; 3 unique values remain.',
+    '1 duplicate values found and removed; 3 unique values remain.',
   );
   await dialog(page, 'Remove Duplicates').getByRole('button', { name: 'OK' }).click();
   expect(await column(page, 'B', 5)).toEqual(['City', 'x', 'y', 'x', '']);
@@ -470,8 +481,8 @@ test('Group draws Excel’s outline: − hides the group, + shows it, the levels
   await page.getByRole('rowheader', { name: '2', exact: true }).click();
   await page.getByRole('rowheader', { name: '4', exact: true }).click({ modifiers: ['Shift'] });
   await openData(page);
-  await page.getByRole('button', { name: 'More options' }).click();
-  await menu(page, 'More options').getByRole('menuitem', { name: 'Group', exact: true }).click();
+  await page.getByRole('button', { name: 'Group', exact: true }).click();
+  await menu(page, 'Group').getByRole('menuitem', { name: 'Group Rows', exact: true }).click();
   const outline = page.getByRole('group', { name: 'Outline of rows' });
   await outline.getByRole('button', { name: 'Hide Detail rows 2 to 4' }).click();
   await expect(cell(page, 'A3')).toBeHidden();
@@ -480,8 +491,8 @@ test('Group draws Excel’s outline: − hides the group, + shows it, the levels
   await expect(cell(page, 'A3')).toBeVisible();
   // Grouping the rows next to it joins the group, as Excel's.
   await page.getByRole('rowheader', { name: '5', exact: true }).click();
-  await page.getByRole('button', { name: 'More options' }).click();
-  await menu(page, 'More options').getByRole('menuitem', { name: 'Group', exact: true }).click();
+  await page.getByRole('button', { name: 'Group', exact: true }).click();
+  await menu(page, 'Group').getByRole('menuitem', { name: 'Group Rows', exact: true }).click();
   await expect(outline.getByRole('button', { name: 'Hide Detail rows 2 to 5' })).toBeVisible();
   await outline.getByRole('button', { name: 'Row level 1' }).click();
   await expect(cell(page, 'A4')).toBeHidden();
@@ -489,37 +500,26 @@ test('Group draws Excel’s outline: − hides the group, + shows it, the levels
   await expect(cell(page, 'A4')).toBeVisible();
   // Ungrouping the middle splits it.
   await page.getByRole('rowheader', { name: '3', exact: true }).click();
-  await page.getByRole('button', { name: 'More options' }).click();
-  await menu(page, 'More options').getByRole('menuitem', { name: 'Ungroup', exact: true }).click();
+  await page.getByRole('button', { name: 'Ungroup', exact: true }).click();
+  await menu(page, 'Ungroup').getByRole('menuitem', { name: 'Ungroup Rows', exact: true }).click();
   await expect(outline.getByRole('button', { name: 'Hide Detail rows 2' })).toBeVisible();
   await expect(outline.getByRole('button', { name: 'Hide Detail rows 4 to 5' })).toBeVisible();
   // Clear Outline removes it all.
-  await page.getByRole('button', { name: 'More options' }).click();
-  await menu(page, 'More options')
-    .getByRole('menuitem', { name: 'Ungroup', exact: true })
-    .press('ArrowRight');
+  await page.getByRole('button', { name: 'Ungroup', exact: true }).click();
   await menu(page, 'Ungroup').getByRole('menuitem', { name: 'Clear Outline' }).click();
   await expect(outline).toBeHidden();
 });
 
-test('Group on cells asks rows or columns; Auto Outline groups what a total adds up', async ({
-  page,
-}) => {
+test('Group Columns and Auto Outline work on cells', async ({ page }) => {
   await newSpreadsheet(page);
   await typeRows(page, [['1'], ['2'], ['3'], ['=SUM(A1:A3)']]);
   await cell(page, 'B1').click();
   await openData(page);
-  await page.getByRole('button', { name: 'More options' }).click();
-  await menu(page, 'More options').getByRole('menuitem', { name: 'Group', exact: true }).click();
-  const ask = dialog(page, 'Group');
-  await ask.getByRole('radio', { name: 'Columns' }).check();
-  await ask.getByRole('button', { name: 'OK', exact: true }).click();
+  await page.getByRole('button', { name: 'Group', exact: true }).click();
+  await menu(page, 'Group').getByRole('menuitem', { name: 'Group Columns', exact: true }).click();
   const columns = page.getByRole('group', { name: 'Outline of columns' });
   await expect(columns.getByRole('button', { name: 'Hide Detail columns B' })).toBeVisible();
-  await page.getByRole('button', { name: 'More options' }).click();
-  await menu(page, 'More options')
-    .getByRole('menuitem', { name: 'Group', exact: true })
-    .press('ArrowRight');
+  await page.getByRole('button', { name: 'Group', exact: true }).click();
   await menu(page, 'Group').getByRole('menuitem', { name: 'Auto Outline' }).click();
   await expect(
     page
@@ -578,4 +578,47 @@ test('the dialogs’ dropdowns are Excel’s, and work from the keyboard', async
   await page.keyboard.press('l');
   await expect(allow).toHaveText('List');
   await expect(form.getByRole('textbox', { name: 'Source' })).toBeVisible();
+});
+
+test('[SHEETS-DATA-UI-002] validation accepts a picked bound and uses the default alert', async ({
+  page,
+}) => {
+  await newSpreadsheet(page);
+  await typeRows(page, [['5']]);
+  await cell(page, 'B1').click();
+  await openData(page);
+  await page.getByRole('button', { name: 'Data Validation', exact: true }).click();
+  const form = dialog(page, 'Data Validation');
+  await selectIn(form.getByRole('combobox', { name: 'Allow' }), 'Whole number');
+  await form.getByRole('button', { name: 'Select a range for Minimum' }).click();
+  await cell(page, 'A1').click();
+  await dialog(page, 'Data Validation: Minimum')
+    .getByRole('button', { name: 'Return to the dialog' })
+    .click();
+  await expect(form.getByRole('textbox', { name: 'Minimum' })).toHaveValue('=$A$1');
+  await form.getByRole('textbox', { name: 'Maximum' }).fill('10');
+  if (process.env.PARITY_SCREENSHOTS === '1')
+    await page.screenshot({ path: 'target/data-validation.png', animations: 'disabled' });
+  await form.getByRole('button', { name: 'Apply' }).click();
+  await cell(page, 'B1').click();
+  await page.keyboard.type('3\n');
+  await expect(dialog(page, 'Data Validation').getByRole('alert')).toHaveText(
+    "This value doesn't match the data validation restrictions defined for this cell.",
+  );
+});
+
+test('[SHEETS-DATA-UI-003] Split Text to Columns detects comma-separated data', async ({
+  page,
+}) => {
+  await newSpreadsheet(page);
+  await typeRows(page, [['red,green,blue'], ['white,pink,black']]);
+  await cell(page, 'A1').click();
+  await cell(page, 'A2').click({ modifiers: ['Shift'] });
+  await openData(page);
+  await page.getByRole('button', { name: 'Split Text to Columns' }).click();
+  const split = dialog(page, 'Split Text to Columns');
+  await expect(split.getByRole('checkbox', { name: 'Comma', exact: true })).toBeChecked();
+  await expect(split.getByRole('checkbox', { name: 'Tab', exact: true })).not.toBeChecked();
+  await split.getByRole('button', { name: 'Apply' }).click();
+  await expect(cell(page, 'C2')).toHaveText('black');
 });
