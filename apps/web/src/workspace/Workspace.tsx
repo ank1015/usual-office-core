@@ -9,83 +9,19 @@ import {
   deleteFile,
   type FileRecord,
 } from '../storage.ts';
-import { DOCX_TYPE, importDocx, withoutDocx } from '../file/docx.ts';
+import { DOCX_TYPE, withoutDocx } from '../file/docx.ts';
 import { saveBlob, fileName } from '../editor/ribbon/download.ts';
 import { navigate } from '../route.ts';
 import { Artwork } from './Artwork.tsx';
 import { FileList, type DocumentRow } from './FileList.tsx';
-import './workspace.css';
-function DeleteDialog({
-  file,
-  onDelete,
-  onClose,
-}: {
-  file: DocumentRow;
-  onDelete: () => Promise<void>;
-  onClose: () => void;
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const cancel = useRef<HTMLButtonElement>(null);
-  const [deleting, setDeleting] = useState(false);
-  const [error, setError] = useState<string>();
-  useEffect(() => {
-    dialog.current?.showModal();
-    cancel.current?.focus();
-  }, []);
-
-  async function confirm() {
-    setDeleting(true);
-    setError(undefined);
-    try {
-      await onDelete();
-      dialog.current?.close();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
-      setDeleting(false);
-    }
-  }
-
-  return (
-    <dialog
-      ref={dialog}
-      className="delete-dialog"
-      aria-labelledby="delete-file-title"
-      onClose={onClose}
-      onCancel={(e) => {
-        if (deleting) e.preventDefault();
-      }}
-    >
-      <h2 id="delete-file-title">Delete {file.name}?</h2>
-      <p>This document will be deleted from this browser.</p>
-      {error !== undefined && <p role="alert">{error}</p>}
-      <div className="dialog-buttons">
-        <button
-          ref={cancel}
-          type="button"
-          disabled={deleting}
-          onClick={() => dialog.current?.close()}
-        >
-          Cancel
-        </button>
-        <button
-          type="button"
-          className="confirm-delete"
-          disabled={deleting}
-          onClick={() => void confirm()}
-        >
-          Delete
-        </button>
-      </div>
-    </dialog>
-  );
-}
-
-async function create(source?: File) {
+import { DeleteDialog } from '../file/DeleteDialog.tsx';
+import { readWordFile } from '../file/readWordFile.ts';
+async function create(source?: File, progress?: (stage: string) => void) {
   let content: string;
   let name = 'Untitled document';
   let note;
   if (source) {
-    const read = importDocx(new Uint8Array(await source.arrayBuffer()));
+    const read = await readWordFile(source, progress);
     if (!read) throw new Error('This file could not be opened as a Word document.');
     content = read.content;
     name = withoutDocx(source.name);
@@ -94,6 +30,7 @@ async function create(source?: File) {
     using book = LocalDocument.create();
     content = book.toJson();
   }
+  progress?.('Saving document…');
   const file = await createDocument(content, name, note);
   navigate({ page: 'doc', id: file.id });
 }
@@ -110,6 +47,7 @@ export function Workspace({ blocked }: { blocked: boolean }) {
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
   const [toDelete, setToDelete] = useState<DocumentRow>();
+  const [stage, setStage] = useState('');
   const input = useRef<HTMLInputElement>(null);
   const report = (cause: unknown) =>
     setError(cause instanceof Error ? cause.message : String(cause));
@@ -161,7 +99,13 @@ export function Workspace({ blocked }: { blocked: boolean }) {
           onChange={(e) => {
             const file = e.target.files?.[0];
             e.target.value = '';
-            if (file) void create(file).catch(report);
+            if (file) {
+              setError('');
+              setStage('Reading Word file…');
+              void create(file, setStage)
+                .catch(report)
+                .finally(() => setStage(''));
+            }
           }}
         />
         <div className="title-row">
@@ -170,7 +114,7 @@ export function Workspace({ blocked }: { blocked: boolean }) {
             <button
               type="button"
               className="btn primary"
-              disabled={blocked}
+              disabled={blocked || Boolean(stage)}
               onClick={() => void create().catch(report)}
             >
               <Artwork name="plus" />
@@ -179,7 +123,7 @@ export function Workspace({ blocked }: { blocked: boolean }) {
             <button
               type="button"
               className="btn"
-              disabled={blocked}
+              disabled={blocked || Boolean(stage)}
               onClick={() => input.current?.click()}
             >
               <Artwork name="import" />
@@ -187,6 +131,11 @@ export function Workspace({ blocked }: { blocked: boolean }) {
             </button>
           </div>
         </div>
+        {stage && (
+          <div role="status">
+            <progress aria-label="Import progress" /> {stage}
+          </div>
+        )}
         {error && <p role="alert">{error}</p>}
         {files &&
           (listed.length ? (

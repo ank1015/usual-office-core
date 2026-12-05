@@ -1,3 +1,4 @@
+import { Select } from '../editor/ribbon/Select.tsx';
 import { useState } from 'react';
 import type {
   DocBorderStyle,
@@ -6,7 +7,6 @@ import type {
   TabAlignment,
   TabLeader,
   TabStop,
-  ParagraphAlign,
 } from '@usual-office/core';
 import {
   openDialog,
@@ -28,8 +28,8 @@ import {
 } from './paragraphCommands.ts';
 
 type Close = { close: () => void };
-function Options({ values }: { values: readonly string[] }) {
-  return values.map((v) => <option key={v}>{v}</option>);
+function titledChoices<V extends string>(values: readonly V[]) {
+  return values.map((value) => ({ value, label: value.charAt(0).toUpperCase() + value.slice(1) }));
 }
 function Quantity({
   label,
@@ -85,47 +85,48 @@ export function Tabs({
       submit={() => save(stops, step * 72)}
     >
       <Quantity label="Tab stop position" unit="in" value={pos} onChange={setPos} />
-      <select
-        size={4}
-        aria-label="Tab stops"
-        value={position}
-        onChange={(e) => {
-          const s = stops.find((v) => v.position === Number(e.target.value));
-          if (s) {
-            setPos(s.position / 72);
-            setAlign(s.alignment);
-            setLeader(s.leader);
-          }
-        }}
-      >
-        {stops.map((s) => (
-          <option key={s.position} value={s.position}>
-            {s.position / 72}″ · {s.alignment}
-          </option>
-        ))}
-      </select>
+      <RibbonField label="Tab stops">
+        <Select
+          label="Tab stops"
+          value={String(position)}
+          disabled={!stops.length}
+          placeholder={stops.length ? 'Select a tab stop' : 'No tab stops'}
+          options={stops.map((s) => ({
+            value: String(s.position),
+            label: `${s.position / 72}″ · ${s.alignment}`,
+          }))}
+          onChange={(value) => {
+            const stop = stops.find((s) => s.position === Number(value));
+            if (stop) {
+              setPos(stop.position / 72);
+              setAlign(stop.alignment);
+              setLeader(stop.leader);
+            }
+          }}
+        />
+      </RibbonField>
       <RibbonField label="Alignment">
-        <select value={alignment} onChange={(e) => setAlign(e.target.value as TabAlignment)}>
-          {['Left', 'Center', 'Right', 'Decimal', 'Bar'].map((v) => (
-            <option key={v} value={v.toLowerCase()}>
-              {v}
-            </option>
-          ))}
-        </select>
+        <Select
+          label="Alignment"
+          value={alignment}
+          options={titledChoices(['left', 'center', 'right', 'decimal', 'bar'] as const)}
+          onChange={setAlign}
+        />
       </RibbonField>
       <RibbonField label="Leader">
-        <select value={leader} onChange={(e) => setLeader(e.target.value as TabLeader)}>
-          {Object.entries({
-            none: 'None',
-            dot: 'Dots',
-            hyphen: 'Dashes',
-            underscore: 'Underline',
-          }).map(([key, v]) => (
-            <option key={key} value={key}>
-              {v}
-            </option>
-          ))}
-        </select>
+        <Select
+          label="Leader"
+          value={leader}
+          options={
+            [
+              { value: 'none', label: 'None' },
+              { value: 'dot', label: 'Dots' },
+              { value: 'hyphen', label: 'Dashes' },
+              { value: 'underscore', label: 'Underline' },
+            ] as const
+          }
+          onChange={setLeader}
+        />
       </RibbonField>
       <div className="doc-para-buttons">
         <button
@@ -267,16 +268,12 @@ export function ParagraphDialog({
       {section === 'Indents and Spacing' ? (
         <>
           <RibbonField label="Alignment">
-            <select
+            <Select
+              label="Alignment"
               value={settings.align ?? 'left'}
-              onChange={(e) => update({ align: e.target.value as ParagraphAlign })}
-            >
-              {['Left', 'Center', 'Right', 'Justify'].map((v) => (
-                <option key={v} value={v.toLowerCase()}>
-                  {v}
-                </option>
-              ))}
-            </select>
+              options={titledChoices(['left', 'center', 'right', 'justify'] as const)}
+              onChange={(align) => update({ align })}
+            />
           </RibbonField>
           <fieldset>
             <legend>Indentation</legend>
@@ -290,9 +287,12 @@ export function ParagraphDialog({
               />
             ))}
             <RibbonField label="Special">
-              <select value={special} onChange={(e) => specialChange(e.target.value, by)}>
-                <Options values={['None', 'First line', 'Hanging']} />
-              </select>
+              <Select
+                label="Special"
+                value={special}
+                options={['None', 'First line', 'Hanging']}
+                onChange={(value) => specialChange(value, by)}
+              />
             </RibbonField>
             {special !== 'None' && (
               <Quantity
@@ -317,11 +317,12 @@ export function ParagraphDialog({
               />
             ))}
             <RibbonField label="Line spacing">
-              <select value={line} onChange={(e) => lineChange(e.target.value)}>
-                <Options
-                  values={['Single', '1.5 lines', 'Double', 'At least', 'Exactly', 'Multiple']}
-                />
-              </select>
+              <Select
+                label="Line spacing"
+                value={line}
+                options={['Single', '1.5 lines', 'Double', 'At least', 'Exactly', 'Multiple']}
+                onChange={lineChange}
+              />
             </RibbonField>
             {['At least', 'Exactly', 'Multiple'].includes(line) && (
               <Quantity
@@ -442,18 +443,15 @@ export function Borders({
       }}
     >
       <RibbonField label="Setting">
-        <select value={side} onChange={(e) => setSide(e.target.value as BorderOption)}>
-          <Options values={BORDER_OPTIONS} />
-        </select>
+        <Select label="Setting" value={side} options={BORDER_OPTIONS} onChange={setSide} />
       </RibbonField>
       <RibbonField label="Style">
-        <select value={style} onChange={(e) => setStyle(e.target.value as DocBorderStyle)}>
-          {['Single', 'Double', 'Dotted', 'Dashed'].map((v) => (
-            <option key={v} value={v.toLowerCase()}>
-              {v}
-            </option>
-          ))}
-        </select>
+        <Select
+          label="Style"
+          value={style}
+          options={titledChoices(['single', 'double', 'dotted', 'dashed'] as const)}
+          onChange={setStyle}
+        />
       </RibbonField>
       <RibbonField label="Color">
         <input type="color" value={color} onChange={(e) => setColor(e.target.value)} />

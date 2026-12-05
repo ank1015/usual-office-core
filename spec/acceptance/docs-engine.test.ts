@@ -171,6 +171,9 @@ describe('[DOCS-MODEL-003] its styles', () => {
       'TOC 7',
       'TOC 8',
       'TOC 9',
+      'Endnote Text',
+      'Footnote Reference',
+      'Endnote Reference',
     ]);
     expect(styles[0]).toEqual({
       name: 'Normal',

@@ -76,7 +76,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 
-import { useEditor } from '../editor.tsx';
+import { EditorContext, useEditor } from '../editor.tsx';
 import { type Command, registerCommand } from './commands.ts';
 import { Icon, type IconRef } from './Icon.tsx';
 import {
@@ -864,8 +864,7 @@ export function RibbonField({ label, children }: { label: string; children: Reac
 }
 
 /**
- * Excel's dialog: a centred modal card over a dimmed page, its title in green, ✕ at its top
- * right, then the fields, then the buttons: the primary one (`action`, running `submit`) green.
+ * Word's dialog has a draggable title bar, labelled fields and a primary footer action.
  * Escape and ✕ cancel (`close`). Without `submit`, it has one button, Close.
  */
 export function RibbonDialog({
@@ -873,12 +872,14 @@ export function RibbonDialog({
   children,
   close,
   submit,
-  action = 'Apply',
+  action = 'OK',
   disabled,
   className,
   buttons,
   modeless = false,
   closeLabel,
+  busy,
+  focusCancel,
 }: {
   title: string;
   children: ReactNode;
@@ -896,8 +897,11 @@ export function RibbonDialog({
   modeless?: boolean | undefined;
   /** The only footer action for an informational dialog. */
   closeLabel?: string | undefined;
+  busy?: boolean;
+  focusCancel?: boolean;
 }) {
-  const { focusEditor, error } = useEditor();
+  const editor = useContext(EditorContext);
+  const error = editor?.error;
   const [previousError] = useState(error);
   const ref = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
@@ -905,26 +909,29 @@ export function RibbonDialog({
 
     if (modeless) dialog?.show();
     else dialog?.showModal();
-    // The keyboard starts in the first field, as Excel's dialogs do, not on ✕.
-    dialog
-      ?.querySelector<HTMLElement>(
-        '.ribbon-dialog-fields :is(input:not([type=hidden]), [role=combobox], textarea), .editor-dialog-buttons .primary',
-      )
-      ?.focus();
+    const first =
+      dialog?.querySelector<HTMLElement>('[data-dialog-initial]') ??
+      dialog?.querySelector<HTMLElement>(
+        '.ribbon-dialog-fields :is(input:not([type=hidden]), [role=combobox], textarea):not(:disabled), .editor-dialog-buttons .primary:not(:disabled)',
+      );
+    first?.focus();
     return () => {
       if (dialog?.open) dialog.close();
     };
   }, [modeless]);
 
+  const drag = useRef<{ x: number; y: number }>(undefined);
+
   function dismiss() {
+    if (busy) return;
     ref.current?.close();
     close();
-    focusEditor();
+    editor?.focusEditor();
   }
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!disabled) submit?.();
+    if (!disabled && !busy) submit?.();
   }
 
   return (
@@ -943,15 +950,72 @@ export function RibbonDialog({
       }}
       // Not modal, it has no Escape of its own.
       onKeyDown={(event) => {
-        if (!modeless || event.key !== 'Escape' || event.defaultPrevented) return;
+        if (event.defaultPrevented) return;
+        if (event.key === 'Tab' && !modeless) {
+          const controls = Array.from(
+            event.currentTarget.querySelectorAll<HTMLElement>(
+              'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]',
+            ),
+          ).filter((el) => el.offsetParent !== null && el.tabIndex >= 0);
+          const edge = event.shiftKey ? controls[0] : controls.at(-1);
+          if (edge === document.activeElement) {
+            event.preventDefault();
+            (event.shiftKey ? controls.at(-1) : controls[0])?.focus();
+          }
+          return;
+        }
+        if (event.key === 'Enter' && !submit && !(event.target instanceof HTMLButtonElement)) {
+          event.preventDefault();
+          dismiss();
+          return;
+        }
+        if (!modeless || event.key !== 'Escape') return;
         event.preventDefault();
         dismiss();
       }}
     >
       <form onSubmit={onSubmit}>
-        <header className="x-dialog-header">
+        <header
+          className="x-dialog-header"
+          onPointerDown={(event) => {
+            if (event.button !== 0 || (event.target as HTMLElement).closest('button')) return;
+            const box = ref.current?.getBoundingClientRect();
+            if (!box) return;
+            drag.current = { x: event.clientX - box.left, y: event.clientY - box.top };
+            event.currentTarget.setPointerCapture(event.pointerId);
+            event.preventDefault();
+          }}
+          onPointerMove={(event) => {
+            const dialog = ref.current;
+            if (!dialog || !drag.current) return;
+            const x = Math.max(
+              0,
+              Math.min(innerWidth - dialog.offsetWidth, event.clientX - drag.current.x),
+            );
+            const y = Math.max(
+              0,
+              Math.min(innerHeight - dialog.offsetHeight, event.clientY - drag.current.y),
+            );
+            Object.assign(dialog.style, {
+              position: 'fixed',
+              inset: 'auto',
+              left: x + 'px',
+              top: y + 'px',
+              margin: '0',
+            });
+          }}
+          onLostPointerCapture={() => {
+            drag.current = undefined;
+          }}
+        >
           <h2>{title}</h2>
-          <button type="button" className="x-dialog-close" aria-label="Close" onClick={dismiss}>
+          <button
+            type="button"
+            className="x-dialog-close"
+            aria-label="Close"
+            disabled={busy}
+            onClick={dismiss}
+          >
             <Icon icon="dismiss" />
           </button>
         </header>
@@ -966,13 +1030,15 @@ export function RibbonDialog({
         <div className="editor-dialog-buttons ribbon-dialog-actions">
           {buttons}
           {submit === undefined ? null : (
-            <button type="submit" className="primary" disabled={disabled}>
+            <button type="submit" className="primary" disabled={disabled || busy}>
               {action}
             </button>
           )}
           <button
             type="button"
             className={closeLabel === undefined ? undefined : 'primary'}
+            data-dialog-initial={focusCancel || undefined}
+            disabled={busy}
             onClick={dismiss}
           >
             {submit === undefined ? (closeLabel ?? 'Close') : 'Cancel'}

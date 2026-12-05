@@ -320,3 +320,48 @@ spacing suppresses the corresponding space between paragraphs of the same style.
 Single and multiple spacing use the actual face’s line metrics. Exact and minimum
 spacing are measured in points. A table row with an exact height clips overflowing text;
 a minimum height can grow to fit the cell contents.
+
+### DOCS-MENU-001: Context menus and the mini toolbar
+
+Right-click opens the document menu beside the pointer. The Menu key or Shift+F10 opens it
+at the caret. The menu stays inside the viewport and closes on Escape, an outside click, or
+scrolling the document. Tables and pictures retain their own commands. The text menu offers
+Cut, Copy, three paste formats, Search, link commands, New Comment and Paragraph Options.
+Each paste icon names its format on hover. Paragraph Options opens the full Paragraph dialog.
+Numbered paragraphs have commands for setting, restarting and continuing numbering when available.
+
+A mini toolbar above the text menu offers font and size, grow/shrink, bold, italic,
+underline, highlight and font color, format painter, bullets, numbering, styles and comments.
+Finishing a mouse selection shows the same toolbar near the selection. It fades as the pointer
+moves away. Keyboard selections leave the page clear.
+
+### DOCS-MENU-002: Dialogs and dropdowns
+
+Editor dialogs open centred with a dark, draggable title, Close and a blue primary action.
+Tab stays within a modal dialog, Escape cancels and Enter invokes its default action.
+Find and Replace remains modeless. Dropdown menus support arrow navigation, selection
+by Enter, Escape and typing the beginning of an item. Page setup presets show wide rows with illustrated previews, bold titles and descriptions.
+Margins aligns Top and Bottom above Left and Right.
+The Styles gallery previews the styles, color swatches and table-picker cells are square,
+and the ellipsis in command names is visibly three dots.
+
+### DOCS-EDIT-008: Offline spelling
+
+Editable text enables browser spelling. The editor also marks English words absent from
+its bundled dictionary with red wavy underlines. A marked word's context menu offers
+corrections, Ignore for the open document session, and Add to Dictionary for this browser.
+F7 selects the next marked word and opens its suggestions. Choosing a correction replaces
+the word as one undoable edit. Proofing annotations are outside the saved document.
+
+### DOCS-AUTO-002: Border lines on Enter
+
+With Border lines enabled in File › Options › AutoCorrect, Enter after a paragraph containing
+only three hyphens, equals signs, underscores, asterisks, tildes or number signs replaces the
+characters with a bottom border. The lines are respectively single, double, thick, dotted,
+wavy and thin-thick-thin. The caret moves to the following paragraph. Undo restores the marker.
+
+### DOCS-TAB-007: Home ribbon collapse order
+
+Home keeps Format Painter in Clipboard, Change Case in Font, and Shading and Borders in
+Paragraph. A narrower window moves secondary paragraph commands into More options before
+moving the whole Paragraph group. All overflow commands remain available in group order.

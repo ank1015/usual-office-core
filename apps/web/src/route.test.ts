@@ -3,7 +3,11 @@ import { expect, test } from 'vitest';
 import { hrefOf, parseRoute } from './route.ts';
 
 test('a route goes to its address and back', () => {
-  for (const route of [{ page: 'workspace' }, { page: 'doc', id: 'a b/c' }] as const) {
+  for (const route of [
+    { page: 'workspace' },
+    { page: 'doc', id: 'a b/c' },
+    { page: 'doc', id: 'file', at: 'a b/&' },
+  ] as const) {
     expect(parseRoute(hrefOf(route))).toEqual(route);
   }
 });

@@ -6,6 +6,9 @@
 //! is refused, as Office Open XML has none (and its entities could make a small file huge).
 
 /// The namespace of `xml:space`.
+pub(crate) const WORD: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+pub(crate) const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+pub(crate) const MATH: &str = "http://schemas.openxmlformats.org/officeDocument/2006/math";
 const XML: &str = "http://www.w3.org/XML/1998/namespace";
 
 /// The deepest elements are nested: far deeper than any document's, and shallow enough to read
@@ -37,9 +40,42 @@ const STRICT: [(&str, &str); 5] = [
     ),
 ];
 
+pub(crate) type Namespaces = std::collections::BTreeMap<String, String>;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Fragment {
+    pub source: String,
+    pub namespaces: Namespaces,
+}
+
+pub(crate) fn namespace_attr(prefix: &str) -> String {
+    if prefix.is_empty() {
+        "xmlns".into()
+    } else {
+        format!("xmlns:{prefix}")
+    }
+}
+
+pub(crate) fn standalone(source: &str, namespaces: &Namespaces) -> String {
+    let end = source
+        .find(|c: char| c.is_whitespace() || c == '>' || c == '/')
+        .unwrap_or(source.len());
+    let mut out = source[..end].to_owned();
+    for (prefix, uri) in namespaces {
+        out.push(' ');
+        out.push_str(&namespace_attr(prefix));
+        out.push_str("=\"");
+        out.push_str(&escape(uri));
+        out.push('"');
+    }
+    out.push_str(&source[end..]);
+    out
+}
+
 /// An element: its namespace (empty for none), its local name, its attributes and what is in it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Element {
+    pub fragment: Option<Box<Fragment>>,
     pub ns: String,
     pub name: String,
     pub attributes: Vec<Attribute>,
@@ -87,7 +123,6 @@ impl Element {
     }
 
     /// Its text: the text in it, outside the elements in it.
-    #[cfg(test)]
     pub(crate) fn text(&self) -> String {
         self.children
             .iter()
@@ -174,6 +209,10 @@ impl Writer {
         self.close(name);
     }
 
+    pub(crate) fn fragment(&mut self, xml: &str) {
+        self.out.push_str(xml);
+    }
+
     pub(crate) fn finish(self) -> Vec<u8> {
         self.out.into_bytes()
     }
@@ -184,6 +223,7 @@ struct Open {
     element: Element,
     qname: String,
     declared: usize,
+    start: usize,
 }
 
 /// Reads a part into its root element.
@@ -195,18 +235,46 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Element, String> {
     let text = std::str::from_utf8(bytes)
         .map_err(|_| "a part is not text in UTF-8".to_owned())?
         .trim_start_matches('\u{FEFF}');
-    let mut parser = Parser {
-        text,
-        at: 0,
-        scopes: vec![
-            ("xml".to_owned(), XML.to_owned()),
-            (String::new(), String::new()),
-        ],
-    };
-    parser.document()
+    Parser::new(text).document()
+}
+
+impl<'a> Parser<'a> {
+    fn new(text: &'a str) -> Self {
+        Self {
+            text,
+            relationship_values: None,
+            at: 0,
+            scopes: vec![
+                ("xml".to_owned(), XML.to_owned()),
+                (String::new(), String::new()),
+            ],
+        }
+    }
+}
+
+pub(crate) fn remap_relationships(
+    source: &str,
+    ids: &std::collections::HashMap<&str, String>,
+) -> Result<String, String> {
+    let mut parser = Parser::new(source);
+    parser.relationship_values = Some(Vec::new());
+    parser.document()?;
+    let mut out = source.to_owned();
+    for (range, id) in parser
+        .relationship_values
+        .unwrap_or_default()
+        .into_iter()
+        .rev()
+    {
+        if let Some(value) = ids.get(id.as_str()) {
+            out.replace_range(range, value);
+        }
+    }
+    Ok(out)
 }
 
 struct Parser<'a> {
+    relationship_values: Option<Vec<(std::ops::Range<usize>, String)>>,
     text: &'a str,
     at: usize,
     /// The namespace prefixes in scope, the latest declared last.
@@ -251,10 +319,11 @@ impl<'a> Parser<'a> {
                 let start = self.at;
                 let end = self.skip_past(">", "a closing tag")?;
                 let name = self.text[start..end].trim().to_owned();
-                let open = stack.pop().ok_or("a tag is closed that was not opened")?;
+                let mut open = stack.pop().ok_or("a tag is closed that was not opened")?;
                 if open.qname != name {
                     return Err(format!("<{}> is closed by </{name}>", open.qname));
                 }
+                self.capture_fragment(&mut open);
                 self.scopes.truncate(self.scopes.len() - open.declared);
                 match stack.last_mut() {
                     Some(parent) => parent.element.children.push(Node::Element(open.element)),
@@ -264,8 +333,9 @@ impl<'a> Parser<'a> {
                 if root.is_some() {
                     return Err("a part has more than one root element".into());
                 }
-                let (open, closed) = self.start_tag()?;
+                let (mut open, closed) = self.start_tag()?;
                 if closed {
+                    self.capture_fragment(&mut open);
                     self.scopes.truncate(self.scopes.len() - open.declared);
                     match stack.last_mut() {
                         Some(parent) => parent.element.children.push(Node::Element(open.element)),
@@ -294,11 +364,42 @@ impl<'a> Parser<'a> {
         root.ok_or_else(|| "a part has no root element".to_owned())
     }
 
+    // Preserve the original markup, including vendor extensions and whitespace. Add only
+    // inherited namespace declarations needed to make the equation portable between stories.
+    fn capture_fragment(&self, open: &mut Open) {
+        let e = &open.element;
+        if !(e.ns == MATH && matches!(e.name.as_str(), "oMath" | "oMathPara")
+            || e.ns == WORD && matches!(e.name.as_str(), "object" | "altChunk"))
+        {
+            return;
+        }
+        let source = &self.text[open.start..self.at];
+        let mut namespaces = Namespaces::new();
+        let mut seen = std::collections::HashSet::new();
+        for (i, (prefix, uri)) in self.scopes.iter().enumerate().rev() {
+            if !seen.insert(prefix)
+                || i >= self.scopes.len() - open.declared
+                || prefix == "xml"
+                || uri.is_empty()
+            {
+                continue;
+            }
+            if prefix.is_empty() || source.contains(&format!("{prefix}:")) {
+                namespaces.insert(prefix.clone(), uri.clone());
+            }
+        }
+        open.element.fragment = Some(Box::new(Fragment {
+            source: source.into(),
+            namespaces,
+        }));
+    }
+
     /// A start tag, from its `<`: the element it opens, and whether it closes itself (`/>`).
     fn start_tag(&mut self) -> Result<(Open, bool), String> {
+        let start = self.at;
         self.at += 1;
         let qname = self.name()?;
-        let mut raw: Vec<(String, String)> = Vec::new();
+        let mut raw: Vec<(String, String, std::ops::Range<usize>)> = Vec::new();
         let closed = loop {
             self.skip_space();
             let rest = self.rest();
@@ -328,15 +429,16 @@ impl<'a> Parser<'a> {
                 .rest()
                 .find(quote)
                 .ok_or_else(|| format!("the attribute {key} of <{qname}> is not closed"))?;
+            let range = self.at..self.at + end;
             let value = unescape(&self.rest()[..end])?;
             self.at += end + 1;
-            if raw.iter().any(|(k, _)| *k == key) {
+            if raw.iter().any(|(k, _, _)| *k == key) {
                 return Err(format!("<{qname}> has the attribute {key} twice"));
             }
-            raw.push((key, value));
+            raw.push((key, value, range));
         };
         let mut declared = 0;
-        for (key, value) in &raw {
+        for (key, value, _) in &raw {
             let prefix = if key == "xmlns" {
                 Some("")
             } else {
@@ -349,14 +451,20 @@ impl<'a> Parser<'a> {
         }
         let (ns, name) = self.resolve(&qname, true)?;
         let mut attributes = Vec::with_capacity(raw.len());
-        for (key, value) in raw {
+        for (key, value, range) in raw {
             if key == "xmlns" || key.starts_with("xmlns:") {
                 continue;
             }
             let (ns, name) = self.resolve(&key, false)?;
+            if ns == REL
+                && let Some(ranges) = &mut self.relationship_values
+            {
+                ranges.push((range, value.clone()));
+            }
             attributes.push(Attribute { ns, name, value });
         }
         let element = Element {
+            fragment: None,
             ns,
             name,
             attributes,
@@ -367,6 +475,7 @@ impl<'a> Parser<'a> {
                 element,
                 qname,
                 declared,
+                start,
             },
             closed,
         ))

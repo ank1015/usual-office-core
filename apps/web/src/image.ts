@@ -5,6 +5,8 @@ export const IMAGE_MIME: Record<ImageFormat, string> = {
   jpeg: 'image/jpeg',
   gif: 'image/gif',
   webp: 'image/webp',
+  emf: 'image/x-emf',
+  wmf: 'image/x-wmf',
   bmp: 'image/bmp',
   tiff: 'image/tiff',
   ico: 'image/x-icon',

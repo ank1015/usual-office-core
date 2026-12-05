@@ -159,8 +159,27 @@ pub enum Op {
     RestoreDocTable {
         table: crate::DocTable,
     },
+    UpdateField {
+        paragraph: String,
+        at: u32,
+        value: String,
+    },
+    SetNoteOptions {
+        kind: crate::NoteKind,
+        options: Option<crate::NoteOptions>,
+    },
+    SetBookmarkRange {
+        id: String,
+        range: crate::DocRange,
+    },
+    SetBookmarks {
+        bookmarks: Vec<crate::Bookmark>,
+    },
     /// Selects the heading levels in a table of contents.
     SetToc {
+        #[serde(default, skip_serializing_if = "crate::Change::is_keep")]
+        #[cfg_attr(feature = "tsify", tsify(optional, type = "TocOptions | null"))]
+        options: crate::Change<crate::TocOptions>,
         toc: String,
         levels: u8,
     },
@@ -190,11 +209,17 @@ pub enum Op {
     AcceptSuggestions {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         ids: Option<Vec<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        category: Option<crate::RevisionCategory>,
     },
     /// Discards the selected suggestions, or every suggestion when IDs are omitted.
     RejectSuggestions {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         ids: Option<Vec<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        category: Option<crate::RevisionCategory>,
     },
     /// Restores only the anchor of an existing thread after undo restores its text.
     SetCommentRange {

@@ -34,7 +34,15 @@ export function listedStyles(
     for (const p of allParagraphs(body).paragraphs) {
       used.add(p.style);
       if (p.mark?.characterStyle) used.add(p.mark.characterStyle);
-      for (const r of p.runs ?? []) if (r.characterStyle) used.add(r.characterStyle);
+      for (const r of p.runs ?? []) {
+        if (r.link) used.add('Hyperlink');
+        if (r.characterStyle) used.add(r.characterStyle);
+        if (r.object?.kind === 'note') {
+          const id = r.object.note;
+          const note = body.doc.notes?.find((n) => n.id === id);
+          if (note) used.add(note.kind === 'foot' ? 'Footnote Reference' : 'Endnote Reference');
+        }
+      }
     }
   const listed = styles.filter(
     (s) =>

@@ -36,3 +36,31 @@ test('[DOCS-AUTO-001] case correction preserves valid UTF-16 offsets and marks',
     selection: caretAt({ paragraph: 'p', at: 7 }),
   });
 });
+
+test.each([
+  ['---', 'single'],
+  ['===', 'double'],
+  ['___', 'single'],
+  ['***', 'dotted'],
+  ['~~~', 'wave'],
+  ['###', 'thinThickThinSmallGap'],
+])('[DOCS-AUTO-002] Enter after %s creates a %s paragraph border', (text, style) => {
+  const p = { id: 'p', style: 'Normal', runs: [{ text }] };
+  expect(
+    autoCorrect(
+      p,
+      { paragraph: 'p', at: 3 },
+      undefined,
+      caretAt({ paragraph: 'next', at: 0 }),
+      undefined,
+      true,
+    )?.ops,
+  ).toEqual([
+    { type: 'deleteText', paragraph: 'p', from: 0, to: 3 },
+    {
+      type: 'setParagraph',
+      paragraph: 'p',
+      settings: { borders: { bottom: expect.objectContaining({ style }) } },
+    },
+  ]);
+});

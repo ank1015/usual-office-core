@@ -86,39 +86,42 @@ export type Crop = { left: number; top: number; right: number; bottom: number };
 
 export async function transformPicture(
   picture: Picture,
-  transform: Crop | 'rotateRight',
+  transform: Crop | number | 'flipHorizontal' | 'flipVertical' | 'rotateRight',
 ): Promise<Picture> {
   const image = new Image();
   image.src = dataUrlForImage(picture);
   await image.decode();
   const { naturalWidth: w, naturalHeight: h } = image;
   const canvas = document.createElement('canvas');
-  const rotate = transform === 'rotateRight';
-  const left = rotate ? 0 : transform.left / 100;
-  const top = rotate ? 0 : transform.top / 100;
-  const width = rotate ? 1 : 1 - left - transform.right / 100;
-  const height = rotate ? 1 : 1 - top - transform.bottom / 100;
-  canvas.width = Math.max(1, Math.round(rotate ? h : w * width));
-  canvas.height = Math.max(1, Math.round(rotate ? w : h * height));
+  const crop = typeof transform === 'object' ? transform : { left: 0, top: 0, right: 0, bottom: 0 };
+  const angle =
+    ((typeof transform === 'number' ? transform : transform === 'rotateRight' ? 90 : 0) * Math.PI) /
+    180;
+  const extent = (width: number, height: number) => ({
+    width: Math.abs(width * Math.cos(angle)) + Math.abs(height * Math.sin(angle)),
+    height: Math.abs(width * Math.sin(angle)) + Math.abs(height * Math.cos(angle)),
+  });
+  const sw = w * (1 - (crop.left + crop.right) / 100),
+    sh = h * (1 - (crop.top + crop.bottom) / 100);
+  const output = extent(sw, sh);
+  canvas.width = Math.max(1, Math.round(output.width));
+  canvas.height = Math.max(1, Math.round(output.height));
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('This browser cannot draw the picture.');
-  if (rotate) {
-    ctx.translate(h, 0);
-    ctx.rotate(Math.PI / 2);
-    ctx.drawImage(image, 0, 0);
-  } else {
-    ctx.drawImage(
-      image,
-      left * w,
-      top * h,
-      width * w,
-      height * h,
-      0,
-      0,
-      canvas.width,
-      canvas.height,
-    );
-  }
+  ctx.translate(canvas.width / 2, canvas.height / 2);
+  ctx.rotate(angle);
+  ctx.scale(transform === 'flipHorizontal' ? -1 : 1, transform === 'flipVertical' ? -1 : 1);
+  ctx.drawImage(
+    image,
+    (w * crop.left) / 100,
+    (h * crop.top) / 100,
+    sw,
+    sh,
+    -sw / 2,
+    -sh / 2,
+    sw,
+    sh,
+  );
   const format = picture.format === 'jpeg' || picture.format === 'webp' ? picture.format : 'png';
   const blob = await new Promise<Blob | null>((resolve) =>
     canvas.toBlob(resolve, IMAGE_MIME[format], 0.95),
@@ -128,7 +131,12 @@ export async function transformPicture(
     ...picture,
     format: blob.type === IMAGE_MIME[format] ? format : 'png',
     bytes: base64(new Uint8Array(await blob.arrayBuffer())),
-    width: rotate ? picture.height : picture.width * width,
-    height: rotate ? picture.width : picture.height * height,
+    original: picture.original ?? {
+      format: picture.format,
+      bytes: picture.bytes,
+      width: picture.width,
+      height: picture.height,
+    },
+    ...extent((picture.width * sw) / w, (picture.height * sh) / h),
   };
 }

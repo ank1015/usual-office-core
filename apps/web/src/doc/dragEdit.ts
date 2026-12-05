@@ -1,7 +1,8 @@
-import { Document as LocalDocument, type Op } from '@usual-office/core';
+import { Document as LocalDocument, type Op, type DrawingAnchor } from '@usual-office/core';
+import { pictureSelection } from './picture/edits.ts';
 import { copied, paste } from './clipboard.ts';
 import type { Edit } from './edits.ts';
-import { caretAt, DocIndex, lengthOf, type DocSelection, type Place } from './model.ts';
+import { caretAt, DocIndex, lengthOf, runsIn, type DocSelection, type Place } from './model.ts';
 import { surfaceAt } from './parts/indexes.ts';
 import { moveSelection } from './places.ts';
 import { clipped, cutSelection, pasteBlocks } from './table/clipboard.ts';
@@ -17,8 +18,41 @@ export function dragEdit(
   target: Place,
   copy: boolean,
   tableId?: string,
+  anchor?: DrawingAnchor,
 ): Edit | undefined {
   const { start, end } = index.ordered(source);
+  if (anchor && index.has(target.paragraph)) {
+    const p = index.paragraph(start.paragraph);
+    const marks = p && runsIn(p, start.at, start.at + 1)[0]?.marks;
+    const picture = marks?.object;
+    if (picture?.kind !== 'picture') return;
+    const object = { ...picture, anchor };
+    if (!copy && start.paragraph === target.paragraph) {
+      return {
+        ops: [
+          {
+            type: 'formatText',
+            paragraph: start.paragraph,
+            from: start.at,
+            to: end.at,
+            marks: { drawing: object },
+          },
+        ],
+        selection: pictureSelection(start),
+      };
+    }
+    const removed: Op[] = copy
+      ? []
+      : [{ type: 'deleteText', paragraph: start.paragraph, from: start.at, to: end.at }];
+    const dest = moveSelection(index, caretAt(target), removed).focus;
+    return {
+      ops: [
+        ...removed,
+        { type: 'insertText', ...dest, text: '\uFFFC', marks: { ...marks, object } },
+      ],
+      selection: pictureSelection(dest),
+    };
+  }
   if (
     !index.has(target.paragraph) ||
     (index.compare(target, start) >= 0 && index.compare(target, end) <= 0)
@@ -66,6 +100,13 @@ export function dragEdit(
   const blocks = clipped(index, source);
   const inserted = blocks
     ? pasteBlocks(after, dest, blocks)
-    : paste(after, documentId, dest, { paragraphs: copied(index, source), exact: true });
+    : paste(
+        after,
+        documentId,
+        dest,
+        { paragraphs: copied(index, source), exact: true },
+        false,
+        !copy,
+      );
   return inserted && { ops: [...removed, ...inserted.ops], selection: inserted.selection };
 }

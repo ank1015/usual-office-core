@@ -54,6 +54,18 @@ const ALIGNMENTS: { label: string; icon: string; value: Align; shortcut: string 
   { label: 'Justify', icon: 'doc:align-justify', value: 'justify', shortcut: 'mod+j' },
 ];
 
+const homeBreakpoints = ['(max-width: 1130px)', '(max-width: 990px)'];
+function homeDensity() {
+  return homeBreakpoints.filter((query) => window.matchMedia(query).matches).length;
+}
+function watchHomeWidth(notify: () => void) {
+  const media = homeBreakpoints.map((query) => window.matchMedia(query));
+  for (const query of media) query.addEventListener('change', notify);
+  return () => {
+    for (const query of media) query.removeEventListener('change', notify);
+  };
+}
+
 export function DocHome() {
   const { state, actions } = useDocRibbon();
   useSyncExternalStore(subscribeGoogleFonts, googleFontsRevision);
@@ -71,6 +83,49 @@ export function DocHome() {
   const fonts = (query?: string) =>
     fontListEntries((font) => fontKey(font) === fontKey(state.font ?? ''), applyFont, query);
 
+  const density = useSyncExternalStore(watchHomeWidth, homeDensity);
+  const compact = density > 0;
+  const narrow = density > 1;
+  const listOptions = (
+    <>
+      <MenuButton
+        label="Multilevel List"
+        icon={<span>1.₁</span>}
+        menuLabel="List Library"
+        menu={() => [
+          { type: 'heading', label: 'List Library' },
+          { label: '1. / 1.1. / 1.1.1.', run: () => applyPreset('outline') },
+          { label: '1) / a) / i)', run: () => applyPreset('alternating') },
+          { label: '• / ○ / ▪', run: () => applyPreset('bullets') },
+        ]}
+      />
+      <Button label="Decrease Indent" icon="indent-decrease" onClick={() => actions.indent(-1)} />
+      <Button label="Increase Indent" icon="indent-increase" onClick={() => actions.indent(1)} />
+    </>
+  );
+  const paragraphOptions = (
+    <>
+      <Button
+        label="Left-to-right"
+        icon={<span>¶→</span>}
+        pressed={!active?.bidi}
+        onClick={() => formatParagraphs({ bidi: false })}
+      />
+      <Button
+        label="Right-to-left"
+        icon={<span>←¶</span>}
+        pressed={active?.bidi === true}
+        onClick={() => formatParagraphs({ bidi: true })}
+      />
+      <Button
+        label="Show/Hide ¶"
+        icon={<span>¶</span>}
+        pressed={view.showMarks}
+        onClick={() => setDocView({ showMarks: !view.showMarks })}
+      />
+      <Button label="Paragraph…" icon={<span>↘</span>} onClick={openParagraph} />
+    </>
+  );
   return (
     <RibbonTab label="Document formatting">
       <Group name="Undo">
@@ -273,7 +328,17 @@ export function DocHome() {
           }
         />
       </Group>
-      <Group name="Paragraph">
+      <Group
+        name="Paragraph"
+        more={
+          compact ? (
+            <>
+              {narrow && listOptions}
+              {paragraphOptions}
+            </>
+          ) : undefined
+        }
+      >
         <SplitButton
           label="Bullets"
           icon="doc:bullets"
@@ -292,20 +357,7 @@ export function DocHome() {
           menuClassName="doc-list-menu"
           menu={() => numberingEntries(actions)}
         />
-        <MenuButton
-          label="Multilevel List"
-          icon={<span>1.₁</span>}
-          menuLabel="List Library"
-          menu={() => [
-            { type: 'heading', label: 'List Library' },
-            { label: '1. / 1.1. / 1.1.1.', run: () => applyPreset('outline') },
-            { label: '1) / a) / i)', run: () => applyPreset('alternating') },
-            { label: '• / ○ / ▪', run: () => applyPreset('bullets') },
-          ]}
-        />
-        <Button label="Decrease Indent" icon="indent-decrease" onClick={() => actions.indent(-1)} />
-        <Button label="Increase Indent" icon="indent-increase" onClick={() => actions.indent(1)} />
-
+        {!narrow && listOptions}
         {ALIGNMENTS.map(({ label, icon, value, shortcut }) => (
           <Button
             key={value}
@@ -321,24 +373,7 @@ export function DocHome() {
           icon="doc:line-spacing"
           menu={() => lineSpacingEntries(state, actions)}
         />
-        <Button
-          label="Left-to-right"
-          icon={<span>¶→</span>}
-          pressed={!active?.bidi}
-          onClick={() => formatParagraphs({ bidi: false })}
-        />
-        <Button
-          label="Right-to-left"
-          icon={<span>←¶</span>}
-          pressed={active?.bidi === true}
-          onClick={() => formatParagraphs({ bidi: true })}
-        />
-        <Button
-          label="Show/Hide ¶"
-          icon={<span>¶</span>}
-          pressed={view.showMarks}
-          onClick={() => setDocView({ showMarks: !view.showMarks })}
-        />
+        {!compact && paragraphOptions}
         <MenuButton
           label="Paragraph Shading"
           icon="fill-color"
@@ -352,7 +387,6 @@ export function DocHome() {
           }
         />
         <MenuButton label="Borders" icon="border-all" menu={bordersMenu} />
-        <Button label="Paragraph…" icon={<span>↘</span>} onClick={openParagraph} />
       </Group>
       <Group name="Styles">
         <MenuButton

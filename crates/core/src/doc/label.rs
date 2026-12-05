@@ -169,7 +169,7 @@ pub(crate) fn numbered(n: u64, format: NumberingFormat) -> String {
 }
 
 /// As Word counts in letters: a to z, then aa, bb, … zz, then aaa.
-fn letters(n: u64) -> String {
+pub(super) fn letters(n: u64) -> String {
     let index = (n.max(1) - 1) % 26;
     let times = (n.max(1) - 1) / 26 + 1;
     let letter = char::from(b'a' + u8::try_from(index).unwrap_or(0));

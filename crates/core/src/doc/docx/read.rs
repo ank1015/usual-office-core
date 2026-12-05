@@ -3,8 +3,10 @@
 //! as its own formatting, what makes it look as it did; its lists; its page. What a document
 //! has no place for is left out, and counted.
 
+mod chart;
 mod comments;
 mod fields;
+mod toc_options;
 use super::review;
 mod parts;
 mod table;
@@ -30,7 +32,7 @@ use crate::{
 };
 
 const MC: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
-const MATH: &str = "http://schemas.openxmlformats.org/officeDocument/2006/math";
+use crate::ooxml::xml::MATH;
 const DRAWING: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
 const PACKAGE_RELATIONSHIPS: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
 
@@ -1281,6 +1283,9 @@ struct Reader {
     note_ids: HashMap<(String, i32), String>,
     note_order: HashMap<String, usize>,
     bookmarks: HashMap<String, String>,
+    named_ranges: Vec<crate::Bookmark>,
+    open_bookmarks: HashMap<String, usize>,
+    pending_bookmarks: Vec<Element>,
     anchors: HashMap<String, u32>,
     next_paragraph: usize,
     next_block: usize,
@@ -1372,6 +1377,9 @@ impl Reader {
         blocks.push(DocBlock::Toc(Toc {
             id,
             levels: toc.options.levels,
+            first_level: toc.options.first_level,
+            word_switches: toc.options.word_switches.clone(),
+            options: toc_options::read(&children[first..*at], toc.start),
             style_levels: toc.options.styles.clone(),
             mapped_only: toc.options.mapped_only,
             manual_rows,
@@ -1412,9 +1420,12 @@ impl Reader {
                     let id = self.paragraphs.last().unwrap().id.clone();
                     self.sections.push((id, section.clone()));
                 }
+            } else if e.is(W, "altChunk") || e.ns == MATH && e.fragment.is_some() {
+                self.block_object(e);
             } else if e.is(W, "tbl") {
                 blocks.extend(self.take_paragraphs().into_iter().map(DocBlock::Paragraph));
-                if let Some(t) = table::read(self, e) {
+                if let Some((t, pair)) = table::reviewed(self, e, children.get(at).copied()) {
+                    at += usize::from(pair);
                     blocks.push(DocBlock::Table(t));
                 } else {
                     self.flat_table(e);
@@ -1428,7 +1439,7 @@ impl Reader {
                                     .is_some_and(|v| v.eq_ignore_ascii_case("Table of Contents"))
                         })
                     }) {
-                        let options = fields::gallery_options(c);
+                        let (options, display) = fields::gallery_options(c);
                         blocks.extend(self.take_paragraphs().into_iter().map(DocBlock::Paragraph));
                         let id = self.id("toc");
                         self.contents_comments(descendants(c), &id);
@@ -1436,6 +1447,9 @@ impl Reader {
                             id,
                             manual_rows: fields::static_rows(&c.elements().collect::<Vec<_>>()),
                             levels: options.levels,
+                            first_level: options.first_level,
+                            word_switches: options.word_switches,
+                            options: display,
                             style_levels: options.styles,
                             mapped_only: options.mapped_only,
                             entries: None,
@@ -1455,11 +1469,35 @@ impl Reader {
                 self.body(e, blocks);
             } else if e.is(W, "del") || e.is(W, "moveFrom") {
                 self.left_out.tracked_changes += 1;
+            } else if e.is(W, "bookmarkStart") || e.is(W, "bookmarkEnd") {
+                self.block_bookmark(e);
             } else if e.is(W, "commentRangeStart") || e.is(W, "commentRangeEnd") {
                 self.block_comment_marker(e);
             } else if e.is(W, "sectPr") {
                 self.section(e);
             }
+        }
+    }
+    fn inline_object(&self, e: &Element) -> Option<DocObject> {
+        let fragment = e.fragment.as_ref()?;
+        if e.ns == MATH {
+            Some(DocObject::Equation {
+                omml: fragment.source.clone(),
+                namespaces: fragment.namespaces.clone(),
+                linear: None,
+            })
+        } else {
+            self.links.attachment(e)
+        }
+    }
+
+    fn block_object(&mut self, e: &Element) {
+        let object = self.inline_object(e);
+        if let Some(object) = object {
+            let paragraph = Paragraph::new(self.paragraph_id(), "Normal".into());
+            let mut building = self.start_paragraph(&paragraph.id);
+            building.object(object, &Marks::default());
+            self.finish_paragraph(&paragraph, building);
         }
     }
     fn flat_table(&mut self, e: &Element) {
@@ -1480,12 +1518,18 @@ impl Reader {
                 }
                 continue;
             }
+            if e.ns == MATH && e.fragment.is_some() {
+                self.block_object(e);
+                continue;
+            }
             if e.ns != W {
                 continue;
             }
             match e.name.as_str() {
+                "bookmarkStart" | "bookmarkEnd" => self.block_bookmark(e),
                 "commentRangeStart" | "commentRangeEnd" => self.block_comment_marker(e),
                 "p" => self.paragraph(e),
+                "altChunk" => self.block_object(e),
                 "tbl" => self.flat_table(e),
                 "sdt" => {
                     if let Some(content) = e.child(W, "sdtContent") {
@@ -1520,11 +1564,6 @@ impl Reader {
             }
             paragraph.joined = rpr.child(W, "del").and_then(review::suggestion);
         }
-        for e in descendants(p).filter(|e| e.is(W, "bookmarkStart")) {
-            if let Some(name) = e.attr(W, "name") {
-                self.bookmarks.insert(name.into(), paragraph.id.clone());
-            }
-        }
     }
 
     fn start_paragraph<'a>(&mut self, id: &str) -> Building<'a> {
@@ -1538,6 +1577,9 @@ impl Reader {
             preceding: Vec::new(),
             boundary: None,
         };
+        for marker in std::mem::take(&mut self.pending_bookmarks) {
+            self.bookmark_marker(&marker, &building.place);
+        }
         for id in self.pending_starts.drain(..) {
             self.comment_anchors
                 .entry(id)
@@ -1547,21 +1589,15 @@ impl Reader {
         building
     }
 
-    fn paragraph(&mut self, p: &Element) {
-        let ppr = p.child(W, "pPr");
+    fn paragraph_properties(&mut self, ppr: Option<&Element>, id: String) -> (Paragraph, Marks) {
         let direct = ppr.map(paragraph_props).unwrap_or_default();
         let style_id = ppr.and_then(|ppr| ppr.child(W, "pStyle")).and_then(val);
-        if let Some(section) = ppr.and_then(|ppr| ppr.child(W, "sectPr")) {
-            self.section(section);
-        }
-        let id = self.paragraph_id();
         let (style_run, style_para) = self.styles.paragraph_style(style_id);
         let (name, kept) = self.styles.ours(style_id);
         if !kept {
             self.left_out.styles += 1;
         }
         let mut paragraph = Paragraph::new(id, name);
-        self.paragraph_mark(p, ppr, &mut paragraph);
         paragraph.suppress_line_numbers =
             ppr.and_then(|p| p.child(W, "suppressLineNumbers")).map(on);
         let (level, level_para) =
@@ -1615,6 +1651,31 @@ impl Reader {
             },
         );
         paragraph.mark = (mark != Marks::default()).then(|| Box::new(mark));
+        (paragraph, base)
+    }
+    fn paragraph(&mut self, p: &Element) {
+        let ppr = p.child(W, "pPr");
+        if let Some(section) = ppr.and_then(|ppr| ppr.child(W, "sectPr")) {
+            self.section(section);
+        }
+        let id = self.paragraph_id();
+        let (mut paragraph, base) = self.paragraph_properties(ppr, id);
+        self.paragraph_mark(p, ppr, &mut paragraph);
+        if let Some(change) = ppr.and_then(|pr| pr.child(W, "pPrChange"))
+            && let Some(mark) = review::suggestion(change)
+        {
+            let history = p
+                .attr(review::UO, "formatted")
+                .and_then(|v| serde_json::from_str(v).ok())
+                .unwrap_or_else(|| {
+                    let (old, _) =
+                        self.paragraph_properties(change.child(W, "pPr"), paragraph.id.clone());
+                    paragraph.revisions_from(&old, &mark)
+                });
+            if !history.is_empty() {
+                paragraph.formatted = Some(history);
+            }
+        }
         let mut building = self.start_paragraph(&paragraph.id);
         self.content(p, &base, &mut building);
         self.finish_paragraph(&paragraph, building);
@@ -1634,6 +1695,13 @@ impl Reader {
             for target in self.bookmarks.values_mut() {
                 if target == &building.place.paragraph {
                     target.clone_from(&end.paragraph);
+                }
+            }
+            for b in &mut self.named_ranges {
+                for place in [&mut b.range.from, &mut b.range.to] {
+                    if place.paragraph == building.place.paragraph {
+                        place.clone_from(&end);
+                    }
                 }
             }
             building.place = end;
@@ -1688,10 +1756,8 @@ impl Reader {
                 }
                 continue;
             }
-            if e.ns == MATH {
-                if e.name == "oMath" || e.name == "oMathPara" {
-                    self.left_out.equations += 1;
-                }
+            if let Some(object) = self.inline_object(e) {
+                building.object(object, base);
                 continue;
             }
             if e.is(review::UO, "rangeEnd") {
@@ -1704,6 +1770,7 @@ impl Reader {
             match e.name.as_str() {
                 "pPr" | "rPr" | "sdtPr" | "sdtEndPr" => {}
                 "r" => self.run(e, base, building),
+                "bookmarkStart" | "bookmarkEnd" => self.bookmark_marker(e, &building.place),
                 "commentRangeStart" | "commentRangeEnd" => self.comment_marker(e, building),
                 "ins" | "del" => {
                     if let Some(mark) = review::suggestion(e) {
@@ -1735,7 +1802,8 @@ impl Reader {
                     self.content(e, &linked, building);
                 }
                 "fldSimple" => {
-                    if let Some(object) = e.attr(W, "instr").and_then(fields::page) {
+                    if let Some(mut object) = e.attr(W, "instr").and_then(fields::page) {
+                        fields::cache_result(&mut object, e);
                         let marks = fields::cached_run(e, base)
                             .map_or_else(|| Some(base.clone()), |(r, marks)| self.marks(r, &marks));
                         if let Some(marks) = marks
@@ -1791,6 +1859,53 @@ impl Reader {
         }
     }
 
+    fn block_bookmark(&mut self, e: &Element) {
+        if e.name == "bookmarkStart"
+            || self.last_place.is_none()
+            || self
+                .pending_bookmarks
+                .iter()
+                .any(|b| b.attr(W, "id") == e.attr(W, "id"))
+        {
+            self.pending_bookmarks.push(e.clone());
+        } else if let Some(place) = self.last_place.clone() {
+            self.bookmark_marker(e, &place);
+        }
+    }
+
+    fn bookmark_marker(&mut self, e: &Element, place: &crate::DocPlace) {
+        let Some(key) = e.attr(W, "id") else {
+            return;
+        };
+        if e.name == "bookmarkEnd" {
+            if let Some(i) = self.open_bookmarks.remove(key) {
+                let range = &mut self.named_ranges[i].range;
+                range.to.clone_from(place);
+                range.deleted &= range.from == range.to;
+            }
+        } else if let Some(name) = e.attr(W, "name") {
+            if e.attr(review::UO, "automatic") == Some("1") {
+                self.bookmarks.insert(name.into(), place.paragraph.clone());
+                return;
+            }
+            let id = e
+                .attr(review::UO, "id")
+                .map_or_else(|| self.id("bookmark"), str::to_owned);
+            self.bookmarks.insert(name.into(), id.clone());
+            self.open_bookmarks
+                .insert(key.into(), self.named_ranges.len());
+            self.named_ranges.push(crate::Bookmark {
+                id,
+                name: name.into(),
+                range: crate::DocRange {
+                    from: place.clone(),
+                    to: place.clone(),
+                    deleted: e.attr(review::UO, "deleted") == Some("1"),
+                },
+            });
+        }
+    }
+
     fn comment_marker(&mut self, e: &Element, building: &Building) {
         if let Some(id) = e.attr(W, "id") {
             self.comment_anchors
@@ -1801,36 +1916,49 @@ impl Reader {
     }
 
     fn marks(&self, r: &Element, base: &Marks) -> Option<Marks> {
+        let rpr = r.child(W, "rPr");
+        let mut marks = self.run_marks(r, rpr, base)?;
+        if let Some(change) = rpr.and_then(|pr| pr.child(W, "rPrChange"))
+            && let Some(mark) = review::suggestion(change)
+        {
+            let history = r
+                .attr(review::UO, "formatted")
+                .and_then(|v| serde_json::from_str(v).ok())
+                .unwrap_or_else(|| {
+                    let old = self
+                        .run_marks(r, change.child(W, "rPr"), base)
+                        .unwrap_or_else(|| base.clone());
+                    marks.revisions_from(&old, &mark)
+                });
+            if !history.is_empty() {
+                marks.formatted = Some(history);
+            }
+        }
+        Some(marks)
+    }
+    fn run_marks(&self, r: &Element, rpr: Option<&Element>, base: &Marks) -> Option<Marks> {
         let mut props = RunProps::default();
         let mut character_style = None;
-        let rpr = r.child(W, "rPr");
         if let Some(style) = rpr.and_then(|rpr| rpr.child(W, "rStyle")).and_then(val) {
             props = self.styles.character_style(style);
-            if (self.styles.named.contains_key(style_key(style))
-                || !(matches!(style, "FootnoteReference" | "EndnoteReference")
-                    || style == "Hyperlink" && base.link.is_some()))
-                && self.styles.by_id.get(style).is_some_and(|s| !s.paragraph)
-            {
-                character_style = Some(style_key(style).to_owned());
+            let semantic = match style {
+                "Hyperlink" => base.link.is_some(),
+                "FootnoteReference" => {
+                    r.child(W, "footnoteReference").is_some() || r.child(W, "footnoteRef").is_some()
+                }
+                "EndnoteReference" => {
+                    r.child(W, "endnoteReference").is_some() || r.child(W, "endnoteRef").is_some()
+                }
+                _ => false,
+            };
+            if self.styles.by_id.get(style).is_some_and(|s| !s.paragraph) {
+                if !semantic || self.styles.named.contains_key(style_key(style)) {
+                    character_style = Some(style_key(style).to_owned());
+                }
                 props = RunProps {
                     hidden: props.hidden,
                     ..Default::default()
                 };
-            }
-            if matches!(style, "FootnoteReference" | "EndnoteReference")
-                && props.script == Some(Some(TextScript::Super))
-                && (r.child(W, "footnoteReference").is_some()
-                    || r.child(W, "endnoteReference").is_some())
-            {
-                props.script = None;
-            }
-            if base.link.is_some() && style.eq_ignore_ascii_case("Hyperlink") {
-                if props.underline == Some(true) {
-                    props.underline = None;
-                }
-                if props.color.as_deref() == Some("#0563C1") {
-                    props.color = None;
-                }
             }
         }
         if let Some(rpr) = rpr {
@@ -1876,6 +2004,47 @@ impl Reader {
         }
     }
 
+    fn drawing(&mut self, e: &Element) -> Option<DocObject> {
+        let mut object = self.links.picture(e)?;
+        if let DocObject::Shape(shape) = &mut object
+            && let Some(content) = text_boxes(e).into_iter().next()
+            && (content.attr(review::UO, "story").is_some()
+                || descendants(content).any(|n| {
+                    n.fragment.is_some()
+                        || n.is(W, "bookmarkStart")
+                        || n.is(W, "fldSimple")
+                        || n.is(W, "fldChar")
+                        || (n.is(W, "pStyle")
+                            && val(n).is_some_and(|style| {
+                                style == "Caption" || style.starts_with("Heading")
+                            }))
+                }))
+        {
+            let paragraphs = self.take_paragraphs();
+            let fields = std::mem::take(&mut self.fields);
+            let place = self.last_place.take();
+            let starts = std::mem::take(&mut self.pending_starts);
+            let pending = std::mem::take(&mut self.pending_bookmarks);
+            let bookmarks = std::mem::take(&mut self.open_bookmarks);
+            let ps = self.paragraph_list(content);
+            self.open_bookmarks = bookmarks;
+            self.pending_bookmarks = pending;
+            self.pending_starts = starts;
+            self.last_place = place;
+            self.fields = fields;
+            self.paragraphs = paragraphs;
+            shape.story = Some(Box::new(crate::TextBoxStory {
+                id: content
+                    .attr(review::UO, "story")
+                    .filter(|v| crate::validate::is_valid_object_id(v))
+                    .map_or_else(|| self.id("textBox"), str::to_owned),
+                paragraphs: ps,
+            }));
+            shape.paragraphs = None;
+        }
+        Some(object)
+    }
+
     fn run_content<'a>(
         &mut self,
         parent: &'a Element,
@@ -1890,13 +2059,18 @@ impl Reader {
                 }
                 continue;
             }
+            let shown = self.fields.iter().all(fields::Field::shown);
+            if shown && let Some(object) = self.inline_object(e) {
+                building.flush(text, marks);
+                building.object(object, marks);
+                continue;
+            }
             if e.ns != W {
                 continue;
             }
-            let shown = self.fields.iter().all(fields::Field::shown);
             if (e.is(W, "t") || e.is(W, "delText"))
                 && !shown
-                && let Some(object) = fields::cached_object(&mut self.fields)
+                && let Some(object) = fields::cached_object(&mut self.fields, e)
             {
                 building.flush(text, marks);
                 building.object(object, marks);
@@ -1932,8 +2106,8 @@ impl Reader {
                         building.object(object, marks);
                     }
                 }
-                "drawing" | "pict" | "object" if shown => {
-                    if let Some(object) = self.links.picture(e) {
+                "drawing" | "pict" if shown => {
+                    if let Some(object) = self.drawing(e) {
                         building.flush(text, marks);
                         building.object(object, marks);
                     } else {

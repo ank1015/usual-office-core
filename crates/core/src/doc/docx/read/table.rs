@@ -127,6 +127,7 @@ pub(super) fn read(reader: &mut Reader, tbl: &Element) -> Option<DocTable> {
         flags
     });
     let mut t = DocTable {
+        revision: None,
         word_style,
         look,
         title: prop(pr, "tblCaption").and_then(val).map(str::to_owned),
@@ -183,6 +184,85 @@ pub(super) fn read(reader: &mut Reader, tbl: &Element) -> Option<DocTable> {
         t.rows.push(r);
     }
     Some(t)
+}
+
+fn revision(xml: &Element, table: &DocTable) -> Option<crate::TableRevision> {
+    let mut marks = children(xml, "tr").map(|row| {
+        let pr = row.child(W, "trPr")?;
+        let node = pr.child(W, "ins").or_else(|| pr.child(W, "del"))?;
+        Some((node.is(W, "del"), super::review::suggestion(node)?))
+    });
+    let (deleted, mark) = marks.next()??;
+    if !marks.all(|other| {
+        other.is_some_and(|(del, m)| {
+            del == deleted && m.author == mark.author && m.time.to_bits() == mark.time.to_bits()
+        })
+    }) {
+        return None;
+    }
+    Some(crate::TableRevision {
+        mark: *mark,
+        description: xml
+            .attr(super::review::UO, "description")
+            .unwrap_or(if deleted {
+                "Deleted table"
+            } else {
+                "Inserted table"
+            })
+            .into(),
+        original: deleted.then(|| table.clone()),
+        deleted,
+        accompanying: Vec::new(),
+        bands: Vec::new(),
+    })
+}
+
+pub(super) fn reviewed(
+    reader: &mut Reader,
+    xml: &Element,
+    following: Option<&Element>,
+) -> Option<(DocTable, bool)> {
+    let mut first = read(reader, xml)?;
+    let Some(mut change) = revision(xml, &first) else {
+        return Some((first, false));
+    };
+    if xml.attr(super::review::UO, "side") == Some("before")
+        && let Some(next) = following
+            .filter(|e| e.is(W, "tbl") && e.attr(super::review::UO, "side") == Some("inserted"))
+        && let Some(keys) = table_keys(xml)
+        && let Some(next_keys) = table_keys(next)
+        && keys.first() == next_keys.first()
+        && let Some(mut current) = read(reader, next)
+    {
+        let mapping: HashMap<_, _> = next_keys.iter().zip(current.content_ids()).collect();
+        let names = first
+            .content_ids()
+            .zip(&keys)
+            .filter_map(|(id, key)| mapping.get(key).map(|new| (id.clone(), (*new).clone())))
+            .collect();
+        first.rename_ids(&names);
+        first.id.clone_from(&current.id);
+        if let Some(raw) = xml.attr(super::review::UO, "bands") {
+            let ids = keys
+                .iter()
+                .zip(first.content_ids())
+                .chain(next_keys.iter().zip(current.content_ids()))
+                .map(|(key, id)| (key.as_str(), id.as_str()))
+                .collect();
+            change.bands =
+                super::super::bands::decode(raw, &first, &current, &ids).unwrap_or_default();
+        }
+        change.original = Some(first);
+        change.deleted = false;
+        current.revision = Some(Box::new(change));
+        return Some((current, true));
+    }
+    first.revision = Some(Box::new(change));
+    Some((first, false))
+}
+
+fn table_keys(xml: &Element) -> Option<Vec<String>> {
+    serde_json::from_str(xml.attr(super::review::UO, "keys")?).ok()
 }
 
 fn table_style(

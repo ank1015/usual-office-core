@@ -193,6 +193,7 @@ export function marksAt(paragraph: Paragraph, at: number): Marks {
     if (at === 0 ? end > 0 : at <= end) {
       const {
         object: _,
+        formatted: _format,
         inserted: _ins,
         deleted: _del,
         legacyLiteral: _legacy,
@@ -280,6 +281,7 @@ export const HYPERLINK_COLOR = '#0563C1';
 export function effectiveMarks(style: ResolvedStyle, marks: Marks): Marks {
   return {
     ...style.run,
+    ...(marks.link && style.characters?.get('Hyperlink')),
     ...(marks.characterStyle && style.characters?.get(marks.characterStyle)),
     ...marks,
   };

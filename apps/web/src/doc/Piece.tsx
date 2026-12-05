@@ -23,6 +23,7 @@ import {
   shownParagraph,
   paragraphEdges,
 } from './model.ts';
+import { previousFormat } from './review/original.ts';
 import { ReviewAppearance, revisionStyle } from './review/appearance.ts';
 import { InlineObject } from './InlineObject.tsx';
 
@@ -30,6 +31,7 @@ import { RunLink } from './insert/RunLink.tsx';
 import { singleLineRatio } from './lineMetrics.ts';
 import { fontStack, wordFontWeight } from '../editor/fonts.ts';
 import { columnStyle, type ColumnPosition } from './columns.ts';
+import { useTwoSidedWrap, WrapSpace } from './picture/DrawingFlow.tsx';
 import { pixels } from './pages.ts';
 
 import { DocumentFields } from './parts/Fields.tsx';
@@ -96,7 +98,7 @@ export const Piece = memo(
     page,
     ...position
   }: PieceProps) {
-    const { markup, person } = useContext(ReviewAppearance);
+    const { textMarkup: markup, person } = useContext(ReviewAppearance);
     paragraph = styledParagraph(style, paragraph);
     const shown = shownParagraph(style, paragraph);
     const fields = useContext(DocumentFields);
@@ -120,7 +122,34 @@ export const Piece = memo(
     const edges = paragraphEdges(paragraph, shown, story, fields?.styles);
     const border = (edge: NonNullable<Paragraph['borders']>['bottom']) =>
       edge &&
-      px(edge.width) + ' ' + (edge.style === 'single' ? 'solid' : edge.style) + ' ' + edge.color;
+      px(edge.width) +
+        ' ' +
+        (edge.style === 'single' || edge.style === 'wave'
+          ? 'solid'
+          : edge.style === 'thinThickThinSmallGap'
+            ? 'double'
+            : edge.style) +
+        ' ' +
+        edge.color;
+    const bottom = last && edges.bottom;
+    const pattern =
+      bottom && (bottom.style === 'wave' || bottom.style === 'thinThickThinSmallGap')
+        ? bottom.style === 'wave'
+          ? 'url("data:image/svg+xml,' +
+            encodeURIComponent(
+              '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 3"><path d="M-2 1.5Q0 -1 2 1.5T6 1.5T10 1.5" fill="none" stroke="' +
+                bottom.color +
+                '"/></svg>',
+            ) +
+            '")'
+          : 'linear-gradient(to bottom,' +
+            bottom.color +
+            ' 0 15%,transparent 15% 32%,' +
+            bottom.color +
+            ' 32% 68%,transparent 68% 85%,' +
+            bottom.color +
+            ' 85% 100%)'
+        : undefined;
     const bars = paragraph.tabStops?.filter((s) => s.alignment === 'bar') ?? [];
     const lineRatio = singleLineRatio(style.font);
     const css: CSSProperties = {
@@ -136,6 +165,23 @@ export const Piece = memo(
       backgroundSize: bars.map(() => '1px 100%').join(','),
       backgroundPosition: bars.map((s) => px(s.position) + ' top').join(','),
       backgroundRepeat: 'no-repeat',
+      ...(pattern &&
+        bottom && {
+          borderBottomColor: 'transparent',
+          backgroundImage: [
+            pattern,
+            ...bars.map(() => 'linear-gradient(currentColor,currentColor)'),
+          ].join(','),
+          backgroundSize: [
+            (bottom.style === 'wave' ? '8px ' : '100% ') + px(bottom.width),
+            ...bars.map(() => '1px 100%'),
+          ].join(','),
+          backgroundPosition: ['left bottom', ...bars.map((s) => px(s.position) + ' top')].join(
+            ',',
+          ),
+          backgroundOrigin: 'border-box',
+          backgroundRepeat: ['repeat-x', ...bars.map(() => 'no-repeat')].join(','),
+        }),
       paddingTop: first ? px(edges.before) : 0,
       paddingBottom: last ? px(edges.after) : 0,
       paddingLeft:
@@ -166,7 +212,19 @@ export const Piece = memo(
             : lineRatio * shown.lineSpacing,
       ['--doc-hang' as string]: `${Math.max(0, -pixels(shown.indentFirst))}px`,
     };
-    const runs = runsIn(paragraph, from, to);
+    const twoSided = useTwoSidedWrap(page ?? 0);
+    const originalRuns = runsIn(paragraph, from, to);
+    const runs = twoSided
+      ? originalRuns.flatMap((run) => {
+          if (run.marks.object) return [run];
+          return [...run.text.matchAll(/[^\s]+[ \t]*|\s+/gu)].map((match) => ({
+            ...run,
+            from: run.from + match.index,
+            to: run.from + match.index + match[0].length,
+            text: match[0],
+          }));
+        })
+      : originalRuns;
     if (first && paragraph.label !== undefined) {
       const mark = shownMarks(style, paragraph.mark ?? {});
       Object.assign(css, {
@@ -181,13 +239,17 @@ export const Piece = memo(
       Object.assign(css, runStyle(style, effectiveMarks(style, paragraph.mark)));
     const breakEnd =
       last && (runs.at(-1)?.text.endsWith(LINE_SEPARATOR) || (from > 0 && from === to));
-    const emptyLine = markup !== 'All Markup' && runs.every((run) => run.marks.deleted);
+    const emptyLine =
+      markup !== 'All Markup' &&
+      runs.every((run) => (markup === 'Original' ? run.marks.inserted : run.marks.deleted));
     return (
       <p
         ref={el}
         dir={paragraph.bidi ? 'rtl' : undefined}
         data-pilcrow={(showMarks && last) || undefined}
         className="doc-p"
+        data-two-sided={twoSided || undefined}
+        data-drawing-page={page ?? 0}
         data-p={replica ? undefined : paragraph.id}
         data-joined={markup !== 'All Markup' && last && paragraph.joined ? true : undefined}
         data-column={column}
@@ -197,9 +259,21 @@ export const Piece = memo(
         data-has-objects={runs.some((run) => run.marks.object !== undefined) || undefined}
         style={css}
       >
+        <WrapSpace id={paragraph.id} from={from} />
         {!breakEnd && (runs.length === 0 || emptyLine) && <br />}
         {runs.map((run) => {
-          const marks = effectiveMarks(style, run.marks);
+          const direct = markup === 'Original' ? previousFormat(run.marks) : run.marks;
+          const noteId = direct.object?.kind === 'note' ? direct.object.note : undefined;
+          const note = noteId && fields?.body.doc.notes?.find((n) => n.id === noteId);
+          const marks = effectiveMarks(
+            style,
+            note
+              ? {
+                  characterStyle: note.kind === 'foot' ? 'Footnote Reference' : 'Endnote Reference',
+                  ...direct,
+                }
+              : direct,
+          );
           const look = runStyle(style, marks);
           if (paragraph.lineRule === 'atLeast')
             look.lineHeight = px(

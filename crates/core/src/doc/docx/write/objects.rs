@@ -1,20 +1,43 @@
 //! Inline drawings, links, fields and section decoration.
 use super::{Run, Stories, color_value, note_name, run_properties, units, xml};
 use crate::doc::docx::names::{EMU, PIC};
+use crate::doc::drawing::PictureEffect;
 use crate::{
     DocBorder, DocBorderDisplay, DocBorderEffect, DocBorderSide, DocBorderStyle, DocObject, Toc,
 };
 
-pub(super) fn run<'a>(x: &mut xml::Writer, run: &'a Run, stories: &mut Stories<'a>) {
+/// Lift inherited prefixes onto the paragraph so imported math can be emitted verbatim.
+pub(super) fn equation_namespaces(runs: &[Run]) -> xml::Namespaces {
+    let mut scope = xml::Namespaces::new();
+    for run in runs {
+        if let Some(DocObject::Equation { namespaces, .. }) = &run.marks.object {
+            for (prefix, uri) in namespaces {
+                let attr = xml::namespace_attr(prefix);
+                if super::parts::story_attributes()
+                    .iter()
+                    .any(|(name, known)| *name == attr && *known != uri)
+                {
+                    continue;
+                }
+                scope.entry(prefix.clone()).or_insert_with(|| uri.clone());
+            }
+        }
+    }
+    scope
+}
+
+pub(super) fn run<'a>(
+    x: &mut xml::Writer,
+    run: &'a Run,
+    stories: &mut Stories<'a>,
+    scope: &xml::Namespaces,
+) {
     let marks = &run.marks;
     if let Some(link) = &marks.link {
         if let Some(anchor) = link.strip_prefix('#') {
             x.open(
                 "w:hyperlink",
-                &[(
-                    "w:anchor",
-                    &format!("Paragraph{}", stories.bookmarks[anchor]),
-                )],
+                &[("w:anchor", &stories.anchor_names[anchor])],
             );
         } else {
             x.open(
@@ -23,7 +46,26 @@ pub(super) fn run<'a>(x: &mut xml::Writer, run: &'a Run, stories: &mut Stories<'
             );
         }
     }
-    let field = match marks.object {
+    let instruction;
+    let field = match &marks.object {
+        Some(DocObject::Sequence { label, .. }) => {
+            instruction = format!(r"SEQ {} \* ARABIC", label.name());
+            Some(instruction.as_str())
+        }
+        Some(DocObject::Reference {
+            anchor, display, ..
+        }) => {
+            let name = stories
+                .anchor_names
+                .get(anchor.as_str())
+                .map_or(anchor.as_str(), String::as_str);
+            instruction = match display {
+                crate::ReferenceDisplay::Text => format!(r"REF {name} \h"),
+                crate::ReferenceDisplay::Page => format!(r"PAGEREF {name} \h"),
+                crate::ReferenceDisplay::Position => format!(r"REF {name} \p \h"),
+            };
+            Some(instruction.as_str())
+        }
         Some(DocObject::Page) => Some("PAGE"),
         Some(DocObject::SectionPages) => Some("SECTIONPAGES"),
         Some(DocObject::Pages) => Some("NUMPAGES"),
@@ -56,7 +98,22 @@ pub(super) fn run<'a>(x: &mut xml::Writer, run: &'a Run, stories: &mut Stories<'
         x.close("w:r");
         field_marker(x, "separate");
     }
-    content(x, run, stories);
+    if let Some(DocObject::Equation {
+        omml, namespaces, ..
+    }) = &marks.object
+    {
+        if namespaces
+            .iter()
+            .all(|(prefix, uri)| scope.get(prefix) == Some(uri))
+        {
+            x.fragment(omml);
+        } else {
+            // Equations pasted from different sources can use one prefix for different URIs.
+            x.fragment(&xml::standalone(omml, namespaces));
+        }
+    } else {
+        content(x, run, stories);
+    }
     if field.is_some() && tracked {
         field_marker(x, "end");
     }
@@ -81,7 +138,12 @@ fn content<'a>(x: &mut xml::Writer, run: &'a Run, stories: &mut Stories<'a>) {
     } else {
         "w:t"
     };
-    x.open("w:r", &[]);
+    if let Some(history) = &marks.formatted {
+        let data = serde_json::to_string(history).expect("checked format revisions");
+        x.open("w:r", &[("uo:formatted", &data)]);
+    } else {
+        x.open("w:r", &[]);
+    }
     let style = if marks.link.is_some() {
         Some("Hyperlink")
     } else if let Some(DocObject::Note { note }) = &marks.object {
@@ -92,17 +154,12 @@ fn content<'a>(x: &mut xml::Writer, run: &'a Run, stories: &mut Stories<'a>) {
     } else {
         None
     };
-    run_properties(x, marks, style);
+    run_properties(x, marks, style, stories);
     match &marks.object {
-        Some(DocObject::Picture {
-            format,
-            bytes,
-            width,
-            height,
-            alt,
-        }) => {
-            let (id, rel) = stories.image(*format, bytes);
-            drawing(x, &id, &rel, *width, *height, alt.as_deref());
+        Some(object @ (DocObject::Picture { .. } | DocObject::Shape(_))) => {
+            stories.drawing_count += 1;
+            let id = stories.drawing_count.to_string();
+            drawing(x, &id, object, stories);
         }
         Some(DocObject::Note { note }) => {
             if let Some(&(kind, id)) = stories.notes.get(note.as_str()) {
@@ -111,6 +168,13 @@ fn content<'a>(x: &mut xml::Writer, run: &'a Run, stories: &mut Stories<'a>) {
                     &[("w:id", &id.to_string())],
                 );
             }
+        }
+        Some(DocObject::Attachment { markup, parts, .. }) => {
+            x.fragment(&stories.attachment(markup, parts));
+        }
+        Some(DocObject::Equation { .. }) => unreachable!("math is a paragraph child"),
+        Some(DocObject::Reference { value, .. } | DocObject::Sequence { value, .. }) => {
+            x.leaf(text, &[("xml:space", "preserve")], value);
         }
         Some(DocObject::Tab) => x.empty("w:tab", &[]),
         Some(DocObject::Page | DocObject::Pages | DocObject::SectionPages) => {
@@ -135,7 +199,31 @@ fn content<'a>(x: &mut xml::Writer, run: &'a Run, stories: &mut Stories<'a>) {
     x.close("w:r");
 }
 
-fn drawing(x: &mut xml::Writer, id: &str, rel: &str, width: f64, height: f64, alt: Option<&str>) {
+fn drawing<'a>(x: &mut xml::Writer, id: &str, object: &'a DocObject, stories: &mut Stories<'a>) {
+    let (width, height, anchor, alt, decorative) = match object {
+        DocObject::Picture {
+            width,
+            height,
+            anchor,
+            alt,
+            decorative,
+            ..
+        } => (
+            *width,
+            *height,
+            anchor,
+            alt.as_deref(),
+            *decorative == Some(true),
+        ),
+        DocObject::Shape(shape) => (
+            shape.width,
+            shape.height,
+            &shape.anchor,
+            shape.alt.as_deref(),
+            shape.decorative == Some(true),
+        ),
+        _ => return,
+    };
     let (cx, cy) = (
         units(width, EMU).max(1).to_string(),
         units(height, EMU).max(1).to_string(),
@@ -143,18 +231,237 @@ fn drawing(x: &mut xml::Writer, id: &str, rel: &str, width: f64, height: f64, al
     let extent = [("cx", cx.as_str()), ("cy", cy.as_str())];
     let name = format!("Picture {id}");
     x.open("w:drawing", &[]);
-    x.open("wp:inline", &[]);
-    x.empty("wp:extent", &extent);
+    let container = drawing_frame(x, anchor.as_deref(), &extent);
     let mut attrs = vec![("id", id), ("name", &name)];
     if let Some(alt) = alt {
         attrs.push(("descr", alt));
     }
-    x.empty("wp:docPr", &attrs);
+    if decorative {
+        x.open("wp:docPr", &attrs);
+        x.open("a:extLst", &[]);
+        x.open(
+            "a:ext",
+            &[("uri", "{C183D7F6-B498-43B3-948B-1728B52AA6E4}")],
+        );
+        x.empty(
+            "adec:decorative",
+            &[
+                (
+                    "xmlns:adec",
+                    "http://schemas.microsoft.com/office/drawing/2017/decorative",
+                ),
+                ("val", "1"),
+            ],
+        );
+        x.close("a:ext");
+        x.close("a:extLst");
+        x.close("wp:docPr");
+    } else {
+        x.empty("wp:docPr", &attrs);
+    }
+    x.open("wp:cNvGraphicFramePr", &[]);
+    x.empty("a:graphicFrameLocks", &[("noChangeAspect", "1")]);
+    x.close("wp:cNvGraphicFramePr");
     x.open("a:graphic", &[]);
+    match object {
+        DocObject::Picture {
+            format,
+            bytes,
+            border,
+            appearance,
+            ..
+        } => {
+            let (_, rel) = stories.image(*format, bytes);
+            picture_graphic(
+                x,
+                id,
+                &rel,
+                &name,
+                &extent,
+                border.as_deref(),
+                appearance.as_deref(),
+            );
+        }
+        DocObject::Shape(shape) => shape_graphic(x, shape, &extent, stories),
+        _ => unreachable!(),
+    }
+    x.close("a:graphic");
+    x.close(container);
+    x.close("w:drawing");
+}
+
+fn drawing_frame(
+    x: &mut xml::Writer,
+    anchor: Option<&crate::DrawingAnchor>,
+    extent: &[(&str, &str)],
+) -> &'static str {
+    let container = if let Some(anchor) = anchor {
+        let gap = anchor.distance;
+        x.open(
+            "wp:anchor",
+            &[
+                ("distL", &units(gap.map_or(0., |m| m.left), EMU).to_string()),
+                (
+                    "distR",
+                    &units(gap.map_or(0., |m| m.right), EMU).to_string(),
+                ),
+                ("distT", &units(gap.map_or(0., |m| m.top), EMU).to_string()),
+                (
+                    "distB",
+                    &units(gap.map_or(0., |m| m.bottom), EMU).to_string(),
+                ),
+                ("simplePos", "0"),
+                ("relativeHeight", &anchor.layer.to_string()),
+                (
+                    "behindDoc",
+                    if anchor.wrap == crate::PictureWrap::BehindText {
+                        "1"
+                    } else {
+                        "0"
+                    },
+                ),
+                ("locked", "0"),
+                ("layoutInCell", "1"),
+                ("allowOverlap", "1"),
+            ],
+        );
+        x.empty("wp:simplePos", &[("x", "0"), ("y", "0")]);
+        for (tag, axis) in [
+            ("wp:positionH", &anchor.horizontal),
+            ("wp:positionV", &anchor.vertical),
+        ] {
+            x.open(tag, &[("relativeFrom", &axis.relative_from)]);
+            if let Some(align) = &axis.align {
+                x.leaf("wp:align", &[], align);
+            } else {
+                x.leaf("wp:posOffset", &[], &units(axis.offset, EMU).to_string());
+            }
+            x.close(tag);
+        }
+        "wp:anchor"
+    } else {
+        x.open(
+            "wp:inline",
+            &[
+                ("distT", "0"),
+                ("distB", "0"),
+                ("distL", "0"),
+                ("distR", "0"),
+            ],
+        );
+        "wp:inline"
+    };
+    x.empty("wp:extent", extent);
+    if let Some(anchor) = anchor {
+        use crate::PictureWrap;
+        let side = anchor.wrap_side.as_deref().unwrap_or("bothSides");
+        match anchor.wrap {
+            PictureWrap::Square => x.empty("wp:wrapSquare", &[("wrapText", side)]),
+            PictureWrap::TopAndBottom => x.empty("wp:wrapTopAndBottom", &[]),
+            PictureWrap::BehindText | PictureWrap::InFrontOfText => x.empty("wp:wrapNone", &[]),
+            PictureWrap::Tight | PictureWrap::Through => {
+                let tag = if anchor.wrap == PictureWrap::Tight {
+                    "wp:wrapTight"
+                } else {
+                    "wp:wrapThrough"
+                };
+                x.open(tag, &[("wrapText", side)]);
+                x.open("wp:wrapPolygon", &[("edited", "0")]);
+                x.empty("wp:start", &[("x", "0"), ("y", "0")]);
+                for (px, py) in [
+                    ("21600", "0"),
+                    ("21600", "21600"),
+                    ("0", "21600"),
+                    ("0", "0"),
+                ] {
+                    x.empty("wp:lineTo", &[("x", px), ("y", py)]);
+                }
+                x.close("wp:wrapPolygon");
+                x.close(tag);
+            }
+        }
+    }
+    container
+}
+
+fn shape_graphic<'a>(
+    x: &mut xml::Writer,
+    shape: &'a crate::DrawingShape,
+    extent: &[(&str, &str)],
+    stories: &mut Stories<'a>,
+) {
+    const WPS: &str = "http://schemas.microsoft.com/office/word/2010/wordprocessingShape";
+    x.open("a:graphicData", &[("uri", WPS)]);
+    x.open("wps:wsp", &[("xmlns:wps", WPS)]);
+    x.empty(
+        "wps:cNvSpPr",
+        &[(
+            "txBox",
+            if shape.paragraphs.is_some() || shape.story.is_some() {
+                "1"
+            } else {
+                "0"
+            },
+        )],
+    );
+    x.open("wps:spPr", &[]);
+    x.open("a:xfrm", &[]);
+    x.empty("a:off", &[("x", "0"), ("y", "0")]);
+    x.empty("a:ext", extent);
+    x.close("a:xfrm");
+    x.open("a:prstGeom", &[("prst", &shape.preset)]);
+    x.empty("a:avLst", &[]);
+    x.close("a:prstGeom");
+    if let Some(fill) = &shape.fill {
+        x.open("a:solidFill", &[]);
+        x.empty("a:srgbClr", &[("val", color_value(fill))]);
+        x.close("a:solidFill");
+    }
+    x.open("a:ln", &[("w", "12700")]);
+    x.open("a:solidFill", &[]);
+    x.empty("a:srgbClr", &[("val", "305780")]);
+    x.close("a:solidFill");
+    x.close("a:ln");
+    x.close("wps:spPr");
+    if let Some(story) = &shape.story {
+        x.open("wps:txbx", &[]);
+        x.open("w:txbxContent", &[("uo:story", &story.id)]);
+        for p in &story.paragraphs {
+            super::paragraph_element(x, p, stories, None);
+        }
+        x.close("w:txbxContent");
+        x.close("wps:txbx");
+    } else if let Some(ps) = &shape.paragraphs {
+        x.open("wps:txbx", &[]);
+        x.open("w:txbxContent", &[]);
+        for p in ps {
+            x.open("w:p", &[]);
+            x.open("w:r", &[]);
+            x.leaf("w:t", &[("xml:space", "preserve")], p);
+            x.close("w:r");
+            x.close("w:p");
+        }
+        x.close("w:txbxContent");
+        x.close("wps:txbx");
+    }
+    x.empty("wps:bodyPr", &[]);
+    x.close("wps:wsp");
+    x.close("a:graphicData");
+}
+
+fn picture_graphic(
+    x: &mut xml::Writer,
+    id: &str,
+    rel: &str,
+    name: &str,
+    extent: &[(&str, &str)],
+    border: Option<&crate::PictureBorder>,
+    appearance: Option<&crate::doc::drawing::PictureAppearance>,
+) {
     x.open("a:graphicData", &[("uri", PIC)]);
     x.open("pic:pic", &[]);
     x.open("pic:nvPicPr", &[]);
-    x.empty("pic:cNvPr", &[("id", "0"), ("name", &name)]);
+    x.empty("pic:cNvPr", &[("id", id), ("name", name)]);
     x.empty("pic:cNvPicPr", &[]);
     x.close("pic:nvPicPr");
     x.open("pic:blipFill", &[]);
@@ -166,19 +473,66 @@ fn drawing(x: &mut xml::Writer, id: &str, rel: &str, width: f64, height: f64, al
     x.open("pic:spPr", &[]);
     x.open("a:xfrm", &[]);
     x.empty("a:off", &[("x", "0"), ("y", "0")]);
-    x.empty("a:ext", &extent);
+    x.empty("a:ext", extent);
     x.close("a:xfrm");
-    x.open("a:prstGeom", &[("prst", "rect")]);
+    x.open(
+        "a:prstGeom",
+        &[("prst", appearance.map_or("rect", |a| a.geometry.as_str()))],
+    );
     x.empty("a:avLst", &[]);
     x.close("a:prstGeom");
-    for tag in [
-        "pic:spPr",
-        "pic:pic",
-        "a:graphicData",
-        "a:graphic",
-        "wp:inline",
-        "w:drawing",
-    ] {
+    if let Some(border) = border {
+        x.open("a:ln", &[("w", &units(border.width, EMU).to_string())]);
+        x.open("a:solidFill", &[]);
+        x.empty("a:srgbClr", &[("val", color_value(&border.color))]);
+        x.close("a:solidFill");
+        x.empty(
+            "a:prstDash",
+            &[(
+                "val",
+                match border.style {
+                    DocBorderStyle::Dotted => "dot",
+                    DocBorderStyle::Dashed => "dash",
+                    _ => "solid",
+                },
+            )],
+        );
+        x.close("a:ln");
+    }
+    if let Some(effect) = appearance.and_then(|a| a.effect) {
+        if effect == PictureEffect::Bevel {
+            x.open("a:sp3d", &[]);
+            x.empty("a:bevelT", &[("w", "50800"), ("h", "38100")]);
+            x.close("a:sp3d");
+        } else {
+            x.open("a:effectLst", &[]);
+            match effect {
+                PictureEffect::Shadow => {
+                    x.open(
+                        "a:outerShdw",
+                        &[("blurRad", "38100"), ("dist", "25400"), ("dir", "2700000")],
+                    );
+                    x.open("a:srgbClr", &[("val", "000000")]);
+                    x.empty("a:alpha", &[("val", "45000")]);
+                    x.close("a:srgbClr");
+                    x.close("a:outerShdw");
+                }
+                PictureEffect::Reflection => x.empty(
+                    "a:reflection",
+                    &[
+                        ("stA", "35000"),
+                        ("endPos", "45000"),
+                        ("sy", "-100000"),
+                        ("algn", "bl"),
+                    ],
+                ),
+                PictureEffect::SoftEdge => x.empty("a:softEdge", &[("rad", "50800")]),
+                PictureEffect::Bevel => unreachable!(),
+            }
+            x.close("a:effectLst");
+        }
+    }
+    for tag in ["pic:spPr", "pic:pic", "a:graphicData"] {
         x.close(tag);
     }
 }
@@ -189,68 +543,187 @@ fn field_marker(x: &mut xml::Writer, kind: &str) {
     x.close("w:r");
 }
 
-fn toc_style(x: &mut xml::Writer, level: u8, width: f64) {
-    x.open("w:pPr", &[]);
-    x.empty("w:pStyle", &[("w:val", &format!("TOC{level}"))]);
-    x.open("w:tabs", &[]);
-    x.empty(
-        "w:tab",
-        &[
-            ("w:val", "right"),
-            ("w:leader", "dot"),
-            ("w:pos", &super::twips(width)),
-        ],
-    );
-    x.close("w:tabs");
-    x.close("w:pPr");
-}
-
-pub(super) fn toc(x: &mut xml::Writer, t: &Toc, anchors: &super::Anchors, width: f64) {
+fn toc_instruction(t: &Toc, opts: &crate::TocOptions) -> String {
     use std::fmt::Write as _;
-    x.open("w:p", &[]);
-    if let Some(entry) = t.entries.iter().flatten().next() {
-        toc_style(x, entry.level, width);
-    }
-    field_marker(x, "begin");
-    x.open("w:r", &[]);
-    let mut instruction = String::from(" TOC ");
+    let mut instruction = String::from(" TOC");
     if t.mapped_only != Some(true) {
-        write!(instruction, r#"\o "1-{}" "#, t.levels).unwrap();
+        write!(
+            instruction,
+            r#" \o "{}-{}""#,
+            t.first_level.unwrap_or(1).min(t.levels),
+            t.levels
+        )
+        .unwrap();
     }
     if !t.style_levels.is_empty() {
         let pairs = t
             .style_levels
             .iter()
             .filter(|(_, level)| **level <= t.levels)
-            .map(|(style, level)| format!("{style},{level}"))
+            .map(|(style, n)| format!("{style},{n}"))
             .collect::<Vec<_>>()
             .join(",");
-        write!(instruction, r#"\t "{pairs}" "#).unwrap();
+        write!(instruction, r#" \t "{pairs}""#).unwrap();
     }
-    x.leaf("w:instrText", &[("xml:space", "preserve")], &instruction);
+    if opts.hyperlinks {
+        instruction.push_str(r" \h");
+    }
+    if let Some(switches) = &t.word_switches {
+        for switch in switches {
+            instruction.push(' ');
+            instruction.push_str(switch);
+        }
+    } else {
+        instruction.push_str(r" \z");
+        if t.mapped_only != Some(true) {
+            instruction.push_str(r" \u");
+        }
+    }
+    if !opts.page_numbers {
+        instruction.push_str(r" \n");
+    } else if let Some([first, last]) = opts.omit_page_levels {
+        write!(instruction, r#" \n "{first}-{last}""#).unwrap();
+    }
+    if !opts.right_align {
+        write!(
+            instruction,
+            r#" \p "{}""#,
+            opts.separator.as_deref().unwrap_or(" ")
+        )
+        .unwrap();
+    }
+    instruction.push(' ');
+    instruction
+}
+
+fn toc_row(
+    x: &mut xml::Writer,
+    opts: &crate::TocOptions,
+    width: f64,
+    attrs: &[(&str, &str)],
+    level: Option<u8>,
+) {
+    x.open("w:p", attrs);
+    x.open("w:pPr", &[]);
+    if let Some(level) = level {
+        x.empty("w:pStyle", &[("w:val", &format!("TOC{level}"))]);
+    }
+    if opts.right_align && opts.page_numbers {
+        let leader = match opts.leader {
+            crate::TabLeader::Dot => "dot",
+            crate::TabLeader::None => "none",
+            crate::TabLeader::Hyphen => "hyphen",
+            crate::TabLeader::Underscore => "underscore",
+        };
+        x.open("w:tabs", &[]);
+        x.empty(
+            "w:tab",
+            &[
+                ("w:val", "right"),
+                ("w:pos", &super::twips(width)),
+                ("w:leader", leader),
+            ],
+        );
+        x.close("w:tabs");
+    }
+    x.close("w:pPr");
+}
+
+pub(super) fn toc(x: &mut xml::Writer, t: &Toc, stories: &Stories, width: f64) {
+    let opts = t.options.clone().unwrap_or_default();
+    let saved = t
+        .options
+        .as_ref()
+        .map(|o| serde_json::to_string(o).expect("TOC options"));
+    let mut attrs: Vec<_> = saved
+        .as_deref()
+        .map(|s| ("uo:tocOptions", s))
+        .into_iter()
+        .collect();
+    if !t.manual_rows.is_empty() {
+        attrs.push(("uo:authoredRows", "1"));
+    }
+    toc_row(
+        x,
+        &opts,
+        width,
+        &attrs,
+        t.entries.iter().flatten().next().map(|e| e.level),
+    );
+    x.open("w:r", &[]);
+    x.empty(
+        "w:fldChar",
+        &[("w:fldCharType", "begin"), ("w:dirty", "true")],
+    );
+    x.close("w:r");
+    x.open("w:r", &[]);
+    x.leaf(
+        "w:instrText",
+        &[("xml:space", "preserve")],
+        &toc_instruction(t, &opts),
+    );
     x.close("w:r");
     field_marker(x, "separate");
     for (i, entry) in t.entries.iter().flatten().enumerate() {
         if i > 0 {
             x.close("w:p");
-            x.open("w:p", &[]);
-            toc_style(x, entry.level, width);
+            toc_row(x, &opts, width, &[], Some(entry.level));
         }
-        x.open("w:r", &[]);
+        let name = stories.anchor_names.get(entry.paragraph.as_str());
+        if let Some(name) = name.filter(|_| opts.hyperlinks) {
+            x.open("w:hyperlink", &[("w:anchor", name)]);
+        }
+        let cache: Vec<_> = entry
+            .cached_page
+            .as_deref()
+            .map(|page| ("uo:authoredPage", page))
+            .into_iter()
+            .collect();
+        x.open("w:r", &cache);
         x.leaf("w:t", &[("xml:space", "preserve")], &entry.text);
-        if let Some(page) = &entry.cached_page {
-            x.empty("w:tab", &[]);
-            x.leaf("w:t", &[], page);
-        }
         x.close("w:r");
+        if opts.page_numbers
+            && !opts
+                .omit_page_levels
+                .is_some_and(|[first, last]| (first..=last).contains(&entry.level))
+        {
+            x.open("w:r", &[]);
+            if opts.right_align {
+                x.empty("w:tab", &[]);
+            } else {
+                x.leaf(
+                    "w:t",
+                    &[("xml:space", "preserve")],
+                    opts.separator.as_deref().unwrap_or(" "),
+                );
+            }
+            x.close("w:r");
+            if let Some(name) = name {
+                x.open(
+                    "w:fldSimple",
+                    &[("w:instr", &format!("PAGEREF {name}")), ("w:dirty", "true")],
+                );
+            }
+            x.open("w:r", &[]);
+            x.leaf("w:t", &[], entry.cached_page.as_deref().unwrap_or("1"));
+            x.close("w:r");
+            if name.is_some() {
+                x.close("w:fldSimple");
+            }
+        }
+        if opts.hyperlinks && name.is_some() {
+            x.close("w:hyperlink");
+        }
     }
-    anchors.write(x, &t.id, 0);
+    stories.anchors.write(x, &t.id, 0);
     field_marker(x, "end");
     x.close("w:p");
 }
 
 pub(super) fn page_border(x: &mut xml::Writer, b: &DocBorder) {
     let style = match b.style {
+        DocBorderStyle::Wave => "wave",
+        DocBorderStyle::ThinThickThinSmallGap => "thinThickThinSmallGap",
         DocBorderStyle::Single => "single",
         DocBorderStyle::Double => "double",
         DocBorderStyle::Dotted => "dotted",

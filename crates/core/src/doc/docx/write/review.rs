@@ -5,8 +5,10 @@ use crate::doc::docx::review::{MC, UO, W14, W15, date};
 use crate::doc::text;
 use crate::{CommentThread, Doc, DocBlock, Paragraph, Suggestion};
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum Marker {
+    BookmarkStart(usize, String, String, bool),
+    BookmarkEnd(usize),
     Start(usize),
     End(usize),
     OtherStoryEnd(usize),
@@ -18,7 +20,7 @@ pub(crate) struct Anchors {
 }
 impl Anchors {
     pub(crate) fn prepare(doc: &mut Doc, threads: &[CommentThread]) -> Self {
-        if threads.is_empty() {
+        if threads.is_empty() && doc.bookmarks.is_empty() {
             return Self::default();
         }
         let stories: BTreeMap<_, _> = [&doc.header, &doc.footer]
@@ -27,13 +29,13 @@ impl Anchors {
             .enumerate()
             .flat_map(|(i, ps)| ps.iter().map(move |p| (p.id.as_str(), i)))
             .collect();
-        let mut positions = BTreeMap::<&str, BTreeMap<u32, Vec<Marker>>>::new();
+        let mut positions = BTreeMap::<String, BTreeMap<u32, Vec<Marker>>>::new();
         let mut id = 0;
         for thread in threads {
             for _ in &thread.messages {
                 if let (Some(from), Some(to)) = (&thread.from, &thread.to) {
                     let start = positions
-                        .entry(&from.paragraph)
+                        .entry(from.paragraph.clone())
                         .or_default()
                         .entry(from.at)
                         .or_default();
@@ -49,7 +51,7 @@ impl Anchors {
                         Marker::OtherStoryEnd(id)
                     };
                     positions
-                        .entry(&to.paragraph)
+                        .entry(to.paragraph.clone())
                         .or_default()
                         .entry(to.at)
                         .or_default()
@@ -57,6 +59,27 @@ impl Anchors {
                 }
                 id += 1;
             }
+        }
+        for (i, b) in doc.bookmarks.iter().enumerate() {
+            let from = &b.range.from;
+            let to = &b.range.to;
+            positions
+                .entry(from.paragraph.clone())
+                .or_default()
+                .entry(from.at)
+                .or_default()
+                .push(Marker::BookmarkStart(
+                    i,
+                    b.name.clone(),
+                    b.id.clone(),
+                    b.range.deleted,
+                ));
+            positions
+                .entry(to.paragraph.clone())
+                .or_default()
+                .entry(to.at)
+                .or_default()
+                .push(Marker::BookmarkEnd(i));
         }
         let mut anchors = Self::default();
         let mut cut = |p: &mut Paragraph| {
@@ -73,9 +96,11 @@ impl Anchors {
                 cut(p);
             }
         }
-        for (_, list) in doc.lists_mut() {
-            for p in list {
-                cut(p);
+        for boxes in [false, true] {
+            for (_, list) in doc.lists_mut(boxes) {
+                for p in list {
+                    cut(p);
+                }
             }
         }
         // If only a TOC survives, put the collapsed ranges on its Word field result.
@@ -97,6 +122,21 @@ impl Anchors {
         if let Some(markers) = self.by_paragraph.get(p).and_then(|m| m.get(&index)) {
             for marker in markers {
                 match marker {
+                    Marker::BookmarkStart(id, name, anchor, deleted) => {
+                        let number = id.to_string();
+                        let mut attrs = vec![
+                            ("w:id", number.as_str()),
+                            ("w:name", name.as_str()),
+                            ("uo:id", anchor.as_str()),
+                        ];
+                        if *deleted {
+                            attrs.push(("uo:deleted", "1"));
+                        }
+                        x.empty("w:bookmarkStart", &attrs);
+                    }
+                    Marker::BookmarkEnd(id) => {
+                        x.empty("w:bookmarkEnd", &[("w:id", &id.to_string())]);
+                    }
                     Marker::Start(id) => {
                         x.empty("w:commentRangeStart", &[("w:id", &id.to_string())]);
                     }

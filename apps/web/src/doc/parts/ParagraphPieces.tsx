@@ -81,7 +81,7 @@ export function ParagraphPieces({
           contentEditable={false}
           style={
             first?.column === undefined
-              ? undefined
+              ? { marginTop: first?.margin ?? 0, transform: 'translateY(-100%)' }
               : { ...columnStyle(first), transform: 'translateY(-100%)' }
           }
         />

@@ -300,6 +300,44 @@ fn a_column_break_inside_a_word_run_preserves_the_text_and_marks_on_both_sides()
     assert_eq!(read.left_out.breaks, 0);
 }
 
+// DOCS-PIC-108 and B31. Inspect Word's XML independently of the importer's unit conversions.
+#[test]
+fn inline_picture_extents_ids_and_surrounding_block_order() {
+    let object = serde_json::json!({"kind":"picture","format":"gif","bytes":"R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7","width":225,"height":135});
+    let doc:Doc=serde_json::from_value(serde_json::json!({"page":LETTER,"blocks":[
+        {"kind":"paragraph","id":"p1","style":"Normal","runs":[{"text":"before"},{"text":"\u{fffc}","object":object}]},
+        {"kind":"table","id":"t","columns":[72],"rows":[{"id":"r","cells":[{"id":"c","paragraphs":[{"id":"cell","style":"Normal"}]}]}]},
+        {"kind":"paragraph","id":"p2","style":"Normal","runs":[{"text":"\u{fffc}","object":object},{"text":"after"}]}
+    ]})).unwrap();
+    let bytes = crate::Document::from_doc(doc, vec![])
+        .unwrap()
+        .docx("Ordered drawings")
+        .unwrap();
+    let package = Archive::new(&bytes).unwrap();
+    let main = xml::parse(&package.read("word/document.xml").unwrap().unwrap()).unwrap();
+    let body = main.child(W, "body").unwrap();
+    assert_eq!(
+        body.elements().map(|n| n.name.as_str()).collect::<Vec<_>>(),
+        ["p", "tbl", "p", "sectPr"]
+    );
+    let mut ids = std::collections::HashSet::new();
+    for drawing in descendants(body).filter(|e| e.is(W, "drawing")) {
+        assert!(drawing.child(WP, "anchor").is_none());
+        let inline = drawing.child(WP, "inline").unwrap();
+        for extent in [
+            inline.child(WP, "extent").unwrap(),
+            descendants(inline).find(|n| n.is(A, "ext")).unwrap(),
+        ] {
+            assert_eq!(
+                (extent.attr("", "cx"), extent.attr("", "cy")),
+                (Some("2857500"), Some("1714500"))
+            );
+        }
+        assert!(ids.insert(inline.child(WP, "docPr").unwrap().attr("", "id").unwrap()));
+    }
+    assert_eq!(ids.len(), 2);
+}
+
 #[test]
 fn docs_para_103_heading_levels_follow_style_links_and_start_overrides() {
     let main = format!(
@@ -580,7 +618,7 @@ fn docs_page_003_row_heights_round_trip_as_minimum_or_exact() {
 }
 
 #[test]
-fn docs_file_027_keeps_rich_word_properties_until_the_property_changes() {
+fn docs_file_030_keeps_rich_word_properties_until_the_property_changes() {
     let style_xml = format!(
         r#"<w:styles xmlns:w="{W}">
     <w:style w:type="character" w:styleId="Proof"><w:name w:val="Proof"/>
@@ -623,7 +661,7 @@ fn docs_file_027_keeps_rich_word_properties_until_the_property_changes() {
 fn docs_file_019_hand_formatted_rows_after_an_empty_field_are_one_updatable_table() {
     let main = format!(
         r#"<w:document xmlns:w="{W}"><w:body>
-    <w:p><w:r><w:t>Contents</w:t><w:fldChar w:fldCharType="begin"/><w:instrText> TOC \o "1-3" </w:instrText><w:fldChar w:fldCharType="separate"/></w:r></w:p>
+    <w:p><w:r><w:t>Contents</w:t><w:fldChar w:fldCharType="begin"/><w:instrText> TOC \o "1-3" \h </w:instrText><w:fldChar w:fldCharType="separate"/></w:r></w:p>
     <w:p><w:pPr><w:pStyle w:val="TableofContents"/></w:pPr><w:r><w:fldChar w:fldCharType="end"/><w:t>Chapter One</w:t><w:tab/><w:t>iv</w:t><w:commentReference w:id="1"/></w:r></w:p>
     <w:p><w:pPr><w:pStyle w:val="TableofContents"/></w:pPr></w:p>
     <w:p><w:pPr><w:pStyle w:val="TableofContents"/></w:pPr><w:r><w:t>Appendix</w:t><w:tab/><w:t>9</w:t></w:r></w:p>
@@ -656,11 +694,31 @@ fn docs_file_019_hand_formatted_rows_after_an_empty_field_are_one_updatable_tabl
         assert_eq!(entries.len(), 2);
         assert_eq!(entries[0].text, "Chapter One");
         assert_eq!(entries[1].text, "Appendix");
+        assert_eq!(entries[0].cached_page.as_deref(), Some("iv"));
+        assert!(!entries[0].paragraph.is_empty());
     }
+    // Existing cached entries must keep their destinations when heading text changes.
+    let id = book.view().blocks[2].id().to_owned();
+    let edit = serde_json::from_value(
+        serde_json::json!({"type":"insertText","paragraph":id,"at":0,"text":"Revised "}),
+    )
+    .unwrap();
+    book.apply(vec![edit]).unwrap();
+    let reopened =
+        crate::Document::from_doc(read(&book.docx("Revised").unwrap()).unwrap().doc, vec![])
+            .unwrap();
+    let view = reopened.view();
+    let DocBlock::Toc(saved) = &view.blocks[1] else {
+        panic!("missing contents");
+    };
+    let old_entry = &saved.entries.as_ref().unwrap()[0];
+    assert_eq!(old_entry.text, "Chapter One");
+    assert_eq!(old_entry.paragraph, view.blocks[2].id());
     let before = book.to_json();
     let undo = book
         .apply(vec![crate::Op::SetToc {
             toc: book.view().blocks[1].id().into(),
+            options: crate::Change::Keep,
             levels: 3,
         }])
         .unwrap();
@@ -670,4 +728,222 @@ fn docs_file_019_hand_formatted_rows_after_an_empty_field_are_one_updatable_tabl
     assert_eq!(t.entries.as_ref().unwrap().len(), 1);
     book.apply(undo).unwrap();
     assert_eq!(before, book.to_json());
+}
+
+#[test]
+fn docs_file_028_office_math_retains_structure_and_surrounding_runs() {
+    let formula = "<q:oMathPara><q:oMath><q:f><q:num><q:r><q:t>α</q:t></q:r></q:num><q:den><q:r><q:t>2</q:t></q:r></q:den></q:f></q:oMath></q:oMathPara>";
+    let main = format!(
+        r#"<w:document xmlns:w="{W}" xmlns:q="{MATH}"><w:body><w:p><w:r><w:t>Before</w:t></w:r>{formula}<w:r><w:t>After</w:t></w:r></w:p></w:body></w:document>"#
+    );
+    let imported = read(&docx(&[("word/document.xml", &main)])).unwrap();
+    let runs = &imported.doc.paragraphs().next().unwrap().runs;
+    assert_eq!(runs.len(), 3);
+    let object = runs[1].marks.object.clone();
+    let model = crate::Document::from_doc(imported.doc, vec![]).unwrap();
+    let bytes = model.docx("Math").unwrap();
+    let main = Archive::new(&bytes)
+        .unwrap()
+        .read("word/document.xml")
+        .unwrap()
+        .unwrap();
+    assert!(
+        std::str::from_utf8(&main).unwrap().contains(formula),
+        "retain the exact original OMML"
+    );
+    let again = read(&bytes).unwrap();
+    assert_eq!(
+        again.doc.paragraphs().next().unwrap().runs[1].marks.object,
+        object
+    );
+    assert!(again.left_out.is_empty());
+}
+
+#[test]
+fn docs_file_028_word_text_box_keeps_its_equation_as_an_object() {
+    let main = format!(
+        r#"<w:document xmlns:w="{W}" xmlns:m="{MATH}" xmlns:v="urn:schemas-microsoft-com:vml"><w:body>
+        <w:p><w:r><w:pict><v:rect style="width:100pt;height:50pt"><v:textbox><w:txbxContent>
+        <w:p><m:oMath><m:r><m:t>x</m:t></m:r></m:oMath></w:p>
+        </w:txbxContent></v:textbox></v:rect></w:pict></w:r></w:p></w:body></w:document>"#
+    );
+    let opened = read(&docx(&[("word/document.xml", &main)])).unwrap();
+    let model = crate::Document::from_doc(opened.doc, vec![]).unwrap();
+    let again = read(&model.docx("Math in a text box").unwrap()).unwrap();
+    let Some(DocObject::Shape(shape)) = &again.doc.blocks[0].paragraph().unwrap().runs[0]
+        .marks
+        .object
+    else {
+        panic!("missing text box");
+    };
+    let story = shape.story.as_ref().expect("text box with Office Math");
+    assert!(matches!(
+        story.paragraphs[0].runs[0].marks.object,
+        Some(DocObject::Equation { .. })
+    ));
+}
+
+#[test]
+fn docs_file_028_embedded_worksheet_and_preview_survive_export() {
+    let original = include_bytes!("../../../../tests/fixtures/embedded-worksheet.docx");
+    let document = read(original).unwrap();
+    let model = crate::Document::from_doc(document.doc, vec![]).unwrap();
+    let bytes = model.docx("Embedded").unwrap();
+    let again = read(&bytes).unwrap();
+    let snapshot = serde_json::to_value(&again.doc).unwrap().to_string();
+    assert!(snapshot.contains("Microsoft_Office_Excel_97-2003_Worksheet1.xls"));
+    assert!(snapshot.contains("image1.emf"));
+    let archive = Archive::new(&bytes).unwrap();
+    let input = Archive::new(original).unwrap();
+    let rels = xml::parse(
+        &archive
+            .read("word/_rels/document.xml.rels")
+            .unwrap()
+            .unwrap(),
+    )
+    .unwrap();
+    for (suffix, source) in [
+        (
+            "oleObject",
+            "word/embeddings/Microsoft_Office_Excel_97-2003_Worksheet1.xls",
+        ),
+        ("image", "word/media/image1.emf"),
+    ] {
+        let rel = rels
+            .elements()
+            .find(|e| e.attr("", "Type").unwrap().ends_with(suffix))
+            .unwrap();
+        assert_eq!(
+            archive
+                .read(&format!("word/{}", rel.attr("", "Target").unwrap()))
+                .unwrap(),
+            input.read(source).unwrap()
+        );
+    }
+}
+
+#[test]
+fn docs_file_028_altchunk_stays_between_paragraphs_with_its_content_type() {
+    let main = format!(
+        r#"<w:document xmlns:w="{W}" xmlns:r="{R}"><w:body><w:p/><w:bookmarkStart w:id="1" w:name="Attachment"/><w:altChunk r:id="chunk"/><w:bookmarkEnd w:id="1"/><w:p/></w:body></w:document>"#
+    );
+    let rels = format!(
+        r#"<Relationships xmlns="{PACKAGE_RELATIONSHIPS}"><Relationship Id="chunk" Type="{R}/aFChunk" Target="section.html"/></Relationships>"#
+    );
+    let input = docx(&[
+        ("word/document.xml", &main),
+        ("word/_rels/document.xml.rels", &rels),
+        (
+            "[Content_Types].xml",
+            r#"<Types><Default Extension="html" ContentType="text/html"/></Types>"#,
+        ),
+        ("word/section.html", "<p>Embedded HTML</p>"),
+    ]);
+    let model = crate::Document::from_doc(read(&input).unwrap().doc, vec![]).unwrap();
+    let output = model.docx("Chunk").unwrap();
+    let again = read(&output).unwrap();
+    assert_eq!(again.doc.blocks.len(), 3);
+    let p = again.doc.blocks[1].paragraph().unwrap();
+    let mark = &again.doc.bookmarks[0];
+    assert_eq!(mark.name, "Attachment");
+    assert_eq!((&mark.range.from.paragraph, mark.range.from.at), (&p.id, 0));
+    assert_eq!((&mark.range.to.paragraph, mark.range.to.at), (&p.id, 1));
+    let Some(DocObject::Attachment { parts, .. }) = &again.doc.blocks[1].paragraph().unwrap().runs
+        [0]
+    .marks
+    .object
+    else {
+        panic!("missing chunk")
+    };
+    assert_eq!(parts[0].bytes, b"<p>Embedded HTML</p>");
+    assert_eq!(parts[0].content_type, "text/html");
+}
+
+#[test]
+fn docs_ref_003_block_bookmarks_and_utf16_offsets() {
+    let xml = format!(
+        r#"<w:document xmlns:w="{W}"><w:body>
+    <w:bookmarkStart w:id="3" w:name="_TocExternal"/>
+    <w:p><w:r><w:t>🚲</w:t></w:r><w:bookmarkStart w:id="4" w:name="_RefExternal"/><w:r><w:t>road</w:t></w:r></w:p>
+    <w:p><w:r><w:t>trip</w:t></w:r><w:bookmarkEnd w:id="4"/></w:p><w:bookmarkEnd w:id="3"/>
+    </w:body></w:document>"#
+    );
+    let read = read(&docx(&[("word/document.xml", &xml)])).unwrap();
+    assert_eq!(read.doc.bookmarks.len(), 2);
+    let ids: Vec<_> = read.doc.bookmarks.iter().map(|b| b.id.clone()).collect();
+    let doc = crate::Document::from_doc(read.doc, vec![]).unwrap();
+    assert_eq!(doc.resolve_anchor(&ids[0]).unwrap().text, "🚲road\ntrip");
+    assert_eq!(doc.resolve_anchor(&ids[1]).unwrap().text, "road\ntrip");
+}
+
+#[test]
+fn docs_ref_004_word_toc_settings_come_from_switches_and_tabs() {
+    let xml = format!(
+        r#"<w:document xmlns:w="{W}"><w:body><w:p><w:pPr><w:tabs><w:tab w:val="right" w:leader="hyphen" w:pos="8000"/></w:tabs></w:pPr>
+    <w:fldSimple w:instr=' TOC \o "1-5" '/></w:p></w:body></w:document>"#
+    );
+    let read = read(&docx(&[("word/document.xml", &xml)])).unwrap();
+    let DocBlock::Toc(t) = &read.doc.blocks[0] else {
+        panic!("TOC")
+    };
+    let options = t.options.as_ref().unwrap();
+    assert_eq!(options.leader, crate::TabLeader::Hyphen);
+    assert!(!options.hyperlinks);
+    assert!(options.page_numbers);
+}
+
+#[test]
+fn custom_contents_sdt_retains_switches_and_links_to_a_mapped_paragraph() {
+    let source = format!(
+        r#"<w:document xmlns:w="{W}"><w:body><w:sdt><w:sdtPr><w:docPartObj><w:docPartGallery w:val="Table of Contents"/></w:docPartObj></w:sdtPr><w:sdtContent>
+        <w:p><w:fldSimple w:instr='TOC \o "2-3" \t "Quote,2" \h \p " - " \n "3-3"'><w:r><w:t>Old entry</w:t></w:r></w:fldSimple></w:p>
+        </w:sdtContent></w:sdt>
+        <w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Excluded</w:t></w:r></w:p>
+        <w:p><w:pPr><w:pStyle w:val="Quote"/></w:pPr><w:r><w:t>Introduction</w:t></w:r></w:p></w:body></w:document>"#
+    );
+    let mut model = crate::Document::from_doc(
+        read(&docx(&[("word/document.xml", &source)])).unwrap().doc,
+        vec![],
+    )
+    .unwrap();
+    let id = model.view().blocks[0].id().to_owned();
+    model
+        .apply(vec![crate::Op::SetToc {
+            toc: id,
+            levels: 4,
+            options: crate::Change::Keep,
+        }])
+        .unwrap();
+    let bytes = model.docx("Contents").unwrap();
+    let xml = xml::parse(
+        &zip::Archive::new(&bytes)
+            .unwrap()
+            .read("word/document.xml")
+            .unwrap()
+            .unwrap(),
+    )
+    .unwrap();
+    let elements = || descendants(&xml);
+    let link = elements()
+        .find(|e| e.is(W, "hyperlink"))
+        .unwrap()
+        .attr(W, "anchor")
+        .unwrap();
+    assert!(elements().any(|e| e.is(W, "bookmarkStart") && e.attr(W, "name") == Some(link)));
+    assert!(elements().any(|e| e.is(W,"fldSimple") && e.attr(W,"instr")==Some(&format!("PAGEREF {link}"))));
+    let reopened = crate::Document::from_doc(read(&bytes).unwrap().doc, vec![]).unwrap();
+    let view = reopened.view();
+    let DocBlock::Toc(t) = &view.blocks[0] else {
+        panic!("missing TOC")
+    };
+    assert_eq!((t.first_level, t.levels), (Some(2), 4));
+    let display = t.options.as_ref().unwrap();
+    assert!(display.hyperlinks && display.page_numbers && !display.right_align);
+    assert_eq!(display.omit_page_levels, Some([3, 3]));
+    assert_eq!(display.separator.as_deref(), Some(" - "));
+    let entries = t.entries.as_ref().unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].paragraph, view.blocks[2].id());
+    assert_eq!(entries[0].text, "Introduction");
+    assert_eq!(t.word_switches.as_deref(), Some([].as_slice()));
 }

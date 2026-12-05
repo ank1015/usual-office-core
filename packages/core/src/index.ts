@@ -2,6 +2,7 @@ import init, {
   initSync,
   Document as WasmDocument,
   docFromDocx as wasmDocFromDocx,
+  snapshotFromDocx as wasmSnapshotFromDocx,
   type Doc,
   type DocRange,
   type Op,
@@ -12,6 +13,21 @@ import init, {
   type DocxRead,
 } from '../wasm/usual_wasm.js';
 export type {
+  Bookmark,
+  ResolvedAnchor,
+  CaptionLabel,
+  ReferenceDisplay,
+  BandRevision,
+  FormatProperty,
+  FormatRevision,
+  RevisionCategory,
+  TableRevision,
+  DrawingAnchor,
+  DrawingAxis,
+  DrawingShape,
+  TextBoxStory,
+  PictureBorder,
+  PictureWrap,
   SectionOptions,
   SectionStart,
   MarginStory,
@@ -66,6 +82,7 @@ export type {
   SplitCellIds,
   Toc,
   TocEntry,
+  TocOptions,
   DocBlock,
   DocBorderStyle,
   DocBorderDisplay,
@@ -77,6 +94,10 @@ export type {
   DocPart,
   ImageFormat,
   NoteKind,
+  NoteOptions,
+  NoteFormat,
+  NoteRestart,
+  NotePlacement,
   Op,
   VerticalAlign,
 } from '../wasm/usual_wasm.js';
@@ -162,6 +183,9 @@ export class Document implements Disposable {
   suggestEdits(ops: Op[], mark: Suggestion) {
     return call(() => this.#inner.suggestEdits(ops, mark));
   }
+  resolveAnchor(id: string) {
+    return call(() => this.#inner.resolveAnchor(id));
+  }
   rangeAfter(range: DocRange, ops: Op[]) {
     return call(() => this.#inner.rangeAfter(range, ops));
   }
@@ -186,6 +210,9 @@ export class Document implements Disposable {
   [Symbol.dispose]() {
     this.free();
   }
+}
+export function snapshotFromDocx(bytes: Uint8Array) {
+  return call(() => wasmSnapshotFromDocx(bytes));
 }
 export function docFromDocx(bytes: Uint8Array): DocxRead {
   return call(() => wasmDocFromDocx(bytes));

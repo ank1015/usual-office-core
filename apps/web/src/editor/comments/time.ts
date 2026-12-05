@@ -18,21 +18,28 @@ function dayNumber(at: number, locale: string | undefined, timeZone: string | un
 export function commentTime(at: number, options: Options = {}): string {
   const { now = Date.now(), locale, timeZone } = options;
   const days = dayNumber(now, locale, timeZone) - dayNumber(at, locale, timeZone);
-  if (days <= 0) {
-    return new Intl.DateTimeFormat(locale, { timeZone, hour: 'numeric', minute: '2-digit' }).format(
-      at,
+  const time = new Intl.DateTimeFormat(locale, {
+    timeZone,
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(at);
+  if (days === 0 || days === 1) {
+    const word = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }).format(
+      days === 0 ? 0 : -1,
+      'day',
     );
-  }
-  if (days === 1) {
-    const word = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }).format(-1, 'day');
-    return word.charAt(0).toLocaleUpperCase(locale) + word.slice(1);
+    return word.charAt(0).toLocaleUpperCase(locale) + word.slice(1) + ' ' + time;
   }
   const year = (t: number) =>
     new Intl.DateTimeFormat(locale, { timeZone, year: 'numeric' }).format(t);
-  return new Intl.DateTimeFormat(locale, {
-    timeZone,
-    month: 'short',
-    day: 'numeric',
-    ...(year(at) === year(now) ? {} : { year: 'numeric' }),
-  }).format(at);
+  return (
+    new Intl.DateTimeFormat(locale, {
+      timeZone,
+      month: 'short',
+      day: 'numeric',
+      ...(year(at) === year(now) ? {} : { year: 'numeric' }),
+    }).format(at) +
+    ' ' +
+    time
+  );
 }

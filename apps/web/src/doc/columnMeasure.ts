@@ -87,6 +87,10 @@ export function columnMeasurements(
         if (piece.dataset['hasObjects']) copy.dataset['hasObjects'] = 'true';
         for (const run of piece.children) {
           if (!(run instanceof HTMLElement)) continue;
+          if (run.hasAttribute('data-wrap-space') && Number(piece.dataset['from']) === from) {
+            copy.append(run.cloneNode(true));
+            continue;
+          }
           const at = Number(run.dataset['at']);
           if (!Number.isFinite(at)) continue;
           const node = run.cloneNode(true) as HTMLElement;

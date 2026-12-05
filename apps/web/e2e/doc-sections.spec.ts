@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { choose } from './ribbon.ts';
+import { choose, selectIn } from './ribbon.ts';
 import { newDocument, text } from '../../../spec/acceptance/doc-fixtures.ts';
 
 test('[DOCS-SECTION-001] an odd-page section changes only the following paper and can be deleted', async ({
@@ -50,7 +50,8 @@ test('[DOCS-SECTION-002] edit a first-page header, tab stops and Roman page fiel
     'aria-selected',
     'true',
   );
-  await page.getByLabel('Different First Page').check();
+  await button('Options').click();
+  await page.getByRole('menuitemcheckbox', { name: 'Different First Page' }).click();
   const header = page.getByRole('textbox', { name: 'Header, page 1', exact: true });
   await expect(header).toBeFocused();
   for (const word of ['Left', 'Centre', 'Right']) {
@@ -79,7 +80,7 @@ test('[DOCS-SECTION-002] edit a first-page header, tab stops and Roman page fiel
   await button('Page Numbers').click();
   await page.getByRole('menuitem', { name: 'Format Page Numbers…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Format Page Numbers' });
-  await dialog.getByRole('combobox').selectOption('lowerRoman');
+  await selectIn(dialog.getByRole('combobox'), 'i, ii, iii, …');
   await dialog.getByLabel('Start at', { exact: true }).check();
   await dialog.getByRole('spinbutton').fill('3');
   await dialog.getByRole('button', { name: 'OK' }).click();

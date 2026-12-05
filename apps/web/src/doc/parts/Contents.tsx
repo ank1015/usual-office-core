@@ -35,6 +35,7 @@ export function Contents({
         .join('')
         .trim(),
     );
+  const options = toc.options;
   return (
     <nav
       aria-label="Table of Contents"
@@ -92,6 +93,10 @@ export function Contents({
             pageNumber(sections, layout.sections?.starts ?? [0], section, physical),
             sections[section]?.page.section?.numberFormat,
           );
+        const omit = options?.omitPageLevels;
+        const showPage =
+          options?.pageNumbers !== false &&
+          !(omit && entry.level >= omit[0] && entry.level <= omit[1]);
         const keyStyle = 'TOC ' + entry.level;
         const look = fields?.styles && styleOf(fields.styles, { id: '', style: keyStyle });
         const previous = toc.entries?.[i - 2],
@@ -105,8 +110,10 @@ export function Contents({
         return (
           <a
             key={key}
-            href={entry.paragraph ? '#' + entry.paragraph : undefined}
-            aria-label={entry.text + ' ' + page}
+            href={
+              !entry.paragraph || options?.hyperlinks === false ? undefined : '#' + entry.paragraph
+            }
+            aria-label={showPage ? entry.text + ' ' + page : entry.text}
             data-toc-row={key}
             data-style={keyStyle}
             style={{
@@ -132,13 +139,38 @@ export function Contents({
             }}
             onClick={(e) => {
               e.preventDefault();
-              if (entry.paragraph && (e.ctrlKey || e.metaKey || e.detail === 0))
+              if (
+                entry.paragraph &&
+                options?.hyperlinks !== false &&
+                (e.ctrlKey || e.metaKey || e.detail === 0)
+              )
                 commands?.go(place);
             }}
           >
             <span>{entry.text}</span>
-            <span className="doc-dots" />
-            <span>{page}</span>
+            {showPage && (
+              <>
+                {options?.rightAlign !== false && (
+                  <span
+                    className="doc-dots"
+                    style={{
+                      borderBottomStyle: (
+                        {
+                          none: 'none',
+                          dot: 'dotted',
+                          hyphen: 'dashed',
+                          underscore: 'solid',
+                        } as const
+                      )[options?.leader ?? 'dot'],
+                    }}
+                  />
+                )}
+                {options?.rightAlign === false && options?.separator && (
+                  <span>{options.separator}</span>
+                )}
+                <span>{page}</span>
+              </>
+            )}
           </a>
         );
       })}

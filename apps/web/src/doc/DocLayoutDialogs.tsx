@@ -1,3 +1,4 @@
+import { Select } from '../editor/ribbon/Select.tsx';
 import type {
   DocBorder,
   DocBorderSide,
@@ -215,18 +216,13 @@ export function PageBorders({
       <div className="doc-page-border-fields">
         <div>
           <RibbonField label="Style">
-            <select
-              className="x-select"
-              disabled={!enabled || setting === '3-D'}
+            <Select
+              label="Style"
               value={setting === '3-D' ? 'single' : style}
-              onChange={(event) => setStyle(event.currentTarget.value as DocBorderStyle)}
-            >
-              {BORDER_STYLES.map(({ value, label }) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
+              disabled={!enabled || setting === '3-D'}
+              options={BORDER_STYLES}
+              onChange={setStyle}
+            />
           </RibbonField>
           <RibbonField label="Color">
             <input
@@ -282,16 +278,19 @@ export function PageBorders({
         </fieldset>
       )}
       <RibbonField label="Apply to">
-        <select
-          className="x-select"
+        <Select
+          label="Apply to"
           value={display}
           disabled={!enabled}
-          onChange={(event) => setDisplay(event.currentTarget.value as typeof display)}
-        >
-          <option value="all">Whole document</option>
-          <option value="firstPage">First page only</option>
-          <option value="notFirstPage">All except first page</option>
-        </select>
+          options={
+            [
+              { value: 'all', label: 'Whole document' },
+              { value: 'firstPage', label: 'First page only' },
+              { value: 'notFirstPage', label: 'All except first page' },
+            ] as const
+          }
+          onChange={setDisplay}
+        />
       </RibbonField>
       <button
         type="button"
@@ -306,14 +305,15 @@ export function PageBorders({
         <fieldset className="doc-page-border-options">
           <legend>Border Options</legend>
           <RibbonField label="Measure from">
-            <select
-              className="x-select"
+            <Select
+              label="Measure from"
               value={fromText ? 'text' : 'edge'}
-              onChange={(event) => setFromText(event.currentTarget.value === 'text')}
-            >
-              <option value="edge">Edge of page</option>
-              <option value="text">Text</option>
-            </select>
+              options={[
+                { value: 'edge', label: 'Edge of page' },
+                { value: 'text', label: 'Text' },
+              ]}
+              onChange={(value) => setFromText(value === 'text')}
+            />
           </RibbonField>
           {MARGIN_SIDES.map((side) => (
             <RibbonField key={side} label={side[0]?.toUpperCase() + side.slice(1) + ' margin'}>

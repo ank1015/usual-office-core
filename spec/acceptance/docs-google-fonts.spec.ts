@@ -74,6 +74,9 @@ test('[DOCS-FONT-008] catalogue browsing stays local, downloads on use, and reop
   await option(page, 'Roboto Mono').press('End');
   await expect(option(page, 'Libertinus Mono')).toBeFocused();
   await expect(option(page, 'Libertinus Mono')).toBeInViewport();
+  await page.keyboard.type('space');
+  await expect(option(page)).toBeFocused();
+  await expect(option(page)).toBeInViewport();
   await page.keyboard.press('Escape');
   await fontBox(page).fill('space mono');
   await expect(option(page)).not.toHaveCSS('font-family', /Space Mono/);

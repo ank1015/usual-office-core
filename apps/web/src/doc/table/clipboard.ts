@@ -1,7 +1,14 @@
 import type { DocBlock, DocTable, Op, Paragraph } from '@usual-office/core';
-import { copied, textFragment, fragmentHtml, fragmentText, isParagraph } from '../clipboard.ts';
+import {
+  copyBoxStories,
+  copied,
+  textFragment,
+  fragmentHtml,
+  fragmentText,
+  isParagraph,
+} from '../clipboard.ts';
 import { fromTsv } from '../../editor/clipboard.ts';
-import { caretAt, type DocIndex, type DocSelection, type Styles } from '../model.ts';
+import { caretAt, type DocIndex, type DocSelection, type Place, type Styles } from '../model.ts';
 import {
   deleteRange,
   deleteSelection,
@@ -185,26 +192,35 @@ export function sheetRange(
   ];
 }
 
-function cloneCell(c: import('@usual-office/core').DocCell) {
+function cloneCell(c: import('@usual-office/core').DocCell, anchors?: Map<string, Place>) {
   const tablesBefore: NonNullable<typeof c.tablesBefore> = {};
   const paragraphs = c.paragraphs.map((p) => {
     const id = fresh();
+    anchors?.set(p.id, { paragraph: id, at: 0 });
     const nested = c.tablesBefore?.[p.id];
-    if (nested) tablesBefore[id] = nested.map(cloneTable);
-    return { ...p, id };
+    if (nested) tablesBefore[id] = nested.map((t) => cloneTable(t, anchors));
+    return { ...copyBoxStories(p), id };
   });
   return { ...c, id: fresh(), paragraphs, tablesBefore };
 }
-function cloneTable(table: DocTable): DocTable {
+function cloneTable(table: DocTable, anchors?: Map<string, Place>): DocTable {
   return {
     ...table,
     id: fresh(),
-    rows: table.rows.map((r) => ({ ...r, id: fresh(), cells: r.cells.map(cloneCell) })),
+    rows: table.rows.map((r) => ({
+      ...r,
+      id: fresh(),
+      cells: r.cells.map((c) => cloneCell(c, anchors)),
+    })),
   };
 }
-function newBlock(block: Block): Block {
-  if (block.kind !== 'table') return { ...block, id: fresh() };
-  return { ...cloneTable(block), kind: 'table' };
+function newBlock(block: Block, anchors?: Map<string, Place>): Block {
+  if (block.kind !== 'table') {
+    const id = fresh();
+    anchors?.set(block.id, { paragraph: id, at: 0 });
+    return { ...copyBoxStories(block), id };
+  }
+  return { ...cloneTable(block, anchors), kind: 'table' };
 }
 
 function pasteCells(index: DocIndex, at: DocSelection, source: DocTable): Edit | undefined {
@@ -247,8 +263,13 @@ function pasteCells(index: DocIndex, at: DocSelection, source: DocTable): Edit |
   };
 }
 
-export function pasteBlocks(index: DocIndex, at: DocSelection, source: Block[]): Edit | undefined {
-  const blocks = source.map(newBlock);
+export function pasteBlocks(
+  index: DocIndex,
+  at: DocSelection,
+  source: Block[],
+  anchors?: Map<string, Place>,
+): Edit | undefined {
+  const blocks = source.map((block) => newBlock(block, anchors));
   const first = blocks[0],
     last = blocks.at(-1);
   if (!first || !last) return;
@@ -283,6 +304,10 @@ export function pasteBlocks(index: DocIndex, at: DocSelection, source: Block[]):
   const prefix = first.kind === 'paragraph';
   const split = prefix || start.at > 0;
   const tailId = split ? last.id : into.id;
+  const head = source[0],
+    endBlock = source.at(-1);
+  if (prefix && head) anchors?.set(head.id, start);
+  if (endBlock) anchors?.set(endBlock.id, { paragraph: tailId, at: 0 });
   if (split) ops.push(...splitParagraphOps(into, start.at, tailId));
   const middle = blocks.slice(prefix ? 1 : 0, -1);
   const before = index.doc.blocks.findIndex((b) => b.id === into.id) - 1;

@@ -11,9 +11,8 @@ export default defineConfig({
       registerType: 'autoUpdate',
       workbox: {
         globPatterns: ['**/*.{js,css,html,wasm,svg,png,woff,woff2,webmanifest}'],
-        // The release engine is under 6 MiB; a dev engine keeps its function names and is
-        // about 12 MiB, and the tests build the app with it.
-        maximumFileSizeToCacheInBytes: 24 * 1024 * 1024,
+        // The browser suite runs offline against the dev engine, including its function names.
+        maximumFileSizeToCacheInBytes: 32 * 1024 * 1024,
         navigateFallback: 'index.html',
       },
       manifest: {

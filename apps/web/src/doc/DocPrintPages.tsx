@@ -1,3 +1,4 @@
+import { DrawingFlow, positionDrawings } from './picture/DrawingFlow.tsx';
 import type { DocPage } from '@usual-office/core';
 import type { DocTableStyle } from '@usual-office/core';
 import { TableBlock } from './table/TableBlock.tsx';
@@ -107,8 +108,13 @@ function PrintPages({
     return byPage;
   }, [index, styles, layout, tableStyles]);
 
+  useLayoutEffect(() => {
+    document
+      .querySelectorAll<HTMLElement>('.doc-print-page')
+      .forEach((el) => positionDrawings(el, index, 1));
+  });
   const paper = (
-    <ReviewAppearance value={{ markup: 'No Markup', person }}>
+    <ReviewAppearance value={{ markup: 'No Markup', textMarkup: 'No Markup', person }}>
       <DocumentFields value={{ body: index, styles, layout, pages: layout.pages }}>
         {pages.map((pieces, i) => {
           const sheet =
@@ -136,7 +142,9 @@ function PrintPages({
               <ColumnRules page={sheet} layout={layout} number={i} />
               <PageLineNumbers page={sheet} layout={layout} number={i} />
               <div className="doc-text" data-columns={(sheet.columns?.count ?? 1) > 1 || undefined}>
-                <FieldPage value={i}>{pieces}</FieldPage>
+                <DrawingFlow body={index} layout={layout}>
+                  <FieldPage value={i}>{pieces}</FieldPage>
+                </DrawingFlow>
                 <Endnotes drawing={drawing} />
               </div>
               <PageMargins drawing={drawing} page={i} />

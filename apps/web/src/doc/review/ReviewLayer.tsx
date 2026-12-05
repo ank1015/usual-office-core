@@ -1,5 +1,6 @@
 import { useContext, useLayoutEffect, useRef, type RefObject } from 'react';
 import type { DocRange } from '@usual-office/core';
+import { Byline } from '../../editor/comments/CommentCard.tsx';
 import { commentTime } from '../../editor/comments/time.ts';
 import { usePaneId } from '../../editor/ribbon/hosts.tsx';
 import { boxesOf, piecesById } from '../dom.ts';
@@ -20,13 +21,28 @@ export function ReviewLayer({
   index: DocIndex;
   scale: number;
 }) {
-  const { editor, changes, threads, thread, current, view, viewing, decide } = useReview();
+  const {
+    editor,
+    shown,
+    threads: allThreads,
+    thread,
+    current,
+    view,
+    viewing,
+    decide,
+  } = useReview();
   const { person, markup } = useContext(ReviewAppearance);
   const pane = usePaneId();
   const marks = useRef<HTMLDivElement>(null);
   const rail = useRef<HTMLDivElement>(null);
   const draft = view.draft;
-  const cards = markup === 'All Markup' ? changes : [];
+  const withMarkup = markup === 'All Markup' || markup === 'Simple Markup';
+  const changes = withMarkup ? shown : [];
+  const threads = withMarkup && !view.hiddenMarkup.includes('Comments') ? allThreads : [];
+  const cards = changes;
+  const activeChange = !view.activeThread && !draft ? current : undefined;
+  const activeThread =
+    !view.activeRevision && !draft && (view.activeThread || !activeChange) ? thread : undefined;
   useLayoutEffect(() => {
     const root = content.current,
       layer = marks.current,
@@ -65,7 +81,12 @@ export function ReviewLayer({
           if (!rect) return;
           const top = (rect.top - origin.top) / scale;
           if (!tops.has(key) || copies[i]?.hasAttribute('data-active-surface')) tops.set(key, top);
-          if (bar && markup === 'No Markup') return;
+          if (
+            !bar &&
+            !draft &&
+            (markup === 'Simple Markup' || threads.find((t) => 'c' + t.id === key)?.resolved)
+          )
+            return;
           // A hidden deletion has no glyph boxes. Its bar belongs to the
           // adjacent caret line in Simple Markup.
           const caret = boxes.length || !bar ? [] : boxesOf(map, range.from, range.from, scale);
@@ -96,12 +117,41 @@ export function ReviewLayer({
         for (const piece of change.pieces)
           drawRange('s' + change.id, piece, person(change.author).color, true);
       layer.replaceChildren(paint);
-      let bottom = 0;
       const children = Array.from(side.children).filter(
         (el): el is HTMLElement => el instanceof HTMLElement,
       );
       const top = (el: HTMLElement) => tops.get(el.dataset['key'] ?? '') ?? 0;
-      for (const card of children.toSorted((a, b) => top(a) - top(b))) {
+      const sorted = children.toSorted((a, b) => top(a) - top(b));
+      const activeKey = draft
+        ? 'draft'
+        : view.activeThread
+          ? 'c' + view.activeThread
+          : current
+            ? 's' + current.id
+            : thread
+              ? 'c' + thread.id
+              : '';
+      const activeAt = sorted.findIndex((el) => el.dataset['key'] === activeKey);
+      const active = sorted[activeAt];
+      let bottom = 0;
+      if (active) {
+        // Reserve the anchor line for the open card. Fit earlier summaries above it,
+        // spilling those nearest the page top underneath when there is no room.
+        const y = top(active);
+        active.style.top = y + 'px';
+        bottom = y + active.offsetHeight + 8;
+        let above = y;
+        const earlier = sorted.splice(0, activeAt + 1).slice(0, -1);
+        while (earlier.length) {
+          const card = earlier.at(-1);
+          if (!card || above - card.offsetHeight - 8 < 0) break;
+          above = Math.min(top(card), above - card.offsetHeight - 8);
+          card.style.top = above + 'px';
+          earlier.pop();
+        }
+        sorted.unshift(...earlier);
+      }
+      for (const card of sorted) {
         const y = Math.max(top(card), bottom);
         card.style.top = y + 'px';
         bottom = y + card.offsetHeight + 8;
@@ -142,7 +192,7 @@ export function ReviewLayer({
               className="doc-review-card"
               role="dialog"
               aria-label="Comment"
-              aria-current={thread?.id === t.id || undefined}
+              aria-current={activeThread?.id === t.id || undefined}
               onFocus={() => setDocView({ activeThread: t.id })}
               onPointerDown={(e) => {
                 if (
@@ -156,7 +206,7 @@ export function ReviewLayer({
                 setDocView({ activeThread: t.id });
               }}
             >
-              <ThreadBody thread={t} />
+              <ThreadBody thread={t} active={activeThread?.id === t.id} />
             </div>
           ))}
         {cards.map((change) => (
@@ -165,7 +215,7 @@ export function ReviewLayer({
             data-key={'s' + change.id}
             aria-label="Suggestion"
             className="doc-review-card doc-revision"
-            aria-current={current?.id === change.id || undefined}
+            aria-current={activeChange?.id === change.id || undefined}
             onPointerDown={(e) => {
               if (e.target instanceof Element && e.target.closest('button')) return;
               e.preventDefault();
@@ -174,23 +224,38 @@ export function ReviewLayer({
               editor.focusEditor();
             }}
           >
-            <div className="doc-revision-by">
-              <strong style={{ color: person(change.author).color }}>
-                {person(change.author).name}
-              </strong>
-              <time dateTime={new Date(change.time).toISOString()}>{commentTime(change.time)}</time>
-            </div>
-            {change.pieces.map((p, i) => (
-              <p key={i}>
-                {p.kind}: {p.text}
-              </p>
-            ))}
-            <button type="button" disabled={viewing} onClick={() => decide(true, [change.id])}>
-              Accept
+            <button
+              type="button"
+              className="doc-review-summary"
+              onPointerDown={(e) => e.preventDefault()}
+              aria-expanded={activeChange?.id === change.id}
+              onClick={() => {
+                selectRange(change);
+                setDocView({ activeRevision: change.id, activeThread: undefined });
+                editor.focusEditor();
+              }}
+            >
+              <Byline author={person(change.author).name}>
+                <time dateTime={new Date(change.time).toISOString()}>
+                  {commentTime(change.time)}
+                </time>
+              </Byline>
+              {change.pieces
+                .slice(0, activeChange?.id === change.id ? undefined : 1)
+                .map((p, i) => (
+                  <span key={i}>{p.kind === 'Table' ? p.text : p.kind + ': ' + p.text}</span>
+                ))}
             </button>
-            <button type="button" disabled={viewing} onClick={() => decide(false, [change.id])}>
-              Reject
-            </button>
+            {activeChange?.id === change.id && (
+              <>
+                <button type="button" disabled={viewing} onClick={() => decide(true, [change.id])}>
+                  Accept
+                </button>
+                <button type="button" disabled={viewing} onClick={() => decide(false, [change.id])}>
+                  Reject
+                </button>
+              </>
+            )}
           </article>
         ))}
       </div>

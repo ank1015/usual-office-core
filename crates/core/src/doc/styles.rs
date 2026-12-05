@@ -213,6 +213,9 @@ const STYLES: &[Built] = &[
         line: 1.0,
         ..style("TOC 9", BODY, 11.0, "#000000")
     },
+    style("Endnote Text", BODY, 10.0, "#000000"),
+    style("Footnote Reference", BODY, 10.0, "#000000"),
+    style("Endnote Reference", BODY, 10.0, "#000000"),
 ];
 
 fn builtin_settings(name: &str) -> Option<super::ParagraphChanges> {
@@ -281,10 +284,18 @@ pub(crate) fn all() -> Vec<DocStyle> {
             display_name: None,
             recommended: None,
             settings: builtin_settings(built.name),
-            run: None,
+            run: matches!(built.name, "Footnote Reference" | "Endnote Reference").then(|| {
+                super::Marks {
+                    script: Some(super::TextScript::Super),
+                    size: Some(10.),
+                    ..Default::default()
+                }
+            }),
             character: matches!(
                 built.name,
                 "Hyperlink"
+                    | "Footnote Reference"
+                    | "Endnote Reference"
                     | "Strong"
                     | "Book Title"
                     | "Emphasis"
@@ -355,7 +366,7 @@ pub(super) fn resolved(doc: &super::Doc) -> Vec<DocStyle> {
                 italic: look.italic,
                 underline: look.underline,
                 color: (look.color != "#000000").then(|| look.color.clone()),
-                ..Default::default()
+                ..look.run.clone().unwrap_or_default()
             }
         } else {
             Marks::default()

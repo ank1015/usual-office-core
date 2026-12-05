@@ -2,6 +2,7 @@
 //! into one (`spec/docs/files.md`). What both sides share is here: Word's names for the styles,
 //! its highlight colours, and its units.
 
+mod bands;
 mod names;
 mod read;
 mod review;
@@ -68,6 +69,13 @@ const STYLE_IDS: &[(&str, &str, &str)] = &[
     ("Quote", "Quote", "Quote"),
     ("Header", "Header", "header"),
     ("Footer", "Footer", "footer"),
+    (
+        "Footnote Reference",
+        "FootnoteReference",
+        "footnote reference",
+    ),
+    ("Endnote Reference", "EndnoteReference", "endnote reference"),
+    ("Endnote Text", "EndnoteText", "endnote text"),
     ("Hyperlink", "Hyperlink", "Hyperlink"),
     ("Heading 7", "Heading7", "heading 7"),
     ("Heading 8", "Heading8", "heading 8"),
@@ -156,7 +164,6 @@ pub struct DocxLeftOut {
     pub tables: u32,
     /// Text boxes: their text is kept, after the paragraph they are in.
     pub text_boxes: u32,
-    pub equations: u32,
     /// Unresolved footnote and endnote references.
     pub notes: u32,
     pub comments: u32,
@@ -234,9 +241,11 @@ impl Document {
                 resolve_objects(p, &notes)?;
             }
         }
-        for (_, list) in doc.lists_mut() {
-            for p in list {
-                resolve_objects(p, &notes)?;
+        for boxes in [false, true] {
+            for (_, list) in doc.lists_mut(boxes) {
+                for p in list {
+                    resolve_objects(p, &notes)?;
+                }
             }
         }
         super::references::labels(&mut doc);

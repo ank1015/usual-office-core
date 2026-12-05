@@ -171,13 +171,48 @@ fn settings(doc: &Doc) -> Vec<u8> {
         x.empty("w:evenAndOddHeaders", &[]);
     }
     x.empty("w:characterSpacingControl", &[("w:val", "doNotCompress")]);
-    for (kind, tag, fmt) in [
-        (NoteKind::Foot, "w:footnotePr", "decimal"),
-        (NoteKind::End, "w:endnotePr", "lowerRoman"),
+    for (kind, tag, fmt, options) in [
+        (
+            NoteKind::Foot,
+            "w:footnotePr",
+            "decimal",
+            doc.footnote_options,
+        ),
+        (
+            NoteKind::End,
+            "w:endnotePr",
+            "lowerRoman",
+            doc.endnote_options,
+        ),
     ] {
-        if doc.notes.iter().any(|n| n.kind == kind) {
+        if options.is_some() || doc.notes.iter().any(|n| n.kind == kind) {
             x.open(tag, &[]);
-            x.empty("w:numFmt", &[("w:val", fmt)]);
+            if let Some(o) = options {
+                use crate::{NoteFormat, NotePlacement, NoteRestart};
+                let pos = match o.placement {
+                    NotePlacement::PageBottom => "pageBottom",
+                    NotePlacement::BeneathText => "beneathText",
+                    NotePlacement::SectEnd => "sectEnd",
+                    NotePlacement::DocEnd => "docEnd",
+                };
+                let format = match o.format {
+                    NoteFormat::Decimal => "decimal",
+                    NoteFormat::LowerLetter => "lowerLetter",
+                    NoteFormat::LowerRoman => "lowerRoman",
+                    NoteFormat::Symbol => "chicago",
+                };
+                let restart = match o.restart {
+                    NoteRestart::Continuous => "continuous",
+                    NoteRestart::EachSect => "eachSect",
+                    NoteRestart::EachPage => "eachPage",
+                };
+                x.empty("w:pos", &[("w:val", pos)]);
+                x.empty("w:numFmt", &[("w:val", format)]);
+                x.empty("w:numStart", &[("w:val", &o.start.to_string())]);
+                x.empty("w:numRestart", &[("w:val", restart)]);
+            } else {
+                x.empty("w:numFmt", &[("w:val", fmt)]);
+            }
             for id in ["-1", "0"] {
                 x.empty(&format!("w:{}", note_name(kind)), &[("w:id", id)]);
             }
@@ -426,23 +461,6 @@ fn reference_styles(x: &mut xml::Writer, doc: &Doc) {
         x.empty("w:unhideWhenUsed", &[]);
         x.close("w:style");
     }
-    for kind in [NoteKind::Foot, NoteKind::End] {
-        if !doc.styles.contains_key(note_style(kind)) && doc.notes.iter().any(|n| n.kind == kind) {
-            x.open(
-                "w:style",
-                &[("w:type", "character"), ("w:styleId", note_style(kind))],
-            );
-            x.empty(
-                "w:name",
-                &[("w:val", &format!("{} reference", note_name(kind)))],
-            );
-            x.empty("w:basedOn", &[("w:val", "DefaultParagraphFont")]);
-            x.open("w:rPr", &[]);
-            x.empty("w:vertAlign", &[("w:val", "superscript")]);
-            x.close("w:rPr");
-            x.close("w:style");
-        }
-    }
 }
 
 pub(super) fn standard_styles() -> &'static xml::Element {
@@ -598,6 +616,26 @@ fn write_named_style(x: &mut xml::Writer, key: &str, s: &crate::NamedStyle, numb
     x.close("w:style");
 }
 
+fn character_element(x: &mut xml::Writer, style: &DocStyle, id: &str, word_name: &str) {
+    x.open("w:style", &[("w:type", "character"), ("w:styleId", id)]);
+    x.empty("w:name", &[("w:val", word_name)]);
+    x.empty("w:basedOn", &[("w:val", "DefaultParagraphFont")]);
+    x.open("w:rPr", &[]);
+    if let Some(run) = &style.run {
+        write_marks(x, run);
+    }
+    if style.color != "#000000" {
+        x.empty("w:color", &[("w:val", color_value(&style.color))]);
+    }
+    toggle(x, "w:b", style.bold);
+    toggle(x, "w:i", style.italic);
+    if style.underline == Some(true) {
+        x.empty("w:u", &[("w:val", "single")]);
+    }
+    x.close("w:rPr");
+    x.close("w:style");
+}
+
 fn style_element(x: &mut xml::Writer, style: &DocStyle, num: Option<usize>) {
     let id = style_id(&style.name);
     let (_, _, word_name) = STYLE_IDS
@@ -605,20 +643,7 @@ fn style_element(x: &mut xml::Writer, style: &DocStyle, num: Option<usize>) {
         .find(|(ours, _, _)| *ours == style.name)
         .expect("every style has Word's name");
     if style.character == Some(true) {
-        x.open("w:style", &[("w:type", "character"), ("w:styleId", id)]);
-        x.empty("w:name", &[("w:val", word_name)]);
-        x.empty("w:basedOn", &[("w:val", "DefaultParagraphFont")]);
-        x.open("w:rPr", &[]);
-        if style.color != "#000000" {
-            x.empty("w:color", &[("w:val", color_value(&style.color))]);
-        }
-        toggle(x, "w:b", style.bold);
-        toggle(x, "w:i", style.italic);
-        if style.underline == Some(true) {
-            x.empty("w:u", &[("w:val", "single")]);
-        }
-        x.close("w:rPr");
-        x.close("w:style");
+        character_element(x, style, id, word_name);
         return;
     }
     let normal = id == "Normal";
@@ -762,6 +787,17 @@ impl Lists {
             let id = lists.nums.len() + 1;
             lists.nums.extend(group.nums);
             lists.style_numbers.insert(s.name, id);
+        }
+        for p in doc.all_paragraphs().filter(|p| p.formatted.is_some()) {
+            let previous = p.original_properties();
+            let group = Self::of(&[previous]);
+            if let Some(Some((id, level))) = group.of.first() {
+                by_id.insert(
+                    format!("original/{}", p.id),
+                    (lists.nums.len() + id, *level),
+                );
+                lists.nums.extend(group.nums);
+            }
         }
         (lists, by_id)
     }
@@ -994,7 +1030,7 @@ fn document<'a>(doc: &'a Doc, stories: &mut Stories<'a>) -> Vec<u8> {
             DocBlock::Toc(t) => objects::toc(
                 &mut x,
                 t,
-                &stories.anchors,
+                stories,
                 page.width - page.margins.left - page.margins.right,
             ),
         }
@@ -1174,6 +1210,8 @@ fn paragraph_decoration(x: &mut xml::Writer, p: &Paragraph, cleared_tabs: &[f64]
             if let Some(e) = edge {
                 let style = match e.style {
                     B::Single => "single",
+                    B::Wave => "wave",
+                    B::ThinThickThinSmallGap => "thinThickThinSmallGap",
                     B::Double => "double",
                     B::Dashed => "dashed",
                     B::Dotted => "dotted",
@@ -1256,29 +1294,11 @@ fn has_paragraph_format(paragraph: &Paragraph) -> bool {
         || paragraph.tab_stops.is_some()
 }
 
-fn paragraph_element<'a>(
+fn paragraph_bookmark(
     x: &mut xml::Writer,
-    paragraph: &'a Paragraph,
-    stories: &mut Stories<'a>,
-    note: Option<NoteKind>,
-) {
-    // A suggestion on the first paragraph has no preceding Word paragraph mark.
-    let first = paragraph
-        .inserted
-        .as_ref()
-        .filter(|_| stories.first_insertions.contains(paragraph.id.as_str()))
-        .map(|mark| serde_json::to_string(mark).expect("a checked suggestion"));
-    if let Some(first) = first {
-        x.open("w:p", &[("uo:inserted", &first)]);
-    } else {
-        x.open("w:p", &[]);
-    }
-    paragraph_properties(x, paragraph, stories);
-    if paragraph.column_break_before == Some(true) {
-        x.open("w:r", &[]);
-        x.empty("w:br", &[("w:type", "column")]);
-        x.close("w:r");
-    }
+    paragraph: &Paragraph,
+    stories: &Stories,
+) -> Option<String> {
     let bookmark = stories
         .bookmarks
         .get(paragraph.id.as_str())
@@ -1286,18 +1306,93 @@ fn paragraph_element<'a>(
     if let Some(id) = &bookmark {
         x.empty(
             "w:bookmarkStart",
-            &[("w:id", id), ("w:name", &format!("Paragraph{id}"))],
+            &[
+                ("w:id", id),
+                ("w:name", &stories.anchor_names[paragraph.id.as_str()]),
+                ("uo:automatic", "1"),
+            ],
         );
     }
+    bookmark
+}
+
+fn paragraph_element<'a>(
+    x: &mut xml::Writer,
+    paragraph: &'a Paragraph,
+    stories: &mut Stories<'a>,
+    note: Option<NoteKind>,
+) {
+    // altChunk is a block in Word. In the editor its placeholder can also be typed around.
+    let chunk = |r: &'a Run| match &r.marks.object {
+        Some(crate::DocObject::Attachment { markup, parts, .. })
+            if parts.iter().any(|p| p.relation == "aFChunk")
+                || xml::parse(markup.as_bytes()).is_ok_and(|r| r.name == "altChunk") =>
+        {
+            Some((markup, parts))
+        }
+        _ => None,
+    };
+    if let [run] = paragraph.runs.as_slice()
+        && let Some((markup, parts)) = chunk(run)
+    {
+        let bookmark = paragraph_bookmark(x, paragraph, stories);
+        stories.anchors.write(x, &paragraph.id, 0);
+        x.fragment(&stories.attachment(markup, parts));
+        stories.anchors.write(x, &paragraph.id, 1);
+        if let Some(id) = bookmark {
+            x.empty("w:bookmarkEnd", &[("w:id", &id)]);
+        }
+        return;
+    }
+    // A suggestion on the first paragraph has no preceding Word paragraph mark.
+    let first = paragraph
+        .inserted
+        .as_ref()
+        .filter(|_| stories.first_insertions.contains(paragraph.id.as_str()))
+        .map(|mark| serde_json::to_string(mark).expect("a checked suggestion"));
+    let formatted = paragraph
+        .formatted
+        .as_ref()
+        .map(|r| serde_json::to_string(r).expect("checked revision"));
+    let scope = objects::equation_namespaces(&paragraph.runs);
+    let declarations: Vec<_> = scope
+        .iter()
+        .map(|(prefix, uri)| (xml::namespace_attr(prefix), uri.as_str()))
+        .collect();
+    let mut attrs: Vec<_> = declarations
+        .iter()
+        .map(|(attr, uri)| (attr.as_str(), *uri))
+        .collect();
+    if let Some(first) = &first {
+        attrs.push(("uo:inserted", first.as_str()));
+    }
+    if let Some(formatted) = &formatted {
+        attrs.push(("uo:formatted", formatted.as_str()));
+    }
+    x.open("w:p", &attrs);
+    paragraph_properties(x, paragraph, stories);
+    if paragraph.column_break_before == Some(true) {
+        x.open("w:r", &[]);
+        x.empty("w:br", &[("w:type", "column")]);
+        x.close("w:r");
+    }
+    let bookmark = paragraph_bookmark(x, paragraph, stories);
     if let Some(kind) = note {
         x.open("w:r", &[]);
-        run_properties(x, &Marks::default(), Some(note_style(kind)));
+        run_properties(x, &Marks::default(), Some(note_style(kind)), stories);
         x.empty(&format!("w:{}Ref", note_name(kind)), &[]);
         x.close("w:r");
     }
     for (i, run) in paragraph.runs.iter().enumerate() {
         stories.anchors.write(x, &paragraph.id, i);
-        objects::run(x, run, stories);
+        if let Some((markup, parts)) = chunk(run) {
+            x.close("w:p");
+            x.fragment(&stories.attachment(markup, parts));
+            x.open("w:p", &attrs);
+            paragraph_properties(x, paragraph, stories);
+        } else {
+            objects::run(x, run, stories, &scope);
+        }
     }
     stories
         .anchors
@@ -1313,11 +1408,7 @@ fn paragraph_element<'a>(
     x.close("w:p");
 }
 
-fn paragraph_properties<'a>(
-    x: &mut xml::Writer,
-    paragraph: &'a Paragraph,
-    stories: &mut Stories<'a>,
-) {
+fn paragraph_properties(x: &mut xml::Writer, paragraph: &Paragraph, stories: &mut Stories) {
     let list = stories.lists.get(&paragraph.id).copied();
     let inserted = stories.inserted_breaks.get(paragraph.id.as_str()).copied();
     let style = style_id(&paragraph.style);
@@ -1325,7 +1416,8 @@ fn paragraph_properties<'a>(
         .runs
         .iter()
         .any(|r| matches!(r.marks.object, Some(crate::DocObject::Tab)));
-    let sets = margin_tabs
+    let sets = paragraph.formatted.is_some()
+        || margin_tabs
         || paragraph.section_end.is_some()
         || inserted.is_some()
         || paragraph.joined.is_some()
@@ -1337,52 +1429,7 @@ fn paragraph_properties<'a>(
         || has_paragraph_format(paragraph);
     if sets {
         x.open("w:pPr", &[]);
-        if style != "Normal" {
-            x.empty("w:pStyle", &[("w:val", style)]);
-        }
-        toggle(x, "w:keepNext", paragraph.keep_next);
-        toggle(x, "w:keepLines", paragraph.keep_lines);
-        toggle(x, "w:pageBreakBefore", paragraph.page_break_before);
-        toggle(x, "w:widowControl", paragraph.widow_control);
-        if let Some((num, level)) = list {
-            x.open("w:numPr", &[]);
-            x.empty("w:ilvl", &[("w:val", &level.to_string())]);
-            x.empty("w:numId", &[("w:val", &num.to_string())]);
-            x.close("w:numPr");
-        }
-        if paragraph.suppress_style_list == Some(true) && list.is_none() {
-            x.open("w:numPr", &[]);
-            x.empty("w:numId", &[("w:val", "0")]);
-            x.close("w:numPr");
-        }
-        if let Some(suppressed) = paragraph.suppress_line_numbers {
-            x.empty(
-                "w:suppressLineNumbers",
-                &[("w:val", if suppressed { "1" } else { "0" })],
-            );
-        }
-        paragraph_decoration(x, paragraph, &[]);
-        if margin_tabs && paragraph.tab_stops.is_none() {
-            write_margin_tabs(x);
-        }
-        toggle(x, "w:bidi", paragraph.bidi);
-        spacing(
-            x,
-            paragraph.space_before,
-            paragraph.space_after,
-            paragraph.line_spacing,
-            paragraph.line_rule,
-        );
-        indent(
-            x,
-            paragraph.indent_left,
-            paragraph.indent_right,
-            paragraph.indent_first,
-        );
-        toggle(x, "w:contextualSpacing", paragraph.contextual_spacing);
-        if let Some(align) = paragraph.align {
-            x.empty("w:jc", &[("w:val", jc(align))]);
-        }
+        paragraph_values(x, paragraph, list, margin_tabs);
         if inserted.is_some() || paragraph.joined.is_some() || paragraph.mark.is_some() {
             x.open("w:rPr", &[]);
             if let Some(mark) = &paragraph.mark {
@@ -1399,7 +1446,82 @@ fn paragraph_properties<'a>(
         if let Some(page) = &paragraph.section_end {
             write_section(x, page, &paragraph.id, stories);
         }
+        if let Some(last) = paragraph.formatted.as_ref().and_then(|v| v.last()) {
+            stories.revision(x, "w:pPrChange", &last.mark, false);
+            let old = paragraph.original_properties();
+            let list = stories
+                .lists
+                .get(&format!("original/{}", paragraph.id))
+                .copied();
+            x.open("w:pPr", &[]);
+            paragraph_values(x, &old, list, false);
+            if let Some(mark) = &old.mark {
+                x.open("w:rPr", &[]);
+                write_marks(x, mark);
+                x.close("w:rPr");
+            }
+            if let Some(page) = &old.section_end {
+                write_section(x, page, &old.id, stories);
+            }
+            x.close("w:pPr");
+            x.close("w:pPrChange");
+        }
         x.close("w:pPr");
+    }
+}
+
+fn paragraph_values(
+    x: &mut xml::Writer,
+    paragraph: &Paragraph,
+    list: Option<(usize, u8)>,
+    margin_tabs: bool,
+) {
+    let style = style_id(&paragraph.style);
+    if style != "Normal" {
+        x.empty("w:pStyle", &[("w:val", style)]);
+    }
+    toggle(x, "w:keepNext", paragraph.keep_next);
+    toggle(x, "w:keepLines", paragraph.keep_lines);
+    toggle(x, "w:pageBreakBefore", paragraph.page_break_before);
+    toggle(x, "w:widowControl", paragraph.widow_control);
+    if let Some((num, level)) = list {
+        x.open("w:numPr", &[]);
+        x.empty("w:ilvl", &[("w:val", &level.to_string())]);
+        x.empty("w:numId", &[("w:val", &num.to_string())]);
+        x.close("w:numPr");
+    }
+    if paragraph.suppress_style_list == Some(true) && list.is_none() {
+        x.open("w:numPr", &[]);
+        x.empty("w:numId", &[("w:val", "0")]);
+        x.close("w:numPr");
+    }
+    if let Some(suppressed) = paragraph.suppress_line_numbers {
+        x.empty(
+            "w:suppressLineNumbers",
+            &[("w:val", if suppressed { "1" } else { "0" })],
+        );
+    }
+    paragraph_decoration(x, paragraph, &[]);
+    if margin_tabs && paragraph.tab_stops.is_none() {
+        write_margin_tabs(x);
+    }
+    toggle(x, "w:bidi", paragraph.bidi);
+    spacing(
+        x,
+        paragraph.space_before,
+        paragraph.space_after,
+        paragraph.line_spacing,
+        paragraph.line_rule,
+    );
+    indent(
+        x,
+        paragraph.indent_left,
+        paragraph.indent_right,
+        paragraph.indent_first,
+    );
+    toggle(x, "w:contextualSpacing", paragraph.contextual_spacing);
+    if let Some(align) = paragraph.align {
+        x.empty("w:jc", &[("w:val", jc(align))]);
     }
 }
 
@@ -1428,15 +1550,27 @@ fn toggle(x: &mut xml::Writer, name: &str, on: Option<bool>) {
 /// A run, its marks in the order Word's schema has them. A highlight that is one of Word's
 /// colours is Word's highlight; any other is shading of that exact colour, which every app
 /// shows behind the text as a highlight is.
-fn run_properties(x: &mut xml::Writer, marks: &Marks, style: Option<&str>) {
+fn run_properties(x: &mut xml::Writer, marks: &Marks, style: Option<&str>, stories: &mut Stories) {
     if *marks != Marks::default() || style.is_some() {
         x.open("w:rPr", &[]);
-        if let Some(style) = style.filter(|_| marks.character_style.is_none()) {
-            x.empty("w:rStyle", &[("w:val", style)]);
+        run_property_values(x, marks, style);
+        if let Some(revisions) = &marks.formatted
+            && let Some(last) = revisions.last()
+        {
+            stories.revision(x, "w:rPrChange", &last.mark, false);
+            x.open("w:rPr", &[]);
+            run_property_values(x, &marks.original(), style);
+            x.close("w:rPr");
+            x.close("w:rPrChange");
         }
-        write_marks(x, marks);
         x.close("w:rPr");
     }
+}
+fn run_property_values(x: &mut xml::Writer, marks: &Marks, style: Option<&str>) {
+    if let Some(style) = style.filter(|_| marks.character_style.is_none()) {
+        x.empty("w:rStyle", &[("w:val", style)]);
+    }
+    write_marks(x, marks);
 }
 
 fn write_marks(x: &mut xml::Writer, marks: &Marks) {
@@ -1770,6 +1904,9 @@ mod tests {
                 "TOC7",
                 "TOC8",
                 "TOC9",
+                "EndnoteText",
+                "FootnoteReference",
+                "EndnoteReference",
                 "DefaultParagraphFont"
             ]
         );

@@ -35,7 +35,10 @@ pub(super) const TABLE_STYLES: &[(&str, &str)] = &[
     ("Normal Table", "TableNormal"),
 ];
 
-pub(super) const IMAGES: [(ImageFormat, &str, &str); 7] = [
+pub(super) const IMAGES: [(ImageFormat, &str, &str); 10] = [
+    (ImageFormat::Svg, "svg", "image/svg+xml"),
+    (ImageFormat::Wmf, "wmf", "image/x-wmf"),
+    (ImageFormat::Emf, "emf", "image/x-emf"),
     (ImageFormat::Png, "png", "image/png"),
     (ImageFormat::Jpeg, "jpeg", "image/jpeg"),
     (ImageFormat::Gif, "gif", "image/gif"),

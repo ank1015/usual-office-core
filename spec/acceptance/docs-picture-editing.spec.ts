@@ -1,5 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { expect, type Locator, type Page, test } from '@playwright/test';
-import { newDocument, paragraphs, text } from './doc-fixtures.ts';
+import { newDocument, openFixture, paragraphs, text } from './doc-fixtures.ts';
 
 const image = (page: Page) => text(page).getByRole('img');
 const handles = (page: Page) => text(page).getByRole('button', { name: /^Resize picture/ });
@@ -165,15 +166,21 @@ test('[DOCS-PIC-105] picture options describe, size, replace, rotate and crop in
   }
   await command('Edit Alt Text…');
   await page.getByRole('textbox', { name: 'Alternative text' }).fill('Blue tile');
-  const apply = page.getByRole('button', { name: 'Apply', exact: true });
+  const apply = page.getByRole('button', { name: 'OK', exact: true });
   await apply.click();
   await expect(text(page)).toBeFocused();
-  await command('Size…');
+  await command('Size and Position…');
   await page.getByRole('spinbutton', { name: 'Width (pt)' }).fill('60');
+  await expect(page.getByRole('spinbutton', { name: 'Height (pt)' })).toHaveValue('40');
+  await page
+    .getByRole('dialog', { name: 'Picture size' })
+    .getByRole('checkbox', { name: 'Lock aspect ratio' })
+    .uncheck();
+  await page.getByRole('spinbutton', { name: 'Height (pt)' }).fill('60');
   await apply.click();
   expect(await box(image(page))).toMatchObject({ width: 80, height: 80 });
   const chooser = page.waitForEvent('filechooser');
-  await command('Replace Picture…');
+  await command('Change Picture…');
   await (await chooser).setFiles(file(20, 40, true));
   const replaced = text(page).getByRole('img', { name: 'Blue tile' });
   await expect.poll(() => replaced.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(20);
@@ -207,4 +214,344 @@ test('[DOCS-PIC-105] picture options describe, size, replace, rotate and crop in
   await expect(text(page)).toBeVisible();
   await expect(replaced).toBeVisible();
   expect(await box(replaced)).toMatchObject({ width: 60, height: 80 });
+});
+
+test('[DOCS-PIC-106] Picture tab, layout menu, crop handles and reset', async ({ page }) => {
+  await insert(page);
+  await image(page).click();
+  await expect(page.getByRole('tab', { name: 'Picture', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await page.getByRole('button', { name: 'Crop', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Crop', exact: true }).click();
+  const handle = text(page).getByRole('button', { name: 'Crop picture from left', exact: true });
+  const b = await box(handle);
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width / 2 + 30, b.y + b.height / 2);
+  await page.mouse.up();
+  await expect.poll(async () => (await box(image(page))).width).toBe(90);
+  await page.getByRole('button', { name: 'Reset Picture', exact: true }).click();
+  await expect.poll(async () => (await box(image(page))).width).toBe(120);
+  await image(page).click({ button: 'right' });
+  const menu = page.getByRole('menu', { name: 'Picture options' });
+  for (const name of [
+    'Cut',
+    'Copy',
+    'Paste Options',
+    'Change Picture…',
+    'Group…',
+    'Wrap Text',
+    'Edit Alt Text…',
+    'Size and Position…',
+    'Format Picture',
+    'New Comment',
+  ]) {
+    const item = menu.getByRole('menuitem', { name, exact: true });
+    await expect(item).toBeVisible();
+    expect(await item.evaluate((e) => parseFloat(getComputedStyle(e).fontSize))).toBeGreaterThan(
+      10,
+    );
+  }
+});
+test('[DOCS-PIC-107] square and top-and-bottom exclude text and dragging floats reanchors them', async ({
+  page,
+}) => {
+  await page.keyboard.type('Before');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Target');
+  await page.keyboard.press('Control+Home');
+  await insert(page);
+  await image(page).click();
+  async function wrap(name: string) {
+    await text(page).getByRole('button', { name: 'Layout Options', exact: true }).click();
+    await page.getByRole('menuitemradio', { name, exact: true }).click();
+  }
+  await wrap('Square');
+  const first = paragraphs(page).first();
+  const before = first.getByText('Before', { exact: true });
+  const square = await box(image(page));
+  expect((await box(before)).x).toBeGreaterThanOrEqual(square.x + square.width);
+  await wrap('Top and Bottom');
+  await expect
+    .poll(async () => (await box(before)).y)
+    .toBeGreaterThanOrEqual(square.y + square.height - 1);
+  await wrap('In Front of Text');
+  const start = await box(image(page)),
+    target = await box(paragraphs(page).last());
+  const x = target.x + 200,
+    y = target.y + target.height / 2;
+  await page.mouse.move(start.x + 10, start.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(x, y, { steps: 8 });
+  await page.mouse.up();
+  await expect(paragraphs(page).last().getByRole('img')).toBeVisible();
+  await expect.poll(async () => Math.round((await box(image(page))).x)).toBe(Math.round(x - 10));
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(first.getByRole('img')).toBeVisible();
+});
+test('[DOCS-PIC-108] insert a text box with its own editable paragraphs and a DrawingML shape', async ({
+  page,
+}) => {
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  await page.getByRole('button', { name: 'Text Box', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Text box paragraphs' }).fill('First\nSecond');
+  await page.getByRole('button', { name: 'OK', exact: true }).click();
+  const textBox = text(page).getByRole('img', { name: 'Text Box', exact: true });
+  await expect(textBox).toHaveText('FirstSecond');
+  await textBox.dblclick();
+  await page.getByRole('textbox', { name: 'Text box paragraphs' }).fill('Edited');
+  await page.getByRole('button', { name: 'OK', exact: true }).click();
+  await expect(textBox).toHaveText('Edited');
+  await page.keyboard.press('ArrowRight');
+  await page.getByRole('button', { name: 'Shapes', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Right Arrow', exact: true }).click();
+  await expect(text(page).getByRole('img', { name: 'Right Arrow' })).toBeVisible();
+});
+
+test('[DOCS-PIC-108] five imported pictures have a decoded preview or a named metafile placeholder', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.getByLabel('Import Word document').setInputFiles({
+    name: 'VariousPictures.docx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    buffer: readFileSync(
+      new URL('../../crates/core/tests/fixtures/picture-formats.docx', import.meta.url),
+    ),
+  });
+  await expect(image(page)).toHaveCount(5);
+  const unavailable = text(page).getByText(/Preview unavailable/);
+  await expect(unavailable).toHaveCount(3);
+  for (const placeholder of await unavailable.all()) {
+    await expect(placeholder).toHaveAccessibleName(/.+/);
+    await expect(placeholder).toBeVisible();
+  }
+  for (const name of ['tomcat.png', 'clock.jpg']) {
+    const decoded = text(page).getByRole('img', { name });
+    await expect
+      .poll(() => decoded.evaluate((el: HTMLImageElement) => el.naturalWidth))
+      .toBeGreaterThan(0);
+  }
+});
+
+test('[DOCS-PIC-107] a fixed square stays on its anchor page', async ({ page }) => {
+  await page.keyboard.type('First page');
+  await page.keyboard.press('Control+Enter');
+  await page.keyboard.type('Second page');
+  await page.keyboard.press('Home');
+  await insert(page);
+  await image(page).click();
+  async function option(name: string) {
+    await text(page).getByRole('button', { name: 'Layout Options' }).click();
+    await page.getByRole('menuitemradio', { name, exact: true }).click();
+  }
+  await option('Square');
+  await option('Fix position on page');
+  const pageTwo = await box(page.getByLabel('Header, page 2', { exact: true }));
+  const drawing = await box(image(page));
+  expect(drawing.y).toBeGreaterThan(pageTwo.y);
+  const next = await box(text(page).getByText('Second page', { exact: true }));
+  expect(next.x).toBeGreaterThanOrEqual(drawing.x + drawing.width - 1);
+  expect((await box(text(page).getByText('First page', { exact: true }))).x).toBeLessThan(next.x);
+});
+
+test('[DOCS-PIC-106] picture styles, free rotation and decorative alt text apply in place', async ({
+  page,
+}) => {
+  await insert(page);
+  await image(page).click();
+  await page.getByRole('button', { name: 'Picture Styles', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Metal Oval', exact: true }).click();
+  await expect(image(page)).toHaveCSS('border-radius', '50%');
+  const handle = await box(text(page).getByRole('button', { name: 'Rotate picture', exact: true }));
+  const pic = await box(image(page));
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(pic.x + pic.width, pic.y + pic.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(async () => Math.round((await box(image(page))).width)).toBe(80);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(async () => Math.round((await box(image(page))).width)).toBe(120);
+  await image(page).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Edit Alt Text…' }).click();
+  await page.getByRole('checkbox', { name: 'Mark as decorative' }).check();
+  await page.getByRole('button', { name: 'OK', exact: true }).click();
+  await expect(image(page)).toHaveCount(0);
+  await expect(text(page).locator('img[alt=""]')).toBeVisible();
+});
+
+test('[DOCS-PIC-107] Square wraps a line on both sides of a centered picture', async ({ page }) => {
+  await page.keyboard.insertText('Words on either side of the center picture. '.repeat(16));
+  await page.keyboard.press('Control+Home');
+  await insert(page, 150, 80);
+  await image(page).click();
+  await text(page).getByRole('button', { name: 'Layout Options' }).click();
+  await page.getByRole('menuitemradio', { name: 'Square', exact: true }).click();
+  await image(page).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Size and Position…' }).click();
+  await page.getByRole('spinbutton', { name: 'Horizontal position (pt)' }).fill('132');
+  await page.getByRole('button', { name: 'OK', exact: true }).click();
+  await expect
+    .poll(() =>
+      paragraphs(page)
+        .first()
+        .evaluate((p) => {
+          const frame = p.querySelector('img')?.getBoundingClientRect();
+          if (!frame) return false;
+          const range = document.createRange();
+          const sides = new Map<number, Set<string>>();
+          for (const span of p.querySelectorAll('[data-at]:not([data-doc-object])')) {
+            const node = span.firstChild;
+            if (!(node instanceof Text)) continue;
+            for (const word of node.data.matchAll(/\S+/g)) {
+              range.setStart(node, word.index);
+              range.setEnd(node, word.index + word[0].length);
+              const rect = range.getBoundingClientRect();
+              if (rect.bottom <= frame.top || rect.top >= frame.bottom) continue;
+              if (rect.right > frame.left + 1 && rect.left < frame.right - 1) return false;
+              const line = Math.round(rect.top);
+              const places = sides.get(line) ?? new Set();
+              places.add(rect.left < frame.left ? 'left' : 'right');
+              sides.set(line, places);
+            }
+          }
+          return [...sides.values()].some((line) => line.size === 2);
+        }),
+    )
+    .toBe(true);
+});
+
+const picture = (alt: string, relativeFrom: string, offset: number, top: number, wrap: string) => ({
+  text: '\uFFFC',
+  object: {
+    kind: 'picture',
+    format: 'gif',
+    bytes: 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7',
+    width: 45,
+    height: 45,
+    alt,
+    anchor: {
+      wrap,
+      horizontal: { relativeFrom, offset },
+      vertical: { relativeFrom: 'page', offset: top },
+      layer: 1,
+    },
+  },
+});
+
+test('[DOCS-PIC-107] mixed section paper, margins and columns place and wrap pictures on screen and in print', async ({
+  page,
+}) => {
+  const setup = {
+    width: 720,
+    height: 500,
+    margins: { top: 50, left: 48, right: 36, bottom: 36 },
+    columns: { count: 2, spacing: 24 },
+    section: {
+      start: 'nextPage',
+      stories: [
+        {
+          id: 'letterhead',
+          part: 'header',
+          variant: 'default',
+          paragraphs: [
+            {
+              id: 'letterhead-logo',
+              style: 'Header',
+              runs: [picture('Header logo', 'page', 144, 12, 'inFrontOfText')],
+            },
+          ],
+        },
+      ],
+    },
+  };
+  const cover = { width: 480, height: 650, margins: { top: 40, left: 30, right: 30, bottom: 30 } };
+  const doc = {
+    page: setup,
+    blocks: [
+      {
+        kind: 'paragraph',
+        id: 'cover',
+        style: 'Normal',
+        sectionEnd: cover,
+        sectionBreakAfter: true,
+        runs: [picture('Cover', 'page', 30, 40, 'inFrontOfText'), { text: 'Cover page' }],
+      },
+      {
+        kind: 'paragraph',
+        id: 'left',
+        style: 'Normal',
+        runs: [picture('Page fixed', 'page', 12, 100, 'inFrontOfText'), { text: 'Left column' }],
+      },
+      {
+        kind: 'paragraph',
+        id: 'right',
+        style: 'Normal',
+        columnBreakBefore: true,
+        runs: [picture('Column square', 'column', 0, 50, 'square'), { text: 'Alongside' }],
+      },
+      { kind: 'paragraph', id: 'below', style: 'Normal', runs: [{ text: 'Following' }] },
+    ],
+  };
+  await openFixture(page, 'Positioned drawings', JSON.stringify({ version: 1, doc }));
+  for (const mode of ['editor', 'preview', 'print']) {
+    const preview = page.getByRole('dialog', { name: 'Print Preview' });
+    if (mode === 'preview') {
+      await page.getByRole('button', { name: 'File', exact: true }).click();
+      await page.getByRole('menuitem', { name: 'Print', exact: true }).click();
+    } else if (mode === 'print') {
+      await preview.getByRole('button', { name: 'Close', exact: true }).click();
+      await page.emulateMedia({ media: 'print' });
+    }
+    const story =
+      mode === 'preview'
+        ? preview
+        : mode === 'print'
+          ? page.getByRole('region', { name: 'Printable document' })
+          : page.getByRole('region', { name: 'Document pages' });
+    const sheets = story.locator(mode === 'editor' ? '.doc-pages > .doc-page' : '.doc-print-page');
+    await expect(sheets).toHaveCount(2);
+    const first = await box(sheets.first()),
+      second = await box(sheets.last());
+    const scale = second.width / 720;
+    for (const [label, paper, x, y] of [
+      ['Cover', first, 30, 40],
+      ['Header logo', second, 144, 12],
+      ['Page fixed', second, 12, 100],
+      ['Column square', second, 378, 50],
+    ] as const) {
+      const shape = await box(story.getByRole('img', { name: label, exact: true }));
+      expect(Math.abs(shape.x - paper.x - x * scale)).toBeLessThan(2);
+      expect(Math.abs(shape.y - paper.y - y * scale)).toBeLessThan(2);
+    }
+    const thumb = await box(story.getByRole('img', { name: 'Column square' }));
+    for (const word of ['Alongside', 'Following']) {
+      const words = await box(story.getByText(word, { exact: true }).last());
+      expect(words.y < thumb.y + thumb.height && words.x >= thumb.x + thumb.width - 1).toBe(true);
+    }
+  }
+});
+
+// DOCS-REF-007
+test('a bookmarked figure keeps its picture selection and numbered caption', async ({ page }) => {
+  await insert(page);
+  await image(page).click();
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  const bookmark = page.getByRole('button', { name: 'Bookmark', exact: true });
+  await bookmark.click();
+  await page.getByRole('textbox', { name: 'Bookmark name' }).fill('Illustration');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByRole('tab', { name: 'References', exact: true }).click();
+  await page.getByRole('button', { name: 'Insert Caption', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Caption text' }).fill('Plate');
+  await page.getByRole('button', { name: 'OK', exact: true }).click();
+  await expect(paragraphs(page).nth(1)).toHaveText('Figure 1 Plate');
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  await bookmark.click();
+  await page.getByRole('combobox', { name: 'Bookmarks', exact: true }).click();
+  await page.getByRole('option', { name: 'Illustration', exact: true }).click();
+  await page.getByRole('button', { name: 'Go to', exact: true }).click();
+  await expect(handles(page).first()).toBeVisible();
 });

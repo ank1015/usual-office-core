@@ -21,6 +21,13 @@ pub struct Doc {
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub style_defaults: Option<NamedStyle>,
 
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub footnote_options: Option<NoteOptions>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub endnote_options: Option<NoteOptions>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub bookmarks: Vec<Bookmark>,
     pub page: DocPage,
     /// At least one.
     #[serde(alias = "paragraphs", deserialize_with = "super::blocks::read_blocks")]
@@ -234,6 +241,10 @@ macro_rules! marks {
         #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
         #[serde(rename_all = "camelCase", deny_unknown_fields)]
         pub struct MarkChanges {
+            /// Replace a drawing in place, keeping comment and selection endpoints intact.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            #[cfg_attr(feature = "tsify", tsify(optional))]
+            pub drawing: Option<Box<super::DocObject>>,
             /// New dimensions for the pictures in the span.
             #[serde(default, skip_serializing_if = "Option::is_none")]
             #[cfg_attr(feature = "tsify", tsify(optional))]
@@ -260,6 +271,7 @@ macro_rules! marks {
 
 
             pub(crate) fn apply(&self, marks: &mut Marks) {
+                if let Some(drawing)=&self.drawing { marks.object = Some(*drawing.clone()); }
                 $(self.$field.apply_to(&mut marks.$field);)*
                 if let Some(super::DocObject::Picture { width, height, alt, .. }) = &mut marks.object {
                     if let Some(size) = self.picture_size {
@@ -283,6 +295,7 @@ macro_rules! marks {
                         (None, Change::Keep)
                     };
                 Self {
+                    drawing:self.drawing.as_ref().and_then(|_|marks.object.clone().map(Box::new)),
                     picture_size,
                     picture_alt,
                     $($field: if self.$field.is_keep() {
@@ -315,6 +328,15 @@ macro_rules! marks {
     };
 }
 
+/// A Show Markup category for decisions limited to the changes shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub enum RevisionCategory {
+    Content,
+    Formatting,
+}
+
 /// A tracked change, identified and dated by its authoring envelope.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
@@ -333,6 +355,77 @@ pub struct DocPlace {
     pub at: u32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub enum NoteFormat {
+    Decimal,
+    LowerLetter,
+    LowerRoman,
+    Symbol,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub enum NoteRestart {
+    Continuous,
+    EachSect,
+    EachPage,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub enum NotePlacement {
+    PageBottom,
+    BeneathText,
+    DocEnd,
+    SectEnd,
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub struct NoteOptions {
+    pub format: NoteFormat,
+    pub start: u16,
+    pub restart: NoteRestart,
+    pub placement: NotePlacement,
+}
+
+impl NoteOptions {
+    pub(crate) fn check(self, kind: super::NoteKind) -> Result<(), crate::Error> {
+        use NotePlacement::{BeneathText, DocEnd, PageBottom, SectEnd};
+        if self.start == 0
+            || !matches!(
+                (kind, self.placement),
+                (super::NoteKind::Foot, PageBottom | BeneathText)
+                    | (super::NoteKind::End, DocEnd | SectEnd)
+            )
+        {
+            return Err(crate::Error::InvalidDoc(
+                "invalid note start or placement".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// A named text range. Links address its stable ID independently of its Word name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+pub struct Bookmark {
+    pub id: String,
+    pub name: String,
+    pub range: DocRange,
+}
+
+/// Current model text and UTF-16 endpoints of a bookmark or paragraph anchor.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+pub struct ResolvedAnchor {
+    pub range: DocRange,
+    pub text: String,
+}
+
 /// A comment's two ends. A deleted range is collapsed at the former text.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
@@ -346,6 +439,7 @@ pub struct DocRange {
 
 marks! {
     character_style: String,
+    formatted: Vec<super::FormatRevision>,
     inserted: Box<Suggestion>,
     deleted: Box<Suggestion>,
     bold: bool,
@@ -464,6 +558,7 @@ macro_rules! paragraph {
 }
 
 paragraph! {
+    formatted: Vec<super::FormatRevision>,
     /// Properties of the section ending with this paragraph mark.
     section_end: Box<DocPage>,
     inserted: Box<Suggestion>,
@@ -501,6 +596,8 @@ paragraph! {
     column_break_before: bool,
     suppress_line_numbers: bool,
     section_break_after: bool,
+    /// Part of the distinct first-page header or footer that contains a cover drawing.
+    first_page_only: bool,
 }
 
 /// The properties explicitly set by one named Word style. References use stable style keys.

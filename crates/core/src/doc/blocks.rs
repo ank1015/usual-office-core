@@ -155,6 +155,9 @@ impl DocBlock {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DocTable {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub revision: Option<Box<TableRevision>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub look: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
@@ -202,6 +205,95 @@ pub struct TableCondition {
     pub bold: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub borders: Option<crate::BorderLines>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TableRevision {
+    pub mark: super::Suggestion,
+    pub description: String,
+    pub deleted: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub original: Option<DocTable>,
+    /// Empty writing paragraphs created alongside an inserted table.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub accompanying: Vec<String>,
+    /// Further independently reviewable edits on the same set of rows or columns.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub bands: Vec<BandRevision>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+pub struct BandRevision {
+    pub mark: super::Suggestion,
+    pub description: String,
+    pub before: DocTable,
+}
+
+impl DocTable {
+    pub(crate) fn content_ids(&self) -> impl Iterator<Item = &String> {
+        fn collect<'a>(table: &'a DocTable, ids: &mut Vec<&'a String>) {
+            ids.push(&table.id);
+            for row in &table.rows {
+                ids.push(&row.id);
+                for cell in &row.cells {
+                    ids.push(&cell.id);
+                    for p in &cell.paragraphs {
+                        ids.push(&p.id);
+                        for nested in cell.tables_before.get(&p.id).into_iter().flatten() {
+                            collect(nested, ids);
+                        }
+                    }
+                }
+            }
+        }
+        let mut ids = Vec::new();
+        collect(self, &mut ids);
+        ids.into_iter()
+    }
+
+    pub(crate) fn rename_ids(&mut self, ids: &std::collections::HashMap<String, String>) {
+        let rename = |id: &mut String| {
+            if let Some(new) = ids.get(id) {
+                id.clone_from(new);
+            }
+        };
+        if let Some(revision) = &mut self.revision {
+            for snapshot in revision
+                .original
+                .iter_mut()
+                .chain(revision.bands.iter_mut().map(|b| &mut b.before))
+            {
+                snapshot.rename_ids(ids);
+            }
+            for id in &mut revision.accompanying {
+                rename(id);
+            }
+        }
+        rename(&mut self.id);
+        for row in &mut self.rows {
+            rename(&mut row.id);
+            for cell in &mut row.cells {
+                rename(&mut cell.id);
+                let mut tables = std::mem::take(&mut cell.tables_before);
+                for p in &mut cell.paragraphs {
+                    let nested = tables.remove(&p.id);
+                    rename(&mut p.id);
+                    if let Some(mut nested) = nested {
+                        for t in &mut nested {
+                            t.rename_ids(ids);
+                        }
+                        cell.tables_before.insert(p.id.clone(), nested);
+                    }
+                }
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -391,17 +483,57 @@ impl DocTable {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TocOptions {
+    /// Optional Word field arguments used by imported tables.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub separator: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub omit_page_levels: Option<[u8; 2]>,
+    pub leader: super::TabLeader,
+    pub page_numbers: bool,
+    pub right_align: bool,
+    pub hyperlinks: bool,
+}
+
+impl Default for TocOptions {
+    fn default() -> Self {
+        Self {
+            separator: None,
+            omit_page_levels: None,
+            leader: super::TabLeader::Dot,
+            page_numbers: true,
+            right_align: true,
+            hyperlinks: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Toc {
     /// Authored rows supplied alongside an empty field. Update Table replaces these with the live outline.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub manual_rows: Vec<TocEntry>,
+    /// First outline level when the field includes a subrange such as 2–4.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub first_level: Option<u8>,
+    /// Additional Word switches, including outline levels and web view, when different from the defaults.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub word_switches: Option<Vec<String>>,
     /// Word's explicit style-name to TOC-level mappings.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub style_levels: std::collections::BTreeMap<String, u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mapped_only: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub options: Option<TocOptions>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub entries: Option<Vec<TocEntry>>,
     pub id: String,
@@ -445,13 +577,20 @@ pub struct DocNote {
 }
 
 impl Doc {
+    pub(crate) fn table(&self, id: &str) -> Option<&DocTable> {
+        self.blocks.iter().find_map(|b| match b {
+            DocBlock::Table(table) => table.descendants().find(|t| t.id == id),
+            _ => None,
+        })
+    }
+
     /// The body paragraphs in reading order, excluding tables and tables of contents.
-    pub fn paragraphs(&self) -> impl Iterator<Item = &Paragraph> {
+    pub fn paragraphs(&self) -> impl DoubleEndedIterator<Item = &Paragraph> {
         self.blocks.iter().filter_map(DocBlock::paragraph)
     }
 
     pub(crate) fn ids(&self) -> Vec<&str> {
-        let mut ids = Vec::new();
+        let mut ids: Vec<_> = self.bookmarks.iter().map(|b| b.id.as_str()).collect();
         for b in &self.blocks {
             ids.push(b.id());
             if let DocBlock::Table(t) = b {
@@ -473,6 +612,28 @@ impl Doc {
     }
 
     pub(crate) fn lists(&self) -> impl Iterator<Item = (&str, &[Paragraph])> {
+        self.outer_lists().chain(self.box_lists())
+    }
+
+    pub(crate) fn box_paragraphs(&self) -> impl DoubleEndedIterator<Item = &Paragraph> {
+        self.box_lists()
+            .flat_map(|(_, ps)| ps)
+            .collect::<Vec<_>>()
+            .into_iter()
+    }
+
+    fn box_lists(&self) -> impl Iterator<Item = (&str, &[Paragraph])> {
+        self.paragraphs()
+            .chain(self.outer_lists().flat_map(|(_, ps)| ps))
+            .flat_map(|p| &p.runs)
+            .filter_map(|r| match &r.marks.object {
+                Some(super::DocObject::Shape(shape)) => shape.story.as_deref(),
+                _ => None,
+            })
+            .map(|s| (s.id.as_str(), s.paragraphs.as_slice()))
+    }
+
+    fn outer_lists(&self) -> impl Iterator<Item = (&str, &[Paragraph])> {
         [
             ("header", self.header.as_slice()),
             ("footer", self.footer.as_slice()),
@@ -511,7 +672,11 @@ impl Doc {
         )
     }
 
-    pub(crate) fn lists_mut(&mut self) -> impl Iterator<Item = (&str, &mut Vec<Paragraph>)> {
+    pub(crate) fn lists_mut(
+        &mut self,
+        boxes: bool,
+    ) -> impl Iterator<Item = (&str, &mut Vec<Paragraph>)> {
+        let mut direct = Vec::new();
         let mut lists = vec![("header", &mut self.header), ("footer", &mut self.footer)];
         lists.extend(
             self.notes
@@ -522,6 +687,9 @@ impl Doc {
             match b {
                 DocBlock::Table(t) => t.cell_lists_mut(&mut lists),
                 DocBlock::Paragraph(p) => {
+                    if boxes {
+                        direct.extend(boxes_in(&mut p.runs));
+                    }
                     if let Some(section) = p.section_end.as_mut().and_then(|p| p.section.as_mut()) {
                         lists.extend(
                             section
@@ -542,6 +710,14 @@ impl Doc {
                     .map(|s| (s.id.as_str(), &mut s.paragraphs)),
             );
         }
+        if boxes {
+            for (_, ps) in lists {
+                for p in ps {
+                    direct.extend(boxes_in(&mut p.runs));
+                }
+            }
+            return direct.into_iter();
+        }
         lists.into_iter()
     }
 
@@ -560,7 +736,8 @@ impl Doc {
             .flat_map(|r| &r.cells)
     }
     fn list_mut(&mut self, key: &str) -> Result<&mut Vec<Paragraph>, Error> {
-        self.lists_mut()
+        let is_box = self.box_lists().any(|(id, _)| id == key);
+        self.lists_mut(is_box)
             .find_map(|(name, list)| (name == key).then_some(list))
             .ok_or_else(|| Error::InvalidDoc(format!("no paragraph list {key:?}")))
     }
@@ -642,4 +819,13 @@ impl Doc {
         }
         Ok(())
     }
+}
+
+fn boxes_in(runs: &mut [super::Run]) -> impl Iterator<Item = (&str, &mut Vec<Paragraph>)> {
+    runs.iter_mut()
+        .filter_map(|r| match &mut r.marks.object {
+            Some(super::DocObject::Shape(shape)) => shape.story.as_deref_mut(),
+            _ => None,
+        })
+        .map(|s| (s.id.as_str(), &mut s.paragraphs))
 }

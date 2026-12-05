@@ -98,7 +98,7 @@ as the others are.
 ### DOCS-FILE-006: What is read
 
 - **Paragraphs**, in the order they come, wherever they are: the body's; each table cell's, row
-  by row; a text box's, after the paragraph it is in; and those in content controls.
+  by row, and those in content controls. A supported text box keeps its own paragraphs (DOCS-PIC-108).
 - **Text**: a field's shown text, except the fields in DOCS-FILE-016 and 019. A manual line break stays inside the paragraph. Tabs keep their alignment stops in body text, headers and footers. Tracked insertions and deletions keep their marks (DOCS-FILE-023), hidden text is omitted,
   and a symbol (`w:sym`) kept as its character.
 - **Styles**: keep paragraph and character definitions by ID, with their names, parents, following and linked styles, paragraph settings and character properties. Resolve the chain and document defaults for display. Paragraphs and runs retain a reference to their style plus their explicit overrides. Export writes definitions and references back.
@@ -130,7 +130,7 @@ as the others are.
 
 `leftOut` counts each unsupported item once (DOCS-FILE-020). Its counts are `pictures`
 (unsupported pictures, shapes and charts), `tables` (flattened), `textBoxes` (text kept),
-`equations`, `notes` (unresolved references), `comments` (unusable comments or references), `headersAndFooters` (unused or
+`notes` (unresolved references), `comments` (unusable comments or references), `headersAndFooters` (unused or
 unresolved references), `links` (unsupported links, text kept), `trackedChanges` (unsupported revisions read as accepted), `breaks` (unsupported break kinds), and `styles`
 (paragraphs of an unknown style, DOCS-FILE-006).
 
@@ -164,12 +164,13 @@ vertical alignment. The five built-in table styles of DOCS-TABLE-001 are Word ta
 An inline picture is a `w:drawing` with its size in EMUs (12,700 per point) and its alternative
 text in `wp:docPr`'s `descr`. Its bytes are in `word/media/`, of their image content type, linked
 from the part containing the drawing. Reading it restores its format, bytes, size and alt text.
+DOCS-PIC-108 covers floating drawings, shapes, first-page cover artwork and text boxes.
 
 ### DOCS-FILE-014: Links
 
 Linked runs are in a `w:hyperlink` with their marks. A web or mail address is an external
 relationship of the part containing the link; a place in the document is a bookmark and anchor.
-Reading restores the link, with an anchor naming the imported paragraph.
+Reading restores the link to its bookmark ID or automatic paragraph anchor (DOCS-REF-003).
 
 ### DOCS-FILE-015: Headers and footers
 
@@ -200,7 +201,12 @@ points, limited to 0.25–12 points wide and 0–31 points from the edge. Page c
 
 A table of contents is a Word field (`TOC \o "1-3"` for three levels), with the headings it
 lists as its cached text. Reading the field restores one toc block at that position with its
-level limit. A Word Table of Contents content control also creates one block. Entries follow heading levels and explicit style mappings in the field. Each row uses its TOC level style and a right-aligned section page number with dot leaders. An empty field followed by contents-style rows with tab-separated page numbers imports the authored list once. Update Table rebuilds the entries from current headings and layout. Caption indexes
+level range. A Word Table of Contents content control also creates one block. Entries follow heading
+levels and explicit style mappings. Rows use their TOC level styles. The field controls links,
+page number visibility and alignment, separators and tab leaders. Export links each matched entry
+to its heading bookmark. An empty field followed by authored contents rows retains those rows
+and their page numbers through export and reopening. Update Table rebuilds entries from current
+headings and layout using the saved settings. Caption indexes
 for figures and tables keep their cached entries so importing a template preserves their extent.
 
 ### DOCS-FILE-020: What is kept and what is counted
@@ -249,13 +255,29 @@ The last section’s `w:cols` keeps the count, spacing, equal or individual colu
 writes a leading `w:br w:type="column"`. A break within imported text starts a new
 paragraph with the same formatting in the next column.
 
-### DOCS-FILE-026: Import information
+### DOCS-FILE-029: Import information
 
 Show the import report above the opened document until dismissed. Dismissal applies to that local file.
 
-### DOCS-FILE-027: Named style properties
+### DOCS-FILE-030: Named style properties
 
 When Word gives a supported property more detail than the editor exposes, retain that detail on
 export while the property is unchanged. For example, editing a style’s font size preserves the
 colour and pattern of its underline. Changing the underline itself writes the new choice. List styles retain the original level
 pattern, symbol font and Word numbering format, including levels with no visible number.
+
+### DOCS-FILE-026: Local file commands
+
+File › Rename selects the current title. File › Delete asks for confirmation in the app, then
+removes the local document and returns home. Share and Move are absent for local documents.
+
+### DOCS-FILE-027: Import progress
+
+Home shows the current import stage while Word content is being read. Word decoding and native
+snapshot creation run in a worker, leaving the page responsive. Errors leave the workspace usable.
+
+### DOCS-FILE-028: Office Math and embedded documents
+
+Inline and display Office Math retain their OMML through native save and Word export. The editor
+renders the structure as MathML. Embedded OLE objects and alternative-format chunks occupy a
+position in the document and show a name with a preview or file icon. Export retains their parts.

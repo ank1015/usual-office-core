@@ -310,10 +310,9 @@ fn a_word_file_is_read_into_paragraphs_with_their_styles_and_marks() {
             ] },
             { "id": "p11", "style": "Normal", "runs": [{ "text": "Cell A1" }] },
             { "id": "p12", "style": "Normal", "runs": [{ "text": "Cell B1" }] },
-            { "id": "p13", "style": "Normal", "runs": [{ "text": "After the table, with a box." }, {"text":"￼","object":{"kind":"picture","width":0.75,"height":0.75,"format":"png","bytes":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="}}] },
-            { "id": "p14", "style": "Normal", "runs": [{ "text": "In the text box" }] },
-            { "id": "p15", "style": "Quote", "pageBreakAfter":true, "runs": [{ "text": "Said and done." }] },
-            { "id": "p17", "style": "Heading 2",
+            { "id": "p13", "style": "Normal", "runs": [{ "text": "After the table, with a box." }, {"text":"￼","object":{"kind":"shape","preset":"rect","width":144.0,"height":36.0,"paragraphs":["In the text box"],"anchor":{"wrap":"square","distance":{"left":9.0,"right":9.0,"top":0.0,"bottom":0.0},"layer":1,"horizontal":{"relativeFrom":"column","offset":0.0},"vertical":{"relativeFrom":"paragraph","offset":0.0}}}}, {"text":"￼","object":{"kind":"picture","width":0.75,"height":0.75,"format":"png","bytes":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="}}] },
+            { "id": "p14", "style": "Quote", "pageBreakAfter":true, "runs": [{ "text": "Said and done." }] },
+            { "id": "p16", "style": "Heading 2",
               "runs": [{ "text": "Arial heading" }] }
         ])
     );
@@ -336,8 +335,7 @@ fn a_word_file_s_lists_page_and_what_is_left_out() {
         DocxLeftOut {
             pictures: 0,
             tables: 0,
-            text_boxes: 1,
-            equations: 0,
+            text_boxes: 0,
             notes: 0,
             comments: 0,
             headers_and_footers: 0,
@@ -488,6 +486,75 @@ fn selected_border_edges_and_text_relative_distances_round_trip_through_word() {
     );
     let (view, _) = round_trip(&book);
     assert_eq!(view.page.border, book.view().page.border);
+}
+
+// DOCS-PIC-108: preserve the geometry, stacking and media of anchored drawings.
+#[test]
+fn real_floating_arrows_and_metafiles_round_trip() {
+    for (bytes, count, anchors) in [
+        (
+            include_bytes!("fixtures/picture-anchors.docx").as_slice(),
+            4,
+            3,
+        ),
+        (
+            include_bytes!("fixtures/picture-formats.docx").as_slice(),
+            5,
+            0,
+        ),
+    ] {
+        let read = doc_from_docx(bytes).unwrap();
+        assert_eq!(read.left_out.pictures, 0);
+        let pictures = |doc: &Doc| {
+            doc.paragraphs()
+                .flat_map(|p| &p.runs)
+                .filter_map(|r| serde_json::to_value(r.marks.object.as_ref()?).ok())
+                .filter(|o| o["kind"] == "picture")
+                .collect::<Vec<_>>()
+        };
+        let original = pictures(&read.doc);
+        assert_eq!(original.len(), count);
+        assert_eq!(
+            original
+                .iter()
+                .filter(|p| p.get("anchor").is_some())
+                .count(),
+            anchors
+        );
+        let book = Document::from_doc(read.doc, vec![]).unwrap();
+        assert_eq!(pictures(&round_trip(&book).0), original);
+    }
+}
+
+// DOCS-PIC-108: text belongs to the drawing and never appears as extra body paragraphs.
+#[test]
+fn word_text_box_is_an_independent_positioned_shape() {
+    let read = doc_from_docx(include_bytes!("fixtures/picture-text-box.docx")).unwrap();
+    assert_eq!(read.left_out.text_boxes, 0);
+    let shape = |doc: &Doc| {
+        doc.paragraphs()
+            .flat_map(|p| &p.runs)
+            .find_map(|r| match &r.marks.object {
+                Some(usual_core::DocObject::Shape(s)) => Some(s.clone()),
+                _ => None,
+            })
+            .unwrap()
+    };
+    let original = shape(&read.doc);
+    let story = original.story.as_ref().unwrap();
+    assert_eq!(story.paragraphs.len(), 1);
+    assert_eq!(story.paragraphs[0].runs[0].text, "Datum plane");
+    let go_back = read
+        .doc
+        .bookmarks
+        .iter()
+        .find(|b| b.name == "_GoBack")
+        .unwrap();
+    assert_eq!(go_back.range.from.paragraph, story.paragraphs[0].id);
+    assert_eq!(go_back.range.from.at, 11);
+    assert!(original.anchor.is_some());
+    let book = Document::from_doc(read.doc, vec![]).unwrap();
+    assert_eq!(shape(&round_trip(&book).0), original);
 }
 
 #[test]
@@ -684,4 +751,20 @@ fn docs_style_003_child_style_adds_and_clears_individual_inherited_tabs() {
         );
         assert_eq!(model.view().styles["Child"].cleared_tabs, vec![36.]);
     }
+}
+
+#[test]
+fn version_one_cover_paragraphs_upgrade_to_first_page_stories() {
+    let legacy = json!({"version":1,"doc":{"page":usual_core::LETTER,"blocks":[{"kind":"paragraph","id":"cover-header","style":"Normal"}],"header":[{"id":"h","style":"Header"},{"id":"logo","style":"Header","firstPageOnly":true}]}});
+    let doc = Document::from_json(&legacy.to_string()).unwrap();
+    let reopened = usual_core::doc_from_docx(&doc.docx("Cover").unwrap())
+        .unwrap()
+        .doc;
+    assert_eq!(reopened.header.len(), 1);
+    let section = reopened.page.section.unwrap();
+    assert_eq!(section.different_first, Some(true));
+    let first = &section.stories[0];
+    assert_eq!(first.variant, usual_core::MarginVariant::First);
+    assert_eq!(first.paragraphs.len(), 1);
+    assert_eq!(first.paragraphs[0].first_page_only, None);
 }

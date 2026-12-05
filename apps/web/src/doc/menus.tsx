@@ -7,6 +7,7 @@ import { openStyleEditor, openStyles, updateStyle } from './StylePane.tsx';
 import { DefineBullet, numberCommands, openParagraph } from './ParagraphDialogs.tsx';
 import type { CSSProperties } from 'react';
 
+import { docView } from './docState.ts';
 import { fontStack } from '../editor/fonts.ts';
 import { type MenuEntry, openDialog, Tiles } from '../editor/ribbon/controls.tsx';
 import {
@@ -249,15 +250,21 @@ function listSize(points: number) {
 }
 
 export function styleEntries(state: DocRibbonState, actions: DocRibbonActions): MenuEntry[] {
+  const entry = (look: StyleLook) => ({
+    label: look.displayName ?? look.name,
+    onPreview: (on: boolean) => showStylePreview(look.name, on),
+    checked: state.style === look.name,
+    style: lookStyle(look, listSize(look.size)),
+    run: () => actions.setStyle(look.name),
+  });
   return [
     ...state.styles.map((look) => ({
-      label: look.displayName ?? look.name,
-      preview: (on: boolean) => showStylePreview(look.name, on),
-      checked: state.style === look.name,
-      style: lookStyle(look, listSize(look.size)),
-      run: () => actions.setStyle(look.name),
+      ...entry(look),
+      submenu: [{ label: 'Apply ' + look.name, run: () => actions.setStyle(look.name) }],
     })),
     { type: 'divider' },
+    { label: 'See More Styles', submenu: () => docView().styles.map(entry) },
+    { label: 'Clear Formatting of Selection', icon: 'clear-formats', run: actions.clearFormatting },
     { label: 'Styles Pane', run: openStyles },
     { label: 'Create a Style', run: () => openStyleEditor(undefined) },
     { label: 'Modify Style…', run: () => openStyleEditor(state.style ?? 'Normal') },

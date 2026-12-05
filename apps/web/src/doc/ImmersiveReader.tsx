@@ -1,3 +1,4 @@
+import { Select } from '../editor/ribbon/Select.tsx';
 import { type CSSProperties, useLayoutEffect, useRef, useState } from 'react';
 
 import { lineBounds } from './dom.ts';
@@ -123,12 +124,7 @@ export function ImmersiveReader({
         dismiss();
       }}
       onKeyDown={(e) => {
-        if (
-          focus === 'off' ||
-          e.target instanceof HTMLSelectElement ||
-          e.target instanceof HTMLInputElement
-        )
-          return;
+        if (focus === 'off' || e.defaultPrevented || e.target instanceof HTMLInputElement) return;
         if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
         e.preventDefault();
         setStart(
@@ -182,42 +178,41 @@ export function ImmersiveReader({
         </label>
         <label>
           Font
-          <select
+          <Select
+            label="Font"
             value={font}
-            onChange={(event) => setFont(event.currentTarget.value as keyof typeof FONTS)}
-          >
-            {Object.keys(FONTS).map((name) => (
-              <option key={name}>{name}</option>
-            ))}
-          </select>
+            options={Object.keys(FONTS) as (keyof typeof FONTS)[]}
+            onChange={setFont}
+          />
         </label>
         <label>
           Theme
-          <select
+          <Select
+            label="Theme"
             value={theme}
-            onChange={(event) => setTheme(event.currentTarget.value as keyof typeof THEMES)}
-          >
-            {Object.keys(THEMES).map((name) => (
-              <option key={name}>{name}</option>
-            ))}
-          </select>
+            options={Object.keys(THEMES) as (keyof typeof THEMES)[]}
+            onChange={setTheme}
+          />
         </label>
         <label>
           Line Focus
-          <select
+          <Select
+            label="Line Focus"
             value={focus}
-            onChange={(e) => {
-              const next = e.currentTarget.value as LineFocus;
+            options={
+              [
+                { value: 'off', label: 'Off' },
+                { value: 'one', label: 'One line' },
+                { value: 'three', label: 'Three lines' },
+                { value: 'five', label: 'Five lines' },
+              ] as const
+            }
+            onChange={(next) => {
               setFocus(next);
               if (focus === 'off') setStart(0);
               scroll.current?.focus({ preventScroll: true });
             }}
-          >
-            <option value="off">Off</option>
-            <option value="one">One line</option>
-            <option value="three">Three lines</option>
-            <option value="five">Five lines</option>
-          </select>
+          />
         </label>
         {focus !== 'off' && lines.length > 0 ? (
           <span role="status" aria-label="Focused lines">
@@ -241,7 +236,7 @@ export function ImmersiveReader({
           data-spacing={spacing || undefined}
           style={{ zoom: scale }}
         >
-          <ReviewAppearance value={{ markup: 'No Markup', person }}>
+          <ReviewAppearance value={{ markup: 'No Markup', textMarkup: 'No Markup', person }}>
             {text.trim() ||
             index.paragraphs.some((paragraph) => paragraph.runs?.some((run) => run.object)) ? (
               index.paragraphs.map((paragraph) => (
@@ -289,18 +284,17 @@ export function ImmersiveReader({
         </label>
         <label>
           Voice
-          <select
+          <Select
+            label="Voice"
             value={speech.voice?.voiceURI ?? ''}
             disabled={!speech.hasLocalVoice}
-            onChange={(event) => speech.setVoice(event.currentTarget.value)}
-          >
-            {!speech.hasLocalVoice && <option value="">No local voices available</option>}
-            {speech.voices.map((voice) => (
-              <option key={voice.voiceURI} value={voice.voiceURI}>
-                {voice.name}
-              </option>
-            ))}
-          </select>
+            options={
+              speech.hasLocalVoice
+                ? speech.voices.map((v) => ({ label: v.name, value: v.voiceURI }))
+                : [{ value: '', label: 'No local voices available' }]
+            }
+            onChange={speech.setVoice}
+          />
         </label>
         {speech.error && <span role="alert">{speech.error}</span>}
       </footer>

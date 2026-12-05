@@ -23,6 +23,12 @@ import { sectionsOf, sectionOf, breakNames } from './sections.ts';
 import type { SectionStart, DocPage } from '@usual-office/core';
 import { LETTER } from './pages.ts';
 
+const sectionDescriptions: Record<SectionStart, string> = {
+  nextPage: 'Start a new section on the next page.',
+  continuous: 'Start a new section on the same page.',
+  evenPage: 'Start a new section on the next even-numbered page.',
+  oddPage: 'Start a new section on the next odd-numbered page.',
+};
 export function DocLayout() {
   const editor = useEditor();
   const { documentId, apply, focusEditor } = editor;
@@ -75,10 +81,10 @@ export function DocLayout() {
           text
           disabled={disabled}
           menu={() => [
-            ...MARGIN_PRESETS.map(({ label, icon, margins, note }) => ({
+            ...MARGIN_PRESETS.map(({ label, icon, margins, preview }) => ({
               label,
               icon,
-              note,
+              preview,
               checked: sameMargins(page.margins, margins),
               run: () => setPage({ margins }),
             })),
@@ -104,6 +110,7 @@ export function DocLayout() {
               return {
                 label,
                 icon: `layout:${label.toLowerCase()}`,
+                preview: horizontal ? 'Wide page' : 'Tall page',
                 checked: landscape === horizontal,
                 run: () => setPage(orientPaper(page, horizontal)),
               };
@@ -121,7 +128,7 @@ export function DocLayout() {
               return {
                 label,
                 icon: 'layout:paper',
-                note,
+                preview: note,
                 checked: samePaper(page, size),
                 run: () => setPage(size),
               };
@@ -141,15 +148,23 @@ export function DocLayout() {
           text
           disabled={view.mode === 'Viewing' || !canInsertBreak(current, view.selection)}
           menu={() => [
-            { label: 'Page', icon: 'layout:breaks', run: () => insertPageBreak(editor) },
+            {
+              label: 'Page',
+              icon: 'layout:breaks',
+              preview: 'Start the next page here.',
+              run: () => insertPageBreak(editor),
+            },
             {
               label: 'Column',
               icon: 'layout:columns',
+              preview: 'Start text in the next column.',
               run: () => insertPageBreak(editor, 'column'),
             },
             { type: 'heading', label: 'Section Breaks' },
             ...(Object.keys(breakNames) as SectionStart[]).map((kind) => ({
               label: breakNames[kind],
+              icon: 'layout:breaks',
+              preview: sectionDescriptions[kind],
               run: () => insertPageBreak(editor, kind),
             })),
           ]}

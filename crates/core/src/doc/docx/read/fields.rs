@@ -16,20 +16,63 @@ pub(super) fn cached_run<'a>(e: &'a Element, base: &Marks) -> Option<(&'a Elemen
 }
 
 pub(super) fn page(code: &str) -> Option<DocObject> {
-    match code
-        .split_whitespace()
-        .next()?
-        .to_ascii_uppercase()
-        .as_str()
-    {
+    let mut words = code.split_whitespace();
+    match words.next()?.to_ascii_uppercase().as_str() {
+        "REF" | "PAGEREF" => {
+            let anchor = words.next()?.trim_matches('"').to_owned();
+            let display = if words.any(|w| w.eq_ignore_ascii_case(r"\p")) {
+                crate::ReferenceDisplay::Position
+            } else if code
+                .trim_start()
+                .to_ascii_uppercase()
+                .starts_with("PAGEREF")
+            {
+                crate::ReferenceDisplay::Page
+            } else {
+                crate::ReferenceDisplay::Text
+            };
+            Some(DocObject::Reference {
+                anchor,
+                display,
+                value: String::new(),
+            })
+        }
+        "SEQ" => {
+            let label = match words
+                .next()?
+                .trim_matches('"')
+                .to_ascii_lowercase()
+                .as_str()
+            {
+                "figure" => crate::CaptionLabel::Figure,
+                "table" => crate::CaptionLabel::Table,
+                "equation" => crate::CaptionLabel::Equation,
+                _ => return None,
+            };
+            Some(DocObject::Sequence {
+                label,
+                value: String::new(),
+            })
+        }
         "PAGE" => Some(DocObject::Page),
         "SECTIONPAGES" => Some(DocObject::SectionPages),
         "NUMPAGES" => Some(DocObject::Pages),
         _ => None,
     }
 }
+pub(super) fn cache_result(object: &mut DocObject, e: &Element) {
+    if let DocObject::Reference { value, .. } | DocObject::Sequence { value, .. } = object {
+        value.extend(
+            descendants(e)
+                .filter(|n| n.is(W, "t") || n.is(W, "delText"))
+                .flat_map(text_of),
+        );
+    }
+}
 #[derive(Default)]
 pub(super) struct TocOptions {
+    pub(super) first_level: Option<u8>,
+    pub(super) word_switches: Option<Vec<String>>,
     pub(super) levels: u8,
     pub(super) styles: std::collections::BTreeMap<String, u8>,
     pub(super) mapped_only: Option<bool>,
@@ -47,6 +90,7 @@ fn levels(code: &str) -> Option<TocOptions> {
         return None;
     }
     let mut options = TocOptions::default();
+    let mut extra = Vec::new();
     let mut switches = code.split('\\').skip(1);
     for switch in &mut switches {
         let switch = switch.trim();
@@ -62,12 +106,18 @@ fn levels(code: &str) -> Option<TocOptions> {
                 }
             }
         } else if name.eq_ignore_ascii_case("o") {
+            options.first_level = value
+                .split_once('-')
+                .and_then(|(first, _)| first.parse().ok())
+                .filter(|n| (2..=9).contains(n));
             options.levels = value
                 .split('-')
                 .next_back()
                 .and_then(|s| s.parse().ok())
                 .filter(|n| (1..=9).contains(n))
                 .unwrap_or(3);
+        } else if !["h", "p", "n"].iter().any(|s| name.eq_ignore_ascii_case(s)) {
+            extra.push(format!("\\{switch}"));
         }
     }
     if !options.styles.is_empty() {
@@ -75,6 +125,12 @@ fn levels(code: &str) -> Option<TocOptions> {
             (options.levels == 0 && !words.any(|w| w.eq_ignore_ascii_case("\\u"))).then_some(true);
         options.levels = options.levels.max(*options.styles.values().max().unwrap());
     }
+    let default_switches = if options.mapped_only == Some(true) {
+        &[r"\z"][..]
+    } else {
+        &[r"\z", r"\u"][..]
+    };
+    options.word_switches = (extra != default_switches).then_some(extra);
     if options.levels == 0 {
         options.levels = 3;
     }
@@ -87,7 +143,7 @@ fn text_of(e: &Element) -> impl Iterator<Item = &str> {
     })
 }
 
-pub(super) fn gallery_options(content: &Element) -> TocOptions {
+pub(super) fn gallery_options(content: &Element) -> (TocOptions, Option<crate::TocOptions>) {
     let children: Vec<_> = content.elements().collect();
     children
         .iter()
@@ -96,11 +152,21 @@ pub(super) fn gallery_options(content: &Element) -> TocOptions {
             p.is(W, "p")
                 .then(|| toc(p, &children[i + 1..]))
                 .flatten()
-                .map(|t| t.options)
+                .map(|t| {
+                    (
+                        t.options,
+                        super::toc_options::read(&children[i..=i + t.following], t.start),
+                    )
+                })
         })
-        .unwrap_or_else(|| TocOptions {
-            levels: 3,
-            ..Default::default()
+        .unwrap_or_else(|| {
+            (
+                TocOptions {
+                    levels: 3,
+                    ..Default::default()
+                },
+                None,
+            )
         })
 }
 
@@ -131,6 +197,28 @@ pub(super) fn manual_row(p: &Element) -> Option<ManualRow> {
         .filter(|n| (1..=9).contains(n));
     if level.is_none() && style != "tableofcontents" {
         return None;
+    }
+    let target = || {
+        descendants(p)
+            .find(|e| e.is(W, "hyperlink"))
+            .and_then(|e| e.attr(W, "anchor"))
+            .unwrap_or_default()
+            .to_owned()
+    };
+    if let Some((run, page)) =
+        descendants(p).find_map(|r| r.attr(review::UO, "authoredPage").map(|page| (r, page)))
+    {
+        let text = run
+            .elements()
+            .filter(|e| e.is(W, "t"))
+            .flat_map(text_of)
+            .collect::<String>();
+        return Some(ManualRow::Entry(crate::TocEntry {
+            text,
+            level: level.unwrap_or(1),
+            paragraph: target(),
+            cached_page: Some(page.to_owned()),
+        }));
     }
     let mut text = String::new();
     for el in descendants(p)
@@ -164,15 +252,23 @@ pub(super) fn manual_row(p: &Element) -> Option<ManualRow> {
     Some(ManualRow::Entry(crate::TocEntry {
         text: label_text,
         level,
-        paragraph: String::new(),
+        paragraph: target(),
         cached_page: Some(page.to_owned()),
     }))
 }
 
 pub(super) fn static_rows(paragraphs: &[&Element]) -> Vec<crate::TocEntry> {
     if paragraphs
-        .iter()
-        .any(|p| descendants(p).any(|e| e.is(W, "hyperlink")))
+        .first()
+        .is_none_or(|p| p.attr(review::UO, "authoredRows") != Some("1"))
+        && paragraphs.iter().any(|p| {
+            descendants(p).any(|e| {
+                e.is(W, "hyperlink")
+                    || e.is(W, "fldSimple")
+                        && e.attr(W, "instr")
+                            .is_some_and(|i| i.trim_start().starts_with("PAGEREF"))
+            })
+        })
     {
         return vec![];
     }
@@ -272,6 +368,7 @@ pub(super) fn beside(p: &Element, marker: &Element, before: bool) -> Option<Elem
                 Some(part)
             };
             let mut result = Element {
+                fragment: None,
                 ns: e.ns.clone(),
                 name: e.name.clone(),
                 attributes: e.attributes.clone(),
@@ -323,6 +420,7 @@ pub(super) struct Field {
     code: String,
     result: bool,
     emitted: bool,
+    cached: String,
 }
 impl Field {
     pub(super) fn shown(&self) -> bool {
@@ -338,12 +436,24 @@ impl Field {
             return None;
         }
         self.emitted = true;
-        page(&self.code)
+        let mut object = page(&self.code)?;
+        if let DocObject::Reference { value, .. } | DocObject::Sequence { value, .. } = &mut object
+        {
+            *value = std::mem::take(&mut self.cached);
+        }
+        Some(object)
     }
 }
-pub(super) fn cached_object(fields: &mut [Field]) -> Option<DocObject> {
+pub(super) fn cached_object(fields: &mut [Field], text: &Element) -> Option<DocObject> {
     let (last, parents) = fields.split_last_mut()?;
     if last.result && parents.iter().all(Field::shown) {
+        if matches!(
+            page(&last.code),
+            Some(DocObject::Reference { .. } | DocObject::Sequence { .. })
+        ) {
+            last.cached.extend(text_of(text));
+            return None;
+        }
         last.object()
     } else {
         None

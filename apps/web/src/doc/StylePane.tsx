@@ -1,3 +1,5 @@
+import { Select } from '../editor/ribbon/Select.tsx';
+import { useObjectMenu, ObjectMenu } from '../editor/ribbon/insert/ObjectMenu.tsx';
 import { useState } from 'react';
 import type { DocStyle, NamedStyle, NumberingFormat, ParagraphChanges } from '@usual-office/core';
 import { openDialog, RibbonDialog, RibbonField } from '../editor/ribbon/controls.tsx';
@@ -34,6 +36,7 @@ function definition(key: string): NamedStyle {
     ...(s.letterSpacing !== undefined && { letterSpacing: s.letterSpacing }),
     ...(/^Heading [1-9]$/.test(key) && { outlineLevel: Number(key.slice(-1)) - 1 }),
     run: {
+      ...s.run,
       font: s.font,
       size: s.size,
       color: s.color,
@@ -91,11 +94,7 @@ export function openStyleEditor(key: string | undefined) {
   openDialog((close) => <StyleEditor styleKey={key} close={close} />);
 }
 const options = (arr: readonly DocStyle[]) =>
-  arr.map((b) => (
-    <option key={b.name} value={b.name}>
-      {b.displayName ?? b.name}
-    </option>
-  ));
+  arr.map((b) => ({ value: b.name, label: b.displayName ?? b.name }));
 
 function StyleEditor({ styleKey, close }: { styleKey: string | undefined; close: () => void }) {
   const view = useDocView();
@@ -200,32 +199,30 @@ function StyleEditor({ styleKey, close }: { styleKey: string | undefined; close:
     return (
       <RibbonDialog title="Numbering" close={cancelFormat} action="OK" submit={back}>
         <RibbonField label="Number format">
-          <select
+          <Select
+            label="Number format"
+            options={[
+              { value: '', label: 'None' },
+              { value: 'bullet', label: 'Bullets' },
+              ...NUMBER_FORMATS.map((f) => ({ value: f, label: numberLabel(f, 1) })),
+            ]}
             value={
               s.paragraph?.list?.kind === 'number'
                 ? (s.paragraph.list.format ?? '1.')
                 : (s.paragraph?.list?.kind ?? '')
             }
-            onChange={(e) =>
+            onChange={(value) =>
               para({
                 list:
-                  e.target.value === 'bullet'
+                  value === 'bullet'
                     ? { kind: 'bullet', level: 0 }
-                    : e.target.value
-                      ? { kind: 'number', level: 0, format: e.target.value as NumberingFormat }
+                    : value
+                      ? { kind: 'number', level: 0, format: value as NumberingFormat }
                       : null,
                 numbering: null,
               })
             }
-          >
-            <option value="">None</option>
-            <option value="bullet">Bullets</option>
-            {NUMBER_FORMATS.map((f) => (
-              <option key={f} value={f}>
-                {numberLabel(f, 1)}
-              </option>
-            ))}
-          </select>
+          />
         </RibbonField>
       </RibbonDialog>
     );
@@ -297,11 +294,16 @@ function StyleEditor({ styleKey, close }: { styleKey: string | undefined; close:
       </RibbonField>
       {!styleKey && (
         <RibbonField label="Style type">
-          <select
+          <Select
+            label="Style type"
+            options={[
+              { value: 'paragraph', label: 'Paragraph' },
+              { value: 'character', label: 'Character' },
+            ]}
             value={s.character ? 'character' : 'paragraph'}
-            onChange={(e) => {
+            onChange={(value) => {
               const next = { ...s };
-              if (e.target.value === 'character') {
+              if (value === 'character') {
                 next.character = true;
                 delete next.basedOn;
                 delete next.next;
@@ -312,50 +314,49 @@ function StyleEditor({ styleKey, close }: { styleKey: string | undefined; close:
               }
               set(next);
             }}
-          >
-            <option value="paragraph">Paragraph</option>
-            <option value="character">Character</option>
-          </select>
+          />
         </RibbonField>
       )}
       <RibbonField label="Style based on">
-        <select
+        <Select
+          label="Style based on"
+          options={[{ value: '', label: '(no style)' }, ...options(bases)]}
           value={s.basedOn ?? ''}
-          onChange={(e) => {
+          onChange={(value) => {
             const next = { ...s };
-            if (e.target.value) next.basedOn = e.target.value;
+            if (value) next.basedOn = value;
             else delete next.basedOn;
             set(next);
           }}
-        >
-          <option value="">(no style)</option>
-          {options(bases)}
-        </select>
+        />
       </RibbonField>
       {!s.character && (
         <RibbonField label="Style for following paragraph">
-          <select value={s.next ?? key} onChange={(e) => patch({ next: e.target.value })}>
-            <option value={key}>{s.name || '(same style)'}</option>
-            {options(view.styles.filter((b) => !b.character && b.name !== key))}
-          </select>
+          <Select
+            label="Style for following paragraph"
+            options={[
+              { value: key, label: s.name || '(same style)' },
+              ...options(view.styles.filter((b) => !b.character && b.name !== key)),
+            ]}
+            value={s.next ?? key}
+            onChange={(value) => patch({ next: value })}
+          />
         </RibbonField>
       )}
       {fontFields}
       <RibbonField label="Format">
-        <select
+        <Select
+          label="Format"
+          options={[
+            { value: '', label: 'Choose format…' },
+            ...(s.character ? ['Font'] : ['Font', 'Paragraph', 'Tabs', 'Borders', 'Numbering']),
+          ]}
           value=""
-          onChange={(e) => {
+          onChange={(value) => {
             setOriginal(s);
-            setFormat(e.target.value);
+            setFormat(value);
           }}
-        >
-          <option value="">Choose format…</option>
-          {(s.character ? ['Font'] : ['Font', 'Paragraph', 'Tabs', 'Borders', 'Numbering']).map(
-            (item) => (
-              <option key={item}>{item}</option>
-            ),
-          )}
-        </select>
+        />
       </RibbonField>
     </RibbonDialog>
   );
@@ -363,18 +364,24 @@ function StyleEditor({ styleKey, close }: { styleKey: string | undefined; close:
 
 function StylesPane() {
   const view = useDocView();
-  const [menu, setMenu] = useState<string>();
+  const menu = useObjectMenu();
+  const [menuStyle, setMenuStyle] = useState<DocStyle>();
+  function showOptions(s: DocStyle, x: number, y: number) {
+    setMenuStyle(s);
+    menu.open(x, y);
+  }
   const [filter, setFilter] = useState<StyleFilter>('Recommended');
   const current = view.index?.paragraph(view.selection?.focus.paragraph ?? '')?.style ?? 'Normal';
   return (
     <div className="doc-styles-pane">
       <label>
         Show styles{' '}
-        <select value={filter} onChange={(e) => setFilter(e.target.value as StyleFilter)}>
-          {['Recommended', 'In use', 'All styles'].map((s) => (
-            <option key={s}>{s}</option>
-          ))}
-        </select>
+        <Select
+          label="Show styles"
+          value={filter}
+          onChange={setFilter}
+          options={['Recommended', 'In use', 'All styles'] as const}
+        />
       </label>
       <button onClick={() => openStyleEditor(undefined)}>Create a Style</button>
       <div>
@@ -384,13 +391,13 @@ function StylesPane() {
             className="doc-style-row"
             onContextMenu={(e) => {
               e.preventDefault();
-              setMenu(s.name);
+              showOptions(s, e.clientX, e.clientY);
             }}
             onKeyDown={(e) => {
-              if (e.key === 'Escape') setMenu(undefined);
-              else if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+              if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
                 e.preventDefault();
-                setMenu(s.name);
+                const rect = e.currentTarget.getBoundingClientRect();
+                showOptions(s, rect.left, rect.bottom);
               }
             }}
           >
@@ -411,34 +418,31 @@ function StylesPane() {
             </button>
             <button
               aria-label={'Options for ' + (s.displayName ?? s.name)}
-              aria-expanded={menu === s.name}
-              onClick={() => setMenu(menu === s.name ? undefined : s.name)}
+              aria-haspopup="menu"
+              aria-expanded={menu.state.open && menuStyle?.name === s.name}
+              onClick={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                showOptions(s, rect.left, rect.bottom);
+              }}
             >
               …
             </button>
-            {menu === s.name && (
-              <div className="doc-style-options">
-                <button
-                  onClick={() => {
-                    setMenu(undefined);
-                    openStyleEditor(s.name);
-                  }}
-                >
-                  Modify Style…
-                </button>
-                <button
-                  onClick={() => {
-                    setMenu(undefined);
-                    updateStyle(s.name);
-                  }}
-                >
-                  Update {s.displayName ?? s.name} to Match Selection
-                </button>
-              </div>
-            )}
           </div>
         ))}
       </div>
+      {menuStyle && (
+        <ObjectMenu
+          menu={menu}
+          label={'Options for ' + (menuStyle.displayName ?? menuStyle.name)}
+          entries={() => [
+            { label: 'Modify Style…', run: () => openStyleEditor(menuStyle.name) },
+            {
+              label: 'Update ' + (menuStyle.displayName ?? menuStyle.name) + ' to Match Selection',
+              run: () => updateStyle(menuStyle.name),
+            },
+          ]}
+        />
+      )}
       <button onClick={() => updateStyle(current)}>
         Update {view.styles.find((s) => s.name === current)?.displayName ?? current} to Match
         Selection

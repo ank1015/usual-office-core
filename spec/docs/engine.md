@@ -53,19 +53,22 @@ documents and as paragraph mark run properties in Word files.
 The styles every document has, as Word's built-in ones, given by `document.docStyles()`, each
 `{ name, font, size, color, bold?, italic?, align?, spaceBefore, spaceAfter, lineSpacing, indentLeft?, indentRight?, letterSpacing?, next? }`:
 
-| Style      | Font          | Size | Colour    | Other                                       | Before | After | Line | Next   |
-| ---------- | ------------- | ---- | --------- | ------------------------------------------- | ------ | ----- | ---- | ------ |
-| Normal     | Calibri       | 11   | `#000000` |                                             | 0      | 8     | 1.08 |        |
-| No Spacing | Calibri       | 11   | `#000000` |                                             | 0      | 0     | 1    |        |
-| Heading 1  | Calibri Light | 16   | `#2F5496` |                                             | 12     | 0     | 1.08 | Normal |
-| Heading 2  | Calibri Light | 13   | `#2F5496` |                                             | 2      | 0     | 1.08 | Normal |
-| Heading 3  | Calibri Light | 12   | `#1F3763` |                                             | 2      | 0     | 1.08 | Normal |
-| Heading 4  | Calibri Light | 11   | `#2F5496` | italic                                      | 2      | 0     | 1.08 | Normal |
-| Heading 5  | Calibri Light | 11   | `#2F5496` |                                             | 2      | 0     | 1.08 | Normal |
-| Heading 6  | Calibri Light | 11   | `#1F3763` |                                             | 2      | 0     | 1.08 | Normal |
-| Title      | Calibri Light | 28   | `#000000` | letter spacing −0.5 pt                      | 0      | 0     | 1    | Normal |
-| Subtitle   | Calibri       | 11   | `#5A5A5A` | letter spacing 0.75 pt                      | 0      | 8     | 1.08 | Normal |
-| Quote      | Calibri       | 11   | `#404040` | italic, centred, indented 43.2 pt each side | 10     | 8     | 1.08 |        |
+| Style                        | Font          | Size | Colour    | Other                                       | Before | After | Line | Next   |
+| ---------------------------- | ------------- | ---- | --------- | ------------------------------------------- | ------ | ----- | ---- | ------ |
+| Normal                       | Calibri       | 11   | `#000000` |                                             | 0      | 8     | 1.08 |        |
+| No Spacing                   | Calibri       | 11   | `#000000` |                                             | 0      | 0     | 1    |        |
+| Heading 1                    | Calibri Light | 16   | `#2F5496` |                                             | 12     | 0     | 1.08 | Normal |
+| Heading 2                    | Calibri Light | 13   | `#2F5496` |                                             | 2      | 0     | 1.08 | Normal |
+| Heading 3                    | Calibri Light | 12   | `#1F3763` |                                             | 2      | 0     | 1.08 | Normal |
+| Heading 4                    | Calibri Light | 11   | `#2F5496` | italic                                      | 2      | 0     | 1.08 | Normal |
+| Heading 5                    | Calibri Light | 11   | `#2F5496` |                                             | 2      | 0     | 1.08 | Normal |
+| Heading 6                    | Calibri Light | 11   | `#1F3763` |                                             | 2      | 0     | 1.08 | Normal |
+| Heading 7–9                  | Calibri Light | 11   | `#1F3763` |                                             | 2      | 0     | 1.08 | Normal |
+| Caption                      | Calibri       | 9    | `#44546A` | italic                                      | 0      | 0     | 1.08 | Normal |
+| Footnote Text / Endnote Text | Calibri       | 10   | `#000000` |                                             | 0      | 0     | 1.08 |        |
+| Title                        | Calibri Light | 28   | `#000000` | letter spacing −0.5 pt                      | 0      | 0     | 1    | Normal |
+| Subtitle                     | Calibri       | 11   | `#5A5A5A` | letter spacing 0.75 pt                      | 0      | 8     | 1.08 | Normal |
+| Quote                        | Calibri       | 11   | `#404040` | italic, centred, indented 43.2 pt each side | 10     | 8     | 1.08 |        |
 
 The built-in collection also includes Heading 7–9, Header, Footer, Hyperlink, Intense Quote,
 List Paragraph, List Bullet, List Number, Caption, Emphasis, Subtle Emphasis, Intense Emphasis,

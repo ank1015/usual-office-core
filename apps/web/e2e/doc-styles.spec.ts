@@ -24,11 +24,12 @@ test('[DOCS-STYLE-002/003] preview, create, modify and undo a named style', asyn
   await expect(paragraphs(page).first()).toHaveCSS('font-size', /^18\.66/);
   await page.getByRole('button', { name: 'Styles Pane', exact: true }).click();
   const pane = page.getByRole('complementary', { name: 'Styles', exact: true });
-  await pane.getByLabel('Show styles').selectOption('In use');
+  await pane.getByRole('combobox', { name: 'Show styles' }).click();
+  await page.getByRole('option', { name: 'In use', exact: true }).click();
   await expect(pane.getByRole('button', { name: 'Margin note', exact: true })).toBeVisible();
   await expect(pane.getByRole('button', { name: 'Title', exact: true })).toHaveCount(0);
   await pane.getByRole('button', { name: 'Options for Margin note' }).click();
-  await pane.getByRole('button', { name: 'Modify Style…' }).click();
+  await page.getByRole('menuitem', { name: 'Modify Style…', exact: true }).click();
   dialog = page.getByRole('dialog', { name: 'Modify Style' });
   await dialog.getByLabel('Italic', { exact: true }).check();
   await dialog.getByRole('button', { name: 'OK', exact: true }).click();
@@ -49,7 +50,9 @@ test('[DOCS-STYLE-003] update Heading 1 from a different style and undo the defi
   await page.getByRole('button', { name: 'Styles Pane', exact: true }).click();
   const pane = page.getByRole('complementary', { name: 'Styles', exact: true });
   await pane.getByRole('button', { name: 'Options for Heading 1', exact: true }).click();
-  await pane.getByRole('button', { name: 'Update Heading 1 to Match Selection' }).click();
+  await page
+    .getByRole('menuitem', { name: 'Update Heading 1 to Match Selection', exact: true })
+    .click();
   await expect(pane.getByRole('button', { name: 'Heading 1', exact: true })).toHaveCSS(
     'font-style',
     'italic',

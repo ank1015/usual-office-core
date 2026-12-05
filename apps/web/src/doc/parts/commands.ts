@@ -260,6 +260,10 @@ export class PartCommands {
     const body = this.body();
     if (!body) return;
     const part = surfaceAt(body, this.#finder.selection()?.focus.paragraph)?.part;
+    if (part && 'box' in part) {
+      this.go(part.host);
+      return;
+    }
     if (part && 'note' in part) {
       this.toReference(part.note.id);
       return;
@@ -407,7 +411,10 @@ export class PartCommands {
     this.#focus();
   }
 
-  contents(remove: boolean) {
+  contents(
+    remove: boolean,
+    settings?: Pick<import('@usual-office/core').Toc, 'levels' | 'options'>,
+  ) {
     const body = this.body();
     const documentId = docView().documentId;
     const selection = this.#finder.selection();
@@ -430,7 +437,7 @@ export class PartCommands {
       const edit = blockInsertion(
         body,
         selection,
-        [{ kind: 'toc', id: newId(), levels: 3 }],
+        [{ kind: 'toc', id: newId(), levels: 3, ...settings }],
         'after',
       );
       if (edit) this.#finder.perform(edit);
@@ -443,7 +450,10 @@ export class PartCommands {
     const documentId = docView().documentId;
     const at = this.#finder.selection()?.focus;
     if (!body || !documentId || !at || !body.has(at.paragraph)) return;
-    const paragraph: Paragraph = { id: newId(), style: 'Normal' };
+    const paragraph: Paragraph = {
+      id: newId(),
+      style: kind === 'foot' ? 'Footnote Text' : 'Endnote Text',
+    };
     this.#finder.perform({
       ops: [
         {

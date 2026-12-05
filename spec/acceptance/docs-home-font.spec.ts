@@ -79,9 +79,10 @@ test('[DOCS-FONT-003] Format Painter paints once, stays active on double click, 
     await page.keyboard.insertText(line);
   }
   const source = doc.getByText('Source', { exact: true });
+  const ribbon = page.getByRole('toolbar', { name: 'Document formatting' });
   await source.dblclick();
-  await page.getByRole('button', { name: 'Bold', exact: true }).click();
-  const painter = page.getByRole('button', { name: 'Format Painter', exact: true });
+  await ribbon.getByRole('button', { name: 'Bold', exact: true }).click();
+  const painter = ribbon.getByRole('button', { name: 'Format Painter', exact: true });
   await painter.click();
   await expect(painter).toHaveAttribute('aria-pressed', 'true');
   const first = doc.getByText('First', { exact: true });

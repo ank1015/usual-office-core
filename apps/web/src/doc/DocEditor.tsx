@@ -14,9 +14,11 @@ import { DocController, readDoc } from './controller.ts';
 import { docView, setDocView, setZoom, useDocView, zoomOf, type ZoomFit } from './docState.ts';
 import { ReviewLayer } from './review/ReviewLayer.tsx';
 import { ReviewAppearance, person } from './review/appearance.ts';
+import { originalView } from './review/original.ts';
 import { reviewAuthor } from './review/author.ts';
 import { FormattingMarks } from './Piece.tsx';
 import { PasteOptions } from './PasteOptions.tsx';
+import { CellSpelling, useSpelling } from './proofing/useSpelling.ts';
 import { TextMenu } from './TextMenu.tsx';
 import { sectionsOf, sectionOf } from './sections.ts';
 import { DocPages } from './DocPages.tsx';
@@ -57,13 +59,21 @@ export function DocEditor() {
   const name = useFileInfo()?.name ?? 'Document';
   const { model, documentId, version, position, onTravel, keyboard } = editor;
   const view = useDocView();
-  const appearance = useMemo(() => ({ markup: view.markup, person }), [view.markup]);
+  const textMarkup =
+    view.markup === 'All Markup' && view.hiddenMarkup.includes('Insertions and Deletions')
+      ? 'No Markup'
+      : view.markup;
+  const appearance = useMemo(
+    () => ({ markup: view.markup, textMarkup, person }),
+    [view.markup, textMarkup],
+  );
   const zoom = zoomOf(view, documentId);
   const scale = zoom / 100;
   const canvas = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const flow = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
+  const spelling = useSpelling(content);
 
   const [layout, setLayout] = useState(NOT_LAID_OUT);
   const [frozen, setFrozen] = useState<DocIndex | undefined>(undefined);
@@ -87,7 +97,11 @@ export function DocEditor() {
   }, [model, documentId, version]);
   // Keep the composing text in the DOM until the input method commits it.
   const index = frozen ?? liveIndex;
-  const doc = index?.doc;
+  const display = useMemo(
+    () => (view.markup === 'Original' && index ? originalView(model, index) : index),
+    [view.markup, model, index],
+  );
+  const doc = display?.doc;
 
   const styleKey = useMemo(
     () => JSON.stringify([doc?.styles, doc?.styleDefaults]),
@@ -112,7 +126,13 @@ export function DocEditor() {
   const margin = part && 'margin' in part ? part.margin : undefined;
   const marginPage = Math.min(view.marginPage, layout.pages) - 1;
   const activeSurface =
-    part && 'note' in part ? part.note.id : margin ? marginName(margin, marginPage) : undefined;
+    part && 'box' in part
+      ? part.box
+      : part && 'note' in part
+        ? part.note.kind + ':' + part.note.id
+        : margin
+          ? marginName(margin, marginPage)
+          : undefined;
   const editingIndex = surface?.index ?? index;
   useLayoutEffect(() => {
     control.update({
@@ -137,6 +157,7 @@ export function DocEditor() {
     setDocView({
       actions: control.actions,
       finder: control.finder,
+      pictureEditing: control.pictureEditing,
       pickPicture: control.pickPicture,
       parts: control.parts,
       body: index,
@@ -192,17 +213,29 @@ export function DocEditor() {
   useLayoutEffect(
     () =>
       control.layOut({
-        index,
+        index: display,
         styles,
         scale,
         pageGap,
         layout,
         layoutRefresh,
-        markup: view.markup,
+        markup: textMarkup,
+        showMarks: view.showMarks,
         redrawn,
         flowRoot: flow.current,
       }),
-    [control, index, styles, scale, layout, layoutRefresh, redrawn, view.markup, pageGap],
+    [
+      control,
+      display,
+      styles,
+      scale,
+      layout,
+      layoutRefresh,
+      redrawn,
+      textMarkup,
+      view.showMarks,
+      pageGap,
+    ],
   );
   useLayoutEffect(
     () => control.afterDrawing(selected, layout, index),
@@ -225,9 +258,9 @@ export function DocEditor() {
     };
   }, [position]);
 
-  if (doc === undefined || index === undefined) return null;
+  if (doc === undefined || index === undefined || !display) return null;
   const drawing = {
-    body: index,
+    body: display,
     tableStyles,
 
     selected,
@@ -298,7 +331,9 @@ export function DocEditor() {
         <PictureEditing value={control.pictureEditing}>
           <FormattingMarks value={view.showMarks}>
             <StylePreview value={preview}>
-              <DocumentText drawing={drawing} part={part} bodyRef={root} flowRef={flow} />
+              <CellSpelling value={spelling.entries}>
+                <DocumentText drawing={drawing} part={part} bodyRef={root} flowRef={flow} />
+              </CellSpelling>
             </StylePreview>
           </FormattingMarks>
         </PictureEditing>
@@ -308,7 +343,7 @@ export function DocEditor() {
           <PasteOptions paste={view.pasteOptions} content={content} scale={scale} />
         )}
       </DocPages>
-      <TextMenu content={content} actions={control.actions} />
+      <TextMenu content={content} actions={control.actions} spelling={spelling} />
       <DocPrintPages
         mode={view.printMode}
         name={name}
