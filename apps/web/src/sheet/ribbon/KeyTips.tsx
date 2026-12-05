@@ -53,13 +53,17 @@ function tabName(area: HTMLElement) {
 }
 
 function baseLabel(element: HTMLElement) {
-  if (labelOf(element) === 'Undo options') return 'Undo options';
-  const splitMenu = element.closest('.x-menu-row[data-split]')?.querySelector('.x-menu-item');
-  if (splitMenu instanceof HTMLElement) return labelOf(splitMenu);
-  return (
-    element.closest('.x-split')?.querySelector('.x-split-main')?.getAttribute('aria-label') ??
-    labelOf(element).replace(/ list$/, '')
-  );
+  const label = labelOf(element);
+  if (element.matches('.x-split-arrow') && label !== 'Undo options') {
+    return (
+      element.parentElement?.querySelector('.x-split-main')?.getAttribute('aria-label') ?? label
+    );
+  }
+  if (element.matches('.x-menu-split-arrow')) {
+    const main = element.parentElement?.querySelector('.x-menu-item');
+    if (main instanceof HTMLElement) return labelOf(main);
+  }
+  return label.replace(/ list$/, '');
 }
 
 function preferred(area: HTMLElement, level: Level, element: HTMLElement) {
