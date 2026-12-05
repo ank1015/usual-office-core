@@ -149,3 +149,23 @@ test('Remove Duplicates keeps the total at the end of the table and undoes in on
   await expect(cell(page, 'A4')).toHaveText('Total');
   await expect(cell(page, 'B4')).toContainText('8');
 });
+
+test('the single-line ribbon overflows the table options and keeps them live', async ({ page }) => {
+  await makeTable(page);
+  const tools = design(page);
+  const checks = tools.getByRole('checkbox');
+  const tops = await checks.evaluateAll((items) =>
+    items.map((item) => item.getBoundingClientRect().top),
+  );
+  expect(tops).toHaveLength(7);
+  expect(Math.max(...tops) - Math.min(...tops)).toBeLessThan(1);
+  await page.setViewportSize({ width: 850, height: 780 });
+  await tools.getByRole('button', { name: 'More options' }).click();
+  const menu = page.getByRole('menu', { name: 'More options' });
+  await menu.getByRole('checkbox', { name: 'Header Row' }).uncheck();
+  await expect(page.getByRole('button', { name: 'Filter column A', exact: true })).toHaveCount(0);
+  await menu.getByRole('checkbox', { name: 'Last Column' }).check();
+  await expect(cell(page, 'B3')).toHaveCSS('font-weight', '700');
+  await menu.getByRole('checkbox', { name: 'Header Row' }).check();
+  await expect(page.getByRole('button', { name: 'Filter column A', exact: true })).toBeVisible();
+});
