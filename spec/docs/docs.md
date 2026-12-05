@@ -6,7 +6,7 @@ The Word references in `spec/reference/word/` describe the document editor.
 
 ### DOCS-TAB-001: Opening a document
 
-Home lists local documents. New document opens an empty document named “Untitled document” with the caret in its first paragraph. Opening a saved file returns to its own document route. Home supports rename, Word download and deletion with confirmation.
+Home lists local workbooks (`spec/docs/workbooks.md`). New opens a workbook named “Untitled workbook” with one empty document, “Document 1”, with the caret in its first paragraph. Opening a saved workbook returns to its own route, at the document last shown. Home supports rename, Word download and deletion with confirmation.
 
 ### DOCS-TAB-002: Its ribbon
 
@@ -25,7 +25,7 @@ File provides Open, Export and Print.
 
 ### DOCS-TAB-003: Its status bar
 
-Under the tab bar, at its right: "Page N of M" (the page the caret is on, of all of them),
+At the bottom, after the document tabs of DOCS-BOOK-004: "Page N of M" (the page the caret is on, of all of them),
 "N words" ("X of N words" while text is selected; a word is what is between spaces), and the
 zoom: "Zoom Out", the percentage, "Zoom In" and "Fit". Zoom Out and Zoom In go 10% at a time from
 10% to 500%, 100% as a document opens. The percentage opens a menu of View's zoom choices. Zoom

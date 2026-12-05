@@ -1,8 +1,8 @@
 # Data links
 
-A file shows data from another file through a link (decision 0032). This specification covers
-every file kind. Version 1 implements documents as sources and consumers. The workbook items are
-reserved so the shapes do not change when workbooks return.
+A file shows data from another part of its workbook through a link (decisions 0032 and 0033). This
+specification covers every kind of part. Version 1 implements documents as sources and consumers,
+within one workbook. The sheet items are reserved so the shapes do not change when sheets come.
 
 ## The reference
 
@@ -10,9 +10,10 @@ reserved so the shapes do not change when workbooks return.
 
 A reference is `{ file, part?, at, shown }`:
 
-- `file`: the source file's ID, as stored by the app (`FileRecord.id`). It never changes when the
-  file is renamed.
-- `part`: for a kind with parts, the part's ID (a workbook's sheet). Left out for a document.
+- `file`: the workbook's ID (DOCS-BOOK-001). It never changes when the workbook is renamed.
+- `part`: the ID of the document or sheet in the workbook. It never changes when the part is
+  renamed or moved. A reference written before workbooks has no `part`: its `file` is the
+  document's ID.
 - `at`: where in the file. Either `{ anchor }`, the ID of an anchor in the source (LINK-ANCHOR-001),
   or an address in the kind's own form: `{ range: 'B4:D20' }` for a workbook. A document has no
   address form; a link into a document always names an anchor.
@@ -24,21 +25,22 @@ kept as typed and moves only as Excel's external references do.
 
 ### LINK-REF-002: The text form
 
-The text form names a reference the way Excel does: the file's name in square brackets, then for a
-workbook the sheet and `!`, then the address; for an anchor, `#` and the anchor's name.
+The text form names a reference the way Excel names a place in its own workbook: the part's name,
+then for a sheet `!` and the address; for an anchor, `#` and the anchor's name.
 
-- `[Q3 report]#Revenue summary`: the anchor named "Revenue summary" in the document "Q3 report".
-- `[Budget]Summary!B4:D20`, `[Budget]'Cost plan'!B4`: a workbook range or cell (reserved).
-- `[Budget]#Total`: a workbook name (reserved).
+- `'Q3 report'#Revenue summary`, `Notes#Intro`: the anchor named "Revenue summary" in the document
+  "Q3 report", or "Intro" in "Notes".
+- `Summary!B4:D20`, `'Cost plan'!B4`: a sheet's range or cell (reserved).
 
-A `]` in a file name is doubled (`]]`); a sheet name with spaces or punctuation is quoted with
-`'`, and a `'` in it is doubled. Entering a text form resolves the names to IDs at once. A name that
-matches no file or no anchor is refused with the error of LINK-ERROR-001.
+A part name with spaces or punctuation is quoted with `'`, and a `'` in it is doubled. The older
+form `[Q3 report]#Revenue summary` is still read when typed. Entering a text form resolves the
+names to IDs in this workbook at once. A name that matches no document or anchor in it is refused
+with the error of LINK-ERROR-001.
 
 ### LINK-REF-003: Renamed and moved
 
-Renaming the source file, renaming an anchor, or moving the anchored text keeps every link
-working. The next resolution updates `shown`.
+Renaming the workbook or the source document, moving its tab, renaming an anchor, or moving the
+anchored text keeps every link working. The next resolution updates `shown`.
 
 ## Anchors
 
@@ -157,12 +159,13 @@ The app resolves references through one interface:
 - `get(reference)`: the current value, or an error.
 - `watch(reference, onChange)`: calls `onChange` when the source is saved with a different value.
   It returns a function that stops watching.
-- `list(file)`: the places in a file that can be linked: its anchors with their names and kinds,
+- `list(document)`: the places in a document of this workbook that can be linked: its anchors with their names and kinds,
   its headings, and its tables, in order.
-- `anchor(file, place)`: makes or finds the anchor for a place (LINK-ANCHOR-002) and returns its
+- `anchor(document, place)`: makes or finds the anchor for a place (LINK-ANCHOR-002) and returns its
   reference.
 
-The local resolver is part of the open core. It reads files from the browser's document store,
+The local resolver is part of the open core. It reads the workbook's documents from the browser's
+document store,
 computes values with the engine (LINK-VALUE-003) and hears about saves from this tab and other tabs
 through a `BroadcastChannel` that announces `{ file, updatedAt }`. It needs no network. A cloud
 resolver for shared files implements the same interface outside this repository.
@@ -193,8 +196,8 @@ at once, visible or not. File › Info › "Edit Links to Files" updates the lin
 
 A link that cannot be resolved keeps its cached value, and records one error:
 
-- `missingFile`: no file has the reference's `file` ID, because it was deleted or is not in this
-  browser.
+- `missingFile`: the workbook has no document with the reference's ID, because it was deleted or
+  is in another workbook.
 - `missingAddress`: the file has no such anchor, part or address.
 - `noAccess`: the resolver cannot read the file. The local resolver never gives this; a cloud
   resolver does.
@@ -205,8 +208,8 @@ A link that cannot be resolved keeps its cached value, and records one error:
 ### LINK-ERROR-002: How an error shows
 
 A link with an error shows its cached value (or its `shown` text when it never had one), with a
-small warning mark. Hovering over it or selecting it gives the error in words: "The file Q3 report
-was not found.", "Revenue summary is no longer in Q3 report.", "You don't have access to Q3 report.",
+small warning mark. Hovering over it or selecting it gives the error in words: "Q3 report is not in
+this workbook.", "Revenue summary is no longer in Q3 report.", "You don't have access to Q3 report.",
 "A table can't be shown inline.", or "This link refers to itself.". An update that succeeds clears
 the error.
 
@@ -218,23 +221,24 @@ In a document, the right-click menu over a selection, a heading or a table has "
 the anchor (LINK-ANCHOR-002) and puts on the clipboard:
 
 - the reference as `application/x-usual-office-link`;
-- the address of the place in the app (`#/doc/<id>?at=<anchor>`) as plain text;
+- the address of the place in the app (`#/book/<workbook>/<document>?at=<anchor>`) as plain text;
 - the selection as HTML for ordinary paste.
 
 Opening the app's address scrolls to the anchor and selects it.
 
 ### LINK-UI-002: Paste Link
 
-Pasting a copied link offers Word's paste options plus "Link" (the "Keep Source Formatting and
+Pasting a link copied in the same workbook offers Word's paste options plus "Link" (the "Keep Source Formatting and
 Link" icon), and Ctrl+Alt+V's Paste Special lists "Paste Link". Pasting a link into text inserts an
 inline link, unless the value is a table or more than one paragraph, in which case a linked block
 goes at the paragraph's place. Pasting into a table cell inserts an inline link. Ordinary paste of
-the same clipboard pastes a copy, with no link.
+the same clipboard pastes a copy, with no link, and so does any paste of a link copied in another
+workbook.
 
 ### LINK-UI-003: Insert Linked Content
 
-Insert › "Linked Content" opens a dialog listing this browser's files (with search), and for the
-chosen file the places from `list()`: headings, bookmarks and tables, with a preview of the value.
+Insert › "Linked Content" opens a dialog listing this workbook's documents (with search), and for
+the chosen document the places from `list()`: headings, bookmarks and tables, with a preview of the value.
 The person can also type a text form (LINK-REF-002). "Insert" puts the link at the caret as in
 LINK-UI-002.
 
@@ -242,7 +246,7 @@ LINK-UI-002.
 
 File › Info › "Edit Links to Files" lists the document's links: source (the `shown` text), kind,
 the time last updated, and status (Up to date, Out of date, or the error). For the chosen links it
-has "Update Now", "Open Source" (opens the source at the anchor in a new tab), "Change Source" (the
+has "Update Now", "Open Source" (shows the source document's tab, at the anchor), "Change Source" (the
 dialog of LINK-UI-003), and "Break Link" (LINK-DOC-003). Each is one undoable step.
 
 ### LINK-UI-005: A link's right-click menu
@@ -250,17 +254,16 @@ dialog of LINK-UI-003), and "Break Link" (LINK-DOC-003). Each is one undoable st
 The right-click menu on a link has "Update Link", "Open Source", "Edit Links to Files…",
 "Copy" and "Break Link", in Word's style (the shared context menu).
 
-## Workbooks (reserved)
+## Sheets (reserved)
 
 ### LINK-SHEET-001: Cells and ranges as sources
 
-A workbook source gives `value` for one cell and `table` for a range, a Sheet Table, or a defined
+A sheet source gives `value` for one cell and `table` for a range, a Sheet Table, or a defined
 name over a range. "Copy Link" on cells creates a hidden name (`_Link…`) over them. Formats travel
 as `format`.
 
 ### LINK-SHEET-002: Links in cells
 
-A cell can hold a link as its formula (`=[Q3 report]#Revenue summary`, or the Excel form
-`='[Budget]Summary'!B4`). A `value` fills the cell. A `table` spills into the cells below and to the
+A cell can hold a link as its formula (`='Q3 report'#Revenue summary`, or `=Summary!B4`). A `value` fills the cell. A `table` spills into the cells below and to the
 right, as a dynamic array does. A `text` value fills the cell with its paragraphs joined by line
 breaks. In .xlsx, a link is an external reference, with its cached value as Excel keeps one.

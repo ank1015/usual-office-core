@@ -12,3 +12,4 @@
 - [0030 · Blocks and inline objects](0030-documents-blocks-and-objects.md)
 - [0031 · Review](0031-comments-and-suggestions-in-documents.md)
 - [0032 · Data links](0032-data-links.md)
+- [0033 · Workbooks](0033-workbooks.md)

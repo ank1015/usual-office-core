@@ -143,11 +143,11 @@ on import, every run, mark, setting, style and list, every label, and its page. 
 
 ### DOCS-FILE-010: Downloading a document
 
-Home offers Download. File > Export offers Download as Word Document (.docx). Both save the current document under its title with filesystem-unsafe characters replaced by underscores.
+Home offers Download (each of the workbook's documents, DOCS-BOOK-007). File > Export offers Download as Word Document (.docx) for the document showing. Both save a document under its own name with filesystem-unsafe characters replaced by underscores.
 
 ### DOCS-FILE-011: Opening a .docx
 
-Home offers Import. A supported Word file opens as a local document named after the file without its extension. The app reports what was left out and what was retained as text. An invalid file produces an error.
+Home offers Import. A supported Word file opens as a new workbook holding one document, both named after the file without its extension; "Add From This Device…" adds one to the workbook showing (DOCS-BOOK-006). The app reports what was left out and what was retained as text. An invalid file produces an error.
 
 ## Blocks, objects and the other parts of a document
 

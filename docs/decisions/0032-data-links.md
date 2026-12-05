@@ -8,9 +8,10 @@ from any other file. The specification is `spec/links/links.md`.
   source (a hidden bookmark around text, a hidden name around cells) and records its ID, so the link
   follows the data through edits. A typed address (`[Budget]Summary!B4:D20`) is also accepted and
   behaves as Excel's external references do.
-- **One reference shape:** `{ file, part?, at, shown }`. `file` is the file's ID, `part` a sheet or
-  other part where the kind has parts, `at` the anchor or the kind's own address, and `shown` the
-  text form as last displayed.
+- **One reference shape:** `{ file, part?, at, shown }`. `file` is the file's ID, `part` a sheet,
+  document or other part where the kind has parts, `at` the anchor or the kind's own address, and
+  `shown` the text form as last displayed. Since workbooks (decision 0033), `file` is the workbook
+  and `part` the document, and links resolve only within one workbook.
 - **Three kinds of value:** `text`, `value` (one number, string, boolean or date) and `table`.
   A source produces one of them, and a consumer shows it in a fitting form: inline, as a block, or
   in a cell.
