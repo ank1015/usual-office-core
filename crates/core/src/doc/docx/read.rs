@@ -170,6 +170,20 @@ impl RunProps {
             bold, italic, underline, strike, script, font, size, color, highlight, hidden
         );
     }
+    fn over(self, base: &Marks) -> Marks {
+        Marks {
+            bold: self.bold.or(base.bold),
+            italic: self.italic.or(base.italic),
+            underline: self.underline.or(base.underline),
+            strike: self.strike.or(base.strike),
+            script: self.script.unwrap_or(base.script),
+            font: self.font.or_else(|| base.font.clone()),
+            size: self.size.or(base.size),
+            color: self.color.or_else(|| base.color.clone()),
+            highlight: self.highlight.unwrap_or_else(|| base.highlight.clone()),
+            ..base.clone()
+        }
+    }
 }
 
 /// Paragraph properties, each as a file sets it (or not).
@@ -1094,6 +1108,11 @@ impl Reader {
             highlight: style_run.highlight.clone().flatten(),
             ..Marks::default()
         };
+        let mark = ppr.and_then(|p| p.child(W, "rPr")).map_or_else(
+            || base.clone(),
+            |rpr| run_props(rpr, &self.styles.theme).over(&base),
+        );
+        paragraph.mark = (mark != Marks::default()).then(|| Box::new(mark));
         let mut building = self.start_paragraph(&paragraph.id);
         self.content(p, &base, &mut building);
         let context = (
@@ -1276,18 +1295,7 @@ impl Reader {
         if props.hidden == Some(true) {
             return None;
         }
-        Some(Marks {
-            bold: props.bold.or(base.bold),
-            italic: props.italic.or(base.italic),
-            underline: props.underline.or(base.underline),
-            strike: props.strike.or(base.strike),
-            script: props.script.unwrap_or(base.script),
-            font: props.font.or_else(|| base.font.clone()),
-            size: props.size.or(base.size),
-            color: props.color.or_else(|| base.color.clone()),
-            highlight: props.highlight.unwrap_or_else(|| base.highlight.clone()),
-            ..base.clone()
-        })
+        Some(props.over(base))
     }
     fn run<'a>(&mut self, r: &'a Element, base: &Marks, building: &mut Building<'a>) {
         let Some(marks) = self.marks(r, base) else {

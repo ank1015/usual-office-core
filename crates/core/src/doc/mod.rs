@@ -349,7 +349,10 @@ fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
             if let Some(style) = &style {
                 check_style(style)?;
             }
-            let settings = settings.unwrap_or_default();
+            let mut settings = settings.unwrap_or_default();
+            if let crate::Change::Set(mark) = &mut settings.mark {
+                **mark = checked_paragraph_mark(std::mem::take(mark.as_mut()))?;
+            }
             check_settings(&settings.given())?;
             one(doc, &paragraph, |p| {
                 if let Some(style) = &style {
@@ -861,6 +864,9 @@ pub(crate) fn normalize_doc(doc: &mut Doc) -> Result<(), Error> {
 fn normalize_paragraph(p: &mut Paragraph) -> Result<(), Error> {
     check_style(&p.style)?;
     check_settings(p)?;
+    if let Some(mark) = &mut p.mark {
+        **mark = checked_paragraph_mark(std::mem::take(mark.as_mut()))?;
+    }
     for run in &mut p.runs {
         text::check_text(&run.text)?;
         page::check_object(&run.text, &run.marks)?;
@@ -869,6 +875,20 @@ fn normalize_paragraph(p: &mut Paragraph) -> Result<(), Error> {
     text::normalize(&mut p.runs);
     p.label = None;
     Ok(())
+}
+
+fn checked_paragraph_mark(mark: Marks) -> Result<Marks, Error> {
+    if mark.object.is_some()
+        || mark.link.is_some()
+        || mark.inserted.is_some()
+        || mark.deleted.is_some()
+        || mark.legacy_literal
+    {
+        return Err(Error::InvalidDoc(
+            "a paragraph mark only has character formatting".into(),
+        ));
+    }
+    checked_marks(mark)
 }
 
 /// Marks as they are kept: colours as `#RRGGBB`.

@@ -151,17 +151,16 @@ pub(crate) fn marks_at(paragraph: &Paragraph, at: u32) -> Marks {
         }
         start = end;
     }
-    paragraph
-        .runs
-        .first()
-        .map(|run| Marks {
+    paragraph.runs.first().map_or_else(
+        || paragraph.mark.as_deref().cloned().unwrap_or_default(),
+        |run| Marks {
             object: None,
             inserted: None,
             deleted: None,
             legacy_literal: false,
             ..run.marks.clone()
-        })
-        .unwrap_or_default()
+        },
+    )
 }
 
 /// The pieces of a paragraph's text from `from` to `to`, each with its offset and marks, in

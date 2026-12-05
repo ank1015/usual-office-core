@@ -739,3 +739,37 @@ fn column_changes_validate_the_result_and_undo_only_the_columns() {
     assert_eq!(page.columns, before);
     assert_eq!(page.color.as_deref(), Some("#123456"));
 }
+
+// DOCS-MODEL-009
+#[test]
+fn paragraph_mark_formatting_is_independent_and_reversible() {
+    let mut book = hello();
+    let before = book.clone();
+    let reverse = book
+        .apply(vec![op(json!({
+            "type": "setParagraph", "paragraph": "p1",
+            "settings": { "mark": { "size": 24.5, "bold": true, "color": "#12ab56" } }
+        }))])
+        .unwrap();
+    assert_eq!(
+        paragraphs(&book)[0]["mark"],
+        json!({
+            "size": 24.5, "bold": true, "color": "#12AB56"
+        })
+    );
+    assert_eq!(paragraphs(&book)[0]["runs"], paragraphs(&before)[0]["runs"]);
+    let dressed = book.clone();
+    let redo = book.apply(reverse).unwrap();
+    assert_eq!(book, before);
+    book.apply(redo).unwrap();
+    assert_eq!(book, dressed);
+    assert_eq!(Document::from_json(&book.to_json()).unwrap(), book);
+
+    refused(
+        &mut book,
+        json!({
+            "type": "setParagraph", "paragraph": "p1",
+            "settings": { "mark": { "size": 2000 } }
+        }),
+    );
+}

@@ -302,7 +302,8 @@ fn a_word_file_is_read_into_paragraphs_with_their_styles_and_marks() {
             { "id": "p9", "style": "Normal", "list": { "kind": "number", "level": 1, "format": "a)" },
               "runs": [{ "text": "Step one, a" }] },
             // A style not one of the document's: Normal, with what it set.
-            { "id": "p10", "style": "Normal", "spaceBefore": 6.0, "runs": [
+            { "id": "p10", "style": "Normal", "spaceBefore": 6.0,
+              "mark": { "bold": true, "color": "#7030A0" }, "runs": [
                 { "text": "My own style", "bold": true, "color": "#7030A0" }
             ] },
             { "id": "p11", "style": "Normal", "runs": [{ "text": "Cell A1" }] },
@@ -310,7 +311,8 @@ fn a_word_file_is_read_into_paragraphs_with_their_styles_and_marks() {
             { "id": "p13", "style": "Normal", "runs": [{ "text": "After the table, with a box." }, {"text":"￼","object":{"kind":"picture","width":0.75,"height":0.75,"format":"png","bytes":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="}}] },
             { "id": "p14", "style": "Normal", "runs": [{ "text": "In the text box" }] },
             { "id": "p15", "style": "Quote", "runs": [{ "text": "Said and done." }] },
-            { "id": "p16", "style": "Heading 2", "runs": [{ "text": "Arial heading", "font": "Arial" }] }
+            { "id": "p16", "style": "Heading 2", "mark": { "font": "Arial" },
+              "runs": [{ "text": "Arial heading", "font": "Arial" }] }
         ])
     );
 }
@@ -359,4 +361,19 @@ fn what_is_not_a_word_file_is_refused_saying_why() {
     let error = doc_from_docx(&docx).unwrap_err();
     assert_eq!(error.code(), "invalid_docx");
     assert!(error.to_string().contains("damaged"), "{error}");
+}
+
+// DOCS-MODEL-009
+#[test]
+fn paragraph_mark_formatting_round_trips_separately_from_list_text() {
+    let book = written(
+        &json!([{
+            "id": "p1", "style": "Normal", "list": {"kind": "number", "level": 0},
+            "mark": {"bold": true, "size": 24.5, "font": "Georgia", "color": "#12AB56"},
+            "runs": [{"text": "Ordinary text"}]
+        }]),
+        None,
+    );
+    let (doc, _) = round_trip(&book);
+    assert_eq!(doc, book.view());
 }

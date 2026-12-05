@@ -434,6 +434,8 @@ macro_rules! paragraph {
 paragraph! {
     inserted: Box<Suggestion>,
     joined: Box<Suggestion>,
+    /// Direct character formatting of the paragraph mark.
+    mark: Box<Marks>,
     align: ParagraphAlign,
     /// Points.
     indent_left: f64,
