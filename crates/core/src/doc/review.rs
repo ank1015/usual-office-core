@@ -216,7 +216,11 @@ fn cleared<T>(clear: bool) -> Change<T> {
 /// Move anchors through each constituent edit, so accepting several disjoint deletions
 /// preserves the places between them. The caller owns this working document.
 pub(crate) fn edit_anchored(doc: &mut Doc, ranges: &mut [DocRange], op: Op) -> Result<bool, Error> {
-    let edits = decision(doc, &op).unwrap_or_else(|| vec![op]);
+    let edits = if let Op::BreakLink { target } = &op {
+        target.break_ops(doc)?
+    } else {
+        decision(doc, &op).unwrap_or_else(|| vec![op])
+    };
     let mut changed = false;
     for edit in edits {
         let before = doc.clone();

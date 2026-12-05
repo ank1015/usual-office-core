@@ -9,7 +9,7 @@ pub(super) fn body(doc: &Doc) -> impl DoubleEndedIterator<Item = &Paragraph> {
         match block {
             DocBlock::Table(t) => t.reading_order(&mut paragraphs),
             DocBlock::Paragraph(p) => paragraphs.push(p),
-            DocBlock::Toc(_) => (),
+            DocBlock::Toc(_) | DocBlock::Linked(_) => (),
         }
     }
     paragraphs.into_iter()

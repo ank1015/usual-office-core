@@ -947,3 +947,28 @@ fn custom_contents_sdt_retains_switches_and_links_to_a_mapped_paragraph() {
     assert_eq!(entries[0].text, "Introduction");
     assert_eq!(t.word_switches.as_deref(), Some([].as_slice()));
 }
+
+#[test]
+fn link_doc_005_external_field_results_are_kept_and_counted() {
+    let main = format!(
+        r#"<w:document xmlns:w="{W}"><w:body><w:p>
+    <w:fldSimple w:instr="LINK example"><w:r><w:t>First</w:t></w:r></w:fldSimple>
+    <w:r><w:fldChar w:fldCharType="begin"/><w:instrText> INCLUDE</w:instrText></w:r>
+    <w:r><w:instrText>TEXT example </w:instrText><w:fldChar w:fldCharType="separate"/><w:t>Second</w:t><w:fldChar w:fldCharType="end"/></w:r>
+    </w:p></w:body></w:document>"#
+    );
+    let result = read(&docx(&[("word/document.xml", &main)])).unwrap();
+    assert_eq!(result.left_out.links, 2);
+    assert_eq!(
+        result
+            .doc
+            .paragraphs()
+            .next()
+            .unwrap()
+            .runs
+            .iter()
+            .map(|r| r.text.as_str())
+            .collect::<String>(),
+        "FirstSecond"
+    );
+}

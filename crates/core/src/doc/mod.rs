@@ -8,6 +8,7 @@
 
 mod anchors;
 mod format_review;
+pub mod links;
 pub use format_review::{FormatProperty, FormatRevision};
 mod blocks;
 
@@ -555,6 +556,20 @@ fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
             d.blocks = paragraphs.into_blocks();
             Ok(())
         }),
+        Op::SetLinkedTableStyle { block, style, look } => {
+            let Some(DocBlock::Linked(b)) = doc.blocks.iter_mut().find(|b| b.id() == block) else {
+                return Err(Error::InvalidDoc("missing linked table".into()));
+            };
+            if b.style == style && b.look == look {
+                return Ok(false);
+            }
+            b.style = style;
+            b.look = look;
+            Ok(true)
+        }
+        op @ (Op::SetLink { .. } | Op::RefreshLink { .. } | Op::RestoreLink { .. }) => {
+            links::change(doc, op)
+        }
         Op::UpdateField {
             paragraph,
             at,
@@ -868,6 +883,22 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
                 blocks: doc.blocks.clone(),
             },
         }],
+        Op::SetLinkedTableStyle { block, .. } => {
+            let DocBlock::Linked(b) = doc.blocks.iter().find(|b| b.id() == block)? else {
+                return None;
+            };
+            vec![Op::SetLinkedTableStyle {
+                block: block.clone(),
+                style: b.style.clone(),
+                look: b.look,
+            }]
+        }
+        Op::SetLink { target, .. }
+        | Op::RefreshLink { target, .. }
+        | Op::RestoreLink { target, .. } => vec![Op::RestoreLink {
+            target: target.clone(),
+            state: target.state(doc)?.clone(),
+        }],
         Op::UpdateField { paragraph, at, .. } => {
             let p = doc.paragraph(paragraph)?;
             let Some(DocObject::Reference { value, .. }) =
@@ -1163,6 +1194,7 @@ pub(crate) fn normalize_doc(doc: &mut Doc) -> Result<(), Error> {
                 ));
             }
             DocBlock::Table(t) => table::validate(t)?,
+            DocBlock::Linked(l) => l.state.validate()?,
             DocBlock::Toc(t) => t.entries = None,
         }
     }

@@ -264,6 +264,11 @@ pub(super) fn styles(x: &mut xml::Writer, doc: &Doc, styles: &[DocTableStyle]) {
         .flat_map(DocTable::descendants);
     let mut imported = BTreeSet::new();
     let mut used = BTreeSet::new();
+    for b in &doc.blocks {
+        if let DocBlock::Linked(l) = b {
+            used.insert(l.style.as_deref().unwrap_or("Table Grid"));
+        }
+    }
     for table in tables {
         let Some(style) = &table.word_style else {
             used.insert(table.style.as_deref().unwrap_or("Table Grid"));

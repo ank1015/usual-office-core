@@ -61,6 +61,7 @@ pub struct EmbeddedPart {
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum DocObject {
+    Link(Box<crate::LinkState>),
     Attachment {
         name: String,
         markup: String,
@@ -226,6 +227,7 @@ pub(super) fn check_object(text: &str, marks: &super::Marks) -> Result<(), Error
 
 fn check_inline_content(object: Option<&DocObject>) -> Result<(), Error> {
     match object {
+        Some(DocObject::Link(link)) => link.validate(),
         Some(DocObject::Attachment { markup, parts, .. }) => {
             let root = crate::ooxml::xml::parse(markup.as_bytes()).ok();
             if root

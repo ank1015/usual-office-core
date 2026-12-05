@@ -13,6 +13,12 @@ import init, {
   type DocxRead,
 } from '../wasm/usual_wasm.js';
 export type {
+  LinkReference,
+  LinkValue,
+  LinkState,
+  LinkError,
+  LinkTarget,
+  LinkedBlock,
   Bookmark,
   ResolvedAnchor,
   CaptionLabel,
@@ -142,7 +148,7 @@ function call<T>(fn: () => T): T {
     return fn();
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    const match = /^\[([a-z_]+)\] (.*)$/s.exec(message);
+    const match = /^\[([a-zA-Z_]+)\] (.*)$/s.exec(message);
     if (match?.[1] !== undefined && match[2] !== undefined) {
       throw new CoreError(match[1], match[2]);
     }
@@ -183,6 +189,9 @@ export class Document implements Disposable {
   }
   suggestEdits(ops: Op[], mark: Suggestion) {
     return call(() => this.#inner.suggestEdits(ops, mark));
+  }
+  linkValue(id: string) {
+    return call(() => this.#inner.linkValue(id));
   }
   resolveAnchor(id: string) {
     return call(() => this.#inner.resolveAnchor(id));

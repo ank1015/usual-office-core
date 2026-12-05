@@ -258,7 +258,7 @@ fn a_word_file_is_read_into_paragraphs_with_their_styles_and_marks() {
                 .flat_map(|r| &r.cells)
                 .flat_map(|c| &c.paragraphs)
                 .collect(),
-            usual_core::DocBlock::Toc(_) => Vec::new(),
+            usual_core::DocBlock::Toc(_) | usual_core::DocBlock::Linked(_) => Vec::new(),
         })
         .map(|p| {
             let mut p = serde_json::to_value(p).unwrap();

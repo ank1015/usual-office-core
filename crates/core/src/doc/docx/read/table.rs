@@ -351,7 +351,7 @@ fn read_cell(reader: &mut Reader, cell: &Cell<'_>) -> DocCell {
                 }
                 paragraphs.push(p);
             }
-            super::DocBlock::Toc(_) => (),
+            super::DocBlock::Toc(_) | super::DocBlock::Linked(_) => (),
         }
     }
     DocCell {

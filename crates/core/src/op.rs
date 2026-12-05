@@ -159,6 +159,39 @@ pub enum Op {
     RestoreDocTable {
         table: crate::DocTable,
     },
+    SetLinkedTableStyle {
+        block: String,
+        style: Option<String>,
+        look: Option<u16>,
+    },
+    SetLink {
+        #[serde(flatten)]
+        target: crate::LinkTarget,
+        link: crate::LinkReference,
+    },
+    RefreshLink {
+        #[serde(flatten)]
+        target: crate::LinkTarget,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        cached: Option<crate::LinkValue>,
+        checked: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        error: Option<crate::LinkError>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        shown: Option<String>,
+    },
+    RestoreLink {
+        #[serde(flatten)]
+        target: crate::LinkTarget,
+        state: crate::LinkState,
+    },
+    BreakLink {
+        #[serde(flatten)]
+        target: crate::LinkTarget,
+    },
     UpdateField {
         paragraph: String,
         at: u32,
