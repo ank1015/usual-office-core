@@ -56,7 +56,7 @@ async function moreNumberFormats(page: Page) {
   )
     .getByRole('menuitem', { name: 'More Number Formats...' })
     .click();
-  return page.getByRole('complementary', { name: 'Format Cells' });
+  return page.getByRole('complementary', { name: 'All formatting options' });
 }
 
 test('typed numbers, dates and times are read as Sheets reads them', async ({ page }) => {
@@ -234,7 +234,7 @@ test('a custom number format, previewed then applied', async ({ page }) => {
   await typeDown(page, ['-1234.5']);
   await cell(page, 'A1').click();
   await page.keyboard.press('Control+1');
-  const pane = page.getByRole('complementary', { name: 'Format Cells' });
+  const pane = page.getByRole('complementary', { name: 'All formatting options' });
   await expect(pane).toBeVisible();
   await selectIn(pane.getByRole('combobox', { name: 'Choose Category' }), 'Custom');
   const pattern = pane.getByRole('textbox', { name: 'Custom number format' });

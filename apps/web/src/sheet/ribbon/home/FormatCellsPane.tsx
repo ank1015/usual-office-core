@@ -1,18 +1,14 @@
-// Format Cells, as Excel for the web has it (50): a task pane of cards, Number, Alignment, Font
-// and Border, each opening its page. What is changed there applies at once to the selection.
-
 import {
   type BorderPatch,
   type BorderStyle,
   type CellFormat,
   type FormatPatch,
 } from '@usual-office/core/sheets';
-import { useState } from 'react';
+import { useId, useRef, useState } from 'react';
 
 import { DEFAULT_FONT_SIZE } from '../../cellStyle.ts';
 import { type Editor, useEditor } from '../../editor.tsx';
 import { openPane } from '../controls.tsx';
-import { Icon } from '../Icon.tsx';
 import { activeFormat, parseSize } from './format.ts';
 import { NumberPage } from './NumberPage.tsx';
 import { OFFICE_FONTS } from './fonts.tsx';
@@ -20,32 +16,22 @@ import { Select } from '../Select.tsx';
 
 export type FormatPage = 'number' | 'alignment' | 'font' | 'border';
 
-const CARDS: { page: FormatPage; title: string; text: string; icon: string }[] = [
-  {
-    page: 'number',
-    title: 'Number',
-    text: 'Format numbers as currency, date etc.',
-    icon: 'nf-number',
-  },
-  { page: 'alignment', title: 'Alignment', text: 'Align and rotate Text', icon: 'more-alignment' },
-  {
-    page: 'font',
-    title: 'Font',
-    text: 'Font styles, weights, colors and sizes',
-    icon: 'font-styles',
-  },
-  { page: 'border', title: 'Border', text: 'Format Cell border styles', icon: 'more-borders' },
-];
+const PAGES = [
+  ['number', 'Number'],
+  ['alignment', 'Alignment'],
+  ['font', 'Font'],
+  ['border', 'Border'],
+] as const;
 
 let opened = 0;
 
-/** Opens the Format Cells pane, on a page or on its cards. */
-export function openFormatCells(page?: FormatPage) {
+/** Opens the requested formatting tab. */
+export function openFormatCells(page: FormatPage = 'number') {
   opened++;
   const key = opened;
   openPane({
     id: 'format-cells',
-    title: 'Format Cells',
+    title: 'All formatting options',
     render: () => <FormatCells key={key} initial={page} />,
   });
 }
@@ -57,42 +43,69 @@ function patch(editor: Editor, format: FormatPatch) {
   );
 }
 
-function FormatCells({ initial }: { initial: FormatPage | undefined }) {
+function FormatCells({ initial }: { initial: FormatPage }) {
   const [page, setPage] = useState(initial);
-  if (page === undefined)
-    return (
-      <div className="x-pane-cards">
-        <p className="x-pane-caption">Formatting Options</p>
-        {CARDS.map((card) => (
+  const id = useId();
+  const tabs = useRef<Array<HTMLButtonElement | null>>([]);
+  return (
+    <>
+      <div className="x-format-tabs" role="tablist" aria-label="Formatting options">
+        {PAGES.map(([value, label], at) => (
           <button
-            key={card.page}
+            key={value}
+            ref={(button) => {
+              tabs.current[at] = button;
+            }}
+            id={`${id}-${value}`}
             type="button"
-            className="x-pane-card"
-            aria-label={card.title}
-            onClick={() => setPage(card.page)}
+            role="tab"
+            aria-selected={value === page}
+            aria-controls={`${id}-panel-${value}`}
+            tabIndex={value === page ? 0 : -1}
+            onClick={() => setPage(value)}
+            onKeyDown={(event) => {
+              let next: number;
+              switch (event.key) {
+                case 'ArrowLeft':
+                  next = (at + PAGES.length - 1) % PAGES.length;
+                  break;
+                case 'ArrowRight':
+                  next = (at + 1) % PAGES.length;
+                  break;
+                case 'Home':
+                  next = 0;
+                  break;
+                case 'End':
+                  next = PAGES.length - 1;
+                  break;
+                default:
+                  return;
+              }
+              event.preventDefault();
+              tabs.current[next]?.click();
+              tabs.current[next]?.focus();
+            }}
           >
-            <Icon icon={card.icon} />
-            <span>
-              <strong>{card.title}</strong>
-              <small>{card.text}</small>
-            </span>
-            <Icon icon="chevron-right" size={16} />
+            {label}
           </button>
         ))}
       </div>
-    );
-  const title = CARDS.find((c) => c.page === page)?.title ?? '';
-  return (
-    <div className="x-pane-page">
-      <button type="button" className="x-pane-back" onClick={() => setPage(undefined)}>
-        <Icon icon="chevron-left" size={16} />
-        {title}
-      </button>
-      {page === 'number' ? <NumberPage /> : null}
-      {page === 'alignment' ? <AlignmentPage /> : null}
-      {page === 'font' ? <FontPage /> : null}
-      {page === 'border' ? <BorderPage /> : null}
-    </div>
+      {PAGES.map(([value]) => (
+        <div
+          key={value}
+          className="x-pane-page"
+          id={`${id}-panel-${value}`}
+          role="tabpanel"
+          hidden={value !== page}
+          aria-labelledby={`${id}-${value}`}
+        >
+          {value === 'number' && page === value ? <NumberPage /> : null}
+          {value === 'alignment' && page === value ? <AlignmentPage /> : null}
+          {value === 'font' && page === value ? <FontPage /> : null}
+          {value === 'border' && page === value ? <BorderPage /> : null}
+        </div>
+      ))}
+    </>
   );
 }
 

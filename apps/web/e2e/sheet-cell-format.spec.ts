@@ -65,8 +65,8 @@ async function alignment(page: Page) {
 async function alignmentPane(page: Page) {
   await tool(page, 'Format').click();
   await menu(page, 'Format').getByRole('menuitem', { name: 'Format Cells' }).click();
-  const pane = page.getByRole('complementary', { name: 'Format Cells' });
-  await pane.getByRole('button', { name: 'Alignment' }).click();
+  const pane = page.getByRole('complementary', { name: 'All formatting options' });
+  await pane.getByRole('tab', { name: 'Alignment' }).click();
   return pane;
 }
 

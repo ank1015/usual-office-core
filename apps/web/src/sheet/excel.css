@@ -1418,43 +1418,33 @@
     color: var(--x-text);
   }
 
-  .x-pane-cards {
-    display: grid;
-    gap: 8px;
+  .x-format-tabs {
+    display: flex;
+    gap: 6px;
+    padding-bottom: 18px;
   }
 
-  .x-pane-card {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    min-height: 56px;
-    padding: 8px 12px;
-    border: 1px solid transparent;
-    border-radius: 4px;
-    background: var(--x-surface);
-    box-shadow: var(--x-shadow-card);
+  .x-format-tabs > button {
+    min-height: 32px;
+    padding: 0 6px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: transparent;
     color: var(--x-text);
     font: inherit;
-    text-align: left;
   }
 
-  .x-pane-card:hover {
-    border-color: var(--x-text);
+  .x-format-tabs > button:hover {
+    background: var(--x-hover);
   }
 
-  .x-pane-card > span {
-    display: grid;
-    flex: 1;
-    gap: 2px;
-  }
-
-  .x-pane-card strong {
+  .x-format-tabs > button[aria-selected='true'] {
+    border-bottom-color: var(--x-green);
     font-weight: 600;
   }
 
-  .x-pane-card small {
-    color: var(--x-text-2);
-    font-size: 12px;
+  .x-pane-page[hidden] {
+    display: none;
   }
 
   .x-pane-page {
