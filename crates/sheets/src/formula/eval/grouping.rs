@@ -17,6 +17,11 @@ fn value_order(a: &Value, b: &Value) -> Ordering {
         (Value::Empty, Value::Empty) => Ordering::Equal,
         (Value::Empty, _) => Ordering::Greater,
         (_, Value::Empty) => Ordering::Less,
+        (Value::Error(a), Value::Error(b)) => {
+            crate::numfmt::error_code(*a).cmp(crate::numfmt::error_code(*b))
+        }
+        (Value::Error(_), _) => Ordering::Greater,
+        (_, Value::Error(_)) => Ordering::Less,
         _ => compare(a, b).unwrap_or(Ordering::Equal),
     }
 }

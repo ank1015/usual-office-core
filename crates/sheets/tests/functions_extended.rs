@@ -790,3 +790,13 @@ fn invalid_distribution_parameters_and_statistical_coercion() {
         ("=MINVERSE({1,2;2,4})", NUM),
     ]);
 }
+
+// SHEETS-FORMULA-034
+#[test]
+fn grouped_error_labels_are_distinct_from_numbers() {
+    close(
+        "=ROWS(GROUPBY({1;#N/A;2;#N/A;#DIV/0!},{1;1;1;1;1},SUM,0,0))",
+        &[],
+        4.0,
+    );
+}
