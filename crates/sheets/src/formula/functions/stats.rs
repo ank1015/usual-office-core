@@ -355,9 +355,18 @@ pub(super) fn quartile(c: &mut Call) -> Result<Operand> {
     num(percentile_of(&values, q / 4.0)?)
 }
 
-pub(super) fn correl(c: &mut Call) -> Result<Operand> {
-    let ys = c.grid(0).to_array(c.book)?;
-    let xs = c.grid(1).to_array(c.book)?;
+struct Regression {
+    n: f64,
+    mx: f64,
+    my: f64,
+    sxx: f64,
+    syy: f64,
+    sxy: f64,
+}
+
+fn regression(c: &Call, first: usize) -> Result<Regression> {
+    let ys = c.grid(first).to_array(c.book)?;
+    let xs = c.grid(first + 1).to_array(c.book)?;
     if ys.values.len() != xs.values.len() {
         return Err(Code::NotAvailable);
     }
@@ -369,7 +378,7 @@ pub(super) fn correl(c: &mut Call) -> Result<Operand> {
             _ => {}
         }
     }
-    if pairs.len() < 2 {
+    if pairs.is_empty() {
         return Err(Code::DivideByZero);
     }
     let n = counted(pairs.len());
@@ -381,8 +390,212 @@ pub(super) fn correl(c: &mut Call) -> Result<Operand> {
         sxx += (x - mx).powi(2);
         syy += (y - my).powi(2);
     }
+    Ok(Regression {
+        n,
+        mx,
+        my,
+        sxx,
+        syy,
+        sxy,
+    })
+}
+
+pub(super) fn correl(c: &mut Call) -> Result<Operand> {
+    let Regression { sxx, syy, sxy, .. } = regression(c, 0)?;
     if sxx == 0.0 || syy == 0.0 {
         return Err(Code::DivideByZero);
     }
     num(sxy / (sxx * syy).sqrt())
+}
+
+fn ratio(a: f64, b: f64) -> Result<f64> {
+    if b == 0.0 {
+        Err(Code::DivideByZero)
+    } else {
+        Ok(a / b)
+    }
+}
+pub(super) fn slope(c: &mut Call) -> Result<Operand> {
+    let s = regression(c, 0)?;
+    num(ratio(s.sxy, s.sxx)?)
+}
+pub(super) fn intercept(c: &mut Call) -> Result<Operand> {
+    let s = regression(c, 0)?;
+    num(s.my - s.mx * ratio(s.sxy, s.sxx)?)
+}
+pub(super) fn forecast(c: &mut Call) -> Result<Operand> {
+    let s = regression(c, 1)?;
+    num(s.my + (c.num(0)? - s.mx) * ratio(s.sxy, s.sxx)?)
+}
+pub(super) fn covariance_s(c: &mut Call) -> Result<Operand> {
+    let s = regression(c, 0)?;
+    num(ratio(s.sxy, s.n - 1.0)?)
+}
+pub(super) fn covariance_p(c: &mut Call) -> Result<Operand> {
+    let s = regression(c, 0)?;
+    num(s.sxy / s.n)
+}
+pub(super) fn rsq(c: &mut Call) -> Result<Operand> {
+    let s = regression(c, 0)?;
+    num(ratio(s.sxy, s.sxx.sqrt() * s.syy.sqrt())?.powi(2))
+}
+pub(super) fn steyx(c: &mut Call) -> Result<Operand> {
+    let s = regression(c, 0)?;
+    if s.n < 3.0 {
+        return Err(Code::DivideByZero);
+    }
+    num(((s.syy - s.sxy * ratio(s.sxy, s.sxx)?).max(0.0) / (s.n - 2.0)).sqrt())
+}
+
+fn exclusive(c: &Call, p: f64) -> Result<Operand> {
+    let values = sorted(data(c, 0)?);
+    let rank = p * (counted(values.len()) + 1.0);
+    if rank < 1.0 || rank > counted(values.len()) {
+        return Err(Code::Number);
+    }
+    let i = whole(rank).ok_or(Code::Number)? - 1;
+    num(values[i] + rank.fract() * (values.get(i + 1).unwrap_or(&values[i]) - values[i]))
+}
+pub(super) fn percentile_exc(c: &mut Call) -> Result<Operand> {
+    exclusive(c, c.num(1)?)
+}
+pub(super) fn quartile_exc(c: &mut Call) -> Result<Operand> {
+    exclusive(c, c.num(1)?.trunc() / 4.0)
+}
+pub(super) fn rank_avg(c: &mut Call) -> Result<Operand> {
+    let x = c.num(0)?;
+    let ties = data(c, 1)?
+        .iter()
+        .filter(|v| v.total_cmp(&x).is_eq())
+        .count();
+    let Operand::Value(Value::Number(r)) = rank(c)? else {
+        unreachable!()
+    };
+    num(r + (counted(ties) - 1.0) / 2.0)
+}
+pub(super) fn mode_mult(c: &mut Call) -> Result<Operand> {
+    let values = numbers(c, 0, Take::Numbers)?;
+    let mut counts = std::collections::HashMap::new();
+    let mut order = Vec::new();
+    for n in values {
+        let key = if n == 0.0 { 0 } else { n.to_bits() };
+        let count = counts.entry(key).or_insert(0);
+        if *count == 0 {
+            order.push((n, key));
+        }
+        *count += 1;
+    }
+    let max = counts.values().copied().max().unwrap_or(0);
+    if max < 2 {
+        return Err(Code::NotAvailable);
+    }
+    let modes: Vec<_> = order
+        .into_iter()
+        .filter(|(_, k)| counts[k] == max)
+        .map(|(n, _)| Value::Number(n))
+        .collect();
+    Ok(super::array(super::Array::new(modes.len(), 1, modes)?))
+}
+fn positive_mean(c: &Call, geometric: bool) -> Result<Operand> {
+    let a = numbers(c, 0, Take::Numbers)?;
+    if a.iter().any(|&x| x <= 0.0) {
+        return Err(Code::Number);
+    }
+    let a: Vec<_> = a
+        .iter()
+        .map(|x| if geometric { x.ln() } else { x.recip() })
+        .collect();
+    let m = mean(&a)?;
+    num(if geometric { m.exp() } else { m.recip() })
+}
+pub(super) fn geomean(c: &mut Call) -> Result<Operand> {
+    positive_mean(c, true)
+}
+pub(super) fn harmean(c: &mut Call) -> Result<Operand> {
+    positive_mean(c, false)
+}
+fn moment(c: &Call, power: i32, sample: bool) -> Result<Operand> {
+    let a = numbers(c, 0, Take::Numbers)?;
+    let n = counted(a.len());
+    let m = mean(&a)?;
+    if power == 1 {
+        return num(a.iter().map(|v| (v - m).abs()).sum::<f64>() / n);
+    }
+    if power == 2 {
+        return num(a.iter().map(|v| (v - m).powi(2)).sum());
+    }
+    if n < f64::from(power) {
+        return Err(Code::DivideByZero);
+    }
+    let sd = variance(&a, sample)?.sqrt();
+    if sd == 0.0 {
+        return Err(Code::DivideByZero);
+    }
+    let z = a.iter().map(|v| ((v - m) / sd).powi(power)).sum::<f64>();
+    num(match (power, sample) {
+        (4, _) => {
+            (n * (n + 1.0) * z / (n - 1.0) - 3.0 * (n - 1.0).powi(2)) / ((n - 2.0) * (n - 3.0))
+        }
+        (_, true) => z * n / ((n - 1.0) * (n - 2.0)),
+        _ => z / n,
+    })
+}
+pub(super) fn skew(c: &mut Call) -> Result<Operand> {
+    moment(c, 3, true)
+}
+pub(super) fn skew_p(c: &mut Call) -> Result<Operand> {
+    moment(c, 3, false)
+}
+pub(super) fn kurt(c: &mut Call) -> Result<Operand> {
+    moment(c, 4, true)
+}
+pub(super) fn devsq(c: &mut Call) -> Result<Operand> {
+    moment(c, 2, false)
+}
+pub(super) fn avedev(c: &mut Call) -> Result<Operand> {
+    moment(c, 1, false)
+}
+pub(super) fn vara(c: &mut Call) -> Result<Operand> {
+    num(variance(&numbers(c, 0, Take::Everything)?, true)?)
+}
+pub(super) fn varpa(c: &mut Call) -> Result<Operand> {
+    num(variance(&numbers(c, 0, Take::Everything)?, false)?)
+}
+pub(super) fn stdeva(c: &mut Call) -> Result<Operand> {
+    num(variance(&numbers(c, 0, Take::Everything)?, true)?.sqrt())
+}
+pub(super) fn stdevpa(c: &mut Call) -> Result<Operand> {
+    num(variance(&numbers(c, 0, Take::Everything)?, false)?.sqrt())
+}
+
+pub(super) fn frequency(c: &mut Call) -> Result<Operand> {
+    let values = sorted(data(c, 0)?);
+    let bins = data(c, 1)?;
+    let mut order: Vec<_> = (0..bins.len()).collect();
+    order.sort_by(|&a, &b| bins[a].total_cmp(&bins[b]));
+    let mut counts = vec![Value::Number(0.0); bins.len() + 1];
+    let mut index = 0;
+    for i in order {
+        let end = values.partition_point(|&v| v <= bins[i]);
+        counts[i] = Value::Number(counted(end - index));
+        index = end;
+    }
+    counts[bins.len()] = Value::Number(counted(values.len() - index));
+    Ok(super::array(super::Array::new(counts.len(), 1, counts)?))
+}
+pub(super) fn prob(c: &mut Call) -> Result<Operand> {
+    let (x, p) = (data(c, 0)?, data(c, 1)?);
+    if x.len() != p.len() {
+        return Err(Code::NotAvailable);
+    }
+    if p.iter().any(|v| *v <= 0.0 || *v > 1.0) || (total(&p) - 1.0).abs() > 1e-12 {
+        return Err(Code::Number);
+    }
+    let low = c.num(2)?;
+    let high = c.num_or(3, low)?;
+    num(x
+        .iter()
+        .zip(p)
+        .filter_map(|(&x, p)| ((low..=high).contains(&x)).then_some(p))
+        .sum())
 }

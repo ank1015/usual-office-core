@@ -180,3 +180,16 @@ HSTACK, VSTACK, WRAPROWS, WRAPCOLS and EXPAND pad missing positions with #N/A by
 default. TOROW and TOCOL support both scan orders and can skip blanks and errors.
 TEXTSPLIT uses separate column and row delimiters. TEXTBEFORE and TEXTAFTER count
 delimiter occurrences from either end and accept an optional fallback.
+
+### SHEETS-FORMULA-018: Descriptive statistics and linear predictions
+
+Sample and population variance and standard deviation use the corresponding sample
+or population divisor. Exclusive percentiles interpolate at rank (n + 1) times k.
+RANK.AVG averages tied positions. Correlation, covariance, slope and intercept
+pair observations by position, ignoring pairs containing nonnumeric cells.
+
+### SHEETS-FORMULA-019: Probability distributions
+
+Distribution functions accept their Excel shape, scale, probability and cumulative arguments.
+Density and cumulative modes return different values. Inverse functions find the quantile
+of the specified tail. Invalid probabilities and degrees of freedom return numeric errors.
