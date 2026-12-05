@@ -94,8 +94,7 @@ async function create(source?: File) {
     using book = LocalDocument.create();
     content = book.toJson();
   }
-  const file = await createDocument(content, name);
-  if (note) sessionStorage.setItem('import-note:' + file.id, note);
+  const file = await createDocument(content, name, note);
   navigate({ page: 'doc', id: file.id });
 }
 

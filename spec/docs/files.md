@@ -255,3 +255,7 @@ The last section’s `w:cols` keeps the count, spacing, equal or individual colu
 (`w:col`) and separator. For unequal columns, each column’s following space is kept. Widths and spacing are in twips. A paragraph’s column break
 writes a leading `w:br w:type="column"`. A break within imported text starts a new
 paragraph with the same formatting in the next column.
+
+### DOCS-FILE-021: Import information
+
+Show the import report above the opened document until dismissed. Dismissal applies to that local file.

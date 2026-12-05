@@ -1,10 +1,16 @@
 import { type Document as LocalDocument } from '@usual-office/core';
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef } from 'react';
 import { DocTabBody, DocTabRibbon, DocTabStatus } from '../doc/DocTab.tsx';
 import { resetDocView, useDocView } from '../doc/docState.ts';
 import { resetFind } from '../doc/findState.ts';
 import { hrefOf } from '../route.ts';
-import { saveDocument, type StoredDocument, type HistoryEntry, updateFile } from '../storage.ts';
+import {
+  dismissImportNote,
+  saveDocument,
+  type StoredDocument,
+  type HistoryEntry,
+  updateFile,
+} from '../storage.ts';
 import { openCommentsPane } from './comments/CommentsPane.tsx';
 import { EditorContext, useEditorState } from './editor.tsx';
 import { FileInfoContext } from './fileInfo.ts';
@@ -24,12 +30,7 @@ const NOT_SAVED_TIP =
   "Your latest changes couldn't be saved on this device. Keep this tab open: the next change, or entering the name again, tries again.";
 
 export function DocumentScreen({ file, model }: { file: StoredDocument; model: LocalDocument }) {
-  const [importNote, setImportNote] = useState(() =>
-    sessionStorage.getItem('import-note:' + file.id),
-  );
-  useEffect(() => {
-    sessionStorage.removeItem('import-note:' + file.id);
-  }, [file.id]);
+  const [importNote, setImportNote] = useState(file.importNote);
   const requestedName = useRef(file.name);
   // What the File menu shows of the file: its name and when it last changed.
   const [shownName, setShownName] = useState(file.name);
@@ -198,18 +199,26 @@ export function DocumentScreen({ file, model }: { file: StoredDocument; model: L
           <div className="x-ribbon-slot">
             <DocTabRibbon />
           </div>
+          {importNote && (
+            <aside className="doc-import-bar" aria-label="Import information">
+              <span role="alert">{importNote}</span>
+              <button
+                aria-label="Dismiss import information"
+                onClick={() => {
+                  void dismissImportNote(file.id).then(
+                    () => setImportNote(undefined),
+                    (error) => editor.setError({ operation: 'setDoc', message: String(error) }),
+                  );
+                }}
+              >
+                ×
+              </button>
+            </aside>
+          )}
           <DocTabBody />
           <div className="x-status-bar">
             <DocTabStatus />
           </div>
-          {importNote && (
-            <div>
-              <span role="alert">{importNote}</span>
-              <button aria-label="Dismiss" onClick={() => setImportNote(null)}>
-                ×
-              </button>
-            </div>
-          )}
           {editor.error && <p role="alert">{editor.error.message}</p>}
           <DialogHost />
           <Toasts />

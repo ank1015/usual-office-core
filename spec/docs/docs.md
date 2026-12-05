@@ -293,3 +293,8 @@ The header shows “Saving…” during local writes and “Saved to this device
 
 An ellipsis in a ribbon command, menu or status label is drawn with all three dots by a bundled
 font.
+
+### DOCS-FONT-009: Word font substitution
+
+Use a locally installed Word font first, then its metric-compatible substitute when available.
+The document keeps the requested name. Drawing and line measurement disable ligatures.

@@ -41,6 +41,12 @@ test('[DOCS-FILE-011] a Word import opens its document, saying what was left out
     .setInputFiles({ name: 'Report.docx', mimeType: DOCX, buffer: WORD });
   await expect(page.getByRole('alert')).toHaveText(LEFT_OUT);
   await expectReport(page, 'Report');
+  await page.reload();
+  await expect(page.getByRole('alert')).toHaveText(LEFT_OUT);
+  await page.getByRole('button', { name: 'Dismiss import information' }).click();
+  await page.reload();
+  await expectReport(page, 'Report');
+  await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
 test('[DOCS-FILE-010] [DOCS-FILE-011] a document downloads as <file name>.docx, and opens again', async ({

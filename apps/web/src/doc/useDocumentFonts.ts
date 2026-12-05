@@ -5,6 +5,7 @@ import {
   subscribeGoogleFonts,
 } from '../fonts/googleFonts.ts';
 import { type DocIndex, type Styles, styleOf } from './model.ts';
+import { documentFontRequests } from '../editor/fonts.ts';
 import { allParagraphs } from './parts/indexes.ts';
 
 export function useDocumentFonts(index: DocIndex | undefined, styles: Styles, pending?: string) {
@@ -22,8 +23,8 @@ export function useDocumentFonts(index: DocIndex | undefined, styles: Styles, pe
       }
     }
     if (pending) families.add(pending);
-    names.current = families;
-    requestGoogleFonts(families);
+    names.current = new Set(documentFontRequests(families));
+    requestGoogleFonts(names.current);
   }, [index, styles, pending]);
 
   useEffect(() => {

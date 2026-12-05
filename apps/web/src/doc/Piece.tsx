@@ -25,7 +25,7 @@ import { ReviewAppearance, revisionStyle } from './review/appearance.ts';
 import { InlineObject } from './InlineObject.tsx';
 
 import { RunLink } from './insert/RunLink.tsx';
-import { cssFontName } from './font.ts';
+import { fontStack, wordFontWeight } from '../editor/fonts.ts';
 import { columnStyle, type ColumnPosition } from './columns.ts';
 import { pixels } from './pages.ts';
 
@@ -38,10 +38,7 @@ export const FormattingMarks = createContext(false);
 const LINE = 1.22;
 
 /** A font as CSS names it, with what has its metrics where it is not installed. */
-export function fontFamily(font: string): string {
-  const name = cssFontName(font);
-  return font.startsWith('Calibri') ? `${name}, Carlito, sans-serif` : `${name}, sans-serif`;
-}
+export const fontFamily = fontStack;
 
 const px = (points: number) => `${pixels(points)}px`;
 
@@ -50,7 +47,8 @@ function runStyle(style: DocStyle, marks: Marks): CSSProperties {
   if (marks.font !== undefined) css.fontFamily = fontFamily(marks.font);
   if (marks.size !== undefined) css.fontSize = `${marks.size}pt`;
   css.color = marks.color ?? (marks.link === undefined ? undefined : HYPERLINK_COLOR);
-  if (marks.bold !== undefined) css.fontWeight = marks.bold ? 700 : 400;
+  if (marks.bold !== undefined || marks.font !== undefined)
+    css.fontWeight = wordFontWeight(marks.font ?? style.font, marks.bold ?? style.bold);
   if (marks.italic !== undefined) css.fontStyle = marks.italic ? 'italic' : 'normal';
   const underline = marks.underline ?? (marks.link !== undefined || style.underline === true);
   const lines = [underline && 'underline', marks.strike === true && 'line-through'];
@@ -154,7 +152,8 @@ export const Piece = memo(
       fontFamily: fontFamily(style.font),
       fontSize: `${style.size}pt`,
       color: style.color,
-      fontWeight: style.bold === true ? 700 : 400,
+      fontWeight: wordFontWeight(style.font, style.bold),
+      fontVariantLigatures: 'none',
       fontStyle: style.italic === true ? 'italic' : 'normal',
       letterSpacing: style.letterSpacing === undefined ? undefined : `${style.letterSpacing}pt`,
       lineHeight:
