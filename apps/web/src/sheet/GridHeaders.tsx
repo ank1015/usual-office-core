@@ -1,5 +1,5 @@
 // The row and column headers of one part of the grid, with the handles that resize them and
-// the arrows that show hidden ones again.
+// the boundaries that show hidden ones again.
 
 import { type Range, toA1 } from '@usual-office/core/sheets';
 import type { PointerEvent } from 'react';
@@ -23,7 +23,7 @@ type Shared = {
   end?: number;
 };
 
-/** A hidden run's arrows go on the boundary where it is, between the shown ones beside it. */
+/** A hidden run's double line goes on the boundary where it is, between the shown ones beside it. */
 function hiddenBoundaries<T extends { index: number; size: number }>(
   axis: GridAxis,
   items: T[],
@@ -106,14 +106,16 @@ export function ColumnHeaders({
           type="button"
           className="grid-unhide grid-unhide-col"
           aria-label={names(run, columnName, 'column', 'columns')}
-          style={{ left: at - 11 }}
+          style={{ left: at - 4 }}
           onPointerDown={own}
-          onClick={() => onShow('col', run)}
-        >
-          <svg viewBox="0 0 22 10" width="22" height="10" aria-hidden="true">
-            <path d="M8 1v8L3 5z M14 1v8l5-4z" />
-          </svg>
-        </button>
+          onClick={(e) => {
+            if (e.detail === 0) onShow('col', run);
+          }}
+          onDoubleClick={(e) => {
+            e.stopPropagation();
+            onShow('col', run);
+          }}
+        />
       ))}
     </>
   );
@@ -176,14 +178,16 @@ export function RowHeaders({
           type="button"
           className="grid-unhide grid-unhide-row"
           aria-label={names(run, (i) => String(i + 1), 'row', 'rows')}
-          style={{ top: at - 11 }}
+          style={{ top: at - 4 }}
           onPointerDown={own}
-          onClick={() => onShow('row', run)}
-        >
-          <svg viewBox="0 0 10 22" width="10" height="22" aria-hidden="true">
-            <path d="M1 8h8L5 3z M1 14h8l-4 5z" />
-          </svg>
-        </button>
+          onClick={(e) => {
+            if (e.detail === 0) onShow('row', run);
+          }}
+          onDoubleClick={(e) => {
+            e.stopPropagation();
+            onShow('row', run);
+          }}
+        />
       ))}
     </div>
   );

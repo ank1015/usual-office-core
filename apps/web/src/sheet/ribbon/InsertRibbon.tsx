@@ -90,14 +90,15 @@ export function InsertRibbon() {
           label="Checkbox"
           icon="insert:checkbox"
           text
-          onClick={() =>
+          onClick={() => {
             editor.apply({
               type: 'setCheckboxes',
               sheet: editor.sheet,
               ranges: editor.ranges,
               enabled: true,
-            })
-          }
+            });
+            editor.focusGrid();
+          }}
         />
       </Group>
       <Group name="Charts">

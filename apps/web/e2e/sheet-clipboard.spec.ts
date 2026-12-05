@@ -126,7 +126,7 @@ test('paste puts inputs, formats and borders, and is undone as one change', asyn
   await expect(bold(page, 'D5')).not.toHaveCSS('font-weight', '600');
   await expect(cell(page, 'E5')).toHaveCSS('background-color', 'rgb(255, 0, 0)');
   // What was pasted is selected, and a copy stays marked to paste again.
-  await expect(page.getByRole('textbox', { name: 'Name box' })).toHaveValue('D4:E5');
+  await expect(page.getByRole('textbox', { name: 'Name box' })).toHaveAttribute('title', 'D4:E5');
   await expect(mark(page)).toBeVisible();
   await select(page, 'E4');
   await expect(input(page)).toHaveValue('=2*3');
@@ -259,7 +259,7 @@ test('a paste from another app reads its table, or its tab-separated text, as ty
   await expect(cell(page, 'B2')).toHaveText('Name');
   await expect(cell(page, 'C2')).toHaveText('Total');
   await expect(cell(page, 'B3')).toHaveText('3');
-  await expect(page.getByRole('textbox', { name: 'Name box' })).toHaveValue('B2:C3');
+  await expect(page.getByRole('textbox', { name: 'Name box' })).toHaveAttribute('title', 'B2:C3');
 
   await fromAnotherApp(page, { text: '1\t"two\nlines"\r\nTRUE\t\n' });
   await select(page, 'E1');

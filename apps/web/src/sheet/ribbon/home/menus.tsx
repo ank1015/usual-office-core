@@ -8,6 +8,7 @@ import {
   type ClearMode,
   type HomeNumberFormat,
   homeNumberFormat,
+  type Op,
   type Range,
 } from '@usual-office/core/sheets';
 import { useState } from 'react';
@@ -779,6 +780,35 @@ const OPERATORS = { ADD: '+', MINUS: '-', MULTIPLY: '*', DIVIDE: '/' } as const;
  */
 export function autoSum(editor: Editor, name: string) {
   const { active } = editor.selection;
+  const { last } = editor.selection;
+  const { sheet } = editor;
+  if (name === 'SUM' && (last.endRow > last.startRow || last.endCol > last.startCol)) {
+    const { rowCount, columnCount } = editor.view.layout;
+    const ops: Op[] = [];
+    if (last.startRow === last.endRow && last.endCol + 1 < columnCount) {
+      ops.push({
+        type: 'setCell',
+        sheet,
+        row: last.startRow,
+        col: last.endCol + 1,
+        input: `=SUM(${addressOf(last, 'cell')})`,
+      });
+    } else if (last.endRow + 1 < rowCount) {
+      for (let col = last.startCol; col <= last.endCol; col++) {
+        const input = addressOf({ ...last, startCol: col, endCol: col }, 'cell');
+        ops.push({ type: 'setCell', sheet, row: last.endRow + 1, col, input: `=SUM(${input})` });
+      }
+    }
+    if (ops.length) {
+      if (editor.apply(ops)) {
+        const first = ops[0];
+        if (first?.type === 'setCell')
+          editor.goToCell.current?.({ row: first.row, col: first.col });
+      }
+      editor.focusGrid();
+      return;
+    }
+  }
   const range = editor.workbook.autoSumRange(editor.sheet, active) ?? undefined;
   const initial =
     editor.view.cells.find((c) => c.row === active.row && c.col === active.col)?.input ?? '';

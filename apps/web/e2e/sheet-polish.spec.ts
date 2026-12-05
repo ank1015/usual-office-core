@@ -116,8 +116,8 @@ test.describe('dragging past the grid’s edge scrolls it', () => {
     await expect.poll(() => scrollTop(page)).toBeGreaterThan(400);
     await page.mouse.up();
     const top = await scrollTop(page);
-    await expect(nameBox(page)).toHaveValue(/^B2:B\d+$/);
-    const end = Number((await nameBox(page).inputValue()).split(':B')[1]);
+    await expect(nameBox(page)).toHaveAttribute('title', /^B2:B\d+$/);
+    const end = Number((await nameBox(page).getAttribute('title'))?.split(':B')[1]);
     expect(end).toBeGreaterThan(30);
     // Let go, it stops.
     await expect.poll(() => scrollTop(page)).toBe(top);
@@ -131,7 +131,10 @@ test.describe('dragging past the grid’s edge scrolls it', () => {
     await page.mouse.move(view.x + view.width + 60, from.y, { steps: 4 });
     await expect.poll(() => scrollLeft(page)).toBeGreaterThan(400);
     await page.mouse.up();
-    await expect(nameBox(page)).toHaveValue(new RegExp(`^C${end}:([H-Z]|A[A-Z])${end}$`));
+    await expect(nameBox(page)).toHaveAttribute(
+      'title',
+      new RegExp(`^C${end}:([H-Z]|A[A-Z])${end}$`),
+    );
   });
 
   test('faster the further out the pointer is', async ({ page }) => {
@@ -408,7 +411,7 @@ test.describe('the fill handle, with links and merged cells', () => {
       await expect(cell(page, address)).toHaveText('m');
       await expect(cell(page, address)).toHaveAttribute('aria-colspan', '2');
     }
-    await expect(nameBox(page)).toHaveValue('A1:B3');
+    await expect(nameBox(page)).toHaveAttribute('title', 'A1:B3');
   });
 });
 

@@ -103,7 +103,7 @@ test.describe('the fill handle', () => {
     await dragHandle(page, 'A4');
     await expectTexts(page, ['A2', 'A3', 'A4'], ['5', '5', '5']);
     // The filled range is selected.
-    await expect(nameBox(page)).toHaveValue('A1:A4');
+    await expect(nameBox(page)).toHaveAttribute('title', 'A1:A4');
     await page.keyboard.press('ControlOrMeta+z');
     await expectTexts(page, ['A2', 'A3', 'A4'], ['', '', '']);
 
@@ -173,7 +173,7 @@ test.describe('the fill handle', () => {
     await select(page, 'A1', 'A4');
     await dragHandle(page, 'A2');
     await expectTexts(page, ['A1', 'A2', 'A3', 'A4'], ['a', 'b', '', '']);
-    await expect(nameBox(page)).toHaveValue('A1:A2');
+    await expect(nameBox(page)).toHaveAttribute('title', 'A1:A2');
     await page.keyboard.press('ControlOrMeta+z');
     await expectTexts(page, ['A3', 'A4'], ['c', 'd']);
   });
@@ -183,7 +183,7 @@ test.describe('the fill handle', () => {
     await select(page, 'B1');
     await handle(page).dblclick();
     await expectTexts(page, ['B2', 'B3', 'B4', 'B5', 'B6'], ['12', '13', '14', '15', '']);
-    await expect(nameBox(page)).toHaveValue('B1:B5');
+    await expect(nameBox(page)).toHaveAttribute('title', 'B1:B5');
     // The double-click did not start editing.
     await expect(cell(page, 'B1')).not.toHaveClass(/editing/);
     await page.keyboard.press('ControlOrMeta+z');
@@ -270,7 +270,7 @@ test.describe('zoom', () => {
       await page.mouse.down();
       await page.mouse.move(c4.x + c4.width - 5, c4.y + c4.height - 5, { steps: 4 });
       await page.mouse.up();
-      await expect(nameBox(page)).toHaveValue('B2:C4');
+      await expect(nameBox(page)).toHaveAttribute('title', 'B2:C4');
       // The keyboard reveals the cells it moves to.
       await cell(page, 'A1').click();
       for (let i = 0; i < 60; i++) await page.keyboard.press('ArrowDown');

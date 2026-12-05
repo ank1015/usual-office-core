@@ -50,5 +50,6 @@ keeps the title bar and status bar in place.
 
 ### SHEETS-CHROME-007: The cells' text
 
-The cells show their text in Calibri (Carlito where Calibri is not installed), at 11 points
+The grid and its row and column headers use Calibri (Carlito where Calibri is not installed).
+Cells show their text at 11 points
 (14⅔ CSS pixels), as the Font box ("Calibri (Body)") and the Font Size box say.

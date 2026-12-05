@@ -82,7 +82,7 @@ export type Editor = {
   canUndo: boolean;
   canRedo: boolean;
   /** Opens a sheet: its A1 selected, the keyboard on its cells. */
-  openSheet: (sheet: string) => void;
+  openSheet: (sheet: string, selection?: Selection) => void;
   /** Gives the keyboard back to the cells, or to the open tab's own place for it (`keyboard`). */
   focusGrid: () => void;
   /**
@@ -203,11 +203,11 @@ export function useEditorState(
     else cellInput.current?.focus({ preventScroll: true });
   }
 
-  function openSheet(id: string) {
+  function openSheet(id: string, next = single({ row: 0, col: 0 })) {
     setLocalSheet(id);
     handlers.navigate(id);
 
-    setSelection(single({ row: 0, col: 0 }));
+    setSelection(next);
     // A fresh grid selects A1 and takes focus, even when reopening the current tab.
     setOpening((n) => n + 1);
   }
