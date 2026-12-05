@@ -155,15 +155,28 @@ test('the dropdown is Excel’s: sorts, clear, colours, the kind’s filters, se
   await expect(menu.getByRole('checkbox')).toHaveCount(4);
   await expect(menu.getByRole('checkbox', { name: 'Select All', exact: true })).toBeChecked();
   await expect(menu.getByRole('button', { name: 'Apply' })).toBeEnabled();
-  await page.screenshot({ path: test.info().outputPath('filter-menu.png') });
+  await page.screenshot({
+    animations: 'disabled',
+    path: test.info().outputPath('filter-menu.png'),
+  });
   await page.keyboard.press('Escape');
   await expect(menu).toBeHidden();
+
+  await filterButton(page, 'A').click();
+  await menu.getByRole('menuitem', { name: 'Custom Sort', exact: true }).click();
+  const customSort = page.getByRole('dialog', { name: 'Custom Sort' });
+  await expect(customSort).toBeVisible();
+  await customSort.getByRole('button', { name: 'Cancel', exact: true }).click();
 
   // A column of numbers sorts smallest to largest, and has Number Filters.
   await filterButton(page, 'B').click();
   const amounts = filterMenu(page, 'B');
   await expect(amounts.getByRole('menuitem', { name: 'Sort Smallest to Largest' })).toBeVisible();
   await expect(amounts.getByRole('menuitem', { name: 'Sort Largest to Smallest' })).toBeVisible();
+  await page.screenshot({
+    animations: 'disabled',
+    path: test.info().outputPath('number-filter-menu.png'),
+  });
   await amounts.getByRole('menuitem', { name: 'Number Filters' }).click();
   await expect(page.getByRole('menu', { name: 'Number Filters' }).getByRole('menuitem')).toHaveText(
     [
@@ -210,7 +223,7 @@ test('filtering by values hides rows, which take no space and which moves skip',
   await page.keyboard.press('ArrowDown');
   await expect(page.getByRole('textbox', { name: 'Name box' })).toHaveValue('A6');
 
-  // (Select All), then OK, shows them again; undo hides them once more.
+  // Select All, then Apply, shows them again; undo hides them once more.
   await filterButton(page, 'A').click();
   await expect(menu.getByRole('checkbox', { name: 'apple' })).not.toBeChecked();
   await menu.getByRole('checkbox', { name: 'Select All', exact: true }).check();
@@ -221,7 +234,7 @@ test('filtering by values hides rows, which take no space and which moves skip',
   await page.keyboard.press('ControlOrMeta+z');
   await expect.poll(() => column(page, 'A', 5)).toEqual(['Name', 'banana', 'cherry']);
 
-  // Some checked: (Select All) is mixed, and checks them all. Nothing checked: OK is off.
+  // Select All is mixed when only some values are checked. Apply requires a checked value.
   await filterButton(page, 'A').click();
   const all = menu.getByRole('checkbox', { name: 'Select All', exact: true });
   await expect(all).toHaveJSProperty('indeterminate', true);
@@ -260,7 +273,7 @@ test('the search shows only its results, and the list leaves out what other colu
   await page.keyboard.press('Escape');
   await expect(amounts).toBeHidden();
 
-  // Clear Filter From "Name" takes the column's filter off.
+  // Clear Filter takes the column's filter off.
   await filterButton(page, 'A').click();
   await menu.getByRole('menuitem', { name: "Clear Filter from 'Name'" }).click();
   await expect
@@ -278,11 +291,14 @@ test('Number Filters open the Custom Filter, set to their operator', async ({ pa
     .click();
   const dialog = autoFilter(page);
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByText('Show items where', { exact: true })).toBeVisible();
+  await expect(dialog.getByText('Show items where: Amount', { exact: true })).toBeVisible();
   await expect(dialog.getByRole('combobox', { name: 'First condition' })).toHaveText(
     'is greater than',
   );
-  await page.screenshot({ path: test.info().outputPath('custom-filter.png') });
+  await page.screenshot({
+    animations: 'disabled',
+    path: test.info().outputPath('custom-filter.png'),
+  });
   await dialog.getByRole('combobox', { name: 'First value' }).fill('20');
   await dialog.getByRole('button', { name: 'OK' }).click();
   await expect(dialog).toBeHidden();
@@ -371,13 +387,17 @@ test('Top 10 and the averages', async ({ page }) => {
     .getByRole('menuitem', { name: 'Top 10...' })
     .click();
   const dialog = page.getByRole('dialog', { name: 'Top 10 Filter - Amount' });
+  await expect(dialog).toHaveCSS('width', '370px');
   await expect(dialog.getByRole('combobox', { name: 'Top or bottom' })).toHaveText('Top');
   const count = dialog.getByRole('textbox', { name: 'Number' });
   await expect(count).toHaveValue('10');
   await expect(count).toBeFocused();
   await expect(count).toHaveJSProperty('selectionStart', 0);
   await expect(count).toHaveJSProperty('selectionEnd', 2);
-  await page.screenshot({ path: test.info().outputPath('top-10-filter.png') });
+  await page.screenshot({
+    animations: 'disabled',
+    path: test.info().outputPath('top-10-filter.png'),
+  });
   await count.fill('2');
   await selectIn(dialog.getByRole('combobox', { name: 'Top or bottom' }), 'Bottom');
   await dialog.getByRole('button', { name: 'OK' }).click();
@@ -428,7 +448,6 @@ test('filtering and sorting by fill colour', async ({ page }) => {
 
   // Sort by Color puts the red cell first.
   const sorts = await submenu(page, 'A', 'Sort By Color');
-  await expect(sorts.getByRole('menuitem', { name: 'Custom Sort...' })).toBeVisible();
   await sorts
     .getByRole('group', { name: 'Sort by Cell Color' })
     .getByRole('menuitemradio', { name: '#ff0000' })
@@ -725,7 +744,7 @@ test('a date column’s values are grouped by year, month and day, with tri-stat
   expect(await indeterminate('2025')).toBe(false);
   // Clearing a year clears all its dates.
   await values.getByRole('checkbox', { name: '2025' }).uncheck();
-  await page.screenshot({ path: test.info().outputPath('dates.png') });
+  await page.screenshot({ animations: 'disabled', path: test.info().outputPath('dates.png') });
   await filterMenu(page, 'A').getByRole('button', { name: 'Apply' }).click();
   await expect.poll(() => column(page, 'A', 5)).toEqual(['Due', '11/28/2026', '10/22/2026']);
 

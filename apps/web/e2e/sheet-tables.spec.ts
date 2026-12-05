@@ -133,7 +133,10 @@ test('[TBL-02, TBL-05, TBL-06] typed adjacent entries expand with their own undo
   await type(page, 'A5', 'East');
   const options = page.getByRole('button', { name: 'AutoCorrect Options' });
   await expect(options).toBeVisible();
-  await page.screenshot({ path: test.info().outputPath('table-autoexpansion.png') });
+  await page.screenshot({
+    animations: 'disabled',
+    path: test.info().outputPath('table-autoexpansion.png'),
+  });
   await options.click();
   await page.getByRole('menuitem', { name: 'Undo Table AutoExpansion' }).click();
   await expect(cell(page, 'A5')).toHaveText('East');
@@ -160,7 +163,10 @@ test('[TBL-03, TBL-04] mouse-picking creates a structured reference and fills a 
   await select(page, 'B2');
   await expect(input(page)).toHaveValue('=Table1[@Units]');
   await page.keyboard.type('*2');
-  await page.screenshot({ path: test.info().outputPath('table-reference.png') });
+  await page.screenshot({
+    animations: 'disabled',
+    path: test.info().outputPath('table-reference.png'),
+  });
   await page.keyboard.press('Enter');
   await expect(cell(page, 'C2')).toHaveText('4');
   await expect(cell(page, 'C3')).toHaveText('22');
@@ -186,7 +192,10 @@ test('[TBL-07, TBL-13] offscreen table headers replace letters only while the ta
   await namedSelection(page, 'B47');
   await expect(page.getByRole('columnheader', { name: /^Units/ })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Filter table column Units' })).toBeVisible();
-  await page.screenshot({ path: test.info().outputPath('table-sticky-headings.png') });
+  await page.screenshot({
+    animations: 'disabled',
+    path: test.info().outputPath('table-sticky-headings.png'),
+  });
   await select(page, 'E47');
   await expect(page.getByRole('columnheader', { name: 'B', exact: true })).toBeVisible();
 });
@@ -200,15 +209,18 @@ test('[TBL-08, TBL-09, TBL-10] filtered rows keep their values and visible rows 
   await menu.getByRole('checkbox', { name: 'South', exact: true }).uncheck();
   await menu.getByRole('button', { name: 'Apply' }).click();
   await expect(page.getByText('2 of 3 records found', { exact: true })).toBeVisible();
-  await expect(page.getByRole('rowheader', { name: '4', exact: true })).toHaveAttribute(
-    'data-filtered',
-  );
+  const row = page.getByRole('rowheader', { name: '4', exact: true });
+  await expect(row).toHaveAttribute('data-filtered');
+  await expect(row).toHaveCSS('color', 'rgb(43, 98, 200)');
   const background = (address: string) =>
     cell(page, address).evaluate((element) => getComputedStyle(element).backgroundColor);
   expect(await background('B2')).not.toBe(await background('B4'));
   await namedSelection(page, 'B2:B4');
   await expect(page.getByRole('button', { name: /Sum: 8$/ })).toBeVisible();
-  await page.screenshot({ path: test.info().outputPath('table-filtered-rows.png') });
+  await page.screenshot({
+    animations: 'disabled',
+    path: test.info().outputPath('table-filtered-rows.png'),
+  });
   await paste(page, '20\n40');
   await expect(cell(page, 'B2')).toHaveText('20');
   await expect(cell(page, 'B4')).toHaveText('40');
@@ -241,11 +253,15 @@ test('[TBL-11, TBL-12] a blank cell cannot start a filter and a title above the 
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
   await page.getByRole('button', { name: 'Table', exact: true }).click();
   const create = page.getByRole('dialog', { name: 'Create Table' });
+  await expect(create).toHaveCSS('width', '480px');
   await expect(
     create.getByRole('textbox', { name: 'Where is the data for your table?' }),
   ).toHaveValue('A2:B3');
   await expect(create.getByRole('checkbox', { name: 'My table has headers' })).toBeChecked();
-  await page.screenshot({ path: test.info().outputPath('create-table.png') });
+  await page.screenshot({
+    animations: 'disabled',
+    path: test.info().outputPath('create-table.png'),
+  });
   await create.getByRole('button', { name: 'OK' }).click();
   await expect(filter(page, 'B')).toBeVisible();
 });

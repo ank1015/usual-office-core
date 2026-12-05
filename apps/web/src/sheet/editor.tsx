@@ -24,7 +24,8 @@ import {
 
 import { widenNumberEntry } from './numberDisplay.ts';
 import { EditStore } from './formula/editStore.ts';
-import { type Selection, single } from './gridSelection.ts';
+import { type Selection, sameRange, single } from './gridSelection.ts';
+import { tableDataRange } from './table/tableTotals.ts';
 import { CellBorders, CellFormats, usedEnd } from './sheetData.ts';
 import {
   calculatedColumn,
@@ -325,6 +326,15 @@ export function useEditorState(
       typed && resize
         ? book.tables(typed.sheet).find((candidate) => candidate.id === resize.table)
         : undefined;
+    const filter = typed && table ? book.filter(typed.sheet) : null;
+    const tableFilter =
+      table && filter && sameRange(filter.range, tableDataRange(table)) ? filter : null;
+    if (typed && table && resize && tableFilter)
+      ops.push({
+        type: 'setFilter',
+        sheet: typed.sheet,
+        range: tableDataRange({ ...table, range: resize.range }),
+      });
     const continuation =
       typed && resize && table && resize.range.endRow > table.range.endRow
         ? continuingFormulas(book, typed.sheet, typed.row, typed.col, table)
@@ -366,6 +376,8 @@ export function useEditorState(
     const filled = fill.length > 0 && apply(fill);
     if (typed && table && resize) {
       const undo: Op[] = [{ type: 'resizeTable', table: table.id, range: table.range }];
+      if (tableFilter)
+        undo.push({ type: 'setFilter', sheet: typed.sheet, range: tableFilter.range });
       for (const op of ops) {
         if (op.type === 'setFormat') undo.push({ ...op, format: { numberFormat: null } });
         if (op.type === 'setCell' && !entered.includes(op)) undo.push({ ...op, input: '' });

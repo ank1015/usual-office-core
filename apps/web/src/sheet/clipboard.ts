@@ -611,8 +611,14 @@ function cellRange(row: number, col: number): Range {
  * whole columns (rows) selected, a smaller copy is repeated only as far as the sheet's used end:
  * each copy is written cell by cell, and past the used end there would be a million.
  */
-function tiling(target: Range, rows: number, cols: number, used: CellRef | undefined) {
-  let height = target.endRow - target.startRow + 1;
+function tiling(
+  target: Range,
+  rows: number,
+  cols: number,
+  used: CellRef | undefined,
+  hiddenRows: number,
+) {
+  let height = Math.max(1, target.endRow - target.startRow + 1 - hiddenRows);
   let width = target.endCol - target.startCol + 1;
   if (target.endRow >= SHEET_ROWS - 1 && rows < height) {
     const reach = (used?.row ?? target.startRow) - target.startRow + 1;
@@ -906,10 +912,11 @@ function pasteOps(editor: Editor, c: Copied, mode: Mode) {
       across,
       area: dense,
     } = tiling(
-      { ...anchor, endRow: Math.max(anchor.startRow, anchor.endRow - hidden) },
+      anchor,
       rows,
       cols,
       used && { ...used, row: used.row - filteredRowCount(filtered, anchor.startRow, used.row) },
+      hidden,
     );
     const area = {
       ...dense,

@@ -9,7 +9,7 @@ import { useState } from 'react';
 import { cellKey, type Editor, useEditor } from '../../editor.tsx';
 import { convertOps, freeTableName } from '../../table/tableModel.ts';
 import { rangeToConvert } from '../../table/tableActions.ts';
-import { openDialog, RibbonDialog, RibbonField } from '../controls.tsx';
+import { openDialog, RibbonDialog } from '../controls.tsx';
 import { parseReference } from './reference.ts';
 import { addressOf } from '../../formula/tokens.ts';
 
@@ -113,8 +113,10 @@ function CreateTable({
       action="OK"
       submit={submit}
     >
-      <RibbonField label="Where is the data for your table?">
+      <label className="create-table-reference">
+        The data for your table is in the following range:
         <input
+          aria-label="Where is the data for your table?"
           value={reference}
           spellCheck={false}
           onChange={(e) => {
@@ -122,7 +124,7 @@ function CreateTable({
             setMessage(undefined);
           }}
         />
-      </RibbonField>
+      </label>
       <label className="insert-check">
         <input
           type="checkbox"

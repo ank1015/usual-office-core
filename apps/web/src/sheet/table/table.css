@@ -372,8 +372,8 @@
     text-overflow: ellipsis;
   }
 
-  .grid-row-header[data-filtered] {
-    color: #185abd;
+  :scope .grid-header.grid-row-header[data-filtered] {
+    color: #2b62c8;
   }
 
   .x-status-message:has(.x-icon) {
@@ -384,7 +384,27 @@
 }
 
 @scope (body:has(.sheet-active)) {
-  .editor .sheet-dialog.create-table-dialog {
+  :scope .sheet-dialog.x-dialog.create-table-dialog {
     width: min(480px, calc(100vw - 32px));
+  }
+
+  .create-table-reference {
+    display: flex;
+    align-items: baseline;
+    gap: 4px;
+  }
+
+  .create-table-reference input {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+  }
+
+  .create-table-reference input:focus-visible {
+    outline-offset: 2px;
   }
 }

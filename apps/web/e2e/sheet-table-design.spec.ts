@@ -113,7 +113,7 @@ test('Total Row writes editable column subtotals, follows filters, and restores 
   await expect(cell(page, 'B4')).toContainText('4');
   await page.getByRole('button', { name: 'Filter column A', exact: true }).click();
   await page.getByRole('checkbox', { name: 'West', exact: true }).uncheck();
-  await page.getByRole('button', { name: 'OK', exact: true }).click();
+  await page.getByRole('button', { name: 'Apply', exact: true }).click();
   await expect(cell(page, 'B4')).toContainText('2');
   await expect(cell(page, 'A3')).toHaveCount(0);
   await total.uncheck();

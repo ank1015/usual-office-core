@@ -469,7 +469,9 @@ pub(crate) fn converted_input(
         match reference.area(0, table, names, at) {
             Ok(area) => {
                 if let Some(sheet) = other_sheet {
-                    rewritten.push_str(&format!("'{}'!", sheet.replace('\'', "''")));
+                    rewritten.push('\'');
+                    rewritten.push_str(&sheet.replace('\'', "''"));
+                    rewritten.push_str("'!");
                 }
                 let address = |cell: CellRef| {
                     if reference.rows.this_row {
