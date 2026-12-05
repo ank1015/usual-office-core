@@ -34,7 +34,12 @@ function useRibbonSelection() {
 const contextual: (RibbonTabSpec & {
   when: (selection: ReturnType<typeof useRibbonSelection>) => boolean;
 })[] = [
-  { name: 'Table Design', Commands: TableDesignRibbon, when: ({ table }) => table !== undefined },
+  {
+    name: 'Table Design',
+    keyTip: 'JT',
+    Commands: TableDesignRibbon,
+    when: ({ table }) => table !== undefined,
+  },
 ];
 
 export function useContextualTabs() {
