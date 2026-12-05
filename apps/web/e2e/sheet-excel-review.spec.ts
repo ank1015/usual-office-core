@@ -111,7 +111,7 @@ test('[SHEETS-REVIEW-006] Review exposes grouped commands and a single Notes dro
       ['New Comment', 'Show Comments', 'Previous Comment', 'Next Comment', 'Delete Comment'],
     ],
     ['Changes', ['Show Changes', 'Version History']],
-    ['Proofing', ['Workbook Statistics']],
+    ['Proofing', ['Spelling', 'Workbook Statistics']],
     ['Notes', ['Notes']],
   ] as const) {
     const controls = ribbon.getByRole('group', { name: group, exact: true });
