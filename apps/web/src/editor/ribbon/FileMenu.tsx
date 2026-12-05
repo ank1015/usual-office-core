@@ -8,6 +8,8 @@ import { useEditor } from '../editor.tsx';
 import { useFileInfo } from '../fileInfo.ts';
 import { openAutoCorrectOptions } from '../../doc/AutoCorrectOptions.tsx';
 import { openPrintPreview } from '../../doc/docState.ts';
+import { writeWordFile } from '../../file/writeWordFile.ts';
+import { showToast } from '../toast.tsx';
 import { DOCX_TYPE } from '../../file/docx.ts';
 import {
   downloadGoogleFontsWhenUsed,
@@ -51,11 +53,12 @@ export function useFileMenu(_open: boolean): () => MenuEntry[] {
       submenu: [
         {
           label: 'Download as Word Document (.docx)',
-          run: () =>
-            saveBlob(
-              new Blob([editor.model.docx(name)], { type: DOCX_TYPE }),
-              fileName(name, 'docx'),
-            ),
+          run: () => {
+            void writeWordFile(editor.model.workerSnapshot(), name).then(
+              (bytes) => saveBlob(new Blob([bytes], { type: DOCX_TYPE }), fileName(name, 'docx')),
+              (error: unknown) => showToast(String(error)),
+            );
+          },
         },
         { label: 'Download as PDF (.pdf)', run: () => openPrintPreview('pdf') },
       ],

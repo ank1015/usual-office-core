@@ -15,6 +15,7 @@ import { navigate } from '../route.ts';
 import { Artwork } from './Artwork.tsx';
 import { FileList, type DocumentRow } from './FileList.tsx';
 import { DeleteDialog } from '../file/DeleteDialog.tsx';
+import { writeWordFile } from '../file/writeWordFile.ts';
 import { readWordFile } from '../file/readWordFile.ts';
 import './workspace.css';
 async function create(source?: File, progress?: (stage: string) => void) {
@@ -39,8 +40,8 @@ async function create(source?: File, progress?: (stage: string) => void) {
 async function download(row: DocumentRow) {
   const found = await readFile(row.id);
   if (!found) throw new Error('Document not found');
-  using book = LocalDocument.fromJson(found.content);
-  saveBlob(new Blob([book.docx(row.name)], { type: DOCX_TYPE }), fileName(row.name, 'docx'));
+  const bytes = await writeWordFile({ content: found.content, pending: [] }, row.name);
+  saveBlob(new Blob([bytes], { type: DOCX_TYPE }), fileName(row.name, 'docx'));
 }
 
 export function Workspace({ blocked }: { blocked: boolean }) {
