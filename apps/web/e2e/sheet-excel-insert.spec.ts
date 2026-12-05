@@ -22,8 +22,7 @@ function insert(page: Page) {
 }
 
 async function insertAction(page: Page, name: string) {
-  const direct = insert(page).getByRole('button', { name, exact: true });
-  if (await direct.isVisible()) return direct;
+  // At this viewport the Filters, Links and Comments group is in the single-line overflow.
   await insert(page).getByRole('button', { name: 'More options', exact: true }).click();
   return page
     .getByRole('menu', { name: 'More options', exact: true })
