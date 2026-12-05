@@ -1,6 +1,6 @@
 use super::{
     Omissions, SpreadsheetElement,
-    package::{Relationships, part},
+    package::{Relationship, Relationships, part},
     rich_text,
 };
 use crate::{
@@ -23,23 +23,7 @@ pub(super) fn read(
     if let Some(filter) = root.child_s("autoFilter") {
         super::filters::read(book, id, filter, omitted);
     }
-    let mut table_parts = Vec::new();
-    for el in root
-        .child_s("tableParts")
-        .into_iter()
-        .flat_map(|e| e.children_s("tablePart"))
-    {
-        if let Some(rel) = el
-            .attr(REL, "id")
-            .and_then(|rid| rels.get(rid))
-            .filter(|r| !r.external && r.kind == "table")
-        {
-            table_parts.push(rel);
-        } else {
-            omitted.insert("missing table relationship".into());
-        }
-    }
-    for r in table_parts
+    for r in table_parts(root, rels, omitted)
         .into_iter()
         .chain(rels.values().filter(|r| r.kind != "table"))
     {
@@ -125,6 +109,30 @@ pub(super) fn read(
     }
     Ok(())
 }
+fn table_parts<'a>(
+    root: &Element,
+    rels: &'a Relationships,
+    omitted: &mut Omissions,
+) -> Vec<&'a Relationship> {
+    let mut table_parts = Vec::new();
+    for el in root
+        .child_s("tableParts")
+        .into_iter()
+        .flat_map(|e| e.children_s("tablePart"))
+    {
+        if let Some(rel) = el
+            .attr(REL, "id")
+            .and_then(|rid| rels.get(rid))
+            .filter(|r| !r.external && r.kind == "table")
+        {
+            table_parts.push(rel);
+        } else {
+            omitted.insert("missing table relationship".into());
+        }
+    }
+    table_parts
+}
+
 fn preset(name: &str) -> Option<TableStylePreset> {
     for (prefix, family) in [
         ("TableStyleLight", TableStyleFamily::Light),
