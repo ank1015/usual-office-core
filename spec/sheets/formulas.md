@@ -282,3 +282,10 @@ with a dollar sign and group number. Invalid patterns produce #VALUE!.
 ASC and DBCS convert character widths. The byte-position text functions follow
 their character-position equivalents for the workbook's single-byte default language.
 BAHTTEXT spells a currency amount in Thai with baht and satang units.
+
+### SHEETS-FORMULA-034: Grouped aggregations
+
+GROUPBY aggregates observations sharing row fields. PIVOTBY also splits each
+group by column fields. Both accept an aggregation function or a LAMBDA, support
+multiple value fields and allow a filter array. A total-depth argument of zero
+omits totals. PERCENTOF divides a subset sum by the overall sum.

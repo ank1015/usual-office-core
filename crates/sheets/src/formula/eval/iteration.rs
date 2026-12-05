@@ -1,14 +1,14 @@
 //! Each helper suspends while its LAMBDA body is evaluated by the ordinary task stack.
 use super::{
-    Array, Book, Closure, Code, Evaluation, MAX_ARRAY, Operand, Rc, Result, Task, Value, functions,
-    number, single,
+    Array, Book, Code, Evaluation, MAX_ARRAY, Operand, Rc, Result, Task, Value, functions, number,
+    single,
 };
 use functions::Helper;
 
 #[derive(Debug)]
 pub(super) struct Iteration {
     kind: Helper,
-    closure: Rc<Closure>,
+    closure: Operand,
     arrays: Vec<Rc<Array>>,
     rows: usize,
     cols: usize,
@@ -19,7 +19,7 @@ pub(super) struct Iteration {
 
 impl Iteration {
     fn new(kind: Helper, mut args: Vec<Operand>, book: &Book, eval: &Evaluation) -> Result<Self> {
-        let Some(Operand::Closure(closure)) = args.pop() else {
+        let Some(closure @ (Operand::Closure(_) | Operand::Builtin(_))) = args.pop() else {
             return Err(Code::Value);
         };
         let mut accumulator = Operand::Value(Value::Empty);
@@ -54,7 +54,11 @@ impl Iteration {
                 _ => (rows, cols, 2),
             }
         };
-        if closure.parameters.len() != arity {
+        if !match &closure {
+            Operand::Closure(f) => f.parameters.len() == arity,
+            Operand::Builtin(f) => f.spec().is_some_and(|spec| spec.accepts(arity)),
+            _ => false,
+        } {
             return Err(Code::Value);
         }
         if rows.saturating_mul(cols) > MAX_ARRAY {
@@ -165,6 +169,6 @@ impl Evaluation {
         let closure = state.closure.clone();
         state.next += 1;
         self.tasks.push(Task::Advance(state));
-        self.apply_closure(&closure, args);
+        self.callback(&closure, args);
     }
 }

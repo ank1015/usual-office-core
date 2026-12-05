@@ -499,3 +499,25 @@ fn international_text() {
         "BAHTTEXT(21.25)"
     );
 }
+
+// SHEETS-FORMULA-034
+#[test]
+fn grouped_values() {
+    close(
+        "=INDEX(GROUPBY({\"b\";\"a\";\"b\"},{2;3;4},SUM,0,0),2,2)",
+        &[],
+        6.0,
+    );
+    close(
+        "=INDEX(GROUPBY({\"b\";\"a\";\"b\"},{2;3;4},LAMBDA(x,MAX(x)-MIN(x)),0,0),2,2)",
+        &[],
+        2.0,
+    );
+    close(
+        "=INDEX(PIVOTBY({\"a\";\"a\";\"b\"},{\"x\";\"y\";\"x\"},{2;3;4},SUM,0,0,,0),2,3)",
+        &[],
+        3.0,
+    );
+    close("=PERCENTOF({1;2},{1;2;3})", &[], 0.5);
+    close("=INDEX(BYROW({1,2;3,4},SUM),2)", &[], 7.0);
+}

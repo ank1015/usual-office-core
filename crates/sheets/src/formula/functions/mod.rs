@@ -59,6 +59,7 @@ pub(super) enum Lazy {
     Let,
     Lambda,
     Helper(Helper),
+    Group(bool),
     If,
     Ifs,
     IfError,
@@ -278,7 +279,7 @@ impl Call<'_, '_> {
         match &self.args[i] {
             Operand::Value(value) | Operand::Cell(value) => value.clone(),
             Operand::Array(array) => array.values[0].clone(),
-            Operand::Closure(_) => Value::Error(Code::Calc),
+            Operand::Closure(_) | Operand::Builtin(_) => Value::Error(Code::Calc),
             Operand::Omitted => Value::Empty,
             Operand::Union(_) => Value::Error(Code::Value),
             Operand::Range(area) | Operand::Ref(area) => self.book.value(Place {
@@ -327,7 +328,7 @@ impl Call<'_, '_> {
             // A whole row or column stops where the sheet's contents do.
             Operand::Range(area) | Operand::Ref(area) => Grid::Range(self.book.limit(*area)),
             Operand::Array(array) => Grid::Array(array.clone()),
-            Operand::Closure(_) => Grid::Value(Value::Error(Code::Calc)),
+            Operand::Closure(_) | Operand::Builtin(_) => Grid::Value(Value::Error(Code::Calc)),
             Operand::Omitted => Grid::Value(Value::Empty),
             Operand::Union(_) => Grid::Value(Value::Error(Code::Value)),
         }
@@ -618,6 +619,7 @@ static SPECS: &[Spec] = &[
     spec(Math, "MUNIT", 1, 1, "s", matrix::munit, "MUNIT(dimension)", "Returns the unit matrix for the specified dimension."),
     spec(Math, "RANDARRAY", 0, 5, "sssss", array::randarray, "RANDARRAY([rows], [columns], [min], [max], [whole_number])", "Returns an array of random numbers between the specified limits.").volatile(),
     spec(Math, "AGGREGATE", 3, 255, "ss|r", stats::aggregate, "AGGREGATE(function_num, options, ref1, [ref2], …)", "Returns an aggregate in a list or database with options for hidden rows, nested aggregates and errors."),
+    spec(Math, "PERCENTOF", 2, 2, "rr", math::percentof, "PERCENTOF(data_subset, data_all)", "Returns the percentage that the subset contributes to the total."),
     // Statistical
     spec(Statistical, "AVERAGE", 1, MANY, "|r", stats::average, "AVERAGE(number1, [number2], …)", "Returns the arithmetic mean of the numbers."),
     spec(Statistical, "AVERAGEA", 1, MANY, "|r", stats::averagea, "AVERAGEA(value1, [value2], …)", "Averages values, including text and logical values."),
@@ -830,6 +832,8 @@ static SPECS: &[Spec] = &[
     spec(Lookup, "SORTBY", 2, 255, "rr|sr", array::sortby, "SORTBY(array, by_array1, [sort_order1], [by_array2, sort_order2], …)", "Sorts an array by the values in corresponding arrays."),
     spec(Lookup, "AREAS", 1, 1, "R", info::areas, "AREAS(reference)", "Returns the number of areas in a reference."),
     spec(Lookup, "FORMULATEXT", 1, 1, "R", info::formulatext, "FORMULATEXT(reference)", "Returns the formula in a referenced cell as text."),
+    lazy(Lookup, "GROUPBY", 3, 8, Lazy::Group(false), "GROUPBY(row_fields, values, function, [field_headers], [total_depth], [sort_order], [filter_array], [field_relationship])", "Groups values by row fields and applies an aggregation function."),
+    lazy(Lookup, "PIVOTBY", 4, 11, Lazy::Group(true), "PIVOTBY(row_fields, col_fields, values, function, [field_headers], [row_total_depth], [row_sort_order], [col_total_depth], [col_sort_order], [filter_array], [relative_to])", "Groups values by row and column fields and applies an aggregation function."),
     // Date
     spec(Date, "DATE", 3, 3, "sss", date::date, "DATE(year, month, day)", "Converts a provided year, month, and day into a date."),
     spec(Date, "TIME", 3, 3, "sss", date::time, "TIME(hour, minute, second)", "Converts a provided hour, minute, and second into a time."),

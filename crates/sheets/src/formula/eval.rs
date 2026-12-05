@@ -94,6 +94,7 @@ impl Array {
 #[derive(Debug, Clone)]
 pub(super) enum Operand {
     Closure(Rc<Closure>),
+    Builtin(Function),
     Omitted,
     /// A computed value.
     Value(Value),
@@ -143,6 +144,9 @@ enum Task {
     Invoke(usize),
     Omitted,
     Helper(functions::Helper, usize),
+    Group(bool, usize),
+    GroupResult(Box<grouping::Groups>),
+    Builtin(Function),
     Advance(Box<iteration::Iteration>),
     Enter(Node),
     /// Works out the cells of the reference at this operand slot, resuming at the cursor.
@@ -293,6 +297,9 @@ impl Evaluation {
                         _ => self.push(Err(Code::Value)),
                     }
                 }
+                Task::Builtin(function) => self.operands.push(Operand::Builtin(function)),
+                Task::Group(pivot, base) => self.start_groups(pivot, base, book),
+                Task::GroupResult(groups) => self.group_result(groups, book),
                 Task::Helper(kind, base) => self.start_iteration(kind, base, book),
                 Task::Advance(state) => self.advance(state, book),
                 Task::Enter(node) => self.enter(formula, node, book),
@@ -743,9 +750,21 @@ impl Evaluation {
                     }
                 }
             }
+            Lazy::Group(pivot) => {
+                self.tasks.push(Task::Group(pivot, self.operands.len()));
+                let callback = 2 + usize::from(pivot);
+                for (i, &arg) in args.iter().enumerate().rev() {
+                    if i == callback {
+                        self.enter_callback(formula, arg);
+                    } else {
+                        self.enter_as_array(arg);
+                    }
+                }
+            }
             Lazy::Helper(kind) => {
                 self.tasks.push(Task::Helper(kind, self.operands.len()));
-                for &arg in args.iter().rev() {
+                self.enter_callback(formula, *args.last().expect("helper callback"));
+                for &arg in args[..args.len() - 1].iter().rev() {
                     self.enter_as_array(arg);
                 }
             }
@@ -867,7 +886,7 @@ impl Evaluation {
                 None => Value::Error(Code::Value),
             },
             Operand::Array(array) => array.values[0].clone(),
-            Operand::Closure(_) => Value::Error(Code::Calc),
+            Operand::Closure(_) | Operand::Builtin(_) => Value::Error(Code::Calc),
             Operand::Omitted => Value::Empty,
             Operand::Union(_) => Value::Error(Code::Value),
         }
@@ -1054,7 +1073,7 @@ fn written(formula: &Formula) -> bool {
             Expr::Reference(_) => return true,
             Expr::Call(function, args) => match function.spec().map(|spec| spec.imp) {
                 Some(Imp::Lazy(Lazy::IfError | Lazy::IfNa)) => pending.extend(args),
-                Some(Imp::Lazy(Lazy::Let | Lazy::Lambda | Lazy::Helper(_))) => {}
+                Some(Imp::Lazy(Lazy::Let | Lazy::Lambda | Lazy::Helper(_) | Lazy::Group(_))) => {}
                 Some(Imp::Lazy(_)) => pending.extend(args.iter().skip(1)),
                 _ => {}
             },
@@ -1368,6 +1387,7 @@ impl Binary {
     }
 }
 
+mod grouping;
 mod iteration;
 
 #[derive(Clone, Debug)]
@@ -1393,5 +1413,41 @@ impl Evaluation {
         self.bindings
             .extend(closure.parameters.iter().copied().zip(args));
         self.tasks.push(Task::Enter(closure.body));
+    }
+}
+
+impl Evaluation {
+    fn enter_callback(&mut self, formula: &Formula, node: Node) {
+        if let Expr::Table(name) = &formula.nodes[node]
+            && name.implicit
+            && name.sheet.is_none()
+        {
+            let fun = Function::named(&name.table);
+            if fun
+                .spec()
+                .is_some_and(|spec| matches!(spec.imp, Imp::Eager(_)))
+            {
+                self.tasks.push(Task::Builtin(fun));
+                return;
+            }
+        }
+        self.enter_as_array(node);
+    }
+    fn callback(&mut self, callback: &Operand, args: Vec<Operand>) {
+        match callback {
+            Operand::Closure(closure) => self.apply_closure(closure, args),
+            Operand::Builtin(f) if f.spec().is_some_and(|spec| spec.accepts(args.len())) => {
+                self.tasks.push(Task::Call(*f, self.operands.len()));
+                self.operands.extend(args);
+            }
+            _ => self.push(Err(Code::Value)),
+        }
+    }
+    fn callback_array(&self, op: Operand, book: &Book) -> Result<Rc<Array>> {
+        match op {
+            Operand::Range(area) => functions::materialize(area, book).map(Rc::new),
+            Operand::Array(a) => Ok(a),
+            v => Ok(single(self.resolve(v, book))),
+        }
     }
 }

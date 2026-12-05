@@ -772,3 +772,11 @@ pub(super) fn arabic(c: &mut Call) -> Result<Operand> {
     }
     num(f64::from(sign * total))
 }
+
+pub(super) fn percentof(c: &mut Call) -> Result<Operand> {
+    let total = super::stats::total(&super::stats::data(c, 1)?);
+    if total == 0.0 {
+        return Err(Code::DivideByZero);
+    }
+    num(super::stats::total(&super::stats::data(c, 0)?) / total)
+}
