@@ -7,6 +7,7 @@ import { columnName, openFilterMenu, useFilterPopup, useSheetFilter } from './sh
 import './filter.css';
 
 const BUTTON = 17;
+export const FILTER_BUTTON_ROOM = BUTTON + 2;
 
 export function FilterIcon({ state }: { state: 'none' | 'filtered' | 'ascending' | 'descending' }) {
   return (
@@ -85,7 +86,7 @@ export function FilterMarks(placement: GridPlacement) {
             aria-expanded={popup?.kind === 'menu' && popup.column === col}
             data-on={on}
             style={{
-              left: placement.left + cols.offset(col + 1) - BUTTON - 2,
+              left: placement.left + cols.offset(col + 1) - FILTER_BUTTON_ROOM,
               top,
               width: BUTTON,
               height: Math.min(BUTTON, height),

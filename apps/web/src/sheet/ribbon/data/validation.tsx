@@ -34,14 +34,14 @@ const ALLOW: [Allow, string][] = [
 ];
 
 const OPERATORS: [ValidationOperator, string][] = [
-  ['between', 'between'],
-  ['outside', 'not between'],
-  ['equal', 'equal to'],
-  ['notEqual', 'not equal to'],
-  ['greater', 'greater than'],
-  ['less', 'less than'],
-  ['greaterOrEqual', 'greater than or equal to'],
-  ['lessOrEqual', 'less than or equal to'],
+  ['between', 'Between'],
+  ['outside', 'Not between'],
+  ['equal', 'Equals'],
+  ['notEqual', 'Not equals'],
+  ['greater', 'Greater than'],
+  ['less', 'Less than'],
+  ['greaterOrEqual', 'Greater than or equal'],
+  ['lessOrEqual', 'Less than or equal'],
 ];
 
 const STYLES: [ValidationAlertStyle, string, string][] = [
@@ -252,7 +252,8 @@ function DataValidationDialog({ ranges, close }: { ranges: Range[]; close: () =>
   );
   const [tab, setTab] = useState<Tab>('settings');
   const [problem, setProblem] = useState<string>();
-  const [picking, setPicking] = useState(false);
+  const [picking, setPicking] = useState<'source' | 'first' | 'second' | 'formula'>();
+  const previousSelection = useRef(editor.selection);
   const body = useRef<HTMLDivElement>(null);
   const id = useId();
   const set = (change: Partial<Form>) => {
@@ -284,19 +285,59 @@ function DataValidationDialog({ ranges, close }: { ranges: Range[]; close: () =>
   }
 
   /** Excel's collapse button: the dialog steps aside while a range is picked on the sheet. */
-  function pick(on: boolean) {
+  function pick(field: NonNullable<typeof picking>) {
     const dialog = body.current?.closest('dialog');
     if (!dialog) return;
-    if (on) {
-      dialog.close();
-      setPicking(true);
-      editor.focusGrid();
-    } else {
-      const picked = editor.selection.last;
-      setPicking(false);
-      dialog.showModal();
-      set({ source: `=${absoluteText(picked)}` });
-    }
+    previousSelection.current = editor.selection;
+    dialog.close();
+    setPicking(field);
+    editor.focusGrid();
+  }
+
+  function finishPick() {
+    if (!picking) return;
+    const chosen = editor.selection.last;
+    const single = picking === 'first' || picking === 'second';
+    const range = single ? { ...chosen, endRow: chosen.startRow, endCol: chosen.startCol } : chosen;
+    set({ [picking]: `=${absoluteText(range)}` });
+    setPicking(undefined);
+    editor.setSelection(previousSelection.current);
+    body.current?.closest('dialog')?.showModal();
+  }
+
+  function reference(
+    field: NonNullable<typeof picking>,
+    label: string,
+    placeholder: string,
+    hint?: string,
+  ) {
+    return (
+      <label className="x-field">
+        <span>{label}</span>
+        <span className="x-range-input">
+          <input
+            aria-label={label}
+            aria-describedby={hint ? `${id}-source-hint` : undefined}
+            placeholder={placeholder}
+            value={form[field]}
+            onChange={(event) => set({ [field]: event.currentTarget.value })}
+          />
+          <button
+            type="button"
+            className="x-range-pick"
+            aria-label={`Select a range for ${label}`}
+            onClick={() => pick(field)}
+          >
+            <Icon icon="data:pick-range" size={16} />
+          </button>
+        </span>
+        {hint ? (
+          <small className="x-validation-hint" id={`${id}-source-hint`}>
+            {hint}
+          </small>
+        ) : null}
+      </label>
+    );
   }
 
   const tabs: [Tab, string][] = [
@@ -379,53 +420,21 @@ function DataValidationDialog({ ranges, close }: { ranges: Range[]; close: () =>
               </label>
               {comparing ? (
                 <>
-                  <label className="x-field">
-                    <span>{firstLabel}</span>
-                    <input
-                      value={form.first}
-                      onChange={(e) => set({ first: e.currentTarget.value })}
-                    />
-                  </label>
-                  {secondLabel === undefined ? null : (
-                    <label className="x-field">
-                      <span>{secondLabel}</span>
-                      <input
-                        value={form.second}
-                        onChange={(e) => set({ second: e.currentTarget.value })}
-                      />
-                    </label>
-                  )}
+                  {reference('first', firstLabel, 'Insert a single value or cell')}
+                  {secondLabel === undefined
+                    ? null
+                    : reference('second', secondLabel, 'Insert a single value or cell')}
                 </>
               ) : null}
-              {form.allow === 'list' ? (
-                <label className="x-field">
-                  <span>Source</span>
-                  <span className="x-range-input">
-                    <input
-                      value={form.source}
-                      onChange={(e) => set({ source: e.currentTarget.value })}
-                    />
-                    <button
-                      type="button"
-                      className="x-range-pick"
-                      aria-label="Select a range for Source"
-                      data-tip="Select a range"
-                      onClick={() => pick(true)}
-                    >
-                      <Icon icon="data:pick-range" size={16} />
-                    </button>
-                  </span>
-                </label>
-              ) : null}
-              {form.allow === 'custom' ? (
-                <label className="x-field">
-                  <span>Formula</span>
-                  <input
-                    value={form.formula}
-                    onChange={(e) => set({ formula: e.currentTarget.value })}
-                  />
-                </label>
-              ) : null}
+              {form.allow === 'list'
+                ? reference(
+                    'source',
+                    'Source',
+                    'Insert value',
+                    'Select from range or enter items separated by commas (example: cat,dog,bird)',
+                  )
+                : null}
+              {form.allow === 'custom' ? reference('formula', 'Formula', 'Insert value') : null}
               <label className="x-check">
                 <input
                   type="checkbox"
@@ -442,7 +451,7 @@ function DataValidationDialog({ ranges, close }: { ranges: Range[]; close: () =>
                     checked={form.dropdown}
                     onChange={(e) => set({ dropdown: e.currentTarget.checked })}
                   />
-                  In-cell dropdown
+                  In-cell drop-down
                 </label>
               ) : null}
               {problem === undefined ? null : (
@@ -460,7 +469,7 @@ function DataValidationDialog({ ranges, close }: { ranges: Range[]; close: () =>
                   checked={form.showMessage}
                   onChange={(e) => set({ showMessage: e.currentTarget.checked })}
                 />
-                Show input message when cell is selected
+                Show Message
               </label>
               <label className="x-field">
                 <span>Title</span>
@@ -490,7 +499,7 @@ function DataValidationDialog({ ranges, close }: { ranges: Range[]; close: () =>
                   checked={form.showAlert}
                   onChange={(e) => set({ showAlert: e.currentTarget.checked })}
                 />
-                Show error alert after invalid data is entered
+                Show Alert
               </label>
               <label className="x-field">
                 <span>Style</span>
@@ -531,16 +540,29 @@ function DataValidationDialog({ ranges, close }: { ranges: Range[]; close: () =>
           ) : null}
         </div>
       </RibbonDialog>
-      {picking ? <RangePicker done={() => pick(false)} /> : null}
+      {picking ? (
+        <RangePicker
+          label={
+            picking === 'first'
+              ? firstLabel
+              : picking === 'second'
+                ? (secondLabel ?? 'Maximum')
+                : picking === 'formula'
+                  ? 'Formula'
+                  : 'Source'
+          }
+          done={finishPick}
+        />
+      ) : null}
     </>
   );
 }
 
 /** While the dialog is aside: the range being picked, and the button that brings it back. */
-function RangePicker({ done }: { done: () => void }) {
+function RangePicker({ label, done }: { label: string; done: () => void }) {
   const editor = useEditor();
   return (
-    <div className="x-range-picker" role="dialog" aria-label="Data Validation: Source">
+    <div className="x-range-picker" role="dialog" aria-label={`Data Validation: ${label}`}>
       <span className="x-range-picker-title">Data Validation</span>
       <span className="x-range-picker-ref" aria-label="Picked range">
         {`=${absoluteText(editor.selection.last)}`}

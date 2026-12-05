@@ -97,7 +97,15 @@ test('Review follows Data, with Excel’s split buttons; Spelling, Accessibility
 }) => {
   await newSpreadsheet(page);
   const tabs = page.getByRole('tablist', { name: 'Workbook commands' }).getByRole('tab');
-  await expect(tabs).toHaveText(['Home', 'Insert', 'Page Layout', 'Formulas', 'Data', 'Review']);
+  await expect(tabs).toHaveText([
+    'Home',
+    'Insert',
+    'Page Layout',
+    'Formulas',
+    'Data',
+    'Review',
+    'Help',
+  ]);
   await openReview(page);
   for (const name of ['Comment', 'Changes and History', 'Spelling and Statistics', 'Notes']) {
     await expect(tools(page).getByRole('button', { name, exact: true })).toBeVisible();
@@ -475,19 +483,31 @@ test('the grid’s menu has New Note, Edit Note, Delete Note, Show/Hide Note and
 
   await cell(page, 'B2').click({ button: 'right' });
   await expect(cellMenu().getByRole('menuitem', { name: 'New Note' })).toHaveCount(0);
-  await cellMenu().getByRole('menuitem', { name: 'Show/Hide Note' }).click();
+  await cellMenu().getByRole('menuitem', { name: 'Notes', exact: true }).click();
+  await page
+    .getByRole('menu', { name: 'Notes', exact: true })
+    .getByRole('menuitem', { name: 'Show/Hide Note' })
+    .click();
   await cell(page, 'E5').click();
   await expect(noteBox(page, 'B2')).toHaveText('From the menu');
 
   await cell(page, 'B2').click({ button: 'right' });
-  await cellMenu().getByRole('menuitem', { name: 'Edit Note' }).click();
+  await cellMenu().getByRole('menuitem', { name: 'Notes', exact: true }).click();
+  await page
+    .getByRole('menu', { name: 'Notes', exact: true })
+    .getByRole('menuitem', { name: 'Edit Note' })
+    .click();
   await expect(noteBox(page, 'B2').getByRole('textbox', { name: 'Note' })).toBeFocused();
   await page.keyboard.type(', edited');
   await page.keyboard.press('Escape');
   await expect(noteBox(page, 'B2')).toHaveText('From the menu, edited');
 
   await cell(page, 'B2').click({ button: 'right' });
-  await cellMenu().getByRole('menuitem', { name: 'Delete Note' }).click();
+  await cellMenu().getByRole('menuitem', { name: 'Notes', exact: true }).click();
+  await page
+    .getByRole('menu', { name: 'Notes', exact: true })
+    .getByRole('menuitem', { name: 'Delete Note' })
+    .click();
   await expect(noteMark(page, 'B2')).toHaveCount(0);
   await expect(noteBox(page, 'B2')).toHaveCount(0);
 });
