@@ -104,10 +104,13 @@ export function GridGuides({
     window.addEventListener('pointercancel', cancel);
   }
 
-  // With nothing frozen, each divider is a short bar on the edge of the corner, as in Sheets.
-  const colLine = frozen.columns > 0 ? rowHeader + frozen.width - DIVIDER / 2 : rowHeader - DIVIDER;
-  const rowLine =
-    frozen.rows > 0 ? columnHeader + frozen.height - DIVIDER / 2 : columnHeader - DIVIDER;
+  const colEdge = rowHeader + frozen.width;
+  const rowEdge = columnHeader + frozen.height;
+  const colLine = colEdge - DIVIDER / 2;
+  const rowLine = rowEdge - DIVIDER / 2;
+  // With nothing frozen, the handles stay inside the corner, clear of any unhide arrows.
+  const colHandle = colEdge - (frozen.columns > 0 ? HANDLE / 2 : HANDLE);
+  const rowHandle = rowEdge - (frozen.rows > 0 ? HANDLE / 2 : HANDLE);
 
   return (
     <div className="grid-guides">
@@ -131,7 +134,7 @@ export function GridGuides({
             aria-label="Frozen columns"
             className="grid-freeze-handle grid-freeze-col"
             data-dragging={moving?.axis === 'col'}
-            style={{ left: colLine - 1, width: HANDLE, height: columnHeader }}
+            style={{ left: colHandle, width: HANDLE, height: columnHeader }}
             onPointerDown={(e) => startFreeze(e, 'col')}
           />
           <div
@@ -140,7 +143,7 @@ export function GridGuides({
             aria-label="Frozen rows"
             className="grid-freeze-handle grid-freeze-row"
             data-dragging={moving?.axis === 'row'}
-            style={{ top: rowLine - 1, height: HANDLE, width: rowHeader }}
+            style={{ top: rowHandle, height: HANDLE, width: rowHeader }}
             onPointerDown={(e) => startFreeze(e, 'row')}
           />
         </>

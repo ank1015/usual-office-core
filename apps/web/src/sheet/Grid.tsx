@@ -143,6 +143,7 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
   const tabStart = useRef<number>(undefined);
   // A cell to bring into view once the grid has rendered with it in its scroll extent.
   const pendingAddress = useRef<{ sheet: string; cell: CellRef; top?: number }>(undefined);
+  const zoomOrigin = useRef<CellRef>(undefined);
   const [nameDraft, setNameDraft] = useState<string>();
   // Renders the grid again for a cell to bring into view (`pendingAddress`).
   const [, setReach] = useState(0);
@@ -189,14 +190,25 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
     const box = viewport.ref.current;
     if (!box) return;
     const { startRow, endRow, startCol, endCol } = selection.last;
-    const width = cols.offset(endCol + 1) - cols.offset(startCol) + rowHeader + SCROLL_BAR;
-    const height = rows.offset(endRow + 1) - rows.offset(startRow) + columnHeader + SCROLL_BAR;
+    const left = Math.max(0, cols.offset(startCol) - cols.offset(layout.frozenColumns));
+    const top = Math.max(0, rows.offset(startRow) - rows.offset(layout.frozenRows));
+    const width = cols.offset(endCol + 1) - left + rowHeader + SCROLL_BAR;
+    const height = rows.offset(endRow + 1) - top + columnHeader + SCROLL_BAR;
+    zoomOrigin.current = { row: startRow, col: startCol };
     editor.setZoom(
       Math.floor(Math.min(box.clientWidth / width, box.clientHeight / height) * 100) / 100,
     );
     editor.focusGrid();
   });
   useLayoutEffect(() => {
+    const origin = zoomOrigin.current;
+    if (origin !== undefined) {
+      zoomOrigin.current = undefined;
+      viewport.scrollTo(
+        Math.max(0, cols.offset(origin.col) - cols.offset(layout.frozenColumns)),
+        Math.max(0, rows.offset(origin.row) - rows.offset(layout.frozenRows)),
+      );
+    }
     const target = pendingAddress.current;
     if (!target) return;
     pendingAddress.current = undefined;

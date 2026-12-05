@@ -43,3 +43,15 @@ test('View freezes with a thin divider and finds its controls through search', a
   await search.fill('headings');
   await expect(page.getByRole('option', { name: /Headings/ })).toBeVisible();
 });
+
+test('Zoom to Selection brings both corners of an off-origin range into view', async ({ page }) => {
+  await newSheetWorkbook(page);
+  const name = page.getByRole('textbox', { name: 'Name box' });
+  await name.fill('H10:I11');
+  await name.press('Enter');
+  await page.getByRole('tab', { name: 'View', exact: true }).click();
+  await view(page).getByRole('button', { name: 'Zoom to Selection' }).click();
+  await expect(page.getByRole('gridcell', { name: 'H10', exact: true })).toBeInViewport();
+  await expect(page.getByRole('gridcell', { name: 'I11', exact: true })).toBeInViewport();
+  await expect(name).toHaveValue('H10:I11');
+});

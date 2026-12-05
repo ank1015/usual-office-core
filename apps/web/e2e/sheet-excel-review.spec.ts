@@ -97,7 +97,15 @@ test('Review follows Data, with Excel’s split buttons; Spelling, Accessibility
 }) => {
   await newSpreadsheet(page);
   const tabs = page.getByRole('tablist', { name: 'Workbook commands' }).getByRole('tab');
-  await expect(tabs).toHaveText(['Home', 'Insert', 'Page Layout', 'Formulas', 'Data', 'Review']);
+  await expect(tabs).toHaveText([
+    'Home',
+    'Insert',
+    'Page Layout',
+    'Formulas',
+    'Data',
+    'Review',
+    'View',
+  ]);
   await openReview(page);
   for (const name of ['Comment', 'Changes and History', 'Spelling and Statistics', 'Notes']) {
     await expect(tools(page).getByRole('button', { name, exact: true })).toBeVisible();
