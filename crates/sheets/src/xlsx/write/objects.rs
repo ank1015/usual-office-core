@@ -6,49 +6,115 @@ use crate::{
 };
 use usual_ooxml::xml::Writer;
 
-pub(super) fn links(w: &mut Writer, s: &Sheet, rels: &mut Relations) {
-    if s.objects.links.is_empty() {
+pub(super) fn links(xml: &mut Writer, sheet: &Sheet, rels: &mut Relations) {
+    if sheet.objects.links.is_empty() {
         return;
     }
-    w.open("hyperlinks", &[]);
-    for (at, url) in &s.objects.links {
+    xml.open("hyperlinks", &[]);
+    for (at, url) in &sheet.objects.links {
         if let Some(loc) = url.strip_prefix('#') {
-            w.empty("hyperlink", &[("ref", &at.to_a1()), ("location", loc)]);
+            xml.empty("hyperlink", &[("ref", &at.to_a1()), ("location", loc)]);
         } else {
             let rid = rels.add("hyperlink", url.clone(), true);
-            w.empty("hyperlink", &[("ref", &at.to_a1()), ("r:id", &rid)]);
+            xml.empty("hyperlink", &[("ref", &at.to_a1()), ("r:id", &rid)]);
         }
     }
-    w.close("hyperlinks");
+    xml.close("hyperlinks");
 }
-pub(super) fn filter(w: &mut Writer, s: &Sheet, omitted: &mut Omissions) {
-    if let Some(f) = &s.objects.filter {
-        w.empty("autoFilter", &[("ref", &range_a1(f.range))]);
-        if !f.criteria.is_empty() {
-            omitted.insert("filter criteria".into());
-        }
+pub(super) fn filter(xml: &mut Writer, book: &Workbook, sheet: &Sheet, omitted: &mut Omissions) {
+    let Some(f) = &sheet.objects.filter else {
+        return;
+    };
+    if sheet.objects.tables.iter().all(|t| t.range != f.range) {
+        filter_body(xml, book, sheet, f, omitted);
     }
+}
+fn filter_body(
+    xml: &mut Writer,
+    book: &Workbook,
+    sheet: &Sheet,
+    f: &crate::Filter,
+    omitted: &mut Omissions,
+) {
+    use crate::Condition as C;
+    xml.open("autoFilter", &[("ref", &range_a1(f.range))]);
+    for c in &f.criteria {
+        xml.open(
+            "filterColumn",
+            &[("colId", &(c.column - f.range.start_col).to_string())],
+        );
+        if let Some(condition) = &c.criteria.condition {
+            let parts: Vec<(&str, String)> = match condition {
+                C::GreaterThan { value } => vec![("greaterThan", value.to_string())],
+                C::GreaterThanOrEqualTo { value } => {
+                    vec![("greaterThanOrEqual", value.to_string())]
+                }
+                C::LessThan { value } => vec![("lessThan", value.to_string())],
+                C::LessThanOrEqualTo { value } => vec![("lessThanOrEqual", value.to_string())],
+                C::EqualTo { value } => vec![("equal", value.to_string())],
+                C::NotEqualTo { value } => vec![("notEqual", value.to_string())],
+                C::TextIsExactly { value } => vec![("equal", value.clone())],
+                C::IsEmpty => vec![("equal", String::new())],
+                C::IsNotEmpty => vec![("notEqual", String::new())],
+                C::Between { low, high } => vec![
+                    ("greaterThanOrEqual", low.to_string()),
+                    ("lessThanOrEqual", high.to_string()),
+                ],
+                _ => {
+                    omitted.insert("filter comparison".into());
+                    Vec::new()
+                }
+            };
+            if !parts.is_empty() {
+                xml.open("customFilters", &[("and", bit(parts.len() > 1))]);
+                for (op, v) in parts {
+                    xml.empty("customFilter", &[("operator", op), ("val", &v)]);
+                }
+                xml.close("customFilters");
+            }
+            if !c.criteria.hidden_values.is_empty() {
+                omitted.insert("value checklist combined with a filter comparison".into());
+            }
+        } else if !c.criteria.hidden_values.is_empty() {
+            let mut shown = crate::xlsx::filters::values(book, &sheet.id, f.range, c.column);
+            for v in &c.criteria.hidden_values {
+                shown.remove(v);
+            }
+            let blank = shown.remove("");
+            xml.open("filters", &[("blank", bit(blank))]);
+            for v in shown {
+                xml.empty("filter", &[("val", &v)]);
+            }
+            xml.close("filters");
+        }
+        if c.criteria.color.is_some() {
+            omitted.insert("filter by colour".into());
+        }
+        xml.close("filterColumn");
+    }
+    xml.close("autoFilter");
 }
 pub(super) fn tables(
-    w: &mut Writer,
+    xml: &mut Writer,
     book: &Workbook,
-    s: &Sheet,
-    p: &mut Package,
+    sheet: &Sheet,
+    package: &mut Package,
     rels: &mut Relations,
+    omitted: &mut Omissions,
 ) -> Result<(), Error> {
-    let tables = book.tables(&s.id)?;
+    let tables = book.tables(&sheet.id)?;
     if tables.is_empty() {
         return Ok(());
     }
-    w.open("tableParts", &[("count", &tables.len().to_string())]);
+    xml.open("tableParts", &[("count", &tables.len().to_string())]);
     for t in tables {
-        p.tables += 1;
-        let n = p.tables;
+        package.tables += 1;
+        let n = package.tables;
         let filename = format!("tables/table{n}.xml");
         let rid = rels.add("table", format!("../{filename}"), false);
-        w.empty("tablePart", &[("r:id", &rid)]);
-        let mut x = Writer::new();
-        x.open(
+        xml.empty("tablePart", &[("r:id", &rid)]);
+        let mut drawing_xml = Writer::new();
+        drawing_xml.open(
             "table",
             &[
                 ("xmlns", NS),
@@ -60,18 +126,37 @@ pub(super) fn tables(
                 ("totalsRowShown", "0"),
             ],
         );
-        if t.has_header {
-            x.empty("autoFilter", &[("ref", &range_a1(t.range))]);
+        if let Some(f) = sheet.objects.filter.as_ref().filter(|f| f.range == t.range) {
+            filter_body(&mut drawing_xml, book, sheet, f, omitted);
+        } else if t.has_header {
+            drawing_xml.empty("autoFilter", &[("ref", &range_a1(t.range))]);
         }
-        x.open("tableColumns", &[("count", &t.columns.len().to_string())]);
-        for (i, c) in t.columns.iter().enumerate() {
-            x.empty(
+        drawing_xml.open("tableColumns", &[("count", &t.columns.len().to_string())]);
+        for (index, c) in t.columns.iter().enumerate() {
+            drawing_xml.empty(
                 "tableColumn",
-                &[("id", &(i + 1).to_string()), ("name", &c.name)],
+                &[("id", &(index + 1).to_string()), ("name", &c.name)],
             );
         }
-        x.close("tableColumns");
-        let mut a = vec![("showRowStripes", "1".into())];
+        drawing_xml.close("tableColumns");
+        let mut a = vec![
+            (
+                "showFirstColumn",
+                bit(t.style.show_first_column.unwrap_or(false)).into(),
+            ),
+            (
+                "showLastColumn",
+                bit(t.style.show_last_column.unwrap_or(false)).into(),
+            ),
+            (
+                "showRowStripes",
+                bit(t.style.show_row_stripes.unwrap_or(true)).into(),
+            ),
+            (
+                "showColumnStripes",
+                bit(t.style.show_column_stripes.unwrap_or(false)).into(),
+            ),
+        ];
         if let Some(style) = t.style.preset {
             let family = match style.family {
                 TableStyleFamily::Light => "Light",
@@ -80,33 +165,107 @@ pub(super) fn tables(
             };
             a.push(("name", format!("TableStyle{family}{}", style.index)));
         }
-        x.empty_attrs("tableStyleInfo", &a);
-        x.close("table");
-        p.sheet_part(&format!("xl/{filename}"), "table", &x.finish());
+        drawing_xml.empty_attrs("tableStyleInfo", &a);
+        drawing_xml.close("table");
+        package.sheet_part(&format!("xl/{filename}"), "table", &drawing_xml.finish());
     }
-    w.close("tableParts");
+    xml.close("tableParts");
     Ok(())
 }
-pub(super) fn notes(s: &Sheet, i: usize, p: &mut Package, rels: &mut Relations) {
-    if s.objects.notes.is_empty() {
+pub(super) fn notes(
+    xml: &mut Writer,
+    sheet: &Sheet,
+    index: usize,
+    package: &mut Package,
+    rels: &mut Relations,
+) {
+    if sheet.objects.notes.is_empty() {
         return;
     }
-    let filename = format!("comments{}.xml", i + 1);
+    let shapes = format!("drawings/vmlDrawing{}.vml", index + 1);
+    let rid = rels.add("vmlDrawing", format!("../{shapes}"), false);
+    xml.empty("legacyDrawing", &[("r:id", &rid)]);
+    package.add(
+        &format!("xl/{shapes}"),
+        "application/vnd.openxmlformats-officedocument.vmlDrawing",
+        &note_shapes(sheet),
+    );
+    let filename = format!("comments{}.xml", index + 1);
     rels.add("comments", format!("../{filename}"), false);
-    let mut x = Writer::new();
-    x.open("comments", &[("xmlns", NS)]);
-    x.open("authors", &[]);
-    x.leaf("author", &[], "Usual Office");
-    x.close("authors");
-    x.open("commentList", &[]);
-    for (at, note) in &s.objects.notes {
-        x.open("comment", &[("ref", &at.to_a1()), ("authorId", "0")]);
-        x.open("text", &[]);
-        x.leaf("t", &[("xml:space", "preserve")], note);
-        x.close("text");
-        x.close("comment");
+    let mut drawing_xml = Writer::new();
+    drawing_xml.open("comments", &[("xmlns", NS)]);
+    drawing_xml.open("authors", &[]);
+    drawing_xml.leaf("author", &[], "Usual Office");
+    drawing_xml.close("authors");
+    drawing_xml.open("commentList", &[]);
+    for (at, note) in &sheet.objects.notes {
+        drawing_xml.open("comment", &[("ref", &at.to_a1()), ("authorId", "0")]);
+        drawing_xml.open("text", &[]);
+        drawing_xml.leaf("t", &[("xml:space", "preserve")], note);
+        drawing_xml.close("text");
+        drawing_xml.close("comment");
     }
-    x.close("commentList");
-    x.close("comments");
-    p.sheet_part(&format!("xl/{filename}"), "comments", &x.finish());
+    drawing_xml.close("commentList");
+    drawing_xml.close("comments");
+    package.sheet_part(&format!("xl/{filename}"), "comments", &drawing_xml.finish());
+}
+
+fn note_shapes(sheet: &Sheet) -> Vec<u8> {
+    let mut vml = Writer::new();
+    vml.open(
+        "xml",
+        &[
+            ("xmlns:v", "urn:schemas-microsoft-com:vml"),
+            ("xmlns:o", "urn:schemas-microsoft-com:office:office"),
+            ("xmlns:x", "urn:schemas-microsoft-com:office:excel"),
+        ],
+    );
+    vml.open(
+        "v:shapetype",
+        &[
+            ("id", "_x0000_t202"),
+            ("coordsize", "21600,21600"),
+            ("o:spt", "202"),
+            ("path", "m,l,21600r21600,l21600,xe"),
+        ],
+    );
+    vml.empty("v:stroke", &[("joinstyle", "miter")]);
+    vml.empty(
+        "v:path",
+        &[("gradientshapeok", "t"), ("o:connecttype", "rect")],
+    );
+    vml.close("v:shapetype");
+    for (i, at) in sheet.objects.notes.keys().enumerate() {
+        vml.open(
+            "v:shape",
+            &[
+                ("id", &format!("_x0000_s{}", 1025 + i)),
+                ("type", "#_x0000_t202"),
+                (
+                    "style",
+                    "position:absolute;width:108pt;height:60pt;visibility:hidden",
+                ),
+                ("fillcolor", "#ffffe1"),
+                ("o:insetmode", "auto"),
+            ],
+        );
+        vml.empty("v:fill", &[("color2", "#ffffe1")]);
+        vml.empty(
+            "v:shadow",
+            &[("on", "t"), ("color", "black"), ("obscured", "t")],
+        );
+        vml.empty("v:path", &[("o:connecttype", "none")]);
+        vml.open("v:textbox", &[("style", "mso-direction-alt:auto")]);
+        vml.empty("div", &[("style", "text-align:left")]);
+        vml.close("v:textbox");
+        vml.open("x:ClientData", &[("ObjectType", "Note")]);
+        vml.empty("x:MoveWithCells", &[]);
+        vml.empty("x:SizeWithCells", &[]);
+        vml.leaf("x:Row", &[], &at.row.to_string());
+        vml.leaf("x:Column", &[], &at.col.to_string());
+        vml.close("x:ClientData");
+        vml.close("v:shape");
+    }
+    vml.close("xml");
+    vml.finish()
 }

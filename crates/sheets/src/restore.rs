@@ -86,6 +86,9 @@ pub struct SheetRestore {
 pub struct SheetParts {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub cached: Option<Vec<CachedCell>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
     pub view: Option<crate::layout::WorksheetView>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
@@ -189,6 +192,15 @@ pub struct CellInput {
     pub col: u32,
     #[cfg_attr(feature = "tsify", tsify(type = "string | null"))]
     pub input: Option<String>,
+}
+
+/// Last result supplied by a spreadsheet producer for a formula the engine cannot evaluate.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct CachedCell {
+    pub at: CellRef,
+    pub value: crate::Value,
 }
 
 /// A cell's link or note, `null` when it had none.
@@ -310,6 +322,11 @@ impl SheetParts {
 
     /// Checks it against the sheet it is put back into, before anything changes.
     fn check(&self, sheet: &Sheet) -> Result<(), Error> {
+        if let Some(cached) = &self.cached {
+            for c in cached {
+                CellRef::new(c.at.row, c.at.col)?;
+            }
+        }
         if let Some(view) = self.view {
             view.check()?;
         }
@@ -451,6 +468,9 @@ impl SheetParts {
         }
         if let Some(columns) = self.columns {
             sheet.columns.restore(columns);
+        }
+        if let Some(cached) = self.cached {
+            sheet.cached = cached.into_iter().map(|c| (c.at, c.value)).collect();
         }
         if let Some(view) = self.view {
             sheet.view = view;

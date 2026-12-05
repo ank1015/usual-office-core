@@ -418,6 +418,11 @@ pub enum Op {
         #[serde(deserialize_with = "whole_number")]
         end: u32,
     },
+    /// Sets worksheet zoom and gridline visibility together.
+    SetWorksheetView {
+        sheet: String,
+        view: crate::layout::WorksheetView,
+    },
     /// Sets the number of rows and columns frozen at the top and left.
     Freeze {
         sheet: String,

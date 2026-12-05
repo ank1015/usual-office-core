@@ -1,8 +1,10 @@
 //! Excel workbook interchange through the shared Office Open XML package reader.
 mod append;
+mod colors;
 mod comments;
 mod drawings;
 pub use append::append;
+mod filters;
 mod grid;
 mod objects;
 mod outline;
@@ -101,9 +103,17 @@ pub fn read_with_prefix(bytes: &[u8], prefix: &str) -> Result<(Workbook, Vec<Str
             .map(|s| rich_text(s, &mut omitted))
             .collect();
     }
-    let styles = related(&rels, "styles")
-        .map(|path| part(&zip, path).map(|el| styles::read(&el, &mut omitted)))
-        .transpose()?
+    let mut style_part = related(&rels, "styles")
+        .map(|p| part(&zip, p))
+        .transpose()?;
+    let theme = related(&rels, "theme").map(|p| part(&zip, p)).transpose()?;
+    let palette = colors::Palette::new(theme.as_ref(), style_part.as_ref());
+    let styles = style_part
+        .as_mut()
+        .map(|el| {
+            palette.resolve(el, &mut omitted);
+            styles::read(el, &mut omitted)
+        })
         .unwrap_or_default();
     let authors = related(&rels, "person")
         .map(|path| part(&zip, path).map(|el| comments::people(&el)))
@@ -132,7 +142,35 @@ pub fn read_with_prefix(bytes: &[u8], prefix: &str) -> Result<(Workbook, Vec<Str
         if s.a("state") == Some("veryHidden") {
             omitted.insert("very hidden state (sheet is hidden)".into());
         }
-        let root = part(&zip, &r.target)?;
+        let mut root = part(&zip, &r.target)?;
+        palette.resolve(&mut root, &mut omitted);
+        for el in root.elements() {
+            if !matches!(
+                el.name.as_str(),
+                "sheetPr"
+                    | "dimension"
+                    | "sheetViews"
+                    | "sheetFormatPr"
+                    | "cols"
+                    | "sheetData"
+                    | "autoFilter"
+                    | "mergeCells"
+                    | "conditionalFormatting"
+                    | "dataValidations"
+                    | "hyperlinks"
+                    | "printOptions"
+                    | "pageMargins"
+                    | "pageSetup"
+                    | "headerFooter"
+                    | "rowBreaks"
+                    | "colBreaks"
+                    | "drawing"
+                    | "legacyDrawing"
+                    | "tableParts"
+            ) {
+                omitted.insert(format!("worksheet {}", el.name));
+            }
+        }
         grid::read(sheet, &root, &strings, &styles, &mut omitted)?;
         outline::read(sheet, &root);
         let sheet_rels = relationships(&zip, &r.target)?;
@@ -157,6 +195,79 @@ pub fn read_with_prefix(bytes: &[u8], prefix: &str) -> Result<(Workbook, Vec<Str
         book.sheets[0].hidden = false;
         omitted.insert("visibility of the first worksheet".into());
     }
+    read_names(&mut book, &workbook, &sheets, prefix, &mut omitted);
+    finish_calculation(&mut book, &workbook, &mut omitted)?;
+    Ok((book, omitted.into_iter().collect()))
+}
+
+fn finish_calculation(
+    book: &mut Workbook,
+    workbook: &Element,
+    omitted: &mut Omissions,
+) -> Result<(), Error> {
+    // First evaluate without the file cache so only results the engine cannot reproduce
+    // persist. Rebuild with the retained results so dependent cells see them too.
+    let caches: Vec<_> = book
+        .sheets
+        .iter_mut()
+        .map(|s| std::mem::take(&mut s.cached))
+        .collect();
+    book.formulas.set_defer_recalc(false);
+    book.formulas.rebuild(&book.sheets);
+    if let Some(mode) = workbook.child_s("calcPr").and_then(|e| e.a("calcMode")) {
+        let mode = match mode {
+            "manual" => CalculationMode::Manual,
+            "autoNoTable" => CalculationMode::AutomaticExceptForDataTables,
+            _ => CalculationMode::Automatic,
+        };
+        book.apply_op(Op::SetCalculationMode { mode })?;
+    }
+    let manual = book.calculation_mode() == CalculationMode::Manual;
+    let mut fallback = false;
+    for (index, cache) in caches.into_iter().enumerate() {
+        for (at, value) in cache {
+            let place = crate::formula::Place { sheet: index, at };
+            let input = book.sheets[index].cells.get(&at);
+            if let Some(input) = input
+                && input.starts_with('=')
+            {
+                let result = book.formulas.value(place, input);
+                if result != value
+                    && (manual
+                        || matches!(
+                            result,
+                            crate::Value::Error(
+                                crate::FormulaError::Name | crate::FormulaError::Parse
+                            )
+                        ))
+                {
+                    book.sheets[index].cached.insert(at, value.clone());
+                    if manual {
+                        book.formulas.seed_cache(place, &value);
+                    } else {
+                        fallback = true;
+                        omitted.insert(
+                            "calculation of unsupported formulas (last Excel result retained)"
+                                .into(),
+                        );
+                    }
+                }
+            }
+        }
+    }
+    if fallback {
+        book.formulas.rebuild(&book.sheets);
+    }
+    Ok(())
+}
+
+fn read_names(
+    book: &mut Workbook,
+    workbook: &Element,
+    sheets: &BTreeMap<usize, String>,
+    prefix: &str,
+    omitted: &mut Omissions,
+) {
     for (i, name) in workbook
         .child_s("definedNames")
         .into_iter()
@@ -169,7 +280,7 @@ pub fn read_with_prefix(bytes: &[u8], prefix: &str) -> Result<(Workbook, Vec<Str
             .and_then(|i: usize| sheets.get(&i))
             .cloned();
         let sheet = scope.as_ref().unwrap_or(&book.sheets[0].id).clone();
-        if print::name(&mut book, &sheet, name, &mut omitted) {
+        if print::name(book, &sheet, name, omitted) {
             continue;
         }
         let definition = DefinedName {
@@ -186,15 +297,4 @@ pub fn read_with_prefix(bytes: &[u8], prefix: &str) -> Result<(Workbook, Vec<Str
             omitted.insert(format!("defined name {label}"));
         }
     }
-    book.formulas.set_defer_recalc(false);
-    book.formulas.rebuild(&book.sheets);
-    if let Some(mode) = workbook.child_s("calcPr").and_then(|e| e.a("calcMode")) {
-        let mode = match mode {
-            "manual" => CalculationMode::Manual,
-            "autoNoTable" => CalculationMode::AutomaticExceptForDataTables,
-            _ => CalculationMode::Automatic,
-        };
-        book.apply_op(Op::SetCalculationMode { mode })?;
-    }
-    Ok((book, omitted.into_iter().collect()))
 }

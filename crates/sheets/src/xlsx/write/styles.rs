@@ -93,82 +93,7 @@ impl Catalog {
             ],
         );
         w.close("cellStyleXfs");
-        w.open("cellXfs", &[("count", &count)]);
-        for (i, (s, num)) in self.styles.iter().zip(ids).enumerate() {
-            let f = &s.format;
-            let idx = i.to_string();
-            let font_id = if has_font(f) { idx.as_str() } else { "0" };
-            w.open(
-                "xf",
-                &[
-                    ("xfId", "0"),
-                    ("fontId", font_id),
-                    (
-                        "fillId",
-                        &if f.fill_color.is_some() { i + 1 } else { 0 }.to_string(),
-                    ),
-                    (
-                        "borderId",
-                        &if s.borders == BorderPatch::default() {
-                            0
-                        } else {
-                            i
-                        }
-                        .to_string(),
-                    ),
-                    ("numFmtId", &num.to_string()),
-                    ("applyNumberFormat", "1"),
-                    ("applyAlignment", "1"),
-                    ("applyFill", "1"),
-                    ("applyFont", "1"),
-                    ("applyBorder", "1"),
-                ],
-            );
-            let mut a = Attributes::new();
-            if let Some(h) = f.horizontal_align {
-                a.push((
-                    "horizontal",
-                    match h {
-                        HorizontalAlign::Left => "left",
-                        HorizontalAlign::Center => "center",
-                        HorizontalAlign::Right => "right",
-                    }
-                    .into(),
-                ));
-            }
-            if let Some(v) = f.vertical_align {
-                a.push((
-                    "vertical",
-                    match v {
-                        VerticalAlign::Top => "top",
-                        VerticalAlign::Middle => "center",
-                        VerticalAlign::Bottom => "bottom",
-                    }
-                    .into(),
-                ));
-            }
-            if let Some(v) = f.wrap {
-                a.push(("wrapText", bit(v == Wrap::Wrap).into()));
-            }
-            if let Some(v) = f.indent {
-                a.push(("indent", v.to_string()));
-            }
-            if let Some(v) = f.rotation {
-                a.push((
-                    "textRotation",
-                    match v {
-                        Rotation::Degrees(n) if n < 0. => (90. - n).round().to_string(),
-                        Rotation::Degrees(n) => n.round().to_string(),
-                        Rotation::Stacked(_) => "255".into(),
-                    },
-                ));
-            }
-            if !a.is_empty() {
-                w.empty_attrs("alignment", &a);
-            }
-            w.close("xf");
-        }
-        w.close("cellXfs");
+        cell_formats(&mut w, &self.styles, &ids);
         w.open("cellStyles", &[("count", "1")]);
         w.empty(
             "cellStyle",
@@ -289,4 +214,84 @@ fn border(w: &mut Writer, b: &BorderPatch) {
         }
     }
     w.close("border");
+}
+
+fn cell_formats(w: &mut Writer, styles: &[Style], ids: &[usize]) {
+    let count = styles.len().to_string();
+    w.open("cellXfs", &[("count", &count)]);
+    for (i, (s, num)) in styles.iter().zip(ids).enumerate() {
+        let f = &s.format;
+        let idx = i.to_string();
+        let font_id = if has_font(f) { idx.as_str() } else { "0" };
+        w.open(
+            "xf",
+            &[
+                ("xfId", "0"),
+                ("fontId", font_id),
+                (
+                    "fillId",
+                    &if f.fill_color.is_some() { i + 1 } else { 0 }.to_string(),
+                ),
+                (
+                    "borderId",
+                    &if s.borders == BorderPatch::default() {
+                        0
+                    } else {
+                        i
+                    }
+                    .to_string(),
+                ),
+                ("numFmtId", &num.to_string()),
+                ("applyNumberFormat", "1"),
+                ("applyAlignment", "1"),
+                ("applyFill", "1"),
+                ("applyFont", "1"),
+                ("applyBorder", "1"),
+            ],
+        );
+        let mut a = Attributes::new();
+        if let Some(h) = f.horizontal_align {
+            a.push((
+                "horizontal",
+                match h {
+                    HorizontalAlign::Left => "left",
+                    HorizontalAlign::Center => "center",
+                    HorizontalAlign::Right => "right",
+                }
+                .into(),
+            ));
+        }
+        if let Some(v) = f.vertical_align {
+            a.push((
+                "vertical",
+                match v {
+                    VerticalAlign::Top => "top",
+                    VerticalAlign::Middle => "center",
+                    VerticalAlign::Bottom => "bottom",
+                }
+                .into(),
+            ));
+        }
+        if let Some(v) = f.wrap {
+            a.push(("wrapText", bit(v == Wrap::Wrap).into()));
+        }
+        if let Some(v) = f.indent {
+            a.push(("indent", v.to_string()));
+        }
+        if let Some(v) = f.rotation {
+            a.push((
+                "textRotation",
+                match v {
+                    Rotation::Degrees(n) if n < 0. => (90. - n).round().to_string(),
+                    Rotation::Degrees(n) => n.round().to_string(),
+                    Rotation::Stacked(_) => "255".into(),
+                },
+            ));
+        }
+        if !a.is_empty() {
+            w.empty_attrs("alignment", &a);
+        }
+        w.close("xf");
+    }
+    w.close("cellXfs");
 }

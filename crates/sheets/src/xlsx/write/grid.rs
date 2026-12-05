@@ -10,18 +10,18 @@ use crate::{
 use std::collections::BTreeSet;
 use usual_ooxml::xml::{REL, Writer};
 
-fn style(s: &Sheet, at: CellRef) -> Style {
+fn style(sheet: &Sheet, at: CellRef) -> Style {
     let edge = |b: Option<&crate::Border>| b.cloned().map_or(Change::Keep, Change::Set);
     Style {
-        format: s.formats.get(at).cloned().unwrap_or_default(),
+        format: sheet.formats.get(at).cloned().unwrap_or_default(),
         borders: BorderPatch {
-            top: edge(s.horizontal.get(at)),
-            left: edge(s.vertical.get(at)),
-            bottom: edge(s.horizontal.get(CellRef {
+            top: edge(sheet.horizontal.get(at)),
+            left: edge(sheet.vertical.get(at)),
+            bottom: edge(sheet.horizontal.get(CellRef {
                 row: at.row + 1,
                 ..at
             })),
-            right: edge(s.vertical.get(CellRef {
+            right: edge(sheet.vertical.get(CellRef {
                 col: at.col + 1,
                 ..at
             })),
@@ -32,68 +32,62 @@ fn style(s: &Sheet, at: CellRef) -> Style {
 
 pub(super) fn sheet(
     book: &Workbook,
-    i: usize,
-    p: &mut Package,
+    index: usize,
+    package: &mut Package,
     rels: &mut Relations,
     catalog: &mut Catalog,
     omitted: &mut Omissions,
 ) -> Result<Vec<u8>, Error> {
-    let s = &book.sheets[i];
-    let mut w = Writer::new();
-    w.open("worksheet", &[("xmlns", NS), ("xmlns:r", REL)]);
-    w.open("sheetPr", &[]);
-    if let Some(color) = &s.color {
-        w.empty("tabColor", &[("rgb", &argb(color))]);
+    let sheet = &book.sheets[index];
+    let mut xml = Writer::new();
+    xml.open("worksheet", &[("xmlns", NS), ("xmlns:r", REL)]);
+    if !sheet.objects.insert.pivots.is_empty() {
+        omitted.insert("pivot tables".into());
     }
-    if print::fit(s.page_layout.setup.scale).is_some() {
-        w.empty("pageSetUpPr", &[("fitToPage", "1")]);
+    if !sheet.objects.insert.slicers.is_empty() {
+        omitted.insert("slicers".into());
     }
-    w.close("sheetPr");
-    w.open("sheetViews", &[]);
-    w.open(
-        "sheetView",
-        &[
-            ("workbookViewId", "0"),
-            ("rightToLeft", bit(s.page_layout.right_to_left)),
-            ("showGridLines", bit(s.view.gridlines)),
-            ("zoomScale", &s.view.zoom.to_string()),
-        ],
+    if sheet.objects.tables.iter().any(|table| {
+        table
+            .columns
+            .iter()
+            .any(|c| c.column_type != crate::ColumnType::Auto)
+    }) {
+        omitted.insert("typed table columns".into());
+    }
+    if sheet
+        .objects
+        .tables
+        .iter()
+        .any(|table| table.style.color.is_some())
+    {
+        omitted.insert("custom table colours".into());
+    }
+    if sheet
+        .objects
+        .comments
+        .iter()
+        .flat_map(|c| &c.messages)
+        .any(|m| m.edited_at.is_some())
+    {
+        omitted.insert("comment edit timestamps".into());
+    }
+    settings(&mut xml, sheet);
+    let layout = sheet.layout();
+    let mut cells: BTreeSet<_> = sheet.cells.keys().copied().collect();
+    cells.extend(
+        book.formulas
+            .spilled_cells(index)
+            .into_iter()
+            .map(|(at, _)| at),
     );
-    let (row, col) = (s.rows.frozen, s.columns.frozen);
-    if row + col > 0 {
-        w.empty(
-            "pane",
-            &[
-                ("xSplit", &col.to_string()),
-                ("ySplit", &row.to_string()),
-                ("state", "frozen"),
-                ("topLeftCell", &CellRef { row, col }.to_a1()),
-                (
-                    "activePane",
-                    if row == 0 {
-                        "topRight"
-                    } else if col == 0 {
-                        "bottomLeft"
-                    } else {
-                        "bottomRight"
-                    },
-                ),
-            ],
-        );
-    }
-    w.close("sheetView");
-    w.close("sheetViews");
-    w.empty("sheetFormatPr", &[("defaultRowHeight", "15")]);
-    let layout = s.layout();
-    let mut cells: BTreeSet<_> = s.cells.keys().copied().collect();
-    cells.extend(book.formulas.spilled_cells(i).into_iter().map(|(at, _)| at));
     let mut columns = std::collections::BTreeMap::new();
     for dim in layout.columns {
         for c in dim.col..=dim.end.unwrap_or(dim.col) {
             columns.insert(c, (dim.width, dim.hidden.unwrap_or(false), None));
         }
     }
-    for group in &s.outlines {
+    for group in &sheet.outlines {
         if group.axis == crate::DataAxis::Columns {
             for col in group.start..=group.end {
                 columns.entry(col).or_insert((None, false, None));
@@ -101,7 +95,7 @@ pub(super) fn sheet(
         }
     }
     let mut row_styles = Vec::new();
-    for r in &s.formats.0 {
+    for r in &sheet.formats.0 {
         if r.range.start_row == 0 && r.range.end_row == crate::MAX_ROWS - 1 {
             let index = catalog.index(Style {
                 format: r.value.clone(),
@@ -122,7 +116,7 @@ pub(super) fn sheet(
             include(&mut cells, r.range)?;
         }
     }
-    for lines in [&s.horizontal, &s.vertical] {
+    for lines in [&sheet.horizontal, &sheet.vertical] {
         for region in &lines.0 {
             let mut r = region.range;
             r.start_row = r.start_row.min(crate::MAX_ROWS - 1);
@@ -133,11 +127,11 @@ pub(super) fn sheet(
         }
     }
     if !columns.is_empty() {
-        w.open("cols", &[]);
+        xml.open("cols", &[]);
         for (col, (width, hidden, style)) in columns {
             let n = (col + 1).to_string();
             let mut a = vec![("min", n.clone()), ("max", n)];
-            let level = crate::xlsx::outline::level(s, crate::DataAxis::Columns, col);
+            let level = crate::xlsx::outline::level(sheet, crate::DataAxis::Columns, col);
             if level > 0 {
                 a.push(("outlineLevel", level.to_string()));
             }
@@ -151,73 +145,36 @@ pub(super) fn sheet(
             if let Some(v) = style {
                 a.push(("style", v.to_string()));
             }
-            w.empty_attrs("col", &a);
+            xml.empty_attrs("col", &a);
         }
-        w.close("cols");
+        xml.close("cols");
     }
-    let mut rows: BTreeSet<u32> = cells.iter().map(|at| at.row).collect();
-    for g in &s.outlines {
-        if g.axis == crate::DataAxis::Rows {
-            rows.extend(g.start..=g.end);
+    rows(
+        &mut xml,
+        book,
+        index,
+        catalog,
+        cells,
+        &layout.rows,
+        &row_styles,
+    );
+    objects::filter(&mut xml, book, sheet, omitted);
+    if !sheet.merges.is_empty() {
+        xml.open("mergeCells", &[("count", &sheet.merges.len().to_string())]);
+        for r in &sheet.merges {
+            xml.empty("mergeCell", &[("ref", &range_a1(*r))]);
         }
+        xml.close("mergeCells");
     }
-    for r in &layout.rows {
-        rows.extend(r.row..=r.end.unwrap_or(r.row));
-    }
-    for (r, _) in &row_styles {
-        rows.extend(r.start_row..=r.end_row);
-    }
-    w.open("sheetData", &[]);
-    let mut cells = cells.into_iter().peekable();
-    for row in rows {
-        let mut a = vec![("r", (row + 1).to_string())];
-        let level = crate::xlsx::outline::level(s, crate::DataAxis::Rows, row);
-        if level > 0 {
-            a.push(("outlineLevel", level.to_string()));
-        }
-        let pos = layout
-            .rows
-            .partition_point(|r| r.end.unwrap_or(r.row) < row);
-        if let Some(r) = layout.rows.get(pos).filter(|r| r.row <= row) {
-            if let Some(ht) = r.height {
-                a.push(("ht", (f64::from(ht) * 0.75).to_string()));
-                a.push(("customHeight", "1".into()));
-            }
-            if r.hidden == Some(true) {
-                a.push(("hidden", "1".into()));
-            }
-        }
-        if let Some((_, idx)) = row_styles
-            .iter()
-            .find(|(r, _)| (r.start_row..=r.end_row).contains(&row))
-        {
-            a.push(("s", idx.to_string()));
-            a.push(("customFormat", "1".into()));
-        }
-        w.open_attrs("row", &a);
-        while let Some(at) = cells.next_if(|at| at.row == row) {
-            cell(&mut w, book, i, at, catalog);
-        }
-        w.close("row");
-    }
-    w.close("sheetData");
-    objects::filter(&mut w, s, omitted);
-    if !s.merges.is_empty() {
-        w.open("mergeCells", &[("count", &s.merges.len().to_string())]);
-        for r in &s.merges {
-            w.empty("mergeCell", &[("ref", &range_a1(*r))]);
-        }
-        w.close("mergeCells");
-    }
-    rules::write(&mut w, book, s, catalog, omitted);
-    objects::links(&mut w, s, rels);
-    print::write(&mut w, s);
-    drawing::write(&mut w, book, i, p, rels, omitted)?;
-    super::comments::threads(s, i, p, rels);
-    objects::notes(s, i, p, rels);
-    objects::tables(&mut w, book, s, p, rels)?;
-    w.close("worksheet");
-    Ok(w.finish())
+    rules::write(&mut xml, book, sheet, catalog, omitted);
+    objects::links(&mut xml, sheet, rels);
+    print::write(&mut xml, sheet);
+    drawing::write(&mut xml, book, index, package, rels, omitted)?;
+    super::comments::threads(sheet, index, package, rels);
+    objects::notes(&mut xml, sheet, index, package, rels);
+    objects::tables(&mut xml, book, sheet, package, rels, omitted)?;
+    xml.close("worksheet");
+    Ok(xml.finish())
 }
 // A huge compact region can require billions of explicit c elements in SpreadsheetML.
 fn include(cells: &mut BTreeSet<CellRef>, r: Range) -> Result<(), Error> {
@@ -233,11 +190,11 @@ fn include(cells: &mut BTreeSet<CellRef>, r: Range) -> Result<(), Error> {
     }
     Ok(())
 }
-fn cell(w: &mut Writer, book: &Workbook, i: usize, at: CellRef, catalog: &mut Catalog) {
-    let s = &book.sheets[i];
-    let id = catalog.index(style(s, at));
-    let place = Place { sheet: i, at };
-    let input = s.cells.get(&at);
+fn cell(xml: &mut Writer, book: &Workbook, index: usize, at: CellRef, catalog: &mut Catalog) {
+    let sheet = &book.sheets[index];
+    let id = catalog.index(style(sheet, at));
+    let place = Place { sheet: index, at };
+    let input = sheet.cells.get(&at);
     let value = input.map_or_else(
         || book.formulas.spilled(place).unwrap_or(Value::Empty),
         |v| book.formulas.value(place, v),
@@ -250,34 +207,142 @@ fn cell(w: &mut Writer, book: &Workbook, i: usize, at: CellRef, catalog: &mut Ca
         Value::Text(_) => "inlineStr",
         _ => "n",
     };
-    w.open(
-        "c",
-        &[("r", &at.to_a1()), ("s", &id.to_string()), ("t", kind)],
-    );
+    let mut attrs = vec![
+        ("r", at.to_a1()),
+        ("s", id.to_string()),
+        ("t", kind.to_owned()),
+    ];
+    if book.formulas.spill_last(place).is_some() {
+        attrs.push(("cm", "1".into()));
+    }
+    xml.open_attrs("c", &attrs);
     if let Some(f) = formula {
+        let f = crate::xlsx::grid::excel_formula(f);
         if let Some(end) = book.formulas.spill_last(place) {
-            w.leaf(
+            xml.leaf(
                 "f",
                 &[
                     ("t", "array"),
                     ("ref", &format!("{}:{}", at.to_a1(), end.to_a1())),
                 ],
-                f,
+                &f,
             );
         } else {
-            w.leaf("f", &[], f);
+            xml.leaf("f", &[], &f);
         }
     }
     if kind == "inlineStr" {
-        w.open("is", &[]);
-        w.leaf("t", &[("xml:space", "preserve")], &value_text(&value));
-        w.close("is");
+        xml.open("is", &[]);
+        xml.leaf("t", &[("xml:space", "preserve")], &value_text(&value));
+        xml.close("is");
     } else if value != Value::Empty {
         let text = match value {
             Value::Bool(v) => bit(v).into(),
             _ => value_text(&value),
         };
-        w.leaf("v", &[], &text);
+        xml.leaf("v", &[], &text);
     }
-    w.close("c");
+    xml.close("c");
+}
+
+fn settings(xml: &mut Writer, sheet: &Sheet) {
+    xml.open("sheetPr", &[]);
+    if let Some(color) = &sheet.color {
+        xml.empty("tabColor", &[("rgb", &argb(color))]);
+    }
+    if print::fit(sheet.page_layout.setup.scale).is_some() {
+        xml.empty("pageSetUpPr", &[("fitToPage", "1")]);
+    }
+    xml.close("sheetPr");
+    xml.open("sheetViews", &[]);
+    xml.open(
+        "sheetView",
+        &[
+            ("workbookViewId", "0"),
+            ("rightToLeft", bit(sheet.page_layout.right_to_left)),
+            ("showGridLines", bit(sheet.view.gridlines)),
+            ("zoomScale", &sheet.view.zoom.to_string()),
+        ],
+    );
+    let (row, col) = (sheet.rows.frozen, sheet.columns.frozen);
+    if row + col > 0 {
+        xml.empty(
+            "pane",
+            &[
+                ("xSplit", &col.to_string()),
+                ("ySplit", &row.to_string()),
+                ("state", "frozen"),
+                ("topLeftCell", &CellRef { row, col }.to_a1()),
+                (
+                    "activePane",
+                    if row == 0 {
+                        "topRight"
+                    } else if col == 0 {
+                        "bottomLeft"
+                    } else {
+                        "bottomRight"
+                    },
+                ),
+            ],
+        );
+    }
+    xml.close("sheetView");
+    xml.close("sheetViews");
+    xml.empty("sheetFormatPr", &[("defaultRowHeight", "15")]);
+}
+
+fn rows(
+    xml: &mut Writer,
+    book: &Workbook,
+    index: usize,
+    catalog: &mut Catalog,
+    cells: BTreeSet<CellRef>,
+    dimensions: &[crate::RowLayout],
+    row_styles: &[(Range, usize)],
+) {
+    let sheet = &book.sheets[index];
+    let mut rows: BTreeSet<u32> = cells.iter().map(|at| at.row).collect();
+    for g in &sheet.outlines {
+        if g.axis == crate::DataAxis::Rows {
+            rows.extend(g.start..=g.end);
+        }
+    }
+    for r in dimensions {
+        rows.extend(r.row..=r.end.unwrap_or(r.row));
+    }
+    for (r, _) in row_styles {
+        rows.extend(r.start_row..=r.end_row);
+    }
+    xml.open("sheetData", &[]);
+    let mut cells = cells.into_iter().peekable();
+    for row in rows {
+        let mut a = vec![("r", (row + 1).to_string())];
+        let level = crate::xlsx::outline::level(sheet, crate::DataAxis::Rows, row);
+        if level > 0 {
+            a.push(("outlineLevel", level.to_string()));
+        }
+        let pos = dimensions.partition_point(|r| r.end.unwrap_or(r.row) < row);
+        if let Some(r) = dimensions.get(pos).filter(|r| r.row <= row) {
+            if let Some(ht) = r.height {
+                a.push(("ht", (f64::from(ht) * 0.75).to_string()));
+                a.push(("customHeight", "1".into()));
+            }
+            if r.hidden == Some(true) {
+                a.push(("hidden", "1".into()));
+            }
+        }
+        if let Some((_, idx)) = row_styles
+            .iter()
+            .find(|(r, _)| (r.start_row..=r.end_row).contains(&row))
+        {
+            a.push(("s", idx.to_string()));
+            a.push(("customFormat", "1".into()));
+        }
+        xml.open_attrs("row", &a);
+        while let Some(at) = cells.next_if(|at| at.row == row) {
+            cell(xml, book, index, at, catalog);
+        }
+        xml.close("row");
+    }
+    xml.close("sheetData");
 }

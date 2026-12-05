@@ -19,56 +19,9 @@ pub(super) fn read(
     rels: &Relationships,
     omitted: &mut Omissions,
 ) -> Result<(), Error> {
-    let mut apply = |op, what: &str| {
-        if book.apply_op(op).is_err() {
-            omitted.insert(what.into());
-        }
-    };
-    for el in root
-        .child_s("hyperlinks")
-        .into_iter()
-        .flat_map(|h| h.children_s("hyperlink"))
-    {
-        let Some(at) = el.a("ref").and_then(|s| CellRef::from_a1(s).ok()) else {
-            continue;
-        };
-        let mut target = el
-            .attr(REL, "id")
-            .and_then(|r| rels.get(r))
-            .filter(|r| r.external && r.kind == "hyperlink")
-            .map(|r| r.target.clone())
-            .unwrap_or_default();
-        if let Some(loc) = el.a("location") {
-            target.push('#');
-            target.push_str(loc);
-        }
-        apply(
-            Op::SetLink {
-                sheet: id.into(),
-                row: at.row,
-                col: at.col,
-                url: Some(target),
-                text: None,
-            },
-            "hyperlink",
-        );
-    }
-    if let Some(f) = root.child_s("autoFilter")
-        && let Some(range) = f.a("ref").and_then(|s| parse_range(s).ok())
-    {
-        apply(
-            Op::SetFilter {
-                sheet: id.into(),
-                range: Some(range),
-            },
-            "filter",
-        );
-    }
-    if root
-        .child_s("autoFilter")
-        .is_some_and(|f| f.elements().next().is_some())
-    {
-        omitted.insert("filter criteria".into());
+    links(book, id, root, rels, omitted);
+    if let Some(filter) = root.child_s("autoFilter") {
+        super::filters::read(book, id, filter, omitted);
     }
     for (rid, r) in rels {
         if r.external {
@@ -112,21 +65,29 @@ pub(super) fn read(
                     }
                 }
                 if let Some(el) = t.child_s("tableStyleInfo") {
-                    if let Some(preset) = el.a("name").and_then(preset) {
-                        book.apply_op(Op::SetTableStyle {
-                            table,
-                            style: TableStyle {
-                                preset: Some(preset),
-                                color: None,
-                            },
-                        })?;
+                    let named = el.a("name").and_then(preset);
+                    if named.is_none() && el.a("name").is_some_and(|n| !n.is_empty()) {
+                        omitted.insert("custom table style".into());
                     }
-                    if el.flag("showFirstColumn")
-                        || el.flag("showLastColumn")
-                        || el.flag("showColumnStripes")
-                        || el.a("showRowStripes") == Some("0")
-                    {
-                        omitted.insert("table banding options".into());
+                    book.apply_op(Op::SetTableStyle {
+                        table,
+                        style: TableStyle {
+                            preset: named,
+                            color: None,
+                            show_first_column: el.flag("showFirstColumn").then_some(true),
+                            show_last_column: el.flag("showLastColumn").then_some(true),
+                            show_row_stripes: (!el.flag("showRowStripes")).then_some(false),
+                            show_column_stripes: el.flag("showColumnStripes").then_some(true),
+                        },
+                    })?;
+                }
+                if let Some(filter) = t.child_s("autoFilter")
+                    && filter.child_s("filterColumn").is_some()
+                {
+                    if book.sheet(id)?.objects.filter.is_none() {
+                        super::filters::read(book, id, filter, omitted);
+                    } else {
+                        omitted.insert("additional table filter criteria".into());
                     }
                 }
                 if t.a("totalsRowCount") == Some("1") {
@@ -183,4 +144,47 @@ fn preset(name: &str) -> Option<TableStylePreset> {
         }
     }
     None
+}
+
+fn links(
+    book: &mut Workbook,
+    id: &str,
+    root: &Element,
+    rels: &Relationships,
+    omitted: &mut Omissions,
+) {
+    let mut apply = |op, what: &str| {
+        if book.apply_op(op).is_err() {
+            omitted.insert(what.into());
+        }
+    };
+    for el in root
+        .child_s("hyperlinks")
+        .into_iter()
+        .flat_map(|h| h.children_s("hyperlink"))
+    {
+        let Some(at) = el.a("ref").and_then(|s| CellRef::from_a1(s).ok()) else {
+            continue;
+        };
+        let mut target = el
+            .attr(REL, "id")
+            .and_then(|r| rels.get(r))
+            .filter(|r| r.external && r.kind == "hyperlink")
+            .map(|r| r.target.clone())
+            .unwrap_or_default();
+        if let Some(loc) = el.a("location") {
+            target.push('#');
+            target.push_str(loc);
+        }
+        apply(
+            Op::SetLink {
+                sheet: id.into(),
+                row: at.row,
+                col: at.col,
+                url: Some(target),
+                text: None,
+            },
+            "hyperlink",
+        );
+    }
 }

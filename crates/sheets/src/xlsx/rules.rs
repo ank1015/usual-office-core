@@ -43,7 +43,7 @@ fn operator(e: &Element) -> Option<ValidationOperator> {
         .map(|(_, v)| *v)
 }
 fn validation(e: &Element) -> Option<DataValidation> {
-    let formula = |name| e.child_s(name).map(|f| f.text());
+    let formula = |name| e.child_s(name).map(Element::text);
     let bound = |name| {
         formula(name).map(|s| {
             s.parse().map_or_else(

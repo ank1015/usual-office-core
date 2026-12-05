@@ -164,6 +164,11 @@ impl Workbook {
                     .rows
                     .edit(start, end, MAX_ROWS, AxisEdit::Show)
             }
+            Op::SetWorksheetView { sheet, view } => {
+                view.check()?;
+                self.sheet_mut(&sheet)?.view = view;
+                Ok(())
+            }
             Op::Freeze {
                 sheet,
                 rows,

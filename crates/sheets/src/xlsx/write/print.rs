@@ -130,7 +130,35 @@ pub(super) fn write(w: &mut Writer, s: &Sheet) {
         a.push(("scale", percent.to_string()));
     }
     w.empty_attrs("pageSetup", &a);
-    let hf = &p.header_footer;
+    headers(w, &p.header_footer);
+    for (tag, breaks, max) in [
+        ("rowBreaks", &p.row_breaks, crate::MAX_COLS - 1),
+        ("colBreaks", &p.column_breaks, crate::MAX_ROWS - 1),
+    ] {
+        if !breaks.is_empty() {
+            w.open(
+                tag,
+                &[
+                    ("count", &breaks.len().to_string()),
+                    ("manualBreakCount", &breaks.len().to_string()),
+                ],
+            );
+            for n in breaks {
+                w.empty(
+                    "brk",
+                    &[
+                        ("id", &n.to_string()),
+                        ("max", &max.to_string()),
+                        ("man", "1"),
+                    ],
+                );
+            }
+            w.close(tag);
+        }
+    }
+}
+
+fn headers(w: &mut Writer, hf: &HeaderFooter) {
     if *hf != HeaderFooter::default() {
         w.open(
             "headerFooter",
@@ -158,30 +186,5 @@ pub(super) fn write(w: &mut Writer, s: &Sheet) {
             }
         }
         w.close("headerFooter");
-    }
-    for (tag, breaks, max) in [
-        ("rowBreaks", &p.row_breaks, crate::MAX_COLS - 1),
-        ("colBreaks", &p.column_breaks, crate::MAX_ROWS - 1),
-    ] {
-        if !breaks.is_empty() {
-            w.open(
-                tag,
-                &[
-                    ("count", &breaks.len().to_string()),
-                    ("manualBreakCount", &breaks.len().to_string()),
-                ],
-            );
-            for n in breaks {
-                w.empty(
-                    "brk",
-                    &[
-                        ("id", &n.to_string()),
-                        ("max", &max.to_string()),
-                        ("man", "1"),
-                    ],
-                );
-            }
-            w.close(tag);
-        }
     }
 }

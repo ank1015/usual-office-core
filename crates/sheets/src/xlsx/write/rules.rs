@@ -53,78 +53,9 @@ pub(super) fn write(
             ("priority", (i + 1).to_string()),
             ("stopIfTrue", bit(rule.stop_if_true).into()),
         ];
-        let mut differential = |format: &FormatPatch| {
-            let format = format.patched(&CellFormat::default()).unwrap_or_default();
-            a.push(("dxfId", catalog.differential(&format).to_string()));
-        };
-        let kind = match &rule.effect {
-            E::CellValue {
-                operator: op,
-                format,
-                ..
-            } => {
-                differential(format);
-                a.push(("operator", operator(*op).into()));
-                "cellIs"
-            }
-            E::Condition {
-                condition: Condition::CustomFormula { .. },
-                format,
-            } => {
-                differential(format);
-                "expression"
-            }
-            E::Rank {
-                bottom,
-                percent,
-                count,
-                format,
-            } => {
-                differential(format);
-                a.extend([
-                    ("bottom", bit(*bottom).into()),
-                    ("percent", bit(*percent).into()),
-                    ("rank", count.to_string()),
-                ]);
-                "top10"
-            }
-            E::Errors { errors, format } => {
-                differential(format);
-                if *errors {
-                    "containsErrors"
-                } else {
-                    "notContainsErrors"
-                }
-            }
-            E::Duplicate { unique, format } => {
-                differential(format);
-                if *unique {
-                    "uniqueValues"
-                } else {
-                    "duplicateValues"
-                }
-            }
-            E::Average {
-                below,
-                equal,
-                std_dev,
-                format,
-            } => {
-                differential(format);
-                a.extend([
-                    ("aboveAverage", bit(!*below).into()),
-                    ("equalAverage", bit(*equal).into()),
-                    ("stdDev", std_dev.to_string()),
-                ]);
-                "aboveAverage"
-            }
-            E::DataBar { .. } => "dataBar",
-            E::ColorScale { .. } => "colorScale",
-            E::Icons { set, .. } if ICONS.iter().any(|(_, key)| key == set) => "iconSet",
-            _ => {
-                omitted.insert("conditional formatting rule".into());
-                continue;
-            }
+        let Some(kind) = rule_type(&rule.effect, catalog, &mut a) else {
+            omitted.insert("conditional formatting rule".into());
+            continue;
         };
         a.push(("type", kind.into()));
         w.open(
@@ -141,71 +72,13 @@ pub(super) fn write(
             )],
         );
         w.open_attrs("cfRule", &a);
-        match &rule.effect {
-            E::CellValue { formulas, .. } => {
-                for f in formulas {
-                    w.leaf("formula", &[], raw(f));
-                }
-            }
-            E::Condition {
-                condition: Condition::CustomFormula { formula },
-                ..
-            } => w.leaf("formula", &[], raw(formula)),
-            E::DataBar {
-                color,
-                min,
-                max,
-                bar_only,
-                negative_color,
-            } => {
-                w.open("dataBar", &[("showValue", bit(!*bar_only))]);
-                point(w, min.as_ref().unwrap_or(&Threshold::Min));
-                point(w, max.as_ref().unwrap_or(&Threshold::Max));
-                w.empty("color", &[("rgb", &argb(color))]);
-                w.close("dataBar");
-                if negative_color.is_some() {
-                    omitted.insert("negative data bar colour".into());
-                }
-            }
-            E::ColorScale { stops } => {
-                w.open("colorScale", &[]);
-                for stop in stops {
-                    point(w, &stop.at);
-                }
-                for stop in stops {
-                    w.empty("color", &[("rgb", &argb(&stop.color))]);
-                }
-                w.close("colorScale");
-            }
-            E::Icons {
-                set,
-                thresholds,
-                reverse,
-                icon_only,
-            } => {
-                let name = ICONS
-                    .iter()
-                    .find(|(_, v)| v == set)
-                    .map_or("3Arrows", |(n, _)| *n);
-                w.open(
-                    "iconSet",
-                    &[
-                        ("iconSet", name),
-                        ("reverse", bit(*reverse)),
-                        ("showValue", bit(!*icon_only)),
-                    ],
-                );
-                point(w, &Threshold::Percent { value: 0. });
-                for t in thresholds {
-                    point(w, t);
-                }
-                w.close("iconSet");
-            }
-            _ => (),
-        }
+        effect_body(w, &rule.effect, omitted);
         w.close("cfRule");
         w.close("conditionalFormatting");
     }
+    validations(w, book, s);
+}
+fn validations(w: &mut Writer, book: &Workbook, s: &Sheet) {
     if s.validation.0.is_empty() {
         return;
     }
@@ -300,4 +173,144 @@ pub(super) fn write(
         w.close("dataValidation");
     }
     w.close("dataValidations");
+}
+
+fn rule_type(effect: &E, catalog: &mut Catalog, a: &mut super::Attributes) -> Option<&'static str> {
+    let mut differential = |format: &FormatPatch| {
+        let format = format.patched(&CellFormat::default()).unwrap_or_default();
+        a.push(("dxfId", catalog.differential(&format).to_string()));
+    };
+    Some(match effect {
+        E::CellValue {
+            operator: op,
+            format,
+            ..
+        } => {
+            differential(format);
+            a.push(("operator", operator(*op).into()));
+            "cellIs"
+        }
+        E::Condition {
+            condition: Condition::CustomFormula { .. },
+            format,
+        } => {
+            differential(format);
+            "expression"
+        }
+        E::Rank {
+            bottom,
+            percent,
+            count,
+            format,
+        } => {
+            differential(format);
+            a.extend([
+                ("bottom", bit(*bottom).into()),
+                ("percent", bit(*percent).into()),
+                ("rank", count.to_string()),
+            ]);
+            "top10"
+        }
+        E::Errors { errors, format } => {
+            differential(format);
+            if *errors {
+                "containsErrors"
+            } else {
+                "notContainsErrors"
+            }
+        }
+        E::Duplicate { unique, format } => {
+            differential(format);
+            if *unique {
+                "uniqueValues"
+            } else {
+                "duplicateValues"
+            }
+        }
+        E::Average {
+            below,
+            equal,
+            std_dev,
+            format,
+        } => {
+            differential(format);
+            a.extend([
+                ("aboveAverage", bit(!*below).into()),
+                ("equalAverage", bit(*equal).into()),
+                ("stdDev", std_dev.to_string()),
+            ]);
+            "aboveAverage"
+        }
+        E::DataBar { .. } => "dataBar",
+        E::ColorScale { .. } => "colorScale",
+        E::Icons { set, .. } if ICONS.iter().any(|(_, key)| key == set) => "iconSet",
+        _ => {
+            return None;
+        }
+    })
+}
+
+fn effect_body(w: &mut Writer, effect: &E, omitted: &mut Omissions) {
+    match effect {
+        E::CellValue { formulas, .. } => {
+            for f in formulas {
+                w.leaf("formula", &[], raw(f));
+            }
+        }
+        E::Condition {
+            condition: Condition::CustomFormula { formula },
+            ..
+        } => w.leaf("formula", &[], raw(formula)),
+        E::DataBar {
+            color,
+            min,
+            max,
+            bar_only,
+            negative_color,
+        } => {
+            w.open("dataBar", &[("showValue", bit(!*bar_only))]);
+            point(w, min.as_ref().unwrap_or(&Threshold::Min));
+            point(w, max.as_ref().unwrap_or(&Threshold::Max));
+            w.empty("color", &[("rgb", &argb(color))]);
+            w.close("dataBar");
+            if negative_color.is_some() {
+                omitted.insert("negative data bar colour".into());
+            }
+        }
+        E::ColorScale { stops } => {
+            w.open("colorScale", &[]);
+            for stop in stops {
+                point(w, &stop.at);
+            }
+            for stop in stops {
+                w.empty("color", &[("rgb", &argb(&stop.color))]);
+            }
+            w.close("colorScale");
+        }
+        E::Icons {
+            set,
+            thresholds,
+            reverse,
+            icon_only,
+        } => {
+            let name = ICONS
+                .iter()
+                .find(|(_, v)| v == set)
+                .map_or("3Arrows", |(n, _)| *n);
+            w.open(
+                "iconSet",
+                &[
+                    ("iconSet", name),
+                    ("reverse", bit(*reverse)),
+                    ("showValue", bit(!*icon_only)),
+                ],
+            );
+            point(w, &Threshold::Percent { value: 0. });
+            for t in thresholds {
+                point(w, t);
+            }
+            w.close("iconSet");
+        }
+        _ => (),
+    }
 }

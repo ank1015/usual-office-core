@@ -66,6 +66,9 @@ fn put32(out: &mut Vec<u8>, n: u32) {
 impl Writer {
     /// Adds a part, stored. Its name and size are a document's, far below zip's limits
     /// (65,535 parts, 4 GB).
+    ///
+    /// # Panics
+    /// Panics if a part, name, or archive exceeds the classic ZIP limits.
     pub fn add(&mut self, name: &str, bytes: &[u8]) {
         let crc = crc32(bytes);
         let size = u32::try_from(bytes.len()).expect("a part below 4 GB");
@@ -102,6 +105,9 @@ impl Writer {
     }
 
     /// The zip's bytes.
+    ///
+    /// # Panics
+    /// Panics when the archive or central directory exceeds 4 GB.
     pub fn finish(mut self) -> Vec<u8> {
         let offset = u32::try_from(self.out.len()).expect("a zip below 4 GB");
         let size = u32::try_from(self.central.len()).expect("a zip below 4 GB");

@@ -16,6 +16,240 @@ pub(super) fn read(
     styles: &super::styles::Styles,
     omitted: &mut Omissions,
 ) -> Result<(), Error> {
+    read_layout(sheet, root, styles, omitted)?;
+    let mut caches = BTreeMap::new();
+    let mut masters = BTreeMap::new();
+    let mut followers = Vec::new();
+    let mut arrays = Vec::<Range>::new();
+    let mut next_row = 0;
+    for row in root
+        .child_s("sheetData")
+        .into_iter()
+        .flat_map(|data| data.children_s("row"))
+    {
+        let index = row
+            .a("r")
+            .and_then(|v| v.parse::<u32>().ok())
+            .and_then(|v| v.checked_sub(1))
+            .unwrap_or(next_row);
+        CellRef::new(index, 0)?;
+        next_row = index + 1;
+        dimension(&mut sheet.rows, index, index, row, "ht", 4. / 3.)?;
+        if let Some(style) = row
+            .a("s")
+            .and_then(|v| v.parse::<usize>().ok())
+            .and_then(|i| styles.cells.get(i))
+        {
+            sheet.set_format(
+                Range {
+                    start_row: index,
+                    end_row: index,
+                    start_col: 0,
+                    end_col: crate::MAX_COLS - 1,
+                },
+                style.format.clone().into(),
+            )?;
+        }
+        let mut col = 0;
+        for c in row.children_s("c") {
+            let at = match c.a("r") {
+                Some(r) => CellRef::from_a1(r)?,
+                None => CellRef::new(index, col)?,
+            };
+            col = at.col + 1;
+            read_style(sheet, at, c, styles)?;
+            let value = c.child_s("v").map(Element::text).unwrap_or_default();
+            let input = if let Some(f) = c.child_s("f") {
+                cache(c, &value, at, &mut caches);
+                let expression = f.text();
+                let formula = format!("={}", formula_text(&expression));
+                match f.a("t") {
+                    Some("shared") => {
+                        let si = f.a("si").unwrap_or("");
+                        if expression.is_empty() {
+                            followers.push((at, si.to_owned()));
+                            continue;
+                        }
+                        masters.insert(si.to_owned(), (at, formula.clone()));
+                    }
+                    Some("array") => {
+                        if let Some(range) = f.a("ref").and_then(|s| parse_range(s).ok()) {
+                            arrays.push(range);
+                        }
+                    }
+                    Some("dataTable") => {
+                        omitted.insert("what-if data tables".into());
+                    }
+                    _ => (),
+                }
+                formula
+            } else if arrays.iter().any(|r| r.has(at)) {
+                continue;
+            } else {
+                literal(c, value, strings, omitted)?
+            };
+            if input.chars().count() > crate::MAX_INPUT_LEN {
+                omitted.insert("overlong cell input".into());
+                continue;
+            }
+            sheet.set_cell(at, input)?;
+        }
+    }
+    for (at, si) in followers {
+        if let Some((master, formula)) = masters.get(&si) {
+            sheet.set_cell(
+                at,
+                translate_formula(
+                    formula,
+                    i64::from(at.row) - i64::from(master.row),
+                    i64::from(at.col) - i64::from(master.col),
+                ),
+            )?;
+        } else {
+            omitted.insert("shared formula with a missing master".into());
+        }
+    }
+    sheet.cached = caches;
+    for merge in root
+        .child_s("mergeCells")
+        .into_iter()
+        .flat_map(|m| m.children_s("mergeCell"))
+    {
+        if let Some(range) = merge.a("ref") {
+            sheet.merge(parse_range(range)?, MergeHow::All)?;
+        }
+    }
+    Ok(())
+}
+
+fn text_input(text: &str) -> String {
+    let (parsed, format) = crate::numfmt::entry(text.into(), None, 2000);
+    if text.starts_with(['=', '\''])
+        || format.is_some()
+        || parsed != text
+        || !matches!(Value::parse(text), Some(Value::Text(_)))
+    {
+        format!("'{text}")
+    } else {
+        text.to_owned()
+    }
+}
+
+fn formula_text(text: &str) -> String {
+    // Excel prefixes newer function names; quoted strings and sheet names are literal.
+    let mut out = String::new();
+    let mut chars = text.char_indices().peekable();
+    let mut quote = None;
+    while let Some((i, ch)) = chars.next() {
+        if quote.is_none() && (text[i..].starts_with("_xlfn.") || text[i..].starts_with("_xlws.")) {
+            for _ in 1..6 {
+                chars.next();
+            }
+            continue;
+        }
+        if matches!(ch, '"' | '\'') {
+            if quote == Some(ch) {
+                quote = None;
+            } else if quote.is_none() {
+                quote = Some(ch);
+            }
+        }
+        out.push(ch);
+    }
+    out
+}
+
+/// Excel stores newer built-ins with a compatibility prefix. Rewrite only function
+/// tokens so quoted text, sheet names and structured column references stay literal.
+pub(super) fn excel_formula(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut quote = None;
+    let mut brackets = 0usize;
+    let mut chars = text.char_indices().peekable();
+    while let Some((i, ch)) = chars.next() {
+        if quote.is_none() && brackets == 0 && (ch.is_ascii_alphabetic() || ch == '_') {
+            let end = loop {
+                match chars.peek() {
+                    Some((_, c)) if c.is_ascii_alphanumeric() || matches!(c, '_' | '.') => {
+                        chars.next();
+                    }
+                    Some((end, _)) => break *end,
+                    None => break text.len(),
+                }
+            };
+            let token = &text[i..end];
+            if text[end..].starts_with('(') {
+                out.push_str(match token.to_ascii_uppercase().as_str() {
+                    "FILTER" | "SORT" => "_xlfn._xlws.",
+                    "SEQUENCE" | "SORTBY" | "UNIQUE" | "RANDARRAY" | "XLOOKUP" | "XMATCH"
+                    | "LET" | "LAMBDA" | "TAKE" | "DROP" | "TOCOL" | "TOROW" | "HSTACK"
+                    | "VSTACK" | "CHOOSECOLS" | "CHOOSEROWS" | "EXPAND" | "TEXTSPLIT"
+                    | "TEXTBEFORE" | "TEXTAFTER" | "IFS" | "SWITCH" | "CONCAT" | "TEXTJOIN"
+                    | "MAXIFS" | "MINIFS" | "IFNA" | "FORMULATEXT" => "_xlfn.",
+                    _ => "",
+                });
+            }
+            out.push_str(token);
+            continue;
+        }
+        if quote.is_none() && ch == '[' {
+            brackets += 1;
+        }
+        if quote.is_none() && ch == ']' {
+            brackets = brackets.saturating_sub(1);
+        }
+        if brackets == 0 && matches!(ch, '"' | '\'') {
+            if quote == Some(ch) {
+                quote = None;
+            } else if quote.is_none() {
+                quote = Some(ch);
+            }
+        }
+        out.push(ch);
+    }
+    out
+}
+
+pub(super) fn rgb(el: &Element) -> Option<String> {
+    let raw = el.a("rgb")?;
+    let raw = if raw.len() == 8 { raw.get(2..)? } else { raw };
+    (raw.len() == 6 && raw.bytes().all(|b| b.is_ascii_hexdigit()))
+        .then(|| format!("#{}", raw.to_ascii_lowercase()))
+}
+
+#[allow(clippy::cast_sign_loss)]
+fn dimension(
+    axis: &mut Axis,
+    start: u32,
+    end: u32,
+    el: &Element,
+    attr: &str,
+    scale: f64,
+) -> Result<(), Error> {
+    if let Some(size) = el
+        .a(attr)
+        .and_then(|s| s.parse::<f64>().ok())
+        .filter(|s| s.is_finite() && *s > 0.)
+    {
+        axis.edit(
+            start,
+            end,
+            axis.count,
+            AxisEdit::Resize((size * scale).round().clamp(2., 2000.) as u32),
+        )?;
+    }
+    if el.flag("hidden") {
+        axis.edit(start, end, axis.count, AxisEdit::Hide)?;
+    }
+    Ok(())
+}
+
+fn read_layout(
+    sheet: &mut Sheet,
+    root: &Element,
+    styles: &super::styles::Styles,
+    omitted: &mut Omissions,
+) -> Result<(), Error> {
     if let Some(color) = root
         .child_s("sheetPr")
         .and_then(|el| el.child_s("tabColor"))
@@ -76,212 +310,79 @@ pub(super) fn read(
             dimension(&mut sheet.columns, start, end, col, "width", 7.)?;
         }
     }
-    let mut masters = BTreeMap::new();
-    let mut followers = Vec::new();
-    let mut arrays = Vec::<Range>::new();
-    let mut next_row = 0;
-    for row in root
-        .child_s("sheetData")
-        .into_iter()
-        .flat_map(|data| data.children_s("row"))
-    {
-        let index = row
-            .a("r")
-            .and_then(|v| v.parse::<u32>().ok())
-            .and_then(|v| v.checked_sub(1))
-            .unwrap_or(next_row);
-        CellRef::new(index, 0)?;
-        next_row = index + 1;
-        dimension(&mut sheet.rows, index, index, row, "ht", 4. / 3.)?;
-        if let Some(style) = row
-            .a("s")
-            .and_then(|v| v.parse::<usize>().ok())
-            .and_then(|i| styles.cells.get(i))
-        {
-            sheet.set_format(
-                Range {
-                    start_row: index,
-                    end_row: index,
-                    start_col: 0,
-                    end_col: crate::MAX_COLS - 1,
-                },
-                style.format.clone().into(),
-            )?;
-        }
-        let mut col = 0;
-        for c in row.children_s("c") {
-            let at = match c.a("r") {
-                Some(r) => CellRef::from_a1(r)?,
-                None => CellRef::new(index, col)?,
-            };
-            col = at.col + 1;
-            let index = c.a("s").and_then(|v| v.parse().ok()).unwrap_or(0);
-            if let Some(style) = styles.cells.get(index) {
-                let range = Range {
-                    start_row: at.row,
-                    end_row: at.row,
-                    start_col: at.col,
-                    end_col: at.col,
-                };
-                if !style.format.is_empty() {
-                    sheet.set_format(range, style.format.clone().into())?;
-                }
-                if style.borders != crate::BorderPatch::default() {
-                    sheet.set_borders(range, style.borders.clone())?;
-                }
-            }
-            let value = c.child_s("v").map(Element::text).unwrap_or_default();
-            let input = if let Some(f) = c.child_s("f") {
-                let expression = f.text();
-                let formula = format!("={}", formula_text(&expression));
-                match f.a("t") {
-                    Some("shared") => {
-                        let si = f.a("si").unwrap_or("");
-                        if expression.is_empty() {
-                            followers.push((at, si.to_owned()));
-                            continue;
-                        }
-                        masters.insert(si.to_owned(), (at, formula.clone()));
-                    }
-                    Some("array") => {
-                        if let Some(range) = f.a("ref").and_then(|s| parse_range(s).ok()) {
-                            arrays.push(range);
-                        }
-                    }
-                    Some("dataTable") => {
-                        omitted.insert("what-if data tables".into());
-                    }
-                    _ => (),
-                }
-                formula
-            } else if arrays.iter().any(|r| r.has(at)) {
-                continue;
-            } else {
-                match c.a("t") {
-                    Some("s") => {
-                        let text = value
-                            .parse::<usize>()
-                            .ok()
-                            .and_then(|i| strings.get(i))
-                            .ok_or_else(|| {
-                                Error::InvalidFile("invalid shared string index".into())
-                            })?;
-                        text_input(text)
-                    }
-                    Some("inlineStr") => c
-                        .child_s("is")
-                        .map_or_else(String::new, |is| text_input(&rich_text(is, omitted))),
-                    Some("str") => text_input(&value),
-                    Some("b") => if matches!(value.as_str(), "1" | "true") {
-                        "TRUE"
-                    } else {
-                        "FALSE"
-                    }
-                    .into(),
-                    Some("e") => format!("={value}"),
-                    _ => value,
-                }
-            };
-            if input.chars().count() > crate::MAX_INPUT_LEN {
-                omitted.insert("overlong cell input".into());
-                continue;
-            }
-            sheet.set_cell(at, input)?;
-        }
-    }
-    for (at, si) in followers {
-        if let Some((master, formula)) = masters.get(&si) {
-            sheet.set_cell(
-                at,
-                translate_formula(
-                    formula,
-                    i64::from(at.row) - i64::from(master.row),
-                    i64::from(at.col) - i64::from(master.col),
-                ),
-            )?;
-        } else {
-            omitted.insert("shared formula with a missing master".into());
-        }
-    }
-    for merge in root
-        .child_s("mergeCells")
-        .into_iter()
-        .flat_map(|m| m.children_s("mergeCell"))
-    {
-        if let Some(range) = merge.a("ref") {
-            sheet.merge(parse_range(range)?, MergeHow::All)?;
-        }
-    }
     Ok(())
 }
 
-fn text_input(text: &str) -> String {
-    let (parsed, format) = crate::numfmt::entry(text.into(), None, 2000);
-    if text.starts_with(['=', '\''])
-        || format.is_some()
-        || parsed != text
-        || !matches!(Value::parse(text), Some(Value::Text(_)))
-    {
-        format!("'{text}")
-    } else {
-        text.to_owned()
-    }
-}
-
-fn formula_text(text: &str) -> String {
-    // Excel prefixes newer function names; quoted strings and sheet names are literal.
-    let mut out = String::new();
-    let mut chars = text.char_indices().peekable();
-    let mut quote = None;
-    while let Some((i, ch)) = chars.next() {
-        if quote.is_none() && (text[i..].starts_with("_xlfn.") || text[i..].starts_with("_xlws.")) {
-            for _ in 1..6 {
-                chars.next();
-            }
-            continue;
-        }
-        if matches!(ch, '"' | '\'') {
-            if quote == Some(ch) {
-                quote = None;
-            } else if quote.is_none() {
-                quote = Some(ch);
-            }
-        }
-        out.push(ch);
-    }
-    out
-}
-
-pub(super) fn rgb(el: &Element) -> Option<String> {
-    let raw = el.a("rgb")?;
-    let raw = if raw.len() == 8 { raw.get(2..)? } else { raw };
-    (raw.len() == 6 && raw.bytes().all(|b| b.is_ascii_hexdigit()))
-        .then(|| format!("#{}", raw.to_ascii_lowercase()))
-}
-
-#[allow(clippy::cast_sign_loss)]
-fn dimension(
-    axis: &mut Axis,
-    start: u32,
-    end: u32,
-    el: &Element,
-    attr: &str,
-    scale: f64,
+fn read_style(
+    sheet: &mut Sheet,
+    at: CellRef,
+    c: &Element,
+    styles: &super::styles::Styles,
 ) -> Result<(), Error> {
-    if let Some(size) = el
-        .a(attr)
-        .and_then(|s| s.parse::<f64>().ok())
-        .filter(|s| s.is_finite() && *s > 0.)
-    {
-        axis.edit(
-            start,
-            end,
-            axis.count,
-            AxisEdit::Resize((size * scale).round().clamp(2., 2000.) as u32),
-        )?;
-    }
-    if el.flag("hidden") {
-        axis.edit(start, end, axis.count, AxisEdit::Hide)?;
+    let index = c.a("s").and_then(|v| v.parse().ok()).unwrap_or(0);
+    if let Some(style) = styles.cells.get(index) {
+        let range = Range {
+            start_row: at.row,
+            end_row: at.row,
+            start_col: at.col,
+            end_col: at.col,
+        };
+        if !style.format.is_empty() {
+            sheet.set_format(range, style.format.clone().into())?;
+        }
+        if style.borders != crate::BorderPatch::default() {
+            sheet.set_borders(range, style.borders.clone())?;
+        }
     }
     Ok(())
+}
+
+fn literal(
+    c: &Element,
+    value: String,
+    strings: &[String],
+    omitted: &mut Omissions,
+) -> Result<String, Error> {
+    Ok(match c.a("t") {
+        Some("s") => {
+            let text = value
+                .parse::<usize>()
+                .ok()
+                .and_then(|i| strings.get(i))
+                .ok_or_else(|| Error::InvalidFile("invalid shared string index".into()))?;
+            text_input(text)
+        }
+        Some("inlineStr") => c
+            .child_s("is")
+            .map_or_else(String::new, |is| text_input(&rich_text(is, omitted))),
+        Some("str") => text_input(&value),
+        Some("b") => if matches!(value.as_str(), "1" | "true") {
+            "TRUE"
+        } else {
+            "FALSE"
+        }
+        .into(),
+        Some("e") => format!("={value}"),
+        _ => value,
+    })
+}
+
+fn cache(c: &Element, value: &str, at: CellRef, caches: &mut BTreeMap<CellRef, Value>) {
+    if c.child_s("v").is_some() {
+        let cache = match c.a("t") {
+            Some("b") => Some(Value::Bool(matches!(value, "1" | "true"))),
+            Some("str") => Some(Value::Text(value.to_owned())),
+            Some("e") => serde_json::from_value(serde_json::Value::String(value.to_owned()))
+                .ok()
+                .map(Value::Error),
+            _ => value
+                .parse::<f64>()
+                .ok()
+                .filter(|n| n.is_finite())
+                .map(Value::Number),
+        };
+        if let Some(v) = cache {
+            caches.insert(at, v);
+        }
+    }
 }

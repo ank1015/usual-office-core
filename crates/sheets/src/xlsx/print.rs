@@ -113,31 +113,7 @@ pub(super) fn read(book: &mut Workbook, id: &str, root: &Element, omitted: &mut 
     {
         omitted.insert("unsupported page setup".into());
     }
-    if let Some(e) = root.child_s("headerFooter") {
-        let text = |name| {
-            e.child_s(name)
-                .map_or_else(HeaderFooterText::default, |v| sections(&v.text()))
-        };
-        let hf = HeaderFooter {
-            header: text("oddHeader"),
-            footer: text("oddFooter"),
-            first_header: text("firstHeader"),
-            first_footer: text("firstFooter"),
-            different_first: e.flag("differentFirst"),
-        };
-        if e.flag("differentOddEven") {
-            omitted.insert("even-page header and footer".into());
-        }
-        if book
-            .apply_op(Op::SetHeaderFooter {
-                sheet: id.into(),
-                header_footer: hf,
-            })
-            .is_err()
-        {
-            omitted.insert("header or footer".into());
-        }
-    }
+    headers(book, id, root, omitted);
     for (tag, row) in [("rowBreaks", true), ("colBreaks", false)] {
         for br in root
             .child_s(tag)
@@ -208,4 +184,32 @@ pub(super) fn name(book: &mut Workbook, id: &str, el: &Element, omitted: &mut Om
         omitted.insert("print areas or titles".into());
     }
     true
+}
+
+fn headers(book: &mut Workbook, id: &str, root: &Element, omitted: &mut Omissions) {
+    if let Some(e) = root.child_s("headerFooter") {
+        let text = |name| {
+            e.child_s(name)
+                .map_or_else(HeaderFooterText::default, |v| sections(&v.text()))
+        };
+        let hf = HeaderFooter {
+            header: text("oddHeader"),
+            footer: text("oddFooter"),
+            first_header: text("firstHeader"),
+            first_footer: text("firstFooter"),
+            different_first: e.flag("differentFirst"),
+        };
+        if e.flag("differentOddEven") {
+            omitted.insert("even-page header and footer".into());
+        }
+        if book
+            .apply_op(Op::SetHeaderFooter {
+                sheet: id.into(),
+                header_footer: hf,
+            })
+            .is_err()
+        {
+            omitted.insert("header or footer".into());
+        }
+    }
 }

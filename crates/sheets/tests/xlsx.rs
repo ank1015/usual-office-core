@@ -138,3 +138,139 @@ fn caches_are_excel_values_and_spill_children_reopen() {
         Value::Number(2.)
     );
 }
+
+// SHEETS-XLSX-001/004
+#[test]
+fn unsupported_formula_cache_survives_native_reload_and_feeds_dependents() {
+    let sheet = r#"<sheetData><row r="1"><c r="A1"><f>UNIMPLEMENTED(5)</f><v>9</v></c><c r="B1"><f>A1+1</f><v>10</v></c></row></sheetData>"#;
+    let (book, omissions) = xlsx::read(&fixture(sheet, &[], "")).unwrap();
+    assert!(omissions.iter().any(|s| s.contains("last Excel result")));
+    let reopened = usual_sheets::file::from_json(&usual_sheets::file::to_json(&book)).unwrap();
+    let again = xlsx::read(&xlsx::write(&reopened).unwrap().0).unwrap().0;
+    for book in [&book, &reopened, &again] {
+        for (col, expected) in [(0, 9.), (1, 10.)] {
+            assert_eq!(
+                book.cell("sheet-1", 0, col).unwrap().unwrap().value,
+                Value::Number(expected)
+            );
+        }
+    }
+}
+
+#[test]
+fn shared_rich_text_outline_panes_and_dimensions_round_trip() {
+    let strings = format!(
+        r#"<sst xmlns="{NS}"><si><r><rPr><b/></rPr><t>One</t></r><r><t> two</t></r></si></sst>"#
+    );
+    let sheet = r#"<sheetPr><tabColor rgb="FF123456"/></sheetPr><sheetViews><sheetView workbookViewId="0" zoomScale="125" showGridLines="0"><pane xSplit="2" ySplit="1" state="frozen" topLeftCell="C2"/></sheetView></sheetViews><cols><col min="3" max="4" width="12" hidden="1" outlineLevel="1"/></cols><sheetData><row r="1" ht="30"><c r="A1" t="s"><v>0</v></c><c r="B1" t="b"><v>1</v></c></row><row r="2" outlineLevel="1"/><row r="3" outlineLevel="2"/><row r="4" outlineLevel="1"/></sheetData><mergeCells><mergeCell ref="D7:E8"/></mergeCells>"#;
+    let (book, omitted) = xlsx::read(&fixture(
+        sheet,
+        &[("xl/strings.xml", &strings)],
+        &format!(r#"<Relationship Id="ss" Type="{REL}/sharedStrings" Target="strings.xml"/>"#),
+    ))
+    .unwrap();
+    assert!(omitted.iter().any(|n| n.contains("rich text")));
+    assert_eq!(
+        book.cell("sheet-1", 0, 0).unwrap().unwrap().value,
+        Value::Text("One two".into())
+    );
+    assert_eq!(
+        book.cell("sheet-1", 0, 1).unwrap().unwrap().value,
+        Value::Bool(true)
+    );
+    let native = usual_sheets::file::to_json(&book);
+    for token in ["125", "#123456", "outline", "merges"] {
+        assert!(native.contains(token), "{token}");
+    }
+    let again = xlsx::read(&xlsx::write(&book).unwrap().0).unwrap().0;
+    assert_eq!(native, usual_sheets::file::to_json(&again));
+}
+
+#[test]
+fn conditional_formats_keep_their_thresholds_order_and_settings() {
+    let mut xml = String::from("<sheetData/>");
+    for (i, rule) in [
+        r#"<cfRule type="cellIs" operator="greaterThan"><formula>12</formula></cfRule>"#,
+        r#"<cfRule type="top10" rank="3" bottom="1" percent="1"/>"#,
+        r#"<cfRule type="dataBar"><dataBar showValue="0"><cfvo type="min"/><cfvo type="max"/><color rgb="FF0066DD"/></dataBar></cfRule>"#,
+        r#"<cfRule type="iconSet"><iconSet iconSet="3Arrows" reverse="1"><cfvo type="percent" val="0"/><cfvo type="percent" val="33"/><cfvo type="percent" val="67"/></iconSet></cfRule>"#,
+    ].iter().enumerate() {
+        xml.push_str(&format!(r#"<conditionalFormatting sqref="A1:A9">{}</conditionalFormatting>"#, rule.replacen("<cfRule ", &format!("<cfRule priority=\"{}\" ",i+1),1)));
+    }
+    let (book, omissions) = xlsx::read(&fixture(&xml, &[], "")).unwrap();
+    assert!(omissions.is_empty(), "{omissions:?}");
+    let native = usual_sheets::file::to_json(&book);
+    for name in ["cellValue", "rank", "dataBar", "icons"] {
+        assert!(native.contains(name), "{name}");
+    }
+    let again = xlsx::read(&xlsx::write(&book).unwrap().0).unwrap().0;
+    assert_eq!(native, usual_sheets::file::to_json(&again));
+}
+
+fn exported_sheet(native: &str) -> serde_json::Value {
+    let book = usual_sheets::file::from_json(native).unwrap();
+    let again = xlsx::read(&xlsx::write(&book).unwrap().0).unwrap().0;
+    serde_json::from_str::<serde_json::Value>(&usual_sheets::file::to_json(&again)).unwrap()
+}
+
+#[test]
+fn pictures_print_names_notes_tables_and_threads_reopen() {
+    let printing = exported_sheet(include_str!("fixtures/printing.json"));
+    let sheet = &printing["sheets"][0];
+    assert_eq!(sheet["insert"]["drawings"][0]["content"]["altText"], "Logo");
+    assert_eq!(sheet["insert"]["drawings"][0]["placement"]["width"], 64);
+    assert!(
+        sheet["pageLayout"]["printArea"].is_object()
+            || sheet["pageLayout"]["printAreas"].is_array()
+    );
+    assert!(!printing["definedNames"].as_array().unwrap().is_empty());
+    let home = exported_sheet(include_str!("fixtures/home.json"));
+    assert_eq!(home["sheets"][0]["notes"][0]["text"], "Carry over");
+    assert_eq!(
+        home["sheets"][0]["tables"][0]["style"]["preset"]["index"],
+        12
+    );
+    let objects = exported_sheet(include_str!("fixtures/objects.json"));
+    let comments = objects["sheets"][0]["comments"].as_array().unwrap();
+    let thread = comments.iter().find(|t| t["resolved"] == true).unwrap();
+    assert_eq!(thread["messages"][1]["author"], "Ben");
+    assert_eq!(thread["messages"][1]["text"], "Yes, checked twice");
+    assert_eq!(thread["messages"][1]["at"].as_f64(), Some(1764000060000.));
+    assert!(
+        !objects["sheets"][0]["charts"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn table_style_options_and_filter_predicates_are_preserved() {
+    let table = format!(
+        r#"<table xmlns="{NS}" id="9" name="Sales" displayName="Sales" ref="C1:D3"><autoFilter ref="C1:D3"/><tableColumns count="2"><tableColumn id="1" name="City"/><tableColumn id="2" name="Sales"/></tableColumns><tableStyleInfo name="TableStyleMedium9" showFirstColumn="1" showLastColumn="1" showColumnStripes="1" showRowStripes="0"/></table>"#
+    );
+    let rels = format!(
+        r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="t" Type="{REL}/table" Target="../tables/sales.xml"/></Relationships>"#
+    );
+    let xml = r#"<sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Value</t></is></c></row><row r="2"><c r="A2"><v>7</v></c></row></sheetData><autoFilter ref="A1:A8"><filterColumn colId="0"><customFilters><customFilter operator="greaterThan" val="5"/></customFilters></filterColumn></autoFilter><tableParts count="1"><tablePart r:id="t"/></tableParts>"#;
+    let bytes = fixture(
+        xml,
+        &[
+            ("xl/worksheets/_rels/data.xml.rels", &rels),
+            ("xl/tables/sales.xml", &table),
+        ],
+        "",
+    );
+    let (book, omitted) = xlsx::read(&bytes).unwrap();
+    assert!(omitted.is_empty(), "{omitted:?}");
+    let (again, _) = xlsx::read(&xlsx::write(&book).unwrap().0).unwrap();
+    for model in [&book, &again] {
+        let tables = model.tables("sheet-1").unwrap();
+        assert_eq!(tables[0].columns[1].name, "Sales");
+        assert_eq!(tables[0].style.show_row_stripes, Some(false));
+        assert_eq!(tables[0].style.show_column_stripes, Some(true));
+        assert_eq!(tables[0].style.show_first_column, Some(true));
+        assert_eq!(tables[0].style.show_last_column, Some(true));
+        assert!(usual_sheets::file::to_json(model).contains("greaterThan"));
+    }
+}

@@ -1045,6 +1045,12 @@ impl Formulas {
         })
     }
 
+    pub(crate) fn seed_cache(&mut self, place: Place, value: &Value) {
+        if let Some(c) = self.cells.get_mut(&place) {
+            c.value = value.clone();
+        }
+    }
+
     pub(crate) fn value(&self, place: Place, input: &str) -> Value {
         if input.starts_with('=')
             && let Some(computed) = self.cells.get(&place)
@@ -1091,6 +1097,12 @@ impl Formulas {
             .then(|| cell.footprint(place))
             .flatten()
             .map(|area| area.last)
+    }
+
+    pub(crate) fn has_spills(&self) -> bool {
+        self.anchors
+            .iter()
+            .any(|place| self.spill_last(*place).is_some())
     }
 
     /// The cells of a sheet that show a spilled value, not empty, in row and column order.
@@ -1781,7 +1793,18 @@ impl Formulas {
         };
         if array.is_none() && self.cells[&place].array.is_none() {
             let computed = self.cells.get_mut(&place).expect("evaluated formula");
-            computed.value = value;
+            computed.value = if matches!(
+                value,
+                Value::Error(FormulaError::Parse | FormulaError::Name)
+            ) {
+                sheets[place.sheet]
+                    .cached
+                    .get(&place.at)
+                    .cloned()
+                    .unwrap_or(value)
+            } else {
+                value
+            };
             computed.spilled = false;
             return None;
         }

@@ -268,9 +268,13 @@ impl<'a> Parser<'a> {
     }
 }
 
-pub fn remap_relationships(
+/// Replaces relationship attribute values in a parsed XML document.
+///
+/// # Errors
+/// Returns a parse error for malformed XML.
+pub fn remap_relationships<S: std::hash::BuildHasher>(
     source: &str,
-    ids: &std::collections::HashMap<&str, String>,
+    ids: &std::collections::HashMap<&str, String, S>,
 ) -> Result<String, String> {
     let mut parser = Parser::new(source);
     parser.relationship_values = Some(Vec::new());

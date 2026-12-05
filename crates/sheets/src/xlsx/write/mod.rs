@@ -172,25 +172,7 @@ pub fn write(book: &Workbook) -> Result<(Vec<u8>, Vec<String>), Error> {
     }
     w.close("sheets");
     comments::people(&mut p, &mut rels);
-    w.open("definedNames", &[]);
-    for name in book.defined_names() {
-        let mut a = vec![("name", name.name)];
-        if let Some(id) = name.scope {
-            a.push(("localSheetId", book.sheet_index(&id)?.to_string()));
-        }
-        if let Some(comment) = name.comment {
-            a.push(("comment", comment));
-        }
-        w.open_attrs("definedName", &a);
-        w.fragment(&usual_ooxml::xml::escape(
-            name.refers_to.trim_start_matches('='),
-        ));
-        w.close("definedName");
-    }
-    for (i, s) in book.sheets.iter().enumerate() {
-        print::names(&mut w, i, s);
-    }
-    w.close("definedNames");
+    names(&mut w, book)?;
     w.empty(
         "calcPr",
         &[
@@ -207,6 +189,14 @@ pub fn write(book: &Workbook) -> Result<(Vec<u8>, Vec<String>), Error> {
         ],
     );
     w.close("workbook");
+    if book.formulas.has_spills() {
+        rels.add("sheetMetadata", "metadata.xml".into(), false);
+        p.sheet_part(
+            "xl/metadata.xml",
+            "sheetMetadata",
+            DYNAMIC_METADATA.as_bytes(),
+        );
+    }
     rels.add("styles", "styles.xml".into(), false);
     p.sheet_part("xl/styles.xml", "styles", &catalog.xml());
     p.sheet_part("xl/workbook.xml", "sheet.main", &w.finish());
@@ -215,3 +205,31 @@ pub fn write(book: &Workbook) -> Result<(Vec<u8>, Vec<String>), Error> {
     p.zip.add("[Content_Types].xml", &p.types.finish());
     Ok((p.zip.finish(), omitted.into_iter().collect()))
 }
+
+fn names(w: &mut Writer, book: &Workbook) -> Result<(), Error> {
+    w.open("definedNames", &[]);
+    for name in book.defined_names() {
+        let mut a = vec![("name", name.name)];
+        if let Some(id) = name.scope {
+            a.push(("localSheetId", book.sheet_index(&id)?.to_string()));
+        }
+        if let Some(comment) = name.comment {
+            a.push(("comment", comment));
+        }
+        w.open_attrs("definedName", &a);
+        w.fragment(&usual_ooxml::xml::escape(
+            name.refers_to.trim_start_matches('='),
+        ));
+        w.close("definedName");
+    }
+    for (i, s) in book.sheets.iter().enumerate() {
+        print::names(w, i, s);
+    }
+    w.close("definedNames");
+    Ok(())
+}
+
+const DYNAMIC_METADATA: &str = r#"<metadata xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:xda="http://schemas.microsoft.com/office/spreadsheetml/2017/dynamicarray">
+<metadataTypes count="1"><metadataType name="XLDAPR" minSupportedVersion="120000" copy="1" pasteAll="1" pasteValues="1" merge="1" splitFirst="1" rowColShift="1" clearFormats="1" clearComments="1" assign="1" coerce="1" cellMeta="1"/></metadataTypes>
+<futureMetadata name="XLDAPR" count="1"><bk><extLst><ext uri="{bdbb8cdc-fa1e-496e-a857-3c3f30c029c3}"><xda:dynamicArrayProperties fDynamic="1" fCollapsed="0"/></ext></extLst></bk></futureMetadata>
+<cellMetadata count="1"><bk><rc t="1" v="0"/></bk></cellMetadata></metadata>"#;

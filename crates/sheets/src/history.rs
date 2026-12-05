@@ -1150,6 +1150,11 @@ impl Workbook {
                     Some(range),
                 )]
             }
+            Op::SetWorksheetView { sheet, .. } => vec![words(
+                sheet,
+                format!("Changed the view on {}", name(sheet)),
+                None,
+            )],
             Op::Freeze {
                 sheet,
                 rows: 0,

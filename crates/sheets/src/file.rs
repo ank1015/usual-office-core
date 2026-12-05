@@ -27,6 +27,8 @@ struct Cell {
     row: u32,
     col: u32,
     input: String,
+    #[serde(default)]
+    cached: Option<crate::Value>,
 }
 
 /// The file of a workbook, at the current version.
@@ -73,6 +75,10 @@ fn empty_workbook(empty: bool) -> Result<Workbook, Error> {
 
 fn read_cells(workbook: &mut Workbook, id: &str, cells: Vec<Cell>) -> Result<(), Error> {
     for cell in cells {
+        let at = crate::CellRef::new(cell.row, cell.col)?;
+        if cell.cached.is_some() && !cell.input.starts_with('=') {
+            return Err(invalid("a cached result requires a formula"));
+        }
         workbook
             .apply(Op::SetCell {
                 sheet: id.to_owned(),
@@ -81,6 +87,9 @@ fn read_cells(workbook: &mut Workbook, id: &str, cells: Vec<Cell>) -> Result<(),
                 input: cell.input,
             })
             .map_err(invalid)?;
+        if let Some(v) = cell.cached {
+            workbook.sheet_mut(id)?.cached.insert(at, v);
+        }
     }
     Ok(())
 }

@@ -285,7 +285,7 @@ export function fileMenu(
           label: 'Download a copy',
           icon: 'layout:download',
           run: () =>
-            file?.sheetExport ? file.sheetExport.excel() : editor && downloadWord(editor, name),
+            file?.sheetExport ? file.sheetExport.native() : editor && downloadWord(editor, name),
         },
       ],
     },

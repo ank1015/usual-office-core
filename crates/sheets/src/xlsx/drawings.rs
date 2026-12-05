@@ -32,16 +32,31 @@ fn marker(e: &Element) -> Option<ChartAnchor> {
         dy: n("rowOff").unwrap_or(0) / EMU,
     })
 }
-fn spec(book: &Workbook, root: &Element) -> Option<ChartSpec> {
-    let plot = descendant(root, CHART, "plotArea")?;
-    let chart = plot.elements().find(|c| c.name.ends_with("Chart"))?;
-    let val = |e: &Element, tag| {
-        e.child(CHART, tag)
-            .and_then(|s| s.a("val"))
-            .map(str::to_owned)
-    };
-    let kind = match chart.name.as_str() {
-        "barChart" if val(chart, "barDir").as_deref() == Some("bar") => "bar",
+fn reference(book: &Workbook, source: &Element) -> Option<DataRange> {
+    let formula = descendant(source, CHART, "f")?.text();
+    let (name, addr) = formula.rsplit_once('!')?;
+    let name = name
+        .strip_prefix('\'')
+        .and_then(|n| n.strip_suffix('\''))
+        .unwrap_or(name)
+        .replace("''", "'");
+    let sheet = book
+        .sheets
+        .iter()
+        .find(|s| s.name.eq_ignore_ascii_case(&name))?
+        .id
+        .clone();
+    Some(DataRange {
+        sheet,
+        range: parse_range(addr).ok()?,
+    })
+}
+fn val<'a>(el: &'a Element, tag: &str) -> Option<&'a str> {
+    el.child(CHART, tag)?.a("val")
+}
+fn chart_kind(el: &Element) -> Option<&'static str> {
+    Some(match el.name.as_str() {
+        "barChart" if val(el, "barDir") == Some("bar") => "bar",
         "barChart" => "column",
         "lineChart" => "line",
         "areaChart" => "area",
@@ -51,45 +66,108 @@ fn spec(book: &Workbook, root: &Element) -> Option<ChartSpec> {
         "radarChart" => "radar",
         "bubbleChart" => "bubble",
         _ => return None,
-    };
-    let reference = |s: &Element| {
-        let formula = descendant(s, CHART, "f")?.text();
-        let (name, addr) = formula.rsplit_once('!')?;
-        let name = name.trim_matches('\'').replace("''", "'");
-        let sheet = book
-            .sheets
-            .iter()
-            .find(|s| s.name.eq_ignore_ascii_case(&name))?
-            .id
-            .clone();
-        Some(DataRange {
-            sheet,
-            range: parse_range(addr).ok()?,
-        })
-    };
-    let mut series = Vec::new();
-    let mut labels = None;
-    for ser in chart.elements().filter(|e| e.is(CHART, "ser")) {
-        if labels.is_none() {
-            labels = ser
-                .child(CHART, "cat")
-                .or_else(|| ser.child(CHART, "xVal"))
-                .and_then(reference);
-        }
-        series.push(
-            json!({"range":reference(ser.child(CHART,"val").or_else(||ser.child(CHART,"yVal"))?)?}),
-        );
-    }
-    let title = descendant(root, CHART, "title")
+    })
+}
+fn title(el: &Element) -> Option<String> {
+    el.child(CHART, "title")
         .and_then(|t| descendant(t, DML, "t"))
-        .map(Element::text);
-    let stacking = match val(chart, "grouping").as_deref() {
+        .map(Element::text)
+}
+fn spec(book: &Workbook, root: &Element) -> Option<ChartSpec> {
+    let chart = root.child(CHART, "chart")?;
+    let plot = chart.child(CHART, "plotArea")?;
+    let groups: Vec<_> = plot
+        .elements()
+        .filter(|c| c.name.ends_with("Chart"))
+        .collect();
+    let first = *groups.first()?;
+    let combo = groups.iter().any(|g| chart_kind(g) != chart_kind(first));
+    let kind = if combo { "combo" } else { chart_kind(first)? };
+    let right_axis = plot
+        .elements()
+        .find(|e| e.is(CHART, "valAx") && val(e, "axPos") == Some("r"))
+        .and_then(|e| val(e, "axId"));
+    let mut labels = None;
+    let mut series = Vec::new();
+    let mut header = false;
+    let mut bubble_sizes = None;
+    for group in groups {
+        let right = right_axis.is_some_and(|r| {
+            group
+                .elements()
+                .any(|e| e.is(CHART, "axId") && e.a("val") == Some(r))
+        });
+        for ser in group.elements().filter(|e| e.is(CHART, "ser")) {
+            let data = |key| ser.child(CHART, key).and_then(|e| reference(book, e));
+            let mut range = data("val").or_else(|| data("yVal"))?;
+            let mut category = data("cat").or_else(|| data("xVal"));
+            if let Some(head) = data("tx")
+                && head.sheet == range.sheet
+            {
+                let r = &mut range.range;
+                if head.range.start_col == r.start_col
+                    && head.range.start_row.checked_add(1) == Some(r.start_row)
+                {
+                    r.start_row -= 1;
+                    if let Some(c) = &mut category {
+                        c.range.start_row = c.range.start_row.saturating_sub(1);
+                    }
+                    header = true;
+                } else if head.range.start_row == r.start_row
+                    && head.range.start_col.checked_add(1) == Some(r.start_col)
+                {
+                    r.start_col -= 1;
+                    if let Some(c) = &mut category {
+                        c.range.start_col = c.range.start_col.saturating_sub(1);
+                    }
+                    header = true;
+                }
+            }
+            if labels.is_none() {
+                labels = category;
+            }
+            if bubble_sizes.is_none() {
+                bubble_sizes = data("bubbleSize");
+            }
+            let color = ser
+                .child(CHART, "spPr")
+                .and_then(|p| descendant(p, DML, "srgbClr"))
+                .and_then(|c| c.a("val"))
+                .map(|v| format!("#{}", v.to_ascii_lowercase()));
+            let index = val(ser, "order")
+                .and_then(|v| v.parse::<usize>().ok())
+                .unwrap_or(series.len());
+            series.push((index,json!({"range":range,"kind":combo.then(||chart_kind(group)).flatten(),"color":color,"rightAxis":right})));
+        }
+    }
+    series.sort_by_key(|s| s.0);
+    let series: Vec<_> = series.into_iter().map(|(_, s)| s).collect();
+    let axis_title = |positions: &[&str]| {
+        plot.elements()
+            .filter(|e| e.name.ends_with("Ax"))
+            .find(|a| val(a, "axPos").is_some_and(|pos| positions.contains(&pos)))
+            .and_then(title)
+    };
+    let legend = chart
+        .child(CHART, "legend")
+        .map_or("none", |e| match val(e, "legendPos") {
+            Some("b") => "bottom",
+            Some("t") => "top",
+            Some("l") => "left",
+            Some("r") => "right",
+            _ => "auto",
+        });
+    let stacking = match val(first, "grouping") {
         Some("stacked") => "stacked",
         Some("percentStacked") => "percent",
         _ => "none",
     };
     serde_json::from_value(
-        json!({"kind":kind,"series":series,"labels":labels,"title":title,"stacking":stacking}),
+        json!({"kind":kind,"series":series,"header":header,"labels":labels,"title":title(chart),
+        "legend":legend,"stacking":stacking,"includeHidden":val(chart,"plotVisOnly")==Some("0"),
+        "xAxisTitle":axis_title(&["b","t"]),"yAxisTitle":axis_title(&["l","r"]),
+        "hole":val(first,"holeSize").and_then(|v| v.parse::<u32>().ok()),
+        "insertOptions":bubble_sizes.map(|range|json!({"bubbleSizes":range}))}),
     )
     .ok()
 }
@@ -107,38 +185,7 @@ pub(super) fn read(
             omitted.insert("absolute drawing anchor".into());
             continue;
         };
-        let ext = e.child(XDR, "ext").or_else(|| descendant(e, DML, "ext"));
-        let end = e.child(XDR, "to").and_then(marker);
-        let size = |attr, delta: Option<u32>, fallback| {
-            ext.and_then(|e| e.a(attr))
-                .and_then(|s| s.parse::<u64>().ok())
-                .and_then(|v| u32::try_from(v / u64::from(EMU)).ok())
-                .or(delta)
-                .unwrap_or(fallback)
-                .max(1)
-        };
-        let width = size(
-            "cx",
-            end.map(|v| {
-                v.col
-                    .saturating_sub(anchor.col)
-                    .saturating_mul(64)
-                    .saturating_add(v.dx)
-                    .saturating_sub(anchor.dx)
-            }),
-            400,
-        );
-        let height = size(
-            "cy",
-            end.map(|v| {
-                v.row
-                    .saturating_sub(anchor.row)
-                    .saturating_mul(20)
-                    .saturating_add(v.dy)
-                    .saturating_sub(anchor.dy)
-            }),
-            240,
-        );
+        let (width, height) = size(e, anchor);
         let drawing_id = format!("{id}-drawing-{i}");
         let op = if let Some(blip) = descendant(e, DML, "blip") {
             let Some(r) = blip
@@ -229,4 +276,40 @@ pub(super) fn read(
         }
     }
     Ok(())
+}
+
+fn size(e: &Element, anchor: ChartAnchor) -> (u32, u32) {
+    let ext = e.child(XDR, "ext").or_else(|| descendant(e, DML, "ext"));
+    let end = e.child(XDR, "to").and_then(marker);
+    let size = |attr, delta: Option<u32>, fallback| {
+        ext.and_then(|e| e.a(attr))
+            .and_then(|s| s.parse::<u64>().ok())
+            .and_then(|v| u32::try_from(v / u64::from(EMU)).ok())
+            .or(delta)
+            .unwrap_or(fallback)
+            .max(1)
+    };
+    let width = size(
+        "cx",
+        end.map(|v| {
+            v.col
+                .saturating_sub(anchor.col)
+                .saturating_mul(64)
+                .saturating_add(v.dx)
+                .saturating_sub(anchor.dx)
+        }),
+        400,
+    );
+    let height = size(
+        "cy",
+        end.map(|v| {
+            v.row
+                .saturating_sub(anchor.row)
+                .saturating_mul(20)
+                .saturating_add(v.dy)
+                .saturating_sub(anchor.dy)
+        }),
+        240,
+    );
+    (width, height)
 }
