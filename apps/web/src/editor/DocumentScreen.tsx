@@ -1,11 +1,12 @@
 import { type Document as LocalDocument } from '@usual-office/core';
-import { useCallback, useEffect, useState, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useState, useRef } from 'react';
 import { DocTabBody, DocTabRibbon, DocTabStatus } from '../doc/DocTab.tsx';
 import { selectBand } from '../doc/table/commands.ts';
 import { resetDocView, useDocView } from '../doc/docState.ts';
 import { resetFind } from '../doc/findState.ts';
 import { hrefOf, navigate, useRoute } from '../route.ts';
 import {
+  checkpointSave,
   deleteFile,
   dismissImportNote,
   saveDocument,
@@ -27,6 +28,14 @@ import './ribbon/ribbon.css';
 import './chrome.css';
 type Status = 'saved' | 'saving' | 'failed';
 type SaveField = 'name' | 'content';
+type ContentWrite = { content: string; history: HistoryEntry[]; checkpointed: boolean };
+/** While the page is being hidden or closed: a write that needs no read callback to start. */
+function checkpoint(id: string, write: ContentWrite) {
+  if (write.checkpointed) return undefined;
+  const written = checkpointSave(id, write.content, write.history);
+  write.checkpointed = written !== undefined;
+  return written;
+}
 
 /** What the visible "Not saved" note's tooltip says, as Excel explains a problem. */
 const NOT_SAVED_TIP =
@@ -45,7 +54,39 @@ export function DocumentScreen({ file, model }: { file: StoredDocument; model: L
   const commentsOpen = usePaneId() === 'comments';
   const cancelRename = useRef(false);
   const title = useRef<HTMLInputElement>(null);
-  const saves = useRef(Promise.resolve());
+  const unsaved = useRef<ContentWrite | undefined>(undefined);
+  const pending = useRef<((closing?: boolean) => void) | undefined>(undefined);
+  // The scheduled save: cancels whichever of its two triggers has not fired.
+  const timer = useRef<(() => void) | undefined>(undefined);
+  // A content write is in IndexedDB; edits meanwhile wait for it, then share one write.
+  const writing = useRef(0);
+  const flush = useCallback(
+    (closing = false) => {
+      timer.current?.();
+      timer.current = undefined;
+      const write = pending.current;
+      pending.current = undefined;
+      if (write) write(closing);
+      // The save in progress reports its own result; this only makes sure it lands.
+      else if (closing && unsaved.current)
+        void checkpoint(file.id, unsaved.current)?.catch(() => undefined);
+    },
+    [file.id],
+  );
+  useLayoutEffect(() => {
+    const visibility = () => {
+      if (document.visibilityState === 'hidden') flush(true);
+    };
+    const leave = () => flush(true);
+    document.addEventListener('visibilitychange', visibility);
+    window.addEventListener('pagehide', leave);
+    return () => {
+      document.removeEventListener('visibilitychange', visibility);
+      window.removeEventListener('pagehide', leave);
+      leave();
+    };
+  }, [flush]);
+
   const latest = useRef<Partial<Record<SaveField, Promise<void>>>>({});
   const statuses = Object.values(fields);
   const message = statuses.includes('failed')
@@ -54,7 +95,7 @@ export function DocumentScreen({ file, model }: { file: StoredDocument; model: L
       ? 'Saving…'
       : 'Saved to this device';
 
-  /** Saves, one save after another, so that changes are kept in the order they were made. */
+  // IndexedDB orders transactions on the documents store by the order they start.
   function save(field: SaveField, write: () => Promise<void>, onSaved?: () => void) {
     const setField = (status: Status) => setFields((old) => ({ ...old, [field]: status }));
     setField('saving');
@@ -66,25 +107,64 @@ export function DocumentScreen({ file, model }: { file: StoredDocument; model: L
       // A newer save can supersede this one, but only for the same field.
       if (latest.current[field] === saving) setField(result);
     };
-    const saving = saves.current.then(write).then(
+    const saving = write().then(
       () => finish('saved'),
       () => finish('failed'),
     );
-    saves.current = saving;
     latest.current[field] = saving;
   }
 
   const [entries, setEntries] = useState<HistoryEntry[]>(file.history ?? []);
   const history = useRef(entries);
-  const changing = useEditorState(model, file.id, (action) => {
-    const content = model.toJson();
-    const next = [...history.current, { at: Date.now(), action }].slice(-100);
+  const changing = useEditorState(model, file.id, (action, at) => {
+    const next = [...history.current, { at, action }].slice(-100);
     history.current = next;
     setEntries(next);
-    save('content', async () => {
-      await saveDocument(file.id, content, next);
-    });
+    if (!pending.current) {
+      delete latest.current.content;
+      setFields((old) => (old.content === 'saving' ? old : { ...old, content: 'saving' }));
+      pending.current = (closing) => writeContent(closing);
+      if (writing.current === 0) schedule();
+    }
   });
+  /**
+   * Save once this edit's frame has painted, so a crash loses at most about one write. A hidden
+   * tab paints no frames, so a timer stands in for it.
+   */
+  function schedule() {
+    if (timer.current) return;
+    let frame = 0,
+      after: ReturnType<typeof setTimeout> | undefined;
+    const late = setTimeout(() => flush(), 100);
+    frame = requestAnimationFrame(() => {
+      after = setTimeout(() => flush());
+    });
+    timer.current = () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(after);
+      clearTimeout(late);
+    };
+  }
+  function writeContent(closing = false, onSaved?: () => void) {
+    save(
+      'content',
+      async () => {
+        const snapshot = { content: model.toJson(), history: history.current, checkpointed: false };
+        unsaved.current = snapshot;
+        writing.current += 1;
+        try {
+          await ((closing ? checkpoint(file.id, snapshot) : undefined) ??
+            saveDocument(file.id, snapshot.content, snapshot.history));
+        } finally {
+          writing.current -= 1;
+          if (unsaved.current === snapshot) unsaved.current = undefined;
+          // Edits made while this was being written.
+          if (pending.current && writing.current === 0) schedule();
+        }
+      },
+      onSaved,
+    );
+  }
   const { keyboard } = changing;
   const focusEditor = useCallback(() => keyboard.current?.(), [keyboard]);
   const mode = useDocView((v) => v.mode);
@@ -164,23 +244,18 @@ export function DocumentScreen({ file, model }: { file: StoredDocument; model: L
             rename,
             editName: () => title.current?.focus(),
             remove: async () => {
-              await saves.current;
+              flush();
+              await Promise.all(Object.values(latest.current));
               await deleteFile(file.id);
+              unsaved.current = undefined;
               navigate({ page: 'workspace' });
             },
             current: () => model.toJson(),
             saveNow: () => {
               if (mode === 'Viewing') return;
               title.current?.blur();
-              const content = model.toJson(),
-                changes = history.current;
-              save(
-                'content',
-                async () => {
-                  await saveDocument(file.id, content, changes);
-                },
-                () => showToast('Saved'),
-              );
+              pending.current = () => writeContent(false, () => showToast('Saved'));
+              flush();
             },
           }}
         >

@@ -43,6 +43,8 @@ pub use paragraph::{
 };
 mod label;
 mod model;
+mod view_patch;
+pub use view_patch::{ViewEntry, ViewPart};
 pub(crate) mod styles;
 pub(crate) mod text;
 

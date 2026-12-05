@@ -184,7 +184,7 @@ export type Drawn = {
 type Measure = { json: string; lines: number[]; starts: Map<number, number | undefined> };
 
 export function readDoc(editor: Pick<Editor, 'model' | 'documentId'>): Doc | undefined {
-  return withTableEnd(editor.model.view());
+  return withTableEnd(editor.model.editorView().doc);
 }
 
 const pendingAt = (at: DocSelection): MarkChanges | undefined => {
@@ -561,7 +561,7 @@ export class DocController {
     if (drawn === undefined || index === undefined || at === undefined || collapsed(at)) return;
     const current = this.#bookmark(at);
     const data = clipboardSelection(index, at, drawn.styles);
-    const move = cut && cutThreads(index, at, drawn.editor.model.comments());
+    const move = cut && cutThreads(index, at, drawn.editor.model.editorView().comments);
     const html = move ? `<div data-review-cut="${move.token}">${data.html}</div>` : data.html;
     const { text } = data;
     try {
@@ -833,7 +833,8 @@ export class DocController {
 
   #changeCase(how: Parameters<typeof changeCase>[2]) {
     this.#on((index, at) => {
-      const comments = docView().mode === 'Reviewing' ? [] : (this.#editor?.model.comments() ?? []);
+      const comments =
+        docView().mode === 'Reviewing' ? [] : (this.#editor?.model.editorView().comments ?? []);
       this.#perform(changeCase(index, at, how, comments));
     });
   }
@@ -1753,7 +1754,8 @@ export class DocController {
       if (collapsed(at) || !e.clipboardData) return;
       const { text, html } = clipboardSelection(index, at, styles);
       e.clipboardData.setData('text/plain', text);
-      const move = cut && this.#editor && cutThreads(index, at, this.#editor.model.comments());
+      const move =
+        cut && this.#editor && cutThreads(index, at, this.#editor.model.editorView().comments);
       e.clipboardData.setData(
         'text/html',
         move ? `<div data-review-cut="${move.token}">${html}</div>` : html,

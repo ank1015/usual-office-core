@@ -13,7 +13,7 @@ export function FilePage({ id }: { id: string }) {
       .then((found) => {
         if (!live) return;
         if (!found) throw new Error('Document not found.');
-        book = LocalDocument.fromJson(found.content);
+        book = LocalDocument.openEditor(found.content);
         setOpened({ file: found, model: book });
       })
       .catch((e: unknown) => {

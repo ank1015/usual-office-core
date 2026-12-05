@@ -134,6 +134,12 @@ pub(super) fn upgrade_literal_runs(p: &mut Paragraph) {
 }
 
 impl DocBlock {
+    /// Document-wide stable identifier shared by every kind of body block.
+    #[must_use]
+    pub fn block_id(&self) -> &str {
+        self.id()
+    }
+
     pub(crate) fn id(&self) -> &str {
         match self {
             Self::Paragraph(p) => &p.id,

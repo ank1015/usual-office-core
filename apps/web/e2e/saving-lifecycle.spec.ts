@@ -1,0 +1,267 @@
+import { readFileSync } from 'node:fs';
+import { expect, test, type Page } from '@playwright/test';
+import { docFromDocx, loadCoreNode } from '../../../packages/core/src/node.ts';
+import { newDocument, paragraphs, text } from '../../../spec/acceptance/doc-fixtures.ts';
+
+type Stored = { name: string; content: string; updatedAt: number; history: { action: string }[] };
+
+/** The stored record, read the way another tab would, with the database's version. */
+function stored(page: Page, id: string) {
+  return page.evaluate(
+    (key) =>
+      new Promise<{ version: number; stores: string[]; file?: Stored }>((resolve, reject) => {
+        const open = indexedDB.open('usual-office-documents');
+        open.addEventListener('success', () => {
+          const db = open.result;
+          const get = db.transaction('documents').objectStore('documents').get(key);
+          get.addEventListener('success', () => {
+            resolve({ version: db.version, stores: [...db.objectStoreNames], file: get.result });
+            db.close();
+          });
+          get.addEventListener('error', () => reject(get.error));
+        });
+        open.addEventListener('error', () => reject(open.error));
+      }),
+    id,
+  );
+}
+
+const idOf = (page: Page) => page.url().split('/').at(-1) ?? '';
+const saved = (page: Page) =>
+  expect(page.getByRole('status').first()).toHaveText('Saved to this device');
+
+async function hide(page: Page) {
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+}
+
+// DOCS-TAB-005, decision 0004: browser storage keeps its version, so a tab still running the
+// previous build (which opens version 1) keeps saving after this build has opened it.
+test('a tab of the previous build keeps saving after this build opens the database', async ({
+  page,
+  context,
+}) => {
+  await newDocument(page);
+  await page.keyboard.insertText('Current build');
+  await saved(page);
+  const previous = await context.newPage();
+  await previous.goto('/favicon.svg');
+  const written = await previous.evaluate(
+    () =>
+      new Promise<string>((resolve) => {
+        const open = indexedDB.open('usual-office-documents', 1);
+        open.addEventListener('success', () => {
+          const tx = open.result.transaction('documents', 'readwrite');
+          tx.objectStore('documents').put({ id: 'previous', name: 'Previous', content: '{}' });
+          tx.addEventListener('complete', () => {
+            open.result.close();
+            resolve('saved');
+          });
+        });
+        open.addEventListener('error', () => resolve(String(open.error?.name)));
+      }),
+  );
+  expect(written).toBe('saved');
+  expect(await stored(page, idOf(page))).toMatchObject({ version: 1, stores: ['documents'] });
+});
+
+// DOCS-TAB-005, DOCS-PERF-BOUNDARY-001: hiding the tab writes pending edits without waiting for
+// the save window, and every save announces the stored time to other tabs and data links.
+test('hiding the tab saves at once and announces the stored time', async ({ page, context }) => {
+  await newDocument(page);
+  const id = idOf(page);
+  const other = await context.newPage();
+  await other.goto('/favicon.svg');
+  await other.evaluate(() => {
+    const channel = new BroadcastChannel('usual-office-document-saves');
+    const notices: { file: string; updatedAt: number }[] = [];
+    Object.assign(globalThis, { notices });
+    channel.addEventListener('message', ({ data }) => notices.push(data));
+  });
+  const notices = () =>
+    other.evaluate(() => (globalThis as unknown as { notices: { updatedAt: number }[] }).notices);
+
+  await page.keyboard.insertText('Regular');
+  await saved(page);
+  await expect
+    .poll(async () => (await notices()).at(-1)?.updatedAt)
+    .toBe((await stored(other, id)).file?.updatedAt);
+
+  await page.keyboard.insertText(' then hidden');
+  await hide(page);
+  const after = await stored(other, id);
+  expect(JSON.parse(after.file?.content ?? '{}').doc.blocks[0].runs[0].text).toBe(
+    'Regular then hidden',
+  );
+  await expect.poll(async () => (await notices()).at(-1)?.updatedAt).toBe(after.file?.updatedAt);
+  await saved(page);
+});
+
+test('leaving the editor saves the last edit at once', async ({ page }) => {
+  await newDocument(page);
+  const id = idOf(page);
+  await page.keyboard.insertText('Left behind');
+  await page.getByRole('link', { name: 'Back to the workspace' }).click();
+  const file = (await stored(page, id)).file;
+  expect(JSON.parse(file?.content ?? '{}').doc.blocks[0].runs[0].text).toBe('Left behind');
+  expect(file?.history.map((h) => h.action)).toEqual(['insertText']);
+});
+
+// A closing save writes the whole record without reading it first; it must still keep what
+// other tabs changed in the meantime.
+test('a closing save keeps a rename from another tab and never brings a deleted file back', async ({
+  page,
+  context,
+}) => {
+  await newDocument(page);
+  const url = page.url();
+  const id = idOf(page);
+  const other = await context.newPage();
+  await other.goto('/');
+  await other.getByRole('button', { name: 'More actions for Untitled document' }).click();
+  await other.getByRole('menuitem', { name: 'Rename' }).click();
+  await other.getByRole('textbox', { name: 'Document name' }).fill('Renamed elsewhere');
+  await other.keyboard.press('Enter');
+  await expect(other.getByRole('link', { name: 'Renamed elsewhere' })).toBeVisible();
+
+  await page.keyboard.insertText('Edited');
+  await saved(page);
+  await page.keyboard.insertText('!');
+  await page.close({ runBeforeUnload: true });
+  const file = (await stored(other, id)).file;
+  expect(file?.name).toBe('Renamed elsewhere');
+  expect(JSON.parse(file?.content ?? '{}').doc.blocks[0].runs[0].text).toBe('Edited!');
+
+  const editor = await context.newPage();
+  await editor.goto(url);
+  await expect(paragraphs(editor)).toHaveText('Edited!');
+  await other.getByRole('button', { name: 'More actions for Renamed elsewhere' }).click();
+  await other.getByRole('menuitem', { name: 'Delete' }).click();
+  await other
+    .getByRole('dialog', { name: 'Delete Renamed elsewhere?' })
+    .getByRole('button', { name: 'Delete' })
+    .click();
+  await expect(other.getByRole('link', { name: 'Renamed elsewhere' })).toHaveCount(0);
+  await text(editor).click();
+  await editor.keyboard.insertText(' again');
+  await expect(editor.getByRole('status').first()).toHaveText('Not saved');
+  await editor.keyboard.insertText('?');
+  await editor.close({ runBeforeUnload: true });
+  expect((await stored(other, id)).file).toBeUndefined();
+});
+
+// The worker writes the Word file from the last snapshot and the edits since, so a download in
+// the save window has the latest text.
+test('Download as Word has edits made since the last save', async ({ page }) => {
+  await newDocument(page);
+  await page.keyboard.insertText('Saved part');
+  await saved(page);
+  await page.keyboard.insertText(', unsaved part');
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Export', exact: true }).click();
+  const downloading = page.waitForEvent('download');
+  await page.getByRole('menuitem', { name: 'Download as Word Document (.docx)' }).click();
+  const download = await downloading;
+  loadCoreNode();
+  const read = docFromDocx(readFileSync(await download.path()));
+  const first = read.doc.blocks[0];
+  expect(first?.kind === 'paragraph' && first.runs?.map((r) => r.text).join('')).toBe(
+    'Saved part, unsaved part',
+  );
+});
+
+// A crash fires no page events, so what it can lose is what is not yet written. An edit is written
+// once its frame has painted, not after a save window: 150 ms later another tab reads it.
+test('an edit is stored soon after it paints, so a crash would keep it', async ({
+  page,
+  context,
+}) => {
+  await newDocument(page);
+  const id = idOf(page);
+  const other = await context.newPage();
+  await other.goto('/favicon.svg');
+  await page.bringToFront();
+  await page.keyboard.insertText('Before the crash');
+  await saved(page);
+  await page.keyboard.insertText('!');
+  await page.waitForTimeout(150);
+  const file = (await stored(other, id)).file;
+  expect(JSON.parse(file?.content ?? '{}').doc.blocks[0].runs[0].text).toBe('Before the crash!');
+  expect(file?.history.map((h) => h.action)).toEqual(['insertText', 'insertText']);
+});
+
+/**
+ * What a page closing in another tab does: it writes the record as it last knew it, without
+ * reading it first, and announces what it wrote.
+ */
+function closingWrite(page: Page, record: Stored & { id: string }) {
+  return page.evaluate(
+    (file) =>
+      new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open('usual-office-documents', 1);
+        open.addEventListener('success', () => {
+          const tx = open.result.transaction('documents', 'readwrite');
+          const updatedAt = Date.now();
+          tx.objectStore('documents').put({ ...file, updatedAt });
+          tx.addEventListener('complete', () => {
+            open.result.close();
+            const channel = new BroadcastChannel('usual-office-document-saves');
+            const notice = {
+              file: file.id,
+              updatedAt,
+              closing: { name: file.name, importNote: false },
+            };
+            // BroadcastChannel sends only to listeners in this origin.
+            // oxlint-disable-next-line unicorn/require-post-message-target-origin
+            channel.postMessage(notice);
+            channel.close();
+            resolve();
+          });
+          tx.addEventListener('error', () => reject(tx.error));
+        });
+      }),
+    record,
+  );
+}
+
+// A closing write that lands just after a rename or delete in another tab, before that tab's
+// notice reached it, is repaired by the tab that made the change.
+test('a closing write that lands after a rename or delete elsewhere does not undo it', async ({
+  page,
+  context,
+}) => {
+  await newDocument(page);
+  const id = idOf(page);
+  await page.keyboard.insertText('Closing content');
+  await saved(page);
+  const before = (await stored(page, id)).file as Stored & { id: string };
+  await page.close();
+
+  const workspace = await context.newPage();
+  await workspace.goto('/');
+  await workspace.getByRole('button', { name: 'More actions for Untitled document' }).click();
+  await workspace.getByRole('menuitem', { name: 'Rename' }).click();
+  await workspace.getByRole('textbox', { name: 'Document name' }).fill('Renamed just now');
+  await workspace.keyboard.press('Enter');
+  await expect(workspace.getByRole('link', { name: 'Renamed just now' })).toBeVisible();
+
+  const closing = await context.newPage();
+  await closing.goto('/favicon.svg');
+  await closingWrite(closing, before);
+  await expect.poll(async () => (await stored(closing, id)).file?.name).toBe('Renamed just now');
+  expect(
+    JSON.parse((await stored(closing, id)).file?.content ?? '{}').doc.blocks[0].runs[0].text,
+  ).toBe('Closing content');
+
+  await workspace.getByRole('button', { name: 'More actions for Renamed just now' }).click();
+  await workspace.getByRole('menuitem', { name: 'Delete' }).click();
+  await workspace
+    .getByRole('dialog', { name: 'Delete Renamed just now?' })
+    .getByRole('button', { name: 'Delete' })
+    .click();
+  await expect(workspace.getByRole('link', { name: 'Renamed just now' })).toHaveCount(0);
+  await closingWrite(closing, { ...before, name: 'Renamed just now' });
+  await expect.poll(async () => (await stored(closing, id)).file).toBeUndefined();
+});
