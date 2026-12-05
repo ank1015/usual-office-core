@@ -356,12 +356,11 @@ pub(super) fn read(
             if let (Ok(ranges), Some(effect)) = (&ranges, effect(e, style, &bars)) {
                 let border = style.and_then(|style| {
                     let b = &style.borders;
-                    if b.top == b.left && b.top == b.bottom && b.top == b.right {
-                        if let crate::Change::Set(border) = &b.top {
-                            return Some(border.clone());
-                        }
-                    }
-                    None
+                    let crate::Change::Set(border) = &b.top else {
+                        return None;
+                    };
+                    (b.top == b.left && b.top == b.bottom && b.top == b.right)
+                        .then(|| border.clone())
                 });
                 rules.push((
                     e.a("priority")
