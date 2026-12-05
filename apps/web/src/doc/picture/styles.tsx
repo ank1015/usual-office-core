@@ -110,6 +110,6 @@ export function styleGallery(picture: Picture, apply: (picture: Picture) => void
         </div>
       ),
     },
-    { label: 'Clear Style', run: () => apply(clear) },
+    { label: 'Clear Style', icon: 'clear', run: () => apply(clear) },
   ];
 }

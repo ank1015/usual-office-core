@@ -123,6 +123,7 @@ const TableFragment = memo(
           disabled,
           submenu: (['Above', 'Below', 'Left', 'Right'] as const).map((side) => ({
             label: 'Insert ' + side,
+            icon: 'table:insert-' + side.toLowerCase(),
             run: () => command(insertBand(side)),
           })),
         },
@@ -131,9 +132,14 @@ const TableFragment = memo(
           icon: 'insert:delete',
           disabled,
           submenu: [
-            { label: 'Delete Cells…', run: () => showTableDialog('Delete Cells') },
+            {
+              label: 'Delete Cells…',
+              icon: 'delete-cells',
+              run: () => showTableDialog('Delete Cells'),
+            },
             ...(['Rows', 'Columns', 'Table'] as const).map((band) => ({
               label: 'Delete ' + band,
+              icon: band === 'Table' ? 'table:delete-table' : 'delete-table-' + band.toLowerCase(),
               run: () => command(deleteBand(band)),
             })),
           ],
@@ -152,9 +158,11 @@ const TableFragment = memo(
         },
         {
           label: 'Distribute',
+          icon: 'table:distribute-columns',
           disabled,
           submenu: (['Rows', 'Columns'] as const).map((axis) => ({
             label: 'Distribute ' + axis,
+            icon: 'table:distribute-' + axis.toLowerCase(),
             run: () => command(distribute(axis, axis === 'Rows' ? rowHeights() : undefined)),
           })),
         },
@@ -170,7 +178,12 @@ const TableFragment = memo(
           disabled: disabled || grid.cells.some((p) => p.bottom - p.row > 1),
           run: () => showTableDialog('Sort'),
         },
-        { label: 'Repeat Header Rows', disabled, run: () => command(repeatHeaders) },
+        {
+          label: 'Repeat Header Rows',
+          icon: 'table:repeat-header',
+          disabled,
+          run: () => command(repeatHeaders),
+        },
         {
           label: 'New Comment…',
           icon: 'review:new-comment',

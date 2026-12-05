@@ -120,6 +120,25 @@ test('[DOCS-MENU-002] preview menus jump by typing and modal dialogs drag and cy
   await expect(dialog).toBeHidden();
 });
 
+test('[DOCS-MENU-002] a click outside a modal dialog cancels it', async ({ page }) => {
+  await newDocument(page);
+  await page.getByRole('tab', { name: 'Help', exact: true }).click();
+  await page.getByRole('button', { name: 'Keyboard Shortcuts', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Keyboard Shortcuts' });
+  const box = await boundsOf(dialog);
+  // A press that starts in the search box and ends outside, as when selecting its text, stays.
+  const search = await boundsOf(dialog.getByLabel('Search shortcuts'));
+  await page.mouse.move(search.x + 10, search.y + search.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x - 40, box.y + box.height + 20, { steps: 3 });
+  await page.mouse.up();
+  await expect(dialog).toBeVisible();
+  await dialog.click({ position: { x: 20, y: box.height - 20 } });
+  await expect(dialog).toBeVisible();
+  await page.mouse.click(Math.max(4, box.x - 40), box.y + box.height / 2);
+  await expect(dialog).toHaveCount(0);
+});
+
 test('[DOCS-MENU-001] a context menu near the bottom edge flips and dismisses on scroll and outside press', async ({
   page,
 }) => {

@@ -74,6 +74,8 @@ export function Select<V extends string>({
             <button
               key={choice.value}
               role="option"
+              // Its name is the label; the check beside the chosen one is aria-selected.
+              aria-label={choice.label}
               className="x-menu-item"
               type="button"
               tabIndex={-1}

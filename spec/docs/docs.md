@@ -363,7 +363,8 @@ moves away. Keyboard selections leave the page clear.
 ### DOCS-MENU-002: Dialogs and dropdowns
 
 Editor dialogs open centred with a dark, draggable title, Close and a blue primary action.
-Tab stays within a modal dialog, Escape cancels and Enter invokes its default action.
+Tab stays within a modal dialog, Escape or a click outside it cancels, and Enter invokes its
+default action. A press that starts inside the dialog and ends outside does not cancel.
 Find and Replace remains modeless. Dropdown menus support arrow navigation, selection
 by Enter, Escape and typing the beginning of an item. Page setup presets show wide rows with illustrated previews, bold titles and descriptions.
 Margins aligns Top and Bottom above Left and Right.

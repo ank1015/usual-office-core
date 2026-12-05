@@ -381,9 +381,15 @@ export function numberCommands(): MenuEntry[] {
   const t = paragraphTarget(),
     disabled = t?.first.list?.kind !== 'number';
   return [
-    { label: 'Restart at 1', disabled, run: () => numberingValue(1) },
+    {
+      label: 'Restart at 1',
+      icon: 'doc:restart-numbering',
+      disabled,
+      run: () => numberingValue(1),
+    },
     {
       label: 'Continue Numbering',
+      icon: 'doc:continue-numbering',
       disabled:
         disabled ||
         !t?.index.paragraphs
@@ -393,6 +399,7 @@ export function numberCommands(): MenuEntry[] {
     },
     {
       label: 'Set Numbering Value…',
+      icon: 'doc:numbering-value',
       disabled,
       run: () => openDialog((close) => <NumberValue close={close} />),
     },

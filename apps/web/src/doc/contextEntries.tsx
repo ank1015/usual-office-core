@@ -72,6 +72,7 @@ export function contextEntries(
       ? [
           {
             label: 'Update Field',
+            icon: 'parts:update',
             shortcut: shortcutForLabel('Update Field'),
             disabled: readOnly,
             run: () => updateFields(at),
@@ -123,11 +124,17 @@ export function contextEntries(
       label: 'Link',
       icon: 'insert:link',
       submenu: [
-        { label: address ? 'Edit Link' : 'Insert Link', disabled: readOnly, run: openDocLink },
+        {
+          label: address ? 'Edit Link' : 'Insert Link',
+          icon: address ? 'doc:edit-link' : 'insert:link',
+          disabled: readOnly,
+          run: openDocLink,
+        },
         ...(address
           ? [
               {
                 label: 'Open Link',
+                icon: 'doc:open-link',
                 disabled: !href && !internal,
                 run: () => {
                   if (href) window.open(href, '_blank', 'noopener,noreferrer');
@@ -136,12 +143,14 @@ export function contextEntries(
               },
               {
                 label: 'Copy Link',
+                icon: 'insert:link',
                 run: () => {
                   copy(internal ? internal.href : (href ?? address));
                 },
               },
               {
                 label: 'Remove Link',
+                icon: 'doc:remove-link',
                 disabled: readOnly,
                 run: () => {
                   const edit = changeLink(index, link, link.text, null);

@@ -220,18 +220,25 @@ export function LinkedContent({
           entries={() => [
             {
               label: 'Update Link',
+              icon: 'parts:update',
               shortcut: 'F9',
               disabled: !editable,
               run: () => void updateLinks(editor, [{ target, state }]),
             },
             {
               label: 'Open Source',
+              icon: 'layout:open',
               run: () => window.open(sourceUrl(state.link), '_blank', 'noopener'),
             },
-            { label: 'Edit Links to Files…', run: () => openEditLinks(target) },
-            { label: 'Copy', run: () => void navigator.clipboard.writeText(text) },
+            {
+              label: 'Edit Links to Files…',
+              icon: 'file:link',
+              run: () => openEditLinks(target),
+            },
+            { label: 'Copy', icon: 'copy', run: () => void navigator.clipboard.writeText(text) },
             {
               label: 'Break Link',
+              icon: 'doc:remove-link',
               disabled: !editable,
               run: () => editor.apply({ type: 'breakLink', ...target }),
             },

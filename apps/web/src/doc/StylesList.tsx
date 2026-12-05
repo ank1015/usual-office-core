@@ -84,9 +84,14 @@ export default memo(function StylesList() {
           menu={menu}
           label={'Options for ' + (menuStyle.displayName ?? menuStyle.name)}
           entries={() => [
-            { label: 'Modify Style…', run: () => openStyleEditor(menuStyle.name) },
+            {
+              label: 'Modify Style…',
+              icon: 'doc:style-modify',
+              run: () => openStyleEditor(menuStyle.name),
+            },
             {
               label: 'Update ' + (menuStyle.displayName ?? menuStyle.name) + ' to Match Selection',
+              icon: 'doc:style-update',
               run: () => updateStyle(menuStyle.name),
             },
           ]}

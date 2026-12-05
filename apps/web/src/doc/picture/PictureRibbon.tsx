@@ -37,8 +37,8 @@ function Commands(tools: PictureTools) {
           label="Crop"
           text
           menu={() => [
-            { label: 'Crop', run: cmd.cropHandles },
-            { label: 'Crop Options…', run: cmd.crop },
+            { label: 'Crop', icon: 'picture:crop', run: cmd.cropHandles },
+            { label: 'Crop Options…', icon: 'picture:crop-options', run: cmd.crop },
           ]}
         />
         {(['height', 'width'] as const).map((key) => (

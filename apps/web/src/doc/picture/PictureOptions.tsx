@@ -18,6 +18,15 @@ import { newComment } from '../review/actions.ts';
 import { floating, wrapChoices } from './placement.ts';
 import { pixels } from '../pages.ts';
 
+const WRAP_ICONS: Record<(typeof wrapChoices)[number][0], string> = {
+  'In Line with Text': 'picture:wrap-inline',
+  Square: 'picture:wrap-square',
+  Tight: 'picture:wrap-tight',
+  Through: 'picture:wrap-through',
+  'Top and Bottom': 'picture:wrap-top-bottom',
+  'Behind Text': 'picture:wrap-behind',
+  'In Front of Text': 'picture:wrap-front',
+};
 const cropHandles = () => setDocView({ cropping: !docView().cropping });
 export type PictureTools = {
   picture: Picture;
@@ -59,6 +68,7 @@ export function pictureCommands(
   const anchor = picture.anchor ?? floating();
   const wrap: MenuEntry[] = wrapChoices.map(([label, value]) => ({
     label,
+    icon: WRAP_ICONS[label],
     checked: picture.anchor?.wrap === value,
     run: () => withAnchor(value ? { ...anchor, wrap: value } : undefined),
   }));
@@ -66,6 +76,7 @@ export function pictureCommands(
     { type: 'divider' },
     ...['Move with text', 'Fix position on page'].map((label, i) => ({
       label,
+      icon: i ? 'picture:fix-position' : 'picture:move-with-text',
       disabled: !picture.anchor,
       checked:
         !!picture.anchor && ['page', 'margin'].includes(anchor.vertical.relativeFrom) === (i === 1),
@@ -92,12 +103,14 @@ export function pictureCommands(
   );
   const align: MenuEntry[] = ['left', 'center', 'right'].map((value) => ({
     label: 'Align ' + value[0]?.toUpperCase() + value.slice(1),
+    icon: 'picture:align-' + value,
     run: () =>
       withAnchor({ ...anchor, horizontal: { relativeFrom: 'column', align: value, offset: 0 } }),
   }));
   const position: MenuEntry[] = ['top', 'center', 'bottom'].flatMap((vertical) =>
     ['left', 'center', 'right'].map((horizontal) => ({
       label: [vertical, horizontal].join(' '),
+      icon: `picture:position-${vertical === 'center' ? 'middle' : vertical}-${horizontal}`,
       run: () =>
         withAnchor({
           ...anchor,
@@ -194,6 +207,7 @@ export function pictureCommands(
   const borderMenu: MenuEntry[] = [
     {
       label: 'Color',
+      icon: 'border-color',
       submenu: ['#242424', '#FFFFFF', '#185ABD', '#C00000', '#548235', '#ED7D31'].map((color) => ({
         label: color,
         style: { borderLeft: '12px solid ' + color },
@@ -202,6 +216,7 @@ export function pictureCommands(
     },
     {
       label: 'Weight',
+      icon: 'doc:border-weight',
       submenu: [0.5, 1, 1.5, 2.25, 3, 4.5, 6].map((width) => ({
         label: width + ' pt',
         run: () => setBorder({ ...border, width }),
@@ -209,45 +224,59 @@ export function pictureCommands(
     },
     {
       label: 'Dashes',
+      icon: 'border-style',
       submenu: (['single', 'dashed', 'dotted'] as const).map((style) => ({
         label: style === 'single' ? 'Solid' : style === 'dashed' ? 'Dash' : 'Dot',
         run: () => setBorder({ ...border, style }),
       })),
     },
-    { label: 'No Outline', run: () => setBorder() },
+    { label: 'No Outline', icon: 'no-fill', run: () => setBorder() },
   ];
   const styles = styleGallery(picture, alter);
   const rotateMenu: MenuEntry[] = [
-    { label: 'Rotate Right 90°', run: () => rotate(90) },
-    { label: 'Rotate Left 90°', run: () => rotate(-90) },
-    { label: 'Flip Vertical', run: () => rotate('flipVertical') },
-    { label: 'Flip Horizontal', run: () => rotate('flipHorizontal') },
+    { label: 'Rotate Right 90°', icon: 'insert:rotate-right', run: () => rotate(90) },
+    { label: 'Rotate Left 90°', icon: 'insert:rotate-left', run: () => rotate(-90) },
+    { label: 'Flip Vertical', icon: 'insert:flip-vertical', run: () => rotate('flipVertical') },
+    {
+      label: 'Flip Horizontal',
+      icon: 'insert:flip-horizontal',
+      run: () => rotate('flipHorizontal'),
+    },
   ];
 
   const actions = docView().actions;
   const entries: MenuEntry[] = [
-    { label: 'Cut', run: () => void actions?.cut() },
-    { label: 'Copy', run: () => void actions?.copy() },
+    { label: 'Cut', icon: 'cut', run: () => void actions?.cut() },
+    { label: 'Copy', icon: 'copy', run: () => void actions?.copy() },
     {
       label: 'Paste Options',
+      icon: 'paste',
       submenu: [
-        { label: 'Keep Source Formatting', run: () => void actions?.paste('keep') },
-        { label: 'Merge Formatting', run: () => void actions?.paste('merge') },
-        { label: 'Paste Text Only', run: () => void actions?.paste('text') },
+        {
+          label: 'Keep Source Formatting',
+          icon: 'paste-formatting',
+          run: () => void actions?.paste('keep'),
+        },
+        {
+          label: 'Merge Formatting',
+          icon: 'doc:paste-merge',
+          run: () => void actions?.paste('merge'),
+        },
+        { label: 'Paste Text Only', icon: 'paste-values', run: () => void actions?.paste('text') },
       ],
     },
     { type: 'divider' },
     { label: 'Change Picture…', icon: 'insert:pictures', run: changePicture },
-    { label: 'Group…', disabled: true },
-    { label: 'Wrap Text', submenu: wrap },
-    { label: 'Edit Alt Text…', run: alt },
+    { label: 'Group…', icon: 'picture:group', disabled: true },
+    { label: 'Wrap Text', icon: 'picture:wrap-text', submenu: wrap },
+    { label: 'Edit Alt Text…', icon: 'picture:alt-text', run: alt },
     { label: 'Size and Position…', icon: 'doc:actual-size', run: size },
-    { label: 'Format Picture', run: format },
-    { label: 'Crop…', run: crop },
+    { label: 'Format Picture', icon: 'picture:format-picture', run: format },
+    { label: 'Crop…', icon: 'picture:crop', run: crop },
     { label: 'Rotate Right', icon: 'insert:rotate-right', run: () => rotate(90) },
-    { label: 'Reset Picture', run: reset },
+    { label: 'Reset Picture', icon: 'picture:reset-picture', run: reset },
     { type: 'divider' },
-    { label: 'New Comment', run: newComment },
+    { label: 'New Comment', icon: 'review:new-comment', run: newComment },
   ];
   return {
     entries,

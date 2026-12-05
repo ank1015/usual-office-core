@@ -98,8 +98,9 @@ for (const mac of [true, false]) {
     for (const chord of ['Mod+g', 'F5']) {
       await press(chord);
       const go = dialog('Go To');
-      await go.getByLabel('Go to what').selectOption('Heading');
-      await expect(go.getByLabel('Destination')).toContainText('Saved text');
+      await go.getByRole('combobox', { name: 'Go to what' }).click();
+      await go.getByRole('option', { name: 'Heading', exact: true }).click();
+      await expect(go.getByRole('combobox', { name: 'Destination' })).toContainText('Saved text');
       await go.getByRole('button', { name: 'Go To', exact: true }).click();
       await expect(text(page)).toBeFocused();
     }
@@ -127,8 +128,10 @@ for (const mac of [true, false]) {
     await dialog('Bookmark').getByRole('button', { name: 'Add' }).click();
     await press('Control+Home');
     await press('F5');
-    await dialog('Go To').getByLabel('Go to what').selectOption('Bookmark');
-    await dialog('Go To').getByLabel('Destination').selectOption({ label: 'Source' });
+    await dialog('Go To').getByRole('combobox', { name: 'Go to what' }).click();
+    await dialog('Go To').getByRole('option', { name: 'Bookmark', exact: true }).click();
+    await dialog('Go To').getByRole('combobox', { name: 'Destination' }).click();
+    await dialog('Go To').getByRole('option', { name: 'Source', exact: true }).click();
     await dialog('Go To').getByRole('button', { name: 'Go To' }).click();
     await page.keyboard.insertText('Here ');
     await expect(paragraphs(page).nth(1)).toHaveText('Here Anchor');
@@ -363,8 +366,12 @@ test('[DOCS-KEY-014] Go To uses document destinations and Word Count includes op
   ] as const) {
     await page.keyboard.press('F5');
     const go = page.getByRole('dialog', { name: 'Go To' });
-    await go.getByLabel('Go to what').selectOption(kind);
-    if (kind === 'Page') await go.getByLabel('Destination').selectOption({ label: 'Page 2' });
+    await go.getByRole('combobox', { name: 'Go to what' }).click();
+    await go.getByRole('option', { name: kind, exact: true }).click();
+    if (kind === 'Page') {
+      await go.getByRole('combobox', { name: 'Destination' }).click();
+      await go.getByRole('option', { name: 'Page 2', exact: true }).click();
+    }
     await go.getByRole('button', { name: 'Go To' }).click();
     await expect
       .poll(() =>

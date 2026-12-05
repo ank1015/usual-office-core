@@ -27,10 +27,6 @@
   color: #935600;
   padding-inline-start: 0.3em;
 }
-.link-places {
-  width: 100%;
-  min-height: 5em;
-}
 .link-preview {
   white-space: pre-wrap;
   padding: 8px;

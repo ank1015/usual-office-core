@@ -131,8 +131,8 @@ function spellingEntries(
         });
       },
     })),
-    { label: 'Ignore', run: () => accept(issue, false) },
-    { label: 'Add to Dictionary', run: () => accept(issue, true) },
+    { label: 'Ignore', icon: 'doc:ignore', run: () => accept(issue, false) },
+    { label: 'Add to Dictionary', icon: 'doc:add-dictionary', run: () => accept(issue, true) },
     { type: 'divider' },
   ];
 }

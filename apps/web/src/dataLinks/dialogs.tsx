@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { LinkState, LinkTarget } from '@usual-office/core';
 import { useEditor } from '../editor/editor.tsx';
 import { RibbonDialog, RibbonField, openDialog } from '../editor/ribbon/controls.tsx';
+import { Select } from '../editor/ribbon/Select.tsx';
 import { listFiles } from '../storage.ts';
 import { useDocView } from '../doc/docState.ts';
 import { insertTarget } from '../doc/insert/insertEdit.ts';
@@ -137,38 +138,26 @@ function Choose({
         <input value={search} onChange={(e) => setSearch(e.target.value)} />
       </RibbonField>
       <RibbonField label="Source file">
-        <select
-          aria-label="Source file"
+        <Select
+          label="Source file"
           value={chosen}
-          onChange={(e) => {
-            setFile(e.target.value);
+          options={visible.map((f) => ({ value: f.id, label: f.name }))}
+          onChange={(choice) => {
+            setFile(choice);
             setAddress('');
           }}
-        >
-          {visible.map((f) => (
-            <option key={f.id} value={f.id}>
-              {f.name}
-            </option>
-          ))}
-        </select>
+        />
       </RibbonField>
       <RibbonField label="Places">
-        <select
-          aria-label="Places"
-          className="link-places"
-          size={5}
+        <Select
+          label="Places"
           value={place}
-          onChange={(e) => {
-            setPlace(e.target.value);
+          options={locations.map((p) => ({ value: p.id, label: `${p.name} (${p.kind})` }))}
+          onChange={(choice) => {
+            setPlace(choice);
             setAddress('');
           }}
-        >
-          {locations.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name} ({p.kind})
-            </option>
-          ))}
-        </select>
+        />
       </RibbonField>
       <RibbonField label="Address">
         <input

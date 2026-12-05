@@ -265,7 +265,11 @@ export function fileMenu(
       label: 'Options',
       icon: 'layout:options',
       submenu: () => [
-        { label: 'Your name', run: () => openDialog((close) => <Options close={close} />) },
+        {
+          label: 'Your name',
+          icon: 'layout:person',
+          run: () => openDialog((close) => <Options close={close} />),
+        },
         {
           label: 'Download Google Fonts when used',
           checked: downloadGoogleFontsWhenUsed(),
@@ -273,7 +277,7 @@ export function fileMenu(
           icon: downloadGoogleFontsWhenUsed() ? 'checkmark' : undefined,
           run: () => setDownloadGoogleFontsWhenUsed(!downloadGoogleFontsWhenUsed()),
         },
-        { label: 'AutoCorrect', run: openAutoCorrectOptions },
+        { label: 'AutoCorrect', icon: 'layout:autocorrect', run: openAutoCorrectOptions },
       ],
     },
   ];

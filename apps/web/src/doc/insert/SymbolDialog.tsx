@@ -3,6 +3,7 @@ import characterData from './symbol-subsets.json';
 import { fontStack, installedFonts } from '../../editor/fonts.ts';
 import { shortcutForLabel } from '../../editor/shortcuts.ts';
 import { RibbonDialog } from '../../editor/ribbon/controls.tsx';
+import { Select } from '../../editor/ribbon/Select.tsx';
 
 // Unicode character names for the ranges offered in Word's symbol picker.
 const subsets = Object.entries(characterData).map(([name, { start, names }]) => ({
@@ -76,29 +77,28 @@ export function SymbolDialog({
       <div className="symbol-filters">
         <label>
           Font{' '}
-          <select value={font} onChange={(e) => setFont(e.target.value)}>
-            <option value="">(normal text)</option>
-            {installedFonts().map((f) => (
-              <option key={f}>{f}</option>
-            ))}
-          </select>
+          <Select
+            label="Font"
+            value={font}
+            options={[
+              { value: '', label: '(normal text)' },
+              ...installedFonts().map((f) => ({ value: f, label: f })),
+            ]}
+            onChange={setFont}
+          />
         </label>
         <label>
           Subset{' '}
-          <select
-            value={subset}
-            onChange={(e) => {
-              const i = Number(e.target.value);
+          <Select
+            label="Subset"
+            value={String(subset)}
+            options={subsets.map(({ name }, i) => ({ value: String(i), label: name }))}
+            onChange={(choice) => {
+              const i = Number(choice);
               setSubset(i);
               if (subsets[i]) select(subsets[i].start.toString(16));
             }}
-          >
-            {subsets.map(({ name }, i) => (
-              <option key={name} value={i}>
-                {name}
-              </option>
-            ))}
-          </select>
+          />
         </label>
       </div>
       <div

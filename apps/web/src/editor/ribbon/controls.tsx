@@ -67,6 +67,7 @@ import {
   type CSSProperties,
   type FormEvent,
   type KeyboardEvent,
+  type PointerEvent,
   type ReactNode,
   memo,
   useContext,
@@ -873,6 +874,18 @@ export function RibbonField({ label, children }: { label: string; children: Reac
  * Word's dialog has a draggable title bar, labelled fields and a primary footer action.
  * Escape and ✕ cancel (`close`). Without `submit`, it has one button, Close.
  */
+/** Whether a press is on a modal dialog's backdrop: on the dialog element, outside its box. */
+function onBackdrop(event: PointerEvent<HTMLDialogElement>) {
+  const box = event.currentTarget.getBoundingClientRect();
+  return (
+    event.target === event.currentTarget &&
+    (event.clientX < box.left ||
+      event.clientX > box.right ||
+      event.clientY < box.top ||
+      event.clientY > box.bottom)
+  );
+}
+
 export function RibbonDialog({
   title,
   shortcutLabel,
@@ -929,6 +942,8 @@ export function RibbonDialog({
   }, [modeless]);
 
   const drag = useRef<{ x: number; y: number }>(undefined);
+  /** A press that began on the backdrop, outside the dialog's box. */
+  const outside = useRef(false);
 
   function dismiss() {
     if (busy) return;
@@ -955,6 +970,16 @@ export function RibbonDialog({
       onCancel={(event) => {
         event.preventDefault();
         dismiss();
+      }}
+      // A click outside a modal dialog closes it, as Cancel does; a press that starts inside and
+      // ends outside (selecting text in a box) does not.
+      onPointerDown={(event) => {
+        outside.current = !modeless && onBackdrop(event);
+      }}
+      onPointerUp={(event) => {
+        const began = outside.current;
+        outside.current = false;
+        if (began && onBackdrop(event)) dismiss();
       }}
       // Not modal, it has no Escape of its own.
       onKeyDown={(event) => {

@@ -137,6 +137,7 @@ export function DocLayout() {
             { type: 'divider' },
             {
               label: 'More Paper Sizes…',
+              icon: 'layout:paper',
               run: () =>
                 openDialog((close) => <PaperSize page={page} setPage={setPage} close={close} />),
             },

@@ -24,6 +24,19 @@ import {
 import { showTableDialog } from './TableDialogs.tsx';
 import { borders, setBorders, styleOptions } from './borders.ts';
 
+const BORDER_ICONS: Record<(typeof borders)[number], string> = {
+  'All Borders': 'border-all',
+  'Outside Borders': 'border-outside',
+  'Inside Borders': 'border-inside',
+  'No Border': 'border-none',
+  'Top Border': 'border-top',
+  'Bottom Border': 'border-bottom',
+  'Left Border': 'border-left',
+  'Right Border': 'border-right',
+  'Inside Horizontal Border': 'border-inside-h',
+  'Inside Vertical Border': 'border-inside-v',
+};
+
 function useTable() {
   const { selection, index } = useDocView();
   return selection && index && tableSelection(index, selection);
@@ -117,7 +130,7 @@ function StyleGallery({
             ),
           })),
           { type: 'divider' },
-          { label: 'Clear', run: () => choose('Normal Table') },
+          { label: 'Clear', icon: 'clear', run: () => choose('Normal Table') },
         ]}
       />
     </Group>
@@ -226,11 +239,13 @@ export function TableDesign() {
           menu={() => [
             ...borders.map((mode) => ({
               label: mode,
+              icon: BORDER_ICONS[mode],
               run: () =>
                 runTable(setBorders(mode, pen, looks.find((s) => s.name === current)?.borderColor)),
             })),
             {
               label: 'Weight',
+              icon: 'doc:border-weight',
               submenu: [0.5, 0.75, 1, 1.5, 2.25, 3, 4.5, 6].map((w) => ({
                 label: w + ' pt',
                 checked: pen.weight === w * 8,
@@ -239,6 +254,7 @@ export function TableDesign() {
             },
             {
               label: 'Style',
+              icon: 'border-style',
               submenu: (['solid', 'dashed', 'dotted', 'double'] as const).map((style) => ({
                 label: style.charAt(0).toUpperCase() + style.slice(1),
                 checked: pen.style === style,
@@ -247,6 +263,7 @@ export function TableDesign() {
             },
             {
               label: 'Color',
+              icon: 'border-color',
               submenu: () =>
                 colorEntries({
                   value: pen.color,
@@ -303,6 +320,7 @@ export function TableLayout() {
           menu={() =>
             (['Cell', 'Column', 'Row', 'Table'] as const).map((what) => ({
               label: 'Select ' + what,
+              icon: 'table:select-' + what.toLowerCase(),
               run: () => docView().finder?.select(selectBand(grid, last, what)),
             }))
           }
@@ -316,10 +334,12 @@ export function TableLayout() {
           menu={() => [
             {
               label: 'Delete Cells…',
+              icon: 'delete-cells',
               run: () => showTableDialog('Delete Cells'),
             },
             ...(['Columns', 'Rows', 'Table'] as const).map((what) => ({
               label: 'Delete ' + what,
+              icon: what === 'Table' ? 'table:delete-table' : 'delete-table-' + what.toLowerCase(),
               run: () => runTable(deleteBand(what)),
             })),
           ]}
@@ -331,6 +351,7 @@ export function TableLayout() {
           menu={() =>
             (['Above', 'Below', 'Left', 'Right'] as const).map((side) => ({
               label: 'Insert ' + side,
+              icon: 'table:insert-' + side.toLowerCase(),
               run: () => runTable(insertBand(side)),
             }))
           }
@@ -413,6 +434,7 @@ export function TableLayout() {
           menu={() =>
             (['Rows', 'Columns'] as const).map((axis) => ({
               label: 'Distribute ' + axis,
+              icon: 'table:distribute-' + axis.toLowerCase(),
               run: () => runTable(distribute(axis, axis === 'Rows' ? rowHeights() : undefined)),
             }))
           }
@@ -423,6 +445,7 @@ export function TableLayout() {
           menu={() =>
             (['Contents', 'Window', 'Fixed'] as const).map((mode) => ({
               label: mode === 'Fixed' ? 'Fixed Column Width' : 'AutoFit ' + mode,
+              icon: mode === 'Fixed' ? 'table:fixed-width' : 'table:autofit-' + mode.toLowerCase(),
               run: () => runTable(fitTable(mode)),
             }))
           }

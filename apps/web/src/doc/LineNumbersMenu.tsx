@@ -71,6 +71,7 @@ export function LineNumbersMenu({
         },
         {
           label: 'Line Numbering Options…',
+          icon: 'layout:line-numbers',
           run: () =>
             openDialog((close) => (
               <LineNumberingOptions numbers={page.lineNumbers} setPage={setPage} close={close} />

@@ -25,18 +25,32 @@ export function CommentsButton() {
   );
 }
 
+/** Each mode's icon and what it does, as Word's mode menu shows them. */
+const MODE_ICON = {
+  Editing: 'review:editing',
+  Reviewing: 'review:edit-note',
+  Viewing: 'review:viewing',
+} as const;
+const MODE_NOTE = {
+  Editing: 'Edit document directly',
+  Reviewing: 'Suggest changes',
+  Viewing: 'Read or print final document',
+} as const;
+
 export function ModeMenu({ tracking = false }: { tracking?: boolean }) {
   const { mode } = useDocView();
   return (
     <MenuButton
       label={tracking ? 'Track Changes' : mode}
       text={tracking ? 'Track Changes' : mode}
-      icon="review:edit-note"
+      icon={tracking ? 'review:edit-note' : MODE_ICON[mode]}
       menu={() =>
         modes
           .filter((choice) => !tracking || choice !== 'Viewing')
           .map((choice) => ({
             label: tracking ? (choice === 'Reviewing' ? 'Just Mine' : 'Off') : choice,
+            icon: MODE_ICON[choice],
+            preview: tracking ? undefined : MODE_NOTE[choice],
             checked: choice === mode || (tracking && choice === 'Editing' && mode === 'Viewing'),
             run: () => setDocView({ mode: choice, draft: undefined, pending: undefined }),
           }))
@@ -91,11 +105,13 @@ export function CommentGroup({ insert = false }: { insert?: boolean }) {
             menu={() => [
               {
                 label: 'Delete',
+                icon: 'review:delete-comment',
                 disabled: !thread,
                 run: () => thread && editor.apply({ type: 'deleteComment', id: thread.id }),
               },
               ...[false, true].map((resolved) => ({
                 label: resolved ? 'Delete All Resolved' : 'Delete All Comments',
+                icon: 'review:delete-all-comments',
                 disabled: !threads.some((t) => !resolved || t.resolved),
                 run: () =>
                   editor.apply(
@@ -178,6 +194,7 @@ export function TrackingGroup() {
               menu={() => [
                 {
                   label: label + ' and Move to Next',
+                  icon: accept ? 'review:accept-change' : 'review:delete-note',
                   disabled: !current,
                   run: () => {
                     if (current)
@@ -192,6 +209,7 @@ export function TrackingGroup() {
                 },
                 {
                   label: label + ' All Changes Shown',
+                  icon: accept ? 'review:accept-all' : 'review:reject-all',
                   disabled:
                     !shown.length || view.markup === 'Original' || view.markup === 'No Markup',
                   run: () =>
@@ -204,14 +222,21 @@ export function TrackingGroup() {
                 },
                 {
                   label: label + ' All Changes and Stop Tracking',
+                  icon: accept ? 'review:accept-all' : 'review:reject-all',
                   run: () => {
                     decide(accept);
                     setDocView({ mode: 'Editing' });
                   },
                 },
-                { label: label + ' This Change', disabled: !current || viewing, run: one },
+                {
+                  label: label + ' This Change',
+                  icon: accept ? 'review:accept-change' : 'review:delete-note',
+                  disabled: !current || viewing,
+                  run: one,
+                },
                 {
                   label: label + ' All Changes',
+                  icon: accept ? 'review:accept-all' : 'review:reject-all',
                   disabled: !changes.length || viewing,
                   run: () => decide(accept),
                 },

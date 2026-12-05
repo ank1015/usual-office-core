@@ -129,8 +129,10 @@ test('[DOCS-INSERT-010] More Symbols selects a font, subset and character code a
     return page.getByRole('dialog', { name: 'Symbol', exact: true });
   }
   const dialog = await more();
-  await dialog.getByRole('combobox', { name: 'Font', exact: true }).selectOption('Calibri');
-  await dialog.getByLabel('Subset').selectOption({ label: 'Greek and Coptic' });
+  await dialog.getByRole('combobox', { name: 'Font', exact: true }).click();
+  await dialog.getByRole('option', { name: 'Calibri', exact: true }).click();
+  await dialog.getByRole('combobox', { name: 'Subset' }).click();
+  await dialog.getByRole('option', { name: 'Greek and Coptic', exact: true }).click();
   await dialog.getByLabel('Character code').fill('03A9');
   await dialog.getByRole('button', { name: 'Insert', exact: true }).click();
   await expect(paragraphs(page)).toHaveText(['Ω']);

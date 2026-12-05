@@ -256,28 +256,24 @@ export function GoToDialog({ close }: { close: () => void }) {
       <div className="doc-shortcut-fields">
         <label>
           Go to what
-          <select
-            data-dialog-initial
+          <Select
+            label="Go to what"
             value={kind}
-            onChange={(e) => {
-              setKind(e.target.value);
+            options={Object.keys(groups)}
+            onChange={(choice) => {
+              setKind(choice);
               setWhich(0);
             }}
-          >
-            {Object.keys(groups).map((k) => (
-              <option key={k}>{k}</option>
-            ))}
-          </select>
+          />
         </label>
         <label>
           Destination
-          <select value={which} onChange={(e) => setWhich(Number(e.target.value))}>
-            {items.map((d, i) => (
-              <option key={i} value={i}>
-                {d.label}
-              </option>
-            ))}
-          </select>
+          <Select
+            label="Destination"
+            value={String(which)}
+            options={items.map((d, i) => ({ value: String(i), label: d.label }))}
+            onChange={(choice) => setWhich(Number(choice))}
+          />
         </label>
         {!items.length && <p>No destinations in this document.</p>}
       </div>

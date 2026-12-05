@@ -45,6 +45,7 @@ export function ColumnsMenu({ page, setPage, disabled }: Setup & { disabled: boo
         { type: 'divider' },
         {
           label: 'More Columns…',
+          icon: 'layout:columns',
           run: () =>
             openDialog((close) => <ColumnsDialog page={page} setPage={setPage} close={close} />),
         },
