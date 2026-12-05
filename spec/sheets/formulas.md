@@ -118,3 +118,10 @@ and are the same. The budget, measured in the engine's acceptance test (Node, th
 as `pnpm check` builds it): on a new workbook, setting A1 to 1 and A2 to A10000 each to the cell
 above plus 1 (`=A1+1`, `=A2+1`, …), one `apply` each, then setting A1 to 11, takes under 2
 seconds in all; A10000 then gives 10,010, with no stack overflow.
+
+### SHEETS-FORMULA-009: SUBTOTAL
+
+SUBTOTAL(function_num, ref1, [ref2, …]) supports Average, Count Numbers, Count, Max, Min,
+Product, sample and population standard deviation, Sum, and sample and population variance
+(1–11 respectively). All exclude filtered rows and nested subtotals. Codes 101–111 also
+exclude manually hidden rows. Totals and their dependents follow visibility changes.

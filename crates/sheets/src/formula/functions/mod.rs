@@ -502,6 +502,7 @@ use FunctionCategory::{
 
 static SPECS: &[Spec] = &[
     // Math
+    spec(Math, "SUBTOTAL", 2, MANY, "s|r", stats::subtotal, "SUBTOTAL(function_num, ref1, [ref2, …])", "Aggregates visible cells, excluding nested subtotals."),
     spec(Math, "SUM", 1, MANY, "|r", math::sum, "SUM(value1, [value2, …])", "Returns the sum of a series of numbers and/or cells."),
     spec(Math, "SUMIF", 2, 3, "rsr", math::sumif, "SUMIF(range, criterion, [sum_range])", "Returns a conditional sum across a range."),
     spec(Math, "SUMIFS", 3, MANY, "rrs|rs", math::sumifs, "SUMIFS(sum_range, criteria_range1, criterion1, [criteria_range2, criterion2, …])", "Returns the sum of a range depending on multiple criteria."),

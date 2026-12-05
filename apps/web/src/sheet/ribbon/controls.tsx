@@ -182,6 +182,27 @@ function Chevron() {
   );
 }
 
+/** A named style option, with the same command in search and narrow-window overflow. */
+export function RibbonCheckbox({
+  label,
+  checked,
+  toggle,
+}: {
+  label: string;
+  checked: boolean;
+  toggle: () => void;
+}) {
+  const place = useContext(PlaceContext);
+  useCommand({ label, run: toggle });
+  if (place === 'stash') return null;
+  return (
+    <label className="x-check">
+      <input type="checkbox" checked={checked} onChange={toggle} />
+      {label}
+    </label>
+  );
+}
+
 /** A ribbon button: an icon, with its label when `text`. */
 export function Button({
   label,

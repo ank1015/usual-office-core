@@ -1,17 +1,11 @@
 // Home's galleries: Cell Styles (39), each tile drawn in its style, in Excel's sections; and
 // Format As Table, the Light, Medium and Dark table styles.
 
-import {
-  type CellStyle,
-  cellStyleCatalog,
-  tableStyleCatalog,
-  type TableStylePreset,
-} from '@usual-office/core/sheets';
+import { type CellStyle, cellStyleCatalog } from '@usual-office/core/sheets';
 import type { CSSProperties } from 'react';
 
 import type { Editor } from '../../editor.tsx';
-import { convertToTable, sheetTables } from '../../table/tableActions.ts';
-import { tableAt } from '../../table/tableModel.ts';
+export { formatTableEntries } from '../../table/TableGallery.tsx';
 import { Tiles } from '../controls.tsx';
 import type { MenuEntry } from '../menu.tsx';
 import { eachRange } from './format.ts';
@@ -202,68 +196,4 @@ export function cellStylesEntries(editor: Editor): MenuEntry[] {
       ),
     },
   ]);
-}
-
-/** A table style's colour: Excel's styles go through None, then the six accents, in turn. */
-function presetColor(preset: TableStylePreset) {
-  const slot = (preset.index - 1) % 7;
-  return slot === 0 ? '#5b5b5b' : (ACCENTS[slot - 1] ?? '#4472c4');
-}
-
-function presetName(preset: TableStylePreset) {
-  const family = preset.family[0]?.toUpperCase() + preset.family.slice(1);
-  return `${family} ${preset.index}`;
-}
-
-/** A small table drawn in the style: its header and banded rows. */
-function TableTile({ preset }: { preset: TableStylePreset }) {
-  const color = presetColor(preset);
-  const header =
-    preset.family === 'light' ? 'transparent' : preset.family === 'medium' ? color : '#262626';
-  const band =
-    preset.family === 'dark' ? mix(color, 0.85) : mix(color, preset.family === 'light' ? 0.2 : 0.3);
-  return (
-    <span className="x-table-tile" style={{ borderColor: color }}>
-      <span style={{ background: header, borderBottom: `1px solid ${color}` }} />
-      {[0, 1, 2, 3].map((i) => (
-        <span key={i} style={{ background: i % 2 === 0 ? band : 'transparent' }} />
-      ))}
-    </span>
-  );
-}
-
-export function formatTableEntries(editor: Editor): MenuEntry[] {
-  const catalog = tableStyleCatalog();
-  const { row, col } = editor.selection.active;
-  const inTable = tableAt(sheetTables(editor), row, col);
-  const pick = (preset: TableStylePreset) => {
-    const color = presetColor(preset);
-    if (inTable !== undefined) {
-      editor.apply({ type: 'setTableStyle', table: inTable.id, style: { preset, color } });
-    } else {
-      convertToTable(editor, { preset, color });
-    }
-    editor.focusGrid();
-  };
-  return (['light', 'medium', 'dark'] as const).flatMap((family, i): MenuEntry[] => {
-    const title = family[0]?.toUpperCase() + family.slice(1);
-    return [
-      ...(i === 0 ? [] : [{ type: 'divider' } as const]),
-      { type: 'heading', label: title },
-      {
-        type: 'custom',
-        label: title,
-        render: () => (
-          <Tiles
-            label={title}
-            items={catalog.filter((p) => p.family === family)}
-            columns={7}
-            name={presetName}
-            onPick={pick}
-            render={(preset) => <TableTile preset={preset} />}
-          />
-        ),
-      },
-    ];
-  });
 }

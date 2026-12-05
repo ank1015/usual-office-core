@@ -22,12 +22,25 @@ pub(crate) fn evaluate(
 
 /// Every value `input` gives, as [`evaluate`] does, row by row: a list validation's choices.
 pub(crate) fn evaluate_values(
-    formulas: &Formulas,
-    sheets: &[Sheet],
+    workbook: &crate::Workbook,
     sheet: usize,
     at: CellRef,
     input: &str,
 ) -> Vec<Value> {
-    let formula = compile(input, Place { sheet, at }, sheets, &formulas.names);
-    formulas.evaluate_alone_values(sheets, Place { sheet, at }, &formula)
+    let formula = compile(
+        input,
+        Place { sheet, at },
+        &workbook.sheets,
+        &workbook.formulas.names,
+    );
+    let filtered = formula
+        .calls()
+        .any(|f| f.name() == Some("SUBTOTAL"))
+        .then(|| workbook.filter_visibility());
+    workbook.formulas.evaluate_alone_values(
+        &workbook.sheets,
+        Place { sheet, at },
+        &formula,
+        filtered.as_deref(),
+    )
 }

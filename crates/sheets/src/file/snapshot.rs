@@ -333,6 +333,7 @@ pub(super) fn read(json: &str) -> Result<Workbook, Error> {
     }
     workbook.formulas.set_defer_recalc(false);
     workbook.formulas.rebuild(&workbook.sheets);
+    workbook.refresh_subtotal_visibility(false);
     if let Some(mode) = file.calculation_mode {
         workbook
             .apply(Op::SetCalculationMode { mode })

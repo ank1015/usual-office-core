@@ -122,3 +122,17 @@ prompt and warning when applicable. Split and duplicate cleanup show a preview b
 the changes. The group and ungroup menus operate on the selected rows or columns, and groups
 can be opened and closed. External queries, linked workbooks and live data types need
 connection services.
+
+### SHEETS-RIBBON-007: Contextual tabs and Table Design
+
+The selected object determines which contextual tabs follow Review. Selecting a table cell
+makes Table Design available. Leaving the table while that tab is active returns to Home.
+Table Design edits the selected table's name, range and alt text, opens Remove Duplicates
+for its data, and converts it to a range. Its options control Header Row, Total Row, Banded
+Rows, Banded Columns, First Column, Last Column and Filter Button. The gallery offers the
+built-in Light, Medium and Dark table styles and Clear without altering cell formats.
+
+Total Row adds a final row with Total at the left and a sum in the last column. Each total
+cell offers None, Average, Count, Count Numbers, Max, Min, StdDev, Sum, Var and More Functions.
+The selected aggregate is an editable SUBTOTAL formula over that column's data. Table design
+changes are undoable and persist in version 1 workbooks.

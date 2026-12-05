@@ -352,13 +352,7 @@ impl Workbook {
     ) -> Result<Vec<Value>, Error> {
         let index = self.sheet_index(sheet)?;
         CellRef::new(at.row, at.col)?;
-        Ok(super::evaluate_values(
-            &self.formulas,
-            &self.sheets,
-            index,
-            at,
-            input,
-        ))
+        Ok(super::evaluate_values(self, index, at, input))
     }
 
     pub(crate) fn apply_formula_options(&mut self, op: Op) -> Result<(), Error> {

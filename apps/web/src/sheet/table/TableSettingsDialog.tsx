@@ -6,7 +6,8 @@ import { useLayoutEffect, useRef, useState } from 'react';
 
 import { useEditor } from '../editor.tsx';
 import { parseSelection } from '../gridSelection.ts';
-import { headerOps, TABLE_COLORS, tableColor } from './tableModel.ts';
+import { TABLE_COLORS, tableColor } from './tableModel.ts';
+import { resizeTableOps } from './tableTotals.ts';
 import { closeTablePopup } from './tableStore.ts';
 
 function rangeText(table: TableView) {
@@ -30,12 +31,16 @@ export function TableSettingsDialog({ table }: { table: TableView }) {
 
   function done() {
     if (parsed === undefined) return;
-    const { sheet } = editor;
-    const ops: Op[] = headerOps(sheet, table, header);
-    if (color !== tableColor(table))
-      ops.push({ type: 'setTableStyle', table: table.id, style: { ...table.style, color } });
+    const ops: Op[] = [];
+    if (table.hasHeader !== header)
+      ops.push({ type: 'setTableHeader', table: table.id, hasHeader: header });
+    if (color !== tableColor(table)) {
+      const style = { ...table.style, color, cleared: false };
+      delete style.preset;
+      ops.push({ type: 'setTableStyle', table: table.id, style });
+    }
     if (range.trim().toUpperCase() !== rangeText(table))
-      ops.push({ type: 'resizeTable', table: table.id, range: parsed });
+      ops.push(...resizeTableOps(editor, table, parsed));
     if (name.trim() !== table.name)
       ops.push({ type: 'renameTable', table: table.id, name: name.trim() });
     dialog.current?.close();

@@ -2128,6 +2128,22 @@
       "required": ["type", "table", "style"]
     },
     {
+      "type": "object",
+      "properties": {
+        "hasHeader": {
+          "type": "boolean"
+        },
+        "table": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "setTableHeader"
+        }
+      },
+      "required": ["type", "table", "hasHeader"]
+    },
+    {
       "description": "Puts a chart over the sheet, on top of the others.",
       "type": "object",
       "properties": {
@@ -6655,9 +6671,33 @@
       "description": "How a table looks.",
       "type": "object",
       "properties": {
+        "altText": {
+          "type": ["string", "null"]
+        },
+        "altTitle": {
+          "type": ["string", "null"]
+        },
+        "bandedColumns": {
+          "type": ["boolean", "null"]
+        },
+        "bandedRows": {
+          "type": ["boolean", "null"]
+        },
+        "cleared": {
+          "type": ["boolean", "null"]
+        },
         "color": {
           "description": "The table's colour, `#rrggbb`, from which the app draws its header and bands; the\napp's default colour when absent.",
           "type": ["string", "null"]
+        },
+        "filterButton": {
+          "type": ["boolean", "null"]
+        },
+        "firstColumn": {
+          "type": ["boolean", "null"]
+        },
+        "lastColumn": {
+          "type": ["boolean", "null"]
         },
         "preset": {
           "anyOf": [
@@ -6668,6 +6708,15 @@
               "type": "null"
             }
           ]
+        },
+        "savedTotals": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "string"
+          }
+        },
+        "totalRow": {
+          "type": ["boolean", "null"]
         }
       },
       "additionalProperties": false

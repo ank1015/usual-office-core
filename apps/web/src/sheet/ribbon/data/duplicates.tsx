@@ -11,12 +11,25 @@ import { openDialog, RibbonDialog } from '../controls.tsx';
 import { openMessage } from './message.tsx';
 import { currentRegion, guessHeaders, lineName } from './region.ts';
 
-export function openRemoveDuplicates(editor: Editor) {
-  const range = currentRegion(editor);
-  openDialog((close) => <RemoveDuplicatesDialog range={range} close={close} />);
+export function openRemoveDuplicates(
+  editor: Editor,
+  range = currentRegion(editor),
+  tableHeaders?: boolean,
+) {
+  openDialog((close) => (
+    <RemoveDuplicatesDialog range={range} tableHeaders={tableHeaders} close={close} />
+  ));
 }
 
-function RemoveDuplicatesDialog({ range, close }: { range: Range; close: () => void }) {
+function RemoveDuplicatesDialog({
+  range,
+  tableHeaders,
+  close,
+}: {
+  range: Range;
+  tableHeaders?: boolean | undefined;
+  close: () => void;
+}) {
   const editor = useEditor();
   const columns = Array.from(
     { length: range.endCol - range.startCol + 1 },
@@ -31,7 +44,9 @@ function RemoveDuplicatesDialog({ range, close }: { range: Range; close: () => v
         t.range.startCol === range.startCol &&
         t.range.endCol === range.endCol,
     );
-  const [headers, setHeaders] = useState(() => table?.hasHeader ?? guessHeaders(editor, range));
+  const [headers, setHeaders] = useState(
+    () => tableHeaders ?? table?.hasHeader ?? guessHeaders(editor, range),
+  );
   const [chosen, setChosen] = useState(() => new Set(columns));
 
   function remove() {
@@ -78,7 +93,7 @@ function RemoveDuplicatesDialog({ range, close }: { range: Range; close: () => v
           <input
             type="checkbox"
             checked={headers}
-            disabled={table !== undefined}
+            disabled={tableHeaders !== undefined || table !== undefined}
             onChange={(e) => setHeaders(e.currentTarget.checked)}
           />
           My data has headers

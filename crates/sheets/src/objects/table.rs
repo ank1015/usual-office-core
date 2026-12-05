@@ -138,6 +138,36 @@ pub struct TableStyle {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub preset: Option<crate::TableStylePreset>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub banded_rows: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub banded_columns: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub first_column: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub last_column: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub filter_button: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub total_row: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub cleared: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub alt_text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub alt_title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub saved_totals: Option<Vec<String>>,
 }
 
 /// Excel's limit for a table's name, so that every table can be saved as one.
@@ -461,10 +491,29 @@ impl Workbook {
         Ok(())
     }
 
+    pub(super) fn set_table_header(&mut self, id: &str, has_header: bool) -> Result<(), Error> {
+        let found = self.find_table(id)?;
+        let table = self.table(found);
+        if table.has_header == has_header {
+            return Ok(());
+        }
+        let names = self.column_names(found.sheet, table);
+        let table = self.table_mut(found);
+        table.has_header = has_header;
+        for (column, name) in table.columns.iter_mut().zip(names) {
+            column.name = (!has_header).then_some(name);
+        }
+        Ok(())
+    }
+
     pub(super) fn set_table_style(&mut self, id: &str, mut style: TableStyle) -> Result<(), Error> {
         let found = self.find_table(id)?;
         style.normalize()?;
+        let totals_changed = self.table(found).style.total_row != style.total_row;
         self.table_mut(found).style = style;
+        if totals_changed {
+            self.formulas.tables_changed(&self.sheets);
+        }
         Ok(())
     }
 

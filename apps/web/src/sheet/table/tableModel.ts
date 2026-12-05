@@ -94,9 +94,10 @@ export function dataStart(table: TableView) {
 /** The table's data cells of one column (from 0), as a range; `undefined` with no data rows. */
 export function columnData(table: TableView, column: number): Range | undefined {
   const start = dataStart(table);
-  if (start > table.range.endRow) return;
+  const endRow = table.range.endRow - Number(table.style.totalRow === true);
+  if (start > endRow) return;
   const col = table.range.startCol + column;
-  return { startRow: start, endRow: table.range.endRow, startCol: col, endCol: col };
+  return { startRow: start, endRow, startCol: col, endCol: col };
 }
 
 /** The number format a column type gives its cells; `undefined` for one that gives none. */
@@ -389,7 +390,7 @@ export function withGrowth(ops: Op[], context: GrowContext): Op[] {
     }
     const below = tables.find((t) => {
       const r = rangeOf(t);
-      return row === r.endRow + 1 && r.startCol <= col && col <= r.endCol;
+      return !t.style.totalRow && row === r.endRow + 1 && r.startCol <= col && col <= r.endCol;
     });
     const right = tables.find((t) => {
       const r = rangeOf(t);
@@ -476,33 +477,6 @@ export function insertOps(
       input: freeColumnName(table.columns.map((c) => c.name)),
     });
   }
-  return ops;
-}
-
-/**
- * Turns a table's header on or off: the engine fixes it when a table is made, so the table is
- * made again over the same range, keeping its name, colour and column types. Without a header
- * the columns keep their names.
- */
-export function headerOps(sheet: string, table: TableView, hasHeader: boolean): Op[] {
-  if (table.hasHeader === hasHeader) return [];
-  const ops: Op[] = [
-    { type: 'removeTable', table: table.id },
-    { type: 'addTable', sheet, id: table.id, range: table.range, name: table.name, hasHeader },
-    { type: 'setTableStyle', table: table.id, style: table.style },
-  ];
-  const names = new Set<string>();
-  table.columns.forEach((column, i) => {
-    const unique = !names.has(column.name.toLowerCase());
-    names.add(column.name.toLowerCase());
-    ops.push({
-      type: 'setTableColumn',
-      table: table.id,
-      column: i,
-      columnType: column.columnType,
-      ...(hasHeader || !unique ? {} : { name: column.name }),
-    });
-  });
   return ops;
 }
 

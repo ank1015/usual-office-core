@@ -220,3 +220,53 @@ fn correlation() {
         ],
     );
 }
+
+// SHEETS-RIBBON-007: each Excel Total Row aggregate and its hidden-row variant.
+#[test]
+fn subtotal_function_numbers_and_visibility() {
+    use usual_sheets::Op;
+    let inputs = [
+        ("A1", "2"),
+        ("A2", "4"),
+        ("A3", "text"),
+        ("A4", "=SUBTOTAL(9,A1:A2)"),
+    ];
+    for (i, expected) in [
+        3.0,
+        2.0,
+        3.0,
+        4.0,
+        2.0,
+        8.0,
+        2_f64.sqrt(),
+        1.0,
+        6.0,
+        2.0,
+        1.0,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for base in [1, 101] {
+            close(&format!("=SUBTOTAL({},A1:A4)", base + i), &inputs, expected);
+        }
+    }
+    let mut w = book(&inputs);
+    set(&mut w, "B1", "=SUBTOTAL(109,A1:A4)");
+    set(&mut w, "C1", "=B1*2");
+    w.apply(Op::HideRows {
+        sheet: FIRST.into(),
+        start: 0,
+        end: 0,
+    })
+    .unwrap();
+    assert_eq!(value(&w, "C1"), n(8.0));
+    assert_eq!(value(&w, "A4"), n(6.0));
+    w.apply(Op::ShowRows {
+        sheet: FIRST.into(),
+        start: 0,
+        end: 0,
+    })
+    .unwrap();
+    assert_eq!(value(&w, "C1"), n(12.0));
+}

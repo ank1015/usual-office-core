@@ -547,13 +547,9 @@ impl Workbook {
                         .collect(),
                 )
             }
-            ValidationList::Formula { formula } => texts(crate::formula::evaluate_values(
-                &self.formulas,
-                &self.sheets,
-                sheet,
-                at,
-                formula,
-            )),
+            ValidationList::Formula { formula } => {
+                texts(crate::formula::evaluate_values(self, sheet, at, formula))
+            }
             ValidationList::Unavailable => Vec::new(),
         }
     }

@@ -1353,6 +1353,7 @@ impl Workbook {
             Op::RemoveTable { table }
             | Op::RenameTable { table, .. }
             | Op::ResizeTable { table, .. }
+            | Op::SetTableHeader { table, .. }
             | Op::SetTableStyle { table, .. }
             | Op::SetTableColumn { table, .. } => {
                 let Some((sheet, table_name, range)) = self.table_of(table) else {
@@ -1374,7 +1375,7 @@ impl Workbook {
                         format!("Resized the table {table_name} to {}", at(&sheet, *new)),
                         Some(around(range, *new)),
                     )],
-                    Op::SetTableStyle { .. } => vec![words(
+                    Op::SetTableHeader { .. } | Op::SetTableStyle { .. } => vec![words(
                         &sheet,
                         format!("Changed the style of the table {table_name}"),
                         Some(range),

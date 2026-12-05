@@ -542,7 +542,19 @@ impl Workbook {
                 .tables
                 .iter()
                 .find(|t| t.id == table)
-                .map(|t| (index, t.range, t.has_header))
+                .map(|t| {
+                    (
+                        index,
+                        Range {
+                            end_row: t
+                                .range
+                                .end_row
+                                .saturating_sub(u32::from(t.style.total_row == Some(true))),
+                            ..t.range
+                        },
+                        t.has_header,
+                    )
+                })
         })
     }
 

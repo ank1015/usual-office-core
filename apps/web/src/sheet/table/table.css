@@ -280,3 +280,90 @@
     color: var(--accent);
   }
 }
+
+@scope (body:has(.sheet-active)) {
+  .x-contextual-tab {
+    color: var(--x-green, #107c41);
+  }
+  .table-design-name {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12px;
+  }
+  .table-design-name input {
+    width: 85px;
+    height: 26px;
+    border: 1px solid #aaa;
+    border-radius: 3px;
+    padding-inline: 5px;
+  }
+  .table-design-options {
+    display: grid;
+    grid-template-rows: repeat(2, 16px);
+    grid-auto-flow: column;
+    gap: 0 8px;
+  }
+  .table-design-options .x-check {
+    font-size: 12px;
+    white-space: nowrap;
+    gap: 3px;
+    margin: 0;
+  }
+  .table-design-options input {
+    width: 13px;
+    height: 13px;
+    margin: 0;
+    accent-color: #107c41;
+  }
+  .table-design-strip,
+  .table-design-reference {
+    display: flex;
+    align-items: center;
+  }
+  .table-design-strip button {
+    border: 0;
+    background: transparent;
+    padding: 2px;
+  }
+  .table-design-strip .x-table-tile {
+    width: 24px;
+    height: 22px;
+  }
+  .x-table-tile[data-current] {
+    outline: 2px solid #606060;
+    outline-offset: 1px;
+  }
+  .table-design-gallery .x-table-tile {
+    width: 48px;
+    height: 28px;
+  }
+  .table-design-reference input {
+    flex: 1;
+    min-width: 0;
+  }
+  .table-column-button[data-with-filter] {
+    right: 20px;
+  }
+  .table-filter-button,
+  .table-total-button {
+    position: absolute;
+    right: 1px;
+    top: 50%;
+    transform: translateY(-50%);
+    display: grid;
+    place-items: center;
+    width: 16px;
+    height: 16px;
+    padding: 0;
+    border: 1px solid #adadad;
+    border-radius: 2px;
+    background: white;
+    color: #333;
+    z-index: 3;
+  }
+  .table-filter-button:hover,
+  .table-total-button:hover {
+    background: #e7f1ea;
+  }
+}

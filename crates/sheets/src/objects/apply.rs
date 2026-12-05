@@ -82,6 +82,7 @@ impl Workbook {
             Op::AddTable { .. }
                 | Op::RemoveTable { .. }
                 | Op::ResizeTable { .. }
+                | Op::SetTableHeader { .. }
                 | Op::SetTableColumn { .. }
         );
         self.apply_table_or_chart_op(op)?;
@@ -117,6 +118,7 @@ impl Workbook {
                 name,
                 column_type,
             } => self.set_table_column(&table, column, name, column_type),
+            Op::SetTableHeader { table, has_header } => self.set_table_header(&table, has_header),
             Op::SetTableStyle { table, style } => self.set_table_style(&table, style),
             Op::AddChart {
                 sheet,
