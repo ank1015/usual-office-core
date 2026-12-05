@@ -1,58 +1,4 @@
 @scope (body:has(.sheet-active)) {
-  .find-box {
-    position: fixed;
-    z-index: 10;
-    display: flex;
-    align-items: center;
-    gap: 2px;
-    padding: 6px 6px 6px 8px;
-    border: 1px solid var(--line);
-    border-radius: 4px;
-    background: white;
-    box-shadow: 0 4px 12px rgb(0 0 0 / 10%);
-  }
-
-  .find-field {
-    display: flex;
-    align-items: center;
-    width: 260px;
-    height: 30px;
-    padding: 0 8px;
-    border: 1px solid #c7c9c8;
-    border-radius: 4px;
-  }
-
-  .find-field:focus-within {
-    border-color: var(--accent);
-    box-shadow: inset 0 0 0 1px var(--accent);
-  }
-
-  .find-field input {
-    flex: 1;
-    min-width: 0;
-    padding: 0;
-    border: 0;
-    outline: none;
-    font: inherit;
-    color: inherit;
-    background: none;
-  }
-
-  .find-count {
-    flex: none;
-    margin-left: 8px;
-    color: var(--muted);
-    font-size: 12px;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .find-divider {
-    width: 1px;
-    height: 20px;
-    margin: 0 2px;
-    background: var(--line);
-  }
-
   .sheet-dialog {
     padding: 0;
     border: 1px solid var(--line);
@@ -114,76 +60,270 @@
     background: #185a3a;
   }
 
-  .replace-dialog {
-    width: min(500px, calc(100% - 32px));
+  dialog.sheet-dialog.find-dialog {
+    position: fixed;
+    z-index: 40;
+    inset: 0;
+    width: min(480px, calc(100vw - 32px));
+    height: fit-content;
+    max-height: calc(100dvh - 32px);
+    margin: auto;
+    padding: 24px 26px;
+    overflow: auto;
   }
 
-  .replace-fields {
-    display: grid;
-    grid-template-columns: 104px 1fr;
-    align-items: center;
-    gap: 12px 8px;
-    padding: 8px 24px 0;
+  .find-dialog .x-dialog-header {
+    margin-bottom: 12px;
   }
 
-  .replace-fields .x-select {
-    width: 100%;
+  .find-tabs {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 26px;
   }
 
-  .replace-fields input:not([type='checkbox']) {
-    width: 100%;
-    height: 32px;
+  .find-dialog .find-tabs .sheet-tool {
+    position: relative;
+    width: auto;
+    height: 40px;
     padding: 0 8px;
-    border: 1px solid #c7c9c8;
+    font: inherit;
+  }
+
+  .find-dialog .find-tabs [aria-selected='true'] {
+    font-weight: 600;
+  }
+
+  .find-tabs [aria-selected='true']::after {
+    position: absolute;
+    inset: auto 8px 0;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--accent);
+    content: '';
+  }
+
+  .find-body {
+    display: grid;
+    gap: 16px;
+  }
+
+  .find-field,
+  .find-options > label {
+    display: grid;
+    gap: 5px;
+    min-width: 0;
+  }
+
+  .find-body input:not([type='checkbox']) {
+    width: 100%;
+    min-height: 32px;
+    padding: 0 10px;
+    border: 1px solid var(--x-stroke);
     border-radius: 4px;
     font: inherit;
     color: inherit;
-    background: white;
+    background: var(--x-surface);
   }
 
-  .replace-fields input:not([type='checkbox']):focus {
-    border-color: var(--accent);
-    outline: 1px solid var(--accent);
+  .find-body input:not([type='checkbox']):focus {
+    border-bottom: 2px solid var(--accent);
+    outline: none;
   }
 
-  .replace-scope {
+  .sheet-dialog .find-hint {
+    margin: 5px 0 0;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  .find-body .find-learn-more {
+    display: inline;
+    width: auto;
+    height: auto;
+    padding: 0;
+    color: var(--accent);
+    font: inherit;
+  }
+
+  .find-body .find-learn-more:hover {
+    text-decoration: underline;
+  }
+
+  .find-body summary {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: fit-content;
+    min-height: 24px;
+    cursor: pointer;
+    list-style: none;
+  }
+
+  .find-body summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .find-body details:not([open]) summary svg {
+    rotate: -90deg;
+  }
+
+  .find-options {
     display: grid;
-    gap: 8px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 11px 20px;
+    margin-top: 11px;
   }
 
-  .replace-options {
+  .find-options .x-select {
+    width: 100%;
+  }
+
+  .find-options .find-range {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .find-checks {
     display: grid;
-    gap: 10px;
+    grid-column: 1 / -1;
+    gap: 6px;
     padding-top: 4px;
   }
 
-  .replace-option {
+  .find-checks label {
     display: flex;
     align-items: center;
     gap: 8px;
   }
 
-  .replace-option input,
+  .find-checks input,
   .print-check input,
   .print-radios input {
     margin: 0;
     accent-color: var(--accent);
   }
 
-  .replace-message {
-    min-height: 20px;
-    margin: 12px 24px 0;
-    color: var(--muted);
+  .find-checks input {
+    width: 16px;
+    height: 16px;
+  }
+
+  .sheet-dialog .find-message {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    padding: 8px 12px;
+    border-radius: 4px;
+    background: var(--x-hover);
     overflow-wrap: anywhere;
   }
 
-  .replace-buttons {
-    display: flex;
-    gap: 8px;
-    padding: 12px 24px 20px;
+  .find-message[data-success] {
+    background: var(--accent-soft);
+    color: var(--accent);
   }
 
-  .replace-buttons .primary {
-    margin-left: auto;
+  dialog.sheet-dialog.find-dialog .find-buttons {
+    flex-wrap: wrap;
+    margin: 0;
+  }
+
+  dialog.find-dialog .find-buttons button {
+    flex: 0 1 96px;
+    padding-inline: 6px;
+  }
+
+  .find-results h3 {
+    margin: 0 0 8px;
+    font: inherit;
+    font-weight: 600;
+  }
+
+  .find-result-scroll {
+    max-height: 210px;
+    overflow: auto;
+  }
+
+  .find-result-scroll table {
+    width: 100%;
+    border-spacing: 2px;
+    text-align: left;
+  }
+
+  .find-result-scroll table:not([data-workbook]) th:nth-child(-n + 2) {
+    width: 24%;
+  }
+
+  .find-result-scroll th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--accent) 20%, var(--x-surface));
+    font-weight: 600;
+  }
+
+  .find-result-scroll :is(th, td) {
+    max-width: 185px;
+    height: 32px;
+    padding: 4px 10px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .find-result-scroll tbody tr {
+    background: var(--x-hover);
+    cursor: pointer;
+  }
+
+  .find-result-scroll tbody tr:nth-child(even) {
+    background: color-mix(in srgb, var(--x-hover) 55%, var(--x-surface));
+  }
+
+  .find-result-scroll tbody tr:hover,
+  .find-result-scroll tbody tr:focus-within {
+    background: var(--accent-soft);
+  }
+
+  .find-result-scroll .find-result-cell {
+    width: auto;
+    height: auto;
+    padding: 0;
+    font: inherit;
+  }
+
+  dialog.sheet-dialog.x-dialog.go-to-dialog {
+    width: min(356px, calc(100vw - 32px));
+    padding: 24px 26px;
+  }
+
+  dialog.go-to-dialog .ribbon-dialog-fields {
+    gap: 20px;
+  }
+
+  dialog.go-to-dialog .ribbon-dialog-actions {
+    margin-top: 10px;
+  }
+
+  dialog.go-to-dialog .ribbon-dialog-actions button {
+    min-width: 96px;
+  }
+
+  .go-to-dialog .ribbon-list {
+    max-height: 132px;
+  }
+
+  dialog.sheet-dialog.go-to-dialog .ribbon-field > input[aria-invalid='true'] {
+    border-color: #a4262c;
+  }
+
+  .go-to-dialog #go-to-error {
+    margin: -14px 0 0;
+    color: #a4262c;
+    font-size: 12px;
   }
 }

@@ -16,6 +16,7 @@ import { useState } from 'react';
 import { canPaste, pasteFromMenu, snapshot } from '../../clipboard.ts';
 import { type Editor, useEditor } from '../../editor.tsx';
 import { sheetFilter, toggleFilter } from '../../filter/sheetFilter.ts';
+import { openGoTo } from '../../find/GoToDialog.tsx';
 import { addressOf } from '../../formula/tokens.ts';
 import { fitOps } from '../../gridFit.ts';
 import { pasteCommand, pasteSpecialCommands } from '../../pasteCommands.ts';
@@ -922,48 +923,13 @@ export function goToRange(editor: Editor, range: Range) {
   editor.focusGrid();
 }
 
-/** Go To: a reference (A1, B2:D5) or a name defined in the workbook. */
-function GoToDialog({ close }: { close: () => void }) {
-  const editor = useEditor();
-  const [text, setText] = useState('');
-  const names = reachableNames(editor);
-  const found = rangeOf(editor, text);
-  return (
-    <RibbonDialog
-      title="Go To"
-      action="OK"
-      close={close}
-      disabled={found === undefined}
-      submit={() => {
-        if (found === undefined) return;
-        close();
-        goToRange(editor, found);
-      }}
-    >
-      {names.length === 0 ? null : (
-        <div className="ribbon-list" role="listbox" aria-label="Go to">
-          {names.map((n) => (
-            <button key={n.id} type="button" onClick={() => setText(n.name)}>
-              {n.name}
-            </button>
-          ))}
-        </div>
-      )}
-      <RibbonField label="Reference">
-        <input autoFocus value={text} onChange={(e) => setText(e.currentTarget.value)} />
-      </RibbonField>
-    </RibbonDialog>
-  );
-}
-
-export function openGoTo() {
-  openDialog((close) => <GoToDialog close={close} />);
-}
+export { openGoTo };
 
 export function findEntries(_editor: Editor): MenuEntry[] {
   return [
+    { type: 'heading', label: 'Find & Select' },
     { label: 'Find', icon: 'find', shortcut: 'mod+f', run: () => openPanel('find') },
-    { label: 'Replace', icon: 'replace', shortcut: 'mod+h', run: () => openPanel('replace') },
+    { label: 'Replace', icon: 'replace', run: () => openPanel('replace') },
     { label: 'Go to', icon: 'go-to', shortcut: 'mod+g', run: openGoTo },
   ];
 }
