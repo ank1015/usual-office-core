@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <!-- The tab's icon: the mark on a tile of its own, so that it shows on any tab strip. Dark,
+       as the browser is, it is light on dark. -->
+  <style>
+    .tile { fill: #ffffff; }
+    .dot { fill: #1f1f1f; }
+    .green { fill: #1e6b45; }
+    @media (prefers-color-scheme: dark) {
+      .tile { fill: #1f1f1f; }
+      .dot { fill: #ffffff; }
+      .green { fill: #4cbb7f; }
+    }
+  </style>
+  <rect class="tile" width="24" height="24" rx="5" />
+  <g transform="translate(12 12) scale(0.72) translate(-12 -12)">
+    <rect class="dot" x="2" y="2" width="5.5" height="5.5" rx="1" />
+    <rect class="dot" x="16.5" y="2" width="5.5" height="5.5" rx="1" />
+    <rect class="dot" x="2" y="9.25" width="5.5" height="5.5" rx="1" />
+    <rect class="dot" x="16.5" y="9.25" width="5.5" height="5.5" rx="1" />
+    <rect class="dot" x="2" y="16.5" width="5.5" height="5.5" rx="1" />
+    <rect class="green" x="9.25" y="16.5" width="5.5" height="5.5" rx="1" />
+    <rect class="dot" x="16.5" y="16.5" width="5.5" height="5.5" rx="1" />
+  </g>
+</svg>

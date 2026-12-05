@@ -1,0 +1,280 @@
+/* Tables: the header band and row colours, the cells of typed columns, the name tab, and the
+   tables' menus and dialogs. */
+
+.grid-cell.table-cell {
+  background: var(--table-fill);
+}
+
+.grid-cell.table-cell[aria-selected='true'] {
+  background: color-mix(in srgb, var(--table-fill), var(--accent) 10%);
+}
+
+.grid-cell.table-header {
+  border-right-color: color-mix(in srgb, var(--table-fill), white 20%);
+  border-bottom-color: var(--table-fill);
+  color: white;
+  font-weight: 600;
+}
+
+.grid-cell.table-header > span {
+  padding-right: 34px;
+}
+
+.table-column-button,
+.table-dropdown-button,
+.table-checkbox,
+.table-stars button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
+.table-column-button {
+  position: absolute;
+  inset: 2px 2px 2px auto;
+  z-index: 3;
+  gap: 2px;
+  min-width: 18px;
+  padding: 0 3px;
+  border-radius: 2px;
+  color: rgb(255 255 255 / 85%);
+  font-size: 10px;
+  font-weight: 500;
+}
+
+.table-column-button:hover {
+  background: rgb(255 255 255 / 18%);
+  color: white;
+}
+
+.table-type-glyph::before {
+  content: attr(data-glyph);
+  line-height: 1;
+}
+
+.table-checkbox {
+  align-self: center;
+  margin: auto;
+  color: var(--table-color);
+}
+
+.grid-cell .table-stars {
+  display: flex;
+  align-self: flex-start;
+  margin-block: auto;
+  padding-inline: 4px;
+}
+
+.table-stars button {
+  width: 14px;
+  color: #dadce0;
+  font-size: 13px;
+  line-height: 1;
+}
+
+.table-stars button.on {
+  color: #f4b400;
+}
+
+.grid-cell .table-dropdown {
+  display: flex;
+  height: 100%;
+  align-items: center;
+  gap: 2px;
+  padding-inline: 4px 2px;
+  overflow: hidden;
+}
+
+.grid-cell .table-dropdown-value {
+  flex: 1;
+  min-width: 0;
+}
+
+.table-chip {
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  overflow: hidden;
+  padding: 0 7px;
+  border-radius: 9px;
+  color: #1f1f1f;
+  font-size: 9pt;
+  line-height: 16px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.table-dropdown-button {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 2px;
+  color: #5f6368;
+}
+
+.table-dropdown-button:hover {
+  background: rgb(0 0 0 / 8%);
+}
+
+.table-invalid {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 3;
+  width: 0;
+  height: 0;
+  border-top: 6px solid #d93025;
+  border-left: 6px solid transparent;
+}
+
+.table-tab {
+  position: absolute;
+  z-index: 7;
+  display: flex;
+  align-items: stretch;
+  border-radius: 3px 3px 0 0;
+  color: white;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.table-tab button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px 0 8px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+}
+
+.table-tab button:hover {
+  background: rgb(255 255 255 / 14%);
+}
+
+.table-tab input {
+  margin: 2px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 2px;
+  outline: none;
+  color: var(--ink);
+  font: inherit;
+}
+
+.table-menu {
+  min-width: 200px;
+}
+
+.table-picker {
+  min-width: 160px;
+}
+
+.table-dialog {
+  width: 380px;
+}
+
+.table-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 14px;
+  color: var(--muted, #5f6368);
+  font-size: 12px;
+}
+
+.table-field input {
+  padding: 7px 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+}
+
+.table-field input[aria-invalid='true'] {
+  border-color: #d93025;
+}
+
+.table-colors,
+.table-chip-colors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.table-chip-colors {
+  margin: 6px 0 2px 30px;
+}
+
+.sheet-dialog.table-dialog button.table-color {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid rgb(0 0 0 / 10%);
+  border-radius: 3px;
+}
+
+.sheet-dialog.table-dialog button.table-color[aria-checked='true'] {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+
+.table-options {
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.table-options li + li {
+  margin-top: 6px;
+}
+
+.table-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.table-option input {
+  flex: 1;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font: inherit;
+}
+
+.sheet-dialog.table-dialog button.table-option-color {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid rgb(0 0 0 / 10%);
+  border-radius: 50%;
+}
+
+.sheet-dialog.table-dialog button.table-option-remove,
+.sheet-dialog.table-dialog button.table-add-option {
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--muted, #5f6368);
+  font: inherit;
+}
+
+.sheet-dialog.table-dialog button.table-option-remove:hover,
+.sheet-dialog.table-dialog button.table-add-option:hover {
+  background: var(--hover);
+}
+
+.sheet-dialog.table-dialog button.table-add-option {
+  color: var(--accent);
+}

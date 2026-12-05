@@ -1,0 +1,1571 @@
+// What a document's editor does (`DocEditor.tsx`), apart from drawing it: the selection kept as
+// places in the text, each thing done to the text made operations (`edits.ts`) and applied
+// through the editor's `apply`, the clipboard, a keyboard composing, others' changes, and the
+// pages laid out from where the browser put each line (`layout.ts`). One per document drawn;
+// the component gives it what it draws with (`update`) and the DOM it drew (`attach`).
+
+import { rangeAfter, selectionAfterReview } from './review/anchors.ts';
+import { joinedFlow } from './review/flow.ts';
+import { newComment } from './review/actions.ts';
+import { suggestEdit, nextUndeleted } from './review/suggest.ts';
+import type { Indent } from './ruler.ts';
+
+import type { Doc, DocPage, MarkChanges, Op } from '@usual-office/core';
+import type { RefObject } from 'react';
+
+import type { TabPosition } from '../sheet/tabPosition.ts';
+import type { Editor } from '../sheet/editor.tsx';
+import { IS_MAC } from '../sheet/ribbon/menu.tsx';
+import {
+  documentFragment,
+  type Fragment,
+  fromDataTransfer,
+  htmlFragment,
+  paste,
+  readClipboard,
+  textFragment,
+} from './clipboard.ts';
+import { type DocFinder, type DocView, docView, setDocView } from './docState.ts';
+import {
+  columnLine,
+  domOf,
+  measureLines,
+  piecesById,
+  placeAtPoint,
+  pageSelection,
+  readSelection,
+  selectionOfRange,
+  writeSelection,
+} from './dom.ts';
+import {
+  autoList,
+  backspace,
+  clearFormatting,
+  deleteForward,
+  deleteSelection,
+  type Edit,
+  enter,
+  indent,
+  type MarkEdit,
+  selectionAfter,
+  setAlign,
+  setLineSpacing,
+  setList,
+  setMark,
+  setParagraphMeasure,
+  setSpace,
+  setStyle,
+  stepSize,
+  toggleMark,
+  toggleScript,
+  typeText,
+  withPending,
+} from './edits.ts';
+import { locateCellParagraphs } from './table/pagination.ts';
+import { pageBreakEdit } from './pageBreak.ts';
+import {
+  clipboardSelection,
+  clipboardBlocks,
+  sheetRange,
+  cutSelection,
+  pasteBlocks,
+} from './table/clipboard.ts';
+import { tableEndOp, withTableEnd } from './table/blocks.ts';
+import { cellSelection, selectedTable } from './table/commands.ts';
+import { openCellMenu, tableKey } from './table/keys.ts';
+import { paragraphLayoutKey } from './parts/Fields.tsx';
+import type { CellValues } from './insert/cellValues.ts';
+import { openDocLink } from './insert/LinkDialog.tsx';
+import { addTypedLink, marksForTyping } from './insert/linkEdits.ts';
+import { PartCommands } from './parts/commands.ts';
+import { documentFlow } from './parts/flow.ts';
+import { allParagraphs, surfaceAt } from './parts/indexes.ts';
+import { columnMeasurements } from './columnMeasure.ts';
+import { paginate, sameLayout } from './layout.ts';
+import {
+  caretAt,
+  collapsed,
+  DocIndex,
+  type DocSelection,
+  lengthOf,
+  LINE_SEPARATOR,
+  marksAt,
+  nextWord,
+  paragraphStop,
+  type Place,
+  previousWord,
+  samePlace,
+  shownParagraph,
+  styleOf,
+  type Styles,
+  textOf,
+} from './model.ts';
+import { PAGE_GAP, pixels } from './pages.ts';
+import { type PageLayout, pageOf, type PieceAt } from './Piece.tsx';
+import {
+  editPicture,
+  insertPictures,
+  pictureSelection,
+  pictureLimits,
+  selectedPictureEnd,
+  type PictureChange,
+} from './picture/edits.ts';
+import { choosePicture, readPicture } from './picture/files.ts';
+import { mouseEditing } from './mouse.ts';
+import { dragEdit } from './dragEdit.ts';
+import { openPasteSpecial } from './TextMenu.tsx';
+import { pastedPictures } from './picture/pasted.ts';
+import { moveSelection } from './places.ts';
+import type { DocTextActions } from './ribbonState.ts';
+
+/** How many times the pages are laid out again in a row, at most, before they settle. */
+const MOST_LAYOUTS = 6;
+
+/** What the component draws that this changes. */
+export type Host = {
+  setLayout: (layout: PageLayout) => void;
+  /** While a keyboard composes, what is drawn stays as it was: the browser draws in it. */
+  setFrozen: (index: DocIndex | undefined) => void;
+  /** Draws a paragraph again from scratch (after a keyboard composed in it). */
+  redraw: (paragraph: string) => void;
+  /** Lays the pages out again. */
+  refresh: () => void;
+};
+
+/** What the component draws with, as it last drew it. */
+export type Drawn = {
+  author?: () => string;
+  editor: Pick<Editor, 'sheet' | 'workbook' | 'apply' | 'undo' | 'redo' | 'setError'>;
+  liveIndex: DocIndex | undefined;
+  styles: Styles;
+  page: DocPage | undefined;
+};
+
+/** A paragraph's lines as measured, kept until it changes: lines do not change where they are. */
+type Measure = { json: string; lines: number[]; starts: Map<number, number | undefined> };
+
+export function readDoc(editor: Pick<Editor, 'workbook' | 'sheet'>): Doc | undefined {
+  try {
+    return withTableEnd(editor.workbook.doc(editor.sheet));
+  } catch {
+    // Not a document (any more): its tab is about to be shown as its kind is.
+    return undefined;
+  }
+}
+
+const pendingAt = (at: DocSelection): MarkChanges | undefined => {
+  const { pending } = docView();
+  return pending !== undefined && samePlace(pending.place, at.focus) ? pending.marks : undefined;
+};
+
+const sameSelection = (a: DocSelection | undefined, b: DocSelection) =>
+  a !== undefined && samePlace(a.anchor, b.anchor) && samePlace(a.focus, b.focus);
+
+const keptSelection = () => docView().selection;
+
+export class DocController {
+  readonly #host: Host;
+  #drawn: Drawn | undefined;
+  #columnCaret: { place: Place; x: number } | undefined;
+  #beforeMarginClick: DocSelection | undefined;
+  #root: HTMLDivElement | null = null;
+  /** After a change not drawn yet: the workbook is read for the document, not what is drawn. */
+  #stale = false;
+  #composing: { selection: DocSelection; paragraph: string } | undefined;
+  /** The undo group typing goes in: a word at a time (DOCS-EDIT-005). */
+  #typing: { id: string; time: number; mode: DocView['mode']; caret: Place } | undefined;
+  #clipboardVersion = 0;
+  /** Asked to show the caret, after a change or a move by the keys. */
+  #reveal = false;
+  /**
+   * The DOM's selection to be put back where it is kept, at the next drawing: after a change,
+   * others' changes, or the pieces drawn anew. Not else: the keys and the mouse move it, and
+   * it is read from there.
+   */
+  #restore = false;
+  #laidOut: PageLayout | undefined;
+  readonly #measures = new Map<string, Measure>();
+  #layouts = 0;
+  #markup: string | undefined;
+  #textWidth: string | undefined;
+  readonly actions: DocTextActions;
+
+  constructor(host: Host) {
+    this.#host = host;
+    const actions = this.#actions();
+    // Each gives the keyboard back to the text after it, as Word's ribbon does.
+    const wrapped: Record<string, unknown> = {};
+    for (const key of Object.keys(actions) as (keyof DocTextActions)[]) {
+      wrapped[key] = (...args: unknown[]) => {
+        const result = (actions[key] as (...a: unknown[]) => void | Promise<void>)(...args);
+        if (key !== 'paste') this.focusText();
+        return result;
+      };
+    }
+    this.actions = wrapped as DocTextActions;
+  }
+
+  get #editor(): Drawn['editor'] | undefined {
+    return this.#drawn?.editor;
+  }
+
+  /** What was drawn, after each drawing. */
+  update(drawn: Drawn) {
+    if (drawn.liveIndex !== this.#drawn?.liveIndex) {
+      this.#layouts = 0;
+      const before = this.#drawn?.liveIndex;
+      const after = drawn.liveIndex;
+      const at = keptSelection();
+      if (
+        before &&
+        after &&
+        at &&
+        drawn.editor.sheet === docView().sheet &&
+        !surfaceAt(after, at.focus.paragraph) &&
+        (!after.has(at.anchor.paragraph) || !after.has(at.focus.paragraph))
+      ) {
+        const next = {
+          anchor: after.clamp(at.anchor, before),
+          focus: after.clamp(at.focus, before),
+        };
+        this.#keep(next, true);
+        if (this.#composing) this.#composing.selection = next;
+      }
+      this.#clipboardVersion++;
+      for (const id of this.#measures.keys()) {
+        if (!drawn.liveIndex?.has(id) && !surfaceAt(drawn.liveIndex, id)) this.#measures.delete(id);
+      }
+    }
+    this.#drawn = drawn;
+    this.#stale = false;
+  }
+
+  /** The document as it is now. */
+  #body(): DocIndex | undefined {
+    if (!this.#stale) return this.#drawn?.liveIndex;
+    const editor = this.#editor;
+    const read = editor === undefined ? undefined : readDoc(editor);
+    return read === undefined ? undefined : new DocIndex(read);
+  }
+
+  #current(): DocIndex | undefined {
+    const body = this.#body();
+    return surfaceAt(body, keptSelection()?.focus.paragraph)?.index ?? body;
+  }
+
+  /** The selection: the DOM's while it is in the text as drawn, else the one kept. */
+  #selection(): DocSelection | undefined {
+    const index = this.#current();
+    const root = this.#root;
+    if (index === undefined) return undefined;
+    if (root !== null && !this.#stale && document.activeElement === root) {
+      const dom = readSelection(root);
+      if (dom !== undefined && index.has(dom.anchor.paragraph) && index.has(dom.focus.paragraph)) {
+        // Native selectionchange may coalesce two moves. Record the position seen by each key.
+        const kept = keptSelection();
+        if (kept?.cells && sameSelection(kept, dom)) return kept;
+        if (!sameSelection(kept, dom)) this.#keep(dom);
+        return dom;
+      }
+    }
+    const kept = docView().sheet === this.#editor?.sheet ? keptSelection() : undefined;
+    if (kept !== undefined && index.has(kept.anchor.paragraph) && index.has(kept.focus.paragraph)) {
+      return { ...kept, anchor: index.clamp(kept.anchor), focus: index.clamp(kept.focus) };
+    }
+    return caretAt(index.start());
+  }
+
+  #keep(next: DocSelection, reveal = false) {
+    if (!sameSelection(keptSelection(), next)) {
+      this.#typing = undefined;
+      this.#clipboardVersion++;
+    }
+    const { pending } = docView();
+    setDocView({
+      activeThread: undefined,
+      activeRevision: undefined,
+      sheetTable: undefined,
+      selectedToc: undefined,
+      selection: next,
+      // Marks chosen at the caret go when it moves away.
+      pending:
+        pending !== undefined && collapsed(next) && samePlace(pending.place, next.focus)
+          ? pending
+          : undefined,
+    });
+    if (reveal) {
+      this.#reveal = true;
+      this.#restore = true;
+    }
+  }
+
+  /** Applies a change, the caret after it; false when the editor took none of it. */
+  #perform(edit: Edit | undefined, group?: { id: string; time: number }): boolean {
+    const editor = this.#editor;
+    if (editor === undefined || edit === undefined || edit.ops.length === 0) return false;
+    if (docView().mode === 'Viewing') return false;
+    const end = tableEndOp(this.#body()?.doc, editor.sheet);
+    if (end) edit = { ...edit, ops: [end, ...edit.ops] };
+    if (docView().mode === 'Suggesting') {
+      try {
+        edit = suggestEdit(editor.workbook, editor.sheet, edit, {
+          id: group?.id ?? crypto.randomUUID(),
+          author: this.#drawn?.author?.() ?? 'You',
+          time: group?.time ?? Date.now(),
+        });
+      } catch (error) {
+        editor.setError({
+          operation: edit.ops[0]?.type ?? 'insertText',
+          message: error instanceof Error ? error.message : String(error),
+        });
+        return false;
+      }
+    }
+    const draft = docView().draft;
+    const moved = draft && rangeAfter(editor.workbook, editor.sheet, draft, edit.ops);
+    const from = this.#selection();
+    if (
+      !editor.apply(edit.ops, { group: group?.id, selection: from && { from, to: edit.selection } })
+    )
+      return false;
+    this.#stale = true;
+    this.#clipboardVersion++;
+    this.#typing = undefined;
+    this.#keep(edit.selection, true);
+    if (moved) setDocView({ draft: moved });
+    return true;
+  }
+
+  #on(run: (index: DocIndex, at: DocSelection, sheet: string, styles: Styles) => void) {
+    const index = this.#current();
+    const at = this.#selection();
+    const drawn = this.#drawn;
+    if (index === undefined || at === undefined || drawn === undefined) return;
+    run(index, at, drawn.editor.sheet, drawn.styles);
+  }
+
+  #mark(result: MarkEdit, at: DocSelection) {
+    if ('pending' in result) setDocView({ pending: { place: at.focus, marks: result.pending } });
+    else this.#perform(result.edit);
+  }
+
+  #type(text: string, at: DocSelection) {
+    const index = this.#current();
+    const sheet = this.#editor?.sheet;
+    if (index === undefined || sheet === undefined) return;
+    const { start } = index.ordered(at);
+    const paragraph = index.paragraph(start.paragraph);
+    if (paragraph === undefined) return;
+    const pending = collapsed(at) ? pendingAt(at) : undefined;
+    const inherited = marksAt(paragraph, start.at);
+    const chosen =
+      pending === undefined && inherited.link === undefined
+        ? undefined
+        : marksForTyping(paragraph, start.at, withPending(inherited, pending));
+    const mode = docView().mode;
+    const group =
+      collapsed(at) && this.#typing?.mode === mode && samePlace(this.#typing.caret, start)
+        ? this.#typing
+        : { id: `type:${crypto.randomUUID()}`, time: Date.now() };
+    const edit = typeText(index, sheet, at, text, chosen);
+    if (edit === undefined) return;
+    addTypedLink(edit, paragraph, sheet, at, text.replace(/[\r\n\t]+/g, ' '));
+    if (!this.#perform(edit, group)) return;
+    setDocView({ pending: undefined });
+    if (!/\s$/.test(text)) {
+      this.#typing = { ...group, mode, caret: keptSelection()?.focus ?? edit.selection.focus };
+    } else {
+      const after = this.#current();
+      const list = after === undefined ? undefined : autoList(after, sheet, edit.selection.focus);
+      if (list !== undefined) this.#perform(list);
+    }
+  }
+
+  #insertSpacing(text: string, at: DocSelection) {
+    // A keyboard command is one undo step, independent of adjacent typing.
+    this.#typing = undefined;
+    this.#type(text, at);
+  }
+
+  /** A clipboard result belongs to the open document and the selection that requested it. */
+  #bookmark(at: DocSelection) {
+    const version = this.#clipboardVersion;
+    const editor = this.#editor;
+    return () => {
+      if (
+        version !== this.#clipboardVersion ||
+        editor?.workbook !== this.#editor?.workbook ||
+        editor?.sheet !== docView().sheet ||
+        this.#root === null
+      )
+        return false;
+      return sameSelection(this.#selection(), at);
+    };
+  }
+
+  async #copy(cut: boolean) {
+    const drawn = this.#drawn;
+    const index = this.#current();
+    const at = this.#selection();
+    const linked = docView().sheetTable;
+    if (
+      drawn === undefined ||
+      index === undefined ||
+      at === undefined ||
+      (!linked && collapsed(at))
+    )
+      return;
+    const current = this.#bookmark(at);
+    const { text, html } = clipboardSelection(index, at, drawn.styles, linked);
+    try {
+      const item = new ClipboardItem({
+        'text/plain': new Blob([text], { type: 'text/plain' }),
+        'text/html': new Blob([html], { type: 'text/html' }),
+      });
+      await navigator.clipboard.write([item]);
+    } catch {
+      // The browser did not copy the text, so a cut must leave it in place.
+      return;
+    }
+    if (cut && current() && linked === docView().sheetTable)
+      this.#perform(cutSelection(index, drawn.editor.sheet, at, linked));
+  }
+
+  async #insertPictures(files: File[], at = this.#selection(), current?: () => boolean) {
+    if (at === undefined) return;
+    const valid = current ?? this.#bookmark(at);
+    try {
+      const pictures = await Promise.all(files.map(readPicture));
+      if (!valid()) return;
+      this.#on((index, selection, sheet, styles) =>
+        this.#perform(insertPictures(index, sheet, selection, styles, pictures)),
+      );
+      this.#root?.focus({ preventScroll: true });
+    } catch (error) {
+      if (!valid()) return;
+      this.#editor?.setError({
+        operation: 'insertText',
+        message:
+          error instanceof Error && !(error instanceof DOMException)
+            ? error.message
+            : 'This picture can’t be read.',
+      });
+    }
+  }
+
+  readonly pickPicture = () => {
+    const at = this.#selection();
+    if (at === undefined) return;
+    const current = this.#bookmark(at);
+    choosePicture((file) => void this.#insertPictures([file], at, current));
+  };
+
+  readonly pictureEditing = {
+    limits: (place: Place) => {
+      const index = this.#current();
+      const paragraph = index?.paragraph(place.paragraph);
+      const styles = this.#drawn?.styles;
+      return index && paragraph && styles
+        ? pictureLimits(index, paragraph, styles, place.at)
+        : undefined;
+    },
+    select: (place: Place) => {
+      this.#keep(pictureSelection(place));
+      this.focusText();
+    },
+    begin: (place: Place) => {
+      const current = this.#bookmark(pictureSelection(place));
+      return (change: PictureChange) => {
+        if (!current()) return;
+        this.#on((index, _at, sheet, styles) =>
+          this.#perform(editPicture(index, sheet, place, styles, change)),
+        );
+      };
+    },
+  };
+
+  async #pasteFromClipboard(how: 'keep' | 'text') {
+    const at = this.#selection();
+    if (at === undefined) return;
+    const current = this.#bookmark(at);
+    const contents = await readClipboard(how === 'text');
+    if (contents === undefined || !current()) return;
+    this.#paste(contents, how === 'text');
+    this.focusText();
+  }
+
+  #pasteTransfer(data: DataTransfer, plain = false) {
+    this.#paste(fromDataTransfer(data, plain), plain);
+  }
+
+  #paste({ html, text, pictures }: ReturnType<typeof fromDataTransfer>, plain = false) {
+    const surface = this.#current();
+    if (!surface) return;
+    const { page } = surface.doc;
+    const blocks =
+      (html ? clipboardBlocks(html) : undefined) ??
+      (!plain && !pictures.length && !html?.includes('<img') && !surface.container
+        ? sheetRange(html, text, page.width - page.margins.left - page.margins.right)
+        : undefined);
+    if (blocks) {
+      this.#on((current, at, sheet) => this.#perform(pasteBlocks(current, sheet, at, blocks)));
+      return;
+    }
+    const ours = html ? documentFragment(html) : undefined;
+    if (!ours && (pictures.length || (html && /<img[\s>]/i.test(html)))) {
+      this.#on((index, at, sheet, styles) => {
+        const current = this.#bookmark(at);
+        const p = index.paragraph(at.focus.paragraph);
+        if (!p) return;
+        void pastedPictures(html, text, pictures, pictureLimits(index, p, styles, at.focus.at))
+          .then((paragraphs) => {
+            if (current() && paragraphs.some((part) => part.runs?.length)) {
+              this.#perform(
+                paste(
+                  index,
+                  sheet,
+                  at,
+                  { paragraphs, exact: false },
+                  docView().mode === 'Suggesting',
+                ),
+              );
+              this.focusText();
+            }
+          })
+          .catch((error: unknown) => {
+            if (current())
+              this.#editor?.setError({
+                operation: 'insertText',
+                message: error instanceof Error ? error.message : 'This picture could not be read.',
+              });
+          });
+      });
+      return;
+    }
+    if (!html && text === undefined) return;
+    let fragment: Fragment =
+      ours !== undefined
+        ? { paragraphs: ours, exact: true }
+        : html
+          ? { paragraphs: htmlFragment(html), exact: false }
+          : { paragraphs: textFragment(text ?? ''), exact: false };
+    if (
+      ours === undefined &&
+      fragment.paragraphs.every((p) => (p.runs ?? []).length === 0) &&
+      text
+    ) {
+      fragment = { paragraphs: textFragment(text), exact: false };
+    }
+    this.#on((index, at, sheet) =>
+      this.#perform(paste(index, sheet, at, fragment, docView().mode === 'Suggesting')),
+    );
+  }
+
+  #actions(): DocTextActions {
+    const marks = (
+      make: (index: DocIndex, at: DocSelection, sheet: string, styles: Styles) => MarkEdit,
+    ) => this.#on((index, at, sheet, styles) => this.#mark(make(index, at, sheet, styles), at));
+    const change = (
+      make: (index: DocIndex, at: DocSelection, sheet: string, styles: Styles) => Edit | undefined,
+    ) => this.#on((index, at, sheet, styles) => this.#perform(make(index, at, sheet, styles)));
+    return {
+      undo: () => this.#editor?.undo(),
+      redo: () => this.#editor?.redo(),
+      paste: (how) => this.#pasteFromClipboard(how),
+      cut: () => this.#copy(true),
+      copy: () => this.#copy(false),
+      setFont: (font) =>
+        marks((d, at, s, st) => setMark(d, st, s, at, pendingAt(at), 'font', font)),
+      setSize: (size) =>
+        marks((d, at, s, st) => setMark(d, st, s, at, pendingAt(at), 'size', size)),
+      stepSize: (direction) =>
+        marks((d, at, s, st) => stepSize(d, st, s, at, pendingAt(at), direction)),
+      clearFormatting: () =>
+        this.#on((d, at, s) => {
+          const cleared = clearFormatting(d, s, at);
+          this.#perform(cleared.edit);
+          if (cleared.pending !== undefined) {
+            setDocView({ pending: { place: at.focus, marks: cleared.pending } });
+          }
+        }),
+      toggleMark: (mark) => marks((d, at, s, st) => toggleMark(d, st, s, at, pendingAt(at), mark)),
+      toggleScript: (script) =>
+        marks((d, at, s, st) => toggleScript(d, st, s, at, pendingAt(at), script)),
+      setHighlight: (color) =>
+        marks((d, at, s, st) => setMark(d, st, s, at, pendingAt(at), 'highlight', color)),
+      setColor: (color) =>
+        marks((d, at, s, st) => setMark(d, st, s, at, pendingAt(at), 'color', color)),
+      toggleBullets: () =>
+        change((d, at, s, st) => setList(d, st, s, at, 'bullet', { toggle: true })),
+      setBullet: (bullet) => change((d, at, s, st) => setList(d, st, s, at, 'bullet', { bullet })),
+      toggleNumbering: () =>
+        change((d, at, s, st) => setList(d, st, s, at, 'number', { toggle: true })),
+      setNumbering: (format) =>
+        change((d, at, s, st) => setList(d, st, s, at, 'number', { format })),
+      indent: (direction) => change((d, at, s, st) => indent(d, st, s, at, direction)),
+      setAlign: (align) => change((d, at, s, st) => setAlign(d, st, s, at, align)),
+      setLineSpacing: (lines) => change((d, at, s, st) => setLineSpacing(d, st, s, at, lines)),
+      spaceBefore: (add) => change((d, at, s, st) => setSpace(d, st, s, at, 'spaceBefore', add)),
+      spaceAfter: (add) => change((d, at, s, st) => setSpace(d, st, s, at, 'spaceAfter', add)),
+      setStyle: (style) => change((d, at, s) => setStyle(d, s, at, style)),
+      // Written into the DOM as the keyboard is given back (`focusText`).
+      selectAll: () => {
+        const index = this.#current();
+        const at = this.#selection();
+        if (!index || !at) return;
+        const grid = index.cells.get(at.focus.paragraph)?.grid;
+        const whole =
+          grid && index.cells.get(at.anchor.paragraph)?.grid === grid && !selectedTable(index, at);
+        this.#keep(
+          whole
+            ? cellSelection(
+                grid.at(0, 0)?.cell,
+                grid.at(grid.table.rows.length - 1, grid.table.columns.length - 1)?.cell,
+              )
+            : { anchor: index.start(), focus: index.end() },
+        );
+      },
+    };
+  }
+
+  /**
+   * What finding and replacing does to the document (`FindPane.tsx`, `ReplaceDialog.tsx`),
+   * while the keyboard stays where it is: the selection put on a match, shown, and written into
+   * the text as the keyboard comes back to it; a change applied; the document as it is now.
+   */
+  readonly finder: DocFinder = {
+    select: (selection, reveal = true) => this.#keep(selection, reveal),
+    perform: (edit) => this.#perform(edit),
+    current: () => this.#current(),
+    // Kept as read, so that the text's last move is not lost as the keyboard leaves it: its
+    // `selectionchange` comes after the key that opened the pane.
+    selection: () => {
+      const at = this.#selection();
+      if (at !== undefined && !sameSelection(keptSelection(), at)) this.#keep(at);
+      return at;
+    },
+  };
+
+  readonly parts = new PartCommands(
+    () => this.#body(),
+    this.finder,
+    () => this.focusText(),
+  );
+
+  readonly rulerIndent = (name: Indent, value: number) => {
+    this.#on((index, at, sheet, styles) => {
+      this.#perform(setParagraphMeasure(index, styles, sheet, at, name, value));
+    });
+  };
+
+  /** Gives the keyboard to the text, the selection where it was. */
+  readonly focusText = () => {
+    const root = this.#root;
+    if (root === null) return;
+    const linked = docView().sheetTable;
+    const table =
+      linked && root.querySelector<HTMLElement>(`[data-sheet-table="${CSS.escape(linked)}"]`);
+    if (table) {
+      table.focus({ preventScroll: true });
+      return;
+    }
+    if (document.activeElement !== root) root.focus({ preventScroll: true });
+    const at = keptSelection();
+    if (at !== undefined && this.#composing === undefined) writeSelection(root, at);
+  };
+
+  /** While drawn, the editor gives the keyboard to the text (`Editor.keyboard`). */
+  takeKeyboard(keyboard: RefObject<(() => void) | null>): () => void {
+    keyboard.current = this.focusText;
+    return () => {
+      if (keyboard.current === this.focusText) keyboard.current = null;
+    };
+  }
+
+  /** Give the text the keyboard at its saved selection, or the start on the first visit. */
+  open(sheet: string, position?: TabPosition): () => void {
+    const body = this.#drawn?.liveIndex;
+    const saved = position?.saved.text;
+    const index = surfaceAt(body, saved?.selection.focus.paragraph)?.index ?? body;
+    const selection =
+      index &&
+      (saved
+        ? {
+            anchor: index.clamp(saved.selection.anchor),
+            focus: index.clamp(saved.selection.focus),
+          }
+        : caretAt(index.start()));
+    setDocView({
+      sheet,
+      selectedToc: undefined,
+      sheetTable: body?.doc.blocks.some(
+        (b) => b.kind === 'sheetTable' && b.id === saved?.sheetTable,
+      )
+        ? saved?.sheetTable
+        : undefined,
+      selection,
+      pending: undefined,
+      marginPage: saved?.marginPage ?? 1,
+      activeThread: undefined,
+      activeRevision: undefined,
+      draft: undefined,
+      markup: 'All Markup',
+      ruler: false,
+      reader: false,
+    });
+    this.#typing = undefined;
+    this.#clipboardVersion++;
+    if (docView().sheetTable) this.focusText();
+    else this.#root?.focus({ preventScroll: true });
+    return () => {
+      this.#clipboardVersion++;
+      const { selection: at, marginPage, sheetTable } = docView();
+      if (at)
+        position?.keep({ text: { selection: at, marginPage, ...(sheetTable && { sheetTable }) } });
+      setDocView({
+        sheet: undefined,
+        sheetTable: undefined,
+        selection: undefined,
+        pending: undefined,
+        actions: undefined,
+        finder: undefined,
+        pickPicture: undefined,
+        parts: undefined,
+        fit: undefined,
+      });
+    };
+  }
+
+  /** Undo and redo put the caret where the change was (DOCS-EDIT-005). */
+  readonly travelled = (ops: Op[], saved?: DocSelection) => {
+    const editor = this.#editor;
+    if (editor === undefined || !ops.some((op) => 'sheet' in op && op.sheet === editor.sheet))
+      return;
+    const before = this.#drawn?.liveIndex;
+    const read = readDoc(editor);
+    const at = keptSelection();
+    this.#stale = true;
+    this.#typing = undefined;
+    this.#clipboardVersion++;
+    if (before === undefined || read === undefined || at === undefined) return;
+    const after = new DocIndex(read);
+    const next = saved ?? selectionAfter(allParagraphs(before), allParagraphs(after), ops, at);
+    if (!next && !after.has(at.focus.paragraph) && !surfaceAt(after, at.focus.paragraph))
+      this.#keep(caretAt(after.start()), true);
+    if (next !== undefined) this.#keep(next, true);
+  };
+
+  /** Others' changes move the caret with the text it is in (DOCS-LIVE-001). */
+  readonly received = (past: Op[]) => {
+    const sheet = this.#editor?.sheet;
+    const index = this.#current();
+    if (index === undefined || sheet === undefined) return;
+    if (!past.some((op) => 'sheet' in op && op.sheet === sheet)) return;
+    this.#stale = true;
+    this.#clipboardVersion++;
+    this.#restore = true;
+    const book = this.#editor?.workbook;
+    const review = past.some(
+      (op) => op.type === 'acceptSuggestions' || op.type === 'rejectSuggestions',
+    );
+    const move = (at: DocSelection) =>
+      review && book
+        ? selectionAfterReview(book, sheet, at, past)
+        : moveSelection(index, sheet, at, past);
+    const at = keptSelection();
+    if (at !== undefined) {
+      const { pending } = docView();
+      setDocView({
+        selection: move(at),
+        pending:
+          pending === undefined
+            ? undefined
+            : { ...pending, place: move(caretAt(pending.place)).focus },
+      });
+    }
+    const draft = docView().draft;
+    if (draft && book) setDocView({ draft: rangeAfter(book, sheet, draft, past) });
+    if (this.#typing !== undefined) this.#typing.caret = move(caretAt(this.#typing.caret)).focus;
+    const making = this.#composing;
+    if (making !== undefined) making.selection = move(making.selection);
+  };
+
+  // ---- The DOM's events.
+
+  /** Listens to the text drawn in `root`, and to clicks on the pages over `content`. */
+  attach(
+    root: HTMLDivElement | null,
+    content: HTMLDivElement | null,
+    canvas?: HTMLElement | null,
+  ): () => void {
+    this.#root = root;
+    if (root === null || content === null) return () => undefined;
+    const detachMouse = mouseEditing(root, content, {
+      current: () => this.#current(),
+      selection: () => this.#selection(),
+      select: (at) => {
+        this.#keep(at);
+        this.focusText();
+      },
+      drop: (source, target, copy, table) =>
+        this.#on((index, _at, sheet) => {
+          const editor = this.#editor;
+          if (editor && docView().mode !== 'Viewing')
+            this.#perform(dragEdit(editor.workbook, sheet, index, source, target, copy, table));
+        }),
+      external: (data, place) => this.#externalDrop(data, place),
+    });
+    const listen: [EventTarget, string, (e: never) => void][] = [
+      [document, 'selectionchange', this.#selectionChanged],
+      [root, 'beforeinput', this.#beforeInput],
+      [root, 'keydown', this.#keyDown],
+      [root, 'copy', (e: ClipboardEvent) => this.#onCopy(e, false)],
+      [root, 'cut', (e: ClipboardEvent) => this.#onCopy(e, true)],
+      [root, 'paste', this.#onPaste],
+      [root, 'compositionstart', this.#compositionStart],
+      [root, 'compositionend', this.#compositionEnd],
+      [root, 'mousedown', this.#tripleClick],
+      [root, 'mouseup', this.#selectionChanged],
+      [canvas ?? content, 'mousedown', (e: MouseEvent) => this.#pageDown(e, content)],
+      [document.fonts, 'loadingdone', this.#fontsLoaded],
+      [window.matchMedia('print'), 'change', this.#printMediaChanged],
+    ];
+    for (const [target, type, run] of listen) target.addEventListener(type, run as EventListener);
+    return () => {
+      for (const [target, type, run] of listen)
+        target.removeEventListener(type, run as EventListener);
+      detachMouse();
+      this.#root = null;
+      this.#clipboardVersion++;
+    };
+  }
+
+  readonly #selectionChanged = () => {
+    const root = this.#root;
+    if (root === null || this.#composing !== undefined || this.#stale) return;
+    if (docView().sheetTable && document.activeElement?.closest('[data-sheet-table]')) return;
+    const at = readSelection(root);
+    if (at === undefined) return;
+    if (sameSelection(keptSelection(), at)) return;
+    this.#keep(at);
+  };
+
+  /** What the browser would do to the text, done as operations instead. */
+  readonly #beforeInput = (e: InputEvent) => {
+    if (docView().mode === 'Viewing') {
+      e.preventDefault();
+      return;
+    }
+    if (this.#composing !== undefined || e.inputType === 'insertCompositionText') return;
+    e.preventDefault();
+    const root = this.#root;
+    const at = this.#selection();
+    const index = this.#current();
+    const sheet = this.#editor?.sheet;
+    if (root === null || at === undefined || index === undefined || sheet === undefined) return;
+    const target = (): DocSelection | undefined => {
+      const range = e.getTargetRanges()[0];
+      return range === undefined ? undefined : selectionOfRange(root, range);
+    };
+    switch (e.inputType) {
+      case 'insertText':
+        if (e.data !== null) this.#type(e.data, at);
+        return;
+      case 'insertReplacementText':
+        // A word the spelling put right, or one the system replaced.
+        this.#perform(
+          typeText(
+            index,
+            sheet,
+            target() ?? at,
+            e.dataTransfer?.getData('text/plain') ?? e.data ?? '',
+          ),
+        );
+        return;
+      case 'insertLineBreak':
+        this.#insertSpacing(LINE_SEPARATOR, at);
+        return;
+      case 'insertParagraph': {
+        const afterPicture = selectedPictureEnd(index, at);
+        this.#perform(enter(index, sheet, afterPicture ? caretAt(afterPicture) : at));
+        return;
+      }
+      case 'deleteContentBackward':
+        this.#perform(backspace(index, sheet, at));
+        return;
+      case 'deleteWordBackward':
+        this.#perform(backspace(index, sheet, at, true));
+        return;
+      case 'deleteContentForward':
+        this.#perform(this.#deleteForward(index, sheet, at));
+        return;
+      case 'deleteWordForward':
+        this.#perform(this.#deleteForward(index, sheet, at, true));
+        return;
+      case 'deleteSoftLineBackward':
+      case 'deleteHardLineBackward':
+      case 'deleteSoftLineForward':
+      case 'deleteHardLineForward':
+      case 'deleteEntireSoftLine':
+      case 'deleteContent': {
+        const range = target();
+        if (range !== undefined && !collapsed(range))
+          this.#perform(deleteSelection(index, sheet, range));
+        else if (e.inputType.endsWith('Forward'))
+          this.#perform(this.#deleteForward(index, sheet, at));
+        else this.#perform(backspace(index, sheet, at));
+        return;
+      }
+      case 'historyUndo':
+        this.#editor?.undo();
+        return;
+      case 'historyRedo':
+        this.#editor?.redo();
+        return;
+      case 'formatBold':
+        this.actions.toggleMark('bold');
+        return;
+      case 'formatItalic':
+        this.actions.toggleMark('italic');
+        return;
+      case 'formatUnderline':
+        this.actions.toggleMark('underline');
+        return;
+      case 'insertFromPaste':
+      case 'insertFromPasteAsQuotation': {
+        // A paste the browser did not give as a paste event (⌘⇧V on a Mac pastes as text).
+        const data = e.dataTransfer;
+        if (data === null) return;
+        const plain = e.inputType === 'insertFromPasteAsQuotation';
+        this.#pasteTransfer(data, plain);
+        return;
+      }
+      default:
+        // Clipboard and drop events handle changes the browser would make from a transfer.
+        return;
+    }
+  };
+
+  #deleteForward(
+    index: DocIndex,
+    sheet: string,
+    at: DocSelection,
+    word = false,
+    trailingSpaces = true,
+  ) {
+    return deleteForward(
+      index,
+      sheet,
+      docView().mode === 'Suggesting' ? nextUndeleted(index, at) : at,
+      word,
+      trailingSpaces,
+    );
+  }
+
+  #moveTo(place: Place, extend: boolean) {
+    const root = this.#root;
+    const at = this.#selection();
+    const next = extend && at !== undefined ? { anchor: at.anchor, focus: place } : caretAt(place);
+    this.#keep(next, true);
+    if (root !== null) writeSelection(root, next);
+  }
+
+  readonly #keyDown = (e: KeyboardEvent) => {
+    if (e.isComposing || this.#composing !== undefined) return;
+    const index = this.#current();
+    const at = this.#selection();
+    const editor = this.#editor;
+    if (index === undefined || at === undefined || editor === undefined) return;
+    const { sheet } = editor;
+    const act = this.actions;
+    const mod = IS_MAC ? e.metaKey : e.ctrlKey;
+    const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    const done = () => {
+      e.preventDefault();
+      e.stopPropagation();
+    };
+
+    if ((e.metaKey || e.ctrlKey) && e.altKey && !e.shiftKey && e.code === 'KeyM') {
+      done();
+      newComment();
+      return;
+    }
+    if (
+      e.shiftKey &&
+      e.key === 'F10' &&
+      index.cells.has(at.focus.paragraph) &&
+      openCellMenu(this.#root, at.focus)
+    ) {
+      done();
+      return;
+    }
+    const vertical =
+      !e.metaKey && !e.ctrlKey && !e.altKey && (key === 'ArrowUp' || key === 'ArrowDown');
+    if (!vertical && key !== 'Shift') this.#columnCaret = undefined;
+    const tableMove =
+      !e.metaKey && !e.ctrlKey && !e.altKey && tableKey(index, at, sheet, e, this.#root);
+    if (tableMove) {
+      done();
+      if ('ops' in tableMove) this.#perform(tableMove);
+      else if ('linked' in tableMove) {
+        this.#root
+          ?.querySelector<HTMLElement>(`[data-sheet-table="${CSS.escape(tableMove.linked)}"]`)
+          ?.focus();
+      } else if ('anchor' in tableMove) {
+        this.#keep(tableMove, true);
+        this.focusText();
+      } else this.#moveTo(tableMove, e.key !== 'Tab' && e.shiftKey);
+      return;
+    }
+    if (vertical && this.#root && (index.doc.page.columns?.count ?? 1) > 1) {
+      const last = this.#columnCaret;
+      const next = columnLine(
+        this.#root,
+        key === 'ArrowDown',
+        last && samePlace(last.place, at.focus) ? last.x : undefined,
+      );
+      if (next) {
+        done();
+        this.#columnCaret = next;
+        this.#moveTo(next.place, e.shiftKey);
+        return;
+      }
+    }
+    if (e.key === 'Escape') {
+      const afterPicture = selectedPictureEnd(index, at);
+      if (afterPicture) {
+        done();
+        this.#moveTo(afterPicture, false);
+        return;
+      }
+    }
+    if (e.key === 'Escape' && surfaceAt(this.#body(), at.focus.paragraph)) {
+      done();
+      this.parts.close();
+      return;
+    }
+    if (
+      (e.ctrlKey || e.metaKey) &&
+      e.altKey &&
+      !e.shiftKey &&
+      (e.code === 'KeyF' || e.code === 'KeyD')
+    ) {
+      done();
+      this.parts.insertNote(e.code === 'KeyF' ? 'foot' : 'end');
+      return;
+    }
+    if (mod && e.altKey && !e.shiftKey && /^Digit[1-3]$/.test(e.code)) {
+      done();
+      act.setStyle(`Heading ${e.code.slice(5)}`);
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (key === 'Enter' || key === 'k')) {
+      done();
+      if (key === 'Enter') {
+        const edit = pageBreakEdit(index, sheet, at);
+        if (edit !== undefined) this.#perform(edit);
+      } else openDocLink();
+      return;
+    }
+    if (mod && e.altKey && !e.shiftKey && e.code === 'KeyV') {
+      done();
+      openPasteSpecial(this.actions);
+      return;
+    }
+    if (mod && !e.altKey) {
+      if (e.code === 'Equal') {
+        done();
+        act.toggleScript(e.shiftKey ? 'super' : 'sub');
+        return;
+      }
+      if (e.shiftKey && key === 'n') {
+        done();
+        act.setStyle('Normal');
+        return;
+      }
+      if (e.shiftKey && key === 'v') {
+        // Paste as text: read from the clipboard, as not every browser gives it as a paste
+        // event (Chromium on a Mac gives none).
+        done();
+        void this.#pasteFromClipboard('text');
+        return;
+      }
+      const shortcuts: Partial<Record<string, () => void>> = {
+        b: () => act.toggleMark('bold'),
+        i: () => act.toggleMark('italic'),
+        u: () => act.toggleMark('underline'),
+        e: () => act.setAlign('center'),
+        l: () => act.setAlign('left'),
+        r: () => act.setAlign('right'),
+        j: () => act.setAlign('justify'),
+        y: () => editor.redo(),
+        z: () => (e.shiftKey ? editor.redo() : editor.undo()),
+        a: () => act.selectAll(),
+      };
+      const run = e.shiftKey && key !== 'z' ? undefined : shortcuts[key];
+      if (run !== undefined) {
+        done();
+        run();
+        return;
+      }
+    }
+    // The document's start and end (Ctrl+Home, Ctrl+End; on a Mac with ⌘ too).
+    if ((e.ctrlKey || e.metaKey) && (e.key === 'Home' || e.key === 'End')) {
+      done();
+      this.#moveTo(e.key === 'Home' ? index.start() : index.end(), e.shiftKey);
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey || e.altKey) && (key === 'ArrowUp' || key === 'ArrowDown')) {
+      done();
+      this.#moveTo(paragraphStop(index, at.focus, key === 'ArrowUp', e.ctrlKey), e.shiftKey);
+      return;
+    }
+    // Home and End to the line's start and end, Page Up and Page Down a screen up and down,
+    // as Word on every system (a Mac's browser scrolls the page with them).
+    if (
+      (!mod && !e.altKey && (key === 'Home' || key === 'End')) ||
+      (e.metaKey && !e.altKey && (key === 'ArrowLeft' || key === 'ArrowRight'))
+    ) {
+      done();
+      const dom = document.getSelection();
+      const { anchorNode, anchorOffset } = dom ?? {};
+      if (
+        dom === null ||
+        dom.focusNode === null ||
+        anchorNode === null ||
+        anchorNode === undefined
+      ) {
+        return;
+      }
+      // From the caret alone, and the selection's other end put back: extending a selection
+      // the browser takes as having no direction moves the wrong end.
+      dom.collapse(dom.focusNode, dom.focusOffset);
+      dom.modify(
+        'move',
+        key === 'Home' || key === 'ArrowLeft' ? 'backward' : 'forward',
+        'lineboundary',
+      );
+      if (e.shiftKey && dom.focusNode !== null) {
+        dom.setBaseAndExtent(anchorNode, anchorOffset ?? 0, dom.focusNode, dom.focusOffset);
+      }
+      this.#selectionChanged();
+      this.#reveal = true;
+      return;
+    }
+    if (!mod && !e.altKey && (e.key === 'PageUp' || e.key === 'PageDown')) {
+      done();
+      this.#page(e.key === 'PageUp' ? -1 : 1, e.shiftKey);
+      return;
+    }
+    // A word at a time (Ctrl+← and Ctrl+→), as Word does on every system.
+    if ((e.ctrlKey || e.altKey) && !e.metaKey && (key === 'ArrowLeft' || key === 'ArrowRight')) {
+      done();
+      this.#moveTo(wordFrom(index, at.focus, key === 'ArrowLeft' ? -1 : 1, e.ctrlKey), e.shiftKey);
+      return;
+    }
+    if ((e.ctrlKey || e.altKey) && !e.metaKey && (e.key === 'Backspace' || e.key === 'Delete')) {
+      done();
+      this.#perform(
+        e.key === 'Backspace'
+          ? backspace(index, sheet, at, true)
+          : this.#deleteForward(index, sheet, at, true, e.ctrlKey),
+      );
+      return;
+    }
+    if (e.key === 'Tab' && !mod && !e.altKey) {
+      done();
+      // In a list, at a paragraph's start or over several: a level in, or out (DOCS-PARA-001).
+      const { start, end } = index.ordered(at);
+      const inList = index.between(start, end).some((p) => p.list !== undefined);
+      if (collapsed(at) ? at.focus.at === 0 : inList) act.indent(e.shiftKey ? -1 : 1);
+      else if (!e.shiftKey) this.#insertSpacing('    ', at);
+    }
+  };
+
+  /** Page Up and Page Down: the caret a screen up or down, and the pages with it. */
+  #page(direction: -1 | 1, extend: boolean) {
+    const root = this.#root;
+    const canvas = root?.closest('.doc-canvas');
+    const dom = document.getSelection();
+    if (
+      root === null ||
+      canvas === null ||
+      canvas === undefined ||
+      dom === null ||
+      dom.rangeCount === 0
+    ) {
+      return;
+    }
+    const range = document.createRange();
+    if (dom.focusNode !== null) range.setStart(dom.focusNode, dom.focusOffset);
+    const rect = range.getClientRects()[0] ?? range.getBoundingClientRect();
+    const step = canvas.clientHeight * direction;
+    const before = canvas.scrollTop;
+    canvas.scrollTop += step;
+    // Where the caret was on the screen, a screen on: less what the pages could not scroll.
+    const y = rect.top + rect.height / 2 + step - (canvas.scrollTop - before);
+    const index = this.#current();
+    const box = root.getBoundingClientRect();
+    if (index === undefined) return;
+    const target =
+      y < box.top ? index.start() : y > box.bottom ? index.end() : placeAtPoint(root, rect.left, y);
+    if (target === undefined) return;
+    this.#moveTo(target, extend);
+  }
+
+  #onCopy(e: ClipboardEvent, cut: boolean) {
+    e.preventDefault();
+    this.#on((index, at, sheet, styles) => {
+      const linked = docView().sheetTable;
+      if ((!linked && collapsed(at)) || !e.clipboardData) return;
+      const { text, html } = clipboardSelection(index, at, styles, linked);
+      e.clipboardData.setData('text/plain', text);
+      e.clipboardData.setData('text/html', html);
+      if (cut && this.#perform(cutSelection(index, sheet, at, linked))) this.focusText();
+    });
+  }
+
+  readonly #onPaste = (e: ClipboardEvent) => {
+    e.preventDefault();
+    const data = e.clipboardData;
+    if (data !== null) this.#pasteTransfer(data);
+  };
+
+  #externalDrop(data: DataTransfer, place: Place) {
+    if (docView().mode === 'Viewing') return;
+    const contents = fromDataTransfer(data, false);
+    const files = [...data.files].filter((f) => f.type === 'text/plain' || /\.txt$/i.test(f.name));
+    if (!files.length && !contents.html && !contents.text && !contents.pictures.length) return;
+    const at = caretAt(place);
+    this.#keep(at);
+    this.focusText();
+    if (!files.length) {
+      this.#paste(contents);
+      return;
+    }
+    const current = this.#bookmark(at);
+    void Promise.all(files.map((f) => f.text()))
+      .then((lines) => {
+        if (current()) this.#paste({ ...contents, text: lines.join('\n') });
+      })
+      .catch(() => {
+        if (current())
+          this.#editor?.setError({
+            operation: 'insertText',
+            message: 'The dropped text file could not be read.',
+          });
+      });
+  }
+
+  readonly #compositionStart = () => {
+    const at = this.#selection();
+    if (at === undefined) return;
+    this.#clipboardVersion++;
+    const start = this.#current()?.ordered(at).start;
+    if (start === undefined) return;
+    this.#composing = { selection: at, paragraph: start.paragraph };
+    // Give the IME one insertion point so its transient DOM edits stay in one piece.
+    if (!collapsed(at) && this.#root !== null) writeSelection(this.#root, caretAt(start));
+    this.#host.setFrozen(this.#body());
+  };
+
+  readonly #compositionEnd = (e: CompositionEvent) => {
+    const making = this.#composing;
+    this.#composing = undefined;
+    this.#host.setFrozen(undefined);
+    if (making === undefined) return;
+    // The paragraph the browser drew in is drawn again from scratch.
+    this.#host.redraw(making.paragraph);
+    this.#stale = true;
+    if (e.data !== '') this.#type(e.data, making.selection);
+    else this.#keep(making.selection, true);
+  };
+
+  /** A triple click selects the paragraph (DOCS-EDIT-002), not only its piece on this page. */
+  readonly #tripleClick = (e: MouseEvent) => {
+    const root = this.#root;
+    if (root === null || e.detail < 3 || e.button !== 0) return;
+    const place = placeAtPoint(root, e.clientX, e.clientY);
+    const paragraph = place === undefined ? undefined : this.#current()?.paragraph(place.paragraph);
+    if (paragraph === undefined) return;
+    e.preventDefault();
+    const all = {
+      anchor: { paragraph: paragraph.id, at: 0 },
+      focus: { paragraph: paragraph.id, at: lengthOf(paragraph) },
+    };
+    this.#keep(all);
+    writeSelection(root, all);
+  };
+
+  /** A click on a page off the text (its margins, under its last line): the nearest place in it. */
+  #pageDown(e: MouseEvent, content: HTMLElement) {
+    const root = this.#root;
+    this.#columnCaret = undefined;
+    const target = e.target;
+    if (!root || e.button !== 0 || !(target instanceof Element) || e.defaultPrevented) return;
+    if (
+      target.closest(
+        '.doc-ruler, .doc-note, .doc-review-card, .doc-contents, button, input, [data-sheet-table]',
+      )
+    )
+      return;
+    const margin = target.closest('.doc-margin');
+    if (margin && !root.classList.contains('doc-body-input')) return;
+    if (root.contains(target) && target.closest('p[data-p], table')) return;
+
+    const paper = content.ownerDocument
+      .elementsFromPoint(e.clientX, e.clientY)
+      .find((layer) => layer.classList.contains('doc-page'))
+      ?.getBoundingClientRect();
+    if (!paper) {
+      e.preventDefault();
+      this.focusText();
+      return;
+    }
+    if (!root.classList.contains('doc-body-input')) return;
+    e.preventDefault();
+    if (margin && e.detail === 2 && this.#beforeMarginClick) {
+      // The first click placed a body caret. Escape from the margin returns to the
+      // selection that preceded the entire double-click.
+      this.#keep(this.#beforeMarginClick);
+      this.focusText();
+      return;
+    }
+    const previous = this.#selection();
+    this.#beforeMarginClick = margin && e.detail === 1 ? previous : undefined;
+    content.dataset['picking'] = 'true';
+    const hit = pageSelection(root, paper, e.clientX, e.clientY, e.shiftKey);
+    delete content.dataset['picking'];
+    root.focus({ preventScroll: true });
+    if (!hit) return;
+    const at = e.shiftKey && previous ? { anchor: previous.anchor, focus: hit.focus } : hit;
+    this.#keep(at);
+    writeSelection(root, at);
+  }
+
+  readonly #fontsLoaded = () => {
+    // Where lines break changed: measured again.
+    this.#measures.clear();
+    this.#host.refresh();
+  };
+
+  readonly #printMediaChanged = (event: MediaQueryListEvent) => {
+    if (!event.matches) this.#host.refresh();
+  };
+
+  // ---- The pages (DOCS-PAGE-002).
+
+  /**
+   * Each paragraph's lines measured as drawn, and laid out on pages.
+   */
+  layOut(drawing: {
+    index: DocIndex | undefined;
+    styles: Styles;
+    scale: number;
+    layout: PageLayout;
+    layoutRefresh: number;
+    markup?: string;
+    redrawn: unknown;
+    cellValues?: CellValues | undefined;
+    flowRoot?: HTMLElement | null;
+  }) {
+    const root = drawing.flowRoot ?? this.#root;
+    const page = this.#drawn?.page;
+    if (root === null || this.#composing !== undefined) return;
+    const { index, styles, scale, layout, cellValues } = drawing;
+    if (index === undefined || page === undefined) return;
+    // Print hides the editor. Keep its last layout until the text can be measured again.
+    if (root.getClientRects().length === 0) return;
+    const { margins } = page;
+    const textWidth = JSON.stringify([page.width - margins.left - margins.right, page.columns]);
+    if (this.#textWidth !== textWidth || this.#markup !== drawing.markup) {
+      this.#markup = drawing.markup;
+      this.#textWidth = textWidth;
+      this.#measures.clear();
+      this.#layouts = 0;
+      // Break offsets belong to the old wrapping width. Measure whole paragraphs first.
+      if (
+        layout.splitParagraphs.size > 0 ||
+        [...layout.pieces.values()].some((p) => p[0]?.column !== undefined)
+      ) {
+        this.#host.setLayout({ pieces: new Map(), pages: 1, splitParagraphs: new Map() });
+        return;
+      }
+    }
+    const pieces = piecesById(drawing.flowRoot?.parentElement ?? root);
+    const geometry = new Map<string, ReturnType<typeof measureLines>>();
+    function linesOf(id: string) {
+      let lines = geometry.get(id);
+      if (lines === undefined) {
+        lines = measureLines(pieces.get(id) ?? [], scale);
+        geometry.set(id, lines);
+      }
+      return lines;
+    }
+    const measured = documentFlow(
+      index,
+      root.parentElement ?? root,
+      scale,
+      (paragraph) => {
+        const json = paragraphLayoutKey(paragraph, index, layout, cellValues);
+        const first = pieces.get(paragraph.id)?.[0];
+        const clean = drawing.markup !== undefined && drawing.markup !== 'All Markup';
+        // A joined paragraph can wrap differently when its neighbour changes.
+        const joined =
+          clean && (paragraph.joined || first?.previousElementSibling?.hasAttribute('data-joined'));
+        let measure = joined ? undefined : this.#measures.get(paragraph.id);
+        if (measure === undefined || measure.json !== json) {
+          const lines = linesOf(paragraph.id).heights;
+          measure = { json, lines: lines.length === 0 ? [0] : lines, starts: new Map() };
+          this.#measures.set(paragraph.id, measure);
+        }
+        const shown = shownParagraph(styleOf(styles, paragraph), paragraph);
+        const measuredParagraph = {
+          id: paragraph.id,
+          before: pixels(shown.spaceBefore),
+          after: pixels(shown.spaceAfter),
+          lines: measure.lines,
+          pageBreakBefore: paragraph.pageBreakBefore,
+          columnBreakBefore: paragraph.columnBreakBefore,
+        };
+        return joined ? joinedFlow(measuredParagraph, first) : measuredParagraph;
+      },
+      (id, line) => linesOf(id).start(line),
+    );
+    const height = pixels(page.height - margins.top - margins.bottom);
+    const laid = columnMeasurements(page, root, index, pieces, measured, scale, (wrap) =>
+      paginate(measured, height, pixels(page.height) + PAGE_GAP, page.columns?.count, wrap),
+    );
+    // Lines to where they start in the text, read from the paragraphs as drawn.
+    const next = new Map<string, PieceAt[]>();
+    const splitParagraphs = new Map<string, string>();
+    for (const [id, at] of laid.pieces) {
+      const measure = this.#measures.get(id);
+      const mine: PieceAt[] = [];
+      for (const piece of at) {
+        if (piece.from !== undefined || piece.line === 0) {
+          mine.push({ ...piece, from: piece.from ?? 0 });
+          continue;
+        }
+        let from = measure?.starts.get(piece.line);
+        if (from === undefined && measure?.starts.has(piece.line) !== true) {
+          from = linesOf(id).start(piece.line);
+          measure?.starts.set(piece.line, from);
+        }
+        if (from !== undefined && from > 0) mine.push({ ...piece, from });
+      }
+      next.set(id, mine);
+      if (mine.length > 1 && measure !== undefined) splitParagraphs.set(id, measure.json);
+    }
+    locateCellParagraphs(index, next);
+    const result = { pieces: next, pages: laid.pages, splitParagraphs };
+    if (samePieces(result, layout)) {
+      this.#layouts = 0;
+      return;
+    }
+    // Laid out again until it settles: each drawing moves what comes after it.
+    if (this.#layouts >= MOST_LAYOUTS) {
+      this.#layouts = 0;
+      return;
+    }
+    this.#layouts += 1;
+    this.#host.setLayout(result);
+  }
+
+  /** After each drawing: the caret's page, and the DOM's selection put back where it is kept. */
+  afterDrawing(
+    selection: DocSelection | undefined,
+    layout: PageLayout,
+    index: DocIndex | undefined,
+  ) {
+    const root = this.#root;
+    if (root === null || selection === undefined || index === undefined) return;
+    const part = surfaceAt(index, selection.focus.paragraph)?.part;
+    setDocView({
+      page:
+        part && 'margin' in part
+          ? Math.min(docView().marginPage, layout.pages)
+          : pageOf(layout.pieces, selection.focus) + 1,
+      pages: layout.pages,
+      pieces: layout.pieces,
+    });
+    const relaid = layout !== this.#laidOut;
+    this.#laidOut = layout;
+    if (this.#composing !== undefined) return;
+    if (
+      document.activeElement === root &&
+      (this.#restore || relaid || readSelection(root) === undefined)
+    ) {
+      this.#restore = false;
+      writeSelection(root, selection);
+    }
+    // Shown with the keyboard elsewhere too: a match found from the Find pane.
+    if (this.#reveal && this.#layouts === 0) {
+      this.#reveal = false;
+      showCaret(root, selection.focus);
+    }
+  }
+}
+
+/** The place a word on from `place` (Ctrl+← and Ctrl+→), across paragraphs at their ends. */
+function wordFrom(
+  index: DocIndex,
+  place: Place,
+  direction: -1 | 1,
+  trailingSpaces: boolean,
+): Place {
+  const paragraph = index.paragraph(place.paragraph);
+  if (paragraph === undefined) return place;
+  const text = textOf(paragraph);
+  const beside = index.paragraphs[index.indexOf(paragraph.id) + direction];
+  if (direction < 0) {
+    if (place.at > 0) return { paragraph: paragraph.id, at: previousWord(text, place.at) };
+    return beside === undefined ? place : { paragraph: beside.id, at: lengthOf(beside) };
+  }
+  if (place.at < text.length)
+    return { paragraph: paragraph.id, at: nextWord(text, place.at, trailingSpaces) };
+  return beside === undefined ? place : { paragraph: beside.id, at: 0 };
+}
+
+/** A layout without the paragraphs in one piece not pushed down: as if not laid out yet. */
+function plainLayout(x: PageLayout) {
+  const pieces = new Map<string, { line: number; margin: number; page: number }[]>();
+  for (const [id, at] of x.pieces) {
+    if (
+      at.length === 1 &&
+      at[0]?.margin === 0 &&
+      at[0].page === 0 &&
+      at[0].noteTop === undefined &&
+      at[0].column === undefined
+    )
+      continue;
+    pieces.set(
+      id,
+      at.map((p) => ({ ...p, line: p.from })),
+    );
+  }
+  return { pieces, pages: x.pages };
+}
+
+function samePieces(a: PageLayout, b: PageLayout): boolean {
+  for (const [id, json] of a.splitParagraphs) if (b.splitParagraphs.get(id) !== json) return false;
+  return sameLayout(plainLayout(a), plainLayout(b));
+}
+
+/** Scrolls the caret into view when a change or a key put it out of it. */
+function showCaret(root: HTMLElement, place: Place) {
+  const spot = domOf(piecesById(root), place);
+  const canvas = root.closest('.doc-canvas');
+  if (spot === undefined || canvas === null) return;
+  const range = new Range();
+  range.setStart(spot.node, spot.offset);
+  const holder = spot.node instanceof HTMLElement ? spot.node : spot.node.parentElement;
+  const rect = range.getClientRects()[0] ?? holder?.getBoundingClientRect();
+  if (rect === undefined) return;
+  const view = canvas.getBoundingClientRect();
+  const ruler = canvas.querySelector('.doc-ruler-bar');
+  const top = view.top + (ruler?.getBoundingClientRect().height ?? 0);
+  const margin = 24;
+  if (rect.bottom > view.bottom - margin) canvas.scrollTop += rect.bottom - view.bottom + margin;
+  else if (rect.top < top + margin) canvas.scrollTop -= top + margin - rect.top;
+}

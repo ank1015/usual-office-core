@@ -1,0 +1,41 @@
+{
+  "format": "usual-office/workbook",
+  "version": 14,
+  "sheets": [
+    {
+      "id": "sheet-1",
+      "name": "Sheet1",
+      "color": null,
+      "hidden": false,
+      "layout": {
+        "rowCount": 1048576,
+        "columnCount": 16384,
+        "columns": [
+          { "col": 2, "end": 4, "hidden": true },
+          { "col": 6, "width": 120 }
+        ],
+        "rows": [
+          { "row": 0, "end": 2, "height": 24 },
+          { "row": 3, "height": 40 },
+          { "row": 4, "end": 1048575, "height": 24 }
+        ],
+        "frozenRows": 0,
+        "frozenColumns": 0
+      },
+      "cells": [
+        { "row": 0, "col": 0, "input": "Item" },
+        { "row": 1, "col": 0, "input": "Tea" },
+        { "row": 1048575, "col": 16383, "input": "last" }
+      ],
+      "formats": [],
+      "horizontal": [],
+      "vertical": [],
+      "merges": [],
+      "links": [],
+      "comments": [],
+      "filter": null,
+      "tables": [],
+      "charts": []
+    }
+  ]
+}

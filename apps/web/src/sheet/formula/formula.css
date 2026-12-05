@@ -1,0 +1,146 @@
+/* Editing formulas: the coloured formula bar, the references' outlines in the grid, and the
+   suggestions and function help under the edit (frame 5 of the mock). */
+
+.cell-input-box {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+}
+
+.cell-input-box .cell-input {
+  position: relative;
+  background: transparent;
+}
+
+/* The input's text is transparent over its coloured copy; the caret and selection stay. */
+.cell-input-box.coloured .cell-input {
+  color: transparent;
+  caret-color: var(--ink, #1f1f1f);
+}
+
+.cell-input-mirror {
+  position: absolute;
+  inset: 0 8px;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  white-space: pre;
+  pointer-events: none;
+}
+
+/* In the cell, the references run on in the text being edited. */
+.grid-cell .formula-ref {
+  display: inline;
+}
+
+.formula-range {
+  position: absolute;
+  z-index: 2;
+  border: 2px solid;
+  pointer-events: none;
+}
+
+.formula-range.pointed {
+  border-style: dashed;
+}
+
+.formula-assist {
+  position: fixed;
+  z-index: 20;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--ink, #1f1f1f);
+}
+
+.formula-help,
+.formula-suggestions {
+  background: white;
+  border: 1px solid var(--line, #e3e3e3);
+  border-radius: 4px;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 8%);
+}
+
+.formula-help {
+  width: 320px;
+  padding: 12px 14px;
+}
+
+.formula-help-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.formula-help code {
+  flex: 1;
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.formula-help p {
+  margin: 6px 0 0;
+  color: var(--muted, #5f6368);
+  font-size: 12px;
+}
+
+.formula-help-toggle {
+  display: inline-flex;
+  margin: -4px -6px 0 0;
+  padding: 2px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--muted, #5f6368);
+  cursor: pointer;
+}
+
+.formula-help-toggle:hover {
+  background: var(--hover, #f2f2f2);
+}
+
+.formula-suggestions {
+  min-width: 240px;
+  max-width: 360px;
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 6px 0;
+}
+
+.formula-assist-head {
+  padding: 6px 14px 4px;
+  color: var(--muted, #5f6368);
+  font-size: 11px;
+}
+
+.formula-suggestions [role='option'] {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 32px;
+  padding: 0 14px;
+  cursor: pointer;
+}
+
+.formula-suggestions [role='option']:hover,
+.formula-suggestions [role='option'][aria-selected='true'] {
+  background: var(--hover, #f2f2f2);
+}
+
+.formula-suggestion-name {
+  flex: none;
+}
+
+.formula-suggestion-about {
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--faint, #9aa0a6);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

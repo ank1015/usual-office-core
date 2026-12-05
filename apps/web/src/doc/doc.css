@@ -1,0 +1,655 @@
+/* A document's ribbon, status bar and pages, as Word for the web's (spec/reference/word). The
+   ribbon's controls, menus and status bar are the workbook's (sheet/excel.css): here is only
+   what a document has of its own. */
+
+.doc-style-name {
+  width: 62px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.doc-styles-menu {
+  min-width: 152px;
+}
+
+.doc-styles-menu .x-menu-item {
+  height: 36px;
+}
+
+.doc-styles-menu .x-menu-icon {
+  display: none;
+}
+
+/* The Bullet Library's and the Numbering Library's tiles. */
+.doc-bullet {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  color: var(--x-text);
+  font-family: 'Segoe UI Symbol', 'Apple Symbols', var(--x-font);
+  font-size: 20px;
+}
+
+/* Word's highlight colours are one grid, its rows evenly apart. */
+.doc-highlight-menu .x-swatch-row[data-first] + .x-swatch-row {
+  margin-top: 5px;
+}
+
+.doc-number-tiles {
+  gap: 6px 10px;
+}
+
+.doc-number {
+  display: grid;
+  gap: 4px;
+  width: 60px;
+  padding: 4px 2px;
+  color: var(--x-text);
+  font-size: 12px;
+  line-height: 14px;
+}
+
+.doc-number-line {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.doc-number-line > span {
+  min-width: 18px;
+  text-align: left;
+}
+
+.doc-number-line::after {
+  flex: 1;
+  border-top: 1px solid var(--x-text-3);
+  content: '';
+}
+
+/* ─── The status bar ───────────────────────────────────────────────────────────────────── */
+
+.doc-zoom-slider {
+  width: 112px;
+  height: 16px;
+  margin: 0 2px;
+  accent-color: #0f6cbd;
+}
+
+.doc-zoom-value {
+  min-width: 40px;
+  padding: 0 6px;
+  color: var(--x-text-2);
+  text-align: right;
+}
+
+/* ─── The pages ────────────────────────────────────────────────────────────────────────── */
+
+.doc-canvas {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  background: var(--x-page);
+}
+
+/* Keep the space around the paper outside the zoomed pages, including below the ruler. */
+.doc-page-inset {
+  padding-block: 16px;
+}
+
+.doc-pages {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: var(--doc-page-width);
+  margin: 0 auto;
+}
+
+/* The border is outside the page, so that the page is its size. */
+.doc-page {
+  position: relative;
+  flex: none;
+  width: var(--doc-page-width);
+  height: var(--doc-page-height);
+  box-shadow: 0 0 0 1px #d2d2d2;
+}
+
+:is(.doc-page, .doc-print-page) {
+  background: var(--doc-page-color, #fff);
+}
+
+:is(.doc-page, .doc-print-page)::before {
+  position: absolute;
+  inset: var(--doc-page-border-offset, 0);
+  border: var(--doc-page-border-width, 0) var(--doc-page-border-style, none)
+    var(--doc-page-border-color, transparent);
+  content: '';
+  pointer-events: none;
+}
+
+/* What is on the pages, from the first one's top left. */
+.doc-content {
+  position: absolute;
+  inset: 0;
+  cursor: text;
+}
+
+/* The text, the width of a page's text, from the first page's text's top: its pieces are
+   pushed down onto the pages they are on (`layout.ts`). */
+.doc-text {
+  position: absolute;
+  top: var(--doc-margin-top);
+  left: var(--doc-margin-left);
+  width: calc(var(--doc-page-width) - var(--doc-margin-left) - var(--doc-margin-right));
+  outline: none;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  font-kerning: normal;
+}
+
+/* The caret shows where the keyboard is, as in Word: no outline round the text. */
+.editor .doc-text:focus-visible {
+  outline: none;
+}
+
+/* Chromium can leave the caret unpainted on the empty line after a trailing manual break. */
+.doc-break-end {
+  position: relative;
+}
+[contenteditable='true']:focus .doc-break-end[data-caret]::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 1px;
+  background: currentColor;
+  pointer-events: none;
+}
+[contenteditable='true']:focus .doc-p:has(.doc-break-end[data-caret]) {
+  caret-color: transparent;
+}
+
+/* Spacing is padding so that it is measured with the paragraph and never collapses. */
+.doc-p {
+  margin: 0;
+}
+
+/* A list paragraph's label, where its first line hangs: never in the text, so never edited. */
+.doc-p[data-label]::before {
+  display: inline-block;
+  min-width: var(--doc-hang);
+  text-indent: 0;
+  content: attr(data-label);
+}
+
+/* ─── Others in the document ───────────────────────────────────────────────────────────── */
+
+.doc-peers {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.doc-peer[data-idle] {
+  opacity: 0.4;
+}
+
+.doc-peer-selection {
+  position: absolute;
+  background: var(--peer);
+  opacity: 0.25;
+}
+
+.doc-peer-caret {
+  position: absolute;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--peer);
+  pointer-events: auto;
+}
+
+/* Wider than the caret, for the pointer to find it. */
+.doc-peer-caret::before {
+  position: absolute;
+  inset: 0 -4px;
+  content: '';
+}
+
+.doc-content[data-picking] .doc-peer-caret {
+  pointer-events: none;
+}
+
+.doc-peer-name {
+  position: absolute;
+  bottom: 100%;
+  left: -1px;
+  padding: 0 5px;
+  border-radius: 3px 3px 3px 0;
+  background: var(--peer);
+  color: #fff;
+  font-family: var(--x-font);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity var(--x-fast) var(--x-ease);
+}
+
+.doc-peer-caret:hover .doc-peer-name,
+.doc-peer-name[data-shown] {
+  opacity: 1;
+}
+
+/* ─── Find and Replace (DOCS-FIND) ─────────────────────────────────────────────────────── */
+
+/* The pages, and the Find pane at their left, as Word's Navigation pane. */
+.doc-body {
+  margin-top: 4px;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.doc-body > .x-pane:has(.doc-find) {
+  order: -1;
+  flex-basis: 300px;
+  border-right: 1px solid var(--x-stroke-soft);
+  border-left: 0;
+  animation-name: doc-pane-in;
+}
+
+@keyframes doc-pane-in {
+  from {
+    opacity: 0;
+    translate: -40px 0;
+  }
+}
+
+.doc-body > .x-pane:has(.doc-find) .x-pane-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.doc-find {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  padding: 0 16px 12px 20px;
+}
+
+.doc-find-box {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  border: 1px solid var(--x-stroke);
+  border-bottom-color: var(--x-text-3);
+  border-radius: 4px;
+  background: var(--x-surface);
+}
+
+.doc-find-box:focus-within {
+  border-bottom: 2px solid #0f6cbd;
+}
+
+/* Over the pane's own fields' look: the box is the border. */
+.editor .x-pane .doc-find-box input[role='searchbox'] {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+}
+
+.editor .x-pane .doc-find-box input[role='searchbox']:focus {
+  border: 0;
+}
+
+.doc-find .x-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+}
+
+.doc-find .x-check input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: #0f6cbd;
+}
+
+.doc-find-count {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 32px;
+}
+
+.doc-find-count [role='status'] {
+  flex: 1;
+  color: var(--x-text-2);
+}
+
+.doc-find-results {
+  flex: 1;
+  min-height: 0;
+  margin: 0 -8px;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.doc-find-results button {
+  display: block;
+  width: 100%;
+  padding: 8px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--x-text);
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.doc-find-results button:hover {
+  background: var(--x-hover);
+}
+
+.doc-find-results li[aria-current] button {
+  background: var(--x-checked);
+}
+
+/* Each match in the text, and the one selected more strongly (`FindMarks.tsx`). */
+::highlight(doc-found) {
+  background-color: #fff100;
+}
+
+::highlight(doc-found-current) {
+  background-color: #f7a24a;
+}
+
+/* At the window's top right, under the ribbon, not over the middle of the page's text. */
+.editor .sheet-dialog.doc-replace-dialog[data-modeless] {
+  inset: 168px 24px auto auto;
+  width: min(440px, calc(100% - 32px));
+  margin: 0;
+}
+
+.doc-replace-message {
+  min-height: 20px;
+  margin: 0;
+  color: var(--x-text-2);
+}
+
+.doc-word-count dl {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+
+.doc-word-count dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+}
+
+.doc-word-count dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.doc-nav-tabs {
+  display: flex;
+  gap: 8px;
+  border-bottom: 1px solid var(--x-stroke-soft);
+}
+
+.doc-nav-tabs button {
+  padding: 6px 8px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--x-text);
+}
+
+.doc-nav-tabs button[aria-selected='true'] {
+  border-bottom-color: #0f6cbd;
+  font-weight: 600;
+}
+
+.doc-nav-content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+}
+
+.doc-find-results button[aria-current] {
+  background: var(--x-checked);
+}
+
+/* The ruler shares the pages' horizontal scroll and stays above the visible page. */
+.doc-ruler-bar {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  width: max-content;
+  min-width: 100%;
+  padding: 3px 0;
+  background: var(--x-page);
+}
+
+.doc-ruler {
+  position: relative;
+  height: 26px;
+  margin: auto;
+  border-block: 1px solid #a6a6a6;
+  background: #fff;
+  color: #424242;
+  user-select: none;
+}
+
+.doc-ruler-margin {
+  position: absolute;
+  inset-block: 0;
+  background: #dedede;
+}
+
+.doc-ruler-tick {
+  position: absolute;
+  bottom: 0;
+  height: 3px;
+  border-left: 1px solid #767676;
+}
+
+.doc-ruler-tick[data-half] {
+  height: 6px;
+}
+
+.doc-ruler-tick[data-inch] {
+  height: 8px;
+  padding-left: 2px;
+  font: 10px/1 var(--x-font);
+  text-indent: -1px;
+}
+
+.doc-ruler-marker {
+  position: absolute;
+  z-index: 1;
+  bottom: -1px;
+  width: 13px;
+  height: 12px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: #424242;
+  clip-path: polygon(50% 0, 100% 60%, 100% 100%, 0 100%, 0 60%);
+  cursor: ew-resize;
+  touch-action: none;
+  translate: -50% 0;
+}
+
+.doc-ruler-marker[data-indent='indentFirst'] {
+  top: -1px;
+  bottom: auto;
+  clip-path: polygon(0 0, 100% 0, 100% 40%, 50% 100%, 0 40%);
+}
+
+.doc-ruler-marker:is(:hover, :focus-visible) {
+  background: #0f6cbd;
+}
+
+.editor .doc-reader {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: #fdfbf5;
+  color: var(--x-text);
+}
+
+.doc-reader[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.doc-reader-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--x-stroke);
+  background: var(--x-surface);
+}
+
+.doc-reader-tools :is([role='group'], label) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.doc-reader-tools select {
+  padding: 4px;
+  font: inherit;
+}
+
+.doc-reader-scroll {
+  position: relative;
+  flex: 1;
+  overflow: auto;
+}
+
+.doc-reader-text {
+  width: min(100%, 66ch);
+  margin: auto;
+  padding: 2rem clamp(1rem, 4vw, 3rem);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.doc-reader-text .doc-p {
+  line-height: 1.8 !important;
+}
+
+.doc-reader-spotlight {
+  position: absolute;
+  inset-inline: 0;
+  box-shadow: 0 0 0 200vmax rgb(28 32 40 / 55%);
+  pointer-events: none;
+}
+
+.doc-print {
+  display: none;
+}
+
+@media print {
+  body:has(> .doc-print) > :not(.doc-print) {
+    display: none !important;
+  }
+
+  .doc-print {
+    display: block;
+    print-color-adjust: exact;
+  }
+
+  .doc-print-page {
+    position: relative;
+    width: var(--doc-page-width);
+    height: var(--doc-page-height);
+    overflow: hidden;
+    page: usual-document;
+    break-after: page;
+  }
+
+  .doc-print-page:last-child {
+    break-after: auto;
+  }
+}
+
+.doc-column-rule {
+  position: absolute;
+  top: var(--doc-margin-top);
+  border-left: 1px solid currentColor;
+  pointer-events: none;
+}
+
+.doc-print-page {
+  --doc-page-stride: 0px;
+}
+
+.doc-text[data-columns] {
+  --doc-table-max-width: 100%;
+}
+
+.doc-text[data-columns] > .doc-body-input {
+  min-height: calc(var(--doc-page-height) - var(--doc-margin-top) - var(--doc-margin-bottom));
+}
+
+.doc-text[data-columns] .doc-body-input > :is(.doc-p, div),
+.doc-text[data-columns] [data-toc-row] {
+  width: var(--doc-column-width-0);
+}
+
+.doc-text[data-columns] > .doc-note {
+  position: static;
+}
+.doc-text[data-columns] > .doc-note .doc-p {
+  --doc-note-inset: 1.2em;
+}
+
+.doc-drop-caret {
+  position: fixed;
+  z-index: 1000;
+  width: 2px;
+  background: #185abd;
+  pointer-events: none;
+}
+.doc-picture,
+.doc-content[data-drag-cursor='move'] [data-at] {
+  cursor: move;
+}
+.doc-content[data-drag-cursor='copy'] [data-at] {
+  cursor: copy;
+}
+.doc-content[data-drag-cursor='margin'] {
+  cursor: default;
+}

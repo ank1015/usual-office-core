@@ -1,0 +1,453 @@
+{
+  "format": "usual-office/workbook",
+  "version": 4,
+  "sheets": [
+    {
+      "id": "sheet-1",
+      "name": "Sales",
+      "color": "#1a73e8",
+      "hidden": false,
+      "layout": {
+        "rowCount": 20,
+        "columnCount": 8,
+        "columns": [],
+        "rows": [],
+        "frozenRows": 1,
+        "frozenColumns": 0
+      },
+      "cells": [
+        {
+          "row": 0,
+          "col": 0,
+          "input": "Month"
+        },
+        {
+          "row": 0,
+          "col": 1,
+          "input": "North"
+        },
+        {
+          "row": 0,
+          "col": 2,
+          "input": "South"
+        },
+        {
+          "row": 0,
+          "col": 5,
+          "input": "Region"
+        },
+        {
+          "row": 0,
+          "col": 6,
+          "input": "Target"
+        },
+        {
+          "row": 1,
+          "col": 0,
+          "input": "Jan"
+        },
+        {
+          "row": 1,
+          "col": 1,
+          "input": "10"
+        },
+        {
+          "row": 1,
+          "col": 2,
+          "input": "7"
+        },
+        {
+          "row": 1,
+          "col": 3,
+          "input": "Jan report"
+        },
+        {
+          "row": 1,
+          "col": 5,
+          "input": "North"
+        },
+        {
+          "row": 1,
+          "col": 6,
+          "input": "100"
+        },
+        {
+          "row": 2,
+          "col": 0,
+          "input": "Feb"
+        },
+        {
+          "row": 2,
+          "col": 1,
+          "input": "20"
+        },
+        {
+          "row": 2,
+          "col": 2,
+          "input": "8"
+        },
+        {
+          "row": 2,
+          "col": 5,
+          "input": "South"
+        },
+        {
+          "row": 2,
+          "col": 6,
+          "input": "80"
+        },
+        {
+          "row": 3,
+          "col": 0,
+          "input": "Mar"
+        },
+        {
+          "row": 3,
+          "col": 1,
+          "input": "30"
+        },
+        {
+          "row": 3,
+          "col": 2,
+          "input": "n/a"
+        }
+      ],
+      "formats": [
+        {
+          "range": {
+            "startRow": 1,
+            "startCol": 0,
+            "endRow": 1,
+            "endCol": 2
+          },
+          "value": {
+            "fillColor": "#fce8b2"
+          }
+        }
+      ],
+      "horizontal": [],
+      "vertical": [],
+      "merges": [],
+      "links": [
+        {
+          "row": 1,
+          "col": 3,
+          "url": "https://example.com/jan"
+        },
+        {
+          "row": 2,
+          "col": 3,
+          "url": "#gid=0&range=A1"
+        }
+      ],
+      "comments": [
+        {
+          "id": "c1",
+          "row": 2,
+          "col": 1,
+          "resolved": true,
+          "messages": [
+            {
+              "id": "c1",
+              "author": "Ana",
+              "text": "Is Feb right?",
+              "at": 1764000000000.0
+            },
+            {
+              "id": "c2",
+              "author": "Ben",
+              "text": "Yes, checked twice",
+              "at": 1764000060000.0,
+              "editedAt": 1764000120000.0
+            }
+          ]
+        },
+        {
+          "id": "c3",
+          "row": 0,
+          "col": 0,
+          "resolved": false,
+          "messages": [
+            {
+              "id": "c3",
+              "author": "Ana",
+              "text": "Add April",
+              "at": 1764000180000.0
+            }
+          ]
+        }
+      ],
+      "filter": {
+        "range": {
+          "startRow": 0,
+          "startCol": 0,
+          "endRow": 3,
+          "endCol": 2
+        },
+        "criteria": [
+          {
+            "column": 1,
+            "criteria": {
+              "condition": {
+                "type": "greaterThan",
+                "value": 5.0
+              },
+              "color": {
+                "target": "fill",
+                "color": "#fce8b2"
+              }
+            }
+          },
+          {
+            "column": 2,
+            "criteria": {
+              "hiddenValues": ["n/a"]
+            }
+          }
+        ]
+      },
+      "tables": [
+        {
+          "id": "t1",
+          "name": "Targets",
+          "range": {
+            "startRow": 0,
+            "startCol": 5,
+            "endRow": 2,
+            "endCol": 6
+          },
+          "hasHeader": true,
+          "columns": [
+            {
+              "columnType": {
+                "type": "dropdown",
+                "options": [
+                  {
+                    "value": "North",
+                    "color": "#c6efce"
+                  },
+                  {
+                    "value": "South"
+                  }
+                ]
+              }
+            },
+            {
+              "columnType": {
+                "type": "currency"
+              }
+            }
+          ],
+          "style": {
+            "color": "#0b8043"
+          }
+        },
+        {
+          "id": "t2",
+          "name": "Raw",
+          "range": {
+            "startRow": 8,
+            "startCol": 0,
+            "endRow": 9,
+            "endCol": 1
+          },
+          "hasHeader": false,
+          "columns": [
+            {
+              "name": "Column 1",
+              "columnType": {
+                "type": "auto"
+              }
+            },
+            {
+              "name": "Amount",
+              "columnType": {
+                "type": "number"
+              }
+            }
+          ],
+          "style": {}
+        }
+      ],
+      "charts": [
+        {
+          "id": "ch1",
+          "spec": {
+            "kind": "combo",
+            "stacking": "none",
+            "title": "Sales by month",
+            "xAxisTitle": "Month",
+            "yAxisTitle": "Units",
+            "legend": "bottom",
+            "labels": {
+              "sheet": "sheet-1",
+              "range": {
+                "startRow": 0,
+                "startCol": 0,
+                "endRow": 3,
+                "endCol": 0
+              }
+            },
+            "series": [
+              {
+                "range": {
+                  "sheet": "sheet-1",
+                  "range": {
+                    "startRow": 0,
+                    "startCol": 1,
+                    "endRow": 3,
+                    "endCol": 1
+                  }
+                },
+                "color": "#4285f4",
+                "rightAxis": false,
+                "dataLabels": {
+                  "position": "outsideEnd",
+                  "format": {
+                    "kind": "number",
+                    "pattern": "0.0"
+                  },
+                  "color": "#202124"
+                },
+                "trendline": {
+                  "kind": "linear",
+                  "color": "#ea4335",
+                  "width": 1
+                }
+              },
+              {
+                "range": {
+                  "sheet": "sheet-1",
+                  "range": {
+                    "startRow": 0,
+                    "startCol": 2,
+                    "endRow": 3,
+                    "endCol": 2
+                  }
+                },
+                "kind": "line",
+                "rightAxis": true,
+                "lineWidth": 4,
+                "pointSize": 8,
+                "pointShape": "diamond",
+                "trendline": {
+                  "kind": "movingAverage",
+                  "period": 3
+                }
+              }
+            ],
+            "header": true,
+            "includeHidden": false,
+            "font": "Georgia",
+            "border": "#dadce0",
+            "horizontalAxis": {
+              "reverse": true,
+              "gridlines": {
+                "majorTicks": true
+              }
+            },
+            "verticalAxis": {
+              "min": 2.5,
+              "max": 40.5,
+              "format": {
+                "kind": "currency"
+              },
+              "gridlines": {
+                "majorColor": "#e8eaed",
+                "minor": true,
+                "minorCount": 4,
+                "minorTicks": true
+              }
+            },
+            "rightVerticalAxis": {
+              "logScale": true,
+              "min": 1.5,
+              "hideLabels": true,
+              "gridlines": {
+                "major": false
+              }
+            }
+          },
+          "anchor": {
+            "row": 4,
+            "col": 3,
+            "dx": 10,
+            "dy": 5
+          },
+          "width": 480,
+          "height": 300
+        },
+        {
+          "id": "ch2",
+          "spec": {
+            "kind": "pie",
+            "stacking": "none",
+            "legend": "right",
+            "series": [
+              {
+                "range": {
+                  "sheet": "data",
+                  "range": {
+                    "startRow": 0,
+                    "startCol": 0,
+                    "endRow": 1,
+                    "endCol": 0
+                  }
+                },
+                "rightAxis": false
+              }
+            ],
+            "header": false,
+            "includeHidden": true,
+            "background": "#f8f9fa",
+            "pieLabel": "value",
+            "hole": 40
+          },
+          "anchor": {
+            "row": 12,
+            "col": 0,
+            "dx": 0,
+            "dy": 0
+          },
+          "width": 300,
+          "height": 300
+        }
+      ]
+    },
+    {
+      "id": "data",
+      "name": "Data",
+      "color": null,
+      "hidden": true,
+      "layout": {
+        "rowCount": 1000,
+        "columnCount": 26,
+        "columns": [],
+        "rows": [],
+        "frozenRows": 0,
+        "frozenColumns": 0
+      },
+      "cells": [
+        {
+          "row": 0,
+          "col": 0,
+          "input": "5"
+        },
+        {
+          "row": 1,
+          "col": 0,
+          "input": "6"
+        }
+      ],
+      "formats": [],
+      "horizontal": [],
+      "vertical": [],
+      "merges": [],
+      "links": [],
+      "comments": [],
+      "filter": null,
+      "tables": [],
+      "charts": []
+    }
+  ]
+}

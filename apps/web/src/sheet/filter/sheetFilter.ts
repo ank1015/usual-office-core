@@ -1,0 +1,196 @@
+// The open sheet's filter, as the grid draws it: its range, its criteria, and the rows it hides,
+// read from the engine once per change. Also what turns it on and off, and which of its popups
+// (a column's filter menu, the advanced sort dialog) is open.
+
+import { type CellRef, type CellView, type Filter, type Range, toA1 } from '@usual-office/core';
+import { useSyncExternalStore } from 'react';
+
+import { type Editor, useEditor } from '../editor.tsx';
+import { sameRange } from '../gridSelection.ts';
+import type { Shortcut } from '../shortcuts.ts';
+
+export type SheetFilter = {
+  filter: Filter | null;
+  /** The rows the filter and the table slicers hide, in order. */
+  filtered: number[];
+};
+
+const NONE: SheetFilter = { filter: null, filtered: [] };
+
+// Read once per change, however many parts of the grid ask.
+let cache:
+  { workbook: Editor['workbook']; sheet: string; version: number; value: SheetFilter } | undefined;
+
+export function sheetFilter({
+  workbook,
+  sheet,
+  version,
+}: Pick<Editor, 'workbook' | 'sheet' | 'version'>): SheetFilter {
+  if (cache?.workbook === workbook && cache.sheet === sheet && cache.version === version) {
+    return cache.value;
+  }
+  const filter = workbook.filter(sheet);
+  // Table slicers hide rows too, with no filter on the sheet.
+  const filtered = workbook.filteredRows(sheet);
+  const value = filter === null && filtered.length === 0 ? NONE : { filter, filtered };
+  cache = { workbook, sheet, version, value };
+  return value;
+}
+
+export function useSheetFilter(): SheetFilter {
+  return sheetFilter(useEditor());
+}
+
+type Size = readonly [number, number | undefined, (boolean | undefined)?];
+
+/** The rows' sizes for the grid's axis, with the rows the filter hides marked, in row order. */
+export function withFilteredRows(
+  sizes: readonly Size[],
+  filtered: number[],
+): [number, number | undefined, boolean | undefined, boolean | undefined][] {
+  if (filtered.length === 0) return sizes.map(([row, size, hidden]) => [row, size, hidden, false]);
+  const out: [number, number | undefined, boolean | undefined, boolean | undefined][] = [];
+  let i = 0;
+  let j = 0;
+  while (i < sizes.length || j < filtered.length) {
+    const size = sizes[i];
+    const row = filtered[j];
+    if (row === undefined || (size !== undefined && size[0] < row)) {
+      if (size !== undefined) out.push([size[0], size[1], size[2], false]);
+      i++;
+    } else if (size === undefined || row < size[0]) {
+      out.push([row, undefined, false, true]);
+      j++;
+    } else {
+      out.push([row, size[1], size[2], true]);
+      i++;
+      j++;
+    }
+  }
+  return out;
+}
+
+/**
+ * The cells around a cell that hold data, as Sheets finds them for a filter: grown while a cell
+ * next to it (across a corner too) has an input. Just the cell when none has.
+ */
+export function dataRegion(cells: CellView[], at: CellRef): Range {
+  const region = { startRow: at.row, endRow: at.row, startCol: at.col, endCol: at.col };
+  for (let grown = true; grown;) {
+    grown = false;
+    for (const { row, col, input } of cells) {
+      if (input === '') continue;
+      const near =
+        row >= region.startRow - 1 &&
+        row <= region.endRow + 1 &&
+        col >= region.startCol - 1 &&
+        col <= region.endCol + 1;
+      const inside =
+        row >= region.startRow &&
+        row <= region.endRow &&
+        col >= region.startCol &&
+        col <= region.endCol;
+      if (!near || inside) continue;
+      region.startRow = Math.min(region.startRow, row);
+      region.endRow = Math.max(region.endRow, row);
+      region.startCol = Math.min(region.startCol, col);
+      region.endCol = Math.max(region.endCol, col);
+      grown = true;
+    }
+  }
+  return region;
+}
+
+/**
+ * The range a new filter takes: the selection, or, when it is one cell, the data around it;
+ * the whole sheet when there is none.
+ */
+export function newFilterRange(editor: Editor): Range {
+  const { last, active } = editor.selection;
+  const { cells, merges, layout } = editor.view;
+  const one =
+    (last.startRow === last.endRow && last.startCol === last.endCol) ||
+    merges.some((m) => sameRange(m, last));
+  if (!one) return last;
+  const region = dataRegion(cells, active);
+  const empty =
+    region.startRow === region.endRow &&
+    region.startCol === region.endCol &&
+    !cells.some((c) => c.row === active.row && c.col === active.col && c.input !== '');
+  if (!empty) return region;
+  return { startRow: 0, startCol: 0, endRow: layout.rowCount - 1, endCol: layout.columnCount - 1 };
+}
+
+/** Creates a filter, or removes the one there is: the toolbar's Create a filter. */
+export function toggleFilter(editor: Editor) {
+  const { filter } = sheetFilter(editor);
+  closeFilterPopup();
+  editor.apply({
+    type: 'setFilter',
+    sheet: editor.sheet,
+    range: filter === null ? newFilterRange(editor) : null,
+  });
+}
+
+export const columnName = (col: number) => toA1(0, col).replace(/\d+$/, '');
+
+// Which popup is open. Kept outside React: a shortcut is given only the editor.
+export type FilterPopup =
+  { kind: 'menu'; column: number; at: { x: number; y: number } } | { kind: 'sort'; range: Range };
+
+let popup: FilterPopup | undefined;
+const listeners = new Set<() => void>();
+
+function setPopup(next: FilterPopup | undefined) {
+  popup = next;
+  for (const listener of listeners) listener();
+}
+
+export function openFilterMenu(column: number, at: { x: number; y: number }) {
+  setPopup({ kind: 'menu', column, at });
+}
+
+export function openSortDialog(range: Range) {
+  setPopup({ kind: 'sort', range });
+}
+
+export function closeFilterPopup() {
+  if (popup !== undefined) setPopup(undefined);
+}
+
+export function useFilterPopup(): FilterPopup | undefined {
+  return useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    () => popup,
+  );
+}
+
+/** Opens the filter menu of the active cell's column, under its button, as Ctrl+Alt+R does. */
+function openActiveMenu(editor: Editor) {
+  const { filter } = sheetFilter(editor);
+  const { row, col } = editor.selection.active;
+  if (filter === null) return;
+  const { range } = filter;
+  if (row < range.startRow || row > range.endRow || col < range.startCol || col > range.endCol) {
+    return;
+  }
+  const button = document.querySelector(`[aria-label="Filter column ${columnName(col)}"]`);
+  const box = button?.getBoundingClientRect();
+  openFilterMenu(col, box === undefined ? { x: 200, y: 200 } : { x: box.left, y: box.bottom });
+}
+
+export const filterShortcuts: Shortcut[] = [
+  // Excel's Ctrl+Shift+L puts a filter on, or takes it off.
+  {
+    keys: 'mod+shift+l',
+    run: (editor) => {
+      toggleFilter(editor);
+      editor.focusGrid();
+    },
+  },
+  // Ctrl+Alt+R opens the active column's filter menu.
+  { keys: ['mod+alt+r', 'mod+alt+®'], run: openActiveMenu },
+];

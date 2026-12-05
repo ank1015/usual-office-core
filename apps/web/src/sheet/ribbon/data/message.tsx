@@ -1,0 +1,29 @@
+// Excel's message box: a title, a line or two, and OK. Remove Duplicates' result, Flash Fill and
+// Auto Outline's "cannot" use it.
+
+import { useEditor } from '../../editor.tsx';
+import { openDialog, RibbonDialog } from '../controls.tsx';
+
+function Message({ title, text, close }: { title: string; text: string; close: () => void }) {
+  const { focusGrid } = useEditor();
+  return (
+    <RibbonDialog
+      title={title}
+      close={close}
+      className="x-message"
+      action="OK"
+      submit={() => {
+        close();
+        focusGrid();
+      }}
+    >
+      <p className="x-message-text" role="status">
+        {text}
+      </p>
+    </RibbonDialog>
+  );
+}
+
+export function openMessage(title: string, text: string) {
+  openDialog((close) => <Message title={title} text={text} close={close} />);
+}

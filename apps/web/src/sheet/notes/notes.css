@@ -1,0 +1,63 @@
+/* The red triangle in the top-right corner of a cell with a note, as Excel's. */
+.note-mark {
+  position: absolute;
+  z-index: 2;
+  width: 0;
+  height: 0;
+  margin-left: -7px;
+  border-top: 6px solid #d13438;
+  border-left: 6px solid transparent;
+  pointer-events: none;
+}
+
+/* A note beside its cell: Excel's pale yellow box with a thin dark border and a soft shadow. */
+.note-box {
+  position: fixed;
+  z-index: 15;
+  box-sizing: border-box;
+  width: 160px;
+  min-height: 80px;
+  max-height: 320px;
+  overflow: hidden;
+  padding: 3px 5px;
+  border: 1px solid #5c5c5c;
+  background: #ffffe1;
+  color: #000;
+  box-shadow: 2px 2px 3px rgb(0 0 0 / 25%);
+  font-family: Tahoma, 'Segoe UI', var(--x-font, sans-serif);
+  font-size: 12px;
+  line-height: 15px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  pointer-events: none;
+}
+
+.note-box:has(.note-text) {
+  pointer-events: auto;
+}
+
+.note-text {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 72px;
+  max-height: 312px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  resize: none;
+  field-sizing: content;
+}
+
+/* The line from the cell's corner to its note, its arrowhead at the cell. */
+.note-arrow {
+  position: fixed;
+  z-index: 15;
+  overflow: visible;
+  color: #000;
+  pointer-events: none;
+}

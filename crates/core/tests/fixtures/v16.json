@@ -1,0 +1,156 @@
+{
+  "format": "usual-office/workbook",
+  "version": 16,
+  "sheets": [
+    {
+      "id": "sheet-1",
+      "name": "Sheet1",
+      "color": null,
+      "hidden": false,
+      "layout": {
+        "rowCount": 1048576,
+        "columnCount": 16384,
+        "columns": [],
+        "rows": [],
+        "frozenRows": 0,
+        "frozenColumns": 0
+      },
+      "cells": [
+        {
+          "row": 0,
+          "col": 0,
+          "input": "Region"
+        },
+        {
+          "row": 0,
+          "col": 1,
+          "input": "Rep"
+        },
+        {
+          "row": 0,
+          "col": 2,
+          "input": "Sales"
+        },
+        {
+          "row": 1,
+          "col": 0,
+          "input": "East"
+        },
+        {
+          "row": 1,
+          "col": 1,
+          "input": "Ann"
+        },
+        {
+          "row": 1,
+          "col": 2,
+          "input": "10"
+        },
+        {
+          "row": 2,
+          "col": 0,
+          "input": "East"
+        },
+        {
+          "row": 2,
+          "col": 1,
+          "input": "Bob"
+        },
+        {
+          "row": 2,
+          "col": 2,
+          "input": "30"
+        },
+        {
+          "row": 3,
+          "col": 0,
+          "input": "West"
+        },
+        {
+          "row": 3,
+          "col": 1,
+          "input": "Cy"
+        },
+        {
+          "row": 3,
+          "col": 2,
+          "input": "20"
+        },
+        {
+          "row": 4,
+          "col": 0,
+          "input": "West"
+        },
+        {
+          "row": 4,
+          "col": 1,
+          "input": "Ann"
+        },
+        {
+          "row": 4,
+          "col": 2,
+          "input": "40"
+        }
+      ],
+      "formats": [],
+      "horizontal": [],
+      "vertical": [],
+      "merges": [],
+      "links": [],
+      "comments": [],
+      "filter": null,
+      "tables": [],
+      "charts": [],
+      "insert": {
+        "pivots": [
+          {
+            "id": "p1",
+            "source": {
+              "type": "range",
+              "sheet": "sheet-1",
+              "range": {
+                "startRow": 0,
+                "startCol": 0,
+                "endRow": 4,
+                "endCol": 2
+              }
+            },
+            "anchor": {
+              "row": 0,
+              "col": 5
+            },
+            "rows": [0, 1],
+            "columns": [],
+            "measures": [
+              {
+                "field": 2,
+                "aggregate": "sum"
+              }
+            ],
+            "filters": [],
+            "valueFilters": [
+              {
+                "field": 1,
+                "measure": 0,
+                "condition": {
+                  "type": "top",
+                  "count": 1.0,
+                  "by": "items",
+                  "bottom": false
+                }
+              },
+              {
+                "field": 0,
+                "measure": 0,
+                "condition": {
+                  "type": "greater",
+                  "value": 35.0
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

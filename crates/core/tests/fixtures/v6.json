@@ -1,0 +1,123 @@
+{
+  "format": "usual-office/workbook",
+  "version": 6,
+  "sheets": [
+    {
+      "id": "sheet-1",
+      "name": "Sheet1",
+      "color": null,
+      "hidden": false,
+      "layout": {
+        "rowCount": 1000,
+        "columnCount": 26,
+        "columns": [],
+        "rows": [],
+        "frozenRows": 0,
+        "frozenColumns": 0
+      },
+      "cells": [
+        {
+          "row": 0,
+          "col": 0,
+          "input": "Amount"
+        },
+        {
+          "row": 1,
+          "col": 0,
+          "input": "42"
+        }
+      ],
+      "formats": [
+        {
+          "range": {
+            "startRow": 0,
+            "startCol": 0,
+            "endRow": 0,
+            "endCol": 0
+          },
+          "value": {
+            "doubleUnderline": true,
+            "baseline": "superscript",
+            "indent": 2
+          }
+        }
+      ],
+      "horizontal": [],
+      "vertical": [],
+      "merges": [],
+      "links": [],
+      "comments": [],
+      "notes": [
+        {
+          "row": 1,
+          "col": 0,
+          "text": "Carry over"
+        }
+      ],
+      "conditionalRules": [
+        {
+          "id": "positive",
+          "ranges": [
+            {
+              "startRow": 1,
+              "startCol": 0,
+              "endRow": 2,
+              "endCol": 0
+            }
+          ],
+          "effect": {
+            "type": "condition",
+            "condition": {
+              "type": "greaterThan",
+              "value": 0
+            },
+            "format": {
+              "fillColor": "#99ff99"
+            }
+          }
+        }
+      ],
+      "filter": {
+        "range": {
+          "startRow": 0,
+          "startCol": 0,
+          "endRow": 2,
+          "endCol": 0
+        },
+        "criteria": [],
+        "sort": {
+          "column": 0,
+          "ascending": false
+        }
+      },
+      "tables": [
+        {
+          "id": "t1",
+          "name": "Rates",
+          "range": {
+            "startRow": 0,
+            "startCol": 2,
+            "endRow": 2,
+            "endCol": 2
+          },
+          "hasHeader": false,
+          "columns": [
+            {
+              "name": "Column 1",
+              "columnType": {
+                "type": "auto"
+              }
+            }
+          ],
+          "style": {
+            "preset": {
+              "family": "medium",
+              "index": 12
+            }
+          }
+        }
+      ],
+      "charts": []
+    }
+  ]
+}

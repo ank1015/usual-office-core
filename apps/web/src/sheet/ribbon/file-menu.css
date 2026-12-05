@@ -1,0 +1,92 @@
+/* The File menu (spec/reference/excel/23): 260px wide under the File tab, the saved line on a
+   pale green band at its top. */
+
+.x-menu.x-file-menu {
+  width: 260px;
+  padding-top: 4px;
+}
+
+.x-file-saved {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  margin: 0 0 8px;
+  padding: 0 12px;
+  background: #f2fcf3;
+  color: var(--x-text);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.x-file-info {
+  display: grid;
+  gap: 6px;
+  min-width: 240px;
+  margin: 0;
+  padding: 4px 12px 8px;
+}
+
+.x-file-info div {
+  display: grid;
+  grid-template-columns: 72px 1fr;
+  gap: 8px;
+}
+
+.x-file-info dt {
+  color: var(--x-text-3);
+}
+
+.x-file-info dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.x-file-saved[data-state='failed'] {
+  background: #fdf3f4;
+  color: var(--x-red);
+}
+
+/* Rename and Regional Format Settings: Excel's small dialogs. */
+.editor .x-dialog.sheet-dialog.x-rename-dialog,
+.editor .x-dialog.sheet-dialog.x-regional-dialog {
+  width: min(420px, calc(100vw - 32px));
+}
+
+.x-dialog-note {
+  margin: 8px 0 0;
+  color: var(--x-text-2);
+  font-size: 13px;
+}
+
+/* Excel’s toasts: dark, at the bottom left, over the grid. */
+.x-toast {
+  position: fixed;
+  left: 16px;
+  /* Over the grid, clear of the sheet bar (28px) and the status bar (20px) below it. */
+  bottom: 64px;
+  z-index: 60;
+  max-width: min(480px, calc(100vw - 32px));
+  padding: 10px 16px;
+  border-radius: 4px;
+  background: #292929;
+  box-shadow: var(--x-shadow-menu);
+  color: #fff;
+  font-size: 14px;
+  animation: x-toast-in var(--x-slow) var(--x-ease);
+  pointer-events: none;
+}
+
+@keyframes x-toast-in {
+  from {
+    opacity: 0;
+    translate: 0 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .x-toast {
+    animation: none;
+  }
+}

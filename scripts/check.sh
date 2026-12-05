@@ -1,0 +1,49 @@
+#!/bin/sh
+# The checks, in one command, stopping at the first that fails and saying which.
+#
+#   pnpm check          the fast ones: formatting, lint, types, boundaries, the Rust and
+#                       TypeScript tests. Run them while working.
+#   pnpm check:full     those, then the app built as it ships and tested in a browser.
+#                       What CI runs: run it before a pull request.
+set -eu
+cd "$(dirname "$0")/.."
+
+full=false
+[ "${1:-}" = --full ] && full=true
+
+# Each step's output is kept, and shown only when it fails: what passed is one line.
+log=$(mktemp)
+trap 'rm -f "$log"' EXIT
+step() {
+  name=$1
+  shift
+  printf '▶ %s' "$name"
+  if "$@" >"$log" 2>&1; then
+    printf ' ✓\n'
+  else
+    printf ' ✗\n\n'
+    cat "$log"
+    printf '\n✗ %s failed. Fix it, then run the checks again.\n' "$name" >&2
+    exit 1
+  fi
+}
+
+step "Formatting (pnpm fix formats)" pnpm --silent prettier --check --log-level warn .
+step "Rust formatting (pnpm fix formats)" cargo fmt --all --check
+step "Lint" pnpm --silent oxlint --deny-warnings
+step "Rust lint" cargo clippy --quiet --workspace --all-targets -- -D warnings
+step "Rust lint, for the browser" cargo clippy --quiet -p usual-wasm --target wasm32-unknown-unknown -- -D warnings
+step "Boundaries (boundaries.json)" node scripts/check-boundaries.ts
+step "Rust tests" cargo test --quiet --workspace
+step "The engine, built for the browser" scripts/build-wasm.sh --dev
+step "Types" pnpm --silent tsc -p .
+step "Types, of the scripts' API (packages/sdk/api.d.ts)" pnpm --silent tsc -p packages/sdk/tsconfig.api.json
+step "Types, for the server (Cloudflare's runtime)" pnpm --silent tsc -p apps/server
+step "TypeScript tests" pnpm --silent vitest run
+
+if [ "$full" = true ]; then
+  step "The app, built as it ships" pnpm --silent build
+  step "Browser tests" pnpm --silent playwright test
+fi
+
+printf '✓ All checks passed.\n'

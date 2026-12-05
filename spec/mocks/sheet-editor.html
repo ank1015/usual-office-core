@@ -1,0 +1,2314 @@
+<!doctype html>
+<!--
+  The spreadsheet editor: the header, the toolbar, the formula bar, the grid and the bottom bar,
+  as Google Sheets has them (its menu bar left out), in the workspace's look. Drawn in several
+  frames: the editor, the toolbar's menus, the grid's menu, the bottom bar's menus, and a formula
+  being edited, and the toolbar hidden. The roles and names here are the ones the acceptance
+  tests find things by.
+-->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Mock: the spreadsheet editor</title>
+    <style>
+      @font-face {
+        font-family: 'Inter';
+        src: url('assets/inter.woff2') format('woff2');
+        font-weight: 100 900;
+        font-display: block;
+      }
+      :root {
+        --ink: #1f1f1f;
+        --muted: #5f6368;
+        --faint: #9aa0a6;
+        --line: #e3e3e3;
+        --grid: #e8e8e8;
+        --head: #f8f9f8;
+        --hover: #f2f2f2;
+        --accent: #1e6b45;
+        --accent-soft: #e8f2ec;
+        font-family: 'Inter', system-ui, sans-serif;
+        font-feature-settings: 'cv11', 'ss01';
+        -webkit-font-smoothing: antialiased;
+        color: var(--ink);
+        font-size: 13px;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #ececec;
+        padding: 32px;
+      }
+      .label {
+        font-size: 12px;
+        color: var(--muted);
+        margin: 0 0 8px;
+      }
+      .frame {
+        width: 1440px;
+        height: 820px;
+        background: white;
+        overflow: hidden;
+        position: relative;
+        margin-bottom: 40px;
+        box-shadow: 0 1px 3px rgb(0 0 0 / 0.1);
+        display: flex;
+        flex-direction: column;
+      }
+      button {
+        font: inherit;
+        color: inherit;
+        cursor: pointer;
+        border: none;
+        background: none;
+      }
+      svg {
+        flex: none;
+      }
+      svg.caret {
+        width: 10px;
+        height: 10px;
+      }
+
+      /* Header */
+      header {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        height: 56px;
+        padding: 0 16px;
+      }
+      .back {
+        display: flex;
+        align-items: center;
+      }
+      .title {
+        font-size: 16px;
+        font-weight: 500;
+        border: 1px solid transparent;
+        border-radius: 4px;
+        padding: 3px 6px;
+        min-width: 200px;
+        color: var(--ink);
+        background: none;
+        font-family: inherit;
+      }
+      .status {
+        color: var(--muted);
+        font-size: 12px;
+      }
+
+      /* Toolbar */
+      .toolbar {
+        display: flex;
+        align-items: center;
+        gap: 1px;
+        height: 40px;
+        padding: 0 8px;
+        border-top: 1px solid var(--line);
+        border-bottom: 1px solid var(--line);
+      }
+      .tool {
+        height: 28px;
+        min-width: 28px;
+        padding: 0 5px;
+        border-radius: 4px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 2px;
+        color: #444746;
+      }
+      .toolbar .tool {
+        padding: 0 3px;
+      }
+      .tool[aria-disabled='true'] {
+        cursor: default;
+        opacity: 0.55;
+      }
+      .tool:not([aria-disabled='true']):hover {
+        background: var(--hover);
+      }
+      .tool[aria-pressed='true'] {
+        background: var(--accent-soft);
+        color: var(--accent);
+      }
+      .tool .caret {
+        width: 10px;
+        height: 10px;
+      }
+      .tool.text {
+        font-size: 13px;
+      }
+      .tool.select {
+        justify-content: space-between;
+        width: 84px;
+      }
+      .tool.zoom {
+        width: 64px;
+        justify-content: space-between;
+      }
+      .divider {
+        width: 1px;
+        height: 20px;
+        background: var(--line);
+        margin: 0 6px;
+      }
+      .size {
+        display: inline-flex;
+        align-items: center;
+      }
+      .size input {
+        width: 34px;
+        height: 24px;
+        text-align: center;
+        font: inherit;
+        border: 1px solid #c7c9c8;
+        border-radius: 4px;
+      }
+      .color-bar {
+        position: relative;
+      }
+      .color-bar::after {
+        content: '';
+        position: absolute;
+        left: 6px;
+        right: 6px;
+        bottom: 3px;
+        height: 3px;
+        border-radius: 1px;
+        background: var(--swatch);
+      }
+      .grow {
+        flex: 1;
+      }
+
+      /* Formula bar */
+      .formula {
+        display: flex;
+        align-items: center;
+        height: 32px;
+        border-bottom: 1px solid var(--line);
+      }
+      .namebox {
+        width: 96px;
+        height: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 8px 0 12px;
+        border-right: 1px solid var(--line);
+      }
+      .namebox input {
+        width: 60px;
+        border: none;
+        font: inherit;
+        outline: none;
+      }
+      .fx {
+        width: 36px;
+        display: flex;
+        justify-content: center;
+        color: var(--faint);
+        font-style: italic;
+        font-family: Georgia, serif;
+        font-size: 14px;
+      }
+      .formula .input {
+        flex: 1;
+        border: none;
+        font: inherit;
+        padding: 0 8px;
+        outline: none;
+        height: 100%;
+      }
+
+      /* Grid */
+      .grid {
+        flex: 1;
+        position: relative;
+        overflow: hidden;
+      }
+      .grid table {
+        border-collapse: collapse;
+        table-layout: fixed;
+      }
+      .grid th {
+        background: var(--head);
+        color: var(--muted);
+        font-weight: 400;
+        font-size: 11px;
+        border: 1px solid var(--grid);
+        height: 22px;
+      }
+      .grid thead th {
+        width: 100px;
+      }
+      .grid th.row,
+      .grid th.corner {
+        width: 46px;
+      }
+      .grid th.on {
+        background: #dfeee5;
+        color: var(--accent);
+        font-weight: 500;
+      }
+      .grid td {
+        border: 1px solid var(--grid);
+        height: 22px;
+        padding: 0 4px;
+        white-space: nowrap;
+        overflow: hidden;
+        font-size: 10pt;
+      }
+      /* Frame 1 shows a small window of the sheet and, after scrolling, its end. */
+      .range-grid {
+        overflow: auto;
+        min-height: 0;
+      }
+      .range-grid table {
+        width: 1346px; /* 46px row header + 13 sample columns of 100px */
+      }
+      .range-grid th,
+      .range-grid td {
+        height: 21px;
+      }
+      .range-grid thead th,
+      .range-grid tbody th {
+        position: sticky;
+        z-index: 1;
+      }
+      .range-grid thead th {
+        top: 0;
+        z-index: 2;
+      }
+      .range-grid tbody th,
+      .range-grid .corner {
+        left: 0;
+      }
+      .range-grid .corner {
+        z-index: 3;
+      }
+      .range-grid .corner button {
+        display: block;
+        width: 100%;
+        height: 18px;
+      }
+      .range-grid .sheet-end td {
+        height: 220px;
+        color: var(--muted);
+      }
+      .range-grid .append-rows {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 0 8px 46px;
+      }
+      .append-rows button {
+        color: var(--accent);
+        font-weight: 600;
+      }
+      .append-rows input {
+        width: 80px;
+        font: inherit;
+      }
+      .num {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
+      .b {
+        font-weight: 600;
+      }
+      .hdr {
+        background: #f1f4f2;
+        font-weight: 600;
+        border-bottom: 2px solid #1f1f1f !important;
+      }
+      .neg {
+        color: #b3261e;
+      }
+      .total td {
+        border-top: 1.5px solid #1f1f1f;
+        font-weight: 600;
+      }
+      .in-range {
+        background: rgb(30 107 69 / 0.08);
+      }
+      .grid td.r-top {
+        border-top: 2px solid var(--accent);
+      }
+      .grid td.r-bottom {
+        border-bottom: 2px solid var(--accent);
+      }
+      .grid td.r-left {
+        border-left: 2px solid var(--accent);
+      }
+      .grid td.r-right {
+        border-right: 2px solid var(--accent);
+      }
+      .grid td[aria-selected='true'] {
+        outline: 2px solid var(--accent);
+        outline-offset: -2px;
+      }
+
+      .range-grid td[aria-selected='true']:not(.active-cell) {
+        outline: none;
+      }
+
+      /* Bottom bar */
+      .bottom {
+        display: flex;
+        align-items: center;
+        height: 40px;
+        padding: 0 8px;
+        gap: 4px;
+        border-top: 1px solid var(--line);
+      }
+      .bottom > .tool {
+        flex: none;
+      }
+      .tab-strip {
+        display: flex;
+        min-width: 0;
+        gap: 2px;
+        overflow-x: auto;
+        overflow-y: hidden;
+      }
+      .tab-strip .tab {
+        flex: none;
+      }
+      .tab {
+        height: 32px;
+        padding: 0 10px 0 14px;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        border-radius: 0 0 4px 4px;
+        color: var(--muted);
+        position: relative;
+      }
+      .tab[aria-selected='true'] {
+        color: var(--accent);
+        font-weight: 600;
+        background: var(--accent-soft);
+      }
+      .tab .chip {
+        position: absolute;
+        left: 8px;
+        right: 8px;
+        bottom: 0;
+        height: 3px;
+        border-radius: 2px 2px 0 0;
+      }
+      .summary {
+        margin-left: auto;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 28px;
+        padding: 0 10px;
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        color: #444746;
+      }
+
+      /* Menus and pickers */
+      .menu {
+        position: absolute;
+        background: white;
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        box-shadow: 0 4px 12px rgb(0 0 0 / 0.08);
+        padding: 6px 0;
+        z-index: 5;
+        min-width: 200px;
+      }
+      .menu [role='menuitem'],
+      .menu [role='menuitemradio'] {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        width: 100%;
+        height: 32px;
+        padding: 0 14px;
+        text-align: left;
+      }
+      .menu [role='menuitem']:hover,
+      .menu [role='menuitemradio']:hover {
+        background: var(--hover);
+      }
+      .menu .key {
+        margin-left: auto;
+        color: var(--faint);
+        font-size: 12px;
+      }
+      .menu .check {
+        width: 16px;
+        color: var(--accent);
+      }
+      .menu hr {
+        border: none;
+        border-top: 1px solid var(--line);
+        margin: 6px 0;
+      }
+      .menu .head {
+        padding: 6px 14px 4px;
+        color: var(--muted);
+        font-size: 11px;
+      }
+      .menu.static {
+        position: static;
+        display: inline-block;
+        vertical-align: top;
+      }
+      .sheet-of-menus {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-start;
+        gap: 24px;
+        padding: 32px;
+      }
+      .menu-label {
+        font-size: 11px;
+        color: var(--muted);
+        margin-bottom: 6px;
+      }
+      .palette {
+        display: grid;
+        grid-template-columns: repeat(10, 18px);
+        gap: 4px;
+        padding: 8px 14px;
+      }
+      .palette span {
+        width: 18px;
+        height: 18px;
+        border-radius: 2px;
+        border: 1px solid rgb(0 0 0 / 0.08);
+      }
+      .icon-row {
+        display: flex;
+        gap: 2px;
+        padding: 6px 10px;
+      }
+      .icon-row .tool {
+        width: 30px;
+      }
+      .ref1 {
+        background: rgb(43 98 200 / 0.08);
+        border-left: 2px solid #2b62c8 !important;
+        border-right: 2px solid #2b62c8 !important;
+      }
+      .ref1.first {
+        border-top: 2px solid #2b62c8 !important;
+      }
+      .ref1.last {
+        border-bottom: 2px solid #2b62c8 !important;
+      }
+      .editing {
+        outline: 2px solid var(--accent);
+        outline-offset: -2px;
+        background: white;
+      }
+      .token-ref {
+        color: #2b62c8;
+      }
+      .help {
+        position: absolute;
+        width: 320px;
+        background: white;
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        box-shadow: 0 4px 12px rgb(0 0 0 / 0.08);
+        padding: 12px 14px;
+        z-index: 5;
+      }
+      .help code {
+        font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+        font-size: 12px;
+      }
+      .help p {
+        margin: 6px 0 0;
+        color: var(--muted);
+        font-size: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <svg width="0" height="0" style="position: absolute">
+      <defs>
+        <symbol id="logo" viewBox="0 0 24 24">
+          <rect x="2" y="2" width="5.5" height="5.5" rx="1" fill="#1f1f1f" />
+          <rect x="16.5" y="2" width="5.5" height="5.5" rx="1" fill="#1f1f1f" />
+          <rect x="2" y="9.25" width="5.5" height="5.5" rx="1" fill="#1f1f1f" />
+          <rect x="16.5" y="9.25" width="5.5" height="5.5" rx="1" fill="#1f1f1f" />
+          <rect x="2" y="16.5" width="5.5" height="5.5" rx="1" fill="#1f1f1f" />
+          <rect x="9.25" y="16.5" width="5.5" height="5.5" rx="1" fill="#1e6b45" />
+          <rect x="16.5" y="16.5" width="5.5" height="5.5" rx="1" fill="#1f1f1f" />
+        </symbol>
+        <symbol id="i-caret" viewBox="0 0 10 10">
+          <path
+            d="m2 4 3 3 3-3"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.4"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </symbol>
+        <symbol id="i-search" viewBox="0 0 20 20">
+          <circle cx="8.5" cy="8.5" r="5" fill="none" stroke="currentColor" stroke-width="1.6" />
+          <path
+            d="m12.5 12.5 4 4"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+          />
+        </symbol>
+        <symbol id="i-undo" viewBox="0 0 20 20">
+          <path
+            d="M7 5 3.5 8.5 7 12M4 8.5h8a4 4 0 0 1 0 8H9"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </symbol>
+        <symbol id="i-redo" viewBox="0 0 20 20">
+          <path
+            d="m13 5 3.5 3.5L13 12m3-3.5H8a4 4 0 0 0 0 8h3"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </symbol>
+        <symbol id="i-print" viewBox="0 0 20 20">
+          <path
+            d="M6 7V3h8v4M6 14H4V8h12v6h-2M6 11h8v6H6z"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linejoin="round"
+          />
+        </symbol>
+        <symbol id="i-paint" viewBox="0 0 20 20">
+          <path
+            d="M4 3h10v4H4zM14 5h2v4h-6v3M9 12h2v5H9z"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linejoin="round"
+          />
+        </symbol>
+        <symbol id="i-pct" viewBox="0 0 20 20">
+          <path d="m5 15 10-10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+          <circle cx="6" cy="6" r="1.8" fill="none" stroke="currentColor" stroke-width="1.5" />
+          <circle cx="14" cy="14" r="1.8" fill="none" stroke="currentColor" stroke-width="1.5" />
+        </symbol>
+        <symbol id="i-bold" viewBox="0 0 20 20">
+          <path
+            d="M6 4h5a3 3 0 0 1 0 6H6zM6 10h6a3 3 0 0 1 0 6H6z"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.9"
+            stroke-linejoin="round"
+          />
+        </symbol>
+        <symbol id="i-italic" viewBox="0 0 20 20">
+          <path
+            d="M9 4h6M5 16h6M12 4l-4 12"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+          />
+        </symbol>
+        <symbol id="i-strike" viewBox="0 0 20 20">
+          <path
+            d="M4 10h12M13.5 6.5C13 5 11.7 4 10 4 7.8 4 6.5 5.2 6.5 6.7c0 1.4 1 2.2 3.5 2.8M6.5 13.5c.4 1.5 1.7 2.5 3.6 2.5 2.3 0 3.6-1.3 3.6-2.8"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+          />
+        </symbol>
+        <symbol id="i-textcolor" viewBox="0 0 20 20">
+          <path
+            d="m6 14 4-10 4 10M7.5 10.5h5"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </symbol>
+        <symbol id="i-fill" viewBox="0 0 20 20">
+          <path
+            d="m9 3 6 6-5 5-6-6zM4 8h10M16 11s1.5 2 1.5 3a1.5 1.5 0 0 1-3 0c0-1 1.5-3 1.5-3z"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linejoin="round"
+          />
+        </symbol>
+        <symbol id="i-borders" viewBox="0 0 20 20">
+          <path
+            d="M3 3h14v14H3zM10 3v14M3 10h14"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+          />
+        </symbol>
+        <symbol id="i-merge" viewBox="0 0 20 20">
+          <path
+            d="M3 4v12M17 4v12M6 10h8M6 10l2-2M6 10l2 2M14 10l-2-2M14 10l-2 2"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+          />
+        </symbol>
+        <symbol id="i-align-left" viewBox="0 0 20 20">
+          <path
+            d="M3 5h14M3 9h9M3 13h14M3 17h9"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+          />
+        </symbol>
+        <symbol id="i-align-center" viewBox="0 0 20 20">
+          <path
+            d="M3 5h14M5.5 9h9M3 13h14M5.5 17h9"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+          />
+        </symbol>
+        <symbol id="i-align-right" viewBox="0 0 20 20">
+          <path
+            d="M3 5h14M8 9h9M3 13h14M8 17h9"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+          />
+        </symbol>
+        <symbol id="i-valign" viewBox="0 0 20 20">
+          <path
+            d="M4 17h12M10 3v10M7 10l3 3 3-3"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </symbol>
+        <symbol id="i-vtop" viewBox="0 0 20 20">
+          <path
+            d="M4 3h12M10 17V7M7 10l3-3 3 3"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </symbol>
+        <symbol id="i-vmid" viewBox="0 0 20 20">
+          <path
+            d="M4 10h12M10 3v4M10 13v4M8 5l2 2 2-2M8 15l2-2 2 2"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </symbol>
+        <symbol id="i-wrap" viewBox="0 0 20 20">
+          <path
+            d="M3 5h14M3 10h11a2.5 2.5 0 0 1 0 5H10m1.5-1.5L10 15l1.5 1.5M3 15h4"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </symbol>
+        <symbol id="i-overflow" viewBox="0 0 20 20">
+          <path
+            d="M3 4v12M3 10h13m-3-3 3 3-3 3"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </symbol>
+        <symbol id="i-clip" viewBox="0 0 20 20">
+          <path
+            d="M3 4v12M17 4v12M6 10h6"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+          />
+        </symbol>
+        <symbol id="i-rotate" viewBox="0 0 20 20">
+          <path
+            d="m5 15 4-11 4 11M6.4 11h5.2M15 4a3 3 0 0 1 2 3"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </symbol>
+        <symbol id="i-link" viewBox="0 0 20 20">
+          <path
+            d="M8.5 11.5a3 3 0 0 0 4.2 0l2.8-2.8a3 3 0 0 0-4.2-4.2l-1 1M11.5 8.5a3 3 0 0 0-4.2 0l-2.8 2.8a3 3 0 0 0 4.2 4.2l1-1"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+          />
+        </symbol>
+        <symbol id="i-comment" viewBox="0 0 20 20">
+          <path
+            d="M3 4h14v10H8l-4 3v-3H3zM10 7v4M8 9h4"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linejoin="round"
+          />
+        </symbol>
+        <symbol id="i-chart" viewBox="0 0 20 20">
+          <path
+            d="M3 3h14v14H3zM7 14V10M10 14V7M13 14v-5"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+          />
+        </symbol>
+        <symbol id="i-filter" viewBox="0 0 20 20">
+          <path
+            d="M3 4h14l-5.5 6.5V16l-3-1.5v-4z"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linejoin="round"
+          />
+        </symbol>
+        <symbol id="i-table" viewBox="0 0 20 20">
+          <path
+            d="M3 4h14v12H3zM3 8h14M8 8v8"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+          />
+        </symbol>
+        <symbol id="i-sigma" viewBox="0 0 20 20">
+          <path
+            d="M15 4H5l5 6-5 6h10"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </symbol>
+        <symbol id="i-plus" viewBox="0 0 20 20">
+          <path
+            d="M10 4v12M4 10h12"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+          />
+        </symbol>
+        <symbol id="i-minus" viewBox="0 0 20 20">
+          <path d="M4 10h12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+        </symbol>
+        <symbol id="i-list" viewBox="0 0 20 20">
+          <path
+            d="M4 6h12M4 10h12M4 14h12"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+          />
+        </symbol>
+        <symbol id="i-back" viewBox="0 0 20 20">
+          <path
+            d="M12 4 6 10l6 6"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </symbol>
+        <symbol id="i-chev-up" viewBox="0 0 20 20">
+          <path
+            d="m5 12 5-5 5 5"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </symbol>
+        <symbol id="i-check" viewBox="0 0 16 16">
+          <path
+            d="m3 8 3 3 7-7"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </symbol>
+        <symbol id="i-b-all" viewBox="0 0 20 20">
+          <path
+            d="M3 3h14v14H3zM10 3v14M3 10h14"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+          />
+        </symbol>
+        <symbol id="i-b-inner" viewBox="0 0 20 20">
+          <path d="M10 3v14M3 10h14" stroke="currentColor" stroke-width="1.6" />
+          <path
+            d="M3 3h14v14H3z"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1"
+            stroke-dasharray="1 2"
+          />
+        </symbol>
+        <symbol id="i-b-outer" viewBox="0 0 20 20">
+          <path d="M3 3h14v14H3z" fill="none" stroke="currentColor" stroke-width="1.6" />
+          <path
+            d="M10 3v14M3 10h14"
+            stroke="currentColor"
+            stroke-width="1"
+            stroke-dasharray="1 2"
+          />
+        </symbol>
+        <symbol id="i-b-none" viewBox="0 0 20 20">
+          <path
+            d="M3 3h14v14H3zM10 3v14M3 10h14"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1"
+            stroke-dasharray="1 2"
+          />
+        </symbol>
+        <symbol id="i-b-top" viewBox="0 0 20 20">
+          <path d="M3 3h14" stroke="currentColor" stroke-width="1.8" />
+          <path
+            d="M3 3v14h14V3M10 3v14M3 10h14"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1"
+            stroke-dasharray="1 2"
+          />
+        </symbol>
+        <symbol id="i-b-bottom" viewBox="0 0 20 20">
+          <path d="M3 17h14" stroke="currentColor" stroke-width="1.8" />
+          <path
+            d="M3 17V3h14v14M10 3v14M3 10h14"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1"
+            stroke-dasharray="1 2"
+          />
+        </symbol>
+        <symbol id="i-b-left" viewBox="0 0 20 20">
+          <path d="M3 3v14" stroke="currentColor" stroke-width="1.8" />
+          <path
+            d="M3 3h14v14H3M10 3v14M3 10h14"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1"
+            stroke-dasharray="1 2"
+          />
+        </symbol>
+        <symbol id="i-b-right" viewBox="0 0 20 20">
+          <path d="M17 3v14" stroke="currentColor" stroke-width="1.8" />
+          <path
+            d="M17 3H3v14h14M10 3v14M3 10h14"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1"
+            stroke-dasharray="1 2"
+          />
+        </symbol>
+        <symbol id="i-b-h" viewBox="0 0 20 20">
+          <path d="M3 10h14" stroke="currentColor" stroke-width="1.8" />
+          <path
+            d="M3 3h14v14H3zM10 3v14"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1"
+            stroke-dasharray="1 2"
+          />
+        </symbol>
+        <symbol id="i-b-v" viewBox="0 0 20 20">
+          <path d="M10 3v14" stroke="currentColor" stroke-width="1.8" />
+          <path
+            d="M3 3h14v14H3zM3 10h14"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1"
+            stroke-dasharray="1 2"
+          />
+        </symbol>
+      </defs>
+    </svg>
+
+    <!-- ──────────────────────────────────────────────────────────────────────────────── -->
+    <p class="label">1. The editor (the range selection illustrates SHEETS-GRID-003)</p>
+    <div class="frame" style="width: 1280px">
+      <header>
+        <a class="back" href="#" aria-label="Back to the workspace"
+          ><svg width="26" height="26"><use href="#logo" /></svg
+        ></a>
+        <input class="title" aria-label="File name" value="Budget 2027" />
+        <span role="status" class="status">All changes saved</span>
+      </header>
+
+      <div class="toolbar" role="toolbar" aria-label="Formatting">
+        <button class="tool" aria-disabled="true" aria-label="Search">
+          <svg width="18" height="18"><use href="#i-search" /></svg>
+        </button>
+        <button class="tool" aria-disabled="true" aria-label="Undo">
+          <svg width="18" height="18"><use href="#i-undo" /></svg>
+        </button>
+        <button class="tool" aria-disabled="true" aria-label="Redo">
+          <svg width="18" height="18"><use href="#i-redo" /></svg>
+        </button>
+        <button class="tool" aria-disabled="true" aria-label="Print">
+          <svg width="18" height="18"><use href="#i-print" /></svg>
+        </button>
+        <button class="tool" aria-disabled="true" aria-label="Paint format">
+          <svg width="18" height="18"><use href="#i-paint" /></svg>
+        </button>
+        <button class="tool text zoom" aria-disabled="true" aria-label="Zoom">
+          100%<svg class="caret"><use href="#i-caret" /></svg>
+        </button>
+        <span class="divider"></span>
+        <button class="tool text" aria-disabled="true" aria-label="Format as currency">$</button>
+        <button class="tool" aria-disabled="true" aria-label="Format as percent">
+          <svg width="18" height="18"><use href="#i-pct" /></svg>
+        </button>
+        <button class="tool text" aria-disabled="true" aria-label="Decrease decimal places">
+          .0<span style="font-size: 10px">←</span>
+        </button>
+        <button class="tool text" aria-disabled="true" aria-label="Increase decimal places">
+          .00<span style="font-size: 10px">→</span>
+        </button>
+        <button class="tool text" aria-disabled="true" aria-label="More formats">
+          123<svg class="caret"><use href="#i-caret" /></svg>
+        </button>
+        <span class="divider"></span>
+        <button class="tool text select" aria-disabled="true" aria-label="Font">
+          Inter<svg class="caret"><use href="#i-caret" /></svg>
+        </button>
+        <span class="divider"></span>
+        <span class="size" role="group" aria-label="Font size">
+          <button class="tool" aria-disabled="true" aria-label="Decrease font size">
+            <svg width="16" height="16"><use href="#i-minus" /></svg>
+          </button>
+          <input aria-label="Font size" aria-disabled="true" value="10" readonly />
+          <button class="tool" aria-disabled="true" aria-label="Increase font size">
+            <svg width="16" height="16"><use href="#i-plus" /></svg>
+          </button>
+        </span>
+        <span class="divider"></span>
+        <button class="tool" aria-disabled="true" aria-label="Bold" aria-pressed="false">
+          <svg width="18" height="18"><use href="#i-bold" /></svg>
+        </button>
+        <button class="tool" aria-disabled="true" aria-label="Italic" aria-pressed="false">
+          <svg width="18" height="18"><use href="#i-italic" /></svg>
+        </button>
+        <button class="tool" aria-disabled="true" aria-label="Strikethrough" aria-pressed="false">
+          <svg width="18" height="18"><use href="#i-strike" /></svg>
+        </button>
+        <button
+          class="tool color-bar"
+          style="--swatch: #1f1f1f"
+          aria-disabled="true"
+          aria-label="Text color"
+        >
+          <svg width="18" height="18"><use href="#i-textcolor" /></svg>
+        </button>
+        <span class="divider"></span>
+        <button
+          class="tool color-bar"
+          style="--swatch: #ffe08a"
+          aria-disabled="true"
+          aria-label="Fill color"
+        >
+          <svg width="18" height="18"><use href="#i-fill" /></svg>
+        </button>
+        <button class="tool" aria-disabled="true" aria-label="Borders">
+          <svg width="18" height="18"><use href="#i-borders" /></svg>
+        </button>
+        <button class="tool" aria-disabled="true" aria-label="Merge cells">
+          <svg width="18" height="18"><use href="#i-merge" /></svg
+          ><svg class="caret"><use href="#i-caret" /></svg>
+        </button>
+        <span class="divider"></span>
+        <button class="tool" aria-disabled="true" aria-label="Horizontal align">
+          <svg width="18" height="18"><use href="#i-align-left" /></svg
+          ><svg class="caret"><use href="#i-caret" /></svg>
+        </button>
+        <button class="tool" aria-disabled="true" aria-label="Vertical align">
+          <svg width="18" height="18"><use href="#i-valign" /></svg
+          ><svg class="caret"><use href="#i-caret" /></svg>
+        </button>
+        <button class="tool" aria-disabled="true" aria-label="Text wrapping">
+          <svg width="18" height="18"><use href="#i-overflow" /></svg
+          ><svg class="caret"><use href="#i-caret" /></svg>
+        </button>
+        <button class="tool" aria-disabled="true" aria-label="Text rotation">
+          <svg width="18" height="18"><use href="#i-rotate" /></svg
+          ><svg class="caret"><use href="#i-caret" /></svg>
+        </button>
+        <span class="divider"></span>
+        <button class="tool" aria-disabled="true" aria-label="Insert link">
+          <svg width="18" height="18"><use href="#i-link" /></svg>
+        </button>
+        <button class="tool" aria-disabled="true" aria-label="Insert comment">
+          <svg width="18" height="18"><use href="#i-comment" /></svg>
+        </button>
+        <button class="tool" aria-disabled="true" aria-label="Insert chart">
+          <svg width="18" height="18"><use href="#i-chart" /></svg>
+        </button>
+        <button class="tool" aria-disabled="true" aria-label="Create a filter">
+          <svg width="18" height="18"><use href="#i-filter" /></svg>
+        </button>
+        <button class="tool" aria-disabled="true" aria-label="Convert to table">
+          <svg width="18" height="18"><use href="#i-table" /></svg>
+        </button>
+        <button class="tool" aria-disabled="true" aria-label="Functions">
+          <svg width="18" height="18"><use href="#i-sigma" /></svg
+          ><svg class="caret"><use href="#i-caret" /></svg>
+        </button>
+        <span class="grow"></span>
+        <button class="tool" aria-label="Hide the toolbar">
+          <svg width="18" height="18"><use href="#i-chev-up" /></svg>
+        </button>
+      </div>
+
+      <div class="formula">
+        <label class="namebox"
+          ><input aria-label="Name box" value="B5:C8" /><svg class="caret">
+            <use href="#i-caret" /></svg
+        ></label>
+        <span class="fx">fx</span>
+        <input class="input" aria-label="Cell input" value="450" />
+      </div>
+
+      <div class="grid range-grid" role="grid" aria-label="Sheet">
+        <table>
+          <thead>
+            <tr>
+              <th class="corner" role="presentation"><button aria-label="Select all"></button></th>
+              <th scope="col">A</th>
+              <th scope="col" class="on">B</th>
+              <th scope="col" class="on">C</th>
+              <th scope="col">D</th>
+              <th scope="col">E</th>
+              <th scope="col">F</th>
+              <th scope="col">G</th>
+              <th scope="col">H</th>
+              <th scope="col">I</th>
+              <th scope="col">J</th>
+              <th scope="col">K</th>
+              <th scope="col">L</th>
+              <th scope="col">M</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row" class="row">1</th>
+              <td role="gridcell" aria-label="A1" aria-selected="false">Monthly budget</td>
+              <td role="gridcell" aria-label="B1" aria-selected="false"></td>
+              <td role="gridcell" aria-label="C1" aria-selected="false"></td>
+              <td role="gridcell" aria-label="D1" aria-selected="false"></td>
+              <td role="gridcell" aria-label="E1" aria-selected="false"></td>
+              <td role="gridcell" aria-label="F1" aria-selected="false"></td>
+              <td role="gridcell" aria-label="G1" aria-selected="false"></td>
+              <td role="gridcell" aria-label="H1" aria-selected="false"></td>
+              <td role="gridcell" aria-label="I1" aria-selected="false"></td>
+              <td role="gridcell" aria-label="J1" aria-selected="false"></td>
+              <td role="gridcell" aria-label="K1" aria-selected="false"></td>
+              <td role="gridcell" aria-label="L1" aria-selected="false"></td>
+              <td role="gridcell" aria-label="M1" aria-selected="false"></td>
+            </tr>
+            <tr>
+              <th scope="row" class="row">2</th>
+              <td role="gridcell" aria-label="A2" aria-selected="false"></td>
+              <td role="gridcell" aria-label="B2" aria-selected="false"></td>
+              <td role="gridcell" aria-label="C2" aria-selected="false"></td>
+              <td role="gridcell" aria-label="D2" aria-selected="false"></td>
+              <td role="gridcell" aria-label="E2" aria-selected="false"></td>
+              <td role="gridcell" aria-label="F2" aria-selected="false"></td>
+              <td role="gridcell" aria-label="G2" aria-selected="false"></td>
+              <td role="gridcell" aria-label="H2" aria-selected="false"></td>
+              <td role="gridcell" aria-label="I2" aria-selected="false"></td>
+              <td role="gridcell" aria-label="J2" aria-selected="false"></td>
+              <td role="gridcell" aria-label="K2" aria-selected="false"></td>
+              <td role="gridcell" aria-label="L2" aria-selected="false"></td>
+              <td role="gridcell" aria-label="M2" aria-selected="false"></td>
+            </tr>
+            <tr>
+              <th scope="row" class="row">3</th>
+              <td role="gridcell" aria-label="A3" aria-selected="false" class="hdr">Item</td>
+              <td role="gridcell" aria-label="B3" aria-selected="false" class="hdr num">Planned</td>
+              <td role="gridcell" aria-label="C3" aria-selected="false" class="hdr num">Actual</td>
+              <td role="gridcell" aria-label="D3" aria-selected="false" class="hdr num">
+                Difference
+              </td>
+              <td role="gridcell" aria-label="E3" aria-selected="false"></td>
+              <td role="gridcell" aria-label="F3" aria-selected="false"></td>
+              <td role="gridcell" aria-label="G3" aria-selected="false"></td>
+              <td role="gridcell" aria-label="H3" aria-selected="false"></td>
+              <td role="gridcell" aria-label="I3" aria-selected="false"></td>
+              <td role="gridcell" aria-label="J3" aria-selected="false"></td>
+              <td role="gridcell" aria-label="K3" aria-selected="false"></td>
+              <td role="gridcell" aria-label="L3" aria-selected="false"></td>
+              <td role="gridcell" aria-label="M3" aria-selected="false"></td>
+            </tr>
+            <tr>
+              <th scope="row" class="row">4</th>
+              <td role="gridcell" aria-label="A4" aria-selected="false">Rent</td>
+              <td role="gridcell" aria-label="B4" aria-selected="false" class="num">$1,200.00</td>
+              <td role="gridcell" aria-label="C4" aria-selected="false" class="num">$1,200.00</td>
+              <td role="gridcell" aria-label="D4" aria-selected="false" class="num">$0.00</td>
+              <td role="gridcell" aria-label="E4" aria-selected="false"></td>
+              <td role="gridcell" aria-label="F4" aria-selected="false"></td>
+              <td role="gridcell" aria-label="G4" aria-selected="false"></td>
+              <td role="gridcell" aria-label="H4" aria-selected="false"></td>
+              <td role="gridcell" aria-label="I4" aria-selected="false"></td>
+              <td role="gridcell" aria-label="J4" aria-selected="false"></td>
+              <td role="gridcell" aria-label="K4" aria-selected="false"></td>
+              <td role="gridcell" aria-label="L4" aria-selected="false"></td>
+              <td role="gridcell" aria-label="M4" aria-selected="false"></td>
+            </tr>
+            <tr>
+              <th scope="row" class="row on">5</th>
+              <td role="gridcell" aria-label="A5" aria-selected="false">Food</td>
+              <td
+                role="gridcell"
+                aria-label="B5"
+                aria-selected="true"
+                class="num in-range r-left r-top active-cell"
+              >
+                $450.00
+              </td>
+              <td
+                role="gridcell"
+                aria-label="C5"
+                aria-selected="true"
+                class="num in-range r-right r-top"
+              >
+                $512.40
+              </td>
+              <td role="gridcell" aria-label="D5" aria-selected="false" class="num neg">-$62.40</td>
+              <td role="gridcell" aria-label="E5" aria-selected="false"></td>
+              <td role="gridcell" aria-label="F5" aria-selected="false"></td>
+              <td role="gridcell" aria-label="G5" aria-selected="false"></td>
+              <td role="gridcell" aria-label="H5" aria-selected="false"></td>
+              <td role="gridcell" aria-label="I5" aria-selected="false"></td>
+              <td role="gridcell" aria-label="J5" aria-selected="false"></td>
+              <td role="gridcell" aria-label="K5" aria-selected="false"></td>
+              <td role="gridcell" aria-label="L5" aria-selected="false"></td>
+              <td role="gridcell" aria-label="M5" aria-selected="false"></td>
+            </tr>
+            <tr>
+              <th scope="row" class="row on">6</th>
+              <td role="gridcell" aria-label="A6" aria-selected="false">Transport</td>
+              <td role="gridcell" aria-label="B6" aria-selected="true" class="num in-range r-left">
+                $120.00
+              </td>
+              <td role="gridcell" aria-label="C6" aria-selected="true" class="num in-range r-right">
+                $98.00
+              </td>
+              <td role="gridcell" aria-label="D6" aria-selected="false" class="num">$22.00</td>
+              <td role="gridcell" aria-label="E6" aria-selected="false"></td>
+              <td role="gridcell" aria-label="F6" aria-selected="false"></td>
+              <td role="gridcell" aria-label="G6" aria-selected="false"></td>
+              <td role="gridcell" aria-label="H6" aria-selected="false"></td>
+              <td role="gridcell" aria-label="I6" aria-selected="false"></td>
+              <td role="gridcell" aria-label="J6" aria-selected="false"></td>
+              <td role="gridcell" aria-label="K6" aria-selected="false"></td>
+              <td role="gridcell" aria-label="L6" aria-selected="false"></td>
+              <td role="gridcell" aria-label="M6" aria-selected="false"></td>
+            </tr>
+            <tr>
+              <th scope="row" class="row on">7</th>
+              <td role="gridcell" aria-label="A7" aria-selected="false">Internet</td>
+              <td role="gridcell" aria-label="B7" aria-selected="true" class="num in-range r-left">
+                $60.00
+              </td>
+              <td role="gridcell" aria-label="C7" aria-selected="true" class="num in-range r-right">
+                $60.00
+              </td>
+              <td role="gridcell" aria-label="D7" aria-selected="false" class="num">$0.00</td>
+              <td role="gridcell" aria-label="E7" aria-selected="false"></td>
+              <td role="gridcell" aria-label="F7" aria-selected="false"></td>
+              <td role="gridcell" aria-label="G7" aria-selected="false"></td>
+              <td role="gridcell" aria-label="H7" aria-selected="false"></td>
+              <td role="gridcell" aria-label="I7" aria-selected="false"></td>
+              <td role="gridcell" aria-label="J7" aria-selected="false"></td>
+              <td role="gridcell" aria-label="K7" aria-selected="false"></td>
+              <td role="gridcell" aria-label="L7" aria-selected="false"></td>
+              <td role="gridcell" aria-label="M7" aria-selected="false"></td>
+            </tr>
+            <tr>
+              <th scope="row" class="row on">8</th>
+              <td role="gridcell" aria-label="A8" aria-selected="false">Savings</td>
+              <td
+                role="gridcell"
+                aria-label="B8"
+                aria-selected="true"
+                class="num in-range r-left r-bottom"
+              >
+                $400.00
+              </td>
+              <td
+                role="gridcell"
+                aria-label="C8"
+                aria-selected="true"
+                class="num in-range r-right r-bottom"
+              >
+                $400.00
+              </td>
+              <td role="gridcell" aria-label="D8" aria-selected="false" class="num">$0.00</td>
+              <td role="gridcell" aria-label="E8" aria-selected="false"></td>
+              <td role="gridcell" aria-label="F8" aria-selected="false"></td>
+              <td role="gridcell" aria-label="G8" aria-selected="false"></td>
+              <td role="gridcell" aria-label="H8" aria-selected="false"></td>
+              <td role="gridcell" aria-label="I8" aria-selected="false"></td>
+              <td role="gridcell" aria-label="J8" aria-selected="false"></td>
+              <td role="gridcell" aria-label="K8" aria-selected="false"></td>
+              <td role="gridcell" aria-label="L8" aria-selected="false"></td>
+              <td role="gridcell" aria-label="M8" aria-selected="false"></td>
+            </tr>
+            <tr class="total">
+              <th scope="row" class="row">9</th>
+              <td role="gridcell" aria-label="A9" aria-selected="false">Total</td>
+              <td role="gridcell" aria-label="B9" aria-selected="false" class="num">$2,230.00</td>
+              <td role="gridcell" aria-label="C9" aria-selected="false" class="num">$2,270.40</td>
+              <td role="gridcell" aria-label="D9" aria-selected="false" class="num neg">-$40.40</td>
+              <td role="gridcell" aria-label="E9" aria-selected="false"></td>
+              <td role="gridcell" aria-label="F9" aria-selected="false"></td>
+              <td role="gridcell" aria-label="G9" aria-selected="false"></td>
+              <td role="gridcell" aria-label="H9" aria-selected="false"></td>
+              <td role="gridcell" aria-label="I9" aria-selected="false"></td>
+              <td role="gridcell" aria-label="J9" aria-selected="false"></td>
+              <td role="gridcell" aria-label="K9" aria-selected="false"></td>
+              <td role="gridcell" aria-label="L9" aria-selected="false"></td>
+              <td role="gridcell" aria-label="M9" aria-selected="false"></td>
+            </tr>
+            <tr>
+              <th scope="row" class="row">10</th>
+              <td role="gridcell" aria-label="A10" aria-selected="false"></td>
+              <td role="gridcell" aria-label="B10" aria-selected="false"></td>
+              <td role="gridcell" aria-label="C10" aria-selected="false"></td>
+              <td role="gridcell" aria-label="D10" aria-selected="false"></td>
+              <td role="gridcell" aria-label="E10" aria-selected="false"></td>
+              <td role="gridcell" aria-label="F10" aria-selected="false"></td>
+              <td role="gridcell" aria-label="G10" aria-selected="false"></td>
+              <td role="gridcell" aria-label="H10" aria-selected="false"></td>
+              <td role="gridcell" aria-label="I10" aria-selected="false"></td>
+              <td role="gridcell" aria-label="J10" aria-selected="false"></td>
+              <td role="gridcell" aria-label="K10" aria-selected="false"></td>
+              <td role="gridcell" aria-label="L10" aria-selected="false"></td>
+              <td role="gridcell" aria-label="M10" aria-selected="false"></td>
+            </tr>
+            <tr>
+              <th scope="row" class="row">11</th>
+              <td role="gridcell" aria-label="A11" aria-selected="false"></td>
+              <td role="gridcell" aria-label="B11" aria-selected="false"></td>
+              <td role="gridcell" aria-label="C11" aria-selected="false"></td>
+              <td role="gridcell" aria-label="D11" aria-selected="false"></td>
+              <td role="gridcell" aria-label="E11" aria-selected="false"></td>
+              <td role="gridcell" aria-label="F11" aria-selected="false"></td>
+              <td role="gridcell" aria-label="G11" aria-selected="false"></td>
+              <td role="gridcell" aria-label="H11" aria-selected="false"></td>
+              <td role="gridcell" aria-label="I11" aria-selected="false"></td>
+              <td role="gridcell" aria-label="J11" aria-selected="false"></td>
+              <td role="gridcell" aria-label="K11" aria-selected="false"></td>
+              <td role="gridcell" aria-label="L11" aria-selected="false"></td>
+              <td role="gridcell" aria-label="M11" aria-selected="false"></td>
+            </tr>
+            <tr>
+              <th scope="row" class="row">12</th>
+              <td role="gridcell" aria-label="A12" aria-selected="false"></td>
+              <td role="gridcell" aria-label="B12" aria-selected="false"></td>
+              <td role="gridcell" aria-label="C12" aria-selected="false"></td>
+              <td role="gridcell" aria-label="D12" aria-selected="false"></td>
+              <td role="gridcell" aria-label="E12" aria-selected="false"></td>
+              <td role="gridcell" aria-label="F12" aria-selected="false"></td>
+              <td role="gridcell" aria-label="G12" aria-selected="false"></td>
+              <td role="gridcell" aria-label="H12" aria-selected="false"></td>
+              <td role="gridcell" aria-label="I12" aria-selected="false"></td>
+              <td role="gridcell" aria-label="J12" aria-selected="false"></td>
+              <td role="gridcell" aria-label="K12" aria-selected="false"></td>
+              <td role="gridcell" aria-label="L12" aria-selected="false"></td>
+              <td role="gridcell" aria-label="M12" aria-selected="false"></td>
+            </tr>
+            <tr>
+              <th scope="row" class="row">13</th>
+              <td role="gridcell" aria-label="A13" aria-selected="false"></td>
+              <td role="gridcell" aria-label="B13" aria-selected="false"></td>
+              <td role="gridcell" aria-label="C13" aria-selected="false"></td>
+              <td role="gridcell" aria-label="D13" aria-selected="false"></td>
+              <td role="gridcell" aria-label="E13" aria-selected="false"></td>
+              <td role="gridcell" aria-label="F13" aria-selected="false"></td>
+              <td role="gridcell" aria-label="G13" aria-selected="false"></td>
+              <td role="gridcell" aria-label="H13" aria-selected="false"></td>
+              <td role="gridcell" aria-label="I13" aria-selected="false"></td>
+              <td role="gridcell" aria-label="J13" aria-selected="false"></td>
+              <td role="gridcell" aria-label="K13" aria-selected="false"></td>
+              <td role="gridcell" aria-label="L13" aria-selected="false"></td>
+              <td role="gridcell" aria-label="M13" aria-selected="false"></td>
+            </tr>
+            <tr>
+              <th scope="row" class="row">14</th>
+              <td role="gridcell" aria-label="A14" aria-selected="false"></td>
+              <td role="gridcell" aria-label="B14" aria-selected="false"></td>
+              <td role="gridcell" aria-label="C14" aria-selected="false"></td>
+              <td role="gridcell" aria-label="D14" aria-selected="false"></td>
+              <td role="gridcell" aria-label="E14" aria-selected="false"></td>
+              <td role="gridcell" aria-label="F14" aria-selected="false"></td>
+              <td role="gridcell" aria-label="G14" aria-selected="false"></td>
+              <td role="gridcell" aria-label="H14" aria-selected="false"></td>
+              <td role="gridcell" aria-label="I14" aria-selected="false"></td>
+              <td role="gridcell" aria-label="J14" aria-selected="false"></td>
+              <td role="gridcell" aria-label="K14" aria-selected="false"></td>
+              <td role="gridcell" aria-label="L14" aria-selected="false"></td>
+              <td role="gridcell" aria-label="M14" aria-selected="false"></td>
+            </tr>
+            <tr>
+              <th scope="row" class="row">15</th>
+              <td role="gridcell" aria-label="A15" aria-selected="false"></td>
+              <td role="gridcell" aria-label="B15" aria-selected="false"></td>
+              <td role="gridcell" aria-label="C15" aria-selected="false"></td>
+              <td role="gridcell" aria-label="D15" aria-selected="false"></td>
+              <td role="gridcell" aria-label="E15" aria-selected="false"></td>
+              <td role="gridcell" aria-label="F15" aria-selected="false"></td>
+              <td role="gridcell" aria-label="G15" aria-selected="false"></td>
+              <td role="gridcell" aria-label="H15" aria-selected="false"></td>
+              <td role="gridcell" aria-label="I15" aria-selected="false"></td>
+              <td role="gridcell" aria-label="J15" aria-selected="false"></td>
+              <td role="gridcell" aria-label="K15" aria-selected="false"></td>
+              <td role="gridcell" aria-label="L15" aria-selected="false"></td>
+              <td role="gridcell" aria-label="M15" aria-selected="false"></td>
+            </tr>
+            <tr>
+              <th scope="row" class="row">16</th>
+              <td role="gridcell" aria-label="A16" aria-selected="false"></td>
+              <td role="gridcell" aria-label="B16" aria-selected="false"></td>
+              <td role="gridcell" aria-label="C16" aria-selected="false"></td>
+              <td role="gridcell" aria-label="D16" aria-selected="false"></td>
+              <td role="gridcell" aria-label="E16" aria-selected="false"></td>
+              <td role="gridcell" aria-label="F16" aria-selected="false"></td>
+              <td role="gridcell" aria-label="G16" aria-selected="false"></td>
+              <td role="gridcell" aria-label="H16" aria-selected="false"></td>
+              <td role="gridcell" aria-label="I16" aria-selected="false"></td>
+              <td role="gridcell" aria-label="J16" aria-selected="false"></td>
+              <td role="gridcell" aria-label="K16" aria-selected="false"></td>
+              <td role="gridcell" aria-label="L16" aria-selected="false"></td>
+              <td role="gridcell" aria-label="M16" aria-selected="false"></td>
+            </tr>
+            <tr>
+              <th scope="row" class="row">17</th>
+              <td role="gridcell" aria-label="A17" aria-selected="false"></td>
+              <td role="gridcell" aria-label="B17" aria-selected="false"></td>
+              <td role="gridcell" aria-label="C17" aria-selected="false"></td>
+              <td role="gridcell" aria-label="D17" aria-selected="false"></td>
+              <td role="gridcell" aria-label="E17" aria-selected="false"></td>
+              <td role="gridcell" aria-label="F17" aria-selected="false"></td>
+              <td role="gridcell" aria-label="G17" aria-selected="false"></td>
+              <td role="gridcell" aria-label="H17" aria-selected="false"></td>
+              <td role="gridcell" aria-label="I17" aria-selected="false"></td>
+              <td role="gridcell" aria-label="J17" aria-selected="false"></td>
+              <td role="gridcell" aria-label="K17" aria-selected="false"></td>
+              <td role="gridcell" aria-label="L17" aria-selected="false"></td>
+              <td role="gridcell" aria-label="M17" aria-selected="false"></td>
+            </tr>
+            <tr>
+              <th scope="row" class="row">18</th>
+              <td role="gridcell" aria-label="A18" aria-selected="false"></td>
+              <td role="gridcell" aria-label="B18" aria-selected="false"></td>
+              <td role="gridcell" aria-label="C18" aria-selected="false"></td>
+              <td role="gridcell" aria-label="D18" aria-selected="false"></td>
+              <td role="gridcell" aria-label="E18" aria-selected="false"></td>
+              <td role="gridcell" aria-label="F18" aria-selected="false"></td>
+              <td role="gridcell" aria-label="G18" aria-selected="false"></td>
+              <td role="gridcell" aria-label="H18" aria-selected="false"></td>
+              <td role="gridcell" aria-label="I18" aria-selected="false"></td>
+              <td role="gridcell" aria-label="J18" aria-selected="false"></td>
+              <td role="gridcell" aria-label="K18" aria-selected="false"></td>
+              <td role="gridcell" aria-label="L18" aria-selected="false"></td>
+              <td role="gridcell" aria-label="M18" aria-selected="false"></td>
+            </tr>
+            <tr>
+              <th scope="row" class="row">19</th>
+              <td role="gridcell" aria-label="A19" aria-selected="false"></td>
+              <td role="gridcell" aria-label="B19" aria-selected="false"></td>
+              <td role="gridcell" aria-label="C19" aria-selected="false"></td>
+              <td role="gridcell" aria-label="D19" aria-selected="false"></td>
+              <td role="gridcell" aria-label="E19" aria-selected="false"></td>
+              <td role="gridcell" aria-label="F19" aria-selected="false"></td>
+              <td role="gridcell" aria-label="G19" aria-selected="false"></td>
+              <td role="gridcell" aria-label="H19" aria-selected="false"></td>
+              <td role="gridcell" aria-label="I19" aria-selected="false"></td>
+              <td role="gridcell" aria-label="J19" aria-selected="false"></td>
+              <td role="gridcell" aria-label="K19" aria-selected="false"></td>
+              <td role="gridcell" aria-label="L19" aria-selected="false"></td>
+              <td role="gridcell" aria-label="M19" aria-selected="false"></td>
+            </tr>
+            <tr>
+              <th scope="row" class="row">20</th>
+              <td role="gridcell" aria-label="A20" aria-selected="false"></td>
+              <td role="gridcell" aria-label="B20" aria-selected="false"></td>
+              <td role="gridcell" aria-label="C20" aria-selected="false"></td>
+              <td role="gridcell" aria-label="D20" aria-selected="false"></td>
+              <td role="gridcell" aria-label="E20" aria-selected="false"></td>
+              <td role="gridcell" aria-label="F20" aria-selected="false"></td>
+              <td role="gridcell" aria-label="G20" aria-selected="false"></td>
+              <td role="gridcell" aria-label="H20" aria-selected="false"></td>
+              <td role="gridcell" aria-label="I20" aria-selected="false"></td>
+              <td role="gridcell" aria-label="J20" aria-selected="false"></td>
+              <td role="gridcell" aria-label="K20" aria-selected="false"></td>
+              <td role="gridcell" aria-label="L20" aria-selected="false"></td>
+              <td role="gridcell" aria-label="M20" aria-selected="false"></td>
+            </tr>
+            <tr>
+              <th scope="row" class="row">21</th>
+              <td role="gridcell" aria-label="A21" aria-selected="false"></td>
+              <td role="gridcell" aria-label="B21" aria-selected="false"></td>
+              <td role="gridcell" aria-label="C21" aria-selected="false"></td>
+              <td role="gridcell" aria-label="D21" aria-selected="false"></td>
+              <td role="gridcell" aria-label="E21" aria-selected="false"></td>
+              <td role="gridcell" aria-label="F21" aria-selected="false"></td>
+              <td role="gridcell" aria-label="G21" aria-selected="false"></td>
+              <td role="gridcell" aria-label="H21" aria-selected="false"></td>
+              <td role="gridcell" aria-label="I21" aria-selected="false"></td>
+              <td role="gridcell" aria-label="J21" aria-selected="false"></td>
+              <td role="gridcell" aria-label="K21" aria-selected="false"></td>
+              <td role="gridcell" aria-label="L21" aria-selected="false"></td>
+              <td role="gridcell" aria-label="M21" aria-selected="false"></td>
+            </tr>
+            <tr>
+              <th scope="row" class="row">22</th>
+              <td role="gridcell" aria-label="A22" aria-selected="false"></td>
+              <td role="gridcell" aria-label="B22" aria-selected="false"></td>
+              <td role="gridcell" aria-label="C22" aria-selected="false"></td>
+              <td role="gridcell" aria-label="D22" aria-selected="false"></td>
+              <td role="gridcell" aria-label="E22" aria-selected="false"></td>
+              <td role="gridcell" aria-label="F22" aria-selected="false"></td>
+              <td role="gridcell" aria-label="G22" aria-selected="false"></td>
+              <td role="gridcell" aria-label="H22" aria-selected="false"></td>
+              <td role="gridcell" aria-label="I22" aria-selected="false"></td>
+              <td role="gridcell" aria-label="J22" aria-selected="false"></td>
+              <td role="gridcell" aria-label="K22" aria-selected="false"></td>
+              <td role="gridcell" aria-label="L22" aria-selected="false"></td>
+              <td role="gridcell" aria-label="M22" aria-selected="false"></td>
+            </tr>
+            <tr>
+              <th scope="row" class="row">23</th>
+              <td role="gridcell" aria-label="A23" aria-selected="false"></td>
+              <td role="gridcell" aria-label="B23" aria-selected="false"></td>
+              <td role="gridcell" aria-label="C23" aria-selected="false"></td>
+              <td role="gridcell" aria-label="D23" aria-selected="false"></td>
+              <td role="gridcell" aria-label="E23" aria-selected="false"></td>
+              <td role="gridcell" aria-label="F23" aria-selected="false"></td>
+              <td role="gridcell" aria-label="G23" aria-selected="false"></td>
+              <td role="gridcell" aria-label="H23" aria-selected="false"></td>
+              <td role="gridcell" aria-label="I23" aria-selected="false"></td>
+              <td role="gridcell" aria-label="J23" aria-selected="false"></td>
+              <td role="gridcell" aria-label="K23" aria-selected="false"></td>
+              <td role="gridcell" aria-label="L23" aria-selected="false"></td>
+              <td role="gridcell" aria-label="M23" aria-selected="false"></td>
+            </tr>
+            <tr>
+              <th scope="row" class="row">24</th>
+              <td role="gridcell" aria-label="A24" aria-selected="false"></td>
+              <td role="gridcell" aria-label="B24" aria-selected="false"></td>
+              <td role="gridcell" aria-label="C24" aria-selected="false"></td>
+              <td role="gridcell" aria-label="D24" aria-selected="false"></td>
+              <td role="gridcell" aria-label="E24" aria-selected="false"></td>
+              <td role="gridcell" aria-label="F24" aria-selected="false"></td>
+              <td role="gridcell" aria-label="G24" aria-selected="false"></td>
+              <td role="gridcell" aria-label="H24" aria-selected="false"></td>
+              <td role="gridcell" aria-label="I24" aria-selected="false"></td>
+              <td role="gridcell" aria-label="J24" aria-selected="false"></td>
+              <td role="gridcell" aria-label="K24" aria-selected="false"></td>
+              <td role="gridcell" aria-label="L24" aria-selected="false"></td>
+              <td role="gridcell" aria-label="M24" aria-selected="false"></td>
+            </tr>
+          </tbody>
+          <tbody>
+            <!-- Continuation marks the rows omitted from this static mock. -->
+            <tr class="sheet-end" aria-hidden="true">
+              <td colspan="14">…</td>
+            </tr>
+            <tr>
+              <th scope="row" class="row">1000</th>
+              <td role="gridcell" aria-label="A1000" aria-selected="false"></td>
+              <td role="gridcell" aria-label="B1000" aria-selected="false"></td>
+              <td role="gridcell" aria-label="C1000" aria-selected="false"></td>
+              <td role="gridcell" aria-label="D1000" aria-selected="false"></td>
+              <td role="gridcell" aria-label="E1000" aria-selected="false"></td>
+              <td role="gridcell" aria-label="F1000" aria-selected="false"></td>
+              <td role="gridcell" aria-label="G1000" aria-selected="false"></td>
+              <td role="gridcell" aria-label="H1000" aria-selected="false"></td>
+              <td role="gridcell" aria-label="I1000" aria-selected="false"></td>
+              <td role="gridcell" aria-label="J1000" aria-selected="false"></td>
+              <td role="gridcell" aria-label="K1000" aria-selected="false"></td>
+              <td role="gridcell" aria-label="L1000" aria-selected="false"></td>
+              <td role="gridcell" aria-label="M1000" aria-selected="false"></td>
+            </tr>
+          </tbody>
+        </table>
+        <div class="append-rows">
+          <button>Add</button>
+          <input aria-label="Rows to add" value="1000" />
+          <span>more rows at the bottom</span>
+        </div>
+      </div>
+
+      <div class="bottom">
+        <button class="tool" aria-label="Add">
+          <svg width="18" height="18"><use href="#i-plus" /></svg>
+        </button>
+        <button class="tool" aria-label="All sheets" aria-disabled="true">
+          <svg width="18" height="18"><use href="#i-list" /></svg>
+        </button>
+        <div class="tab-strip" role="tablist" aria-label="Sheets">
+          <button class="tab" role="tab" aria-selected="true">
+            Budget<svg class="caret"><use href="#i-caret" /></svg>
+          </button>
+          <button class="tab" role="tab" aria-selected="false">
+            Income<svg class="caret"><use href="#i-caret" /></svg
+            ><span class="chip" style="background: #2b62c8"></span>
+          </button>
+          <button class="tab" role="tab" aria-selected="false">
+            Notes<svg class="caret"><use href="#i-caret" /></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ──────────────────────────────────────────────────────────────────────────────── -->
+    <p class="label">2. The toolbar's menus and pickers, each opened under its button</p>
+    <div class="frame" style="height: auto">
+      <div class="sheet-of-menus">
+        <div>
+          <div class="menu-label">Zoom</div>
+          <div class="menu static" role="menu" aria-label="Zoom" style="min-width: 120px">
+            <button role="menuitemradio">50%</button>
+            <button role="menuitemradio">75%</button>
+            <button role="menuitemradio">90%</button>
+            <button role="menuitemradio" aria-checked="true">
+              <svg class="check" width="16" height="16"><use href="#i-check" /></svg>100%
+            </button>
+            <button role="menuitemradio">125%</button>
+            <button role="menuitemradio">150%</button>
+            <button role="menuitemradio">200%</button>
+          </div>
+        </div>
+
+        <div>
+          <div class="menu-label">123: more formats</div>
+          <div class="menu static" role="menu" aria-label="More formats" style="min-width: 280px">
+            <button role="menuitemradio" aria-checked="true">
+              <svg class="check" width="16" height="16"><use href="#i-check" /></svg>Automatic
+            </button>
+            <button role="menuitemradio">Plain text</button>
+            <hr />
+            <button role="menuitemradio">Number<span class="key">1,000.12</span></button>
+            <button role="menuitemradio">Percent<span class="key">10.12%</span></button>
+            <button role="menuitemradio">Scientific<span class="key">1.01E+03</span></button>
+            <hr />
+            <button role="menuitemradio">Accounting<span class="key">$ (1,000.12)</span></button>
+            <button role="menuitemradio">Financial<span class="key">(1,000.12)</span></button>
+            <button role="menuitemradio">Currency<span class="key">$1,000.12</span></button>
+            <button role="menuitemradio">Currency rounded<span class="key">$1,000</span></button>
+            <hr />
+            <button role="menuitemradio">Date<span class="key">9/26/2008</span></button>
+            <button role="menuitemradio">Time<span class="key">3:59:00 PM</span></button>
+            <button role="menuitemradio">
+              Date time<span class="key">9/26/2008 15:59:00</span>
+            </button>
+            <button role="menuitemradio">Duration<span class="key">24:01:00</span></button>
+            <hr />
+            <button role="menuitem">Custom number format…</button>
+          </div>
+        </div>
+
+        <div>
+          <div class="menu-label">Font</div>
+          <div class="menu static" role="menu" aria-label="Font" style="min-width: 180px">
+            <button role="menuitemradio" aria-checked="true" style="font-family: Inter">
+              <svg class="check" width="16" height="16"><use href="#i-check" /></svg>Inter
+            </button>
+            <hr />
+            <button role="menuitemradio" style="font-family: Arial">Arial</button>
+            <button role="menuitemradio" style="font-family: Georgia">Georgia</button>
+            <button role="menuitemradio" style="font-family: 'Times New Roman'">
+              Times New Roman
+            </button>
+            <button role="menuitemradio" style="font-family: 'Courier New'">Courier New</button>
+            <button role="menuitemradio" style="font-family: Verdana">Verdana</button>
+            <button role="menuitemradio" style="font-family: 'Trebuchet MS'">Trebuchet MS</button>
+          </div>
+        </div>
+
+        <div>
+          <div class="menu-label">Text color (and Fill color, the same)</div>
+          <div class="menu static" role="dialog" aria-label="Text color" style="min-width: 0">
+            <div class="palette">
+              <span style="background: #000000"></span><span style="background: #434343"></span
+              ><span style="background: #666666"></span><span style="background: #999999"></span
+              ><span style="background: #b7b7b7"></span><span style="background: #cccccc"></span
+              ><span style="background: #d9d9d9"></span><span style="background: #efefef"></span
+              ><span style="background: #f3f3f3"></span><span style="background: #ffffff"></span>
+              <span style="background: #980000"></span><span style="background: #ff0000"></span
+              ><span style="background: #ff9900"></span><span style="background: #ffff00"></span
+              ><span style="background: #00ff00"></span><span style="background: #00ffff"></span
+              ><span style="background: #4a86e8"></span><span style="background: #0000ff"></span
+              ><span style="background: #9900ff"></span><span style="background: #ff00ff"></span>
+              <span style="background: #e6b8af"></span><span style="background: #f4cccc"></span
+              ><span style="background: #fce5cd"></span><span style="background: #fff2cc"></span
+              ><span style="background: #d9ead3"></span><span style="background: #d0e0e3"></span
+              ><span style="background: #c9daf8"></span><span style="background: #cfe2f3"></span
+              ><span style="background: #d9d2e9"></span><span style="background: #ead1dc"></span>
+              <span style="background: #cc4125"></span><span style="background: #e06666"></span
+              ><span style="background: #f6b26b"></span><span style="background: #ffd966"></span
+              ><span style="background: #93c47d"></span><span style="background: #76a5af"></span
+              ><span style="background: #6d9eeb"></span><span style="background: #6fa8dc"></span
+              ><span style="background: #8e7cc3"></span><span style="background: #c27ba0"></span>
+              <span style="background: #85200c"></span><span style="background: #990000"></span
+              ><span style="background: #b45f06"></span><span style="background: #bf9000"></span
+              ><span style="background: #38761d"></span><span style="background: #134f5c"></span
+              ><span style="background: #1155cc"></span><span style="background: #0b5394"></span
+              ><span style="background: #351c75"></span><span style="background: #741b47"></span>
+            </div>
+            <hr />
+            <button role="menuitem">Reset</button>
+            <button role="menuitem">Custom…</button>
+          </div>
+        </div>
+
+        <div>
+          <div class="menu-label">Borders</div>
+          <div class="menu static" role="dialog" aria-label="Borders" style="min-width: 0">
+            <div class="icon-row">
+              <button class="tool" aria-label="All borders">
+                <svg width="18" height="18"><use href="#i-b-all" /></svg>
+              </button>
+              <button class="tool" aria-label="Inner borders">
+                <svg width="18" height="18"><use href="#i-b-inner" /></svg>
+              </button>
+              <button class="tool" aria-label="Horizontal borders">
+                <svg width="18" height="18"><use href="#i-b-h" /></svg>
+              </button>
+              <button class="tool" aria-label="Vertical borders">
+                <svg width="18" height="18"><use href="#i-b-v" /></svg>
+              </button>
+              <button class="tool" aria-label="Outer borders">
+                <svg width="18" height="18"><use href="#i-b-outer" /></svg>
+              </button>
+            </div>
+            <div class="icon-row">
+              <button class="tool" aria-label="Left border">
+                <svg width="18" height="18"><use href="#i-b-left" /></svg>
+              </button>
+              <button class="tool" aria-label="Top border">
+                <svg width="18" height="18"><use href="#i-b-top" /></svg>
+              </button>
+              <button class="tool" aria-label="Right border">
+                <svg width="18" height="18"><use href="#i-b-right" /></svg>
+              </button>
+              <button class="tool" aria-label="Bottom border">
+                <svg width="18" height="18"><use href="#i-b-bottom" /></svg>
+              </button>
+              <button class="tool" aria-label="Clear borders">
+                <svg width="18" height="18"><use href="#i-b-none" /></svg>
+              </button>
+            </div>
+            <hr />
+            <div class="icon-row">
+              <button class="tool color-bar" style="--swatch: #1f1f1f" aria-label="Border color">
+                <svg width="18" height="18"><use href="#i-textcolor" /></svg>
+              </button>
+              <button class="tool" aria-label="Border style" style="width: 60px">
+                <svg width="40" height="10">
+                  <path d="M0 5h40" stroke="#1f1f1f" stroke-width="1.5" /></svg
+                ><svg class="caret"><use href="#i-caret" /></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <div class="menu-label">Merge cells</div>
+          <div class="menu static" role="menu" aria-label="Merge cells">
+            <button role="menuitem">Merge all</button>
+            <button role="menuitem">Merge vertically</button>
+            <button role="menuitem">Merge horizontally</button>
+            <button role="menuitem">Unmerge</button>
+          </div>
+        </div>
+
+        <div>
+          <div class="menu-label">
+            Horizontal align · Vertical align · Text wrapping · Text rotation
+          </div>
+          <div style="display: flex; gap: 12px">
+            <div class="menu static" role="menu" aria-label="Horizontal align" style="min-width: 0">
+              <div class="icon-row">
+                <button class="tool" role="menuitemradio" aria-label="Left" aria-pressed="true">
+                  <svg width="18" height="18"><use href="#i-align-left" /></svg>
+                </button>
+                <button class="tool" role="menuitemradio" aria-label="Center">
+                  <svg width="18" height="18"><use href="#i-align-center" /></svg>
+                </button>
+                <button class="tool" role="menuitemradio" aria-label="Right">
+                  <svg width="18" height="18"><use href="#i-align-right" /></svg>
+                </button>
+              </div>
+            </div>
+            <div class="menu static" role="menu" aria-label="Vertical align" style="min-width: 0">
+              <div class="icon-row">
+                <button class="tool" role="menuitemradio" aria-label="Top">
+                  <svg width="18" height="18"><use href="#i-vtop" /></svg>
+                </button>
+                <button class="tool" role="menuitemradio" aria-label="Middle">
+                  <svg width="18" height="18"><use href="#i-vmid" /></svg>
+                </button>
+                <button class="tool" role="menuitemradio" aria-label="Bottom" aria-pressed="true">
+                  <svg width="18" height="18"><use href="#i-valign" /></svg>
+                </button>
+              </div>
+            </div>
+            <div class="menu static" role="menu" aria-label="Text wrapping" style="min-width: 0">
+              <div class="icon-row">
+                <button class="tool" role="menuitemradio" aria-label="Overflow" aria-pressed="true">
+                  <svg width="18" height="18"><use href="#i-overflow" /></svg>
+                </button>
+                <button class="tool" role="menuitemradio" aria-label="Wrap">
+                  <svg width="18" height="18"><use href="#i-wrap" /></svg>
+                </button>
+                <button class="tool" role="menuitemradio" aria-label="Clip">
+                  <svg width="18" height="18"><use href="#i-clip" /></svg>
+                </button>
+              </div>
+            </div>
+            <div class="menu static" role="menu" aria-label="Text rotation" style="min-width: 0">
+              <div class="icon-row">
+                <button
+                  class="tool text"
+                  role="menuitemradio"
+                  aria-label="None"
+                  aria-pressed="true"
+                >
+                  A
+                </button>
+                <button class="tool text" role="menuitemradio" aria-label="Tilt up">
+                  <span style="transform: rotate(-45deg); display: inline-block">A</span>
+                </button>
+                <button class="tool text" role="menuitemradio" aria-label="Tilt down">
+                  <span style="transform: rotate(45deg); display: inline-block">A</span>
+                </button>
+                <button
+                  class="tool text"
+                  role="menuitemradio"
+                  aria-label="Stack vertically"
+                  style="line-height: 0.8; font-size: 9px"
+                >
+                  A<br />b
+                </button>
+                <button class="tool text" role="menuitemradio" aria-label="Rotate up">
+                  <span style="transform: rotate(-90deg); display: inline-block">A</span>
+                </button>
+                <button class="tool text" role="menuitemradio" aria-label="Rotate down">
+                  <span style="transform: rotate(90deg); display: inline-block">A</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <div class="menu-label">Functions (Σ)</div>
+          <div class="menu static" role="menu" aria-label="Functions" style="min-width: 220px">
+            <button role="menuitem">SUM</button>
+            <button role="menuitem">AVERAGE</button>
+            <button role="menuitem">COUNT</button>
+            <button role="menuitem">MAX</button>
+            <button role="menuitem">MIN</button>
+            <hr />
+            <button role="menuitem">All<span class="key">▸</span></button>
+            <button role="menuitem">Math<span class="key">▸</span></button>
+            <button role="menuitem">Statistical<span class="key">▸</span></button>
+            <button role="menuitem">Text<span class="key">▸</span></button>
+            <button role="menuitem">Logical<span class="key">▸</span></button>
+            <button role="menuitem">Lookup<span class="key">▸</span></button>
+            <button role="menuitem">Date<span class="key">▸</span></button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ──────────────────────────────────────────────────────────────────────────────── -->
+    <p class="label">3. The grid's menu (right-click on a cell)</p>
+    <div class="frame" style="height: 560px">
+      <div class="grid" role="grid" aria-label="Sheet">
+        <table>
+          <thead>
+            <tr>
+              <th class="corner"></th>
+              <th>A</th>
+              <th class="on">B</th>
+              <th>C</th>
+              <th>D</th>
+              <th>E</th>
+              <th>F</th>
+              <th>G</th>
+              <th>H</th>
+              <th>I</th>
+              <th>J</th>
+              <th>K</th>
+              <th>L</th>
+              <th>M</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th class="row">1</th>
+              <td>Item</td>
+              <td class="num">Planned</td>
+              <td colspan="12"></td>
+            </tr>
+            <tr>
+              <th class="row">2</th>
+              <td>Rent</td>
+              <td class="num">1,200.00</td>
+              <td colspan="12"></td>
+            </tr>
+            <tr>
+              <th class="row on">3</th>
+              <td>Food</td>
+              <td class="num editing">450.00</td>
+              <td colspan="12"></td>
+            </tr>
+            <tr>
+              <th class="row">4</th>
+              <td colspan="14"></td>
+            </tr>
+            <tr>
+              <th class="row">5</th>
+              <td colspan="14"></td>
+            </tr>
+            <tr>
+              <th class="row">6</th>
+              <td colspan="14"></td>
+            </tr>
+            <tr>
+              <th class="row">7</th>
+              <td colspan="14"></td>
+            </tr>
+            <tr>
+              <th class="row">8</th>
+              <td colspan="14"></td>
+            </tr>
+            <tr>
+              <th class="row">9</th>
+              <td colspan="14"></td>
+            </tr>
+            <tr>
+              <th class="row">10</th>
+              <td colspan="14"></td>
+            </tr>
+            <tr>
+              <th class="row">11</th>
+              <td colspan="14"></td>
+            </tr>
+            <tr>
+              <th class="row">12</th>
+              <td colspan="14"></td>
+            </tr>
+            <tr>
+              <th class="row">13</th>
+              <td colspan="14"></td>
+            </tr>
+            <tr>
+              <th class="row">14</th>
+              <td colspan="14"></td>
+            </tr>
+            <tr>
+              <th class="row">15</th>
+              <td colspan="14"></td>
+            </tr>
+            <tr>
+              <th class="row">16</th>
+              <td colspan="14"></td>
+            </tr>
+            <tr>
+              <th class="row">17</th>
+              <td colspan="14"></td>
+            </tr>
+            <tr>
+              <th class="row">18</th>
+              <td colspan="14"></td>
+            </tr>
+            <tr>
+              <th class="row">19</th>
+              <td colspan="14"></td>
+            </tr>
+            <tr>
+              <th class="row">20</th>
+              <td colspan="14"></td>
+            </tr>
+            <tr>
+              <th class="row">21</th>
+              <td colspan="14"></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div
+        class="menu"
+        role="menu"
+        aria-label="Cell"
+        style="left: 300px; top: 80px; min-width: 260px"
+      >
+        <button role="menuitem">Cut<span class="key">⌘X</span></button>
+        <button role="menuitem">Copy<span class="key">⌘C</span></button>
+        <button role="menuitem">Paste<span class="key">⌘V</span></button>
+        <button role="menuitem">Paste special<span class="key">▸</span></button>
+        <hr />
+        <button role="menuitem">Insert 1 row above</button>
+        <button role="menuitem">Insert 1 row below</button>
+        <button role="menuitem">Insert 1 column left</button>
+        <button role="menuitem">Insert 1 column right</button>
+        <hr />
+        <button role="menuitem">Delete row</button>
+        <button role="menuitem">Delete column</button>
+        <button role="menuitem">Delete cells and shift up</button>
+        <hr />
+        <button role="menuitem">Insert link</button>
+        <button role="menuitem">Comment</button>
+        <hr />
+        <button role="menuitem">Clear formatting</button>
+      </div>
+    </div>
+
+    <!-- ──────────────────────────────────────────────────────────────────────────────── -->
+    <p class="label">4. The bottom bar: a tab's menu, and the list of all sheets</p>
+    <div class="frame" style="height: 480px; justify-content: flex-end">
+      <div
+        class="menu"
+        role="menu"
+        aria-label="Sheet Income"
+        style="left: 196px; bottom: 44px; min-width: 220px"
+      >
+        <button role="menuitem">Delete</button>
+        <button role="menuitem">Duplicate</button>
+        <button role="menuitem">Rename</button>
+        <button role="menuitem">Change color<span class="key">▸</span></button>
+        <button role="menuitem">Hide sheet</button>
+        <hr />
+        <button role="menuitem">Move right</button>
+        <button role="menuitem">Move left</button>
+      </div>
+      <div
+        class="menu"
+        role="menu"
+        aria-label="All sheets"
+        style="left: 860px; bottom: 44px; min-width: 220px"
+      >
+        <button role="menuitemradio" aria-checked="true">
+          <svg class="check" width="16" height="16"><use href="#i-check" /></svg>Budget
+        </button>
+        <button role="menuitemradio"><span class="check"></span>Income</button>
+        <button role="menuitemradio"><span class="check"></span>Notes</button>
+        <button role="menuitemradio" style="color: var(--faint)">
+          <span class="check"></span>Archive (hidden)
+        </button>
+      </div>
+      <div class="bottom">
+        <button class="tool" aria-label="Add">
+          <svg width="18" height="18"><use href="#i-plus" /></svg>
+        </button>
+        <button class="tool" aria-label="All sheets">
+          <svg width="18" height="18"><use href="#i-list" /></svg>
+        </button>
+        <div class="tab-strip" role="tablist" aria-label="Sheets">
+          <button class="tab" role="tab" aria-selected="false">
+            Budget<svg class="caret"><use href="#i-caret" /></svg>
+          </button>
+          <button class="tab" role="tab" aria-selected="true">
+            Income<svg class="caret"><use href="#i-caret" /></svg
+            ><span class="chip" style="background: #2b62c8"></span>
+          </button>
+          <button class="tab" role="tab" aria-selected="false">
+            Notes<svg class="caret"><use href="#i-caret" /></svg>
+          </button>
+        </div>
+        <button class="summary" aria-haspopup="menu">
+          Count: 3<svg class="caret"><use href="#i-caret" /></svg>
+        </button>
+      </div>
+      <div
+        class="menu"
+        role="menu"
+        aria-label="Selection summary"
+        style="right: 8px; bottom: 44px; min-width: 200px"
+      >
+        <button role="menuitemradio">Sum: 2,100.40</button>
+        <button role="menuitemradio">Average: 525.10</button>
+        <button role="menuitemradio">Min: 60.00</button>
+        <button role="menuitemradio">Max: 1,200.00</button>
+        <button role="menuitemradio" aria-checked="true">
+          <svg class="check" width="16" height="16"><use href="#i-check" /></svg>Count: 3
+        </button>
+        <button role="menuitemradio">Count numbers: 3</button>
+      </div>
+    </div>
+
+    <!-- ──────────────────────────────────────────────────────────────────────────────── -->
+    <p class="label">
+      5. Editing a formula: its references coloured, suggestions, and the function's help
+    </p>
+    <div class="frame" style="height: 520px">
+      <div class="formula">
+        <label class="namebox"
+          ><input aria-label="Name box" value="B9" /><svg class="caret"><use href="#i-caret" /></svg
+        ></label>
+        <span class="fx">fx</span>
+        <div class="input" style="display: flex; align-items: center">
+          =SUM(<span class="token-ref">B4:B8</span>)
+        </div>
+      </div>
+      <div class="grid" role="grid" aria-label="Sheet">
+        <table>
+          <thead>
+            <tr>
+              <th class="corner"></th>
+              <th>A</th>
+              <th class="on">B</th>
+              <th>C</th>
+              <th>D</th>
+              <th>E</th>
+              <th>F</th>
+              <th>G</th>
+              <th>H</th>
+              <th>I</th>
+              <th>J</th>
+              <th>K</th>
+              <th>L</th>
+              <th>M</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th class="row">3</th>
+              <td class="hdr">Item</td>
+              <td class="hdr num">Planned</td>
+              <td colspan="12"></td>
+            </tr>
+            <tr>
+              <th class="row">4</th>
+              <td>Rent</td>
+              <td class="num ref1 first">1,200.00</td>
+              <td colspan="12"></td>
+            </tr>
+            <tr>
+              <th class="row">5</th>
+              <td>Food</td>
+              <td class="num ref1">450.00</td>
+              <td colspan="12"></td>
+            </tr>
+            <tr>
+              <th class="row">6</th>
+              <td>Transport</td>
+              <td class="num ref1">120.00</td>
+              <td colspan="12"></td>
+            </tr>
+            <tr>
+              <th class="row">7</th>
+              <td>Internet</td>
+              <td class="num ref1">60.00</td>
+              <td colspan="12"></td>
+            </tr>
+            <tr>
+              <th class="row">8</th>
+              <td>Savings</td>
+              <td class="num ref1 last">400.00</td>
+              <td colspan="12"></td>
+            </tr>
+            <tr>
+              <th class="row on">9</th>
+              <td>Total</td>
+              <td class="editing">=SUM(<span class="token-ref">B4:B8</span>)</td>
+              <td colspan="12"></td>
+            </tr>
+            <tr>
+              <th class="row">10</th>
+              <td colspan="14"></td>
+            </tr>
+            <tr>
+              <th class="row">11</th>
+              <td colspan="14"></td>
+            </tr>
+            <tr>
+              <th class="row">12</th>
+              <td colspan="14"></td>
+            </tr>
+            <tr>
+              <th class="row">13</th>
+              <td colspan="14"></td>
+            </tr>
+            <tr>
+              <th class="row">14</th>
+              <td colspan="14"></td>
+            </tr>
+            <tr>
+              <th class="row">15</th>
+              <td colspan="14"></td>
+            </tr>
+            <tr>
+              <th class="row">16</th>
+              <td colspan="14"></td>
+            </tr>
+            <tr>
+              <th class="row">17</th>
+              <td colspan="14"></td>
+            </tr>
+            <tr>
+              <th class="row">18</th>
+              <td colspan="14"></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="help" role="tooltip" style="left: 260px; top: 240px">
+        <code><b>SUM</b>(value1, [value2, …])</code>
+        <p>Returns the sum of a series of numbers and/or cells.</p>
+      </div>
+      <div
+        class="menu"
+        role="listbox"
+        aria-label="Suggestions"
+        style="left: 600px; top: 240px; min-width: 240px"
+      >
+        <div class="head">Functions</div>
+        <button role="menuitem">
+          <span><b>SUM</b></span
+          ><span class="key">Sum of values</span>
+        </button>
+        <button role="menuitem">
+          <span><b>SUM</b>IF</span><span class="key">Conditional sum</span>
+        </button>
+        <button role="menuitem">
+          <span><b>SUM</b>PRODUCT</span><span class="key">Sum of products</span>
+        </button>
+      </div>
+    </div>
+    <!-- ──────────────────────────────────────────────────────────────────────────────── -->
+    <p class="label">6. The toolbar hidden: Show the toolbar at the header's right end</p>
+    <div class="frame" style="width: 1280px">
+      <header>
+        <a class="back" href="#" aria-label="Back to the workspace"
+          ><svg width="26" height="26"><use href="#logo" /></svg
+        ></a>
+        <input class="title" aria-label="File name" value="Budget 2027" />
+        <span role="status" class="status">All changes saved</span>
+        <span class="grow" style="flex: 1"></span>
+        <button class="tool" aria-label="Show the toolbar">
+          <svg width="18" height="18" style="transform: rotate(180deg)">
+            <use href="#i-chev-up" />
+          </svg>
+        </button>
+      </header>
+      <div class="formula">
+        <label class="namebox"
+          ><input aria-label="Name box" value="B4" /><svg class="caret">
+            <use href="#i-caret" /></svg
+        ></label>
+        <span class="fx">fx</span>
+        <input class="input" aria-label="Cell input" value="1200" />
+      </div>
+
+      <div class="grid" role="grid" aria-label="Sheet">
+        <table>
+          <thead>
+            <tr>
+              <th class="corner"></th>
+              <th>A</th>
+              <th class="on">B</th>
+              <th>C</th>
+              <th>D</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th class="row">1</th>
+              <td colspan="4">Monthly budget</td>
+            </tr>
+            <tr>
+              <th class="row">2</th>
+              <td></td>
+              <td></td>
+              <td></td>
+              <td></td>
+            </tr>
+            <tr>
+              <th class="row">3</th>
+              <td>Item</td>
+              <td>Planned</td>
+              <td>Actual</td>
+              <td>Difference</td>
+            </tr>
+            <tr>
+              <th class="row on">4</th>
+              <td>Rent</td>
+              <td class="num" role="gridcell" aria-label="B4" aria-selected="true">1200</td>
+              <td class="num">1200</td>
+              <td class="num">0</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="bottom">
+        <button class="tool" aria-label="Add">
+          <svg width="18" height="18"><use href="#i-plus" /></svg>
+        </button>
+        <button class="tool" aria-label="All sheets" aria-disabled="true">
+          <svg width="18" height="18"><use href="#i-list" /></svg>
+        </button>
+        <div class="tab-strip" role="tablist" aria-label="Sheets">
+          <button class="tab" role="tab" aria-selected="true">
+            Budget<svg class="caret"><use href="#i-caret" /></svg>
+          </button>
+          <button class="tab" role="tab" aria-selected="false">
+            Income<svg class="caret"><use href="#i-caret" /></svg
+            ><span class="chip" style="background: #2b62c8"></span>
+          </button>
+          <button class="tab" role="tab" aria-selected="false">
+            Notes<svg class="caret"><use href="#i-caret" /></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

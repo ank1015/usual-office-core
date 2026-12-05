@@ -1,0 +1,187 @@
+# Documents: writing, alone and together
+
+A workbook's tab of the `doc` kind (decision 0029), edited as in Word for the web, which is the
+reference for how it looks (`spec/reference/word/`). Phase 1 of `docs/plans/docs.md`, and Find
+and Replace of its phase 2. What the engine does with a document is `spec/docs/engine.md`.
+
+## The tab
+
+### DOCS-TAB-001: Adding a document
+
+The tab bar's "Add" menu has "Sheet", "HTML artifact" and "Document", each with its kind's icon
+(a document's: Word's, a page with lines, in Word's blue). "Document" adds a document after the
+last tab, named `Document<N>` with the smallest N no tab's name has (compared without case), and
+opens it, its caret in its first paragraph. Its tab shows the document's icon before its name.
+It is renamed, moved, coloured, hidden, copied and deleted from its tab as any tab is.
+
+### DOCS-TAB-002: Its ribbon
+
+While a document is open, the ribbon has File, then "Home" and the tabs of DOCS-VIEW-001
+(tab list "Workbook commands"). Each tab has one horizontal row of controls in the same card as
+a sheet, with the same height, dividers and space below. At narrower widths, groups that no longer
+fit move into "More options" from the right.
+
+Home keeps Undo, Clipboard, Font, Paragraph, Styles and Editing in that order. Redo is in Undo's
+menu. "More options" has Cut and Copy under Clipboard, and Increase Font Size, Decrease Font Size,
+Clear All Formatting, Subscript and Superscript under Font. All six groups fit at 1280 pixels.
+File is the workbook's.
+
+### DOCS-TAB-003: Its status bar
+
+Under the tab bar, at its left: "Page N of M" (the page the caret is on, of all of them) and
+"N words" ("X of N words" while text is selected; a word is what is between spaces); at its
+right, the zoom: "Zoom Out", a slider, "Zoom In" and its percentage, 10% at a time from 50% to
+500%, 100% as a document opens. Zoom makes the pages and their text larger or smaller.
+
+## Pages
+
+### DOCS-PAGE-001: How the document is shown
+
+The document is shown as Word shows it: white pages, each the document's page size (816 × 1056
+pixels at 100% for Letter), a thin grey border round each, one under the other 16 pixels apart,
+centred on the editor's grey, scrolled up and down. The canvas begins 4 pixels below the ribbon
+card. Above the first page it keeps a 16-pixel inset at every document zoom. Text is inside its
+margins (96 pixels at 100% for an inch).
+
+### DOCS-PAGE-002: Text runs on to the next page
+
+A paragraph whose lines do not fit on a page goes on, from the line that does not fit, at the
+top of the next page's text. As text is written or taken out, pages are added and removed, and
+lines move between them.
+
+## Writing
+
+### DOCS-EDIT-001: Typing
+
+A click on a page puts the caret at the nearest place in its text. What is typed is put at the
+caret, with the marks of the text before it (or those just chosen: Ctrl+B with no text
+selected makes what is typed next bold), and replaces the selection, if there is one. What
+keyboards in other languages compose is put in as they compose it. The browser marks words it
+does not know, as on any page.
+
+### DOCS-EDIT-002: Moving and selecting
+
+The arrow keys, Home and End, Page Up and Page Down, Ctrl+← and Ctrl+→ (a word at a time),
+Ctrl+Home and Ctrl+End (the document's start and end) move the caret; with Shift they select.
+Dragging selects; a double click selects a word, a triple click its paragraph; Ctrl+A selects
+everything. A selection may span paragraphs and pages.
+
+### DOCS-EDIT-003: Enter, Backspace and Delete
+
+Enter ends the paragraph at the caret (DOCS-MODEL-005): at the end of a heading, the next
+paragraph is Normal. Backspace takes out the character before the caret, and at a paragraph's
+start joins it onto the one before; Delete the character after it, and at its end joins the next
+onto it. Ctrl+Backspace and Ctrl+Delete take out a word. With text selected, each takes it out,
+across paragraphs too: what is left of the first and last paragraphs is joined.
+
+### DOCS-EDIT-004: Cut, copy and paste
+
+Ctrl+X, Ctrl+C and Ctrl+V cut, copy and paste the selection. Copied, it is text (its paragraphs
+on lines of their own) and HTML (bold, italic, underline, strikethrough, colour, font, size,
+headings and lists). Pasted: from a document, with its marks, styles and lists; from elsewhere,
+HTML keeps bold, italic, underline, strikethrough, headings and lists, and other text is
+plain; each line of plain text a paragraph. Ctrl+Shift+V pastes text only.
+
+### DOCS-EDIT-005: Undo and redo
+
+Ctrl+Z undoes and Ctrl+Y (or Ctrl+Shift+Z) redoes, as the ribbon's Undo and Redo do: typing a
+word at a time (what was typed until a space, a move of the caret or another change), and every
+other change at once. After undo or redo the caret is where the change was.
+
+## Home
+
+### DOCS-FONT-001: The font of the selection
+
+The Font group shows the selection's font and size, as Word's: blank where the selection has
+more than one; Bold, Italic, Underline, Strikethrough, Subscript and Superscript pressed while
+all of it has that mark. Font names are listed in their own font; sizes are 8, 9, 10, 10.5, 11,
+12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48 and 72, and any typed from 1 to 1638.
+
+### DOCS-FONT-002: Changing it
+
+Each control in the Font group sets its mark on the selected text, or on what is typed next at
+the caret: Font, Font Size, Increase Font Size and Decrease Font Size (the next size of the
+list), Bold (Ctrl+B), Italic (Ctrl+I), Underline (Ctrl+U), Strikethrough, Subscript (Ctrl+=),
+Superscript (Ctrl+Shift+=), Text Highlight Color (yellow, and its menu of Word's 15 colours
+and "No Color") and Font Color (red, and its menu as Word's: Automatic, theme colours,
+standard colours, `spec/reference/word/14-font-color.jpg`). Bold, Italic, Underline and the
+others take the mark off when all of the selection has it. Clear All Formatting takes out every
+mark and makes the paragraphs Normal.
+
+### DOCS-PARA-001: Lists
+
+Bullets makes the selected paragraphs a bulleted list, or not when they are one; its menu,
+"Bullet Library" (`spec/reference/word/11-bullet-library.jpg`), has • ○ ■ ◆ ➢ ✓ ★ and "None".
+Numbering does the same with numbers; its menu, "Numbering Library", has `1.` `1)` `(1)` `I.`
+`A.` `a)` `a.` `i.` and "None". Typing `*`, `-` or `1.` and a space at a paragraph's start makes
+it a list. In a list: Tab at the start of a paragraph moves it a level in, Shift+Tab out; Enter
+in an empty list paragraph ends the list; Backspace at its start takes it out of the list.
+
+### DOCS-PARA-002: Indent, alignment and spacing
+
+Decrease Indent and Increase Indent move a list paragraph a level out or in, and another by half
+an inch. Align Left (Ctrl+L), Center (Ctrl+E), Align Right (Ctrl+R) and Justify (Ctrl+J), one
+pressed for the selection's paragraphs. Line and Paragraph Spacing
+(`spec/reference/word/13-line-spacing.jpg`): 1, 1.15, 1.5, 2, 2.5 and 3, the paragraphs' one
+checked, and "Add Space Before Paragraph" (12 points) and "Remove Space After Paragraph", each
+becoming its opposite when the paragraphs have that space.
+
+### DOCS-STYLE-001: Styles
+
+The Styles gallery shows Normal, No Spacing, Heading 1, Heading 2, Heading 3, Title, Subtitle and
+Quote, each drawn in its look, the caret's paragraph's one chosen. Choosing one makes the
+selected paragraphs that style. Ctrl+Alt+1, 2 and 3 make them Heading 1, 2 and 3, and
+Ctrl+Shift+N Normal.
+
+## Finding and replacing
+
+### DOCS-FIND-001: The Editing group
+
+Home's last group, Editing, has Find, Replace and Select side by side, each named on hover.
+Select's menu has "Select All" (Ctrl+A), which selects the whole document. Ctrl+F does
+what Find does and Ctrl+H what Replace does (⌘ on a Mac, where ⌘+Shift+H does it too, as ⌘+H
+hides the app), wherever the keyboard is in the editor, never the browser's own find. Opened
+with text selected in one paragraph, each searches for that text; else for what was last
+searched for.
+
+### DOCS-FIND-002: Find
+
+Find opens Word's Navigation pane, "Navigation", at the pages' left, the keyboard in its box,
+"Search document". What is typed in it is found as it is typed: every match is highlighted in the
+text, the first at or after the selection is selected (and scrolled to, more strongly
+highlighted), it says "N of M results" (the selected one of all; "1 of 1 result"; "No results"
+when there are none), and its "Results" list each match in the words round it. Next result
+(Enter) and Previous result (Shift+Enter) select the next and the previous match, round past
+the document's end to its start and back; choosing one in the list selects it. Match case finds
+only the text in the case typed; Whole words only, only where no letter, digit or `_` is just
+before or after it. Text is found within a paragraph, never across two, as typed (never as a
+pattern), by the rules scripts find by (AGENTS-DOCS-007). The matches follow the document as it
+changes, by anyone. Escape and ✕ close the pane, the keyboard back in the text, the match
+selected.
+
+### DOCS-FIND-003: Replace
+
+Replace opens the "Find and Replace" dialog, as Word for the web's, over the document without
+dimming it: "Find what" and "Replace with" (each shared with the Find pane's box), Match case and
+Whole words only, then Replace, Replace All, Find Next and Cancel. Find Next (Enter) selects the
+next match after the selection, round the document. Replace replaces the selected match and
+selects the next; with no match selected, it first selects the next. Replace All replaces every
+match and says "All done. We made N replacements." When nothing is found, it says "We couldn't
+find what you were looking for." What is put in has the marks of the text it replaces (its first
+character's). Each Replace, and each Replace All, is one change, undone at once (DOCS-EDIT-005).
+Its matches are highlighted as the Find pane's are; Escape, Cancel and ✕ close it, the keyboard
+back in the text.
+
+## Together
+
+### DOCS-LIVE-001: Writing at once
+
+Two people with a document open each see the other's changes as they are made, and both their
+typing is kept, in one paragraph too (DOCS-MODEL-007): neither one's caret jumps, and neither's
+text is lost.
+
+### DOCS-LIVE-002: Where others are
+
+Each other person's (and agent's) caret is shown where it is in the document, in their colour,
+with their name over it as the pointer is over it, and their selection shaded in their colour.
+The tab's dot shows who has a document open (decision 0018).

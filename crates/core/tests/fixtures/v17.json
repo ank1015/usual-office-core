@@ -1,0 +1,133 @@
+{
+  "format": "usual-office/workbook",
+  "sheets": [
+    {
+      "cells": [
+        {
+          "col": 0,
+          "input": "Revenue",
+          "row": 0
+        },
+        {
+          "col": 1,
+          "input": "1200",
+          "row": 0
+        },
+        {
+          "col": 0,
+          "input": "Costs",
+          "row": 1
+        },
+        {
+          "col": 1,
+          "input": "400",
+          "row": 1
+        }
+      ],
+      "charts": [],
+      "color": null,
+      "comments": [],
+      "filter": null,
+      "formats": [],
+      "hidden": false,
+      "horizontal": [],
+      "id": "sheet-1",
+      "layout": {
+        "columnCount": 16384,
+        "columns": [],
+        "frozenColumns": 0,
+        "frozenRows": 0,
+        "rowCount": 1048576,
+        "rows": []
+      },
+      "links": [],
+      "merges": [],
+      "name": "Sheet1",
+      "tables": [],
+      "vertical": []
+    },
+    {
+      "cells": [],
+      "charts": [],
+      "color": "#c8571b",
+      "comments": [],
+      "filter": null,
+      "formats": [],
+      "hidden": false,
+      "horizontal": [],
+      "id": "page-1",
+      "kind": "html",
+      "layout": {
+        "columnCount": 16384,
+        "columns": [],
+        "frozenColumns": 0,
+        "frozenRows": 0,
+        "rowCount": 1048576,
+        "rows": []
+      },
+      "links": [],
+      "merges": [],
+      "name": "Report",
+      "page": {
+        "bindings": [
+          {
+            "name": "revenue",
+            "source": {
+              "range": {
+                "endCol": 1,
+                "endRow": 0,
+                "startCol": 1,
+                "startRow": 0
+              },
+              "sheet": "sheet-1"
+            }
+          },
+          {
+            "name": "figures",
+            "source": {
+              "range": {
+                "endCol": 1,
+                "endRow": 1,
+                "startCol": 0,
+                "startRow": 0
+              },
+              "sheet": "sheet-1"
+            }
+          }
+        ],
+        "html": "<!doctype html>\n<style>h1 { font: 600 24px Inter, sans-serif; }</style>\n<h1>Revenue <span data-bind=\"revenue\"></span></h1>\n<script>usual.binding('figures').then((r) => console.log(r.values));</script>\n"
+      },
+      "tables": [],
+      "vertical": []
+    },
+    {
+      "cells": [],
+      "charts": [],
+      "color": null,
+      "comments": [],
+      "filter": null,
+      "formats": [],
+      "hidden": true,
+      "horizontal": [],
+      "id": "page-2",
+      "kind": "html",
+      "layout": {
+        "columnCount": 16384,
+        "columns": [],
+        "frozenColumns": 0,
+        "frozenRows": 0,
+        "rowCount": 1048576,
+        "rows": []
+      },
+      "links": [],
+      "merges": [],
+      "name": "Draft",
+      "page": {
+        "html": ""
+      },
+      "tables": [],
+      "vertical": []
+    }
+  ],
+  "version": 17
+}

@@ -1,0 +1,179 @@
+import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+
+import { useEditor } from '../../sheet/editor.tsx';
+import { docView } from '../docState.ts';
+import { caretAt } from '../model.ts';
+import { surfaceAt } from '../parts/indexes.ts';
+import { openDocLink } from './LinkDialog.tsx';
+import { externalAddress } from './linkAddress.ts';
+import { changeLink, linkTarget } from './linkEdits.ts';
+
+export function RunLink({
+  address,
+  at,
+  style,
+  children,
+}: {
+  address: string;
+  at?: number;
+  style: CSSProperties;
+  children: ReactNode;
+}) {
+  const href = externalAddress(address);
+  const [anchor, setAnchor] = useState<HTMLAnchorElement | null>(null);
+  const card = useRef<HTMLDivElement>(null);
+  function show(element: HTMLAnchorElement) {
+    if (element.closest('.doc-content')) setAnchor(element);
+  }
+  useEffect(() => {
+    if (!anchor) return;
+    function outside(e: Event) {
+      if (
+        e.target instanceof Node &&
+        (anchor?.contains(e.target) || card.current?.contains(e.target))
+      )
+        return;
+      setAnchor(null);
+    }
+    const close = () => setAnchor(null);
+    document.addEventListener('pointerdown', outside, true);
+    document.addEventListener('keydown', outside, true);
+    document.addEventListener('scroll', close, true);
+    window.addEventListener('resize', close);
+    return () => {
+      document.removeEventListener('pointerdown', outside, true);
+      document.removeEventListener('keydown', outside, true);
+      document.removeEventListener('scroll', close, true);
+      window.removeEventListener('resize', close);
+    };
+  }, [anchor]);
+  const rect = anchor?.getBoundingClientRect();
+  return (
+    <>
+      <a
+        className="doc-link"
+        data-at={at}
+        role="link"
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        tabIndex={-1}
+        style={style}
+        onMouseEnter={(e) => show(e.currentTarget)}
+        onMouseLeave={(e) => {
+          if (!(e.relatedTarget instanceof Node && card.current?.contains(e.relatedTarget)))
+            setAnchor(null);
+        }}
+        onAuxClick={(e) => e.preventDefault()}
+        onClick={(e) => {
+          e.preventDefault();
+          if (e.ctrlKey || e.metaKey) {
+            setAnchor(null);
+            if (href !== undefined) window.open(href, '_blank', 'noopener,noreferrer');
+          } else show(e.currentTarget);
+        }}
+      >
+        {children}
+      </a>
+      {anchor &&
+        rect &&
+        createPortal(
+          <div
+            ref={card}
+            className="doc-link-card"
+            role="dialog"
+            aria-label="Link"
+            style={{
+              left: Math.max(4, Math.min(rect.left, window.innerWidth - 284)),
+              top: rect.bottom,
+              ...(rect.bottom > window.innerHeight - 90 && {
+                top: rect.top,
+                transform: 'translateY(-100%)',
+              }),
+            }}
+            onMouseLeave={(e) => {
+              if (!(e.relatedTarget instanceof Node && anchor.contains(e.relatedTarget)))
+                setAnchor(null);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                setAnchor(null);
+                anchor.closest<HTMLElement>('[contenteditable=true]')?.focus();
+              }
+            }}
+          >
+            <LinkActions anchor={anchor} address={address} close={() => setAnchor(null)} />
+          </div>,
+          document.body,
+        )}
+    </>
+  );
+}
+
+function LinkActions({
+  anchor,
+  address,
+  close,
+}: {
+  anchor: HTMLAnchorElement;
+  address: string;
+  close: () => void;
+}) {
+  const { focusGrid } = useEditor();
+  const href = externalAddress(address);
+  const view = docView();
+  const bookmark = address.startsWith('#') ? address.slice(1) : undefined;
+  const internal =
+    bookmark && view.body && (view.body.has(bookmark) || surfaceAt(view.body, bookmark))
+      ? bookmark
+      : undefined;
+  const paragraph = anchor.closest<HTMLElement>('p[data-p]')?.dataset['p'];
+  const run = anchor.closest<HTMLElement>('[data-at]');
+  const editable = !!paragraph && !!run && view.mode !== 'Viewing';
+  function change(remove: boolean) {
+    const { finder, body, sheet } = docView();
+    if (!finder || !body || !sheet || !paragraph || !run) return;
+    const index = surfaceAt(body, paragraph)?.index ?? body;
+    if (!index.has(paragraph)) return;
+    const target = linkTarget(index, caretAt({ paragraph, at: Number(run.dataset['at']) }));
+    if (target.address !== address) return;
+    close();
+    if (remove) {
+      const edit = changeLink(index, sheet, target, target.text, null);
+      if (edit && finder.perform(edit)) focusGrid();
+    } else {
+      finder.select(target.selection);
+      openDocLink();
+    }
+  }
+  return (
+    <>
+      <span className="doc-link-address">{address}</span>
+      <div>
+        <a
+          href={href ?? (internal && address)}
+          onClick={(e) => {
+            if (internal) {
+              e.preventDefault();
+              close();
+              view.parts?.go({ paragraph: internal, at: 0 });
+            }
+          }}
+          role="link"
+          aria-disabled={(!href && !internal) || undefined}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          Open
+        </a>
+        <button type="button" disabled={!editable} onClick={() => change(false)}>
+          Edit
+        </button>
+        <button type="button" disabled={!editable} onClick={() => change(true)}>
+          Remove
+        </button>
+      </div>
+    </>
+  );
+}

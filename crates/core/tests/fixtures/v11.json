@@ -1,0 +1,80 @@
+{
+  "definedNames": [
+    {
+      "id": "n2",
+      "name": "\\Tax",
+      "refersTo": "=0.2",
+      "sheet": "sheet-1"
+    },
+    {
+      "anchor": {
+        "col": 1,
+        "row": 1
+      },
+      "comment": "The price to the left",
+      "id": "n1",
+      "name": "Prior",
+      "refersTo": "=A2",
+      "sheet": "sheet-1"
+    }
+  ],
+  "format": "usual-office/workbook",
+  "sheets": [
+    {
+      "cells": [
+        {
+          "col": 0,
+          "input": "Price",
+          "row": 0
+        },
+        {
+          "col": 2,
+          "input": "=\\Tax",
+          "row": 0
+        },
+        {
+          "col": 0,
+          "input": "10",
+          "row": 1
+        },
+        {
+          "col": 1,
+          "input": "=Prior",
+          "row": 1
+        },
+        {
+          "col": 0,
+          "input": "12",
+          "row": 2
+        },
+        {
+          "col": 1,
+          "input": "=Prior",
+          "row": 2
+        }
+      ],
+      "charts": [],
+      "color": null,
+      "comments": [],
+      "filter": null,
+      "formats": [],
+      "hidden": false,
+      "horizontal": [],
+      "id": "sheet-1",
+      "layout": {
+        "columnCount": 26,
+        "columns": [],
+        "frozenColumns": 0,
+        "frozenRows": 0,
+        "rowCount": 1000,
+        "rows": []
+      },
+      "links": [],
+      "merges": [],
+      "name": "Sheet1",
+      "tables": [],
+      "vertical": []
+    }
+  ],
+  "version": 11
+}

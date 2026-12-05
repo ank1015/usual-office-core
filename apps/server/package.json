@@ -1,0 +1,24 @@
+{
+  "name": "@usual-office/server",
+  "description": "The server: a Cloudflare Worker that serves the app's files and the API (/api), with accounts in D1.",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler d1 migrations apply DB --local && wrangler dev --var DEV_CODES:on --var WORKBOOKS:memory --infer-origin-from-routes=false",
+    "serve:e2e": "e2e/serve.sh"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261128.1",
+    "@modelcontextprotocol/client": "^2.4.0",
+    "wrangler": "^4.168.0"
+  },
+  "dependencies": {
+    "@cloudflare/workers-oauth-provider": "^1.4.0",
+    "@jitl/quickjs-ng-wasmfile-release-sync": "~0.32.0",
+    "@modelcontextprotocol/server": "^2.4.0",
+    "@usual-office/core": "workspace:*",
+    "@usual-office/sdk": "workspace:*",
+    "quickjs-emscripten-core": "~0.32.0",
+    "zod": "^4.6.7"
+  }
+}

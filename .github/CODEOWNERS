@@ -1,0 +1,41 @@
+# The parts that only a spec change, or the spec writer, may change (AGENTS.md, decision 0008).
+# Listed so that changes to them are seen: no one's approval is required.
+
+# The rules, and the checks that enforce them.
+/AGENTS.md @ank1015
+**/AGENTS.md @ank1015
+/CLAUDE.md @ank1015
+/boundaries.json @ank1015
+/.oxlintrc.json @ank1015
+/.prettierrc.json @ank1015
+/tsconfig.json @ank1015
+/vitest.config.ts @ank1015
+/playwright.config.ts @ank1015
+/scripts/ @ank1015
+/.github/ @ank1015
+
+# Toolchains and dependencies.
+/rust-toolchain.toml @ank1015
+/.nvmrc @ank1015
+/Cargo.toml @ank1015
+/Cargo.lock @ank1015
+**/Cargo.toml @ank1015
+/pnpm-lock.yaml @ank1015
+/pnpm-workspace.yaml @ank1015
+**/package.json @ank1015
+
+# The users' data: the engine's file format and the browser's storage.
+/crates/core/src/file.rs @ank1015
+/crates/core/tests/fixtures/ @ank1015
+/apps/web/src/storage.ts @ank1015
+/apps/server/migrations/ @ank1015
+
+# The spec: changed only by a spec change, never by its implementation.
+/spec/ @ank1015
+
+# Decisions, the environment, deployment.
+/docs/decisions/ @ank1015
+/.devcontainer/ @ank1015
+/apps/server/wrangler.jsonc @ank1015
+/apps/server/deploy-config.ts @ank1015
+/apps/web/vite.config.ts @ank1015

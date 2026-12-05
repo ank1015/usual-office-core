@@ -1,0 +1,1474 @@
+//! Reading a .docx into a document (DOCS-FILE-005 to 008): its paragraphs in order, wherever
+//! they are (the body, tables, text boxes), each with the nearest of the document's styles and,
+//! as its own formatting, what makes it look as it did; its lists; its page. What a document
+//! has no place for is left out, and counted.
+
+mod comments;
+mod fields;
+use super::review;
+mod parts;
+mod table;
+use super::R;
+use super::names::{A, EMU, IMAGES, PIC, TABLE_STYLES, WP, note_name};
+use crate::{DocBlock, DocNote, DocObject, NoteKind, Toc};
+use parts::Links;
+use std::collections::HashMap;
+
+use super::{
+    DocxLeftOut, DocxRead, HALF_POINTS, HIGHLIGHTS, LINES, STYLE_IDS, TWIPS, W, from_units, units,
+};
+use crate::Error;
+use crate::doc::label::{self, LEVELS};
+use crate::doc::model::{
+    Doc, DocMargins, DocPage, DocStyle, LETTER, Marks, NumberingFormat, Paragraph, ParagraphAlign,
+    ParagraphList, Run, TextScript,
+};
+use crate::doc::{MAX_FONT_SIZE, is_page, styles, text};
+use crate::ooxml::xml::{self, Element, Node};
+use crate::ooxml::zip::Archive;
+
+const MC: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+const MATH: &str = "http://schemas.openxmlformats.org/officeDocument/2006/math";
+const DRAWING: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
+const PACKAGE_RELATIONSHIPS: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
+
+fn invalid(why: impl Into<String>) -> Error {
+    Error::InvalidDocx(why.into())
+}
+
+/// Reads a .docx.
+pub(crate) fn read(bytes: &[u8]) -> Result<DocxRead, Error> {
+    let archive = Archive::new(bytes).map_err(invalid)?;
+    parts::document(&archive)
+}
+
+/// An element's `w:val`.
+fn val(element: &Element) -> Option<&str> {
+    element.attr(W, "val")
+}
+
+fn integer(element: &Element, name: &str) -> Option<u32> {
+    element.attr(W, name)?.trim().parse().ok()
+}
+
+fn number(element: &Element, name: &str) -> Option<f64> {
+    element
+        .attr(W, name)?
+        .trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|v| v.is_finite())
+}
+
+/// A toggle's value: on unless its `w:val` turns it off.
+fn on(element: &Element) -> bool {
+    !matches!(val(element), Some("0" | "false" | "off"))
+}
+
+/// A colour as `#RRGGBB`, from Word's `RRGGBB`: `None` for `auto` or what is not one.
+fn hex(value: &str) -> Option<String> {
+    (value.len() == 6 && value.bytes().all(|b| b.is_ascii_hexdigit()))
+        .then(|| format!("#{}", value.to_ascii_uppercase()))
+}
+
+/// The page a section has: its size and margins, when they make a page.
+fn page_of(section: &Element) -> Option<DocPage> {
+    let size = section.child(W, "pgSz");
+    let margins = section.child(W, "pgMar");
+    let length = |element: Option<&Element>, name: &str, default: f64| {
+        element
+            .and_then(|e| number(e, name))
+            .map_or(default, |twips| from_units(twips.abs(), TWIPS))
+    };
+    let mut page = DocPage {
+        width: length(size, "w", LETTER.width),
+        height: length(size, "h", LETTER.height),
+        margins: DocMargins {
+            top: length(margins, "top", LETTER.margins.top),
+            right: length(margins, "right", LETTER.margins.right),
+            bottom: length(margins, "bottom", LETTER.margins.bottom),
+            left: length(margins, "left", LETTER.margins.left),
+        },
+        header_distance: length(margins, "header", LETTER.header_distance),
+        footer_distance: length(margins, "footer", LETTER.footer_distance),
+        border: parts::border(section),
+        ..LETTER
+    };
+    if let Some(cols) = section.child(W, "cols") {
+        let unequal = matches!(cols.attr(W, "equalWidth"), Some("0" | "false" | "off"));
+        let children: Vec<_> = cols.elements().filter(|e| e.is(W, "col")).collect();
+        let count = if unequal {
+            u8::try_from(children.len()).ok()
+        } else {
+            integer(cols, "num").and_then(|n| u8::try_from(n).ok())
+        }
+        .unwrap_or(1);
+        let fallback = length(Some(cols), "space", 36.0);
+        let spaces: Vec<_> = children
+            .iter()
+            .take(children.len().saturating_sub(1))
+            .map(|col| length(Some(col), "space", fallback))
+            .collect();
+        let spacing = if cols.attr(W, "space").is_some() {
+            fallback
+        } else {
+            spaces.first().copied().unwrap_or(fallback)
+        };
+        let columns = crate::DocColumns {
+            count,
+            spacing,
+            gaps: (unequal
+                && spaces
+                    .iter()
+                    .any(|space| (*space - spacing).abs() > f64::EPSILON))
+            .then_some(spaces),
+            widths: unequal.then(|| {
+                children
+                    .iter()
+                    .map(|col| length(Some(col), "w", 0.0))
+                    .collect()
+            }),
+            line: matches!(cols.attr(W, "sep"), Some("1" | "true" | "on")).then_some(true),
+        };
+        if (unequal || cols.attr(W, "num").is_some())
+            && columns.fits(page.width - page.margins.left - page.margins.right)
+        {
+            page.columns = Some(columns);
+        }
+    }
+    is_page(&page).then_some(page)
+}
+
+/// Run properties, each as a file sets it (or not). A script and a highlight can also be set to
+/// none, over a style's.
+#[derive(Debug, Clone, Default)]
+#[allow(clippy::option_option)] // Not set, set to none, or set to one.
+struct RunProps {
+    bold: Option<bool>,
+    italic: Option<bool>,
+    underline: Option<bool>,
+    strike: Option<bool>,
+    script: Option<Option<TextScript>>,
+    font: Option<String>,
+    size: Option<f64>,
+    color: Option<String>,
+    highlight: Option<Option<String>>,
+    hidden: Option<bool>,
+}
+
+impl RunProps {
+    /// These, with what `over` sets in their place.
+    fn under(&mut self, over: &Self) {
+        macro_rules! take {
+            ($($field:ident),*) => {
+                $(if over.$field.is_some() {
+                    self.$field.clone_from(&over.$field);
+                })*
+            };
+        }
+        take!(
+            bold, italic, underline, strike, script, font, size, color, highlight, hidden
+        );
+    }
+}
+
+/// Paragraph properties, each as a file sets it (or not).
+#[derive(Debug, Clone, Default)]
+struct ParagraphProps {
+    align: Option<ParagraphAlign>,
+    left: Option<f64>,
+    right: Option<f64>,
+    first: Option<f64>,
+    before: Option<f64>,
+    after: Option<f64>,
+    line: Option<f64>,
+    num: Option<u32>,
+    level: Option<u8>,
+    /// No space between it and the paragraphs of its style beside it.
+    contextual: Option<bool>,
+    page_break: Option<bool>,
+}
+
+impl ParagraphProps {
+    fn under(&mut self, over: &Self) {
+        macro_rules! take {
+            ($($field:ident),*) => {
+                $(if over.$field.is_some() {
+                    self.$field = over.$field;
+                })*
+            };
+        }
+        take!(
+            align, left, right, first, before, after, line, num, level, contextual, page_break
+        );
+    }
+}
+
+/// The theme's fonts: its headings' (major) and its body's (minor).
+#[derive(Debug, Default)]
+struct ThemeFonts {
+    major: Option<String>,
+    minor: Option<String>,
+}
+
+fn run_props(rpr: &Element, theme: &ThemeFonts) -> RunProps {
+    let mut props = RunProps::default();
+    for e in rpr.elements() {
+        if e.ns != W {
+            continue;
+        }
+        match e.name.as_str() {
+            "b" => props.bold = Some(on(e)),
+            "i" => props.italic = Some(on(e)),
+            "strike" => props.strike = Some(on(e)),
+            "dstrike" if on(e) => props.strike = Some(true),
+            "u" => props.underline = Some(val(e) != Some("none")),
+            "vertAlign" => {
+                props.script = Some(match val(e) {
+                    Some("subscript") => Some(TextScript::Sub),
+                    Some("superscript") => Some(TextScript::Super),
+                    _ => None,
+                });
+            }
+            "rFonts" => {
+                let themed = e
+                    .attr(W, "asciiTheme")
+                    .or_else(|| e.attr(W, "hAnsiTheme"))
+                    .and_then(|t| {
+                        if t.starts_with("major") {
+                            theme.major.clone()
+                        } else if t.starts_with("minor") {
+                            theme.minor.clone()
+                        } else {
+                            None
+                        }
+                    });
+                let font = themed.or_else(|| {
+                    e.attr(W, "ascii")
+                        .or_else(|| e.attr(W, "hAnsi"))
+                        .map(str::to_owned)
+                });
+                if let Some(font) = font.filter(|f| !f.trim().is_empty()) {
+                    props.font = Some(font.trim().to_owned());
+                }
+            }
+            "sz" => {
+                if let Some(half) = number(e, "val") {
+                    props.size = Some(from_units(half, HALF_POINTS).clamp(1.0, MAX_FONT_SIZE));
+                }
+            }
+            "color" => {
+                if let Some(value) = val(e) {
+                    // `auto` is the text's colour where none is given: black, on white.
+                    props.color = Some(hex(value).unwrap_or_else(|| "#000000".to_owned()));
+                }
+            }
+            "highlight" => {
+                props.highlight = Some(val(e).and_then(|name| {
+                    HIGHLIGHTS
+                        .iter()
+                        .find(|(word, _)| *word == name)
+                        .map(|(_, color)| (*color).to_owned())
+                }));
+            }
+            // Shading behind text is shown as its highlight, unless it has one of Word's.
+            "shd" if props.highlight.is_none() => {
+                if let Some(fill) = e.attr(W, "fill") {
+                    props.highlight = Some(hex(fill));
+                }
+            }
+            "vanish" => props.hidden = Some(on(e)),
+            _ => {}
+        }
+    }
+    props
+}
+
+fn paragraph_props(ppr: &Element) -> ParagraphProps {
+    let mut props = ParagraphProps::default();
+    for e in ppr.elements() {
+        if e.ns != W {
+            continue;
+        }
+        match e.name.as_str() {
+            "jc" => {
+                props.align = match val(e) {
+                    Some("left" | "start") => Some(ParagraphAlign::Left),
+                    Some("center") => Some(ParagraphAlign::Center),
+                    Some("right" | "end") => Some(ParagraphAlign::Right),
+                    Some(
+                        "both" | "distribute" | "lowKashida" | "mediumKashida" | "highKashida"
+                        | "thaiDistribute",
+                    ) => Some(ParagraphAlign::Justify),
+                    _ => None,
+                };
+            }
+            "ind" => {
+                let twips = |names: &[&str]| {
+                    names
+                        .iter()
+                        .find_map(|name| number(e, name))
+                        .map(|v| from_units(v, TWIPS))
+                };
+                props.left = twips(&["left", "start"]);
+                props.right = twips(&["right", "end"]);
+                props.first = match (twips(&["hanging"]), twips(&["firstLine"])) {
+                    (Some(hanging), _) => Some(-hanging),
+                    (None, first) => first,
+                };
+            }
+            "spacing" => {
+                props.before = number(e, "before")
+                    .filter(|v| *v >= 0.0)
+                    .map(|v| from_units(v, TWIPS));
+                props.after = number(e, "after")
+                    .filter(|v| *v >= 0.0)
+                    .map(|v| from_units(v, TWIPS));
+                // Spacing of so many points (exact, at least) has no multiple of a line to be.
+                if matches!(e.attr(W, "lineRule"), None | Some("auto")) {
+                    props.line = number(e, "line")
+                        .filter(|v| *v > 0.0)
+                        .map(|v| from_units(v, LINES));
+                }
+            }
+            "pageBreakBefore" => props.page_break = Some(on(e)),
+            "contextualSpacing" => props.contextual = Some(on(e)),
+            "numPr" => {
+                if let Some(id) = e.child(W, "numId").and_then(|n| integer(n, "val")) {
+                    props.num = Some(id);
+                }
+                if let Some(level) = e.child(W, "ilvl").and_then(|n| integer(n, "val")) {
+                    props.level = Some(u8::try_from(level.min(u32::from(LEVELS - 1))).unwrap_or(0));
+                }
+            }
+            _ => {}
+        }
+    }
+    props
+}
+
+/// A style of the file's: its name, what it is based on, and what it sets.
+#[derive(Debug)]
+struct StyleDef {
+    name: String,
+    based_on: Option<String>,
+    paragraph: bool,
+    run: RunProps,
+    para: ParagraphProps,
+}
+
+/// The file's styles, and its defaults.
+#[derive(Debug, Default)]
+struct Styles {
+    by_id: HashMap<String, StyleDef>,
+    table_names: HashMap<String, String>,
+    default_paragraph: Option<String>,
+    run_defaults: RunProps,
+    paragraph_defaults: ParagraphProps,
+    theme: ThemeFonts,
+}
+
+impl Styles {
+    fn new(part: Option<&Element>, theme: Option<&Element>) -> Self {
+        let mut styles = Self {
+            theme: theme.map(theme_fonts).unwrap_or_default(),
+            ..Self::default()
+        };
+        let Some(part) = part else {
+            return styles;
+        };
+        if let Some(defaults) = part.child(W, "docDefaults") {
+            if let Some(rpr) = defaults
+                .child(W, "rPrDefault")
+                .and_then(|d| d.child(W, "rPr"))
+            {
+                styles.run_defaults = run_props(rpr, &styles.theme);
+            }
+            if let Some(ppr) = defaults
+                .child(W, "pPrDefault")
+                .and_then(|d| d.child(W, "pPr"))
+            {
+                styles.paragraph_defaults = paragraph_props(ppr);
+            }
+        }
+        for style in part.elements().filter(|e| e.is(W, "style")) {
+            let Some(id) = style.attr(W, "styleId") else {
+                continue;
+            };
+            let kind = style.attr(W, "type").unwrap_or("paragraph");
+            if kind == "table"
+                && let Some(name) = style.child(W, "name").and_then(val)
+            {
+                styles.table_names.insert(id.into(), name.into());
+            }
+            if kind != "paragraph" && kind != "character" {
+                continue;
+            }
+            let paragraph = kind == "paragraph";
+            if paragraph && on_default(style) {
+                styles.default_paragraph = Some(id.to_owned());
+            }
+            let def = StyleDef {
+                name: style
+                    .child(W, "name")
+                    .and_then(val)
+                    .unwrap_or(id)
+                    .to_owned(),
+                based_on: style.child(W, "basedOn").and_then(val).map(str::to_owned),
+                paragraph,
+                run: style
+                    .child(W, "rPr")
+                    .map(|rpr| run_props(rpr, &styles.theme))
+                    .unwrap_or_default(),
+                para: style
+                    .child(W, "pPr")
+                    .map(paragraph_props)
+                    .unwrap_or_default(),
+            };
+            styles.by_id.insert(id.to_owned(), def);
+        }
+        styles
+    }
+
+    /// A style and the ones it is based on, with their IDs, the furthest first.
+    fn chain<'a>(&'a self, id: &'a str) -> Vec<(&'a str, &'a StyleDef)> {
+        let mut chain: Vec<(&str, &StyleDef)> = Vec::new();
+        let mut next = Some(id);
+        while let Some(id) = next {
+            let Some((id, def)) = self.by_id.get_key_value(id) else {
+                break;
+            };
+            // A style based on itself, round about, is read once.
+            if chain.len() == 16 || chain.iter().any(|(seen, _)| seen == id) {
+                break;
+            }
+            chain.push((id, def));
+            next = def.based_on.as_deref();
+        }
+        chain.reverse();
+        chain
+    }
+
+    /// What a paragraph style sets, with what it is based on and the defaults.
+    fn paragraph_style(&self, id: Option<&str>) -> (RunProps, ParagraphProps) {
+        let mut run = self.run_defaults.clone();
+        let mut para = self.paragraph_defaults.clone();
+        if let Some(id) = id.or(self.default_paragraph.as_deref()) {
+            for (_, def) in self.chain(id).into_iter().filter(|(_, d)| d.paragraph) {
+                run.under(&def.run);
+                para.under(&def.para);
+            }
+        }
+        (run, para)
+    }
+
+    /// What a character style sets, with what it is based on.
+    fn character_style(&self, id: &str) -> RunProps {
+        let mut run = RunProps::default();
+        for (_, def) in self.chain(id).into_iter().filter(|(_, d)| !d.paragraph) {
+            run.under(&def.run);
+        }
+        run
+    }
+
+    /// The document's style nearest a paragraph style of the file's: the one of the same name
+    /// or ID, else the nearest it is based on that is one. `None`, with `Normal`, when none is.
+    fn ours(&self, id: Option<&str>) -> (&'static str, bool) {
+        let Some(id) = id.or(self.default_paragraph.as_deref()) else {
+            return (styles::NORMAL, true);
+        };
+        let builtin = |id: &str, name: &str| {
+            // Word gives a list paragraph its List Paragraph style: here, it is a Normal one
+            // in a list.
+            if name.eq_ignore_ascii_case("List Paragraph") || id == "ListParagraph" {
+                return Some(styles::NORMAL);
+            }
+            STYLE_IDS
+                .iter()
+                .find(|(ours, word_id, word_name)| {
+                    name.eq_ignore_ascii_case(word_name)
+                        || name.eq_ignore_ascii_case(ours)
+                        || id.eq_ignore_ascii_case(word_id)
+                })
+                .map(|(ours, _, _)| *ours)
+        };
+        let chain = self.chain(id);
+        if chain.is_empty() {
+            // A style the file names but does not have: one of ours by its ID, else Normal.
+            let ours = builtin(id, id);
+            return (ours.unwrap_or(styles::NORMAL), ours.is_some());
+        }
+        for (depth, (id, def)) in chain.iter().rev().enumerate() {
+            if let Some(ours) = builtin(id, &def.name) {
+                return (ours, depth == 0);
+            }
+        }
+        (styles::NORMAL, false)
+    }
+}
+
+fn on_default(style: &Element) -> bool {
+    matches!(style.attr(W, "default"), Some("1" | "true" | "on"))
+}
+
+fn theme_fonts(theme: &Element) -> ThemeFonts {
+    let find = |name: &str| {
+        let mut stack = vec![theme];
+        while let Some(e) = stack.pop() {
+            if e.is(DRAWING, name) {
+                return e
+                    .child(DRAWING, "latin")
+                    .and_then(|l| l.attr("", "typeface"))
+                    .filter(|f| !f.is_empty())
+                    .map(str::to_owned);
+            }
+            stack.extend(e.elements());
+        }
+        None
+    };
+    ThemeFonts {
+        major: find("majorFont"),
+        minor: find("minorFont"),
+    }
+}
+
+/// A list's level, as the file's numbering has it.
+#[derive(Debug, Clone, Default)]
+struct Level {
+    format: String,
+    text: String,
+    font: Option<String>,
+    para: ParagraphProps,
+}
+
+/// The file's lists: each `w:num`'s levels, its abstract list's with the ones it overrides.
+#[derive(Debug, Default)]
+struct Numbering {
+    nums: HashMap<u32, Vec<Option<Level>>>,
+}
+
+fn level_of(lvl: &Element) -> Level {
+    Level {
+        format: lvl
+            .child(W, "numFmt")
+            .and_then(val)
+            .unwrap_or("decimal")
+            .to_owned(),
+        text: lvl
+            .child(W, "lvlText")
+            .and_then(val)
+            .unwrap_or_default()
+            .to_owned(),
+        font: lvl
+            .child(W, "rPr")
+            .and_then(|r| r.child(W, "rFonts"))
+            .and_then(|f| f.attr(W, "ascii").or_else(|| f.attr(W, "hAnsi")))
+            .map(str::to_owned),
+        para: lvl.child(W, "pPr").map(paragraph_props).unwrap_or_default(),
+    }
+}
+
+fn levels_of(parent: &Element, levels: &mut [Option<Level>]) {
+    for lvl in parent.elements().filter(|e| e.is(W, "lvl")) {
+        let index = integer(lvl, "ilvl").unwrap_or(0) as usize;
+        if let Some(slot) = levels.get_mut(index) {
+            *slot = Some(level_of(lvl));
+        }
+    }
+}
+
+impl Numbering {
+    fn new(part: Option<&Element>) -> Self {
+        let Some(part) = part else {
+            return Self::default();
+        };
+        let mut abstracts: HashMap<String, Vec<Option<Level>>> = HashMap::new();
+        for abstract_num in part.elements().filter(|e| e.is(W, "abstractNum")) {
+            let mut levels = vec![None; usize::from(LEVELS)];
+            levels_of(abstract_num, &mut levels);
+            if let Some(id) = abstract_num.attr(W, "abstractNumId") {
+                abstracts.insert(id.to_owned(), levels);
+            }
+        }
+        let mut nums = HashMap::new();
+        for num in part.elements().filter(|e| e.is(W, "num")) {
+            let Some(id) = integer(num, "numId") else {
+                continue;
+            };
+            let mut levels = num
+                .child(W, "abstractNumId")
+                .and_then(val)
+                .and_then(|a| abstracts.get(a))
+                .cloned()
+                .unwrap_or_else(|| vec![None; usize::from(LEVELS)]);
+            for over in num.elements().filter(|e| e.is(W, "lvlOverride")) {
+                levels_of(over, &mut levels);
+            }
+            nums.insert(id, levels);
+        }
+        Self { nums }
+    }
+
+    fn level(&self, num: u32, level: u8) -> Option<&Level> {
+        self.nums.get(&num)?.get(usize::from(level))?.as_ref()
+    }
+}
+
+/// What a list's level shows, as the document's list: a bullet, or a number in the nearest of
+/// the document's formats. One that is its level's own (`•` at the first) is left out.
+fn list_of(level: u8, found: Option<&Level>) -> ParagraphList {
+    use NumberingFormat as F;
+    let Some(found) = found else {
+        return ParagraphList::Bullet {
+            level,
+            bullet: None,
+        };
+    };
+    if found.format == "bullet" || found.format == "none" {
+        let bullet = found
+            .text
+            .chars()
+            .next()
+            .map(|c| bullet_char(c, found.font.as_deref()))
+            .filter(|c| !c.is_control() && !c.is_whitespace())
+            .map(String::from)
+            .filter(|b| *b != label::bullet_of(level, None));
+        return ParagraphList::Bullet { level, bullet };
+    }
+    // How the level's own number is written: `%2.`, `%2)` or `(%2)`.
+    let own = format!("%{}", level + 1);
+    let at = found
+        .text
+        .find(&own)
+        .or_else(|| found.text.rfind('%'))
+        .unwrap_or(0);
+    let before = found.text[..at].ends_with('(');
+    let after = found.text[at..]
+        .chars()
+        .skip(2)
+        .find(|c| !c.is_ascii_digit())
+        .unwrap_or('.');
+    let (paren, parens) = (after == ')', before && after == ')');
+    let format = match found.format.as_str() {
+        "lowerLetter" if parens => F::LowerParens,
+        "lowerLetter" if paren => F::LowerParen,
+        "lowerLetter" => F::Lower,
+        "upperLetter" if paren => F::UpperParen,
+        "upperLetter" => F::Upper,
+        "lowerRoman" if paren => F::LowerRomanParen,
+        "lowerRoman" => F::LowerRoman,
+        "upperRoman" if paren => F::UpperRomanParen,
+        "upperRoman" => F::UpperRoman,
+        _ if parens => F::DecimalParens,
+        _ if paren => F::DecimalParen,
+        _ => F::Decimal,
+    };
+    ParagraphList::Number {
+        level,
+        format: (format != label::format_of(level, None)).then_some(format),
+    }
+}
+
+/// The characters of the symbol fonts that bullets are written in (Word's, and those
+/// `LibreOffice` writes for Unicode's), by font and code, as the Unicode characters they show.
+const SYMBOLS: [(&str, u32, char); 12] = [
+    ("symbol", 0xB7, '•'),
+    ("wingdings", 0xA7, '▪'),
+    ("wingdings", 0x6E, '■'),
+    ("wingdings", 0x75, '◆'),
+    ("wingdings", 0x76, '❖'),
+    ("wingdings", 0xD8, '➢'),
+    ("wingdings", 0xFC, '✓'),
+    ("wingdings", 0xAB, '★'),
+    ("wingdings", 0x71, '□'),
+    ("wingdings", 0xA8, '□'),
+    ("wingdings 2", 0x81, '○'),
+    ("wingdings 2", 0x97, '●'),
+];
+
+/// A bullet as Unicode: Word's own bullets are characters of its symbol fonts (in Unicode's
+/// private area, or `o` in Courier New), read as the characters they look like; one not known
+/// is read as `•`.
+fn bullet_char(c: char, font: Option<&str>) -> char {
+    let font = font.map(str::to_ascii_lowercase).unwrap_or_default();
+    let symbol_font = ["symbol", "wingdings", "webdings"]
+        .iter()
+        .any(|s| font.starts_with(s));
+    let code = u32::from(c);
+    let low = if (0xF000..=0xF0FF).contains(&code) {
+        code - 0xF000
+    } else if symbol_font && code <= 0xFF {
+        code
+    } else {
+        return if c == 'o' && font == "courier new" {
+            '○'
+        } else {
+            c
+        };
+    };
+    SYMBOLS
+        .iter()
+        .find(|(name, at, _)| *name == font && *at == low)
+        .map_or('•', |(_, _, shown)| *shown)
+}
+
+/// How one of the document's styles looks, every part of it a value: to compare a file's
+/// style with.
+#[derive(Debug, Clone, PartialEq)]
+#[allow(clippy::struct_excessive_bools)] // A style's every mark, as `Marks` has them.
+struct Look {
+    font: String,
+    size: f64,
+    color: String,
+    bold: bool,
+    italic: bool,
+    underline: bool,
+    strike: bool,
+    align: ParagraphAlign,
+    before: f64,
+    after: f64,
+    line: f64,
+    left: f64,
+    right: f64,
+    first: f64,
+}
+
+impl Look {
+    fn of(style: &DocStyle) -> Self {
+        Self {
+            font: style.font.clone(),
+            size: style.size,
+            color: style.color.to_ascii_uppercase(),
+            bold: style.bold.unwrap_or(false),
+            italic: style.italic.unwrap_or(false),
+            underline: false,
+            strike: false,
+            align: style.align.unwrap_or(ParagraphAlign::Left),
+            before: style.space_before,
+            after: style.space_after,
+            line: style.line_spacing,
+            left: style.indent_left.unwrap_or(0.0),
+            right: style.indent_right.unwrap_or(0.0),
+            first: 0.0,
+        }
+    }
+
+    /// A file's style, as it looks: what it sets, else what Word takes when nothing is set
+    /// (Times New Roman 10, black, single spacing).
+    fn from(run: &RunProps, para: &ParagraphProps) -> Self {
+        Self {
+            font: run
+                .font
+                .clone()
+                .unwrap_or_else(|| "Times New Roman".to_owned()),
+            size: run.size.unwrap_or(10.0),
+            color: run.color.clone().unwrap_or_else(|| "#000000".to_owned()),
+            bold: run.bold.unwrap_or(false),
+            italic: run.italic.unwrap_or(false),
+            underline: run.underline.unwrap_or(false),
+            strike: run.strike.unwrap_or(false),
+            align: para.align.unwrap_or(ParagraphAlign::Left),
+            before: para.before.unwrap_or(0.0),
+            after: para.after.unwrap_or(0.0),
+            line: para.line.unwrap_or(1.0),
+            left: para.left.unwrap_or(0.0),
+            right: para.right.unwrap_or(0.0),
+            first: para.first.unwrap_or(0.0),
+        }
+    }
+}
+
+/// Whether two lengths are written as the same in a unit of Word's.
+fn same(a: f64, b: f64, unit: f64) -> bool {
+    units(a, unit) == units(b, unit)
+}
+
+/// `value`, where it is not what the document's style gives already.
+fn unless<T: PartialEq>(value: T, ours: &T) -> Option<T> {
+    (value != *ours).then_some(value)
+}
+
+fn unless_length(value: f64, ours: f64, unit: f64) -> Option<f64> {
+    (!same(value, ours, unit)).then_some(value)
+}
+
+struct Reader {
+    comment_anchors: HashMap<String, comments::Anchor>,
+    pending_starts: Vec<String>,
+    last_place: Option<crate::DocPlace>,
+    inserted_breaks: HashMap<String, Box<crate::Suggestion>>,
+    styles: Styles,
+    numbering: Numbering,
+    ours: Vec<DocStyle>,
+    paragraphs: Vec<Paragraph>,
+    left_out: DocxLeftOut,
+    /// The fields open, each whether its instructions are being read (not shown).
+    fields: Vec<fields::Field>,
+    links: Links,
+    note_ids: HashMap<(String, i32), String>,
+    note_order: HashMap<String, usize>,
+    bookmarks: HashMap<String, String>,
+    anchors: HashMap<String, u32>,
+    next_paragraph: usize,
+    next_block: usize,
+    /// Each paragraph's style in the file, and whether it has no space beside the paragraphs
+    /// of that style.
+    contexts: Vec<(Option<String>, bool)>,
+}
+
+/// A run's text and marks, as it is read.
+struct Building<'a> {
+    place: crate::DocPlace,
+    runs: Vec<Run>,
+    boxes: Vec<&'a Element>,
+    preceding: Vec<(String, Vec<Run>, bool)>,
+    column_break: bool,
+}
+
+impl Reader {
+    fn id(&mut self, kind: &str) -> String {
+        self.next_block += 1;
+        format!("{kind}{}", self.next_block)
+    }
+    fn paragraph_id(&mut self) -> String {
+        self.next_paragraph += 1;
+        format!("p{}", self.next_paragraph)
+    }
+    fn take_paragraphs(&mut self) -> Vec<Paragraph> {
+        self.contextual_spacing();
+        self.contexts.clear();
+        std::mem::take(&mut self.paragraphs)
+    }
+    fn paragraph_list(&mut self, parent: &Element) -> Vec<Paragraph> {
+        self.fields.clear();
+        self.blocks(parent);
+        let mut ps = self.take_paragraphs();
+        if ps.is_empty() {
+            ps.push(Paragraph::new(self.paragraph_id(), "Normal".into()));
+        }
+        ps
+    }
+    fn body(&mut self, parent: &Element, blocks: &mut Vec<DocBlock>) {
+        let children: Vec<_> = parent.elements().collect();
+        let mut at = 0;
+        while let Some(&e) = children.get(at) {
+            at += 1;
+            if e.is(W, "p") {
+                if let Some(toc) = fields::toc(e, &children[at..]) {
+                    if let Some(before) = fields::beside(e, toc.start, true) {
+                        self.paragraph(&before);
+                    }
+                    blocks.extend(self.take_paragraphs().into_iter().map(DocBlock::Paragraph));
+                    at += toc.following;
+                    blocks.push(DocBlock::Toc(Toc {
+                        id: self.id("toc"),
+                        levels: toc.levels,
+                        entries: None,
+                    }));
+                    if let Some(after) = fields::beside(children[at - 1], toc.end, false) {
+                        self.paragraph(&after);
+                    }
+                } else {
+                    self.paragraph(e);
+                }
+            } else if e.is(W, "tbl") {
+                blocks.extend(self.take_paragraphs().into_iter().map(DocBlock::Paragraph));
+                if let Some(t) = table::read(self, e) {
+                    blocks.push(DocBlock::Table(t));
+                } else {
+                    self.flat_table(e);
+                }
+            } else if e.is(W, "sdt") {
+                if let Some(c) = e.child(W, "sdtContent") {
+                    self.body(c, blocks);
+                }
+            } else if e.is(MC, "AlternateContent") {
+                if let Some(c) = e.child(MC, "Choice") {
+                    self.body(c, blocks);
+                }
+            } else if e.is(W, "customXml") || e.is(W, "ins") || e.is(W, "moveTo") {
+                if !e.is(W, "customXml") {
+                    self.left_out.tracked_changes += 1;
+                }
+                self.body(e, blocks);
+            } else if e.is(W, "del") || e.is(W, "moveFrom") {
+                self.left_out.tracked_changes += 1;
+            } else if e.is(W, "commentRangeStart") || e.is(W, "commentRangeEnd") {
+                self.block_comment_marker(e);
+            } else if e.is(W, "sectPr") {
+                self.section(e);
+            }
+        }
+    }
+    fn flat_table(&mut self, e: &Element) {
+        self.left_out.tables += 1;
+        for row in e.elements().filter(|r| r.is(W, "tr")) {
+            for cell in row.elements().filter(|c| c.is(W, "tc")) {
+                self.blocks(cell);
+            }
+        }
+    }
+
+    /// The paragraphs of a body, a table's cell or a text box, in order.
+    fn blocks(&mut self, parent: &Element) {
+        for e in parent.elements() {
+            if e.ns == MC && e.name == "AlternateContent" {
+                if let Some(choice) = e.child(MC, "Choice") {
+                    self.blocks(choice);
+                }
+                continue;
+            }
+            if e.ns != W {
+                continue;
+            }
+            match e.name.as_str() {
+                "commentRangeStart" | "commentRangeEnd" => self.block_comment_marker(e),
+                "p" => self.paragraph(e),
+                "tbl" => self.flat_table(e),
+                "sdt" => {
+                    if let Some(content) = e.child(W, "sdtContent") {
+                        self.blocks(content);
+                    }
+                }
+                "customXml" | "ins" | "moveTo" => self.blocks(e),
+                "del" | "moveFrom" => self.left_out.tracked_changes += 1,
+                "sectPr" => self.section(e),
+                _ => {}
+            }
+        }
+    }
+
+    /// Takes out the space between paragraphs of a style that has none between its own (as
+    /// Word's List Paragraph), where the paragraph next to one is of its style.
+    fn contextual_spacing(&mut self) {
+        for i in 0..self.paragraphs.len() {
+            let (style, contextual) = &self.contexts[i];
+            if !contextual {
+                continue;
+            }
+            let same = |j: Option<usize>| {
+                j.and_then(|j| self.contexts.get(j))
+                    .is_some_and(|(other, _)| other == style)
+            };
+            let (before, after) = (same(i.checked_sub(1)), same(Some(i + 1)));
+            let paragraph = &mut self.paragraphs[i];
+            let ours = self
+                .ours
+                .iter()
+                .find(|s| s.name == paragraph.style)
+                .expect("one of the document's styles");
+            if before && paragraph.space_before.unwrap_or(ours.space_before) != 0.0 {
+                paragraph.space_before = Some(0.0);
+            }
+            if after && paragraph.space_after.unwrap_or(ours.space_after) != 0.0 {
+                paragraph.space_after = Some(0.0);
+            }
+        }
+    }
+
+    fn section(&mut self, section: &Element) {
+        let parts = section
+            .elements()
+            .filter(|e| e.is(W, "headerReference") || e.is(W, "footerReference"))
+            .count();
+        self.left_out.headers_and_footers += u32::try_from(parts).unwrap_or(u32::MAX);
+    }
+
+    fn paragraph_mark(&mut self, p: &Element, ppr: Option<&Element>, paragraph: &mut Paragraph) {
+        paragraph.inserted = p
+            .attr(review::UO, "inserted")
+            .and_then(|s| serde_json::from_str(s).ok())
+            .filter(|mark| crate::doc::review::check_suggestions([Some(mark), None]).is_ok())
+            .map(Box::new);
+        if let Some(rpr) = ppr.and_then(|p| p.child(W, "rPr")) {
+            if let Some(ins) = rpr.child(W, "ins").and_then(review::suggestion) {
+                self.inserted_breaks.insert(paragraph.id.clone(), ins);
+            }
+            paragraph.joined = rpr.child(W, "del").and_then(review::suggestion);
+        }
+        for e in descendants(p).filter(|e| e.is(W, "bookmarkStart")) {
+            if let Some(name) = e.attr(W, "name") {
+                self.bookmarks.insert(name.into(), paragraph.id.clone());
+            }
+        }
+    }
+
+    fn start_paragraph<'a>(&mut self, id: &str) -> Building<'a> {
+        let building = Building {
+            place: crate::DocPlace {
+                paragraph: id.to_owned(),
+                at: 0,
+            },
+            runs: Vec::new(),
+            boxes: Vec::new(),
+            preceding: Vec::new(),
+            column_break: false,
+        };
+        for id in self.pending_starts.drain(..) {
+            self.comment_anchors
+                .entry(id)
+                .or_default()
+                .mark("commentRangeStart", building.place.clone());
+        }
+        building
+    }
+
+    fn paragraph(&mut self, p: &Element) {
+        let ppr = p.child(W, "pPr");
+        let direct = ppr.map(paragraph_props).unwrap_or_default();
+        let style_id = ppr.and_then(|ppr| ppr.child(W, "pStyle")).and_then(val);
+        if let Some(section) = ppr.and_then(|ppr| ppr.child(W, "sectPr")) {
+            self.left_out.breaks += 1;
+            self.section(section);
+        }
+        let id = self.paragraph_id();
+        let (style_run, style_para) = self.styles.paragraph_style(style_id);
+        let (name, kept) = self.styles.ours(style_id);
+        if !kept {
+            self.left_out.styles += 1;
+        }
+        let ours = self
+            .ours
+            .iter()
+            .find(|s| s.name == name)
+            .expect("one of the document's styles");
+        let our_look = Look::of(ours);
+        let look = Look::from(&style_run, &style_para);
+
+        let mut paragraph = Paragraph::new(id, name.to_owned());
+        self.paragraph_mark(p, ppr, &mut paragraph);
+        paragraph.page_break_before = direct.page_break.or(style_para.page_break);
+        // Its list: its own, or its style's.
+        let num = direct.num.or(style_para.num).filter(|n| *n != 0);
+        let level = direct.level.or(style_para.level).unwrap_or(0);
+        let mut level_para = ParagraphProps::default();
+        if let Some(num) = num {
+            let found = self.numbering.level(num, level);
+            if let Some(found) = found {
+                level_para = found.para.clone();
+            }
+            paragraph.list = Some(list_of(level, found));
+        }
+        paragraph.align = direct.align.or_else(|| unless(look.align, &our_look.align));
+        paragraph.space_before = direct
+            .before
+            .or_else(|| unless_length(look.before, our_look.before, TWIPS));
+        paragraph.space_after = direct
+            .after
+            .or_else(|| unless_length(look.after, our_look.after, TWIPS));
+        paragraph.line_spacing = direct
+            .line
+            .or_else(|| unless_length(look.line, our_look.line, LINES));
+        paragraph.indent_right = direct
+            .right
+            .or(level_para.right)
+            .or_else(|| unless_length(look.right, our_look.right, TWIPS));
+        if paragraph.list.is_some() {
+            // A list paragraph is where its level puts it, unless it sets otherwise
+            // (DOCS-MODEL-003): 36 points a level, hanging 18.
+            let at = 36.0 * f64::from(level + 1);
+            paragraph.indent_left = direct
+                .left
+                .or_else(|| unless_length(level_para.left.unwrap_or(look.left), at, TWIPS));
+            paragraph.indent_first = direct
+                .first
+                .or_else(|| unless_length(level_para.first.unwrap_or(look.first), -18.0, TWIPS));
+        } else {
+            paragraph.indent_left = direct
+                .left
+                .or_else(|| unless_length(look.left, our_look.left, TWIPS));
+            paragraph.indent_first = direct
+                .first
+                .or_else(|| unless_length(look.first, our_look.first, TWIPS));
+        }
+
+        let base = Marks {
+            bold: unless(look.bold, &our_look.bold),
+            italic: unless(look.italic, &our_look.italic),
+            underline: unless(look.underline, &our_look.underline),
+            strike: unless(look.strike, &our_look.strike),
+            font: (!look.font.eq_ignore_ascii_case(&our_look.font)).then(|| look.font.clone()),
+            size: unless_length(look.size, our_look.size, HALF_POINTS),
+            color: unless(look.color.clone(), &our_look.color),
+            script: style_run.script.flatten(),
+            highlight: style_run.highlight.clone().flatten(),
+            ..Marks::default()
+        };
+        let mut building = self.start_paragraph(&paragraph.id);
+        self.content(p, &base, &mut building);
+        let context = (
+            style_id
+                .or(self.styles.default_paragraph.as_deref())
+                .map(str::to_owned),
+            direct.contextual.or(style_para.contextual).unwrap_or(false),
+        );
+        self.finish_paragraph(&paragraph, building, &context);
+    }
+
+    fn finish_paragraph(
+        &mut self,
+        paragraph: &Paragraph,
+        mut building: Building<'_>,
+        context: &(Option<String>, bool),
+    ) {
+        self.last_place = Some(building.place.clone());
+        // Word stores a tracked paragraph mark at the end of the entire paragraph.
+        if building.place.paragraph != paragraph.id
+            && let Some(mark) = self.inserted_breaks.remove(&paragraph.id)
+        {
+            self.inserted_breaks
+                .insert(building.place.paragraph.clone(), mark);
+        }
+        let last = building.place.paragraph.clone();
+        building.preceding.push((
+            building.place.paragraph,
+            building.runs,
+            building.column_break,
+        ));
+        for (id, mut runs, column_break) in building.preceding {
+            let mut part = paragraph.clone();
+            if id != paragraph.id {
+                part.page_break_before = None;
+                part.inserted = None;
+            }
+            if id != last {
+                part.joined = None;
+            }
+            part.id = id;
+            part.column_break_before = column_break.then_some(true);
+            text::normalize(&mut runs);
+            part.runs = runs;
+            crate::doc::blocks::upgrade_literal_runs(&mut part);
+            self.paragraphs.push(part);
+            self.contexts.push(context.clone());
+        }
+        for text_box in building.boxes {
+            self.left_out.text_boxes += 1;
+            self.blocks(text_box);
+        }
+    }
+
+    /// What is in a paragraph, or in what holds runs in it (a link, an insertion, a field).
+    fn content<'a>(&mut self, parent: &'a Element, base: &Marks, building: &mut Building<'a>) {
+        for e in parent.elements() {
+            if e.ns == MC && e.name == "AlternateContent" {
+                if let Some(choice) = e.child(MC, "Choice") {
+                    self.content(choice, base, building);
+                }
+                continue;
+            }
+            if e.ns == MATH {
+                if e.name == "oMath" || e.name == "oMathPara" {
+                    self.left_out.equations += 1;
+                }
+                continue;
+            }
+            if e.is(review::UO, "rangeEnd") {
+                self.comment_marker(e, building);
+                continue;
+            }
+            if e.ns != W {
+                continue;
+            }
+            match e.name.as_str() {
+                "pPr" | "rPr" | "sdtPr" | "sdtEndPr" => {}
+                "r" => self.run(e, base, building),
+                "commentRangeStart" | "commentRangeEnd" => self.comment_marker(e, building),
+                "ins" | "del" => {
+                    if let Some(mark) = review::suggestion(e) {
+                        self.content(e, &review::tracked(base, e, mark), building);
+                    } else {
+                        self.left_out.tracked_changes += 1;
+                        if e.name == "ins" {
+                            self.content(e, base, building);
+                        }
+                    }
+                }
+                "moveFrom" => self.left_out.tracked_changes += 1,
+                "moveTo" => {
+                    self.left_out.tracked_changes += 1;
+                    self.content(e, base, building);
+                }
+                "hyperlink" => {
+                    let mut linked = base.clone();
+                    if let Some(link) = self.links.external(e) {
+                        linked.link = Some(link.to_owned());
+                    } else if let Some(anchor) =
+                        e.attr(W, "anchor").filter(|_| e.attr(R, "id").is_none())
+                    {
+                        *self.anchors.entry(anchor.into()).or_default() += 1;
+                        linked.link = Some(format!("#{anchor}"));
+                    } else {
+                        self.left_out.links += 1;
+                    }
+                    self.content(e, &linked, building);
+                }
+                "fldSimple" => {
+                    if let Some(object) = e.attr(W, "instr").and_then(fields::page) {
+                        let marks = fields::cached_run(e, base)
+                            .map_or_else(|| Some(base.clone()), |(r, marks)| self.marks(r, &marks));
+                        if let Some(marks) = marks
+                            && self.fields.iter().all(fields::Field::shown)
+                        {
+                            building.object(object, &marks);
+                        }
+                    } else {
+                        self.content(e, base, building);
+                    }
+                }
+                "sdt" => {
+                    if let Some(inner) = e.child(W, "sdtContent") {
+                        self.content(inner, base, building);
+                    }
+                }
+                _ => self.content(e, base, building),
+            }
+        }
+    }
+
+    fn block_comment_marker(&mut self, e: &Element) {
+        let Some(id) = e.attr(W, "id") else {
+            return;
+        };
+        if e.name == "commentRangeStart" {
+            self.pending_starts.push(id.into());
+        } else if let Some(place) = &self.last_place {
+            self.comment_anchors
+                .entry(id.into())
+                .or_default()
+                .mark(&e.name, place.clone());
+        }
+    }
+
+    fn comment_marker(&mut self, e: &Element, building: &Building) {
+        if let Some(id) = e.attr(W, "id") {
+            self.comment_anchors
+                .entry(id.into())
+                .or_default()
+                .mark(&e.name, building.place.clone());
+        }
+    }
+
+    fn marks(&self, r: &Element, base: &Marks) -> Option<Marks> {
+        let mut props = RunProps::default();
+        let rpr = r.child(W, "rPr");
+        if let Some(style) = rpr.and_then(|rpr| rpr.child(W, "rStyle")).and_then(val) {
+            props = self.styles.character_style(style);
+            if matches!(style, "FootnoteReference" | "EndnoteReference")
+                && props.script == Some(Some(TextScript::Super))
+                && (r.child(W, "footnoteReference").is_some()
+                    || r.child(W, "endnoteReference").is_some())
+            {
+                props.script = None;
+            }
+            if base.link.is_some() && style.eq_ignore_ascii_case("Hyperlink") {
+                if props.underline == Some(true) {
+                    props.underline = None;
+                }
+                if props.color.as_deref() == Some("#0563C1") {
+                    props.color = None;
+                }
+            }
+        }
+        if let Some(rpr) = rpr {
+            props.under(&run_props(rpr, &self.styles.theme));
+        }
+        if props.hidden == Some(true) {
+            return None;
+        }
+        Some(Marks {
+            bold: props.bold.or(base.bold),
+            italic: props.italic.or(base.italic),
+            underline: props.underline.or(base.underline),
+            strike: props.strike.or(base.strike),
+            script: props.script.unwrap_or(base.script),
+            font: props.font.or_else(|| base.font.clone()),
+            size: props.size.or(base.size),
+            color: props.color.or_else(|| base.color.clone()),
+            highlight: props.highlight.unwrap_or_else(|| base.highlight.clone()),
+            ..base.clone()
+        })
+    }
+    fn run<'a>(&mut self, r: &'a Element, base: &Marks, building: &mut Building<'a>) {
+        let Some(marks) = self.marks(r, base) else {
+            return;
+        };
+        let mut text = String::new();
+        self.run_content(r, &mut text, &marks, building);
+        building.flush(&mut text, &marks);
+    }
+
+    fn run_content<'a>(
+        &mut self,
+        parent: &'a Element,
+        text: &mut String,
+        marks: &Marks,
+        building: &mut Building<'a>,
+    ) {
+        for e in parent.elements() {
+            if e.ns == MC && e.name == "AlternateContent" {
+                if let Some(choice) = e.child(MC, "Choice") {
+                    self.run_content(choice, text, marks, building);
+                }
+                continue;
+            }
+            if e.ns != W {
+                continue;
+            }
+            let shown = self.fields.iter().all(fields::Field::shown);
+            if (e.is(W, "t") || e.is(W, "delText"))
+                && !shown
+                && let Some(object) = fields::cached_object(&mut self.fields)
+            {
+                building.flush(text, marks);
+                building.object(object, marks);
+            }
+            match e.name.as_str() {
+                "t" | "delText" if shown => {
+                    for node in &e.children {
+                        if let Node::Text(t) = node {
+                            text.extend(t.chars().map(|c| match c {
+                                '\t' | '\n' | '\r' => ' ',
+                                c => c,
+                            }));
+                        }
+                    }
+                }
+                "tab" | "ptab" | "cr" if shown => text.push(' '),
+                "br" if shown => match e.attr(W, "type") {
+                    Some("column") => {
+                        building.flush(text, marks);
+                        building.break_column(|| self.paragraph_id());
+                    }
+                    Some("page") => self.left_out.breaks += 1,
+                    _ => text.push(' '),
+                },
+                "noBreakHyphen" if shown => text.push('-'),
+                "sym" if shown => {
+                    let c = e
+                        .attr(W, "char")
+                        .and_then(|h| u32::from_str_radix(h, 16).ok())
+                        .and_then(char::from_u32)
+                        .map(|c| bullet_char(c, e.attr(W, "font")));
+                    if let Some(c) = c.filter(|c| !c.is_control()) {
+                        text.push(c);
+                    }
+                }
+                "instrText" | "delInstrText" => {
+                    if let Some(f) = self.fields.last_mut() {
+                        f.instruction(e);
+                    }
+                }
+                "fldChar" => {
+                    if let Some(object) = fields::marker(&mut self.fields, e) {
+                        building.flush(text, marks);
+                        building.object(object, marks);
+                    }
+                }
+                "drawing" | "pict" | "object" if shown => {
+                    if let Some(object) = self.links.picture(e) {
+                        building.flush(text, marks);
+                        building.object(object, marks);
+                    } else {
+                        let boxes = text_boxes(e);
+                        if boxes.is_empty() {
+                            self.left_out.pictures += 1;
+                        } else {
+                            building.boxes.extend(boxes);
+                        }
+                    }
+                }
+                "footnoteReference" | "endnoteReference" if shown => {
+                    let key = e.name.trim_end_matches("Reference");
+                    if let Some(note) = e
+                        .attr(W, "id")
+                        .and_then(|s| s.parse().ok())
+                        .and_then(|i| self.note_ids.get(&(key.into(), i)))
+                    {
+                        building.flush(text, marks);
+                        let next = self.note_order.len();
+                        self.note_order.entry(note.clone()).or_insert(next);
+                        building.object(DocObject::Note { note: note.clone() }, marks);
+                    } else {
+                        self.left_out.notes += 1;
+                    }
+                }
+                "commentReference" => {
+                    building.flush(text, marks);
+                    self.comment_marker(e, building);
+                }
+                "ruby" => {
+                    if let Some(base) = e.child(W, "rubyBase") {
+                        self.run_content(base, text, marks, building);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+impl Building<'_> {
+    fn break_column(&mut self, next_id: impl FnOnce() -> String) {
+        if self.place.at > 0 || self.column_break {
+            let id = std::mem::replace(&mut self.place.paragraph, next_id());
+            self.preceding
+                .push((id, std::mem::take(&mut self.runs), self.column_break));
+            self.place.at = 0;
+        }
+        self.column_break = true;
+    }
+
+    fn flush(&mut self, text: &mut String, marks: &Marks) {
+        if !text.is_empty() {
+            self.place.at += text::length(text);
+            self.runs.push(Run {
+                text: std::mem::take(text),
+                marks: marks.clone(),
+            });
+        }
+    }
+    fn object(&mut self, object: DocObject, marks: &Marks) {
+        self.place.at += 1;
+        self.runs.push(Run {
+            text: "￼".into(),
+            marks: Marks {
+                object: Some(object),
+                ..marks.clone()
+            },
+        });
+    }
+}
+
+fn descendants(root: &Element) -> impl Iterator<Item = &Element> {
+    let mut stack = vec![root];
+    std::iter::from_fn(move || {
+        let e = stack.pop()?;
+        stack.extend(e.elements().collect::<Vec<_>>().into_iter().rev());
+        Some(e)
+    })
+}
+
+/// The text boxes in a drawing: their content, each once (a drawing's fallback for older apps
+/// is not read).
+fn text_boxes(drawing: &Element) -> Vec<&Element> {
+    let mut found = Vec::new();
+    let mut stack = vec![drawing];
+    while let Some(e) = stack.pop() {
+        if e.is(W, "txbxContent") {
+            found.push(e);
+            continue;
+        }
+        if e.ns == MC && e.name == "AlternateContent" {
+            if let Some(choice) = e.child(MC, "Choice") {
+                stack.push(choice);
+            }
+            continue;
+        }
+        stack.extend(e.elements().collect::<Vec<_>>().into_iter().rev());
+    }
+    found
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,544 @@
+//! What a document is made of, as the app and the file see it: its page, and its paragraphs of
+//! runs of text (decision 0029, `spec/docs/engine.md`).
+
+use serde::{Deserialize, Serialize};
+
+use crate::format::Change;
+
+/// A document's content: its page, and its paragraphs in order.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Doc {
+    pub page: DocPage,
+    /// At least one.
+    #[serde(alias = "paragraphs", deserialize_with = "super::blocks::read_blocks")]
+    pub blocks: Vec<super::DocBlock>,
+    #[serde(default)]
+    pub header: Vec<Paragraph>,
+    #[serde(default)]
+    pub footer: Vec<Paragraph>,
+    #[serde(default)]
+    pub notes: Vec<super::DocNote>,
+}
+
+/// A document's page: its size and margins, in points.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DocPage {
+    pub width: f64,
+    pub height: f64,
+    pub margins: DocMargins,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub border: Option<super::DocBorder>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub columns: Option<super::DocColumns>,
+    #[serde(default = "default_distance")]
+    pub header_distance: f64,
+    #[serde(default = "default_distance")]
+    pub footer_distance: f64,
+}
+
+/// A page's margins, in points.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DocMargins {
+    pub top: f64,
+    pub right: f64,
+    pub bottom: f64,
+    pub left: f64,
+}
+
+const fn default_distance() -> f64 {
+    36.0
+}
+
+/// Letter, with 1 inch margins: every document's page, as Word's in the United States.
+pub const LETTER: DocPage = DocPage {
+    header_distance: default_distance(),
+    footer_distance: default_distance(),
+    color: None,
+    border: None,
+    columns: None,
+    width: 612.0,
+    height: 792.0,
+    margins: DocMargins {
+        top: 72.0,
+        right: 72.0,
+        bottom: 72.0,
+        left: 72.0,
+    },
+};
+
+/// A piece of a paragraph's text with its marks. Runs side by side are never the same in
+/// every mark, and none is empty.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct Run {
+    /// No line breaks or tabs.
+    pub text: String,
+    #[serde(flatten)]
+    pub marks: Marks,
+}
+
+/// Sub- or superscript.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum TextScript {
+    Sub,
+    Super,
+}
+
+/// How a paragraph's lines are placed between its indents.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum ParagraphAlign {
+    Left,
+    Center,
+    Right,
+    Justify,
+}
+
+/// The list a paragraph is in, at its level (0 to 8).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum ParagraphList {
+    Bullet {
+        level: u8,
+        /// Its character: `•`, `○`, `▪` by level when left out, over again.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        bullet: Option<String>,
+    },
+    Number {
+        level: u8,
+        /// `1.`, `a.`, `i.` by level when left out, over again.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        format: Option<NumberingFormat>,
+    },
+}
+
+impl ParagraphList {
+    pub(crate) fn level(&self) -> u8 {
+        match self {
+            Self::Bullet { level, .. } | Self::Number { level, .. } => *level,
+        }
+    }
+}
+
+/// How a numbered paragraph's number is written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum NumberingFormat {
+    #[serde(rename = "1.")]
+    Decimal,
+    #[serde(rename = "1)")]
+    DecimalParen,
+    #[serde(rename = "(1)")]
+    DecimalParens,
+    #[serde(rename = "a.")]
+    Lower,
+    #[serde(rename = "a)")]
+    LowerParen,
+    #[serde(rename = "(a)")]
+    LowerParens,
+    #[serde(rename = "A.")]
+    Upper,
+    #[serde(rename = "A)")]
+    UpperParen,
+    #[serde(rename = "i.")]
+    LowerRoman,
+    #[serde(rename = "i)")]
+    LowerRomanParen,
+    #[serde(rename = "I.")]
+    UpperRoman,
+    #[serde(rename = "I)")]
+    UpperRomanParen,
+}
+
+/// The dimensions of a resized inline picture, in points.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct DocPictureSize {
+    pub width: f64,
+    pub height: f64,
+}
+
+impl DocPictureSize {
+    pub(crate) fn valid(self) -> bool {
+        [self.width, self.height]
+            .into_iter()
+            .all(|v| v.is_finite() && v > 0.0)
+    }
+}
+
+/// The marks of a run, and the changes to them.
+macro_rules! marks {
+    ($($(#[doc = $doc:literal])* $field:ident: $ty:ty),* $(,)?) => {
+        /// The marks of a piece of text: each left out is its paragraph's style's.
+        #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+        #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+        #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+        #[serde(rename_all = "camelCase")]
+        pub struct Marks {
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub object: Option<super::DocObject>,
+            /// A literal U+FFFC from a version 20 paragraph, before the character denoted an object.
+            #[serde(default, skip_serializing_if="std::ops::Not::not")]
+            pub(crate) legacy_literal:bool,
+            $($(#[doc = $doc])*
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            #[cfg_attr(feature = "tsify", tsify(optional))]
+            pub $field: Option<$ty>,)*
+        }
+
+        /// Marks set on text: each a value, or `null` to take it out (back to the style's).
+        /// One left out stays as it is.
+        #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+        #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+        #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        pub struct MarkChanges {
+            /// New dimensions for the pictures in the span.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            #[cfg_attr(feature = "tsify", tsify(optional))]
+            pub picture_size: Option<DocPictureSize>,
+            /// New alternative text for the pictures in the span.
+            #[serde(default, skip_serializing_if = "Change::is_keep")]
+            #[cfg_attr(feature = "tsify", tsify(optional))]
+            pub picture_alt: Change<String>,
+            $($(#[doc = $doc])*
+            #[serde(default, skip_serializing_if = "Change::is_keep")]
+            #[cfg_attr(feature = "tsify", tsify(optional))]
+            pub $field: Change<$ty>,)*
+        }
+
+        impl MarkChanges {
+            /// Whether these change no mark.
+            pub(crate) fn is_empty(&self) -> bool {
+                !self.changes_picture() && $(self.$field.is_keep())&&*
+            }
+
+            pub(crate) fn changes_picture(&self) -> bool {
+                self.picture_size.is_some() || !self.picture_alt.is_keep()
+            }
+
+            /// These, leaving as it is each mark `other` changes.
+            pub(crate) fn without(&self, other: &Self) -> Self {
+                Self {
+                    picture_size: if other.picture_size.is_none() { self.picture_size } else { None },
+                    picture_alt: if other.picture_alt.is_keep() { self.picture_alt.clone() } else { Change::Keep },
+                    $($field: if other.$field.is_keep() {
+                        self.$field.clone()
+                    } else {
+                        Change::Keep
+                    },)*
+                }
+            }
+
+            pub(crate) fn apply(&self, marks: &mut Marks) {
+                $(self.$field.apply_to(&mut marks.$field);)*
+                if let Some(super::DocObject::Picture { width, height, alt, .. }) = &mut marks.object {
+                    if let Some(size) = self.picture_size {
+                        *width = size.width;
+                        *height = size.height;
+                    }
+                    self.picture_alt.apply_to(alt);
+                }
+            }
+
+            /// What puts back `marks` where these change them.
+            pub(crate) fn undoing(&self, marks: &Marks) -> Self {
+                let (picture_size, picture_alt) =
+                    if let Some(super::DocObject::Picture { width, height, alt, .. }) = &marks.object {
+                        (
+                            self.picture_size.map(|_| DocPictureSize { width: *width, height: *height }),
+                            if self.picture_alt.is_keep() { Change::Keep }
+                            else { alt.clone().map_or(Change::Clear, Change::Set) },
+                        )
+                    } else {
+                        (None, Change::Keep)
+                    };
+                Self {
+                    picture_size,
+                    picture_alt,
+                    $($field: if self.$field.is_keep() {
+                        Change::Keep
+                    } else {
+                        marks.$field.clone().map_or(Change::Clear, Change::Set)
+                    },)*
+                }
+            }
+
+            /// Each mark given a value, checked as marks are.
+            pub(crate) fn given(&self) -> Marks {
+                Marks {
+                    object: None, legacy_literal:false,
+                    $($field: match &self.$field {
+                        Change::Set(value) => Some(value.clone()),
+                        _ => None,
+                    },)*
+                }
+            }
+
+            /// These, with the values `marks` gives in their place.
+            pub(crate) fn with_values(mut self, marks: Marks) -> Self {
+                $(if let (Change::Set(value), Some(new)) = (&mut self.$field, marks.$field) {
+                    *value = new;
+                })*
+                self
+            }
+        }
+    };
+}
+
+/// A tracked change, identified and dated by its authoring envelope.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct Suggestion {
+    pub id: String,
+    pub author: String,
+    pub time: f64,
+}
+
+/// A position between UTF-16 code units in a document paragraph.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct DocPlace {
+    pub paragraph: String,
+    #[serde(deserialize_with = "crate::op::whole_number")]
+    pub at: u32,
+}
+
+/// A comment's two ends. A deleted range is collapsed at the former text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct DocRange {
+    pub from: DocPlace,
+    pub to: DocPlace,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub deleted: bool,
+}
+
+marks! {
+    inserted: Box<Suggestion>,
+    deleted: Box<Suggestion>,
+    bold: bool,
+    italic: bool,
+    underline: bool,
+    strike: bool,
+    script: TextScript,
+    font: String,
+    /// In points.
+    size: f64,
+    /// As `#RRGGBB`.
+    color: String,
+    /// As `#RRGGBB`.
+    highlight: String,
+    link: String,
+}
+
+/// A paragraph, and the changes to what it sets apart from its style.
+macro_rules! paragraph {
+    ($($(#[doc = $doc:literal])* $field:ident: $ty:ty),* $(,)?) => {
+        /// A paragraph of a document: its ID, its style, its text in runs, and what it sets
+        /// apart from its style (what is left out is its style's).
+        #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+        #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+        #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        pub struct Paragraph {
+            /// The caller's, unique in its document.
+            pub id: String,
+            /// A style's name (`Workbook::doc_styles`).
+            pub style: String,
+            /// Its text in pieces by their marks: none in an empty paragraph.
+            #[serde(default)]
+            pub runs: Vec<Run>,
+            /// What a list paragraph shows before its text: its bullet, or its number in its
+            /// format. Worked out as the document is read, never kept: one given is ignored.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            #[cfg_attr(feature = "tsify", tsify(optional))]
+            pub label: Option<String>,
+            $($(#[doc = $doc])*
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            #[cfg_attr(feature = "tsify", tsify(optional))]
+            pub $field: Option<$ty>,)*
+        }
+
+        /// What a paragraph sets apart from its style: each a value, or `null` to take it out
+        /// (back to the style's). One left out stays as it is.
+        #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+        #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+        #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        pub struct ParagraphChanges {
+            $($(#[doc = $doc])*
+            #[serde(default, skip_serializing_if = "Change::is_keep")]
+            #[cfg_attr(feature = "tsify", tsify(optional))]
+            pub $field: Change<$ty>,)*
+        }
+
+        impl ParagraphChanges {
+            pub(crate) fn is_empty(&self) -> bool {
+                $(self.$field.is_keep())&&*
+            }
+
+            pub(crate) fn apply(&self, paragraph: &mut Paragraph) {
+                $(self.$field.apply_to(&mut paragraph.$field);)*
+            }
+
+            /// What puts back what `paragraph` sets where these change it.
+            pub(crate) fn undoing(&self, paragraph: &Paragraph) -> Self {
+                Self {
+                    $($field: if self.$field.is_keep() {
+                        Change::Keep
+                    } else {
+                        paragraph.$field.clone().map_or(Change::Clear, Change::Set)
+                    },)*
+                }
+            }
+
+            /// These, leaving as it is each setting `other` changes.
+            pub(crate) fn without(&self, other: &Self) -> Self {
+                Self {
+                    $($field: if other.$field.is_keep() {
+                        self.$field.clone()
+                    } else {
+                        Change::Keep
+                    },)*
+                }
+            }
+
+            /// What makes `from` set what `to` sets: only the settings in which they differ.
+            pub(crate) fn between(from: &Paragraph, to: &Paragraph) -> Self {
+                Self {
+                    $($field: if from.$field == to.$field {
+                        Change::Keep
+                    } else {
+                        to.$field.clone().map_or(Change::Clear, Change::Set)
+                    },)*
+                }
+            }
+
+            /// A paragraph setting what these set: to check the values with.
+            pub(crate) fn given(&self) -> Paragraph {
+                let mut paragraph = Paragraph::new(String::new(), String::new());
+                self.apply(&mut paragraph);
+                paragraph
+            }
+        }
+
+        impl Paragraph {
+            /// An empty paragraph of a style, setting nothing apart from it.
+            pub(crate) fn new(id: String, style: String) -> Self {
+                Self {
+                    id,
+                    style,
+                    runs: Vec::new(),
+                    label: None,
+                    $($field: None,)*
+                }
+            }
+
+            /// It, setting what `other` sets apart from its style.
+            pub(crate) fn setting_as(mut self, other: &Self) -> Self {
+                $(self.$field.clone_from(&other.$field);)*
+                self
+            }
+        }
+    };
+}
+
+paragraph! {
+    inserted: Box<Suggestion>,
+    joined: Box<Suggestion>,
+    align: ParagraphAlign,
+    /// Points.
+    indent_left: f64,
+    /// Points.
+    indent_right: f64,
+    /// Points: below 0, its first line hangs.
+    indent_first: f64,
+    /// Points.
+    space_before: f64,
+    /// Points.
+    space_after: f64,
+    /// A multiple of a line: 1, 1.15, 2.
+    line_spacing: f64,
+    list: ParagraphList,
+    page_break_before: bool,
+    column_break_before: bool,
+}
+
+/// One of the styles every document has, as Word's built-in ones: how a paragraph of it and its
+/// text look, unless they set otherwise.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct DocStyle {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub underline: Option<bool>,
+    pub name: String,
+    pub font: String,
+    /// Points.
+    pub size: f64,
+    /// As `#RRGGBB`.
+    pub color: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub bold: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub italic: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub align: Option<ParagraphAlign>,
+    /// Points.
+    pub space_before: f64,
+    /// Points.
+    pub space_after: f64,
+    /// A multiple of a line.
+    pub line_spacing: f64,
+    /// Points.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub indent_left: Option<f64>,
+    /// Points.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub indent_right: Option<f64>,
+    /// Points, between letters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub letter_spacing: Option<f64>,
+    /// The style of the paragraph Enter makes at the end of one of this style, when it is not
+    /// this one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub next: Option<String>,
+}

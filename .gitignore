@@ -1,0 +1,14 @@
+node_modules/
+target/
+dist/
+packages/core/wasm/
+test-results/
+playwright-report/
+.wrangler/
+*.tsbuildinfo
+.DS_Store
+.claude/
+apps/server/wrangler.deploy.json
+
+# Local notes, findings and test files; never committed
+.notes/

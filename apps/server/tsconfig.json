@@ -1,0 +1,11 @@
+{
+  // The Worker's code runs in Cloudflare's runtime, not a browser or Node: its own types. The
+  // engine (packages/core) it runs frees its objects with `using`.
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["es2024", "esnext.disposable"],
+    "types": ["@cloudflare/workers-types"]
+  },
+  "include": ["src"],
+  "exclude": []
+}

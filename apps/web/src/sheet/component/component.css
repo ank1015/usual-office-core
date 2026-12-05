@@ -1,0 +1,209 @@
+/* Range-bound sandboxed HTML/JS components over the sheet grid, and their editor task pane. */
+
+.sheet-component {
+  position: absolute;
+  pointer-events: auto;
+  border: 1px solid #d1d5db;
+  border-radius: 2px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 6%);
+  overflow: hidden;
+  z-index: 4;
+}
+
+.sheet-component.selected {
+  border-color: var(--x-accent, #107c41);
+  box-shadow: 0 0 0 1px var(--x-accent, #107c41);
+}
+
+.sheet-component.has-error {
+  border-color: #d13438;
+}
+
+.sheet-component-frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #fff;
+}
+
+.sheet-component-chrome {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border: 1px solid #d1d5db;
+  border-radius: 4px;
+  background: rgb(255 255 255 / 94%);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 12%);
+  font-size: 11px;
+  color: #323130;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+.sheet-component:hover .sheet-component-chrome,
+.sheet-component:focus-within .sheet-component-chrome,
+.sheet-component.selected .sheet-component-chrome,
+.sheet-component.has-error .sheet-component-chrome {
+  opacity: 1;
+}
+
+.sheet-component-label {
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.sheet-component-error-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #d13438;
+  color: #fff;
+  font-weight: 700;
+  font-size: 11px;
+}
+
+.sheet-component-action {
+  padding: 1px 6px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  color: #323130;
+  font: inherit;
+  cursor: pointer;
+}
+
+.sheet-component-action:hover {
+  background: #f3f2f1;
+  border-color: #d1d5db;
+}
+
+.sheet-component-action.danger:hover {
+  color: #a4262c;
+  background: #fde7e9;
+  border-color: #f1707b;
+}
+
+.sheet-component-fallback-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #fafafa;
+}
+
+.sheet-component-fallback-text {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  padding: 12px;
+  text-align: center;
+  color: #605e5c;
+  background: #faf9f8;
+  font-size: 12px;
+}
+
+/* ─── Component Editor Task Pane ────────────────────────────────────────────────────────── */
+
+.component-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  font-size: 12px;
+}
+
+.component-pane-alert {
+  padding: 8px 10px;
+  border: 1px solid #f1707b;
+  border-radius: 4px;
+  background: #fde7e9;
+  color: #a4262c;
+  word-break: break-word;
+}
+
+.component-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.component-field > span {
+  font-weight: 600;
+  color: #323130;
+}
+
+.component-field input,
+.component-field textarea {
+  width: 100%;
+  padding: 5px 8px;
+  border: 1px solid #c8c6c4;
+  border-radius: 3px;
+  font: inherit;
+  color: #242424;
+  background: #fff;
+}
+
+.component-field input:focus,
+.component-field textarea:focus {
+  outline: none;
+  border-color: var(--x-accent, #107c41);
+}
+
+.component-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
+  font-size: 11.5px !important;
+  line-height: 1.45;
+  resize: vertical;
+  min-height: 180px;
+}
+
+.component-pane-actions {
+  display: flex;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.component-btn-primary {
+  flex: 1;
+  padding: 6px 12px;
+  border: 1px solid var(--x-accent, #107c41);
+  border-radius: 4px;
+  background: var(--x-accent, #107c41);
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.component-btn-primary:hover {
+  filter: brightness(0.95);
+}
+
+.component-btn-danger {
+  padding: 6px 10px;
+  border: 1px solid #f1707b;
+  border-radius: 4px;
+  background: #fff;
+  color: #a4262c;
+  font: inherit;
+  cursor: pointer;
+}
+
+.component-btn-danger:hover {
+  background: #fde7e9;
+}

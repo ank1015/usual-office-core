@@ -1,0 +1,80 @@
+{
+  "format": "usual-office/workbook",
+  "version": 8,
+  "sheets": [
+    {
+      "id": "sheet-1",
+      "name": "Sheet1",
+      "color": null,
+      "hidden": false,
+      "layout": {
+        "rowCount": 1000,
+        "columnCount": 26,
+        "columns": [],
+        "rows": [],
+        "frozenRows": 0,
+        "frozenColumns": 0
+      },
+      "cells": [
+        {
+          "row": 0,
+          "col": 0,
+          "input": "4"
+        },
+        {
+          "row": 0,
+          "col": 1,
+          "input": "=Rate*2"
+        }
+      ],
+      "formats": [],
+      "horizontal": [],
+      "vertical": [],
+      "merges": [],
+      "links": [],
+      "comments": [],
+      "filter": null,
+      "tables": [],
+      "charts": [],
+      "pageLayout": {
+        "setup": {
+          "paper": "a4",
+          "orientation": "landscape",
+          "margins": "narrow",
+          "scale": {
+            "type": "fitColumns"
+          },
+          "gridlines": true,
+          "headings": true,
+          "color": "blackAndWhite",
+          "centering": {
+            "horizontal": true,
+            "vertical": false
+          },
+          "repeatFrozenRows": true
+        },
+        "rightToLeft": true,
+        "printAreas": [
+          {
+            "startRow": 0,
+            "startCol": 0,
+            "endRow": 4,
+            "endCol": 1
+          }
+        ],
+        "rowBreaks": [2],
+        "columnBreaks": []
+      }
+    }
+  ],
+  "definedNames": [
+    {
+      "id": "rate",
+      "name": "Rate",
+      "sheet": "sheet-1",
+      "refersTo": "=A1",
+      "comment": "Project rate"
+    }
+  ],
+  "calculationMode": "manual"
+}

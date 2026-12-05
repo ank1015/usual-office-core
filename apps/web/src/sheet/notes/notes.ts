@@ -1,0 +1,190 @@
+// Notes, Excel's older yellow notes beside a cell (separate from comment threads): read from the
+// workbook, and what Review › Notes and the grid's menu do with them. Which notes are shown
+// (Show/Hide Note, Show All Notes, Previous/Next Note) and the one being written are this
+// person's view, not the file's: kept outside React, as the comment request is, so that the
+// ribbon, the grid's menu and the search can ask, and `NoteBoxes` shows them.
+
+import type { CellNote, CellRef, Op, Workbook } from '@usual-office/core';
+import { useSyncExternalStore } from 'react';
+
+import { currentAuthor } from '../comments/author.ts';
+import { openThreadAt } from '../comments/threads.ts';
+import type { Editor } from '../editor.tsx';
+import { contains, type Selection } from '../gridSelection.ts';
+
+// The notes of the open sheet, read once per change.
+let cached: { workbook: Workbook; sheet: string; version: number; notes: CellNote[] } | undefined;
+
+/** The open sheet's notes, in reading order (row by row). */
+export function notesOf(editor: Pick<Editor, 'workbook' | 'sheet' | 'version'>): CellNote[] {
+  const { workbook, sheet, version } = editor;
+  if (
+    cached === undefined ||
+    cached.workbook !== workbook ||
+    cached.sheet !== sheet ||
+    cached.version !== version
+  ) {
+    cached = { workbook, sheet, version, notes: workbook.notes(sheet) };
+  }
+  return cached.notes;
+}
+
+export function noteAt(notes: CellNote[], row: number, col: number) {
+  return notes.find((n) => n.row === row && n.col === col);
+}
+
+/** The notes in the selection's ranges. */
+export function selectedNotes(editor: Editor): CellNote[] {
+  return notesOf(editor).filter((n) => editor.ranges.some((r) => contains(r, n.row, n.col)));
+}
+
+/** A note's place, as kept in the sets below. */
+export const noteKey = (sheet: string, row: number, col: number) => `${sheet}!${row}:${col}`;
+
+export type NotePlace = { sheet: string; row: number; col: number };
+
+type State = {
+  /** Notes kept shown by Show/Hide Note, by `noteKey`. */
+  shown: ReadonlySet<string>;
+  /** Show All Notes. */
+  all: boolean;
+  /** The note being written; `n` counts requests, so that asking again gives it the keyboard. */
+  editing: (NotePlace & { n: number }) | undefined;
+  /**
+   * Shown by Previous or Next Note, while its cell stays the active one; `from` is the selection
+   * it was asked on, which holds until the note's cell is selected.
+   */
+  peek: (NotePlace & { from: Selection }) | undefined;
+};
+
+let state: State = { shown: new Set(), all: false, editing: undefined, peek: undefined };
+let requests = 0;
+const listeners = new Set<() => void>();
+
+function set(next: Partial<State>) {
+  state = { ...state, ...next };
+  for (const listener of listeners) listener();
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+export function useNotes(): State {
+  return useSyncExternalStore(subscribe, () => state);
+}
+
+/** Opens the active cell's note to write in: a new one, or the one it has (New/Edit Note). */
+export function editNote(editor: Editor) {
+  const { row, col } = editor.selection.active;
+  set({ editing: { sheet: editor.sheet, row, col, n: ++requests } });
+}
+
+export function closeNoteEdit() {
+  if (state.editing !== undefined) set({ editing: undefined });
+}
+
+export function clearPeek() {
+  if (state.peek !== undefined) set({ peek: undefined });
+}
+
+/** Saves what was written in a note: an empty note is no note. Gives whether it was applied. */
+export function saveNote(editor: Editor, at: NotePlace, text: string): boolean {
+  const notes = editor.workbook.notes(at.sheet);
+  const was = noteAt(notes, at.row, at.col)?.text;
+  const next = text.trim() === '' ? null : text;
+  if ((was ?? null) === next) return true;
+  return editor.apply({ type: 'setNote', sheet: at.sheet, row: at.row, col: at.col, text: next });
+}
+
+/** Delete Note: the notes in the selection. */
+export function deleteNotes(editor: Editor) {
+  const ops: Op[] = selectedNotes(editor).map((n) => ({
+    type: 'setNote',
+    sheet: editor.sheet,
+    row: n.row,
+    col: n.col,
+    text: null,
+  }));
+  editor.apply(ops);
+  editor.focusGrid();
+}
+
+/** Previous or Next Note: selects the note before or after the active cell, round the sheet, and shows it. */
+export function stepNote(editor: Editor, delta: 1 | -1) {
+  const notes = notesOf(editor);
+  const { row, col } = editor.selection.active;
+  const after = (n: CellRef) => n.row > row || (n.row === row && n.col > col);
+  const before = (n: CellRef) => n.row < row || (n.row === row && n.col < col);
+  const next =
+    delta > 0 ? (notes.find(after) ?? notes[0]) : (notes.findLast(before) ?? notes.at(-1));
+  editor.focusGrid();
+  if (next === undefined) return;
+  set({ peek: { sheet: editor.sheet, row: next.row, col: next.col, from: editor.selection } });
+  editor.goToCell.current?.({ row: next.row, col: next.col });
+}
+
+/** Show/Hide Note: keeps the active cell's note shown, or stops. */
+export function toggleNote(editor: Editor) {
+  const { row, col } = editor.selection.active;
+  const key = noteKey(editor.sheet, row, col);
+  const shown = new Set(state.shown);
+  if (shown.has(key)) shown.delete(key);
+  else shown.add(key);
+  set({ shown, peek: undefined });
+  editor.focusGrid();
+}
+
+/** Show All Notes: shows every note; again, hides every one, those kept shown too (as Excel). */
+export function toggleAllNotes(editor: Editor) {
+  set(state.all ? { all: false, shown: new Set() } : { all: true });
+  editor.focusGrid();
+}
+
+/**
+ * Convert Note to Comment (the selection's notes) and Convert All Notes (every sheet's): each
+ * note becomes a comment thread of its text, by the person converting, and goes; a cell that
+ * has an open thread gets the note as a reply to it. All as one change.
+ */
+export function convertNotes(editor: Editor, which: 'selection' | 'all') {
+  const sheets =
+    which === 'selection'
+      ? [{ sheet: editor.sheet, notes: selectedNotes(editor) }]
+      : editor.sheets.map((s) => ({ sheet: s.id, notes: editor.workbook.notes(s.id) }));
+  const author = currentAuthor();
+  const at = Date.now();
+  const ops: Op[] = [];
+  for (const { sheet, notes } of sheets) {
+    if (notes.length === 0) continue;
+    const threads = editor.workbook.comments(sheet);
+    for (const note of notes) {
+      const thread = openThreadAt(threads, note.row, note.col);
+      const id = crypto.randomUUID();
+      ops.push(
+        thread === undefined
+          ? {
+              type: 'addComment',
+              sheet,
+              row: note.row,
+              col: note.col,
+              id,
+              author,
+              text: note.text,
+              at,
+            }
+          : { type: 'replyComment', thread: thread.id, id, author, text: note.text, at },
+        { type: 'setNote', sheet, row: note.row, col: note.col, text: null },
+      );
+    }
+  }
+  editor.apply(ops);
+  editor.focusGrid();
+}
+
+/** Whether any sheet of the workbook has a note: Convert All Notes has something to do. */
+export function workbookHasNotes(editor: Editor) {
+  return editor.sheets.some((s) =>
+    s.id === editor.sheet ? notesOf(editor).length > 0 : editor.workbook.notes(s.id).length > 0,
+  );
+}

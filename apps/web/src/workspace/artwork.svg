@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg"><symbol id="search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.6"/><path d="m10.6 10.6 3.3 3.3"/></symbol>
+<symbol id="plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></symbol>
+<symbol id="import" viewBox="0 0 16 16"><path d="M8 10V2.5m-3 3 3-3 3 3M2.5 9.5v3a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1v-3"/></symbol>
+<symbol id="caret" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4"/></symbol>
+<symbol id="workbook" viewBox="0 0 16 16"><rect x="2.5" y="2" width="11" height="12" rx="1.7"/><path d="M5.8 2v12M8.5 5.5h2.3"/></symbol>
+<symbol id="dots" viewBox="0 0 16 16"><g fill="currentColor" stroke="none"><circle cx="3" cy="8" r="1.1"/><circle cx="8" cy="8" r="1.1"/><circle cx="13" cy="8" r="1.1"/></g></symbol>
+<symbol id="open" viewBox="0 0 16 16"><path d="M9 2.8h4.2V7M13 3 7.3 8.7M6.5 3.5H3.7a1 1 0 0 0-1 1v7.8a1 1 0 0 0 1 1h7.8a1 1 0 0 0 1-1V9.5"/></symbol>
+<symbol id="rename" viewBox="0 0 16 16"><path d="m3 10 7.7-7.7a1 1 0 0 1 1.4 0l1.6 1.6a1 1 0 0 1 0 1.4L6 13l-3.6.6L3 10ZM9.5 3.5l3 3"/></symbol>
+<symbol id="copy" viewBox="0 0 16 16"><rect x="5.8" y="5.8" width="7.6" height="7.6" rx="1.2"/><path d="M10 3.8v-1H2.8V10h1"/></symbol>
+<symbol id="download" viewBox="0 0 16 16"><path d="M8 2v8m-3-3 3 3 3-3M2.5 11v2.5h11V11"/></symbol>
+<symbol id="delete" viewBox="0 0 16 16"><path d="M2.8 4.5h10.4M6 4.4V2.6h4v1.8M4 4.6l.7 8.7h6.6l.7-8.7M6.8 7v4m2.4-4v4"/></symbol>
+<symbol id="x" viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></symbol>
+<symbol id="start-sheet" viewBox="0 0 48 48"><rect x="0" y="0" width="48" height="48" rx="9" fill="#e8f2eb"/><rect x="10" y="10" width="28" height="28" rx="2" fill="#fff" stroke="#729b80" stroke-width="1.5"/><g stroke="#729b80" stroke-width="1.5" fill="none" stroke-linecap="round"><path d="M11 18h26M11 24h26M11 30h26M20 18v18m8-18v18"/></g></symbol>
+<symbol id="start-document" viewBox="0 0 48 48"><rect x="0" y="0" width="48" height="48" rx="9" fill="#eaf0f8"/><rect x="12" y="7" width="25" height="34" rx="2" fill="#fff" stroke="#849fc4" stroke-width="1.5"/><g stroke="#849fc4" stroke-width="1.5" fill="none" stroke-linecap="round"><path d="M16 17h13M16 22h17M16 27h17M16 32h11"/></g></symbol>
+<symbol id="start-page" viewBox="0 0 48 48"><rect x="0" y="0" width="48" height="48" rx="9" fill="#f7efe8"/><rect x="10" y="10" width="28" height="28" rx="2" fill="#fff" stroke="#c69a7c" stroke-width="1.5"/><g stroke="#c69a7c" stroke-width="1.5" fill="none" stroke-linecap="round"><path d="M10 17h28M15 22h7v9h-7zM26 22h7m-7 4h7m-7 4h4"/></g></symbol>
+<symbol id="empty-book" viewBox="0 0 104 74"><g transform="rotate(-10 45 38)"><rect x="23" y="14" width="43" height="52" rx="2" fill="#fff" stroke="#ceded2" stroke-width="1.5"/></g><rect x="34" y="12" width="46" height="54" rx="5" fill="#eaf3ec"/><path d="M44 13v52m9-38h16m-16 6h11" stroke="#9ebaab" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" fill="none"/><path d="M83 13l3-4m1 10 5-1" stroke="#bfcfc3" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" fill="none"/></symbol></svg>

@@ -1,0 +1,694 @@
+// Insert, as Excel for the web's (spec/reference/excel, 10, 11, 60–62): its buttons, galleries,
+// dialogs and pane, and the objects it puts over the cells.
+
+import { expect, type Locator, type Page, test } from '@playwright/test';
+
+import { newSheet } from '../../../spec/acceptance/workbooks.ts';
+
+import { selectIn } from './ribbon.ts';
+
+async function newSpreadsheet(page: Page) {
+  await page.setViewportSize({ width: 1512, height: 806 });
+  await page.goto('/');
+  await newSheet(page);
+  await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
+  await page.getByRole('tab', { name: 'Insert' }).click();
+}
+
+function cell(page: Page, address: string) {
+  return page.getByRole('gridcell', { name: address, exact: true });
+}
+
+function insert(page: Page) {
+  return page.getByRole('toolbar', { name: 'Insert tools' });
+}
+
+function menu(page: Page, name: string) {
+  return page.getByRole('menu', { name, exact: true });
+}
+
+function dialog(page: Page, name: string) {
+  return page.getByRole('dialog', { name, exact: true });
+}
+
+async function saved(page: Page) {
+  await expect(page.getByRole('status')).toHaveText('All changes saved');
+}
+
+async function reload(page: Page) {
+  await saved(page);
+  await page.reload();
+  await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
+}
+
+/** Types rows of cells from A1: Tab between cells, Enter after each row. */
+async function typeRows(page: Page, rows: string[][]) {
+  await cell(page, 'A1').click();
+  for (const row of rows) {
+    for (const [i, input] of row.entries()) {
+      await page.keyboard.type(input);
+      await page.keyboard.press(i === row.length - 1 ? 'Enter' : 'Tab');
+    }
+  }
+}
+
+const SALES = [
+  ['Region', 'Rep', 'Sales'],
+  ['East', 'Ann', '10'],
+  ['East', 'Bo', '20'],
+  ['West', 'Cy', '5'],
+  ['', 'Di', '7'],
+];
+
+/** Drags from one point to another, in steps, as a person does. */
+async function drag(page: Page, from: [number, number], to: [number, number]) {
+  await page.mouse.move(...from);
+  await page.mouse.down();
+  await page.mouse.move(...to, { steps: 6 });
+  await page.mouse.up();
+}
+
+async function center(locator: Locator): Promise<[number, number]> {
+  const box = await locator.boundingBox();
+  if (box === null) throw new Error('not shown');
+  return [box.x + box.width / 2, box.y + box.height / 2];
+}
+
+/** A 1 × 1 PNG. */
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+test('Insert has Excel’s controls, in its order', async ({ page }) => {
+  await newSpreadsheet(page);
+  const names = await insert(page)
+    .locator('button[aria-label]:not(.x-split-arrow)')
+    .evaluateAll((buttons) =>
+      buttons
+        .filter((b) => b.closest('[hidden]') === null)
+        .map((b) => b.getAttribute('aria-label')),
+    );
+  expect(names).toEqual([
+    'PivotTable',
+    'Table',
+    'Forms',
+    'Pictures',
+    'Shapes',
+    'Checkbox',
+    'Column',
+    'Line',
+    'Scatter',
+    'Pie',
+    'Bar',
+    'Statistical',
+    'Combo',
+    'More Charts',
+    'Slicer',
+    'Link',
+    'New Comment',
+    'Text Box',
+    'Component',
+  ]);
+  // Forms need Microsoft's service; Slicer needs a PivotTable or a table.
+  await expect(insert(page).getByRole('button', { name: 'Forms' })).toBeDisabled();
+  await expect(insert(page).getByRole('button', { name: 'Slicer' })).toBeDisabled();
+});
+
+/** A PivotTable of SALES on a new sheet, its Fields pane open. */
+async function newPivot(page: Page, rows: string[][] = SALES) {
+  await newSpreadsheet(page);
+  await typeRows(page, rows);
+  await cell(page, 'B2').click();
+  await insert(page).getByRole('button', { name: 'PivotTable' }).click();
+  await menu(page, 'PivotTable').getByRole('menuitem', { name: 'From Table/Range' }).click();
+  await dialog(page, 'Create PivotTable').getByRole('button', { name: 'OK' }).click();
+  await expect(page.getByRole('tab', { name: 'Sheet2' })).toHaveAttribute('aria-selected', 'true');
+  return {
+    report: page.getByRole('region', { name: 'PivotTable1' }),
+    pane: page.getByRole('complementary', { name: 'PivotTable Fields' }),
+  };
+}
+
+test('a wide PivotTable’s cells sit in the sheet’s columns, widened to fit as one change', async ({
+  page,
+}) => {
+  const long = 'Eastern seaboard and the coastal plains';
+  const { report, pane } = await newPivot(page, [
+    ['Region', 'Rep', 'Sales'],
+    [long, 'Ann', '10'],
+    ['West', 'Bo', '20'],
+  ]);
+  const header = (name: string) =>
+    page.getByRole('grid', { name: 'Sheet' }).getByRole('columnheader', { name, exact: true });
+  const a = await header('A').boundingBox();
+  await pane.getByRole('checkbox', { name: 'Region' }).check();
+  await pane.getByRole('checkbox', { name: 'Rep' }).check();
+  await pane.getByRole('checkbox', { name: 'Sales' }).check();
+  await expect(report.getByRole('row').nth(1)).toHaveText(`${long}10`);
+
+  // Column A was widened to the long label; each report column is the sheet's column.
+  await expect
+    .poll(async () => (await header('A').boundingBox())?.width)
+    .toBeGreaterThan((a?.width ?? 0) + 100);
+  for (const [name, letter] of [
+    ['Row Labels', 'A'],
+    ['Sum of Sales', 'B'],
+  ] as const) {
+    const cellBox = await report.getByRole('columnheader', { name }).boundingBox();
+    const column = await header(letter).boundingBox();
+    expect(cellBox?.x).toBeCloseTo(column?.x ?? 0, 0);
+    expect(cellBox?.width).toBeCloseTo(column?.width ?? 0, 0);
+  }
+  const label = report.getByRole('cell', { name: long, exact: true });
+  const text = label.getByText(long, { exact: true });
+  // Its text fits: not cut off.
+  expect(await text.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+
+  // Undone, the field and the widening go together.
+  await page.getByRole('tab', { name: 'Home', exact: true }).click();
+  const undo = page.getByRole('button', { name: 'Undo', exact: true });
+  await undo.click();
+  await expect(pane.getByRole('checkbox', { name: 'Sales' })).not.toBeChecked();
+  await expect
+    .poll(async () => (await header('A').boundingBox())?.width)
+    .toBeGreaterThan((a?.width ?? 0) + 100);
+  await undo.click();
+  await undo.click();
+  await expect(pane.getByRole('checkbox', { name: 'Region' })).not.toBeChecked();
+  await expect
+    .poll(async () => (await header('A').boundingBox())?.width)
+    .toBeCloseTo(a?.width ?? 0, 0);
+});
+
+test('Value Filters leave out a row field’s items by their values, Top 10 too', async ({
+  page,
+}) => {
+  const { report, pane } = await newPivot(page);
+  await pane.getByRole('checkbox', { name: 'Region' }).check();
+  await pane.getByRole('checkbox', { name: 'Sales' }).check();
+  const rows = report.getByRole('row');
+  await expect(rows).toHaveText([
+    'Row LabelsSum of Sales',
+    'East30',
+    'West5',
+    '(blank)7',
+    'Grand Total42',
+  ]);
+
+  // Row Labels › Value Filters › Greater Than...: West's 5 goes, and from the total.
+  await report.getByRole('button', { name: 'Row Labels filter and sort' }).click();
+  await menu(page, 'Row Labels').getByRole('menuitem', { name: 'Value Filters' }).click();
+  await menu(page, 'Value Filters')
+    .getByRole('menuitem', { name: 'Greater Than...', exact: true })
+    .click();
+  const filter = dialog(page, 'Value Filter (Region)');
+  await expect(filter.getByRole('combobox', { name: 'Value field' })).toHaveText('Sum of Sales');
+  await expect(filter.getByRole('combobox', { name: 'Comparison' })).toHaveText('is greater than');
+  await filter.getByRole('textbox', { name: 'Value' }).fill('6');
+  await page.screenshot({ path: test.info().outputPath('value-filter.png') });
+  await filter.getByRole('button', { name: 'OK' }).click();
+  await expect(rows).toHaveText(['Row LabelsSum of Sales', 'East30', '(blank)7', 'Grand Total37']);
+
+  // Between, from the dialog's own list; its ends either way round.
+  await report.getByRole('button', { name: 'Row Labels filter and sort' }).click();
+  await menu(page, 'Row Labels').getByRole('menuitem', { name: 'Value Filters' }).click();
+  await menu(page, 'Value Filters').getByRole('menuitemradio', { name: 'Greater Than...' }).click();
+  await selectIn(filter.getByRole('combobox', { name: 'Comparison' }), 'is between');
+  await filter.getByRole('textbox', { name: 'From' }).fill('10');
+  await filter.getByRole('textbox', { name: 'To' }).fill('4');
+  await filter.getByRole('button', { name: 'OK' }).click();
+  await expect(rows).toHaveText(['Row LabelsSum of Sales', 'West5', '(blank)7', 'Grand Total12']);
+
+  // Top 10: the top item.
+  await report.getByRole('button', { name: 'Row Labels filter and sort' }).click();
+  await menu(page, 'Row Labels').getByRole('menuitem', { name: 'Value Filters' }).click();
+  await menu(page, 'Value Filters').getByRole('menuitemradio', { name: 'Top 10...' }).click();
+  const top = dialog(page, 'Top 10 Filter (Region)');
+  await expect(top.getByRole('spinbutton', { name: 'Number' })).toHaveValue('10');
+  await top.getByRole('spinbutton', { name: 'Number' }).fill('1');
+  await top.getByRole('button', { name: 'OK' }).click();
+  await expect(rows).toHaveText(['Row LabelsSum of Sales', 'East30', 'Grand Total30']);
+
+  // Kept on reload; then cleared from the Fields pane's Region menu.
+  await saved(page);
+  await page.reload();
+  await page.getByRole('tab', { name: 'Sheet2' }).click();
+  await expect(rows).toHaveText(['Row LabelsSum of Sales', 'East30', 'Grand Total30']);
+  await report.getByRole('cell', { name: 'East' }).click();
+  await pane.getByRole('button', { name: 'Region options' }).click();
+  await menu(page, 'Region options').getByRole('menuitem', { name: 'Value Filters' }).click();
+  await menu(page, 'Value Filters (Region)')
+    .getByRole('menuitem', { name: 'Clear Filter From "Region"' })
+    .click();
+  await expect(rows).toHaveCount(5);
+});
+
+test('PivotTable › From Table/Range makes a report on a new sheet, built in the Fields pane', async ({
+  page,
+}) => {
+  await newSpreadsheet(page);
+  await typeRows(page, SALES);
+  await cell(page, 'B2').click();
+  await insert(page).getByRole('button', { name: 'PivotTable' }).click();
+  await expect(menu(page, 'PivotTable').getByText('PivotTable', { exact: true })).toBeVisible();
+  await menu(page, 'PivotTable').getByRole('menuitem', { name: 'From Table/Range' }).click();
+  const create = dialog(page, 'Create PivotTable');
+  await expect(create.getByRole('textbox', { name: 'Table/Range:' })).toHaveValue(
+    'Sheet1!$A$1:$C$5',
+  );
+  await expect(create.getByRole('radio', { name: 'New Worksheet' })).toBeChecked();
+  await create.getByRole('button', { name: 'OK' }).click();
+
+  await expect(page.getByRole('tab', { name: 'Sheet2' })).toHaveAttribute('aria-selected', 'true');
+  const report = page.getByRole('region', { name: 'PivotTable1' });
+  await expect(report).toContainText(
+    'To build a report, choose fields from the PivotTable Field List',
+  );
+  const pane = page.getByRole('complementary', { name: 'PivotTable Fields' });
+  await expect(pane.getByRole('checkbox')).toHaveCount(3);
+
+  // A text field goes to Rows, a number field to Values as a Sum.
+  await pane.getByRole('checkbox', { name: 'Region' }).check();
+  await pane.getByRole('checkbox', { name: 'Sales' }).check();
+  await expect(pane.getByRole('region', { name: 'Rows' })).toContainText('Region');
+  await expect(pane.getByRole('region', { name: 'Values' })).toContainText('Sum of Sales');
+  const rows = report.getByRole('row');
+  await expect(rows).toHaveText([
+    'Row LabelsSum of Sales',
+    'East30',
+    'West5',
+    '(blank)7',
+    'Grand Total42',
+  ]);
+
+  // A second row field: each outer item has its subtotal, its inner items under it.
+  await pane.getByRole('checkbox', { name: 'Rep' }).check();
+  await expect(rows).toHaveText([
+    'Row LabelsSum of Sales',
+    'East30',
+    'Ann10',
+    'Bo20',
+    'West5',
+    'Cy5',
+    '(blank)7',
+    'Di7',
+    'Grand Total42',
+  ]);
+
+  // Row Labels sorts, by label or by value.
+  await report.getByRole('button', { name: 'Row Labels filter and sort' }).click();
+  await menu(page, 'Row Labels')
+    .getByRole('menuitemradio', { name: 'Sort Largest to Smallest' })
+    .click();
+  await expect(rows.nth(1)).toHaveText('East30');
+  await expect(rows.nth(2)).toHaveText('Bo20');
+
+  // Value Field Settings: Average, then shown as % of Grand Total.
+  await pane.getByRole('button', { name: 'Sum of Sales options' }).click();
+  await menu(page, 'Sum of Sales options')
+    .getByRole('menuitem', { name: 'Value Field Settings...' })
+    .click();
+  const settings = dialog(page, 'Value Field Settings');
+  await expect(settings).toContainText('Source Name: Sales');
+  await settings.getByRole('option', { name: 'Average' }).click();
+  await expect(settings.getByRole('textbox', { name: 'Custom Name:' })).toHaveValue(
+    'Average of Sales',
+  );
+  await settings.getByRole('tab', { name: 'Show Values As' }).click();
+  await selectIn(settings.getByRole('combobox', { name: 'Show values as' }), '% of Grand Total');
+  await settings.getByRole('button', { name: 'OK' }).click();
+  await expect(report.getByRole('columnheader', { name: 'Average of Sales' })).toBeVisible();
+  await expect(rows.last()).toHaveText('Grand Total100.00%');
+
+  // Dragging Region to Columns makes column labels and a Grand Total column.
+  await pane
+    .getByRole('region', { name: 'Rows' })
+    .getByText('Rep')
+    .dragTo(pane.getByRole('region', { name: 'Filters' }));
+  await expect(pane.getByRole('region', { name: 'Filters' })).toContainText('Rep');
+  await expect(rows.first()).toHaveText('Rep(All)');
+  await pane
+    .getByRole('region', { name: 'Rows' })
+    .getByText('Region')
+    .dragTo(pane.getByRole('region', { name: 'Columns' }));
+  await expect(report).toContainText('Column Labels');
+  await expect(report).toContainText('Grand Total');
+
+  // Unchecking a field takes it out of the report.
+  await pane.getByRole('checkbox', { name: 'Region' }).uncheck();
+  await expect(report).not.toContainText('Column Labels');
+
+  await reload(page);
+  await page.getByRole('tab', { name: 'Sheet2' }).click();
+  await expect(page.getByRole('region', { name: 'PivotTable1' })).toContainText('Average of Sales');
+});
+
+test('a report filter chooses which rows the PivotTable counts', async ({ page }) => {
+  await newSpreadsheet(page);
+  await typeRows(page, SALES);
+  await insert(page).getByRole('button', { name: 'PivotTable' }).click();
+  await menu(page, 'PivotTable').getByRole('menuitem', { name: 'From Table/Range' }).click();
+  const create = dialog(page, 'Create PivotTable');
+  await create.getByRole('radio', { name: 'Existing Worksheet' }).check();
+  await create.getByRole('textbox', { name: 'Location:' }).fill('E1');
+  await create.getByRole('button', { name: 'OK' }).click();
+  const pane = page.getByRole('complementary', { name: 'PivotTable Fields' });
+  await pane.getByRole('checkbox', { name: 'Sales' }).check();
+  await pane
+    .getByText('Region', { exact: true })
+    .dragTo(pane.getByRole('region', { name: 'Filters' }));
+  const report = page.getByRole('region', { name: 'PivotTable1' });
+  await report.getByRole('button', { name: 'Region filter' }).click();
+  const choices = page.getByRole('dialog', { name: 'Region filter' });
+  await choices.getByRole('checkbox', { name: '(All)' }).uncheck();
+  await choices.getByRole('checkbox', { name: 'East' }).check();
+  await choices.getByRole('button', { name: 'OK' }).click();
+  await expect(report.getByRole('row')).toHaveText(['RegionEast', '', 'Sum of Sales', '30']);
+  // A click on the cells leaves the report and its pane.
+  await cell(page, 'A8').click();
+  await expect(pane).toBeHidden();
+});
+
+test('Table makes a table of the data in Excel’s Create Table dialog', async ({ page }) => {
+  await newSpreadsheet(page);
+  await typeRows(page, SALES);
+  await cell(page, 'B3').click();
+  await insert(page).getByRole('button', { name: 'Table', exact: true }).click();
+  const create = dialog(page, 'Create Table');
+  await expect(
+    create.getByRole('textbox', { name: 'Where is the data for your table?' }),
+  ).toHaveValue('=$A$1:$C$5');
+  await expect(create.getByRole('checkbox', { name: 'My table has headers' })).toBeChecked();
+  await create.getByRole('button', { name: 'OK' }).click();
+  await expect(page.getByRole('button', { name: 'Table1', exact: true })).toBeVisible();
+  await expect(cell(page, 'A1')).toHaveText('Region');
+});
+
+test('without headers, Create Table puts a header row above the data', async ({ page }) => {
+  await newSpreadsheet(page);
+  await typeRows(page, [
+    ['1', '2'],
+    ['3', '4'],
+  ]);
+  await cell(page, 'A1').click();
+  await insert(page).getByRole('button', { name: 'Table', exact: true }).click();
+  const create = dialog(page, 'Create Table');
+  await expect(create.getByRole('checkbox', { name: 'My table has headers' })).not.toBeChecked();
+  await create.getByRole('button', { name: 'OK' }).click();
+  await expect(cell(page, 'A1')).toHaveText('Column 1');
+  await expect(cell(page, 'A2')).toHaveText('1');
+  await expect(cell(page, 'B3')).toHaveText('4');
+});
+
+test('Pictures places a picture from this device over the cells, or in a cell', async ({
+  page,
+}) => {
+  await newSpreadsheet(page);
+  await cell(page, 'B2').click();
+  await insert(page).getByRole('button', { name: 'Pictures' }).click();
+  await menu(page, 'Pictures').getByRole('menuitem', { name: 'Place over Cells' }).click();
+  const chooser = page.waitForEvent('filechooser');
+  await menu(page, 'Place over Cells').getByRole('menuitem', { name: 'This Device...' }).click();
+  await (await chooser).setFiles({ name: 'dot.png', mimeType: 'image/png', buffer: PNG });
+  const picture = page.getByRole('group', { name: 'Picture' });
+  await expect(picture).toBeVisible();
+  await expect(picture.getByRole('button', { name: 'Resize from the bottom right' })).toBeVisible();
+  // Its aspect ratio is locked, as Excel's pictures are.
+  await picture.click({ button: 'right' });
+  await expect(
+    menu(page, 'Picture menu').getByRole('menuitemradio', { name: 'Lock Aspect Ratio' }),
+  ).toHaveAttribute('aria-checked', 'true');
+  await page.keyboard.press('Escape');
+
+  await cell(page, 'D6').click();
+  await insert(page).getByRole('button', { name: 'Pictures' }).click();
+  await menu(page, 'Pictures').getByRole('menuitem', { name: 'Place in Cell' }).click();
+  const inCell = page.waitForEvent('filechooser');
+  await menu(page, 'Place in Cell').getByRole('menuitem', { name: 'This Device...' }).click();
+  await (await inCell).setFiles({ name: 'dot.png', mimeType: 'image/png', buffer: PNG });
+  await expect(cell(page, 'D6').locator('img')).toBeAttached();
+});
+
+test('Shapes has Excel’s sections; a shape is drawn by dragging, then moved, resized and typed in', async ({
+  page,
+}) => {
+  await newSpreadsheet(page);
+  await insert(page).getByRole('button', { name: 'Shapes' }).click();
+  const gallery = menu(page, 'Shapes');
+  for (const section of [
+    'Lines',
+    'Rectangles',
+    'Basic Shapes',
+    'Block Arrows',
+    'Equation Shapes',
+    'Flowchart',
+    'Stars and Banners',
+    'Callouts',
+  ])
+    await expect(gallery.getByRole('group', { name: section })).toBeAttached();
+  await gallery
+    .getByRole('group', { name: 'Basic Shapes' })
+    .getByRole('menuitem', { name: 'Oval' })
+    .click();
+  await expect(page.getByRole('application', { name: 'Draw Oval' })).toBeVisible();
+  const start = await center(cell(page, 'C4'));
+  await drag(page, start, [start[0] + 150, start[1] + 100]);
+  const oval = page.getByRole('group', { name: 'Oval' });
+  await expect(oval).toBeVisible();
+  const box = await oval.boundingBox();
+  expect(Math.round(box?.width ?? 0)).toBe(150);
+  expect(Math.round(box?.height ?? 0)).toBe(100);
+
+  // Typing types in it.
+  await page.keyboard.type('Hello');
+  await page.keyboard.press('Escape');
+  await expect(oval).toContainText('Hello');
+
+  // Resized from its corner.
+  const corner = oval.getByRole('button', { name: 'Resize from the bottom right' });
+  const at = await center(corner);
+  await drag(page, at, [at[0] + 50, at[1] + 20]);
+  await expect.poll(async () => Math.round((await oval.boundingBox())?.width ?? 0)).toBe(200);
+
+  // Moved by dragging it.
+  const before = await oval.boundingBox();
+  const middle = await center(oval);
+  await drag(page, middle, [middle[0] + 64, middle[1] + 40]);
+  await expect
+    .poll(async () => Math.round(((await oval.boundingBox())?.x ?? 0) - (before?.x ?? 0)))
+    .toBe(64);
+
+  // Turned from its menu, and from its rotation handle.
+  await oval.click({ button: 'right' });
+  await menu(page, 'Oval menu').getByRole('menuitem', { name: 'Rotate' }).click();
+  await menu(page, 'Rotate').getByRole('menuitem', { name: 'Rotate Right 90°' }).click();
+  await expect(oval).toHaveCSS('rotate', '90deg');
+
+  await reload(page);
+  await expect(page.getByRole('group', { name: 'Oval' })).toContainText('Hello');
+  await expect(page.getByRole('group', { name: 'Oval' })).toHaveCSS('rotate', '90deg');
+
+  // Delete removes it.
+  await page.getByRole('group', { name: 'Oval' }).click();
+  await page.keyboard.press('Delete');
+  await expect(page.getByRole('group', { name: 'Oval' })).toHaveCount(0);
+});
+
+test('shapes are brought forward and sent backward from their menu', async ({ page }) => {
+  await newSpreadsheet(page);
+  for (const [shape, address] of [
+    ['Rectangle', 'B2'],
+    ['Isosceles Triangle', 'C3'],
+  ] as const) {
+    await insert(page).getByRole('button', { name: 'Shapes' }).click();
+    await menu(page, 'Shapes')
+      .getByRole('group', { name: 'Shapes', exact: true })
+      .getByRole('menuitem', { name: shape, exact: true })
+      .click();
+    const at = await center(cell(page, address));
+    await drag(page, at, [at[0] + 100, at[1] + 80]);
+  }
+  const order = () =>
+    page
+      .locator('.sheet-object-layer [role=group]')
+      .evaluateAll((all) => all.map((g) => g.getAttribute('aria-label')));
+  await expect.poll(order).toEqual(['Rectangle', 'Isosceles Triangle']);
+  await page
+    .getByRole('group', { name: 'Rectangle' })
+    .click({ button: 'right', position: { x: 10, y: 10 } });
+  await menu(page, 'Rectangle menu')
+    .getByRole('menuitem', { name: 'Bring to Front options' })
+    .click();
+  await menu(page, 'Bring to Front').getByRole('menuitem', { name: 'Bring Forward' }).click();
+  await expect.poll(order).toEqual(['Isosceles Triangle', 'Rectangle']);
+  await page
+    .getByRole('group', { name: 'Rectangle' })
+    .click({ button: 'right', position: { x: 10, y: 10 } });
+  await menu(page, 'Rectangle menu')
+    .getByRole('menuitem', { name: 'Send to Back', exact: true })
+    .click();
+  await expect.poll(order).toEqual(['Rectangle', 'Isosceles Triangle']);
+});
+
+test('a line is drawn from where the drag starts to where it ends', async ({ page }) => {
+  await newSpreadsheet(page);
+  await insert(page).getByRole('button', { name: 'Shapes' }).click();
+  await menu(page, 'Shapes')
+    .getByRole('group', { name: 'Lines' })
+    .getByRole('menuitem', { name: 'Arrow', exact: true })
+    .click();
+  const at = await center(cell(page, 'E8'));
+  // Up and to the left: the line is flipped both ways.
+  await drag(page, at, [at[0] - 120, at[1] - 60]);
+  const line = page.getByRole('group', { name: 'Arrow' });
+  await expect(line.getByRole('button', { name: "Move the line's start" })).toBeVisible();
+  await expect(line.locator('.insert-drawing-content')).toHaveCSS(
+    'transform',
+    'matrix(-1, 0, 0, -1, 0, 0)',
+  );
+});
+
+test('Text Box is drawn by dragging and takes its text at once', async ({ page }) => {
+  await newSpreadsheet(page);
+  await insert(page).getByRole('button', { name: 'Text Box' }).click();
+  const at = await center(cell(page, 'D5'));
+  await drag(page, at, [at[0] + 200, at[1] + 60]);
+  await expect(page.getByRole('textbox', { name: 'Text Box text' })).toBeFocused();
+  await page.keyboard.type('Some notes');
+  await cell(page, 'A20').click();
+  await expect(page.getByRole('group', { name: 'Text Box' })).toHaveText('Some notes');
+  await reload(page);
+  await expect(page.getByRole('group', { name: 'Text Box' })).toHaveText('Some notes');
+});
+
+test('Escape stops drawing a shape', async ({ page }) => {
+  await newSpreadsheet(page);
+  await insert(page).getByRole('button', { name: 'Text Box' }).click();
+  await expect(page.getByRole('application', { name: 'Draw Text Box' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('application', { name: 'Draw Text Box' })).toHaveCount(0);
+});
+
+test('Checkbox puts checkboxes in the selected cells', async ({ page }) => {
+  await newSpreadsheet(page);
+  await cell(page, 'B2').click();
+  await page.keyboard.press('Shift+ArrowDown');
+  await insert(page).getByRole('button', { name: 'Checkbox' }).click();
+  await expect(page.getByRole('checkbox', { name: 'Checkbox B2' })).toHaveAttribute(
+    'aria-checked',
+    'false',
+  );
+  await expect(page.getByRole('checkbox', { name: 'Checkbox B3' })).toBeVisible();
+});
+
+test('the chart buttons drop down their types, and More Charts has every section', async ({
+  page,
+}) => {
+  await newSpreadsheet(page);
+  await typeRows(page, [
+    ['Month', 'Sales'],
+    ['Jan', '3'],
+    ['Feb', '5'],
+  ]);
+  await cell(page, 'A1').click();
+  await insert(page).getByRole('button', { name: 'Column', exact: true }).click();
+  const column = menu(page, 'Column');
+  await expect(column.getByRole('menuitem')).toHaveCount(3);
+  await column.getByRole('menuitem', { name: 'Stacked Column', exact: true }).click();
+  const chart = page.getByRole('figure');
+  await expect(chart).toBeVisible();
+  // As Excel's: 5 in × 3 in, selected, without opening an editor.
+  const box = await chart.boundingBox();
+  expect([Math.round(box?.width ?? 0), Math.round(box?.height ?? 0)]).toEqual([480, 288]);
+  await expect(page.getByRole('complementary', { name: 'Chart editor' })).toHaveCount(0);
+
+  await insert(page).getByRole('button', { name: 'More Charts' }).click();
+  const all = menu(page, 'More Charts');
+  for (const section of ['Column', 'Line', 'Scatter', 'Pie', 'Bar', 'Statistical', 'Combo'])
+    await expect(all.getByRole('group', { name: section, exact: true })).toBeAttached();
+  await all.getByRole('menuitem', { name: 'Doughnut' }).click();
+  await expect(page.getByRole('figure')).toHaveCount(2);
+});
+
+test('Slicer makes slicers for a table’s fields; one filters its rows', async ({ page }) => {
+  await newSpreadsheet(page);
+  await typeRows(page, SALES);
+  await cell(page, 'B2').click();
+  await insert(page).getByRole('button', { name: 'Table', exact: true }).click();
+  await dialog(page, 'Create Table').getByRole('button', { name: 'OK' }).click();
+  await cell(page, 'B3').click();
+  await insert(page).getByRole('button', { name: 'Slicer' }).click();
+  const slicers = dialog(page, 'Insert Slicers');
+  await slicers.getByRole('checkbox', { name: 'Region' }).check();
+  await slicers.getByRole('button', { name: 'OK' }).click();
+  const slicer = page.getByRole('region', { name: 'Slicer for Region' });
+  await expect(slicer.getByRole('button', { pressed: true })).toHaveText([
+    'East',
+    'West',
+    '(blank)',
+  ]);
+  await expect(slicer.getByRole('button', { name: 'Clear Filter' })).toBeDisabled();
+
+  await slicer.getByRole('button', { name: 'West' }).click();
+  await expect(cell(page, 'A2')).toHaveCount(0);
+  await expect(cell(page, 'A4')).toHaveText('West');
+  // Multi-Select adds East back.
+  await slicer.getByRole('button', { name: 'Multi-Select' }).click();
+  await slicer.getByRole('button', { name: 'East' }).click();
+  await expect(cell(page, 'A2')).toHaveText('East');
+  await expect(cell(page, 'A5')).toHaveCount(0);
+  await slicer.getByRole('button', { name: 'Clear Filter' }).click();
+  await expect(cell(page, 'A5')).toBeVisible();
+});
+
+test('Slicer works on the selected PivotTable', async ({ page }) => {
+  await newSpreadsheet(page);
+  await typeRows(page, SALES);
+  await insert(page).getByRole('button', { name: 'PivotTable' }).click();
+  await menu(page, 'PivotTable').getByRole('menuitem', { name: 'From Table/Range' }).click();
+  await dialog(page, 'Create PivotTable').getByRole('button', { name: 'OK' }).click();
+  const pane = page.getByRole('complementary', { name: 'PivotTable Fields' });
+  await pane.getByRole('checkbox', { name: 'Rep' }).check();
+  await pane.getByRole('checkbox', { name: 'Sales' }).check();
+  await insert(page).getByRole('button', { name: 'Slicer' }).click();
+  const slicers = dialog(page, 'Insert Slicers');
+  await slicers.getByRole('checkbox', { name: 'Region' }).check();
+  await slicers.getByRole('button', { name: 'OK' }).click();
+  const slicer = page.getByRole('region', { name: 'Slicer for Region' });
+  await slicer.getByRole('button', { name: 'East' }).click();
+  await expect(
+    page.getByRole('region', { name: 'PivotTable1' }).getByRole('row').last(),
+  ).toHaveText('Grand Total30');
+});
+
+test('Link inserts a link in Excel’s dialog, to an address or a place in this document', async ({
+  page,
+}) => {
+  await newSpreadsheet(page);
+  await cell(page, 'A1').click();
+  await insert(page).getByRole('button', { name: 'Link' }).click();
+  const link = dialog(page, 'Insert Link');
+  await link.getByRole('textbox', { name: 'Text to display' }).fill('Example');
+  await link.getByRole('textbox', { name: 'Address' }).fill('https://example.com/');
+  await link.getByRole('button', { name: 'OK' }).click();
+  await expect(cell(page, 'A1')).toHaveText('Example');
+  await expect(cell(page, 'A1').locator('span')).toHaveCSS('text-decoration-line', 'underline');
+
+  await cell(page, 'A2').click();
+  await insert(page).getByRole('button', { name: 'Link' }).click();
+  await dialog(page, 'Insert Link').getByRole('tab', { name: 'Place in this document' }).click();
+  await dialog(page, 'Insert Link')
+    .getByRole('textbox', { name: 'Type the cell reference' })
+    .fill('C5');
+  await dialog(page, 'Insert Link').getByRole('button', { name: 'OK' }).click();
+  await expect(cell(page, 'A2')).toHaveText('Sheet1!C5');
+});
+
+test('New Comment opens the comment card on the cell', async ({ page }) => {
+  await newSpreadsheet(page);
+  await cell(page, 'B2').click();
+  await insert(page).getByRole('button', { name: 'New Comment' }).click();
+  const card = page.getByRole('dialog', { name: 'Comment', exact: true });
+  await expect(card.getByRole('textbox', { name: 'Comment' })).toBeFocused();
+});

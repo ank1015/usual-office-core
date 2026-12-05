@@ -1,0 +1,73 @@
+.doc-picture {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: bottom;
+  text-indent: 0;
+  line-height: 0;
+}
+
+.doc-picture > img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.doc-picture[data-selected] {
+  outline: 1px solid #185abd;
+}
+
+.doc-picture-handle {
+  position: absolute;
+  z-index: 1;
+  width: 9px;
+  height: 9px;
+  padding: 0;
+  border: 1px solid #185abd;
+  border-radius: 50%;
+  background: white;
+  transform: translate(-50%, -50%);
+  touch-action: none;
+}
+
+.doc-picture-preview {
+  position: absolute;
+  outline: 1px dashed #185abd;
+  pointer-events: none;
+}
+
+/* Chromium can give a noneditable image boundary a live selection but paint no caret. */
+[contenteditable='true']:focus .doc-picture[data-caret]::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  height: 1em;
+  width: 1px;
+  background: currentColor;
+  pointer-events: none;
+}
+.doc-picture[data-caret='before']::after {
+  right: 100%;
+}
+.doc-picture[data-caret='after']::after {
+  left: 100%;
+}
+
+/* Paint just one insertion point between consecutive pictures, including at a line wrap. */
+[data-doc-object='picture']:has(+ [data-doc-object='picture'])
+  .doc-picture[data-caret='after']::after {
+  display: none;
+}
+[contenteditable='true']:focus p:has(.doc-picture[data-caret]) {
+  caret-color: transparent;
+}
+
+.doc-crop-preview {
+  display: grid;
+  place-items: center;
+  background: #eee;
+}
+.doc-crop-preview img {
+  max-width: 100%;
+  max-height: 160px;
+}

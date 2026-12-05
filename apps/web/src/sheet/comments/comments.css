@@ -1,0 +1,314 @@
+/* The triangle in the top-right corner of a cell with comments. */
+.comment-mark {
+  position: absolute;
+  z-index: 2;
+  width: 0;
+  height: 0;
+  margin-left: -7px;
+  border-top: 6px solid #f29900;
+  border-left: 6px solid transparent;
+  pointer-events: none;
+}
+
+/* The card, as Excel for the web's comments card: a Fluent card of 300px, its messages under
+   their authors' initials, the reply box's buttons inside it. */
+.comment-card {
+  position: fixed;
+  z-index: 20;
+  box-sizing: border-box;
+  width: 300px;
+  max-height: calc(100dvh - 16px);
+  overflow-y: auto;
+  padding: 12px 12px 12px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: var(--x-surface, #fff);
+  color: var(--x-text, #242424);
+  box-shadow: var(--x-shadow-menu);
+  font-family: var(--x-font);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.comment-message + .comment-message {
+  margin-top: 16px;
+}
+
+.comment-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.comment-byline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.comment-avatar {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+}
+
+.comment-who {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 18px;
+}
+
+.comment-author {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.comment-time {
+  color: var(--x-text-3, #616161);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.comment-actions {
+  display: flex;
+  flex: none;
+  gap: 0;
+  margin: -2px -4px 0 0;
+}
+
+.comment-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--x-icon, #3a3a38);
+}
+
+.comment-icon:not(:disabled):hover,
+.comment-icon[aria-expanded='true'] {
+  background: var(--x-hover, #f5f5f5);
+  color: var(--x-text, #242424);
+}
+
+.comment-icon:not(:disabled):active {
+  background: var(--x-pressed, #e0e0e0);
+}
+
+.comment-icon:disabled {
+  color: var(--x-disabled, #bdbdbd);
+}
+
+.comment-more {
+  position: relative;
+}
+
+.comment-menu {
+  position: absolute;
+  top: 34px;
+  right: 0;
+  z-index: 1;
+  min-width: 160px;
+  padding: 4px 0;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: var(--x-surface, #fff);
+  box-shadow: var(--x-shadow-menu);
+}
+
+.comment-menu [role='menuitem'] {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.comment-menu [role='menuitem']:hover,
+.comment-menu [role='menuitem']:focus-visible {
+  background: var(--x-hover, #f5f5f5);
+  outline: none;
+}
+
+/* The text lines up with the author's name, right of the initials. */
+.comment-text,
+.comment-message > .comment-composer {
+  margin: 4px 0 0 40px;
+}
+
+.comment-text {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.comment-reply {
+  margin-top: 16px;
+}
+
+/* Fluent's text area: the box holds the text and, below it on the right, ✕ and send. */
+.comment-composer {
+  box-sizing: border-box;
+  border: 1px solid var(--x-stroke, #d1d1d1);
+  border-bottom-color: var(--x-text-3, #616161);
+  border-radius: 4px;
+  background: var(--x-surface, #fff);
+}
+
+.comment-composer:hover {
+  border-color: var(--x-text-3, #616161);
+  border-bottom-color: var(--x-text, #242424);
+}
+
+.comment-composer[data-focused] {
+  border-bottom: 2px solid var(--x-green, #0f7c41);
+}
+
+.comment-composer textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 30px;
+  max-height: 240px;
+  padding: 5px 8px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 20px;
+  resize: none;
+  field-sizing: content;
+}
+
+.comment-composer textarea::placeholder {
+  color: var(--x-text-3, #616161);
+}
+
+.comment-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 2px;
+  padding: 0 2px 2px;
+}
+
+.comment-buttons .comment-icon {
+  width: 28px;
+  height: 28px;
+}
+
+/* Send is Excel's green once there is something to post. */
+.comment-send:not(:disabled) {
+  color: var(--x-green, #0f7c41);
+}
+
+.comment-send:not(:disabled):hover {
+  color: var(--x-green-hover, #0c6a37);
+}
+
+.editor .x-dialog.sheet-dialog.comment-confirm {
+  width: min(400px, calc(100vw - 32px));
+}
+
+/* The Comments pane, as Excel's: on its light grey, a New button, then each thread as a card. */
+.x-pane:has(.comments-pane) {
+  background: #edebe9;
+}
+
+.comments-pane {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding-top: 4px;
+}
+
+.comments-pane-new {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--x-stroke, #d1d1d1);
+  border-radius: 4px;
+  background: var(--x-surface, #fff);
+  color: var(--x-text, #242424);
+  font: inherit;
+  font-weight: 600;
+}
+
+.comments-pane-new:hover {
+  background: var(--x-hover, #f5f5f5);
+}
+
+.comments-pane-empty {
+  margin: 4px 4px 0;
+  color: var(--x-text, #242424);
+  font-size: 13px;
+}
+
+.comments-pane-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.comments-pane-thread {
+  box-sizing: border-box;
+  padding: 12px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: var(--x-surface, #fff);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 14%);
+  cursor: default;
+}
+
+/* The active cell's thread: outlined, as Excel's selected card. */
+.comments-pane-thread[aria-current='true'] {
+  border-color: var(--x-green, #0f7c41);
+}
+
+.comments-pane-new:disabled {
+  color: var(--x-text-disabled, #bdbdbd);
+  background: var(--x-surface, #fff);
+}
+
+/* A new thread, above the list. */
+.comments-pane > .comments-pane-thread {
+  width: 100%;
+}
+
+/* On a page: the element a thread is on. */
+.comments-pane-anchor {
+  margin: 0 0 8px;
+  overflow: hidden;
+  color: var(--x-text-secondary, #616161);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

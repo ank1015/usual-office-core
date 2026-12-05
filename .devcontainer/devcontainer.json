@@ -1,0 +1,7 @@
+{
+  "name": "Usual Office",
+  "build": { "dockerfile": "Dockerfile", "context": ".." },
+  "workspaceFolder": "/workspace",
+  "forwardPorts": [5173, 4173],
+  "postCreateCommand": "scripts/setup.sh"
+}

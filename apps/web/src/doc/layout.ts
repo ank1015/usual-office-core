@@ -1,0 +1,189 @@
+// Flow measured lines and table rows through the body columns of each physical page.
+// A paragraph keeps a UTF-16 offset at each break so editing, printing and fields
+// can share the same placement even when the next column wraps at a different width.
+
+import { FootnoteLayout, type MeasuredNote } from './parts/footnoteLayout.ts';
+
+/** A paragraph as laid out: its space before and after, and each line's height, in pixels. */
+export type MeasuredParagraph = {
+  id: string;
+  before: number;
+  /** Space occupied by a table’s heading rows when this row starts a new page. */
+  headerHeight?: number;
+  /** Rows joined by a merged cell or heading should move together if they fit. */
+  keepHeight?: number;
+  keepNotes?: MeasuredNote[];
+  after: number;
+  lines: readonly number[];
+  columnBreakBefore?: boolean | undefined;
+  pageBreakBefore?: boolean | undefined;
+  noteOffsets?: ReadonlyMap<number, MeasuredNote[]>;
+  footnotes?: ReadonlyMap<number, MeasuredNote[]>;
+};
+
+/**
+ * A piece of a paragraph on one page: from its line `line` (0 for its start), pushed down by
+ * `margin` pixels from where it would be, onto page `page` (from 0).
+ */
+export type Piece = {
+  line: number;
+  from?: number;
+  margin: number;
+  page: number;
+  column?: number;
+  columnTop?: number;
+  repeat?: boolean;
+  noteTop?: number;
+};
+
+export type Layout = {
+  /** Each paragraph's pieces, its first from line 0. */
+  pieces: ReadonlyMap<string, readonly Piece[]>;
+  pages: number;
+};
+
+export type ColumnMeasure = {
+  paragraph: MeasuredParagraph;
+  start: (line: number) => number | undefined;
+};
+
+/** Less than a pixel's difference is the same layout: what rounding makes. */
+const SLACK = 0.5;
+
+/**
+ * Where each paragraph's pieces go: `height` is a page's text's, `stride` from one page's top
+ * to the next's (its height and the gap between).
+ */
+export function paginate(
+  paragraphs: readonly MeasuredParagraph[],
+  height: number,
+  stride: number,
+  columns = 1,
+  reflow?: (source: MeasuredParagraph, column: number, from: number) => ColumnMeasure | undefined,
+): Layout {
+  const reservations = new Map<number, number>();
+  // A reference in a later column can shorten a column already placed on the page.
+  // Replay with that footnote band reserved from the first column onward.
+  for (;;) {
+    const result = place();
+    if (result) return result;
+  }
+
+  function place(): Layout | undefined {
+    const pieces = new Map<string, Piece[]>();
+    let page = 0;
+    let column = 0;
+    let earlierBottom = 0;
+    // Where the next thing goes, from the first page's text's top.
+    let y = 0;
+    const pageTop = () => page * stride;
+    function advance(newPage = false) {
+      earlierBottom = Math.max(earlierBottom, y - pageTop());
+      column++;
+      if (newPage || column === columns) {
+        column = 0;
+        page++;
+        earlierBottom = 0;
+      }
+      y = pageTop();
+    }
+    const notes = new FootnoteLayout(height);
+    for (const source of paragraphs) {
+      const mine: Piece[] = [];
+      let previous = y;
+      let moved = false;
+      if (source.pageBreakBefore && pieces.size > 0) {
+        advance(true);
+        moved = true;
+      } else if (source.columnBreakBefore && !source.pageBreakBefore) {
+        advance();
+        moved = true;
+      }
+      let fragment = reflow?.(source, column, 0);
+      let paragraph = fragment?.paragraph ?? source;
+      let i = 0;
+      let from = 0;
+      while (i < paragraph.lines.length) {
+        const line = paragraph.lines[i] ?? 0;
+        const first = i === 0 && from === 0;
+        const header = first ? (paragraph.headerHeight ?? 0) : 0;
+        const repeat = moved && header > 0 && header + line <= height + SLACK;
+        const occupied = line + (first ? paragraph.before : 0) + (repeat ? header : 0);
+        const keep = first ? (paragraph.keepHeight ?? line) : line;
+        const together = keep + header <= height + SLACK;
+        const bottom = y - pageTop() + occupied + (together ? keep - line : 0);
+        const attached = paragraph.footnotes?.get(i);
+        const neededNotes = together ? (paragraph.keepNotes ?? attached) : attached;
+        const required = notes.required(page, neededNotes);
+        const reserved = reservations.get(page) ?? 0;
+        if (
+          neededNotes?.length &&
+          bottom + required <= height + SLACK &&
+          earlierBottom + required > height + SLACK &&
+          required > reserved + SLACK
+        ) {
+          reservations.set(page, required);
+          return undefined;
+        }
+        const fits =
+          bottom + Math.max(reserved, required) <= height + SLACK &&
+          (!neededNotes?.length || earlierBottom + required <= height + SLACK);
+        if (!fits && (y > pageTop() + SLACK || notes.reserved(page) || earlierBottom > 0)) {
+          advance();
+          moved = true;
+          const offset = fragment?.start(i);
+          if (offset !== undefined) {
+            from = offset;
+            fragment = reflow?.(source, column, from);
+            paragraph = fragment?.paragraph ?? source;
+            i = 0;
+          }
+          continue;
+        }
+        if (i === 0 || moved)
+          mine.push({
+            line: i,
+            page,
+            margin: y - previous,
+            ...(fragment && { from }),
+            ...(columns > 1 && { column, columnTop: y - pageTop() }),
+            ...(repeat && { repeat }),
+          });
+        y += occupied;
+        notes.add(page, Math.max(earlierBottom, y - pageTop()), attached);
+        i++;
+        previous = y;
+        moved = false;
+      }
+      y += source.after;
+      pieces.set(source.id, mine);
+    }
+    notes.appendPieces(pieces, stride);
+    return { pieces, pages: Math.max(page + 1, notes.pages) };
+  }
+}
+
+/** Whether two layouts put every piece in the same place, to a pixel's rounding. */
+export function sameLayout(a: Layout, b: Layout): boolean {
+  if (a.pages !== b.pages || a.pieces.size !== b.pieces.size) return false;
+  for (const [id, mine] of a.pieces) {
+    const theirs = b.pieces.get(id);
+    if (theirs === undefined || theirs.length !== mine.length) return false;
+    for (const [i, piece] of mine.entries()) {
+      const other = theirs[i];
+      if (
+        other === undefined ||
+        other.line !== piece.line ||
+        other.page !== piece.page ||
+        other.repeat !== piece.repeat ||
+        other.column !== piece.column ||
+        Math.abs((other.columnTop ?? 0) - (piece.columnTop ?? 0)) > SLACK ||
+        Math.abs((other.noteTop ?? 0) - (piece.noteTop ?? 0)) > SLACK ||
+        Math.abs(other.margin - piece.margin) > SLACK
+      ) {
+        return false;
+      }
+    }
+  }
+  return true;
+}

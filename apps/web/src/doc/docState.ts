@@ -1,0 +1,131 @@
+// The open document as its ribbon, its status bar and the presence sent read it: the document
+// as last drawn, its selection, the marks chosen for what is typed next, its pages and its
+// zoom. How this person views it, not what the file holds: nothing of it is an operation. The
+// editor (`DocEditor.tsx`) writes it; one document is open at a time.
+
+import type { DocRange, DocStyle, MarkChanges } from '@usual-office/core';
+import { useSyncExternalStore } from 'react';
+
+import type { modes, markups } from './review/actions.ts';
+import type { PartCommands } from './parts/commands.ts';
+import type { Edit } from './edits.ts';
+import type { DocTextActions } from './ribbonState.ts';
+import { DocIndex, type DocSelection, type Place } from './model.ts';
+import type { Pieces } from './Piece.tsx';
+import { DEFAULT_ZOOM } from './zoom.ts';
+
+export type DocView = {
+  mode: (typeof modes)[number];
+  markup: (typeof markups)[number];
+  activeThread: string | undefined;
+  activeRevision: string | undefined;
+  draft: DocRange | undefined;
+  parts: PartCommands | undefined;
+  marginPage: number;
+  sheet: string | undefined;
+  sheetTable: string | undefined;
+  selectedToc: string | undefined;
+  index: DocIndex | undefined;
+  body: DocIndex | undefined;
+  styles: readonly DocStyle[];
+  selection: DocSelection | undefined;
+  /** Marks chosen with the caret here, for what is typed next (DOCS-EDIT-001). */
+  pending: { place: Place; marks: MarkChanges } | undefined;
+  /** The page the caret is on, from 1, of all of them. */
+  page: number;
+  pages: number;
+  pieces: Pieces;
+  ruler: boolean;
+  reader: boolean;
+  fit: ((axis: 'width' | 'height') => void) | undefined;
+  /** Each document's zoom, in percent: 100 as the file opens (DOCS-TAB-003). */
+  zooms: ReadonlyMap<string, number>;
+  /** What the ribbon's controls do, while a document is drawn. */
+  actions: DocTextActions | undefined;
+  /** What finding and replacing does, while a document is drawn. */
+  finder: DocFinder | undefined;
+  pickPicture: (() => void) | undefined;
+};
+
+export type DocFinder = {
+  /** Puts the selection on a match and shows it, the keyboard left where it is. */
+  select: (selection: DocSelection, reveal?: boolean) => void;
+  /** Applies a change as one, its selection after; false when none of it was taken. */
+  perform: (edit: Edit) => boolean;
+  /** The document as it is now, a change just applied too. */
+  current: () => DocIndex | undefined;
+  selection: () => DocSelection | undefined;
+};
+
+const DEFAULTS: DocView = {
+  mode: 'Editing',
+  markup: 'All Markup',
+  activeThread: undefined,
+  activeRevision: undefined,
+  draft: undefined,
+  parts: undefined,
+  marginPage: 1,
+  sheet: undefined,
+  sheetTable: undefined,
+  selectedToc: undefined,
+  body: undefined,
+  index: undefined,
+  styles: [],
+  selection: undefined,
+  pending: undefined,
+  page: 1,
+  pages: 1,
+  pieces: new Map(),
+  ruler: false,
+  reader: false,
+  fit: undefined,
+  zooms: new Map(),
+  actions: undefined,
+  finder: undefined,
+  pickPicture: undefined,
+};
+
+let view = DEFAULTS;
+const listeners = new Set<() => void>();
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+export function setDocView(next: Partial<DocView>) {
+  const changed = (Object.keys(next) as (keyof DocView)[]).some((key) => next[key] !== view[key]);
+  if (!changed) return;
+  view = { ...view, ...next };
+  for (const listener of listeners) listener();
+}
+
+export function docView(): DocView {
+  return view;
+}
+
+export function useDocView(): DocView {
+  return useSyncExternalStore(subscribe, () => view);
+}
+
+export function zoomOf(of: DocView, sheet: string): number {
+  return of.zooms.get(sheet) ?? DEFAULT_ZOOM;
+}
+
+export function setZoom(sheet: string, zoom: number) {
+  setDocView({ zooms: new Map(view.zooms).set(sheet, zoom) });
+}
+
+/** As a workbook opens. */
+export function resetDocView() {
+  view = DEFAULTS;
+}
+
+/** An empty document's index, for what is drawn before the first. */
+export const NO_DOC = new DocIndex({
+  page: { width: 612, height: 792, margins: { top: 72, right: 72, bottom: 72, left: 72 } },
+  blocks: [],
+  header: [],
+  footer: [],
+  notes: [],
+});

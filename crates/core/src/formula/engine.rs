@@ -1,0 +1,1936 @@
+//! Reverse dependencies and the value cache. These are rebuilt from inputs when sheet
+//! names/indices change; ordinary edits only invalidate formulas reachable from the edit.
+//!
+//! Three things go beyond a formula's written references:
+//!
+//! - **Computed references** (`INDIRECT`, `OFFSET`): what such a formula read is recorded when
+//!   it is evaluated, and counts as a dependency until it is evaluated again.
+//! - **Volatile functions** (`TODAY`, `NOW`, `RAND`, `RANDBETWEEN`): their formulas are worked
+//!   out again on every edit and every clock change, as Sheets recalculates them on every change.
+//! - **Spilled arrays**: a formula whose answer is an array shows it in the cells below and to the
+//!   right of it, when those are empty; otherwise it gives `#REF!`. A change to what an array
+//!   covers makes the formulas that read those cells be worked out again, in another pass.
+
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::rc::Rc;
+
+use serde::{Deserialize, Serialize};
+
+use crate::sheet::Sheet;
+use crate::{CellRef, Error, FormulaError, MAX_COLS, MAX_INPUT_LEN, MAX_ROWS, NumberFormat, Value};
+
+use super::eval::{Answer, Array, Evaluation, Step};
+use super::names::{Names, compile};
+use super::parse::{Kind, tokenize};
+use super::structured::{Rename, TableRef, rewrite_token};
+use super::{Area, CalculationMode, Expr, Formula, Place, name_char};
+use crate::objects::column_names;
+
+/// The time volatile functions see, given by the app: the engine has no clock of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct Clock {
+    /// Milliseconds since 1970-01-01 UTC, as JavaScript's `Date.now()`.
+    pub unix_ms: f64,
+    /// The local time's offset from UTC, in minutes (`-new Date().getTimezoneOffset()`).
+    pub utc_offset_minutes: f64,
+}
+
+impl Clock {
+    /// The time as a serial number (days since 1899-12-30), local time.
+    fn serial(self) -> f64 {
+        self.unix_ms / 86_400_000.0 + self.utc_offset_minutes / 1440.0 + 25_569.0
+    }
+
+    /// The local day.
+    fn day(self) -> f64 {
+        self.serial().floor()
+    }
+}
+
+/// A spill feeding back into itself could otherwise move forever.
+const MAX_PASSES: usize = 16;
+
+#[derive(Debug, Clone, PartialEq)]
+struct Computed {
+    formula: Formula,
+    /// What the cell shows: an array's first value, or `#REF!` when it cannot spill.
+    value: Value,
+    /// The formula's array answer, spilled or not.
+    array: Option<Rc<Array>>,
+    spilled: bool,
+    /// The references indexed for it: those written, and those it computed when last evaluated.
+    deps: Vec<Area>,
+    /// Where it links to, made by `HYPERLINK`.
+    link: Option<String>,
+}
+
+impl Computed {
+    fn footprint(&self, anchor: Place) -> Option<Area> {
+        self.array.as_ref().map(|array| footprint(anchor, array))
+    }
+}
+
+/// The cells an array answer at `anchor` covers, clipped to the sheet.
+fn footprint(anchor: Place, array: &Array) -> Area {
+    let rows = u32::try_from(array.rows).unwrap_or(u32::MAX);
+    let cols = u32::try_from(array.cols).unwrap_or(u32::MAX);
+    Area {
+        sheet: anchor.sheet,
+        first: anchor.at,
+        last: CellRef {
+            row: anchor.at.row.saturating_add(rows - 1).min(MAX_ROWS - 1),
+            col: anchor.at.col.saturating_add(cols - 1).min(MAX_COLS - 1),
+        },
+    }
+}
+
+/// Key for single-column range buckets, ordered by `last_row` so querying a row `r` only visits
+/// ranges with `last_row >= r`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+struct ColRangeKey {
+    last_row: u32,
+    first_row: u32,
+}
+
+#[derive(Debug, Default, Clone, PartialEq)]
+struct RangeIndex {
+    /// Single-column ranges keyed by column, then `(last_row, first_row)`.
+    by_col: BTreeMap<u32, BTreeMap<ColRangeKey, BTreeSet<Place>>>,
+    /// Multi-column ranges on the sheet.
+    multi: BTreeMap<Area, BTreeSet<Place>>,
+}
+
+impl RangeIndex {
+    fn is_empty(&self) -> bool {
+        self.by_col.is_empty() && self.multi.is_empty()
+    }
+
+    fn insert(&mut self, area: Area, place: Place) {
+        if area.first.col == area.last.col {
+            let key = ColRangeKey {
+                last_row: area.last.row,
+                first_row: area.first.row,
+            };
+            self.by_col
+                .entry(area.first.col)
+                .or_default()
+                .entry(key)
+                .or_default()
+                .insert(place);
+        } else {
+            self.multi.entry(area).or_default().insert(place);
+        }
+    }
+
+    fn remove(&mut self, area: Area, place: Place) {
+        if area.first.col == area.last.col {
+            let key = ColRangeKey {
+                last_row: area.last.row,
+                first_row: area.first.row,
+            };
+            if let Some(col_map) = self.by_col.get_mut(&area.first.col) {
+                if let Some(dependents) = col_map.get_mut(&key) {
+                    dependents.remove(&place);
+                    if dependents.is_empty() {
+                        col_map.remove(&key);
+                    }
+                }
+                if col_map.is_empty() {
+                    self.by_col.remove(&area.first.col);
+                }
+            }
+        } else if let Some(dependents) = self.multi.get_mut(&area) {
+            dependents.remove(&place);
+            if dependents.is_empty() {
+                self.multi.remove(&area);
+            }
+        }
+    }
+}
+
+type ColBucket<'a> = Vec<(ColRangeKey, &'a BTreeSet<Place>)>;
+type MultiBucket<'a> = Vec<(&'a Area, &'a BTreeSet<Place>)>;
+
+/// Lazily tracks untriggered range dependencies during one `affected()` traversal, swap-removing
+/// each range on first hit so subsequent dirty cells skip it in O(1).
+struct RangeTracker<'a> {
+    ranges: &'a BTreeMap<usize, RangeIndex>,
+    col: HashMap<(usize, u32), ColBucket<'a>>,
+    multi: HashMap<usize, MultiBucket<'a>>,
+}
+
+impl<'a> RangeTracker<'a> {
+    fn new(ranges: &'a BTreeMap<usize, RangeIndex>) -> Self {
+        Self {
+            ranges,
+            col: HashMap::new(),
+            multi: HashMap::new(),
+        }
+    }
+
+    fn hit_col(
+        &mut self,
+        sheet: usize,
+        col: u32,
+        start_row: u32,
+        end_row: u32,
+        out: &mut Vec<Place>,
+    ) {
+        if let Some(bucket) = self.col.get_mut(&(sheet, col)) {
+            drain_col(bucket, start_row, end_row, out);
+            return;
+        }
+        let Some(col_ranges) = self.ranges.get(&sheet).and_then(|idx| idx.by_col.get(&col)) else {
+            return;
+        };
+        let min_key = ColRangeKey {
+            last_row: start_row,
+            first_row: 0,
+        };
+        if col_ranges.range(min_key..).next().is_none() {
+            return;
+        }
+        let bucket = self
+            .col
+            .entry((sheet, col))
+            .or_insert_with(|| col_ranges.iter().map(|(&k, v)| (k, v)).collect());
+        drain_col(bucket, start_row, end_row, out);
+    }
+
+    fn hit_multi(&mut self, sheet: usize, pred: impl Fn(&Area) -> bool, out: &mut Vec<Place>) {
+        let Some(index) = self.ranges.get(&sheet) else {
+            return;
+        };
+        if index.multi.is_empty() {
+            return;
+        }
+        let bucket = self
+            .multi
+            .entry(sheet)
+            .or_insert_with(|| index.multi.iter().collect());
+        let mut i = 0;
+        while i < bucket.len() {
+            if pred(bucket[i].0) {
+                let (_, dependents) = bucket.swap_remove(i);
+                out.extend(dependents);
+            } else {
+                i += 1;
+            }
+        }
+    }
+
+    fn hit_area(&mut self, area: Area, out: &mut Vec<Place>) {
+        let cols: Vec<u32> = self
+            .ranges
+            .get(&area.sheet)
+            .map(|idx| {
+                idx.by_col
+                    .range(area.first.col..=area.last.col)
+                    .map(|(&c, _)| c)
+                    .collect()
+            })
+            .unwrap_or_default();
+        for col in cols {
+            self.hit_col(area.sheet, col, area.first.row, area.last.row, out);
+        }
+        self.hit_multi(area.sheet, |r| r.intersects(area), out);
+    }
+
+    fn hit_cell(&mut self, place: Place, out: &mut Vec<Place>) {
+        self.hit_col(place.sheet, place.at.col, place.at.row, place.at.row, out);
+        self.hit_multi(place.sheet, |r| r.contains(place.at), out);
+    }
+}
+
+fn drain_col(bucket: &mut ColBucket<'_>, start_row: u32, end_row: u32, out: &mut Vec<Place>) {
+    let mut i = 0;
+    while i < bucket.len() {
+        let key = bucket[i].0;
+        if key.last_row >= start_row && key.first_row <= end_row {
+            let (_, dependents) = bucket.swap_remove(i);
+            out.extend(dependents);
+        } else {
+            i += 1;
+        }
+    }
+}
+
+#[derive(Debug, Default, Clone)]
+pub(crate) struct Formulas {
+    cells: BTreeMap<Place, Computed>,
+    pub(crate) names: Names,
+    pub(crate) mode: CalculationMode,
+    points: BTreeMap<Place, BTreeSet<Place>>,
+    ranges: BTreeMap<usize, RangeIndex>,
+    volatile: BTreeSet<Place>,
+    /// Formulas whose answer is an array, spilled or not.
+    anchors: BTreeSet<Place>,
+    clock: Option<Clock>,
+    /// The local day volatile formulas were last worked out on.
+    volatile_day: Option<f64>,
+    /// Counts recalculations of volatile formulas, so that `RAND` changes each time.
+    generation: u64,
+    /// While loading a workbook file, defer formula indexing/recalculation until all cells are in.
+    defer_recalc: bool,
+}
+
+/// Two workbooks are the same whatever the clock they were last given and however many times
+/// their volatile formulas were worked out: those are the app's, not the workbook's.
+impl PartialEq for Formulas {
+    fn eq(&self, other: &Self) -> bool {
+        self.cells == other.cells
+            && self.names == other.names
+            && self.mode == other.mode
+            && self.points == other.points
+            && self.ranges == other.ranges
+            && self.volatile == other.volatile
+            && self.anchors == other.anchors
+    }
+}
+
+/// The cells of a range that are not empty, row by row.
+pub(super) type Cells = Rc<[(CellRef, Value)]>;
+
+/// Normalized key for O(1) exact lookups (`VLOOKUP`/`HLOOKUP`/`MATCH`/`XLOOKUP`) and exact
+/// `COUNTIF`/`SUMIF` grouping within a recalculation pass.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(super) enum LookupKey {
+    Number(u64),
+    Bool(bool),
+    Text(String),
+}
+
+impl LookupKey {
+    pub(super) fn from_value(value: &Value) -> Option<Self> {
+        match value {
+            Value::Number(n) if !n.is_nan() => {
+                let bits = if *n == 0.0 {
+                    0.0_f64.to_bits()
+                } else {
+                    n.to_bits()
+                };
+                Some(Self::Number(bits))
+            }
+            Value::Bool(b) => Some(Self::Bool(*b)),
+            Value::Text(s) => Some(Self::Text(s.to_lowercase())),
+            _ => None,
+        }
+    }
+
+    pub(super) fn from_lower_text(lower: &str) -> Self {
+        Self::Text(lower.to_owned())
+    }
+}
+
+/// Result of an indexed O(1) exact lookup over a 1D range.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum IndexedLookup {
+    Hit(usize),
+    Miss,
+    Unindexed,
+}
+
+/// First and last 0-based position of each distinct key in a 1D range.
+type LookupMap = Rc<HashMap<LookupKey, (usize, usize)>>;
+/// Exact frequency count of each distinct key in a range (plus total empty cells).
+struct CountIndex {
+    counts: HashMap<LookupKey, usize>,
+    empty: usize,
+    total: usize,
+}
+/// Exact sum (or first error) per key for `(criteria_area, sum_area)`.
+type SumMap = Rc<HashMap<LookupKey, Result<f64, FormulaError>>>;
+
+/// What a pass of recalculation has read, kept for the rest of the pass: a cell worked out in
+/// a pass does not change again in it, so neither does a range whose cells all are.
+#[derive(Default)]
+pub(super) struct Reads {
+    cells: RefCell<HashMap<Area, Cells>>,
+    /// Exact ranges of more than one cell whose cells are all worked out, none in a loop.
+    ready: RefCell<HashSet<Area>>,
+    /// Covering ready areas per sheet for fast containment checks (subsumed prefixes collapsed).
+    ready_covers: RefCell<HashMap<usize, Vec<Area>>>,
+    /// Per-pass exact-lookup hash indices built lazily for ready 1D ranges.
+    lookups: RefCell<HashMap<Area, LookupMap>>,
+    /// Per-pass exact-count indices built lazily for ready criteria ranges.
+    counts: RefCell<HashMap<Area, Rc<CountIndex>>>,
+    /// Per-pass exact-sum indices built lazily for ready `(criteria, sum)` range pairs.
+    sums: RefCell<HashMap<(Area, Area), SumMap>>,
+    /// Each sheet's last row and column with an input, once read: inputs do not change in a pass.
+    inputs_end: RefCell<HashMap<usize, CellRef>>,
+}
+
+/// The cells, as formulas read them during a recalculation.
+pub(super) struct Book<'a> {
+    sheets: &'a [Sheet],
+    cells: &'a BTreeMap<Place, Computed>,
+    anchors: &'a BTreeSet<Place>,
+    pending: &'a BTreeSet<Place>,
+    open: &'a BTreeMap<Place, usize>,
+    reads: &'a Reads,
+    /// The date and time as a serial number (days since 1899-12-30), local time.
+    pub(super) now: f64,
+}
+
+impl Book<'_> {
+    fn busy(&self, place: Place) -> bool {
+        self.pending.contains(&place) || self.open.contains_key(&place)
+    }
+
+    /// A cell's value, once worked out. One still waiting for its formula is in a loop with the
+    /// formula reading it: `#REF!`.
+    pub(super) fn value(&self, place: Place) -> Value {
+        let reference = Value::Error(FormulaError::Reference);
+        if let Some(input) = self.sheets[place.sheet].cells.get(&place.at) {
+            if input.starts_with('=') {
+                if let Some(computed) = self.cells.get(&place) {
+                    return if self.busy(place) {
+                        reference
+                    } else {
+                        computed.value.clone()
+                    };
+                }
+            } else {
+                return Value::parse(input).unwrap_or(Value::Empty);
+            }
+        } else if let Some(computed) = self.cells.get(&place) {
+            return if self.busy(place) {
+                reference
+            } else {
+                computed.value.clone()
+            };
+        }
+        if self.anchors.is_empty() {
+            return Value::Empty;
+        }
+        match spill_at(self.cells, self.anchors, place) {
+            Some((anchor, _)) if self.busy(anchor) => reference,
+            Some((_, value)) => value,
+            None => Value::Empty,
+        }
+    }
+
+    /// The first formula cell an area depends on that is not worked out yet, skipping those in
+    /// a loop, with where to resume looking.
+    pub(super) fn pending(
+        &self,
+        area: Area,
+        from: Option<Place>,
+        skip: &[Place],
+    ) -> Option<(Option<Place>, Place)> {
+        if let Some(place) = area.single() {
+            if from.is_none_or(|cursor| cursor <= place)
+                && self.busy(place)
+                && !skip.contains(&place)
+            {
+                return Some((Some(place), place));
+            }
+            if self.anchors.is_empty() {
+                return None;
+            }
+            let done = Some(Place {
+                sheet: area.sheet,
+                at: CellRef {
+                    row: area.last.row,
+                    col: u32::MAX,
+                },
+            });
+            let sheet_first = Place {
+                sheet: area.sheet,
+                at: CellRef { row: 0, col: 0 },
+            };
+            return self
+                .anchors
+                .range(sheet_first..=place)
+                .find(|&&anchor| {
+                    self.busy(anchor)
+                        && !skip.contains(&anchor)
+                        && self.cells[&anchor]
+                            .footprint(anchor)
+                            .is_some_and(|f| f.intersects(area))
+                })
+                .map(|&anchor| (done, anchor));
+        }
+        if self.ready(area) {
+            return None;
+        }
+        let start = from.unwrap_or(Place {
+            sheet: area.sheet,
+            at: area.first,
+        });
+        let end = Place {
+            sheet: area.sheet,
+            at: area.last,
+        };
+        if start <= end {
+            // Every busy formula cell is in `self.pending` or `self.open`: query both in O(log N).
+            let from_pending = self
+                .pending
+                .range(start..=end)
+                .copied()
+                .find(|&place| area.contains(place.at) && !skip.contains(&place));
+            let from_open = self
+                .open
+                .range(start..=end)
+                .map(|(&place, _)| place)
+                .find(|&place| area.contains(place.at) && !skip.contains(&place));
+            let earliest = match (from_pending, from_open) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (a, b) => a.or(b),
+            };
+            if let Some(place) = earliest {
+                return Some((Some(place), place));
+            }
+        }
+        let done = Some(Place {
+            sheet: area.sheet,
+            at: CellRef {
+                row: area.last.row,
+                col: u32::MAX,
+            },
+        });
+        let waiting = if self.anchors.is_empty() {
+            None
+        } else {
+            let sheet_first = Place {
+                sheet: area.sheet,
+                at: CellRef { row: 0, col: 0 },
+            };
+            let sheet_last = Place {
+                sheet: area.sheet,
+                at: area.last,
+            };
+            self.anchors
+                .range(sheet_first..=sheet_last)
+                .find(|&&anchor| {
+                    self.busy(anchor)
+                        && !skip.contains(&anchor)
+                        && self.cells[&anchor]
+                            .footprint(anchor)
+                            .is_some_and(|f| f.intersects(area))
+                })
+                .map(|&anchor| (done, anchor))
+        };
+        // One cell is as quick to check again as to look up.
+        if waiting.is_none() && skip.is_empty() && area.single().is_none() {
+            self.mark_ready(area);
+        }
+        waiting
+    }
+
+    fn mark_ready(&self, area: Area) {
+        if !self.reads.ready.borrow_mut().insert(area) {
+            return;
+        }
+        let mut covers = self.reads.ready_covers.borrow_mut();
+        let list = covers.entry(area.sheet).or_default();
+        if let Some(last) = list.last_mut()
+            && area.contains(last.first)
+            && area.contains(last.last)
+        {
+            *last = area;
+        } else {
+            list.push(area);
+        }
+    }
+
+    /// The cells of an area that are not empty, row by row, spilled values included. Read once
+    /// a range's cells are worked out, they are kept for the rest of the pass.
+    pub(super) fn cells_in(&self, area: Area) -> Cells {
+        if let Some(cells) = self.reads.cells.borrow().get(&area) {
+            return cells.clone();
+        }
+        let cells: Cells = self.read_cells(area).into();
+        if self.ready(area) {
+            self.reads.cells.borrow_mut().insert(area, cells.clone());
+        }
+        cells
+    }
+
+    /// Streams non-empty values in `area` without allocating intermediate `Vec`/`Rc` buffers.
+    /// Uses the pass cache if already populated; otherwise scans the sheet directly.
+    pub(super) fn visit_values<E>(
+        &self,
+        area: Area,
+        mut f: impl FnMut(&Value) -> Result<(), E>,
+    ) -> Result<(), E> {
+        if let Some(cached) = self.reads.cells.borrow().get(&area).cloned() {
+            for (_, value) in cached.iter() {
+                f(value)?;
+            }
+            return Ok(());
+        }
+        let sheet = &self.sheets[area.sheet];
+        let reference = Value::Error(FormulaError::Reference);
+        let all_ready = self.ready(area) || (self.pending.is_empty() && self.open.is_empty());
+        // Lockstep merge-scan over `sheet.cells` and `self.cells` avoids O(log F) random lookups
+        // per formula cell inside large ranges like `SUM($A$1:A1500)`.
+        let mut formulas = self
+            .cells
+            .range(
+                Place {
+                    sheet: area.sheet,
+                    at: area.first,
+                }..=Place {
+                    sheet: area.sheet,
+                    at: area.last,
+                },
+            )
+            .peekable();
+        for (&at, input) in sheet.cells.range(area.first..=area.last) {
+            if !area.contains(at) {
+                continue;
+            }
+            if input.starts_with('=') {
+                while let Some(&(place, _)) = formulas.peek() {
+                    if place.at < at {
+                        formulas.next();
+                    } else {
+                        break;
+                    }
+                }
+                if let Some(&(place, computed)) = formulas.peek()
+                    && place.at == at
+                {
+                    formulas.next();
+                    if !all_ready && self.busy(*place) {
+                        f(&reference)?;
+                    } else if !matches!(computed.value, Value::Empty) {
+                        f(&computed.value)?;
+                    }
+                }
+            } else if let Some(value) = Value::parse(input)
+                && !matches!(value, Value::Empty)
+            {
+                f(&value)?;
+            }
+        }
+        if !self.anchors.is_empty() {
+            let sheet_first = Place {
+                sheet: area.sheet,
+                at: CellRef { row: 0, col: 0 },
+            };
+            let sheet_last = Place {
+                sheet: area.sheet,
+                at: area.last,
+            };
+            for &anchor in self.anchors.range(sheet_first..=sheet_last) {
+                let computed = &self.cells[&anchor];
+                let (Some(array), true) = (&computed.array, computed.spilled) else {
+                    continue;
+                };
+                let region = footprint(anchor, array);
+                if !region.intersects(area) {
+                    continue;
+                }
+                let busy = self.busy(anchor);
+                for row in region.first.row.max(area.first.row)..=region.last.row.min(area.last.row)
+                {
+                    for col in
+                        region.first.col.max(area.first.col)..=region.last.col.min(area.last.col)
+                    {
+                        let at = CellRef { row, col };
+                        if at == anchor.at {
+                            continue;
+                        }
+                        if busy {
+                            f(&reference)?;
+                        } else {
+                            let value = array.get(
+                                (row - anchor.at.row) as usize,
+                                (col - anchor.at.col) as usize,
+                            );
+                            if !matches!(value, Value::Empty) {
+                                f(value)?;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// O(1) exact lookup (without wildcards) on a 1D range (`1×N` or `N×1`), using a lazy
+    /// per-pass hash index whenever `area` is ready.
+    pub(super) fn lookup_exact_1d(&self, area: Area, key: &Value, reverse: bool) -> IndexedLookup {
+        let used = self.limit(area);
+        let vertical = used.first.col == used.last.col;
+        let horizontal = used.first.row == used.last.row;
+        if (!vertical && !horizontal) || !self.ready(used) {
+            return IndexedLookup::Unindexed;
+        }
+        let Some(lookup_key) = LookupKey::from_value(key) else {
+            return IndexedLookup::Miss;
+        };
+        let index = if let Some(existing) = self.reads.lookups.borrow().get(&used) {
+            Rc::clone(existing)
+        } else {
+            let cells = self.cells_in(used);
+            let mut map: HashMap<LookupKey, (usize, usize)> = HashMap::with_capacity(cells.len());
+            for (at, value) in cells.iter() {
+                let Some(k) = LookupKey::from_value(value) else {
+                    continue;
+                };
+                let pos = if vertical {
+                    (at.row - used.first.row) as usize
+                } else {
+                    (at.col - used.first.col) as usize
+                };
+                map.entry(k)
+                    .and_modify(|(_, last)| *last = pos)
+                    .or_insert((pos, pos));
+            }
+            let built = Rc::new(map);
+            self.reads
+                .lookups
+                .borrow_mut()
+                .insert(used, Rc::clone(&built));
+            built
+        };
+        match index.get(&lookup_key) {
+            Some(&(first, last)) => IndexedLookup::Hit(if reverse { last } else { first }),
+            None => IndexedLookup::Miss,
+        }
+    }
+
+    /// O(1) exact `COUNTIF` on a ready range for equality or inequality against a non-wildcard key.
+    pub(super) fn count_exact(&self, area: Area, key: &LookupKey, negated: bool) -> Option<usize> {
+        if !self.ready(area) {
+            return None;
+        }
+        let index = if let Some(existing) = self.reads.counts.borrow().get(&area) {
+            Rc::clone(existing)
+        } else {
+            let cells = self.cells_in(area);
+            let mut counts: HashMap<LookupKey, usize> = HashMap::new();
+            for (_, value) in cells.iter() {
+                if let Some(k) = LookupKey::from_value(value) {
+                    *counts.entry(k).or_insert(0) += 1;
+                }
+            }
+            let total = (area.rows() as usize).saturating_mul(area.cols() as usize);
+            let empty = total.saturating_sub(cells.len());
+            let built = Rc::new(CountIndex {
+                counts,
+                empty,
+                total,
+            });
+            self.reads
+                .counts
+                .borrow_mut()
+                .insert(area, Rc::clone(&built));
+            built
+        };
+        let mut matched = index.counts.get(key).copied().unwrap_or(0);
+        if matches!(key, LookupKey::Text(s) if s.is_empty()) {
+            matched += index.empty;
+        }
+        Some(if negated {
+            index.total.saturating_sub(matched)
+        } else {
+            matched
+        })
+    }
+
+    /// O(1) exact `SUMIF` on ready `(criteria, sum)` ranges of identical shape for equality.
+    pub(super) fn sum_exact(
+        &self,
+        criteria: Area,
+        values: Area,
+        key: &LookupKey,
+    ) -> Option<Result<f64, FormulaError>> {
+        if criteria.rows() != values.rows()
+            || criteria.cols() != values.cols()
+            || !self.ready(criteria)
+            || !self.ready(values)
+        {
+            return None;
+        }
+        // Empty-text criterion matches empty cells in `criteria`, which sparse cells_in skips.
+        if matches!(key, LookupKey::Text(s) if s.is_empty()) {
+            return None;
+        }
+        let pair = (criteria, values);
+        let index = if let Some(existing) = self.reads.sums.borrow().get(&pair) {
+            Rc::clone(existing)
+        } else {
+            let crit_cells = self.cells_in(criteria);
+            let val_cells = self.cells_in(values);
+            let mut sums: HashMap<LookupKey, Result<f64, FormulaError>> = HashMap::new();
+            let (mut ci, mut vi) = (0, 0);
+            while ci < crit_cells.len() && vi < val_cells.len() {
+                let (cat, cval) = &crit_cells[ci];
+                let (vat, vval) = &val_cells[vi];
+                let cr = (cat.row - criteria.first.row, cat.col - criteria.first.col);
+                let vr = (vat.row - values.first.row, vat.col - values.first.col);
+                match cr.cmp(&vr) {
+                    std::cmp::Ordering::Less => ci += 1,
+                    std::cmp::Ordering::Greater => vi += 1,
+                    std::cmp::Ordering::Equal => {
+                        if let Some(k) = LookupKey::from_value(cval) {
+                            match vval {
+                                Value::Number(n) => {
+                                    sums.entry(k)
+                                        .and_modify(|acc| {
+                                            if let Ok(sum) = acc {
+                                                *sum += *n;
+                                            }
+                                        })
+                                        .or_insert(Ok(*n));
+                                }
+                                Value::Error(code) => {
+                                    sums.entry(k).or_insert(Err(*code));
+                                }
+                                _ => {}
+                            }
+                        }
+                        ci += 1;
+                        vi += 1;
+                    }
+                }
+            }
+            let built = Rc::new(sums);
+            self.reads.sums.borrow_mut().insert(pair, Rc::clone(&built));
+            built
+        };
+        Some(index.get(key).copied().unwrap_or(Ok(0.0)))
+    }
+
+    /// Whether an area is inside one whose cells are all worked out in this pass.
+    fn ready(&self, area: Area) -> bool {
+        if self.reads.ready.borrow().contains(&area) {
+            return true;
+        }
+        self.reads
+            .ready_covers
+            .borrow()
+            .get(&area.sheet)
+            .is_some_and(|list| {
+                list.iter()
+                    .rev()
+                    .any(|ready| ready.contains(area.first) && ready.contains(area.last))
+            })
+    }
+
+    fn read_cells(&self, area: Area) -> Vec<(CellRef, Value)> {
+        let sheet = &self.sheets[area.sheet];
+        let reference = Value::Error(FormulaError::Reference);
+        let mut cells: Vec<(CellRef, Value)> = Vec::new();
+        for (&at, input) in sheet.cells.range(area.first..=area.last) {
+            if !area.contains(at) {
+                continue;
+            }
+            let value = if input.starts_with('=') {
+                let place = Place {
+                    sheet: area.sheet,
+                    at,
+                };
+                match self.cells.get(&place) {
+                    Some(_) if self.busy(place) => reference.clone(),
+                    Some(computed) => computed.value.clone(),
+                    None => Value::Empty,
+                }
+            } else {
+                Value::parse(input).unwrap_or(Value::Empty)
+            };
+            if !matches!(value, Value::Empty) {
+                cells.push((at, value));
+            }
+        }
+        if !self.anchors.is_empty() {
+            let mut spilled = false;
+            let sheet_first = Place {
+                sheet: area.sheet,
+                at: CellRef { row: 0, col: 0 },
+            };
+            let sheet_last = Place {
+                sheet: area.sheet,
+                at: area.last,
+            };
+            for &anchor in self.anchors.range(sheet_first..=sheet_last) {
+                let computed = &self.cells[&anchor];
+                let (Some(array), true) = (&computed.array, computed.spilled) else {
+                    continue;
+                };
+                let region = footprint(anchor, array);
+                if !region.intersects(area) {
+                    continue;
+                }
+                let busy = self.busy(anchor);
+                for row in region.first.row.max(area.first.row)..=region.last.row.min(area.last.row)
+                {
+                    for col in
+                        region.first.col.max(area.first.col)..=region.last.col.min(area.last.col)
+                    {
+                        let at = CellRef { row, col };
+                        if at == anchor.at {
+                            continue;
+                        }
+                        let value = if busy {
+                            Value::Error(FormulaError::Reference)
+                        } else {
+                            array
+                                .get(
+                                    (row - anchor.at.row) as usize,
+                                    (col - anchor.at.col) as usize,
+                                )
+                                .clone()
+                        };
+                        if !matches!(value, Value::Empty) {
+                            cells.push((at, value));
+                            spilled = true;
+                        }
+                    }
+                }
+            }
+            if spilled {
+                cells.sort_by_key(|(at, _)| *at);
+            }
+        }
+        cells
+    }
+
+    /// An area, without the part of a whole row or column past the sheet's contents: a sheet
+    /// has a million rows, and `A:A` reads only as far as anything is in it.
+    pub(super) fn limit(&self, area: Area) -> Area {
+        let whole_rows = area.last.row == MAX_ROWS - 1;
+        let whole_cols = area.last.col == MAX_COLS - 1;
+        if !whole_rows && !whole_cols {
+            return area;
+        }
+        let end = self.contents_end(area.sheet);
+        let mut last = area.last;
+        if whole_rows {
+            last.row = end.row.max(area.first.row);
+        }
+        if whole_cols {
+            last.col = end.col.max(area.first.col);
+        }
+        Area { last, ..area }
+    }
+
+    /// The last row and the last column of a sheet that hold an input or a spilled value.
+    fn contents_end(&self, sheet: usize) -> CellRef {
+        let inputs = *self
+            .reads
+            .inputs_end
+            .borrow_mut()
+            .entry(sheet)
+            .or_insert_with(|| {
+                let cells = &self.sheets[sheet].cells;
+                CellRef {
+                    row: cells.last_key_value().map_or(0, |(at, _)| at.row),
+                    col: cells.keys().map(|at| at.col).max().unwrap_or(0),
+                }
+            });
+        let from = Place {
+            sheet,
+            at: CellRef { row: 0, col: 0 },
+        };
+        self.anchors
+            .range(from..)
+            .take_while(|anchor| anchor.sheet == sheet)
+            .filter(|&&anchor| !self.busy(anchor))
+            .filter_map(|anchor| {
+                let computed = &self.cells[anchor];
+                computed
+                    .spilled
+                    .then(|| computed.footprint(*anchor))
+                    .flatten()
+            })
+            .fold(inputs, |end, area| CellRef {
+                row: end.row.max(area.last.row),
+                col: end.col.max(area.last.col),
+            })
+    }
+
+    /// The cells a table reference names for a formula at `place`, and all of its table.
+    /// No table of the name is `#NAME?`.
+    pub(super) fn table_area(
+        &self,
+        reference: &TableRef,
+        place: Place,
+    ) -> Result<(Area, Area), FormulaError> {
+        let (sheet, table) = if reference.table.is_empty() {
+            // `[@Column]`, written in a table: that table.
+            let table = self.sheets[place.sheet]
+                .objects
+                .tables
+                .iter()
+                .find(|t| t.range.has(place.at))
+                .ok_or(FormulaError::Reference)?;
+            (place.sheet, table)
+        } else {
+            self.sheets
+                .iter()
+                .enumerate()
+                .find_map(|(i, s)| {
+                    s.objects
+                        .tables
+                        .iter()
+                        .find(|t| t.name.eq_ignore_ascii_case(&reference.table))
+                        .map(|t| (i, t))
+                })
+                .ok_or(FormulaError::Name)?
+        };
+        let names = column_names(table, |at| self.value(Place { sheet, at }));
+        let area = reference.area(sheet, table, &names, place.at)?;
+        let range = table.range;
+        let whole = Area {
+            sheet,
+            first: CellRef {
+                row: range.start_row,
+                col: range.start_col,
+            },
+            last: CellRef {
+                row: range.end_row,
+                col: range.end_col,
+            },
+        };
+        Ok((area, whole))
+    }
+
+    pub(super) fn sheet_named(&self, name: &str) -> Option<usize> {
+        let name = name.to_lowercase();
+        self.sheets
+            .iter()
+            .position(|s| s.kind == crate::SheetKind::Sheet && s.name.to_lowercase() == name)
+    }
+}
+
+/// The value spilled into a cell with no input, and the formula it comes from.
+fn spill_at(
+    cells: &BTreeMap<Place, Computed>,
+    anchors: &BTreeSet<Place>,
+    place: Place,
+) -> Option<(Place, Value)> {
+    let first = Place {
+        sheet: place.sheet,
+        at: CellRef { row: 0, col: 0 },
+    };
+    anchors.range(first..place).find_map(|&anchor| {
+        let computed = &cells[&anchor];
+        let array = computed.array.as_ref().filter(|_| computed.spilled)?;
+        let region = footprint(anchor, array);
+        region.contains(place.at).then(|| {
+            let value = array.get(
+                (place.at.row - anchor.at.row) as usize,
+                (place.at.col - anchor.at.col) as usize,
+            );
+            (anchor, value.clone())
+        })
+    })
+}
+
+impl Formulas {
+    /// The ranges a cell's formula names as written, on its own sheet (Auto Outline's).
+    pub(crate) fn written_references(&self, place: Place) -> Vec<crate::Range> {
+        self.cells.get(&place).map_or_else(Vec::new, |computed| {
+            computed
+                .formula
+                .references()
+                .filter(|area| area.sheet == place.sheet)
+                .map(|area| crate::Range {
+                    start_row: area.first.row,
+                    start_col: area.first.col,
+                    end_row: area.last.row,
+                    end_col: area.last.col,
+                })
+                .collect()
+        })
+    }
+
+    pub(crate) fn value(&self, place: Place, input: &str) -> Value {
+        if input.starts_with('=')
+            && let Some(computed) = self.cells.get(&place)
+        {
+            return computed.value.clone();
+        }
+        Value::parse(input).unwrap_or(Value::Empty)
+    }
+
+    /// The number format a formula's answer takes when its cell has none (`=A1+1` of a date is a
+    /// date).
+    pub(crate) fn inherited_format(&self, sheets: &[Sheet], place: Place) -> Option<NumberFormat> {
+        let computed = self.cells.get(&place)?;
+        super::auto_format::inherited(&computed.formula, sheets)
+    }
+
+    /// The cells of a sheet whose formulas link somewhere (`HYPERLINK`), with the address.
+    pub(crate) fn links(&self, sheet: usize) -> Vec<(CellRef, String)> {
+        let first = Place {
+            sheet,
+            at: CellRef { row: 0, col: 0 },
+        };
+        let last = Place {
+            sheet,
+            at: CellRef {
+                row: u32::MAX,
+                col: u32::MAX,
+            },
+        };
+        self.cells
+            .range(first..=last)
+            .filter_map(|(place, computed)| computed.link.clone().map(|url| (place.at, url)))
+            .collect()
+    }
+
+    /// The value an array spills into a cell with no input.
+    pub(crate) fn spilled(&self, place: Place) -> Option<Value> {
+        spill_at(&self.cells, &self.anchors, place).map(|(_, value)| value)
+    }
+
+    /// The cells of a sheet that show a spilled value, not empty, in row and column order.
+    pub(crate) fn spill_end(&self, sheet: usize) -> Option<(u32, u32)> {
+        self.anchors
+            .iter()
+            .filter(|anchor| anchor.sheet == sheet)
+            .filter_map(|&anchor| {
+                let computed = &self.cells[&anchor];
+                computed
+                    .spilled
+                    .then(|| computed.footprint(anchor))
+                    .flatten()
+            })
+            .map(|area| (area.last.row, area.last.col))
+            .reduce(|(row, col), (r, c)| (row.max(r), col.max(c)))
+    }
+
+    pub(crate) fn spilled_cells(&self, sheet: usize) -> Vec<(CellRef, Value)> {
+        let mut cells = Vec::new();
+        for &anchor in self.anchors.iter().filter(|a| a.sheet == sheet) {
+            let computed = &self.cells[&anchor];
+            let (Some(array), true) = (&computed.array, computed.spilled) else {
+                continue;
+            };
+            let region = footprint(anchor, array);
+            for row in region.first.row..=region.last.row {
+                for col in region.first.col..=region.last.col {
+                    let value = array.get(
+                        (row - anchor.at.row) as usize,
+                        (col - anchor.at.col) as usize,
+                    );
+                    let at = CellRef { row, col };
+                    if at != anchor.at && !matches!(value, Value::Empty) {
+                        cells.push((at, value.clone()));
+                    }
+                }
+            }
+        }
+        cells.sort_by_key(|(at, _)| *at);
+        cells
+    }
+
+    /// The time volatile functions see.
+    pub(crate) fn clock(&self) -> Option<Clock> {
+        self.clock
+    }
+
+    /// Sets the time volatile functions see when they are next worked out, without working
+    /// them out now.
+    pub(crate) fn keep_clock(&mut self, clock: Option<Clock>) {
+        self.clock = clock;
+    }
+
+    /// Sets the time volatile functions see, and works them out again.
+    pub(crate) fn set_clock(&mut self, sheets: &[Sheet], clock: Clock) {
+        self.clock = Some(clock);
+        if self.mode != CalculationMode::Manual && !self.volatile.is_empty() {
+            self.generation += 1;
+            let seeds: Vec<Place> = self.volatile.iter().copied().collect();
+            let dirty = self.affected(&seeds, &[]);
+            self.recalculate(sheets, dirty);
+        }
+    }
+
+    /// Moves the clock on, as the app does while a workbook is open. Volatile formulas are worked
+    /// out again only when the local date has changed since they last were, so that `TODAY()`
+    /// follows the date, while `NOW()` and `RAND()` change on edits, as Sheets recalculates "on
+    /// change". Cheap when the date is the same, or there are no volatile formulas. Says
+    /// whether the date changed: what depends on today (filters too) may then show otherwise.
+    pub(crate) fn tick(&mut self, sheets: &[Sheet], clock: Clock) -> bool {
+        let new_day = self.clock.map(Clock::day) != Some(clock.day());
+        if self.mode != CalculationMode::Manual
+            && !self.volatile.is_empty()
+            && self.volatile_day != Some(clock.day())
+        {
+            self.set_clock(sheets, clock);
+            return true;
+        }
+        self.clock = Some(clock);
+        new_day
+    }
+
+    /// The same names, mode and clock, and nothing worked out, now or later: for a copy of a
+    /// workbook to try an operation on.
+    pub(crate) fn shadow(&self) -> Self {
+        Self {
+            names: self.names.clone(),
+            mode: self.mode,
+            clock: self.clock,
+            defer_recalc: true,
+            ..Self::default()
+        }
+    }
+
+    /// Makes what the random functions give next start from `seed`, not from this copy's own
+    /// count of recalculations: so that every copy given the same change gives the same.
+    pub(crate) fn reseed(&mut self, seed: u64) {
+        self.generation = seed;
+    }
+
+    /// Whether any formula uses the time or random numbers.
+    #[cfg(feature = "verify-reverse")]
+    pub(crate) fn has_volatile(&self) -> bool {
+        !self.volatile.is_empty()
+    }
+
+    /// Whether a file is being read, its formulas worked out only once it is in.
+    #[cfg(feature = "verify-reverse")]
+    pub(crate) fn deferring(&self) -> bool {
+        self.defer_recalc
+    }
+
+    pub(crate) fn set_defer_recalc(&mut self, defer: bool) {
+        self.defer_recalc = defer;
+    }
+
+    pub(crate) fn edit(&mut self, sheets: &[Sheet], place: Place) {
+        if self.defer_recalc {
+            return;
+        }
+        let formula_input = sheets[place.sheet]
+            .cells
+            .get(&place.at)
+            .filter(|s| s.starts_with('='));
+        if self.cells.is_empty() && formula_input.is_none() {
+            return;
+        }
+        let old = self.cells.remove(&place);
+        let mut spilled_area = None;
+        if let Some(old) = &old {
+            self.unindex(place, &old.deps);
+            self.volatile.remove(&place);
+            self.anchors.remove(&place);
+            if old.spilled {
+                spilled_area = old.footprint(place);
+            }
+        }
+        if let Some(input) = formula_input {
+            self.insert(place, input, sheets);
+            if self.mode == CalculationMode::Manual {
+                // As in Excel, the formula just entered is worked out; what depends on it
+                // waits for Calculate Now.
+                self.pass(sheets, BTreeSet::from([place]));
+            }
+        }
+        if self.mode == CalculationMode::Manual {
+            if sheets[place.sheet].cells.contains_key(&place.at)
+                && !self.anchors.is_empty()
+                && let Some((anchor, _)) = spill_at(&self.cells, &self.anchors, place)
+                && let Some(computed) = self.cells.get_mut(&anchor)
+            {
+                // A cached spill cannot cover a cell the person just populated.
+                computed.spilled = false;
+            }
+            return;
+        }
+        // Fast path: editing a non-formula cell with no dependents and no volatile/spill effects.
+        if formula_input.is_none()
+            && spilled_area.is_none()
+            && self.volatile.is_empty()
+            && self.anchors.is_empty()
+            && !self.points.contains_key(&place)
+            && !self.ranges.contains_key(&place.sheet)
+        {
+            return;
+        }
+        let edited = Area {
+            sheet: place.sheet,
+            first: place.at,
+            last: place.at,
+        };
+        let areas_arr = [edited, spilled_area.unwrap_or(edited)];
+        let areas = if spilled_area.is_some() {
+            &areas_arr[..]
+        } else {
+            &areas_arr[..1]
+        };
+        if self.volatile.is_empty() {
+            let dirty = self.affected(&[place], areas);
+            if !dirty.is_empty() {
+                self.recalculate(sheets, dirty);
+            }
+        } else {
+            self.generation += 1;
+            let mut seeds: Vec<Place> = self.volatile.iter().copied().collect();
+            seeds.push(place);
+            let dirty = self.affected(&seeds, areas);
+            self.recalculate(sheets, dirty);
+        }
+    }
+
+    /// After many cells that hold no formula, before or after, got new inputs: what depends
+    /// on them is worked out once.
+    pub(crate) fn values_set(&mut self, sheets: &[Sheet], sheet: usize, ranges: &[crate::Range]) {
+        if self.defer_recalc || self.mode == CalculationMode::Manual || ranges.is_empty() {
+            return;
+        }
+        let areas: Vec<Area> = ranges
+            .iter()
+            .map(|range| Area {
+                sheet,
+                first: CellRef {
+                    row: range.start_row,
+                    col: range.start_col,
+                },
+                last: CellRef {
+                    row: range.end_row,
+                    col: range.end_col,
+                },
+            })
+            .collect();
+        if !self.volatile.is_empty() {
+            self.generation += 1;
+        }
+        let seeds: Vec<Place> = self.volatile.iter().copied().collect();
+        let dirty = self.affected(&seeds, &areas);
+        self.recalculate(sheets, dirty);
+    }
+
+    pub(crate) fn inputs_pruned(&mut self, sheets: &[Sheet]) {
+        if self.defer_recalc {
+            return;
+        }
+        if self.mode != CalculationMode::Manual {
+            self.sheets_changed(sheets);
+            return;
+        }
+        let deleted: Vec<_> = self
+            .cells
+            .keys()
+            .copied()
+            .filter(|p| !sheets[p.sheet].cells.contains_key(&p.at))
+            .collect();
+        for place in deleted {
+            self.edit(sheets, place);
+        }
+    }
+
+    pub(crate) fn sheets_changed(&mut self, sheets: &[Sheet]) {
+        if !self.defer_recalc && !self.cells.is_empty() {
+            self.rebuild(sheets);
+        }
+    }
+
+    /// Rebuilds even from an empty formula index, as when pasting a sheet with formulas.
+    pub(crate) fn rebuild(&mut self, sheets: &[Sheet]) {
+        if self.defer_recalc {
+            return;
+        }
+        self.rebuild_index(sheets, false);
+        self.recalculate(sheets, self.cells.keys().copied().collect());
+    }
+
+    /// Renaming a table or header rewrites expressions in place. Keep the old
+    /// values in Manual mode, since the inputs remain at the same coordinates.
+    pub(crate) fn reindex(&mut self, sheets: &[Sheet]) {
+        if self.defer_recalc {
+            return;
+        }
+        if self.mode == CalculationMode::Manual {
+            self.rebuild_index(sheets, true);
+        } else {
+            self.rebuild(sheets);
+        }
+    }
+
+    fn rebuild_index(&mut self, sheets: &[Sheet], keep_cache: bool) {
+        let mut previous = if keep_cache {
+            std::mem::take(&mut self.cells)
+        } else {
+            BTreeMap::new()
+        };
+        *self = Self {
+            clock: self.clock,
+            generation: self.generation + 1,
+            mode: self.mode,
+            names: std::mem::take(&mut self.names),
+            ..Self::default()
+        };
+        for (sheet, data) in sheets.iter().enumerate() {
+            for (&at, input) in &data.cells {
+                if input.starts_with('=') {
+                    let place = Place { sheet, at };
+                    self.insert(place, input, sheets);
+                    if let Some(old) = previous.remove(&place) {
+                        self.keep_cached_value(place, old);
+                    }
+                }
+            }
+        }
+    }
+
+    fn keep_cached_value(&mut self, place: Place, old: Computed) {
+        let current = self.cells.get_mut(&place).expect("formula was inserted");
+        current.value = old.value;
+        current.link = old.link;
+        current.array = old.array;
+        current.spilled = old.spilled;
+        if current.array.is_some() {
+            self.anchors.insert(place);
+        }
+    }
+
+    pub(crate) fn renamed_inputs(
+        &self,
+        sheets: &[Sheet],
+        old: &str,
+        new: &str,
+    ) -> Result<Vec<(Place, String)>, Error> {
+        let old = old.to_lowercase();
+        let written = if new.chars().all(name_char) {
+            new.to_owned()
+        } else {
+            format!("'{}'", new.replace('\'', "''"))
+        };
+        let mut changes = Vec::new();
+        for (&place, computed) in &self.cells {
+            let input = &sheets[place.sheet].cells[&place.at];
+            let mut rewritten = String::new();
+            let mut start = 0;
+            for (span, name) in &computed.formula.names {
+                if *name == old {
+                    rewritten.push_str(&input[start..span.start]);
+                    rewritten.push_str(&written);
+                    start = span.end;
+                }
+            }
+            if start != 0 {
+                rewritten.push_str(&input[start..]);
+                let len = rewritten.chars().count();
+                if len > MAX_INPUT_LEN {
+                    return Err(Error::InputTooLong { len });
+                }
+                changes.push((place, rewritten));
+            }
+        }
+        Ok(changes)
+    }
+
+    /// The inputs of formulas that refer to a renamed table or column, rewritten to the new
+    /// name. One that would grow past what a cell holds is left as it is.
+    pub(crate) fn renamed_table_inputs(
+        &self,
+        sheets: &[Sheet],
+        change: &Rename,
+    ) -> Vec<(Place, String)> {
+        let mut changes = Vec::new();
+        for (&place, computed) in &self.cells {
+            if !computed.formula.names_tables() {
+                continue;
+            }
+            let input = &sheets[place.sheet].cells[&place.at];
+            let Some(tokens) = tokenize(input) else {
+                continue;
+            };
+            let mut rewritten = String::new();
+            let mut start = 0;
+            for (i, token) in tokens.iter().enumerate() {
+                let bare = token.kind == Kind::Word
+                    && !tokens.get(i + 1).is_some_and(|t| t.kind == Kind::Open);
+                if token.kind != Kind::Structured && !bare {
+                    continue;
+                }
+                let own = || {
+                    sheets[place.sheet]
+                        .objects
+                        .tables
+                        .iter()
+                        .find(|t| t.range.has(place.at))
+                        .map(|t| t.name.as_str())
+                };
+                if let Some(text) = rewrite_token(&input[token.span.clone()], change, own) {
+                    rewritten.push_str(&input[start..token.span.start]);
+                    rewritten.push_str(&text);
+                    start = token.span.end;
+                }
+            }
+            if start != 0 {
+                rewritten.push_str(&input[start..]);
+                if rewritten.chars().count() <= MAX_INPUT_LEN {
+                    changes.push((place, rewritten));
+                }
+            }
+        }
+        changes
+    }
+
+    /// After a table was added, removed, resized or retyped: what names tables is worked out
+    /// again.
+    pub(crate) fn tables_changed(&mut self, sheets: &[Sheet]) {
+        if self.defer_recalc || self.mode == CalculationMode::Manual {
+            return;
+        }
+        let seeds: Vec<Place> = self
+            .cells
+            .iter()
+            .filter(|(_, computed)| computed.formula.names_tables())
+            .map(|(&place, _)| place)
+            .collect();
+        if !seeds.is_empty() {
+            let dirty = self.affected(&seeds, &[]);
+            self.recalculate(sheets, dirty);
+        }
+    }
+
+    fn insert(&mut self, place: Place, input: &str, sheets: &[Sheet]) {
+        let formula = compile(input, place, sheets, &self.names);
+        let mut deps: Vec<Area> = formula.references().collect();
+        deps.sort_unstable();
+        deps.dedup();
+        self.index(place, &deps);
+        if formula
+            .calls()
+            .any(|f| f.spec().is_some_and(|spec| spec.volatile))
+        {
+            self.volatile.insert(place);
+        }
+        self.cells.insert(
+            place,
+            Computed {
+                formula,
+                value: Value::Empty,
+                array: None,
+                spilled: false,
+                deps,
+                link: None,
+            },
+        );
+    }
+
+    fn index(&mut self, place: Place, deps: &[Area]) {
+        for &area in deps {
+            if let Some(target) = area.single() {
+                self.points.entry(target).or_default().insert(place);
+            } else {
+                self.ranges
+                    .entry(area.sheet)
+                    .or_default()
+                    .insert(area, place);
+            }
+        }
+    }
+
+    fn unindex(&mut self, place: Place, deps: &[Area]) {
+        for &area in deps {
+            if let Some(target) = area.single() {
+                remove(&mut self.points, target, &place);
+            } else if let Some(index) = self.ranges.get_mut(&area.sheet) {
+                index.remove(area, place);
+                if index.is_empty() {
+                    self.ranges.remove(&area.sheet);
+                }
+            }
+        }
+    }
+
+    /// The formulas to work out again: `seeds` and what depends on them, and what depends on
+    /// any cell of `areas`, including arrays that would spill over them.
+    fn affected(&self, seeds: &[Place], areas: &[Area]) -> BTreeSet<Place> {
+        let mut dirty = BTreeSet::new();
+        let mut pending: Vec<Place> = seeds.to_vec();
+        let mut tracker = RangeTracker::new(&self.ranges);
+        for &area in areas {
+            let first = Place {
+                sheet: area.sheet,
+                at: area.first,
+            };
+            let end = Place {
+                sheet: area.sheet,
+                at: area.last,
+            };
+            for (target, dependents) in self.points.range(first..=end) {
+                if area.contains(target.at) {
+                    pending.extend(dependents);
+                }
+            }
+            tracker.hit_area(area, &mut pending);
+            if !self.anchors.is_empty() {
+                pending.extend(self.anchors.iter().filter(|&&anchor| {
+                    anchor.sheet == area.sheet
+                        && self.cells[&anchor]
+                            .footprint(anchor)
+                            .is_some_and(|f| f.intersects(area) && f.first != area.first)
+                }));
+            }
+        }
+        // Potential references (including untaken IF branches) only invalidate the cache.
+        // Which references are actually read, and the presence of cycles, are decided by evaluation.
+        while let Some(source) = pending.pop() {
+            if !self.cells.contains_key(&source) || !dirty.insert(source) {
+                continue;
+            }
+            if let Some(dependents) = self.points.get(&source) {
+                pending.extend(dependents);
+            }
+            tracker.hit_cell(source, &mut pending);
+        }
+        dirty
+    }
+
+    pub(crate) fn calculate(&mut self, sheets: &[Sheet], scope: Option<usize>) {
+        self.generation += 1;
+        let cells = self
+            .cells
+            .keys()
+            .copied()
+            .filter(|place| scope.is_none_or(|sheet| place.sheet == sheet));
+        self.recalculate_scoped(sheets, cells.collect(), scope);
+    }
+
+    fn recalculate(&mut self, sheets: &[Sheet], dirty: BTreeSet<Place>) {
+        self.recalculate_scoped(sheets, dirty, None);
+    }
+
+    fn recalculate_scoped(
+        &mut self,
+        sheets: &[Sheet],
+        mut dirty: BTreeSet<Place>,
+        scope: Option<usize>,
+    ) {
+        for _ in 0..MAX_PASSES {
+            let changed = self.pass(sheets, dirty);
+            if changed.is_empty() {
+                return;
+            }
+            dirty = self.affected(&[], &changed);
+            if let Some(sheet) = scope {
+                dirty.retain(|place| place.sheet == sheet);
+            }
+            if dirty.is_empty() {
+                return;
+            }
+        }
+    }
+
+    /// The clock's time as a serial number, local time; day 0 without a clock.
+    pub(crate) fn now(&self) -> f64 {
+        self.clock.map_or(0.0, Clock::serial)
+    }
+
+    /// The clock's year, local time: what a date typed without one is in.
+    pub(crate) fn this_year(&self) -> i32 {
+        crate::numfmt::date_of(self.now()).0
+    }
+
+    /// What random numbers start from: the clock and the count of recalculations.
+    fn seed(&self) -> u64 {
+        self.clock
+            .map_or(0, |clock| clock.unix_ms.to_bits())
+            .wrapping_add(self.generation.wrapping_mul(0xD1B5_4A32_D192_ED03))
+    }
+
+    /// The value of a formula kept in no cell, as if it were at `place`, from the cells' current
+    /// values. Every kept formula is worked out already, so it waits for none.
+    pub(super) fn evaluate_alone(
+        &self,
+        sheets: &[Sheet],
+        place: Place,
+        formula: &Formula,
+    ) -> Value {
+        match self.answer_alone(sheets, place, formula, false) {
+            Answer::Value(value) => value,
+            Answer::Array(array) => array.values[0].clone(),
+        }
+    }
+
+    /// Every value a formula gives, row by row: one, or an array's (a range's) all.
+    pub(super) fn evaluate_alone_values(
+        &self,
+        sheets: &[Sheet],
+        place: Place,
+        formula: &Formula,
+    ) -> Vec<Value> {
+        match self.answer_alone(sheets, place, formula, true) {
+            Answer::Value(value) => vec![value],
+            Answer::Array(array) => array.values.clone(),
+        }
+    }
+
+    fn answer_alone(
+        &self,
+        sheets: &[Sheet],
+        place: Place,
+        formula: &Formula,
+        values: bool,
+    ) -> Answer {
+        let (pending, open, reads) = (BTreeSet::new(), BTreeMap::new(), Reads::default());
+        let book = Book {
+            sheets,
+            cells: &self.cells,
+            anchors: &self.anchors,
+            pending: &pending,
+            open: &open,
+            reads: &reads,
+            now: self.now(),
+        };
+        super::eval::set_this_year(self.this_year());
+        let mut evaluation = if values {
+            Evaluation::of_values(formula, place, self.seed())
+        } else {
+            Evaluation::new(formula, place, self.seed())
+        };
+        loop {
+            match evaluation.run(formula, &book) {
+                Step::Read(source) => evaluation.cycle(source),
+                Step::Done(answer) => return answer,
+            }
+        }
+    }
+
+    /// Works out the dirty formulas. Gives the regions whose spilled values changed.
+    fn pass(&mut self, sheets: &[Sheet], mut dirty: BTreeSet<Place>) -> Vec<Area> {
+        let mut changed = Vec::new();
+        let (now, seed) = (self.now(), self.seed());
+        super::eval::set_this_year(self.this_year());
+        if dirty.iter().any(|place| self.volatile.contains(place)) {
+            self.volatile_day = Some(now.floor());
+        }
+        let mut walk = Walk::default();
+        let reads = Reads::default();
+        while let Some(&root) = dirty.first() {
+            walk.enter(root, &self.cells[&root].formula, seed);
+            loop {
+                let Walk { frames, open, .. } = &mut walk;
+                let Some(frame) = frames.last_mut() else {
+                    break;
+                };
+                let book = Book {
+                    sheets,
+                    cells: &self.cells,
+                    anchors: &self.anchors,
+                    pending: &dirty,
+                    open,
+                    reads: &reads,
+                    now,
+                };
+                match frame.eval.run(&self.cells[&frame.place].formula, &book) {
+                    Step::Read(source) => {
+                        if let Some(&index) = open.get(&source) {
+                            frame.reaches(index);
+                            frame.eval.cycle(source);
+                        } else if dirty.contains(&source) {
+                            walk.enter(source, &self.cells[&source].formula, seed);
+                        }
+                    }
+                    Step::Done(answer) => {
+                        let place = frame.place;
+                        let read = if self.cells[&place].formula.computes_references() {
+                            frame.eval.read_areas().to_vec()
+                        } else {
+                            Vec::new()
+                        };
+                        let link = frame.eval.link().map(str::to_owned);
+                        let cyclic = walk.finish();
+                        let answer = if cyclic {
+                            Answer::Value(Value::Error(FormulaError::Reference))
+                        } else {
+                            answer
+                        };
+                        self.cells.get_mut(&place).expect("evaluated formula").link = link;
+                        if let Some(region) = self.store(sheets, place, answer, read) {
+                            changed.push(region);
+                        }
+                        dirty.remove(&place);
+                    }
+                }
+            }
+        }
+        changed
+    }
+
+    /// Keeps a formula's answer. Gives the region of cells whose spilled values changed.
+    fn store(
+        &mut self,
+        sheets: &[Sheet],
+        place: Place,
+        answer: Answer,
+        read: Vec<Area>,
+    ) -> Option<Area> {
+        let computed = &self.cells[&place];
+        let dynamic = computed.formula.computes_references();
+        if dynamic {
+            let old = computed.deps.clone();
+            let mut deps: Vec<Area> = computed.formula.references().chain(read).collect();
+            deps.sort_unstable();
+            deps.dedup();
+            self.unindex(place, &old);
+            self.index(place, &deps);
+            self.cells.get_mut(&place).expect("evaluated formula").deps = deps;
+        }
+        let (value, array) = match answer {
+            Answer::Value(value) => (value, None),
+            Answer::Array(array) => (array.values[0].clone(), Some(array)),
+        };
+        if array.is_none() && self.cells[&place].array.is_none() {
+            let computed = self.cells.get_mut(&place).expect("evaluated formula");
+            computed.value = value;
+            computed.spilled = false;
+            return None;
+        }
+        let spilled = array
+            .as_ref()
+            .is_some_and(|array| self.can_spill(sheets, place, array));
+        let value = if array.is_some() && !spilled {
+            Value::Error(FormulaError::Reference)
+        } else {
+            value
+        };
+        let computed = self.cells.get_mut(&place).expect("evaluated formula");
+        let before = computed
+            .footprint(place)
+            .filter(|_| computed.spilled)
+            .zip(computed.array.clone());
+        computed.value = value;
+        computed.array = array;
+        computed.spilled = spilled;
+        let after = computed
+            .footprint(place)
+            .filter(|_| computed.spilled)
+            .zip(computed.array.clone());
+        if computed.array.is_some() {
+            self.anchors.insert(place);
+        } else {
+            self.anchors.remove(&place);
+        }
+        if before == after {
+            return None;
+        }
+        let region = match (before, after) {
+            (Some((a, _)), Some((b, _))) => Area {
+                sheet: place.sheet,
+                first: place.at,
+                last: CellRef {
+                    row: a.last.row.max(b.last.row),
+                    col: a.last.col.max(b.last.col),
+                },
+            },
+            (Some((a, _)), None) | (None, Some((a, _))) => a,
+            (None, None) => return None,
+        };
+        Some(region)
+    }
+
+    /// Whether an array at `anchor` has room: inside the sheet, over no input and no other
+    /// spilled array.
+    fn can_spill(&self, sheets: &[Sheet], anchor: Place, array: &Array) -> bool {
+        let fits = |start: u32, len: usize, max: u32| {
+            u32::try_from(len).is_ok_and(|len| u64::from(start) + u64::from(len) <= u64::from(max))
+        };
+        if !fits(anchor.at.row, array.rows, MAX_ROWS) || !fits(anchor.at.col, array.cols, MAX_COLS)
+        {
+            return false;
+        }
+        let region = footprint(anchor, array);
+        let inputs = sheets[anchor.sheet]
+            .cells
+            .range(region.first..=region.last)
+            .any(|(&at, _)| at != anchor.at && region.contains(at));
+        if inputs {
+            return false;
+        }
+        !self.anchors.iter().any(|&other| {
+            other != anchor
+                && other.sheet == anchor.sheet
+                && self.cells[&other].spilled
+                && self.cells[&other]
+                    .footprint(other)
+                    .is_some_and(|f| f.intersects(region))
+        })
+    }
+}
+
+struct Frame {
+    place: Place,
+    index: usize,
+    earliest: Option<usize>,
+    eval: Evaluation,
+}
+
+impl Frame {
+    fn reaches(&mut self, index: usize) {
+        if index <= self.index {
+            self.earliest = Some(self.earliest.map_or(index, |earliest| earliest.min(index)));
+        }
+    }
+}
+
+/// Iterative depth-first evaluation over the references actually read. Tarjan's open
+/// component stack also keeps finished cells whose loop goes through an unfinished
+/// ancestor: a later reference to one of those can add another cell to the same loop.
+#[derive(Default)]
+struct Walk {
+    frames: Vec<Frame>,
+    open: BTreeMap<Place, usize>,
+    component: Vec<Place>,
+    next_index: usize,
+}
+
+impl Walk {
+    fn enter(&mut self, place: Place, formula: &Formula, seed: u64) {
+        let index = self.next_index;
+        self.next_index += 1;
+        self.open.insert(place, index);
+        self.component.push(place);
+        self.frames.push(Frame {
+            place,
+            index,
+            earliest: None,
+            eval: Evaluation::new(formula, place, seed),
+        });
+    }
+
+    /// Ends the top frame. True when its cell is in a loop.
+    fn finish(&mut self) -> bool {
+        let frame = self.frames.pop().expect("evaluated frame");
+        let ancestor = frame.earliest.filter(|&index| index < frame.index);
+        if ancestor.is_none() {
+            while let Some(place) = self.component.pop() {
+                self.open.remove(&place);
+                if place == frame.place {
+                    break;
+                }
+            }
+        }
+        if let Some(parent) = self.frames.last_mut()
+            && let Some(index) = ancestor
+        {
+            parent.reaches(index);
+        }
+        frame.earliest.is_some()
+    }
+}
+
+impl Formula {
+    fn references(&self) -> impl Iterator<Item = Area> + '_ {
+        self.nodes.iter().filter_map(|node| match node {
+            Expr::Reference(area) => *area,
+            _ => None,
+        })
+    }
+}
+
+fn remove<K: Copy + Ord, V: Ord>(map: &mut BTreeMap<K, BTreeSet<V>>, key: K, value: &V) {
+    if let Some(set) = map.get_mut(&key) {
+        set.remove(value);
+        if set.is_empty() {
+            map.remove(&key);
+        }
+    }
+}

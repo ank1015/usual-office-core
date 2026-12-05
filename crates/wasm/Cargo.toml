@@ -1,0 +1,20 @@
+[package]
+name = "usual-wasm"
+description = "The engine for the browser: usual-core behind wasm-bindgen."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+usual-core = { path = "../core", features = ["tsify"] }
+serde = { version = "1", features = ["derive"] }
+serde-wasm-bindgen = "0.6"
+tsify = { version = "0.5", default-features = false, features = ["js"] }
+wasm-bindgen = "=0.2.130"
+
+[lints]
+workspace = true

@@ -1,0 +1,78 @@
+{
+  "format": "usual-office/workbook",
+  "version": 9,
+  "sheets": [
+    {
+      "id": "sheet-1",
+      "name": "Sheet1",
+      "color": null,
+      "hidden": false,
+      "layout": {
+        "rowCount": 1000,
+        "columnCount": 26,
+        "columns": [],
+        "rows": [
+          {
+            "row": 2,
+            "hidden": true
+          }
+        ],
+        "frozenRows": 0,
+        "frozenColumns": 0
+      },
+      "cells": [
+        {
+          "row": 0,
+          "col": 1,
+          "input": "retained invalid input"
+        }
+      ],
+      "formats": [],
+      "horizontal": [],
+      "vertical": [],
+      "merges": [],
+      "links": [],
+      "comments": [],
+      "filter": null,
+      "tables": [],
+      "charts": [],
+      "data": {
+        "outlines": [
+          {
+            "id": "budget",
+            "axis": "rows",
+            "start": 1,
+            "end": 4,
+            "collapsed": true
+          }
+        ],
+        "validation": [
+          {
+            "range": {
+              "startRow": 0,
+              "startCol": 1,
+              "endRow": 4,
+              "endCol": 1
+            },
+            "value": {
+              "criteria": {
+                "type": "wholeNumber",
+                "comparison": {
+                  "operator": "greater",
+                  "first": {
+                    "type": "value",
+                    "value": 0.0
+                  }
+                }
+              },
+              "ignoreBlank": true,
+              "errorAlert": {
+                "style": "blocking"
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

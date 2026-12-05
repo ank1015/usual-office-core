@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+  <symbol id="margin" viewBox="0 0 20 20"><rect x="3.5" y=".5" width="13" height="19" rx="2" fill="none" stroke="currentColor"/><path d="M6 4h8M6 16h8" stroke="#c77018" stroke-width="2.5"/></symbol>
+  <symbol id="number" viewBox="0 0 20 20"><rect x="3.5" y=".5" width="13" height="19" rx="2" fill="none" stroke="currentColor"/><path d="m9 10-1.5 7m5-7L11 17m-5-5h9m-10 3h9" fill="none" stroke="#0f6cbd"/></symbol>
+  <symbol id="contents" viewBox="0 0 20 20"><rect x="1.5" y="2.5" width="17" height="15" rx="2" fill="none" stroke="currentColor"/><path d="M5 7h7m-7 3h5m-5 3h6" stroke="currentColor"/><path d="M14 7h1m-1 3h1m-1 3h1" stroke="#0f6cbd" stroke-width="1.5"/></symbol>
+  <symbol id="remove" viewBox="0 0 20 20"><path d="M4 5h12M7 5V3h6v2M5.5 5l1 12h7l1-12M9 8v6m2-6v6" fill="none" stroke="currentColor"/></symbol>
+  <symbol id="footnote" viewBox="0 0 20 20"><path d="m1 17 4-12 4 12m-6.5-4h5M11 7v10m0-4c0-4 6-4 6 0v1c0 4-6 4-6 0" fill="none" stroke="currentColor"/><path d="m15 4 2-2v6" fill="none" stroke="#0f6cbd"/></symbol>
+  <symbol id="endnote" viewBox="0 0 20 20"><path d="M10 17H4V2h8l4 4v4m-4-8v5h4" fill="none" stroke="currentColor"/><path d="M13 13v5m3-5v5m-3-7v1m3-1v1" stroke="#0f6cbd"/></symbol>
+</svg>

@@ -1,0 +1,120 @@
+# Sheets: formulas
+
+A cell whose input starts with `=` holds a formula: the cell shows what the formula gives, and
+the formula bar shows the formula. Formulas work as Google Sheets' do: where this file does not
+say, Google Sheets' behaviour is the answer, and where it does, this file is. This is the
+engine's part: parsing, operators, references, recalculation, errors and the first functions.
+The rest of the function library, and editing formulas (suggestions, coloured references), are
+later changes.
+
+What a formula gives is read through `@usual-office/core`: `Workbook.cells(sheet)` lists every
+cell that has an input, a formula's included, with its `input` (as typed) and its `value`. A
+value is one of:
+
+- `{ type: 'number', value }`, `{ type: 'text', value }`, `{ type: 'bool', value }`, as today;
+- `{ type: 'empty' }`: a formula whose answer is nothing (`=A1` when A1 is empty);
+- `{ type: 'error', value }`, where `value` is the error's code: `#ERROR!`, `#DIV/0!`,
+  `#VALUE!`, `#REF!`, `#NAME?`, `#N/A` or `#NUM!`.
+
+### SHEETS-FORMULA-001: Formulas and text
+
+An input that starts with `=` is a formula. One that cannot be read as a formula (`=`, `=1+`,
+`=(1`) gives `#ERROR!`. An input that starts with an apostrophe is text, without the apostrophe:
+`'=1+2` is the text `=1+2`, and `'42` the text `42`.
+
+### SHEETS-FORMULA-002: Values and operators
+
+Numbers (`3`, `2.5`, `1e3`), text in double quotes (`"a"`, with `""` for a quote inside), `TRUE`
+and `FALSE`, and percentages (`50%` is 0.5). The operators, from the first to be applied:
+
+1. `-` before a value (`-A1`), and `%` after one;
+2. `^`, applied left to right (`=2^3^2` is 64), after the minus before a value (`=-2^2` is 4);
+3. `*` and `/`;
+4. `+` and `-`;
+5. `&`, which joins text (`=1&2` is the text `12`);
+6. `=`, `<>`, `<`, `>`, `<=`, `>=`, which give `TRUE` or `FALSE`. Text is compared without case
+   (`="a"="A"` is `TRUE`); a number is never equal to a text (`=1="1"` is `FALSE`).
+
+Parentheses group. Text used as a number is a number when it reads as one (`="2"*3` is 6), and
+`#VALUE!` when it does not (`="a"+1`). `TRUE` used as a number is 1, `FALSE` 0.
+
+### SHEETS-FORMULA-003: References
+
+- A cell: `A1`, in either case; `$A$1`, `$A1`, `A$1` are the same cell (the `$` matters only when
+  a formula is copied, later).
+- A range: `A1:B3`; a whole column `A:A` or columns `A:C`; a whole row `2:2` or rows `2:4`.
+- Another sheet's: `Sheet2!A1`, `Sheet2!A1:B3`; a name with anything but letters, digits and `_`
+  is in single quotes: `'My costs'!A1` (a quote inside doubled). Sheet names are matched without
+  case.
+- A formula whose answer is a range of more than one cell (`=A1:A2`, not inside a function that
+  takes a range) gives `#VALUE!`; spilling it into the cells below, as Google Sheets does, is a
+  later change. A one-cell range (`=A1:A1`) gives that cell's value.
+- An empty cell is nothing: `=A9` (A9 empty) gives `{ type: 'empty' }`; used as a number it is 0
+  (`=A9+1` is 1), as text it is `""` (`=A9&"x"` is `x`).
+- A reference past the last row or column, or to a sheet there is no such, gives `#REF!`.
+
+### SHEETS-FORMULA-004: Recalculation
+
+When a cell changes, every formula that depends on it, directly or through other formulas, on
+its sheet or another, gives its new value at once: after `apply` returns.
+
+A formula refers to a sheet by its name: a reference gives what the sheet of that name has, now.
+Renaming a sheet changes the formulas that refer to it, so that they refer to its new name: their
+inputs are rewritten (`=Costs!A1` becomes `=Spending!A1`), and what those references give is
+unchanged. A reference that was already to the new name, which no sheet had (and so gave
+`#REF!`), now gives what the renamed sheet has, as any reference to that name would.
+Removing a sheet leaves the formulas that referred to it as they were written, giving `#REF!`. Adding a
+sheet whose name a formula refers to (a formula that gave `#REF!` for it) gives that formula its
+value.
+
+### SHEETS-FORMULA-005: Errors
+
+- `#DIV/0!`: dividing by 0 (or by an empty cell).
+- `#VALUE!`: a value of the wrong kind (`="a"+1`).
+- `#NAME?`: a function there is no such (`=FOO(1)`), or a name that is not a reference (`=abc`).
+- `#REF!`: SHEETS-FORMULA-003's, and a formula that depends on itself, directly or not (`A1`
+  holding `=B1` and `B1` holding `=A1`: both give `#REF!`).
+- `#N/A`: `=NA()`.
+- `#NUM!`: a number that cannot be (`=SQRT(-1)` is later; `=10^400`, too large, is now).
+
+**Only the references a formula works out count.** A reference in a branch of `IF` that is not
+taken is not worked out: it gives no error, even to a sheet there is no such or to the cell the
+formula is in (`=IF(FALSE, Nowhere!A1, 1)` and, in A1, `=IF(FALSE, A1, 1)` are both 1).
+
+An error in a value a formula uses gives that error (`=A1+1`, A1 giving `#DIV/0!`, gives
+`#DIV/0!`), except where a function does not use it: `=IF(TRUE, 1, 1/0)` is 1.
+
+### SHEETS-FORMULA-006: The first functions
+
+Function names are matched without case. Arguments are separated by commas.
+
+| Function                                      | What it gives                                                                                                                                                                                                                        |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `SUM(value, …)`                               | The sum of the numbers. In a reference or range, only numbers count: text, booleans and empty cells are left out. Given directly, a boolean is 1 or 0 and a text that reads as a number is that number; any other text is `#VALUE!`. |
+| `AVERAGE(value, …)`                           | SUM's numbers, divided by how many there are; with none, `#DIV/0!`.                                                                                                                                                                  |
+| `MIN(value, …)`, `MAX(value, …)`              | The smallest, the largest of SUM's numbers; with none, 0.                                                                                                                                                                            |
+| `COUNT(value, …)`                             | How many numbers there are, in references and ranges (other values are not counted).                                                                                                                                                 |
+| `COUNTA(value, …)`                            | How many values are not empty.                                                                                                                                                                                                       |
+| `IF(test, then, [else])`                      | `then` if `test` is `TRUE` (or a number but 0), else `else`; without `else`, `FALSE`. Only the branch taken is worked out.                                                                                                           |
+| `AND(value, …)`, `OR(value, …)`, `NOT(value)` | Logic, on booleans and numbers (0 is `FALSE`).                                                                                                                                                                                       |
+| `ROUND(number, [places])`                     | Rounded to `places` decimals (0 without it), halves away from zero: `ROUND(2.5)` is 3, `ROUND(-2.5)` is -3, `ROUND(1234, -2)` is 1200.                                                                                               |
+| `ABS(number)`                                 | The number without its sign.                                                                                                                                                                                                         |
+| `CONCATENATE(value, …)`                       | The values joined as text.                                                                                                                                                                                                           |
+| `LEN(text)`, `UPPER(text)`, `LOWER(text)`     | The text's length in characters; the text in upper, in lower case.                                                                                                                                                                   |
+| `NA()`                                        | `#N/A`.                                                                                                                                                                                                                              |
+
+A number joined into text is written as it reads: `=CONCATENATE("x", 2.5)` is `x2.5`.
+
+### SHEETS-FORMULA-007: In the grid
+
+A cell with a formula shows its value, as any cell shows its value; an empty value shows
+nothing, and an error its code (`#DIV/0!`). Selecting the cell shows the formula, as it was
+typed, in the formula bar.
+
+### SHEETS-FORMULA-008: Kept, and fast
+
+A workbook's file keeps formulas as their inputs; values are worked out again when it is opened,
+and are the same. The budget, measured in the engine's acceptance test (Node, the engine
+as `pnpm check` builds it): on a new workbook, setting A1 to 1 and A2 to A10000 each to the cell
+above plus 1 (`=A1+1`, `=A2+1`, …), one `apply` each, then setting A1 to 11, takes under 2
+seconds in all; A10000 then gives 10,010, with no stack overflow.

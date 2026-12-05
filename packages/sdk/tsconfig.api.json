@@ -1,0 +1,18 @@
+{
+  // api.d.ts as scripts and pages see it: its own globals (`console`, `workbook`, `workbooks`,
+  // `help`), which the DOM's would clash with, so no lib but the language's. With it, the
+  // examples (examples/*.ts), written as agents' scripts and pages' code are.
+  "compilerOptions": {
+    "target": "es2023",
+    "lib": ["es2023"],
+    "types": [],
+    "module": "preserve",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "noEmit": true,
+    "skipLibCheck": false
+  },
+  "files": ["api.d.ts"],
+  "include": ["examples/*.ts"]
+}

@@ -1,0 +1,109 @@
+{
+  "format": "usual-office/workbook",
+  "version": 13,
+  "sheets": [
+    {
+      "id": "sheet-1",
+      "name": "Sheet1",
+      "color": null,
+      "hidden": false,
+      "layout": {
+        "rowCount": 1000,
+        "columnCount": 26,
+        "columns": [],
+        "rows": [],
+        "frozenRows": 0,
+        "frozenColumns": 0
+      },
+      "cells": [
+        { "row": 0, "col": 0, "input": "Region" },
+        { "row": 0, "col": 1, "input": "Amount" },
+        { "row": 1, "col": 0, "input": "Books" },
+        { "row": 1, "col": 1, "input": "10" },
+        { "row": 2, "col": 0, "input": "Games" },
+        { "row": 2, "col": 1, "input": "30" }
+      ],
+      "formats": [],
+      "horizontal": [],
+      "vertical": [],
+      "merges": [],
+      "links": [],
+      "comments": [],
+      "filter": null,
+      "tables": [
+        {
+          "id": "t1",
+          "name": "Sales",
+          "range": { "startRow": 0, "startCol": 0, "endRow": 2, "endCol": 1 },
+          "hasHeader": true,
+          "columns": [{ "columnType": { "type": "auto" } }, { "columnType": { "type": "auto" } }],
+          "style": {}
+        }
+      ],
+      "charts": [],
+      "insert": {
+        "drawings": [
+          {
+            "id": "star",
+            "placement": {
+              "type": "overCells",
+              "anchor": { "row": 0, "col": 3, "dx": 4, "dy": 2 },
+              "width": 120,
+              "height": 80
+            },
+            "content": { "type": "shape", "shape": "Star", "text": "Best" },
+            "rotation": 45,
+            "lockAspect": true
+          },
+          {
+            "id": "line",
+            "placement": {
+              "type": "overCells",
+              "anchor": { "row": 6, "col": 3, "dx": 0, "dy": 0 },
+              "width": 100,
+              "height": 40
+            },
+            "content": { "type": "shape", "shape": "Line" },
+            "flipHorizontal": true,
+            "flipVertical": true
+          }
+        ],
+        "pivots": [
+          {
+            "id": "p1",
+            "source": {
+              "type": "range",
+              "sheet": "sheet-1",
+              "range": { "startRow": 0, "startCol": 0, "endRow": 2, "endCol": 1 }
+            },
+            "anchor": { "row": 10, "col": 0 },
+            "rows": [0],
+            "columns": [],
+            "measures": [
+              {
+                "field": 1,
+                "aggregate": "sum",
+                "showAs": "percentOfGrandTotal",
+                "name": "Share"
+              }
+            ],
+            "filters": [],
+            "sort": { "measure": 0, "descending": true }
+          }
+        ],
+        "slicers": [
+          {
+            "id": "s1",
+            "pivots": [],
+            "table": "t1",
+            "field": 0,
+            "selected": [{ "type": "text", "value": "Games" }],
+            "anchor": { "row": 0, "col": 8, "dx": 0, "dy": 0 },
+            "width": 150,
+            "height": 200
+          }
+        ]
+      }
+    }
+  ]
+}

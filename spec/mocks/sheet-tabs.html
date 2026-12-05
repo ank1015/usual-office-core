@@ -1,0 +1,171 @@
+<!doctype html>
+<!--
+  The spreadsheet editor with its sheet tabs (spec/sheets/tabs.md). What matters: the tab bar
+  below the grid, its tabs and its "Add sheet" button, and the text box a tab becomes while it
+  is renamed. The rest of the editor is as it is today, and drawn only so the tabs have a place.
+  The roles and names here are the ones the acceptance tests find things by.
+-->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Mock: sheet tabs</title>
+    <style>
+      :root {
+        --green: #1f6f43;
+        --line: #dadce0;
+        --muted: #5f6368;
+        --head: #f8f9fa;
+        font-family:
+          system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+        color: #202124;
+      }
+      body {
+        margin: 0;
+        display: flex;
+        flex-direction: column;
+        height: 100vh;
+      }
+      .bar,
+      .formula {
+        display: flex;
+        gap: 12px;
+        padding: 10px 16px;
+        border-bottom: 1px solid var(--line);
+      }
+      .formula {
+        padding: 6px 16px;
+        font-size: 14px;
+      }
+      .grid {
+        flex: 1;
+        overflow: hidden;
+      }
+      table {
+        border-collapse: collapse;
+        font-size: 13px;
+      }
+      th,
+      td {
+        border: 1px solid var(--line);
+        width: 100px;
+        height: 24px;
+      }
+      th {
+        background: var(--head);
+        color: var(--muted);
+        font-weight: normal;
+      }
+      th.row {
+        width: 44px;
+      }
+      /* The tabs: a strip below the grid, the open sheet's tab raised and green. */
+      .bottom,
+      .tabs {
+        display: flex;
+        align-items: stretch;
+        gap: 2px;
+        padding: 0 8px;
+        border-top: 1px solid var(--line);
+        background: var(--head);
+        height: 36px;
+      }
+      .tabs {
+        min-width: 0;
+        overflow-x: auto;
+        overflow-y: hidden;
+        padding: 0;
+        border: 0;
+      }
+      .tabs [role='tab'] {
+        flex: none;
+        font: inherit;
+        font-size: 13px;
+        border: none;
+        background: transparent;
+        padding: 0 16px;
+        color: var(--muted);
+        cursor: pointer;
+      }
+      .tabs [role='tab'][aria-selected='true'] {
+        background: white;
+        color: var(--green);
+        font-weight: 600;
+        box-shadow: inset 0 3px 0 var(--green);
+      }
+      .tabs input {
+        font: inherit;
+        font-size: 13px;
+        width: 110px;
+        margin: 4px 0;
+        padding: 0 8px;
+        border: 1px solid var(--green);
+        border-radius: 3px;
+      }
+      .bottom .add {
+        flex: none;
+        font-size: 18px;
+        border: none;
+        background: transparent;
+        color: var(--muted);
+        padding: 0 12px;
+        cursor: pointer;
+      }
+      .note {
+        padding: 8px 16px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <header class="bar"><strong>Budget 2027</strong></header>
+    <div class="formula"><span>A1</span><span>Rent</span></div>
+    <div class="grid">
+      <table>
+        <tr>
+          <th class="row"></th>
+          <th>A</th>
+          <th>B</th>
+          <th>C</th>
+        </tr>
+        <tr>
+          <th class="row">1</th>
+          <td>Rent</td>
+          <td style="text-align: right">1200</td>
+          <td></td>
+        </tr>
+        <tr>
+          <th class="row">2</th>
+          <td></td>
+          <td></td>
+          <td></td>
+        </tr>
+      </table>
+    </div>
+
+    <!-- The controls precede the tab list, per the editor chrome mock. -->
+    <div class="bottom">
+      <button class="add" aria-label="Add">+</button>
+      <button class="add" aria-label="All sheets" aria-disabled="true">≡</button>
+      <div class="tabs" role="tablist" aria-label="Sheets">
+        <button role="tab" aria-selected="true">Income</button>
+        <button role="tab" aria-selected="false">Costs</button>
+        <button role="tab" aria-selected="false">Sheet3</button>
+      </div>
+    </div>
+
+    <p class="note">While a tab is renamed (double-click), it is this text box instead:</p>
+    <div class="bottom">
+      <button class="add" aria-label="Add">+</button>
+      <button class="add" aria-label="All sheets" aria-disabled="true">≡</button>
+      <div class="tabs" role="tablist" aria-label="Sheets">
+        <button role="tab" aria-selected="false">Income</button>
+        <input aria-label="Sheet name" value="Costs" />
+        <button role="tab" aria-selected="false">Sheet3</button>
+      </div>
+    </div>
+  </body>
+</html>

@@ -1,0 +1,19 @@
+{
+  "format": "usual-office/workbook",
+  "version": 1,
+  "sheets": [
+    {
+      "id": "sheet-1",
+      "name": "Budget",
+      "cells": [
+        { "row": 0, "col": 0, "input": "Item" },
+        { "row": 0, "col": 1, "input": "Cost" },
+        { "row": 1, "col": 0, "input": "Rent" },
+        { "row": 1, "col": 1, "input": "1200" },
+        { "row": 2, "col": 0, "input": "Paid" },
+        { "row": 2, "col": 1, "input": "TRUE" }
+      ]
+    },
+    { "id": "b2c3", "name": "Notes", "cells": [{ "row": 4, "col": 2, "input": "=A1 stays text" }] }
+  ]
+}

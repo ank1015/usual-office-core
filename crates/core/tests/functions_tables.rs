@@ -1,0 +1,205 @@
+//! Table references in formulas (`Table1[Column]` and the rest), and `HYPERLINK`'s links.
+
+mod common;
+
+use common::*;
+use usual_core::{CellLink, CellRef, Op, Range, Value, Workbook};
+
+fn range(text: &str) -> Range {
+    let (a, b) = text.split_once(':').unwrap();
+    let (a, b) = (CellRef::from_a1(a).unwrap(), CellRef::from_a1(b).unwrap());
+    Range {
+        start_row: a.row,
+        start_col: a.col,
+        end_row: b.row,
+        end_col: b.col,
+    }
+}
+
+fn input(workbook: &Workbook, address: &str) -> String {
+    let CellRef { row, col } = CellRef::from_a1(address).unwrap();
+    workbook.cell(FIRST, row, col).unwrap().unwrap().input
+}
+
+/// A sheet with a table `Sales` over A1:C4: a header, then three rows.
+fn sales() -> Workbook {
+    let mut workbook = book(&[
+        ("A1", "Region"),
+        ("B1", "Units"),
+        ("C1", "Unit price"),
+        ("A2", "east"),
+        ("B2", "10"),
+        ("C2", "2"),
+        ("A3", "west"),
+        ("B3", "20"),
+        ("C3", "3"),
+        ("A4", "east"),
+        ("B4", "30"),
+        ("C4", "4"),
+    ]);
+    workbook
+        .apply(Op::AddTable {
+            sheet: FIRST.into(),
+            id: "t1".into(),
+            range: range("A1:C4"),
+            name: "Sales".into(),
+            has_header: true,
+        })
+        .unwrap();
+    workbook
+}
+
+#[test]
+fn table_references_name_parts_of_a_table() {
+    let mut workbook = sales();
+    for (formula, expected) in [
+        ("=SUM(Sales[Units])", n(60.0)),
+        ("=sum(sales[UNITS])", n(60.0)),
+        ("=ROWS(Sales)", n(3.0)),
+        ("=COLUMNS(Sales)", n(3.0)),
+        ("=ROWS(Sales[#All])", n(4.0)),
+        ("=ROWS(Sales[#Data])", n(3.0)),
+        ("=INDEX(Sales[#Headers], 1, 2)", t("Units")),
+        (
+            "=INDEX(Sales[[#Headers],[Unit price]], 1, 1)",
+            t("Unit price"),
+        ),
+        ("=SUM(Sales[[Units]:[Unit price]])", n(69.0)),
+        ("=SUMIF(Sales[Region], \"east\", Sales[Units])", n(40.0)),
+        ("=SUMPRODUCT(Sales[Units], Sales[Unit price])", n(200.0)),
+        ("=COUNTA(Sales[[#All],[Region]])", n(4.0)),
+        ("=SUM(Sales[Nope])", REF),
+        ("=SUM(Nowhere[Units])", NAME),
+        ("=Nowhere", NAME),
+    ] {
+        set(&mut workbook, "F1", formula);
+        assert_eq!(value(&workbook, "F1"), expected, "{formula}");
+    }
+}
+
+#[test]
+fn this_row_takes_the_formulas_own_row() {
+    let mut workbook = sales();
+    set(&mut workbook, "D2", "=Sales[@Units]*Sales[@[Unit price]]");
+    set(&mut workbook, "D3", "=Sales[@Units]*Sales[@[Unit price]]");
+    set(&mut workbook, "D6", "=Sales[@Units]");
+    assert_eq!(value(&workbook, "D2"), n(20.0));
+    assert_eq!(value(&workbook, "D3"), n(60.0));
+    assert_eq!(value(&workbook, "D6"), VALUE);
+}
+
+#[test]
+fn this_row_without_a_tables_name_is_the_formulas_own_table() {
+    let mut workbook = sales();
+    workbook
+        .apply(Op::ResizeTable {
+            table: "t1".into(),
+            range: range("A1:D4"),
+        })
+        .unwrap();
+    set(&mut workbook, "D2", "=[@Units]*[@[Unit price]]");
+    set(&mut workbook, "D3", "=[@Units]*[@[Unit price]]");
+    set(&mut workbook, "F2", "=[@Units]");
+    assert_eq!(value(&workbook, "D2"), n(20.0));
+    assert_eq!(value(&workbook, "D3"), n(60.0));
+    // Outside a table, it names none.
+    assert_eq!(value(&workbook, "F2"), REF);
+    // Renaming the column rewrites it, still without the table's name.
+    set(&mut workbook, "C1", "Price");
+    assert_eq!(input(&workbook, "D2"), "=[@Units]*[@Price]");
+    assert_eq!(value(&workbook, "D2"), n(20.0));
+}
+
+#[test]
+fn table_references_follow_the_table_as_it_changes() {
+    let mut workbook = sales();
+    set(&mut workbook, "F1", "=SUM(Sales[Units])");
+    set(&mut workbook, "B3", "25");
+    assert_eq!(value(&workbook, "F1"), n(65.0));
+    // Grown by a row, the table's column takes it in.
+    set(&mut workbook, "B5", "100");
+    assert_eq!(value(&workbook, "F1"), n(65.0));
+    workbook
+        .apply(Op::ResizeTable {
+            table: "t1".into(),
+            range: range("A1:C5"),
+        })
+        .unwrap();
+    assert_eq!(value(&workbook, "F1"), n(165.0));
+    // Removed, the name is no table's.
+    workbook
+        .apply(Op::RemoveTable { table: "t1".into() })
+        .unwrap();
+    assert_eq!(value(&workbook, "F1"), NAME);
+}
+
+#[test]
+fn renaming_a_table_or_a_column_rewrites_the_references() {
+    let mut workbook = sales();
+    set(&mut workbook, "F1", "=SUM(Sales[Units])+ROWS(Sales)");
+    set(&mut workbook, "F2", "=Sales[@[Unit price]]");
+    set(&mut workbook, "F3", "=SUM(Other[Units])");
+    workbook
+        .apply(Op::RenameTable {
+            table: "t1".into(),
+            name: "Orders".into(),
+        })
+        .unwrap();
+    assert_eq!(input(&workbook, "F1"), "=SUM(Orders[Units])+ROWS(Orders)");
+    assert_eq!(input(&workbook, "F3"), "=SUM(Other[Units])");
+    assert_eq!(value(&workbook, "F1"), n(63.0));
+    // A header cell names its column: typing a new name renames it.
+    set(&mut workbook, "B1", "Qty");
+    assert_eq!(input(&workbook, "F1"), "=SUM(Orders[Qty])+ROWS(Orders)");
+    assert_eq!(value(&workbook, "F1"), n(63.0));
+    set(&mut workbook, "C1", "Price");
+    assert_eq!(input(&workbook, "F2"), "=Orders[@Price]");
+    assert_eq!(value(&workbook, "F2"), n(2.0));
+}
+
+#[test]
+fn hyperlink_shows_its_label_and_makes_the_cell_a_link() {
+    let mut workbook = book(&[
+        ("A1", "=HYPERLINK(\"https://example.com\", \"Example\")"),
+        ("A2", "=HYPERLINK(\"https://example.com/b\")"),
+        ("A3", "=HYPERLINK(\"javascript:alert(1)\", \"x\")"),
+        ("A4", "=HYPERLINK(\"https://example.com\", 42)"),
+    ]);
+    assert_eq!(value(&workbook, "A1"), t("Example"));
+    assert_eq!(value(&workbook, "A2"), t("https://example.com/b"));
+    assert_eq!(value(&workbook, "A3"), t("x"));
+    assert_eq!(value(&workbook, "A4"), n(42.0));
+    let link = |row, url: &str| CellLink {
+        row,
+        col: 0,
+        url: url.into(),
+    };
+    assert_eq!(
+        workbook.links(FIRST).unwrap(),
+        [
+            link(0, "https://example.com"),
+            link(1, "https://example.com/b"),
+            link(3, "https://example.com"),
+        ]
+    );
+    // A link set on the cell wins; the formula's goes with the formula.
+    workbook
+        .apply(Op::SetLink {
+            sheet: FIRST.into(),
+            row: 0,
+            col: 0,
+            url: Some("https://other.example".into()),
+            text: None,
+        })
+        .unwrap();
+    set(&mut workbook, "A2", "plain");
+    assert_eq!(
+        workbook.links(FIRST).unwrap(),
+        [
+            link(0, "https://other.example"),
+            link(3, "https://example.com")
+        ]
+    );
+    assert_eq!(value(&workbook, "A2"), t("plain"));
+    let _ = Value::Empty;
+}

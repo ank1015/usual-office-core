@@ -1,0 +1,171 @@
+{
+  "format": "usual-office/workbook",
+  "version": 7,
+  "sheets": [
+    {
+      "id": "sheet-1",
+      "name": "Sheet1",
+      "color": null,
+      "hidden": false,
+      "layout": {
+        "rowCount": 1000,
+        "columnCount": 26,
+        "columns": [],
+        "rows": [],
+        "frozenRows": 0,
+        "frozenColumns": 0
+      },
+      "cells": [
+        {
+          "row": 0,
+          "col": 0,
+          "input": "Region"
+        },
+        {
+          "row": 0,
+          "col": 1,
+          "input": "Amount"
+        },
+        {
+          "row": 1,
+          "col": 0,
+          "input": "Books"
+        },
+        {
+          "row": 1,
+          "col": 1,
+          "input": "42"
+        },
+        {
+          "row": 0,
+          "col": 5,
+          "input": "FALSE"
+        }
+      ],
+      "formats": [
+        {
+          "range": {
+            "startRow": 0,
+            "startCol": 5,
+            "endRow": 0,
+            "endCol": 5
+          },
+          "value": {
+            "checkbox": true
+          }
+        }
+      ],
+      "horizontal": [],
+      "vertical": [],
+      "merges": [],
+      "links": [],
+      "comments": [],
+      "filter": null,
+      "tables": [],
+      "charts": [
+        {
+          "id": "h1",
+          "spec": {
+            "kind": "histogram",
+            "series": [
+              {
+                "range": {
+                  "sheet": "sheet-1",
+                  "range": {
+                    "startRow": 1,
+                    "startCol": 1,
+                    "endRow": 1,
+                    "endCol": 1
+                  }
+                },
+                "rightAxis": false
+              }
+            ],
+            "insertOptions": {
+              "bins": 4
+            }
+          },
+          "anchor": {
+            "row": 0,
+            "col": 6,
+            "dx": 0,
+            "dy": 0
+          },
+          "width": 250,
+          "height": 200
+        }
+      ],
+      "insert": {
+        "drawings": [
+          {
+            "id": "d1",
+            "placement": {
+              "type": "overCells",
+              "anchor": {
+                "row": 0,
+                "col": 3,
+                "dx": 0,
+                "dy": 0
+              },
+              "width": 160,
+              "height": 32
+            },
+            "content": {
+              "type": "textBox",
+              "text": "Budget"
+            }
+          }
+        ],
+        "pivots": [
+          {
+            "id": "p1",
+            "source": {
+              "type": "range",
+              "sheet": "sheet-1",
+              "range": {
+                "startRow": 0,
+                "startCol": 0,
+                "endRow": 1,
+                "endCol": 1
+              }
+            },
+            "anchor": {
+              "row": 3,
+              "col": 3
+            },
+            "rows": [0],
+            "columns": [],
+            "measures": [
+              {
+                "field": 1,
+                "aggregate": "sum"
+              }
+            ],
+            "filters": []
+          }
+        ],
+        "slicers": [
+          {
+            "id": "s1",
+            "pivots": ["p1"],
+            "field": 0,
+            "selected": [
+              {
+                "type": "text",
+                "value": "Books"
+              }
+            ],
+            "anchor": {
+              "row": 4,
+              "col": 4,
+              "dx": 0,
+              "dy": 0
+            },
+            "width": 180,
+            "height": 120
+          }
+        ]
+      }
+    }
+  ]
+}

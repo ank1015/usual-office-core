@@ -1,0 +1,48 @@
+{
+  "$comment": "What each part may depend on. `pnpm check` fails on anything else. `workspace`: parts of this repository; `external`: outside packages and crates. A part not listed may not be added without listing it.",
+  "crates": {
+    "usual-core": {
+      "workspace": [],
+      "external": ["schemars", "serde", "serde_json", "tsify", "wasm-bindgen"]
+    },
+    "usual-wasm": {
+      "workspace": ["usual-core"],
+      "external": ["serde", "serde-wasm-bindgen", "tsify", "wasm-bindgen"]
+    }
+  },
+  "packages": {
+    "@usual-office/core": {
+      "workspace": [],
+      "external": []
+    },
+    "@usual-office/sdk": {
+      "workspace": ["@usual-office/core"],
+      "external": ["@cfworker/json-schema"]
+    },
+    "@usual-office/web": {
+      "workspace": ["@usual-office/core", "@usual-office/sdk"],
+      "external": [
+        "react",
+        "react-dom",
+        "@types/react",
+        "@types/react-dom",
+        "@vitejs/plugin-react",
+        "vite",
+        "vite-plugin-pwa"
+      ]
+    },
+    "@usual-office/server": {
+      "workspace": ["@usual-office/core", "@usual-office/sdk"],
+      "external": [
+        "wrangler",
+        "@cloudflare/workers-types",
+        "@cloudflare/workers-oauth-provider",
+        "@modelcontextprotocol/server",
+        "@modelcontextprotocol/client",
+        "quickjs-emscripten-core",
+        "@jitl/quickjs-ng-wasmfile-release-sync",
+        "zod"
+      ]
+    }
+  }
+}

@@ -1,0 +1,378 @@
+//! A document as a Word file: written as a .docx, and a .docx read into one
+//! (`spec/docs/files.md`).
+
+use serde_json::{Value as Json, json};
+use usual_core::{Doc, DocPage, DocxLeftOut, Error, Op, Workbook, doc_from_docx};
+
+const DOC: &str = "doc-1";
+
+fn apply(book: &mut Workbook, value: Json) {
+    let shown = value.to_string();
+    let op: Op = serde_json::from_value(value).unwrap_or_else(|e| panic!("not an op: {e}"));
+    book.apply(op).unwrap_or_else(|e| panic!("{shown}: {e}"));
+}
+
+/// A workbook with a document "Memo" of these paragraphs, on this page when one is given.
+fn written(paragraphs: &Json, page: Option<Json>) -> Workbook {
+    let mut book = Workbook::new();
+    apply(
+        &mut book,
+        json!({ "type": "addTab", "id": DOC, "name": "Memo", "kind": "doc" }),
+    );
+    apply(
+        &mut book,
+        json!({ "type": "setDoc", "sheet": DOC, "paragraphs": paragraphs }),
+    );
+    match page {
+        None => book,
+        Some(page) => {
+            let doc: Doc = serde_json::from_value(json!({
+                "page": page, "paragraphs": paragraphs
+            }))
+            .unwrap();
+            Workbook::from_doc(DOC, "Memo", doc).unwrap()
+        }
+    }
+}
+
+/// The document, written as a .docx and read again.
+fn round_trip(book: &Workbook) -> (Doc, DocxLeftOut) {
+    let read = doc_from_docx(&book.docx(DOC).unwrap()).unwrap();
+    let again = Workbook::from_doc(DOC, "Memo", read.doc).unwrap();
+    (again.doc(DOC).unwrap(), read.left_out)
+}
+
+/// Every paragraph has the IDs a .docx is read with, so that what comes back is the same.
+fn every_mark_setting_style_and_list() -> Json {
+    json!([
+        { "id": "p1", "style": "Title", "runs": [{ "text": "Quarterly report" }] },
+        { "id": "p2", "style": "Subtitle", "runs": [{ "text": "Third quarter" }] },
+        { "id": "p3", "style": "Heading 1", "runs": [{ "text": "Summary" }] },
+        { "id": "p4", "style": "Normal", "runs": [
+            { "text": "plain " },
+            { "text": "bold", "bold": true },
+            { "text": " " },
+            { "text": "italic", "italic": true },
+            { "text": " " },
+            { "text": "underlined", "underline": true },
+            { "text": " " },
+            { "text": "struck", "strike": true },
+            { "text": " H" },
+            { "text": "2", "script": "sub" },
+            { "text": "O x" },
+            { "text": "2", "script": "super" },
+            { "text": " " },
+            { "text": "Georgia", "font": "Georgia" },
+            { "text": " " },
+            { "text": "big", "size": 14.5 },
+            { "text": " " },
+            { "text": "red", "color": "#C00000" },
+            { "text": " " },
+            { "text": "yellow", "highlight": "#FFFF00" },
+            { "text": " " },
+            { "text": "peach", "highlight": "#FFDAB9" },
+            { "text": " & <escaped> \"quotes\" 'too' é😀" }
+        ] },
+        { "id": "p5", "style": "Heading 2", "runs": [
+            { "text": "not bold here", "bold": false, "italic": false, "underline": false, "strike": false }
+        ] },
+        { "id": "p6", "style": "Heading 3", "runs": [] },
+        { "id": "p7", "style": "Heading 4", "runs": [{ "text": "four" }] },
+        { "id": "p8", "style": "Heading 5", "runs": [{ "text": "five" }] },
+        { "id": "p9", "style": "Heading 6", "runs": [{ "text": "six" }] },
+        { "id": "p10", "style": "Quote", "runs": [{ "text": "A quote." }] },
+        { "id": "p11", "style": "No Spacing", "align": "center", "runs": [{ "text": "centred" }] },
+        { "id": "p12", "style": "Normal", "align": "right", "indentRight": 36, "runs": [{ "text": "right" }] },
+        { "id": "p13", "style": "Normal", "align": "justify", "indentLeft": 18.5,
+          "indentFirst": 36, "runs": [{ "text": "justified, first line in" }] },
+        { "id": "p14", "style": "Normal", "align": "left", "indentLeft": 72, "indentFirst": -36,
+          "spaceBefore": 6, "spaceAfter": 0, "lineSpacing": 1.15, "runs": [{ "text": "hanging" }] },
+        { "id": "p15", "style": "Normal", "lineSpacing": 2, "spaceBefore": 12.3,
+          "runs": [{ "text": "double" }] },
+        { "id": "p16", "style": "Normal", "list": { "kind": "bullet", "level": 0 },
+          "runs": [{ "text": "a bullet" }] },
+        { "id": "p17", "style": "Normal", "list": { "kind": "bullet", "level": 1 },
+          "runs": [{ "text": "a bullet in it" }] },
+        { "id": "p18", "style": "Normal", "list": { "kind": "bullet", "level": 2, "bullet": "✓" },
+          "runs": [{ "text": "a tick" }] },
+        { "id": "p19", "style": "Normal", "list": { "kind": "bullet", "level": 0, "bullet": "■" },
+          "runs": [{ "text": "a square" }] },
+        { "id": "p20", "style": "Normal", "runs": [{ "text": "between lists" }] },
+        { "id": "p21", "style": "Normal", "list": { "kind": "number", "level": 0 },
+          "runs": [{ "text": "one" }] },
+        { "id": "p22", "style": "Normal", "list": { "kind": "number", "level": 1 },
+          "runs": [{ "text": "one a" }] },
+        { "id": "p23", "style": "Normal", "list": { "kind": "number", "level": 2 },
+          "runs": [{ "text": "one a i" }] },
+        { "id": "p24", "style": "Normal", "list": { "kind": "number", "level": 1, "format": "(1)" },
+          "runs": [{ "text": "one b, as (2)" }] },
+        { "id": "p25", "style": "Normal", "list": { "kind": "number", "level": 0 },
+          "runs": [{ "text": "two" }] },
+        { "id": "p26", "style": "Normal", "list": { "kind": "bullet", "level": 0 },
+          "runs": [{ "text": "a bullet among numbers" }] },
+        { "id": "p27", "style": "Normal", "list": { "kind": "number", "level": 0, "format": "I." },
+          "runs": [{ "text": "three, as III." }] },
+        { "id": "p28", "style": "Heading 1", "list": { "kind": "number", "level": 0, "format": "A)" },
+          "indentLeft": 0, "runs": [{ "text": "a numbered heading" }] }
+    ])
+}
+
+fn a4_landscape() -> Json {
+    json!({ "width": 841.9, "height": 595.3,
+        "margins": { "top": 54, "right": 36.05, "bottom": 54, "left": 90 } })
+}
+
+fn labels(doc: &Doc) -> Vec<Option<String>> {
+    doc.paragraphs().map(|p| p.label.clone()).collect()
+}
+
+// DOCS-FILE-001 to 004, and 009
+
+#[test]
+fn a_document_written_as_a_docx_is_read_back_the_same() {
+    let book = written(&every_mark_setting_style_and_list(), Some(a4_landscape()));
+    let (doc, left_out) = round_trip(&book);
+    let original = book.doc(DOC).unwrap();
+    for (back, was) in doc.paragraphs().zip(original.paragraphs()) {
+        assert_eq!(back, was);
+    }
+    assert_eq!(doc, original);
+    assert!(left_out.is_empty(), "{left_out:?}");
+}
+
+#[test]
+fn a_new_document_is_read_back_as_new() {
+    let mut book = Workbook::new();
+    apply(
+        &mut book,
+        json!({ "type": "addTab", "id": DOC, "name": "Memo", "kind": "doc" }),
+    );
+    let (doc, _) = round_trip(&book);
+    assert_eq!(doc, Doc::default());
+}
+
+#[test]
+fn lists_are_numbered_in_word_as_in_the_document() {
+    let number = |level: u8| json!({ "kind": "number", "level": level });
+    let lists = [
+        number(0),
+        number(0),
+        Json::Null,
+        number(0), // 1 again: a paragraph in no list ends the count
+        number(1),
+        number(1),
+        number(0), // 2
+        number(1), // a again
+        json!({ "kind": "bullet", "level": 0 }),
+        number(0), // 3: a bullet at its level does not end the count
+        json!({ "kind": "number", "level": 0, "format": "a)" }), // d): a format does not either
+        number(2),
+        number(0),
+    ];
+    let paragraphs: Vec<Json> = lists
+        .iter()
+        .enumerate()
+        .map(|(i, list)| {
+            let mut p = json!({ "id": format!("p{}", i + 1), "style": "Normal",
+                "runs": [{ "text": "x" }] });
+            if !list.is_null() {
+                p["list"] = list.clone();
+            }
+            p
+        })
+        .collect();
+    let book = written(&Json::Array(paragraphs), None);
+    let (doc, _) = round_trip(&book);
+    let shown: Vec<_> = labels(&doc)
+        .into_iter()
+        .map(Option::unwrap_or_default)
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            "1.", "2.", "", "1.", "a.", "b.", "2.", "a.", "•", "3.", "d)", "i.", "5."
+        ]
+    );
+    assert_eq!(labels(&doc), labels(&book.doc(DOC).unwrap()));
+}
+
+#[test]
+fn a_bullet_or_format_that_is_its_level_s_own_is_read_as_left_out() {
+    let book = written(
+        &json!([
+            { "id": "p1", "style": "Normal", "list": { "kind": "bullet", "level": 1, "bullet": "○" } },
+            { "id": "p2", "style": "Normal", "list": { "kind": "number", "level": 0, "format": "1." } }
+        ]),
+        None,
+    );
+    let (doc, _) = round_trip(&book);
+    assert_eq!(
+        serde_json::to_value(doc.paragraphs().collect::<Vec<_>>()).unwrap(),
+        json!([
+            { "id": "p1", "style": "Normal", "runs": [], "label": "○",
+              "list": { "kind": "bullet", "level": 1 } },
+            { "id": "p2", "style": "Normal", "runs": [], "label": "1.",
+              "list": { "kind": "number", "level": 0 } }
+        ])
+    );
+}
+
+#[test]
+fn lengths_and_sizes_are_written_as_word_keeps_them() {
+    // Word keeps sizes in half-points, lengths in twentieths of a point and line spacing in
+    // 240ths of a line: what lies between is written as the nearest.
+    let book = written(
+        &json!([{ "id": "p1", "style": "Normal", "spaceBefore": 1.01, "lineSpacing": 1.3333,
+            "runs": [{ "text": "x", "size": 10.3 }] }]),
+        None,
+    );
+    let (doc, _) = round_trip(&book);
+    let p = doc.paragraphs().next().unwrap();
+    assert_eq!(p.space_before, Some(1.0));
+    assert_eq!(p.line_spacing, Some(1.333));
+    assert_eq!(p.runs[0].marks.size, Some(10.5));
+}
+
+#[test]
+fn the_same_document_gives_the_same_bytes() {
+    let book = written(&every_mark_setting_style_and_list(), None);
+    assert_eq!(book.docx(DOC).unwrap(), book.docx(DOC).unwrap());
+    assert_eq!(&book.docx(DOC).unwrap()[..4], b"PK\x03\x04");
+}
+
+#[test]
+fn only_a_document_is_written_as_a_docx() {
+    let book = written(&json!([{ "id": "p1", "style": "Normal" }]), None);
+    assert!(matches!(book.docx("sheet-1"), Err(Error::NotADoc(_))));
+    assert!(matches!(book.docx("none"), Err(Error::UnknownSheet(_))));
+}
+
+// DOCS-FILE-005 to 008
+
+/// A .docx made as Word makes one (`fixtures/word.docx`, its parts deflated): Word's default
+/// styles with the theme's fonts, a custom style, a character style, Symbol-font bullets, a
+/// table, a text box, a picture, a field, a link, tracked changes, a footnote, a comment,
+/// breaks and an A4 page with a header.
+fn word() -> (Doc, DocxLeftOut) {
+    let read = doc_from_docx(include_bytes!("fixtures/word.docx")).unwrap();
+    // What is read is a document as `setDoc` takes one.
+    let book = Workbook::from_doc(DOC, "Word", read.doc).unwrap();
+    (book.doc(DOC).unwrap(), read.left_out)
+}
+
+#[test]
+fn a_word_file_is_read_into_paragraphs_with_their_styles_and_marks() {
+    let (doc, _) = word();
+    let shown: Vec<Json> = doc
+        .blocks
+        .iter()
+        .flat_map(|block| match block {
+            usual_core::DocBlock::Paragraph(p) => vec![p],
+            usual_core::DocBlock::Table(t) => t
+                .rows
+                .iter()
+                .flat_map(|r| &r.cells)
+                .flat_map(|c| &c.paragraphs)
+                .collect(),
+            usual_core::DocBlock::Toc(_) | usual_core::DocBlock::SheetTable(_) => Vec::new(),
+        })
+        .map(|p| {
+            let mut p = serde_json::to_value(p).unwrap();
+            p.as_object_mut().unwrap().remove("label");
+            p
+        })
+        .collect();
+    assert_eq!(
+        Json::Array(shown),
+        json!([
+            { "id": "p1", "style": "Title", "runs": [{ "text": "Project plan" }] },
+            { "id": "p2", "style": "Heading 1", "runs": [{ "text": "Goals" }] },
+            { "id": "p3", "style": "Normal", "runs": [
+                { "text": "We ship " },
+                { "text": "on time", "bold": true },
+                { "text": " and " },
+                { "text": "well", "italic": true, "color": "#C00000" },
+                { "text": ". Tab then break. " },
+                { "text": "Shaded", "highlight": "#FFDAB9" },
+                { "text": " " },
+                { "text": "marked", "highlight": "#00FF00" },
+                { "text": " page " },{ "text":"￼","object":{"kind":"page"} },{ "text": " of the plan, see " },
+                { "text": "the site", "link": "https://example.com/" },
+                { "text": "." },{"text":"￼","script":"super","object":{"kind":"note","note":"footnote1"}}
+            ] },
+            { "id": "p4", "style": "Normal", "align": "center", "runs": [
+                { "text": "Kept text, " },
+                { "text": "removed ", "deleted": { "id": "1", "author": "Ann", "time": 1_767_225_600_000.0 } },
+                { "text": "inserted", "inserted": { "id": "2", "author": "Ann", "time": 1_767_225_600_000.0 } },
+                { "text": "." }
+            ] },
+            // Word's List Paragraph has no space between its paragraphs.
+            { "id": "p5", "style": "Normal", "list": { "kind": "bullet", "level": 0 },
+              "spaceAfter": 0.0, "runs": [{ "text": "First point" }] },
+            { "id": "p6", "style": "Normal", "list": { "kind": "bullet", "level": 1 },
+              "spaceAfter": 0.0, "runs": [{ "text": "Under it" }] },
+            { "id": "p7", "style": "Normal", "list": { "kind": "bullet", "level": 2 },
+              "spaceAfter": 0.0, "runs": [{ "text": "Under that" }] },
+            { "id": "p8", "style": "Normal", "list": { "kind": "number", "level": 0 },
+              "spaceAfter": 0.0, "runs": [{ "text": "Step one" }] },
+            { "id": "p9", "style": "Normal", "list": { "kind": "number", "level": 1, "format": "a)" },
+              "runs": [{ "text": "Step one, a" }] },
+            // A style not one of the document's: Normal, with what it set.
+            { "id": "p10", "style": "Normal", "spaceBefore": 6.0, "runs": [
+                { "text": "My own style", "bold": true, "color": "#7030A0" }
+            ] },
+            { "id": "p11", "style": "Normal", "runs": [{ "text": "Cell A1" }] },
+            { "id": "p12", "style": "Normal", "runs": [{ "text": "Cell B1" }] },
+            { "id": "p13", "style": "Normal", "runs": [{ "text": "After the table, with a box." }, {"text":"￼","object":{"kind":"picture","width":0.75,"height":0.75,"format":"png","bytes":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="}}] },
+            { "id": "p14", "style": "Normal", "runs": [{ "text": "In the text box" }] },
+            { "id": "p15", "style": "Quote", "runs": [{ "text": "Said and done." }] },
+            { "id": "p16", "style": "Heading 2", "runs": [{ "text": "Arial heading", "font": "Arial" }] }
+        ])
+    );
+}
+
+#[test]
+fn a_word_file_s_lists_page_and_what_is_left_out() {
+    let (doc, left_out) = word();
+    let labels: Vec<_> = labels(&doc).into_iter().flatten().collect();
+    assert_eq!(labels, ["•", "○", "▪", "1.", "a)"]);
+    // A4, with Word's margins for it.
+    let a4: DocPage = serde_json::from_value(
+        json!({ "width": 595.3, "height": 841.9,"headerDistance":35.4,"footerDistance":35.4,
+        "margins": { "top": 72, "right": 72, "bottom": 72, "left": 72 } }),
+    )
+    .unwrap();
+    assert_eq!(doc.page, a4);
+    assert_eq!(
+        left_out,
+        DocxLeftOut {
+            pictures: 0,
+            tables: 0,
+            text_boxes: 1,
+            equations: 0,
+            notes: 0,
+            comments: 0,
+            headers_and_footers: 0,
+            links: 0,
+            tracked_changes: 0,
+            breaks: 1,
+            styles: 1,
+        }
+    );
+}
+
+#[test]
+fn what_is_not_a_word_file_is_refused_saying_why() {
+    for bytes in [&b""[..], b"not a zip", b"PK\x03\x04 cut short"] {
+        let error = doc_from_docx(bytes).unwrap_err();
+        assert_eq!(error.code(), "invalid_docx", "{error}");
+    }
+    // A .docx damaged: its document's text is not what its CRC says.
+    let book = written(&json!([{ "id": "p1", "style": "Normal" }]), None);
+    let mut docx = book.docx(DOC).unwrap();
+    let at = docx.windows(8).position(|w| w == b"<w:body>").unwrap();
+    docx[at + 1] = b'x';
+    let error = doc_from_docx(&docx).unwrap_err();
+    assert_eq!(error.code(), "invalid_docx");
+    assert!(error.to_string().contains("damaged"), "{error}");
+}

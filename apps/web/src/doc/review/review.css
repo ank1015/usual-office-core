@@ -1,0 +1,109 @@
+.doc-mode {
+  margin: 0 6px 0 auto;
+  align-self: center;
+}
+.x-tab-row .doc-mode ~ .x-share {
+  margin-left: 0;
+}
+.doc-markup-choice {
+  height: 28px;
+  min-width: 104px;
+  font: inherit;
+  padding: 3px 6px;
+  border: 1px solid var(--x-stroke);
+  border-radius: 4px;
+  background: var(--x-surface);
+}
+.doc-review-marks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.doc-review-marks i {
+  position: absolute;
+  pointer-events: none;
+}
+.doc-comment-shade {
+  opacity: 0.24;
+}
+.doc-change-bar {
+  left: calc(var(--doc-margin-left) / 3);
+  width: 2px;
+}
+.doc-review-rail {
+  position: absolute;
+  top: 0;
+  left: calc(100% + 12px);
+  width: 246px;
+}
+.doc-review-card {
+  position: absolute;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 12px;
+  border: 1px solid var(--x-stroke);
+  border-radius: 6px;
+  background: var(--x-surface, #fff);
+  box-shadow: 0 2px 6px #0001;
+  color: var(--x-text);
+  font: 14px/1.4 var(--x-font);
+  cursor: auto;
+  overflow-wrap: anywhere;
+}
+.doc-pages:has(.doc-review-card) {
+  margin-left: max(0px, calc((100% - var(--doc-page-width) - 270px) / 2));
+}
+.doc-thread {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.doc-revision-by {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.doc-revision time {
+  font-size: 11px;
+  color: var(--x-text-3);
+}
+.doc-revision p {
+  margin: 6px 0;
+  white-space: pre-wrap;
+}
+.doc-revision button {
+  font: inherit;
+  padding: 3px 10px;
+  border: 1px solid var(--x-stroke);
+  border-radius: 4px;
+  background: var(--x-surface);
+  margin-right: 6px;
+}
+.doc-revision button:hover {
+  background: var(--x-hover);
+}
+.doc-p[data-joined],
+.doc-p[data-joined] + .doc-p {
+  display: inline;
+}
+
+.doc-p[data-joined] + .doc-p:not([data-joined]):has(+ .doc-p[data-joined])::after {
+  display: block;
+  content: '';
+}
+
+.doc-review-rail:empty {
+  display: none;
+}
+
+.doc-p[data-joined] > br,
+.doc-p[data-joined] + .doc-p > br {
+  display: none;
+}
+
+.doc-review-card[aria-current='true'] {
+  border-color: #7252a3;
+  box-shadow: inset 3px 0 #7252a3;
+}

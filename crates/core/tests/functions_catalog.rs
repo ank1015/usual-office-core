@@ -1,0 +1,98 @@
+//! The catalogue of functions the app lists, and that every function in it can be called.
+
+mod common;
+
+use common::*;
+use usual_core::{FunctionCategory, Value, function_catalog};
+
+const LIBRARY: [(FunctionCategory, &str); 10] = [
+    (
+        FunctionCategory::Math,
+        "SUM SUMIF SUMIFS SUMPRODUCT PRODUCT ROUND ROUNDUP ROUNDDOWN INT TRUNC MOD POWER SQRT ABS \
+         SIGN MROUND EXP LN LOG LOG10 PI RAND RANDBETWEEN QUOTIENT GCD LCM FACT SIN COS TAN ASIN \
+         ACOS ATAN ATAN2 DEGREES RADIANS EVEN ODD SEQUENCE",
+    ),
+    (
+        FunctionCategory::Statistical,
+        "AVERAGE AVERAGEA AVERAGEIF AVERAGEIFS COUNT COUNTA COUNTBLANK COUNTIF COUNTIFS MAX MAXA \
+         MAXIFS MIN MINA MINIFS MEDIAN LARGE SMALL CORREL",
+    ),
+    (
+        FunctionCategory::Logical,
+        "IF IFS IFERROR IFNA AND OR NOT XOR SWITCH TRUE FALSE",
+    ),
+    (
+        FunctionCategory::Text,
+        "CONCATENATE CONCAT TEXTJOIN LEFT RIGHT MID LEN LOWER UPPER PROPER TRIM CLEAN SUBSTITUTE \
+         REPLACE FIND SEARCH REPT EXACT VALUE TEXT CHAR CODE SPLIT T",
+    ),
+    (
+        FunctionCategory::Lookup,
+        "VLOOKUP HLOOKUP LOOKUP INDEX MATCH XLOOKUP XMATCH CHOOSE ROW COLUMN ROWS COLUMNS ADDRESS \
+         INDIRECT OFFSET HYPERLINK UNIQUE SORT FILTER TRANSPOSE ARRAYFORMULA",
+    ),
+    (
+        FunctionCategory::Date,
+        "DATE TIME TODAY NOW YEAR MONTH DAY HOUR MINUTE SECOND WEEKDAY WEEKNUM EDATE EOMONTH \
+         DATEDIF DAYS NETWORKDAYS WORKDAY DATEVALUE TIMEVALUE",
+    ),
+    (
+        FunctionCategory::Info,
+        "ISBLANK ISNUMBER ISTEXT ISLOGICAL ISERROR ISERR ISNA ISEVEN ISODD N NA TYPE ERROR.TYPE",
+    ),
+    (FunctionCategory::Financial, "PMT FV PV NPV IRR RATE NPER"),
+    (
+        FunctionCategory::Engineering,
+        "BIN2DEC BIN2HEX BIN2OCT BITAND BITLSHIFT BITOR BITRSHIFT BITXOR COMPLEX CONVERT DEC2BIN \
+         DEC2HEX DEC2OCT DELTA ERF ERF.PRECISE ERFC ERFC.PRECISE GESTEP HEX2BIN HEX2DEC HEX2OCT \
+         IMABS IMAGINARY IMARGUMENT IMCONJUGATE IMCOS IMCOSH IMCOT IMCSC IMCSCH IMDIV IMEXP IMLN \
+         IMLOG10 IMLOG2 IMPOWER IMPRODUCT IMREAL IMSEC IMSECH IMSIN IMSINH IMSQRT IMSUB IMSUM IMTAN \
+         OCT2BIN OCT2DEC OCT2HEX",
+    ),
+    (
+        FunctionCategory::Compatibility,
+        "CEILING FLOOR MODE RANK STDEV STDEVP VAR VARP PERCENTILE QUARTILE",
+    ),
+];
+
+#[test]
+fn the_catalogue_lists_the_whole_library_by_category() {
+    let catalog = function_catalog();
+    let expected: Vec<(FunctionCategory, &str)> = LIBRARY
+        .iter()
+        .flat_map(|(category, names)| names.split_whitespace().map(|name| (*category, name)))
+        .collect();
+    let listed: Vec<(FunctionCategory, &str)> = catalog
+        .iter()
+        .map(|f| (f.category, f.name.as_str()))
+        .collect();
+    assert_eq!(listed, expected);
+    for f in &catalog {
+        assert!(f.syntax.starts_with(&format!("{}(", f.name)), "{}", f.name);
+        assert!(f.syntax.ends_with(')'), "{}", f.name);
+        assert!(f.description.ends_with('.'), "{}", f.name);
+        assert!(!f.description.contains('\n'), "{}", f.name);
+    }
+}
+
+#[test]
+fn every_listed_function_is_known_to_formulas() {
+    for f in function_catalog() {
+        // Called with no arguments, a known function that needs some gives #N/A, not #NAME?.
+        let lower = f.name.to_lowercase();
+        let value = calc(&format!("={lower}()"));
+        assert_ne!(value, NAME, "{}", f.name);
+    }
+    assert_eq!(calc("=NOSUCH(1)"), NAME);
+    assert_eq!(calc("=SUM()"), NA);
+}
+
+#[test]
+fn a_sum_of_nothing_is_zero_not_negative_zero() {
+    for formula in ["=SUM(A1)", "=SUMIF(A1:A2, 1)", "=SUMIFS(A1:A2, A1:A2, 1)"] {
+        let Value::Number(n) = calc(formula) else {
+            panic!("{formula} is not a number");
+        };
+        assert!(n == 0.0 && n.is_sign_positive(), "{formula} gave {n}");
+    }
+}

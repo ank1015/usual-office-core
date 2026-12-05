@@ -1,0 +1,390 @@
+{
+  "format": "usual-office/workbook",
+  "version": 10,
+  "sheets": [
+    {
+      "id": "sheet-1",
+      "name": "Sheet1",
+      "color": null,
+      "hidden": false,
+      "layout": {
+        "rowCount": 1000,
+        "columnCount": 26,
+        "columns": [],
+        "rows": [],
+        "frozenRows": 0,
+        "frozenColumns": 0
+      },
+      "cells": [
+        {
+          "row": 0,
+          "col": 0,
+          "input": "Region"
+        },
+        {
+          "row": 0,
+          "col": 1,
+          "input": "Sales"
+        },
+        {
+          "row": 1,
+          "col": 0,
+          "input": "North"
+        },
+        {
+          "row": 1,
+          "col": 1,
+          "input": "120"
+        },
+        {
+          "row": 2,
+          "col": 0,
+          "input": "South"
+        },
+        {
+          "row": 2,
+          "col": 1,
+          "input": "80"
+        },
+        {
+          "row": 3,
+          "col": 0,
+          "input": "East"
+        },
+        {
+          "row": 3,
+          "col": 1,
+          "input": "=Target*2"
+        },
+        {
+          "row": 4,
+          "col": 1,
+          "input": "=Sheet1!Target+1"
+        }
+      ],
+      "formats": [],
+      "horizontal": [],
+      "vertical": [],
+      "merges": [],
+      "links": [],
+      "comments": [],
+      "conditionalRules": [
+        {
+          "id": "high",
+          "ranges": [
+            {
+              "startRow": 1,
+              "startCol": 1,
+              "endRow": 3,
+              "endCol": 1
+            }
+          ],
+          "anchor": {
+            "row": 1,
+            "col": 1
+          },
+          "stopIfTrue": true,
+          "effect": {
+            "type": "cellValue",
+            "operator": "greater",
+            "formulas": ["=100"],
+            "format": {
+              "bold": true
+            }
+          }
+        },
+        {
+          "id": "soon",
+          "ranges": [
+            {
+              "startRow": 1,
+              "startCol": 1,
+              "endRow": 3,
+              "endCol": 1
+            }
+          ],
+          "effect": {
+            "type": "dateOccurring",
+            "period": "nextWeek",
+            "format": {
+              "bold": true
+            }
+          }
+        },
+        {
+          "id": "errors",
+          "ranges": [
+            {
+              "startRow": 1,
+              "startCol": 1,
+              "endRow": 3,
+              "endCol": 1
+            }
+          ],
+          "effect": {
+            "type": "errors",
+            "errors": true,
+            "format": {
+              "bold": true
+            }
+          }
+        },
+        {
+          "id": "spread",
+          "ranges": [
+            {
+              "startRow": 1,
+              "startCol": 1,
+              "endRow": 3,
+              "endCol": 1
+            }
+          ],
+          "effect": {
+            "type": "average",
+            "below": false,
+            "stdDev": 1,
+            "format": {
+              "bold": true
+            }
+          }
+        },
+        {
+          "id": "bars",
+          "ranges": [
+            {
+              "startRow": 1,
+              "startCol": 1,
+              "endRow": 3,
+              "endCol": 1
+            }
+          ],
+          "effect": {
+            "type": "dataBar",
+            "color": "#638ec6",
+            "negativeColor": "#ff0000",
+            "min": {
+              "type": "number",
+              "value": 0.0
+            },
+            "max": {
+              "type": "max"
+            }
+          }
+        },
+        {
+          "id": "scale",
+          "ranges": [
+            {
+              "startRow": 1,
+              "startCol": 1,
+              "endRow": 3,
+              "endCol": 1
+            }
+          ],
+          "effect": {
+            "type": "colorScale",
+            "stops": [
+              {
+                "at": {
+                  "type": "min"
+                },
+                "color": "#f8696b"
+              },
+              {
+                "at": {
+                  "type": "percentile",
+                  "value": 50.0
+                },
+                "color": "#ffeb84"
+              },
+              {
+                "at": {
+                  "type": "max"
+                },
+                "color": "#63be7b"
+              }
+            ]
+          }
+        },
+        {
+          "id": "icons",
+          "ranges": [
+            {
+              "startRow": 1,
+              "startCol": 1,
+              "endRow": 3,
+              "endCol": 1
+            }
+          ],
+          "anchor": {
+            "row": 1,
+            "col": 1
+          },
+          "effect": {
+            "type": "icons",
+            "set": "threeTrafficLights",
+            "thresholds": [
+              {
+                "type": "percent",
+                "value": 33.0
+              },
+              {
+                "type": "formula",
+                "formula": "=Target"
+              }
+            ],
+            "reverse": false,
+            "iconOnly": true
+          }
+        }
+      ],
+      "filter": null,
+      "tables": [],
+      "charts": [],
+      "insert": {
+        "drawings": [
+          {
+            "id": "logo",
+            "placement": {
+              "type": "overCells",
+              "anchor": {
+                "row": 0,
+                "col": 4,
+                "dx": 2,
+                "dy": 3
+              },
+              "width": 64,
+              "height": 32
+            },
+            "content": {
+              "type": "picture",
+              "format": "png",
+              "bytes": "iVBORw0KGgoAAAANSUhEUg==",
+              "altText": "Logo"
+            }
+          }
+        ]
+      },
+      "pageLayout": {
+        "setup": {
+          "paper": "letter",
+          "orientation": "portrait",
+          "margins": {
+            "custom": {
+              "top": 1.0,
+              "bottom": 0.5,
+              "left": 0.4,
+              "right": 0.6
+            }
+          },
+          "scale": {
+            "type": "fitTo",
+            "width": 1,
+            "height": 0
+          },
+          "gridlines": true,
+          "headings": false,
+          "color": "color",
+          "centering": {
+            "horizontal": false,
+            "vertical": false
+          },
+          "repeatFrozenRows": true
+        },
+        "rightToLeft": false,
+        "printAreas": [],
+        "rowBreaks": [],
+        "columnBreaks": []
+      },
+      "data": {
+        "outlines": [],
+        "validation": [
+          {
+            "range": {
+              "startRow": 1,
+              "startCol": 0,
+              "endRow": 3,
+              "endCol": 0
+            },
+            "value": {
+              "criteria": {
+                "type": "list",
+                "source": {
+                  "type": "values",
+                  "values": ["North", "South", "East", "West"]
+                }
+              },
+              "ignoreBlank": true,
+              "inCellDropdown": false,
+              "errorAlert": {
+                "style": "information",
+                "message": {
+                  "title": "Region",
+                  "text": "Pick a listed region"
+                }
+              }
+            }
+          },
+          {
+            "range": {
+              "startRow": 1,
+              "startCol": 2,
+              "endRow": 3,
+              "endCol": 2
+            },
+            "value": {
+              "criteria": {
+                "type": "any"
+              },
+              "ignoreBlank": true,
+              "inputMessage": {
+                "title": "Notes",
+                "text": "Anything goes"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "sheet-2",
+      "name": "Plan",
+      "color": null,
+      "hidden": false,
+      "layout": {
+        "rowCount": 1000,
+        "columnCount": 26,
+        "columns": [],
+        "rows": [],
+        "frozenRows": 0,
+        "frozenColumns": 0
+      },
+      "cells": [],
+      "formats": [],
+      "horizontal": [],
+      "vertical": [],
+      "merges": [],
+      "links": [],
+      "comments": [],
+      "filter": null,
+      "tables": [],
+      "charts": []
+    }
+  ],
+  "definedNames": [
+    {
+      "id": "n1",
+      "name": "Target",
+      "sheet": "sheet-1",
+      "refersTo": "=50",
+      "comment": "Workbook target"
+    },
+    {
+      "id": "n2",
+      "name": "Target",
+      "sheet": "sheet-1",
+      "refersTo": "=$B$2",
+      "scope": "sheet-1"
+    }
+  ]
+}

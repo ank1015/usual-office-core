@@ -1,0 +1,238 @@
+{
+  "format": "usual-office/workbook",
+  "sheets": [
+    {
+      "cells": [
+        {
+          "col": 0,
+          "input": "Revenue",
+          "row": 0
+        },
+        {
+          "col": 1,
+          "input": "1200",
+          "row": 0
+        }
+      ],
+      "charts": [],
+      "color": null,
+      "comments": [],
+      "filter": null,
+      "formats": [],
+      "hidden": false,
+      "horizontal": [],
+      "id": "sheet-1",
+      "layout": {
+        "columnCount": 16384,
+        "columns": [],
+        "frozenColumns": 0,
+        "frozenRows": 0,
+        "rowCount": 1048576,
+        "rows": []
+      },
+      "links": [],
+      "merges": [],
+      "name": "Sheet1",
+      "tables": [],
+      "vertical": []
+    },
+    {
+      "cells": [],
+      "charts": [],
+      "color": "#2f5496",
+      "comments": [],
+      "doc": {
+        "page": {
+          "height": 792.0,
+          "margins": {
+            "bottom": 72.0,
+            "left": 72.0,
+            "right": 72.0,
+            "top": 72.0
+          },
+          "width": 612.0
+        },
+        "paragraphs": [
+          {
+            "id": "p1",
+            "runs": [
+              {
+                "text": "Quarterly report"
+              }
+            ],
+            "style": "Title"
+          },
+          {
+            "id": "p2",
+            "runs": [
+              {
+                "text": "Summary"
+              }
+            ],
+            "style": "Heading 1"
+          },
+          {
+            "align": "justify",
+            "id": "p3",
+            "lineSpacing": 1.15,
+            "runs": [
+              {
+                "text": "Revenue grew "
+              },
+              {
+                "bold": true,
+                "color": "#C00000",
+                "text": "12%"
+              },
+              {
+                "text": " this quarter, as "
+              },
+              {
+                "highlight": "#FFFF00",
+                "italic": true,
+                "text": "the chart",
+                "underline": true
+              },
+              {
+                "text": " shows. Naïve café 😀."
+              }
+            ],
+            "spaceAfter": 12.0,
+            "style": "Normal"
+          },
+          {
+            "id": "p4",
+            "list": {
+              "kind": "number",
+              "level": 0
+            },
+            "runs": [
+              {
+                "text": "First"
+              }
+            ],
+            "style": "Normal"
+          },
+          {
+            "id": "p5",
+            "list": {
+              "format": "a)",
+              "kind": "number",
+              "level": 1
+            },
+            "runs": [
+              {
+                "font": "Georgia",
+                "size": 14.5,
+                "strike": true,
+                "text": "Second"
+              },
+              {
+                "script": "super",
+                "text": "2"
+              }
+            ],
+            "style": "Normal"
+          },
+          {
+            "id": "p6",
+            "list": {
+              "bullet": "–",
+              "kind": "bullet",
+              "level": 0
+            },
+            "runs": [
+              {
+                "bold": false,
+                "text": "Third"
+              }
+            ],
+            "style": "Normal"
+          },
+          {
+            "id": "p7",
+            "indentFirst": -18.0,
+            "indentLeft": 36.0,
+            "indentRight": 10.0,
+            "runs": [
+              {
+                "text": "Well done."
+              }
+            ],
+            "spaceBefore": 6.0,
+            "style": "Quote"
+          },
+          {
+            "id": "p8",
+            "runs": [],
+            "style": "Normal"
+          }
+        ]
+      },
+      "filter": null,
+      "formats": [],
+      "hidden": false,
+      "horizontal": [],
+      "id": "doc-1",
+      "kind": "doc",
+      "layout": {
+        "columnCount": 16384,
+        "columns": [],
+        "frozenColumns": 0,
+        "frozenRows": 0,
+        "rowCount": 1048576,
+        "rows": []
+      },
+      "links": [],
+      "merges": [],
+      "name": "Report",
+      "tables": [],
+      "vertical": []
+    },
+    {
+      "cells": [],
+      "charts": [],
+      "color": null,
+      "comments": [],
+      "doc": {
+        "page": {
+          "height": 792.0,
+          "margins": {
+            "bottom": 72.0,
+            "left": 72.0,
+            "right": 72.0,
+            "top": 72.0
+          },
+          "width": 612.0
+        },
+        "paragraphs": [
+          {
+            "id": "p1",
+            "runs": [],
+            "style": "Normal"
+          }
+        ]
+      },
+      "filter": null,
+      "formats": [],
+      "hidden": true,
+      "horizontal": [],
+      "id": "doc-2",
+      "kind": "doc",
+      "layout": {
+        "columnCount": 16384,
+        "columns": [],
+        "frozenColumns": 0,
+        "frozenRows": 0,
+        "rowCount": 1048576,
+        "rows": []
+      },
+      "links": [],
+      "merges": [],
+      "name": "Draft",
+      "tables": [],
+      "vertical": []
+    }
+  ],
+  "version": 20
+}

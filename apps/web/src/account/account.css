@@ -1,0 +1,385 @@
+/* The account at the top bar's right, and the sign-in dialog, in Excel for the web's look
+   (spec/reference/excel/01-home-full-1512x806.jpg: the circle at the top right). Its own
+   tokens, with Excel's values: it is shown in the workspace too, outside the editor. */
+
+.account {
+  --a-green: #0f7c41;
+  --a-green-hover: #0c6a37;
+  --a-green-pressed: #0a5a2f;
+  --a-text: #242424;
+  --a-text-3: #616161;
+  --a-stroke: #d1d1d1;
+  --a-hover: #f5f5f5;
+  --a-pressed: #e0e0e0;
+  --a-red: #c50f1f;
+  --a-font:
+    'Segoe UI', 'Segoe UI Web (West European)', -apple-system, BlinkMacSystemFont, Roboto,
+    'Helvetica Neue', sans-serif;
+
+  display: flex;
+  flex: none;
+  align-items: center;
+  margin-left: auto;
+  padding-right: 8px;
+  color: var(--a-text);
+  font-family: var(--a-font);
+  font-size: 14px;
+}
+
+.account button {
+  font-family: inherit;
+  cursor: default;
+}
+
+.account .account-sign-in {
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--a-text);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.account .account-sign-in:hover {
+  background: var(--a-hover);
+}
+
+.account .account-sign-in:active {
+  background: var(--a-pressed);
+}
+
+/* Excel's: initials in a 32px circle with a thin dark ring. */
+.account .account-me {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--a-text);
+  border-radius: 50%;
+  background: #fff;
+  color: var(--a-text);
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: 0.02em;
+}
+
+.account button.account-me:hover {
+  background: var(--a-hover);
+}
+
+.account .account-me-large {
+  width: 48px;
+  height: 48px;
+  font-size: 18px;
+}
+
+.account-menu {
+  position: fixed;
+  position-area: bottom span-left;
+  position-try-fallbacks: flip-block;
+  inset: auto;
+  min-width: 260px;
+  max-width: min(360px, calc(100vw - 16px));
+  margin: 4px 0;
+  padding: 4px 0;
+  border: 0;
+  border-radius: 4px;
+  background: #fff;
+  color: var(--a-text);
+  box-shadow:
+    0 0 2px rgb(0 0 0 / 12%),
+    0 8px 16px rgb(0 0 0 / 14%);
+  font-family: var(--a-font);
+}
+
+.account-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+}
+
+.account-email {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.account-menu button[role='menuitem'] {
+  display: block;
+  width: 100%;
+  height: 36px;
+  padding: 0 16px;
+  border: 0;
+  border-top: 1px solid #e0e0e0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--a-text);
+  font-size: 14px;
+  text-align: left;
+}
+
+.account-menu button[role='menuitem']:hover,
+.account-menu button[role='menuitem']:focus-visible {
+  outline: none;
+  background: var(--a-hover);
+}
+
+/* ─── The dialog: Excel's (excel.css, "Dialogs") ────────────────────────────────────────── */
+
+.account-dialog {
+  width: min(440px, calc(100vw - 32px));
+  padding: 20px 24px 24px;
+  border: 0;
+  border-radius: 8px;
+  background: #fff;
+  color: var(--a-text);
+  box-shadow:
+    0 0 8px rgb(0 0 0 / 12%),
+    0 32px 64px rgb(0 0 0 / 14%);
+  font-family: var(--a-font);
+  font-size: 14px;
+}
+
+.account-dialog[open] {
+  animation: account-dialog-in 267ms cubic-bezier(0.1, 0.9, 0.2, 1);
+}
+
+.account-dialog::backdrop {
+  background: rgb(0 0 0 / 40%);
+}
+
+@keyframes account-dialog-in {
+  from {
+    opacity: 0;
+    scale: 0.96;
+  }
+}
+
+.account-dialog-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.account-dialog h2 {
+  margin: 0;
+  color: var(--a-green);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 28px;
+}
+
+.account-dialog .account-close {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin: -2px -8px 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--a-text);
+}
+
+.account-dialog .account-close:hover {
+  background: var(--a-hover);
+}
+
+.account-field {
+  display: grid;
+  gap: 6px;
+}
+
+.account-field input {
+  min-height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--a-stroke);
+  border-bottom-color: var(--a-text-3);
+  border-radius: 4px;
+  background: #fff;
+  color: var(--a-text);
+  font: inherit;
+  outline: none;
+}
+
+.account-field input:focus {
+  border-bottom: 2px solid var(--a-green);
+}
+
+/* An error: the field's line and the message under it in Excel's red. */
+.account-field input[aria-invalid='true'] {
+  border-bottom: 2px solid var(--a-red);
+}
+
+.account-field .account-code {
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.3em;
+}
+
+.account-error {
+  margin: 6px 0 0;
+  color: var(--a-red);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.account-dialog .account-link {
+  margin-top: 12px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #0f6cbd;
+  font-size: 14px;
+}
+
+.account-dialog .account-link:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.account-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 24px;
+}
+
+.account-buttons button {
+  min-width: 80px;
+  height: 32px;
+  padding: 0 16px;
+  border: 1px solid var(--a-stroke);
+  border-radius: 4px;
+  background: #fff;
+  color: var(--a-text);
+  font: inherit;
+  font-weight: 600;
+}
+
+.account-buttons button:hover:not(:disabled) {
+  border-color: #c7c7c7;
+  background: var(--a-hover);
+}
+
+.account-buttons .primary {
+  border-color: transparent;
+  background: var(--a-green);
+  color: #fff;
+}
+
+.account-buttons .primary:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--a-green-hover);
+}
+
+.account-buttons .primary:active:not(:disabled) {
+  background: var(--a-green-pressed);
+}
+
+.account-buttons .primary:disabled {
+  background: #f0f0f0;
+  color: #bdbdbd;
+}
+
+/* Connected agents: one row each, its name and when, and Revoke at the right. */
+.account-agents {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.account-agents li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid #e0e0e0;
+}
+
+.account-agents li:last-child {
+  border-bottom: 1px solid #e0e0e0;
+}
+
+.account-agent {
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.account-agent-since {
+  color: var(--a-text-3);
+  font-size: 12px;
+}
+
+.account-agents button {
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--a-stroke);
+  border-radius: 4px;
+  background: #fff;
+  color: var(--a-text);
+  font: inherit;
+  font-weight: 600;
+}
+
+.account-agents button:hover {
+  background: var(--a-hover);
+}
+
+/* An agent token just made: each value in its field, with Copy at its right. */
+.account-copy {
+  grid-template-columns: 1fr auto;
+  align-items: end;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.account-copy label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.account-copy input {
+  font-family: Consolas, 'SF Mono', Menlo, monospace;
+  font-size: 13px;
+}
+
+.account-copy button {
+  min-width: 72px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--a-stroke);
+  border-radius: 4px;
+  background: #fff;
+  color: var(--a-text);
+  font: inherit;
+  font-weight: 600;
+}
+
+.account-copy button:hover {
+  background: var(--a-hover);
+}
+
+.account-token-note {
+  margin: 12px 0 0;
+  color: var(--a-text-3);
+  font-size: 12px;
+}
+
+.account-token-note:first-of-type {
+  margin-top: 0;
+  color: var(--a-text);
+  font-size: 14px;
+}
+
+.account-token-note code {
+  font-family: Consolas, 'SF Mono', Menlo, monospace;
+}

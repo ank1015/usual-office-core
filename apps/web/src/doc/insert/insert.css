@@ -1,0 +1,100 @@
+.doc-link {
+  cursor: text;
+  text-decoration: none;
+}
+
+.doc-insert-dialog {
+  --x-green: #185abd;
+  --x-green-hover: #124a9d;
+  --x-green-pressed: #0f3c80;
+}
+
+.doc-symbol-tiles .x-tile,
+.doc-emoji-picker .x-tile {
+  justify-content: center;
+  min-width: 32px;
+  width: 32px;
+  height: 30px;
+  padding: 0;
+  font-size: 17px;
+}
+
+.doc-emoji-picker {
+  padding: 4px;
+}
+
+.doc-emoji-picker input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 5px 8px;
+  border: 1px solid var(--x-stroke);
+  border-radius: 4px;
+  font: inherit;
+}
+
+.doc-emoji-results {
+  width: 250px;
+  max-height: min(330px, 55vh);
+  overflow: auto;
+}
+
+.doc-emoji-results .x-tiles {
+  justify-content: start;
+}
+
+.doc-cell-value {
+  display: inline-block;
+  min-width: 0.35em;
+  max-width: 100%;
+  text-indent: 0;
+  overflow-wrap: anywhere;
+}
+
+[contenteditable='true']:focus .doc-cell-value[data-active] {
+  background-color: #e6e6e6;
+}
+
+.doc-link-card {
+  position: fixed;
+  z-index: 20;
+  box-sizing: border-box;
+  width: min(280px, calc(100vw - 8px));
+  padding: 9px 12px;
+  border: 1px solid #ccc;
+  border-radius: 5px;
+  background: white;
+  color: #242424;
+  box-shadow: 0 3px 12px #0002;
+  font: 13px/1.5 var(--x-font, sans-serif);
+}
+.doc-link-address {
+  display: block;
+  max-height: 3em;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.doc-link-card > div {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  margin-top: 4px;
+}
+.doc-link-card :is(a, button) {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: #185abd;
+  cursor: pointer;
+  font: inherit;
+  text-decoration: underline;
+}
+.doc-link-card :disabled,
+.doc-link-card [aria-disabled] {
+  color: #777;
+  cursor: default;
+}
+@media print {
+  .doc-link-card {
+    display: none;
+  }
+}

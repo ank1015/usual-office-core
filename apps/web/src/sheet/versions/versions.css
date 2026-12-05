@@ -1,0 +1,137 @@
+/* Version History (Excel's): the pane's versions by day, and the yellow bar over an earlier one. */
+
+.x-versions {
+  display: grid;
+  gap: 12px;
+}
+
+.x-versions-day {
+  margin: 4px 8px;
+  color: var(--x-text-3);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.x-versions-list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.x-version {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  border-left: 3px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--x-text);
+  font: inherit;
+  text-align: left;
+}
+
+.x-version:hover {
+  background: var(--x-hover);
+}
+
+.x-version[aria-current] {
+  border-left-color: var(--x-green);
+  background: var(--x-checked);
+}
+
+.x-version-current {
+  font-weight: 600;
+}
+
+.x-version-who {
+  color: var(--x-text-3);
+  font-size: 12px;
+}
+
+.x-version-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  margin: 4px 8px 0;
+  padding: 4px 8px 4px 12px;
+  border-radius: 4px;
+  background: #fff4ce;
+  color: var(--x-text);
+}
+
+.x-version-bar-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.x-version-bar button {
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--x-stroke);
+  border-radius: 4px;
+  background: var(--x-surface);
+  color: var(--x-text);
+  font: inherit;
+}
+
+.x-version-bar button:hover {
+  background: var(--x-hover);
+}
+
+.x-version-bar button.primary {
+  border-color: var(--x-green);
+  background: var(--x-green);
+  color: #fff;
+}
+
+.x-version-bar button.primary:hover {
+  background: var(--x-green-hover);
+}
+
+/* The earlier version's grid and sheet bar, laid out as the workbook's are. */
+.x-version-view {
+  display: contents;
+}
+
+/* A server file's versions (Excel's 79): the date and time, "Current Version", the editors. */
+.x-server-version {
+  gap: 4px;
+  padding: 10px 12px;
+}
+
+.x-server-version-time {
+  font-size: 15px;
+}
+
+.x-server-version-current {
+  font-size: 12px;
+}
+
+.x-version-editors {
+  display: grid;
+  gap: 2px;
+}
+
+.x-version-editor {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.x-version-square {
+  flex: none;
+  width: 8px;
+  height: 8px;
+}

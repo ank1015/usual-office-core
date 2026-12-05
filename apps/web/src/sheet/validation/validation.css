@@ -1,0 +1,94 @@
+/* What data validation draws on the grid, as Excel for the web: a list's ⌄ just right of the
+   active cell, its choices under the cell, the input message under it, and the alert. */
+
+.validation-arrow {
+  position: absolute;
+  z-index: 6;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--x-header-line, #bdbdbd);
+  background: var(--x-surface, #fff);
+  color: var(--x-text-2, #424242);
+}
+
+.validation-arrow:hover,
+.validation-arrow[aria-expanded='true'] {
+  background: var(--x-pressed, #e0e0e0);
+}
+
+.validation-list {
+  position: fixed;
+  max-height: 160px;
+  margin: 0;
+  overflow: auto;
+  padding: 0;
+  border: 1px solid var(--x-text-3, #616161);
+  background: var(--x-surface, #fff);
+  color: var(--x-text, #242424);
+  font-family: var(--x-cell-font, Calibri, sans-serif);
+  font-size: 14.67px;
+  outline: none;
+}
+
+.validation-list [role='option'] {
+  padding: 1px 4px;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.validation-list [role='option'][data-focused] {
+  background: var(--x-green-soft, #caead8);
+}
+
+.validation-message {
+  position: absolute;
+  z-index: 7;
+  display: grid;
+  gap: 4px;
+  max-width: 240px;
+  padding: 8px 10px;
+  border: 1px solid var(--x-stroke, #d1d1d1);
+  border-radius: 4px;
+  background: var(--x-surface, #fff);
+  box-shadow: var(--x-shadow-card);
+  color: var(--x-text, #242424);
+  font-family: var(--x-font);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: pre-wrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--x-fast, 167ms) linear;
+}
+
+.validation-message[data-shown] {
+  opacity: 1;
+}
+
+.validation-message strong {
+  font-weight: 600;
+}
+
+.editor .x-dialog.sheet-dialog.validation-alert {
+  width: min(420px, calc(100vw - 32px));
+}
+
+.validation-alert-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.validation-alert-body p {
+  margin: 0 0 8px;
+  font-size: 14px;
+  line-height: 20px;
+  white-space: pre-wrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .validation-message {
+    transition: none;
+  }
+}

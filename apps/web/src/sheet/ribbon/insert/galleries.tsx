@@ -1,0 +1,229 @@
+// Insert's galleries: Shapes (spec/reference/excel/61), its sections in Excel's order, each
+// shape drawn as its outline; and the charts (62), by section, each tile Excel's picture of
+// the chart type. Choosing a shape waits for a drag on the grid to draw it; choosing a chart
+// inserts it on the selected data.
+
+import { type ChartPreset, insertChartCatalog, shapeCatalog } from '@usual-office/core';
+
+import { insertChart } from '../../chart/insertChart.ts';
+import type { Editor } from '../../editor.tsx';
+import { Icon, Tiles } from '../controls.tsx';
+import type { MenuEntry } from '../menu.tsx';
+import { startDrawing } from './objectStore.ts';
+import { COMMON_SHAPES } from './shapes.ts';
+import { ShapeSvg } from './ShapeSvg.tsx';
+
+function ShapeTile({ shape }: { shape: string }) {
+  if (shape === 'Text Box') return <Icon icon="insert:text-box" />;
+  return <ShapeSvg shape={shape} width={16} height={16} outline />;
+}
+
+function drawShape(shape: string) {
+  startDrawing(shape === 'Text Box' ? { kind: 'textBox' } : { kind: 'shape', shape });
+}
+
+export function shapesEntries(): MenuEntry[] {
+  const catalog = shapeCatalog();
+  const sections: [string, string[]][] = [['Shapes', COMMON_SHAPES]];
+  for (const preset of catalog) {
+    const last = sections.at(-1);
+    if (last?.[0] === preset.group) last[1].push(preset.name);
+    else sections.push([preset.group, [preset.name]]);
+  }
+  return sections.flatMap(([title, shapes]): MenuEntry[] => [
+    { type: 'heading', label: title },
+    {
+      type: 'custom',
+      label: title,
+      render: () => (
+        <Tiles
+          label={title}
+          items={shapes}
+          columns={12}
+          className="insert-shape-tiles"
+          name={(shape) => shape}
+          render={(shape) => <ShapeTile shape={shape} />}
+          onPick={drawShape}
+        />
+      ),
+    },
+  ]);
+}
+
+/** A chart type in the gallery: the engine's preset, Excel's name for it, and its tile. */
+type ChartType = { preset: string; name: string; icon: string };
+
+/** The chart gallery's sections, in Excel's order; the ribbon has a button for the first seven. */
+export const CHART_SECTIONS: { name: string; types: ChartType[] }[] = [
+  {
+    name: 'Column',
+    types: [
+      { preset: 'Clustered Column', name: 'Clustered Column', icon: 'chart-clustered-column' },
+      { preset: 'Stacked Column', name: 'Stacked Column', icon: 'chart-stacked-column' },
+      { preset: '100% Stacked Column', name: '100% Stacked Column', icon: 'chart-percent-column' },
+    ],
+  },
+  {
+    name: 'Line',
+    types: [
+      { preset: 'Line', name: 'Line', icon: 'chart-line' },
+      { preset: 'Stacked Line', name: 'Stacked Line', icon: 'chart-stacked-line' },
+      { preset: '100% Stacked Line', name: '100% Stacked Line', icon: 'chart-percent-line' },
+      { preset: 'Line with Markers', name: 'Line with Markers', icon: 'chart-line-markers' },
+      {
+        preset: 'Stacked Line with Markers',
+        name: 'Stacked Line with Markers',
+        icon: 'chart-stacked-line-markers',
+      },
+      {
+        preset: '100% Stacked Line with Markers',
+        name: '100% Stacked Line with Markers',
+        icon: 'chart-percent-line-markers',
+      },
+    ],
+  },
+  {
+    name: 'Scatter',
+    types: [
+      { preset: 'Scatter with only Markers', name: 'Scatter', icon: 'chart-scatter' },
+      {
+        preset: 'Scatter with Smooth Lines and Markers',
+        name: 'Scatter with Smooth Lines and Markers',
+        icon: 'chart-scatter-smooth-markers',
+      },
+      {
+        preset: 'Scatter with Smooth Lines',
+        name: 'Scatter with Smooth Lines',
+        icon: 'chart-scatter-smooth',
+      },
+      {
+        preset: 'Scatter with Straight Lines and Markers',
+        name: 'Scatter with Straight Lines and Markers',
+        icon: 'chart-scatter-straight-markers',
+      },
+      {
+        preset: 'Scatter with Straight Lines',
+        name: 'Scatter with Straight Lines',
+        icon: 'chart-scatter-straight',
+      },
+      { preset: 'Bubble', name: 'Bubble', icon: 'chart-bubble' },
+    ],
+  },
+  {
+    name: 'Pie',
+    types: [
+      { preset: 'Pie', name: 'Pie', icon: 'chart-pie' },
+      { preset: 'Doughnut', name: 'Doughnut', icon: 'chart-doughnut' },
+    ],
+  },
+  {
+    name: 'Bar',
+    types: [
+      { preset: 'Clustered Bar', name: 'Clustered Bar', icon: 'chart-clustered-bar' },
+      { preset: 'Stacked Bar', name: 'Stacked Bar', icon: 'chart-stacked-bar' },
+      { preset: '100% Stacked Bar', name: '100% Stacked Bar', icon: 'chart-percent-bar' },
+    ],
+  },
+  {
+    name: 'Statistical',
+    types: [
+      { preset: 'Histogram', name: 'Histogram', icon: 'chart-histogram' },
+      { preset: 'Pareto', name: 'Pareto', icon: 'chart-pareto' },
+      { preset: 'Box and Whisker', name: 'Box and Whisker', icon: 'chart-box-whisker' },
+    ],
+  },
+  {
+    name: 'Combo',
+    types: [
+      {
+        preset: 'Column Clustered - Line',
+        name: 'Clustered Column - Line',
+        icon: 'chart-combo',
+      },
+      {
+        preset: 'Column Clustered - Line on Secondary Axis',
+        name: 'Clustered Column - Line on Secondary Axis',
+        icon: 'chart-combo-secondary',
+      },
+      {
+        preset: 'Stacked Area - Column Clustered',
+        name: 'Stacked Area - Clustered Column',
+        icon: 'chart-combo-area',
+      },
+    ],
+  },
+  {
+    name: 'Area',
+    types: [
+      { preset: 'Area', name: 'Area', icon: 'chart-area' },
+      { preset: 'Stacked Area', name: 'Stacked Area', icon: 'chart-stacked-area' },
+      { preset: '100% Stacked Area', name: '100% Stacked Area', icon: 'chart-percent-area' },
+    ],
+  },
+  {
+    name: 'Hierarchy',
+    types: [
+      { preset: 'Treemap', name: 'Treemap', icon: 'chart-treemap' },
+      { preset: 'Sunburst', name: 'Sunburst', icon: 'chart-sunburst' },
+    ],
+  },
+  {
+    name: 'Waterfall and Funnel',
+    types: [
+      { preset: 'Waterfall', name: 'Waterfall', icon: 'chart-waterfall' },
+      { preset: 'Funnel', name: 'Funnel', icon: 'chart-funnel' },
+    ],
+  },
+  {
+    name: 'Radar',
+    types: [
+      { preset: 'Radar', name: 'Radar', icon: 'chart-radar' },
+      { preset: 'Radar with Markers', name: 'Radar with Markers', icon: 'chart-radar-markers' },
+      { preset: 'Filled Radar', name: 'Filled Radar', icon: 'chart-filled-radar' },
+    ],
+  },
+];
+
+let catalog: ChartPreset[] | undefined;
+const presetNamed = (name: string) => {
+  catalog ??= insertChartCatalog();
+  return catalog.find((p) => p.label === name);
+};
+
+export function insertChartType(editor: Editor, type: ChartType) {
+  const preset = presetNamed(type.preset);
+  insertChart(editor, preset, { excel: true });
+}
+
+function chartTiles(editor: Editor, section: (typeof CHART_SECTIONS)[number], large: boolean) {
+  return (
+    <Tiles
+      label={section.name}
+      items={section.types}
+      columns={large ? 6 : 3}
+      className="insert-chart-tiles"
+      name={(type) => type.name}
+      render={(type) => <Icon icon={`insert:${type.icon}`} size={large ? 44 : 44} />}
+      onPick={(type) => insertChartType(editor, type)}
+    />
+  );
+}
+
+/** One section's chart types: the ribbon's Column, Line… buttons drop these down. */
+export function chartSectionEntries(
+  editor: Editor,
+  section: (typeof CHART_SECTIONS)[number],
+): MenuEntry[] {
+  return [
+    { type: 'heading', label: section.name },
+    { type: 'custom', label: section.name, render: () => chartTiles(editor, section, false) },
+  ];
+}
+
+/** Every chart type, by section: the gallery's ⌄. */
+export function chartGalleryEntries(editor: Editor): MenuEntry[] {
+  return CHART_SECTIONS.flatMap((section): MenuEntry[] => [
+    { type: 'heading', label: section.name },
+    { type: 'custom', label: section.name, render: () => chartTiles(editor, section, true) },
+  ]);
+}

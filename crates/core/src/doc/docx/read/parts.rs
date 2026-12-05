@@ -1,0 +1,345 @@
+//! Locate parts from their owner and relationship ID. A story has its own relationship scope.
+use super::{
+    A, Archive, Doc, DocBlock, DocNote, DocObject, DocxLeftOut, DocxRead, EMU, Element, Error,
+    HashMap, IMAGES, LETTER, NoteKind, Numbering, PACKAGE_RELATIONSHIPS, PIC, Paragraph, R, Reader,
+    Styles, W, WP, descendants, from_units, hex, invalid, note_name, number, page_of, styles, text,
+    val, xml,
+};
+use crate::{DocBorder, DocBorderStyle};
+
+fn part(archive: &Archive, name: &str) -> Result<Option<Element>, Error> {
+    archive
+        .read(name)
+        .map_err(invalid)?
+        .map(|bytes| xml::parse(&bytes).map_err(|why| invalid(format!("{name}: {why}"))))
+        .transpose()
+}
+
+#[derive(Default)]
+pub(super) struct Links {
+    rels: Vec<Relation>,
+    images: HashMap<String, (crate::ImageFormat, Vec<u8>)>,
+}
+struct Relation {
+    id: String,
+    kind: String,
+    target: String,
+    external: bool,
+}
+impl Links {
+    fn read(archive: &Archive, owner: &str) -> Result<Self, Error> {
+        let (dir, file) = owner.rsplit_once('/').unwrap_or(("", owner));
+        let path = format!("{dir}/_rels/{file}.rels");
+        let mut links = Self::default();
+        if let Some(root) = part(archive, &path)? {
+            for e in root
+                .elements()
+                .filter(|e| e.is(PACKAGE_RELATIONSHIPS, "Relationship"))
+            {
+                let (Some(id), Some(kind), Some(target)) = (
+                    e.attr("", "Id"),
+                    e.attr("", "Type").and_then(|s| s.rsplit('/').next()),
+                    e.attr("", "Target"),
+                ) else {
+                    continue;
+                };
+                let external = e.attr("", "TargetMode") == Some("External");
+                let target = if external {
+                    target.into()
+                } else {
+                    resolve(dir, target)
+                };
+                if !external
+                    && kind == "image"
+                    && let Some(bytes) = archive.read(&target).map_err(invalid)?
+                    && bytes.len() <= 4 * 1024 * 1024
+                    && let Some((format, _, _)) = IMAGES.iter().find(|(f, _, _)| f.accepts(&bytes))
+                {
+                    links.images.insert(id.into(), (*format, bytes));
+                }
+                links.rels.push(Relation {
+                    id: id.into(),
+                    kind: kind.into(),
+                    target,
+                    external,
+                });
+            }
+        }
+        Ok(links)
+    }
+    fn target(&self, kind: &str, id: Option<&str>) -> Option<&str> {
+        self.rels
+            .iter()
+            .find(|r| r.kind == kind && !r.external && id.is_none_or(|id| id == r.id))
+            .map(|r| r.target.as_str())
+    }
+    pub(super) fn external(&self, e: &Element) -> Option<&str> {
+        let id = e.attr(R, "id")?;
+        self.rels
+            .iter()
+            .find(|r| {
+                r.id == id
+                    && r.kind == "hyperlink"
+                    && r.external
+                    && !r.target.starts_with('#')
+                    && crate::doc::page::check_link(&r.target).is_ok()
+            })
+            .map(|r| r.target.as_str())
+    }
+    pub(super) fn picture(&self, e: &Element) -> Option<DocObject> {
+        let inline = e.child(WP, "inline")?;
+        let pic = inline
+            .child(A, "graphic")?
+            .child(A, "graphicData")?
+            .elements()
+            .find(|e| {
+                e.is(PIC, "pic") || e.is("http://purl.oclc.org/ooxml/drawingml/picture", "pic")
+            })?;
+        let fill = pic.child(&pic.ns, "blipFill")?;
+        let rel = fill.child(A, "blip")?.attr(R, "embed")?;
+        let (format, bytes) = self.images.get(rel)?;
+        let extent = inline.child(WP, "extent")?;
+        let size = |name| {
+            extent
+                .attr("", name)?
+                .parse::<u32>()
+                .ok()
+                .filter(|n| *n > 0)
+                .map(|n| from_units(f64::from(n), EMU))
+        };
+        Some(DocObject::Picture {
+            format: *format,
+            bytes: bytes.clone(),
+            width: size("cx")?,
+            height: size("cy")?,
+            alt: inline
+                .child(WP, "docPr")
+                .and_then(|p| p.attr("", "descr"))
+                .map(str::to_owned),
+        })
+    }
+}
+fn resolve(dir: &str, target: &str) -> String {
+    let mut path: Vec<_> = dir.split('/').filter(|s| !s.is_empty()).collect();
+    if target.starts_with('/') {
+        path.clear();
+    }
+    for s in target.split('/') {
+        match s {
+            "." | "" => {}
+            ".." => {
+                path.pop();
+            }
+            s => path.push(s),
+        }
+    }
+    path.join("/")
+}
+
+fn open_reader(archive: &Archive, links: Links) -> Result<Reader, Error> {
+    let related = |kind| {
+        links
+            .target(kind, None)
+            .map(|name| part(archive, name))
+            .transpose()
+            .map(Option::flatten)
+    };
+    let styles = Styles::new(related("styles")?.as_ref(), related("theme")?.as_ref());
+    let numbering = Numbering::new(related("numbering")?.as_ref());
+    Ok(Reader {
+        styles,
+        comment_anchors: HashMap::new(),
+        pending_starts: Vec::new(),
+        last_place: None,
+        inserted_breaks: HashMap::new(),
+        numbering,
+        ours: styles::all(),
+        paragraphs: vec![],
+        left_out: DocxLeftOut::default(),
+        fields: vec![],
+        contexts: vec![],
+        links,
+        note_ids: HashMap::new(),
+        note_order: HashMap::new(),
+        bookmarks: HashMap::new(),
+        anchors: HashMap::new(),
+        next_paragraph: 0,
+        next_block: 0,
+    })
+}
+
+pub(super) fn document(archive: &Archive) -> Result<DocxRead, Error> {
+    let root = Links::read(archive, "")?;
+    let main = root
+        .target("officeDocument", None)
+        .unwrap_or("word/document.xml");
+    let xml = part(archive, main)?.ok_or_else(|| invalid("it has no document part"))?;
+    let body = xml
+        .child(W, "body")
+        .ok_or_else(|| invalid("its document part has no body"))?;
+    let links = Links::read(archive, main)?;
+    let related = |kind| {
+        links
+            .target(kind, None)
+            .map(|path| part(archive, path))
+            .transpose()
+            .map(Option::flatten)
+    };
+    let comments = related("comments")?;
+    let extended = related("commentsExtended")?;
+    let mut reader = open_reader(archive, links)?;
+    let mut note_parts = Vec::new();
+    for (kind, rel) in [(NoteKind::Foot, "footnotes"), (NoteKind::End, "endnotes")] {
+        if let Some(path) = reader.links.target(rel, None)
+            && let Some(xml) = part(archive, path)?
+        {
+            let notes = note_elements(&xml, kind).map(|(id, _)| {
+                (
+                    (note_name(kind).into(), id),
+                    format!("{}{id}", note_name(kind)),
+                )
+            });
+            reader.note_ids.extend(notes);
+            note_parts.push((kind, path.to_owned(), xml));
+        }
+    }
+    let mut doc = Doc::default();
+    doc.blocks.clear();
+    reader.body(body, &mut doc.blocks);
+    doc.blocks.extend(
+        reader
+            .take_paragraphs()
+            .into_iter()
+            .map(DocBlock::Paragraph),
+    );
+    if doc.blocks.is_empty() {
+        doc.blocks.push(DocBlock::Paragraph(Paragraph::new(
+            reader.paragraph_id(),
+            "Normal".into(),
+        )));
+    }
+    doc.page = body.child(W, "sectPr").and_then(page_of).unwrap_or(LETTER);
+    doc.page.color = xml
+        .child(W, "background")
+        .and_then(|e| e.attr(W, "color"))
+        .and_then(hex);
+    for (kind, ps) in [("header", &mut doc.header), ("footer", &mut doc.footer)] {
+        let tag = format!("{kind}Reference");
+        let id = descendants(body)
+            .filter(|s| s.is(W, "sectPr"))
+            .flat_map(Element::elements)
+            .filter(|e| e.is(W, &tag) && e.attr(W, "type") == Some("default"))
+            .last()
+            .and_then(|e| e.attr(R, "id"));
+        if let Some(path) = id.and_then(|id| reader.links.target(kind, Some(id)))
+            && let Some(story) = part(archive, path)?
+        {
+            let links = Links::read(archive, path)?;
+            let main = std::mem::replace(&mut reader.links, links);
+            *ps = reader.story(&story);
+            reader.links = main;
+            reader.left_out.headers_and_footers =
+                reader.left_out.headers_and_footers.saturating_sub(1);
+        }
+    }
+    for (kind, path, xml) in note_parts {
+        reader.links = Links::read(archive, &path)?;
+        for (id, e) in note_elements(&xml, kind) {
+            let id = reader.note_ids[&(note_name(kind).into(), id)].clone();
+            doc.notes.push(DocNote {
+                id,
+                kind,
+                label: None,
+                paragraphs: reader.story(e),
+            });
+        }
+    }
+    doc.notes
+        .sort_by_key(|n| reader.note_order.get(&n.id).copied().unwrap_or(usize::MAX));
+    reader.resolve_anchors(&mut doc);
+    let comments = super::comments::threads(
+        &doc,
+        comments.as_ref(),
+        extended.as_ref(),
+        reader.comment_anchors,
+        &mut reader.left_out.comments,
+    );
+    Ok(DocxRead {
+        comments,
+        doc,
+        left_out: reader.left_out,
+    })
+}
+
+fn note_elements(xml: &Element, kind: NoteKind) -> impl Iterator<Item = (i32, &Element)> {
+    xml.elements()
+        .filter(move |e| {
+            e.is(W, note_name(kind)) && matches!(e.attr(W, "type"), None | Some("normal"))
+        })
+        .filter_map(|e| Some((e.attr(W, "id")?.parse().ok()?, e)))
+}
+
+impl Reader {
+    fn story(&mut self, root: &Element) -> Vec<Paragraph> {
+        self.last_place = None;
+        self.pending_starts.clear();
+        self.paragraph_list(root)
+    }
+
+    fn resolve_anchors(&mut self, doc: &mut Doc) {
+        for (name, count) in &self.anchors {
+            if !self.bookmarks.contains_key(name) {
+                self.left_out.links += count;
+            }
+        }
+        let mut insertions: HashMap<_, _> = super::review::breaks(doc)
+            .filter_map(|(before, after)| {
+                Some((after.id.clone(), self.inserted_breaks.remove(&before.id)?))
+            })
+            .collect();
+        self.left_out.tracked_changes +=
+            u32::try_from(self.inserted_breaks.len()).unwrap_or(u32::MAX);
+        let mut resolve = |p: &mut Paragraph| {
+            if let Some(mark) = insertions.remove(&p.id) {
+                p.inserted = Some(mark);
+            }
+            for r in &mut p.runs {
+                if let Some(name) = r.marks.link.as_deref().and_then(|l| l.strip_prefix('#')) {
+                    r.marks.link = self.bookmarks.get(name).map(|id| format!("#{id}"));
+                }
+            }
+            text::normalize(&mut p.runs);
+        };
+        for b in &mut doc.blocks {
+            if let DocBlock::Paragraph(p) = b {
+                resolve(p);
+            }
+        }
+        for (_, ps) in doc.lists_mut() {
+            for p in ps {
+                resolve(p);
+            }
+        }
+    }
+}
+
+pub(super) fn border(section: &Element) -> Option<DocBorder> {
+    let edges = section.child(W, "pgBorders")?;
+    let edge = edges.child(W, "top")?;
+    let style = match val(edge)? {
+        "single" => DocBorderStyle::Single,
+        "double" => DocBorderStyle::Double,
+        "dashed" => DocBorderStyle::Dashed,
+        "dotted" => DocBorderStyle::Dotted,
+        _ => return None,
+    };
+    Some(DocBorder {
+        style,
+        width: from_units(number(edge, "sz").unwrap_or(4.).max(2.), 8.),
+        offset: number(edge, "space").unwrap_or(0.).max(0.),
+        color: edge
+            .attr(W, "color")
+            .and_then(hex)
+            .unwrap_or_else(|| "#000000".into()),
+    })
+}

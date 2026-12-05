@@ -1,0 +1,312 @@
+//! A story owns its relationships. Media and drawing IDs belong to the package.
+use super::{
+    BTreeMap, BTreeSet, Doc, Lists, MAIN, R, RELATIONSHIPS, W, app, content_types, core, document,
+    font_table, numbering, package_relationships, paragraph_element, settings, styles_part, xml,
+    zip,
+};
+use crate::doc::docx::names::{IMAGES, note_name};
+use crate::{DocTableStyle, NoteKind};
+
+#[derive(Default)]
+pub(super) struct Relationships(Vec<(&'static str, String)>);
+impl Relationships {
+    pub(super) fn add(&mut self, kind: &'static str, target: &str) -> String {
+        let index = self
+            .0
+            .iter()
+            .position(|(k, t)| *k == kind && t == target)
+            .unwrap_or_else(|| {
+                self.0.push((kind, target.into()));
+                self.0.len() - 1
+            });
+        format!("rId{}", index + 1)
+    }
+    fn xml(&self) -> Vec<u8> {
+        let mut x = xml::Writer::new();
+        x.open("Relationships", &[("xmlns", RELATIONSHIPS)]);
+        for (i, (kind, target)) in self.0.iter().enumerate() {
+            let id = format!("rId{}", i + 1);
+            let ty = if *kind == crate::doc::docx::review::COMMENTS_EXTENDED {
+                (*kind).to_owned()
+            } else {
+                format!("{R}/{kind}")
+            };
+            let mut attrs = vec![
+                ("Id", id.as_str()),
+                ("Type", ty.as_str()),
+                ("Target", target.as_str()),
+            ];
+            if *kind == "hyperlink" {
+                attrs.push(("TargetMode", "External"));
+            }
+            x.empty("Relationship", &attrs);
+        }
+        x.close("Relationships");
+        x.finish()
+    }
+}
+
+pub(super) struct Stories<'a> {
+    pub(super) rels: Relationships,
+    pub(super) anchors: super::Anchors,
+    pub(super) next_revision: usize,
+    pub(super) inserted_breaks: BTreeMap<&'a str, &'a crate::Suggestion>,
+    pub(super) first_insertions: BTreeSet<&'a str>,
+    pub(super) notes: BTreeMap<&'a str, (NoteKind, usize)>,
+    pub(super) bookmarks: BTreeMap<&'a str, usize>,
+    pub(super) lists: BTreeMap<String, (usize, u8)>,
+    pub(super) media: Vec<(String, &'a [u8])>,
+    pub(super) image_types: BTreeSet<(&'static str, &'static str)>,
+}
+impl<'a> Stories<'a> {
+    fn new(doc: &'a Doc, lists: BTreeMap<String, (usize, u8)>, anchors: super::Anchors) -> Self {
+        let mut bookmarks = BTreeMap::new();
+        for link in doc
+            .paragraphs()
+            .chain(doc.lists().flat_map(|(_, ps)| ps))
+            .flat_map(|p| &p.runs)
+            .filter_map(|r| r.marks.link.as_deref()?.strip_prefix('#'))
+        {
+            let n = bookmarks.len() + 1;
+            bookmarks.entry(link).or_insert(n);
+        }
+        let mut first_insertions: BTreeSet<_> = doc
+            .all_paragraphs()
+            .filter(|p| p.inserted.is_some())
+            .map(|p| p.id.as_str())
+            .collect();
+        let inserted_breaks = crate::doc::docx::review::breaks(doc)
+            .filter_map(|(before, after)| {
+                let mark = after.inserted.as_deref()?;
+                first_insertions.remove(after.id.as_str());
+                Some((before.id.as_str(), mark))
+            })
+            .collect();
+        Self {
+            anchors,
+            next_revision: 0,
+            inserted_breaks,
+            first_insertions,
+            rels: Relationships::default(),
+            lists,
+            media: Vec::new(),
+            image_types: BTreeSet::new(),
+            bookmarks,
+            notes: [NoteKind::Foot, NoteKind::End]
+                .into_iter()
+                .flat_map(|kind| {
+                    doc.notes
+                        .iter()
+                        .filter(move |n| n.kind == kind)
+                        .enumerate()
+                        .map(move |(i, n)| (n.id.as_str(), (kind, i + 1)))
+                })
+                .collect(),
+        }
+    }
+    pub(super) fn image(
+        &mut self,
+        format: crate::ImageFormat,
+        bytes: &'a [u8],
+    ) -> (String, String) {
+        let (_, ext, mime) = IMAGES
+            .iter()
+            .find(|(f, _, _)| *f == format)
+            .expect("every picture format");
+        self.image_types.insert((ext, mime));
+        let n = self.media.len() + 1;
+        let target = format!("media/image{n}.{ext}");
+        let id = self.rels.add("image", &target);
+        self.media.push((format!("word/{target}"), bytes));
+        (n.to_string(), id)
+    }
+}
+
+pub(crate) fn write(
+    doc: &Doc,
+    title: &str,
+    styles: &[DocTableStyle],
+    threads: &[crate::CommentThread],
+    anchors: super::Anchors,
+) -> Vec<u8> {
+    let (lists, by_id) = Lists::document(doc);
+    let mut stories = Stories::new(doc, by_id, anchors);
+    for (kind, name) in [
+        ("styles", "styles.xml"),
+        ("settings", "settings.xml"),
+        ("fontTable", "fontTable.xml"),
+    ] {
+        stories.rels.add(kind, name);
+    }
+    let numbered = !lists.nums.is_empty();
+    if numbered {
+        stories.rels.add("numbering", "numbering.xml");
+    }
+    let mut extra = Vec::new();
+    let mut overrides = Vec::new();
+    add_comments(threads, &mut stories.rels, &mut extra, &mut overrides);
+    for (kind, name, root, ps) in [
+        ("header", "header1.xml", "w:hdr", &doc.header),
+        ("footer", "footer1.xml", "w:ftr", &doc.footer),
+    ] {
+        if ps.is_empty() {
+            continue;
+        }
+        stories.rels.add(kind, name);
+        let document_rels = std::mem::take(&mut stories.rels);
+        let mut x = xml::Writer::new();
+        open_story(&mut x, root);
+        for p in ps {
+            paragraph_element(&mut x, p, &mut stories, None);
+        }
+        x.close(root);
+        finish_story(
+            &mut extra,
+            &mut overrides,
+            kind,
+            name,
+            x,
+            &mut stories,
+            document_rels,
+        );
+    }
+    for kind in [NoteKind::Foot, NoteKind::End] {
+        if !doc.notes.iter().any(|n| n.kind == kind) {
+            continue;
+        }
+        let (part, name) = match kind {
+            NoteKind::Foot => ("footnotes", "footnotes.xml"),
+            NoteKind::End => ("endnotes", "endnotes.xml"),
+        };
+        stories.rels.add(part, name);
+        let document_rels = std::mem::take(&mut stories.rels);
+        let x = notes_part(doc, kind, part, &mut stories);
+        finish_story(
+            &mut extra,
+            &mut overrides,
+            part,
+            name,
+            x,
+            &mut stories,
+            document_rels,
+        );
+    }
+    let main = document(doc, &mut stories);
+    let mut out = zip::Writer::default();
+    out.add(
+        "[Content_Types].xml",
+        &content_types(numbered, &overrides, &stories.image_types),
+    );
+    out.add("_rels/.rels", &package_relationships());
+    out.add("docProps/core.xml", &core(title));
+    out.add("docProps/app.xml", &app());
+    out.add("word/document.xml", &main);
+    out.add("word/styles.xml", &styles_part(doc, styles));
+    if numbered {
+        out.add("word/numbering.xml", &numbering(&lists));
+    }
+    out.add("word/settings.xml", &settings(doc));
+    out.add("word/fontTable.xml", &font_table(doc));
+    out.add("word/_rels/document.xml.rels", &stories.rels.xml());
+    for (name, data) in extra {
+        out.add(&name, &data);
+    }
+    for (name, data) in stories.media {
+        out.add(&name, data);
+    }
+    out.finish()
+}
+
+fn add_comments(
+    threads: &[crate::CommentThread],
+    rels: &mut Relationships,
+    extra: &mut Vec<(String, Vec<u8>)>,
+    overrides: &mut Vec<(String, String)>,
+) {
+    if !threads.is_empty() {
+        let (comments, extended) = super::review::comments(threads);
+        for (rel, name, ty, data) in [
+            (
+                "comments",
+                "comments.xml",
+                format!("{MAIN}.comments+xml"),
+                comments,
+            ),
+            (
+                crate::doc::docx::review::COMMENTS_EXTENDED,
+                "commentsExtended.xml",
+                format!("{MAIN}.commentsExtended+xml"),
+                extended,
+            ),
+        ] {
+            rels.add(rel, name);
+            extra.push((format!("word/{name}"), data));
+            overrides.push((format!("/word/{name}"), ty));
+        }
+    }
+}
+
+fn notes_part<'a>(
+    doc: &'a Doc,
+    kind: NoteKind,
+    part: &str,
+    stories: &mut Stories<'a>,
+) -> xml::Writer {
+    let mut x = xml::Writer::new();
+    let root = format!("w:{part}");
+    open_story(&mut x, &root);
+    let tag = format!("w:{}", note_name(kind));
+    for (ty, id) in [("separator", "-1"), ("continuationSeparator", "0")] {
+        x.open(&tag, &[("w:type", ty), ("w:id", id)]);
+        x.open("w:p", &[]);
+        x.open("w:r", &[]);
+        x.empty(&format!("w:{ty}"), &[]);
+        x.close("w:r");
+        x.close("w:p");
+        x.close(&tag);
+    }
+    for n in doc.notes.iter().filter(|n| n.kind == kind) {
+        let id = stories.notes[n.id.as_str()].1.to_string();
+        x.open(&tag, &[("w:id", &id)]);
+        for (i, p) in n.paragraphs.iter().enumerate() {
+            paragraph_element(&mut x, p, stories, (i == 0).then_some(kind));
+        }
+        x.close(&tag);
+    }
+    x.close(&root);
+    x
+}
+
+fn finish_story(
+    parts: &mut Vec<(String, Vec<u8>)>,
+    types: &mut Vec<(String, String)>,
+    kind: &str,
+    name: &str,
+    x: xml::Writer,
+    stories: &mut Stories,
+    document: Relationships,
+) {
+    let rels = std::mem::replace(&mut stories.rels, document);
+    parts.push((format!("word/{name}"), x.finish()));
+    types.push((format!("/word/{name}"), format!("{MAIN}.{kind}+xml")));
+    if !rels.0.is_empty() {
+        parts.push((format!("word/_rels/{name}.rels"), rels.xml()));
+    }
+}
+
+pub(super) fn open_story(x: &mut xml::Writer, root: &str) {
+    use crate::doc::docx::names::{A, PIC, WP};
+    x.open(
+        root,
+        &[
+            ("xmlns:w", W),
+            ("xmlns:r", R),
+            ("xmlns:wp", WP),
+            ("xmlns:a", A),
+            ("xmlns:pic", PIC),
+            ("xmlns:mc", crate::doc::docx::review::MC),
+            ("xmlns:uo", crate::doc::docx::review::UO),
+            ("mc:Ignorable", "uo"),
+        ],
+    );
+}

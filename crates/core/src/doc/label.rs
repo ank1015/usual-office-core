@@ -1,0 +1,143 @@
+//! What a list paragraph shows before its text: its bullet, or its number in its format.
+//! Worked out as a document is read, never kept, so that it follows every edit around it.
+
+use super::model::{NumberingFormat, Paragraph, ParagraphList};
+
+/// The most levels a list has, as Word's.
+pub(crate) const LEVELS: u8 = 9;
+
+/// Bullets by level when a paragraph gives none, over again.
+const BULLETS: [&str; 3] = ["•", "○", "▪"];
+
+/// Formats by level when a paragraph gives none, over again.
+const FORMATS: [NumberingFormat; 3] = [
+    NumberingFormat::Decimal,
+    NumberingFormat::Lower,
+    NumberingFormat::LowerRoman,
+];
+
+/// Gives each list paragraph its label (DOCS-MODEL-002).
+pub(crate) fn label<'a>(paragraphs: impl IntoIterator<Item = &'a mut Paragraph>) {
+    let mut counts = [0; LEVELS as usize];
+    for paragraph in paragraphs {
+        let number = next_number(&mut counts, paragraph);
+        paragraph.label = paragraph.list.as_ref().map(|list| match list {
+            ParagraphList::Bullet { level, bullet } => bullet_of(*level, bullet.as_deref()),
+            ParagraphList::Number { level, format } => {
+                numbered(number.unwrap_or(1), format_of(*level, *format))
+            }
+        });
+    }
+}
+
+/// The number of each numbered paragraph, `None` for the others. A numbered paragraph counts the
+/// numbered paragraphs at its level before it, back to the last paragraph at a lower level or
+/// not in a list; one at a level below restarts those above it.
+pub(crate) fn numbers(paragraphs: &[Paragraph]) -> Vec<Option<u64>> {
+    let mut counts = [0_u64; LEVELS as usize];
+    paragraphs
+        .iter()
+        .map(|p| next_number(&mut counts, p))
+        .collect()
+}
+
+fn next_number(counts: &mut [u64; LEVELS as usize], paragraph: &Paragraph) -> Option<u64> {
+    let Some(list) = &paragraph.list else {
+        *counts = [0; LEVELS as usize];
+        return None;
+    };
+    let level = usize::from(list.level().min(LEVELS - 1));
+    for count in &mut counts[level + 1..] {
+        *count = 0;
+    }
+    match list {
+        ParagraphList::Bullet { .. } => None,
+        ParagraphList::Number { .. } => {
+            counts[level] += 1;
+            Some(counts[level])
+        }
+    }
+}
+
+/// A bullet paragraph's bullet: its own, or its level's.
+pub(crate) fn bullet_of(level: u8, bullet: Option<&str>) -> String {
+    bullet.map_or_else(
+        || BULLETS[usize::from(level) % BULLETS.len()].to_owned(),
+        str::to_owned,
+    )
+}
+
+/// A numbered paragraph's format: its own, or its level's.
+pub(crate) fn format_of(level: u8, format: Option<NumberingFormat>) -> NumberingFormat {
+    format.unwrap_or(FORMATS[usize::from(level) % FORMATS.len()])
+}
+
+/// A number in a format: `3.`, `b)`, `(iv)`.
+pub(crate) fn numbered(n: u64, format: NumberingFormat) -> String {
+    use NumberingFormat as F;
+    let (number, before, after) = match format {
+        F::Decimal => (n.to_string(), "", "."),
+        F::DecimalParen => (n.to_string(), "", ")"),
+        F::DecimalParens => (n.to_string(), "(", ")"),
+        F::Lower => (letters(n), "", "."),
+        F::LowerParen => (letters(n), "", ")"),
+        F::LowerParens => (letters(n), "(", ")"),
+        F::Upper => (letters(n).to_uppercase(), "", "."),
+        F::UpperParen => (letters(n).to_uppercase(), "", ")"),
+        F::LowerRoman => (roman(n), "", "."),
+        F::LowerRomanParen => (roman(n), "", ")"),
+        F::UpperRoman => (roman(n).to_uppercase(), "", "."),
+        F::UpperRomanParen => (roman(n).to_uppercase(), "", ")"),
+    };
+    format!("{before}{number}{after}")
+}
+
+/// As Word counts in letters: a to z, then aa, bb, … zz, then aaa.
+fn letters(n: u64) -> String {
+    let index = (n.max(1) - 1) % 26;
+    let times = (n.max(1) - 1) / 26 + 1;
+    let letter = char::from(b'a' + u8::try_from(index).unwrap_or(0));
+    std::iter::repeat_n(letter, usize::try_from(times).unwrap_or(usize::MAX)).collect()
+}
+
+/// In Roman numerals, lower case.
+pub(super) fn roman(mut n: u64) -> String {
+    const NUMERALS: [(u64, &str); 13] = [
+        (1000, "m"),
+        (900, "cm"),
+        (500, "d"),
+        (400, "cd"),
+        (100, "c"),
+        (90, "xc"),
+        (50, "l"),
+        (40, "xl"),
+        (10, "x"),
+        (9, "ix"),
+        (5, "v"),
+        (4, "iv"),
+        (1, "i"),
+    ];
+    let mut out = String::new();
+    for (value, numeral) in NUMERALS {
+        while n >= value {
+            out.push_str(numeral);
+            n -= value;
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numbers_are_written_in_their_format() {
+        assert_eq!(numbered(3, NumberingFormat::Decimal), "3.");
+        assert_eq!(numbered(2, NumberingFormat::LowerParen), "b)");
+        assert_eq!(numbered(4, NumberingFormat::LowerRoman), "iv.");
+        assert_eq!(numbered(1994, NumberingFormat::UpperRomanParen), "MCMXCIV)");
+        assert_eq!(numbered(27, NumberingFormat::Upper), "AA.");
+        assert_eq!(numbered(28, NumberingFormat::LowerParens), "(bb)");
+    }
+}

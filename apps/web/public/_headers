@@ -1,0 +1,6 @@
+# Cloudflare's headers for these files. The service worker is fetched fresh each time, so that
+# a new version reaches people who keep the app open; the rest is named by its content.
+/sw.js
+  Cache-Control: no-cache
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable

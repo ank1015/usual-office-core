@@ -1,0 +1,26 @@
+{
+  "name": "usual-office",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.15.0",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "dev": "scripts/build-wasm.sh --dev && pnpm --filter @usual-office/web dev",
+    "build": "scripts/build-wasm.sh && pnpm --filter @usual-office/web build",
+    "check": "scripts/check.sh",
+    "check:full": "scripts/check.sh --full",
+    "test:e2e": "pnpm build && playwright test",
+    "fix": "prettier --write . && oxlint --fix && cargo fmt --all"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.1",
+    "@types/node": "^26.6.11",
+    "oxlint": "^1.95.0",
+    "prettier": "^3.10.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
+  }
+}

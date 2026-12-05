@@ -1,0 +1,116 @@
+{
+  "format": "usual-office/workbook",
+  "version": 2,
+  "sheets": [
+    {
+      "id": "sheet-1",
+      "name": "Budget",
+      "color": "#11a65d",
+      "hidden": true,
+      "layout": {
+        "rowCount": 5,
+        "columnCount": 4,
+        "columns": [
+          {
+            "col": 0,
+            "width": 150,
+            "hidden": true
+          }
+        ],
+        "rows": [
+          {
+            "row": 1,
+            "height": 48,
+            "hidden": true
+          }
+        ],
+        "frozenRows": 2,
+        "frozenColumns": 1
+      },
+      "cells": [
+        {
+          "row": 0,
+          "col": 0,
+          "input": "Rent"
+        },
+        {
+          "row": 0,
+          "col": 1,
+          "input": "1200"
+        }
+      ],
+      "formats": [
+        {
+          "range": {
+            "startRow": 0,
+            "startCol": 1,
+            "endRow": 2,
+            "endCol": 2
+          },
+          "value": {
+            "numberFormat": {
+              "kind": "custom",
+              "pattern": "$#,##0.00"
+            },
+            "bold": true
+          }
+        }
+      ],
+      "horizontal": [
+        {
+          "range": {
+            "startRow": 1,
+            "startCol": 0,
+            "endRow": 5,
+            "endCol": 3
+          },
+          "value": {
+            "style": "double",
+            "color": "#ca3148"
+          }
+        }
+      ],
+      "vertical": [
+        {
+          "range": {
+            "startRow": 0,
+            "startCol": 1,
+            "endRow": 4,
+            "endCol": 4
+          },
+          "value": {
+            "style": "double",
+            "color": "#ca3148"
+          }
+        }
+      ],
+      "merges": [
+        {
+          "startRow": 1,
+          "startCol": 2,
+          "endRow": 1,
+          "endCol": 3
+        }
+      ]
+    },
+    {
+      "id": "notes",
+      "name": "Notes",
+      "color": null,
+      "hidden": false,
+      "layout": {
+        "rowCount": 1000,
+        "columnCount": 26,
+        "columns": [],
+        "rows": [],
+        "frozenRows": 0,
+        "frozenColumns": 0
+      },
+      "cells": [],
+      "formats": [],
+      "horizontal": [],
+      "vertical": [],
+      "merges": []
+    }
+  ]
+}

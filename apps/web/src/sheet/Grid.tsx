@@ -1,0 +1,861 @@
+import { type CellRef, type Range, toA1 } from '@usual-office/core';
+import {
+  type KeyboardEvent,
+  type PointerEvent,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useEffect,
+  useState,
+} from 'react';
+
+import { useAutoScroll } from './autoScroll.ts';
+import { clipboardEvents } from './clipboard.ts';
+import { useEditor } from './editor.tsx';
+import { FormulaBarField } from './formula/FormulaBarField.tsx';
+import { openPanel } from './panels.ts';
+import { BAR_LINES, BarResize, barHeight, NameBoxList } from './ribbon/FormulaBarParts.tsx';
+import { TaskPaneHost } from './ribbon/hosts.tsx';
+import { Icon } from './ribbon/Icon.tsx';
+import { useCellEditing } from './formula/useCellEditing.tsx';
+import {
+  clamp,
+  COLUMN_HEADER,
+  DEFAULT_COLUMN_WIDTH,
+  DEFAULT_ROW_HEIGHT,
+  frozenArea,
+  GridAxis,
+  gridPointAt,
+  type HiddenRun,
+  ROW_HEADER,
+  SCROLL_BAR,
+} from './gridGeometry.ts';
+import { fitOps, resizeOps, resizeTargets } from './gridFit.ts';
+import {
+  across,
+  between,
+  cellArea,
+  contains,
+  type Dimension,
+  extend,
+  growToMerges,
+  indexCells,
+  parseSelection,
+  sameRange,
+  type Selection,
+  type SelectionKind,
+  selectCell,
+  topLeft,
+} from './gridSelection.ts';
+import { GridWindow } from './GridWindow.tsx';
+import { HeaderMenu } from './menu/HeaderMenu.tsx';
+import { OutlineFrame } from './outline/OutlineFrame.tsx';
+import { setHovered } from './presence/hover.ts';
+import { usePresenceLink } from './presence/presence.tsx';
+import { openPickerAt } from './table/tableActions.ts';
+import { openMessage } from './ribbon/data/message.tsx';
+import { ValidationAlert } from './validation/ValidationAlert.tsx';
+import { ValidationListPopup } from './validation/ValidationListPopup.tsx';
+import { rowRuns } from './rowFit.ts';
+import { GridScrollbars } from './GridScrollbars.tsx';
+import { runShortcut } from './shortcuts.ts';
+import { useGridViewport } from './useGridViewport.ts';
+import { useFillHandle } from './fill/useFillHandle.ts';
+import { FilterPopups } from './filter/FilterPopups.tsx';
+import { useSheetFilter } from './filter/sheetFilter.ts';
+
+const ORIGIN = { row: 0, col: 0 };
+/** The title of the message box for an insertion refused for the cells it would push off. */
+const OFF_SHEET_TITLE = "Can't insert cells";
+const MOVES: Record<string, [Dimension, number]> = {
+  ArrowUp: ['row', -1],
+  ArrowDown: ['row', 1],
+  ArrowLeft: ['col', -1],
+  ArrowRight: ['col', 1],
+};
+
+type Drag = { pointer: number; kind: SelectionKind; clickToReveal: CellRef | undefined };
+/** Where a pointer is: an event's, or one moved into the cells while the grid scrolls. */
+type PointerAt = { pointerId: number; clientX: number; clientY: number };
+
+function address(range: Range, merges: Range[]) {
+  const first = toA1(range.startRow, range.startCol);
+  // A merged cell is named by its top-left, as Sheets names it.
+  if (
+    (range.startRow === range.endRow && range.startCol === range.endCol) ||
+    merges.some((merge) => sameRange(merge, range))
+  )
+    return first;
+  return `${first}:${toA1(range.endRow, range.endCol)}`;
+}
+
+/** The formula bar keeps the keyboard even when typing edits a cell. Mounting another cell input
+ * at the start of editing would lose the keys typed before it could take focus. */
+export function Grid() {
+  const editor = useEditor();
+  const { sheet, selection, setSelection } = editor;
+  const rtl = editor.workbook.pageLayout(sheet).rightToLeft;
+  const input = editor.cellInput;
+  const { layout, cells, formats, merges } = editor.view;
+  const { rowCount, columnCount } = layout;
+  const onClear = (ranges: Range[]) => editor.apply({ type: 'clearCells', sheet, ranges });
+  const data = useMemo(() => indexCells(cells), [cells]);
+  const { filtered } = useSheetFilter();
+  const rows = useMemo(
+    () =>
+      new GridAxis(rowCount, DEFAULT_ROW_HEIGHT, rowRuns(layout, formats, cells, merges, filtered)),
+    [rowCount, layout, formats, cells, merges, filtered],
+  );
+  const cols = useMemo(
+    () =>
+      new GridAxis(
+        columnCount,
+        DEFAULT_COLUMN_WIDTH,
+        layout.columns.map(({ col, end, width, hidden }) => ({
+          start: col,
+          end: end ?? col,
+          size: width,
+          hidden,
+        })),
+      ),
+    [columnCount, layout.columns],
+  );
+  const { zoom } = editor;
+  const { active: activeCell } = selection;
+  const used = editor.view.used;
+  // The grid scrolls over what the sheet uses, the active cell and the frozen panes, and a view
+  // more (see useGridViewport), as Excel's does: not over its million rows at once.
+  const usedRows = Math.max(used?.row ?? 0, activeCell.row, layout.frozenRows) + 1;
+  const usedCols = Math.max(used?.col ?? 0, activeCell.col, layout.frozenColumns) + 1;
+  const viewport = useGridViewport(
+    {
+      usedWidth: cols.offset(Math.min(columnCount, usedCols)),
+      usedHeight: rows.offset(Math.min(rowCount, usedRows)),
+      width: cols.total,
+      height: rows.total,
+    },
+    zoom,
+    editor.position,
+  );
+  const presence = usePresenceLink();
+  // Where a run of Tabs began: Enter then goes to the next row in that column, as in Sheets.
+  const tabStart = useRef<number>(undefined);
+  // A cell to bring into view once the grid has rendered with it in its scroll extent.
+  const pendingAddress = useRef<{ sheet: string; cell: CellRef; top?: number }>(undefined);
+  const [nameDraft, setNameDraft] = useState<string>();
+  // Renders the grid again for a cell to bring into view (`pendingAddress`).
+  const [, setReach] = useState(0);
+  // The formula bar shows more lines while expanded, as Excel's ⌄ at its end does; how many,
+  // its bottom edge dragged sets.
+  const [barExpanded, setBarExpanded] = useState(false);
+  const [barLines, setBarLines] = useState(BAR_LINES);
+  const [headerMenu, setHeaderMenu] = useState<{ x: number; y: number; axis: 'row' | 'col' }>();
+  const drag = useRef<Drag>(undefined);
+  // The pointer of a drag over the cells (a selection, or a reference pointed at).
+  const dragPointer = useRef<number>(undefined);
+  const { active, last, prior } = selection;
+  const ranges = [...prior, last];
+  const current = data.get(active.row, active.col);
+  // The edit under way, kept by the editor: a formula's goes on while another sheet is shown.
+  const formula = useCellEditing(editor, active, current?.input ?? '', {
+    hit,
+    go,
+    reveal,
+    step: (from, axis, delta, jump) =>
+      jump
+        ? shownCell(
+            data.jump(from, axis, delta, axis === 'row' ? rowCount : columnCount),
+            delta < 0 ? -1 : 1,
+          )
+        : step(from, axis, delta),
+  });
+  const { editing, setEditing } = formula;
+
+  useLayoutEffect(() => input.current?.focus({ preventScroll: true }), [input]);
+  // Inserting that would push cells off the sheet is refused with Excel's message box.
+  const refusal = editor.error;
+  useEffect(() => {
+    if (refusal?.code !== 'cells_off_sheet') return;
+    editor.setError(undefined);
+    openMessage(OFF_SHEET_TITLE, refusal.message);
+  }, [refusal, editor]);
+  useImperativeHandle(editor.goToCell, () => go);
+  useLayoutEffect(() => {
+    const target = pendingAddress.current;
+    if (!target) return;
+    pendingAddress.current = undefined;
+    if (target.sheet === sheet) reveal(target.cell, target.top);
+  });
+
+  function focusCells() {
+    input.current?.focus({ preventScroll: true });
+  }
+
+  function commit() {
+    formula.commit();
+  }
+
+  /** The frozen rows and columns, as the view is now. */
+  function frozenNow(view = viewport.read()) {
+    return frozenArea(rows, cols, layout.frozenRows, layout.frozenColumns, {
+      width: view.x.size,
+      height: view.y.size,
+    });
+  }
+
+  /** Scrolls a cell into the view. A frozen row or column is always in view; any other is
+   * brought into the part that scrolls, not behind the frozen ones. */
+  function reveal(at: CellRef, top?: number) {
+    const view = viewport.read();
+    const { x, y } = view;
+    // Past the scroll extent (it grows with the active cell): once the grid has rendered again.
+    if (
+      rows.offset(at.row + 1) > y.logicalMax + y.size ||
+      cols.offset(at.col + 1) > x.logicalMax + x.size
+    ) {
+      if (pendingAddress.current === undefined) {
+        pendingAddress.current = top === undefined ? { sheet, cell: at } : { sheet, cell: at, top };
+        setReach((n) => n + 1);
+      }
+      return;
+    }
+    const frozen = frozenNow(view);
+    const left =
+      at.col < frozen.columns
+        ? x.logical
+        : cols.reveal(
+            at.col,
+            x.logical + frozen.fullWidth,
+            // Not under the scroll bar over the cells' edge.
+            Math.max(0, x.size - ROW_HEADER - frozen.fullWidth - SCROLL_BAR),
+          ) - frozen.fullWidth;
+    const start = top ?? y.logical;
+    const down =
+      at.row < frozen.rows
+        ? start
+        : rows.reveal(
+            at.row,
+            start + frozen.fullHeight,
+            Math.max(0, y.size - COLUMN_HEADER - frozen.fullHeight - SCROLL_BAR),
+          ) - frozen.fullHeight;
+    viewport.scrollTo(left, down);
+  }
+
+  function go(at: CellRef, top?: number) {
+    const next = selectCell(merges, at);
+    setSelection(next);
+    reveal(next.active, top);
+  }
+
+  /** The next cell along an axis from the active cell, past the merged cell it may be. */
+  function leave(from: CellRef, axis: Dimension, delta: number): CellRef {
+    const area = cellArea(merges, from);
+    const edge =
+      axis === 'row'
+        ? delta > 0
+          ? area.endRow
+          : area.startRow
+        : delta > 0
+          ? area.endCol
+          : area.startCol;
+    return step({ ...from, [axis]: edge }, axis, delta);
+  }
+
+  /** Extends the selection, grown over merged cells; shrinking skips a merged cell whole. */
+  function extendOver(axis: Dimension, advance: (from: CellRef) => CellRef): Selection {
+    const anchor = cellArea(merges, active);
+    let from = selection;
+    for (;;) {
+      const stepped = extend(from, axis, advance, anchor);
+      const widened = { ...stepped, last: growToMerges(stepped.last, merges) };
+      if (!sameRange(widened.last, last) || sameRange(stepped.last, from.last)) return widened;
+      from = stepped;
+    }
+  }
+
+  /** Moves along an axis, past hidden rows and columns; stays when all that way are hidden. */
+  function step(from: CellRef, axis: Dimension, delta: number): CellRef {
+    const along = axis === 'row' ? rows : cols;
+    const direction = delta < 0 ? -1 : 1;
+    return { ...from, [axis]: along.nearestShown(from[axis] + delta, direction) };
+  }
+
+  /** A cell reached by a jump, moved off hidden rows and columns the way it went. */
+  function shownCell(at: CellRef, direction: 1 | -1 = 1): CellRef {
+    return { row: rows.nearestShown(at.row, direction), col: cols.nearestShown(at.col, direction) };
+  }
+
+  function page(delta: number) {
+    const view = viewport.read();
+    const { y } = view;
+    const frozen = frozenNow(view).fullHeight;
+    const { first, count } = rows.wholeRows(
+      y.logical + frozen,
+      Math.max(0, y.size - COLUMN_HEADER - frozen),
+    );
+    const next = step(active, 'row', delta * count);
+    const top =
+      count === 0 ? y.logical : rows.offset(clamp(first + delta * count, 0, rowCount - 1)) - frozen;
+    go(next, clamp(top, 0, y.logicalMax));
+  }
+
+  function onKey(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.nativeEvent.isComposing) return;
+    if (formula.onKey(e)) return;
+    if (runShortcut(e, editor, editing !== undefined)) return;
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (editing === undefined && !e.shiftKey) return setEditing(current?.input ?? '');
+      commit();
+      const back = e.shiftKey ? undefined : tabStart.current;
+      tabStart.current = undefined;
+      const from = back === undefined ? active : { ...active, col: back };
+      return go(leave(from, 'row', e.shiftKey ? -1 : 1));
+    }
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      commit();
+      tabStart.current ??= active.col;
+      return go(leave(active, 'col', e.shiftKey ? -1 : 1));
+    }
+    // Moving any other way ends the run of Tabs; typing does not.
+    if (e.key.length > 1) tabStart.current = undefined;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      return setEditing(undefined);
+    }
+    if (editing !== undefined) return;
+
+    const ctrl = e.ctrlKey || e.metaKey;
+    const move = MOVES[e.key];
+    if (move !== undefined) {
+      e.preventDefault();
+      const [axis, physical] = move;
+      const delta = axis === 'col' && rtl ? -physical : physical;
+      const jump = (from: CellRef) =>
+        shownCell(
+          data.jump(from, axis, delta, axis === 'row' ? rowCount : columnCount),
+          delta < 0 ? -1 : 1,
+        );
+      if (e.shiftKey) {
+        setSelection(extendOver(axis, ctrl ? jump : (from) => step(from, axis, delta)));
+        reveal(active);
+      } else go(ctrl ? jump(active) : leave(active, axis, delta));
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      go(shownCell(ctrl ? ORIGIN : { row: active.row, col: 0 }));
+    } else if (ctrl && e.key === 'End') {
+      e.preventDefault();
+      go(shownCell(data.end, -1));
+    } else if (e.key === 'PageDown' || e.key === 'PageUp') {
+      e.preventDefault();
+      page(e.key === 'PageDown' ? 1 : -1);
+    } else if (ctrl && e.key.toLowerCase() === 'a') {
+      e.preventDefault();
+      setSelection({ active, prior: [], last: all });
+    } else if (e.key === ' ' && (ctrl || e.shiftKey)) {
+      e.preventDefault();
+      setSelection({
+        ...selection,
+        last: across(last, ctrl ? 'col' : 'row', rowCount, columnCount),
+      });
+    } else if (
+      e.key === ' ' &&
+      formats.at(active.row, active.col)?.checkbox &&
+      current?.value.type === 'bool'
+    ) {
+      e.preventDefault();
+      editor.apply({ type: 'toggleCheckboxes', sheet, ranges });
+    } else if (e.key === 'F2') {
+      e.preventDefault();
+      setEditing(current?.input ?? '');
+    } else if (e.key === 'Delete' || e.key === 'Backspace') {
+      e.preventDefault();
+      if (cells.some(({ row, col }) => ranges.some((range) => contains(range, row, col)))) {
+        onClear(ranges);
+      }
+    } else if (e.key.length === 1 && !ctrl && !e.altKey) {
+      // Let the key go into an empty formula input, replacing the old contents.
+      e.currentTarget.value = '';
+      setEditing('');
+    }
+  }
+
+  function onNameKey(e: KeyboardEvent<HTMLInputElement>) {
+    if (e.nativeEvent.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return;
+    e.preventDefault();
+    if (e.key === 'Enter') {
+      const parsed = parseSelection(e.currentTarget.value, rowCount, columnCount);
+      if (parsed) {
+        const range = growToMerges(parsed, merges);
+        const at = { row: range.startRow, col: range.startCol };
+        commit();
+        setSelection({ active: at, prior: [], last: range });
+        reveal(at);
+      }
+    }
+    setNameDraft(undefined);
+    focusCells();
+  }
+
+  function hit(clientX: number, clientY: number) {
+    const grid = viewport.ref.current;
+    if (!grid) return;
+    const rect = grid.getBoundingClientRect();
+    const view = viewport.read();
+    const { x, y } = view;
+    // In the grid's own pixels: the view is drawn scaled by the zoom.
+    const left = ((rtl ? rect.right - clientX : clientX - rect.left) - grid.clientLeft) / zoom;
+    const top = (clientY - rect.top - grid.clientTop) / zoom;
+    if (left < 0 || top < 0 || left >= x.size || top >= y.size) return;
+    const inRowHeader = left < ROW_HEADER;
+    const inColHeader = top < COLUMN_HEADER;
+    if (inRowHeader && inColHeader) return;
+    // The frozen rows and columns do not scroll.
+    const frozen = frozenNow(view);
+    const inBodyX = left - ROW_HEADER;
+    const inBodyY = top - COLUMN_HEADER;
+    const col = inRowHeader
+      ? cols.nearestShown(0)
+      : cols.at(inBodyX < frozen.width ? inBodyX : x.logical + inBodyX);
+    const row = inColHeader
+      ? rows.nearestShown(0)
+      : rows.at(inBodyY < frozen.height ? inBodyY : y.logical + inBodyY);
+    if (row >= rowCount || col >= columnCount) return;
+    const kind: SelectionKind = inRowHeader ? 'row' : inColHeader ? 'col' : 'cell';
+    return { at: { row, col }, kind };
+  }
+
+  /**
+   * The mouse over the cells, for the others to see (a file on a server): as a cell and where in
+   * it, the same whatever their zoom, scroll and sizes. A finger is not shown.
+   */
+  function pointerOver(e: PointerEvent<HTMLDivElement>) {
+    if (presence === undefined) return;
+    const grid = viewport.ref.current;
+    if (!grid || e.pointerType === 'touch') return;
+    const rect = grid.getBoundingClientRect();
+    const view = viewport.read();
+    const left = ((rtl ? rect.right - e.clientX : e.clientX - rect.left) - grid.clientLeft) / zoom;
+    const top = (e.clientY - rect.top - grid.clientTop) / zoom;
+    const inside = left < view.x.size && top < view.y.size;
+    const point = inside
+      ? gridPointAt(
+          rows,
+          cols,
+          { x: left - ROW_HEADER, y: top - COLUMN_HEADER },
+          { x: view.x.logical, y: view.y.logical },
+          frozenNow(view),
+        )
+      : undefined;
+    presence.here.pointer(point);
+    setHovered(point === undefined ? undefined : { row: point.row, col: point.col });
+  }
+
+  function pointerOut() {
+    presence?.here.pointer(undefined);
+    setHovered(undefined);
+  }
+
+  /** A dragged range of cells takes in the merged cells it touches; rows and columns do not. */
+  function grown(range: Range, kind: SelectionKind) {
+    return kind === 'cell' ? growToMerges(range, merges) : range;
+  }
+
+  function startDrag(e: PointerEvent<HTMLDivElement>) {
+    if (formula.pointerDown(e)) {
+      dragPointer.current = e.pointerId;
+      return;
+    }
+    if (e.button !== 0 || !e.isPrimary) return;
+    tabStart.current = undefined;
+    const target = hit(e.clientX, e.clientY);
+    if (!target) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragPointer.current = e.pointerId;
+    drag.current = {
+      pointer: e.pointerId,
+      kind: target.kind,
+      clickToReveal: target.kind === 'cell' && !e.shiftKey ? target.at : undefined,
+    };
+    const at = e.shiftKey ? active : topLeft(merges, target.at);
+    const add = target.kind === 'cell' && (e.ctrlKey || e.metaKey);
+    if (
+      target.kind !== 'cell' ||
+      at.row !== active.row ||
+      at.col !== active.col ||
+      e.shiftKey ||
+      add
+    )
+      commit();
+    setSelection({
+      active: at,
+      prior: add ? ranges : [],
+      last: grown(across(between(at, target.at), target.kind, rowCount, columnCount), target.kind),
+    });
+    focusCells();
+  }
+
+  // Dragged past the grid's edge, it scrolls, and the drag goes on to the cells it brings in.
+  const scroller = useAutoScroll(
+    () => viewport.ref.current,
+    zoom,
+    (inside) => {
+      const pointerId = dragPointer.current;
+      if (pointerId !== undefined) updateDrag({ pointerId, clientX: inside.x, clientY: inside.y });
+    },
+  );
+
+  function onDragMove(e: PointerEvent<HTMLDivElement>) {
+    if (dragPointer.current === e.pointerId) scroller.move(e.clientX, e.clientY);
+  }
+
+  function updateDrag(e: PointerAt) {
+    if (formula.pointerMove(e)) return;
+    const gesture = drag.current;
+    if (gesture?.pointer !== e.pointerId) return;
+    const target = hit(e.clientX, e.clientY);
+    const click = gesture.clickToReveal;
+    if (
+      click &&
+      (target?.kind !== 'cell' || click.row !== target.at.row || click.col !== target.at.col)
+    ) {
+      gesture.clickToReveal = undefined;
+    }
+    if (target?.kind !== gesture.kind) return;
+    const next = grown(
+      across(between(active, target.at), target.kind, rowCount, columnCount),
+      target.kind,
+    );
+    if (
+      next.startRow === last.startRow &&
+      next.startCol === last.startCol &&
+      next.endRow === last.endRow &&
+      next.endCol === last.endCol
+    )
+      return;
+    commit();
+    setSelection({ ...selection, last: next });
+  }
+
+  function endDrag(e: PointerEvent<HTMLDivElement>) {
+    if (dragPointer.current === e.pointerId) {
+      dragPointer.current = undefined;
+      scroller.stop();
+    }
+    if (formula.pointerUp(e)) return;
+    const gesture = drag.current;
+    if (gesture?.pointer !== e.pointerId) return;
+    updateDrag(e);
+    // Scrolling at pointerdown would shift the cells the pointer is about to drag across.
+    if (gesture.clickToReveal) reveal(gesture.clickToReveal);
+    drag.current = undefined;
+  }
+
+  const fill = useFillHandle(
+    editor,
+    hit,
+    rows,
+    cols,
+    editing !== undefined,
+    () => viewport.ref.current,
+  );
+
+  const frozenTop = rows.offset(Math.min(layout.frozenRows, rowCount));
+  const frozenLeft = cols.offset(Math.min(layout.frozenColumns, columnCount));
+  const all = between(ORIGIN, { row: rowCount - 1, col: columnCount - 1 });
+
+  function onResize(axis: Dimension, index: number, size: number) {
+    commit();
+    editor.apply(
+      resizeOps(sheet, axis, resizeTargets(axis, index, ranges, rowCount, columnCount), size),
+    );
+    focusCells();
+  }
+
+  function onFit(axis: Dimension, index: number) {
+    commit();
+    const content = {
+      cells,
+      formatAt: (row: number, col: number) => formats.at(row, col),
+      merges: editor.view.merges,
+      columnWidth: (col: number) => cols.size(col),
+    };
+    // Each row or column is fitted to its own contents.
+    editor.apply(
+      fitOps(sheet, axis, resizeTargets(axis, index, ranges, rowCount, columnCount), content),
+    );
+    focusCells();
+  }
+
+  function onShow(axis: Dimension, run: HiddenRun) {
+    const grouped = editor.workbook
+      .outlineGroups(sheet)
+      .filter(
+        (entry) =>
+          entry.collapsed &&
+          entry.axis === (axis === 'col' ? 'columns' : 'rows') &&
+          entry.start <= run.end &&
+          entry.end >= run.start,
+      );
+    if (grouped.length) {
+      editor.apply(
+        grouped.map((entry) => ({
+          type: 'setOutlineCollapsed',
+          sheet,
+          id: entry.id,
+          collapsed: false,
+        })),
+      );
+      focusCells();
+      return;
+    }
+    commit();
+    editor.apply({
+      type: axis === 'col' ? 'showColumns' : 'showRows',
+      sheet,
+      start: run.start,
+      end: run.end,
+    });
+    focusCells();
+  }
+
+  function onFreeze(axis: Dimension, count: number) {
+    commit();
+    const applied = editor.apply({
+      type: 'freeze',
+      sheet,
+      rows: axis === 'row' ? count : layout.frozenRows,
+      columns: axis === 'col' ? count : layout.frozenColumns,
+    });
+    // What is frozen starts at the first row or column: the rest scrolls on from right after it.
+    if (applied) {
+      const { x, y } = viewport.read();
+      viewport.scrollTo(axis === 'col' ? 0 : x.logical, axis === 'row' ? 0 : y.logical);
+    }
+    focusCells();
+  }
+
+  return (
+    <>
+      <div
+        className="formula x-formula-bar"
+        data-expanded={barExpanded || undefined}
+        style={barExpanded ? { flexBasis: barHeight(barLines) } : undefined}
+      >
+        <div className="name-box x-name-box">
+          <input
+            aria-label="Name box"
+            value={nameDraft ?? address(last, merges)}
+            onFocus={(e) => e.currentTarget.select()}
+            onChange={(e) => setNameDraft(e.currentTarget.value)}
+            onBlur={() => setNameDraft(undefined)}
+            onKeyDown={onNameKey}
+          />
+          <NameBoxList />
+        </div>
+        <div className="x-formula-actions">
+          <button
+            type="button"
+            className="formula-action"
+            aria-label="Cancel cell edit"
+            data-tip="Cancel"
+            disabled={editing === undefined}
+            onPointerDown={(event) => event.preventDefault()}
+            onClick={() => {
+              setEditing(undefined);
+              focusCells();
+            }}
+          >
+            <Icon icon="dismiss" size={16} />
+          </button>
+          <button
+            type="button"
+            className="formula-action"
+            aria-label="Commit cell edit"
+            data-tip="Enter"
+            disabled={editing === undefined}
+            onPointerDown={(event) => event.preventDefault()}
+            onClick={() => {
+              commit();
+              focusCells();
+            }}
+          >
+            <Icon icon="checkmark" size={16} />
+          </button>
+          <button
+            type="button"
+            className="formula-fx"
+            aria-label="Insert function"
+            data-tip="Insert Function"
+            onPointerDown={(event) => event.preventDefault()}
+            onClick={() => openPanel('function')}
+          >
+            <Icon icon="fx" size={16} />
+            <Icon icon="chevron-down" size={8} />
+          </button>
+        </div>
+        <FormulaBarField text={editing}>
+          {/* A text area, so that expanded it shows the text on several lines, wrapped; its
+              keys are the cells' (Enter puts the edit in, as in one line). */}
+          <textarea
+            ref={input}
+            className="cell-input"
+            aria-label="Cell input"
+            rows={1}
+            wrap={barExpanded ? 'soft' : 'off'}
+            spellCheck={false}
+            value={editing ?? current?.input ?? ''}
+            onChange={formula.onChange}
+            onSelect={formula.onSelect}
+            onPointerDown={formula.onBarPointerDown}
+            onKeyDown={(e) => {
+              onKey(e);
+              // Never a new line from Enter: it is the cells' key.
+              if (e.key === 'Enter' && !e.defaultPrevented) e.preventDefault();
+            }}
+            {...clipboardEvents(editor, editing !== undefined)}
+          />
+        </FormulaBarField>
+        <button
+          type="button"
+          className="x-formula-expand"
+          aria-label={barExpanded ? 'Collapse Formula Bar' : 'Expand Formula Bar'}
+          aria-expanded={barExpanded}
+          data-tip={barExpanded ? 'Collapse Formula Bar' : 'Expand Formula Bar'}
+          onPointerDown={(event) => event.preventDefault()}
+          onClick={() => setBarExpanded(!barExpanded)}
+        >
+          <Icon icon={barExpanded ? 'chevron-up' : 'chevron-down'} size={16} />
+        </button>
+        {barExpanded ? <BarResize lines={barLines} onLines={setBarLines} /> : null}
+      </div>
+      <div className="x-main">
+        <OutlineFrame
+          rows={rows}
+          cols={cols}
+          view={viewport.view}
+          zoom={zoom}
+          frozenRows={layout.frozenRows}
+          frozenColumns={layout.frozenColumns}
+        >
+          <div
+            ref={viewport.ref}
+            className="grid"
+            data-direction={rtl ? 'rtl' : undefined}
+            role="grid"
+            aria-label="Sheet"
+            aria-rowcount={rowCount + 1}
+            aria-colcount={columnCount + 1}
+            style={{
+              scrollPadding: `${(COLUMN_HEADER + frozenTop) * zoom}px 0 0 ${(ROW_HEADER + frozenLeft) * zoom}px`,
+            }}
+            onScroll={viewport.sync}
+            onPointerDown={startDrag}
+            onPointerMove={(e) => {
+              onDragMove(e);
+              pointerOver(e);
+            }}
+            onPointerLeave={pointerOut}
+            onPointerUp={endDrag}
+            onLostPointerCapture={(e) => {
+              drag.current = undefined;
+              if (dragPointer.current === e.pointerId) {
+                dragPointer.current = undefined;
+                scroller.stop();
+                formula.pointerUp(e);
+              }
+            }}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              const target = hit(e.clientX, e.clientY);
+              if (target === undefined) return;
+              if (target.kind !== 'cell') {
+                const { kind, at } = target;
+                // Right-clicking a header outside the selected columns (rows) selects it first.
+                const selected = ranges.some((r) =>
+                  kind === 'row'
+                    ? r.startCol === 0 && r.endCol === columnCount - 1 && contains(r, at.row, 0)
+                    : r.startRow === 0 && r.endRow === rowCount - 1 && contains(r, 0, at.col),
+                );
+                if (!selected) {
+                  commit();
+                  setSelection({
+                    active: at,
+                    prior: [],
+                    last: across(between(at, at), kind, rowCount, columnCount),
+                  });
+                }
+                setHeaderMenu({ x: e.clientX, y: e.clientY, axis: kind });
+                return;
+              }
+              // Right-clicking outside the selection selects the cell first, as Sheets does.
+              if (!ranges.some((r) => contains(r, target.at.row, target.at.col))) {
+                commit();
+                setSelection(selectCell(merges, target.at));
+              }
+              editor.setContextMenu({ x: e.clientX, y: e.clientY });
+            }}
+            onDoubleClick={(e) => {
+              const target = hit(e.clientX, e.clientY);
+              if (target?.kind !== 'cell' || editing !== undefined) return;
+              // A merged cell is edited in its top-left; a dropdown's opens its picker.
+              const at = topLeft(merges, target.at);
+              if (openPickerAt(editor, at)) return;
+              setEditing(data.get(at.row, at.col)?.input ?? '');
+            }}
+          >
+            <GridWindow
+              rows={rows}
+              cols={cols}
+              rtl={rtl}
+              viewport={viewport}
+              selection={selection}
+              cellAt={data.get}
+              formatAt={formats.at.bind(formats)}
+              nextInputColumn={data.nextInputColumn}
+              editing={formula.cellEditing}
+              merges={merges}
+              borders={editor.view.borders}
+              frozenRows={layout.frozenRows}
+              frozenColumns={layout.frozenColumns}
+              fill={fill}
+              onResize={onResize}
+              onFit={onFit}
+              onShow={onShow}
+              onFreeze={onFreeze}
+              onSelectAll={() => {
+                commit();
+                setSelection({ active: ORIGIN, prior: [], last: all });
+                focusCells();
+              }}
+            />
+          </div>
+          <GridScrollbars viewport={viewport} />
+        </OutlineFrame>
+        <TaskPaneHost />
+      </div>
+      {headerMenu === undefined ? null : (
+        <HeaderMenu
+          at={headerMenu}
+          axis={headerMenu.axis}
+          onClose={() => setHeaderMenu(undefined)}
+        />
+      )}
+      {formula.alert ? (
+        <ValidationAlert
+          alert={formula.alert}
+          done={() => {
+            formula.setAlert(undefined);
+            focusCells();
+          }}
+        />
+      ) : null}
+      {formula.assist}
+      <FilterPopups />
+      <ValidationListPopup />
+    </>
+  );
+}

@@ -1,0 +1,112 @@
+// What a validation rule draws by the active cell, in the pane that has it, as Excel does: the
+// input message under it while it is selected, and, for a list with an in-cell dropdown, the
+// ⌄ button just right of it that opens the list. The list itself is `ValidationListPopup`.
+
+import type { CellRef, Range } from '@usual-office/core';
+import { useLayoutEffect, useState } from 'react';
+
+import { useEditor } from '../editor.tsx';
+import { type GridPlacement, rangeBox } from '../GridMerges.tsx';
+import { Icon } from '../ribbon/Icon.tsx';
+import {
+  closeValidationList,
+  hasDropdown,
+  openValidationList,
+  useValidationList,
+} from './validationList.ts';
+import './validation.css';
+
+const BUTTON = 16;
+
+export function ValidationMarks({
+  active,
+  own,
+  ...placement
+}: GridPlacement & { active: CellRef; own: Range }) {
+  const editor = useEditor();
+  const open = useValidationList();
+  const { window, rows } = placement;
+  const inside = (r: Range) =>
+    active.row >= r.startRow &&
+    active.row <= r.endRow &&
+    active.col >= r.startCol &&
+    active.col <= r.endCol;
+  if (!inside(window) || !inside(own) || rows.size(active.row) === 0) return null;
+  const rule = editor.workbook.dataValidation(editor.sheet, active);
+  if (rule === null) return null;
+  const box = rangeBox(placement, {
+    startRow: active.row,
+    endRow: active.row,
+    startCol: active.col,
+    endCol: active.col,
+  });
+  const message = rule.inputMessage;
+  const dropdown = hasDropdown(editor, active);
+  const isOpen = open?.row === active.row && open.col === active.col;
+  return (
+    <>
+      {dropdown ? (
+        <button
+          type="button"
+          className="validation-arrow"
+          aria-label="Show choices"
+          aria-haspopup="listbox"
+          aria-expanded={isOpen}
+          style={{
+            left: box.left + box.width + 1,
+            top: box.top + Math.max(0, box.height - BUTTON),
+            width: BUTTON,
+            height: Math.min(BUTTON, box.height),
+          }}
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            e.preventDefault();
+          }}
+          onClick={() => (isOpen ? closeValidationList() : openValidationList(active))}
+        >
+          <Icon icon="chevron-down" size={12} />
+        </button>
+      ) : null}
+      {message !== undefined && (message.title || message.text) && !isOpen ? (
+        <InputMessage
+          key={`${active.row}:${active.col}`}
+          title={message.title}
+          text={message.text}
+          left={box.left + Math.min(box.width, 40)}
+          top={box.top + box.height + 6}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function InputMessage({
+  title,
+  text,
+  left,
+  top,
+}: {
+  title: string | undefined;
+  text: string | undefined;
+  left: number;
+  top: number;
+}) {
+  // Shown a moment after the cell is chosen, fading in, as Excel's.
+  const [shown, setShown] = useState(false);
+  useLayoutEffect(() => {
+    const timer = setTimeout(() => setShown(true), 120);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <div
+      className="validation-message"
+      role="note"
+      aria-label="Input message"
+      data-shown={shown || undefined}
+      style={{ left, top }}
+    >
+      {title ? <strong>{title}</strong> : null}
+      {text ? <span>{text}</span> : null}
+    </div>
+  );
+}

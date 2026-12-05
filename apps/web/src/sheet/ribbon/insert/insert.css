@@ -1,0 +1,777 @@
+/* The Insert tab: its chart buttons and galleries, its dialogs and the PivotTable Fields pane,
+   and the objects it puts over the cells (drawings, PivotTable reports, slicers). Colours and
+   motion are excel.css's tokens. */
+
+/* ─── Ribbon ────────────────────────────────────────────────────────────────────────────── */
+
+/* The chart buttons: a row of bordered tiles, as Excel's gallery in the ribbon. */
+.insert-chart-buttons {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.x-ribbon-row .insert-chart-buttons > .x-btn {
+  width: 36px;
+  height: 30px;
+  padding: 0;
+  justify-content: center;
+  border: 1px solid var(--x-stroke);
+  border-radius: 4px;
+}
+
+.x-ribbon-row .insert-chart-buttons > .x-btn:last-of-type {
+  width: 24px;
+}
+
+.x-ribbon-row .insert-chart-buttons > .x-btn .x-icon {
+  width: 24px;
+  height: 24px;
+}
+
+.x-ribbon-row .insert-chart-buttons > .x-btn:last-of-type .x-icon {
+  width: 16px;
+  height: 16px;
+}
+
+/* ─── Galleries ─────────────────────────────────────────────────────────────────────────── */
+
+.insert-shapes-gallery {
+  width: 316px;
+}
+
+.insert-shape-tiles {
+  gap: 0;
+  padding: 2px 10px 6px;
+}
+
+.insert-shape-tiles .x-tile {
+  width: 24px;
+  min-width: 24px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0;
+  color: var(--x-text-2);
+}
+
+.insert-chart-gallery {
+  min-width: 200px;
+}
+
+.insert-chart-tiles {
+  gap: 8px 12px;
+  padding: 4px 12px 10px;
+}
+
+.insert-chart-tiles .x-tile {
+  width: 48px;
+  height: 48px;
+}
+
+/* ─── Dialogs ───────────────────────────────────────────────────────────────────────────── */
+
+.editor .insert-dialog-section {
+  margin: 4px 0 8px;
+  font-weight: 600;
+}
+
+.editor .insert-dialog-line {
+  margin: 8px 0;
+}
+
+.editor .insert-dialog-line > span {
+  font-weight: 600;
+}
+
+.insert-radios,
+.insert-slicer-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+
+.insert-radios label,
+.insert-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.insert-radios input,
+.insert-check input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--x-green);
+}
+
+.editor .insert-pivot-dialog .ribbon-field,
+.editor .insert-link-dialog .ribbon-field,
+.editor .insert-value-field-dialog .ribbon-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+
+.editor .insert-slicers-dialog {
+  width: min(360px, calc(100vw - 32px));
+}
+
+.insert-slicer-fields {
+  max-height: 320px;
+  overflow: auto;
+}
+
+/* Tabs in a dialog: Value Field Settings, Insert Link. */
+.insert-tabs {
+  display: flex;
+  gap: 16px;
+  margin: 8px 0 12px;
+  border-bottom: 1px solid var(--x-stroke-soft);
+}
+
+.insert-tabs button {
+  padding: 6px 0;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: none;
+  color: var(--x-text-2);
+  font: inherit;
+}
+
+.insert-tabs button[aria-selected='true'] {
+  border-bottom-color: var(--x-green);
+  color: var(--x-text);
+  font-weight: 600;
+}
+
+.insert-listbox {
+  max-height: 200px;
+  overflow: auto;
+  border: 1px solid var(--x-stroke);
+  border-radius: 4px;
+}
+
+.insert-listbox [role='option'] {
+  padding: 5px 8px;
+  cursor: default;
+}
+
+.insert-listbox [role='option']:hover {
+  background: var(--x-hover);
+}
+
+.insert-listbox [role='option'][aria-selected='true'] {
+  background: var(--x-green-soft);
+}
+
+/* ─── PivotTable Fields pane ────────────────────────────────────────────────────────────── */
+
+.pivot-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 100%;
+  font-size: 14px;
+}
+
+.pivot-fields-caption {
+  margin: 4px 0 0;
+  color: var(--x-text-2);
+}
+
+.pivot-fields-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  border: 1px solid var(--x-stroke);
+  border-bottom-color: var(--x-text-3);
+  border-radius: 4px;
+  color: var(--x-text-3);
+}
+
+.editor .x-pane .pivot-fields-search input {
+  flex: 1;
+  min-height: 30px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+}
+
+.pivot-field-list {
+  max-height: 220px;
+  margin: 0;
+  padding: 4px 0;
+  overflow: auto;
+  border: 1px solid var(--x-stroke-soft);
+  border-radius: 4px;
+  list-style: none;
+}
+
+.pivot-field-list li label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+}
+
+.pivot-field-list li:hover {
+  background: var(--x-hover);
+}
+
+.pivot-field-list input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--x-green);
+}
+
+.pivot-areas {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.pivot-area {
+  display: flex;
+  flex-direction: column;
+  min-height: 112px;
+  padding: 6px;
+  border: 1px solid var(--x-stroke-soft);
+  border-radius: 4px;
+}
+
+.pivot-area[data-over] {
+  border-color: var(--x-green);
+  background: rgb(16 124 65 / 5%);
+}
+
+.pivot-area h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.pivot-area ul {
+  flex: 1;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pivot-chip {
+  display: flex;
+  align-items: center;
+  margin-bottom: 4px;
+  padding-left: 8px;
+  border: 1px solid var(--x-stroke);
+  border-radius: 4px;
+  background: var(--x-surface);
+  cursor: grab;
+}
+
+.pivot-chip span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 24px;
+}
+
+.pivot-chip button {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.pivot-chip button:hover {
+  background: var(--x-hover);
+}
+
+/* ─── Objects over the cells ───────────────────────────────────────────────────────────── */
+
+/* Over the scrolling cells (z-index 0), under the row headers (3), frozen rows (5), and
+   column headers (6), so scrolled objects clip cleanly behind the axes. */
+.sheet-object-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.sheet-object-picture {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+}
+
+.insert-menu-anchor {
+  position: fixed;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.insert-drawing {
+  position: absolute;
+  outline: 0;
+  cursor: move;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.insert-drawing-content {
+  position: absolute;
+  inset: 0;
+}
+
+.insert-shape-svg {
+  display: block;
+}
+
+.insert-text-box {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  border: 1px solid #bfbfbf;
+  background: #fff;
+}
+
+/* A shape's text: centred, white, Calibri 11; a text box's: top left, black. */
+.insert-drawing-text {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4.8px 9.6px;
+  overflow: hidden;
+  font-family: var(--x-cell-font);
+  font-size: 11pt;
+  line-height: 1.2;
+  text-align: center;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+.insert-drawing-text[data-kind='textBox'] {
+  align-items: flex-start;
+  justify-content: flex-start;
+  text-align: start;
+}
+
+.insert-drawing-typing {
+  min-width: 4px;
+  outline: 0;
+  cursor: text;
+  pointer-events: auto;
+  caret-color: currentColor;
+}
+
+.insert-drawing-text[data-kind='textBox'] .insert-drawing-typing {
+  width: 100%;
+  height: 100%;
+}
+
+/* Selected: Excel's frame and its white round handles, the rotation handle above. */
+.insert-selection {
+  position: absolute;
+  inset: -1px;
+  border: 1px solid #8a8886;
+  pointer-events: none;
+}
+
+.insert-handle {
+  position: absolute;
+  z-index: 1;
+  width: 9px;
+  height: 9px;
+  margin: -5px 0 0 -5px;
+  border: 1px solid #616161;
+  border-radius: 50%;
+  background: #fff;
+}
+
+.insert-handle-nw {
+  left: 0;
+  top: 0;
+  cursor: nwse-resize;
+}
+
+.insert-handle-n {
+  left: 50%;
+  top: 0;
+  cursor: ns-resize;
+}
+
+.insert-handle-ne {
+  left: 100%;
+  top: 0;
+  cursor: nesw-resize;
+}
+
+.insert-handle-e {
+  left: 100%;
+  top: 50%;
+  cursor: ew-resize;
+}
+
+.insert-handle-se {
+  left: 100%;
+  top: 100%;
+  cursor: nwse-resize;
+}
+
+.insert-handle-s {
+  left: 50%;
+  top: 100%;
+  cursor: ns-resize;
+}
+
+.insert-handle-sw {
+  left: 0;
+  top: 100%;
+  cursor: nesw-resize;
+}
+
+.insert-handle-w {
+  left: 0;
+  top: 50%;
+  cursor: ew-resize;
+}
+
+.insert-drawing[data-line] .insert-handle {
+  cursor: crosshair;
+}
+
+.insert-rotate {
+  position: absolute;
+  left: 50%;
+  top: -26px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-left: -9px;
+  border-radius: 50%;
+  background: #fff;
+  color: #616161;
+  cursor: grab;
+}
+
+.insert-draw-layer {
+  position: absolute;
+  inset: 0;
+  cursor: crosshair;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.insert-draw-preview {
+  position: absolute;
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+/* A PivotTable's report: its cells as the sheet's, in Excel's default style, Light 16. */
+.insert-pivot {
+  position: absolute;
+  background: #fff;
+  color: #000;
+  font-family: var(--x-cell-font);
+  font-size: 11pt;
+  pointer-events: auto;
+}
+
+.insert-pivot-row {
+  display: flex;
+}
+
+.insert-pivot-cell {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: flex-end;
+  box-sizing: border-box;
+  padding: 0 4px 1px;
+  overflow: hidden;
+  white-space: nowrap;
+  cursor: cell;
+}
+
+.insert-pivot-cell > span {
+  flex: 1;
+  overflow: hidden;
+}
+
+.insert-pivot-cell[data-number] {
+  justify-content: flex-end;
+  text-align: end;
+}
+
+.insert-pivot-cell[data-strong] {
+  font-weight: 700;
+}
+
+.insert-pivot-row[data-kind='header'] .insert-pivot-cell {
+  border-bottom: 1px solid #9bc2e6;
+  background: #ddebf7;
+}
+
+.insert-pivot-row:has([data-kind='total']):last-child .insert-pivot-cell {
+  border-top: 1px solid #9bc2e6;
+  background: #ddebf7;
+}
+
+.insert-pivot-row:has(> [data-kind='label'][data-strong]) .insert-pivot-cell {
+  font-weight: 700;
+}
+
+.insert-pivot-menu {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin: 0 0 1px 2px;
+  padding: 0;
+  border: 1px solid #a6a6a6;
+  border-radius: 2px;
+  background: #fff;
+}
+
+.insert-pivot[data-selected] {
+  outline: 1px solid var(--x-green-line);
+}
+
+.insert-pivot-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  box-sizing: border-box;
+  padding: 16px;
+  border: 1px solid #9bc2e6;
+  background: #fff;
+  color: #404040;
+  text-align: center;
+  cursor: cell;
+}
+
+.insert-pivot-placeholder strong {
+  font-size: 14pt;
+}
+
+.insert-pivot-error {
+  margin: 0;
+  padding: 8px;
+  color: var(--x-red);
+}
+
+.insert-filter-menu {
+  width: 240px;
+}
+
+.insert-filter-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 12px;
+}
+
+.insert-filter-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 220px;
+  overflow: auto;
+}
+
+.insert-filter-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.insert-filter-buttons button {
+  min-width: 64px;
+  height: 28px;
+  border: 1px solid var(--x-stroke);
+  border-radius: 4px;
+  background: var(--x-surface);
+  font: inherit;
+  font-weight: 600;
+}
+
+.insert-filter-buttons .primary {
+  border-color: transparent;
+  background: var(--x-green);
+  color: #fff;
+}
+
+.insert-filter-buttons .primary:disabled {
+  background: #f0f0f0;
+  color: var(--x-disabled);
+}
+
+/* A slicer: Excel's default style, Light 1. */
+.insert-slicer {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  border: 1px solid #d9d9d9;
+  border-radius: 2px;
+  background: #fff;
+  color: #000;
+  font-family: var(--x-cell-font);
+  font-size: 11pt;
+  outline: 0;
+  pointer-events: auto;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 8%);
+}
+
+.insert-slicer:focus-within {
+  border-color: #8a8886;
+}
+
+.insert-slicer-heading {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 6px 4px 10px;
+  cursor: move;
+}
+
+.insert-slicer-heading h3 {
+  flex: 1;
+  margin: 0;
+  overflow: hidden;
+  font-size: 11pt;
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.insert-slicer-heading button {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  background: none;
+  color: var(--x-icon);
+}
+
+.insert-slicer-heading button:hover:not(:disabled) {
+  background: var(--x-hover);
+}
+
+.insert-slicer-heading button[aria-pressed='true'] {
+  border-color: #8a8886;
+  background: var(--x-checked);
+}
+
+.insert-slicer-heading button:disabled {
+  color: var(--x-disabled);
+  filter: grayscale(1) opacity(0.5);
+}
+
+.insert-slicer-items {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 10px 10px;
+  overflow: auto;
+}
+
+.insert-slicer-items button {
+  flex: none;
+  min-height: 26px;
+  padding: 2px 8px;
+  overflow: hidden;
+  border: 1px solid #d9d9d9;
+  border-radius: 2px;
+  background: #fff;
+  color: #000;
+  font: inherit;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.insert-slicer-items button[aria-pressed='true'] {
+  border-color: #9bc2e6;
+  background: #ddebf7;
+}
+
+.insert-slicer-items button:hover {
+  border-color: #8a8886;
+}
+
+.insert-slicer-resize {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 10px;
+  height: 10px;
+  cursor: nwse-resize;
+}
+
+.grid[data-direction='rtl'] :is(.insert-drawing, .insert-pivot, .insert-slicer) {
+  scale: -1 1;
+}
+
+.insert-apart {
+  display: contents;
+}
+
+/* Value Filter and Top 10 Filter: Excel's one row of what to show. */
+.editor .x-dialog.sheet-dialog.pivot-value-filter {
+  width: min(600px, calc(100vw - 32px));
+}
+
+.pivot-value-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pivot-value-filter-row .x-select {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.editor .pivot-value-filter-row input {
+  box-sizing: border-box;
+  width: 88px;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--x-stroke);
+  border-bottom-color: var(--x-text-3);
+  border-radius: 4px;
+  font: inherit;
+}
+
+.editor .pivot-value-filter-row input:focus {
+  outline: none;
+  border-bottom: 2px solid var(--x-green);
+}

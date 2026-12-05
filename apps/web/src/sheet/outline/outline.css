@@ -1,0 +1,86 @@
+/* The outline's strips beside the headers, as Excel draws them: thin grey bars, small square
+   − and + buttons, the level numbers. */
+
+.x-main > .outline-frame {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.outline-frame > .grid {
+  grid-area: 2 / 2;
+  min-width: 0;
+  min-height: 0;
+}
+
+.editor .outline-frame[data-columns] > .grid {
+  margin-top: 0;
+}
+
+.outline-strip {
+  position: relative;
+  overflow: hidden;
+  background: var(--x-page, #f5f5f5);
+}
+
+.outline-rows {
+  grid-area: 2 / 1;
+  margin-top: 14px;
+}
+
+.outline-frame[data-columns] > .outline-rows {
+  margin-top: 0;
+}
+
+.outline-columns {
+  grid-area: 1 / 2;
+}
+
+.outline-levels {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 2px;
+}
+
+.outline-columns .outline-levels {
+  flex-direction: column;
+  justify-content: center;
+  height: 100%;
+  padding: 2px 0;
+}
+
+.outline-box {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 13px;
+  height: 13px;
+  padding: 0;
+  border: 1px solid var(--x-text-3, #616161);
+  border-radius: 1px;
+  background: var(--x-surface, #fff);
+  color: var(--x-text, #242424);
+  font-family: var(--x-font);
+  font-size: 10px;
+  line-height: 1;
+}
+
+.outline-box:hover {
+  background: var(--x-hover, #f5f5f5);
+  border-color: var(--x-text, #242424);
+}
+
+.outline-toggle {
+  position: absolute;
+  z-index: 1;
+}
+
+.outline-line {
+  position: absolute;
+  background: var(--x-text-3, #616161);
+}

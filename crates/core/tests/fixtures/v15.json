@@ -1,0 +1,64 @@
+{
+  "format": "usual-office/workbook",
+  "version": 15,
+  "sheets": [
+    {
+      "id": "sheet-1",
+      "name": "Sheet1",
+      "color": null,
+      "hidden": false,
+      "layout": {
+        "rowCount": 1048576,
+        "columnCount": 16384,
+        "columns": [{ "col": 3, "end": 6, "width": 90 }],
+        "rows": [{ "row": 0, "end": 5, "height": 30 }],
+        "frozenRows": 0,
+        "frozenColumns": 0
+      },
+      "cells": [
+        { "row": 0, "col": 0, "input": "Revenue" },
+        { "row": 0, "col": 1, "input": "420" },
+        { "row": 1, "col": 0, "input": "Cost" },
+        { "row": 1, "col": 1, "input": "180" }
+      ],
+      "formats": [],
+      "horizontal": [],
+      "vertical": [],
+      "merges": [],
+      "links": [],
+      "comments": [],
+      "filter": null,
+      "tables": [],
+      "charts": [],
+      "insert": {
+        "components": [
+          {
+            "id": "kpi-1",
+            "title": "Revenue KPI",
+            "placement": {
+              "type": "inRange",
+              "range": { "startRow": 0, "startCol": 3, "endRow": 5, "endCol": 6 }
+            },
+            "html": "<div id=\"kpi\">Loading…</div><script>usual.onChange(async()=>{const rows=await usual.getBinding('metrics');document.getElementById('kpi').textContent=rows[0][1].display;});</script>",
+            "bindings": [
+              {
+                "name": "metrics",
+                "source": {
+                  "sheet": "sheet-1",
+                  "range": { "startRow": 0, "startCol": 0, "endRow": 1, "endCol": 1 }
+                }
+              }
+            ],
+            "fallback": {
+              "altText": "Revenue KPI summary card",
+              "image": {
+                "format": "png",
+                "bytes": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

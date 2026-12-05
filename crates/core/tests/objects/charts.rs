@@ -1,0 +1,660 @@
+use usual_core::{
+    AxisOptions, ChartAnchor, ChartKind, ChartSeries, ChartSpec, Condition, DataLabels, DataRange,
+    FilterCriteria, Gridlines, LabelPosition, LegendPosition, NumberFormat, NumberFormatKind, Op,
+    PieLabel, PointShape, Range, SeriesKind, Stacking, Trendline, TrendlineKind, Workbook,
+};
+
+use super::{SHEET, apply, filled, range, refused, round_trips};
+
+fn data(sheet: &str, range: Range) -> DataRange {
+    DataRange {
+        sheet: sheet.into(),
+        range,
+    }
+}
+
+fn series(range: Range) -> ChartSeries {
+    ChartSeries {
+        range: data(SHEET, range),
+        color: None,
+        kind: None,
+        right_axis: false,
+        line_width: None,
+        point_size: None,
+        point_shape: None,
+        data_labels: None,
+        trendline: None,
+    }
+}
+
+fn spec(kind: ChartKind) -> ChartSpec {
+    ChartSpec {
+        kind,
+        stacking: Stacking::None,
+        title: Some("Sales".into()),
+        subtitle: None,
+        x_axis_title: Some("Month".into()),
+        y_axis_title: None,
+        legend: LegendPosition::Bottom,
+        labels: Some(data(SHEET, range(0, 0, 3, 0))),
+        series: vec![series(range(0, 1, 3, 1)), series(range(0, 2, 3, 2))],
+        header: true,
+        include_hidden: false,
+        background: None,
+        font: None,
+        border: None,
+        horizontal_axis: AxisOptions::default(),
+        vertical_axis: AxisOptions::default(),
+        right_vertical_axis: AxisOptions::default(),
+        pie_label: PieLabel::Percent,
+        hole: None,
+        insert_options: None,
+    }
+}
+
+/// A chart with every option of Sheets' Customize tab set.
+fn customized() -> ChartSpec {
+    let mut spec = spec(ChartKind::Line);
+    spec.font = Some("Georgia".into());
+    spec.border = Some("#CCCCCC".into());
+    spec.horizontal_axis = AxisOptions {
+        reverse: true,
+        hide_labels: true,
+        gridlines: Gridlines {
+            major: Some(true),
+            major_ticks: true,
+            ..Gridlines::default()
+        },
+        ..AxisOptions::default()
+    };
+    spec.vertical_axis = AxisOptions {
+        min: Some(1.0),
+        max: Some(1000.0),
+        log_scale: true,
+        format: Some(NumberFormat {
+            kind: NumberFormatKind::Percent,
+            pattern: None,
+        }),
+        gridlines: Gridlines {
+            major_color: Some("#E0E0E0".into()),
+            minor: true,
+            minor_color: Some("#f0f0f0".into()),
+            minor_count: Some(4),
+            minor_ticks: true,
+            ..Gridlines::default()
+        },
+        ..AxisOptions::default()
+    };
+    spec.right_vertical_axis.max = Some(50.0);
+    spec.pie_label = PieLabel::Value;
+    spec.hole = Some(25);
+    spec.series[0].line_width = Some(4);
+    spec.series[0].point_size = Some(10);
+    spec.series[0].point_shape = Some(PointShape::Diamond);
+    spec.series[0].data_labels = Some(DataLabels {
+        position: LabelPosition::Above,
+        format: None,
+        color: Some("#202124".into()),
+    });
+    spec.series[1].trendline = Some(Trendline {
+        kind: TrendlineKind::Polynomial,
+        degree: Some(3),
+        period: None,
+        color: Some("#FF0000".into()),
+        width: Some(1),
+    });
+    spec
+}
+
+fn anchor(row: u32, col: u32) -> ChartAnchor {
+    ChartAnchor {
+        row,
+        col,
+        dx: 4,
+        dy: 8,
+    }
+}
+
+fn add(id: &str, spec: ChartSpec) -> Op {
+    Op::AddChart {
+        sheet: SHEET.into(),
+        id: id.into(),
+        spec,
+        anchor: anchor(1, 4),
+        width: 600,
+        height: 371,
+    }
+}
+
+fn sales() -> Workbook {
+    let mut workbook = filled(&[
+        &["Month", "North", "South"],
+        &["Jan", "10", "7"],
+        &["Feb", "", "8"],
+        &["Mar", "30", "n/a"],
+    ]);
+    apply(&mut workbook, add("c1", spec(ChartKind::Column)));
+    workbook
+}
+
+#[test]
+fn a_chart_floats_on_its_sheet_and_is_updated_moved_and_removed() {
+    let mut workbook = sales();
+    let chart = &workbook.charts(SHEET).unwrap()[0];
+    assert_eq!(chart.id, "c1");
+    assert_eq!(chart.spec, spec(ChartKind::Column));
+    assert_eq!(chart.anchor, anchor(1, 4));
+    assert_eq!((chart.width, chart.height), (600, 371));
+    let mut stacked = spec(ChartKind::Bar);
+    stacked.stacking = Stacking::Percent;
+    stacked.series[0].color = Some("#AA0000".into());
+    stacked.background = Some("#FAFAFA".into());
+    apply(
+        &mut workbook,
+        Op::UpdateChart {
+            chart: "c1".into(),
+            spec: stacked,
+        },
+    );
+    apply(
+        &mut workbook,
+        Op::MoveChart {
+            chart: "c1".into(),
+            anchor: anchor(10, 0),
+            width: 300,
+            height: 200,
+        },
+    );
+    let chart = &workbook.charts(SHEET).unwrap()[0];
+    assert_eq!(chart.spec.kind, ChartKind::Bar);
+    assert_eq!(chart.spec.stacking, Stacking::Percent);
+    assert_eq!(chart.spec.series[0].color.as_deref(), Some("#aa0000"));
+    assert_eq!(chart.spec.background.as_deref(), Some("#fafafa"));
+    assert_eq!(chart.anchor, anchor(10, 0));
+    assert_eq!((chart.width, chart.height), (300, 200));
+    apply(&mut workbook, add("c2", spec(ChartKind::Pie)));
+    let ids: Vec<_> = workbook
+        .charts(SHEET)
+        .unwrap()
+        .into_iter()
+        .map(|c| c.id)
+        .collect();
+    assert_eq!(ids, ["c1", "c2"], "bottom to top");
+    apply(&mut workbook, Op::RemoveChart { chart: "c1".into() });
+    assert_eq!(workbook.charts(SHEET).unwrap().len(), 1);
+}
+
+#[test]
+fn a_charts_data_is_read_from_its_ranges_with_headers_as_names() {
+    let workbook = sales();
+    let data = workbook.chart_data(SHEET, "c1").unwrap();
+    assert_eq!(data.labels, ["Jan", "Feb", "Mar"]);
+    assert_eq!(data.x, [None, None, None]);
+    assert_eq!(data.series.len(), 2);
+    assert_eq!(data.series[0].name.as_deref(), Some("North"));
+    assert_eq!(data.series[0].values, [Some(10.0), None, Some(30.0)]);
+    assert_eq!(data.series[1].name.as_deref(), Some("South"));
+    assert_eq!(data.series[1].values, [Some(7.0), Some(8.0), None]);
+    assert_eq!(data.series[0].kind, None);
+}
+
+#[test]
+fn without_headers_or_labels_the_points_are_numbered() {
+    let mut workbook = sales();
+    let mut plain = spec(ChartKind::Line);
+    plain.header = false;
+    plain.labels = None;
+    plain.series = vec![series(range(1, 1, 3, 1))];
+    apply(
+        &mut workbook,
+        Op::UpdateChart {
+            chart: "c1".into(),
+            spec: plain,
+        },
+    );
+    let data = workbook.chart_data(SHEET, "c1").unwrap();
+    assert_eq!(data.labels, ["1", "2", "3"]);
+    assert_eq!(data.x, [Some(1.0), Some(2.0), Some(3.0)]);
+    assert_eq!(data.series[0].name, None);
+    assert_eq!(data.series[0].values, [Some(10.0), None, Some(30.0)]);
+}
+
+#[test]
+fn a_scatter_charts_labels_are_its_x_values_and_rows_can_be_series() {
+    let mut workbook = filled(&[&["x", "1", "2", "4"], &["y", "1", "4", "16"]]);
+    let mut scatter = spec(ChartKind::Scatter);
+    scatter.labels = Some(data(SHEET, range(0, 0, 0, 3)));
+    scatter.series = vec![series(range(1, 0, 1, 3))];
+    apply(&mut workbook, add("s", scatter));
+    let data = workbook.chart_data(SHEET, "s").unwrap();
+    assert_eq!(data.x, [Some(1.0), Some(2.0), Some(4.0)]);
+    assert_eq!(data.labels, ["1", "2", "4"]);
+    assert_eq!(data.series[0].name.as_deref(), Some("y"));
+    assert_eq!(data.series[0].values, [Some(1.0), Some(4.0), Some(16.0)]);
+}
+
+#[test]
+fn a_combo_charts_series_are_columns_then_lines_unless_given() {
+    let mut workbook = sales();
+    let mut combo = spec(ChartKind::Combo);
+    combo.series.push(ChartSeries {
+        kind: Some(SeriesKind::Area),
+        right_axis: true,
+        ..series(range(0, 1, 3, 1))
+    });
+    apply(
+        &mut workbook,
+        Op::UpdateChart {
+            chart: "c1".into(),
+            spec: combo,
+        },
+    );
+    let data = workbook.chart_data(SHEET, "c1").unwrap();
+    let kinds: Vec<_> = data.series.iter().map(|s| s.kind).collect();
+    assert_eq!(
+        kinds,
+        [
+            Some(SeriesKind::Column),
+            Some(SeriesKind::Line),
+            Some(SeriesKind::Area)
+        ]
+    );
+    assert!(data.series[2].right_axis);
+}
+
+#[test]
+fn hidden_and_filtered_rows_are_left_out_unless_the_chart_plots_them() {
+    let mut workbook = sales();
+    apply(
+        &mut workbook,
+        Op::HideRows {
+            sheet: SHEET.into(),
+            start: 1,
+            end: 1,
+        },
+    );
+    apply(
+        &mut workbook,
+        Op::SetFilter {
+            sheet: SHEET.into(),
+            range: Some(range(0, 0, 3, 2)),
+        },
+    );
+    apply(
+        &mut workbook,
+        Op::SetFilterCriteria {
+            sheet: SHEET.into(),
+            column: 2,
+            criteria: Some(FilterCriteria {
+                condition: Some(Condition::IsNotEmpty),
+                hidden_values: vec!["n/a".into()],
+                color: None,
+            }),
+        },
+    );
+    let data = workbook.chart_data(SHEET, "c1").unwrap();
+    assert_eq!(data.labels, ["Feb"]);
+    assert_eq!(data.series[1].values, [Some(8.0)]);
+    let mut all = spec(ChartKind::Column);
+    all.include_hidden = true;
+    apply(
+        &mut workbook,
+        Op::UpdateChart {
+            chart: "c1".into(),
+            spec: all,
+        },
+    );
+    assert_eq!(workbook.chart_data(SHEET, "c1").unwrap().labels.len(), 3);
+}
+
+#[test]
+fn a_chart_keeps_its_customized_look_and_comes_back_from_its_file() {
+    let mut workbook = sales();
+    apply(
+        &mut workbook,
+        Op::UpdateChart {
+            chart: "c1".into(),
+            spec: customized(),
+        },
+    );
+    let kept = &workbook.charts(SHEET).unwrap()[0].spec;
+    // Colours are kept as #rrggbb in lower case, as everywhere.
+    assert_eq!(kept.border.as_deref(), Some("#cccccc"));
+    assert_eq!(
+        kept.vertical_axis.gridlines.major_color.as_deref(),
+        Some("#e0e0e0")
+    );
+    let trend = kept.series[1].trendline.as_ref().unwrap();
+    assert_eq!(trend.color.as_deref(), Some("#ff0000"));
+    assert_eq!(kept.series[0].point_shape, Some(PointShape::Diamond));
+    round_trips(&workbook);
+}
+
+#[test]
+fn a_customized_look_that_is_not_valid_is_refused() {
+    let mut workbook = sales();
+    let with = |change: fn(&mut ChartSpec)| {
+        let mut spec = customized();
+        change(&mut spec);
+        Op::UpdateChart {
+            chart: "c1".into(),
+            spec,
+        }
+    };
+    for (op, code) in [
+        (with(|s| s.font = Some(" ".into())), "invalid_chart"),
+        (with(|s| s.font = Some("f".repeat(101))), "invalid_chart"),
+        (with(|s| s.border = Some("grey".into())), "invalid_format"),
+        (
+            with(|s| s.vertical_axis.min = Some(2000.0)),
+            "invalid_chart",
+        ),
+        (with(|s| s.vertical_axis.min = Some(0.0)), "invalid_chart"),
+        (
+            with(|s| s.vertical_axis.max = Some(f64::INFINITY)),
+            "invalid_chart",
+        ),
+        (
+            with(|s| s.vertical_axis.gridlines.minor_count = Some(11)),
+            "invalid_chart",
+        ),
+        (
+            with(|s| {
+                s.vertical_axis.format = Some(NumberFormat {
+                    kind: NumberFormatKind::Custom,
+                    pattern: None,
+                });
+            }),
+            "invalid_chart",
+        ),
+        (
+            with(|s| s.horizontal_axis.gridlines.major_color = Some("x".into())),
+            "invalid_format",
+        ),
+        (with(|s| s.hole = Some(91)), "invalid_chart"),
+        (with(|s| s.series[0].line_width = Some(33)), "invalid_chart"),
+        (with(|s| s.series[0].point_size = Some(65)), "invalid_chart"),
+        (
+            with(|s| {
+                if let Some(labels) = &mut s.series[0].data_labels {
+                    labels.color = Some("blue".into());
+                }
+            }),
+            "invalid_format",
+        ),
+        (
+            with(|s| {
+                if let Some(trend) = &mut s.series[1].trendline {
+                    trend.degree = Some(1);
+                }
+            }),
+            "invalid_chart",
+        ),
+        (
+            with(|s| {
+                if let Some(trend) = &mut s.series[1].trendline {
+                    trend.period = Some(11);
+                }
+            }),
+            "invalid_chart",
+        ),
+        (
+            with(|s| {
+                if let Some(trend) = &mut s.series[1].trendline {
+                    trend.width = Some(0);
+                }
+            }),
+            "invalid_chart",
+        ),
+    ] {
+        refused(&mut workbook, op, code);
+    }
+}
+
+#[test]
+fn charts_that_are_not_valid_are_refused() {
+    let mut workbook = sales();
+    let mut square = spec(ChartKind::Column);
+    square.series = vec![series(range(0, 1, 3, 2))];
+    let mut elsewhere = spec(ChartKind::Column);
+    elsewhere.labels = Some(data("nope", range(0, 0, 3, 0)));
+    let mut colour = spec(ChartKind::Column);
+    colour.series[0].color = Some("red".into());
+    let mut long = spec(ChartKind::Column);
+    long.title = Some("t".repeat(1001));
+    let sized = |width, height, anchor| Op::AddChart {
+        sheet: SHEET.into(),
+        id: "c2".into(),
+        spec: spec(ChartKind::Column),
+        anchor,
+        width,
+        height,
+    };
+    for (op, code) in [
+        (add("c1", spec(ChartKind::Line)), "duplicate_id"),
+        (add("", spec(ChartKind::Line)), "invalid_id"),
+        (add("c2", square), "invalid_chart"),
+        (add("c2", elsewhere), "unknown_sheet"),
+        (add("c2", colour), "invalid_format"),
+        (add("c2", long), "invalid_chart"),
+        (sized(0, 100, anchor(0, 0)), "invalid_chart"),
+        (sized(100, 10_001, anchor(0, 0)), "invalid_chart"),
+        (
+            sized(100, 100, anchor(usual_core::MAX_ROWS, 0)),
+            "out_of_bounds",
+        ),
+        (
+            sized(
+                100,
+                100,
+                ChartAnchor {
+                    row: 0,
+                    col: 0,
+                    dx: 20_000,
+                    dy: 0,
+                },
+            ),
+            "invalid_chart",
+        ),
+        (
+            Op::UpdateChart {
+                chart: "nope".into(),
+                spec: spec(ChartKind::Line),
+            },
+            "unknown_object",
+        ),
+        (
+            Op::MoveChart {
+                chart: "c1".into(),
+                anchor: anchor(0, usual_core::MAX_COLS),
+                width: 10,
+                height: 10,
+            },
+            "out_of_bounds",
+        ),
+        (
+            Op::RemoveChart {
+                chart: "nope".into(),
+            },
+            "unknown_object",
+        ),
+    ] {
+        refused(&mut workbook, op, code);
+    }
+    assert_eq!(
+        workbook.chart_data(SHEET, "nope").unwrap_err().code(),
+        "unknown_object"
+    );
+}
+
+#[test]
+fn a_chart_moves_with_its_cell_and_its_data_with_the_cells_it_reads() {
+    let mut workbook = sales();
+    apply(
+        &mut workbook,
+        Op::InsertRows {
+            sheet: SHEET.into(),
+            at: 0,
+            count: 2,
+        },
+    );
+    apply(
+        &mut workbook,
+        Op::InsertColumns {
+            sheet: SHEET.into(),
+            at: 2,
+            count: 1,
+        },
+    );
+    let chart = &workbook.charts(SHEET).unwrap()[0];
+    assert_eq!(chart.anchor, anchor(3, 5));
+    assert_eq!(chart.spec.labels.as_ref().unwrap().range, range(2, 0, 5, 0));
+    assert_eq!(chart.spec.series[0].range.range, range(2, 1, 5, 1));
+    assert_eq!(chart.spec.series[1].range.range, range(2, 3, 5, 3));
+    let data = workbook.chart_data(SHEET, "c1").unwrap();
+    assert_eq!(data.series[1].values, [Some(7.0), Some(8.0), None]);
+    // A row inserted inside a series grows it.
+    apply(
+        &mut workbook,
+        Op::InsertRows {
+            sheet: SHEET.into(),
+            at: 4,
+            count: 1,
+        },
+    );
+    assert_eq!(workbook.chart_data(SHEET, "c1").unwrap().labels.len(), 4);
+    // Its anchor's row deleted, it moves to the next row; a series' cells deleted, it goes.
+    apply(
+        &mut workbook,
+        Op::DeleteRows {
+            sheet: SHEET.into(),
+            start: 3,
+            end: 3,
+        },
+    );
+    assert_eq!(workbook.charts(SHEET).unwrap()[0].anchor, anchor(3, 5));
+    apply(
+        &mut workbook,
+        Op::DeleteColumns {
+            sheet: SHEET.into(),
+            start: 3,
+            end: 3,
+        },
+    );
+    let chart = &workbook.charts(SHEET).unwrap()[0];
+    assert_eq!(chart.spec.series.len(), 1);
+    assert_eq!(chart.anchor, anchor(3, 4));
+    // Deleting every row after the first moves it to the first new row that comes in.
+    apply(
+        &mut workbook,
+        Op::DeleteRows {
+            sheet: SHEET.into(),
+            start: 1,
+            end: usual_core::MAX_ROWS - 1,
+        },
+    );
+    let chart = &workbook.charts(SHEET).unwrap()[0];
+    assert_eq!(chart.anchor.row, 1);
+    assert_eq!(chart.spec.labels, None);
+    assert!(chart.spec.series.is_empty());
+}
+
+#[test]
+fn a_chart_draws_from_another_sheet_and_loses_that_data_when_it_goes() {
+    let mut workbook = sales();
+    apply(
+        &mut workbook,
+        Op::AddSheet {
+            id: "data".into(),
+            name: "Data".into(),
+        },
+    );
+    apply(&mut workbook, super::set("data", 0, 0, "5"));
+    apply(&mut workbook, super::set("data", 1, 0, "6"));
+    let mut mixed = spec(ChartKind::Area);
+    mixed.header = false;
+    mixed.labels = None;
+    mixed.series = vec![series(range(0, 0, 1, 0))];
+    mixed.series[0].range = data("data", range(0, 0, 1, 0));
+    apply(
+        &mut workbook,
+        Op::UpdateChart {
+            chart: "c1".into(),
+            spec: mixed,
+        },
+    );
+    apply(
+        &mut workbook,
+        Op::InsertRows {
+            sheet: "data".into(),
+            at: 0,
+            count: 1,
+        },
+    );
+    let chart = &workbook.charts(SHEET).unwrap()[0];
+    assert_eq!(chart.spec.series[0].range.range, range(1, 0, 2, 0));
+    assert_eq!(
+        workbook.chart_data(SHEET, "c1").unwrap().series[0].values,
+        [Some(5.0), Some(6.0)]
+    );
+    round_trips(&workbook);
+    apply(
+        &mut workbook,
+        Op::RemoveSheet {
+            sheet: "data".into(),
+        },
+    );
+    assert!(workbook.charts(SHEET).unwrap()[0].spec.series.is_empty());
+}
+
+#[test]
+fn a_copied_sheets_charts_read_the_copy() {
+    let mut workbook = sales();
+    apply(
+        &mut workbook,
+        Op::DuplicateSheet {
+            sheet: SHEET.into(),
+            id: "s2".into(),
+        },
+    );
+    let copy = &workbook.charts("s2").unwrap()[0];
+    assert_eq!(copy.id, "s2:c1");
+    assert_eq!(copy.spec.series[0].range.sheet, "s2");
+    apply(&mut workbook, super::set("s2", 1, 1, "99"));
+    assert_eq!(
+        workbook.chart_data("s2", "s2:c1").unwrap().series[0].values[0],
+        Some(99.0)
+    );
+    assert_eq!(
+        workbook.chart_data(SHEET, "c1").unwrap().series[0].values[0],
+        Some(10.0)
+    );
+    round_trips(&workbook);
+}
+
+#[test]
+fn a_spec_crosses_as_json_with_its_optional_parts_left_out() {
+    let op: Op = serde_json::from_str(
+        r#"{"type":"addChart","sheet":"sheet-1","id":"j","width":400,"height":300,
+            "anchor":{"row":0,"col":0,"dx":0,"dy":0},
+            "spec":{"kind":"doughnut","series":[{"range":{"sheet":"sheet-1","range":{"startRow":0,"startCol":1,"endRow":3,"endCol":1}}}]}}"#,
+    )
+    .unwrap();
+    let mut workbook = sales();
+    apply(&mut workbook, op);
+    let chart = workbook.charts(SHEET).unwrap().pop().unwrap();
+    assert_eq!(chart.spec.legend, LegendPosition::Auto);
+    assert!(!chart.spec.header);
+    let json = serde_json::to_value(&chart.spec).unwrap();
+    assert_eq!(
+        json,
+        serde_json::json!({
+            "kind": "doughnut",
+            "stacking": "none",
+            "legend": "auto",
+            "series": [{"range": {"sheet": "sheet-1", "range": {"startRow": 0, "startCol": 1, "endRow": 3, "endCol": 1}}, "rightAxis": false}],
+            "header": false,
+            "includeHidden": false
+        })
+    );
+}
