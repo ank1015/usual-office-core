@@ -13,6 +13,7 @@ crate-type = ["cdylib", "rlib"]
 boundary-perf = []
 
 [dependencies]
+usual-sheets = { path = "../sheets", features = ["tsify"] }
 usual-core = { path = "../core", features = ["tsify"] }
 serde = { version = "1", features = ["derive"] }
 serde-wasm-bindgen = "0.6"

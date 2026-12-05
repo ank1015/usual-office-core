@@ -1,0 +1,601 @@
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize, Serializer};
+
+use super::grid::{self, Grid};
+use super::{Cell, FORMAT, VERSION, empty_workbook, invalid};
+use crate::insert::InsertObjects;
+use crate::objects::Table;
+use crate::range::Region;
+use crate::sheet::Sheet;
+use crate::{
+    Border, CalculationMode, CellFormat, CellLink, CellNote, CellRef, Chart, CommentThread,
+    ConditionalRule, DataValidation, DefinedName, Error, Filter, HeaderFooter, Op, OutlineGroup,
+    PageLayout, PrintTitles, Range, SheetLayout, Workbook,
+};
+
+#[derive(Serialize)]
+struct CellRefSer<'a> {
+    row: u32,
+    col: u32,
+    input: &'a str,
+}
+
+#[derive(Serialize)]
+struct LinkRefSer<'a> {
+    row: u32,
+    col: u32,
+    url: &'a str,
+}
+
+#[derive(Serialize)]
+struct NoteRefSer<'a> {
+    row: u32,
+    col: u32,
+    text: &'a str,
+}
+
+struct CellsRef<'a>(&'a BTreeMap<CellRef, String>);
+
+impl Serialize for CellsRef<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(self.0.iter().map(|(at, input)| CellRefSer {
+            row: at.row,
+            col: at.col,
+            input,
+        }))
+    }
+}
+
+struct LinksRef<'a>(&'a BTreeMap<CellRef, String>);
+
+impl Serialize for LinksRef<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(self.0.iter().map(|(at, url)| LinkRefSer {
+            row: at.row,
+            col: at.col,
+            url,
+        }))
+    }
+}
+
+struct NotesRef<'a>(&'a BTreeMap<CellRef, String>);
+
+impl NotesRef<'_> {
+    fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl Serialize for NotesRef<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(self.0.iter().map(|(at, text)| NoteRefSer {
+            row: at.row,
+            col: at.col,
+            text,
+        }))
+    }
+}
+
+/// Zero-clone borrowing serializer view of a workbook file.
+#[derive(Serialize)]
+pub(super) struct FileRef<'a> {
+    format: &'static str,
+    version: u32,
+    sheets: Vec<SheetRef<'a>>,
+    #[serde(rename = "definedNames", skip_serializing_if = "Vec::is_empty")]
+    defined_names: Vec<DefinedName>,
+    #[serde(rename = "calculationMode", skip_serializing_if = "Option::is_none")]
+    calculation_mode: Option<CalculationMode>,
+}
+
+#[derive(Serialize)]
+struct SheetRef<'a> {
+    id: &'a str,
+    name: &'a str,
+    color: &'a Option<String>,
+    hidden: bool,
+    layout: SheetLayout,
+    cells: CellsRef<'a>,
+    formats: &'a [Region<CellFormat>],
+    horizontal: &'a [Region<Border>],
+    vertical: &'a [Region<Border>],
+    merges: &'a [Range],
+    links: LinksRef<'a>,
+    comments: &'a [CommentThread],
+    #[serde(skip_serializing_if = "NotesRef::is_empty")]
+    notes: NotesRef<'a>,
+    #[serde(
+        rename = "conditionalRules",
+        skip_serializing_if = "<[ConditionalRule]>::is_empty"
+    )]
+    conditional_rules: &'a [ConditionalRule],
+    filter: &'a Option<Filter>,
+    tables: &'a [Table],
+    charts: &'a [Chart],
+    #[serde(skip_serializing_if = "InsertObjects::is_empty")]
+    insert: &'a InsertObjects,
+    #[serde(rename = "pageLayout", skip_serializing_if = "Option::is_none")]
+    page_layout: Option<&'a PageLayout>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    data: Option<SheetDataRef<'a>>,
+}
+
+#[derive(Serialize)]
+struct SheetDataRef<'a> {
+    outlines: &'a [OutlineGroup],
+    validation: &'a [Region<DataValidation>],
+}
+
+impl<'a> From<&'a Workbook> for FileRef<'a> {
+    fn from(workbook: &'a Workbook) -> Self {
+        Self {
+            format: FORMAT,
+            version: VERSION,
+            sheets: workbook.sheets.iter().map(SheetRef::from).collect(),
+            defined_names: workbook.defined_names(),
+            calculation_mode: (workbook.calculation_mode() != CalculationMode::Automatic)
+                .then(|| workbook.calculation_mode()),
+        }
+    }
+}
+
+impl<'a> From<&'a Sheet> for SheetRef<'a> {
+    fn from(sheet: &'a Sheet) -> Self {
+        let objects = &sheet.objects;
+        Self {
+            id: &sheet.id,
+            name: &sheet.name,
+            color: &sheet.color,
+            hidden: sheet.hidden,
+            layout: sheet.manual_layout(),
+            cells: CellsRef(&sheet.cells),
+            formats: &sheet.formats.0,
+            horizontal: &sheet.horizontal.0,
+            vertical: &sheet.vertical.0,
+            merges: &sheet.merges,
+            links: LinksRef(&objects.links),
+            comments: &objects.comments,
+            notes: NotesRef(&objects.notes),
+            conditional_rules: &objects.conditional_rules,
+            filter: &objects.filter,
+            tables: &objects.tables,
+            charts: &objects.charts,
+            insert: &objects.insert,
+            page_layout: (sheet.page_layout != PageLayout::default()).then_some(&sheet.page_layout),
+            data: (!sheet.outlines.is_empty() || !sheet.validation.0.is_empty()).then_some(
+                SheetDataRef {
+                    outlines: &sheet.outlines,
+                    validation: &sheet.validation.0,
+                },
+            ),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct File {
+    #[serde(rename = "format")]
+    _format: String,
+    #[serde(rename = "version")]
+    _version: u32,
+    sheets: Vec<SheetFile>,
+    #[serde(default, rename = "definedNames")]
+    defined_names: Vec<DefinedName>,
+    #[serde(default, rename = "calculationMode")]
+    calculation_mode: Option<CalculationMode>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SheetFile {
+    id: String,
+    name: String,
+    color: Option<String>,
+    hidden: bool,
+    layout: SheetLayout,
+    cells: Vec<Cell>,
+    formats: Vec<Region<CellFormat>>,
+    horizontal: Vec<Region<Border>>,
+    vertical: Vec<Region<Border>>,
+    merges: Vec<Range>,
+    /// In row and then column order.
+    links: Vec<CellLink>,
+    /// In the order they were added.
+    comments: Vec<CommentThread>,
+    #[serde(default)]
+    notes: Vec<CellNote>,
+    #[serde(default, rename = "conditionalRules")]
+    conditional_rules: Vec<ConditionalRule>,
+    filter: Option<Filter>,
+    /// In the order they were added.
+    tables: Vec<Table>,
+    /// Bottom to top.
+    charts: Vec<Chart>,
+    #[serde(default)]
+    insert: InsertObjects,
+    #[serde(default, rename = "pageLayout")]
+    page_layout: Option<PageLayout>,
+    #[serde(default)]
+    data: Option<SheetData>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SheetData {
+    outlines: Vec<OutlineGroup>,
+    validation: Vec<Region<DataValidation>>,
+}
+
+/// The sheet objects loaded after all grids exist.
+struct SheetObjects {
+    links: Vec<CellLink>,
+    comments: Vec<CommentThread>,
+    notes: Vec<CellNote>,
+    conditional_rules: Vec<ConditionalRule>,
+    filter: Option<Filter>,
+    tables: Vec<Table>,
+    charts: Vec<Chart>,
+    insert: InsertObjects,
+}
+
+impl SheetFile {
+    fn split(self) -> (Grid, SheetObjects) {
+        (
+            Grid {
+                id: self.id,
+                name: self.name,
+                color: self.color,
+                hidden: self.hidden,
+                layout: self.layout,
+                cells: self.cells,
+                formats: self.formats,
+                horizontal: self.horizontal,
+                vertical: self.vertical,
+                merges: self.merges,
+            },
+            SheetObjects {
+                links: self.links,
+                comments: self.comments,
+                notes: self.notes,
+                conditional_rules: self.conditional_rules,
+                filter: self.filter,
+                tables: self.tables,
+                charts: self.charts,
+                insert: self.insert,
+            },
+        )
+    }
+}
+
+pub(super) fn read(json: &str) -> Result<Workbook, Error> {
+    let file: File = serde_json::from_str(json).map_err(invalid)?;
+    let mut workbook = empty_workbook(file.sheets.is_empty())?;
+    workbook.formulas.set_defer_recalc(true);
+    let mut hidden = Vec::new();
+    let mut objects = Vec::new();
+    let mut data = Vec::new();
+    for mut sheet in file.sheets {
+        let page_layout = sheet.page_layout.take();
+        let data_state = sheet.data.take();
+        let (sheet, extra) = sheet.split();
+        let id = sheet.id.clone();
+        grid::read_sheet(&mut workbook, sheet, &mut hidden)?;
+        if let Some(layout) = page_layout {
+            read_page_layout(&mut workbook, &id, layout)?;
+        }
+        if let Some(state) = data_state {
+            data.push((id.clone(), state));
+        }
+        objects.push((id, extra));
+    }
+    // With every sheet in, as a chart may draw from any.
+    let mut insert = Vec::new();
+    for (id, mut extra) in objects {
+        insert.push((id.clone(), std::mem::take(&mut extra.insert)));
+        read_objects(&mut workbook, &id, extra)?;
+    }
+    read_insert(&mut workbook, insert)?;
+    for (sheet, state) in data {
+        for group in state.outlines {
+            workbook
+                .apply(Op::AddOutlineGroup {
+                    sheet: sheet.clone(),
+                    group,
+                })
+                .map_err(invalid)?;
+        }
+        let written: Vec<Range> = state.validation.iter().map(|r| r.range).collect();
+        for Region { range, value } in state.validation {
+            workbook
+                .apply(Op::SetDataValidation {
+                    sheet: sheet.clone(),
+                    range,
+                    rule: Some(value),
+                })
+                .map_err(invalid)?;
+        }
+        // As the file has them, as the formats are (`grid::read_sheet`).
+        let rules = &mut workbook.sheet_mut(&sheet).map_err(invalid)?.validation;
+        if let Some(kept) = rules.as_written(&written) {
+            *rules = kept;
+        }
+    }
+    let mut names = std::collections::BTreeSet::new();
+    for definition in file.defined_names {
+        if !names.insert(definition.id.clone()) {
+            return Err(invalid("duplicate defined name ID"));
+        }
+        workbook
+            .apply(Op::SetDefinedName { definition })
+            .map_err(invalid)?;
+    }
+    workbook.formulas.set_defer_recalc(false);
+    workbook.formulas.rebuild(&workbook.sheets);
+    if let Some(mode) = file.calculation_mode {
+        workbook
+            .apply(Op::SetCalculationMode { mode })
+            .map_err(invalid)?;
+    }
+    for sheet in hidden {
+        workbook.apply(Op::HideSheet { sheet }).map_err(invalid)?;
+    }
+    Ok(workbook)
+}
+
+fn read_page_layout(workbook: &mut Workbook, id: &str, layout: PageLayout) -> Result<(), Error> {
+    let mut apply = |op| workbook.apply(op).map_err(invalid);
+    apply(Op::SetPageSetup {
+        sheet: id.to_owned(),
+        setup: layout.setup,
+    })?;
+    apply(Op::SetSheetRightToLeft {
+        sheet: id.to_owned(),
+        enabled: layout.right_to_left,
+    })?;
+    apply(Op::SetPrintAreas {
+        sheet: id.to_owned(),
+        areas: layout.print_areas,
+    })?;
+    if layout.print_titles != PrintTitles::default() {
+        apply(Op::SetPrintTitles {
+            sheet: id.to_owned(),
+            rows: layout.print_titles.rows,
+            columns: layout.print_titles.columns,
+        })?;
+    }
+    if layout.header_footer != HeaderFooter::default() {
+        apply(Op::SetHeaderFooter {
+            sheet: id.to_owned(),
+            header_footer: layout.header_footer,
+        })?;
+    }
+    for row in layout.row_breaks {
+        apply(Op::SetPageBreak {
+            sheet: id.to_owned(),
+            row: Some(row),
+            column: None,
+            enabled: true,
+        })?;
+    }
+    for column in layout.column_breaks {
+        apply(Op::SetPageBreak {
+            sheet: id.to_owned(),
+            row: None,
+            column: Some(column),
+            enabled: true,
+        })?;
+    }
+    Ok(())
+}
+
+fn read_insert(
+    workbook: &mut Workbook,
+    objects: Vec<(String, InsertObjects)>,
+) -> Result<(), Error> {
+    let mut selectors = Vec::new();
+    let mut drawings = std::collections::BTreeSet::new();
+    let mut pivots = std::collections::BTreeSet::new();
+    let mut slicers = std::collections::BTreeSet::new();
+    for (sheet, insert) in objects {
+        for drawing in insert.drawings {
+            if !drawings.insert(drawing.id.clone()) {
+                return Err(invalid("duplicate drawing ID"));
+            }
+            workbook
+                .apply(Op::SetDrawing {
+                    sheet: sheet.clone(),
+                    drawing,
+                })
+                .map_err(invalid)?;
+        }
+        for pivot in insert.pivots {
+            if !pivots.insert(pivot.id.clone()) {
+                return Err(invalid("duplicate pivot table ID"));
+            }
+            workbook
+                .apply(Op::SetPivotTable {
+                    sheet: sheet.clone(),
+                    pivot,
+                })
+                .map_err(invalid)?;
+        }
+        selectors.push((sheet, insert.slicers));
+    }
+    for (sheet, items) in selectors {
+        for slicer in items {
+            if !slicers.insert(slicer.id.clone()) {
+                return Err(invalid("duplicate slicer ID"));
+            }
+            workbook
+                .apply(Op::SetSlicer {
+                    sheet: sheet.clone(),
+                    slicer,
+                })
+                .map_err(invalid)?;
+        }
+    }
+    Ok(())
+}
+
+fn read_objects(workbook: &mut Workbook, id: &str, objects: SheetObjects) -> Result<(), Error> {
+    let sheet = || id.to_owned();
+    let mut ops = Vec::new();
+    for link in objects.links {
+        ops.push(Op::SetLink {
+            sheet: sheet(),
+            row: link.row,
+            col: link.col,
+            url: Some(link.url),
+            text: None,
+        });
+    }
+    for thread in objects.comments {
+        read_thread(&mut ops, id, thread)?;
+    }
+    let mut notes = std::collections::BTreeSet::new();
+    for note in objects.notes {
+        if !notes.insert((note.row, note.col)) {
+            return Err(invalid("there is more than one note in a cell"));
+        }
+        ops.push(Op::SetNote {
+            sheet: sheet(),
+            row: note.row,
+            col: note.col,
+            text: Some(note.text),
+        });
+    }
+    let mut rule_ids = std::collections::BTreeSet::new();
+    for rule in objects.conditional_rules {
+        if !rule_ids.insert(rule.id.clone()) {
+            return Err(invalid(
+                "there is more than one conditional rule with the same ID",
+            ));
+        }
+        ops.push(Op::SetConditionalRule {
+            sheet: sheet(),
+            rule,
+        });
+    }
+    if let Some(filter) = objects.filter {
+        ops.push(Op::SetFilter {
+            sheet: sheet(),
+            range: Some(filter.range),
+        });
+        if filter.sort.is_some() {
+            ops.push(Op::SetFilterSort {
+                sheet: sheet(),
+                sort: filter.sort,
+            });
+        }
+        for column in filter.criteria {
+            ops.push(Op::SetFilterCriteria {
+                sheet: sheet(),
+                column: column.column,
+                criteria: Some(column.criteria),
+            });
+        }
+    }
+    for table in objects.tables {
+        read_table(&mut ops, id, table)?;
+    }
+    for chart in objects.charts {
+        ops.push(Op::AddChart {
+            sheet: sheet(),
+            id: chart.id,
+            spec: chart.spec,
+            anchor: chart.anchor,
+            width: chart.width,
+            height: chart.height,
+        });
+    }
+    for op in ops {
+        workbook.apply(op).map_err(invalid)?;
+    }
+    Ok(())
+}
+
+fn read_thread(ops: &mut Vec<Op>, sheet: &str, thread: CommentThread) -> Result<(), Error> {
+    let mut messages = thread.messages.into_iter();
+    let first = messages
+        .next()
+        .ok_or_else(|| invalid("a comment thread has no message"))?;
+    if first.id != thread.id {
+        return Err(invalid("a comment thread's ID is not its first message's"));
+    }
+    let mut edits = Vec::new();
+    let mut note_edit = |id: &str, text: &str, edited: Option<f64>| {
+        if let Some(at) = edited {
+            edits.push(Op::EditComment {
+                id: id.to_owned(),
+                text: text.to_owned(),
+                at,
+            });
+        }
+    };
+    note_edit(&first.id, &first.text, first.edited_at);
+    ops.push(Op::AddComment {
+        sheet: sheet.to_owned(),
+        row: thread.row,
+        col: thread.col,
+        id: first.id,
+        author: first.author,
+        text: first.text,
+        at: first.at,
+    });
+    for reply in messages {
+        note_edit(&reply.id, &reply.text, reply.edited_at);
+        ops.push(Op::ReplyComment {
+            thread: thread.id.clone(),
+            id: reply.id,
+            author: reply.author,
+            text: reply.text,
+            at: reply.at,
+        });
+    }
+    ops.extend(edits);
+    // Last: a reply reopens a thread.
+    if thread.resolved {
+        ops.push(Op::ResolveThread {
+            thread: thread.id,
+            resolved: true,
+        });
+    }
+    Ok(())
+}
+
+fn read_table(ops: &mut Vec<Op>, sheet: &str, table: Table) -> Result<(), Error> {
+    let width = table.range.end_col.checked_sub(table.range.start_col);
+    if width.map(|w| w as usize + 1) != Some(table.columns.len()) {
+        return Err(invalid(
+            "a table has not one column for each of its range's",
+        ));
+    }
+    ops.push(Op::AddTable {
+        sheet: sheet.to_owned(),
+        id: table.id.clone(),
+        range: table.range,
+        name: table.name,
+        has_header: table.has_header,
+    });
+    for (column, data) in (0..).zip(table.columns) {
+        // With a header, the header cell names the column: setting a name would type it there.
+        if table.has_header && data.name.is_some() {
+            return Err(invalid(
+                "a column of a table with a header has a name of its own",
+            ));
+        }
+        ops.push(Op::SetTableColumn {
+            table: table.id.clone(),
+            column,
+            name: data.name,
+            column_type: Some(data.column_type),
+        });
+    }
+    ops.push(Op::SetTableStyle {
+        table: table.id,
+        style: table.style,
+    });
+    Ok(())
+}

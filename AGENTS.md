@@ -1,17 +1,18 @@
 # Working on Usual Office Core
 
-This repository contains the local document engine and its browser app. Read the instructions in the folder you change, the applicable requirement in `spec/docs/`, and the relevant decision in `docs/decisions/`.
+This repository contains the local document and spreadsheet engines and the browser app. Read the instructions in the folder you change, the applicable requirement in `spec/docs/` or `spec/sheets/`, and the relevant decision in `docs/decisions/`.
 
 ## Layout
 
-| Folder          | Responsibility                                                          |
-| --------------- | ----------------------------------------------------------------------- |
-| `crates/core`   | Pure Rust document model, operations, native files and Word interchange |
-| `crates/wasm`   | wasm-bindgen interface to the engine                                    |
-| `packages/core` | Typed JavaScript interface and browser and Node loaders                 |
-| `apps/web`      | Local document list, editor, IndexedDB and offline assets               |
-| `spec`          | Requirements, Word references and acceptance tests                      |
-| `scripts`       | Setup, builds and checks                                                |
+| Folder          | Responsibility                                                              |
+| --------------- | --------------------------------------------------------------------------- |
+| `crates/core`   | Pure Rust document model, operations, native files and Word interchange     |
+| `crates/sheets` | Pure Rust spreadsheet model, formulas, operations and native workbook files |
+| `crates/wasm`   | wasm-bindgen interface to both engines                                      |
+| `packages/core` | Typed JavaScript interface and browser and Node loaders                     |
+| `apps/web`      | Local document list, editor, IndexedDB and offline assets                   |
+| `spec`          | Requirements, Word references and acceptance tests                          |
+| `scripts`       | Setup, builds and checks                                                    |
 
 ## Making a change
 

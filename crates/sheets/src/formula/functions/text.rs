@@ -1,0 +1,288 @@
+//! Text functions. Positions and lengths count characters (Unicode scalar values), from 1.
+
+use crate::{FormulaError as Code, NumberFormat, NumberFormatKind, Value, numfmt};
+
+use super::super::eval::{
+    Array, MAX_TEXT_RESULT, Operand, Result, TextOutput, bounded_text, count, number, numeric_text,
+    text as to_text,
+};
+use super::{Call, Grid, array, num, val, whole};
+
+fn txt(result: Result<String>) -> Result<Operand> {
+    val(result.and_then(bounded_text))
+}
+
+pub(super) fn concatenate(c: &mut Call) -> Result<Operand> {
+    let mut output = TextOutput::default();
+    for grid in c.grids(0) {
+        for value in grid.values(c.book) {
+            output.append(&to_text(value)?)?;
+        }
+    }
+    val(Ok(Value::Text(output.value)))
+}
+
+pub(super) fn concat(c: &mut Call) -> Result<Operand> {
+    txt(Ok(c.text(0)? + &c.text(1)?))
+}
+
+pub(super) fn textjoin(c: &mut Call) -> Result<Operand> {
+    let delimiter = c.text(0)?;
+    let ignore_empty = c.truth(1)?;
+    let mut parts = Vec::new();
+    for grid in c.grids(2) {
+        let values: Vec<Value> = match &grid {
+            Grid::Value(value) | Grid::Cell(value) => vec![value.clone()],
+            _ => grid.to_array(c.book)?.values.clone(),
+        };
+        for value in values {
+            let part = to_text(value)?;
+            if !(ignore_empty && part.is_empty()) {
+                parts.push(part);
+            }
+        }
+    }
+    let mut output = TextOutput::default();
+    for (i, part) in parts.iter().enumerate() {
+        if i > 0 {
+            output.append(&delimiter)?;
+        }
+        output.append(part)?;
+    }
+    val(Ok(Value::Text(output.value)))
+}
+
+/// A count of characters argument: negative is `#VALUE!`.
+fn length(c: &Call, i: usize, default: f64) -> Result<usize> {
+    let n = c.num_or(i, default)?;
+    if n < 0.0 {
+        return Err(Code::Value);
+    }
+    Ok(whole(n).unwrap_or(usize::MAX))
+}
+
+/// A position argument, from 1.
+fn position(c: &Call, i: usize, default: f64) -> Result<usize> {
+    let n = c.num_or(i, default)?;
+    if n < 1.0 {
+        return Err(Code::Value);
+    }
+    Ok(whole(n).unwrap_or(usize::MAX))
+}
+
+pub(super) fn left(c: &mut Call) -> Result<Operand> {
+    let n = length(c, 1, 1.0)?;
+    txt(Ok(c.text(0)?.chars().take(n).collect()))
+}
+
+pub(super) fn right(c: &mut Call) -> Result<Operand> {
+    let n = length(c, 1, 1.0)?;
+    let text = c.text(0)?;
+    let len = text.chars().count();
+    txt(Ok(text.chars().skip(len.saturating_sub(n)).collect()))
+}
+
+pub(super) fn mid(c: &mut Call) -> Result<Operand> {
+    let start = position(c, 1, 1.0)?;
+    let n = length(c, 2, 0.0)?;
+    txt(Ok(c.text(0)?.chars().skip(start - 1).take(n).collect()))
+}
+
+pub(super) fn len(c: &mut Call) -> Result<Operand> {
+    num(count(c.text(0)?.chars().count()))
+}
+
+pub(super) fn lower(c: &mut Call) -> Result<Operand> {
+    txt(Ok(c.text(0)?.to_lowercase()))
+}
+
+pub(super) fn upper(c: &mut Call) -> Result<Operand> {
+    txt(Ok(c.text(0)?.to_uppercase()))
+}
+
+pub(super) fn proper(c: &mut Call) -> Result<Operand> {
+    let mut out = String::new();
+    let mut after_letter = false;
+    for ch in c.text(0)?.chars() {
+        if after_letter {
+            out.extend(ch.to_lowercase());
+        } else {
+            out.extend(ch.to_uppercase());
+        }
+        after_letter = ch.is_alphabetic();
+    }
+    txt(Ok(out))
+}
+
+pub(super) fn trim(c: &mut Call) -> Result<Operand> {
+    txt(Ok(c
+        .text(0)?
+        .split(' ')
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")))
+}
+
+pub(super) fn clean(c: &mut Call) -> Result<Operand> {
+    txt(Ok(c.text(0)?.chars().filter(|&ch| ch >= ' ').collect()))
+}
+
+pub(super) fn substitute(c: &mut Call) -> Result<Operand> {
+    let text = c.text(0)?;
+    let search = c.text(1)?;
+    let replacement = c.text(2)?;
+    if search.is_empty() {
+        return txt(Ok(text));
+    }
+    if !c.has(3) {
+        return txt(Ok(text.replace(&search, &replacement)));
+    }
+    let nth = position(c, 3, 1.0)?;
+    match text.match_indices(&search).nth(nth - 1) {
+        Some((at, _)) => txt(Ok(format!(
+            "{}{replacement}{}",
+            &text[..at],
+            &text[at + search.len()..]
+        ))),
+        None => txt(Ok(text)),
+    }
+}
+
+pub(super) fn replace(c: &mut Call) -> Result<Operand> {
+    let text: Vec<char> = c.text(0)?.chars().collect();
+    let start = position(c, 1, 1.0)?.min(text.len() + 1) - 1;
+    let n = length(c, 2, 0.0)?;
+    let end = start.saturating_add(n).min(text.len());
+    let mut out: String = text[..start].iter().collect();
+    out.push_str(&c.text(3)?);
+    out.extend(&text[end..]);
+    txt(Ok(out))
+}
+
+/// Characters lowercased one for one, so that positions stay those of the original.
+fn folded(text: &str) -> Vec<char> {
+    text.chars()
+        .map(|ch| ch.to_lowercase().next().unwrap_or(ch))
+        .collect()
+}
+
+fn find_in(c: &Call, fold: bool) -> Result<Operand> {
+    let (needle, haystack) = (c.text(0)?, c.text(1)?);
+    let (needle, haystack): (Vec<char>, Vec<char>) = if fold {
+        (folded(&needle), folded(&haystack))
+    } else {
+        (needle.chars().collect(), haystack.chars().collect())
+    };
+    let start = position(c, 2, 1.0)?;
+    if start > haystack.len() + 1 {
+        return Err(Code::Value);
+    }
+    let found = (start - 1..=haystack.len().saturating_sub(needle.len()))
+        .find(|&i| haystack[i..].starts_with(&needle))
+        .filter(|&i| i + needle.len() <= haystack.len());
+    match found {
+        Some(i) => num(count(i + 1)),
+        None => Err(Code::Value),
+    }
+}
+
+pub(super) fn find(c: &mut Call) -> Result<Operand> {
+    find_in(c, false)
+}
+
+pub(super) fn search(c: &mut Call) -> Result<Operand> {
+    find_in(c, true)
+}
+
+pub(super) fn rept(c: &mut Call) -> Result<Operand> {
+    let text = c.text(0)?;
+    let n = length(c, 1, 0.0)?;
+    if n.saturating_mul(text.chars().count()) > MAX_TEXT_RESULT {
+        return Err(Code::Value);
+    }
+    txt(Ok(text.repeat(n)))
+}
+
+pub(super) fn exact(c: &mut Call) -> Result<Operand> {
+    val(Ok(Value::Bool(c.text(0)? == c.text(1)?)))
+}
+
+pub(super) fn value(c: &mut Call) -> Result<Operand> {
+    match c.value(0) {
+        Value::Text(text) if text.trim().is_empty() => num(0.0),
+        Value::Text(text) => num(numeric_text(&text)?),
+        Value::Bool(_) => Err(Code::Value),
+        other => num(number(&other)?),
+    }
+}
+
+pub(super) fn text(c: &mut Call) -> Result<Operand> {
+    let format = NumberFormat {
+        kind: NumberFormatKind::Custom,
+        pattern: Some(c.text(1)?),
+    };
+    let shown = match c.value(0) {
+        Value::Bool(b) => return txt(Ok(if b { "TRUE" } else { "FALSE" }.into())),
+        Value::Text(text) => match numeric_text(&text) {
+            Ok(n) => numfmt::format_number(n, Some(&format)),
+            Err(_) => numfmt::display(&Value::Text(text), Some(&format)),
+        },
+        value => numfmt::format_number(number(&value)?, Some(&format)),
+    };
+    txt(Ok(shown.text))
+}
+
+pub(super) fn char(c: &mut Call) -> Result<Operand> {
+    let n = c.num(0)?.trunc();
+    let ch = whole(n)
+        .filter(|&n| n >= 1)
+        .and_then(|n| u32::try_from(n).ok())
+        .and_then(char::from_u32)
+        .ok_or(Code::Value)?;
+    txt(Ok(ch.to_string()))
+}
+
+pub(super) fn code(c: &mut Call) -> Result<Operand> {
+    let first = c.text(0)?.chars().next().ok_or(Code::Value)?;
+    num(f64::from(u32::from(first)))
+}
+
+pub(super) fn hyperlink(c: &mut Call) -> Result<Operand> {
+    let url = c.text(0)?;
+    // Only an address a link may open makes the cell a link (not `javascript:`).
+    if crate::objects::check_url(&url).is_ok() {
+        *c.link = Some(url.clone());
+    }
+    if c.has(1) {
+        return val(Ok(c.value(1)));
+    }
+    txt(Ok(url))
+}
+
+pub(super) fn split(c: &mut Call) -> Result<Operand> {
+    let text = c.text(0)?;
+    let delimiter = c.text(1)?;
+    let by_each = c.truth_or(2, true)?;
+    let remove_empty = c.truth_or(3, true)?;
+    if delimiter.is_empty() {
+        return Err(Code::Value);
+    }
+    let parts: Vec<&str> = if by_each {
+        text.split(|ch| delimiter.contains(ch)).collect()
+    } else {
+        text.split(delimiter.as_str()).collect()
+    };
+    let values: Vec<Value> = parts
+        .into_iter()
+        .filter(|part| !(remove_empty && part.is_empty()))
+        .map(|part| match Value::parse(part) {
+            Some(value @ (Value::Number(_) | Value::Bool(_))) => value,
+            Some(_) => Value::Text(part.to_owned()),
+            None => Value::Empty,
+        })
+        .collect();
+    if values.is_empty() {
+        return Err(Code::Value);
+    }
+    Ok(array(Array::new(1, values.len(), values)?))
+}

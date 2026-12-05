@@ -1,5 +1,6 @@
-//! Browser bindings for the local document engine.
+//! Browser bindings for the local document and spreadsheet engines.
 mod changes;
+mod sheets;
 use changes::EditorView;
 use usual_core::Op;
 use wasm_bindgen::prelude::*;
