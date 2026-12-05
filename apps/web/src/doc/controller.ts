@@ -226,6 +226,7 @@ export class DocController {
   #restore = false;
   #laidOut: PageLayout | undefined;
   readonly #measures = new Map<string, Measure>();
+  readonly #unrequestedFaces = new Set<FontFace>();
   #previouslyWrapped = false;
   #layouts = 0;
   #markup: string | undefined;
@@ -1158,7 +1159,18 @@ export class DocController {
         },
       ],
       [canvas ?? content, 'mousedown', (e: MouseEvent) => this.#pageDown(e, content)],
-      [document.fonts, 'loadingdone', this.#fontsLoaded],
+      [
+        document.fonts,
+        'loadingdone',
+        (event: FontFaceSetLoadEvent) => {
+          if (
+            event.fontfaces.length &&
+            event.fontfaces.every((face) => this.#unrequestedFaces.has(face))
+          )
+            return;
+          this.#fontsLoaded();
+        },
+      ],
       [googleFontsLoaded, 'load', this.#fontsLoaded],
       [window.matchMedia('print'), 'change', this.#printMediaChanged],
     ];
@@ -2027,6 +2039,12 @@ export class DocController {
       }
       next.set(id, mine);
       if (mine.length > 1 && measure !== undefined) splitParagraphs.set(id, measure.json);
+    }
+    // Reading the line and page geometry above requests the faces needed to draw this text.
+    // A face still unloaded here can later be requested by the ribbon's style previews.
+    this.#unrequestedFaces.clear();
+    for (const face of document.fonts) {
+      if (face.status === 'unloaded') this.#unrequestedFaces.add(face);
     }
     locateCellParagraphs(index, next);
     const result = {

@@ -1,12 +1,12 @@
 import { readClipboard } from './clipboard.ts';
 import { clipboardLink } from '../dataLinks/clipboard.ts';
-import { useEditor } from '../editor/editor.tsx';
+import { useEditorCommands } from '../editor/editor.tsx';
 import { matchShortcut } from '../editor/shortcuts.ts';
 import { Select } from '../editor/ribbon/Select.tsx';
-import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
+import { memo, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { ObjectMenu, useObjectMenu } from '../editor/ribbon/insert/ObjectMenu.tsx';
 import { openDialog, RibbonDialog, RibbonField } from '../editor/ribbon/controls.tsx';
-import { docView } from './docState.ts';
+import { docView, useDocView } from './docState.ts';
 import { caretAt, type Place } from './model.ts';
 import { placeAtPoint, piecesById, boxesOf, writeSelection } from './dom.ts';
 import { showToast } from '../editor/toast.tsx';
@@ -60,7 +60,7 @@ export function openPasteSpecial(actions: DocTextActions) {
   openDialog((close) => <PasteSpecial actions={actions} close={close} />);
 }
 
-export function TextMenu({
+export const TextMenu = memo(function TextMenu({
   content,
   actions,
   spelling,
@@ -69,8 +69,9 @@ export function TextMenu({
   actions: DocTextActions;
   spelling: ReturnType<typeof useSpelling>;
 }) {
-  const { model } = useEditor();
+  const { model } = useEditorCommands();
   const menu = useObjectMenu();
+  useDocView((v) => (menu.state.open ? v : undefined));
   const [target, setTarget] = useState<{ place: Place; point: ToolbarPoint }>();
   const [floating, setFloating] = useState<ToolbarPoint>();
   const hideFloating = useCallback(() => setFloating(undefined), []);
@@ -229,4 +230,4 @@ export function TextMenu({
       )}
     </>
   );
-}
+});

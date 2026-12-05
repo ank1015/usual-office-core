@@ -1,5 +1,5 @@
 import { copyLink } from '../../dataLinks/commands.ts';
-import { type ContextType, Fragment, memo, useCallback, useContext, useRef } from 'react';
+import { Fragment, memo, useContext, useRef } from 'react';
 import { StylePreview } from '../parts/ParagraphPieces.tsx';
 import { rowHeights } from './actions.ts';
 import './table.css';
@@ -7,16 +7,16 @@ import { CellSpelling } from '../proofing/useSpelling.ts';
 import { placeAtPoint } from '../dom.ts';
 import type { DocIndex, Place } from '../model.ts';
 import { ReviewAppearance } from '../review/appearance.ts';
-import type { DocTableStyle } from '@usual-office/core';
+import type { DocTableStyle, DocTable, Paragraph } from '@usual-office/core';
 
 import { columnStyle } from '../columns.ts';
 import { ParagraphText, pieceInputs } from '../Piece.tsx';
-import { DocumentFields, jsonOf } from '../parts/Fields.tsx';
+import { fieldLabels, type Fields, jsonOf } from '../parts/Fields.tsx';
 import { collapsed, type DocSelection, lengthOf, styleOf, type Styles } from '../model.ts';
-import { TableGrid, cellsBetween, cellsInBounds } from './grid.ts';
+import { TableGrid, readingOrder, cellsBetween, cellsInBounds } from './grid.ts';
 import { cellLook, condition, setBorders } from './borders.ts';
 import { Handles } from './Handles.tsx';
-import { useEditor } from '../../editor/editor.tsx';
+import { useEditorCommands } from '../../editor/editor.tsx';
 import { ObjectMenu, useObjectMenu } from '../../editor/ribbon/insert/ObjectMenu.tsx';
 import { docView, setDocView } from '../docState.ts';
 import { showTableDialog } from './TableDialogs.tsx';
@@ -36,6 +36,7 @@ import {
 import { headerCount, type tablePages } from './pagination.ts';
 
 type TableProps = {
+  fields: Fields;
   grid: TableGrid;
   part: ReturnType<typeof tablePages>[number];
   styles: Styles;
@@ -45,13 +46,6 @@ type TableProps = {
 
   print?: boolean;
 };
-
-export function TableBlock(props: TableProps) {
-  const { model, keyboard } = useEditor();
-  const fields = useContext(DocumentFields);
-  const focusEditor = useCallback(() => keyboard.current?.(), [keyboard]);
-  return <TableFragment {...props} model={model} focusEditor={focusEditor} fields={fields} />;
-}
 
 // A table from the engine is never changed in place: each edit reads new objects.
 const tableJson = new WeakMap<object, string>();
@@ -75,8 +69,31 @@ function surroundingsOf(body: DocIndex | undefined) {
   return key;
 }
 
-const TableFragment = memo(
-  function TableFragment({
+// Most tables contain no dynamic fields. Inspect a shared table only once, including nested cells.
+const withFields = new WeakMap<DocTable, Paragraph[]>();
+function tableLabels({ grid, part, fields }: TableProps) {
+  if (!fields) return;
+  let paragraphs = withFields.get(grid.table);
+  if (!paragraphs) {
+    paragraphs = readingOrder([{ kind: 'table', ...grid.table }]).filter((p) =>
+      p.runs?.some(
+        ({ object }) =>
+          object?.kind === 'page' ||
+          object?.kind === 'pages' ||
+          object?.kind === 'sectionPages' ||
+          object?.kind === 'note',
+      ),
+    );
+    withFields.set(grid.table, paragraphs);
+  }
+  if (paragraphs.length)
+    return JSON.stringify(
+      paragraphs.map((p) => fieldLabels(p, fields.body, fields.layout, fields.pages, part.page)),
+    );
+}
+
+export const TableBlock = memo(
+  function TableBlock({
     grid,
     part,
     styles,
@@ -84,14 +101,9 @@ const TableFragment = memo(
     redrawn,
     selected,
     print = false,
-    model,
-    focusEditor,
     fields,
-  }: TableProps & {
-    model: ReturnType<typeof useEditor>['model'];
-    focusEditor: () => void;
-    fields: ContextType<typeof DocumentFields>;
-  }) {
+  }: TableProps) {
+    const { model, focusEditor } = useEditorCommands();
     const { table } = grid;
     const preview = useContext(StylePreview);
     const { textMarkup } = useContext(ReviewAppearance);
@@ -259,6 +271,7 @@ const TableFragment = memo(
                           ...(cell.tablesBefore?.[paragraph.id] ?? []).map((nested) => (
                             <TableBlock
                               key={nested.id}
+                              fields={fields}
                               grid={new TableGrid(nested)}
                               part={{
                                 page: part.page,
@@ -278,6 +291,17 @@ const TableFragment = memo(
                           )),
                           <ParagraphText
                             key={paragraph.id + ':' + (redrawn?.get(paragraph.id) ?? 0)}
+                            fieldLabels={
+                              fields
+                                ? fieldLabels(
+                                    paragraph,
+                                    fields.body,
+                                    fields.layout,
+                                    fields.pages,
+                                    part.page,
+                                  )
+                                : undefined
+                            }
                             {...pieceInputs(paragraph, headerStyle, fields)}
                             paragraph={paragraph}
                             json={jsonOf(paragraph)}
@@ -423,8 +447,7 @@ const TableFragment = memo(
     );
   },
   (a, b) =>
-    a.model === b.model &&
-    a.focusEditor === b.focusEditor &&
+    tableLabels(a) === tableLabels(b) &&
     a.styles === b.styles &&
     a.look === b.look &&
     a.redrawn === b.redrawn &&

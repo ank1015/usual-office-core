@@ -4,7 +4,7 @@ import type { DocPictureSize } from '@usual-office/core';
 import { type ReactNode, useState } from 'react';
 
 import { dataUrlForImage } from '../../image.ts';
-import { useEditor } from '../../editor/editor.tsx';
+import { useEditorCommands } from '../../editor/editor.tsx';
 import { RibbonDialog, RibbonField } from '../../editor/ribbon/controls.tsx';
 import { openDialog } from '../../editor/ribbon/hosts.tsx';
 import { ObjectMenu, type useObjectMenu } from '../../editor/ribbon/insert/ObjectMenu.tsx';
@@ -26,7 +26,7 @@ export type PictureTools = {
 };
 export function pictureCommands(
   { picture, begin, limits }: PictureTools,
-  { setError, focusEditor }: ReturnType<typeof useEditor>,
+  { setError, focusEditor }: Pick<ReturnType<typeof useEditorCommands>, 'setError' | 'focusEditor'>,
 ) {
   function dialog(render: (commit: ReturnType<typeof begin>, close: () => void) => ReactNode) {
     const commit = begin();
@@ -274,7 +274,7 @@ export function PictureOptions({
   layoutOnly,
   ...tools
 }: PictureTools & { menu: ReturnType<typeof useObjectMenu>; layoutOnly: boolean }) {
-  const editor = useEditor();
+  const editor = useEditorCommands();
   return createPortal(
     <ObjectMenu
       menu={menu}

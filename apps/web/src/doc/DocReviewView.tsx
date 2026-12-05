@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { collapsed } from './model.ts';
 import { piecesById, measureLines } from './dom.ts';
-import { useEditor } from '../editor/editor.tsx';
+import { useEditorCommands } from '../editor/editor.tsx';
 import { Button, ComboBox, Group, RibbonDialog, RibbonTab } from '../editor/ribbon/controls.tsx';
 import { openDialog } from '../editor/ribbon/hosts.tsx';
 import { Icon } from '../editor/ribbon/Icon.tsx';
@@ -14,10 +14,13 @@ import { documentCount } from './words.ts';
 import { MAX_ZOOM, MIN_ZOOM, ZOOM_CHOICES as ZOOMS } from './zoom.ts';
 
 export function DocViewRibbon() {
-  const { documentId, focusEditor } = useEditor();
-  const view = useDocView();
+  const { documentId, focusEditor } = useEditorCommands();
+  const separatePages = useDocView((v) => v.separatePages);
+  const ruler = useDocView((v) => v.ruler);
+  const zoomFit = useDocView((v) => v.zoomFit);
+  const fit = useDocView((v) => v.fit);
   const find = useFind();
-  const zoom = zoomOf(view, documentId);
+  const zoom = useDocView((v) => zoomOf(v, documentId));
   const options = ZOOMS.includes(zoom) ? ZOOMS : [...ZOOMS, zoom].toSorted((a, b) => a - b);
   return (
     <RibbonTab label="Document view">
@@ -26,8 +29,8 @@ export function DocViewRibbon() {
           label="Separate Pages"
           icon="doc:one-page"
           text
-          pressed={view.separatePages}
-          onClick={() => setDocView({ separatePages: !view.separatePages })}
+          pressed={separatePages}
+          onClick={() => setDocView({ separatePages: !separatePages })}
         />
         <Button
           label="Immersive Reader"
@@ -56,27 +59,27 @@ export function DocViewRibbon() {
           menu={() => [
             ...options.map((percent) => ({
               label: `${percent}%`,
-              checked: percent === zoom && view.zoomFit !== 'width',
+              checked: percent === zoom && zoomFit !== 'width',
               run: () => setZoom(documentId, percent),
             })),
-            { label: 'Fit', checked: view.zoomFit === 'width', run: () => view.fit?.('width') },
+            { label: 'Fit', checked: zoomFit === 'width', run: () => fit?.('width') },
             { type: 'divider' },
-            { label: 'One Page', run: () => view.fit?.('height') },
-            { label: 'Multiple Pages', run: () => view.fit?.('multiple') },
-            { label: 'Page Width', run: () => view.fit?.('width') },
+            { label: 'One Page', run: () => fit?.('height') },
+            { label: 'Multiple Pages', run: () => fit?.('multiple') },
+            { label: 'Page Width', run: () => fit?.('width') },
           ]}
         />
         <Button label="100%" icon="doc:actual-size" text onClick={() => setZoom(documentId, 100)} />
-        <Button label="One Page" icon="doc:one-page" text onClick={() => view.fit?.('height')} />
-        <Button label="Page Width" icon="doc:page-width" text onClick={() => view.fit?.('width')} />
+        <Button label="One Page" icon="doc:one-page" text onClick={() => fit?.('height')} />
+        <Button label="Page Width" icon="doc:page-width" text onClick={() => fit?.('width')} />
       </Group>
       <Group name="Show">
         <Button
           label="Ruler"
           icon="doc:ruler"
           text
-          pressed={view.ruler}
-          onClick={() => setDocView({ ruler: !view.ruler })}
+          pressed={ruler}
+          onClick={() => setDocView({ ruler: !ruler })}
         />
         <Button
           label="Navigation"

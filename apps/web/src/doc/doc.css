@@ -6,6 +6,13 @@
   min-width: min(256px, calc(100vw - 8px));
 }
 
+/* The next command is inside this gallery. Settle its slide quickly while the fade continues. */
+@media (prefers-reduced-motion: no-preference) {
+  .x-menu.doc-styles-menu:popover-open {
+    transition-duration: var(--x-fast), 16ms;
+  }
+}
+
 .doc-styles-menu .x-menu-item {
   height: 36px;
   padding-left: 15px;

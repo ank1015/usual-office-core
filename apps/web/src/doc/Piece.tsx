@@ -35,7 +35,7 @@ import { columnStyle, type ColumnPosition } from './columns.ts';
 import { useTwoSidedWrap, WrapSpace } from './picture/DrawingFlow.tsx';
 import { pixels } from './pages.ts';
 
-import { DocumentFields } from './parts/Fields.tsx';
+import { DocumentFields, fieldLabels, type FieldLabels } from './parts/Fields.tsx';
 import { surfaceAt } from './parts/indexes.ts';
 import { layoutTabs } from './tabLayout.ts';
 export const FontMetricsRevision = createContext(0);
@@ -84,6 +84,7 @@ export type PieceProps = ColumnPosition & {
   margin: number;
   replica?: boolean;
 
+  fieldLabels?: FieldLabels | undefined;
   cellCaret?: number | undefined;
 };
 
@@ -114,7 +115,17 @@ export function pieceInputs(
 
 export function Piece(props: PieceProps) {
   const fields = useContext(DocumentFields);
-  return <ParagraphText {...props} {...pieceInputs(props.paragraph, props.style, fields)} />;
+  return (
+    <ParagraphText
+      fieldLabels={
+        fields
+          ? fieldLabels(props.paragraph, fields.body, fields.layout, fields.pages, props.page)
+          : undefined
+      }
+      {...props}
+      {...pieceInputs(props.paragraph, props.style, fields)}
+    />
+  );
 }
 
 /** A piece drawn from inputs its caller read: see `ParagraphPieces`. */
@@ -136,6 +147,7 @@ export const ParagraphText = memo(
     edges,
     interval,
     noteKinds,
+    fieldLabels: labels,
     ...position
   }: PieceProps & PieceInputs) {
     useContext(FontMetricsRevision);
@@ -327,6 +339,7 @@ export const ParagraphText = memo(
               <InlineObject
                 key={run.from}
                 object={run.marks.object}
+                field={labels?.[run.from]}
                 showMarks={showMarks}
                 place={{ paragraph: paragraph.id, at: run.from }}
                 style={look}
@@ -381,6 +394,7 @@ export const ParagraphText = memo(
   },
   (a, b) =>
     a.json === b.json &&
+    JSON.stringify(a.fieldLabels) === JSON.stringify(b.fieldLabels) &&
     a.interval === b.interval &&
     a.edges.before === b.edges.before &&
     a.edges.after === b.edges.after &&

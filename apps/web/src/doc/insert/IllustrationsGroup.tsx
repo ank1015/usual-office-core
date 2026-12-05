@@ -3,7 +3,7 @@ import { Group, MenuButton } from '../../editor/ribbon/controls.tsx';
 import { useDocView } from '../docState.ts';
 
 export function IllustrationsGroup() {
-  const { pickPicture } = useDocView();
+  const pickPicture = useDocView((v) => v.pickPicture);
   return (
     <Group name="Illustrations">
       <MenuButton

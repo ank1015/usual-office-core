@@ -54,8 +54,9 @@ function open(texts = ['cat']) {
     querySelectorAll: () => [],
     getClientRects: () => [{}],
   });
+  const faces = new Set<{ status: FontFaceLoadStatus }>();
   const document = Object.assign(new EventTarget(), {
-    fonts: new EventTarget(),
+    fonts: Object.assign(new EventTarget(), { [Symbol.iterator]: () => faces.values() }),
     getSelection: () => null,
   });
   Object.assign(root, { ownerDocument: document });
@@ -64,9 +65,10 @@ function open(texts = ['cat']) {
   vi.stubGlobal('ClipboardItem', vi.fn());
   let frozen: DocIndex | undefined;
   const setLayout = vi.fn();
+  const refresh = vi.fn();
   const control = new DocController({
     redraw: vi.fn(),
-    refresh: vi.fn(),
+    refresh,
     setLayout,
     setFrozen: (doc) => {
       frozen = doc;
@@ -87,6 +89,8 @@ function open(texts = ['cat']) {
   const type = (data: string) => event('beforeinput', { inputType: 'insertText', data });
   const text = () => bodyParagraphs(model.view().blocks).map(textOf);
   return {
+    faces,
+    refresh,
     control,
     model,
     root,
@@ -279,6 +283,24 @@ test('a 300-page paragraph reads each piece geometry once per layout', () => {
   layOut(doc);
   expect(doc.setLayout.mock.calls[0]?.[0].pages).toBe(300);
   expect(geometry.mock.calls.length).toBe(300);
+});
+
+test('only fonts needed during measurement invalidate the cached layout', () => {
+  const doc = open();
+  const gallery = { status: 'unloaded' as FontFaceLoadStatus };
+  const body = { status: 'loading' as FontFaceLoadStatus };
+  doc.faces.add(gallery);
+  doc.faces.add(body);
+  measuredPieces(doc, 1);
+  layOut(doc);
+  const loaded = (...fontfaces: (typeof gallery)[]) =>
+    document.fonts.dispatchEvent(Object.assign(new Event('loadingdone'), { fontfaces }));
+  gallery.status = 'loaded';
+  loaded(gallery);
+  expect(doc.refresh).not.toHaveBeenCalled();
+  body.status = 'loaded';
+  loaded(body, gallery);
+  expect(doc.refresh).toHaveBeenCalledOnce();
 });
 
 test('a paragraph reintroduced after deletion is measured again', () => {

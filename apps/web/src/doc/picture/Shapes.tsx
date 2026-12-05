@@ -123,8 +123,9 @@ function TextBoxDialog({
   );
 }
 export function ShapeCommands() {
-  const { finder, mode } = useDocView();
+  const mode = useDocView((v) => v.mode);
   function insert(preset: string, textBox = false) {
+    const { finder } = docView();
     const index = finder?.current(),
       at = finder?.selection();
     if (!at || !index || mode === 'Viewing') return;

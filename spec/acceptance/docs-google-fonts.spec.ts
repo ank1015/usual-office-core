@@ -152,6 +152,51 @@ test('[DOCS-FONT-008] an unopened native document loads its font and repaginates
   ).toBeVisible();
 });
 
+test('[DOCS-FONT-008] loading a face used by the document remeasures its lines', async ({
+  page,
+}) => {
+  const requested = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  await page.route('**/delayed-metrics.woff2', async (route) => {
+    requested.resolve();
+    await release.promise;
+    await route.fulfill({ contentType: 'font/woff2', body: fontBytes });
+  });
+  await page.addInitScript(() => {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(`@font-face {
+      font-family: 'Delayed Metrics';
+      src: url('/delayed-metrics.woff2');
+      font-display: swap;
+      size-adjust: 200%;
+    }`);
+    document.adoptedStyleSheets.push(sheet);
+  });
+  await openFixture(
+    page,
+    'Delayed face',
+    JSON.stringify({
+      version: 1,
+      doc: {
+        page: { width: 192, height: 144, margins: { top: 36, bottom: 36, left: 36, right: 36 } },
+        blocks: [
+          {
+            kind: 'paragraph',
+            id: 'sample',
+            style: 'No Spacing',
+            runs: [{ text: 'mmmmmm '.repeat(8).trimEnd(), font: 'Delayed Metrics' }],
+          },
+        ],
+      },
+    }),
+  );
+  await requested.promise;
+  const pages = page.locator('.doc-page');
+  await expect(pages).toHaveCount(1);
+  release.resolve();
+  await expect.poll(() => pages.count()).toBeGreaterThan(1);
+});
+
 test('[DOCS-FONT-008] failed downloads keep the font name and File Options controls retry', async ({
   page,
   context,

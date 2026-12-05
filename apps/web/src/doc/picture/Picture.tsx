@@ -2,10 +2,10 @@ import { pictureLook } from './styles.tsx';
 import type { DocPictureSize as Size } from '@usual-office/core';
 import { createContext, type PointerEvent, useContext, useRef, useState } from 'react';
 
-import { useEditor } from '../../editor/editor.tsx';
+import { useEditorCommands } from '../../editor/editor.tsx';
 import { dataUrlForImage } from '../../image.ts';
 import { useObjectMenu } from '../../editor/ribbon/insert/ObjectMenu.tsx';
-import { setDocView, useDocView, zoomOf } from '../docState.ts';
+import { docView, setDocView, useDocView, zoomOf } from '../docState.ts';
 import { type Place, samePlace } from '../model.ts';
 import { pixels } from '../pages.ts';
 import { fitPicture, pictureSelection, resized, type PictureChange } from './edits.ts';
@@ -96,20 +96,28 @@ function EditablePicture({
   editing: Editing;
   children: React.ReactNode;
 }) {
-  const view = useDocView();
   const menu = useObjectMenu();
   const [layoutOnly, setLayoutOnly] = useState(false);
   const frame = useRef<HTMLSpanElement>(null);
   const drag = useRef<Drag | undefined>(undefined);
   const [preview, setPreview] = useState<{ size: Size; handle: Drag['handle'] }>();
-  const at = view.selection;
   const { anchor, focus } = pictureSelection(place);
-  const selected =
-    at !== undefined &&
-    ((samePlace(at.anchor, anchor) && samePlace(at.focus, focus)) ||
-      (samePlace(at.anchor, focus) && samePlace(at.focus, anchor)));
+  const cursor = useDocView(({ selection }) => {
+    if (!selection) return;
+    if (samePlace(selection.anchor, selection.focus)) {
+      if (samePlace(selection.focus, anchor)) return 'before';
+      if (samePlace(selection.focus, focus)) return 'after';
+    }
+    if (
+      (samePlace(selection.anchor, anchor) && samePlace(selection.focus, focus)) ||
+      (samePlace(selection.anchor, focus) && samePlace(selection.focus, anchor))
+    )
+      return 'selected';
+  });
+  const selected = cursor === 'selected';
+  const cropping = useDocView((v) => selected && v.cropping);
 
-  const { setError } = useEditor();
+  const { setError } = useEditorCommands();
   const [trim, setTrim] = useState<Crop>();
   const [angle, setAngle] = useState<number>();
   const gesture = useRef<
@@ -203,6 +211,7 @@ function EditablePicture({
     if (!limit) return;
     const { width, height } = frame.current.getBoundingClientRect();
     editing.select(place);
+    const view = docView();
     const pointsPerPixel = 100 / (pixels(1) * zoomOf(view, view.documentId ?? ''));
     drag.current = {
       pointer: event.pointerId,
@@ -250,15 +259,7 @@ function EditablePicture({
         transform: angle === undefined ? undefined : 'rotate(' + angle + 'deg)',
       }}
       data-selected={selected || undefined}
-      data-caret={
-        at && samePlace(at.anchor, at.focus)
-          ? samePlace(at.focus, anchor)
-            ? 'before'
-            : samePlace(at.focus, focus)
-              ? 'after'
-              : undefined
-          : undefined
-      }
+      data-caret={selected ? undefined : cursor}
       onClick={(event) => {
         if (event.shiftKey || (event.target instanceof Element && event.target.closest('button')))
           return;
@@ -277,7 +278,7 @@ function EditablePicture({
           }}
         />
       )}
-      {selected && !view.cropping && (
+      {selected && !cropping && (
         <button
           type="button"
           className="doc-rotation-handle"
@@ -309,8 +310,8 @@ function EditablePicture({
               key={handle.name}
               type="button"
               className="doc-picture-handle"
-              data-crop={view.cropping || undefined}
-              aria-label={`${view.cropping ? 'Crop' : 'Resize'} picture from ${handle.name}`}
+              data-crop={cropping || undefined}
+              aria-label={`${cropping ? 'Crop' : 'Resize'} picture from ${handle.name}`}
               tabIndex={-1}
               style={{
                 left: `${handle.x * 100}%`,
@@ -318,14 +319,14 @@ function EditablePicture({
                 cursor: handle.cursor,
               }}
               onPointerDown={(event) =>
-                view.cropping ? startTransform(event, handle) : startResize(event, handle)
+                cropping ? startTransform(event, handle) : startResize(event, handle)
               }
-              onPointerMove={view.cropping ? moveTransform : moveResize}
+              onPointerMove={cropping ? moveTransform : moveResize}
               onPointerUp={(event) =>
-                view.cropping ? endTransform(event, true) : stopResize(event, true)
+                cropping ? endTransform(event, true) : stopResize(event, true)
               }
               onLostPointerCapture={(event) =>
-                view.cropping ? endTransform(event, false) : stopResize(event, false)
+                cropping ? endTransform(event, false) : stopResize(event, false)
               }
             />
           ))

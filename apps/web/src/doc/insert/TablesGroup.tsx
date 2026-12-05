@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useEditor } from '../../editor/editor.tsx';
+import { useEditorFocus } from '../../editor/editorFocus.ts';
 import {
   Group,
   MenuButton,
@@ -81,7 +81,7 @@ function TablePicker({ pick }: { pick: (cols: number, rows: number) => void }) {
 function TableDialog({ close }: { close: () => void }) {
   const [columns, setColumns] = useState('5');
   const [rows, setRows] = useState('2');
-  const { focusEditor } = useEditor();
+  const focusEditor = useEditorFocus();
   return (
     <RibbonDialog
       title="Insert Table"
@@ -119,8 +119,15 @@ function TableDialog({ close }: { close: () => void }) {
 }
 
 export function TablesGroup() {
-  const { index, selection } = useDocView();
-  const { focusEditor } = useEditor();
+  const disabled = useDocView(
+    ({ index, selection }) =>
+      !selection ||
+      (!index?.cells.has(selection.focus.paragraph) &&
+        !index?.doc.blocks.some(
+          (b) => b.id === selection.focus.paragraph && b.kind === 'paragraph',
+        )),
+  );
+  const focusEditor = useEditorFocus();
   return (
     <Group name="Tables">
       <MenuButton
@@ -128,13 +135,7 @@ export function TablesGroup() {
         menuLabel="Insert Table"
         text
         icon="insert:table"
-        disabled={
-          !selection ||
-          (!index?.cells.has(selection.focus.paragraph) &&
-            !index?.doc.blocks.some(
-              (b) => b.id === selection.focus.paragraph && b.kind === 'paragraph',
-            ))
-        }
+        disabled={disabled}
         menu={() => [
           {
             type: 'custom',

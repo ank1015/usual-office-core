@@ -23,7 +23,7 @@ import { fontListEntries, rememberFont } from '../editor/ribbon/home/fonts.tsx';
 import { shortcutForLabel } from '../editor/shortcuts.ts';
 import { fontKey, googleFontsRevision, subscribeGoogleFonts } from '../fonts/googleFonts.ts';
 import { CASE_OPTIONS } from './changeCase.ts';
-import { docView, setDocView, useDocView } from './docState.ts';
+import { focusedParagraph, docView, setDocView, useDocView } from './docState.ts';
 import { DOC_SIZES, fontBoxText, parseDocSize } from './fontSize.ts';
 import {
   bulletEntries,
@@ -102,10 +102,9 @@ export function DocHome() {
   const [border, setBorder] = useState<ParagraphBorder>('Outside Borders');
   const [shadingColor, setShadingColor] = useState<string | null>(null);
   const list = state.list;
-  const focus = useDocView((v) => v.selection && v.index?.paragraph(v.selection.focus.paragraph));
-  const bidi = focus?.bidi;
-  const shading = focus?.shading;
-  const firstIndent = focus?.indentFirst ?? 0;
+  const bidi = useDocView((v) => focusedParagraph(v)?.bidi);
+  const shading = useDocView((v) => focusedParagraph(v)?.shading);
+  const firstIndent = useDocView((v) => focusedParagraph(v)?.indentFirst ?? 0);
   const showMarks = useDocView((v) => v.showMarks);
   const applyFont = (font: string) => {
     rememberFont(font);

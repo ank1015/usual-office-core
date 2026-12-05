@@ -1,5 +1,5 @@
-import { useLayoutEffect, useState, useRef } from 'react';
-import { useEditor } from '../editor/editor.tsx';
+import { memo, useLayoutEffect, useState, useRef } from 'react';
+import { useEditorFocus } from '../editor/editorFocus.ts';
 import { setRibbonTab } from '../editor/ribbon/commands.ts';
 import { matchShortcut } from '../editor/shortcuts.ts';
 
@@ -59,8 +59,8 @@ function tips(stage: 'tabs' | 'commands'): Tip[] {
       return { key, el, x: box.left + box.width / 2, y: box.bottom - 4 };
     });
 }
-export function RibbonKeyTips() {
-  const editor = useEditor();
+export const RibbonKeyTips = memo(function RibbonKeyTips() {
+  const focusEditor = useEditorFocus();
   const [stage, setStage] = useState<'tabs' | 'commands'>(),
     [prefix, setPrefix] = useState('');
   const waitingForRelease = useRef(false);
@@ -95,7 +95,7 @@ export function RibbonKeyTips() {
       if (e.key === 'Escape') {
         setPrefix('');
         setStage(stage === 'commands' ? 'tabs' : undefined);
-        if (stage === 'tabs') editor.focusEditor();
+        if (stage === 'tabs') focusEditor();
         return;
       }
       const typed = prefix + e.key.toUpperCase(),
@@ -130,7 +130,7 @@ export function RibbonKeyTips() {
       window.removeEventListener('keydown', key, true);
       window.removeEventListener('pointerdown', cancel);
     };
-  }, [stage, shown, prefix, editor]);
+  }, [stage, shown, prefix, focusEditor]);
   return (
     stage && (
       <div className="doc-key-tips" aria-label="Ribbon key tips">
@@ -148,4 +148,4 @@ export function RibbonKeyTips() {
       </div>
     )
   );
-}
+});

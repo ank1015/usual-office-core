@@ -17,7 +17,7 @@ import { paragraphLayoutKey } from './parts/Fields.tsx';
 import { type DocIndex, type Styles, styleOf } from './model.ts';
 import { Contents, tocRow } from './parts/Contents.tsx';
 import { FieldPage, DocumentFields } from './parts/Fields.tsx';
-import { Endnotes, Footnotes, PageMargins } from './parts/Surfaces.tsx';
+import { Endnotes, Footnotes, pageMargins } from './parts/Surfaces.tsx';
 import { type PageLayout, Piece, piecesOf } from './Piece.tsx';
 
 type PrintProps = Parameters<typeof PrintPages>[0];
@@ -63,6 +63,10 @@ function PrintPages({
   layout: PageLayout;
   page: DocPage;
 }) {
+  const fields = useMemo(
+    () => ({ body: index, styles, layout, pages: layout.pages }),
+    [index, styles, layout],
+  );
   const pages = useMemo(() => {
     const byPage: ReactNode[][] = Array.from({ length: layout.pages }, () => []);
     for (const block of index.doc.blocks) {
@@ -91,6 +95,7 @@ function PrintPages({
         for (const part of tablePages(grid.table, layout.pieces))
           byPage[part.page]?.push(
             <TableBlock
+              fields={fields}
               key={block.id + part.start}
               grid={grid}
               part={part}
@@ -113,7 +118,7 @@ function PrintPages({
       }
     }
     return byPage;
-  }, [index, styles, layout, tableStyles]);
+  }, [index, styles, layout, tableStyles, fields]);
 
   useLayoutEffect(() => {
     document
@@ -122,7 +127,7 @@ function PrintPages({
   });
   const paper = (
     <ReviewAppearance value={{ markup: 'No Markup', textMarkup: 'No Markup', person }}>
-      <DocumentFields value={{ body: index, styles, layout, pages: layout.pages }}>
+      <DocumentFields value={fields}>
         {pages.map((pieces, i) => {
           const sheet =
             sectionsOf(index.doc)[layout.sections?.sheets[i]?.section ?? 0]?.page ?? page;
@@ -154,7 +159,7 @@ function PrintPages({
                 </DrawingFlow>
                 <Endnotes drawing={drawing} />
               </div>
-              <PageMargins drawing={drawing} page={i} />
+              {pageMargins(drawing, fields, i)}
               <Footnotes drawing={drawing} />
             </div>
           );

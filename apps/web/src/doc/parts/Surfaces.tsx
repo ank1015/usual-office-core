@@ -1,18 +1,22 @@
-import type { DocNote, DocPart } from '@usual-office/core';
-import { type MouseEvent, useContext } from 'react';
+import type { DocNote, DocPart, Paragraph } from '@usual-office/core';
+import { type MouseEvent, memo, useContext } from 'react';
 import { sectionsOf, pageNumber, variantOf, marginOf } from '../sections.ts';
 import { pageStyles } from '../DocPages.tsx';
 import { columnStyle } from '../columns.ts';
 import { placeAtPoint } from '../dom.ts';
 
 import type { DocIndex, DocSelection, Styles } from '../model.ts';
-import { pageTop, pixels } from '../pages.ts';
+import { samePageSetup, pageTop, pixels } from '../pages.ts';
 import { type PageLayout } from '../Piece.tsx';
 import type { PartCommands } from './commands.ts';
 import { NOTE_RULE } from './footnoteLayout.ts';
 import { endnoteGroups, endnoteRule, noteLabel, noteName, partsOf, type Part } from './indexes.ts';
-import { ParagraphPieces } from './ParagraphPieces.tsx';
-import { DocumentFields } from './Fields.tsx';
+import {
+  ParagraphPieces,
+  sameParagraphPieces,
+  type ParagraphPiecesProps,
+} from './ParagraphPieces.tsx';
+import { DocumentFields, type Fields } from './Fields.tsx';
 
 export type PartsDrawing = {
   body: DocIndex;
@@ -33,9 +37,39 @@ export function marginName(part: DocPart, page: number) {
   return (part === 'header' ? 'Header' : 'Footer') + ', page ' + (page + 1);
 }
 
-export function PageMargins({ drawing, page }: { drawing: PartsDrawing; page: number }) {
-  const fields = useContext(DocumentFields);
-  const { body, styles, active, commands, redrawn, printPage } = drawing;
+function storyParagraphs(
+  paragraphs: Paragraph[],
+  drawing: PartsDrawing,
+  fields: Fields,
+  page: number,
+  editing: boolean,
+  layout?: PageLayout,
+) {
+  return paragraphs.map((paragraph): ParagraphPiecesProps => ({
+    paragraph,
+    fields,
+    styles: drawing.styles,
+    page,
+    layout,
+    selected: editing ? drawing.selected : undefined,
+    again: drawing.redrawn?.get(paragraph.id) ?? 0,
+    ...(layout && drawing.printPage !== undefined && { printPage: drawing.printPage }),
+  }));
+}
+
+function sameStory(a: ParagraphPiecesProps[], b: ParagraphPiecesProps[]) {
+  return (
+    a.length === b.length &&
+    a.every((p, i) => b[i] && p.paragraph.id === b[i].paragraph.id && sameParagraphPieces(p, b[i]))
+  );
+}
+
+function drawParagraph(p: ParagraphPiecesProps) {
+  return <ParagraphPieces key={p.paragraph.id} {...p} />;
+}
+
+export function pageMargins(drawing: PartsDrawing, fields: Fields, page: number) {
+  const { body, active, commands, printPage } = drawing;
   const sections = sectionsOf(body.doc);
   const placement = drawing.layout.sections;
   const sheet = placement?.sheets[page];
@@ -47,129 +81,195 @@ export function PageMargins({ drawing, page }: { drawing: PartsDrawing; page: nu
   const number = pageNumber(sections, placement?.starts ?? [0], i, page);
   const variant = variantOf(setup, page === (placement?.starts[i] ?? 0), number);
   const start = printPage === undefined ? (sheet?.top ?? pageTop(page, setup, drawing.pageGap)) : 0;
-  return (['header', 'footer'] as const).map((part) => {
-    const name = marginName(part, page);
-    const editing =
-      active && 'margin' in active && active.margin === part && drawing.marginPage === page;
-    const header = part === 'header';
-    const distance = pixels((header ? setup.headerDistance : setup.footerDistance) ?? 36);
-    const height = pixels(header ? setup.margins.top : setup.margins.bottom);
-    const top = start + (header ? 0 : pixels(setup.height) - height);
-    const open = (e: MouseEvent<HTMLDivElement>) => {
-      if (!commands || editing) return;
-      const place = placeAtPoint(e.currentTarget, e.clientX, e.clientY);
-      commands.openMargin(part, page + 1, place, i);
-    };
-    return (
-      <div
-        key={part}
-        className="doc-margin"
-        style={{
-          ...pageStyles(setup),
-          top,
-          height,
-          width: pixels(setup.width),
-          left:
-            printPage === undefined
-              ? pixels((Math.max(...sections.map((s) => s.page.width)) - setup.width) / 2)
-              : 0,
-        }}
-        role={editing ? undefined : 'group'}
-        aria-label={editing ? undefined : name}
-        onDoubleClick={open}
-        onClick={active && 'margin' in active ? open : undefined}
-      >
+  const inMargin = !!active && 'margin' in active;
+  const editing = inMargin && drawing.marginPage === page ? active.margin : undefined;
+  const paragraphs = (part: DocPart) =>
+    storyParagraphs(
+      marginOf(body.doc, sections, i, part, variant).paragraphs,
+      drawing,
+      fields,
+      page,
+      editing === part,
+    );
+  return (
+    <PageMargins
+      key={page}
+      page={page}
+      section={i}
+      setup={setup}
+      start={start}
+      commands={commands}
+      left={
+        printPage === undefined
+          ? pixels((Math.max(...sections.map((s) => s.page.width)) - setup.width) / 2)
+          : 0
+      }
+      inMargin={inMargin}
+      editing={editing}
+      header={paragraphs('header')}
+      footer={paragraphs('footer')}
+    />
+  );
+}
+
+type MarginProps = {
+  page: number;
+  section: number;
+  setup: PartsDrawing['body']['doc']['page'];
+  start: number;
+  left: number;
+  commands: PartCommands | undefined;
+  inMargin: boolean;
+  editing: DocPart | undefined;
+  header: ParagraphPiecesProps[];
+  footer: ParagraphPiecesProps[];
+};
+const PageMargins = memo(
+  function PageMargins(props: MarginProps) {
+    const { page, section, setup, start, commands, left, inMargin } = props;
+    return (['header', 'footer'] as const).map((part) => {
+      const name = marginName(part, page);
+      const editing = props.editing === part;
+      const header = part === 'header';
+      const distance = pixels((header ? setup.headerDistance : setup.footerDistance) ?? 36);
+      const height = pixels(header ? setup.margins.top : setup.margins.bottom);
+      const top = start + (header ? 0 : pixels(setup.height) - height);
+      const open = (e: MouseEvent<HTMLDivElement>) => {
+        if (!commands || editing) return;
+        const place = placeAtPoint(e.currentTarget, e.clientX, e.clientY);
+        commands.openMargin(part, page + 1, place, section);
+      };
+      return (
         <div
-          className="doc-margin-text"
-          data-margin-section={i}
-          style={header ? { top: distance } : { bottom: distance }}
-          role={editing ? 'textbox' : undefined}
-          aria-label={editing ? name : undefined}
-          aria-multiline={editing || undefined}
+          key={part}
+          className="doc-margin"
+          style={{
+            ...pageStyles(setup),
+            top,
+            height,
+            width: pixels(setup.width),
+            left,
+          }}
+          role={editing ? undefined : 'group'}
+          aria-label={editing ? undefined : name}
+          onDoubleClick={open}
+          onClick={inMargin ? open : undefined}
+        >
+          <div
+            className="doc-margin-text"
+            data-margin-section={section}
+            style={header ? { top: distance } : { bottom: distance }}
+            role={editing ? 'textbox' : undefined}
+            aria-label={editing ? name : undefined}
+            aria-multiline={editing || undefined}
+            data-active-surface={editing || undefined}
+            contentEditable={!!editing}
+            spellCheck
+            lang="en-US"
+            suppressContentEditableWarning
+          >
+            {props[part].map(drawParagraph)}
+          </div>
+        </div>
+      );
+    });
+  },
+  (a, b) =>
+    a.page === b.page &&
+    a.section === b.section &&
+    samePageSetup(a.setup, b.setup) &&
+    a.start === b.start &&
+    a.left === b.left &&
+    a.commands === b.commands &&
+    a.inMargin === b.inMargin &&
+    a.editing === b.editing &&
+    sameStory(a.header, b.header) &&
+    sameStory(a.footer, b.footer),
+);
+
+function drawNote(note: DocNote, drawing: PartsDrawing, fields: Fields, page: number) {
+  const { commands, active, layout, printPage } = drawing;
+  const label = noteLabel(note, drawing.body, layout.pieces);
+  const editing = !!active && 'note' in active && active.note.id === note.id;
+  const first = note.paragraphs[0];
+  const at = first && layout.pieces.get(first.id)?.[0];
+  return (
+    <Note
+      key={note.id}
+      note={note}
+      commands={commands}
+      editing={editing}
+      label={label}
+      at={at}
+      printPage={printPage}
+      paragraphs={storyParagraphs(note.paragraphs, drawing, fields, page, editing, layout)}
+    />
+  );
+}
+
+type NoteProps = {
+  note: DocNote;
+  commands: PartCommands | undefined;
+  editing: boolean;
+  label: ReturnType<typeof noteLabel>;
+  at: import('../Piece.tsx').PieceAt | undefined;
+  printPage: number | undefined;
+  paragraphs: ParagraphPiecesProps[];
+};
+const Note = memo(
+  function Note({ note, commands, editing, label, at, printPage, paragraphs }: NoteProps) {
+    const end = note.kind === 'end';
+    const name = noteName(note, label);
+    return (
+      <div className="doc-note">
+        {(printPage === undefined || printPage === (at?.page ?? 0)) && (
+          <button
+            type="button"
+            className="doc-note-label"
+            aria-label={name + ' reference'}
+            style={
+              end && at?.column !== undefined
+                ? { ...columnStyle(at), width: undefined }
+                : { top: end && printPage === undefined ? at?.margin : 0 }
+            }
+            onClick={() => commands?.toReference(note.id)}
+          >
+            {label}
+          </button>
+        )}
+        <div
+          role={commands ? 'textbox' : undefined}
+          aria-label={name}
+          aria-multiline="true"
           data-active-surface={editing || undefined}
           contentEditable={!!editing}
           spellCheck
           lang="en-US"
           suppressContentEditableWarning
+          onMouseDown={(e) => {
+            if (!commands || editing) return;
+            e.preventDefault();
+            const place = placeAtPoint(e.currentTarget, e.clientX, e.clientY);
+            if (place) commands.go(place);
+          }}
         >
-          {marginOf(body.doc, sections, i, part, variant).paragraphs.map((paragraph) => (
-            <ParagraphPieces
-              key={paragraph.id}
-              paragraph={paragraph}
-              fields={fields}
-              selected={editing ? drawing.selected : undefined}
-              styles={styles}
-              page={page}
-              again={redrawn?.get(paragraph.id) ?? 0}
-            />
-          ))}
+          {paragraphs.map(drawParagraph)}
         </div>
       </div>
     );
-  });
-}
-
-function Note({ note, drawing, page }: { note: DocNote; drawing: PartsDrawing; page: number }) {
-  const fields = useContext(DocumentFields);
-  const { commands, active, styles, layout, redrawn, printPage } = drawing;
-  const label = noteLabel(note, drawing.body, layout.pieces);
-  const name = noteName(note, label);
-  const editing = active && 'note' in active && active.note.id === note.id;
-  const end = note.kind === 'end';
-  const first = note.paragraphs[0];
-  const at = first && layout.pieces.get(first.id)?.[0];
-  return (
-    <div className="doc-note">
-      {(printPage === undefined || printPage === (at?.page ?? 0)) && (
-        <button
-          type="button"
-          className="doc-note-label"
-          aria-label={name + ' reference'}
-          style={
-            end && at?.column !== undefined
-              ? { ...columnStyle(at), width: undefined }
-              : { top: end && printPage === undefined ? at?.margin : 0 }
-          }
-          onClick={() => commands?.toReference(note.id)}
-        >
-          {label}
-        </button>
-      )}
-      <div
-        role={commands ? 'textbox' : undefined}
-        aria-label={name}
-        aria-multiline="true"
-        data-active-surface={editing || undefined}
-        contentEditable={!!editing}
-        spellCheck
-        lang="en-US"
-        suppressContentEditableWarning
-        onMouseDown={(e) => {
-          if (!commands || editing) return;
-          e.preventDefault();
-          const place = placeAtPoint(e.currentTarget, e.clientX, e.clientY);
-          if (place) commands.go(place);
-        }}
-      >
-        {note.paragraphs.map((paragraph) => (
-          <ParagraphPieces
-            key={paragraph.id}
-            paragraph={paragraph}
-            fields={fields}
-            selected={editing ? drawing.selected : undefined}
-            styles={styles}
-            again={redrawn?.get(paragraph.id) ?? 0}
-            layout={layout}
-            page={page}
-            {...(printPage !== undefined ? { printPage } : {})}
-          />
-        ))}
-      </div>
-    </div>
-  );
-}
+  },
+  (a, b) =>
+    a.note === b.note &&
+    a.commands === b.commands &&
+    a.editing === b.editing &&
+    a.label === b.label &&
+    a.printPage === b.printPage &&
+    JSON.stringify(a.at) === JSON.stringify(b.at) &&
+    sameStory(a.paragraphs, b.paragraphs),
+);
 
 export function Endnotes({ drawing }: { drawing: PartsDrawing }) {
+  const fields = useContext(DocumentFields);
   return [...endnoteGroups(drawing.body)].map(([section, notes]) => {
     const piece = drawing.layout.pieces.get(endnoteRule(section))?.[0];
     return (
@@ -187,15 +287,14 @@ export function Endnotes({ drawing }: { drawing: PartsDrawing }) {
             }}
           />
         )}
-        {notes.map((note) => (
-          <Note key={note.id} note={note} drawing={drawing} page={0} />
-        ))}
+        {notes.map((note) => drawNote(note, drawing, fields, 0))}
       </div>
     );
   });
 }
 
 export function Footnotes({ drawing }: { drawing: PartsDrawing }) {
+  const fields = useContext(DocumentFields);
   const { body, layout, printPage } = drawing;
   const { references, notes } = partsOf(body);
   const rules = new Map<number, number>();
@@ -226,7 +325,7 @@ export function Footnotes({ drawing }: { drawing: PartsDrawing }) {
     const page = start?.page ?? 0;
     return (
       <div key={id} className="doc-footnote" style={{ top: top(page, start?.noteTop ?? 0) }}>
-        <Note note={note} drawing={drawing} page={page} />
+        {drawNote(note, drawing, fields, page)}
       </div>
     );
   });

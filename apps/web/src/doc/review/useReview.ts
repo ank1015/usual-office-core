@@ -1,20 +1,29 @@
 import { rangeAfter, selectionAfterReview } from './anchors.ts';
-import type { Op } from '@usual-office/core';
+import type { CommentThread, Op } from '@usual-office/core';
 import { useMemo } from 'react';
-import { useEditor } from '../../editor/editor.tsx';
+import { type EditorCommands, useEditor, useEditorCommands } from '../../editor/editor.tsx';
 import { threadsOf } from '../../editor/comments/threads.ts';
-import { NO_DOC, setDocView, useDocView } from '../docState.ts';
+import { docView, type DocView, NO_DOC, setDocView, useDocView } from '../docState.ts';
 import { allParagraphs } from '../parts/indexes.ts';
 import { revisions, docThreads, selectedRange } from './ranges.ts';
 
 export function useReview() {
   const editor = useEditor();
   const view = useDocView();
-  const body = view.body ?? NO_DOC;
-  const index = useMemo(() => allParagraphs(body), [body]);
-  const changes = useMemo(() => revisions(index), [index]);
   const all = threadsOf(editor);
-  const threads = useMemo(() => docThreads(all, index), [all, index]);
+  return useMemo(() => reviewOf(editor, view, all), [editor, view, all]);
+}
+
+/** Ribbon buttons subscribe to their displayed state and resolve the ranges when invoked. */
+export function useRibbonReview() {
+  const editor = useEditorCommands();
+  return (view = docView()) => reviewOf(editor, view, editor.model.editorView().comments);
+}
+
+function reviewOf(editor: EditorCommands, view: DocView, all: CommentThread[]) {
+  const index = allParagraphs(view.body ?? NO_DOC);
+  const changes = revisions(index);
+  const threads = docThreads(all, index);
   const shown = changes.flatMap((change) => {
     const pieces = change.pieces.filter(
       (piece) =>

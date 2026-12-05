@@ -42,11 +42,12 @@ export function LineNumbersMenu({
   setPage: (settings: LayoutPageChanges) => boolean;
   disabled: boolean;
 }) {
-  const view = useDocView();
-  const paragraphId = view.selection?.focus.paragraph;
-  const paragraph = paragraphId && view.body?.paragraph(paragraphId);
-  const canSuppress = !!paragraph && !view.body?.cells.has(paragraph.id);
-  const suppressed = canSuppress && paragraph.suppressLineNumbers === true;
+  const suppressed = useDocView(({ body, selection }) => {
+    const paragraph = selection && body?.paragraph(selection.focus.paragraph);
+    return paragraph && !body?.cells.has(paragraph.id)
+      ? !!paragraph.suppressLineNumbers
+      : undefined;
+  });
 
   return (
     <MenuButton
@@ -65,8 +66,8 @@ export function LineNumbersMenu({
         { type: 'divider' },
         {
           label: 'Suppress for Current Paragraph',
-          disabled: !canSuppress,
-          checked: suppressed,
+          disabled: suppressed === undefined,
+          checked: suppressed === true,
           run: toggleSuppression,
         },
         {

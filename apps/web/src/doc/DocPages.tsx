@@ -16,7 +16,7 @@ import { usePartClicks } from './parts/pageClicks.ts';
 import { NOTE_RULE } from './parts/footnoteLayout.ts';
 import { textColumns } from './columns.ts';
 import type { PageLayout } from './Piece.tsx';
-import { LETTER, pixels, PAGE_GAP } from './pages.ts';
+import { samePageSetup, LETTER, pixels, PAGE_GAP } from './pages.ts';
 
 export function DocPages({
   pages,
@@ -117,7 +117,7 @@ const PaperStack = memo(
     a.layout === b.layout &&
     a.pages === b.pages &&
     a.separatePages === b.separatePages &&
-    (a.page === b.page || JSON.stringify(a.page) === JSON.stringify(b.page)) &&
+    samePageSetup(a.page, b.page) &&
     (a.sections === b.sections || JSON.stringify(a.sections) === JSON.stringify(b.sections)),
 );
 
