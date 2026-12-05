@@ -72,6 +72,7 @@ export function SheetEditor({ pending }: { pending: boolean }) {
       <div
         className="sheet-surface editor"
         inert={pending}
+        aria-hidden={pending || undefined}
         data-sheet={editor.sheet}
         data-gridlines={gridlines ? undefined : 'hidden'}
       >

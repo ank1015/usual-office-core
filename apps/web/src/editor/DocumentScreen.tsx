@@ -182,6 +182,9 @@ export function DocumentScreen(
                 <div
                   className="x-ribbon-slot"
                   inert={!props.contentReady || docFrame.info.id !== props.file.id}
+                  aria-hidden={
+                    !props.contentReady || docFrame.info.id !== props.file.id || undefined
+                  }
                 >
                   <DocTabRibbon
                     canUndo={docFrame.editor.canUndo}

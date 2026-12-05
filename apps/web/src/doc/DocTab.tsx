@@ -192,7 +192,7 @@ export function DocTabBody({ pending }: { pending: boolean }) {
   const focus = useFocusView();
   useDocKeys();
   return (
-    <div className="doc-body" inert={pending}>
+    <div className="doc-body" inert={pending} aria-hidden={pending || undefined}>
       <RibbonKeyTips />
       {pane && !focus ? <FindPane /> : null}
 
