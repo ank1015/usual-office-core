@@ -264,3 +264,9 @@ and covariance names. Each accepts its historical Excel signature and tail conve
 AGGREGATE selects one of 19 aggregate or order statistics. Its option controls
 exclusion of nested subtotals and aggregates, manually hidden rows and errors.
 Filtered rows are excluded. Order statistics use the additional k or quart argument.
+
+### SHEETS-FORMULA-031: Irregular interest periods
+
+ODDFPRICE, ODDFYIELD, ODDLPRICE and ODDLYIELD account for irregular first or last
+coupon periods and accrued interest. AMORLINC prorates the first accounting period.
+ISPMT calculates periodic interest for an equal-principal loan.

@@ -421,3 +421,34 @@ fn compatibility_distributions() {
 fn aggregate_options() {
     close("=AGGREGATE(14,6,{3;#N/A;5;2},2)", &[], 3.0);
 }
+
+// SHEETS-FORMULA-031
+#[test]
+fn irregular_coupons() {
+    close(
+        "=AMORLINC(1000,DATE(2024,1,1),DATE(2024,7,1),100,0,0.1,0)",
+        &[],
+        50.0,
+    );
+    close("=ISPMT(0.1,1,5,100)", &[], -8.0);
+    close(
+        "=ODDFPRICE(DATE(2024,1,1),DATE(2025,1,1),DATE(2023,10,1),DATE(2024,7,1),0,0,100,2,0)",
+        &[],
+        100.0,
+    );
+    close(
+        "=ODDFYIELD(DATE(2024,1,1),DATE(2025,1,1),DATE(2023,10,1),DATE(2024,7,1),0,100,100,2,0)",
+        &[],
+        0.0,
+    );
+    close(
+        "=ODDLPRICE(DATE(2024,1,1),DATE(2024,7,1),DATE(2023,7,1),0,0,100,2,0)",
+        &[],
+        100.0,
+    );
+    close(
+        "=ODDLYIELD(DATE(2024,1,1),DATE(2024,7,1),DATE(2023,7,1),0,100,100,2,0)",
+        &[],
+        0.0,
+    );
+}

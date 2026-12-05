@@ -912,6 +912,12 @@ static SPECS: &[Spec] = &[
     spec(Financial, "TBILLPRICE", 3, 3, "sss", bond::tbillprice, "TBILLPRICE(settlement, maturity, discount)", "Returns the price per $100 face value of a Treasury bill."),
     spec(Financial, "TBILLYIELD", 3, 3, "sss", bond::tbillyield, "TBILLYIELD(settlement, maturity, pr)", "Returns the yield for a Treasury bill."),
     spec(Financial, "TBILLEQ", 3, 3, "sss", bond::tbilleq, "TBILLEQ(settlement, maturity, discount)", "Returns the bond-equivalent yield for a Treasury bill."),
+    spec(Financial, "AMORLINC", 6, 7, "sssssss", bond::amorlinc, "AMORLINC(cost, date_purchased, first_period, salvage, period, rate, [basis])", "Returns the depreciation for each accounting period."),
+    spec(Financial, "ISPMT", 4, 4, "ssss", bond::ispmt, "ISPMT(rate, per, nper, pv)", "Returns interest for a period of an investment with equal principal payments."),
+    spec(Financial, "ODDFPRICE", 8, 9, "sssssssss", bond::oddfprice, "ODDFPRICE(settlement, maturity, issue, first_coupon, rate, yld, redemption, frequency, [basis])", "Returns the price per $100 face value of a security with an odd first period."),
+    spec(Financial, "ODDFYIELD", 8, 9, "sssssssss", bond::oddfyield, "ODDFYIELD(settlement, maturity, issue, first_coupon, rate, pr, redemption, frequency, [basis])", "Returns the yield of a security with an odd first period."),
+    spec(Financial, "ODDLPRICE", 7, 8, "ssssssss", bond::oddlprice, "ODDLPRICE(settlement, maturity, last_interest, rate, yld, redemption, frequency, [basis])", "Returns the price per $100 face value of a security with an odd last period."),
+    spec(Financial, "ODDLYIELD", 7, 8, "ssssssss", bond::oddlyield, "ODDLYIELD(settlement, maturity, last_interest, rate, pr, redemption, frequency, [basis])", "Returns the yield of a security with an odd last period."),
     // Engineering
     spec(Engineering, "BIN2DEC", 1, 1, "s", engineering::bin2dec, "BIN2DEC(number)", "Converts a binary number to decimal."),
     spec(Engineering, "BIN2HEX", 1, 2, "ss", engineering::bin2hex, "BIN2HEX(number, [places])", "Converts a binary number to hexadecimal."),

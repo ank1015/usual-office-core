@@ -296,3 +296,131 @@ pub(super) fn tbilleq(c: &mut Call) -> Result<Operand> {
     let gain = 1.0 / price - 1.0;
     num(2.0 * gain / (years + (years * years + (2.0 * years - 1.0) * gain).sqrt()))
 }
+
+pub(super) fn ispmt(c: &mut Call) -> Result<Operand> {
+    let periods = c.num(2)?;
+    if periods == 0.0 {
+        return Err(Code::DivideByZero);
+    }
+    num(c.num(0)? * c.num(3)? * (c.num(1)? / periods - 1.0))
+}
+pub(super) fn amorlinc(c: &mut Call) -> Result<Operand> {
+    let cost = positive(c.num(0)?)?;
+    let bought = date::date_arg(c, 1)?;
+    let first = date::date_arg(c, 2)?;
+    let salvage = nonnegative(c.num(3)?)?;
+    let period = nonnegative(c.num(4)?.trunc())?;
+    let rate = positive(c.num(5)?)?;
+    let basis = basis(c, 6)?;
+    if first < bought || salvage > cost || basis == 2 {
+        return Err(Code::Number);
+    }
+    let annual = cost * rate;
+    let initial = annual * span(bought, first, basis)?;
+    num(if period == 0.0 {
+        initial.min(cost - salvage)
+    } else {
+        (cost - salvage - initial - (period - 1.0) * annual).clamp(0.0, annual)
+    })
+}
+fn odd(c: &Call, first: bool, yielding: bool) -> Result<Operand> {
+    let (s, m) = dates(c)?;
+    let offset = usize::from(first);
+    let anchor = date::date_arg(c, 2)?;
+    let f = frequency(c, 6 + offset)?;
+    let b = basis(c, 7 + offset)?;
+    let rate = nonnegative(c.num(3 + offset)?)? * 100.0 / f64::from(f);
+    let red = positive(c.num(5 + offset)?)?;
+    let price_at = if first {
+        let first_coupon = date::date_arg(c, 3)?;
+        if anchor >= s || s >= first_coupon || first_coupon >= m {
+            return Err(Code::Number);
+        }
+        let remaining = coupon(first_coupon, m, f, b)?;
+        if remaining.previous != first_coupon {
+            return Err(Code::Number);
+        }
+        let from = coupon(anchor, first_coupon, f, b)?;
+        let settle = coupon(s, first_coupon, f, b)?;
+        let time = f64::from(settle.n - 1) + settle.remaining / settle.length;
+        let length = f64::from(from.n - 1) + from.remaining / from.length;
+        let accrued = rate * (length - time);
+        let count = f64::from(remaining.n);
+        (time, length, accrued, count)
+    } else {
+        if anchor > s {
+            return Err(Code::Number);
+        }
+        let (y, month, day) = date::civil(anchor);
+        let (ey, em, _) = date::civil(m);
+        let months = 12 * (ey - y) + i64::from(em) - i64::from(month);
+        let step = 12 / i64::from(f);
+        let next = date::add_months(
+            anchor,
+            (months.div_euclid(step) + 1) * step,
+            day == date::days_in_month(y, month),
+        )?;
+        let start = coupon(anchor, next, f, b)?;
+        let stop = coupon(m, next, f, b)?;
+        let settle = coupon(s, next, f, b)?;
+        let distance = |p: &Coupon| {
+            f64::from(start.n - p.n) + p.elapsed / p.length - start.elapsed / start.length
+        };
+        let length = distance(&stop);
+        let accrued = distance(&settle);
+        (length - accrued, length, rate * accrued, 0.0)
+    };
+    let (time, length, accrued, regular) = price_at;
+    let price = |annual: f64| {
+        let y = annual / f64::from(f);
+        if !first {
+            return (red + rate * length) / (1.0 + time * y) - accrued;
+        }
+        let log = y.ln_1p();
+        let coupons = if y == 0.0 {
+            regular
+        } else {
+            -(-regular * log).exp_m1() / y
+        };
+        (-time * log).exp() * (length * rate + coupons * rate + red * (-regular * log).exp())
+            - accrued
+    };
+    let arg = c.num(4 + offset)?;
+    if !yielding {
+        return num(price(nonnegative(arg)?));
+    }
+    positive(arg)?;
+    let mut lo = if first {
+        -0.999_999 * f64::from(f)
+    } else {
+        -0.999_999 * f64::from(f) / time
+    };
+    let mut hi = 1.0;
+    while price(hi) > arg {
+        hi *= 2.0;
+        if !hi.is_finite() {
+            return Err(Code::Number);
+        }
+    }
+    for _ in 0..150 {
+        let mid = f64::midpoint(lo, hi);
+        if price(mid) > arg {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    num(f64::midpoint(lo, hi))
+}
+pub(super) fn oddfprice(c: &mut Call) -> Result<Operand> {
+    odd(c, true, false)
+}
+pub(super) fn oddfyield(c: &mut Call) -> Result<Operand> {
+    odd(c, true, true)
+}
+pub(super) fn oddlprice(c: &mut Call) -> Result<Operand> {
+    odd(c, false, false)
+}
+pub(super) fn oddlyield(c: &mut Call) -> Result<Operand> {
+    odd(c, false, true)
+}
