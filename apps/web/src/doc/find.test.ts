@@ -1,21 +1,19 @@
 import { bodyParagraphs } from '@usual-office/core';
-import { engineVersion, type Op, type Paragraph, Workbook } from '@usual-office/core';
+import { type Op, type Paragraph, Document as LocalDocument } from '@usual-office/core';
 import { describe, expect, test } from 'vitest';
 
 import { findAll, matchAt, replaceOps, resultsText, selectionOf, stepMatch } from './find.ts';
 import { DocIndex, textOf } from './model.ts';
 
-const DOC = 'd';
 const PLAIN = { matchCase: false, wholeWord: false };
 const at = (paragraph: string, offset: number) => ({ paragraph, at: offset });
 
 /** A document of these paragraphs, its IDs `a`, `b`… */
 function book(paragraphs: (string | Partial<Paragraph>)[]) {
-  const workbook = Workbook.create();
-  workbook.apply({ type: 'addTab', id: DOC, name: 'Document1', kind: 'doc' });
-  workbook.apply({
+  const model = LocalDocument.create();
+
+  model.apply({
     type: 'setDoc',
-    sheet: DOC,
     paragraphs: paragraphs.map((p, i) => {
       const id = String.fromCharCode(97 + i);
       return typeof p === 'string'
@@ -23,20 +21,11 @@ function book(paragraphs: (string | Partial<Paragraph>)[]) {
         : { id, style: 'Normal', ...p };
     }),
   });
-  const index = () => new DocIndex(workbook.doc(DOC));
+  const index = () => new DocIndex(model.view());
   /** Applies `ops` as one change, giving the operations that undo it. */
-  const apply = (ops: Op[]): Op[] =>
-    workbook.applyEnvelope({
-      id: 'c1',
-      device: 'device',
-      count: 1,
-      time: { unixMs: 1_800_000_000_000, utcOffsetMinutes: 0 },
-      author: { id: 'ann', name: 'Ann' },
-      engine: engineVersion(),
-      ops,
-    }).reverse;
-  const texts = () => bodyParagraphs(workbook.doc(DOC).blocks).map(textOf);
-  return { workbook, index, apply, texts };
+  const apply = (ops: Op[]): Op[] => model.apply(ops);
+  const texts = () => bodyParagraphs(model.view().blocks).map(textOf);
+  return { model, index, apply, texts };
 }
 
 describe('[DOCS-FIND-002] finding', () => {
@@ -89,23 +78,23 @@ describe('[DOCS-FIND-003] replacing', () => {
       { runs: [{ text: 'a ' }, { text: 'cat', bold: true }, { text: ' and a cat' }] },
       'cat',
     ]);
-    const before = doc.workbook.doc(DOC);
+    const before = doc.model.view();
     const index = doc.index();
-    const reverse = doc.apply(replaceOps(DOC, index, findAll(index, 'cat', PLAIN), 'dog\tcow'));
+    const reverse = doc.apply(replaceOps(index, findAll(index, 'cat', PLAIN), 'dog\tcow'));
     expect(doc.texts()).toEqual(['a dog cow and a dog cow', 'dog cow']);
-    expect(bodyParagraphs(doc.workbook.doc(DOC).blocks)[0]?.runs).toEqual([
+    expect(bodyParagraphs(doc.model.view().blocks)[0]?.runs).toEqual([
       { text: 'a ' },
       { text: 'dog cow', bold: true },
       { text: ' and a dog cow' },
     ]);
     doc.apply(reverse);
-    expect(doc.workbook.doc(DOC)).toEqual(before);
+    expect(doc.model.view()).toEqual(before);
   });
 
   test('with nothing, the matches are taken out', () => {
     const doc = book(['a cat here']);
     const index = doc.index();
-    doc.apply(replaceOps(DOC, index, findAll(index, 'cat ', PLAIN), ''));
+    doc.apply(replaceOps(index, findAll(index, 'cat ', PLAIN), ''));
     expect(doc.texts()).toEqual(['a here']);
   });
 });

@@ -1,6 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 
-import { newDocument, paragraphs, tab, text } from './doc-fixtures.ts';
+import { newDocument, paragraphs, text } from './doc-fixtures.ts';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const canvas = (page: Page) => page.getByRole('region', { name: 'Document pages' });
@@ -9,7 +9,7 @@ const key = (page: Page, chord: string) => page.keyboard.press(chord);
 
 function ribbon(page: Page, name: string) {
   return page
-    .getByRole('tablist', { name: 'Workbook commands' })
+    .getByRole('tablist', { name: 'Document commands' })
     .getByRole('tab', { name, exact: true });
 }
 
@@ -412,9 +412,6 @@ test('[DOCS-KEY-008] ribbon, dialog, tab and insert actions return the writing p
   await expect(text(page)).toBeFocused();
   await page.keyboard.type('D');
 
-  await tab(page, 'Sheet1').click({ position: { x: 8, y: 8 } });
-  await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
-  await tab(page, 'Document1').click({ position: { x: 8, y: 8 } });
   await expect(text(page)).toBeFocused();
   await page.keyboard.type('T');
 

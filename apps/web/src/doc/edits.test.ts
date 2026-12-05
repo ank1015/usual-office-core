@@ -1,5 +1,5 @@
 import { bodyParagraphs } from '@usual-office/core';
-import { engineVersion, type Op, type Paragraph, Workbook } from '@usual-office/core';
+import { type Op, type Paragraph, Document as LocalDocument } from '@usual-office/core';
 import { describe, expect, test } from 'vitest';
 
 import {
@@ -28,11 +28,10 @@ const DOC = 'd';
 let count = 0;
 /** A document of these paragraphs, its IDs `a`, `b`… */
 function book(paragraphs: (string | Partial<Paragraph>)[]) {
-  const workbook = Workbook.create();
-  workbook.apply({ type: 'addTab', id: DOC, name: 'Document1', kind: 'doc' });
-  workbook.apply({
+  const model = LocalDocument.create();
+
+  model.apply({
     type: 'setDoc',
-    sheet: DOC,
     paragraphs: paragraphs.map((p, i) => {
       const id = String.fromCharCode(97 + i);
       return typeof p === 'string'
@@ -40,23 +39,15 @@ function book(paragraphs: (string | Partial<Paragraph>)[]) {
         : { id, style: 'Normal', ...p };
     }),
   });
-  const styles = stylesByName(workbook.docStyles());
-  const index = () => new DocIndex(workbook.doc(DOC));
+  const styles = stylesByName(model.docStyles());
+  const index = () => new DocIndex(model.view());
   /** Applies `ops` as one change, giving the operations that undo it. */
   const apply = (ops: Op[]): Op[] => {
     count += 1;
-    return workbook.applyEnvelope({
-      id: `c${count}`,
-      device: 'device',
-      count,
-      time: { unixMs: 1_800_000_000_000, utcOffsetMinutes: 0 },
-      author: { id: 'ann', name: 'Ann' },
-      engine: engineVersion(),
-      ops,
-    }).reverse;
+    return model.apply(ops);
   };
-  const texts = () => bodyParagraphs(workbook.doc(DOC).blocks).map(textOf);
-  return { workbook, styles, index, apply, texts };
+  const texts = () => bodyParagraphs(model.view().blocks).map(textOf);
+  return { model, styles, index, apply, texts };
 }
 
 const at = (paragraph: string, offset: number) => ({ paragraph, at: offset });
@@ -73,7 +64,7 @@ function changed(edit: MarkEdit) {
 describe('[DOCS-EDIT-001] typing', () => {
   test('in place of a selection across paragraphs, joined, the caret after it', () => {
     const doc = book(['Hello world', 'middle', 'and more']);
-    const edit = typeText(doc.index(), DOC, range(['c', 3], ['a', 6]), 'there');
+    const edit = typeText(doc.index(), range(['c', 3], ['a', 6]), 'there');
     doc.apply(edit?.ops ?? []);
     expect(doc.texts()).toEqual(['Hello there more']);
     expect(edit?.selection).toEqual(caretAt(at('a', 11)));
@@ -81,9 +72,9 @@ describe('[DOCS-EDIT-001] typing', () => {
 
   test('with marks chosen at the caret, else those of the text before', () => {
     const doc = book([{ runs: [{ text: 'ab', bold: true }] }]);
-    doc.apply(typeText(doc.index(), DOC, caretAt(at('a', 2)), 'c')?.ops ?? []);
-    doc.apply(typeText(doc.index(), DOC, caretAt(at('a', 3)), 'd', { italic: true })?.ops ?? []);
-    expect(bodyParagraphs(doc.workbook.doc(DOC).blocks)[0]?.runs).toEqual([
+    doc.apply(typeText(doc.index(), caretAt(at('a', 2)), 'c')?.ops ?? []);
+    doc.apply(typeText(doc.index(), caretAt(at('a', 3)), 'd', { italic: true })?.ops ?? []);
+    expect(bodyParagraphs(doc.model.view().blocks)[0]?.runs).toEqual([
       { text: 'abc', bold: true },
       { text: 'd', italic: true },
     ]);
@@ -96,7 +87,7 @@ describe('[DOCS-EDIT-003] Enter, Backspace and Delete', () => {
     const edit = enter(doc.index(), DOC, caretAt(at('a', 5)));
     doc.apply(edit?.ops ?? []);
     expect(doc.texts()).toEqual(['Hello', ' world']);
-    const second = bodyParagraphs(doc.workbook.doc(DOC).blocks)[1]?.id ?? '';
+    const second = bodyParagraphs(doc.model.view().blocks)[1]?.id ?? '';
     expect(second).toMatch(/^p[0-9a-f]{8}$/);
     expect(edit?.selection).toEqual(caretAt(at(second, 0)));
   });
@@ -104,7 +95,7 @@ describe('[DOCS-EDIT-003] Enter, Backspace and Delete', () => {
   test('at the end of a heading, the next paragraph is Normal', () => {
     const doc = book([{ style: 'Heading 1', runs: [{ text: 'Title' }] }]);
     doc.apply(enter(doc.index(), DOC, caretAt(at('a', 5)))?.ops ?? []);
-    expect(bodyParagraphs(doc.workbook.doc(DOC).blocks).map((p) => p.style)).toEqual([
+    expect(bodyParagraphs(doc.model.view().blocks).map((p) => p.style)).toEqual([
       'Heading 1',
       'Normal',
     ]);
@@ -123,28 +114,28 @@ describe('[DOCS-EDIT-003] Enter, Backspace and Delete', () => {
 
   test('Delete takes the character after, and joins the next at the end', () => {
     const doc = book(['ab', 'cd']);
-    doc.apply(deleteForward(doc.index(), DOC, caretAt(at('a', 2)))?.ops ?? []);
+    doc.apply(deleteForward(doc.index(), caretAt(at('a', 2)))?.ops ?? []);
     expect(doc.texts()).toEqual(['abcd']);
-    doc.apply(deleteForward(doc.index(), DOC, caretAt(at('a', 0)))?.ops ?? []);
+    doc.apply(deleteForward(doc.index(), caretAt(at('a', 0)))?.ops ?? []);
     expect(doc.texts()).toEqual(['bcd']);
-    expect(deleteForward(doc.index(), DOC, caretAt(at('a', 3)))).toBeUndefined();
+    expect(deleteForward(doc.index(), caretAt(at('a', 3)))).toBeUndefined();
   });
 
   test('Ctrl+Backspace and Ctrl+Delete take out a word', () => {
     const doc = book(['one two three']);
     doc.apply(backspace(doc.index(), DOC, caretAt(at('a', 8)), true)?.ops ?? []);
     expect(doc.texts()).toEqual(['one three']);
-    doc.apply(deleteForward(doc.index(), DOC, caretAt(at('a', 0)), true)?.ops ?? []);
+    doc.apply(deleteForward(doc.index(), caretAt(at('a', 0)), true)?.ops ?? []);
     expect(doc.texts()).toEqual(['three']);
   });
 
   test('a selection across three paragraphs is taken out in one change, and undone whole', () => {
     const doc = book(['first', { style: 'Heading 1', runs: [{ text: 'middle' }] }, 'last']);
-    const before = doc.workbook.doc(DOC);
+    const before = doc.model.view();
     const reverse = doc.apply(backspace(doc.index(), DOC, range(['a', 2], ['c', 2]))?.ops ?? []);
     expect(doc.texts()).toEqual(['fist']);
     doc.apply(reverse);
-    expect(doc.workbook.doc(DOC)).toEqual(before);
+    expect(doc.model.view()).toEqual(before);
   });
 
   test('the first paragraph taken out whole, what is left is the last one, in its style', () => {
@@ -152,13 +143,13 @@ describe('[DOCS-EDIT-003] Enter, Backspace and Delete', () => {
       { style: 'Heading 2', runs: [{ text: 'Head' }] },
       { runs: [{ text: 'body' }], align: 'center' },
     ]);
-    const before = doc.workbook.doc(DOC);
+    const before = doc.model.view();
     const reverse = doc.apply(backspace(doc.index(), DOC, range(['a', 0], ['b', 2]))?.ops ?? []);
-    expect(bodyParagraphs(doc.workbook.doc(DOC).blocks)).toEqual([
+    expect(bodyParagraphs(doc.model.view().blocks)).toEqual([
       { id: 'a', style: 'Normal', align: 'center', runs: [{ text: 'dy' }] },
     ]);
     doc.apply(reverse);
-    expect(doc.workbook.doc(DOC)).toEqual(before);
+    expect(doc.model.view()).toEqual(before);
   });
 });
 
@@ -166,7 +157,7 @@ describe('[DOCS-EDIT-005] the caret after undo and redo', () => {
   test('where the change was: typing undone puts it where the text was', () => {
     const doc = book(['Hello']);
     const before = doc.index();
-    const reverse = doc.apply(typeText(before, DOC, caretAt(at('a', 5)), ' there')?.ops ?? []);
+    const reverse = doc.apply(typeText(before, caretAt(at('a', 5)), ' there')?.ops ?? []);
     const typed = doc.index();
     doc.apply(reverse);
     expect(selectionAfter(typed, doc.index(), reverse, caretAt(at('a', 11)))).toEqual(
@@ -191,15 +182,15 @@ describe('[DOCS-FONT-001] [DOCS-FONT-002] marks', () => {
     const doc = book([{ runs: [{ text: 'ab', bold: true }, { text: 'cd' }] }]);
     const all = range(['a', 0], ['a', 4]);
     expect(selectionMarks(doc.index(), doc.styles, all, undefined).bold).toBeUndefined();
-    doc.apply(changed(toggleMark(doc.index(), doc.styles, DOC, all, undefined, 'bold')).ops);
+    doc.apply(changed(toggleMark(doc.index(), doc.styles, all, undefined, 'bold')).ops);
     expect(selectionMarks(doc.index(), doc.styles, all, undefined).bold).toBe(true);
-    doc.apply(changed(toggleMark(doc.index(), doc.styles, DOC, all, undefined, 'bold')).ops);
-    expect(bodyParagraphs(doc.workbook.doc(DOC).blocks)[0]?.runs).toEqual([{ text: 'abcd' }]);
+    doc.apply(changed(toggleMark(doc.index(), doc.styles, all, undefined, 'bold')).ops);
+    expect(bodyParagraphs(doc.model.view().blocks)[0]?.runs).toEqual([{ text: 'abcd' }]);
   });
 
   test('at a caret, a mark chosen is for what is typed next', () => {
     const doc = book(['ab']);
-    const edit = toggleMark(doc.index(), doc.styles, DOC, caretAt(at('a', 2)), undefined, 'bold');
+    const edit = toggleMark(doc.index(), doc.styles, caretAt(at('a', 2)), undefined, 'bold');
     expect(edit).toEqual({ pending: { bold: true } });
     const shown = selectionMarks(doc.index(), doc.styles, caretAt(at('a', 2)), { bold: true });
     expect(shown.bold).toBe(true);
@@ -213,8 +204,8 @@ describe('[DOCS-FONT-001] [DOCS-FONT-002] marks', () => {
       font: 'Calibri',
       size: 11,
     });
-    doc.apply(changed(toggleMark(doc.index(), doc.styles, DOC, all, undefined, 'italic')).ops);
-    expect(bodyParagraphs(doc.workbook.doc(DOC).blocks)[0]?.runs).toEqual([
+    doc.apply(changed(toggleMark(doc.index(), doc.styles, all, undefined, 'italic')).ops);
+    expect(bodyParagraphs(doc.model.view().blocks)[0]?.runs).toEqual([
       { text: 'said', italic: false },
     ]);
   });
@@ -222,8 +213,8 @@ describe('[DOCS-FONT-001] [DOCS-FONT-002] marks', () => {
   test('Increase Font Size takes each run to its next size', () => {
     const doc = book([{ runs: [{ text: 'ab' }, { text: 'cd', size: 14 }] }]);
     const all = range(['a', 0], ['a', 4]);
-    doc.apply(changed(stepSize(doc.index(), doc.styles, DOC, all, undefined, 1)).ops);
-    expect(bodyParagraphs(doc.workbook.doc(DOC).blocks)[0]?.runs).toEqual([
+    doc.apply(changed(stepSize(doc.index(), doc.styles, all, undefined, 1)).ops);
+    expect(bodyParagraphs(doc.model.view().blocks)[0]?.runs).toEqual([
       { text: 'ab', size: 12 },
       { text: 'cd', size: 16 },
     ]);
@@ -231,9 +222,9 @@ describe('[DOCS-FONT-001] [DOCS-FONT-002] marks', () => {
 
   test('Clear All Formatting takes the marks out and makes the paragraphs Normal', () => {
     const doc = book([{ style: 'Heading 2', align: 'center', runs: [{ text: 'ab', bold: true }] }]);
-    const edit = clearFormatting(doc.index(), DOC, range(['a', 0], ['a', 2]));
+    const edit = clearFormatting(doc.index(), range(['a', 0], ['a', 2]));
     doc.apply(edit.edit?.ops ?? []);
-    expect(bodyParagraphs(doc.workbook.doc(DOC).blocks)).toEqual([
+    expect(bodyParagraphs(doc.model.view().blocks)).toEqual([
       { id: 'a', style: 'Normal', runs: [{ text: 'ab' }] },
     ]);
   });
@@ -243,14 +234,14 @@ describe('[DOCS-PARA-001] lists', () => {
   test('Bullets makes the paragraphs a list, and not when they are one', () => {
     const doc = book(['one', 'two']);
     const both = range(['a', 0], ['b', 1]);
-    doc.apply(setList(doc.index(), doc.styles, DOC, both, 'bullet', { toggle: true })?.ops ?? []);
-    expect(bodyParagraphs(doc.workbook.doc(DOC).blocks).map((p) => p.label)).toEqual(['•', '•']);
+    doc.apply(setList(doc.index(), doc.styles, both, 'bullet', { toggle: true })?.ops ?? []);
+    expect(bodyParagraphs(doc.model.view().blocks).map((p) => p.label)).toEqual(['•', '•']);
     expect(selectionParagraphs(doc.index(), doc.styles, both).list).toEqual({
       kind: 'bullet',
       level: 0,
     });
-    doc.apply(setList(doc.index(), doc.styles, DOC, both, 'bullet', { toggle: true })?.ops ?? []);
-    expect(bodyParagraphs(doc.workbook.doc(DOC).blocks).map((p) => p.list)).toEqual([
+    doc.apply(setList(doc.index(), doc.styles, both, 'bullet', { toggle: true })?.ops ?? []);
+    expect(bodyParagraphs(doc.model.view().blocks).map((p) => p.list)).toEqual([
       undefined,
       undefined,
     ]);
@@ -259,10 +250,10 @@ describe('[DOCS-PARA-001] lists', () => {
   test('Numbering from its library, and None', () => {
     const doc = book(['one', 'two']);
     const both = range(['a', 0], ['b', 1]);
-    doc.apply(setList(doc.index(), doc.styles, DOC, both, 'number', { format: 'a)' })?.ops ?? []);
-    expect(bodyParagraphs(doc.workbook.doc(DOC).blocks).map((p) => p.label)).toEqual(['a)', 'b)']);
-    doc.apply(setList(doc.index(), doc.styles, DOC, both, 'number', { format: null })?.ops ?? []);
-    expect(bodyParagraphs(doc.workbook.doc(DOC).blocks).map((p) => p.list)).toEqual([
+    doc.apply(setList(doc.index(), doc.styles, both, 'number', { format: 'a)' })?.ops ?? []);
+    expect(bodyParagraphs(doc.model.view().blocks).map((p) => p.label)).toEqual(['a)', 'b)']);
+    doc.apply(setList(doc.index(), doc.styles, both, 'number', { format: null })?.ops ?? []);
+    expect(bodyParagraphs(doc.model.view().blocks).map((p) => p.list)).toEqual([
       undefined,
       undefined,
     ]);
@@ -275,28 +266,28 @@ describe('[DOCS-PARA-001] lists', () => {
       ['1. ', '1.'],
     ] as const) {
       const doc = book([typed]);
-      doc.apply(autoList(doc.index(), DOC, at('a', typed.length))?.ops ?? []);
-      expect(bodyParagraphs(doc.workbook.doc(DOC).blocks)[0]).toMatchObject({ label });
+      doc.apply(autoList(doc.index(), at('a', typed.length))?.ops ?? []);
+      expect(bodyParagraphs(doc.model.view().blocks)[0]).toMatchObject({ label });
       expect(doc.texts()).toEqual(['']);
     }
     const doc = book(['a * ']);
-    expect(autoList(doc.index(), DOC, at('a', 4))).toBeUndefined();
+    expect(autoList(doc.index(), at('a', 4))).toBeUndefined();
   });
 
   test('Tab a level in, Shift+Tab out; Enter in an empty one and Backspace at its start end it', () => {
     const list = { kind: 'bullet', level: 0 } as const;
     const doc = book([{ list, runs: [{ text: 'one' }] }, { list }]);
-    doc.apply(indent(doc.index(), doc.styles, DOC, caretAt(at('a', 0)), 1)?.ops ?? []);
-    expect(bodyParagraphs(doc.workbook.doc(DOC).blocks)[0]?.list).toEqual({
+    doc.apply(indent(doc.index(), doc.styles, caretAt(at('a', 0)), 1)?.ops ?? []);
+    expect(bodyParagraphs(doc.model.view().blocks)[0]?.list).toEqual({
       kind: 'bullet',
       level: 1,
     });
-    doc.apply(indent(doc.index(), doc.styles, DOC, caretAt(at('a', 0)), -1)?.ops ?? []);
-    expect(bodyParagraphs(doc.workbook.doc(DOC).blocks)[0]?.list).toEqual(list);
+    doc.apply(indent(doc.index(), doc.styles, caretAt(at('a', 0)), -1)?.ops ?? []);
+    expect(bodyParagraphs(doc.model.view().blocks)[0]?.list).toEqual(list);
     doc.apply(enter(doc.index(), DOC, caretAt(at('b', 0)))?.ops ?? []);
-    expect(bodyParagraphs(doc.workbook.doc(DOC).blocks)[1]?.list).toBeUndefined();
+    expect(bodyParagraphs(doc.model.view().blocks)[1]?.list).toBeUndefined();
     doc.apply(backspace(doc.index(), DOC, caretAt(at('a', 0)))?.ops ?? []);
-    expect(bodyParagraphs(doc.workbook.doc(DOC).blocks)[0]?.list).toBeUndefined();
+    expect(bodyParagraphs(doc.model.view().blocks)[0]?.list).toBeUndefined();
     expect(doc.texts()).toEqual(['one', '']);
   });
 });
@@ -305,41 +296,41 @@ describe('[DOCS-PARA-002] indent, alignment and spacing', () => {
   test('Increase Indent outside a list by half an inch, Decrease back to none', () => {
     const doc = book(['one']);
     const caret = caretAt(at('a', 0));
-    doc.apply(indent(doc.index(), doc.styles, DOC, caret, 1)?.ops ?? []);
-    doc.apply(indent(doc.index(), doc.styles, DOC, caret, 1)?.ops ?? []);
-    expect(bodyParagraphs(doc.workbook.doc(DOC).blocks)[0]?.indentLeft).toBe(72);
-    doc.apply(indent(doc.index(), doc.styles, DOC, caret, -1)?.ops ?? []);
-    doc.apply(indent(doc.index(), doc.styles, DOC, caret, -1)?.ops ?? []);
-    expect(bodyParagraphs(doc.workbook.doc(DOC).blocks)[0]?.indentLeft).toBeUndefined();
-    expect(indent(doc.index(), doc.styles, DOC, caret, -1)).toBeUndefined();
+    doc.apply(indent(doc.index(), doc.styles, caret, 1)?.ops ?? []);
+    doc.apply(indent(doc.index(), doc.styles, caret, 1)?.ops ?? []);
+    expect(bodyParagraphs(doc.model.view().blocks)[0]?.indentLeft).toBe(72);
+    doc.apply(indent(doc.index(), doc.styles, caret, -1)?.ops ?? []);
+    doc.apply(indent(doc.index(), doc.styles, caret, -1)?.ops ?? []);
+    expect(bodyParagraphs(doc.model.view().blocks)[0]?.indentLeft).toBeUndefined();
+    expect(indent(doc.index(), doc.styles, caret, -1)).toBeUndefined();
   });
 
   test("alignment, and back to the style's", () => {
     const doc = book(['one']);
     const caret = caretAt(at('a', 0));
-    doc.apply(setAlign(doc.index(), doc.styles, DOC, caret, 'center')?.ops ?? []);
+    doc.apply(setAlign(doc.index(), doc.styles, caret, 'center')?.ops ?? []);
     expect(selectionParagraphs(doc.index(), doc.styles, caret).align).toBe('center');
-    doc.apply(setAlign(doc.index(), doc.styles, DOC, caret, 'left')?.ops ?? []);
-    expect(bodyParagraphs(doc.workbook.doc(DOC).blocks)[0]?.align).toBeUndefined();
+    doc.apply(setAlign(doc.index(), doc.styles, caret, 'left')?.ops ?? []);
+    expect(bodyParagraphs(doc.model.view().blocks)[0]?.align).toBeUndefined();
   });
 
   test('space before and after: 12 points added, then taken out', () => {
     const doc = book(['one']);
     const caret = caretAt(at('a', 0));
-    doc.apply(setSpace(doc.index(), doc.styles, DOC, caret, 'spaceBefore', true)?.ops ?? []);
-    doc.apply(setSpace(doc.index(), doc.styles, DOC, caret, 'spaceAfter', false)?.ops ?? []);
+    doc.apply(setSpace(doc.index(), doc.styles, caret, 'spaceBefore', true)?.ops ?? []);
+    doc.apply(setSpace(doc.index(), doc.styles, caret, 'spaceAfter', false)?.ops ?? []);
     expect(selectionParagraphs(doc.index(), doc.styles, caret)).toMatchObject({
       spaceBefore: 12,
       spaceAfter: 0,
     });
-    doc.apply(setSpace(doc.index(), doc.styles, DOC, caret, 'spaceAfter', true)?.ops ?? []);
-    expect(bodyParagraphs(doc.workbook.doc(DOC).blocks)[0]?.spaceAfter).toBe(12);
+    doc.apply(setSpace(doc.index(), doc.styles, caret, 'spaceAfter', true)?.ops ?? []);
+    expect(bodyParagraphs(doc.model.view().blocks)[0]?.spaceAfter).toBe(12);
   });
 });
 
 test('[DOCS-LAYOUT-001] a page break splits at the caret and undoes in a step', () => {
   const doc = book(['FirstSecond']);
-  const edit = pageBreakEdit(doc.index(), DOC, caretAt(at('a', 5)));
+  const edit = pageBreakEdit(doc.index(), caretAt(at('a', 5)));
   if (edit === undefined) throw new Error('Nothing changed');
   const reverse = doc.apply(edit.ops);
   expect(doc.texts()).toEqual(['First', 'Second']);

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-import { Tiles } from '../../sheet/ribbon/controls.tsx';
+import { Tiles } from '../../editor/ribbon/controls.tsx';
 
 type Emoji = [glyph: string, name: string];
 

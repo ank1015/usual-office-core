@@ -1,10 +1,10 @@
 import { useRef, useState, useSyncExternalStore } from 'react';
 import { hrefOf, navigate } from '../route.ts';
-import { Artwork, WorkbookMark } from './Artwork.tsx';
+import { Artwork, DocumentMark } from './Artwork.tsx';
 import { localDay, openDates, subscribeToLocalDay } from './display.ts';
 import { MenuButton } from './MenuButton.tsx';
 
-export type WorkbookRow = {
+export type DocumentRow = {
   id: string;
   name: string;
   opened: number;
@@ -12,9 +12,9 @@ export type WorkbookRow = {
 };
 
 type Actions = {
-  rename: (file: WorkbookRow, name: string) => void;
-  download: (file: WorkbookRow) => void;
-  remove: (file: WorkbookRow) => void;
+  rename: (file: DocumentRow, name: string) => void;
+  download: (file: DocumentRow) => void;
+  remove: (file: DocumentRow) => void;
 };
 
 function selectName(input: HTMLInputElement | null) {
@@ -22,7 +22,7 @@ function selectName(input: HTMLInputElement | null) {
   input?.select();
 }
 
-function FileEntry({ file, date, actions }: { file: WorkbookRow; date: string; actions: Actions }) {
+function FileEntry({ file, date, actions }: { file: DocumentRow; date: string; actions: Actions }) {
   const [renaming, setRenaming] = useState(false);
   const refocus = useRef(false);
   const route = { page: 'doc', id: file.id } as const;
@@ -77,7 +77,7 @@ function FileEntry({ file, date, actions }: { file: WorkbookRow; date: string; a
     <tr>
       <td>
         <div className="book-name">
-          <WorkbookMark />
+          <DocumentMark />
           {name}
         </div>
       </td>
@@ -87,7 +87,7 @@ function FileEntry({ file, date, actions }: { file: WorkbookRow; date: string; a
   );
 }
 
-export function FileList({ files, actions }: { files: WorkbookRow[]; actions: Actions }) {
+export function FileList({ files, actions }: { files: DocumentRow[]; actions: Actions }) {
   const today = useSyncExternalStore(subscribeToLocalDay, localDay);
   const format = openDates(new Date(today), navigator.languages);
   return (

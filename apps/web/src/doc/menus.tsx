@@ -4,15 +4,15 @@
 
 import type { CSSProperties } from 'react';
 
-import { fontStack } from '../sheet/cellStyle.ts';
-import { type MenuEntry, Tiles } from '../sheet/ribbon/controls.tsx';
+import { fontStack } from '../editor/fonts.ts';
+import { type MenuEntry, Tiles } from '../editor/ribbon/controls.tsx';
 import {
   openMoreColors,
   STANDARD,
   type Swatch,
   Swatches,
   themeGrid,
-} from '../sheet/ribbon/home/colors.tsx';
+} from '../editor/ribbon/home/colors.tsx';
 import { BULLETS, NUMBER_FORMATS, numberLabel } from './lists.ts';
 import type { DocRibbonActions, DocRibbonState, StyleLook } from './ribbonState.ts';
 

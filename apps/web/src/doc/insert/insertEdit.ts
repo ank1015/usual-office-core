@@ -5,21 +5,26 @@ import { marksForTyping } from './linkEdits.ts';
 
 /** Reads the editing selection too, so a shortcut catches a caret move before selectionchange. */
 export function insertTarget() {
-  const { finder, sheet } = docView();
+  const { finder, documentId } = docView();
   const index = finder?.current();
   const selection = finder?.selection();
-  if (finder === undefined || sheet === undefined || index === undefined || selection === undefined)
+  if (
+    finder === undefined ||
+    documentId === undefined ||
+    index === undefined ||
+    selection === undefined
+  )
     return undefined;
-  return { finder, sheet, index, selection };
+  return { finder, documentId, index, selection };
 }
 
 export function insertEdit(
-  make: (index: DocIndex, sheet: string, at: DocSelection) => Edit | undefined,
+  make: (index: DocIndex, documentId: string, at: DocSelection) => Edit | undefined,
 ) {
   const target = insertTarget();
   if (target === undefined) return false;
-  const { finder, index, sheet, selection } = target;
-  const edit = make(index, sheet, selection);
+  const { finder, index, documentId, selection } = target;
+  const edit = make(index, documentId, selection);
   return edit !== undefined && finder.perform(edit);
 }
 

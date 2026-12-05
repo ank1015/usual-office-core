@@ -30,7 +30,6 @@ function rewritten(at: number, before: string, after: string): number {
 /** Move both ends through each operation on the document left by the preceding ones. */
 export function moveSelection(
   index: DocIndex,
-  sheet: string,
   selection: DocSelection,
   ops: readonly Op[],
 ): DocSelection {
@@ -41,23 +40,19 @@ export function moveSelection(
     focus = collapsed ? anchor : one(focus);
   };
   // Text-only edits (including Replace All) need no copy of the paragraphs.
-  const structural = ops.some(
-    (op) =>
-      'sheet' in op &&
-      op.sheet === sheet &&
-      [
-        'setDoc',
-        'setDocPart',
-        'splitParagraph',
-        'joinParagraphs',
-        'insertParagraphs',
-        'removeParagraphs',
-      ].includes(op.type),
+  const structural = ops.some((op) =>
+    [
+      'setDoc',
+      'setDocPart',
+      'splitParagraph',
+      'joinParagraphs',
+      'insertParagraphs',
+      'removeParagraphs',
+    ].includes(op.type),
   );
   let order = structural ? index.paragraphs.map((p) => p.id) : [];
   let texts = new Map(structural ? index.paragraphs.map((p) => [p.id, textOf(p)] as const) : []);
   for (const op of ops) {
-    if (!('sheet' in op) || op.sheet !== sheet) continue;
     switch (op.type) {
       case 'insertNote':
       case 'insertText': {
@@ -154,6 +149,6 @@ export function moveSelection(
   return { anchor, focus };
 }
 
-export function movePlace(index: DocIndex, sheet: string, place: Place, ops: readonly Op[]): Place {
-  return moveSelection(index, sheet, { anchor: place, focus: place }, ops).focus;
+export function movePlace(index: DocIndex, place: Place, ops: readonly Op[]): Place {
+  return moveSelection(index, { anchor: place, focus: place }, ops).focus;
 }

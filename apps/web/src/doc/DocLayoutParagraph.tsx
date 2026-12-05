@@ -1,8 +1,8 @@
 import type { DocStyle } from '@usual-office/core';
 import { useMemo, useState } from 'react';
 
-import { Group } from '../sheet/ribbon/controls.tsx';
-import { Icon } from '../sheet/ribbon/Icon.tsx';
+import { Group } from '../editor/ribbon/controls.tsx';
+import { Icon } from '../editor/ribbon/Icon.tsx';
 import { docView } from './docState.ts';
 import { setParagraphMeasure } from './edits.ts';
 import {
@@ -28,17 +28,17 @@ const SPACING = [
 type Field = (typeof INDENT)[number] | (typeof SPACING)[number];
 
 export function LayoutParagraph({
-  sheet,
+  documentId,
   index,
   selection,
   styles,
-  focusGrid,
+  focusEditor,
 }: {
-  sheet: string;
+  documentId: string;
   index: DocIndex | undefined;
   selection: DocSelection | undefined;
   styles: readonly DocStyle[];
-  focusGrid: () => void;
+  focusEditor: () => void;
 }) {
   const byName = useMemo(() => stylesByName(styles), [styles]);
   const shown = useMemo(() => {
@@ -49,12 +49,12 @@ export function LayoutParagraph({
 
   function commit(key: Field['key'], points: number) {
     const view = docView();
-    if (view.sheet !== sheet) return;
+    if (view.documentId !== documentId) return;
     const finder = view.finder;
     const current = finder?.current();
     const at = finder?.selection();
     if (finder === undefined || current === undefined || at === undefined) return;
-    const edit = setParagraphMeasure(current, byName, sheet, at, key, points);
+    const edit = setParagraphMeasure(current, byName, at, key, points);
     if (edit !== undefined) finder.perform(edit);
   }
 
@@ -71,7 +71,7 @@ export function LayoutParagraph({
         points={shown.every((paragraph) => paragraph[key] === value) ? value : undefined}
         onCommit={(points) => commit(key, points)}
         keepSelection={() => docView().finder?.selection()}
-        focusGrid={focusGrid}
+        focusEditor={focusEditor}
         disabled={shown.length === 0}
       />
     );
@@ -99,7 +99,7 @@ function ParagraphSpinBox({
   disabled,
   onCommit,
   keepSelection,
-  focusGrid,
+  focusEditor,
 }: {
   label: string;
   title: string;
@@ -110,7 +110,7 @@ function ParagraphSpinBox({
   disabled: boolean;
   onCommit: (points: number) => void;
   keepSelection: () => void;
-  focusGrid: () => void;
+  focusEditor: () => void;
 }) {
   const [draft, setDraft] = useState<string>();
   const inInches = unit === 'in';
@@ -161,7 +161,7 @@ function ParagraphSpinBox({
               } else if (event.key === 'Enter') {
                 event.preventDefault();
                 event.currentTarget.blur();
-                focusGrid();
+                focusEditor();
               } else if (event.key === 'Escape' && draft !== undefined) {
                 event.stopPropagation();
                 setDraft(undefined);

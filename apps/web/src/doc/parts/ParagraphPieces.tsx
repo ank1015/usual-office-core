@@ -1,14 +1,14 @@
 import type { Paragraph } from '@usual-office/core';
 import { columnStyle } from '../columns.ts';
 import { useContext } from 'react';
-import { cellLayoutKey, type CellValues } from '../insert/cellValues.ts';
+
 import { collapsed, type DocSelection, lengthOf, type Styles, styleOf } from '../model.ts';
 import { type PageLayout, Piece, piecesOf } from '../Piece.tsx';
 import { FieldPage, DocumentFields, paragraphLayoutKey } from './Fields.tsx';
 
 export function ParagraphPieces({
   paragraph,
-  cellValues,
+
   selected,
   styles,
   layout,
@@ -17,7 +17,7 @@ export function ParagraphPieces({
   printPage,
 }: {
   paragraph: Paragraph;
-  cellValues: CellValues;
+
   selected?: DocSelection | undefined;
   styles: Styles;
   layout?: PageLayout | undefined;
@@ -28,8 +28,8 @@ export function ParagraphPieces({
   const fields = useContext(DocumentFields);
   const json =
     fields && layout
-      ? paragraphLayoutKey(paragraph, fields.body, layout, cellValues)
-      : JSON.stringify(paragraph) + cellLayoutKey(paragraph, cellValues);
+      ? paragraphLayoutKey(paragraph, fields.body, layout)
+      : JSON.stringify(paragraph);
   const pieces = layout
     ? piecesOf(paragraph, layout, json)
     : [{ from: 0, to: lengthOf(paragraph), first: true, last: true, page, margin: 0 }];
@@ -41,7 +41,7 @@ export function ParagraphPieces({
           paragraph={paragraph}
           style={styleOf(styles, paragraph)}
           json={json}
-          cellValues={cellValues}
+
           cellCaret={
             selected?.focus.paragraph === paragraph.id && collapsed(selected)
               ? selected.focus.at

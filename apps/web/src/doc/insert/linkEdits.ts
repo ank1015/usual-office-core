@@ -59,7 +59,6 @@ export function linkTarget(index: DocIndex, selection: DocSelection) {
 
 export function changeLink(
   index: DocIndex,
-  sheet: string,
   target: ReturnType<typeof linkTarget>,
   text: string,
   address: string | null,
@@ -68,7 +67,7 @@ export function changeLink(
     const start = index.ordered(target.selection).start;
     const paragraph = index.paragraph(start.paragraph);
     if (paragraph === undefined) return undefined;
-    return typeText(index, sheet, target.selection, text, {
+    return typeText(index, target.selection, text, {
       ...marksAt(paragraph, start.at),
       link: address,
     });
@@ -78,7 +77,6 @@ export function changeLink(
       ? [
           {
             type: 'formatText',
-            sheet,
             paragraph: paragraph.id,
             from,
             to,
@@ -103,7 +101,6 @@ export function marksForTyping(paragraph: Paragraph, at: number, chosen: Marks):
 export function addTypedLink(
   edit: Edit,
   paragraph: Paragraph,
-  sheet: string,
   selection: DocSelection,
   text: string,
 ) {
@@ -119,7 +116,6 @@ export function addTypedLink(
   if (link !== undefined) {
     edit.ops.push({
       type: 'formatText',
-      sheet,
       paragraph: paragraph.id,
       from,
       to: beforeSpace.length,

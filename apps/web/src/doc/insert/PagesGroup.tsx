@@ -1,5 +1,5 @@
-import { useEditor } from '../../sheet/editor.tsx';
-import { Button, Group } from '../../sheet/ribbon/controls.tsx';
+import { useEditor } from '../../editor/editor.tsx';
+import { Button, Group } from '../../editor/ribbon/controls.tsx';
 import { insertPageBreak } from '../pageBreak.ts';
 
 export function PagesGroup() {

@@ -1,6 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 
-import { newSheet } from './workbooks.ts';
+import { newDocument } from './doc-fixtures.ts';
 
 const doc = (page: Page) => page.getByRole('textbox', { name: 'Document', exact: true });
 const status = (page: Page) => page.getByRole('group', { name: 'Document status' });
@@ -9,15 +9,6 @@ const svg = (width: number, height: number) =>
     onload="document.documentElement.dataset.pictureScript = 'ran'">
     <rect width="100%" height="100%" fill="#185abd"/>
   </svg>`;
-
-async function newDocument(page: Page) {
-  await page.goto('/');
-  await newSheet(page);
-  await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
-  await page.getByRole('button', { name: 'Add', exact: true }).click();
-  await page.getByRole('menu', { name: 'Add' }).getByRole('menuitem', { name: 'Document' }).click();
-  await expect(doc(page)).toBeFocused();
-}
 
 test('[DOCS-INSERT-004] a file is inserted at the caret and can be resized, described and deleted', async ({
   page,
@@ -73,7 +64,7 @@ test('[DOCS-INSERT-004] a file is inserted at the caret and can be resized, desc
   await expect(described).toBeVisible();
   await expect(page.getByText('All changes saved', { exact: true })).toBeVisible();
   await page.reload();
-  await page.getByRole('tab', { name: 'Document1', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Document' })).toBeVisible();
   await expect(described).toBeVisible();
   expect((await described.boundingBox())?.width).toBe(312);
   expect(

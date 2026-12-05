@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
-import { addDocument, newDocument, paragraphs, tab, text } from './doc-fixtures.ts';
+import { addDocument, newDocument, paragraphs, text } from './doc-fixtures.ts';
 
 test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
 test.beforeEach(async ({ page }) => newDocument(page));
@@ -124,30 +124,11 @@ test('[DOCS-DRAG-004] word extension, sentence and margin selection', async ({ p
   await expect.poll(() => selected(page)).toContain('Next');
 });
 
-test('[DOCS-DRAG-005] sheet cells and cut passage retain table structure across documents', async ({
+test('[DOCS-DRAG-005] documentId cells and cut passage retain table structure across documents', async ({
   page,
 }) => {
   await page.keyboard.insertText('before');
-  await tab(page, 'Sheet1').click({ position: { x: 8, y: 8 } });
-  const grid = page.getByRole('grid', { name: 'Sheet', exact: true });
-  for (const [ref, value] of [
-    ['A1', 'Red'],
-    ['B1', '42'],
-    ['A2', 'Blue'],
-    ['B2', '73'],
-  ] as const) {
-    await grid.getByRole('gridcell', { name: ref, exact: true }).click();
-    const input = page.getByRole('textbox', { name: 'Cell input' });
-    await input.fill(value);
-    await input.press('Enter');
-  }
-  await grid.getByRole('gridcell', { name: 'A1', exact: true }).click();
-  await page.keyboard.press('Shift+ArrowRight');
-  await page.keyboard.press('Shift+ArrowDown');
-  await page.keyboard.press('ControlOrMeta+c');
-  await tab(page, 'Document1').click({ position: { x: 8, y: 8 } });
-  await expect(text(page)).toBeFocused();
-  await page.keyboard.press('ControlOrMeta+v');
+  await paste(page, '', 'Red\t42\nBlue\t73');
   const cells = text(page).getByRole('cell');
   await expect(cells).toHaveText(['Red', '42', 'Blue', '73']);
   await paragraphs(page).last().click();

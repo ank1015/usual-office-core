@@ -3,9 +3,9 @@
 
 import { expect, type Page, test } from '@playwright/test';
 
-import { addDocument, newDocument, paragraphs, shared, tab, tabs, text } from './doc-fixtures.ts';
+import { addDocument, newDocument, paragraphs, text } from './doc-fixtures.ts';
 
-const ribbon = (page: Page) => page.getByRole('tablist', { name: 'Workbook commands' });
+const ribbon = (page: Page) => page.getByRole('tablist', { name: 'Document commands' });
 const home = (page: Page) => page.getByRole('tabpanel', { name: 'Home' });
 const status = (page: Page) => page.getByRole('group', { name: 'Document status' });
 const button = (page: Page, name: string) => home(page).getByRole('button', { name, exact: true });
@@ -16,31 +16,6 @@ async function type(page: Page, typed: string) {
 }
 
 const texts = (page: Page) => paragraphs(page).allTextContents();
-
-test('[DOCS-TAB-001] Add adds a document, Document1, and opens it, its caret in its text', async ({
-  page,
-}) => {
-  await newDocument(page);
-  await expect(tab(page, 'Document1')).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByRole('grid', { name: 'Sheet' })).toHaveCount(0);
-  await type(page, 'Hello');
-  await expect(paragraphs(page)).toHaveText(['Hello']);
-  await page.getByRole('button', { name: 'Add', exact: true }).click();
-  const menu = page.getByRole('menu', { name: 'Add' });
-  await expect(menu.getByRole('menuitem')).toHaveText(['Sheet', 'HTML artifact', 'Document']);
-  await menu.getByRole('menuitem', { name: 'Document' }).click();
-  await expect(tab(page, 'Document2')).toHaveAttribute('aria-selected', 'true');
-  await expect(tabs(page).getByRole('tab')).toHaveText(['Sheet1', 'Document1', 'Document2']);
-  // Renamed as any tab is.
-  await tab(page, 'Document2').dblclick();
-  const name = tabs(page).getByRole('textbox', { name: 'Sheet name' });
-  await name.fill('Notes');
-  await name.press('Enter');
-  await expect(tabs(page).getByRole('tab')).toHaveText(['Sheet1', 'Document1', 'Notes']);
-  // Each keeps its own text.
-  await tab(page, 'Document1').click({ position: { x: 8, y: 8 } });
-  await expect(paragraphs(page)).toHaveText(['Hello']);
-});
 
 test('[DOCS-TAB-002] Home keeps its six command groups on the row', async ({ page }) => {
   await newDocument(page);
@@ -612,72 +587,3 @@ test('[DOCS-FIND-003] Replace, and Replace All in one change', async ({ page }) 
 });
 
 // ---- Together: the app served by the real Worker, for its rooms (as apps/server/e2e is).
-
-test.describe('together', () => {
-  test.use({ baseURL: `http://localhost:${Number(process.env['PREVIEW_PORT'] ?? 4173) + 1}` });
-
-  // Until the engine moves documents' changes past each other (DOCS-MODEL-007), typing at once
-  // in one paragraph can lose text: this fails then.
-  test('[DOCS-LIVE-001] two people writing at once in one paragraph keep both', async ({
-    page,
-    browser,
-  }) => {
-    const { guest, context } = await shared(page, browser, 'middle');
-    await text(page).press('Control+End');
-    await text(guest).press('Control+Home');
-    await Promise.all([
-      page.keyboard.type(' and end', { delay: 40 }),
-      guest.keyboard.type('start and ', { delay: 40 }),
-    ]);
-    for (const each of [page, guest]) {
-      await expect(paragraphs(each)).toHaveText(['start and middle and end']);
-    }
-    // Neither caret jumped: each goes on where it was.
-    await page.keyboard.type('!');
-    await guest.keyboard.type('>');
-    for (const each of [page, guest]) {
-      await expect(paragraphs(each)).toHaveText(['start and >middle and end!']);
-    }
-    await context.close();
-  });
-
-  test("[DOCS-LIVE-002] others' carets and selections, in their colours, with their names", async ({
-    page,
-    browser,
-  }) => {
-    const { guest, context } = await shared(page, browser, 'one two three');
-    // Robin selects a word: shaded on the owner's page, Robin's name by the caret a moment.
-    await text(guest).press('Control+Home');
-    await guest.keyboard.press('Control+Shift+ArrowRight');
-    const name = page.getByText('Robin', { exact: true });
-    await expect(name).toHaveCSS('opacity', '1');
-    // A while on, the name goes; the pointer over the caret shows it again.
-    await expect(name).toHaveCSS('opacity', '0', { timeout: 6000 });
-    await name.hover();
-    await expect(name).toHaveCSS('opacity', '1');
-    // The owner on the sheet: the document's tab has Robin's dot.
-    await tab(page, 'Sheet1').click({ position: { x: 8, y: 8 } });
-    await expect(tab(page, 'Document1').locator('.presence-dot')).toHaveCount(1);
-    await context.close();
-    await expect(tab(page, 'Document1').locator('.presence-dot')).toHaveCount(0);
-  });
-});
-
-test('[SHEETS-TABS-006] a document keeps its scroll and caret separately', async ({ page }) => {
-  await newDocument(page);
-  await page.keyboard.type('First page');
-  await page.keyboard.press('ControlOrMeta+Enter');
-  await page.keyboard.type('ac');
-  await page.keyboard.press('ArrowLeft');
-  const canvas = page.getByRole('region', { name: 'Document pages' });
-  const top = () => canvas.evaluate((el) => el.scrollTop);
-  await canvas.evaluate((el) => el.scrollTo(0, 1050));
-  await expect.poll(top).toBe(1050);
-  await addDocument(page);
-  await expect(text(page)).toBeFocused();
-  await page.keyboard.type('another');
-  await tab(page, 'Document1').click();
-  await expect.poll(top).toBe(1050);
-  await page.keyboard.type('b');
-  await expect(paragraphs(page)).toHaveText(['First page', 'abc']);
-});

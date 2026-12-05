@@ -1,0 +1,188 @@
+import { type Document as LocalDocument } from '@usual-office/core';
+import { useState, useRef, useEffect } from 'react';
+import { DocTabBody, DocTabRibbon, DocTabStatus } from '../doc/DocTab.tsx';
+import { resetDocView, useDocView } from '../doc/docState.ts';
+import { resetFind } from '../doc/findState.ts';
+import { hrefOf } from '../route.ts';
+import { saveDocument, type StoredDocument, type HistoryEntry, updateFile } from '../storage.ts';
+import { EditorContext, useEditorState } from './editor.tsx';
+import { FileInfoContext } from './fileInfo.ts';
+import { DialogHost } from './ribbon/hosts.tsx';
+import { Icon } from './ribbon/Icon.tsx';
+import { SearchBox } from './ribbon/SearchBox.tsx';
+import { Tooltips } from './ribbon/Tooltips.tsx';
+import { Toasts } from './toast.tsx';
+import './editor.css';
+import './ribbon/ribbon.css';
+import './chrome.css';
+type Status = 'saved' | 'saving' | 'failed';
+type SaveField = 'name' | 'content';
+
+/** What the visible "Not saved" note's tooltip says, as Excel explains a problem. */
+const NOT_SAVED_TIP =
+  "Your latest changes couldn't be saved on this device. Keep this tab open: the next change, or entering the name again, tries again.";
+
+export function DocumentScreen({ file, model }: { file: StoredDocument; model: LocalDocument }) {
+  const [importNote, setImportNote] = useState(() =>
+    sessionStorage.getItem('import-note:' + file.id),
+  );
+  useEffect(() => {
+    sessionStorage.removeItem('import-note:' + file.id);
+  }, [file.id]);
+  const requestedName = useRef(file.name);
+  // What the File menu shows of the file: its name and when it last changed.
+  const [shownName, setShownName] = useState(file.name);
+  const [updatedAt, setUpdatedAt] = useState(file.updatedAt);
+  const [fields, setFields] = useState<Record<SaveField, Status>>({
+    name: 'saved',
+    content: 'saved',
+  });
+  const title = useRef<HTMLInputElement>(null);
+  const saves = useRef(Promise.resolve());
+  const latest = useRef<Partial<Record<SaveField, Promise<void>>>>({});
+  const statuses = Object.values(fields);
+  const message = statuses.includes('failed')
+    ? 'Not saved'
+    : statuses.includes('saving')
+      ? 'Saving…'
+      : 'All changes saved';
+
+  /** Saves, one save after another, so that changes are kept in the order they were made. */
+  function save(field: SaveField, write: () => Promise<void>, onSaved?: () => void) {
+    const setField = (status: Status) => setFields((old) => ({ ...old, [field]: status }));
+    setField('saving');
+    const finish = (result: Status) => {
+      if (result === 'saved') {
+        setUpdatedAt(Date.now());
+        onSaved?.();
+      }
+      // A newer save can supersede this one, but only for the same field.
+      if (latest.current[field] === saving) setField(result);
+    };
+    const saving = saves.current.then(write).then(
+      () => finish('saved'),
+      () => finish('failed'),
+    );
+    saves.current = saving;
+    latest.current[field] = saving;
+  }
+
+  const [entries, setEntries] = useState<HistoryEntry[]>(file.history ?? []);
+  const history = useRef(entries);
+  const changing = useEditorState(model, file.id, (action) => {
+    const content = model.toJson();
+    const next = [...history.current, { at: Date.now(), action }].slice(-100);
+    history.current = next;
+    setEntries(next);
+    save('content', async () => {
+      await saveDocument(file.id, content, next);
+    });
+  });
+  const editor =
+    useDocView().mode === 'Viewing'
+      ? {
+          ...changing,
+          apply: () => false,
+          undo: () => undefined,
+          redo: () => undefined,
+          canUndo: false,
+          canRedo: false,
+        }
+      : changing;
+  useState(() => {
+    resetDocView();
+    resetFind();
+  });
+  function rename(name: string) {
+    if (title.current !== null) title.current.value = name;
+    requestedName.current = name;
+    setShownName(name);
+    saveName(name);
+  }
+
+  function saveName(name: string) {
+    save('name', () => updateFile(file.id, { name }).then(() => undefined));
+  }
+
+  const state = statuses.includes('failed')
+    ? 'failed'
+    : statuses.includes('saving')
+      ? 'saving'
+      : 'saved';
+
+  return (
+    <EditorContext value={editor}>
+      <FileInfoContext
+        value={{
+          id: file.id,
+          history: entries,
+          name: shownName,
+          createdAt: file.createdAt,
+          updatedAt,
+          status: message,
+          rename,
+          current: () => model.toJson(),
+        }}
+      >
+        <div className="editor">
+          <header className="editor-header x-top-bar">
+            <a
+              className="x-home"
+              href={hrefOf({ page: 'workspace' })}
+              aria-label="Back to the workspace"
+              data-tip="Back to the workspace"
+            >
+              <img src="/icon.svg" width="24" height="24" alt="Usual Office" />
+            </a>
+            <input
+              ref={title}
+              className="editor-title"
+              aria-label="File name"
+              defaultValue={file.name}
+              onBlur={(e) => {
+                const name = e.currentTarget.value.trim();
+                if (name !== '' && (name !== requestedName.current || fields.name === 'failed')) {
+                  requestedName.current = name;
+                  setShownName(name);
+                  saveName(name);
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') e.currentTarget.blur();
+              }}
+            />
+            <span
+              role="status"
+              className="editor-status x-saved"
+              data-state={state}
+              data-tip={state === 'failed' ? NOT_SAVED_TIP : undefined}
+            >
+              {state === 'failed' ? <Icon icon="file:not-saved" size={16} /> : null}
+              {message}
+            </span>
+            <SearchBox />
+          </header>
+          <div className="x-ribbon-slot">
+            <DocTabRibbon />
+          </div>
+          <DocTabBody />
+          <div className="x-status-bar">
+            <DocTabStatus />
+          </div>
+          {importNote && (
+            <div>
+              <span role="alert">{importNote}</span>
+              <button aria-label="Dismiss" onClick={() => setImportNote(null)}>
+                ×
+              </button>
+            </div>
+          )}
+          {editor.error && <p role="alert">{editor.error.message}</p>}
+          <DialogHost />
+          <Toasts />
+          <Tooltips />
+        </div>
+      </FileInfoContext>
+    </EditorContext>
+  );
+}

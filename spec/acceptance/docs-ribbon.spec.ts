@@ -1,16 +1,16 @@
 import { expect, test } from '@playwright/test';
 
-import { newSheet } from './workbooks.ts';
-import { addDocument, text } from './doc-fixtures.ts';
+import { newDocument } from './doc-fixtures.ts';
+import { text } from './doc-fixtures.ts';
 
-test("[DOCS-TAB-002] every document tab fits the sheet's single-row ribbon", async ({ page }) => {
+test('[DOCS-TAB-002] every document tab fits the document ribbon row', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/');
-  await newSheet(page);
+  await newDocument(page);
   const panel = page.getByRole('tabpanel');
   await expect(panel.getByRole('toolbar')).toBeVisible();
   const card = panel.locator('..');
-  const sheet = await card.evaluate((el) => {
+  const documentId = await card.evaluate((el) => {
     const css = getComputedStyle(el);
     return {
       height: css.height,
@@ -19,7 +19,7 @@ test("[DOCS-TAB-002] every document tab fits the sheet's single-row ribbon", asy
       shadow: css.boxShadow,
     };
   });
-  await addDocument(page);
+
   await expect(text(page)).toBeFocused();
 
   for (const name of [
@@ -57,10 +57,10 @@ test("[DOCS-TAB-002] every document tab fits the sheet's single-row ribbon", asy
     } else {
       await expect(more).toBeHidden();
     }
-    await expect(card).toHaveCSS('height', sheet.height);
-    await expect(card).toHaveCSS('border-radius', sheet.radius);
-    await expect(card).toHaveCSS('border', sheet.border);
-    await expect(card).toHaveCSS('box-shadow', sheet.shadow);
+    await expect(card).toHaveCSS('height', documentId.height);
+    await expect(card).toHaveCSS('border-radius', documentId.radius);
+    await expect(card).toHaveCSS('border', documentId.border);
+    await expect(card).toHaveCSS('box-shadow', documentId.shadow);
     // The up/down arrows inside each spinbox share one field on the row.
     await expect
       .poll(

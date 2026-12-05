@@ -8,7 +8,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
-import { useEditor } from '../sheet/editor.tsx';
+import { useEditor } from '../editor/editor.tsx';
 import { DocController, readDoc } from './controller.ts';
 import { setDocView, setZoom, useDocView, zoomOf } from './docState.ts';
 import { ReviewLayer } from './review/ReviewLayer.tsx';
@@ -20,15 +20,14 @@ import { textColumns } from './columns.ts';
 import { DocRuler } from './DocRuler.tsx';
 import { DocPrintPages } from './DocPrintPages.tsx';
 import { ImmersiveReader } from './ImmersiveReader.tsx';
-import { readCellValues } from './insert/cellValues.ts';
-import { TableGrid } from './table/grid.ts';
+
 import { DocIndex, shownParagraph, styleOf, stylesByName } from './model.ts';
 import { FindMarks } from './FindMarks.tsx';
 import { PAGE_GAP, pixels } from './pages.ts';
 import { PictureEditing } from './picture/Picture.tsx';
 import { fitZoom } from './zoom.ts';
 import { type PageLayout } from './Piece.tsx';
-import { surfaceAt, allParagraphs } from './parts/indexes.ts';
+import { surfaceAt } from './parts/indexes.ts';
 import { DocumentText } from './parts/DocumentText.tsx';
 import { marginName } from './parts/Surfaces.tsx';
 import './parts/parts.css';
@@ -37,10 +36,10 @@ const NOT_LAID_OUT: PageLayout = { pieces: new Map(), pages: 1, splitParagraphs:
 
 export function DocEditor() {
   const editor = useEditor();
-  const { workbook, sheet, version, position, onTravel, keyboard } = editor;
+  const { model, documentId, version, position, onTravel, keyboard } = editor;
   const view = useDocView();
   const appearance = useMemo(() => ({ markup: view.markup, person }), [view.markup]);
-  const zoom = zoomOf(view, sheet);
+  const zoom = zoomOf(view, documentId);
   const scale = zoom / 100;
   const canvas = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -63,28 +62,19 @@ export function DocEditor() {
   );
 
   const liveIndex = useMemo(() => {
-    const doc = version >= 0 ? readDoc({ workbook, sheet }) : undefined;
+    const doc = version >= 0 ? readDoc({ model, documentId }) : undefined;
     if (doc === undefined) return undefined;
-    const index = new DocIndex(doc);
-    // Include projected rows in page flow, while keeping their paragraphs outside the editing index.
-    for (const block of doc.blocks) {
-      if (block.kind === 'sheetTable')
-        index.tables.set(block.id, new TableGrid(workbook.docSheetTable(sheet, block.id)));
-    }
-    return index;
-  }, [workbook, sheet, version]);
+    return new DocIndex(doc);
+  }, [model, documentId, version]);
   // Only the drawing freezes. Peer changes still rebase the composing selection on live text.
   const index = frozen ?? liveIndex;
   const doc = index?.doc;
-  const cellValues = useMemo(
-    () => readCellValues(workbook, sheet, index ? allParagraphs(index).paragraphs : []),
-    [workbook, sheet, index],
-  );
-  const styleList = useMemo(() => workbook.docStyles(), [workbook]);
-  const tableStyles = useMemo(() => workbook.docTableStyles(), [workbook]);
+
+  const styleList = useMemo(() => model.docStyles(), [model]);
+  const tableStyles = useMemo(() => model.docTableStyles(), [model]);
   const styles = useMemo(() => stylesByName(styleList), [styleList]);
 
-  const selected = view.sheet === sheet ? view.selection : undefined;
+  const selected = view.documentId === documentId ? view.selection : undefined;
   const surface = surfaceAt(index, selected?.focus.paragraph);
   const part = surface?.part;
   const margin = part && 'margin' in part ? part.margin : undefined;
@@ -110,7 +100,7 @@ export function DocEditor() {
     return detach;
   }, [control, activeSurface]);
   useLayoutEffect(() => control.takeKeyboard(keyboard), [control, keyboard]);
-  useLayoutEffect(() => control.open(sheet, position), [control, sheet, position]);
+  useLayoutEffect(() => control.open(documentId, position), [control, documentId, position]);
   useLayoutEffect(() => {
     setDocView({
       actions: control.actions,
@@ -133,10 +123,10 @@ export function DocEditor() {
         const height = viewport.clientHeight - (ruler?.getBoundingClientRect().height ?? 0);
         const width = fitZoom(viewport.clientWidth - 2, pixels(paperWidth));
         const onePage = fitZoom(height - PAGE_GAP * 2 - 2, pixels(paperHeight));
-        setZoom(sheet, axis === 'width' ? width : Math.min(onePage, width));
+        setZoom(documentId, axis === 'width' ? width : Math.min(onePage, width));
       },
     });
-  }, [paperWidth, paperHeight, sheet]);
+  }, [paperWidth, paperHeight, documentId]);
   useEffect(() => onTravel(control.travelled), [control, onTravel]);
 
   // The pages laid out after each drawing (DOCS-PAGE-002), until they settle.
@@ -151,9 +141,8 @@ export function DocEditor() {
         markup: view.markup,
         redrawn,
         flowRoot: flow.current,
-        cellValues,
       }),
-    [control, index, styles, scale, layout, layoutRefresh, redrawn, cellValues, view.markup],
+    [control, index, styles, scale, layout, layoutRefresh, redrawn, view.markup],
   );
   useLayoutEffect(
     () => control.afterDrawing(selected, layout, index),
@@ -180,9 +169,8 @@ export function DocEditor() {
   const drawing = {
     body: index,
     tableStyles,
-    cellValues,
+
     selected,
-    selectedSheetTable: view.sheetTable,
     styles,
     layout,
     commands: control.parts,
@@ -249,7 +237,6 @@ export function DocEditor() {
         styles={styles}
         layout={layout}
         page={doc.page}
-        cellValues={cellValues}
       />
       {view.reader ? (
         <ImmersiveReader

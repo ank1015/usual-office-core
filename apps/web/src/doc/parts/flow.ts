@@ -47,9 +47,6 @@ export function documentFlow(
         const id = tocRow(block, i);
         flow.push({ id, lines: [rows.get(id) ?? 0], before: 0, after: 0 });
       }
-    } else if (block.kind === 'sheetTable') {
-      const grid = body.tables.get(block.id);
-      if (grid) flow.push(...measureRows(grid.table, heights));
     } else if (block.kind === 'table') {
       const notesByRow = new Map<string, MeasuredNote[]>();
       if (parts.notes.size) {

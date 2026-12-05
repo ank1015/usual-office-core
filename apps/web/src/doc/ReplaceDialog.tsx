@@ -5,9 +5,8 @@
 
 import { useEffect, useState } from 'react';
 
-import { useEditor } from '../sheet/editor.tsx';
-import { RibbonDialog, RibbonField } from '../sheet/ribbon/controls.tsx';
-import { openDialog } from '../sheet/ribbon/hosts.tsx';
+import { RibbonDialog, RibbonField } from '../editor/ribbon/controls.tsx';
+import { openDialog } from '../editor/ribbon/hosts.tsx';
 import { cleanText } from './clipboard.ts';
 import { docView, useDocView } from './docState.ts';
 import { findAll, matchAt, replaceOps, selectionOf, stepMatch } from './find.ts';
@@ -46,7 +45,6 @@ function now() {
 }
 
 function ReplaceDialog({ close }: { close: () => void }) {
-  const { sheet } = useEditor();
   const { query, replacement, matchCase, wholeWord } = useFind();
   const [message, setMessage] = useState('');
   const viewing = useDocView().mode === 'Viewing';
@@ -70,7 +68,7 @@ function ReplaceDialog({ close }: { close: () => void }) {
     const chosen = it.matches[matchAt(it.index, it.matches, it.at)];
     // As in Word: with no match selected, Replace first finds one.
     if (chosen === undefined) return findNext();
-    const ops = replaceOps(sheet, it.index, [chosen], replacement);
+    const ops = replaceOps(it.index, [chosen], replacement);
     const after = { paragraph: chosen.paragraph, at: chosen.from + cleanText(replacement).length };
     if (!it.finder.perform({ ops, selection: caretAt(after) })) return;
     const then = now();
@@ -85,8 +83,8 @@ function ReplaceDialog({ close }: { close: () => void }) {
     const it = now();
     if (it === undefined) return;
     if (it.matches.length === 0) return setMessage(NOT_FOUND);
-    const ops = replaceOps(sheet, it.index, it.matches, replacement);
-    const selection = moveSelection(it.index, sheet, it.at, ops);
+    const ops = replaceOps(it.index, it.matches, replacement);
+    const selection = moveSelection(it.index, it.at, ops);
     if (!it.finder.perform({ ops, selection })) return;
     const n = it.matches.length;
     setMessage(`All done. We made ${n} ${n === 1 ? 'replacement' : 'replacements'}.`);

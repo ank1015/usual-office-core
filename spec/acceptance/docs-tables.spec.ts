@@ -1,17 +1,13 @@
 import { expect, type Page, test } from '@playwright/test';
 
-import { newSheet } from './workbooks.ts';
+import { newDocument } from './doc-fixtures.ts';
 
 const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true });
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const body = (page: Page) => page.getByRole('textbox', { name: 'Document', exact: true });
 
 async function openPicker(page: Page) {
-  await page.goto('/');
-  await newSheet(page);
-  await button(page, 'Add').click();
-  await page.getByRole('menuitem', { name: 'Document' }).click();
-  await expect(body(page)).toBeFocused();
+  await newDocument(page);
   await page.keyboard.type('Before');
   await tab(page, 'Insert').click();
   await button(page, 'Table').click();
@@ -53,7 +49,7 @@ test('[DOCS-TAB-004] contextual commands follow View only while the caret is in 
   page,
 }) => {
   await pick(page, 2, 2);
-  const tabs = page.getByRole('tablist', { name: 'Workbook commands' }).getByRole('tab');
+  const tabs = page.getByRole('tablist', { name: 'Document commands' }).getByRole('tab');
   await expect(tabs).toHaveText([
     'Home',
     'Insert',

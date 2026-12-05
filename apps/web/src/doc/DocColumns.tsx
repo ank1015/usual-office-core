@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { DocColumns, DocPage } from '@usual-office/core';
-import { MenuButton, RibbonDialog, RibbonField } from '../sheet/ribbon/controls.tsx';
-import { openDialog } from '../sheet/ribbon/hosts.tsx';
+import { MenuButton, RibbonDialog, RibbonField } from '../editor/ribbon/controls.tsx';
+import { openDialog } from '../editor/ribbon/hosts.tsx';
 import { inchText, sameColumns, type LayoutPageChanges } from './pageSetup.ts';
 import { oneColumn, textColumns } from './columns.ts';
 

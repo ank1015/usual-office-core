@@ -1,4 +1,4 @@
-import { Group, MenuButton } from '../../sheet/ribbon/controls.tsx';
+import { Group, MenuButton } from '../../editor/ribbon/controls.tsx';
 import { useDocView } from '../docState.ts';
 
 export function IllustrationsGroup() {

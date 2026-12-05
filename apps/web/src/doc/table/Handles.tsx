@@ -73,7 +73,7 @@ function SizeHandle({ grid, row }: { grid: TableGrid; row?: number }) {
     const body = el.closest('[role=textbox]');
     const box = el.closest('table')?.getBoundingClientRect();
     if (!body || !box) return;
-    const scale = pixels(zoomOf(docView(), docView().sheet ?? '') / 100);
+    const scale = pixels(zoomOf(docView(), docView().documentId ?? '') / 100);
     const heights = new Map<string, number>();
     for (const tr of body.querySelectorAll<HTMLElement>('tr[data-doc-row]')) {
       const id = tr.dataset['docRow'];
@@ -89,7 +89,7 @@ function SizeHandle({ grid, row }: { grid: TableGrid; row?: number }) {
     const dx = (e.clientX - from.x) / from.scale,
       dy = (e.clientY - from.y) / from.scale;
     if (!dy && (row !== undefined || !dx)) return;
-    runTable((index, selection, sheet) => {
+    runTable((index, selection) => {
       const live = index.tables.get(table.id)?.table;
       if (!live || !live.rows.every((r) => from.heights.has(r.id))) return;
       const total = live.rows.reduce((sum, r) => sum + (from.heights.get(r.id) ?? 0), 0);
@@ -107,7 +107,7 @@ function SizeHandle({ grid, row }: { grid: TableGrid; row?: number }) {
         };
       });
       return {
-        ops: [{ type: 'restoreDocTable', sheet, table: { ...live, columns, rows } }],
+        ops: [{ type: 'restoreDocTable', table: { ...live, columns, rows } }],
         selection,
       };
     });

@@ -22,8 +22,8 @@ export type DocView = {
   draft: DocRange | undefined;
   parts: PartCommands | undefined;
   marginPage: number;
-  sheet: string | undefined;
-  sheetTable: string | undefined;
+  documentId: string | undefined;
+
   selectedToc: string | undefined;
   index: DocIndex | undefined;
   body: DocIndex | undefined;
@@ -65,8 +65,8 @@ const DEFAULTS: DocView = {
   draft: undefined,
   parts: undefined,
   marginPage: 1,
-  sheet: undefined,
-  sheetTable: undefined,
+  documentId: undefined,
+
   selectedToc: undefined,
   body: undefined,
   index: undefined,
@@ -108,15 +108,15 @@ export function useDocView(): DocView {
   return useSyncExternalStore(subscribe, () => view);
 }
 
-export function zoomOf(of: DocView, sheet: string): number {
-  return of.zooms.get(sheet) ?? DEFAULT_ZOOM;
+export function zoomOf(of: DocView, documentId: string): number {
+  return of.zooms.get(documentId) ?? DEFAULT_ZOOM;
 }
 
-export function setZoom(sheet: string, zoom: number) {
-  setDocView({ zooms: new Map(view.zooms).set(sheet, zoom) });
+export function setZoom(documentId: string, zoom: number) {
+  setDocView({ zooms: new Map(view.zooms).set(documentId, zoom) });
 }
 
-/** As a workbook opens. */
+/** As a model opens. */
 export function resetDocView() {
   view = DEFAULTS;
 }

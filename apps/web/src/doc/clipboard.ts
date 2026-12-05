@@ -213,7 +213,7 @@ export function cleanText(text: string): string {
  */
 export function paste(
   index: DocIndex,
-  sheet: string,
+  documentId: string,
   selection: DocSelection,
   fragment: Fragment,
   suggesting = false,
@@ -228,7 +228,7 @@ export function paste(
   const into = index.paragraph(start.paragraph);
   if (into === undefined) return undefined;
   const caretMarks = marksAt(into, start.at);
-  const ops = deleteRange(index, sheet, range.start, end);
+  const ops = deleteRange(index, range.start, end);
 
   /** Puts a paragraph's runs in `paragraph` from `at`, giving where they end. */
   const insertRuns = (paragraph: string, at: number, runs: readonly Run[]) => {
@@ -239,7 +239,6 @@ export function paste(
       if (text === '') continue;
       ops.push({
         type: 'insertText',
-        sheet,
         paragraph,
         at: place,
         text,
@@ -253,7 +252,7 @@ export function paste(
   const whole = start.at === 0 && (exact || first.style !== 'Normal' || first.list !== undefined);
   if (paragraphs.length === 1) {
     const at = insertRuns(start.paragraph, start.at, first.runs ?? []);
-    if (whole && lengthOf(into) === 0) ops.push(restyle(sheet, start.paragraph, first));
+    if (whole && lengthOf(into) === 0) ops.push(restyle(documentId, start.paragraph, first));
     return { ops, selection: caretAt({ paragraph: start.paragraph, at }) };
   }
   const taken = new Set<string>();
@@ -263,9 +262,9 @@ export function paste(
     return id;
   };
   const tail = fresh();
-  ops.push(...splitParagraphOps(sheet, into, start.at, tail));
+  ops.push(...splitParagraphOps(into, start.at, tail));
   const firstEnd = insertRuns(start.paragraph, start.at, first.runs ?? []);
-  if (whole) ops.push(restyle(sheet, start.paragraph, first));
+  if (whole) ops.push(restyle(documentId, start.paragraph, first));
   const middle = paragraphs.slice(1, -1).map((p) => {
     const { label: _, runs, ...rest } = p;
     const kept = (runs ?? [])
@@ -278,13 +277,13 @@ export function paste(
     let previous = start.paragraph;
     let offset = firstEnd;
     for (const p of middle) {
-      ops.push({ type: 'splitParagraph', sheet, paragraph: previous, at: offset, id: p.id });
-      ops.push(restyle(sheet, p.id, p));
+      ops.push({ type: 'splitParagraph', paragraph: previous, at: offset, id: p.id });
+      ops.push(restyle(documentId, p.id, p));
       previous = p.id;
       offset = insertRuns(p.id, 0, p.runs ?? []);
     }
   } else if (middle.length > 0) {
-    ops.push({ type: 'insertParagraphs', sheet, after: start.paragraph, paragraphs: middle });
+    ops.push({ type: 'insertParagraphs', after: start.paragraph, paragraphs: middle });
   }
   const at = insertRuns(tail, 0, last.runs ?? []);
   // With nothing after it, the last paragraph comes in whole too, so that a list or heading
@@ -292,14 +291,13 @@ export function paste(
   const rest = index.paragraph(end.paragraph);
   const nothingAfter = rest === undefined || end.at >= lengthOf(rest);
   if (nothingAfter && (exact || last.style !== 'Normal' || last.list !== undefined)) {
-    ops.push(restyle(sheet, tail, last));
+    ops.push(restyle(documentId, tail, last));
   }
   return { ops, selection: caretAt({ paragraph: tail, at }) };
 }
 
-const restyle = (sheet: string, paragraph: string, like: Paragraph): Op => ({
+const restyle = (documentId: string, paragraph: string, like: Paragraph): Op => ({
   type: 'setParagraph',
-  sheet,
   paragraph,
   style: like.style,
   settings: settingsOf(like),

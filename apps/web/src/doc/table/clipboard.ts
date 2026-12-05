@@ -1,6 +1,6 @@
 import type { DocBlock, DocTable, Op, Paragraph } from '@usual-office/core';
 import { copied, textFragment, fragmentHtml, fragmentText, isParagraph } from '../clipboard.ts';
-import { fromHtml, fromTsv } from '../../sheet/clipboard.ts';
+import { fromHtml, fromTsv } from '../../editor/clipboard.ts';
 import { caretAt, type DocIndex, type DocSelection, type Styles } from '../model.ts';
 import {
   deleteRange,
@@ -49,7 +49,7 @@ export function clipped(index: DocIndex, at: DocSelection): Block[] | undefined 
     b = body.findIndex((p) => p.id === end.paragraph);
   if (a < 0 || b <= a) return;
   const blocks = body.slice(a, b + 1);
-  if (!blocks.some((p) => p.kind === 'table' || p.kind === 'sheetTable')) return;
+  if (!blocks.some((p) => p.kind === 'table')) return;
   const paragraphs = new Map(copied(index, at).map((p) => [p.id, p]));
   return blocks.flatMap((block): Block[] => {
     if (block.kind === 'toc') return [];
@@ -59,14 +59,8 @@ export function clipped(index: DocIndex, at: DocSelection): Block[] | undefined 
   });
 }
 
-export function clipboardSelection(
-  index: DocIndex,
-  at: DocSelection,
-  styles: Styles,
-  linked?: string,
-) {
-  const live = linked && index.doc.blocks.find((b) => b.kind === 'sheetTable' && b.id === linked);
-  const blocks = live && live.kind === 'sheetTable' ? [live] : clipped(index, at);
+export function clipboardSelection(index: DocIndex, at: DocSelection, styles: Styles) {
+  const blocks = clipped(index, at);
   if (!blocks) {
     const paragraphs = copied(index, at);
     return { text: fragmentText(paragraphs), html: fragmentHtml(paragraphs, styles) };
@@ -78,7 +72,7 @@ export function clipboardSelection(
       text.push(fragmentText([block]));
       html.push(fragmentHtml([block], styles));
     } else {
-      const table = block.kind === 'table' ? block : index.tables.get(block.id)?.table;
+      const table = block;
       if (!table) continue;
       text.push(
         table.rows.map((r) => r.cells.map((c) => fragmentText(c.paragraphs)).join('\t')).join('\n'),
@@ -110,9 +104,9 @@ export function clipboardSelection(
   return { text: text.join('\n'), html: `<div ${attribute}="${data}">${html.join('')}</div>` };
 }
 
-export function cutSelection(index: DocIndex, sheet: string, at: DocSelection, linked?: string) {
-  const table = linked ?? selectedTable(index, at);
-  return table ? removeTable(index, sheet, table) : deleteSelection(index, sheet, at);
+export function cutSelection(index: DocIndex, at: DocSelection) {
+  const table = selectedTable(index, at);
+  return table ? removeTable(index, table) : deleteSelection(index, at);
 }
 
 function object(value: unknown): value is Record<string, unknown> {
@@ -121,8 +115,6 @@ function object(value: unknown): value is Record<string, unknown> {
 function validBlock(b: unknown): b is Block {
   if (!object(b) || typeof b['id'] !== 'string') return false;
   if (b['kind'] === 'paragraph') return isParagraph(b);
-  if (b['kind'] === 'sheetTable')
-    return typeof b['ref'] === 'string' && typeof b['formatting'] === 'boolean';
   return (
     b['kind'] === 'table' &&
     Array.isArray(b['columns']) &&
@@ -164,7 +156,7 @@ export function clipboardBlocks(html: string): Block[] | undefined {
   return;
 }
 
-/** Import a rectangular sheet range even when the source only provides TSV. */
+/** Import a rectangular documentId range even when the source only provides TSV. */
 export function sheetRange(
   html: string | undefined,
   text: string | undefined,
@@ -217,12 +209,7 @@ function newBlock(block: Block): Block {
   };
 }
 
-function pasteCells(
-  index: DocIndex,
-  at: DocSelection,
-  sheet: string,
-  source: DocTable,
-): Edit | undefined {
+function pasteCells(index: DocIndex, at: DocSelection, source: DocTable): Edit | undefined {
   const target = tableSelection(index, at);
   if (!target) return;
   const ops: Op[] = [];
@@ -238,30 +225,23 @@ function pasteCells(
       dest.bottom - dest.row !== p.bottom - p.row
     )
       return;
-    ops.push({ type: 'insertParagraphs', sheet, in: dest.cell.id, paragraphs: p.cell.paragraphs });
+    ops.push({ type: 'insertParagraphs', in: dest.cell.id, paragraphs: p.cell.paragraphs });
     replaced.push(...dest.cell.paragraphs.map((paragraph) => paragraph.id));
   }
   if (!replaced.length) return;
-  ops.push({ type: 'removeParagraphs', sheet, paragraphs: replaced });
+  ops.push({ type: 'removeParagraphs', paragraphs: replaced });
   return { ops, selection: cellCaret(grid.cells[0]?.cell) };
 }
 
-export function pasteBlocks(
-  index: DocIndex,
-  sheet: string,
-  at: DocSelection,
-  source: Block[],
-): Edit | undefined {
+export function pasteBlocks(index: DocIndex, at: DocSelection, source: Block[]): Edit | undefined {
   const blocks = source.map(newBlock);
   const first = blocks[0],
     last = blocks.at(-1);
   if (!first || !last) return;
   if (index.cells.has(at.focus.paragraph))
-    return first.kind === 'table' && blocks.length === 1
-      ? pasteCells(index, at, sheet, first)
-      : undefined;
+    return first.kind === 'table' && blocks.length === 1 ? pasteCells(index, at, first) : undefined;
   if (last.kind !== 'paragraph') {
-    const ops = insertBlocks(index, at, sheet, blocks);
+    const ops = insertBlocks(index, at, blocks);
     return (
       ops && { ops, selection: first.kind === 'table' ? cellCaret(first.rows[0]?.cells[0]) : at }
     );
@@ -270,19 +250,19 @@ export function pasteBlocks(
   const { start, end } = index.ordered(at);
   const into = index.paragraph(start.paragraph);
   if (!into || !index.doc.blocks.some((b) => b.id === end.paragraph)) return;
-  const ops = deleteRange(index, sheet, start, end);
+  const ops = deleteRange(index, start, end);
   const prefix = first.kind === 'paragraph';
   const split = prefix || start.at > 0;
   const tailId = split ? last.id : into.id;
-  if (split) ops.push(...splitParagraphOps(sheet, into, start.at, tailId));
+  if (split) ops.push(...splitParagraphOps(into, start.at, tailId));
   const middle = blocks.slice(prefix ? 1 : 0, -1);
   const before = index.doc.blocks.findIndex((b) => b.id === into.id) - 1;
   const after = split ? into.id : index.doc.blocks[before]?.id;
   if (middle.length)
-    ops.push({ type: 'insertParagraphs', sheet, ...(after && { after }), paragraphs: middle });
+    ops.push({ type: 'insertParagraphs', ...(after && { after }), paragraphs: middle });
   function put(p: Paragraph, id: string, offset: number) {
     for (const { text, ...marks } of p.runs ?? []) {
-      ops.push({ type: 'insertText', sheet, paragraph: id, at: offset, text, marks });
+      ops.push({ type: 'insertText', paragraph: id, at: offset, text, marks });
       offset += text.length;
     }
     return offset;
@@ -290,7 +270,6 @@ export function pasteBlocks(
   if (prefix && start.at === 0)
     ops.push({
       type: 'setParagraph',
-      sheet,
       paragraph: into.id,
       style: first.style,
       settings: settingsOf(first),
@@ -298,7 +277,6 @@ export function pasteBlocks(
   if (prefix) put(first, into.id, start.at);
   const tail: Op = {
     type: 'setParagraph',
-    sheet,
     paragraph: tailId,
     style: last.style,
     settings: settingsOf(last),

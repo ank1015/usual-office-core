@@ -6,7 +6,7 @@ import type { DocTable } from '@usual-office/core';
 export function ColumnBorder({ table, column }: { table: DocTable; column: number }) {
   const drag = useRef<{ x: number; scale: number } | null>(null);
   function change(delta: number) {
-    runTable((index, selection, sheet) => {
+    runTable((index, selection) => {
       const live = index.tables.get(table.id)?.table;
       if (!live || live.columns.length !== table.columns.length) return;
       const columns = [...live.columns];
@@ -21,7 +21,7 @@ export function ColumnBorder({ table, column }: { table: DocTable; column: numbe
       columns[column] = width + move;
       if (next !== undefined) columns[column + 1] = next - move;
       return {
-        ops: [{ type: 'setTable', sheet, table: table.id, settings: { columns } }],
+        ops: [{ type: 'setTable', table: table.id, settings: { columns } }],
         selection,
       };
     });

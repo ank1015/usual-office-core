@@ -41,18 +41,15 @@ test('ruler marks are measured from their margins and snap in nine-point steps',
 
 test('ruler creates one paragraph operation per changed paragraph in the selection', () => {
   const selection = { anchor: { paragraph: 'b', at: 2 }, focus: { paragraph: 'a', at: 1 } };
-  expect(setParagraphMeasure(document(), new Map(), 'doc', selection, 'indentRight', 9)).toEqual({
+  expect(setParagraphMeasure(document(), new Map(), selection, 'indentRight', 9)).toEqual({
     selection,
     ops: ['a', 'b'].map((paragraph) => ({
       type: 'setParagraph',
-      sheet: 'doc',
       paragraph,
       settings: { indentRight: 9 },
     })),
   });
-  expect(
-    setParagraphMeasure(document(), new Map(), 'doc', selection, 'indentRight', 0),
-  ).toBeUndefined();
+  expect(setParagraphMeasure(document(), new Map(), selection, 'indentRight', 0)).toBeUndefined();
 });
 
 test('line focus fills its window at the end and handles fewer lines than requested', () => {

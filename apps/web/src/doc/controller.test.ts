@@ -1,14 +1,14 @@
-import { bodyParagraphs, type Op, Workbook } from '@usual-office/core';
+import { bodyParagraphs, type Op, Document as LocalDocument } from '@usual-office/core';
 import { afterEach, expect, test, vi } from 'vitest';
 
-import type { ApplyOptions } from '../sheet/editor.tsx';
+import type { ApplyOptions } from '../editor/editor.tsx';
 import { DocController } from './controller.ts';
 import * as dom from './dom.ts';
 import { docView, resetDocView, setDocView } from './docState.ts';
 import { DocIndex, textOf } from './model.ts';
 import { fragmentHtml } from './clipboard.ts';
 
-const sheet = 'doc';
+const documentId = 'doc';
 const at = (offset: number, paragraph = 'a') => ({ paragraph, at: offset });
 const range = (from: number, to = from, paragraph = 'a') => ({
   anchor: at(from, paragraph),
@@ -24,11 +24,10 @@ afterEach(() => {
 });
 
 function open(texts = ['cat']) {
-  const workbook = Workbook.create();
-  workbook.apply({ type: 'addTab', id: sheet, name: 'Document1', kind: 'doc' });
-  workbook.apply({
+  const model = LocalDocument.create();
+
+  model.apply({
     type: 'setDoc',
-    sheet,
     paragraphs: texts.map((text, i) => ({
       id: String.fromCharCode(97 + i),
       style: 'Normal',
@@ -36,10 +35,10 @@ function open(texts = ['cat']) {
     })),
   });
   const apply = vi.fn((input: Op | Op[], _options?: ApplyOptions) => {
-    for (const op of Array.isArray(input) ? input : [input]) workbook.apply(op);
+    for (const op of Array.isArray(input) ? input : [input]) model.apply(op);
     return true;
   });
-  const editor = { workbook, sheet, apply, undo: vi.fn(), redo: vi.fn(), setError: vi.fn() };
+  const editor = { model, documentId, apply, undo: vi.fn(), redo: vi.fn(), setError: vi.fn() };
   const root = Object.assign(new EventTarget(), {
     focus: vi.fn(),
     querySelectorAll: () => [],
@@ -64,7 +63,7 @@ function open(texts = ['cat']) {
     },
   });
   function draw() {
-    const liveIndex = new DocIndex(workbook.doc(sheet));
+    const liveIndex = new DocIndex(model.view());
     const drawn = frozen ?? liveIndex;
     control.update({ editor, liveIndex, page: drawn.doc.page, styles });
     return drawn;
@@ -72,14 +71,14 @@ function open(texts = ['cat']) {
   draw();
   const element = root as unknown as HTMLDivElement;
   const detach = control.attach(element, element);
-  const close = control.open(sheet);
+  const close = control.open(documentId);
   const event = (type: string, data: object = {}) =>
     root.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), data));
   const type = (data: string) => event('beforeinput', { inputType: 'insertText', data });
-  const text = () => bodyParagraphs(workbook.doc(sheet).blocks).map(textOf);
+  const text = () => bodyParagraphs(model.view().blocks).map(textOf);
   return {
     control,
-    workbook,
+    model,
     root,
     draw,
     apply,
@@ -111,21 +110,6 @@ test.each(['', '語'])('composition over a selection commits only its final text
   else expect(docView().selection).toEqual(range(0, 3));
 });
 
-test('composition follows successive peer changes while the browser draws the original text', () => {
-  const doc = open(['AB', 'cd']);
-  doc.select(range(1, 1, 'b'));
-  doc.event('compositionstart');
-  const peer = (op: Op) => {
-    doc.control.received([op]);
-    doc.workbook.apply(op);
-    expect(doc.draw().paragraphs.map(textOf)).toEqual(['AB', 'cd']);
-  };
-  peer({ type: 'insertText', sheet, paragraph: 'a', at: 0, text: 'X' });
-  peer({ type: 'joinParagraphs', sheet, paragraph: 'a' });
-  doc.event('compositionend', { data: '語' });
-  expect(doc.text()).toEqual(['XABc語d']);
-});
-
 test.each(['denied', 'moved', 'rewritten', 'copied'])(
   'ribbon Cut waits for the original selection to be copied (%s)',
   async (outcome) => {
@@ -137,9 +121,8 @@ test.each(['denied', 'moved', 'rewritten', 'copied'])(
     expect(doc.text()).toEqual(['cat']);
     if (outcome === 'moved') doc.select(range(2));
     if (outcome === 'rewritten') {
-      doc.workbook.apply({
+      doc.model.apply({
         type: 'setDoc',
-        sheet,
         paragraphs: [{ id: 'a', style: 'Normal', runs: [{ text: 'dog' }] }],
       });
       doc.draw();
@@ -180,7 +163,7 @@ test('paste without readable image data preserves selected text, and copied empt
   );
   doc.event('paste', { clipboardData: transfer({ 'text/html': html, 'text/plain': '\n' }) });
   expect(doc.text()).toEqual(['', '']);
-  expect(bodyParagraphs(doc.workbook.doc(sheet).blocks)[0]?.style).toBe('Title');
+  expect(bodyParagraphs(doc.model.view().blocks)[0]?.style).toBe('Title');
 });
 
 test.each(['closed', 'moved', 'current'])(
@@ -266,12 +249,11 @@ test('a paragraph reintroduced after deletion is measured again', () => {
   const doc = open(['x', 'y']);
   const geometry = measuredPieces(doc, 1);
   layOut(doc);
-  doc.workbook.apply({ type: 'removeParagraphs', sheet, paragraphs: ['a'] });
+  doc.model.apply({ type: 'removeParagraphs', paragraphs: ['a'] });
   layOut(doc);
   geometry.mockClear();
-  doc.workbook.apply({
+  doc.model.apply({
     type: 'insertParagraphs',
-    sheet,
     after: undefined,
     paragraphs: [{ id: 'a', style: 'Normal', runs: [{ text: 'x' }] }],
   });
@@ -283,7 +265,7 @@ test('forward deletion keeps moving across text and breaks already suggested for
   const doc = open(['ab', 'cd']);
   setDocView({ mode: 'Suggesting' });
   for (let key = 0; key < 4; key++) doc.event('beforeinput', { inputType: 'deleteContentForward' });
-  doc.workbook.apply({ type: 'acceptSuggestions', sheet });
+  doc.model.apply({ type: 'acceptSuggestions' });
   expect(doc.text()).toEqual(['d']);
 });
 
@@ -293,41 +275,15 @@ test('a four-line paste replacing a selection can be rejected as one change', ()
   setDocView({ mode: 'Suggesting' });
   doc.event('paste', { clipboardData: transfer({ 'text/plain': 'one\ntwo\nthree\nfour' }) });
   expect(doc.apply).toHaveBeenCalledTimes(1);
-  const marked = doc.workbook.toJson();
-  doc.workbook.apply({ type: 'rejectSuggestions', sheet });
+  const marked = doc.model.toJson();
+  doc.model.apply({ type: 'rejectSuggestions' });
   expect(doc.text()).toEqual(['original']);
-  using accepted = Workbook.fromJson(marked);
-  accepted.apply({ type: 'acceptSuggestions', sheet });
-  expect(bodyParagraphs(accepted.doc(sheet).blocks).map(textOf)).toEqual([
+  using accepted = LocalDocument.fromJson(marked);
+  accepted.apply({ type: 'acceptSuggestions' });
+  expect(bodyParagraphs(accepted.view().blocks).map(textOf)).toEqual([
     'one',
     'two',
     'three',
     'four',
   ]);
-});
-
-test('accepting on another device moves the caret and an unfinished comment past disjoint deletions', () => {
-  const doc = open(['abcdefg']);
-  const mark = { id: 'old', author: 'Robin', time: 1 };
-  for (const [from, to] of [
-    [0, 1],
-    [3, 5],
-  ] as const)
-    doc.workbook.apply({
-      type: 'formatText',
-      sheet,
-      paragraph: 'a',
-      from,
-      to,
-      marks: { deleted: mark },
-    });
-  doc.draw();
-  doc.select(range(6));
-  setDocView({ draft: { from: at(5), to: at(7) } });
-  const accept: Op = { type: 'acceptSuggestions', sheet };
-  doc.control.received([accept]);
-  doc.workbook.apply(accept);
-  doc.draw();
-  expect(docView().selection).toEqual(range(3));
-  expect(docView().draft).toMatchObject({ from: at(2), to: at(4) });
 });

@@ -41,10 +41,9 @@ export function openCellMenu(root: HTMLElement | null, place: Place) {
 export function tableKey(
   index: DocIndex,
   at: DocSelection,
-  sheet: string,
   e: KeyboardEvent,
   root: HTMLElement | null,
-): Edit | Place | DocSelection | { linked: string } | undefined {
+): Edit | Place | DocSelection | undefined {
   const { key } = e;
   if (key !== 'Tab' && !key.startsWith('Arrow')) return;
   const here = index.cells.get(at.focus.paragraph);
@@ -54,7 +53,7 @@ export function tableKey(
   if (!here) {
     if (key === 'Tab' || index.container) return;
     const target = besideBlock(index, at.focus.paragraph, back);
-    if (!target || (!('linked' in target) && !index.cells.has(target.paragraph))) return;
+    if (!target || !index.cells.has(target.paragraph)) return;
     const block = index.paragraph(at.focus.paragraph);
     if (
       !block ||
@@ -79,6 +78,6 @@ export function tableKey(
     if (vertical) p.at = index.clamp({ ...p, at: at.focus.at }).at;
     return p;
   }
-  if (key === 'Tab') return back ? at.focus : addRow(grid, grid.table.rows.length, sheet, 0);
+  if (key === 'Tab') return back ? at.focus : addRow(grid, grid.table.rows.length, 0);
   return besideBlock(index, grid.table.id, back) ?? at.focus;
 }

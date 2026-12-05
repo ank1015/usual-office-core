@@ -14,7 +14,7 @@ import {
 } from './model.ts';
 import { ReviewAppearance, revisionStyle } from './review/appearance.ts';
 import { InlineObject } from './InlineObject.tsx';
-import type { CellValues } from './insert/cellValues.ts';
+
 import { RunLink } from './insert/RunLink.tsx';
 import { cssFontName } from './font.ts';
 import { columnStyle, type ColumnPosition } from './columns.ts';
@@ -63,7 +63,7 @@ export type PieceProps = ColumnPosition & {
   /** Pixels it is pushed down by, to the top of its page's text. */
   margin: number;
   replica?: boolean;
-  cellValues?: CellValues | undefined;
+
   cellCaret?: number | undefined;
 };
 
@@ -76,7 +76,7 @@ export const Piece = memo(
     first,
     last,
     margin,
-    cellValues,
+
     replica,
     cellCaret,
     column,
@@ -135,11 +135,8 @@ export const Piece = memo(
               <InlineObject
                 key={run.from}
                 object={run.marks.object}
-                marks={run.marks}
                 place={{ paragraph: paragraph.id, at: run.from }}
                 style={look}
-                cellValues={cellValues}
-                cellCaret={cellCaret}
               />
             );
           }

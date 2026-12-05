@@ -106,12 +106,7 @@ export function contextOf(index: DocIndex, found: Found, around = 24) {
  * replaces (its first character's), as scripts' `replace` does. In each paragraph the last
  * match first, so that each one's offsets are still where it was.
  */
-export function replaceOps(
-  sheet: string,
-  index: DocIndex,
-  matches: readonly Found[],
-  text: string,
-) {
+export function replaceOps(index: DocIndex, matches: readonly Found[], text: string) {
   const clean = cleanText(text);
   const ops: Op[] = [];
   const ordered = matches.toSorted((a, b) =>
@@ -123,9 +118,8 @@ export function replaceOps(
     const paragraph = index.paragraph(id);
     if (paragraph === undefined) continue;
     const marks = marksAt(paragraph, from + 1);
-    if (to > from) ops.push({ type: 'deleteText', sheet, paragraph: id, from, to });
-    if (clean !== '')
-      ops.push({ type: 'insertText', sheet, paragraph: id, at: from, text: clean, marks });
+    if (to > from) ops.push({ type: 'deleteText', paragraph: id, from, to });
+    if (clean !== '') ops.push({ type: 'insertText', paragraph: id, at: from, text: clean, marks });
   }
   return ops;
 }

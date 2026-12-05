@@ -42,18 +42,6 @@
   justify-content: start;
 }
 
-.doc-cell-value {
-  display: inline-block;
-  min-width: 0.35em;
-  max-width: 100%;
-  text-indent: 0;
-  overflow-wrap: anywhere;
-}
-
-[contenteditable='true']:focus .doc-cell-value[data-active] {
-  background-color: #e6e6e6;
-}
-
 .doc-link-card {
   position: fixed;
   z-index: 20;

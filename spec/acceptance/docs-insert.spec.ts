@@ -1,30 +1,17 @@
 import { expect, type Page, test } from '@playwright/test';
 
-import { newSheet } from './workbooks.ts';
+import { newDocument } from './doc-fixtures.ts';
 
 const documentText = (page: Page) => page.getByRole('textbox', { name: 'Document', exact: true });
 const paragraphs = (page: Page) => documentText(page).getByRole('paragraph');
 const status = (page: Page) => page.getByRole('group', { name: 'Document status' });
-const tab = (page: Page, name: string) =>
-  page.getByRole('tablist', { name: 'Sheets' }).getByRole('tab', { name, exact: true });
+
 const insert = (page: Page, name: string) =>
   page.getByRole('tabpanel', { name: 'Insert' }).getByRole('button', { name, exact: true });
 
-async function newWorkbook(page: Page) {
-  await page.goto('/');
-  await newSheet(page);
-  await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
-}
-
-async function addDocument(page: Page) {
-  await page.getByRole('button', { name: 'Add', exact: true }).click();
-  await page.getByRole('menu', { name: 'Add' }).getByRole('menuitem', { name: 'Document' }).click();
-  await expect(documentText(page)).toBeFocused();
-}
-
 async function showInsert(page: Page) {
   await page
-    .getByRole('tablist', { name: 'Workbook commands' })
+    .getByRole('tablist', { name: 'Document commands' })
     .getByRole('tab', { name: 'Insert' })
     .click();
 }
@@ -32,8 +19,7 @@ async function showInsert(page: Page) {
 test('[DOCS-INSERT-001] Page Break splits at the caret, and the shortcut does the same', async ({
   page,
 }) => {
-  await newWorkbook(page);
-  await addDocument(page);
+  await newDocument(page);
   await page.keyboard.type('leftright');
   for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowLeft');
   await showInsert(page);
@@ -61,8 +47,7 @@ test('[DOCS-INSERT-005] insert, follow, edit and remove a link, and link a typed
   context,
 }) => {
   await context.route('https://example.com/**', (route) => route.fulfill({ body: 'Destination' }));
-  await newWorkbook(page);
-  await addDocument(page);
+  await newDocument(page);
   await page.keyboard.type('Example');
   await page.keyboard.press('Shift+Home');
   await showInsert(page);
@@ -114,8 +99,7 @@ test('[DOCS-INSERT-005] insert, follow, edit and remove a link, and link a typed
 });
 
 test('[DOCS-INSERT-008] choose a symbol and search the grouped emoji picker', async ({ page }) => {
-  await newWorkbook(page);
-  await addDocument(page);
+  await newDocument(page);
   await page.keyboard.type('A');
   await showInsert(page);
   await insert(page, 'Symbol').click();
@@ -131,59 +115,4 @@ test('[DOCS-INSERT-008] choose a symbol and search the grouped emoji picker', as
   await search.fill('cat');
   await emoji.getByRole('menuitem', { name: 'Cat face', exact: true }).click();
   await expect(paragraphs(page)).toHaveText(['A©🐱']);
-});
-
-test('[DOCS-INSERT-009] a cell field shows its formatted value live and deletes in one step', async ({
-  page,
-  context,
-}) => {
-  await newWorkbook(page);
-  await page.getByRole('gridcell', { name: 'A1', exact: true }).click();
-  const input = page.getByRole('textbox', { name: 'Cell input' });
-  await input.fill('=1/4');
-  await input.press('Enter');
-  await page.getByRole('gridcell', { name: 'A1', exact: true }).click();
-  const format = page.getByRole('combobox', { name: 'Number Format', exact: true });
-  await format.fill('Percentage');
-  await format.press('Enter');
-  await expect(page.getByRole('gridcell', { name: 'A1', exact: true })).toHaveText('25.00%');
-  await addDocument(page);
-  await page.keyboard.type('Value: ');
-  await showInsert(page);
-  await insert(page, 'Cell Value').click();
-  const dialog = page.getByRole('dialog', { name: 'Insert Cell Value' });
-  const cell = dialog.getByRole('textbox', { name: 'Cell', exact: true });
-  await cell.fill('Missing!A1');
-  await expect(dialog.getByRole('button', { name: 'Insert', exact: true })).toBeDisabled();
-  await dialog.getByRole('combobox', { name: 'Sheet' }).selectOption({ label: 'Sheet1' });
-  await expect(cell).toHaveValue('Sheet1!A1');
-  await dialog.getByRole('button', { name: 'Insert', exact: true }).click();
-  const field = documentText(page).getByRole('group', { name: 'Cell value Sheet1!A1' });
-  await expect(field).toHaveText('25.00%');
-  await expect(field).toHaveCSS('background-color', 'rgb(230, 230, 230)');
-  await expect(page.getByRole('status').first()).toHaveText('All changes saved');
-
-  const sheet = await context.newPage();
-  await sheet.goto(page.url());
-  await tab(sheet, 'Sheet1').click();
-  await sheet.getByRole('gridcell', { name: 'A1', exact: true }).click();
-  const otherInput = sheet.getByRole('textbox', { name: 'Cell input' });
-  await otherInput.fill('=1/2');
-  await otherInput.press('Enter');
-  await expect(field).toHaveText('50.00%');
-  await sheet.close();
-
-  await documentText(page).press('End');
-  await page.keyboard.type('!');
-  await expect(paragraphs(page)).toHaveText(['Value: 50.00%!']);
-  await expect(field).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-  await page.keyboard.press('ArrowLeft');
-  await page.keyboard.press('Backspace');
-  await expect(paragraphs(page)).toHaveText(['Value: !']);
-  await page.keyboard.press('ControlOrMeta+z');
-  await expect(field).toHaveText('50.00%');
-  await page.keyboard.press('Home');
-  for (let i = 0; i < 'Value: '.length; i++) await page.keyboard.press('ArrowRight');
-  await page.keyboard.press('Delete');
-  await expect(paragraphs(page)).toHaveText(['Value: !']);
 });

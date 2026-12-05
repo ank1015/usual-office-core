@@ -1,8 +1,8 @@
 import { rangeAfter, selectionAfterReview } from './anchors.ts';
 import type { Op } from '@usual-office/core';
 import { useMemo } from 'react';
-import { useEditor } from '../../sheet/editor.tsx';
-import { threadsOf } from '../../sheet/comments/threads.ts';
+import { useEditor } from '../../editor/editor.tsx';
+import { threadsOf } from '../../editor/comments/threads.ts';
 import { NO_DOC, setDocView, useDocView } from '../docState.ts';
 import { allParagraphs } from '../parts/indexes.ts';
 import { revisions, docThreads, selectedRange } from './ranges.ts';
@@ -26,17 +26,15 @@ export function useReview() {
     if (viewing) return;
     const op: Op = {
       type: accept ? 'acceptSuggestions' : 'rejectSuggestions',
-      sheet: editor.sheet,
       ...(ids && { ids }),
     };
-    const moved =
-      view.selection && selectionAfterReview(editor.workbook, editor.sheet, view.selection, [op]);
-    const draft = view.draft && rangeAfter(editor.workbook, editor.sheet, view.draft, [op]);
+    const moved = view.selection && selectionAfterReview(editor.model, view.selection, [op]);
+    const draft = view.draft && rangeAfter(editor.model, view.draft, [op]);
     if (editor.apply(op)) {
       if (moved) view.finder?.select(moved);
       if (draft) setDocView({ draft });
     }
-    editor.focusGrid();
+    editor.focusEditor();
   }
   return { editor, view, index, changes, threads, current, thread, viewing, decide };
 }

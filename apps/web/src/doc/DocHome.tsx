@@ -8,8 +8,8 @@ import {
   MenuButton,
   RibbonTab,
   SplitButton,
-} from '../sheet/ribbon/controls.tsx';
-import { BODY_FONT, fontListEntries } from '../sheet/ribbon/home/fonts.tsx';
+} from '../editor/ribbon/controls.tsx';
+import { BODY_FONT, fontListEntries } from '../editor/ribbon/home/fonts.tsx';
 import { DOC_SIZES, fontBoxText, parseDocSize } from './fontSize.ts';
 import {
   bulletEntries,

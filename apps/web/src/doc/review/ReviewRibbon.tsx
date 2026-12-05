@@ -1,6 +1,6 @@
-import { openCommentsPane } from '../../sheet/comments/CommentsPane.tsx';
-import { Button, Group, MenuButton, SplitButton } from '../../sheet/ribbon/controls.tsx';
-import { closePane, usePaneId } from '../../sheet/ribbon/hosts.tsx';
+import { openCommentsPane } from '../../editor/comments/CommentsPane.tsx';
+import { Button, Group, MenuButton, SplitButton } from '../../editor/ribbon/controls.tsx';
+import { closePane, usePaneId } from '../../editor/ribbon/hosts.tsx';
 import { setDocView, useDocView } from '../docState.ts';
 import { markups, modes, newComment, selectRange } from './actions.ts';
 import { adjacent } from './ranges.ts';
@@ -45,7 +45,7 @@ export function CommentGroup({ insert = false }: { insert?: boolean }) {
     if (t) {
       selectRange(t);
       setDocView({ activeThread: t.id, draft: undefined });
-      editor.focusGrid();
+      editor.focusEditor();
     }
   }
   return (
@@ -90,7 +90,7 @@ export function TrackingGroup() {
     if (next) {
       selectRange(next);
       setDocView({ activeRevision: next.id, markup: 'All Markup' });
-      editor.focusGrid();
+      editor.focusEditor();
     }
   }
   return (
@@ -103,7 +103,7 @@ export function TrackingGroup() {
           onChange={(e) => {
             const markup = markups.find((m) => m === e.target.value);
             if (markup) setDocView({ markup });
-            editor.focusGrid();
+            editor.focusEditor();
           }}
         >
           {markups.map((m) => (

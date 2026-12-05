@@ -1,7 +1,7 @@
 import { useContext, useLayoutEffect, useRef, type RefObject } from 'react';
 import type { DocRange } from '@usual-office/core';
-import { commentTime } from '../../sheet/comments/time.ts';
-import { usePaneId } from '../../sheet/ribbon/hosts.tsx';
+import { commentTime } from '../../editor/comments/time.ts';
+import { usePaneId } from '../../editor/ribbon/hosts.tsx';
 import { boxesOf, piecesById } from '../dom.ts';
 import { setDocView } from '../docState.ts';
 import type { DocIndex } from '../model.ts';
@@ -127,7 +127,7 @@ export function ReviewLayer({
             onKeyDown={(e) => {
               if (e.key === 'Escape') {
                 setDocView({ draft: undefined });
-                editor.focusGrid();
+                editor.focusEditor();
               }
             }}
           >
@@ -152,7 +152,7 @@ export function ReviewLayer({
                   return;
                 e.preventDefault();
                 selectRange(t);
-                editor.focusGrid();
+                editor.focusEditor();
                 setDocView({ activeThread: t.id });
               }}
             >
@@ -171,7 +171,7 @@ export function ReviewLayer({
               e.preventDefault();
               selectRange(change);
               setDocView({ activeRevision: change.id });
-              editor.focusGrid();
+              editor.focusEditor();
             }}
           >
             <div className="doc-revision-by">

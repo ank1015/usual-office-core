@@ -5,7 +5,7 @@ import type { DocTableStyle } from '@usual-office/core';
 import { TableBlock } from '../table/TableBlock.tsx';
 import { tablePages } from '../table/pagination.ts';
 import { docView, setDocView } from '../docState.ts';
-import { setRibbonTab } from '../../sheet/ribbon/commands.ts';
+
 import { Contents } from './Contents.tsx';
 import { DocumentFields, FieldPage } from './Fields.tsx';
 import { ParagraphPieces } from './ParagraphPieces.tsx';
@@ -17,7 +17,7 @@ export function DocumentText({
   flowRef,
   bodyRef,
 }: {
-  drawing: PartsDrawing & { tableStyles: DocTableStyle[]; selectedSheetTable: string | undefined };
+  drawing: PartsDrawing & { tableStyles: DocTableStyle[] };
   part: Part | undefined;
   flowRef: Ref<HTMLDivElement>;
   bodyRef: Ref<HTMLDivElement>;
@@ -57,11 +57,6 @@ export function DocumentText({
               !(e.target instanceof Element && e.target.closest('[data-toc]'))
             )
               setDocView({ selectedToc: undefined });
-            if (
-              drawing.selectedSheetTable &&
-              !(e.target instanceof Element && e.target.closest('[data-sheet-table]'))
-            )
-              setDocView({ sheetTable: undefined });
           }}
           onMouseDown={(e) => {
             if (!part) return;
@@ -79,7 +74,7 @@ export function DocumentText({
                 <ParagraphPieces
                   key={block.id}
                   paragraph={body.paragraph(block.id) ?? block}
-                  cellValues={drawing.cellValues}
+
                   selected={drawing.selected}
                   styles={styles}
                   layout={layout}
@@ -94,21 +89,11 @@ export function DocumentText({
             return tablePages(grid.table, layout.pieces).map((section) => (
               <FieldPage key={block.id + ':' + section.start} value={section.page}>
                 <TableBlock
-                  linked={block.kind === 'sheetTable' ? block.ref : undefined}
-                  linkedSelected={drawing.selectedSheetTable === block.id}
-                  selectLinked={
-                    part === undefined
-                      ? () => {
-                          setDocView({ sheetTable: block.id });
-                          setRibbonTab({ tab: 'Table Design', collapsed: false });
-                        }
-                      : undefined
-                  }
                   grid={grid}
                   part={section}
                   styles={styles}
                   look={look}
-                  cellValues={drawing.cellValues}
+
                   redrawn={redrawn}
                   selected={drawing.selected}
                 />

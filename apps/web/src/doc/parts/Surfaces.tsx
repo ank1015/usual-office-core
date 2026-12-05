@@ -2,7 +2,7 @@ import type { DocNote, DocPart } from '@usual-office/core';
 import type { MouseEvent } from 'react';
 import { columnStyle } from '../columns.ts';
 import { placeAtPoint } from '../dom.ts';
-import type { CellValues } from '../insert/cellValues.ts';
+
 import type { DocIndex, DocSelection, Styles } from '../model.ts';
 import { pageTop, pixels } from '../pages.ts';
 import { type PageLayout } from '../Piece.tsx';
@@ -13,7 +13,7 @@ import { ParagraphPieces } from './ParagraphPieces.tsx';
 
 export type PartsDrawing = {
   body: DocIndex;
-  cellValues: CellValues;
+
   selected?: DocSelection | undefined;
   styles: Styles;
   layout: PageLayout;
@@ -69,7 +69,7 @@ export function PageMargins({ drawing, page }: { drawing: PartsDrawing; page: nu
             <ParagraphPieces
               key={paragraph.id}
               paragraph={paragraph}
-              cellValues={drawing.cellValues}
+
               selected={editing ? drawing.selected : undefined}
               styles={styles}
               page={page}
@@ -124,7 +124,7 @@ function Note({ note, drawing, page }: { note: DocNote; drawing: PartsDrawing; p
           <ParagraphPieces
             key={paragraph.id}
             paragraph={paragraph}
-            cellValues={drawing.cellValues}
+
             selected={editing ? drawing.selected : undefined}
             styles={styles}
             again={redrawn?.get(paragraph.id) ?? 0}

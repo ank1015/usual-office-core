@@ -1,7 +1,7 @@
 import type { DocBorder, DocBorderStyle, DocMargins, DocPage } from '@usual-office/core';
 import { useState } from 'react';
 
-import { RibbonDialog, RibbonField } from '../sheet/ribbon/controls.tsx';
+import { RibbonDialog, RibbonField } from '../editor/ribbon/controls.tsx';
 import { inchText, type LayoutPageChanges, MARGIN_SIDES, marginsFit } from './pageSetup.ts';
 import { POINTS_PER_INCH } from './pages.ts';
 

@@ -20,7 +20,7 @@ export type ListState =
   | Omit<Extract<ParagraphList, { kind: 'bullet' }>, 'level'>
   | Omit<Extract<ParagraphList, { kind: 'number' }>, 'level'>;
 
-/** A style's look, as `Workbook.docStyles()` gives it: what the gallery draws it with. */
+/** A style's look, as `LocalDocument.docStyles()` gives it: what the gallery draws it with. */
 export type StyleLook = Pick<
   DocStyle,
   'name' | 'font' | 'size' | 'color' | 'bold' | 'italic' | 'letterSpacing'

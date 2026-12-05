@@ -50,8 +50,8 @@ test('editing a link spans runs with different formatting', () => {
   const target = linkTarget(index, caretAt({ paragraph: 'p', at: 12 }));
   expect(target.text).toBe('split link');
   expect(target.address).toBe(address);
-  expect(changeLink(index, 'doc', target, target.text, null)?.ops).toEqual([
-    { type: 'formatText', sheet: 'doc', paragraph: 'p', from: 7, to: 17, marks: { link: null } },
+  expect(changeLink(index, target, target.text, null)?.ops).toEqual([
+    { type: 'formatText', paragraph: 'p', from: 7, to: 17, marks: { link: null } },
   ]);
   const p = index.doc.blocks[0];
   if (p?.kind !== 'paragraph') throw new Error('Missing paragraph');
@@ -62,15 +62,14 @@ test('editing a link spans runs with different formatting', () => {
 test('autoformat keeps the typed space outside the link and in the same edit', () => {
   const at = caretAt({ paragraph: 'p', at: 23 });
   const text = ' https://example.com/ ';
-  const edit = typeText(index, 'doc', at, text) as Edit;
+  const edit = typeText(index, at, text) as Edit;
   const p = index.doc.blocks[0];
   if (p?.kind !== 'paragraph') throw new Error('Missing paragraph');
-  addTypedLink(edit, p, 'doc', at, text);
+  addTypedLink(edit, p, at, text);
   expect(edit.ops).toEqual([
-    { type: 'insertText', sheet: 'doc', paragraph: 'p', at: 23, text },
+    { type: 'insertText', paragraph: 'p', at: 23, text },
     {
       type: 'formatText',
-      sheet: 'doc',
       paragraph: 'p',
       from: 24,
       to: 44,

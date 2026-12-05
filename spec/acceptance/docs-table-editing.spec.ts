@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
-import { chooseImport } from './workbooks.ts';
-import { newDocument, paragraphs, tab, text } from './doc-fixtures.ts';
+import { openFixture } from './doc-fixtures.ts';
+import { newDocument, paragraphs, text } from './doc-fixtures.ts';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const table = (page: Page) => text(page).getByRole('table');
@@ -160,41 +160,12 @@ test('[DOCS-TABLE-106] copy a row into cells and cut a whole table into body tex
   await expect(cells(page)).toHaveText(['A', 'B', 'A', 'B']);
 });
 
-test('[DOCS-TABLE-107] insert, revisit, cut, paste and step past a live table', async ({
-  page,
-  context,
-}) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-  await newDocument(page);
-  await page.keyboard.type('Before');
-  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
-  await button(page, 'Sheet Table').click();
-  const dialog = page.getByRole('dialog', { name: 'Insert Sheet Table' });
-  await dialog.getByRole('textbox', { name: 'Range' }).fill('Sheet1!B2:C3');
-  await dialog.getByRole('button', { name: 'Insert', exact: true }).click();
-  await expect(table(page)).toBeFocused();
-  await button(page, 'Edit in Sheet').click();
-  await tab(page, 'Document1').click();
-  await expect(table(page)).toHaveAttribute('data-linked-selected', 'true');
-  await page.keyboard.press('ControlOrMeta+x');
-  await expect(table(page)).toHaveCount(0);
-  await page.keyboard.press('ControlOrMeta+v');
-  await expect(table(page)).toHaveAccessibleName('Sheet Table Sheet1!B2:C3');
-  await table(page).click();
-  await page.keyboard.press('ArrowRight');
-  await page.keyboard.type('After');
-  await expect(paragraphs(page).last()).toHaveText('After');
-  await page.keyboard.press('Home');
-  await page.keyboard.press('Backspace');
-  await expect(table(page)).toHaveCount(0);
-});
-
 test('[DOCS-TABLE-101] an older file ending in a table accepts a click and text below it', async ({
   page,
 }) => {
-  const { Workbook, loadCoreNode } = await import('../../packages/core/src/node.ts');
+  const { Document: LocalDocument, loadCoreNode } = await import('../../packages/core/src/node.ts');
   loadCoreNode();
-  using book = Workbook.fromDoc('memo', 'Memo', {
+  using book = LocalDocument.fromDoc({
     page: { width: 612, height: 792, margins: { left: 72, right: 72, top: 72, bottom: 72 } },
     blocks: [
       {
@@ -212,17 +183,7 @@ test('[DOCS-TABLE-101] an older file ending in a table accepts a click and text 
       },
     ],
   });
-  await page.goto('/');
-  const chooser = await chooseImport(page);
-  await chooser.setFiles({
-    name: 'Terminal.usheet',
-    mimeType: 'application/json',
-    buffer: Buffer.from(book.toJson()),
-  });
-  await page
-    .getByRole('dialog', { name: 'Import' })
-    .getByRole('button', { name: 'Import', exact: true })
-    .click();
+  await openFixture(page, 'Terminal', book.toJson());
   await expect(cells(page)).toHaveText('Cell');
   const rect = await box(table(page));
   await page.mouse.click(rect.x + 15, rect.y + rect.height + 65);
@@ -276,34 +237,6 @@ test('[DOCS-TABLE-102] horizontal arrows cross into and out of both ends', async
   await page.keyboard.type('last');
   await expect(cells(page).last()).toHaveText('last');
   await expect(paragraphs(page).last()).toHaveText('After');
-});
-
-test('[DOCS-TABLE-107] a linked table participates in document navigation and deletion', async ({
-  page,
-}) => {
-  await newDocument(page);
-  await page.keyboard.type('Before');
-  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
-  await button(page, 'Sheet Table').click();
-  const dialog = page.getByRole('dialog', { name: 'Insert Sheet Table' });
-  await dialog.getByRole('textbox', { name: 'Range' }).fill('Sheet1!A1:B2');
-  await dialog.getByRole('button', { name: 'Insert', exact: true }).click();
-  await expect(table(page)).toBeFocused();
-  await page.keyboard.press('Control+End');
-  await page.keyboard.type('After');
-  await expect(paragraphs(page).last()).toHaveText('After');
-  await page.keyboard.press('Home');
-  await page.keyboard.press('ArrowLeft');
-  await expect(table(page)).toBeFocused();
-  await page.keyboard.press('Delete');
-  await expect(table(page)).toHaveCount(0);
-  await page.keyboard.press('ControlOrMeta+z');
-  await expect(table(page)).toHaveCount(1);
-  await paragraphs(page).first().click();
-  await page.keyboard.press('ControlOrMeta+a');
-  await page.keyboard.press('Backspace');
-  await expect(table(page)).toHaveCount(0);
-  await expect(paragraphs(page)).toHaveText(['']);
 });
 
 test('[DOCS-TABLE-103] Select All twice from a leading table includes the following prose', async ({

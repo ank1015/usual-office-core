@@ -1,4 +1,4 @@
-import { type DocTable, type Op, Workbook } from '@usual-office/core';
+import { type DocTable, type Op, Document as LocalDocument } from '@usual-office/core';
 import { expect, test } from 'vitest';
 import { copied, fragmentText } from '../clipboard.ts';
 import { insertBand, type TableCommand } from './commands.ts';
@@ -8,11 +8,10 @@ import { caretAt, DocIndex } from '../model.ts';
 import { backspace, deleteForward, selectionAfter } from '../edits.ts';
 
 test('cell paragraphs are indexed in reading order and cannot join across cells', () => {
-  using book = Workbook.create();
-  book.apply({ type: 'addTab', id: 'doc', kind: 'doc', name: 'Memo' });
+  using book = LocalDocument.create();
+
   book.apply({
     type: 'insertTable',
-    sheet: 'doc',
     after: 'p1',
     table: {
       id: 'table',
@@ -28,18 +27,17 @@ test('cell paragraphs are indexed in reading order and cannot join across cells'
       ],
     },
   });
-  const index = new DocIndex(book.doc('doc'));
+  const index = new DocIndex(book.view());
   expect(index.paragraphs.map((p) => p.id)).toEqual(['p1', 'text-a', 'text-b']);
   expect(backspace(index, 'doc', caretAt({ paragraph: 'text-b', at: 0 }))).toBeUndefined();
-  expect(deleteForward(index, 'doc', caretAt({ paragraph: 'text-a', at: 0 }))).toBeUndefined();
+  expect(deleteForward(index, caretAt({ paragraph: 'text-a', at: 0 }))).toBeUndefined();
 });
 
 test('undoing a new last row leaves the caret in the surviving table', () => {
-  using book = Workbook.create();
-  book.apply({ type: 'addTab', id: 'doc', kind: 'doc', name: 'Memo' });
+  using book = LocalDocument.create();
+
   book.apply({
     type: 'insertTable',
-    sheet: 'doc',
     after: 'p1',
     table: {
       id: 't',
@@ -50,16 +48,11 @@ test('undoing a new last row leaves the caret in the surviving table', () => {
       })),
     },
   });
-  const before = new DocIndex(book.doc('doc'));
-  const change: Op = { type: 'removeTableRows', sheet: 'doc', table: 't', rows: ['row-b'] };
+  const before = new DocIndex(book.view());
+  const change: Op = { type: 'removeTableRows', table: 't', rows: ['row-b'] };
   book.apply(change);
   expect(
-    selectionAfter(
-      before,
-      new DocIndex(book.doc('doc')),
-      [change],
-      caretAt({ paragraph: 'b', at: 0 }),
-    ),
+    selectionAfter(before, new DocIndex(book.view()), [change], caretAt({ paragraph: 'b', at: 0 })),
   ).toEqual(caretAt({ paragraph: 'a', at: 0 }));
 });
 
@@ -95,8 +88,8 @@ test('a vertical merge that fits on a fresh page stays with its covered row', ()
 });
 
 test('a backwards rectangle copies whole cells in reading order', () => {
-  using book = Workbook.create();
-  book.apply({ type: 'addTab', id: 'doc', name: 'Memo', kind: 'doc' });
+  using book = LocalDocument.create();
+
   const rows = [
     ['a', 'b', 'c'],
     ['d', 'e', 'f'],
@@ -109,10 +102,9 @@ test('a backwards rectangle copies whole cells in reading order', () => {
   }));
   book.apply({
     type: 'insertTable',
-    sheet: 'doc',
     table: { id: 't', columns: [80, 80, 80], rows },
   });
-  const index = new DocIndex(book.doc('doc'));
+  const index = new DocIndex(book.view());
   expect(
     fragmentText(
       copied(index, { anchor: { paragraph: 'p-d', at: 1 }, focus: { paragraph: 'p-b', at: 1 } }),
@@ -121,11 +113,10 @@ test('a backwards rectangle copies whole cells in reading order', () => {
 });
 
 test('inserting a band through a merge extends its span and keeps the other cells editable', () => {
-  using book = Workbook.create();
-  book.apply({ type: 'addTab', id: 'doc', kind: 'doc', name: 'Memo' });
+  using book = LocalDocument.create();
+
   book.apply({
     type: 'insertTable',
-    sheet: 'doc',
     table: {
       id: 't',
       columns: [60, 60, 60],
@@ -139,8 +130,8 @@ test('inserting a band through a merge extends its span and keeps the other cell
       })),
     },
   });
-  book.apply({ type: 'mergeTableCells', sheet: 'doc', table: 't', from: 'a', to: 'e' });
-  const index = () => new DocIndex(book.doc('doc'));
+  book.apply({ type: 'mergeTableCells', table: 't', from: 'a', to: 'e' });
+  const index = () => new DocIndex(book.view());
   const apply = (command: TableCommand, paragraph: string) => {
     const edit = command(index(), caretAt({ paragraph, at: 0 }), 'doc');
     if (!edit) throw new Error('Missing table edit');

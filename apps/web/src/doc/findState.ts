@@ -54,7 +54,7 @@ export function useFind(): FindState {
   return useSyncExternalStore(subscribe, () => state);
 }
 
-/** As a workbook opens: nothing found, nothing open. */
+/** As a model opens: nothing found, nothing open. */
 export function resetFind() {
   state = CLOSED;
 }

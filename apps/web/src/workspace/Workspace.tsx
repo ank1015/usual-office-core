@@ -1,27 +1,26 @@
 import { useEffect, useRef, useState } from 'react';
-import { Workbook } from '@usual-office/core';
+import { Document as LocalDocument } from '@usual-office/core';
 import {
   listFiles,
   lastOpened,
-  openFile,
-  createSpreadsheet,
+  readFile,
+  createDocument,
   updateFile,
   deleteFile,
   type FileRecord,
 } from '../storage.ts';
-import { opening } from '../file/opening.ts';
-import { DOCX_TYPE, docxWorkbook, withoutDocx } from '../file/docx.ts';
-import { saveBlob, fileName } from '../sheet/ribbon/download.ts';
+import { DOCX_TYPE, importDocx, withoutDocx } from '../file/docx.ts';
+import { saveBlob, fileName } from '../editor/ribbon/download.ts';
 import { navigate } from '../route.ts';
 import { Artwork } from './Artwork.tsx';
-import { FileList, type WorkbookRow } from './FileList.tsx';
+import { FileList, type DocumentRow } from './FileList.tsx';
 import './workspace.css';
 function DeleteDialog({
   file,
   onDelete,
   onClose,
 }: {
-  file: WorkbookRow;
+  file: DocumentRow;
   onDelete: () => Promise<void>;
   onClose: () => void;
 }) {
@@ -86,50 +85,43 @@ async function create(source?: File) {
   let name = 'Untitled document';
   let note;
   if (source) {
-    const read = docxWorkbook(new Uint8Array(await source.arrayBuffer()), source.name);
+    const read = importDocx(new Uint8Array(await source.arrayBuffer()));
     if (!read) throw new Error('This file could not be opened as a Word document.');
     content = read.content;
     name = withoutDocx(source.name);
     note = read.note;
   } else {
-    using book = Workbook.create();
-    const first = book.sheets()[0];
-    if (!first) throw new Error('Missing initial sheet');
-    book.apply({ type: 'addTab', kind: 'doc', name: 'Document', id: 'document' });
-    book.apply({ type: 'removeSheet', sheet: first.id });
+    using book = LocalDocument.create();
     content = book.toJson();
   }
-  const file = await createSpreadsheet(content, name);
+  const file = await createDocument(content, name);
   if (note) sessionStorage.setItem('import-note:' + file.id, note);
   navigate({ page: 'doc', id: file.id });
 }
 
-async function download(row: WorkbookRow) {
-  const found = await openFile(row.id);
-  if (found?.file.kind !== 'sheet') throw new Error('Document not found');
-  using book = opening(found.file.content, found.changes);
-  saveBlob(
-    new Blob([book.docx(book.sheets()[0]?.id ?? '')], { type: DOCX_TYPE }),
-    fileName(row.name, 'docx'),
-  );
+async function download(row: DocumentRow) {
+  const found = await readFile(row.id);
+  if (!found) throw new Error('Document not found');
+  using book = LocalDocument.fromJson(found.content);
+  saveBlob(new Blob([book.docx(row.name)], { type: DOCX_TYPE }), fileName(row.name, 'docx'));
 }
 
 export function Workspace({ blocked }: { blocked: boolean }) {
   const [files, setFiles] = useState<FileRecord[]>();
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
-  const [toDelete, setToDelete] = useState<WorkbookRow>();
+  const [toDelete, setToDelete] = useState<DocumentRow>();
   const input = useRef<HTMLInputElement>(null);
   const report = (cause: unknown) =>
     setError(cause instanceof Error ? cause.message : String(cause));
   useEffect(() => {
     void listFiles().then(setFiles, (cause: unknown) => setError(String(cause)));
   }, []);
-  async function rename(file: WorkbookRow, name: string) {
+  async function rename(file: DocumentRow, name: string) {
     await updateFile(file.id, { name });
     setFiles(await listFiles());
   }
-  async function remove(file: WorkbookRow) {
+  async function remove(file: DocumentRow) {
     await deleteFile(file.id);
     setFiles(await listFiles());
   }
@@ -138,7 +130,7 @@ export function Workspace({ blocked }: { blocked: boolean }) {
       id: file.id,
       name: file.name,
       opened: lastOpened(file),
-      sequence: file.openSequence ?? 0,
+      sequence: 0,
     }))
     .toSorted((a, b) => b.opened - a.opened || b.sequence - a.sequence);
   const listed = rows.filter((f) => f.name.toLocaleLowerCase().includes(query.toLocaleLowerCase()));

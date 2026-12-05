@@ -1,0 +1,153 @@
+.editor {
+  --ink: #1f1f1f;
+  --line: #e3e3e3;
+  --hover: #f2f2f2;
+  --accent: #1e6b45;
+  --accent-soft: #e8f2ec;
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  overflow: clip;
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.editor-header {
+  display: flex;
+  align-items: center;
+  flex: 0 0 56px;
+  gap: 12px;
+  padding: 0 16px;
+}
+
+.editor-header a {
+  display: flex;
+  flex: none;
+}
+
+.editor-title {
+  min-width: 0;
+  width: 248px;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 500;
+  color: inherit;
+  border: 1px solid transparent;
+  padding: 3px 6px;
+  border-radius: 4px;
+  background: none;
+}
+
+.editor-title:hover,
+.editor-title:focus {
+  border-color: var(--line);
+}
+
+.editor-status {
+  flex: none;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.formula {
+  display: flex;
+  align-items: center;
+  flex: 0 0 32px;
+  border-bottom: 1px solid var(--line);
+}
+
+.grid {
+  --cell-line: #e8e8e8;
+  --head: #f8f9f8;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overflow-anchor: none;
+  outline: none;
+  scrollbar-width: none;
+}
+
+.grid::-webkit-scrollbar {
+  display: none;
+}
+
+.editor-dialog {
+  min-width: 360px;
+  padding: 20px 24px 16px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 12%);
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.editor-dialog::backdrop {
+  background: rgb(0 0 0 / 30%);
+}
+
+.editor-dialog p {
+  margin: 0 0 20px;
+  font-size: 14px;
+}
+
+@keyframes copy-march {
+  to {
+    background-position:
+      8px 0,
+      -8px 100%,
+      0 -8px,
+      100% 8px;
+  }
+}
+.editor-dialog {
+  width: 360px;
+  padding: 24px;
+  border: 0;
+  border-radius: 8px;
+  color: var(--ink);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 20%);
+  font-size: 13px;
+  accent-color: var(--accent);
+}
+
+.editor-dialog::backdrop {
+  background: rgb(0 0 0 / 30%);
+}
+
+.editor-dialog h2 {
+  margin: 0 0 16px;
+  font-size: 18px;
+  font-weight: 400;
+}
+
+.editor-dialog-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 20px;
+}
+
+.editor-dialog-buttons button {
+  padding: 8px 16px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: white;
+  color: var(--accent);
+  font: inherit;
+}
+
+.editor-dialog-buttons .primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: white;
+}
+
+.editor-dialog-buttons button:disabled {
+  opacity: 0.5;
+}
+
+@keyframes grid-caret-blink {
+  50% {
+    visibility: hidden;
+  }
+}

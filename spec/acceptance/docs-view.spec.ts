@@ -1,8 +1,8 @@
 import { expect, type Page, test } from '@playwright/test';
 
-import { newSheet } from './workbooks.ts';
+import { newDocument } from './doc-fixtures.ts';
 
-const ribbon = (page: Page) => page.getByRole('tablist', { name: 'Workbook commands' });
+const ribbon = (page: Page) => page.getByRole('tablist', { name: 'Document commands' });
 const panel = (page: Page, name: string) => page.getByRole('tabpanel', { name });
 const text = (page: Page) => page.getByRole('textbox', { name: 'Document' });
 const paragraphs = (page: Page) => text(page).getByRole('paragraph');
@@ -11,15 +11,6 @@ const nav = (page: Page) => page.getByRole('complementary', { name: 'Navigation'
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const printPages = (page: Page) =>
   page.getByRole('region', { name: 'Printable document' }).getByRole('group', { name: /^Page / });
-
-async function newDocument(page: Page) {
-  await page.goto('/');
-  await newSheet(page);
-  await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
-  await button(page, 'Add').click();
-  await page.getByRole('menu', { name: 'Add' }).getByRole('menuitem', { name: 'Document' }).click();
-  await expect(text(page)).toBeFocused();
-}
 
 async function openTab(page: Page, name: string) {
   await ribbon(page).getByRole('tab', { name, exact: true }).click();
@@ -219,20 +210,12 @@ test('[DOCS-REVIEW-001] Word Count counts the document and then just its selecti
   await expect(dialog.getByRole('definition')).toHaveText(['1', '1', '2', '2', '1']);
 });
 
-test('[DOCS-REVIEW-002] Review opens workbook Changes and Version History', async ({ page }) => {
+test('[DOCS-REVIEW-002] Review shows the local document changes', async ({ page }) => {
   await newDocument(page);
   await page.keyboard.type('Draft');
   await openTab(page, 'Review');
-  await button(page, 'Changes and History options').click();
-  const menu = page.getByRole('menu', { name: 'Changes and History' });
-  await menu.getByRole('menuitem', { name: 'Show Changes' }).click();
-  const changes = page.getByRole('complementary', { name: 'Changes' });
-  await expect(
-    changes.getByText('Changes are shown for files saved to your account.', { exact: true }),
-  ).toBeVisible();
-  await button(page, 'Changes and History options').click();
-  await menu.getByRole('menuitem', { name: 'Version History' }).click();
-  await expect(page.getByRole('complementary', { name: 'Version History' })).toBeVisible();
+  await button(page, 'Show Changes').click();
+  await expect(page.getByRole('dialog', { name: 'Changes' })).toContainText('insertText');
 });
 
 async function observePrint(page: Page) {
@@ -272,11 +255,11 @@ test('[DOCS-PRINT-001] Print and its shortcut print the pages without editor chr
   await expect(paper.first()).toHaveCSS('break-after', 'page');
   await expect(paper.first().getByRole('paragraph').first()).toContainText('First page');
   await expect(paper.last().getByRole('paragraph').last()).toContainText('Last page');
-  const sheet = await paper.first().boundingBox();
+  const documentId = await paper.first().boundingBox();
   const line = await paper.first().getByRole('paragraph').first().boundingBox();
-  if (sheet === null || line === null) throw new Error('Printed page has no bounds');
-  expect(line.x - sheet.x).toBe(96);
-  expect(line.y - sheet.y).toBe(96);
+  if (documentId === null || line === null) throw new Error('Printed page has no bounds');
+  expect(line.x - documentId.x).toBe(96);
+  expect(line.y - documentId.y).toBe(96);
 });
 
 test('[DOCS-PRINT-002] Download as PDF suggests the document name and uses the same pages', async ({
@@ -291,7 +274,7 @@ test('[DOCS-PRINT-002] Download as PDF suggests the document name and uses the s
   await page.getByRole('menuitem', { name: 'Download as PDF (.pdf)', exact: true }).click();
   await expect
     .poll(() => page.evaluate(() => document.body.dataset['printedTitle']))
-    .toBe('Document1');
+    .toBe('Untitled document');
   await expect(page).toHaveTitle(title);
   await page.emulateMedia({ media: 'print' });
   await expect(printPages(page)).toHaveCount(1);

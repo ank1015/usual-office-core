@@ -1,6 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 
-import { newSheet } from './workbooks.ts';
+import { newDocument } from './doc-fixtures.ts';
 
 const body = (page: Page) => page.getByRole('textbox', { name: 'Document', exact: true });
 const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true }).click();
@@ -8,12 +8,7 @@ const button = (page: Page, name: string) => page.getByRole('button', { name, ex
 const item = (page: Page, name: string) => page.getByRole('menuitem', { name, exact: true });
 
 test.beforeEach(async ({ page }) => {
-  await page.goto('/');
-  await newSheet(page);
-  await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
-  await button(page, 'Add').click();
-  await item(page, 'Document').click();
-  await expect(body(page)).toBeFocused();
+  await newDocument(page);
 });
 
 test('[DOCS-INSERT-006] edit the repeated header on page two and return to the body', async ({

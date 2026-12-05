@@ -1,7 +1,7 @@
 import { useState } from 'react';
 
-import { useEditor } from '../../sheet/editor.tsx';
-import { openDialog, RibbonDialog, RibbonField } from '../../sheet/ribbon/controls.tsx';
+import { useEditor } from '../../editor/editor.tsx';
+import { openDialog, RibbonDialog, RibbonField } from '../../editor/ribbon/controls.tsx';
 import { caretAt } from '../model.ts';
 import type { DocFinder } from '../docState.ts';
 import { insertTarget } from './insertEdit.ts';
@@ -24,7 +24,7 @@ function LinkDialog({
   initial: ReturnType<typeof linkTarget>;
   close: () => void;
 }) {
-  const { focusGrid } = useEditor();
+  const { focusEditor } = useEditor();
   const [text, setText] = useState(initial.text);
   const [input, setInput] = useState(initial.address ?? '');
   const [changed, setChanged] = useState(false);
@@ -43,7 +43,6 @@ function LinkDialog({
     if (url !== target.address || display !== target.text) {
       const edit = changeLink(
         current.index,
-        current.sheet,
         target,
         display.trim() === '' ? (url ?? '') : display,
         url,
@@ -51,7 +50,7 @@ function LinkDialog({
       if (edit === undefined || !editor.perform(edit)) return;
     } else editor.select(caretAt(current.index.ordered(target.selection).end));
     close();
-    queueMicrotask(focusGrid);
+    queueMicrotask(focusEditor);
   }
 
   return (

@@ -10,16 +10,14 @@ import {
   type Doc,
   docFromDocx,
   type Paragraph,
-  Workbook,
+  Document as LocalDocument,
 } from '../../packages/core/src/index.ts';
 
-const DOC = 'doc-1';
+function book(paragraphs: Paragraph[]): LocalDocument {
+  const model = LocalDocument.create();
 
-function book(paragraphs: Paragraph[]): Workbook {
-  const workbook = Workbook.create();
-  workbook.apply({ type: 'addTab', id: DOC, name: 'Memo', kind: 'doc' });
-  workbook.apply({ type: 'setDoc', sheet: DOC, paragraphs });
-  return workbook;
+  model.apply({ type: 'setDoc', paragraphs });
+  return model;
 }
 
 /** The parts of a zip whose parts are stored, as a .docx written here is: name and text. */
@@ -99,8 +97,8 @@ const everything: Paragraph[] = [
 
 describe('[DOCS-FILE-001] the file', () => {
   test("a zip of Word's parts, stored, the same for the same document", () => {
-    using workbook = book(everything);
-    const docx = workbook.docx(DOC);
+    using model = book(everything);
+    const docx = model.docx('Memo');
     expect([...parts(docx).keys()]).toEqual([
       '[Content_Types].xml',
       '_rels/.rels',
@@ -113,7 +111,7 @@ describe('[DOCS-FILE-001] the file', () => {
       'word/fontTable.xml',
       'word/_rels/document.xml.rels',
     ]);
-    expect(workbook.docx(DOC)).toEqual(docx);
+    expect(model.docx('Memo')).toEqual(docx);
     const files = parts(docx);
     expect(files.get('docProps/core.xml')).toContain('<dc:title>Memo</dc:title>');
     expect(files.get('docProps/app.xml')).toContain('<Application>Usual Office</Application>');
@@ -122,18 +120,12 @@ describe('[DOCS-FILE-001] the file', () => {
       'PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"',
     );
   });
-
-  test('only a document is written as one', () => {
-    using workbook = book(everything);
-    expect(() => workbook.docx('sheet-1')).toThrow(expect.objectContaining({ code: 'not_a_doc' }));
-    expect(() => workbook.docx('none')).toThrow(expect.objectContaining({ code: 'unknown_sheet' }));
-  });
 });
 
 describe('[DOCS-FILE-002] its styles', () => {
   test("Word's IDs and names, with their looks, and Calibri 11 by default", () => {
-    using workbook = book(everything);
-    const styles = parts(workbook.docx(DOC)).get('word/styles.xml') ?? '';
+    using model = book(everything);
+    const styles = parts(model.docx('Memo')).get('word/styles.xml') ?? '';
     for (const [id, name] of [
       ['Normal', 'Normal'],
       ['NoSpacing', 'No Spacing'],
@@ -155,7 +147,7 @@ describe('[DOCS-FILE-002] its styles', () => {
     expect(defaults).toContain('w:ascii="Calibri"');
     expect(defaults).toContain('<w:sz w:val="22"/>');
     expect(defaults).toContain('w:after="160" w:line="259" w:lineRule="auto"');
-    const document = parts(workbook.docx(DOC)).get('word/document.xml') ?? '';
+    const document = parts(model.docx('Memo')).get('word/document.xml') ?? '';
     expect(document).toContain('<w:pStyle w:val="Heading1"/>');
     expect(document).not.toContain('<w:pStyle w:val="Normal"/>');
   });
@@ -163,8 +155,8 @@ describe('[DOCS-FILE-002] its styles', () => {
 
 describe('[DOCS-FILE-003] its paragraphs and page', () => {
   test("marks and settings in Word's units; a highlight Word has by name, others as shading", () => {
-    using workbook = book(everything);
-    const document = parts(workbook.docx(DOC)).get('word/document.xml') ?? '';
+    using model = book(everything);
+    const document = parts(model.docx('Memo')).get('word/document.xml') ?? '';
     expect(document).toContain('Goals &amp; &lt;aims&gt;');
     for (const xml of [
       '<w:b/>',
@@ -192,14 +184,14 @@ describe('[DOCS-FILE-003] its paragraphs and page', () => {
   });
 
   test('a page wider than tall is landscape', () => {
-    using workbook = Workbook.fromDoc(DOC, 'Wide', {
+    using model = LocalDocument.fromDoc({
       page: { width: 792, height: 612, margins: { top: 36, right: 36, bottom: 36, left: 36 } },
       blocks: [{ kind: 'paragraph', id: 'p1', style: 'Normal', runs: [] }],
       header: [],
       footer: [],
       notes: [],
     });
-    const document = parts(workbook.docx(DOC)).get('word/document.xml') ?? '';
+    const document = parts(model.docx('Memo')).get('word/document.xml') ?? '';
     expect(document).toContain('<w:pgSz w:w="15840" w:h="12240" w:orient="landscape"/>');
     expect(document).toContain('<w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720"');
   });
@@ -207,8 +199,8 @@ describe('[DOCS-FILE-003] its paragraphs and page', () => {
 
 describe('[DOCS-FILE-004] its lists', () => {
   test('each level shows what the document shows, indented 36 points a level', () => {
-    using workbook = book(everything);
-    const numbering = parts(workbook.docx(DOC)).get('word/numbering.xml') ?? '';
+    using model = book(everything);
+    const numbering = parts(model.docx('Memo')).get('word/numbering.xml') ?? '';
     expect(numbering).toContain('<w:numFmt w:val="bullet"/><w:lvlText w:val="✓"/>');
     expect(numbering).toContain('<w:numFmt w:val="lowerLetter"/><w:lvlText w:val="%2)"/>');
     expect(numbering).toContain('<w:numFmt w:val="upperRoman"/><w:lvlText w:val="%1."/>');
@@ -216,12 +208,12 @@ describe('[DOCS-FILE-004] its lists', () => {
   });
 
   test('a list started again after a paragraph in no list is one Word starts again', () => {
-    using workbook = book(everything);
-    const numbering = parts(workbook.docx(DOC)).get('word/numbering.xml') ?? '';
+    using model = book(everything);
+    const numbering = parts(model.docx('Memo')).get('word/numbering.xml') ?? '';
     // "one", "two", then "between", then "one again": Word would count on to 3; it is a list
     // of its own, starting at 1.
     expect(numbering.match(/<w:num w:numId=/g)?.length).toBeGreaterThan(1);
-    const document = parts(workbook.docx(DOC)).get('word/document.xml') ?? '';
+    const document = parts(model.docx('Memo')).get('word/document.xml') ?? '';
     const lists = [...document.matchAll(/<w:numId w:val="(\d+)"\/>/g)].map((m) => m[1]);
     // p9, p10 and p11 are in one list; p13 is not in theirs.
     expect(lists[2]).toBe(lists[4]);
@@ -230,17 +222,14 @@ describe('[DOCS-FILE-004] its lists', () => {
 });
 
 describe('[DOCS-FILE-005] reading it', () => {
-  test('a document as setDoc takes one, with IDs p1, p2, …; and a workbook of it', () => {
+  test('a document as setDoc takes one, with IDs p1, p2, …; and a model of it', () => {
     using written = book(everything);
-    const read = docFromDocx(written.docx(DOC));
+    const read = docFromDocx(written.docx('Memo'));
     expect(read.doc.blocks.map((p) => p.id)).toEqual(everything.map((_, i) => `p${i + 1}`));
-    using opened = Workbook.fromDoc('d', 'Plan', read.doc);
-    expect(opened.sheets()).toEqual([
-      { id: 'd', name: 'Plan', kind: 'doc', color: null, hidden: false },
-    ]);
+    using opened = LocalDocument.fromDoc(read.doc);
     using other = book([{ id: 'x', style: 'Normal', runs: [] }]);
-    other.apply({ type: 'setDoc', sheet: DOC, blocks: read.doc.blocks });
-    expect(other.doc(DOC).blocks).toEqual(opened.doc('d').blocks);
+    other.apply({ type: 'setDoc', blocks: read.doc.blocks });
+    expect(other.view().blocks).toEqual(opened.view().blocks);
   });
 
   test('what is not a Word file is refused, saying why', () => {
@@ -329,9 +318,9 @@ describe('[DOCS-FILE-006] what is read', () => {
 describe('[DOCS-FILE-007] its lists and page', () => {
   test("Word's bullets as the characters they show, its numbers in the document's formats", () => {
     const { doc } = word();
-    using opened = Workbook.fromDoc(DOC, 'Word', doc);
+    using opened = LocalDocument.fromDoc(doc);
     const lists = opened
-      .doc(DOC)
+      .view()
       .blocks.filter((b) => b.kind === 'paragraph')
       .filter((p) => p.list !== undefined);
     expect(lists.map((p) => [p.list, p.label])).toEqual([
@@ -375,7 +364,7 @@ describe('[DOCS-FILE-008] what is left out, counted', () => {
 
 describe('[DOCS-FILE-009] the same, there and back', () => {
   test('every paragraph, run, mark, setting, style, list, label and the page', () => {
-    using written = Workbook.fromDoc(DOC, 'Memo', {
+    using written = LocalDocument.fromDoc({
       page: {
         width: 595.3,
         height: 841.9,
@@ -386,9 +375,9 @@ describe('[DOCS-FILE-009] the same, there and back', () => {
       footer: [],
       notes: [],
     });
-    const read = docFromDocx(written.docx(DOC));
-    using again = Workbook.fromDoc(DOC, 'Memo', read.doc);
-    expect(again.doc(DOC)).toEqual(written.doc(DOC));
+    const read = docFromDocx(written.docx('Memo'));
+    using again = LocalDocument.fromDoc(read.doc);
+    expect(again.view()).toEqual(written.view());
     expect(Object.values(read.leftOut).every((n) => n === 0)).toBe(true);
   });
 });
@@ -499,8 +488,8 @@ const phaseThree: Doc = {
 };
 
 function savedParts() {
-  using workbook = Workbook.fromDoc(DOC, 'Report', phaseThree);
-  return parts(workbook.docx(DOC));
+  using model = LocalDocument.fromDoc(phaseThree);
+  return parts(model.docx('Memo'));
 }
 
 test('[DOCS-FILE-012] table grid, merged cells and row settings survive Word', () => {
@@ -530,10 +519,10 @@ test('[DOCS-FILE-012] table grid, merged cells and row settings survive Word', (
 });
 
 test('[DOCS-FILE-012] each gallery style keeps its Word style name', () => {
-  using workbook = Workbook.fromDoc(DOC, 'Gallery', phaseThree);
-  for (const { name } of workbook.docTableStyles()) {
-    workbook.apply({ type: 'setTable', sheet: DOC, table: 'table', settings: { style: name } });
-    const bytes = workbook.docx(DOC);
+  using model = LocalDocument.fromDoc(phaseThree);
+  for (const { name } of model.docTableStyles()) {
+    model.apply({ type: 'setTable', table: 'table', settings: { style: name } });
+    const bytes = model.docx('Memo');
     expect(parts(bytes).get('word/styles.xml')).toContain('<w:name w:val="' + name + '"/>');
     expect(docFromDocx(bytes).doc.blocks[2]).toMatchObject({ kind: 'table', style: name });
   }
@@ -563,33 +552,6 @@ test('[DOCS-FILE-015] the section references its header and footer', () => {
 
 test('[DOCS-FILE-016] page fields and the current display text of a cell', () => {
   expect(savedParts().get('word/footer1.xml')).toContain('NUMPAGES');
-  using workbook = book([
-    {
-      id: 'p1',
-      style: 'Normal',
-      runs: [{ text: '￼', bold: true, object: { kind: 'cell', ref: 'Sheet1!A1' } }],
-    },
-  ]);
-  workbook.apply({ type: 'setCell', sheet: 'sheet-1', row: 0, col: 0, input: '=1/4' });
-  workbook.apply({
-    type: 'setFormat',
-    sheet: 'sheet-1',
-    range: { startRow: 0, startCol: 0, endRow: 0, endCol: 0 },
-    format: { numberFormat: { kind: 'percent' } },
-  });
-  const paragraph = docFromDocx(workbook.docx(DOC)).doc.blocks[0];
-  expect(paragraph?.kind === 'paragraph' && paragraph.runs).toEqual([
-    { text: '25.00%', bold: true },
-  ]);
-});
-
-test('[DOCS-FILE-016] a cell whose sheet has gone exports its reference error', () => {
-  using workbook = book([
-    { id: 'p1', style: 'Normal', runs: [{ text: '￼', object: { kind: 'cell', ref: 'Gone!A1' } }] },
-  ]);
-  expect(docFromDocx(workbook.docx(DOC)).doc.blocks[0]).toMatchObject({
-    runs: [{ text: '#REF!' }],
-  });
 });
 
 test('[DOCS-FILE-017] notes, references and number formats', () => {
@@ -603,10 +565,10 @@ test('[DOCS-FILE-017] notes, references and number formats', () => {
 });
 
 test('[DOCS-FILE-017] a missing note is reported before saving', () => {
-  using workbook = book([
+  using model = book([
     { id: 'p1', style: 'Normal', runs: [{ text: '￼', object: { kind: 'note', note: 'missing' } }] },
   ]);
-  expect(() => workbook.docx(DOC)).toThrow(expect.objectContaining({ code: 'invalid_doc' }));
+  expect(() => model.docx('Memo')).toThrow(expect.objectContaining({ code: 'invalid_doc' }));
 });
 
 test('[DOCS-FILE-018] page decorations, break and distances', () => {
@@ -630,11 +592,11 @@ test('[DOCS-FILE-019] the contents field caches the heading and restores its lev
 });
 
 test('[DOCS-FILE-020] supported blocks, stories, relationships and marks survive a second export', () => {
-  using original = Workbook.fromDoc(DOC, 'Report', phaseThree);
-  const first = docFromDocx(original.docx(DOC));
+  using original = LocalDocument.fromDoc(phaseThree);
+  const first = docFromDocx(original.docx('Memo'));
   expect(Object.values(first.leftOut).every((n) => n === 0)).toBe(true);
-  using imported = Workbook.fromDoc(DOC, 'Report', first.doc);
-  const doc = imported.doc(DOC);
+  using imported = LocalDocument.fromDoc(first.doc);
+  const doc = imported.view();
   expect(doc.page).toEqual(phaseThree.page);
   expect(doc.blocks[0]).toEqual({ ...phaseThree.blocks[0], id: doc.blocks[0]?.id });
   expect(doc.header?.[0]?.runs).toEqual(phaseThree.header?.[0]?.runs);
@@ -678,7 +640,7 @@ test('[DOCS-FILE-020] supported blocks, stories, relationships and marks survive
   expect(doc.blocks[3]).toMatchObject({
     runs: doc.notes?.map((n) => ({ text: '￼', object: { kind: 'note', note: n.id } })),
   });
-  expect(docFromDocx(imported.docx(DOC))).toEqual(first);
+  expect(docFromDocx(imported.docx('Memo'))).toEqual(first);
 });
 
 test('[DOCS-FILE-021] [DOCS-FILE-023] a Word comment and tracked runs open with the document', () => {
@@ -708,7 +670,6 @@ test('[DOCS-FILE-021] [DOCS-FILE-022] a resolved conversation spans runs and par
   ]);
   source.apply({
     type: 'addComment',
-    sheet: DOC,
     from: { paragraph: 'p1', at: 3 },
     to: { paragraph: 'p2', at: 1 },
     id: 'thread',
@@ -725,7 +686,7 @@ test('[DOCS-FILE-021] [DOCS-FILE-022] a resolved conversation spans runs and par
     text: 'Yes.',
   });
   source.apply({ type: 'resolveThread', thread: 'thread', resolved: true });
-  const bytes = source.docx(DOC);
+  const bytes = source.docx('Memo');
   const files = parts(bytes);
   expect(files.get('word/document.xml')).toContain('<w:commentRangeStart');
   expect(files.get('word/document.xml')).toContain('<w:commentRangeEnd');
@@ -740,8 +701,8 @@ test('[DOCS-FILE-021] [DOCS-FILE-022] a resolved conversation spans runs and par
   expect(files.get('word/commentsExtended.xml')).toContain('w15:paraIdParent=');
   expect(files.get('word/commentsExtended.xml')).toContain('w15:done="1"');
   const read = docFromDocx(bytes);
-  using opened = Workbook.fromDoc(DOC, 'Memo', read.doc, read.comments);
-  expect(opened.comments(DOC)).toEqual(source.comments(DOC));
+  using opened = LocalDocument.fromDoc(read.doc, read.comments);
+  expect(opened.comments()).toEqual(source.comments());
   expect(read.leftOut.comments).toBe(0);
 });
 
@@ -759,17 +720,17 @@ test('[DOCS-FILE-023] [DOCS-FILE-024] tracked text and breaks keep one review de
     { id: 'p2', style: 'Normal', inserted: mark, joined: mark, runs: [{ text: 'middle' }] },
     { id: 'p3', style: 'Normal', runs: [{ text: 'end' }] },
   ]);
-  const bytes = source.docx(DOC);
+  const bytes = source.docx('Memo');
   const main = parts(bytes).get('word/document.xml');
   expect(main).toContain('<w:delText xml:space="preserve">old</w:delText>');
   expect(main).toContain('<w:pPr><w:rPr><w:ins ');
   expect(main).toContain('<w:pPr><w:rPr><w:del ');
   expect(main).toContain('w:date="2024-02-29T23:59:59.123Z"');
   const read = docFromDocx(bytes);
-  using opened = Workbook.fromDoc(DOC, 'Memo', read.doc);
-  expect(opened.doc(DOC)).toEqual(source.doc(DOC));
-  opened.apply({ type: 'acceptSuggestions', sheet: DOC, ids: ['change'] });
-  expect(opened.doc(DOC).blocks).toMatchObject([
+  using opened = LocalDocument.fromDoc(read.doc);
+  expect(opened.view()).toEqual(source.view());
+  opened.apply({ type: 'acceptSuggestions', ids: ['change'] });
+  expect(opened.view().blocks).toMatchObject([
     { runs: [{ text: 'new' }] },
     { runs: [{ text: 'middleend' }] },
   ]);
@@ -781,24 +742,20 @@ test('[DOCS-FILE-021] a deleted anchor survives even when only the contents fiel
   const place = { paragraph: 'former', at: 0 };
   const thread = {
     id: 't',
-    row: 0,
-    col: 0,
     from: place,
     to: place,
     deleted: true,
     resolved: false,
     messages: [{ id: 't', author: 'Lee', text: 'Keep this', at: 123, editedAt: 456 }],
   };
-  using source = Workbook.fromDoc(
-    DOC,
-    'Outline',
+  using source = LocalDocument.fromDoc(
     {
-      ...blank.doc(DOC),
+      ...blank.view(),
       blocks: [{ kind: 'toc', id: 'toc', levels: 3 }],
     },
     [thread],
   );
-  const read = docFromDocx(source.docx(DOC));
+  const read = docFromDocx(source.docx('Memo'));
   expect(read.comments).toEqual([thread]);
   expect(read.doc.blocks).toMatchObject([{ kind: 'toc' }]);
   expect(read.leftOut.comments).toBe(0);
@@ -824,45 +781,13 @@ test('[DOCS-FILE-023] inserted and deleted objects keep their marks inside links
       ],
     },
   ]);
-  expect(docFromDocx(source.docx(DOC)).doc).toEqual(source.doc(DOC));
-});
-
-test('[DOCS-FILE-021] an anchor enclosing a cell value covers its displayed text on import', () => {
-  using source = book([
-    {
-      id: 'p1',
-      style: 'Normal',
-      runs: [
-        { text: 'a' },
-        { text: '￼', object: { kind: 'cell', ref: 'Sheet1!A1' } },
-        { text: 'b' },
-      ],
-    },
-  ]);
-  source.apply({ type: 'setCell', sheet: 'sheet-1', row: 0, col: 0, input: 'orchard' });
-  source.apply({
-    type: 'addComment',
-    sheet: DOC,
-    id: 'fruit',
-    author: 'Ada',
-    at: 0,
-    text: 'Which one?',
-    from: { paragraph: 'p1', at: 1 },
-    to: { paragraph: 'p1', at: 2 },
-  });
-  const read = docFromDocx(source.docx(DOC));
-  expect(read.doc.blocks[0]).toMatchObject({ runs: [{ text: 'aorchardb' }] });
-  expect(read.comments[0]).toMatchObject({
-    from: { paragraph: 'p1', at: 1 },
-    to: { paragraph: 'p1', at: 8 },
-  });
+  expect(docFromDocx(source.docx('Memo')).doc).toEqual(source.view());
 });
 
 test('[DOCS-FILE-021] a range crossing stories has a complete anchor in the main part', () => {
-  using source = Workbook.fromDoc(DOC, 'Report', phaseThree);
+  using source = LocalDocument.fromDoc(phaseThree);
   source.apply({
     type: 'addComment',
-    sheet: DOC,
     id: 'q',
     author: 'Ann',
     text: 'Here?',
@@ -870,7 +795,7 @@ test('[DOCS-FILE-021] a range crossing stories has a complete anchor in the main
     from: { paragraph: 'intro', at: 2 },
     to: { paragraph: 'head', at: 3 },
   });
-  const bytes = source.docx(DOC);
+  const bytes = source.docx('Memo');
   const files = parts(bytes);
   expect(files.get('word/document.xml')).toContain('<w:commentRangeEnd');
   expect(files.get('word/document.xml')).toContain('<w:commentReference');
@@ -885,8 +810,8 @@ test('[DOCS-FILE-021] a range crossing stories has a complete anchor in the main
 test('[DOCS-FILE-025] Word column widths, separator and a column break round-trip', () => {
   using source = book([para('p1', 'First'), { ...para('p2', 'Second'), columnBreakBefore: true }]);
   const columns = { count: 2, spacing: 36, widths: [144, 288], line: true };
-  source.apply({ type: 'setDocPage', sheet: DOC, columns });
-  const bytes = source.docx(DOC);
+  source.apply({ type: 'setDocPage', columns });
+  const bytes = source.docx('Memo');
   const xml = parts(bytes).get('word/document.xml');
   expect(xml).toContain('w:equalWidth="0"');
   expect(xml).toContain('w:w="2880"');
@@ -899,23 +824,7 @@ test('[DOCS-FILE-025] Word column widths, separator and a column break round-tri
 test('[DOCS-FILE-025] unequal gutters keep the space following each Word column', () => {
   using source = book([para('p1', 'First')]);
   const columns = { count: 3, spacing: 18, widths: [100, 150, 164], gaps: [18, 36] };
-  source.apply({ type: 'setDocPage', sheet: DOC, columns });
-  const bytes = source.docx(DOC);
+  source.apply({ type: 'setDocPage', columns });
+  const bytes = source.docx('Memo');
   expect(docFromDocx(bytes).doc.page.columns).toEqual(columns);
-});
-
-test('[DOCS-FILE-026] a linked range travels as a Word table of its displayed values', () => {
-  using workbook = book([{ id: 'p', style: 'Normal' }]);
-  workbook.apply({
-    type: 'insertParagraphs',
-    sheet: DOC,
-    after: 'p',
-    paragraphs: [{ kind: 'sheetTable', id: 'live', ref: 'Sheet1!A1:B1', formatting: false }],
-  });
-  workbook.apply({ type: 'setCell', sheet: 'sheet-1', row: 0, col: 0, input: '=6*7' });
-  const imported = docFromDocx(workbook.docx(DOC)).doc.blocks[1];
-  expect(imported?.kind).toBe('table');
-  expect(
-    imported?.kind === 'table' && imported.rows[0]?.cells[0]?.paragraphs[0]?.runs,
-  ).toMatchObject([{ text: '42' }]);
 });

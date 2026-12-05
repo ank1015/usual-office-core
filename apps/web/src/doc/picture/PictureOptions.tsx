@@ -2,10 +2,10 @@ import type { DocPictureSize } from '@usual-office/core';
 import { type ReactNode, useState } from 'react';
 
 import { dataUrlForImage } from '../../image.ts';
-import { useEditor } from '../../sheet/editor.tsx';
-import { RibbonDialog, RibbonField } from '../../sheet/ribbon/controls.tsx';
-import { openDialog } from '../../sheet/ribbon/hosts.tsx';
-import { ObjectMenu, type useObjectMenu } from '../../sheet/ribbon/insert/ObjectMenu.tsx';
+import { useEditor } from '../../editor/editor.tsx';
+import { RibbonDialog, RibbonField } from '../../editor/ribbon/controls.tsx';
+import { openDialog } from '../../editor/ribbon/hosts.tsx';
+import { ObjectMenu, type useObjectMenu } from '../../editor/ribbon/insert/ObjectMenu.tsx';
 import type { PictureChange } from './edits.ts';
 import { choosePicture, type Crop, type Picture, readPicture, transformPicture } from './files.ts';
 
@@ -20,13 +20,13 @@ export function PictureOptions({
   begin: () => (change: PictureChange) => void;
   limits: () => DocPictureSize | undefined;
 }) {
-  const { setError, focusGrid } = useEditor();
+  const { setError, focusEditor } = useEditor();
   function dialog(render: (commit: ReturnType<typeof begin>, close: () => void) => ReactNode) {
     const commit = begin();
     openDialog((close) =>
       render(commit, () => {
         close();
-        queueMicrotask(focusGrid);
+        queueMicrotask(focusEditor);
       }),
     );
   }

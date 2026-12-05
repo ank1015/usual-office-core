@@ -1,0 +1,36 @@
+import { expect, test } from '@playwright/test';
+import { newDocument, paragraphs } from '../../../spec/acceptance/doc-fixtures.ts';
+
+test('a local document can be named, reopened, downloaded and deleted from home', async ({
+  page,
+}) => {
+  await newDocument(page);
+  await page.keyboard.insertText('First draft');
+  await expect(page.getByRole('status').first()).toHaveText('All changes saved');
+  await page.getByRole('link', { name: 'Back to the workspace' }).click();
+  const menu = (name: string) => page.getByRole('button', { name: 'More actions for ' + name });
+  await menu('Untitled document').click();
+  await page.getByRole('menuitem', { name: 'Rename' }).click();
+  const title = page.getByRole('textbox', { name: 'Document name' });
+  await title.fill('Field notes');
+  await title.press('Enter');
+  await page.getByRole('link', { name: 'Field notes' }).click();
+  await expect(paragraphs(page)).toHaveText('First draft');
+  await page.getByRole('link', { name: 'Back to the workspace' }).click();
+  await menu('Field notes').click();
+  const downloading = page.waitForEvent('download');
+  await page.getByRole('menuitem', { name: 'Download' }).click();
+  expect((await downloading).suggestedFilename()).toBe('Field notes.docx');
+  for (const action of ['Cancel', 'Delete']) {
+    await menu('Field notes').click();
+    await page.getByRole('menuitem', { name: 'Delete' }).click();
+    await page
+      .getByRole('dialog', { name: 'Delete Field notes?' })
+      .getByRole('button', { name: action })
+      .click();
+  }
+  await expect(page.getByRole('link', { name: 'Field notes' })).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'New document' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Field notes' })).toHaveCount(0);
+});

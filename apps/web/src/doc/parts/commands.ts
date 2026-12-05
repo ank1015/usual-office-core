@@ -44,12 +44,7 @@ function numberingRanges(p: Paragraph) {
   return ranges;
 }
 
-function clearNumbering(
-  sheet: string,
-  part: DocPart,
-  paragraphs: Paragraph[],
-  keepMargin = false,
-): Op[] {
+function clearNumbering(part: DocPart, paragraphs: Paragraph[], keepMargin = false): Op[] {
   const ops: Op[] = [];
   const empty: string[] = [];
   for (const paragraph of paragraphs) {
@@ -59,22 +54,20 @@ function clearNumbering(
       empty.push(paragraph.id);
     } else {
       for (const range of ranges.toReversed())
-        ops.push({ type: 'deleteText', sheet, paragraph: paragraph.id, ...range });
+        ops.push({ type: 'deleteText', paragraph: paragraph.id, ...range });
     }
   }
   if (empty.length)
     ops.push(
       empty.length === paragraphs.length && !keepMargin
-        ? { type: 'setDocPart', sheet, part, paragraphs: [] }
-        : { type: 'removeParagraphs', sheet, paragraphs: empty },
+        ? { type: 'setDocPart', part, paragraphs: [] }
+        : { type: 'removeParagraphs', paragraphs: empty },
     );
   return ops;
 }
 
-export function removeNumbers(doc: Doc, sheet: string): Op[] {
-  return (['header', 'footer'] as const).flatMap((part) =>
-    clearNumbering(sheet, part, doc[part] ?? []),
-  );
+export function removeNumbers(doc: Doc): Op[] {
+  return (['header', 'footer'] as const).flatMap((part) => clearNumbering(part, doc[part] ?? []));
 }
 
 export class PartCommands {
@@ -95,8 +88,8 @@ export class PartCommands {
 
   openMargin(part: DocPart, page = docView().page, point?: Place) {
     const body = this.body();
-    const sheet = docView().sheet;
-    if (!body || !sheet) return;
+    const documentId = docView().documentId;
+    if (!body || !documentId) return;
     const at = this.#finder.selection();
     if (at && body.has(at.focus.paragraph)) this.#returnTo = at;
     setDocView({ marginPage: page });
@@ -105,7 +98,7 @@ export class PartCommands {
     else {
       const empty = marginParagraph(part);
       this.#finder.perform({
-        ops: [{ type: 'setDocPart', sheet, part, paragraphs: [empty] }],
+        ops: [{ type: 'setDocPart', part, paragraphs: [empty] }],
         selection: caretAt({ paragraph: empty.id, at: 0 }),
       });
       this.#focus();
@@ -129,9 +122,9 @@ export class PartCommands {
 
   number(part: DocPart, align: 'left' | 'center' | 'right', total = false) {
     const body = this.body();
-    const sheet = docView().sheet;
+    const documentId = docView().documentId;
     const selection = this.#finder.selection();
-    if (!body || !sheet || !selection) return;
+    if (!body || !documentId || !selection) return;
     const p = marginParagraph(part);
     p.align = align;
     p.runs = total
@@ -144,10 +137,10 @@ export class PartCommands {
     const ops: Op[] =
       last && !empty
         ? [
-            { type: 'insertParagraphs', sheet, after: last.id, paragraphs: [p] },
-            ...clearNumbering(sheet, part, old, true),
+            { type: 'insertParagraphs', after: last.id, paragraphs: [p] },
+            ...clearNumbering(part, old, true),
           ]
-        : [{ type: 'setDocPart', sheet, part, paragraphs: [p] }];
+        : [{ type: 'setDocPart', part, paragraphs: [p] }];
     this.#finder.perform({
       ops,
       selection: old.some((line) => line.id === selection.focus.paragraph)
@@ -159,12 +152,12 @@ export class PartCommands {
 
   removeNumbers() {
     const body = this.body();
-    const sheet = docView().sheet;
+    const documentId = docView().documentId;
     const selection = this.#finder.selection();
-    if (!body || !sheet || !selection) return;
-    const ops = removeNumbers(body.doc, sheet);
+    if (!body || !documentId || !selection) return;
+    const ops = removeNumbers(body.doc);
     const index = surfaceAt(body, selection.focus.paragraph)?.index ?? body;
-    const moved = moveSelection(index, sheet, selection, ops);
+    const moved = moveSelection(index, selection, ops);
     this.#finder.perform({ ops, selection: moved.focus.paragraph ? moved : caretAt(body.start()) });
     this.#focus();
   }
@@ -214,9 +207,9 @@ export class PartCommands {
 
   contents(remove: boolean) {
     const body = this.body();
-    const sheet = docView().sheet;
+    const documentId = docView().documentId;
     const selection = this.#finder.selection();
-    if (!body || !sheet || !selection || !body.has(selection.focus.paragraph)) return;
+    if (!body || !documentId || !selection || !body.has(selection.focus.paragraph)) return;
     const blocks = body.doc.blocks;
     const pos = blocks.findIndex((b) => b.id === selection.focus.paragraph);
     const selected = docView().selectedToc;
@@ -228,14 +221,13 @@ export class PartCommands {
           blocks.find((b) => b.kind === 'toc'));
       if (toc)
         this.#finder.perform({
-          ops: [{ type: 'removeParagraphs', sheet, paragraphs: [toc.id] }],
+          ops: [{ type: 'removeParagraphs', paragraphs: [toc.id] }],
           selection,
         });
     } else {
       const edit = blockInsertion(
         body,
         selection,
-        sheet,
         [{ kind: 'toc', id: newId(), levels: 3 }],
         'after',
       );
@@ -246,15 +238,14 @@ export class PartCommands {
 
   insertNote(kind: NoteKind) {
     const body = this.body();
-    const sheet = docView().sheet;
+    const documentId = docView().documentId;
     const at = this.#finder.selection()?.focus;
-    if (!body || !sheet || !at || !body.has(at.paragraph)) return;
+    if (!body || !documentId || !at || !body.has(at.paragraph)) return;
     const paragraph: Paragraph = { id: newId(), style: 'Normal' };
     this.#finder.perform({
       ops: [
         {
           type: 'insertNote',
-          sheet,
           paragraph: at.paragraph,
           at: at.at,
           note: { id: newId(), kind, paragraphs: [paragraph] },

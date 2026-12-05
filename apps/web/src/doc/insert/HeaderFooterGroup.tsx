@@ -1,4 +1,4 @@
-import { Button, Group, MenuButton } from '../../sheet/ribbon/controls.tsx';
+import { Button, Group, MenuButton } from '../../editor/ribbon/controls.tsx';
 import { useDocView } from '../docState.ts';
 
 export function HeaderFooterGroup() {

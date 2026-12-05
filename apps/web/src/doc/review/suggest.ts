@@ -1,8 +1,8 @@
-import type { Suggestion, Workbook } from '@usual-office/core';
+import type { Suggestion, Document as LocalDocument } from '@usual-office/core';
 import type { Edit } from '../edits.ts';
 import { caretAt, collapsed, type DocIndex, type DocSelection } from '../model.ts';
 
-export function suggestEdit(book: Workbook, sheet: string, edit: Edit, mark: Suggestion): Edit {
+export function suggestEdit(book: LocalDocument, edit: Edit, mark: Suggestion): Edit {
   // Entering an untouched page margin materializes its first empty paragraph.
   // Its text is tracked from the first keystroke.
   const [first] = edit.ops;
@@ -11,10 +11,10 @@ export function suggestEdit(book: Workbook, sheet: string, edit: Edit, mark: Sug
     first?.type === 'setDocPart' &&
     first.paragraphs.length === 1 &&
     !first.paragraphs[0]?.runs?.length &&
-    !book.doc(sheet)[first.part]?.length
+    !book.view()[first.part]?.length
   )
     return edit;
-  const ops = book.suggestEdits(sheet, edit.ops, mark);
+  const ops = book.suggestEdits(edit.ops, mark);
   // Replacements can retain deleted text and paragraph breaks. Use the physical end
   // of the insertion the engine emitted for the caret after typing or pasting.
   const last = edit.ops.findLast((op) => op.type === 'insertText');

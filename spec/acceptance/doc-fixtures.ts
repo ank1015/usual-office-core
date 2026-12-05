@@ -1,74 +1,45 @@
-import { type Browser, expect, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 
-import { newSheet } from './workbooks.ts';
+export const text = (page: Page) => page.getByRole('textbox', { name: 'Document', exact: true });
+export const paragraphs = (page: Page) => text(page).getByRole('paragraph');
 
-const tabs = (page: Page) => page.getByRole('tablist', { name: 'Sheets' });
-const tab = (page: Page, name: string) => tabs(page).getByRole('tab', { name, exact: true });
-const text = (page: Page) => page.getByRole('textbox', { name: 'Document' });
-const paragraphs = (page: Page) => text(page).getByRole('paragraph');
-async function addDocument(page: Page) {
-  await page.getByRole('button', { name: 'Add', exact: true }).click();
-  await page.getByRole('menu', { name: 'Add' }).getByRole('menuitem', { name: 'Document' }).click();
-}
-
-/** A new workbook with a document added and open, the keyboard in its text. */
-async function newDocument(page: Page) {
+export async function newDocument(page: Page) {
   await page.goto('/');
-  await newSheet(page);
-  await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
-  await addDocument(page);
+  await page.getByRole('button', { name: 'New document', exact: true }).click();
   await expect(text(page)).toBeFocused();
 }
-
-async function signIn(page: Page, email: string) {
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Sign in' });
-  await dialog.getByRole('textbox', { name: 'Email' }).fill(email);
-  const [response] = await Promise.all([
-    page.waitForResponse((r) => r.url().endsWith('/api/auth/start')),
-    dialog.getByRole('button', { name: 'Next' }).click(),
-  ]);
-  const { code } = (await response.json()) as { code: string };
-  const enter = page.getByRole('dialog', { name: 'Enter code' });
-  await enter.getByRole('textbox', { name: /^Code sent to/ }).fill(code);
-  await enter.getByRole('button', { name: 'Sign in' }).click();
-  await expect(enter).toBeHidden();
-}
-
-/** A workbook with a document, on the server, open by its owner and by Robin, a guest. */
-async function shared(page: Page, browser: Browser, first: string) {
-  await newDocument(page);
-  await page.keyboard.type(first);
-  await expect(page.getByRole('status').first()).toHaveText('All changes saved');
+export async function addDocument(page: Page) {
   await page.getByRole('link', { name: 'Back to the workspace' }).click();
-  await signIn(page, `docs-${crypto.randomUUID().slice(0, 8)}@example.com`);
-  const backup = page.getByRole('dialog', { name: 'Back up your files' });
-  await backup.getByRole('button', { name: 'Back up' }).click();
-  await expect(backup).toBeHidden();
-  await page.getByRole('link', { name: 'Untitled workbook' }).click();
-  await page.getByRole('button', { name: 'Share' }).click();
-  const share = page.getByRole('dialog', { name: 'Share "Untitled workbook"' });
-  await share.getByRole('combobox', { name: 'Link permission' }).selectOption('edit');
-  const anyone = share.getByRole('switch', { name: 'Anyone with the link' });
-  await anyone.click();
-  await expect(anyone).toBeChecked();
-  // Copied, the link is shown too.
-  await share.getByRole('button', { name: 'Copy link' }).click();
-  const url = await share.getByRole('textbox', { name: 'Link' }).inputValue();
-  await page.keyboard.press('Escape');
-  await expect(share).toBeHidden();
-  const context = await browser.newContext();
-  const guest = await context.newPage();
-  await guest.goto(url);
-  const open = guest.getByRole('dialog', { name: 'Open a shared file' });
-  await open.getByRole('textbox', { name: 'Your name' }).fill('Robin');
-  await open.getByRole('button', { name: 'Open' }).click();
-  await expect(tab(guest, 'Document1')).toBeVisible();
-  for (const each of [page, guest]) {
-    await tab(each, 'Document1').click({ position: { x: 8, y: 8 } });
-    await expect(paragraphs(each)).toHaveText([first]);
-  }
-  return { guest, context };
+  await page.getByRole('button', { name: 'New document', exact: true }).click();
+  await expect(text(page)).toBeFocused();
 }
-
-export { addDocument, newDocument, paragraphs, shared, tab, tabs, text };
+export async function openFixture(page: Page, name: string, content: string) {
+  await newDocument(page);
+  const id = page.url().split('/').at(-1);
+  if (!id) throw new Error('Missing document ID');
+  await page.evaluate(
+    async (record) => {
+      await new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open('usual-office-documents');
+        open.addEventListener('success', () => {
+          const db = open.result,
+            tx = db.transaction('documents', 'readwrite');
+          tx.objectStore('documents').put({
+            ...record,
+            createdAt: 1,
+            updatedAt: 1,
+            lastOpenedAt: 1,
+          });
+          tx.addEventListener('complete', () => {
+            db.close();
+            resolve();
+          });
+          tx.addEventListener('error', () => reject(tx.error));
+        });
+        open.addEventListener('error', () => reject(open.error));
+      });
+    },
+    { id, name, content },
+  );
+  await page.reload();
+}

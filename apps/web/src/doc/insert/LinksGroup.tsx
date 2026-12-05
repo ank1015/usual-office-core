@@ -1,4 +1,4 @@
-import { Button, Group } from '../../sheet/ribbon/controls.tsx';
+import { Button, Group } from '../../editor/ribbon/controls.tsx';
 import { openDocLink } from './LinkDialog.tsx';
 
 export function LinksGroup() {

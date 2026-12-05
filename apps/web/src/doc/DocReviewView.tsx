@@ -1,6 +1,7 @@
-import { useEditor } from '../sheet/editor.tsx';
-import { Button, ComboBox, Group, RibbonDialog, RibbonTab } from '../sheet/ribbon/controls.tsx';
-import { openDialog } from '../sheet/ribbon/hosts.tsx';
+import { useFileInfo } from '../editor/fileInfo.ts';
+import { useEditor } from '../editor/editor.tsx';
+import { Button, ComboBox, Group, RibbonDialog, RibbonTab } from '../editor/ribbon/controls.tsx';
+import { openDialog } from '../editor/ribbon/hosts.tsx';
 import { docView, setDocView, setZoom, useDocView, zoomOf } from './docState.ts';
 import { toggleNavigation, useFind } from './findState.ts';
 import { documentCount } from './words.ts';
@@ -10,10 +11,10 @@ import { CommentGroup, TrackingGroup } from './review/ReviewRibbon.tsx';
 const ZOOMS = [50, 75, 100, 150, 200];
 
 export function DocViewRibbon() {
-  const { sheet, focusGrid } = useEditor();
+  const { documentId, focusEditor } = useEditor();
   const view = useDocView();
   const find = useFind();
-  const zoom = zoomOf(view, sheet);
+  const zoom = zoomOf(view, documentId);
   const options = ZOOMS.includes(zoom) ? ZOOMS : [...ZOOMS, zoom].toSorted((a, b) => a - b);
   return (
     <RibbonTab label="Document view">
@@ -37,11 +38,11 @@ export function DocViewRibbon() {
             options.map((percent) => ({
               label: `${percent}%`,
               checked: percent === zoom,
-              run: () => setZoom(sheet, percent),
+              run: () => setZoom(documentId, percent),
             }))
           }
         />
-        <Button label="100%" icon="doc:actual-size" text onClick={() => setZoom(sheet, 100)} />
+        <Button label="100%" icon="doc:actual-size" text onClick={() => setZoom(documentId, 100)} />
         <Button label="One Page" icon="doc:one-page" text onClick={() => view.fit?.('height')} />
         <Button label="Page Width" icon="doc:page-width" text onClick={() => view.fit?.('width')} />
       </Group>
@@ -60,7 +61,7 @@ export function DocViewRibbon() {
           pressed={find.pane}
           onClick={() => {
             toggleNavigation();
-            if (find.pane) focusGrid();
+            if (find.pane) focusEditor();
           }}
         />
       </Group>
@@ -92,6 +93,20 @@ function WordCount({ close }: { close: () => void }) {
   );
 }
 
+function Changes({ close }: { close: () => void }) {
+  const file = useFileInfo();
+  return (
+    <RibbonDialog title="Changes" close={close} closeLabel="Close">
+      <ol>
+        {file?.history.toReversed().map((entry, i) => (
+          <li key={i}>
+            <time>{new Date(entry.at).toLocaleTimeString()}</time> {entry.action}
+          </li>
+        ))}
+      </ol>
+    </RibbonDialog>
+  );
+}
 export function DocReview() {
   return (
     <RibbonTab label="Document review">
@@ -108,7 +123,14 @@ export function DocReview() {
       </Group>
       <CommentGroup />
       <TrackingGroup />
-      <Group name="Changes"></Group>
+      <Group name="Changes">
+        <Button
+          label="Show Changes"
+          text
+          icon="doc:review"
+          onClick={() => openDialog((close) => <Changes close={close} />)}
+        />
+      </Group>
     </RibbonTab>
   );
 }

@@ -1,12 +1,12 @@
 import { useState } from 'react';
-import { useEditor } from '../../sheet/editor.tsx';
+import { useEditor } from '../../editor/editor.tsx';
 import {
   Group,
   MenuButton,
   openDialog,
   RibbonDialog,
   RibbonField,
-} from '../../sheet/ribbon/controls.tsx';
+} from '../../editor/ribbon/controls.tsx';
 import { useDocView } from '../docState.ts';
 import { runTable } from '../table/actions.ts';
 import { insertTable } from '../table/commands.ts';
@@ -77,7 +77,7 @@ function TablePicker({ pick }: { pick: (cols: number, rows: number) => void }) {
 function TableDialog({ close }: { close: () => void }) {
   const [columns, setColumns] = useState('5');
   const [rows, setRows] = useState('2');
-  const { focusGrid } = useEditor();
+  const { focusEditor } = useEditor();
   return (
     <RibbonDialog
       title="Insert Table"
@@ -87,7 +87,7 @@ function TableDialog({ close }: { close: () => void }) {
       submit={() => {
         close();
         runTable(insertTable(Number(columns), Number(rows)));
-        focusGrid();
+        focusEditor();
       }}
     >
       <RibbonField label="Number of columns">
@@ -116,7 +116,7 @@ function TableDialog({ close }: { close: () => void }) {
 
 export function TablesGroup() {
   const { index, selection } = useDocView();
-  const { focusGrid } = useEditor();
+  const { focusEditor } = useEditor();
   return (
     <Group name="Tables">
       <MenuButton
@@ -139,7 +139,7 @@ export function TablesGroup() {
                 pick={(cols, rows) => {
                   close();
                   runTable(insertTable(cols, rows));
-                  focusGrid();
+                  focusEditor();
                 }}
               />
             ),

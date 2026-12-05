@@ -1,4 +1,4 @@
-import { Group, MenuButton, Tiles } from '../../sheet/ribbon/controls.tsx';
+import { Group, MenuButton, Tiles } from '../../editor/ribbon/controls.tsx';
 import { typeText } from '../edits.ts';
 import { EmojiPicker } from './EmojiPicker.tsx';
 import { insertEdit, insertionMarks } from './insertEdit.ts';
@@ -6,7 +6,7 @@ import { insertEdit, insertionMarks } from './insertEdit.ts';
 const SYMBOLS = [...'©®™§¶€£¥°±×÷≠≤≥∞…—–•→←'];
 
 function insertGlyph(glyph: string) {
-  insertEdit((index, sheet, at) => typeText(index, sheet, at, glyph, insertionMarks(index, at)));
+  insertEdit((index, documentId, at) => typeText(index, at, glyph, insertionMarks(index, at)));
 }
 
 export function SymbolsGroup() {

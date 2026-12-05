@@ -1,4 +1,4 @@
-import { Button, Group, RibbonTab } from '../sheet/ribbon/controls.tsx';
+import { Button, Group, RibbonTab } from '../editor/ribbon/controls.tsx';
 import { useDocView } from './docState.ts';
 
 export function DocReferences() {

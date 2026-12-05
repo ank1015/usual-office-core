@@ -1,16 +1,16 @@
 import './table.css';
 import type { DocTableStyle } from '@usual-office/core';
-import { cellLayoutKey, type CellValues } from '../insert/cellValues.ts';
+
 import { columnStyle } from '../columns.ts';
 import { Piece } from '../Piece.tsx';
 import { collapsed, type DocSelection, lengthOf, styleOf, type Styles } from '../model.ts';
 import { type TableGrid, cellsBetween } from './grid.ts';
 import { cellLook } from './borders.ts';
 import { Handles } from './Handles.tsx';
-import { useEditor } from '../../sheet/editor.tsx';
-import { ObjectMenu, useObjectMenu } from '../../sheet/ribbon/insert/ObjectMenu.tsx';
+import { useEditor } from '../../editor/editor.tsx';
+import { ObjectMenu, useObjectMenu } from '../../editor/ribbon/insert/ObjectMenu.tsx';
 import { docView, setDocView } from '../docState.ts';
-import { besideBlock, removeTable } from './blocks.ts';
+import { removeTable } from './blocks.ts';
 import {
   cellCaret,
   insertBand,
@@ -27,11 +27,8 @@ export function TableBlock({
   look,
   redrawn,
   selected,
-  cellValues,
+
   print = false,
-  linked,
-  linkedSelected,
-  selectLinked,
 }: {
   grid: TableGrid;
   part: ReturnType<typeof tablePages>[number];
@@ -39,39 +36,32 @@ export function TableBlock({
   look: DocTableStyle | undefined;
   redrawn?: ReadonlyMap<string, number> | undefined;
   selected?: DocSelection | undefined;
-  cellValues: CellValues;
+
   print?: boolean;
-  linked?: string | undefined;
-  linkedSelected?: boolean;
-  selectLinked?: (() => void) | undefined;
 }) {
   const { table } = grid;
-  const { focusGrid } = useEditor();
+  const { focusEditor } = useEditor();
   const menu = useObjectMenu();
   function command(run: TableCommand) {
-    const { finder, sheet, selection } = docView();
+    const { finder, documentId, selection } = docView();
     const index = finder?.current();
-    if (!index || !sheet || !selection) return;
-    const edit = run(index, selection, sheet);
-    if (edit && finder?.perform(edit)) focusGrid();
+    if (!index || !documentId || !selection) return;
+    const edit = run(index, selection, documentId);
+    if (edit && finder?.perform(edit)) focusEditor();
   }
   const entries = () =>
     [
-      ...(!linked
-        ? (['Above', 'Below', 'Left', 'Right'] as const).map((side) => ({
-            label: 'Insert ' + side,
-            run: () => command(insertBand(side)),
-          }))
-        : []),
-      ...(!linked
-        ? (['Rows', 'Columns'] as const).map((band) => ({
-            label: 'Delete ' + band,
-            run: () => command(deleteBand(band)),
-          }))
-        : []),
+      ...(['Above', 'Below', 'Left', 'Right'] as const).map((side) => ({
+        label: 'Insert ' + side,
+        run: () => command(insertBand(side)),
+      })),
+      ...(['Rows', 'Columns'] as const).map((band) => ({
+        label: 'Delete ' + band,
+        run: () => command(deleteBand(band)),
+      })),
       {
         label: 'Delete Table',
-        run: () => command((index, _at, sheet) => removeTable(index, sheet, table.id)),
+        run: () => command((index, _at) => removeTable(index, table.id)),
       },
     ].map((item) => ({ ...item, disabled: docView().mode !== 'Editing' }));
   const first =
@@ -105,7 +95,7 @@ export function TableBlock({
                 key={cell.id}
                 colSpan={p.right - p.col}
                 rowSpan={Math.min(end, p.bottom) - r}
-                data-doc-cell={!linked && !replica && !print ? cell.id : undefined}
+                data-doc-cell={!replica && !print ? cell.id : undefined}
                 data-selected={shaded.has(p) || undefined}
                 style={cellLook(cell, r, look)}
               >
@@ -120,8 +110,8 @@ export function TableBlock({
                       <Piece
                         key={paragraph.id + ':' + (redrawn?.get(paragraph.id) ?? 0)}
                         paragraph={paragraph}
-                        json={JSON.stringify(paragraph) + cellLayoutKey(paragraph, cellValues)}
-                        cellValues={cellValues}
+                        json={JSON.stringify(paragraph)}
+
                         cellCaret={
                           !replica &&
                           selected?.focus.paragraph === paragraph.id &&
@@ -135,11 +125,11 @@ export function TableBlock({
                         first
                         last
                         margin={0}
-                        replica={replica || !!linked}
+                        replica={replica}
                       />
                     );
                   })}
-                {!linked && !print && !replica && <Handles grid={grid} p={p} focus={focusGrid} />}
+                {!print && !replica && <Handles grid={grid} p={p} focus={focusEditor} />}
               </td>
             );
           })}
@@ -151,20 +141,13 @@ export function TableBlock({
     <div style={columnStyle(part)}>
       <table
         className="doc-table"
-        aria-label={linked ? 'Sheet Table ' + linked : 'Document table'}
-        contentEditable={linked ? false : undefined}
-        data-sheet-table={linked ? table.id : undefined}
-        data-linked-selected={(linked && linkedSelected) || undefined}
-        tabIndex={linked ? 0 : undefined}
+        aria-label="Document table"
         onContextMenu={
-          !print && selectLinked
+          !print
             ? (e) => {
                 if (e.defaultPrevented) return;
                 e.preventDefault();
-                if (linked) {
-                  e.currentTarget.focus();
-                  selectLinked();
-                } else {
+                {
                   const cell =
                     e.target instanceof Element && e.target.closest('td')?.dataset['docCell'];
                   const p = cell && grid.byId.get(cell);
@@ -178,7 +161,7 @@ export function TableBlock({
                     )
                   ) {
                     finder?.select(cellCaret(p.cell));
-                    focusGrid();
+                    focusEditor();
                   }
                 }
                 menu.open(e.clientX, e.clientY);
@@ -186,7 +169,7 @@ export function TableBlock({
             : undefined
         }
         onMouseDownCapture={(e) => {
-          if (e.button === 2 && !print && selectLinked) e.preventDefault();
+          if (e.button === 2 && !print) e.preventDefault();
           if (
             e.button === 0 &&
             e.target instanceof Element &&
@@ -197,73 +180,6 @@ export function TableBlock({
             if (at) setDocView({ selection: { anchor: at.anchor, focus: at.focus } });
           }
         }}
-        onMouseDown={
-          linked
-            ? (e) => {
-                e.preventDefault();
-                e.currentTarget.focus({ preventScroll: true });
-              }
-            : undefined
-        }
-        onFocus={linked ? selectLinked : undefined}
-        onClick={linked ? selectLinked : undefined}
-        onPasteCapture={
-          linked
-            ? (e) => {
-                e.preventDefault();
-                e.stopPropagation();
-              }
-            : undefined
-        }
-        onKeyDownCapture={
-          linked
-            ? (e) => {
-                if ((e.ctrlKey || e.metaKey) && (e.key === 'Home' || e.key === 'End')) {
-                  const { finder } = docView();
-                  const index = finder?.current();
-                  if (index) {
-                    const place = e.key === 'Home' ? index.start() : index.end();
-                    finder?.select({ anchor: place, focus: place });
-                    focusGrid();
-                  }
-                } else if (e.shiftKey && e.key === 'F10') {
-                  const rect = e.currentTarget.getBoundingClientRect();
-                  menu.open(rect.left, rect.top);
-                } else if (e.key === 'Delete' || e.key === 'Backspace') {
-                  command((index, _at, sheet) => removeTable(index, sheet, table.id));
-                } else if (
-                  ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Escape', 'Tab'].includes(
-                    e.key,
-                  )
-                ) {
-                  const { finder } = docView();
-                  const index = finder?.current();
-                  const back =
-                    e.key === 'ArrowLeft' || e.key === 'ArrowUp' || (e.key === 'Tab' && e.shiftKey);
-                  const dest =
-                    index &&
-                    (besideBlock(index, table.id, back) ?? besideBlock(index, table.id, !back));
-                  if (dest && 'linked' in dest) {
-                    e.currentTarget
-                      .closest('[role=textbox]')
-                      ?.querySelector<HTMLElement>(
-                        `[data-sheet-table="${CSS.escape(dest.linked)}"]`,
-                      )
-                      ?.focus();
-                  } else if (dest) {
-                    finder?.select({ anchor: dest, focus: dest });
-                    focusGrid();
-                  }
-                } else if (
-                  (e.metaKey || e.ctrlKey) &&
-                  ['c', 'x', 'a', 'z', 'y'].includes(e.key.toLowerCase())
-                )
-                  return;
-                e.preventDefault();
-                e.stopPropagation();
-              }
-            : undefined
-        }
         style={{
           width: width + 'pt',
           maxWidth: 'var(--doc-table-max-width)',
@@ -287,7 +203,7 @@ export function TableBlock({
         )}
         <tbody>{rows(part.start, part.end, false)}</tbody>
       </table>
-      {!print && selectLinked && <ObjectMenu menu={menu} entries={entries} label="Table actions" />}
+      {!print && <ObjectMenu menu={menu} entries={entries} label="Table actions" />}
     </div>
   );
 }

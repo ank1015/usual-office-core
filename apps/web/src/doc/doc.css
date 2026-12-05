@@ -1,5 +1,5 @@
 /* A document's ribbon, status bar and pages, as Word for the web's (spec/reference/word). The
-   ribbon's controls, menus and status bar are the workbook's (sheet/excel.css): here is only
+   ribbon's controls, menus and status bar are the model's (sheet/excel.css): here is only
    what a document has of its own. */
 
 .doc-style-name {
@@ -195,52 +195,7 @@
   opacity: 0.4;
 }
 
-.doc-peer-selection {
-  position: absolute;
-  background: var(--peer);
-  opacity: 0.25;
-}
-
-.doc-peer-caret {
-  position: absolute;
-  width: 2px;
-  margin-left: -1px;
-  background: var(--peer);
-  pointer-events: auto;
-}
-
 /* Wider than the caret, for the pointer to find it. */
-.doc-peer-caret::before {
-  position: absolute;
-  inset: 0 -4px;
-  content: '';
-}
-
-.doc-content[data-picking] .doc-peer-caret {
-  pointer-events: none;
-}
-
-.doc-peer-name {
-  position: absolute;
-  bottom: 100%;
-  left: -1px;
-  padding: 0 5px;
-  border-radius: 3px 3px 3px 0;
-  background: var(--peer);
-  color: #fff;
-  font-family: var(--x-font);
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 16px;
-  white-space: nowrap;
-  opacity: 0;
-  transition: opacity var(--x-fast) var(--x-ease);
-}
-
-.doc-peer-caret:hover .doc-peer-name,
-.doc-peer-name[data-shown] {
-  opacity: 1;
-}
 
 /* ─── Find and Replace (DOCS-FIND) ─────────────────────────────────────────────────────── */
 
@@ -379,7 +334,7 @@
 }
 
 /* At the window's top right, under the ribbon, not over the middle of the page's text. */
-.editor .sheet-dialog.doc-replace-dialog[data-modeless] {
+.editor .editor-dialog.doc-replace-dialog[data-modeless] {
   inset: 168px 24px auto auto;
   width: min(440px, calc(100% - 32px));
   margin: 0;

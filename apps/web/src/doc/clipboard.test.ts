@@ -1,5 +1,5 @@
 import { bodyParagraphs } from '@usual-office/core';
-import { type Paragraph, Workbook } from '@usual-office/core';
+import { type Paragraph, Document as LocalDocument } from '@usual-office/core';
 import { describe, expect, test } from 'vitest';
 
 import {
@@ -15,10 +15,10 @@ import { caretAt, DocIndex, type DocSelection, stylesByName, textOf } from './mo
 const DOC = 'd';
 
 function book(paragraphs: Paragraph[]) {
-  const workbook = Workbook.create();
-  workbook.apply({ type: 'addTab', id: DOC, name: 'Document1', kind: 'doc' });
-  workbook.apply({ type: 'setDoc', sheet: DOC, paragraphs });
-  return workbook;
+  const model = LocalDocument.create();
+
+  model.apply({ type: 'setDoc', paragraphs });
+  return model;
 }
 
 const range = (a: string, from: number, b: string, to: number): DocSelection => ({
@@ -38,8 +38,8 @@ const PARAGRAPHS: Paragraph[] = [
 
 describe('[DOCS-EDIT-004] copy and paste', () => {
   test('copied, the selection is its paragraphs cut at its ends, as text a line each', () => {
-    const workbook = book(PARAGRAPHS);
-    const fragment = copied(new DocIndex(workbook.doc(DOC)), range('a', 2, 'c', 3));
+    const model = book(PARAGRAPHS);
+    const fragment = copied(new DocIndex(model.view()), range('a', 2, 'c', 3));
     expect(fragment.map((p) => (p.runs ?? []).map((r) => r.text).join(''))).toEqual([
       'an',
       'Do this',
@@ -55,10 +55,10 @@ describe('[DOCS-EDIT-004] copy and paste', () => {
   });
 
   test('as HTML with its headings, marks and lists, carrying the paragraphs themselves', () => {
-    const workbook = book(PARAGRAPHS);
-    const styles = stylesByName(workbook.docStyles());
+    const model = book(PARAGRAPHS);
+    const styles = stylesByName(model.docStyles());
     // As copied: without the labels the document is read with.
-    const paragraphs = bodyParagraphs(workbook.doc(DOC).blocks).map((paragraph) => {
+    const paragraphs = bodyParagraphs(model.view().blocks).map((paragraph) => {
       const { label: _, ...rest } = paragraph;
       return rest;
     });
@@ -82,13 +82,13 @@ describe('[DOCS-EDIT-004] copy and paste', () => {
   });
 
   test("pasted from a document, its paragraphs between keep their styles, its text the caret's paragraph's", () => {
-    const workbook = book([{ id: 'x', style: 'Normal', runs: [{ text: 'Start end' }] }]);
-    const edit = paste(new DocIndex(workbook.doc(DOC)), DOC, caretAt({ paragraph: 'x', at: 6 }), {
+    const model = book([{ id: 'x', style: 'Normal', runs: [{ text: 'Start end' }] }]);
+    const edit = paste(new DocIndex(model.view()), DOC, caretAt({ paragraph: 'x', at: 6 }), {
       paragraphs: PARAGRAPHS,
       exact: true,
     });
-    for (const op of edit?.ops ?? []) workbook.apply(op);
-    const paragraphs = bodyParagraphs(workbook.doc(DOC).blocks);
+    for (const op of edit?.ops ?? []) model.apply(op);
+    const paragraphs = bodyParagraphs(model.view().blocks);
     expect(paragraphs.map(textOf)).toEqual(['Start Plan', 'Do this', 'one & <two>end']);
     expect(paragraphs.map((p) => p.style)).toEqual(['Normal', 'Normal', 'Normal']);
     expect(paragraphs[1]?.runs?.[1]).toEqual({ text: 'this', bold: true, color: '#C00000' });
@@ -96,51 +96,49 @@ describe('[DOCS-EDIT-004] copy and paste', () => {
   });
 
   test("pasted at a paragraph's start, it takes the first one's style", () => {
-    const workbook = book([{ id: 'x', style: 'Normal' }]);
-    const edit = paste(new DocIndex(workbook.doc(DOC)), DOC, caretAt({ paragraph: 'x', at: 0 }), {
+    const model = book([{ id: 'x', style: 'Normal' }]);
+    const edit = paste(new DocIndex(model.view()), DOC, caretAt({ paragraph: 'x', at: 0 }), {
       paragraphs: PARAGRAPHS.slice(0, 2),
       exact: true,
     });
-    for (const op of edit?.ops ?? []) workbook.apply(op);
-    expect(bodyParagraphs(workbook.doc(DOC).blocks).map((p) => [p.style, textOf(p)])).toEqual([
+    for (const op of edit?.ops ?? []) model.apply(op);
+    expect(bodyParagraphs(model.view().blocks).map((p) => [p.style, textOf(p)])).toEqual([
       ['Heading 1', 'Plan'],
       ['Normal', 'Do this'],
     ]);
   });
 
   test('pasted at the end of a paragraph, the last one comes in whole: a list item a list one', () => {
-    const workbook = book([{ id: 'x', style: 'Normal', runs: [{ text: 'Start' }] }]);
-    const edit = paste(new DocIndex(workbook.doc(DOC)), DOC, caretAt({ paragraph: 'x', at: 5 }), {
+    const model = book([{ id: 'x', style: 'Normal', runs: [{ text: 'Start' }] }]);
+    const edit = paste(new DocIndex(model.view()), DOC, caretAt({ paragraph: 'x', at: 5 }), {
       paragraphs: PARAGRAPHS,
       exact: true,
     });
-    for (const op of edit?.ops ?? []) workbook.apply(op);
-    expect(bodyParagraphs(workbook.doc(DOC).blocks).at(-1)?.list).toEqual({
+    for (const op of edit?.ops ?? []) model.apply(op);
+    expect(bodyParagraphs(model.view().blocks).at(-1)?.list).toEqual({
       kind: 'bullet',
       level: 0,
     });
   });
 
   test('text pasted takes the marks at the caret', () => {
-    const workbook = book([{ id: 'x', style: 'Normal', runs: [{ text: 'ab', italic: true }] }]);
-    const edit = paste(new DocIndex(workbook.doc(DOC)), DOC, caretAt({ paragraph: 'x', at: 2 }), {
+    const model = book([{ id: 'x', style: 'Normal', runs: [{ text: 'ab', italic: true }] }]);
+    const edit = paste(new DocIndex(model.view()), DOC, caretAt({ paragraph: 'x', at: 2 }), {
       paragraphs: textFragment('cd'),
       exact: false,
     });
-    for (const op of edit?.ops ?? []) workbook.apply(op);
-    expect(bodyParagraphs(workbook.doc(DOC).blocks)[0]?.runs).toEqual([
-      { text: 'abcd', italic: true },
-    ]);
+    for (const op of edit?.ops ?? []) model.apply(op);
+    expect(bodyParagraphs(model.view().blocks)[0]?.runs).toEqual([{ text: 'abcd', italic: true }]);
   });
 });
 
 test('an external bold run ends at its closing tag', () => {
-  const workbook = book([{ id: 'x', style: 'Normal' }]);
+  const model = book([{ id: 'x', style: 'Normal' }]);
   const runs = [{ text: 'one', bold: true }, { text: ' two' }];
-  const edit = paste(new DocIndex(workbook.doc(DOC)), DOC, caretAt({ paragraph: 'x', at: 0 }), {
+  const edit = paste(new DocIndex(model.view()), DOC, caretAt({ paragraph: 'x', at: 0 }), {
     paragraphs: [{ id: 'p', style: 'Normal', runs }],
     exact: false,
   });
-  for (const op of edit?.ops ?? []) workbook.apply(op);
-  expect(bodyParagraphs(workbook.doc(DOC).blocks)[0]?.runs).toEqual(runs);
+  for (const op of edit?.ops ?? []) model.apply(op);
+  expect(bodyParagraphs(model.view().blocks)[0]?.runs).toEqual(runs);
 });

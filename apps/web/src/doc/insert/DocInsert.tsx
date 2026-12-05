@@ -2,7 +2,7 @@
 
 import './insert.css';
 
-import { RibbonTab } from '../../sheet/ribbon/controls.tsx';
+import { RibbonTab } from '../../editor/ribbon/controls.tsx';
 import { PagesGroup } from './PagesGroup.tsx';
 import { TablesGroup } from './TablesGroup.tsx';
 import { IllustrationsGroup } from './IllustrationsGroup.tsx';

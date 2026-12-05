@@ -2,8 +2,8 @@
 // names them, the list of sizes Increase Font Size and Decrease Font Size step through, and any
 // size typed from 1 to 1638 points.
 
-import { BODY_FONT, HEADINGS_FONT } from '../sheet/ribbon/home/fonts.tsx';
-import { parseSize, type SizeScale, stepSize } from '../sheet/ribbon/home/format.ts';
+import { BODY_FONT, HEADINGS_FONT } from '../editor/ribbon/home/fonts.tsx';
+import { parseSize, type SizeScale, stepSize } from '../editor/ribbon/home/format.ts';
 
 /** What the Font box shows: the theme's fonts as "Calibri (Body)", blank when mixed. */
 export function fontBoxText(font: string | undefined): string {

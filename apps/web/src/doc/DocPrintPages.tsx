@@ -7,7 +7,7 @@ import { createPortal } from 'react-dom';
 
 import { ColumnRules, pageStyles } from './DocPages.tsx';
 import { paragraphLayoutKey } from './parts/Fields.tsx';
-import type { CellValues } from './insert/cellValues.ts';
+
 import { type DocIndex, type Styles, styleOf } from './model.ts';
 import { Contents, tocRow } from './parts/Contents.tsx';
 import { FieldPage, DocumentFields } from './parts/Fields.tsx';
@@ -21,14 +21,12 @@ export function DocPrintPages({
   styles,
   layout,
   page,
-  cellValues,
 }: {
   index: DocIndex;
   tableStyles: DocTableStyle[];
   styles: Styles;
   layout: PageLayout;
   page: DocPage;
-  cellValues: CellValues;
 }) {
   const pages = useMemo(() => {
     const byPage: ReactNode[][] = Array.from({ length: layout.pages }, () => []);
@@ -45,7 +43,7 @@ export function DocPrintPages({
           );
         continue;
       }
-      if (block.kind === 'table' || block.kind === 'sheetTable') {
+      if (block.kind === 'table') {
         const grid = index.tables.get(block.id);
         if (!grid) continue;
         const look = tableStyles.find((s) => s.name === (grid.table.style ?? 'Table Grid'));
@@ -54,7 +52,7 @@ export function DocPrintPages({
             <TableBlock
               key={block.id + part.start}
               grid={grid}
-              cellValues={cellValues}
+
               part={part}
               styles={styles}
               look={look}
@@ -65,7 +63,7 @@ export function DocPrintPages({
       }
       const paragraph = index.paragraph(block.id) ?? block;
       const style = styleOf(styles, paragraph);
-      const json = paragraphLayoutKey(paragraph, index, layout, cellValues);
+      const json = paragraphLayoutKey(paragraph, index, layout);
       for (const piece of piecesOf(paragraph, layout, json)) {
         byPage[piece.page]?.push(
           <FieldPage key={`${paragraph.id}:${piece.from}`} value={piece.page}>
@@ -73,7 +71,7 @@ export function DocPrintPages({
               paragraph={paragraph}
               json={json}
               style={style}
-              cellValues={cellValues}
+
               {...piece}
               margin={0}
             />
@@ -82,7 +80,7 @@ export function DocPrintPages({
       }
     }
     return byPage;
-  }, [index, styles, layout, tableStyles, cellValues]);
+  }, [index, styles, layout, tableStyles]);
 
   return createPortal(
     <section
@@ -93,7 +91,7 @@ export function DocPrintPages({
       <style>{`@page usual-document { size: ${page.width}pt ${page.height}pt; margin: 0; }`}</style>
       <DocumentFields value={{ body: index, pages: layout.pages }}>
         {pages.map((pieces, i) => {
-          const drawing = { body: index, styles, layout, cellValues, printPage: i };
+          const drawing = { body: index, styles, layout, printPage: i };
           return (
             <div key={i} className="doc-print-page" role="group" aria-label={`Page ${i + 1}`}>
               <ColumnRules page={page} layout={layout} number={i} />

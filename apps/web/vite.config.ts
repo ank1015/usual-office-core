@@ -10,7 +10,7 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       workbox: {
-        globPatterns: ['**/*.{js,css,html,wasm,svg,woff,woff2,webmanifest}'],
+        globPatterns: ['**/*.{js,css,html,wasm,svg,png,woff,woff2,webmanifest}'],
         // The release engine is under 6 MiB, with room to grow and still be precached.
         maximumFileSizeToCacheInBytes: 10 * 1024 * 1024,
         navigateFallback: 'index.html',
@@ -18,7 +18,7 @@ export default defineConfig({
       manifest: {
         name: 'Usual Office',
         short_name: 'Usual Office',
-        description: 'An office suite that works in your browser, offline.',
+        description: 'Write and edit documents offline in your browser.',
         start_url: '.',
         display: 'standalone',
         background_color: '#ffffff',

@@ -216,7 +216,7 @@ function placeInPiece(
   };
 }
 
-/** Page chrome resolves only to text drawn on that sheet of paper. */
+/** Page chrome resolves only to text drawn on that documentId of paper. */
 export function pageSelection(
   root: HTMLElement,
   paper: DOMRect,

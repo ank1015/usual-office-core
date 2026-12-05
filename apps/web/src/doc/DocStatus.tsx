@@ -3,7 +3,7 @@
 
 import './doc.css';
 
-import { Icon } from '../sheet/ribbon/Icon.tsx';
+import { Icon } from '../editor/ribbon/Icon.tsx';
 import { pageStatus } from './pages.ts';
 import { wordStatus } from './words.ts';
 import { clampZoom, MAX_ZOOM, MIN_ZOOM, stepZoom } from './zoom.ts';
@@ -25,11 +25,7 @@ const keep = (e: { preventDefault: () => void }) => e.preventDefault();
 
 export function DocStatus({ page, pages, words, selectedWords, zoom, onZoom }: DocStatusProps) {
   return (
-    <div
-      className="workbook-status x-status-bar doc-status"
-      role="group"
-      aria-label="Document status"
-    >
+    <div className="model-status x-status-bar doc-status" role="group" aria-label="Document status">
       <span className="x-status-text">{pageStatus(page, pages)}</span>
       <span className="x-status-text">{wordStatus(words, selectedWords)}</span>
       <span className="status-spacer" />

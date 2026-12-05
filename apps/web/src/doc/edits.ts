@@ -76,23 +76,23 @@ export function settingsOf(paragraph: Paragraph): ParagraphChanges {
  * the first paragraph is taken out whole, what is left is the last one's text and so has its
  * style and settings, as in Word (selecting everything and typing keeps the last paragraph's).
  */
-export function deleteRange(index: DocIndex, sheet: string, start: Place, end: Place): Op[] {
+export function deleteRange(index: DocIndex, start: Place, end: Place): Op[] {
   if (start.paragraph === end.paragraph) {
     return start.at < end.at
-      ? [{ type: 'deleteText', sheet, paragraph: start.paragraph, from: start.at, to: end.at }]
+      ? [{ type: 'deleteText', paragraph: start.paragraph, from: start.at, to: end.at }]
       : [];
   }
-  const across = deleteAcrossCells(index, sheet, start, end);
+  const across = deleteAcrossCells(index, start, end);
   if (across) return across;
   const first = index.paragraph(start.paragraph);
   if (first === undefined) return [];
   const ops: Op[] = [];
   if (end.at > 0) {
-    ops.push({ type: 'deleteText', sheet, paragraph: end.paragraph, from: 0, to: end.at });
+    ops.push({ type: 'deleteText', paragraph: end.paragraph, from: 0, to: end.at });
   }
   const length = lengthOf(first);
   if (start.at < length) {
-    ops.push({ type: 'deleteText', sheet, paragraph: first.id, from: start.at, to: length });
+    ops.push({ type: 'deleteText', paragraph: first.id, from: start.at, to: length });
   }
   const cell = index.cells.get(start.paragraph);
   const list =
@@ -104,8 +104,8 @@ export function deleteRange(index: DocIndex, sheet: string, start: Place, end: P
       list.findIndex((p) => p.id === end.paragraph),
     )
     .map((p) => p.id);
-  if (middle.length > 0) ops.push({ type: 'removeParagraphs', sheet, paragraphs: middle });
-  ops.push({ type: 'joinParagraphs', sheet, paragraph: first.id });
+  if (middle.length > 0) ops.push({ type: 'removeParagraphs', paragraphs: middle });
+  ops.push({ type: 'joinParagraphs', paragraph: first.id });
   const last = index.paragraph(end.paragraph);
   if (start.at === 0 && last !== undefined) {
     const settings = settingsOf(last);
@@ -113,7 +113,7 @@ export function deleteRange(index: DocIndex, sheet: string, start: Place, end: P
       last.style !== first.style ||
       JSON.stringify(settingsOf(first)) !== JSON.stringify(settings)
     ) {
-      ops.push({ type: 'setParagraph', sheet, paragraph: first.id, style: last.style, settings });
+      ops.push({ type: 'setParagraph', paragraph: first.id, style: last.style, settings });
     }
   }
   return ops;
@@ -127,15 +127,11 @@ export function replacementStart(index: DocIndex, start: Place, end: Place): Pla
 }
 
 /** Takes the selection out; nothing when there is none. */
-export function deleteSelection(
-  index: DocIndex,
-  sheet: string,
-  selection: DocSelection,
-): Edit | undefined {
+export function deleteSelection(index: DocIndex, selection: DocSelection): Edit | undefined {
   if (collapsed(selection)) return undefined;
   const { start, end } = index.ordered(selection);
   return {
-    ops: deleteRange(index, sheet, start, end),
+    ops: deleteRange(index, start, end),
     selection: caretAt(replacementStart(index, start, end)),
   };
 }
@@ -146,19 +142,17 @@ export function deleteSelection(
  */
 export function typeText(
   index: DocIndex,
-  sheet: string,
   selection: DocSelection,
   text: string,
   marks?: Marks | undefined,
 ): Edit | undefined {
   const clean = text.replace(/[\r\n\t]+/g, ' ');
-  if (clean === '') return deleteSelection(index, sheet, selection);
+  if (clean === '') return deleteSelection(index, selection);
   const { start, end } = index.ordered(selection);
-  const ops = deleteRange(index, sheet, start, end);
+  const ops = deleteRange(index, start, end);
   const into = replacementStart(index, start, end);
   ops.push({
     type: 'insertText',
-    sheet,
     paragraph: into.paragraph,
     at: into.at,
     text: clean,
@@ -168,9 +162,8 @@ export function typeText(
 }
 
 /** What a list paragraph is after Enter, Backspace or Tab: its list taken out. */
-const outOfList = (sheet: string, paragraph: string): Op => ({
+const outOfList = (paragraph: string): Op => ({
   type: 'setParagraph',
-  sheet,
   paragraph,
   settings: { list: null },
 });
@@ -179,7 +172,11 @@ const outOfList = (sheet: string, paragraph: string): Op => ({
  * Enter (DOCS-EDIT-003): the paragraph ends at the caret, its text after it in a new one; in
  * an empty list paragraph, it is taken out of the list (DOCS-PARA-001).
  */
-export function enter(index: DocIndex, sheet: string, selection: DocSelection): Edit | undefined {
+export function enter(
+  index: DocIndex,
+  documentId: string,
+  selection: DocSelection,
+): Edit | undefined {
   const { start, end } = index.ordered(selection);
   const paragraph = index.paragraph(start.paragraph);
   if (paragraph === undefined) return undefined;
@@ -192,33 +189,31 @@ export function enter(index: DocIndex, sheet: string, selection: DocSelection): 
   ) {
     const id = newParagraphId(index);
     return {
-      ops: [{ type: 'insertParagraphs', sheet, paragraphs: [{ id, style: 'Normal' }] }],
+      ops: [{ type: 'insertParagraphs', paragraphs: [{ id, style: 'Normal' }] }],
       selection: caretAt({ paragraph: id, at: 0 }),
     };
   }
   if (collapsed(selection) && paragraph.list !== undefined && lengthOf(paragraph) === 0) {
-    return { ops: [outOfList(sheet, paragraph.id)], selection };
+    return { ops: [outOfList(paragraph.id)], selection };
   }
   const id = newParagraphId(index);
-  const ops = deleteRange(index, sheet, start, end);
+  const ops = deleteRange(index, start, end);
   const into = replacementStart(index, start, end);
-  ops.push(...splitParagraphOps(sheet, index.paragraph(into.paragraph) ?? paragraph, into.at, id));
+  ops.push(...splitParagraphOps(index.paragraph(into.paragraph) ?? paragraph, into.at, id));
   return { ops, selection: caretAt({ paragraph: id, at: 0 }) };
 }
 
 /** A text split keeps the existing break on its original paragraph. */
 export function splitParagraphOps(
-  sheet: string,
   paragraph: Paragraph,
   at: number,
   id: string,
   breakBefore?: 'page' | 'column',
 ): Op[] {
-  const ops: Op[] = [{ type: 'splitParagraph', sheet, paragraph: paragraph.id, at, id }];
+  const ops: Op[] = [{ type: 'splitParagraph', paragraph: paragraph.id, at, id }];
   if (breakBefore || paragraph.pageBreakBefore || paragraph.columnBreakBefore) {
     ops.push({
       type: 'setParagraph',
-      sheet,
       paragraph: id,
       settings: {
         ...((breakBefore === 'page' || paragraph.pageBreakBefore) && {
@@ -240,13 +235,13 @@ export function splitParagraphOps(
  */
 export function backspace(
   index: DocIndex,
-  sheet: string,
+  documentId: string,
   selection: DocSelection,
   word = false,
 ): Edit | undefined {
   const table = selectedTable(index, selection);
-  if (table) return removeTable(index, sheet, table);
-  const removed = deleteSelection(index, sheet, selection);
+  if (table) return removeTable(index, table);
+  const removed = deleteSelection(index, selection);
   if (removed !== undefined) return removed;
   const { focus } = selection;
   const paragraph = index.paragraph(focus.paragraph);
@@ -255,13 +250,13 @@ export function backspace(
     const text = textOf(paragraph);
     const from = word ? previousWord(text, focus.at) : previousCharacter(text, focus.at);
     return {
-      ops: [{ type: 'deleteText', sheet, paragraph: paragraph.id, from, to: focus.at }],
+      ops: [{ type: 'deleteText', paragraph: paragraph.id, from, to: focus.at }],
       selection: caretAt({ paragraph: paragraph.id, at: from }),
     };
   }
-  if (paragraph.list !== undefined) return { ops: [outOfList(sheet, paragraph.id)], selection };
+  if (paragraph.list !== undefined) return { ops: [outOfList(paragraph.id)], selection };
   const toc = adjacentObject(index, paragraph.id, -1);
-  if (toc) return { ops: [{ type: 'removeParagraphs', sheet, paragraphs: [toc.id] }], selection };
+  if (toc) return { ops: [{ type: 'removeParagraphs', paragraphs: [toc.id] }], selection };
   const before = index.paragraphs[index.indexOf(paragraph.id) - 1];
   if (
     before === undefined ||
@@ -269,7 +264,7 @@ export function backspace(
   )
     return undefined;
   return {
-    ops: [{ type: 'joinParagraphs', sheet, paragraph: before.id }],
+    ops: [{ type: 'joinParagraphs', paragraph: before.id }],
     selection: caretAt({ paragraph: before.id, at: lengthOf(before) }),
   };
 }
@@ -280,12 +275,11 @@ export function backspace(
  */
 export function deleteForward(
   index: DocIndex,
-  sheet: string,
   selection: DocSelection,
   word = false,
   trailingSpaces = true,
 ): Edit | undefined {
-  const removed = deleteSelection(index, sheet, selection);
+  const removed = deleteSelection(index, selection);
   if (removed !== undefined) return removed;
   const { focus } = selection;
   const paragraph = index.paragraph(focus.paragraph);
@@ -294,16 +288,16 @@ export function deleteForward(
   if (focus.at < text.length) {
     const to = word ? nextWord(text, focus.at, trailingSpaces) : nextCharacter(text, focus.at);
     return {
-      ops: [{ type: 'deleteText', sheet, paragraph: paragraph.id, from: focus.at, to }],
+      ops: [{ type: 'deleteText', paragraph: paragraph.id, from: focus.at, to }],
       selection,
     };
   }
   const toc = adjacentObject(index, paragraph.id, 1);
-  if (toc) return { ops: [{ type: 'removeParagraphs', sheet, paragraphs: [toc.id] }], selection };
+  if (toc) return { ops: [{ type: 'removeParagraphs', paragraphs: [toc.id] }], selection };
   const next = index.paragraphs[index.indexOf(paragraph.id) + 1];
   if (!next || index.cells.get(next.id)?.position !== index.cells.get(paragraph.id)?.position)
     return undefined;
-  return { ops: [{ type: 'joinParagraphs', sheet, paragraph: paragraph.id }], selection };
+  return { ops: [{ type: 'joinParagraphs', paragraph: paragraph.id }], selection };
 }
 
 function adjacentObject(index: DocIndex, paragraph: string, direction: number) {
@@ -311,7 +305,7 @@ function adjacentObject(index: DocIndex, paragraph: string, direction: number) {
   const blocks = index.doc.blocks;
   const at = blocks.findIndex((block) => block.id === paragraph);
   const next = at < 0 ? undefined : blocks[at + direction];
-  return next?.kind === 'toc' || next?.kind === 'sheetTable' ? next : undefined;
+  return next?.kind === 'toc' ? next : undefined;
 }
 
 /**
@@ -319,7 +313,7 @@ function adjacentObject(index: DocIndex, paragraph: string, direction: number) {
  * at the start of a paragraph not in a list make it a bulleted list, `1.` a numbered one, the
  * characters taken out. A change of its own, after the typing: undone, the characters are back.
  */
-export function autoList(index: DocIndex, sheet: string, caret: Place): Edit | undefined {
+export function autoList(index: DocIndex, caret: Place): Edit | undefined {
   const paragraph = index.paragraph(caret.paragraph);
   if (paragraph === undefined || paragraph.list !== undefined) return undefined;
   const typed = textOf(paragraph).slice(0, caret.at);
@@ -332,8 +326,8 @@ export function autoList(index: DocIndex, sheet: string, caret: Place): Edit | u
   if (list === undefined) return undefined;
   return {
     ops: [
-      { type: 'deleteText', sheet, paragraph: paragraph.id, from: 0, to: caret.at },
-      { type: 'setParagraph', sheet, paragraph: paragraph.id, settings: { list } },
+      { type: 'deleteText', paragraph: paragraph.id, from: 0, to: caret.at },
+      { type: 'setParagraph', paragraph: paragraph.id, settings: { list } },
     ],
     selection: caretAt({ paragraph: paragraph.id, at: 0 }),
   };
@@ -357,7 +351,6 @@ function markChange<K extends keyof ShownMarks>(
 function formatPieces(
   index: DocIndex,
   styles: Styles,
-  sheet: string,
   selection: DocSelection,
   changes: (style: DocStyle, marks: Marks) => MarkChanges | undefined,
 ): Op[] {
@@ -369,7 +362,6 @@ function formatPieces(
       if (marks !== undefined && Object.keys(marks).length > 0) {
         ops.push({
           type: 'formatText',
-          sheet,
           paragraph: paragraph.id,
           from: run.from,
           to: run.to,
@@ -464,7 +456,6 @@ export type MarkEdit = { edit: Edit | undefined } | { pending: MarkChanges };
 function setMarks(
   index: DocIndex,
   styles: Styles,
-  sheet: string,
   selection: DocSelection,
   pending: MarkChanges | undefined,
   changes: (style: DocStyle, marks: Marks) => MarkChanges | undefined,
@@ -476,7 +467,7 @@ function setMarks(
     const marks = withPending(marksAt(paragraph, selection.focus.at), pending);
     return { pending: { ...pending, ...changes(style, marks) } };
   }
-  const ops = formatPieces(index, styles, sheet, selection, changes);
+  const ops = formatPieces(index, styles, selection, changes);
   return { edit: ops.length === 0 ? undefined : { ops, selection } };
 }
 
@@ -484,13 +475,12 @@ function setMarks(
 export function toggleMark(
   index: DocIndex,
   styles: Styles,
-  sheet: string,
   selection: DocSelection,
   pending: MarkChanges | undefined,
   mark: 'bold' | 'italic' | 'underline' | 'strike',
 ): MarkEdit {
   const on = selectionMarks(index, styles, selection, pending)[mark] !== true;
-  return setMarks(index, styles, sheet, selection, pending, (style, marks) => ({
+  return setMarks(index, styles, selection, pending, (style, marks) => ({
     [mark]: markChange(style, mark, on, marks),
   }));
 }
@@ -499,26 +489,24 @@ export function toggleMark(
 export function toggleScript(
   index: DocIndex,
   styles: Styles,
-  sheet: string,
   selection: DocSelection,
   pending: MarkChanges | undefined,
   script: TextScript,
 ): MarkEdit {
   const on = selectionMarks(index, styles, selection, pending).script !== script;
-  return setMarks(index, styles, sheet, selection, pending, () => ({ script: on ? script : null }));
+  return setMarks(index, styles, selection, pending, () => ({ script: on ? script : null }));
 }
 
 /** Font, Font Size, Font Color (`null`: Automatic) and Text Highlight Color (`null`: none). */
 export function setMark(
   index: DocIndex,
   styles: Styles,
-  sheet: string,
   selection: DocSelection,
   pending: MarkChanges | undefined,
   mark: 'font' | 'size' | 'color' | 'highlight',
   value: string | number | null,
 ): MarkEdit {
-  return setMarks(index, styles, sheet, selection, pending, (style, marks) => ({
+  return setMarks(index, styles, selection, pending, (style, marks) => ({
     [mark]: value === null ? null : markChange(style, mark, value as never, marks),
   }));
 }
@@ -527,12 +515,11 @@ export function setMark(
 export function stepSize(
   index: DocIndex,
   styles: Styles,
-  sheet: string,
   selection: DocSelection,
   pending: MarkChanges | undefined,
   direction: 1 | -1,
 ): MarkEdit {
-  return setMarks(index, styles, sheet, selection, pending, (style, marks) => ({
+  return setMarks(index, styles, selection, pending, (style, marks) => ({
     size: markChange(style, 'size', stepDocSize(shownMarks(style, marks).size, direction)),
   }));
 }
@@ -567,17 +554,15 @@ const NO_SETTINGS: ParagraphChanges = {
  */
 export function clearFormatting(
   index: DocIndex,
-  sheet: string,
   selection: DocSelection,
 ): { edit: Edit | undefined; pending: MarkChanges | undefined } {
   const ops: Op[] = [];
   for (const { paragraph, from, to } of index.pieces(selection)) {
     if (from < to) {
-      ops.push({ type: 'formatText', sheet, paragraph: paragraph.id, from, to, marks: NO_MARKS });
+      ops.push({ type: 'formatText', paragraph: paragraph.id, from, to, marks: NO_MARKS });
     }
     ops.push({
       type: 'setParagraph',
-      sheet,
       paragraph: paragraph.id,
       style: 'Normal',
       settings: NO_SETTINGS,
@@ -593,7 +578,6 @@ export function clearFormatting(
 function setParagraphs(
   index: DocIndex,
   styles: Styles,
-  sheet: string,
   selection: DocSelection,
   change: (paragraph: Paragraph, style: DocStyle) => ParagraphChanges | undefined,
 ): Edit | undefined {
@@ -602,7 +586,7 @@ function setParagraphs(
   for (const paragraph of index.between(start, end)) {
     const settings = change(paragraph, styleOf(styles, paragraph));
     if (settings !== undefined) {
-      ops.push({ type: 'setParagraph', sheet, paragraph: paragraph.id, settings });
+      ops.push({ type: 'setParagraph', paragraph: paragraph.id, settings });
     }
   }
   return ops.length === 0 ? undefined : { ops, selection };
@@ -671,11 +655,10 @@ function sameKind(a: ParagraphList | null | undefined, b: ParagraphList | null |
 export function setAlign(
   index: DocIndex,
   styles: Styles,
-  sheet: string,
   selection: DocSelection,
   align: ParagraphAlign,
 ): Edit | undefined {
-  return setParagraphs(index, styles, sheet, selection, (_, style) => ({
+  return setParagraphs(index, styles, selection, (_, style) => ({
     align: (style.align ?? 'left') === align ? null : align,
   }));
 }
@@ -683,11 +666,10 @@ export function setAlign(
 export function setLineSpacing(
   index: DocIndex,
   styles: Styles,
-  sheet: string,
   selection: DocSelection,
   lines: number,
 ): Edit | undefined {
-  return setParagraphs(index, styles, sheet, selection, (_, style) => ({
+  return setParagraphs(index, styles, selection, (_, style) => ({
     lineSpacing: style.lineSpacing === lines ? null : lines,
   }));
 }
@@ -696,12 +678,11 @@ export function setLineSpacing(
 export function setSpace(
   index: DocIndex,
   styles: Styles,
-  sheet: string,
   selection: DocSelection,
   where: 'spaceBefore' | 'spaceAfter',
   add: boolean,
 ): Edit | undefined {
-  return setParagraphs(index, styles, sheet, selection, (_, style) => {
+  return setParagraphs(index, styles, selection, (_, style) => {
     const value = add ? ADDED_SPACE : 0;
     return { [where]: style[where] === value ? null : value };
   });
@@ -711,12 +692,11 @@ export function setSpace(
 export function setParagraphMeasure(
   index: DocIndex,
   styles: Styles,
-  sheet: string,
   selection: DocSelection,
   name: Indent | 'spaceBefore' | 'spaceAfter',
   value: number,
 ): Edit | undefined {
-  return setParagraphs(index, styles, sheet, selection, (paragraph, style) =>
+  return setParagraphs(index, styles, selection, (paragraph, style) =>
     shownParagraph(style, paragraph)[name] === value ? undefined : { [name]: value },
   );
 }
@@ -728,11 +708,10 @@ export function setParagraphMeasure(
 export function indent(
   index: DocIndex,
   styles: Styles,
-  sheet: string,
   selection: DocSelection,
   direction: 1 | -1,
 ): Edit | undefined {
-  return setParagraphs(index, styles, sheet, selection, (paragraph, style) => {
+  return setParagraphs(index, styles, selection, (paragraph, style) => {
     const { list } = paragraph;
     if (list !== undefined) {
       const level = Math.min(MAX_LEVEL, Math.max(0, list.level + direction));
@@ -756,7 +735,6 @@ export function indent(
 export function setList(
   index: DocIndex,
   styles: Styles,
-  sheet: string,
   selection: DocSelection,
   kind: 'bullet' | 'number',
   choice: { toggle: true } | { bullet: string | null } | { format: NumberingFormat | null },
@@ -764,7 +742,7 @@ export function setList(
   const { start, end } = index.ordered(selection);
   const paragraphs = index.between(start, end);
   const all = paragraphs.every((p) => p.list?.kind === kind);
-  return setParagraphs(index, styles, sheet, selection, (paragraph) => {
+  return setParagraphs(index, styles, selection, (paragraph) => {
     const level = paragraph.list?.level ?? 0;
     let list: ParagraphList | null;
     if ('toggle' in choice) {
@@ -784,7 +762,6 @@ export function setList(
 /** A style for the selected paragraphs (DOCS-STYLE-001). */
 export function setStyle(
   index: DocIndex,
-  sheet: string,
   selection: DocSelection,
   style: string,
 ): Edit | undefined {
@@ -792,7 +769,7 @@ export function setStyle(
   const ops: Op[] = index
     .between(start, end)
     .filter((p) => p.style !== style)
-    .map((p) => ({ type: 'setParagraph', sheet, paragraph: p.id, style }));
+    .map((p) => ({ type: 'setParagraph', paragraph: p.id, style }));
   return ops.length === 0 ? undefined : { ops, selection };
 }
 

@@ -1,4 +1,4 @@
-// A document's tab, as the editor shows a tab of its kind (`sheet/kinds.tsx`): its ribbon, its
+// A document's tab, as the editor shows a tab of its kind (`documentId/kinds.tsx`): its ribbon, its
 // text on its pages, and its status bar, each reading the document as its editor last drew it
 // (`docState.ts`).
 
@@ -7,8 +7,8 @@ import './doc.css';
 import type { ParagraphList } from '@usual-office/core';
 import { useEffect, useMemo } from 'react';
 
-import { TaskPaneHost } from '../sheet/ribbon/hosts.tsx';
-import { useEditor } from '../sheet/editor.tsx';
+import { TaskPaneHost } from '../editor/ribbon/hosts.tsx';
+import { useEditor } from '../editor/editor.tsx';
 import { copied, fragmentText } from './clipboard.ts';
 import { DocEditor } from './DocEditor.tsx';
 import { DocRibbon } from './DocRibbon.tsx';
@@ -152,15 +152,15 @@ export function DocTabBody() {
   return (
     <div className="doc-body">
       {pane ? <FindPane /> : null}
-      {/* Each document starts afresh as it is opened, as a sheet's grid does. */}
-      <DocEditor key={`${editor.sheet}`} />
+      {/* Each document starts afresh as it is opened, as a documentId's grid does. */}
+      <DocEditor key={`${editor.documentId}`} />
       <TaskPaneHost />
     </div>
   );
 }
 
 export function DocTabStatus() {
-  const { sheet } = useEditor();
+  const { documentId } = useEditor();
   const view = useDocView();
   const { index, selection } = view;
   const body = view.parts?.body() ?? index;
@@ -180,8 +180,8 @@ export function DocTabStatus() {
       pages={view.pages}
       words={words}
       selectedWords={selected}
-      zoom={zoomOf(view, sheet)}
-      onZoom={(percent) => setZoom(sheet, percent)}
+      zoom={zoomOf(view, documentId)}
+      onZoom={(percent) => setZoom(documentId, percent)}
     />
   );
 }

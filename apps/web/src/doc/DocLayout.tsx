@@ -1,8 +1,8 @@
 import './doc-layout.css';
 
-import { useEditor } from '../sheet/editor.tsx';
-import { Button, Group, MenuButton, RibbonTab } from '../sheet/ribbon/controls.tsx';
-import { openDialog } from '../sheet/ribbon/hosts.tsx';
+import { useEditor } from '../editor/editor.tsx';
+import { Button, Group, MenuButton, RibbonTab } from '../editor/ribbon/controls.tsx';
+import { openDialog } from '../editor/ribbon/hosts.tsx';
 import { ColumnsMenu } from './DocColumns.tsx';
 import { CustomMargins, PageBorders } from './DocLayoutDialogs.tsx';
 import { LayoutParagraph } from './DocLayoutParagraph.tsx';
@@ -22,18 +22,18 @@ import { LETTER } from './pages.ts';
 
 export function DocLayout() {
   const editor = useEditor();
-  const { sheet, apply, focusGrid } = editor;
+  const { documentId, apply, focusEditor } = editor;
   const view = useDocView();
-  const current = view.sheet === sheet ? view.index : undefined;
+  const current = view.documentId === documentId ? view.index : undefined;
   const page = current?.doc.page ?? LETTER;
   const disabled = current === undefined;
   const landscape = page.width > page.height;
   function setPage(settings: LayoutPageChanges): boolean {
     const live = docView();
-    if (live.sheet !== sheet) return false;
+    if (live.documentId !== documentId) return false;
     const now = live.finder?.current()?.doc.page;
     if (now === undefined) return false;
-    return !changesPage(now, settings) || apply({ type: 'setDocPage', sheet, ...settings });
+    return !changesPage(now, settings) || apply({ type: 'setDocPage', ...settings });
   }
 
   return (
@@ -115,16 +115,16 @@ export function DocLayout() {
         />
       </Group>
       <LayoutParagraph
-        sheet={sheet}
+        documentId={documentId}
         index={current}
         selection={view.selection}
         styles={view.styles}
-        focusGrid={focusGrid}
+        focusEditor={focusEditor}
       />
       <Group name="Page Background">
         <Button
           label="Page Borders"
-          icon="layout:entire-workbook"
+          icon="layout:entire-model"
           text
           disabled={disabled}
           onClick={() =>

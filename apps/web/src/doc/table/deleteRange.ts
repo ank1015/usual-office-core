@@ -10,12 +10,7 @@ export function leadingTableInRange(index: DocIndex, start: Place, end: Place) {
 
 /** A range crossing a cell boundary clears the selected cells. Whole body blocks between
  * its ends are removed by ID, so their tables (including merged cells) undo intact. */
-export function deleteAcrossCells(
-  index: DocIndex,
-  sheet: string,
-  start: Place,
-  end: Place,
-): Op[] | undefined {
+export function deleteAcrossCells(index: DocIndex, start: Place, end: Place): Op[] | undefined {
   const first = index.cells.get(start.paragraph);
   const last = index.cells.get(end.paragraph);
   if (first?.position === last?.position) return undefined;
@@ -39,9 +34,9 @@ export function deleteAcrossCells(
     if (inRectangle && cell?.position.cell.paragraphs[0]?.id !== paragraph.id) {
       gone.add(paragraph.id);
     } else if (to > from) {
-      ops.push({ type: 'deleteText', sheet, paragraph: paragraph.id, from, to });
+      ops.push({ type: 'deleteText', paragraph: paragraph.id, from, to });
     }
   }
-  if (gone.size) ops.push({ type: 'removeParagraphs', sheet, paragraphs: [...gone] });
+  if (gone.size) ops.push({ type: 'removeParagraphs', paragraphs: [...gone] });
   return ops;
 }

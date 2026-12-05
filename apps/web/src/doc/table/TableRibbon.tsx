@@ -1,6 +1,6 @@
 import type { DocTableStyle } from '@usual-office/core';
 import { useMemo, useState } from 'react';
-import { useEditor } from '../../sheet/editor.tsx';
+import { useEditor } from '../../editor/editor.tsx';
 import {
   Button,
   Group,
@@ -8,8 +8,8 @@ import {
   openDialog,
   RibbonDialog,
   RibbonTab,
-} from '../../sheet/ribbon/controls.tsx';
-import { colorEntries } from '../../sheet/ribbon/home/colors.tsx';
+} from '../../editor/ribbon/controls.tsx';
+import { colorEntries } from '../../editor/ribbon/home/colors.tsx';
 import { useDocView } from '../docState.ts';
 import { runTable } from './actions.ts';
 import {
@@ -85,8 +85,8 @@ function StyleGallery({
 
 export function TableDesign() {
   const selected = useTable();
-  const { workbook, focusGrid } = useEditor();
-  const looks = useMemo(() => workbook.docTableStyles(), [workbook]);
+  const { model, focusEditor } = useEditor();
+  const looks = useMemo(() => model.docTableStyles(), [model]);
   if (!selected) return null;
   const current = selected.grid.table.style ?? 'Table Grid';
   return (
@@ -96,7 +96,7 @@ export function TableDesign() {
         current={current}
         choose={(style) => {
           runTable(tableStyle(style));
-          focusGrid();
+          focusEditor();
         }}
       />
       <Group name="Formatting">
@@ -110,7 +110,7 @@ export function TableDesign() {
               none: 'No Fill',
               onPick: (shading) => {
                 runTable(cellSettings({ shading }));
-                focusGrid();
+                focusEditor();
               },
             })
           }
@@ -130,7 +130,7 @@ export function TableDesign() {
 
 function DeleteCells({ close }: { close: () => void }) {
   const [what, setWhat] = useState<'Columns' | 'Rows'>('Columns');
-  const { focusGrid } = useEditor();
+  const { focusEditor } = useEditor();
   return (
     <RibbonDialog
       title="Delete Cells"
@@ -139,7 +139,7 @@ function DeleteCells({ close }: { close: () => void }) {
       submit={() => {
         close();
         runTable(deleteBand(what));
-        focusGrid();
+        focusEditor();
       }}
     >
       {(['Columns', 'Rows'] as const).map((option) => (

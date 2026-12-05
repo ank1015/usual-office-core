@@ -1,4 +1,4 @@
-import { typedLink } from '../../sheet/links/linkUrl.ts';
+import { typedLink } from '../../editor/links/linkUrl.ts';
 
 /** The only addresses the document may hand to the browser. */
 export function externalAddress(address: string): string | undefined {
@@ -19,7 +19,7 @@ export function linkAddress(input: string): string | undefined {
   return externalAddress(`https://${address}`);
 }
 
-/** As in the sheet, common bare web addresses are also recognized while typing. */
+/** As in the documentId, common bare web addresses are also recognized while typing. */
 export function typedAddress(word: string): string | undefined {
   const explicit = externalAddress(word);
   if (explicit !== undefined) return explicit;

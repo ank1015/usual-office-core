@@ -1,8 +1,13 @@
 // Word files (DOCS-FILE-010, 011): a document's tab saved as a .docx, and a .docx opened as a
-// workbook whose one tab is the document it holds. The engine reads and writes the file; this
+// model whose one tab is the document it holds. The engine reads and writes the file; this
 // names it, and says what was left out.
 
-import { CoreError, docFromDocx, type DocxLeftOut, Workbook } from '@usual-office/core';
+import {
+  CoreError,
+  docFromDocx,
+  type DocxLeftOut,
+  Document as LocalDocument,
+} from '@usual-office/core';
 
 export const DOCX_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
@@ -10,18 +15,9 @@ export function isDocx(name: string) {
   return name.toLowerCase().endsWith('.docx');
 }
 
-/** A file's name without `.docx`, as its workbook is named. */
+/** A file's name without `.docx`, as its model is named. */
 export function withoutDocx(name: string) {
   return (isDocx(name) ? name.slice(0, -5) : name).trim() || 'Document';
-}
-
-/** A tab's name from a file's: what a tab's name cannot have is a space, cut to 31 characters. */
-export function tabName(name: string) {
-  const plain = withoutDocx(name)
-    .replaceAll(/[[\]:*?/\\]/g, ' ')
-    .replaceAll(/^'+|'+$/g, '')
-    .trim();
-  return [...plain].slice(0, 31).join('').trim() || 'Document';
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -55,12 +51,11 @@ export function leftOutNote(left: DocxLeftOut): string | undefined {
 }
 
 /**
- * A .docx as a workbook's file: one tab, the document, named after the file. `undefined` when
+ * A .docx as a model's file: one tab, the document, named after the file. `undefined` when
  * it is not a Word file the engine reads.
  */
-export function docxWorkbook(
+export function importDocx(
   bytes: Uint8Array,
-  name: string,
 ): { content: string; note: string | undefined } | undefined {
   let read;
   try {
@@ -69,6 +64,6 @@ export function docxWorkbook(
     if (error instanceof CoreError && error.code === 'invalid_docx') return undefined;
     throw error;
   }
-  using workbook = Workbook.fromDoc(crypto.randomUUID(), tabName(name), read.doc, read.comments);
-  return { content: workbook.toJson(), note: leftOutNote(read.leftOut) };
+  using model = LocalDocument.fromDoc(read.doc, read.comments);
+  return { content: model.toJson(), note: leftOutNote(read.leftOut) };
 }

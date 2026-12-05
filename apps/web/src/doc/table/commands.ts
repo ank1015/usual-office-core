@@ -7,7 +7,7 @@ import { cellsBetween, type CellPosition, rectangle, type TableGrid } from './gr
 export type TableCommand = (
   index: DocIndex,
   selection: DocSelection,
-  sheet: string,
+  documentId: string,
 ) => Edit | undefined;
 const id = () => crypto.randomUUID();
 const emptyCell = (): DocCell => ({ id: id(), paragraphs: [{ id: id(), style: 'Normal' }] });
@@ -24,7 +24,7 @@ export function cellCaret(cell: DocCell | undefined, end = false) {
 
 export const insertTable =
   (columns: number, rows: number): TableCommand =>
-  (index, selection, sheet) => {
+  (index, selection) => {
     const { width, margins } = index.doc.page;
     const table: DocTable = {
       id: id(),
@@ -32,7 +32,7 @@ export const insertTable =
       columns: Array<number>(columns).fill((width - margins.left - margins.right) / columns),
       rows: Array.from({ length: rows }, () => emptyRow(columns)),
     };
-    const ops = insertBlocks(index, selection, sheet, [{ kind: 'table', ...table }]);
+    const ops = insertBlocks(index, selection, [{ kind: 'table', ...table }]);
     if (!ops) return;
     return {
       ops,
@@ -70,35 +70,35 @@ export function tableSelection(index: DocIndex, selection: DocSelection) {
 type Selected = NonNullable<ReturnType<typeof tableSelection>>;
 type Context = Selected & {
   index: DocIndex;
-  sheet: string;
+  documentId: string;
   selection: DocSelection;
   table: DocTable;
 };
 function inTable(run: (ctx: Context) => Edit | undefined): TableCommand {
-  return (index, selection, sheet) => {
+  return (index, selection, documentId) => {
     const selected = tableSelection(index, selection);
-    if (selected) return run({ ...selected, index, selection, sheet, table: selected.grid.table });
+    if (selected)
+      return run({ ...selected, index, selection, documentId, table: selected.grid.table });
   };
 }
 export const tableStyle = (style: string) =>
-  inTable(({ sheet, selection, table }) => ({
-    ops: [{ type: 'setTable', sheet, table: table.id, settings: { style } }],
+  inTable(({ selection, table }) => ({
+    ops: [{ type: 'setTable', table: table.id, settings: { style } }],
     selection,
   }));
 export const cellSettings = (
   settings: DocCellChanges | ((p: CellPosition, bounds: Selected['bounds']) => DocCellChanges),
 ) =>
-  inTable(({ cells, bounds, sheet, selection }) => ({
+  inTable(({ cells, bounds, selection }) => ({
     ops: cells.map((p) => ({
       type: 'setTableCell',
-      sheet,
       cell: p.cell.id,
       settings: typeof settings === 'function' ? settings(p, bounds) : settings,
     })),
     selection,
   }));
 
-export function addRow(grid: TableGrid, at: number, sheet: string, col: number): Edit {
+export function addRow(grid: TableGrid, at: number, col: number): Edit {
   const covered = grid.cells.filter((p) => p.row < at && p.bottom > at);
   const row: DocRow = { id: id(), cells: [] };
   let next: DocCell | undefined;
@@ -109,14 +109,14 @@ export function addRow(grid: TableGrid, at: number, sheet: string, col: number):
     if (c === col) next = added;
   }
   return {
-    ops: [{ type: 'insertTableRows', sheet, table: grid.table.id, at, rows: [row] }],
+    ops: [{ type: 'insertTableRows', table: grid.table.id, at, rows: [row] }],
     selection: cellCaret(next),
   };
 }
 export const insertBand = (side: 'Above' | 'Below' | 'Left' | 'Right') =>
-  inTable(({ grid, table, sheet, bounds, last }) => {
+  inTable(({ grid, table, bounds, last }) => {
     if (side === 'Above' || side === 'Below')
-      return addRow(grid, side === 'Above' ? bounds.top : bounds.bottom, sheet, last.col);
+      return addRow(grid, side === 'Above' ? bounds.top : bounds.bottom, last.col);
     const at = side === 'Left' ? bounds.left : bounds.right;
     // Existing horizontal spans grow over the inserted column. Their rows take no new cell.
     const covered = new Set<number>();
@@ -133,10 +133,9 @@ export const insertBand = (side: 'Above' | 'Below' | 'Left' | 'Right') =>
     const total = table.columns.reduce((a, b) => a + b, 0);
     return {
       ops: [
-        { type: 'insertTableColumns', sheet, table: table.id, at, widths: [width], cells },
+        { type: 'insertTableColumns', table: table.id, at, widths: [width], cells },
         {
           type: 'setTable',
-          sheet,
           table: table.id,
           settings: { columns: columns.map((w) => (w * total) / (total + width)) },
         },
@@ -146,7 +145,7 @@ export const insertBand = (side: 'Above' | 'Below' | 'Left' | 'Right') =>
   });
 
 export const deleteBand = (what: 'Columns' | 'Rows' | 'Table') =>
-  inTable(({ index, sheet, grid, table, bounds }) => {
+  inTable(({ index, grid, table, bounds }) => {
     const { top, bottom, left, right } = bounds;
     if (
       what === 'Table' ||
@@ -154,7 +153,7 @@ export const deleteBand = (what: 'Columns' | 'Rows' | 'Table') =>
         ? right - left === table.columns.length
         : bottom - top === table.rows.length)
     ) {
-      return removeTable(index, sheet, table.id);
+      return removeTable(index, table.id);
     }
     if (what === 'Rows') {
       const next = grid.at(bottom < table.rows.length ? bottom : top - 1, left);
@@ -162,7 +161,6 @@ export const deleteBand = (what: 'Columns' | 'Rows' | 'Table') =>
         ops: [
           {
             type: 'removeTableRows',
-            sheet,
             table: table.id,
             rows: table.rows.slice(top, bottom).map((r) => r.id),
           },
@@ -172,7 +170,7 @@ export const deleteBand = (what: 'Columns' | 'Rows' | 'Table') =>
     }
     const next = grid.at(top, right < table.columns.length ? right : left - 1);
     return {
-      ops: [{ type: 'removeTableColumns', sheet, table: table.id, at: left, count: right - left }],
+      ops: [{ type: 'removeTableColumns', table: table.id, at: left, count: right - left }],
       selection: cellCaret(next?.cell),
     };
   });
@@ -191,15 +189,13 @@ export function canMerge({ cells, bounds }: Selected) {
 }
 export const mergeCells = inTable((ctx) => {
   if (!canMerge(ctx)) return;
-  const { sheet, table, cells, first, last } = ctx;
+  const { table, cells, first, last } = ctx;
   return {
-    ops: [
-      { type: 'mergeTableCells', sheet, table: table.id, from: first.cell.id, to: last.cell.id },
-    ],
+    ops: [{ type: 'mergeTableCells', table: table.id, from: first.cell.id, to: last.cell.id }],
     selection: cellCaret(cells[0]?.cell),
   };
 });
-export const splitCells = inTable(({ sheet, last }) => {
+export const splitCells = inTable(({ last }) => {
   const cell = last.cell;
   const count = (cell.span ?? 1) * (cell.rowSpan ?? 1) - 1;
   if (count === 0) return;
@@ -207,7 +203,6 @@ export const splitCells = inTable(({ sheet, last }) => {
     ops: [
       {
         type: 'splitTableCell',
-        sheet,
         cell: cell.id,
         ids: Array.from({ length: count }, () => ({ cell: id(), paragraph: id() })),
       },
@@ -215,12 +210,12 @@ export const splitCells = inTable(({ sheet, last }) => {
     selection: cellCaret(cell),
   };
 });
-export const repeatHeaders = inTable(({ sheet, table, bounds, selection }) => {
+export const repeatHeaders = inTable(({ table, bounds, selection }) => {
   const enable = !table.rows.slice(0, bounds.bottom).every((r) => r.header);
   // Header flags are row properties. The engine's table replacement preserves the row and cell IDs.
   const rows = table.rows.map((row, i) => ({
     ...row,
     header: enable ? i < bounds.bottom || !!row.header : i < bounds.top && !!row.header,
   }));
-  return { ops: [{ type: 'restoreDocTable', sheet, table: { ...table, rows } }], selection };
+  return { ops: [{ type: 'restoreDocTable', table: { ...table, rows } }], selection };
 });

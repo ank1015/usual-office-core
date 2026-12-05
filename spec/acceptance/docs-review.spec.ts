@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { newDocument, paragraphs, shared, text } from './doc-fixtures.ts';
+import { newDocument, paragraphs, text } from './doc-fixtures.ts';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 async function choose(page: Page, menu: string, name: string) {
@@ -64,24 +64,6 @@ test('[DOCS-SUGGEST-005] markup and review of deleted text, including undo', asy
   await text(page).press('ControlOrMeta+z');
   await expect(page.getByText('Deleted: o', { exact: true })).toBeVisible();
 });
-test.describe('shared review', () => {
-  test.use({ baseURL: `http://localhost:${Number(process.env['PREVIEW_PORT'] ?? 4173) + 1}` });
-  test('[DOCS-SUGGEST-005] a guest suggests and the owner accepts', async ({ page, browser }) => {
-    const { guest, context } = await shared(page, browser, 'original');
-    await choose(guest, 'Editing', 'Suggesting');
-    await text(guest).press('End');
-    await guest.keyboard.insertText(' addition');
-    const card = page.getByRole('article', { name: 'Suggestion' });
-    await expect(card).toContainText('Robin');
-    await expect(button(page, 'Editing')).toBeVisible();
-    await card.getByRole('button', { name: 'Accept', exact: true }).click();
-    for (const copy of [page, guest]) {
-      await expect(paragraphs(copy)).toHaveText(['original addition']);
-      await expect(copy.getByRole('article', { name: 'Suggestion' })).toHaveCount(0);
-    }
-    await context.close();
-  });
-});
 
 for (const surface of ['Header', 'Footer', 'Footnote', 'Endnote', 'Table cell']) {
   test(`[DOCS-COMMENT-002] comment and review suggested text in a ${surface.toLowerCase()}`, async ({
@@ -143,20 +125,14 @@ test('[DOCS-SUGGEST-005] Replace All is one reviewable change and Reject All res
 
 test('[DOCS-COMMENT-002] a card follows its word onto another page and survives its deletion', async ({
   page,
-  context,
 }) => {
   await newDocument(page);
   await page.keyboard.insertText('word');
   await expect(page.getByRole('status').first()).toHaveText('All changes saved');
-  const other = await context.newPage();
-  await other.goto(page.url());
-  await other
-    .getByRole('tab', { name: 'Document1', exact: true })
-    .click({ position: { x: 8, y: 8 } });
-  await expect(paragraphs(other)).toHaveText(['word']);
-  await text(other).press('End');
-  await other.keyboard.press('ControlOrMeta+Alt+m');
-  const draft = other.getByRole('textbox', { name: 'Comment', exact: true });
+  await expect(paragraphs(page)).toHaveText(['word']);
+  await text(page).press('End');
+  await page.keyboard.press('ControlOrMeta+Alt+m');
+  const draft = page.getByRole('textbox', { name: 'Comment', exact: true });
   await draft.fill('Discuss');
   await draft.press('ControlOrMeta+Enter');
   const card = page.getByRole('dialog', { name: 'Comment', exact: true });
@@ -168,13 +144,12 @@ test('[DOCS-COMMENT-002] a card follows its word onto another page and survives 
       return el.getBoundingClientRect().top - anchor;
     });
   const initial = await relativeY();
-  await text(other).press('Control+Home');
-  await other.keyboard.press('ControlOrMeta+Enter');
+  await text(page).press('Control+Home');
+  await page.keyboard.press('ControlOrMeta+Enter');
   await expect.poll(relativeY).toBeGreaterThan(initial + 900);
-  await text(other).press('ControlOrMeta+a');
-  await other.keyboard.press('Backspace');
+  await text(page).press('ControlOrMeta+a');
+  await page.keyboard.press('Backspace');
   await expect(card).toContainText('The text this comment was on was deleted');
-  await other.close();
 });
 
 test('[DOCS-SUGGEST-004] start an empty header in Suggesting and reject its text', async ({

@@ -1,7 +1,7 @@
 import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
-import { useEditor } from '../../sheet/editor.tsx';
+import { useEditor } from '../../editor/editor.tsx';
 import { docView } from '../docState.ts';
 import { caretAt } from '../model.ts';
 import { surfaceAt } from '../parts/indexes.ts';
@@ -120,7 +120,7 @@ function LinkActions({
   address: string;
   close: () => void;
 }) {
-  const { focusGrid } = useEditor();
+  const { focusEditor } = useEditor();
   const href = externalAddress(address);
   const view = docView();
   const bookmark = address.startsWith('#') ? address.slice(1) : undefined;
@@ -132,16 +132,16 @@ function LinkActions({
   const run = anchor.closest<HTMLElement>('[data-at]');
   const editable = !!paragraph && !!run && view.mode !== 'Viewing';
   function change(remove: boolean) {
-    const { finder, body, sheet } = docView();
-    if (!finder || !body || !sheet || !paragraph || !run) return;
+    const { finder, body, documentId } = docView();
+    if (!finder || !body || !documentId || !paragraph || !run) return;
     const index = surfaceAt(body, paragraph)?.index ?? body;
     if (!index.has(paragraph)) return;
     const target = linkTarget(index, caretAt({ paragraph, at: Number(run.dataset['at']) }));
     if (target.address !== address) return;
     close();
     if (remove) {
-      const edit = changeLink(index, sheet, target, target.text, null);
-      if (edit && finder.perform(edit)) focusGrid();
+      const edit = changeLink(index, target, target.text, null);
+      if (edit && finder.perform(edit)) focusEditor();
     } else {
       finder.select(target.selection);
       openDocLink();

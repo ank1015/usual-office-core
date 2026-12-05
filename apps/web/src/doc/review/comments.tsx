@@ -1,7 +1,7 @@
 import type { DocRange } from '@usual-office/core';
-import { useEditor } from '../../sheet/editor.tsx';
-import { Thread, NewComment } from '../../sheet/comments/CommentCard.tsx';
-import { CONTROLS } from '../../sheet/comments/CommentsPane.tsx';
+import { useEditor } from '../../editor/editor.tsx';
+import { Thread, NewComment } from '../../editor/comments/CommentCard.tsx';
+import { CONTROLS } from '../../editor/comments/CommentsPane.tsx';
 import { reviewAuthor } from './author.ts';
 import { setDocView, useDocView } from '../docState.ts';
 import { newComment, selectRange } from './actions.ts';
@@ -13,7 +13,7 @@ export function DraftComment({ range }: { range: DocRange }) {
   const editor = useEditor();
   function done(id?: string) {
     setDocView({ draft: undefined, activeThread: id });
-    editor.focusGrid();
+    editor.focusEditor();
   }
   return (
     <NewComment
@@ -40,8 +40,8 @@ export function ThreadBody({ thread }: { thread: DocThread }) {
           thread={thread}
           author={reviewAuthor()}
           focusReply={undefined}
-          onDone={editor.focusGrid}
-          onCancel={editor.focusGrid}
+          onDone={editor.focusEditor}
+          onCancel={editor.focusEditor}
         />
       </fieldset>
     </>
@@ -69,7 +69,7 @@ export function DocumentComments() {
                 e.preventDefault();
                 selectRange(t);
                 setDocView({ activeThread: t.id });
-                editor.focusGrid();
+                editor.focusEditor();
               }}
             >
               {!t.deleted && (

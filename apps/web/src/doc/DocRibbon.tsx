@@ -1,8 +1,8 @@
-// The document tabs use the workbook’s ribbon and File menu.
+// The document tabs use the model’s ribbon and File menu.
 
 import './doc.css';
 
-import { Ribbon, type RibbonTabSpec } from '../sheet/ribbon/WorkbookRibbon.tsx';
+import { Ribbon, type RibbonTabSpec } from '../editor/ribbon/DocumentRibbon.tsx';
 import { DocHome, DocRibbonContext } from './DocHome.tsx';
 import { DocLayout } from './DocLayout.tsx';
 import { DocReferences } from './DocReferences.tsx';

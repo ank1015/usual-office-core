@@ -60,7 +60,6 @@ export function fitPicture(size: DocPictureSize, limit: DocPictureSize): DocPict
 
 export function insertPictures(
   index: DocIndex,
-  sheet: string,
   selection: DocSelection,
   styles: Styles,
   pictures: readonly Picture[],
@@ -68,11 +67,10 @@ export function insertPictures(
   const { start, end } = index.ordered(selection);
   const paragraph = index.paragraph(start.at === 0 ? end.paragraph : start.paragraph);
   if (paragraph === undefined || pictures.length === 0) return undefined;
-  const ops: Op[] = deleteRange(index, sheet, start, end);
+  const ops: Op[] = deleteRange(index, start, end);
   for (const [offset, picture] of pictures.entries()) {
     ops.push({
       type: 'insertText',
-      sheet,
       paragraph: start.paragraph,
       at: start.at + offset,
       text: '\uFFFC',
@@ -91,7 +89,6 @@ export type PictureChange = { size: DocPictureSize } | { alt: string } | { repla
 
 export function editPicture(
   index: DocIndex,
-  sheet: string,
   place: Place,
   styles: Styles,
   change: PictureChange,
@@ -109,10 +106,9 @@ export function editPicture(
     };
     return {
       ops: [
-        { type: 'deleteText', sheet, paragraph: place.paragraph, from: place.at, to: place.at + 1 },
+        { type: 'deleteText', paragraph: place.paragraph, from: place.at, to: place.at + 1 },
         {
           type: 'insertText',
-          sheet,
           paragraph: place.paragraph,
           at: place.at,
           text: run.text,
@@ -135,7 +131,6 @@ export function editPicture(
     ops: [
       {
         type: 'formatText',
-        sheet,
         paragraph: place.paragraph,
         from: place.at,
         to: place.at + 1,

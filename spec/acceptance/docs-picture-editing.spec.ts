@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
-import { newDocument, paragraphs, tab, text } from './doc-fixtures.ts';
+import { newDocument, paragraphs, text } from './doc-fixtures.ts';
 
 const image = (page: Page) => text(page).getByRole('img');
 const handles = (page: Page) => text(page).getByRole('button', { name: /^Resize picture/ });
@@ -99,36 +99,6 @@ test('[DOCS-PIC-102] Escape, Enter, typing and arrows on a single picture', asyn
   await page.keyboard.type('L');
   await expect(paragraphs(page)).toHaveText(['L', 'R']);
   await expect(image(page)).toHaveCount(0);
-});
-
-test('[DOCS-PIC-103] clicks inside a multi-digit field leave its keyboard live on the clicked side', async ({
-  page,
-}) => {
-  await tab(page, 'Sheet1').click();
-  await page.getByRole('gridcell', { name: 'A1', exact: true }).click();
-  const input = page.getByRole('textbox', { name: 'Cell input' });
-  await input.fill('12345');
-  await input.press('Enter');
-  await tab(page, 'Document1').click();
-  await page.keyboard.type('LR');
-  await page.keyboard.press('ArrowLeft');
-  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
-  await page.getByRole('button', { name: 'Cell Value', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Insert Cell Value' });
-  await dialog.getByRole('textbox', { name: 'Cell', exact: true }).fill('Sheet1!A1');
-  await dialog.getByRole('button', { name: 'Insert', exact: true }).click();
-  const field = text(page).getByRole('group', { name: 'Cell value Sheet1!A1' });
-  await expect(field).toHaveText('12345');
-  for (const fraction of [0.15, 0.85]) {
-    const b = await box(field);
-    await page.mouse.click(b.x + b.width * fraction, b.y + b.height / 2);
-    await page.keyboard.type('x');
-    await expect(paragraphs(page)).toHaveText(fraction < 0.5 ? 'Lx12345R' : 'L12345xR');
-    await page.keyboard.press('Backspace');
-  }
-  await page.keyboard.press('ArrowLeft');
-  await page.keyboard.press('Delete');
-  await expect(paragraphs(page)).toHaveText('LR');
 });
 
 async function drag(page: Page, handle: string, dx: number, dy: number) {
@@ -234,7 +204,7 @@ test('[DOCS-PIC-105] picture options describe, size, replace, rotate and crop in
   await expect(paragraphs(page)).toHaveText('LR');
   await expect(page.getByText('All changes saved', { exact: true })).toBeVisible();
   await page.reload();
-  await tab(page, 'Document1').click();
+  await expect(text(page)).toBeVisible();
   await expect(replaced).toBeVisible();
   expect(await box(replaced)).toMatchObject({ width: 60, height: 80 });
 });

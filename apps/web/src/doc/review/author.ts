@@ -1,1 +1,1 @@
-export { currentAuthor as reviewAuthor } from '../../sheet/comments/author.ts';
+export { currentAuthor as reviewAuthor } from '../../editor/comments/author.ts';

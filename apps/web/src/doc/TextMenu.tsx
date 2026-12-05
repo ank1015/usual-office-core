@@ -1,6 +1,6 @@
 import { type RefObject, useEffect, useState } from 'react';
-import { ObjectMenu, useObjectMenu } from '../sheet/ribbon/insert/ObjectMenu.tsx';
-import { openDialog, RibbonDialog, RibbonField } from '../sheet/ribbon/controls.tsx';
+import { ObjectMenu, useObjectMenu } from '../editor/ribbon/insert/ObjectMenu.tsx';
+import { openDialog, RibbonDialog, RibbonField } from '../editor/ribbon/controls.tsx';
 import { docView } from './docState.ts';
 import { collapsed } from './model.ts';
 import type { DocTextActions } from './ribbonState.ts';

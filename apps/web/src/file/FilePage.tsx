@@ -1,21 +1,20 @@
-import { Workbook } from '@usual-office/core';
+import { Document as LocalDocument } from '@usual-office/core';
 import { useState, useEffect } from 'react';
-import { openFile, type SheetFile } from '../storage.ts';
-import { SheetEditor } from '../sheet/SheetEditor.tsx';
-import { opening } from './opening.ts';
+import { openFile, type StoredDocument } from '../storage.ts';
+import { DocumentScreen } from '../editor/DocumentScreen.tsx';
 export function FilePage({ id }: { id: string }) {
   const [opened, setOpened] = useState<
-    { file: SheetFile; workbook: Workbook } | { error: string }
+    { file: StoredDocument; model: LocalDocument } | { error: string }
   >();
   useEffect(() => {
     let live = true;
-    let book: Workbook | undefined;
+    let book: LocalDocument | undefined;
     void openFile(id)
       .then((found) => {
         if (!live) return;
-        if (found?.file.kind !== 'sheet') throw new Error('Document not found.');
-        book = opening(found.file.content, found.changes);
-        setOpened({ file: found.file, workbook: book });
+        if (!found) throw new Error('Document not found.');
+        book = LocalDocument.fromJson(found.content);
+        setOpened({ file: found, model: book });
       })
       .catch((e: unknown) => {
         if (live) setOpened({ error: String(e) });
@@ -33,5 +32,5 @@ export function FilePage({ id }: { id: string }) {
         <a href="#/">Back to the workspace</a>
       </main>
     );
-  return <SheetEditor {...opened} />;
+  return <DocumentScreen {...opened} />;
 }

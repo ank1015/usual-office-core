@@ -1,6 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 
-import { chooseImport, newSheet } from './workbooks.ts';
+import { openFixture, newDocument } from './doc-fixtures.ts';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const paragraph = (id: string, text: string) => ({ id, style: 'Normal', runs: [{ text }] });
@@ -9,18 +9,9 @@ const paper = (page: Page) =>
   page.getByRole('region', { name: 'Printable document' }).getByRole('group', { name: /^Page / });
 const status = (page: Page) => page.getByRole('group', { name: 'Document status' });
 
-async function newDocument(page: Page) {
-  await page.goto('/');
-  await newSheet(page);
-  await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
-  await button(page, 'Add').click();
-  await page.getByRole('menu', { name: 'Add' }).getByRole('menuitem', { name: 'Document' }).click();
-  await expect(documentText(page)).toBeFocused();
-}
-
 async function openLayout(page: Page) {
   await page
-    .getByRole('tablist', { name: 'Workbook commands' })
+    .getByRole('tablist', { name: 'Document commands' })
     .getByRole('tab', { name: 'Layout', exact: true })
     .click();
 }
@@ -91,12 +82,12 @@ test('[DOCS-LAYOUT-001] presets, custom margins and a break at the caret apply t
   await page.emulateMedia({ media: 'print' });
   await expect(paper(page)).toHaveCount(2);
   for (const [i, word] of ['First', 'Second'].entries()) {
-    const sheet = paper(page).nth(i);
-    const line = sheet.getByRole('paragraph');
-    await expect(sheet).toHaveCSS('width', '1344px');
-    await expect(sheet).toHaveCSS('height', '816px');
+    const documentId = paper(page).nth(i);
+    const line = documentId.getByRole('paragraph');
+    await expect(documentId).toHaveCSS('width', '1344px');
+    await expect(documentId).toHaveCSS('height', '816px');
     await expect(line).toHaveText(word);
-    const sheetBox = await sheet.boundingBox();
+    const sheetBox = await documentId.boundingBox();
     const lineBox = await line.boundingBox();
     if (sheetBox === null || lineBox === null) throw new Error('Printed page has no bounds');
     expect(lineBox.x - sheetBox.x).toBe(144);
@@ -189,16 +180,16 @@ test('[DOCS-LAYOUT-003] every page takes the chosen color and borders, and can c
   await page.emulateMedia({ media: 'print' });
   await expect(paper(page)).toHaveCount(2);
   for (const i of [0, 1]) {
-    const sheet = paper(page).nth(i);
-    await expect(sheet).toHaveCSS('background-color', 'rgb(255, 255, 0)');
+    const documentId = paper(page).nth(i);
+    await expect(documentId).toHaveCSS('background-color', 'rgb(255, 255, 0)');
     await expect
-      .poll(() => sheet.evaluate((el) => getComputedStyle(el, '::before').borderTopStyle))
+      .poll(() => documentId.evaluate((el) => getComputedStyle(el, '::before').borderTopStyle))
       .toBe('dashed');
     await expect
-      .poll(() => sheet.evaluate((el) => getComputedStyle(el, '::before').borderTopWidth))
+      .poll(() => documentId.evaluate((el) => getComputedStyle(el, '::before').borderTopWidth))
       .toBe('4px');
     await expect
-      .poll(() => sheet.evaluate((el) => getComputedStyle(el, '::before').borderTopColor))
+      .poll(() => documentId.evaluate((el) => getComputedStyle(el, '::before').borderTopColor))
       .toBe('rgb(18, 52, 86)');
   }
 
@@ -289,9 +280,9 @@ test('[DOCS-LAYOUT-004] unequal columns wrap a long paragraph at each width acro
 test('[DOCS-LAYOUT-004] tables and pictures fit their column while notes and page fields span the paper', async ({
   page,
 }) => {
-  const { Workbook, loadCoreNode } = await import('../../packages/core/src/node.ts');
+  const { Document: LocalDocument, loadCoreNode } = await import('../../packages/core/src/node.ts');
   loadCoreNode();
-  using workbook = Workbook.fromDoc('memo', 'Memo', {
+  using model = LocalDocument.fromDoc({
     page: {
       width: 612,
       height: 792,
@@ -351,17 +342,7 @@ test('[DOCS-LAYOUT-004] tables and pictures fit their column while notes and pag
     header: [paragraph('h', 'Lab report')],
     footer: [{ id: 'f', style: 'Footer', runs: [{ text: '\uFFFC', object: { kind: 'page' } }] }],
   });
-  await page.goto('/');
-  const chooser = await chooseImport(page);
-  await chooser.setFiles({
-    name: 'Memo.usheet',
-    mimeType: 'application/json',
-    buffer: Buffer.from(workbook.toJson()),
-  });
-  await page
-    .getByRole('dialog', { name: 'Import' })
-    .getByRole('button', { name: 'Import', exact: true })
-    .click();
+  await openFixture(page, 'Memo', model.toJson());
   await expect(documentText(page).getByRole('link', { name: 'Conclusion 2' })).toBeVisible();
   await page.emulateMedia({ media: 'print' });
   await expect(paper(page)).toHaveCount(2);

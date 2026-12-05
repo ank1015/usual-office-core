@@ -6,10 +6,10 @@
 
 import { useId, useLayoutEffect, useMemo, useRef } from 'react';
 
-import { useEditor } from '../sheet/editor.tsx';
-import { PanelIcon } from '../sheet/find/icons.tsx';
-import { TaskPane } from '../sheet/ribbon/hosts.tsx';
-import { Icon } from '../sheet/ribbon/Icon.tsx';
+import { useEditor } from '../editor/editor.tsx';
+import { PanelIcon } from '../editor/find/icons.tsx';
+import { TaskPane } from '../editor/ribbon/hosts.tsx';
+import { Icon } from '../editor/ribbon/Icon.tsx';
 import { useDocView } from './docState.ts';
 import {
   contextOf,
@@ -67,7 +67,7 @@ export function FindPane() {
 
   function close() {
     setFind({ pane: false });
-    editor.focusGrid();
+    editor.focusEditor();
   }
 
   return (
@@ -112,7 +112,7 @@ export function FindPane() {
                     style={{ paddingInlineStart: 8 + (level - 1) * 16 }}
                     onClick={() => {
                       finder?.select(caretAt({ paragraph, at: 0 }));
-                      editor.focusGrid();
+                      editor.focusEditor();
                     }}
                   >
                     {text}

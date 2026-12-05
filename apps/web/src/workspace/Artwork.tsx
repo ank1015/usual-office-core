@@ -5,7 +5,6 @@ export type Mark =
   | 'plus'
   | 'import'
   | 'caret'
-  | 'workbook'
   | 'dots'
   | 'open'
   | 'rename'
@@ -13,9 +12,7 @@ export type Mark =
   | 'download'
   | 'delete'
   | 'x'
-  | 'start-sheet'
   | 'start-document'
-  | 'start-page'
   | 'empty-book';
 
 export function Artwork({ name }: { name: Mark }) {
@@ -26,10 +23,10 @@ export function Artwork({ name }: { name: Mark }) {
   );
 }
 
-export function WorkbookMark() {
+export function DocumentMark() {
   return (
     <span className="book-mark">
-      <Artwork name="workbook" />
+      <Artwork name="start-document" />
     </span>
   );
 }

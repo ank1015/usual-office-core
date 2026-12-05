@@ -2,7 +2,7 @@ import type { DocPictureSize as Size } from '@usual-office/core';
 import { createContext, type PointerEvent, useContext, useRef, useState } from 'react';
 
 import { dataUrlForImage } from '../../image.ts';
-import { useObjectMenu } from '../../sheet/ribbon/insert/ObjectMenu.tsx';
+import { useObjectMenu } from '../../editor/ribbon/insert/ObjectMenu.tsx';
 import { useDocView, zoomOf } from '../docState.ts';
 import { type Place, samePlace } from '../model.ts';
 import { pixels } from '../pages.ts';
@@ -122,7 +122,7 @@ function EditablePicture({
     if (!limit) return;
     const { width, height } = frame.current.getBoundingClientRect();
     editing.select(place);
-    const pointsPerPixel = 100 / (pixels(1) * zoomOf(view, view.sheet ?? ''));
+    const pointsPerPixel = 100 / (pixels(1) * zoomOf(view, view.documentId ?? ''));
     drag.current = {
       pointer: event.pointerId,
       x: event.clientX,

@@ -1,0 +1,146 @@
+import { type Op, type Document as LocalDocument, CoreError } from '@usual-office/core';
+import { createContext, useContext, useState, useRef } from 'react';
+import type { DocSelection } from '../doc/model.ts';
+import { EditorPosition } from './editorPosition.ts';
+type TravelSelection = { from: DocSelection; to: DocSelection };
+type Step = {
+  ops: Op[];
+  group?: string | undefined;
+  selection?: TravelSelection | undefined;
+};
+export type ApplyOptions = { selection?: TravelSelection | undefined; group?: string | undefined };
+const HISTORY = 100;
+type Refusal = { operation: Op['type']; message: string; code?: string };
+export function useEditorState(
+  book: LocalDocument,
+  documentId: string,
+  onChange: (action: string) => void,
+) {
+  const [version, setVersion] = useState(0);
+  const [position] = useState(() => new EditorPosition());
+  const keyboard = useRef<(() => void) | null>(null);
+
+  const focusEditor = () => keyboard.current?.();
+  const [travelled] = useState(() => new Set<(ops: Op[], at?: DocSelection) => void>());
+  const [history, setHistory] = useState<{ undos: Step[]; redos: Step[] }>({
+    undos: [],
+    redos: [],
+  });
+  const steps = useRef(history);
+  const [error, setError] = useState<Refusal>();
+  function record(next: typeof history) {
+    steps.current = next;
+    setHistory(next);
+  }
+  function commit(ops: Op[], action?: string): { reverse: Op[] } | { refused: unknown } {
+    try {
+      const reverse = book.apply(ops);
+      if (reverse.length) onChange(action ?? ops[0]?.type ?? 'Edit');
+      return { reverse };
+    } catch (refused) {
+      return { refused };
+    }
+  }
+  function apply(input: Op | Op[], options?: ApplyOptions): boolean {
+    if (Array.isArray(input) && input.length === 0) return true;
+    const ops = Array.isArray(input) ? input : [input];
+    const result = commit(ops);
+    if ('refused' in result) {
+      const e = result.refused;
+      // The engine says which operation it refused only by its message: the first is named.
+      setError({
+        operation: ops[0]?.type ?? 'setDoc',
+        message: e instanceof Error ? e.message : String(e),
+        ...(e instanceof CoreError ? { code: e.code } : {}),
+      });
+      return false;
+    }
+    setError(undefined);
+    const { undos } = steps.current;
+    const last = undos.at(-1);
+    const group = options?.group;
+    const bookmark = options?.selection && {
+      from: options.selection.to,
+      to: options.selection.from,
+    };
+    // Joined to the change before, its reverse first: undone, this one is undone before that.
+    const joined =
+      group !== undefined && last?.group === group
+        ? [
+            ...undos.slice(0, -1),
+            {
+              ...last,
+              selection: bookmark && { ...bookmark, to: last.selection?.to ?? bookmark.to },
+              ops: [...result.reverse, ...last.ops],
+            },
+          ]
+        : [...undos, { ops: result.reverse, group, selection: bookmark }].slice(-HISTORY);
+    record({ undos: joined, redos: [] });
+    setVersion((v) => v + 1);
+    return true;
+  }
+
+  function travel(direction: 'undo' | 'redo') {
+    const { undos, redos } = steps.current;
+    const from = direction === 'undo' ? undos : redos;
+    const entry = from.at(-1);
+    if (entry === undefined) return;
+    const result = commit(entry.ops, direction);
+    if ('refused' in result) {
+      // What undo would put back no longer fits the model: the history is of no more use.
+      record({ undos: [], redos: [] });
+      const e = result.refused;
+      setError({
+        operation: entry.ops[0]?.type ?? 'setDoc',
+        message: e instanceof Error ? e.message : String(e),
+        ...(e instanceof CoreError ? { code: e.code } : {}),
+      });
+      return;
+    }
+    const bookmark = entry.selection;
+    const back = {
+      ops: result.reverse,
+
+      selection: bookmark && { from: bookmark.to, to: bookmark.from },
+    };
+    record(
+      direction === 'undo'
+        ? { undos: undos.slice(0, -1), redos: [...redos, back] }
+        : { undos: [...undos, back], redos: redos.slice(0, -1) },
+    );
+    setError(undefined);
+    setVersion((v) => v + 1);
+    for (const listener of travelled) listener(entry.ops, bookmark?.to);
+    focusEditor();
+  }
+
+  return {
+    model: book,
+    documentId,
+    version,
+    position,
+    keyboard,
+
+    focusEditor,
+    apply,
+    undo: () => travel('undo'),
+    redo: () => travel('redo'),
+    canUndo: history.undos.length > 0,
+    canRedo: history.redos.length > 0,
+    error,
+    setError,
+    onTravel: (listener: (ops: Op[], at?: DocSelection) => void) => {
+      travelled.add(listener);
+      return () => {
+        travelled.delete(listener);
+      };
+    },
+  };
+}
+export type Editor = ReturnType<typeof useEditorState>;
+export const EditorContext = createContext<Editor | null>(null);
+export function useEditor() {
+  const editor = useContext(EditorContext);
+  if (!editor) throw new Error('Document editor is closed');
+  return editor;
+}
