@@ -18,7 +18,7 @@ pub use chart::{
 };
 
 pub use drawing::{
-    Drawing, DrawingContent, DrawingDetails, DrawingPlacement, DrawingStyle, ImageFormat,
+    Drawing, DrawingContent, DrawingDetails, DrawingPlacement, DrawingStyle, ImageFormat, InkTool,
     ShapePreset, shape_catalog,
 };
 pub use pivot::{

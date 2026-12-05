@@ -125,3 +125,15 @@ outline or tabular form, repeated labels, blank lines, style, header and banding
 The Settings pane controls row-label indentation in single-column layout.
 A timeline filters a date field by an inclusive range at year, quarter, month or day granularity.
 Report settings and timelines persist in native workbooks and participate in normal undo.
+
+### SHEETS-DRAW-001: Drawing and erasing ink
+
+Draw follows Help on the single-line ribbon. Select, Eraser, black and red pens, a yellow
+highlighter and Draw with Touch appear in order. Choosing the active pen or highlighter opens
+its thickness slider, recent colors and standard colors. Mouse and pen can draw repeatedly.
+Draw with Touch enables finger drawing. Escape returns to Select.
+
+Each completed stroke is one floating drawing with its own cell anchor, bounds, color,
+thickness and ordered points. Highlighter ink is translucent. Select can move, resize,
+rotate and delete a stroke. Dragging the eraser removes the strokes it crosses in one edit.
+Ink participates in undo and redo and survives closing and reopening the workbook.

@@ -274,6 +274,7 @@ fn drawing_kind(content: &DrawingContent) -> &'static str {
         DrawingContent::Picture { .. } => "a picture",
         DrawingContent::Shape { .. } => "a shape",
         DrawingContent::TextBox { .. } => "a text box",
+        DrawingContent::Ink { .. } => "an ink stroke",
     }
 }
 

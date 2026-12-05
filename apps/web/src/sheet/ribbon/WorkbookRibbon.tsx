@@ -19,6 +19,7 @@ import { useContextualTabs } from './contextualTabs.ts';
 import { DataRibbon } from './DataRibbon.tsx';
 import { useFileMenu } from './FileMenu.tsx';
 import { FormulasRibbon } from './FormulasRibbon.tsx';
+import { DrawRibbon } from './draw/DrawRibbon.tsx';
 import { HelpRibbon } from './HelpRibbon.tsx';
 import { HomeRibbon } from './HomeRibbon.tsx';
 import { Icon } from './Icon.tsx';
@@ -41,6 +42,7 @@ const SHEET_TABS: readonly RibbonTabSpec[] = [
   { name: 'Review', Commands: ReviewRibbon },
   { name: 'View', Commands: ViewRibbon },
   { name: 'Help', Commands: HelpRibbon },
+  { name: 'Draw', Commands: DrawRibbon },
 ];
 
 export function WorkbookRibbon() {

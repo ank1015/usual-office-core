@@ -2144,3 +2144,37 @@ fn pivot_design_and_timeline_reopen_and_filter_new_source_values() {
     let updated = reopened.pivot_data(FIRST, &pivot.id).unwrap();
     assert!(updated.source_rows.contains(&5));
 }
+
+/// SHEETS-DRAW-001.
+#[test]
+fn ink_strokes_validate_and_reopen_at_their_anchor() {
+    let mut workbook = Workbook::new();
+    let mut drawing = picture("ink");
+    let mut content = serde_json::json!({"type":"ink","tool":"highlighter","color":"#ffff00",
+        "width":12,"points":[[0.1,0.5],[0.5,0.25],[0.9,0.5]]});
+    drawing.content = serde_json::from_value(content.clone()).unwrap();
+    drawing.rotation = 45.0;
+    workbook
+        .apply(Op::SetDrawing {
+            sheet: FIRST.into(),
+            drawing: drawing.clone(),
+        })
+        .unwrap();
+    let reopened = file::from_json(&file::to_json(&workbook)).unwrap();
+    assert_eq!(
+        reopened.drawings(FIRST).unwrap(),
+        workbook.drawings(FIRST).unwrap()
+    );
+    for invalid in [serde_json::json!([]), serde_json::json!([[1.2, 0.0]])] {
+        content["points"] = invalid;
+        drawing.content = serde_json::from_value(content.clone()).unwrap();
+        assert!(
+            workbook
+                .apply(Op::SetDrawing {
+                    sheet: FIRST.into(),
+                    drawing: drawing.clone()
+                })
+                .is_err()
+        );
+    }
+}

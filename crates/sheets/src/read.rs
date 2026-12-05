@@ -456,6 +456,7 @@ fn summed_objects(data: &crate::sheet::Sheet) -> [Vec<ObjectSummary>; 4] {
                 DrawingContent::Picture { .. } => "picture".into(),
                 DrawingContent::Shape { shape, .. } => format!("shape: {shape}"),
                 DrawingContent::TextBox { .. } => "text box".into(),
+                DrawingContent::Ink { .. } => "ink stroke".into(),
             },
             at: match drawing.placement {
                 DrawingPlacement::InCell { cell: at } => at.to_a1(),

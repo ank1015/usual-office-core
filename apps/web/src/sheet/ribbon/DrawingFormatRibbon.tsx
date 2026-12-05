@@ -29,7 +29,7 @@ function update(editor: Editor, drawing: Drawing, patch: Partial<Drawing>) {
 }
 function changeStyle(editor: Editor, drawing: Drawing, patch: Partial<DrawingStyle>) {
   const content = drawing.content;
-  if (content.type !== 'picture')
+  if (content.type === 'shape' || content.type === 'textBox')
     update(editor, drawing, { content: { ...content, style: { ...content.style, ...patch } } });
 }
 function useDrawing() {
@@ -40,11 +40,18 @@ function useDrawing() {
 }
 function DrawingPane({ picture }: { picture: boolean }) {
   const { editor, drawing } = useDrawing();
-  const matches = drawing && (drawing.content.type === 'picture') === picture;
+  const matches =
+    drawing && drawing.content.type !== 'ink' && (drawing.content.type === 'picture') === picture;
   useEffect(() => {
     if (!matches) closePane();
   }, [matches]);
-  if (!drawing || !matches || drawing.placement.type !== 'overCells') return null;
+  if (
+    !drawing ||
+    drawing.content.type === 'ink' ||
+    !matches ||
+    drawing.placement.type !== 'overCells'
+  )
+    return null;
   const placement = drawing.placement;
   const resize = (key: 'width' | 'height', text: string) => {
     const value = Math.round(Number(text));
@@ -132,7 +139,7 @@ function DrawingPane({ picture }: { picture: boolean }) {
 }
 export function DrawingFormatRibbon() {
   const { editor, drawing, drawings } = useDrawing();
-  if (!drawing) return null;
+  if (!drawing || drawing.content.type === 'ink') return null;
   const { content } = drawing;
   const picture = content.type === 'picture';
   const kind = picture ? 'Picture' : 'Shape';

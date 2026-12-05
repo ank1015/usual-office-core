@@ -47,7 +47,7 @@ const contextual: (RibbonTabSpec & {
   {
     name: 'Shape Format',
     Commands: DrawingFormatRibbon,
-    when: ({ drawing }) => !!drawing && drawing.content.type !== 'picture',
+    when: ({ drawing }) => drawing?.content.type === 'shape' || drawing?.content.type === 'textBox',
   },
   {
     name: 'Picture Format',

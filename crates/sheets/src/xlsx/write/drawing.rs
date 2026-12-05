@@ -437,7 +437,14 @@ fn pictures(
             alt_text,
         } = &d.content
         else {
-            omitted.insert("shapes and text boxes".into());
+            omitted.insert(
+                if matches!(d.content, DrawingContent::Ink { .. }) {
+                    "ink strokes"
+                } else {
+                    "shapes and text boxes"
+                }
+                .into(),
+            );
             continue;
         };
         let (ext, kind) = image_type(*format);

@@ -45,6 +45,7 @@ import { chooseDrawing, drawingKind, drawingName, newDrawingName } from './drawi
 import { drawingCommands } from './drawingCommands.tsx';
 import { ObjectMenu, useObjectMenu } from './ObjectMenu.tsx';
 import { isLine } from './shapes.ts';
+import { InkStroke } from '../draw/InkStroke.tsx';
 import { SHAPE_TEXT, ShapeSvg } from './ShapeSvg.tsx';
 import { Picture } from './Picture.tsx';
 
@@ -106,6 +107,7 @@ export function DrawingFrame({
   const look = preview ?? placed;
   const { box } = look;
   const content = drawing.content;
+  const hasText = content.type === 'shape' || content.type === 'textBox';
   const line = content.type === 'shape' && isLine(content.shape);
   const name = drawingName(drawing, drawings);
   const label = drawingKind(content);
@@ -336,7 +338,7 @@ export function DrawingFrame({
   function saveText() {
     const typed = draft.current?.replace(/\n$/, '');
     draft.current = undefined;
-    if (typed === undefined || content.type === 'picture') return;
+    if (typed === undefined || !hasText) return;
     if (typed !== (content.text ?? '')) set({ content: { ...content, text: typed } });
   }
   useLayoutEffect(() => {
@@ -394,7 +396,7 @@ export function DrawingFrame({
       selectDrawing(undefined);
       if (key === 'y' || e.shiftKey) editor.redo();
       else editor.undo();
-    } else if (content.type !== 'picture' && !line) {
+    } else if (hasText && !line) {
       if (e.key === 'Enter' || e.key === 'F2') {
         e.preventDefault();
         editDrawingText(drawing.id);
@@ -405,7 +407,7 @@ export function DrawingFrame({
     }
   }
 
-  const canType = content.type !== 'picture' && !line;
+  const canType = hasText && !line;
   const entries = (): MenuEntry[] => [
     { label: 'Cut', icon: 'cut', shortcut: 'mod+x', run: () => copy(true) },
     { label: 'Copy', icon: 'copy', shortcut: 'mod+c', run: () => copy(false) },
@@ -427,7 +429,7 @@ export function DrawingFrame({
     { label: 'Delete', icon: 'insert:delete', run: remove },
   ];
 
-  const style = content.type === 'picture' ? undefined : content.style;
+  const style = hasText ? content.style : undefined;
   const flip = `scale(${look.flipH ? -1 : 1}, ${look.flipV ? -1 : 1})`;
   const textStyle: CSSProperties = {
     color: style?.textColor ?? (content.type === 'textBox' ? '#000000' : SHAPE_TEXT),
@@ -440,7 +442,7 @@ export function DrawingFrame({
         .filter(Boolean)
         .join(' ') || undefined,
   };
-  const textOf = content.type === 'picture' ? '' : (content.text ?? '');
+  const textOf = hasText ? (content.text ?? '') : '';
 
   return (
     <div
@@ -449,7 +451,9 @@ export function DrawingFrame({
       role="group"
       aria-label={name}
       aria-description={drawing.details?.altDescription || undefined}
-      aria-roledescription={content.type === 'picture' ? 'picture' : 'shape'}
+      aria-roledescription={
+        content.type === 'ink' ? 'ink stroke' : content.type === 'picture' ? 'picture' : 'shape'
+      }
       tabIndex={-1}
       data-selected={selected || undefined}
       data-line={line || undefined}
@@ -491,7 +495,9 @@ export function DrawingFrame({
           filter: drawing.details?.shadow ? 'drop-shadow(3px 3px 3px #0006)' : undefined,
         }}
       >
-        {content.type === 'picture' ? (
+        {content.type === 'ink' ? (
+          <InkStroke ink={content} width={box.width} height={box.height} />
+        ) : content.type === 'picture' ? (
           <Picture content={content} crop={drawing.details?.crop} />
         ) : content.type === 'shape' ? (
           <ShapeSvg
