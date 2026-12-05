@@ -58,15 +58,22 @@ export function effectiveCellFormat(
   ) as CellFormat;
 }
 
-/** Use the matching conditional number format if it supplies one. */
-export function conditionalNumber(
+/** Give the grid's number fitter the display, color and fill from a matching rule. */
+export function withConditionalNumber(
   cell: CellView | undefined,
   condition: ConditionalFormat | undefined,
 ) {
   const format = condition?.format?.numberFormat;
-  if (cell?.value.type === 'number' && format !== undefined) {
-    return formatNumber(cell.value.value, format ?? undefined);
-  }
+  if (!cell || cell.value.type !== 'number' || format === undefined) return cell;
+  const shown = formatNumber(cell.value.value, format ?? undefined);
+  const { color: _color, fill: _fill, ...view } = cell;
+  return {
+    ...view,
+    display: shown.text,
+    formattedNumber: (format?.kind ?? 'automatic') !== 'automatic' || format?.pattern !== undefined,
+    ...(shown.color === undefined ? {} : { color: shown.color }),
+    ...(shown.fill === undefined ? {} : { fill: shown.fill }),
+  };
 }
 
 export function ConditionMarks({ condition }: { condition: ConditionalFormat | undefined }) {

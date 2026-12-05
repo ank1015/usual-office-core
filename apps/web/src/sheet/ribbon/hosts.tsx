@@ -127,6 +127,7 @@ export function TaskPane({
   still?: boolean | undefined;
   children: ReactNode;
 }) {
+  const editor = useEditor();
   const more = useDropdown();
   const moreButton = useRef<HTMLButtonElement>(null);
   return (
@@ -135,6 +136,24 @@ export function TaskPane({
       role={role}
       aria-label={title}
       data-still={still || undefined}
+      onKeyDownCapture={(e) => {
+        if (e.nativeEvent.isComposing || !(e.ctrlKey || e.metaKey) || e.altKey) return;
+        const key = e.key.toLowerCase();
+        // A text field in a pane still has its own typing history.
+        if (
+          e.target instanceof HTMLElement &&
+          (e.target.isContentEditable ||
+            e.target.matches(
+              'textarea, input:not([type=checkbox]):not([type=radio]):not([type=button])',
+            ))
+        )
+          return;
+        if (key !== 'z' && (key !== 'y' || e.shiftKey)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (key === 'y' || e.shiftKey) editor.redo();
+        else editor.undo();
+      }}
       onKeyDown={(e) => {
         if (e.key === 'Escape' && !e.defaultPrevented) {
           e.preventDefault();

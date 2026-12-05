@@ -532,6 +532,42 @@
       "required": ["type", "sheet", "at", "source", "mode"]
     },
     {
+      "description": "Packs ordered source row bands at the destination, with references following the cells.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "$ref": "#/$defs/CellRef"
+        },
+        "insert": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/InsertShift"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sheet": {
+          "type": "string"
+        },
+        "sourceSheet": {
+          "type": "string"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Range"
+          }
+        },
+        "type": {
+          "type": "string",
+          "const": "moveRange"
+        }
+      },
+      "required": ["type", "sourceSheet", "sources", "sheet", "at"]
+    },
+    {
       "description": "Inserts a copied range and pastes into the gap as one change.",
       "type": "object",
       "properties": {
@@ -1337,6 +1373,10 @@
       "description": "Sets the width of the given columns in pixels.",
       "type": "object",
       "properties": {
+        "automatic": {
+          "description": "A minimum width for a column that has never been manually resized.",
+          "type": ["boolean", "null"]
+        },
         "end": {
           "type": "integer",
           "format": "uint32",
@@ -1486,6 +1526,23 @@
         }
       },
       "required": ["type", "sheet", "start", "end"]
+    },
+    {
+      "description": "Sets worksheet zoom and gridline visibility together.",
+      "type": "object",
+      "properties": {
+        "sheet": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "setWorksheetView"
+        },
+        "view": {
+          "$ref": "#/$defs/WorksheetView"
+        }
+      },
+      "required": ["type", "sheet", "view"]
     },
     {
       "description": "Sets the number of rows and columns frozen at the top and left.",
@@ -2128,6 +2185,23 @@
       "required": ["type", "table", "style"]
     },
     {
+      "description": "Shows or hides the table header, keeping its column types and identity.",
+      "type": "object",
+      "properties": {
+        "hasHeader": {
+          "type": "boolean"
+        },
+        "table": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "setTableHeader"
+        }
+      },
+      "required": ["type", "table", "hasHeader"]
+    },
+    {
       "description": "Puts a chart over the sheet, on top of the others.",
       "type": "object",
       "properties": {
@@ -2339,6 +2413,9 @@
       "description": "Lines `start` to `end` with the same overrides.",
       "type": "object",
       "properties": {
+        "automatic": {
+          "type": ["boolean", "null"]
+        },
         "end": {
           "type": "integer",
           "format": "uint32",
@@ -2517,6 +2594,19 @@
       "description": "The stroke styles supported on a cell edge.",
       "type": "string",
       "enum": ["solid", "solidMedium", "solidThick", "dashed", "dotted", "double"]
+    },
+    "CachedCell": {
+      "description": "Last result supplied by a spreadsheet producer for a formula the engine cannot evaluate.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "$ref": "#/$defs/CellRef"
+        },
+        "value": {
+          "$ref": "#/$defs/Value"
+        }
+      },
+      "required": ["at", "value"]
     },
     "CalculationMode": {
       "type": "string",
@@ -4572,6 +4662,9 @@
         "content": {
           "$ref": "#/$defs/DrawingContent"
         },
+        "details": {
+          "$ref": "#/$defs/DrawingDetails"
+        },
         "flipHorizontal": {
           "description": "Mirrored left to right (a line drawn from right to left).",
           "type": "boolean"
@@ -4661,6 +4754,35 @@
         }
       ]
     },
+    "DrawingDetails": {
+      "description": "Editor properties shared by shapes, text boxes, and pictures.",
+      "type": "object",
+      "properties": {
+        "altDescription": {
+          "type": "string"
+        },
+        "altTitle": {
+          "type": "string"
+        },
+        "crop": {
+          "description": "Percentage trimmed at each edge, in top, right, bottom, left order.",
+          "type": ["array", "null"],
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 4,
+          "minItems": 4
+        },
+        "group": {
+          "type": ["string", "null"]
+        },
+        "name": {
+          "type": ["string", "null"]
+        }
+      },
+      "additionalProperties": false
+    },
     "DrawingPlacement": {
       "oneOf": [
         {
@@ -4706,6 +4828,9 @@
     "DrawingStyle": {
       "type": "object",
       "properties": {
+        "bold": {
+          "type": "boolean"
+        },
         "fill": {
           "type": ["string", "null"]
         },
@@ -4716,11 +4841,20 @@
           "type": ["number", "null"],
           "format": "double"
         },
+        "italic": {
+          "type": "boolean"
+        },
+        "strikethrough": {
+          "type": "boolean"
+        },
         "stroke": {
           "type": ["string", "null"]
         },
         "textColor": {
           "type": ["string", "null"]
+        },
+        "underline": {
+          "type": "boolean"
         }
       },
       "additionalProperties": false
@@ -4913,7 +5047,17 @@
     "FormulaError": {
       "description": "The error a formula evaluates to (not a refusal to apply an operation).",
       "type": "string",
-      "enum": ["#ERROR!", "#DIV/0!", "#VALUE!", "#REF!", "#NAME?", "#N/A", "#NUM!"]
+      "enum": [
+        "#NULL!",
+        "#DIV/0!",
+        "#VALUE!",
+        "#REF!",
+        "#NAME?",
+        "#N/A",
+        "#NUM!",
+        "#SPILL!",
+        "#CALC!"
+      ]
     },
     "Gridlines": {
       "description": "An axis's gridlines and tick marks, as Sheets' \"Gridlines and ticks\".",
@@ -5520,7 +5664,7 @@
     },
     "PasteMode": {
       "type": "string",
-      "enum": ["formulas", "withSourceWidths", "linkToSource"]
+      "enum": ["all", "formulas", "withSourceWidths", "linkToSource"]
     },
     "PieLabel": {
       "description": "What a pie's slices are labelled with, as Sheets' \"Slice label\".",
@@ -5586,6 +5730,14 @@
         "aggregate": {
           "$ref": "#/$defs/PivotAggregate"
         },
+        "baseField": {
+          "type": ["integer", "null"],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "baseItem": {
+          "type": ["string", "null"]
+        },
         "field": {
           "type": "integer",
           "format": "uint32",
@@ -5607,7 +5759,22 @@
       "oneOf": [
         {
           "type": "string",
-          "enum": ["percentOfGrandTotal", "percentOfColumnTotal", "percentOfRowTotal"]
+          "enum": [
+            "percentOfGrandTotal",
+            "percentOfColumnTotal",
+            "percentOfRowTotal",
+            "percentOf",
+            "percentOfParentRowTotal",
+            "percentOfParentColumnTotal",
+            "percentOfParentTotal",
+            "differenceFrom",
+            "percentDifferenceFrom",
+            "runningTotalIn",
+            "percentRunningTotalIn",
+            "rankSmallestToLargest",
+            "rankLargestToSmallest",
+            "index"
+          ]
         },
         {
           "description": "No Calculation.",
@@ -5701,6 +5868,12 @@
         },
         "id": {
           "type": "string"
+        },
+        "labelFilters": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PivotFilter"
+          }
         },
         "measures": {
           "type": "array",
@@ -6138,6 +6311,12 @@
       "description": "The parts of a sheet a change altered, as they were. A part not given is left as it is.",
       "type": "object",
       "properties": {
+        "cached": {
+          "type": ["array", "null"],
+          "items": {
+            "$ref": "#/$defs/CachedCell"
+          }
+        },
         "cells": {
           "description": "Cells' inputs, `null` for an empty cell.",
           "type": ["array", "null"],
@@ -6330,6 +6509,16 @@
           "anyOf": [
             {
               "$ref": "#/$defs/RegionsRestore2"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "view": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorksheetView"
             },
             {
               "type": "null"
@@ -6669,9 +6858,21 @@
       "description": "How a table looks.",
       "type": "object",
       "properties": {
+        "altText": {
+          "type": ["string", "null"]
+        },
+        "altTitle": {
+          "type": ["string", "null"]
+        },
+        "cleared": {
+          "type": ["boolean", "null"]
+        },
         "color": {
           "description": "The table's colour, `#rrggbb`, from which the app draws its header and bands; the\napp's default colour when absent.",
           "type": ["string", "null"]
+        },
+        "filterButton": {
+          "type": ["boolean", "null"]
         },
         "preset": {
           "anyOf": [
@@ -6682,6 +6883,27 @@
               "type": "null"
             }
           ]
+        },
+        "savedTotals": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "string"
+          }
+        },
+        "showColumnStripes": {
+          "type": ["boolean", "null"]
+        },
+        "showFirstColumn": {
+          "type": ["boolean", "null"]
+        },
+        "showLastColumn": {
+          "type": ["boolean", "null"]
+        },
+        "showRowStripes": {
+          "type": ["boolean", "null"]
+        },
+        "totalRow": {
+          "type": ["boolean", "null"]
         }
       },
       "additionalProperties": false
@@ -7210,6 +7432,23 @@
       "description": "Placement on the vertical axis.",
       "type": "string",
       "enum": ["top", "middle", "bottom"]
+    },
+    "WorksheetView": {
+      "description": "View saved with a worksheet by Excel.",
+      "type": "object",
+      "properties": {
+        "gridlines": {
+          "type": "boolean"
+        },
+        "zoom": {
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["gridlines", "zoom"]
     },
     "Wrap": {
       "description": "What to do with content wider than its cell.",

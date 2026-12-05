@@ -83,10 +83,10 @@ export const OPERATORS: [ValidationOperator, string][] = [
 
 const HIGHLIGHT = [
   ['cellValue', 'Cell value'],
-  ['text', 'Text that contains'],
+  ['text', 'Specific text'],
   ['dateOccurring', 'Date occurring'],
-  ['duplicate', 'Duplicate'],
-  ['unique', 'Unique'],
+  ['duplicate', 'Duplicate values'],
+  ['unique', 'Unique values'],
   ['isEmpty', 'Blanks'],
   ['isNotEmpty', 'No blanks'],
   ['errors', 'Errors'],
@@ -469,12 +469,15 @@ function ReferenceField({
   const input = useRef<HTMLInputElement>(null);
   return (
     <div className="ribbon-field cf-reference">
-      <label htmlFor={id}>{label}</label>
+      <label htmlFor={id} className={label === 'Value' ? 'cf-field-label' : undefined}>
+        {label}
+      </label>
       <div className="cf-input-with-button">
         <input
           id={id}
           ref={input}
           autoFocus={autoFocus}
+          placeholder={label === 'Value' ? 'Input value or select a cell' : undefined}
           value={value}
           onChange={(e) => set(e.currentTarget.value)}
         />
@@ -519,14 +522,15 @@ function HighlightFields({
     kind === 'condition' ? [...HIGHLIGHT, ['condition', 'Condition'] as const] : HIGHLIGHT;
   return (
     <>
-      <Choice
-        label="Highlight cells with"
-        value={kind}
-        choices={choices}
-        set={(next) => set(highlightEffect(next, effect.format))}
-      />
-      {effect.type === 'cellValue' ? (
-        <>
+      <h3>Highlight cells with</h3>
+      <div className="cf-rule-choice-row">
+        <Choice
+          label="Highlight cells with"
+          value={kind}
+          choices={choices}
+          set={(next) => set(highlightEffect(next, effect.format))}
+        />
+        {effect.type === 'cellValue' ? (
           <Choice
             label="Comparison"
             value={effect.operator}
@@ -540,6 +544,17 @@ function HighlightFields({
               set({ ...effect, operator, formulas });
             }}
           />
+        ) : effect.type === 'dateOccurring' ? (
+          <Choice
+            label="Date"
+            value={effect.period}
+            choices={PERIODS}
+            set={(period) => set({ ...effect, period })}
+          />
+        ) : null}
+      </div>
+      {effect.type === 'cellValue' ? (
+        <>
           <ReferenceField
             label={effect.formulas.length === 2 ? 'From' : 'Value'}
             value={effect.formulas[0] ?? ''}
@@ -568,13 +583,6 @@ function HighlightFields({
             }
           />
         </RibbonField>
-      ) : effect.type === 'dateOccurring' ? (
-        <Choice
-          label="Date"
-          value={effect.period}
-          choices={PERIODS}
-          set={(period) => set({ ...effect, period })}
-        />
       ) : null}
     </>
   );
@@ -1094,60 +1102,70 @@ export function ConditionalRuleEditor({
           save();
         }}
       >
-        <button className="cf-button cf-back" type="button" onClick={onCancel}>
-          <Icon icon="chevron-left" size={16} /> Manage Rules
+        <button
+          className="cf-button cf-back"
+          type="button"
+          aria-label="Manage Rules"
+          title="Manage Rules"
+          onClick={onCancel}
+        >
+          <Icon icon="chevron-left" size={16} />
         </button>
-        <ReferenceField
-          label="Applies to"
-          value={rangesText}
-          set={setRangesText}
-          pick={pick}
-          read={asRangeText}
-        />
-        <div className="cf-tabs" role="group" aria-label="Rule type">
-          {TABS.map(([value, label, icon]) => (
-            <button
-              type="button"
-              key={value}
-              aria-label={label}
-              aria-pressed={tab === value}
-              title={label}
-              onClick={() => {
-                if (value !== tab) setEffect(startEffect(value, format));
-              }}
-            >
-              <Icon icon={icon} />
-            </button>
-          ))}
-        </div>
-        {effect.type === 'rank' || effect.type === 'average' ? (
-          <RankFields effect={effect} set={setEffect} />
-        ) : !('format' in effect) ? (
-          <VisualFields effect={effect} set={setEffect} pick={pick} />
-        ) : effect.type === 'condition' && relation?.type === 'customFormula' ? (
+        <div className="cf-editor-card">
           <ReferenceField
-            label="Format cells where a formula is true"
-            value={relation.formula}
-            set={(formula) =>
-              setEffect({ ...effect, condition: { type: 'customFormula', formula } })
-            }
+            label="Apply to"
+            value={rangesText}
+            set={setRangesText}
             pick={pick}
-            read={asReference}
-            autoFocus
+            read={asRangeText}
           />
-        ) : (
-          <HighlightFields effect={effect} set={setEffect} pick={pick} />
-        )}
-        <Check label="Stop if true" checked={stop} set={setStop} />
-        {'format' in effect ? (
-          <FormatStyle
-            look={{ format: effect.format, border }}
-            set={(next) => {
-              setEffect({ ...effect, format: next.format });
-              setBorder(next.border);
-            }}
-          />
-        ) : null}
+          <div className="cf-tabs" role="group" aria-label="Rule type">
+            {TABS.map(([value, label, icon]) => (
+              <button
+                type="button"
+                key={value}
+                aria-label={label}
+                aria-pressed={tab === value}
+                title={label}
+                onClick={() => {
+                  if (value !== tab) setEffect(startEffect(value, format));
+                }}
+              >
+                <Icon icon={icon} />
+              </button>
+            ))}
+          </div>
+          {effect.type === 'rank' || effect.type === 'average' ? (
+            <RankFields effect={effect} set={setEffect} />
+          ) : !('format' in effect) ? (
+            <VisualFields effect={effect} set={setEffect} pick={pick} />
+          ) : effect.type === 'condition' && relation?.type === 'customFormula' ? (
+            <ReferenceField
+              label="Format cells where a formula is true"
+              value={relation.formula}
+              set={(formula) =>
+                setEffect({ ...effect, condition: { type: 'customFormula', formula } })
+              }
+              pick={pick}
+              read={asReference}
+              autoFocus
+            />
+          ) : (
+            <HighlightFields effect={effect} set={setEffect} pick={pick} />
+          )}
+          <div className="cf-stop">
+            <Check label="Stop if true" checked={stop} set={setStop} />
+          </div>
+          {'format' in effect ? (
+            <FormatStyle
+              look={{ format: effect.format, border }}
+              set={(next) => {
+                setEffect({ ...effect, format: next.format });
+                setBorder(next.border);
+              }}
+            />
+          ) : null}
+        </div>
         <div className="cf-editor-actions">
           <button className="x-pane-primary" type="submit" disabled={!ready || !validRanges}>
             Done

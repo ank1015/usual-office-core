@@ -10,8 +10,12 @@ import {
   toA1,
 } from '@usual-office/core/sheets';
 
-import { CellEditor } from './CellEditor.tsx';
+import { useEditor } from './editor.tsx';
+import { FormulaErrorMark } from './FormulaErrorMark.tsx';
 import { CellFill } from './CellFill.tsx';
+import { fitNumber } from './numberDisplay.ts';
+import { isFormula } from './formula/tokens.ts';
+import { CellEditor } from './CellEditor.tsx';
 import { FillHandleMark } from './fill/FillMarks.tsx';
 import type { FillHandle } from './fill/useFillHandle.ts';
 import { cellLook, TEXT_PADDING } from './cellStyle.ts';
@@ -19,9 +23,9 @@ import type { GridAxis } from './gridGeometry.ts';
 import { contains, mergesIn, sheetEdges } from './gridSelection.ts';
 import { useLinks } from './links/links.ts';
 import {
-  conditionalNumber,
   ConditionMarks,
   effectiveCellFormat,
+  withConditionalNumber,
 } from './ribbon/CellDecorations.tsx';
 import './cellFormat.css';
 
@@ -63,7 +67,6 @@ type Props = GridPlacement & {
   cellAt: (row: number, col: number) => CellView | undefined;
   formatAt: (row: number, col: number) => CellFormat | undefined;
   conditionAt: (row: number, col: number) => ConditionalFormat | undefined;
-  display: (cell: CellView) => string;
 };
 
 export function GridMerges({
@@ -77,26 +80,42 @@ export function GridMerges({
   cellAt,
   formatAt,
   conditionAt,
-  display,
   ...at
 }: Props) {
   const links = useLinks();
+  const { showFormulas } = useEditor();
   return mergesIn(merges, at.window).map((merge) => {
     const { startRow: row, startCol: col } = merge;
     const cell = cellAt(row, col);
-    const value = cell?.value;
+    const input = cell?.input;
+    const asFormula = showFormulas && isFormula(input);
+    const value =
+      asFormula && input !== undefined ? { type: 'text' as const, value: input } : cell?.value;
     const isActive = row === active.row && col === active.col;
     const shown = isActive && editing !== undefined;
+    const box = rangeBox(at, merge);
     const condition = conditionAt(row, col);
-    const number = conditionalNumber(cell, condition);
+    const renderedCell = withConditionalNumber(cell, condition);
+    const format = effectiveCellFormat(formatAt(row, col), condition);
     const text = shown
       ? editing
-      : cell === undefined || condition?.hideValue
-        ? undefined
-        : (number?.text ?? display(cell));
-    const look = cellLook(effectiveCellFormat(formatAt(row, col), condition), value, text);
-    const numberColor = number ? number.color : cell?.color;
-    const numberFill = number ? number.fill : cell?.fill;
+      : asFormula
+        ? input
+        : condition?.hideValue
+          ? undefined
+          : fitNumber(renderedCell, format, box.width);
+    const look = cellLook(format, value, text);
+    const label =
+      !asFormula && renderedCell?.fill !== undefined && text === renderedCell.display ? (
+        <CellFill fill={renderedCell.fill} />
+      ) : (
+        text
+      );
+    const textStyle = {
+      ...look.text,
+      paddingInline: Math.min(TEXT_PADDING, (box.width - 1) / 2),
+      ...(!asFormula && renderedCell?.color ? { color: renderedCell.color } : {}),
+    };
     const kind = value?.type === 'error' ? 'formula-error' : (value?.type ?? '');
     let selected = false;
     let edges = '';
@@ -110,19 +129,6 @@ export function GridMerges({
       if (merge.endCol === range.endCol) edges += ' edge-right';
     }
     edges += sheetEdges(at.rows, at.cols, row, col);
-    const box = rangeBox(at, merge);
-    const valueLabel =
-      text && !shown ? (
-        <span
-          style={{
-            ...look.text,
-            ...(numberColor ? { color: numberColor } : {}),
-            paddingInline: Math.min(TEXT_PADDING, (box.width - 1) / 2),
-          }}
-        >
-          {numberFill ? <CellFill fill={numberFill} /> : text}
-        </span>
-      ) : null;
     const className = `grid-cell grid-merged ${shown ? 'editing' : kind}${isActive ? ' active-cell' : ''}${edges}${links.has(`${row}:${col}`) ? ' linked' : ''}`;
     if (!contains(own, row, col)) {
       // Crossing the frozen rows or columns: the part in this pane, drawn, not a cell again.
@@ -135,7 +141,7 @@ export function GridMerges({
           style={{ ...look.box, ...box }}
         >
           <ConditionMarks condition={condition} />
-          {valueLabel}
+          {text && !shown ? <span style={textStyle}>{label}</span> : null}
         </div>
       );
     }
@@ -160,9 +166,12 @@ export function GridMerges({
               height={box.height}
               room={viewRight - box.left}
             />
-          ) : (
-            valueLabel
-          )}
+          ) : text ? (
+            <span style={textStyle}>{label}</span>
+          ) : null}
+          {isActive && !shown && value?.type === 'error' && text ? (
+            <FormulaErrorMark message={text} />
+          ) : null}
           <FillHandleMark fill={fill} row={merge.endRow} col={merge.endCol} />
         </div>
       </div>

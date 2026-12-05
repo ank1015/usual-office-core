@@ -9,9 +9,9 @@ import { openEditLinks } from '../../dataLinks/dialogs.tsx';
 import { openAutoCorrectOptions } from '../../doc/AutoCorrectOptions.tsx';
 import { docView, openPrintPreview } from '../../doc/docState.ts';
 import { DeleteDialog } from '../../file/DeleteDialog.tsx';
-import { DOCX_TYPE, withoutDocx } from '../../file/docx.ts';
+import { DOCX_TYPE } from '../../file/docx.ts';
 import { documentMarkdown, documentText } from '../../file/exportText.ts';
-import { readWordFile } from '../../file/readWordFile.ts';
+import { importFromDevice } from '../../file/readOfficeFile.ts';
 import { writeWordFile } from '../../file/writeWordFile.ts';
 import {
   downloadGoogleFontsWhenUsed,
@@ -90,18 +90,15 @@ async function openTemplate(template: Template) {
 export function openFromDevice(book?: string) {
   const input = document.createElement('input');
   input.type = 'file';
-  input.accept = `.docx,${DOCX_TYPE}`;
+  input.accept = `.docx,.xlsx,${DOCX_TYPE}`;
   input.hidden = true;
   input.addEventListener('cancel', () => input.remove());
   input.addEventListener('change', () => {
     const chosen = input.files?.[0];
     input.remove();
     if (chosen === undefined) return;
-    void readWordFile(chosen)
-      .then((read) => {
-        if (!read) throw new Error('This file could not be opened as a Word document.');
-        return createAndOpen(read.content, withoutDocx(chosen.name), read.note, book);
-      })
+    void importFromDevice(chosen, book)
+      .then((file) => navigate({ page: 'doc', book: file.book, id: file.id }))
       .catch(report);
   });
   // In the page while the picker is open, as browsers expect of a file input.
@@ -298,6 +295,11 @@ export function fileMenu(
       submenu: () =>
         file?.sheetExport
           ? [
+              {
+                label: 'Download as Excel Workbook (.xlsx)',
+                icon: 'page:sheet',
+                run: file.sheetExport.excel,
+              },
               {
                 label: 'Download as Workbook (.usheet)',
                 icon: 'page:sheet',

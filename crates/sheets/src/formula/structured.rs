@@ -11,7 +11,12 @@ use super::Area;
 
 /// Which rows of a table a reference takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "Structured references may combine row specifiers such as [#Headers],[#Data]"
+)]
 pub(crate) struct Rows {
+    totals: bool,
     headers: bool,
     data: bool,
     /// The formula's own row (`@`, `#This Row`).
@@ -110,10 +115,12 @@ fn items(inner: &str) -> Option<Vec<&str>> {
 fn specifier(text: &str, rows: &mut Rows) -> bool {
     match text.to_ascii_lowercase().as_str() {
         "#all" => {
+            rows.totals = true;
             rows.headers = true;
             rows.data = true;
         }
         "#data" => rows.data = true,
+        "#totals" => rows.totals = true,
         "#headers" => rows.headers = true,
         "#this row" => rows.this_row = true,
         _ => return false,
@@ -230,17 +237,24 @@ impl TableRef {
             }
         };
         let Rows {
+            totals,
             headers,
             data,
             this_row,
         } = self.rows;
         let mut specifiers = Vec::new();
-        if headers && data {
+        if headers && data && totals {
             specifiers.push("[#All]".to_owned());
-        } else if headers {
-            specifiers.push("[#Headers]".to_owned());
-        } else if data {
-            specifiers.push("[#Data]".to_owned());
+        } else {
+            if headers {
+                specifiers.push("[#Headers]".to_owned());
+            }
+            if data {
+                specifiers.push("[#Data]".to_owned());
+            }
+            if totals {
+                specifiers.push("[#Totals]".to_owned());
+            }
         }
         let inside = if this_row {
             match &self.columns {
@@ -293,25 +307,37 @@ impl TableRef {
         };
         let header = table.has_header.then_some(range.start_row);
         let data_first = range.start_row + u32::from(table.has_header);
+        let total = table.style.total_row == Some(true);
+        let data_last = range.end_row.checked_sub(u32::from(total));
         let (first_row, last_row) = if self.rows.this_row {
-            if !(data_first..=range.end_row).contains(&at.row) {
+            if !data_last.is_some_and(|end| (data_first..=end).contains(&at.row)) {
                 return Err(FormulaError::Value);
             }
             (at.row, at.row)
         } else {
-            match (self.rows.headers, self.rows.data || !self.rows.headers) {
-                (true, true) => (range.start_row, range.end_row),
-                (true, false) => {
-                    let row = header.ok_or(FormulaError::Reference)?;
-                    (row, row)
-                }
-                _ => {
-                    if data_first > range.end_row {
-                        return Err(FormulaError::Reference);
-                    }
-                    (data_first, range.end_row)
-                }
+            let all = self.rows.headers && self.rows.data && self.rows.totals;
+            let data = self.rows.data || !(self.rows.headers || self.rows.totals);
+            let first = if all || self.rows.headers {
+                header.unwrap_or(data_first)
+            } else if data {
+                data_first
+            } else {
+                range.end_row
+            };
+            let last = if all || self.rows.totals && total {
+                range.end_row
+            } else if data {
+                data_last.ok_or(FormulaError::Reference)?
+            } else {
+                header.ok_or(FormulaError::Reference)?
+            };
+            if first > last
+                || (!data
+                    && ((self.rows.headers && header.is_none()) || (self.rows.totals && !total)))
+            {
+                return Err(FormulaError::Reference);
             }
+            (first, last)
         };
         Ok(Area {
             sheet,

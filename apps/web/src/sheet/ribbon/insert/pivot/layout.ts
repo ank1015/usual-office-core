@@ -15,7 +15,9 @@ export type ReportCell = {
   /** How deep a row item is, for its indent. */
   depth?: number | undefined;
   /** A ⌄ at the cell's right: Row Labels' sort menu, or a report filter's values. */
-  menu?: { type: 'rows' } | { type: 'filter'; index: number } | undefined;
+  menu?: { type: 'rows' | 'columns' } | { type: 'filter'; index: number } | undefined;
+  detail?: { row: Value[]; column: Value[]; measure?: number } | undefined;
+  group?: Value[] | undefined;
   /** A number, right-aligned. */
   number?: boolean | undefined;
 };
@@ -45,6 +47,7 @@ export function layoutReport(
   data: PivotData,
   display: (value: Value) => string,
   number: (value: number | undefined, measure: number) => string,
+  label: (value: Value, field: number) => string = display,
 ): ReportLayout {
   const fields = data.fields;
   const filters: ReportCell[][] = pivot.filters.map((filter, index) => [
@@ -59,13 +62,24 @@ export function layoutReport(
 
   const groups = C === 0 ? [[] as Value[]] : data.columnLabels;
   const captions = pivot.measures.map((m) => measureName(m, fields));
-  const value = (n: number | undefined, i: number): ReportCell => ({
+  const value = (
+    n: number | undefined,
+    i: number,
+    row: Value[] = [],
+    column: Value[] = groups[Math.floor(i / Math.max(1, M))] ?? [],
+  ): ReportCell => ({
     text: number(n, i % Math.max(1, M)),
     kind: 'value',
     number: true,
+    detail: { row, column, measure: i % Math.max(1, M) },
   });
-  const totalValue = (n: number | undefined, i: number): ReportCell => ({
-    ...value(n, i),
+  const totalValue = (
+    n: number | undefined,
+    i: number,
+    row: Value[] = [],
+    column?: Value[],
+  ): ReportCell => ({
+    ...value(n, i, row, column),
     kind: 'total',
     strong: true,
   });
@@ -74,9 +88,13 @@ export function layoutReport(
   const rows: ReportCell[][] = [];
 
   // Headers.
-  const groupName = (group: Value[]) => group.map((v) => labelText(v, display)).join(' - ');
+  const groupName = (group: Value[]) =>
+    group.map((v, i) => labelText(v, (item) => label(item, pivot.columns[i] ?? 0))).join(' - ');
   if (C > 0) {
-    rows.push([header(M === 1 ? (captions[0] ?? '') : ''), header('Column Labels')]);
+    rows.push([
+      header(M === 1 ? (captions[0] ?? '') : ''),
+      { ...header('Column Labels'), menu: { type: 'columns' } },
+    ]);
     rows.push([
       R > 0 ? rowLabels : header(''),
       ...groups.flatMap((group) =>
@@ -92,17 +110,26 @@ export function layoutReport(
 
   // Row items, or the one row of totals without row fields.
   if (R > 0) {
+    const path: Value[] = [];
     for (const item of data.rowItems) {
+      path.splice(item.depth, path.length, item.label);
+      const row = [...path];
       rows.push([
         {
-          text: labelText(item.label, display),
+          text: labelText(item.label, (itemValue) => label(itemValue, pivot.rows[item.depth] ?? 0)),
+          ...(!item.leaf ? { group: row } : {}),
+          detail: { row, column: [] },
           kind: 'label',
           strong: !item.leaf,
           depth: item.depth,
         },
-        ...(M === 0 ? [] : item.values.map((n, i) => (item.leaf ? value(n, i) : totalValue(n, i)))),
+        ...(M === 0
+          ? []
+          : item.values.map((n, i) => (item.leaf ? value(n, i, row) : totalValue(n, i, row)))),
         ...(C > 0 && M > 0
-          ? item.totals.map((n, i) => (item.leaf ? value(n, i) : totalValue(n, i)))
+          ? item.totals.map((n, i) =>
+              item.leaf ? value(n, i, row, []) : totalValue(n, i, row, []),
+            )
           : []),
       ]);
     }
@@ -111,17 +138,19 @@ export function layoutReport(
       ...(M === 0
         ? []
         : C > 0
-          ? data.columnTotals.flat().map(totalValue)
-          : data.grandTotals.map(totalValue)),
-      ...(C > 0 && M > 0 ? data.grandTotals.map(totalValue) : []),
+          ? data.columnTotals.flat().map((n, i) => totalValue(n, i))
+          : data.grandTotals.map((n, i) => totalValue(n, i, [], []))),
+      ...(C > 0 && M > 0 ? data.grandTotals.map((n, i) => totalValue(n, i, [], [])) : []),
     ]);
   } else if (M > 0) {
     rows.push([
       ...(labelColumn
         ? [{ text: M === 1 ? (captions[0] ?? '') : 'Values', kind: 'label' } as const]
         : []),
-      ...(C > 0 ? data.columnTotals.flat().map(value) : data.grandTotals.map(value)),
-      ...(C > 0 ? data.grandTotals.map(totalValue) : []),
+      ...(C > 0
+        ? data.columnTotals.flat().map((n, i) => value(n, i))
+        : data.grandTotals.map((n, i) => value(n, i, [], []))),
+      ...(C > 0 ? data.grandTotals.map((n, i) => totalValue(n, i, [], [])) : []),
     ]);
   }
   const columns = Math.max(2, ...rows.map((r) => r.length), ...filters.map((r) => r.length));

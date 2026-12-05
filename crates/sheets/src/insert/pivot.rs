@@ -6,6 +6,7 @@ use crate::objects::value_text;
 use crate::{CellRef, ChartAnchor, Error, Range, Value, Workbook};
 
 use super::drawing::check_anchor;
+use super::pivot_values::contextual_values;
 use super::{MAX_CELLS, arm_id, unknown};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -53,6 +54,17 @@ pub enum PivotShowAs {
     PercentOfGrandTotal,
     PercentOfColumnTotal,
     PercentOfRowTotal,
+    PercentOf,
+    PercentOfParentRowTotal,
+    PercentOfParentColumnTotal,
+    PercentOfParentTotal,
+    DifferenceFrom,
+    PercentDifferenceFrom,
+    RunningTotalIn,
+    PercentRunningTotalIn,
+    RankSmallestToLargest,
+    RankLargestToSmallest,
+    Index,
 }
 
 impl PivotShowAs {
@@ -72,6 +84,12 @@ pub struct PivotMeasure {
     #[serde(default, skip_serializing_if = "PivotShowAs::is_normal")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub show_as: PivotShowAs,
+    #[serde(rename = "baseField", default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub base_field: Option<u32>,
+    #[serde(rename = "baseItem", default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub base_item: Option<String>,
     /// Value Field Settings' Custom Name; without it, Excel's "Sum of Sales".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
@@ -224,6 +242,13 @@ pub struct PivotTable {
     pub columns: Vec<u32>,
     pub measures: Vec<PivotMeasure>,
     pub filters: Vec<PivotFilter>,
+    #[serde(
+        rename = "labelFilters",
+        default,
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub label_filters: Vec<PivotFilter>,
     /// Without it, the row items are in Excel's order: by label, ascending, (blank) last.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
@@ -291,6 +316,8 @@ pub struct PivotData {
     pub grand_totals: Vec<Option<f64>>,
     /// The rows in display order with each outer item's subtotals; empty without row fields.
     pub row_items: Vec<PivotRowItem>,
+    /// Source rows that remain after report, label, slicer and value filters.
+    pub source_rows: Vec<u32>,
 }
 
 fn invalid(message: &'static str) -> Error {
@@ -431,6 +458,12 @@ impl Workbook {
             ));
         }
         check_value_filters(&pivot)?;
+        for filter in &pivot.label_filters {
+            if !pivot.rows.contains(&filter.field) && !pivot.columns.contains(&filter.field) {
+                return Err(invalid("a label filter must target a row or column field"));
+            }
+            valid_values(&filter.selected)?;
+        }
         for slicer in self.sheets.iter().flat_map(|s| &s.objects.insert.slicers) {
             if slicer.pivots.contains(&pivot.id) {
                 let field_fits = source
@@ -542,7 +575,19 @@ impl Workbook {
                 .tables
                 .iter()
                 .find(|t| t.id == table)
-                .map(|t| (index, t.range, t.has_header))
+                .map(|t| {
+                    (
+                        index,
+                        Range {
+                            end_row: t
+                                .range
+                                .end_row
+                                .saturating_sub(u32::from(t.style.total_row == Some(true))),
+                            ..t.range
+                        },
+                        t.has_header,
+                    )
+                })
         })
     }
 
@@ -739,6 +784,12 @@ impl Workbook {
             .map(|filter| (filter.field, &filter.selected))
             .chain(slicer_filters)
             .filter(|(_, values)| !values.is_empty())
+            .chain(
+                pivot
+                    .label_filters
+                    .iter()
+                    .map(|filter| (filter.field, &filter.selected)),
+            )
             .map(|(field, values)| (field, values.iter().map(key).collect::<BTreeSet<_>>()))
             .collect::<Vec<_>>();
         let value_at = |row: u32| {
@@ -775,27 +826,30 @@ impl Workbook {
         };
         let report = build(&mut kept.iter().copied())?;
         if pivot.value_filters.is_empty() {
-            return Ok(report.finish(pivot, source.fields));
+            return Ok(report.finish(pivot, source.fields, kept));
         }
         // Value filters read the report: the items they leave out go, with their source rows,
         // and the report is made again without them, its totals too.
         let out = report.left_out(pivot);
-        let mut shown = kept.iter().copied().filter(|&row| {
-            let value = value_at(row);
-            let row_key = pivot
-                .rows
-                .iter()
-                .map(|&f| key(&value(f)))
-                .collect::<Vec<_>>();
-            let col_key = pivot
-                .columns
-                .iter()
-                .map(|&f| key(&value(f)))
-                .collect::<Vec<_>>();
-            !out.rows.iter().any(|item| row_key.starts_with(item))
-                && !out.columns.iter().any(|item| col_key.starts_with(item))
-        });
-        Ok(build(&mut shown)?.finish(pivot, source.fields))
+        let shown = kept
+            .into_iter()
+            .filter(|&row| {
+                let value = value_at(row);
+                let row_key = pivot
+                    .rows
+                    .iter()
+                    .map(|&f| key(&value(f)))
+                    .collect::<Vec<_>>();
+                let col_key = pivot
+                    .columns
+                    .iter()
+                    .map(|&f| key(&value(f)))
+                    .collect::<Vec<_>>();
+                !out.rows.iter().any(|item| row_key.starts_with(item))
+                    && !out.columns.iter().any(|item| col_key.starts_with(item))
+            })
+            .collect::<Vec<_>>();
+        Ok(build(&mut shown.iter().copied())?.finish(pivot, source.fields, shown))
     }
 }
 
@@ -904,7 +958,19 @@ fn fields_fit(pivot: &PivotTable, field_count: usize) -> bool {
         .copied()
         .chain(pivot.columns.iter().copied())
         .chain(pivot.measures.iter().map(|measure| measure.field))
-        .chain(pivot.filters.iter().map(|filter| filter.field))
+        .chain(
+            pivot
+                .filters
+                .iter()
+                .chain(&pivot.label_filters)
+                .map(|filter| filter.field),
+        )
+        .chain(
+            pivot
+                .measures
+                .iter()
+                .filter_map(|measure| measure.base_field),
+        )
         .chain(pivot.value_filters.iter().map(|filter| filter.field))
         .all(|field| (field as usize) < field_count)
 }
@@ -912,7 +978,7 @@ fn fields_fit(pivot: &PivotTable, field_count: usize) -> bool {
 /// A value as it is grouped and ordered: Excel's order, numbers, text, booleans, errors, then
 /// (blank) last.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum Key {
+pub(super) enum Key {
     Number(u64),
     Text(String),
     Boolean(bool),
@@ -920,7 +986,7 @@ enum Key {
     Empty,
 }
 
-fn key(value: &Value) -> Key {
+pub(super) fn key(value: &Value) -> Key {
     match value {
         Value::Empty => Key::Empty,
         Value::Text(text) if text.is_empty() => Key::Empty,
@@ -1007,6 +1073,8 @@ struct Report {
     prefix_pairs: Pairs,
     /// The measures of the first one, two… column fields' items, for value filters on them.
     column_prefixes: BTreeMap<GroupKey, Vec<Measure>>,
+    /// The column subtotals for the row prefix (or for all rows with an empty prefix).
+    column_parent_pairs: Pairs,
 }
 
 fn group(groups: &mut Groups, fields: &[u32], value: &impl Fn(u32) -> Value) -> GroupKey {
@@ -1057,7 +1125,7 @@ fn sibling_order(
     })
 }
 
-fn ratio(value: Option<f64>, of: Option<f64>) -> Option<f64> {
+pub(super) fn ratio(value: Option<f64>, of: Option<f64>) -> Option<f64> {
     match (value, of) {
         (Some(value), Some(of)) if of != 0.0 => Some(value / of).filter(|n| n.is_finite()),
         _ => None,
@@ -1088,10 +1156,10 @@ impl Shown<'_> {
         column: Option<f64>,
     ) -> Option<f64> {
         match self.pivot.measures[i].show_as {
-            PivotShowAs::Normal => value,
             PivotShowAs::PercentOfGrandTotal => ratio(value, self.grand[i]),
             PivotShowAs::PercentOfColumnTotal => ratio(value, column),
             PivotShowAs::PercentOfRowTotal => ratio(value, row),
+            _ => value,
         }
     }
 
@@ -1164,6 +1232,7 @@ impl Report {
                 );
             }
         }
+        self.add_column_parents(pivot, &row, &col, &measured);
         if row.is_empty() {
             return;
         }
@@ -1179,6 +1248,41 @@ impl Report {
                 self.prefix_pairs.entry((prefix, col.clone())).or_default(),
                 &measured,
             );
+        }
+    }
+
+    fn add_column_parents(
+        &mut self,
+        pivot: &PivotTable,
+        row: &[Key],
+        column: &[Key],
+        values: &[Value],
+    ) {
+        let depths: BTreeSet<_> = pivot
+            .measures
+            .iter()
+            .filter_map(|measure| match measure.show_as {
+                PivotShowAs::PercentOfParentColumnTotal => Some(column.len().saturating_sub(1)),
+                PivotShowAs::PercentOfParentTotal => pivot
+                    .columns
+                    .iter()
+                    .position(|field| Some(*field) == measure.base_field),
+                _ => None,
+            })
+            .collect();
+        for depth in depths {
+            // The empty column path already has its aggregate in the row subtotal.
+            if depth == 0 {
+                continue;
+            }
+            for row_depth in 0..=row.len() {
+                add(
+                    self.column_parent_pairs
+                        .entry((row[..row_depth].to_vec(), column[..depth].to_vec()))
+                        .or_default(),
+                    values,
+                );
+            }
         }
     }
 
@@ -1247,7 +1351,7 @@ impl Report {
         order
     }
 
-    fn finish(self, pivot: &PivotTable, fields: Vec<String>) -> PivotData {
+    fn finish(self, pivot: &PivotTable, fields: Vec<String>, source_rows: Vec<u32>) -> PivotData {
         let n = pivot.measures.len();
         let mut shown = Shown {
             pivot,
@@ -1306,7 +1410,7 @@ impl Report {
         let grand_totals = (0..n)
             .map(|i| shown.show(i, shown.grand[i], shown.grand[i], shown.grand[i]))
             .collect();
-        PivotData {
+        let mut data = PivotData {
             fields,
             row_labels,
             column_labels: self
@@ -1319,7 +1423,16 @@ impl Report {
             column_totals,
             grand_totals,
             row_items,
-        }
+            source_rows,
+        };
+        contextual_values(pivot, &mut data, |index, row, column| {
+            shown.result(
+                self.column_parent_pairs
+                    .get(&(row.to_vec(), column.to_vec()))?,
+                index,
+            )
+        });
+        data
     }
 }
 
@@ -1339,6 +1452,7 @@ pub(crate) fn reindex(pivot: &mut PivotTable, map: &impl Fn(u32) -> Option<u32>)
         index += 1;
         if let Some(field) = map(measure.field) {
             measure.field = field;
+            measure.base_field = measure.base_field.and_then(map);
             if sorted == Some(at) {
                 sort_measure = Some(kept);
             }
@@ -1369,14 +1483,16 @@ pub(crate) fn reindex(pivot: &mut PivotTable, map: &impl Fn(u32) -> Option<u32>)
             ..sort
         });
     }
-    pivot.filters.retain_mut(|filter| {
+    let keep_filter = |filter: &mut PivotFilter| {
         if let Some(field) = map(filter.field) {
             filter.field = field;
             true
         } else {
             false
         }
-    });
+    };
+    pivot.filters.retain_mut(keep_filter);
+    pivot.label_filters.retain_mut(keep_filter);
 }
 
 impl Workbook {

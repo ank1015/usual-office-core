@@ -1,10 +1,11 @@
 @scope (.sheet-surface) {
   .x-pane:has(.cf-manager, .cf-editor) {
-    width: 340px;
-    flex-basis: 340px;
+    position: relative;
+    width: 320px;
+    flex-basis: 320px;
   }
 
-  .cf-editor form,
+  .cf-editor-card,
   .cf-manager,
   .cf-custom-format,
   .cf-close-prompt,
@@ -12,6 +13,60 @@
   .cf-threshold {
     display: grid;
     gap: 12px;
+  }
+
+  .x-pane-body:has(.cf-editor),
+  .cf-editor,
+  .cf-editor form {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+  }
+
+  .cf-editor-card {
+    gap: 8px;
+    padding: 12px;
+    border: 1px solid var(--x-stroke-soft);
+    border-radius: 8px;
+    background: white;
+  }
+
+  .cf-editor-card > .cf-reference:first-child {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 6px;
+  }
+
+  .cf-field-label,
+  .cf-rule-choice-row .ribbon-field > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .cf-rule-choice-row {
+    display: flex;
+    gap: 6px;
+  }
+
+  .cf-rule-choice-row > .ribbon-field {
+    flex: 1;
+  }
+
+  .cf-stop {
+    display: flex;
+    align-items: center;
+    justify-content: end;
+    gap: 8px;
+  }
+
+  .cf-stop::before {
+    content: '';
+    flex: 1;
+    border-top: 1px solid var(--x-stroke-soft);
   }
 
   .cf-editor form[hidden] {
@@ -87,23 +142,49 @@
     background: #f3f2f1;
   }
 
-  .cf-tabs button[aria-pressed='true'],
   .cf-presets button[aria-pressed='true'] {
     border-color: #107c41;
     box-shadow: inset 0 0 0 1px #107c41;
   }
 
+  .cf-tabs {
+    gap: 0;
+    border-top: 1px solid var(--x-stroke-soft);
+    padding-top: 5px;
+  }
+
+  .cf-tabs button {
+    flex: 1;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    min-height: 36px;
+  }
+
+  .cf-tabs button[aria-pressed='true'] {
+    border-bottom-color: var(--accent);
+  }
+
   .cf-editor .cf-back {
-    justify-self: start;
+    position: absolute;
+    z-index: 1;
+    left: 10px;
+    top: 12px;
     border-color: transparent;
+    background: transparent;
+  }
+
+  .x-pane:has(.cf-editor form:not([hidden])) .x-pane-header h2 {
+    padding-left: 26px;
   }
 
   .cf-editor-actions {
     justify-content: end;
     position: sticky;
-    bottom: -10px;
-    padding-block: 8px;
-    background: white;
+    bottom: -16px;
+    padding-block: 10px;
+    margin-top: auto;
+    background: var(--x-surface);
   }
 
   .cf-editor-actions > .cf-button {
@@ -118,6 +199,29 @@
 
   .cf-presets button {
     padding: 3px;
+  }
+
+  .cf-format-style .cf-presets,
+  .cf-icon-presets,
+  .cf-scale-presets {
+    display: grid;
+  }
+
+  .cf-format-style .cf-presets {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+
+  .cf-icon-presets {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cf-scale-presets {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .cf-format-style .cf-format-preview {
+    width: 100%;
+    background-clip: padding-box;
   }
 
   .cf-format-preview {
@@ -180,6 +284,47 @@
     flex: 0 0 14px;
   }
 
+  .x-tiles .cf-icon-preview,
+  .cf-icon-presets .cf-icon-preview {
+    justify-content: flex-start;
+    gap: 8px;
+    width: 112px;
+    padding-inline: 4px;
+    border: 0;
+    background-color: transparent;
+  }
+
+  .x-tiles .cf-bar-preview,
+  .x-tiles .cf-scale-preview {
+    width: 28px;
+    height: 28px;
+    position: relative;
+  }
+
+  .x-tiles .cf-bar-preview::after,
+  .x-tiles .cf-scale-preview::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image:
+      repeating-linear-gradient(to right, transparent 0 8px, #ffffffa0 8px 9px),
+      repeating-linear-gradient(to bottom, transparent 0 6px, #ffffffa0 6px 7px);
+    pointer-events: none;
+  }
+
+  .cf-manage-toolbar .ribbon-field {
+    display: flex;
+    align-items: center;
+  }
+
+  .cf-manage-toolbar .ribbon-field > span {
+    flex: none;
+  }
+
+  .cf-manage-toolbar .x-select {
+    max-width: 120px;
+  }
+
   .cf-rule-list {
     display: grid;
     gap: 6px;
@@ -189,10 +334,8 @@
   }
 
   .cf-rule-list li {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    border: 1px solid #edebe9;
+    position: relative;
+    border: 1px solid var(--x-stroke-soft);
     border-radius: 6px;
     background: white;
   }
@@ -203,15 +346,17 @@
   }
 
   .cf-rule-card {
-    display: flex;
+    display: grid;
+    grid-template-columns: 50px minmax(0, 1fr);
     align-items: center;
+    width: 100%;
     gap: 8px;
-    padding: 8px;
+    padding: 10px;
     border: 0;
     background: transparent;
     color: inherit;
     text-align: left;
-    min-height: 54px;
+    min-height: 76px;
     cursor: pointer;
   }
 
@@ -230,20 +375,27 @@
   }
 
   .cf-rule-details {
-    display: grid;
-    gap: 3px;
-    min-width: 0;
+    display: contents;
+  }
+
+  .cf-rule-details > strong {
+    padding-right: 67px;
     overflow-wrap: anywhere;
   }
 
-  .cf-rule-details > span {
-    color: #605e5c;
+  .cf-rule-range {
+    grid-column: 1 / -1;
+    border-top: 1px solid var(--x-stroke-soft);
+    padding-top: 6px;
+    color: var(--x-text);
     font-size: 11px;
   }
 
   .cf-rule-actions {
+    position: absolute;
+    right: 4px;
+    top: 8px;
     display: flex;
-    padding-inline-end: 3px;
   }
 
   .cf-rule-actions .x-pane-button {

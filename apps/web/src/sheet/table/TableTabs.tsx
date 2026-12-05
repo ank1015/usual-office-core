@@ -66,6 +66,9 @@ export function TableTabs({
         ) : (
           <button
             type="button"
+            aria-description={
+              [table.style.altTitle, table.style.altText].filter(Boolean).join('. ') || undefined
+            }
             aria-haspopup="menu"
             onPointerDown={(e) => e.preventDefault()}
             onClick={(e) =>

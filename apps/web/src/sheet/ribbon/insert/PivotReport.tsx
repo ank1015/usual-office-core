@@ -13,6 +13,8 @@ import type { GridAxis } from '../../gridGeometry.ts';
 import { selectCell } from '../../gridSelection.ts';
 import { closePane, usePaneId } from '../hosts.tsx';
 import { Icon } from '../Icon.tsx';
+import { openDialog, RibbonDialog, RibbonField } from '../controls.tsx';
+import { Select } from '../Select.tsx';
 import { Dropdown, type MenuEntry, MenuEntries, useDropdown } from '../menu.tsx';
 import { OBJECT_UI } from './DrawingFrame.tsx';
 import { type Point } from './geometry.ts';
@@ -21,9 +23,18 @@ import { Apart, ObjectMenu, useObjectMenu } from './ObjectMenu.tsx';
 import { readPivotData } from './pivot/data.ts';
 import { display } from '../../clipboard.ts';
 import { pivotOps, reportLayout } from './pivot/fit.ts';
-import { valueFilterEntries } from './pivot/ValueFilters.tsx';
+import { valueFilterEntries, withValueFilter } from './pivot/ValueFilters.tsx';
 import { labelText, type ReportCell } from './pivot/layout.ts';
-import { pivotName, sourceOf } from './pivot/model.ts';
+import {
+  fieldText,
+  fieldValues,
+  measureName,
+  pivotName,
+  readKinds,
+  sourceOf,
+} from './pivot/model.ts';
+import { labelFilterEntries, labelSelection } from './pivot/LabelFilters.tsx';
+import { showDetails } from './pivot/ShowDetails.ts';
 import { openPivotFields, PIVOT_PANE } from './pivot/PivotFieldsPane.tsx';
 
 const sameValue = (a: Value, b: Value) => JSON.stringify(a) === JSON.stringify(b);
@@ -41,14 +52,15 @@ export function PivotReport({
 }) {
   const editor = useEditor();
   const { workbook, sheet, version } = editor;
-  const selected = useObjects().pivot === pivot.id;
+  const reportSelected = useObjects().pivot === pivot.id;
   const paneOpen = usePaneId() === PIVOT_PANE;
   const menu = useObjectMenu();
+  const [collapsed, setCollapsed] = useState<string[]>([]);
   const result = useMemo(
     () => readPivotData(workbook, sheet, pivot.id, version),
     [workbook, sheet, pivot.id, version],
   );
-  const name = pivotName(workbook.pivotTables(sheet), pivot.id);
+  const reportName = pivotName(workbook.pivotTables(sheet), pivot.id);
   const left = origin.x + cols.offset(pivot.anchor.col);
   const top = origin.y + rows.offset(pivot.anchor.row);
 
@@ -69,33 +81,29 @@ export function PivotReport({
     editor.apply({ type: 'removePivotTable', sheet, id: pivot.id });
     editor.focusGrid();
   };
-  const sortEntries = (): MenuEntry[] => {
+  const sortEntries = (name = 'Row Labels', fields: string[] = []): MenuEntry[] => {
     const sort = pivot.sort;
     const byLabel = sort === undefined || sort.measure === undefined;
     return [
       {
-        label: 'Sort A to Z',
+        label: 'Sort Ascending',
         icon: 'sort-ascending',
         checked: byLabel && sort?.descending !== true,
         run: () => update({ ...pivot, sort: { descending: false } }),
       },
       {
-        label: 'Sort Z to A',
+        label: 'Sort Descending',
         icon: 'sort-descending',
         checked: byLabel && sort?.descending === true,
         run: () => update({ ...pivot, sort: { descending: true } }),
       },
       {
-        label: 'Sort Smallest to Largest',
-        disabled: pivot.measures.length === 0,
-        checked: !byLabel && sort?.descending === false,
-        run: () => update({ ...pivot, sort: { measure: 0, descending: false } }),
-      },
-      {
-        label: 'Sort Largest to Smallest',
-        disabled: pivot.measures.length === 0,
-        checked: !byLabel && sort?.descending === true,
-        run: () => update({ ...pivot, sort: { measure: 0, descending: true } }),
+        label: 'Sort By Value...',
+        disabled: pivot.measures.length === 0 || fields.length === 0,
+        run: () =>
+          openDialog((close) => (
+            <SortByValue name={name} fields={fields} pivot={pivot} close={close} update={update} />
+          )),
       },
     ];
   };
@@ -104,7 +112,11 @@ export function PivotReport({
       label: 'Sort',
       icon: 'sort-filter',
       disabled: pivot.rows.length === 0,
-      submenu: sortEntries,
+      submenu: () =>
+        sortEntries(
+          'error' in result ? 'Row Labels' : result.data.fields[pivot.rows[0] ?? -1],
+          'error' in result ? [] : result.data.fields,
+        ),
     },
     { label: 'Show Field List', icon: 'insert:pivot-table', run: () => openPivotFields(pivot.id) },
     { type: 'divider' },
@@ -114,8 +126,8 @@ export function PivotReport({
   const frame = (children: ReactNode, style: CSSProperties) => (
     <section
       className="insert-pivot"
-      aria-label={name}
-      data-selected={selected || undefined}
+      aria-label={reportName}
+      data-selected={reportSelected || undefined}
       {...{ [OBJECT_UI]: '' }}
       style={{ left, top, ...style }}
       onContextMenu={(e) => {
@@ -126,7 +138,7 @@ export function PivotReport({
       }}
     >
       {children}
-      <ObjectMenu menu={menu} label={`${name} menu`} entries={contextEntries} />
+      <ObjectMenu menu={menu} label={`${reportName} menu`} entries={contextEntries} />
     </section>
   );
 
@@ -138,27 +150,88 @@ export function PivotReport({
       {},
     );
   const data = result.data;
-  // Row Labels' ⌄: the sorts, then each row field's Value Filters.
-  const rowEntries = (): MenuEntry[] => {
-    const filtersOf = (field: number) => () =>
-      valueFilterEntries(pivot, field, data.fields, update);
-    const [only] = pivot.rows;
+  const kinds = readKinds(workbook, sourceOf(editor, pivot), version);
+  const rowEntries = (axis: 'rows' | 'columns'): MenuEntry[] => {
+    const fields = pivot[axis];
+    const [firstField] = fields;
+    if (firstField === undefined) return [];
+    const add = (field: number): MenuEntry[] => {
+      const name = data.fields[field] ?? '';
+      const date = kinds(field) === 'date';
+      const values = fieldValues(editor, pivot, field);
+      const filtered = [...(pivot.labelFilters ?? []), ...(pivot.valueFilters ?? [])].some(
+        (filter) => filter.field === field,
+      );
+      return [
+        {
+          label: `Clear Filter From "${name}"`,
+          icon: 'clear-filter',
+          disabled: !filtered,
+          run: () => update(labelSelection(withValueFilter(pivot, field, undefined), field)),
+        },
+        {
+          label: date ? 'Date Filters' : 'Label Filters',
+          icon: 'filter',
+          submenu: () =>
+            labelFilterEntries(
+              name,
+              date,
+              values,
+              pivot.labelFilters?.some((filter) => filter.field === field) ?? false,
+              (selected) => update(labelSelection(pivot, field, selected)),
+            ),
+        },
+        {
+          label: 'Value Filters',
+          icon: 'filter',
+          submenu: () => valueFilterEntries(pivot, field, data.fields, update),
+        },
+      ];
+    };
     return [
-      ...sortEntries(),
-      { type: 'divider' },
-      ...(pivot.rows.length === 1 && only !== undefined
-        ? [{ label: 'Value Filters', icon: 'filter', submenu: filtersOf(only) }]
-        : [
-            { type: 'heading', label: 'Value Filters' } as const,
-            ...pivot.rows.map((field) => ({
-              label: data.fields[field] ?? '',
-              submenuLabel: `Value Filters (${data.fields[field] ?? ''})`,
-              submenu: filtersOf(field),
-            })),
-          ]),
+      ...(axis === 'rows' ? sortEntries(data.fields[firstField], data.fields) : []),
+      ...(axis === 'rows' ? [{ type: 'divider' } as const] : []),
+      ...(fields.length === 1
+        ? add(firstField)
+        : fields.map((field) => ({
+            label: data.fields[field] ?? '',
+            submenu: () => add(field),
+          }))),
     ];
   };
-  const layout = reportLayout(pivot, data);
+  const layout = reportLayout(pivot, data, (value, field) =>
+    fieldText(value, kinds(field) === 'date'),
+  );
+  const isCollapsed = (path: Value[]) => collapsed.includes(JSON.stringify(path));
+  const visible = (row: ReportCell[]) => {
+    const path = row[0]?.detail?.row ?? [];
+    return !path.some((_, i) => i > 0 && isCollapsed(path.slice(0, i)));
+  };
+  const toggle = (path: Value[]) => {
+    const key = JSON.stringify(path);
+    setCollapsed((current) =>
+      current.includes(key) ? current.filter((item) => item !== key) : [...current, key],
+    );
+  };
+  const chooser = (axis: 'rows' | 'columns') => {
+    const [field] = pivot[axis];
+    if (field === undefined) return;
+    const label = data.fields[field] ?? '';
+    const date = kinds(field) === 'date';
+    const selected = pivot.labelFilters?.find((filter) => filter.field === field)?.selected ?? [];
+    return {
+      values: fieldValues(editor, pivot, field),
+      selected,
+      label,
+      display: (value: Value) => fieldText(value, date),
+      hasLabelFilter: pivot.labelFilters?.some((filter) => filter.field === field) === true,
+      filtered:
+        pivot.labelFilters?.some((filter) => filter.field === field) === true ||
+        pivot.valueFilters?.some((filter) => filter.field === field) === true,
+      apply: (items: Value[]) =>
+        update(labelSelection(pivot, field, items.length ? items : undefined)),
+    };
+  };
   const rowHeight = (i: number) => Math.max(20, rows.size(pivot.anchor.row + i) || 20);
 
   if (layout.placeholder) {
@@ -174,7 +247,7 @@ export function PivotReport({
           data={data.fields}
           update={update}
           select={select}
-          sortEntries={sortEntries}
+          entries={rowEntries}
         />
         <div
           className="insert-pivot-placeholder"
@@ -184,7 +257,7 @@ export function PivotReport({
             select(0, 0);
           }}
         >
-          <strong>{name}</strong>
+          <strong>{reportName}</strong>
           <span>To build a report, choose fields from the PivotTable Field List</span>
         </div>
       </>,
@@ -196,18 +269,32 @@ export function PivotReport({
   const widths = Array.from({ length: layout.columns }, (_, c) => cols.size(pivot.anchor.col + c));
   return frame(
     <ReportRows
-      cells={layout.rows}
+      cells={layout.rows.filter(visible)}
       widths={widths}
       rowHeight={rowHeight}
       pivot={pivot}
       data={data.fields}
       update={update}
       select={select}
-      sortEntries={rowEntries}
+      entries={rowEntries}
+      chooser={chooser}
+      collapsed={isCollapsed}
+      toggle={toggle}
+      detail={(place) => showDetails(editor, pivot, data, place)}
     />,
     { width: widths.reduce((a, b) => a + b, 0) },
   );
 }
+
+type HeaderChoices = {
+  values: Value[];
+  selected: Value[];
+  label: string;
+  display: (value: Value) => string;
+  filtered: boolean;
+  hasLabelFilter: boolean;
+  apply: (values: Value[]) => void;
+};
 
 function ReportRows({
   cells,
@@ -217,7 +304,11 @@ function ReportRows({
   data: fields,
   update,
   select,
-  sortEntries,
+  entries,
+  chooser,
+  collapsed,
+  toggle,
+  detail,
 }: {
   cells: ReportCell[][];
   widths: number[];
@@ -226,7 +317,11 @@ function ReportRows({
   data: string[];
   update: (next: PivotTable) => boolean;
   select: (row: number, col: number) => void;
-  sortEntries: () => MenuEntry[];
+  entries: (axis: 'rows' | 'columns') => MenuEntry[];
+  chooser?: (axis: 'rows' | 'columns') => HeaderChoices | undefined;
+  collapsed?: (path: Value[]) => boolean;
+  toggle?: (path: Value[]) => void;
+  detail?: (place: NonNullable<ReportCell['detail']>) => void;
 }) {
   return (
     <div className="insert-pivot-rows" role="table" aria-label="Report">
@@ -244,6 +339,7 @@ function ReportRows({
               <div
                 key={c}
                 role={cell?.kind === 'header' ? 'columnheader' : 'cell'}
+                aria-label={cell?.group ? cell.text : undefined}
                 className="insert-pivot-cell"
                 data-kind={cell?.kind}
                 data-strong={cell?.strong || undefined}
@@ -254,10 +350,30 @@ function ReportRows({
                   e.stopPropagation();
                   select(r, c);
                 }}
+                onDoubleClick={() => {
+                  if (cell?.detail && cell.number) detail?.(cell.detail);
+                }}
               >
+                {cell?.group ? (
+                  <button
+                    type="button"
+                    className="pivot-expand-item"
+                    aria-label={`${collapsed?.(cell.group) ? 'Expand' : 'Collapse'} ${cell.text}`}
+                    aria-expanded={!collapsed?.(cell.group)}
+                    onPointerDown={(event) => event.stopPropagation()}
+                    onClick={() => {
+                      if (cell.group) toggle?.(cell.group);
+                    }}
+                  />
+                ) : null}
                 <span>{cell?.text ?? ''}</span>
-                {cell?.menu?.type === 'rows' ? (
-                  <ReportMenuButton label="Row Labels" entries={sortEntries} />
+                {cell?.menu?.type === 'rows' || cell?.menu?.type === 'columns' ? (
+                  <ReportMenuButton
+                    label={cell.menu.type === 'rows' ? 'Row Labels' : 'Column Labels'}
+                    entries={() => entries(cell.menu?.type === 'columns' ? 'columns' : 'rows')}
+                    choices={chooser?.(cell.menu.type)}
+                    descending={cell.menu.type === 'rows' ? pivot.sort?.descending : undefined}
+                  />
                 ) : cell?.menu?.type === 'filter' ? (
                   <FilterButton
                     pivot={pivot}
@@ -275,7 +391,75 @@ function ReportRows({
   );
 }
 
-function ReportMenuButton({ label, entries }: { label: string; entries: () => MenuEntry[] }) {
+function SortByValue({
+  name,
+  fields,
+  pivot,
+  close,
+  update,
+}: {
+  name: string;
+  fields: string[];
+  pivot: PivotTable;
+  close: () => void;
+  update: (next: PivotTable) => boolean;
+}) {
+  const [measure, setMeasure] = useState(pivot.sort?.measure ?? 0);
+  const [descending, setDescending] = useState(pivot.sort?.descending ?? false);
+  return (
+    <RibbonDialog
+      title={`Sort By Value (${name})`}
+      close={close}
+      action="OK"
+      className="pivot-value-filter"
+      submit={() => {
+        if (update({ ...pivot, sort: { measure, descending } })) close();
+      }}
+    >
+      <RibbonField label="Select value">
+        <Select value={measure} onChange={(event) => setMeasure(Number(event.target.value))}>
+          {pivot.measures.map((item, i) => (
+            <option key={i} value={i}>
+              {measureName(item, fields)}
+            </option>
+          ))}
+        </Select>
+      </RibbonField>
+      <div className="insert-radios">
+        <label>
+          <input
+            type="radio"
+            name="sort-direction"
+            checked={!descending}
+            onChange={() => setDescending(false)}
+          />
+          Smallest to Largest
+        </label>
+        <label>
+          <input
+            type="radio"
+            name="sort-direction"
+            checked={descending}
+            onChange={() => setDescending(true)}
+          />
+          Largest to Smallest
+        </label>
+      </div>
+    </RibbonDialog>
+  );
+}
+
+function ReportMenuButton({
+  label,
+  entries,
+  choices,
+  descending,
+}: {
+  label: string;
+  entries: () => MenuEntry[];
+  choices: HeaderChoices | undefined;
+  descending: boolean | undefined;
+}) {
   const state = useDropdown();
   return (
     <>
@@ -291,11 +475,40 @@ function ReportMenuButton({ label, entries }: { label: string; entries: () => Me
         }}
         onClick={(e) => state.toggle(e.currentTarget)}
       >
-        <Icon icon="chevron-down" size={12} />
+        <Icon
+          icon={
+            choices?.filtered
+              ? 'filter'
+              : descending === undefined
+                ? 'chevron-down'
+                : descending
+                  ? 'sort-descending'
+                  : 'sort-ascending'
+          }
+          size={12}
+        />
       </button>
       <Apart>
-        <Dropdown state={state} label={label}>
-          {() => <MenuEntries entries={entries()} />}
+        <Dropdown state={state} label={label} className="pivot-header-menu">
+          {() => (
+            <>
+              <MenuEntries entries={entries()} />
+              {choices ? (
+                <FilterChoices
+                  values={choices.values}
+                  selected={choices.selected}
+                  displayValue={choices.display}
+                  emptyMeansAll={!choices.hasLabelFilter || choices.selected.length > 0}
+                  allLabel="Select All"
+                  applyLabel="Apply"
+                  onDone={(values) => {
+                    state.close();
+                    if (values !== undefined) choices.apply(values);
+                  }}
+                />
+              ) : null}
+            </>
+          )}
         </Dropdown>
       </Apart>
     </>
@@ -363,59 +576,65 @@ function FilterButton({
   );
 }
 
-/** The distinct values of a source field, (blank) last, as Excel lists a filter's items. */
-function fieldValues(
-  editor: ReturnType<typeof useEditor>,
-  pivot: PivotTable,
-  field: number,
-): Value[] {
-  const source = sourceOf(editor, pivot);
-  if (source === undefined) return [];
-  const { range } = source;
-  const col = range.startCol + field;
-  const found = new Map<string, Value>();
-  let blank = false;
-  const filled = new Set<number>();
-  for (const cell of editor.workbook.cells(source.sheet)) {
-    if (cell.col !== col || cell.row <= range.startRow || cell.row > range.endRow) continue;
-    filled.add(cell.row);
-    if (cell.value.type === 'empty') blank = true;
-    else found.set(JSON.stringify(cell.value), cell.value);
-  }
-  if (filled.size < range.endRow - range.startRow) blank = true;
-  const values = [...found.values()].toSorted((a, b) =>
-    a.type === 'number' && b.type === 'number'
-      ? a.value - b.value
-      : display(a).localeCompare(display(b)),
-  );
-  return blank ? [...values, { type: 'empty' }] : values;
-}
-
 function FilterChoices({
   values,
   selected,
   onDone,
+  displayValue = (value) => labelText(value, display),
+  emptyMeansAll = true,
+  allLabel = '(All)',
+  applyLabel = 'OK',
 }: {
   values: Value[];
   selected: Value[];
+  displayValue?: (value: Value) => string;
+  emptyMeansAll?: boolean;
+  allLabel?: string;
+  applyLabel?: string;
   onDone: (selected: Value[] | undefined) => void;
 }) {
-  const [chosen, setChosen] = useState<Value[]>(selected.length === 0 ? values : selected);
+  const [chosen, setChosen] = useState<Value[]>(
+    selected.length === 0 && emptyMeansAll ? values : selected,
+  );
+  const [query, setQuery] = useState('');
+  const shown = values.filter((value) =>
+    displayValue(value).toLowerCase().includes(query.toLowerCase()),
+  );
   const all = chosen.length === values.length;
+  const allShown =
+    shown.length > 0 && shown.every((value) => chosen.some((item) => sameValue(item, value)));
   const has = (v: Value) => chosen.some((c) => sameValue(c, v));
   return (
     <div className="insert-filter-choices">
+      {allLabel === 'Select All' ? (
+        <input
+          type="search"
+          placeholder="Search"
+          aria-label="Search filter items"
+          value={query}
+          onChange={(event) => setQuery(event.currentTarget.value)}
+        />
+      ) : null}
       <label className="insert-check">
         <input
           type="checkbox"
           data-focusable=""
-          checked={all}
-          onChange={(e) => setChosen(e.target.checked ? values : [])}
+          checked={allShown}
+          onChange={(event) =>
+            setChosen(
+              event.target.checked
+                ? [
+                    ...chosen.filter((item) => !shown.some((value) => sameValue(item, value))),
+                    ...shown,
+                  ]
+                : chosen.filter((item) => !shown.some((value) => sameValue(item, value))),
+            )
+          }
         />
-        (All)
+        {allLabel}
       </label>
       <div className="insert-filter-list">
-        {values.map((value, i) => (
+        {shown.map((value, i) => (
           <label key={i} className="insert-check">
             <input
               type="checkbox"
@@ -426,7 +645,7 @@ function FilterChoices({
                 )
               }
             />
-            {labelText(value, display)}
+            {displayValue(value)}
           </label>
         ))}
       </div>
@@ -437,7 +656,7 @@ function FilterChoices({
           disabled={chosen.length === 0}
           onClick={() => onDone(all ? [] : chosen)}
         >
-          OK
+          {applyLabel}
         </button>
         <button type="button" onClick={() => onDone(undefined)}>
           Cancel

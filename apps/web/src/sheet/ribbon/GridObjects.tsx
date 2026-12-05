@@ -13,9 +13,11 @@ import type { useGridViewport } from '../useGridViewport.ts';
 import { closePane, usePaneId } from './hosts.tsx';
 import { DrawingFrame, type Floating, OBJECT_UI } from './insert/DrawingFrame.tsx';
 import { PIVOT_PANE } from './insert/pivot/PivotFieldsPane.tsx';
+import { addDrawing, drawingPlacement } from './insert/drawingActions.ts';
+import { isLine } from './insert/shapes.ts';
 import { DrawLayer } from './insert/DrawLayer.tsx';
 import type { Point } from './insert/geometry.ts';
-import { leaveObjects, useObjects } from './insert/objectStore.ts';
+import { clearInsert, leaveObjects, useObjects } from './insert/objectStore.ts';
 import { PivotReport } from './insert/PivotReport.tsx';
 import { SlicerPanel } from './insert/SlicerPanel.tsx';
 import './insert/insert.css';
@@ -52,10 +54,43 @@ export function GridObjects({
     () => readObjects(workbook, sheet, version),
     [workbook, sheet, version],
   );
-  const { draw, drawing: selected, pivot } = useObjects();
+  const { draw, insert, drawing: selected, pivot } = useObjects();
   const paneId = usePaneId();
   const layer = useRef<HTMLDivElement>(null);
   const { x, y } = viewport.view;
+
+  useEffect(() => {
+    if (insert === undefined) return;
+    const grid = viewport.ref.current;
+    const box = layer.current?.getBoundingClientRect();
+    if (!grid || !box) return;
+    const rect = grid.getBoundingClientRect();
+    const rtl = grid.dataset.direction === 'rtl';
+    const center = {
+      x:
+        (rtl ? box.right - (rect.right - rect.width / 2) : rect.left + rect.width / 2 - box.left) /
+          zoom -
+        ROW_HEADER -
+        x.native +
+        x.logical,
+      y: (rect.top + rect.height / 2 - box.top) / zoom - COLUMN_HEADER - y.native + y.logical,
+    };
+    const width = 96;
+    const height = insert.kind === 'shape' && isLine(insert.shape) ? 1 : 96;
+    clearInsert();
+    addDrawing(
+      editor,
+      insert.kind === 'shape'
+        ? { type: 'shape', shape: insert.shape }
+        : { type: 'textBox', text: '' },
+      drawingPlacement(rows, cols, {
+        x: Math.max(0, center.x - width / 2),
+        y: Math.max(0, center.y - height / 2),
+        width,
+        height,
+      }),
+    );
+  }, [insert, editor, viewport.ref, rows, cols, zoom, x, y]);
 
   // Pressing the cells, their headers or anything but an object, a menu, a pane or a dialog
   // leaves the selected object.
@@ -63,7 +98,10 @@ export function GridObjects({
     if (selected === undefined && pivot === undefined) return;
     const onPress = (e: PointerEvent) => {
       if (!(e.target instanceof Element)) return;
-      if (e.target.closest(`[${OBJECT_UI}], [popover], .x-pane, dialog, .x-ribbon-area`)) return;
+      if (
+        e.target.closest(`[${OBJECT_UI}], [popover], .x-pane, dialog, .x-ribbon-area, .x-name-box`)
+      )
+        return;
       if (pivot !== undefined && paneId === PIVOT_PANE) closePane();
       leaveObjects();
     };
@@ -108,6 +146,7 @@ export function GridObjects({
         <DrawingFrame
           key={drawing.id}
           drawing={drawing}
+          drawings={drawings}
           index={drawings.indexOf(drawing)}
           count={drawings.length}
           rows={rows}

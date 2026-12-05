@@ -134,7 +134,11 @@ test('the grid menu’s Comment on a cell with a thread replies to it', async ({
   await cell(page, 'B2').click({ button: 'right' });
   await page
     .getByRole('menu', { name: 'Cell actions' })
-    .getByRole('menuitem', { name: 'Comment' })
+    .getByRole('menuitem', { name: 'Comment', exact: true })
+    .click();
+  await page
+    .getByRole('menu', { name: 'Comment', exact: true })
+    .getByRole('menuitem', { name: 'New Reply' })
     .click();
   const reply = card(page).getByRole('textbox', { name: 'Reply' });
   await expect(reply).toBeFocused();
@@ -161,7 +165,7 @@ test('the grid menu’s Comment on a cell with a thread replies to it', async ({
   await cell(page, 'E5').click({ button: 'right' });
   await page
     .getByRole('menu', { name: 'Cell actions' })
-    .getByRole('menuitem', { name: 'Comment' })
+    .getByRole('menuitem', { name: 'New Comment' })
     .click();
   await expect(card(page).getByRole('textbox', { name: 'Comment' })).toBeFocused();
 });

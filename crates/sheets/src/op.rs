@@ -168,6 +168,16 @@ pub enum Op {
         source: ClipboardRange,
         mode: PasteMode,
     },
+    /// Packs ordered source row bands at the destination, with references following the cells.
+    MoveRange {
+        source_sheet: String,
+        sources: Vec<Range>,
+        sheet: String,
+        at: CellRef,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        insert: Option<InsertShift>,
+    },
     /// Inserts a copied range and pastes into the gap as one change.
     InsertCopiedCells {
         sheet: String,
@@ -375,6 +385,10 @@ pub enum Op {
         end: u32,
         #[serde(deserialize_with = "whole_number")]
         width: u32,
+        /// A minimum width for a column that has never been manually resized.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        automatic: Option<bool>,
     },
     /// Sets the height of the given rows in pixels.
     SetRowHeight {
@@ -417,6 +431,11 @@ pub enum Op {
         start: u32,
         #[serde(deserialize_with = "whole_number")]
         end: u32,
+    },
+    /// Sets worksheet zoom and gridline visibility together.
+    SetWorksheetView {
+        sheet: String,
+        view: crate::layout::WorksheetView,
     },
     /// Sets the number of rows and columns frozen at the top and left.
     Freeze {
@@ -607,6 +626,8 @@ pub enum Op {
     },
     /// Sets how a table looks.
     SetTableStyle { table: String, style: TableStyle },
+    /// Shows or hides the table header, keeping its column types and identity.
+    SetTableHeader { table: String, has_header: bool },
     /// Puts a chart over the sheet, on top of the others.
     AddChart {
         sheet: String,

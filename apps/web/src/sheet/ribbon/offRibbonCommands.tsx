@@ -6,7 +6,6 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 
 import { type Editor, useEditor } from '../editor.tsx';
-import { setViewOptions, useViewOptions } from '../viewOptions.ts';
 import { type Command, registerCommand } from './commands.ts';
 import { useFileMenu } from './FileMenu.tsx';
 import { openInsertLink } from './insert/InsertLink.tsx';
@@ -76,7 +75,7 @@ function zoomEntries(editor: Editor): MenuEntry[] {
 /** Registers the commands while the editor is open. */
 export function useOffRibbonCommands() {
   const editor = useEditor();
-  const { gridlines } = useViewOptions();
+  const { gridlines } = editor;
   const fileEntries = useFileMenu();
   const commands = (): Command[] => [
     {
@@ -102,7 +101,7 @@ export function useOffRibbonCommands() {
       icon: 'file:gridlines',
       keywords: [gridlines ? 'hide gridlines' : 'show gridlines'],
       run: () => {
-        setViewOptions({ gridlines: !gridlines });
+        editor.setGridlines(!gridlines);
         editor.focusGrid();
       },
       offRibbon: true,

@@ -11,6 +11,16 @@ pub const MAX_COLS: u32 = 16_384;
 /// Characters in one cell's input: the same as Excel's.
 pub const MAX_INPUT_LEN: usize = 32_767;
 
+pub(crate) fn check_input_length(input: &str) -> Result<(), Error> {
+    if input.len() > MAX_INPUT_LEN {
+        let len = input.chars().count();
+        if len > MAX_INPUT_LEN {
+            return Err(Error::InputTooLong { len });
+        }
+    }
+    Ok(())
+}
+
 /// Where a cell is: its row and column, both from 0. `A1` is row 0, column 0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
@@ -98,11 +108,11 @@ pub enum Value {
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum FormulaError {
-    #[serde(rename = "#ERROR!")]
-    Parse,
+    #[serde(rename = "#NULL!")]
+    Null,
     #[serde(rename = "#DIV/0!")]
     DivideByZero,
-    #[serde(rename = "#VALUE!")]
+    #[serde(rename = "#VALUE!", alias = "#ERROR!")]
     Value,
     #[serde(rename = "#REF!")]
     Reference,
@@ -112,6 +122,10 @@ pub enum FormulaError {
     NotAvailable,
     #[serde(rename = "#NUM!")]
     Number,
+    #[serde(rename = "#SPILL!")]
+    Spill,
+    #[serde(rename = "#CALC!")]
+    Calc,
 }
 
 impl Value {

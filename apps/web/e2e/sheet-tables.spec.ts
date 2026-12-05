@@ -110,7 +110,7 @@ test('Convert to table makes a table of the data around the cell, typed from its
   await expect(cell(page, 'C3')).toHaveText('Open');
   await expect(page.getByRole('checkbox', { name: 'D3' })).toBeChecked();
   await expect(page.getByRole('checkbox', { name: 'D4' })).not.toBeChecked();
-  await expect(cell(page, 'E3')).toHaveText('$10.00');
+  await expect(cell(page, 'E3')).toHaveText('$10');
 
   await reload(page);
   await expect(tab(page, 'Table1')).toBeVisible();

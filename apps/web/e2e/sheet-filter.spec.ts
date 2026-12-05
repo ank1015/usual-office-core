@@ -1,7 +1,9 @@
-import { newSheetWorkbook } from '../../../spec/acceptance/sheet-fixtures.ts';
+import { newSheetWorkbook, openSheetFixture } from '../../../spec/acceptance/sheet-fixtures.ts';
 import { expect, type Page, test } from '@playwright/test';
+import { loadCoreNode } from '@usual-office/core/node';
+import { Workbook } from '@usual-office/core/sheets';
 
-import { optionsOf, selectIn, toggleFilter } from './ribbon.ts';
+import { choose, optionsOf, selectIn, toggleFilter } from './ribbon.ts';
 
 // Excel's reference window, where Home shows all its groups (spec/reference/excel).
 test.use({ viewport: { width: 1512, height: 806 } });
@@ -473,8 +475,8 @@ test('Ctrl+Alt+R opens the active column’s filter dropdown, and the keyboard m
 async function cellMenu(page: Page, address: string) {
   await cell(page, address).click({ button: 'right' });
   const menu = page.getByRole('menu', { name: 'Cell actions' });
-  await menu.getByRole('menuitem', { name: 'Sort range' }).hover();
-  return page.getByRole('menu', { name: 'Sort range' });
+  await menu.getByRole('menuitem', { name: 'Sort', exact: true }).hover();
+  return page.getByRole('menu', { name: 'Sort', exact: true });
 }
 
 test('Sort range sorts the selected rows by the active cell’s column', async ({ page }) => {
@@ -483,7 +485,7 @@ test('Sort range sorts the selected rows by the active cell’s column', async (
   await cell(page, 'B2').click();
   await cell(page, 'A5').click({ modifiers: ['Shift'] });
   const sort = await cellMenu(page, 'B3');
-  await sort.getByRole('menuitem', { name: 'Sort range by column B (A to Z)' }).click();
+  await sort.getByRole('menuitem', { name: 'Smallest to Largest' }).click();
   await expect.poll(() => column(page, 'B', 5)).toEqual(['Amount', '5', '10', '25', '40']);
   await expect
     .poll(() => column(page, 'A', 5))
@@ -495,20 +497,55 @@ test('Sort range sorts the selected rows by the active cell’s column', async (
   await expect.poll(() => column(page, 'B', 5)).toEqual(['Amount', '25', '10', '40', '5']);
 });
 
+test('[SHEETS-DATA-001] sorting keeps a moved formula’s currency format', async ({ page }) => {
+  loadCoreNode();
+  using workbook = Workbook.create();
+  const sheet = workbook.sheets()[0]?.id ?? '';
+  workbook.apply([
+    { type: 'setCell', sheet, row: 0, col: 0, input: 'Qty' },
+    { type: 'setCell', sheet, row: 0, col: 1, input: 'Price' },
+    { type: 'setCell', sheet, row: 0, col: 2, input: 'Average' },
+    { type: 'setCell', sheet, row: 1, col: 0, input: '1' },
+    { type: 'setCell', sheet, row: 1, col: 1, input: '$2.00' },
+    { type: 'setCell', sheet, row: 2, col: 0, input: '2' },
+    { type: 'setCell', sheet, row: 2, col: 1, input: '$4.00' },
+    { type: 'setCell', sheet, row: 2, col: 2, input: '=AVERAGE(B2:B3)' },
+  ]);
+  await openSheetFixture(page, workbook.toJson());
+  await expect(cell(page, 'C3')).toHaveText('$3.00');
+  await cell(page, 'A2').click();
+  await page.getByRole('button', { name: 'Sort & Filter' }).click();
+  await page
+    .getByRole('menu', { name: 'Sort & Filter' })
+    .getByRole('menuitem', { name: 'Sort Descending' })
+    .click();
+  await expect(cell(page, 'C2')).toHaveText('$4.00');
+  await cell(page, 'C2').click();
+  await expect(page.getByRole('textbox', { name: 'Cell input' })).toHaveValue('=AVERAGE(B1:B2)');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(cell(page, 'C3')).toHaveText('$3.00');
+});
+
 test('advanced range sorting sorts by several columns, under a header row', async ({ page }) => {
   await newSpreadsheet(page);
   await typeRows(page, FRUIT);
   await cell(page, 'A1').click();
   await cell(page, 'B5').click({ modifiers: ['Shift'] });
   const sort = await cellMenu(page, 'A1');
-  await sort.getByRole('menuitem', { name: 'Advanced range sorting options' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Sort range from A1 to B5' });
-  await dialog.getByRole('checkbox', { name: 'Data has header row' }).check();
-  await expect(dialog.getByRole('combobox', { name: 'Sort by' })).toContainText('Name');
-  await dialog.getByRole('button', { name: 'Add another sort column' }).click();
-  await selectIn(dialog.getByRole('combobox', { name: 'Then by 1' }), 'Amount');
-  await dialog.getByRole('radio', { name: 'Z → A' }).nth(1).check();
-  await dialog.getByRole('button', { name: 'Sort', exact: true }).click();
+  await sort.getByRole('menuitem', { name: 'Custom Sort' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Custom Sort' });
+  await dialog.getByRole('checkbox', { name: 'My data has headers' }).check();
+  await expect(
+    dialog.getByRole('listitem', { name: 'Sort by' }).getByRole('combobox', { name: 'Column' }),
+  ).toContainText('Name');
+  await dialog.getByRole('button', { name: 'Add', exact: true }).click();
+  await selectIn(
+    dialog.getByRole('listitem', { name: 'Then by' }).getByRole('combobox', { name: 'Column' }),
+    'Amount',
+  );
+  const thenBy = dialog.getByRole('listitem', { name: 'Then by' });
+  await selectIn(thenBy.getByRole('combobox', { name: 'Order' }), 'Sort Descending');
+  await dialog.getByRole('button', { name: 'OK', exact: true }).click();
   await expect(dialog).toBeHidden();
   await expect
     .poll(() => column(page, 'A', 5))
@@ -525,13 +562,13 @@ test('advanced range sorting sorts by several columns, under a header row', asyn
     .toEqual(['Name', 'banana', 'apple', 'cherry', 'apple']);
 });
 
-test('the column menu sorts the sheet by its column', async ({ page }) => {
+test('the cell menu sorts the selected full column', async ({ page }) => {
   await newSpreadsheet(page);
   await typeRows(page, FRUIT);
   await cell(page, 'A1').click();
-  await page.getByRole('columnheader', { name: 'B', exact: true }).click({ button: 'right' });
-  const menu = page.getByRole('menu', { name: 'Column actions' });
-  await menu.getByRole('menuitem', { name: 'Sort sheet A → Z' }).click();
+  await page.getByRole('columnheader', { name: 'B', exact: true }).click();
+  const sort = await cellMenu(page, 'B2');
+  await sort.getByRole('menuitem', { name: 'Sort A to Z' }).click();
   // Without frozen rows the header row is sorted too, text after numbers.
   await expect.poll(() => column(page, 'B', 5)).toEqual(['5', '10', '25', '40', 'Amount']);
   await page.keyboard.press('ControlOrMeta+z');
@@ -551,6 +588,11 @@ test('Date Filters: the periods follow today while the sheet is open; Before... 
     ['11/20/2026'],
     ['10/22/2026'],
   ]);
+  await cell(page, 'B1').click();
+  await choose(page, 'Format', 'Column Width...');
+  const width = page.getByRole('dialog', { name: 'Column Width' });
+  await width.getByRole('textbox', { name: 'Column width in pixels' }).fill('100');
+  await width.getByRole('button', { name: 'OK' }).click();
   await expect(cell(page, 'B1')).toHaveText('11/28/2026');
   await cell(page, 'A2').click();
   await toggleFilter(page);

@@ -2,7 +2,7 @@
 // by And or Or, each an operator and a value, with the column's values to choose from) and
 // Top 10 AutoFilter (the top or bottom items or percent).
 
-import type { Condition } from '@usual-office/core/sheets';
+import type { Condition, Op } from '@usual-office/core/sheets';
 import { useId, useState } from 'react';
 
 import { useEditor } from '../editor.tsx';
@@ -21,6 +21,7 @@ import {
 import { Select } from '../ribbon/Select.tsx';
 
 type Target = {
+  applyFilter: (op: Op) => void;
   sheet: string;
   column: number;
   /** The column's name as the dialog shows it: its header's text. */
@@ -35,7 +36,7 @@ type Target = {
 function useSetCondition(target: Target, close: () => void) {
   const editor = useEditor();
   return (condition: Condition) => {
-    editor.apply({
+    target.applyFilter({
       type: 'setFilterCriteria',
       sheet: target.sheet,
       column: target.column,

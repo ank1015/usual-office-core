@@ -29,7 +29,17 @@ export type Token = { kind: TokenKind; start: number; end: number; text: string 
 const MAX_ROWS = 1_048_576;
 const MAX_COLS = 18_278;
 
-const ERRORS = ['#ERROR!', '#DIV/0!', '#VALUE!', '#REF!', '#NAME?', '#N/A', '#NUM!'];
+const ERRORS = [
+  '#NULL!',
+  '#SPILL!',
+  '#CALC!',
+  '#DIV/0!',
+  '#VALUE!',
+  '#REF!',
+  '#NAME?',
+  '#N/A',
+  '#NUM!',
+];
 
 const nameChar = (c: string) => /[\p{L}\p{N}_]/u.test(c);
 const wordChar = (c: string) => nameChar(c) || c === '$' || c === '.';

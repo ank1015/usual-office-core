@@ -1,301 +1,471 @@
-// The find and replace dialog (Ctrl+H, ⌘+Shift+H on a Mac), as Sheets has it: in all sheets,
-// this sheet or a range, with its options; Replace all is one change, undone as one.
+import type { Op, Workbook } from '@usual-office/core/sheets';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 
-import { type CellView, type Op, type Range, toA1 } from '@usual-office/core/sheets';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-
-import { useEditor } from '../editor.tsx';
-import { parseSelection, single } from '../gridSelection.ts';
-import { closePanel, lastQuery, rememberQuery } from '../panels.ts';
-import { PanelIcon } from './icons.tsx';
-import { makeMatcher, type Match, type Matcher, type Place, sheetMatches, step } from './search.ts';
+import { useFileInfo } from '../../editor/fileInfo.ts';
+import { type Editor, useEditor } from '../editor.tsx';
+import { between } from '../gridSelection.ts';
+import { closePanel, lastQuery, rememberQuery, switchFindTab } from '../panels.ts';
+import { Icon } from '../ribbon/Icon.tsx';
 import { Select } from '../ribbon/Select.tsx';
+import { FindHighlights, FindResults } from './FindResults.tsx';
+import { navigateTo } from './navigation.ts';
+import { referenceText, resolveName, resolveReference } from './reference.ts';
+import {
+  type FindOptions,
+  type LookIn,
+  makeMatcher,
+  type Match,
+  type Order,
+  sheetMatches,
+  step,
+} from './search.ts';
 
-type Scope = 'all' | 'sheet' | 'range';
+type Tab = 'find' | 'replace';
+type Scope = 'sheet' | 'workbook' | 'range';
+type Options = Omit<FindOptions, 'query' | 'lookIn'> & {
+  scope: Scope;
+  range: string;
+  order: Order;
+  direction: 1 | -1;
+};
 
-/** A sheet's name as a range names it: quoted when it is not one word. */
-function quoted(name: string) {
-  return /^[A-Za-z_][\w.]*$/.test(name) ? name : `'${name.replaceAll("'", "''")}'`;
+const NO_RESULTS = "We couldn't find what you were looking for.";
+const expanded = new WeakSet<Workbook>();
+
+function scan(
+  source: Pick<Editor, 'workbook' | 'sheets' | 'sheet'>,
+  { scope, range, order, ...options }: Options,
+  query: string,
+  lookIn: LookIn,
+  _version: number,
+) {
+  const matcher = makeMatcher({ ...options, query, lookIn });
+  if (matcher === undefined) return { matches: [] };
+  if ('error' in matcher) return { matches: [], error: matcher.error };
+  const { workbook, sheets, sheet } = source;
+  if (scope === 'range') {
+    const reference = resolveReference(source, range);
+    if (!reference) return { matches: [], error: 'Invalid range' };
+    return {
+      matcher,
+      matches: sheetMatches(workbook, reference.sheet, matcher, lookIn, order, reference.range),
+    };
+  }
+  const ids = scope === 'workbook' ? sheets.filter((s) => !s.hidden).map((s) => s.id) : [sheet];
+  return {
+    matcher,
+    matches: ids.flatMap((id) => sheetMatches(workbook, id, matcher, lookIn, order)),
+  };
 }
 
-function rangeText(range: Range) {
-  const first = toA1(range.startRow, range.startCol);
-  const last = toA1(range.endRow, range.endCol);
-  return first === last ? first : `${first}:${last}`;
+function namesOf(source: Pick<Editor, 'workbook' | 'sheets' | 'sheet'>, _version: number) {
+  const definitions = source.workbook.definedNames();
+  return definitions.flatMap((definition) => {
+    const reference = resolveName(source, definition, definitions);
+    return reference === undefined ? [] : [{ name: definition.name, reference }];
+  });
 }
 
-export function FindReplaceDialog() {
+function placeOf(sheetIds: Map<string, number>, cell: { sheet: string; row: number; col: number }) {
+  return { sheet: sheetIds.get(cell.sheet) ?? -1, row: cell.row, col: cell.col };
+}
+
+export function FindReplaceDialog({ panel, opened }: { panel: Tab | 'find-all'; opened: number }) {
+  const tab = panel === 'replace' ? 'replace' : 'find';
   const editor = useEditor();
-  const { workbook, sheets, sheet } = editor;
+  const file = useFileInfo();
+  const { workbook, sheets, sheet, version } = editor;
   const dialog = useRef<HTMLDialogElement>(null);
   const findInput = useRef<HTMLInputElement>(null);
+  const focusedOpening = useRef<number>(undefined);
   const [query, setQuery] = useState(lastQuery);
   const [replacement, setReplacement] = useState('');
-  const [scope, setScope] = useState<Scope>('all');
-  const [range, setRange] = useState('');
-  const [matchCase, setMatchCase] = useState(false);
-  const [entireCell, setEntireCell] = useState(false);
-  const [regex, setRegex] = useState(false);
-  const [formulas, setFormulas] = useState(false);
-  const [message, setMessage] = useState('');
-  // A match on another sheet is shown once that sheet's grid is there.
-  const pending = useRef<Match>(undefined);
+  const [showWildcardHelp, setShowWildcardHelp] = useState(false);
+  const [options, setOptions] = useState<Options>({
+    scope: panel === 'find-all' ? 'workbook' : 'sheet',
+    range: '',
+    order: 'rows',
+    direction: 1,
+    matchCase: false,
+    entireCell: false,
+    regex: false,
+  });
+  const [sources, setSources] = useState<Record<Tab, LookIn>>({
+    find: 'values',
+    replace: 'formulas',
+  });
+  const [optionsOpen, setOptionsOpen] = useState(() => expanded.has(workbook));
+  const [searched, setSearched] = useState<'next' | 'all' | undefined>(() =>
+    panel === 'find-all' ? 'all' : undefined,
+  );
+  const [replaced, setReplaced] = useState<number>();
+  const [lastOpened, setLastOpened] = useState(opened);
+  const [lastTab, setLastTab] = useState(tab);
+  if (lastOpened !== opened || lastTab !== tab) {
+    setLastOpened(opened);
+    setLastTab(tab);
+    if (panel === 'find-all') {
+      setQuery(lastQuery());
+      setOptions({ ...options, scope: 'workbook' });
+      setSearched('all');
+    } else if (lastTab !== tab) {
+      setSearched(undefined);
+    }
+    setReplaced(undefined);
+  }
+  const lookIn = sources[tab];
+  const running = searched !== undefined;
+  const results = useMemo(
+    () =>
+      running ? scan({ workbook, sheets, sheet }, options, query, lookIn, version) : undefined,
+    [workbook, sheets, sheet, version, options, query, lookIn, running],
+  );
+  const hits = results?.matches;
+  const showAll = searched === 'all';
+  const names = useMemo(
+    () =>
+      showAll && options.scope === 'workbook' ? namesOf({ workbook, sheets, sheet }, version) : [],
+    [workbook, sheets, sheet, version, showAll, options.scope],
+  );
+  const sheetNames = useMemo(() => new Map(sheets.map((s) => [s.id, s.name])), [sheets]);
 
   useLayoutEffect(() => {
-    const el = dialog.current;
-    if (el !== null && !el.open) el.showModal();
+    if (focusedOpening.current === opened) return;
+    focusedOpening.current = opened;
     findInput.current?.focus();
     findInput.current?.select();
-  }, []);
+  }, [opened]);
 
-  useEffect(() => {
-    const match = pending.current;
-    if (match === undefined || match.sheet !== sheet) return;
-    pending.current = undefined;
-    editor.goToCell.current?.(match);
-  }, [sheet, editor.goToCell]);
-
-  const shown = sheets.filter((s) => !s.hidden);
-  // Read afresh: Replace searches again right after its change, before the editor re-renders.
-  const cellsOf = (id: string): CellView[] => workbook.cells(id);
-
-  /** The sheets searched and the range in them, or why there are none. */
-  function where(): { sheets: string[]; range?: Range } | string {
-    if (scope === 'all') return { sheets: shown.map((s) => s.id) };
-    if (scope === 'sheet') return { sheets: [sheet] };
-    const text = range.trim();
-    const bang = text.lastIndexOf('!');
-    let target = sheet;
-    if (bang !== -1) {
-      const name = text
-        .slice(0, bang)
-        .replace(/^'(.*)'$/, '$1')
-        .replaceAll("''", "'");
-      const found = sheets.find((s) => s.name.toLowerCase() === name.toLowerCase());
-      if (found === undefined) return 'Invalid range';
-      target = found.id;
-    }
-    const { rowCount, columnCount } = workbook.layout(target);
-    const parsed = parseSelection(text.slice(bang + 1), rowCount, columnCount);
-    return parsed === undefined ? 'Invalid range' : { sheets: [target], range: parsed };
+  function clearResults() {
+    setSearched(undefined);
+    setReplaced(undefined);
   }
 
-  /** Every match in what is searched, in the order of the search, or why there are none. */
-  function search(): { matcher: Matcher; matches: Match[] } | string {
-    const matcher = makeMatcher({ query, matchCase, entireCell, regex, formulas });
-    if (matcher === undefined) return '';
-    if ('error' in matcher) return matcher.error;
-    const scoped = where();
-    if (typeof scoped === 'string') return scoped;
-    const matches = scoped.sheets.flatMap((id) =>
-      sheetMatches(id, cellsOf(id), matcher, scoped.range),
-    );
-    return { matcher, matches };
+  function updateOptions(change: Partial<Options>) {
+    setOptions({ ...options, ...change });
+    clearResults();
   }
 
-  const placeOf = (m: { sheet: string; row: number; col: number }): Place => ({
-    sheet: sheets.findIndex((s) => s.id === m.sheet),
-    row: m.row,
-    col: m.col,
-  });
-  const here = () => placeOf({ sheet, ...editor.selection.active });
-  const notFound = () => `No results found for "${query}"`;
+  function chooseScope(scope: Scope) {
+    const name = sheetNames.get(sheet);
+    const range =
+      options.range === '' && scope === 'range' && name
+        ? referenceText(name, editor.selection.last)
+        : options.range;
+    updateOptions({ scope, range });
+  }
 
   function show(match: Match) {
-    if (match.sheet === sheet) {
-      editor.goToCell.current?.(match);
+    const focus = document.activeElement;
+    const control =
+      focus instanceof HTMLElement && dialog.current?.contains(focus) ? focus : undefined;
+    navigateTo(editor, { sheet: match.sheet, range: between(match, match) }, control);
+  }
+
+  function next(matches: Match[]) {
+    const order = new Map(sheets.map((s, i) => [s.id, i]));
+    const here = placeOf(order, { sheet, ...editor.selection.active });
+    const places = matches.map((m) => placeOf(order, m));
+    const match = matches[step(places, here, options.direction, options.order)];
+    if (match !== undefined) show(match);
+  }
+
+  function find(all: boolean) {
+    if (!query) return;
+    findInput.current?.focus();
+    findInput.current?.select();
+    setReplaced(undefined);
+    setSearched((current) => (all || current === 'all' ? 'all' : 'next'));
+    if (!all) next(scan(editor, options, query, lookIn, version).matches);
+  }
+
+  function replace(all: boolean) {
+    if (!query) return;
+    findInput.current?.focus();
+    findInput.current?.select();
+    const { matcher, matches } = scan(editor, options, query, lookIn, version);
+    setReplaced(undefined);
+    setSearched((current) => current ?? 'next');
+    if (!matcher || matches.length === 0) return;
+
+    const { row, col } = editor.selection.active;
+    const targets = all
+      ? matches
+      : matches.filter((m) => m.sheet === sheet && m.row === row && m.col === col);
+    if (!all && targets.length === 0) {
+      next(matches);
       return;
     }
-    pending.current = match;
-    editor.openSheet(match.sheet);
-    editor.setSelection(single(match));
-  }
+    const ops = targets.flatMap((match): Op[] => {
+      if (match.cell === undefined) return [];
+      const input = matcher.replace(match.cell, replacement);
+      return input === undefined || input === match.cell.input
+        ? []
+        : [{ type: 'setCell', sheet: match.sheet, row: match.row, col: match.col, input }];
+    });
 
-  function find() {
-    const found = search();
-    if (typeof found === 'string') return setMessage(found);
-    const { matches } = found;
-    const next = matches[step(matches.map(placeOf), here(), 1)];
-    if (next === undefined) return setMessage(notFound());
-    setMessage('');
-    show(next);
-  }
-
-  function replace() {
-    const found = search();
-    if (typeof found === 'string') return setMessage(found);
-    const { matcher, matches } = found;
-    if (matches.length === 0) return setMessage(notFound());
-    const { active } = editor.selection;
-    const at = matches.find(
-      (m) => m.sheet === sheet && m.row === active.row && m.col === active.col,
-    );
-    setMessage('');
-    if (at === undefined) {
-      // As in Sheets: Replace first finds a match; pressed again, it replaces it.
-      const next = matches[step(matches.map(placeOf), here(), 1)];
-      if (next !== undefined) show(next);
-      return;
-    }
-    const cell = cellsOf(sheet).find((c) => c.row === at.row && c.col === at.col);
-    const input = cell === undefined ? undefined : matcher.replace(cell, replacement);
-    if (input !== undefined && input !== cell?.input) {
-      editor.apply({ type: 'setCell', sheet, row: at.row, col: at.col, input });
-    }
-    // Then on to the next match, as the workbook is now.
-    const after = search();
-    if (typeof after === 'string') return;
-    const next = after.matches[step(after.matches.map(placeOf), here(), 1)];
-    if (next !== undefined) show(next);
-  }
-
-  function replaceAll() {
-    const found = search();
-    if (typeof found === 'string') return setMessage(found);
-    const { matcher, matches } = found;
-    const ops: Op[] = [];
-    const cells = new Map<string, Map<string, CellView>>();
-    for (const m of matches) {
-      let byPlace = cells.get(m.sheet);
-      if (byPlace === undefined) {
-        byPlace = new Map(cellsOf(m.sheet).map((c) => [`${c.row}:${c.col}`, c]));
-        cells.set(m.sheet, byPlace);
+    if (!all) {
+      if (ops.length > 0 && editor.apply(ops)) {
+        setReplaced(1);
+        next(scan(editor, options, query, lookIn, version).matches);
+      } else {
+        next(matches);
       }
-      const cell = byPlace.get(`${m.row}:${m.col}`);
-      const input = cell === undefined ? undefined : matcher.replace(cell, replacement);
-      if (input === undefined || input === cell?.input) continue;
-      ops.push({ type: 'setCell', sheet: m.sheet, row: m.row, col: m.col, input });
-    }
-    if (ops.length === 0) return setMessage(notFound());
-    if (editor.apply(ops)) {
-      const n = ops.length;
-      setMessage(
-        `Replaced ${n} ${n === 1 ? 'instance' : 'instances'} of ${query} with ${replacement}`,
-      );
+    } else if (ops.length === 0) {
+      setReplaced(0);
+    } else if (editor.apply(ops)) {
+      setReplaced(ops.length);
     }
   }
 
-  function chooseScope(next: Scope) {
-    setScope(next);
-    setMessage('');
-    if (next === 'range' && range === '') {
-      const name = sheets.find((s) => s.id === sheet)?.name ?? '';
-      setRange(`${quoted(name)}!${rangeText(editor.selection.last)}`);
-    }
-  }
-
-  /** Closed at once, so that the keys pressed next go to the cells. */
   function close() {
-    dialog.current?.close();
     closePanel();
     editor.focusGrid();
   }
 
-  const none = query === '';
-  const option = (label: string, checked: boolean, set: (on: boolean) => void) => (
-    <label className="replace-option">
-      <input
-        type="checkbox"
-        checked={checked}
-        onChange={(e) => {
-          set(e.currentTarget.checked);
-          setMessage('');
-        }}
-      />
-      {label}
-    </label>
-  );
+  const message =
+    replaced !== undefined
+      ? replaced > 0
+        ? `Matches replaced (${replaced})`
+        : NO_RESULTS
+      : (results?.error ?? (query && hits?.length === 0 ? NO_RESULTS : ''));
+  const success = replaced !== undefined && replaced > 0;
+  const cannotReplace = lookIn === 'notes' || lookIn === 'comments';
 
   return (
     <dialog
+      open
       ref={dialog}
-      className="sheet-dialog replace-dialog"
-      aria-labelledby="replace-title"
-      onCancel={(e) => {
-        e.preventDefault();
-        close();
+      className="sheet-dialog find-dialog"
+      aria-labelledby="find-dialog-title"
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && !e.defaultPrevented) {
+          e.preventDefault();
+          close();
+        }
       }}
     >
-      <div className="dialog-head">
-        <h2 id="replace-title">Find and replace</h2>
-        <button type="button" className="sheet-tool" aria-label="Close" onClick={close}>
-          <PanelIcon name="close" />
+      <header className="x-dialog-header">
+        <h2 id="find-dialog-title">Find and Replace</h2>
+        <button
+          type="button"
+          className="x-dialog-close sheet-tool"
+          aria-label="Close"
+          onClick={close}
+        >
+          <Icon icon="dismiss" />
         </button>
-      </div>
-      <div className="replace-fields">
-        <label htmlFor="replace-find">Find</label>
-        <input
-          id="replace-find"
-          ref={findInput}
-          spellCheck={false}
-          value={query}
-          onChange={(e) => {
-            setQuery(e.currentTarget.value);
-            rememberQuery(e.currentTarget.value);
-            setMessage('');
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+      </header>
+      <div className="find-tabs" role="tablist" aria-label="Find and Replace">
+        {(['find', 'replace'] as const).map((mode) => (
+          <button
+            key={mode}
+            type="button"
+            className="sheet-tool"
+            role="tab"
+            id={`find-tab-${mode}`}
+            aria-selected={tab === mode}
+            aria-controls="find-tabpanel"
+            tabIndex={tab === mode ? 0 : -1}
+            onClick={() => switchFindTab(mode)}
+            onKeyDown={(e) => {
+              if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
               e.preventDefault();
-              if (!none) find();
-            }
-          }}
-        />
-        <label htmlFor="replace-with">Replace with</label>
-        <input
-          id="replace-with"
-          spellCheck={false}
-          value={replacement}
-          onChange={(e) => setReplacement(e.currentTarget.value)}
-        />
-        <label htmlFor="replace-scope">Search</label>
-        <div className="replace-scope">
-          <Select
-            id="replace-scope"
-            value={scope}
-            onChange={(e) => chooseScope(e.currentTarget.value as Scope)}
+              const other = mode === 'find' ? 'replace' : 'find';
+              switchFindTab(other);
+              document.getElementById(`find-tab-${other}`)?.focus();
+            }}
           >
-            <option value="all">All sheets</option>
-            <option value="sheet">This sheet</option>
-            <option value="range">Specific range</option>
-          </Select>
-          {scope === 'range' ? (
+            {mode === 'find' ? 'Find' : 'Replace'}
+          </button>
+        ))}
+      </div>
+      <div
+        id="find-tabpanel"
+        role="tabpanel"
+        aria-labelledby={`find-tab-${tab}`}
+        className="find-body"
+      >
+        <div className="find-query">
+          <label className="find-field">
+            <span>Find</span>
             <input
-              aria-label="Range"
+              ref={findInput}
+              placeholder="Insert Text"
               spellCheck={false}
-              value={range}
+              value={query}
               onChange={(e) => {
-                setRange(e.currentTarget.value);
-                setMessage('');
+                setQuery(e.currentTarget.value);
+                rememberQuery(e.currentTarget.value);
+                clearResults();
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  if (query) find(false);
+                }
               }}
             />
-          ) : null}
+          </label>
+          <p className="find-hint">
+            Wildcards can expand search. For example, "sm?th" finds "smith".{' '}
+            <button
+              type="button"
+              className="sheet-tool find-learn-more"
+              aria-expanded={showWildcardHelp}
+              aria-controls="find-wildcard-help"
+              onClick={() => setShowWildcardHelp(!showWildcardHelp)}
+            >
+              Learn More
+            </button>
+          </p>
+          <p className="find-hint" id="find-wildcard-help" hidden={!showWildcardHelp}>
+            Use ? for one character, * for any number of characters, and ~ before ?, *, or ~ to
+            search for the character itself.
+          </p>
         </div>
-        <span />
-        <div className="replace-options">
-          {option('Match case', matchCase, setMatchCase)}
-          {option('Match entire cell contents', entireCell, setEntireCell)}
-          {option('Search using regular expressions', regex, setRegex)}
-          {option('Also search within formulas', formulas, setFormulas)}
+        {tab === 'replace' && (
+          <label className="find-field">
+            <span>Replace with</span>
+            <input
+              placeholder="Insert Text"
+              spellCheck={false}
+              value={replacement}
+              onChange={(e) => {
+                setReplacement(e.currentTarget.value);
+                setReplaced(undefined);
+              }}
+            />
+          </label>
+        )}
+        <details
+          open={optionsOpen}
+          onToggle={(e) => {
+            const open = e.currentTarget.open;
+            setOptionsOpen(open);
+            if (open) expanded.add(workbook);
+            else expanded.delete(workbook);
+          }}
+        >
+          <summary>
+            <Icon icon="chevron-down" size={15} />
+            Search options
+          </summary>
+          <div className="find-options">
+            <label>
+              Within
+              <Select
+                value={options.scope}
+                onChange={(e) => chooseScope(e.currentTarget.value as Scope)}
+              >
+                <option value="sheet">Sheet</option>
+                <option value="workbook">Workbook</option>
+                <option value="range">Specific range</option>
+              </Select>
+            </label>
+            {options.scope === 'range' && (
+              <label className="find-range">
+                Range
+                <input
+                  value={options.range}
+                  spellCheck={false}
+                  onChange={(e) => updateOptions({ range: e.currentTarget.value })}
+                />
+              </label>
+            )}
+            <label>
+              Direction
+              <Select
+                value={options.direction}
+                onChange={(e) =>
+                  updateOptions({ direction: e.currentTarget.value === '1' ? 1 : -1 })
+                }
+              >
+                <option value="1">Down</option>
+                <option value="-1">Up</option>
+              </Select>
+            </label>
+            <label>
+              Search by
+              <Select
+                value={options.order}
+                onChange={(e) => updateOptions({ order: e.currentTarget.value as Order })}
+              >
+                <option value="rows">By Rows</option>
+                <option value="columns">By Columns</option>
+              </Select>
+            </label>
+            <label>
+              Look in
+              <Select
+                value={lookIn}
+                onChange={(e) => {
+                  setSources({ ...sources, [tab]: e.currentTarget.value as LookIn });
+                  clearResults();
+                }}
+              >
+                <option value="formulas">Formulas</option>
+                <option value="values">Values</option>
+                <option value="notes">Notes</option>
+                <option value="comments">Comments</option>
+              </Select>
+            </label>
+            <div className="find-checks">
+              {(
+                [
+                  ['matchCase', 'Match case'],
+                  ['entireCell', 'Match entire cell contents'],
+                  ['regex', 'Search using regular expressions'],
+                ] as const
+              ).map(([option, label]) => (
+                <label key={option} className="replace-option">
+                  <input
+                    type="checkbox"
+                    checked={options[option]}
+                    onChange={(e) => updateOptions({ [option]: e.currentTarget.checked })}
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
+          </div>
+        </details>
+        {message && (
+          <p className="find-message" data-success={success || undefined} role="status">
+            <Icon icon={success ? 'checkmark' : 'layout:info'} size={16} />
+            {message}
+          </p>
+        )}
+        {hits && hits.length > 0 && showAll && (
+          <FindResults
+            book={file?.bookName ?? 'Workbook'}
+            sheets={sheetNames}
+            matches={hits}
+            names={names}
+            workbookScope={options.scope === 'workbook'}
+            show={show}
+          />
+        )}
+        <div className="sheet-dialog-buttons find-buttons">
+          <button type="button" className="primary" onClick={() => find(false)}>
+            Find next
+          </button>
+          <button type="button" onClick={() => find(true)}>
+            Find all
+          </button>
+          {tab === 'replace' && (
+            <>
+              <button type="button" disabled={cannotReplace} onClick={() => replace(false)}>
+                Replace
+              </button>
+              <button type="button" disabled={cannotReplace} onClick={() => replace(true)}>
+                Replace all
+              </button>
+            </>
+          )}
         </div>
       </div>
-      <p className="replace-message" aria-live="polite">
-        {message}
-      </p>
-      <div className="replace-buttons">
-        <button type="button" disabled={none} onClick={find}>
-          Find
-        </button>
-        <button type="button" disabled={none} onClick={replace}>
-          Replace
-        </button>
-        <button type="button" disabled={none} onClick={replaceAll}>
-          Replace all
-        </button>
-        <button type="button" className="primary" onClick={close}>
-          Done
-        </button>
-      </div>
+      {hits && <FindHighlights matches={hits} sheet={sheet} />}
     </dialog>
   );
 }

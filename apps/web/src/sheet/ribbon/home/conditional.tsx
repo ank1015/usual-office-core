@@ -218,7 +218,7 @@ function RulesOnSheet({
           title="New Rule"
           onClick={() => setDraft(newRule(editor))}
         >
-          <Icon icon="cf-new-rule" />
+          <Icon icon="add" />
         </button>
       </div>
       {shown.length === 0 ? (
@@ -269,7 +269,9 @@ function RulesOnSheet({
                 </span>
                 <span className="cf-rule-details">
                   <strong>{description}</strong>
-                  <span>Applies to {rule.ranges.map(rangeText).join(', ')}</span>
+                  <span className="cf-rule-range">
+                    Apply to {rule.ranges.map(rangeText).join(', ')}
+                  </span>
                 </span>
               </button>
               <div className="cf-rule-actions">
@@ -341,11 +343,6 @@ export function conditionalEntries(editor: Editor): MenuEntry[] {
           icon: 'cf-duplicate',
           run: edit(highlightEffect('duplicate')),
         },
-        { label: 'Unique Values...', icon: 'cf-duplicate', run: edit(highlightEffect('unique')) },
-        { label: 'Blanks...', run: edit(highlightEffect('isEmpty')) },
-        { label: 'No Blanks...', run: edit(highlightEffect('isNotEmpty')) },
-        { label: 'Errors...', run: edit(highlightEffect('errors')) },
-        { label: 'No Errors...', run: edit(highlightEffect('noErrors')) },
       ],
     },
     {
@@ -362,16 +359,6 @@ export function conditionalEntries(editor: Editor): MenuEntry[] {
         },
         { label: 'Above Average...', icon: 'cf-above', run: edit(rankEffect('above')) },
         { label: 'Below Average...', icon: 'cf-below', run: edit(rankEffect('below')) },
-        {
-          label: 'Equal or Above Average...',
-          icon: 'cf-above',
-          run: edit(rankEffect('aboveOrEqual')),
-        },
-        {
-          label: 'Equal or Below Average...',
-          icon: 'cf-below',
-          run: edit(rankEffect('belowOrEqual')),
-        },
       ],
     },
     { type: 'divider' },
@@ -430,7 +417,7 @@ export function conditionalEntries(editor: Editor): MenuEntry[] {
               <Tiles
                 label={label}
                 items={items}
-                columns={3}
+                columns={2}
                 name={([, name]) => name}
                 onPick={([set, , count]) => setRule(editor, iconPreset(set, count))}
                 render={([set, , count]) => <IconPreview set={set} count={count} />}

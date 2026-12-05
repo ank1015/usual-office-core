@@ -20,7 +20,7 @@ const DATE: u16 = (1 << 5) | 1;
 const MAX_PART: usize = 256 * 1024 * 1024;
 
 /// The CRC-32 of bytes, as zip's (ISO 3309, the reflected polynomial `0xEDB88320`).
-pub(crate) fn crc32(bytes: &[u8]) -> u32 {
+pub fn crc32(bytes: &[u8]) -> u32 {
     const TABLE: [u32; 256] = {
         let mut table = [0_u32; 256];
         let mut n = 0;
@@ -49,7 +49,7 @@ pub(crate) fn crc32(bytes: &[u8]) -> u32 {
 
 /// A zip being written: its parts in the order they are added.
 #[derive(Debug, Default)]
-pub(crate) struct Writer {
+pub struct Writer {
     out: Vec<u8>,
     central: Vec<u8>,
     count: u16,
@@ -66,7 +66,10 @@ fn put32(out: &mut Vec<u8>, n: u32) {
 impl Writer {
     /// Adds a part, stored. Its name and size are a document's, far below zip's limits
     /// (65,535 parts, 4 GB).
-    pub(crate) fn add(&mut self, name: &str, bytes: &[u8]) {
+    ///
+    /// # Panics
+    /// Panics if a part, name, or archive exceeds the classic ZIP limits.
+    pub fn add(&mut self, name: &str, bytes: &[u8]) {
         let crc = crc32(bytes);
         let size = u32::try_from(bytes.len()).expect("a part below 4 GB");
         let name_len = u16::try_from(name.len()).expect("a part's name below 64 KB");
@@ -102,7 +105,10 @@ impl Writer {
     }
 
     /// The zip's bytes.
-    pub(crate) fn finish(mut self) -> Vec<u8> {
+    ///
+    /// # Panics
+    /// Panics when the archive or central directory exceeds 4 GB.
+    pub fn finish(mut self) -> Vec<u8> {
         let offset = u32::try_from(self.out.len()).expect("a zip below 4 GB");
         let size = u32::try_from(self.central.len()).expect("a zip below 4 GB");
         self.out.append(&mut self.central);
@@ -131,7 +137,7 @@ struct Entry {
 
 /// A zip being read.
 #[derive(Debug)]
-pub(crate) struct Archive<'a> {
+pub struct Archive<'a> {
     bytes: &'a [u8],
     entries: Vec<Entry>,
 }
@@ -154,7 +160,7 @@ impl<'a> Archive<'a> {
     /// # Errors
     ///
     /// Why it is not a zip this can read: not one, cut short, or split across disks or zip64.
-    pub(crate) fn new(bytes: &'a [u8]) -> Result<Self, String> {
+    pub fn new(bytes: &'a [u8]) -> Result<Self, String> {
         let short = || "the file is cut short".to_owned();
         // The end record is the last 22 bytes, unless a comment (up to 64 KB) follows it.
         let end = (0..=bytes.len().saturating_sub(22))
@@ -206,8 +212,7 @@ impl<'a> Archive<'a> {
     }
 
     /// The names of its parts, in order.
-    #[cfg(test)]
-    pub(crate) fn names(&self) -> Vec<&str> {
+    pub fn names(&self) -> Vec<&str> {
         self.entries.iter().map(|e| e.name.as_str()).collect()
     }
 
@@ -217,7 +222,7 @@ impl<'a> Archive<'a> {
     /// # Errors
     ///
     /// Why the part cannot be read: damaged, too large, or packed in a way not read.
-    pub(crate) fn read(&self, name: &str) -> Result<Option<Vec<u8>>, String> {
+    pub fn read(&self, name: &str) -> Result<Option<Vec<u8>>, String> {
         let name = name.trim_start_matches('/');
         let Some(entry) = self
             .entries

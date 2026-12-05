@@ -3,7 +3,9 @@ import { overlaps } from './table/tableModel.ts';
 import { VersionGrid, VersionBar, VersionContext } from './versions/VersionHistory.tsx';
 import type { SheetVersion } from '../storage.ts';
 import { usePaneId } from './ribbon/hosts.tsx';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
+import { useRoute } from '../route.ts';
+import { goToRange } from './ribbon/home/menus.tsx';
 import { Grid } from './Grid.tsx';
 import { GridMenu } from './menu/GridMenu.tsx';
 import { SheetPanels } from './SheetPanels.tsx';
@@ -15,7 +17,6 @@ import { WorkbookRibbon } from './ribbon/WorkbookRibbon.tsx';
 import { closeDialog, closePane, DialogHost, openPane } from './ribbon/hosts.tsx';
 import { closeChanges, useChangesRequest } from './history/request.ts';
 import { useEditor } from './editor.tsx';
-import { useViewOptions } from './viewOptions.ts';
 import { useFileInfo } from '../editor/fileInfo.ts';
 import { Toasts } from './toast.tsx';
 import './sheet.css';
@@ -50,10 +51,27 @@ function Changes() {
 export function SheetEditor({ pending }: { pending: boolean }) {
   const editor = useEditor();
   const info = useFileInfo();
+  const route = useRoute();
+  const at = route.page === 'doc' && route.id === info?.id ? route.at : undefined;
+  const visited = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (pending || !at?.startsWith('sheet:')) {
+      visited.current = undefined;
+      return;
+    }
+    const key = `${editor.sheet}!${at}`;
+    if (visited.current === key) return;
+    const { rowCount, columnCount } = editor.view.layout;
+    const range = parseSelection(at.slice(6), rowCount, columnCount);
+    if (range) {
+      visited.current = key;
+      goToRange(editor, range);
+    }
+  }, [at, editor, pending]);
   const pane = usePaneId();
   const [viewing, view] = useState<SheetVersion>();
   if (viewing && pane !== 'version-history') view(undefined);
-  const { gridlines } = useViewOptions();
+  const { gridlines } = editor;
   const changes = useChangesRequest();
   useEffect(() => {
     if (changes)

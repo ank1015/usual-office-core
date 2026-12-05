@@ -181,3 +181,93 @@
     font-size: 11px;
   }
 }
+
+.editor .x-dialog.sheet-keyboard-dialog {
+  width: min(504px, calc(100vw - 32px));
+}
+
+.sheet-keyboard-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+  border: 1px solid var(--x-stroke);
+  border-radius: 4px;
+}
+
+.sheet-keyboard-search:focus-within {
+  border-color: var(--x-green);
+}
+
+.sheet-keyboard-dialog .sheet-keyboard-search input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+}
+
+.sheet-keyboard-filters {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-block: 12px;
+}
+
+.sheet-keyboard-filters .x-select {
+  flex: 1;
+}
+
+.sheet-keyboard-list {
+  max-height: min(410px, calc(100dvh - 300px));
+  overflow: auto;
+  border: 1px solid var(--x-stroke);
+}
+
+.sheet-keyboard-list table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.sheet-keyboard-list th,
+.sheet-keyboard-list td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--x-stroke-soft);
+  text-align: start;
+}
+
+.sheet-keyboard-list th {
+  position: sticky;
+  top: 0;
+  background: var(--x-surface);
+}
+
+.sheet-keyboard-list kbd {
+  display: inline-block;
+  padding: 4px 6px;
+  border-radius: 3px;
+  background: var(--x-hover);
+  font: inherit;
+  white-space: nowrap;
+}
+
+.sheet-keyboard-list p,
+.sheet-keyboard-note,
+.sheet-help-pane {
+  padding: 8px 12px;
+}
+
+.sheet-keyboard-note {
+  margin-block: 12px 0;
+  background: var(--x-hover);
+  color: var(--x-text-3);
+  font-size: 12px;
+}
+
+.sheet-help-pane li + li {
+  margin-block-start: 8px;
+}
+
+.x-search-result[aria-disabled='true'] {
+  color: var(--x-text-3);
+  cursor: default;
+}

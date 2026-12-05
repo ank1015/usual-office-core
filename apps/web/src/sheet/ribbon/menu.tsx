@@ -502,19 +502,20 @@ export function MenuItemView({
   );
 }
 
-/** The items a search can find in entries, with the labels of the menus they are in. */
+/** Every actionable menu item and its path, including commands unavailable in the current selection. */
 export function searchableItems(
   entries: MenuEntry[],
   path: string[] = [],
-): { entry: MenuItemEntry; path: string[] }[] {
+  unavailable = false,
+): { entry: MenuItemEntry; path: string[]; disabled: boolean }[] {
   return entries.flatMap((entry) => {
-    if (!isItem(entry) || entry.disabled) return [];
-    const own = entry.run === undefined ? [] : [{ entry, path }];
-    // Submenus made by a function are made when opened: one level is read, not deeper.
+    if (!isItem(entry)) return [];
+    const disabled = unavailable || entry.disabled === true;
+    const own = entry.run === undefined ? [] : [{ entry, path, disabled }];
     const inner =
-      entry.submenu !== undefined && path.length < 2
-        ? searchableItems(entriesOf(entry.submenu), [...path, entry.label])
-        : [];
+      entry.submenu === undefined
+        ? []
+        : searchableItems(entriesOf(entry.submenu), [...path, entry.label], disabled);
     return [...own, ...inner];
   });
 }

@@ -4,13 +4,14 @@
 // workbook. With several cells selected, each filled one is linked, keeping its text.
 
 import type { Op } from '@usual-office/core/sheets';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { cellKey, type Editor, useEditor } from '../../editor.tsx';
 import { closeParentheses, isFormula } from '../../formula/tokens.ts';
-import { contains, parseSelection, type Selection } from '../../gridSelection.ts';
+import { contains, type Selection } from '../../gridSelection.ts';
 import { linkLabel, placeOf, placeUrl, withTypedLink } from '../../links/linkUrl.ts';
 import { isOneCell, linksOf } from '../../links/links.ts';
+import { parseReference, sheetPrefix } from './reference.ts';
 import type { Shortcut } from '../../shortcuts.ts';
 import { openDialog, RibbonDialog, RibbonField } from '../controls.tsx';
 
@@ -69,16 +70,56 @@ function InsertLink({
   // A formula keeps its own text; so do several cells.
   const fixedText = formula || several !== undefined;
   const [text, setText] = useState(fixedText ? '' : input);
-  const [inDocument, setInDocument] = useState(place !== undefined);
-  const [address, setAddress] = useState(place === undefined ? (url ?? '') : '');
-  const [sheet, setSheet] = useState(place?.sheet ?? editor.sheet);
-  const [reference, setReference] = useState(place?.range ?? 'A1');
+  const [destination, setDestination] = useState<'url' | 'location' | 'email'>(
+    place !== undefined ? 'location' : url?.startsWith('mailto:') ? 'email' : 'url',
+  );
+  const placeSheet = editor.sheets.find((sheet) => sheet.id === place?.sheet);
+  const initialReference = place?.range ?? (placeSheet ? 'A1' : '');
+  const [address, setAddress] = useState(destination === 'url' ? (url ?? '') : '');
+  const [reference, setReference] = useState(
+    placeSheet ? `${sheetPrefix(placeSheet.name)}!${initialReference}` : initialReference,
+  );
+  const [email, setEmail] = useState(destination === 'email' ? (url?.slice(7) ?? '') : '');
+  const targetInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (targetInput.current?.dataset.destination === destination) targetInput.current.focus();
+  }, [destination]);
+
+  const findName = (name: string) =>
+    editor.workbook
+      .definedNames()
+      .find((item) => item.scope === at.sheet && item.name.toLowerCase() === name) ??
+    editor.workbook
+      .definedNames()
+      .find((item) => item.scope === undefined && item.name.toLowerCase() === name);
+  const choices = [
+    ...editor.sheets
+      .filter((sheet) => !sheet.hidden)
+      .map((sheet) => `${sheetPrefix(sheet.name)}!A1`),
+    ...editor.sheets.flatMap((sheet) =>
+      editor.workbook.tables(sheet.id).map((table) => table.name),
+    ),
+    ...editor.workbook
+      .definedNames()
+      .filter((item) => item.scope === undefined || item.scope === at.sheet)
+      .map((item) => item.name),
+  ];
 
   function target(): string | undefined {
-    if (!inDocument) return address.trim() === '' ? undefined : address.trim();
-    const { rowCount, columnCount } = editor.workbook.layout(sheet);
-    const range = parseSelection(reference.replaceAll('$', ''), rowCount, columnCount);
-    return range === undefined ? undefined : placeUrl(sheet, range);
+    if (destination === 'url') return address.trim() || undefined;
+    if (destination === 'email')
+      return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) ? `mailto:${email.trim()}` : undefined;
+    const name = reference.trim().toLowerCase();
+    const defined = findName(name);
+    const typed = defined === undefined ? reference : defined.refersTo;
+    const direct = parseReference(editor, typed);
+    if (direct) return placeUrl(direct.sheet, direct.range);
+    for (const sheet of editor.sheets) {
+      const table = editor.workbook
+        .tables(sheet.id)
+        .find((item) => item.name.toLowerCase() === name);
+      if (table) return placeUrl(sheet.id, table.range);
+    }
   }
   const link = target();
 
@@ -111,14 +152,14 @@ function InsertLink({
 
   return (
     <RibbonDialog
-      title={url === undefined ? 'Insert Link' : 'Edit Link'}
+      title={url === undefined ? 'Insert link' : 'Edit link'}
       close={close}
       action="OK"
       submit={submit}
       disabled={link === undefined}
       className="insert-link-dialog"
     >
-      <RibbonField label="Text to display">
+      <RibbonField label="Display Text">
         <input
           value={text}
           disabled={fixedText}
@@ -126,66 +167,48 @@ function InsertLink({
           onChange={(e) => setText(e.target.value)}
         />
       </RibbonField>
-      <div className="insert-tabs" role="tablist" aria-label="Link to">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={!inDocument}
-          onClick={() => setInDocument(false)}
-        >
-          Address
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={inDocument}
-          onClick={() => setInDocument(true)}
-        >
-          Place in this document
-        </button>
-      </div>
-      {inDocument ? (
-        <div role="tabpanel" aria-label="Place in this document" className="insert-link-place">
-          <RibbonField label="Type the cell reference">
+      <fieldset className="insert-link-targets">
+        <legend>Where do you want to link to?</legend>
+        {(
+          [
+            ['url', 'URL', 'Type or paste URL', address, setAddress],
+            [
+              'location',
+              'Location in this file',
+              'Location in this file, like A1, A1:A10, or Table1',
+              reference,
+              setReference,
+            ],
+            ['email', 'Email address', 'Email address, like John@contoso.com', email, setEmail],
+          ] as const
+        ).map(([id, label, placeholder, value, update]) => (
+          <div key={id} className="insert-link-target">
             <input
-              value={reference}
-              spellCheck={false}
-              onChange={(e) => setReference(e.target.value)}
+              type="radio"
+              name="link-target"
+              aria-label={label}
+              checked={destination === id}
+              onChange={() => setDestination(id)}
             />
-          </RibbonField>
-          <p className="insert-dialog-line">Or select a place in this document</p>
-          <div className="insert-listbox" role="listbox" aria-label="Sheets">
-            {editor.sheets.map((s) => (
-              <div
-                key={s.id}
-                role="option"
-                tabIndex={-1}
-                aria-selected={s.id === sheet}
-                onClick={() => setSheet(s.id)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    setSheet(s.id);
-                  }
-                }}
-              >
-                {s.name}
-              </div>
-            ))}
+            <input
+              ref={destination === id ? targetInput : undefined}
+              data-destination={id}
+              aria-label={label}
+              placeholder={placeholder}
+              disabled={destination !== id}
+              spellCheck={false}
+              list={id === 'location' && destination === id ? 'sheet-link-places' : undefined}
+              value={value}
+              onChange={(event) => update(event.currentTarget.value)}
+            />
           </div>
-        </div>
-      ) : (
-        <div role="tabpanel" aria-label="Address">
-          <RibbonField label="Address">
-            <input
-              value={address}
-              spellCheck={false}
-              placeholder="Paste or type a link"
-              onChange={(e) => setAddress(e.target.value)}
-            />
-          </RibbonField>
-        </div>
-      )}
+        ))}
+        <datalist id="sheet-link-places">
+          {[...new Set(choices)].map((choice) => (
+            <option key={choice} value={choice} />
+          ))}
+        </datalist>
+      </fieldset>
     </RibbonDialog>
   );
 }

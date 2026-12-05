@@ -23,7 +23,7 @@ async function enterAt(page: Page, address: string, values: string) {
   await page.keyboard.type(values);
 }
 
-// SHEETS-RIBBON-007, CF-02
+// SHEETS-RIBBON-009, CF-02
 test('color scale presets apply their high, middle and low colors in order', async ({ page }) => {
   await newSheetWorkbook(page);
   await page.keyboard.type('-5\n25\n25\n');
@@ -42,7 +42,7 @@ test('color scale presets apply their high, middle and low colors in order', asy
   await expect(cell(page, 'A5')).toHaveCSS('background-color', 'rgb(248, 105, 107)');
 });
 
-// SHEETS-RIBBON-007, CF-03, CF-04
+// SHEETS-RIBBON-009, CF-03, CF-04
 test('data bar galleries apply gradient and solid bars around the same zero axis', async ({
   page,
 }) => {
@@ -66,7 +66,7 @@ test('data bar galleries apply gradient and solid bars around the same zero axis
   await expect(neg).toHaveCSS('background-color', 'rgb(255, 0, 0)');
 });
 
-// SHEETS-RIBBON-007, CF-01, CF-06, CF-07
+// SHEETS-RIBBON-009, CF-01, CF-06, CF-07
 test('Manage Rules edits range and operand without changing priority', async ({ page }) => {
   await newSheetWorkbook(page);
   await page.keyboard.type('20\n30\n');
@@ -89,7 +89,7 @@ test('Manage Rules edits range and operand without changing priority', async ({ 
     'rgb(198, 239, 206)',
   );
   await cards.first().click();
-  await pane(page).getByRole('button', { name: 'Pick Applies to' }).click();
+  await pane(page).getByRole('button', { name: 'Pick Apply to' }).click();
   await select(page, 'B1', 'B2');
   await pane(page).getByRole('button', { name: 'Use selection' }).click();
   await pane(page).getByRole('button', { name: 'Pick Value' }).click();
@@ -110,7 +110,7 @@ test('Manage Rules edits range and operand without changing priority', async ({ 
   await expect(cards.last()).toContainText('A1:A2');
 });
 
-// SHEETS-RIBBON-008, CF-10
+// SHEETS-RIBBON-010, CF-10
 test('table gallery moves by column and row and Enter applies the focused style', async ({
   page,
 }) => {
@@ -125,26 +125,28 @@ test('table gallery moves by column and row and Enter applies the focused style'
   await page.keyboard.press('ArrowDown');
   await expect(page.getByRole('menuitem', { name: 'Light 9', exact: true })).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('button', { name: 'Table1' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Table Design' })).toBeVisible();
 });
 
 const pink = 'rgb(255, 199, 206)';
 const clear = 'rgb(255, 255, 255)';
 
-// SHEETS-RIBBON-007, CF-05
+// SHEETS-RIBBON-009, CF-05
 for (const [rule, highlighted] of [
-  ['Unique Values...', ['A3', 'A5']],
-  ['Blanks...', ['A4']],
-  ['No Blanks...', ['A1', 'A2', 'A3', 'A5']],
-  ['Errors...', ['A5']],
-  ['No Errors...', ['A1', 'A2', 'A3', 'A4']],
+  ['Unique values', ['A3', 'A5']],
+  ['Blanks', ['A4']],
+  ['No blanks', ['A1', 'A2', 'A3', 'A5']],
+  ['Errors', ['A5']],
+  ['No errors', ['A1', 'A2', 'A3', 'A4']],
 ] as const) {
   test(`Highlight Cell Rules applies ${rule}`, async ({ page }) => {
     await newSheetWorkbook(page);
     await page.keyboard.type('7\n7\n3\n');
     await enterAt(page, 'A5', '=1/0\n');
     await select(page, 'A1', 'A5');
-    await menuItem(page, 'Highlight Cell Rules', rule);
+    await menuItem(page, 'Highlight Cell Rules', 'Greater Than...');
+    await pane(page).getByRole('combobox', { name: 'Highlight cells with' }).click();
+    await pane(page).getByRole('option', { name: rule, exact: true }).click();
     await pane(page).getByRole('button', { name: 'Done' }).click();
     await cell(page, 'C1').click();
     for (const address of ['A1', 'A2', 'A3', 'A4', 'A5'] as const) {
@@ -156,7 +158,7 @@ for (const [rule, highlighted] of [
   });
 }
 
-// SHEETS-RIBBON-007, CF-05
+// SHEETS-RIBBON-009, CF-05
 test('Next month and both inclusive average choices apply from their rule editors', async ({
   page,
 }) => {
@@ -171,11 +173,15 @@ test('Next month and both inclusive average choices apply from their rule editor
   await expect(cell(page, 'B1')).toHaveCSS('background-color', clear);
   await expect(cell(page, 'B2')).toHaveCSS('background-color', pink);
   await select(page, 'A1', 'A3');
-  await menuItem(page, 'Top/Bottom Rules', 'Equal or Above Average...');
+  await menuItem(page, 'Top/Bottom Rules', 'Above Average...');
+  await pane(page).getByRole('combobox', { name: 'Highlight Top or Bottom values' }).click();
+  await pane(page).getByRole('option', { name: 'Equal or above average' }).click();
   await pane(page).getByRole('button', { name: 'Done' }).click();
   await expect(cell(page, 'A1')).toHaveCSS('background-color', clear);
   await expect(cell(page, 'A2')).toHaveCSS('background-color', pink);
-  await menuItem(page, 'Top/Bottom Rules', 'Equal or Below Average...');
+  await menuItem(page, 'Top/Bottom Rules', 'Below Average...');
+  await pane(page).getByRole('combobox', { name: 'Highlight Top or Bottom values' }).click();
+  await pane(page).getByRole('option', { name: 'Equal or below average' }).click();
   await pane(page).getByRole('button', { name: 'Green Fill with Dark Green Text' }).click();
   await pane(page).getByRole('button', { name: 'Done' }).click();
   await expect(cell(page, 'A1')).toHaveCSS('background-color', 'rgb(198, 239, 206)');
@@ -183,7 +189,7 @@ test('Next month and both inclusive average choices apply from their rule editor
   await expect(cell(page, 'A3')).toHaveCSS('background-color', pink);
 });
 
-// SHEETS-RIBBON-007, CF-08
+// SHEETS-RIBBON-009, CF-08
 test('the rank spins, switches to Percent and ranks the selected values', async ({ page }) => {
   await newSheetWorkbook(page);
   await page.keyboard.type('1\n2\n3\n4\n');
@@ -206,7 +212,7 @@ test('the rank spins, switches to Percent and ranks the selected values', async 
   await expect(cell(page, 'A4')).toHaveCSS('background-color', pink);
 });
 
-// SHEETS-RIBBON-007, CF-06
+// SHEETS-RIBBON-009, CF-06
 test('Red Border previews, and custom font, border and number formats render on the grid', async ({
   page,
 }) => {
@@ -241,7 +247,7 @@ test('Red Border previews, and custom font, border and number formats render on 
   await expect(cell(page, 'A1')).toHaveText('0.5');
 });
 
-// SHEETS-RIBBON-007, CF-04, CF-09
+// SHEETS-RIBBON-009, CF-04, CF-09
 test('icon menu previews four categories and the selected set draws filled rating icons', async ({
   page,
 }) => {
@@ -277,7 +283,7 @@ test('icon menu previews four categories and the selected set draws filled ratin
   ).toHaveCount(4);
 });
 
-// SHEETS-RIBBON-007, CF-07
+// SHEETS-RIBBON-009, CF-07
 test('rule cards reorder and closing a changed editor offers to discard', async ({ page }) => {
   await newSheetWorkbook(page);
   await page.keyboard.type('5\n');
@@ -300,12 +306,12 @@ test('rule cards reorder and closing a changed editor offers to discard', async 
     .first()
     .getByRole('button', { name: /Edit rule/ })
     .click();
-  await rulePane.getByRole('textbox', { name: 'Applies to' }).fill('B1, D1');
+  await rulePane.getByRole('textbox', { name: 'Apply to' }).fill('B1, D1');
   await rulePane.getByRole('button', { name: 'Close', exact: true }).click();
   const confirm = rulePane.getByRole('alertdialog', { name: 'Before you go' });
   await expect(confirm.getByRole('button', { name: 'Apply changes' })).toBeEnabled();
   await confirm.getByRole('button', { name: 'Discard' }).click();
   await expect(rulePane).toBeHidden();
   await menuItem(page, 'Manage Rules');
-  await expect(rules.first()).toContainText('Applies to A1');
+  await expect(rules.first()).toContainText('Apply to A1');
 });

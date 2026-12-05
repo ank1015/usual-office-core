@@ -1,8 +1,11 @@
 // An item of the grid's right-click menu. Each feature makes its own, in its own file.
 
+import type { IconRef } from '../ribbon/Icon.tsx';
+
 export type MenuEntry =
   | {
       label: string;
+      icon?: IconRef;
       /** Without it, the item is shown disabled: a later change makes it work. */
       run?: () => void;
       shortcut?: string;

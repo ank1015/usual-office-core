@@ -75,6 +75,12 @@ function grow(ops: Op[]) {
   return withGrowth(ops, {
     tables: () => [table],
     merges: () => [],
+    formats: () => [
+      {
+        range: { startRow: 1, endRow: 2, startCol: 1, endCol: 1 },
+        format: { numberFormat: { kind: 'currency' } },
+      },
+    ],
     cellAt: () => undefined,
   });
 }
@@ -92,6 +98,30 @@ describe('withGrowth', () => {
       },
       set,
     ]);
+  });
+
+  test('SHEETS-HOME-005: a guessed numeric column with General data keeps General when it grows', () => {
+    const set: Op = { type: 'setCell', sheet: 's', row: 3, col: 1, input: '13' };
+    const numeric = {
+      ...table,
+      columns: [
+        { name: 'A', columnType: { type: 'auto' as const } },
+        { name: 'B', columnType: { type: 'number' as const } },
+      ],
+    };
+    expect(
+      withGrowth([set], {
+        tables: () => [numeric],
+        merges: () => [],
+        formats: () => [
+          {
+            range: { startRow: 1, endRow: 1, startCol: 1, endCol: 1 },
+            format: { numberFormat: { kind: 'number' } },
+          },
+        ],
+        cellAt: () => undefined,
+      }),
+    ).toEqual([{ type: 'resizeTable', table: 't', range: { ...table.range, endRow: 3 } }, set]);
   });
 
   test('typing right of it takes the column in, named in the header', () => {

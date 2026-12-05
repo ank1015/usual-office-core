@@ -2,11 +2,14 @@
 // table and inserting in it, and how a table's cells look and are checked. The engine keeps a
 // table's range, names and types; the look and the checks are the app's, from them.
 
+import { presetColor } from './tableStyles.ts';
 import type {
   CellFormat,
   CellView,
   ColumnType,
   DropdownOption,
+  FormatRegion,
+  NumberFormat,
   NumberFormatKind,
   Op,
   Range,
@@ -64,7 +67,11 @@ export const COLUMN_TYPES: { type: ColumnType['type']; label: string }[] = [
 export const MAX_RATING = 5;
 
 export function tableColor(table: TableView) {
-  return table.style.color ?? TABLE_COLORS[0] ?? '#5b6b7a';
+  return (
+    table.style.color ??
+    (table.style.preset ? presetColor(table.style.preset) : TABLE_COLORS[0]) ??
+    '#5b6b7a'
+  );
 }
 
 export function contains(range: Range, row: number, col: number) {
@@ -94,9 +101,10 @@ export function dataStart(table: TableView) {
 /** The table's data cells of one column (from 0), as a range; `undefined` with no data rows. */
 export function columnData(table: TableView, column: number): Range | undefined {
   const start = dataStart(table);
-  if (start > table.range.endRow) return;
+  const endRow = table.range.endRow - Number(table.style.totalRow === true);
+  if (start > endRow) return;
   const col = table.range.startCol + column;
-  return { startRow: start, endRow: table.range.endRow, startCol: col, endCol: col };
+  return { startRow: start, endRow, startCol: col, endCol: col };
 }
 
 /** The number format a column type gives its cells; `undefined` for one that gives none. */
@@ -362,8 +370,32 @@ type GrowContext = {
   /** The tables of the sheet the ops are on. */
   tables: (sheet: string) => TableView[];
   merges: (sheet: string) => Range[];
+  formats: (sheet: string) => FormatRegion[];
   cellAt: (sheet: string, row: number, col: number) => CellView | undefined;
 };
+
+/** An extended table row takes a number format shared by the original data column. */
+function columnFormat(
+  table: TableView,
+  col: number,
+  formats: FormatRegion[],
+): NumberFormat | undefined {
+  const start = dataStart(table);
+  const end = table.range.endRow;
+  let covered = 0;
+  let shared: NumberFormat | undefined;
+  for (const { range, format } of formats) {
+    if (col < range.startCol || col > range.endCol) continue;
+    const rows = Math.min(end, range.endRow) - Math.max(start, range.startRow) + 1;
+    if (rows <= 0) continue;
+    const number = format.numberFormat;
+    if (!number || number.kind === 'automatic') continue;
+    if (shared && (shared.kind !== number.kind || shared.pattern !== number.pattern)) return;
+    shared = number;
+    covered += rows;
+  }
+  return covered === end - start + 1 ? shared : undefined;
+}
 
 /**
  * A table grows when something is typed directly below it or right of it, as in Sheets: the
@@ -389,7 +421,7 @@ export function withGrowth(ops: Op[], context: GrowContext): Op[] {
     }
     const below = tables.find((t) => {
       const r = rangeOf(t);
-      return row === r.endRow + 1 && r.startCol <= col && col <= r.endCol;
+      return !t.style.totalRow && row === r.endRow + 1 && r.startCol <= col && col <= r.endCol;
     });
     const right = tables.find((t) => {
       const r = rangeOf(t);
@@ -409,15 +441,20 @@ export function withGrowth(ops: Op[], context: GrowContext): Op[] {
         ranges.set(table.id, next);
         out.push({ type: 'resizeTable', table: table.id, range: next });
         if (below) {
-          table.columns.forEach((column, i) =>
-            out.push(
-              ...formatOps(
+          const formats = context.formats(sheet);
+          for (let c = r.startCol; c <= r.endCol; c++) {
+            if (formats.some(({ range, format }) => format.numberFormat && contains(range, row, c)))
+              continue;
+            const numberFormat = columnFormat(table, c, formats);
+            if (numberFormat) {
+              out.push({
+                type: 'setFormat',
                 sheet,
-                { ...added, startCol: r.startCol + i, endCol: r.startCol + i },
-                column.columnType,
-              ),
-            ),
-          );
+                range: { ...added, startCol: c, endCol: c },
+                format: { numberFormat },
+              });
+            }
+          }
         } else if (table.hasHeader && row !== r.startRow) {
           const name = freeColumnName(table.columns.map((c) => c.name));
           out.push({ type: 'setCell', sheet, row: r.startRow, col, input: name });
@@ -476,33 +513,6 @@ export function insertOps(
       input: freeColumnName(table.columns.map((c) => c.name)),
     });
   }
-  return ops;
-}
-
-/**
- * Turns a table's header on or off: the engine fixes it when a table is made, so the table is
- * made again over the same range, keeping its name, colour and column types. Without a header
- * the columns keep their names.
- */
-export function headerOps(sheet: string, table: TableView, hasHeader: boolean): Op[] {
-  if (table.hasHeader === hasHeader) return [];
-  const ops: Op[] = [
-    { type: 'removeTable', table: table.id },
-    { type: 'addTable', sheet, id: table.id, range: table.range, name: table.name, hasHeader },
-    { type: 'setTableStyle', table: table.id, style: table.style },
-  ];
-  const names = new Set<string>();
-  table.columns.forEach((column, i) => {
-    const unique = !names.has(column.name.toLowerCase());
-    names.add(column.name.toLowerCase());
-    ops.push({
-      type: 'setTableColumn',
-      table: table.id,
-      column: i,
-      columnType: column.columnType,
-      ...(hasHeader || !unique ? {} : { name: column.name }),
-    });
-  });
   return ops;
 }
 

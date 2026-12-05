@@ -3,7 +3,6 @@
 mod common;
 
 use common::*;
-use usual_sheets::FormulaError;
 
 #[test]
 fn if_and_ifs() {
@@ -143,10 +142,10 @@ fn conversions_and_types() {
             ("=ERROR.TYPE(#n/a)", n(7.0)),
             ("=ISERROR(#VALUE!)", b(true)),
             ("=#DIV/0!", DIV0),
-            ("=ERROR.TYPE(#REF)", err(FormulaError::Parse)),
+            ("=ERROR.TYPE(#REF)", VALUE),
             ("=ERROR.TYPE(1)", NA),
             ("=error.type(FOO())", n(5.0)),
         ],
     );
-    assert_eq!(calc("=ERROR.TYPE(1+)"), err(FormulaError::Parse));
+    assert_eq!(calc("=ERROR.TYPE(1+)"), VALUE);
 }

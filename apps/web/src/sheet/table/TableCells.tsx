@@ -20,6 +20,12 @@ import {
   tableColor,
   valueText,
 } from './tableModel.ts';
+import { columnName, openFilterMenu, useSheetFilter } from '../filter/sheetFilter.ts';
+import { FilterIcon } from '../filter/FilterMarks.tsx';
+import { sameRange } from '../gridSelection.ts';
+import { tableDataRange } from './tableTotals.ts';
+import { tablePalette } from './tableStyles.ts';
+import { TotalCellMenu } from './TotalCellMenu.tsx';
 import { anchorOf, openTablePopup } from './tableStore.ts';
 import './table.css';
 
@@ -182,6 +188,13 @@ function Warning({ reason, address }: { reason: string; address: string }) {
 export function useTableLook() {
   const editor = useEditor();
   const tables = useSheetTables();
+  const { filter } = useSheetFilter();
+  const palettes = new Map(
+    tables.map((table) => [
+      table.id,
+      tablePalette(table.style.preset, tableColor(table), table.style.cleared),
+    ]),
+  );
   if (tables.length === 0) return () => undefined;
 
   return function look(
@@ -195,43 +208,116 @@ export function useTableLook() {
     if (table === undefined) return;
     const column = col - table.range.startCol;
     const color = tableColor(table);
+    const palette = palettes.get(table.id);
+    if (!palette) return;
     const name = columnLabel(table, column);
     const type = table.columns[column]?.columnType ?? { type: 'auto' };
     if (table.hasHeader && row === table.range.startRow) {
       return {
         className: 'table-cell table-header',
-        style: { '--table-fill': color } as CSSProperties,
+        style: {
+          '--table-fill': palette.header,
+          color: palette.headerText,
+          borderBottom: palette.headerRule || undefined,
+          fontWeight: palette.headerBold ? 600 : 'normal',
+        } as CSSProperties,
         extra: (
-          <button
-            type="button"
-            className="table-column-button"
-            aria-label={`${name} column`}
-            aria-haspopup="menu"
-            tabIndex={-1}
-            onPointerDown={press(editor, row, col)}
-            onClick={(e) =>
-              openTablePopup({
-                kind: 'columnMenu',
-                table: table.id,
-                column,
-                at: anchorOf(e.currentTarget.parentElement ?? e.currentTarget),
-              })
-            }
-          >
-            <TypeGlyph type={type.type} />
-            <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
-              <path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" strokeWidth="1.4" />
-            </svg>
-          </button>
+          <>
+            {table.style.filterButton !== false &&
+            (!filter || !sameRange(filter.range, tableDataRange(table))) ? (
+              <button
+                type="button"
+                className="table-filter-button"
+                aria-label={`Filter column ${columnName(col)}`}
+                aria-haspopup="dialog"
+                onPointerDown={press(editor, row, col)}
+                onClick={(e) => {
+                  const box = e.currentTarget.getBoundingClientRect();
+                  openFilterMenu(col, { x: box.left, y: box.bottom }, tableDataRange(table));
+                }}
+              >
+                <FilterIcon state="none" />
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="table-column-button"
+              data-with-filter={table.style.filterButton !== false || undefined}
+              aria-label={`${name} column`}
+              aria-haspopup="menu"
+              tabIndex={-1}
+              onPointerDown={press(editor, row, col)}
+              onClick={(e) =>
+                openTablePopup({
+                  kind: 'columnMenu',
+                  table: table.id,
+                  column,
+                  at: anchorOf(e.currentTarget.parentElement ?? e.currentTarget),
+                })
+              }
+            >
+              <TypeGlyph type={type.type} />
+              <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+                <path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" strokeWidth="1.4" />
+              </svg>
+            </button>
+          </>
         ),
       };
     }
-    const band = (row - dataStart(table)) % 2 === 1;
-    const fill = band ? `color-mix(in srgb, ${color} 12%, white)` : 'white';
+    const total = table.style.totalRow && row === table.range.endRow;
+    const band =
+      !total &&
+      ((table.style.showRowStripes !== false &&
+        (row - dataStart(table)) % 2 === (table.style.preset ? 0 : 1)) ||
+        (table.style.showColumnStripes && column % 2 === 0));
+    const first = col === table.range.startCol;
+    const last = col === table.range.endCol;
+    const emphasized =
+      (table.style.showFirstColumn && first) || (table.style.showLastColumn && last);
+    const fill = total
+      ? palette.total
+      : emphasized && palette.column
+        ? palette.column
+        : band
+          ? palette.band
+          : palette.body;
+    const verticalRule = palette.grid || (table.style.showColumnStripes && palette.stripeRule);
+    const horizontalRule =
+      palette.horizontal ||
+      palette.grid ||
+      (table.style.showRowStripes !== false && palette.stripeRule);
     const result: TableLook = {
       className: 'table-cell',
-      style: { '--table-fill': fill, '--table-color': color } as CSSProperties,
+      style: {
+        '--table-fill': fill,
+        '--table-color': color,
+        color: total
+          ? palette.totalText
+          : emphasized && palette.columnText
+            ? palette.columnText
+            : palette.text,
+        borderRightColor:
+          (last && palette.outlineSides ? palette.outline : verticalRule) || undefined,
+        borderLeft:
+          first && palette.outlineSides
+            ? '1px solid ' + palette.outline
+            : last && emphasized
+              ? palette.edgeRule || undefined
+              : undefined,
+        borderRight: first && emphasized ? palette.edgeRule || undefined : undefined,
+        borderBottomColor:
+          (row === table.range.endRow ? palette.outline || horizontalRule : horizontalRule) ||
+          undefined,
+        fontWeight: total || emphasized ? 'bold' : undefined,
+        borderTop: total ? palette.totalRule || undefined : undefined,
+      } as CSSProperties,
     };
+    if (total) {
+      if (row === editor.selection.active.row && col === editor.selection.active.col)
+        result.extra = <TotalCellMenu table={table} col={col} input={cell?.input ?? ''} />;
+      return result;
+    }
     const reason = invalidReason(type, value);
     if (reason !== undefined) {
       result.extra = <Warning reason={reason} address={address} />;
