@@ -206,3 +206,8 @@ series, square sums, radix conversions, Roman numerals and directional rounding.
 YEARFRAC supports all five basis codes and DAYS360 supports US and European conventions.
 ISOWEEKNUM follows the ISO week-year boundary. The international workday functions
 accept numeric weekend codes or a seven-character mask beginning on Monday, and holidays.
+
+### SHEETS-FORMULA-022: Bessel functions
+
+BESSELJ, BESSELY, BESSELI and BESSELK use integer orders, truncating fractional
+orders. Negative orders give #NUM!. The second-kind functions require positive x.

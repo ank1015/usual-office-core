@@ -2,6 +2,7 @@
 //! catalogue the app shows.
 
 mod array;
+mod bessel;
 mod criteria;
 pub(super) mod date;
 mod distribution;
@@ -888,6 +889,10 @@ static SPECS: &[Spec] = &[
     spec(Engineering, "OCT2BIN", 1, 2, "ss", engineering::oct2bin, "OCT2BIN(number, [places])", "Converts a octal number to binary."),
     spec(Engineering, "OCT2DEC", 1, 1, "s", engineering::oct2dec, "OCT2DEC(number)", "Converts a octal number to decimal."),
     spec(Engineering, "OCT2HEX", 1, 2, "ss", engineering::oct2hex, "OCT2HEX(number, [places])", "Converts a octal number to hexadecimal."),
+    spec(Engineering, "BESSELJ", 2, 2, "ss", bessel::besselj, "BESSELJ(x, n)", "Returns the Bessel function of the first kind."),
+    spec(Engineering, "BESSELY", 2, 2, "ss", bessel::bessely, "BESSELY(x, n)", "Returns the Bessel function of the second kind."),
+    spec(Engineering, "BESSELI", 2, 2, "ss", bessel::besseli, "BESSELI(x, n)", "Returns the modified Bessel function of the first kind."),
+    spec(Engineering, "BESSELK", 2, 2, "ss", bessel::besselk, "BESSELK(x, n)", "Returns the modified Bessel function of the second kind."),
     // Compatibility
     spec(Compatibility, "CEILING", 1, 2, "ss", math::ceiling, "CEILING(number, significance)", "Rounds a number up to the nearest integer multiple of specified significance."),
     spec(Compatibility, "FLOOR", 1, 2, "ss", math::floor, "FLOOR(number, significance)", "Rounds a number down to the nearest integer multiple of specified significance."),

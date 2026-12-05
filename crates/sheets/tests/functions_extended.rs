@@ -189,3 +189,12 @@ fn day_count() {
     );
     close("=WORKDAY.INTL(DATE(2024,1,5),1)-DATE(2024,1,5)", &[], 3.0);
 }
+
+// SHEETS-FORMULA-022
+#[test]
+fn engineering_bessel() {
+    close("=BESSELJ(1.9,2)", &[], 0.3299257276923872);
+    close("=BESSELY(2.5,1)", &[], 0.1459181379667858);
+    close("=BESSELI(1.5,1)", &[], 0.9816664285779076);
+    close("=BESSELK(1.5,1)", &[], 0.2773878004568438);
+}
