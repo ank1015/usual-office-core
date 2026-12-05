@@ -155,9 +155,11 @@ export function FilePage({ book, id }: Address) {
         !d.hidden &&
         handles.grids?.model.sheets().some((s) => s.id === d.sheet),
     );
+  const file = immediate || opened;
   return (
     <DocumentScreen
-      file={immediate || opened}
+      file={file}
+      contentReady={file.id === id}
       document={handles.document}
       grids={handles.grids}
       docs={docs}

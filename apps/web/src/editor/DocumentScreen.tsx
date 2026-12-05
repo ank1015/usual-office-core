@@ -106,6 +106,7 @@ const emptySubscription = () => noFocus;
 
 export function DocumentScreen(
   props: Omit<SessionProps, 'model'> & {
+    contentReady: boolean;
     document: { file: StoredDocument; model: LocalDocument } | undefined;
     grids: SheetBook | undefined;
   },
@@ -176,16 +177,19 @@ export function DocumentScreen(
                   titleRef={titleRef}
                 />
               )}
-              {sheet && sheetFrame ? <SheetEditor /> : null}
+              {props.contentReady && sheet && sheetFrame ? <SheetEditor /> : null}
               {!sheet && docFrame && (
-                <div className="x-ribbon-slot">
+                <div
+                  className="x-ribbon-slot"
+                  inert={!props.contentReady || docFrame.info.id !== props.file.id}
+                >
                   <DocTabRibbon
                     canUndo={docFrame.editor.canUndo}
                     canRedo={docFrame.editor.canRedo}
                   />
                 </div>
               )}
-              {!sheet && props.document && (
+              {props.contentReady && !sheet && props.document && (
                 <DocumentSession
                   key={props.document.file.id}
                   {...props}
