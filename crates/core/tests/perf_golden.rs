@@ -16,14 +16,14 @@ fn mixed_document_keeps_native_view_and_word_bytes() {
     let doc = workloads::workload(true);
     assert_eq!(
         fingerprint(doc.to_json().as_bytes()),
-        (174_266, 0x1a4b_824a_ee65_a05d)
+        (173_942, 0x7922_9bf0_a6ee_4555)
     );
     assert_eq!(
         fingerprint(&serde_json::to_vec(&doc.view()).unwrap()),
-        (180_058, 0x1c44_387d_15f7_25ac)
+        (174_204, 0xb312_5155_85d0_5d38)
     );
     assert_eq!(
         fingerprint(&doc.docx("Benchmark").unwrap()),
-        (519_508, 0x41d6_5e79_4051_275c)
+        (471_980, 0xfd32_3b2c_31bd_d0ed)
     );
 }

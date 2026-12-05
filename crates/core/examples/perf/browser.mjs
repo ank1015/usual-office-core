@@ -6,7 +6,7 @@ import { join } from 'node:path';
 const wasm = process.env.PERF_WASM ?? 'packages/core/wasm';
 const fixtures = process.env.PERF_FIXTURES ?? '.notes/perf/input';
 const real = process.env.PERF_REAL;
-const names = real
+const realFiles = real
   ? (await readdir(real)).filter((n) => /^(Thesis|Assurance).*\.docx$/.test(n))
   : [];
 const browser = await chromium.launch();
@@ -25,7 +25,11 @@ try {
         contentType: 'text/html',
         body: '<!doctype html><title>Engine benchmark</title>',
       });
-    const folder = path.startsWith('usual_wasm') ? wasm : names.includes(path) ? real : fixtures;
+    const folder = path.startsWith('usual_wasm')
+      ? wasm
+      : realFiles.includes(path)
+        ? real
+        : fixtures;
     await route.fulfill({
       headers,
       contentType: path.endsWith('.js') ? 'text/javascript' : 'application/octet-stream',
@@ -35,6 +39,8 @@ try {
   await page.goto(origin);
   const results = await page.evaluate(async (names) => {
     const { initSync, Document, docFromDocx } = await import('/usual_wasm.js');
+    // This callback runs in the browser, outside the Node module.
+    // oxlint-disable-next-line unicorn/consistent-function-scoping
     const bytes = async (path) => new Uint8Array(await (await fetch(path)).arrayBuffer());
     const module = await WebAssembly.compile(await bytes('/usual_wasm_bg.wasm'));
     const rows = {};
@@ -45,7 +51,7 @@ try {
       fresh.initSync({ module });
       instantiate.push((performance.now() - start) * 1000);
     }
-    rows.instantiate = instantiate.sort((a, b) => a - b)[5];
+    rows.instantiate = instantiate.toSorted((a, b) => a - b)[5];
     initSync({ module });
     function measure(name, count, f, dispose) {
       const times = [];
@@ -88,8 +94,8 @@ try {
       measure(name, 11, () => docFromDocx(word));
     }
     return rows;
-  }, names);
-  console.log(JSON.stringify(results, null, 2));
+  }, realFiles);
+  process.stdout.write(JSON.stringify(results, null, 2) + '\n');
 } finally {
   await browser.close();
 }

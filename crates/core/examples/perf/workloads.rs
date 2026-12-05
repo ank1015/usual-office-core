@@ -10,7 +10,7 @@ fn body(mut p: Value) -> Value {
     p
 }
 
-fn object(value: Value) -> Value {
+fn object(value: &Value) -> Value {
     json!({"text":"\u{fffc}", "object":value})
 }
 
@@ -40,16 +40,18 @@ pub fn workload(long: bool) -> Document {
             p["runs"]
                 .as_array_mut()
                 .unwrap()
-                .push(object(json!({"kind":"page"})));
+                .push(object(&json!({"kind":"page"})));
             doc[key] = json!([p]);
         }
     }
     for page in 1..=if long { 120 } else { 1 } {
-        let mut heading = paragraph(
-            &format!("h-{page}"),
-            &format!("Heading {}", 1 + (page - 1) % 3),
-            &format!("Chapter {page}"),
-        );
+        // Twelve outline entries leave room for the TOC and text together on page one.
+        let style = if (page - 1) % 10 == 0 {
+            format!("Heading {}", 1 + ((page - 1) / 10) % 3)
+        } else {
+            "Normal".to_owned()
+        };
+        let mut heading = paragraph(&format!("h-{page}"), &style, &format!("Chapter {page}"));
         if page > 1 {
             heading["pageBreakBefore"] = json!(true);
         }
@@ -64,11 +66,11 @@ pub fn workload(long: bool) -> Document {
         ]);
         if long && page % 4 == 0 {
             let n = format!("note-{page}");
-            runs.push(object(json!({"kind":"note","note":n})));
+            runs.push(object(&json!({"kind":"note","note":n})));
             notes.push(json!({"id":n,"kind":"foot","paragraphs":[paragraph(&format!("p-{n}"),"Footnote Text","Footnote text.")]}));
         }
         if long && page % 12 == 0 {
-            runs.push(object(json!({"kind":"picture","format":"png","width":12,"height":12,"bytes":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII="})));
+            runs.push(object(&json!({"kind":"picture","format":"png","width":12,"height":12,"bytes":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII="})));
         }
         if long && page % 6 == 0 {
             let c = format!("comment-{page}");

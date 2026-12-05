@@ -1,4 +1,4 @@
-//! Engine timings in microseconds. PERF_FIXTURES exports the same inputs for Chromium.
+//! Engine timings in microseconds. `PERF_FIXTURES` exports the same inputs for Chromium.
 #[path = "perf/workloads.rs"]
 mod workloads;
 
@@ -71,7 +71,13 @@ fn main() {
             micros(times[949])
         );
     }
-    if let Some(dir) = env::var_os("PERF_REAL") {
+    let real = env::var_os("PERF_REAL").map(PathBuf::from).or_else(|| {
+        Some(
+            PathBuf::from(env::var_os("HOME")?)
+                .join("Desktop/usual-office-core/.notes/word-compare/real-world"),
+        )
+    });
+    if let Some(dir) = real.filter(|path| path.is_dir()) {
         for entry in fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
             let name = path.file_name().unwrap().to_string_lossy();
