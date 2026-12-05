@@ -47,6 +47,27 @@
     border-style: dashed;
   }
 
+  .x-formula-bar .cell-input[data-spill-ghost] {
+    color: #757575;
+  }
+
+  .spill-outline {
+    position: absolute;
+    z-index: 1;
+    box-sizing: border-box;
+    border: 1px solid #2b62c8;
+    pointer-events: none;
+  }
+
+  .spill-outline[data-blocked] {
+    border-style: dashed;
+  }
+
+  .x-status-circular {
+    padding-inline: 8px;
+    white-space: nowrap;
+  }
+
   .formula-assist {
     position: fixed;
     z-index: 20;

@@ -205,6 +205,33 @@ impl Workbook {
         to_js(&self.inner.cells(sheet).map_err(error)?)
     }
 
+    /// The selected cell's spill range and anchor formula.
+    ///
+    /// # Errors
+    ///
+    /// When the cell or sheet is unknown.
+    #[wasm_bindgen(js_name = spillRange, unchecked_return_type = "SheetSpillRange | undefined")]
+    pub fn spill_range(
+        &self,
+        sheet: &str,
+        #[wasm_bindgen(unchecked_param_type = "SheetCellRef")] at: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let at = from_js(at)?;
+        let range = self.inner.spill_range(sheet, at).map_err(error)?;
+        Ok(range.map_or(Ok(JsValue::UNDEFINED), |range| to_js(&range))?)
+    }
+
+    /// The first circular reference, preferring the current sheet.
+    ///
+    /// # Errors
+    ///
+    /// When no sheet has the ID.
+    #[wasm_bindgen(js_name = circularReference, unchecked_return_type = "SheetCircularReference | undefined")]
+    pub fn circular_reference(&self, sheet: &str) -> Result<JsValue, JsError> {
+        let reference = self.inner.circular_reference(sheet).map_err(error)?;
+        reference.map_or(Ok(JsValue::UNDEFINED), |reference| to_js(&reference))
+    }
+
     /// One cell's format.
     ///
     /// # Errors

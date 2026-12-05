@@ -4972,7 +4972,17 @@
     "FormulaError": {
       "description": "The error a formula evaluates to (not a refusal to apply an operation).",
       "type": "string",
-      "enum": ["#ERROR!", "#DIV/0!", "#VALUE!", "#REF!", "#NAME?", "#N/A", "#NUM!"]
+      "enum": [
+        "#NULL!",
+        "#DIV/0!",
+        "#VALUE!",
+        "#REF!",
+        "#NAME?",
+        "#N/A",
+        "#NUM!",
+        "#SPILL!",
+        "#CALC!"
+      ]
     },
     "Gridlines": {
       "description": "An axis's gridlines and tick marks, as Sheets' \"Gridlines and ticks\".",

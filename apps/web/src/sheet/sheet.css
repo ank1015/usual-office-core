@@ -624,12 +624,13 @@
 
   .grid-cell.formula-error::before {
     position: absolute;
-    top: 0;
-    left: 0;
-    border-top: 7px solid #107c41;
-    border-right: 7px solid transparent;
-    content: '';
+    z-index: 1;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    border-block-start: 7px solid #107c41;
+    border-inline-end: 7px solid transparent;
     pointer-events: none;
+    content: '';
   }
 
   .grid-error-mark {

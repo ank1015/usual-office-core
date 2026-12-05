@@ -164,6 +164,40 @@ fn unsupported_formula_cache_survives_native_reload_and_feeds_dependents() {
 }
 
 #[test]
+fn imported_cache_falls_back_on_unsupported_syntax_without_hiding_formula_errors() {
+    // SHEETS-XLSX-001/004, SHEETS-FORMULA-009/010
+    let sheet = r#"<sheetData>
+        <row r="1">
+            <c r="A1"><f>SUM(B1#)</f><v>3</v></c>
+            <c r="B1"><f>SEQUENCE(2)</f><v>1</v></c>
+            <c r="C1"><f>1+"x"</f><v>42</v></c>
+            <c r="D1"><f>SEQUENCE(2)</f><v>1</v></c>
+            <c r="E1"><f>E1+1</f><v>9</v></c>
+            <c r="F1"><f>A1+1</f><v>4</v></c>
+        </row>
+        <row r="2"><c r="D2"><v>8</v></c></row>
+    </sheetData>"#;
+    let (book, omissions) = xlsx::read(&fixture(sheet, &[], "")).unwrap();
+    assert!(omissions.iter().any(|s| s.contains("last Excel result")));
+    let reopened = usual_sheets::file::from_json(&usual_sheets::file::to_json(&book)).unwrap();
+    let round_tripped = xlsx::read(&xlsx::write(&reopened).unwrap().0).unwrap().0;
+    for book in [&book, &reopened, &round_tripped] {
+        for (col, expected) in [
+            (0, Value::Number(3.)),
+            (2, Value::Error(usual_sheets::FormulaError::Value)),
+            (3, Value::Error(usual_sheets::FormulaError::Spill)),
+            (4, Value::Number(0.)),
+            (5, Value::Number(4.)),
+        ] {
+            assert_eq!(
+                book.cell("sheet-1", 0, col).unwrap().unwrap().value,
+                expected
+            );
+        }
+    }
+}
+
+#[test]
 fn shared_rich_text_outline_panes_and_dimensions_round_trip() {
     let strings = format!(
         r#"<sst xmlns="{NS}"><si><r><rPr><b/></rPr><t>One</t></r><r><t> two</t></r></si></sst>"#

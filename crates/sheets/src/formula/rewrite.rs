@@ -583,6 +583,44 @@ pub fn translate_formula(input: &str, rows: i64, cols: i64) -> String {
     translated(input, rows, cols, false)
 }
 
+/// Moves local references with a sorted row or column. Range endpoints stop at the grid edge.
+pub(crate) fn translate_sorted(input: &str, rows: i64, cols: i64, local_sheet: &str) -> String {
+    let local_sheet = local_sheet.to_lowercase();
+    rewrite(input, |sheet, reference| {
+        if sheet.is_some_and(|name| name != local_sheet) {
+            return Rewrite::Keep;
+        }
+        let shift = |coord: Coord, by: i64, limit: u32| {
+            let index = i64::from(coord.index) + if coord.fixed { 0 } else { by };
+            let index = if reference.last.is_some() {
+                index.clamp(0, i64::from(limit - 1))
+            } else if !(0..i64::from(limit)).contains(&index) {
+                return Err(());
+            } else {
+                index
+            };
+            Ok(Coord {
+                index: u32::try_from(index).map_err(|_| ())?,
+                ..coord
+            })
+        };
+        let translate = |end: Endpoint| -> Result<Endpoint, ()> {
+            Ok(Endpoint {
+                col: end.col.map(|col| shift(col, cols, MAX_COLS)).transpose()?,
+                row: end.row.map(|row| shift(row, rows, MAX_ROWS)).transpose()?,
+            })
+        };
+        match (
+            translate(reference.first),
+            reference.last.map(translate).transpose(),
+        ) {
+            (Ok(first), Ok(last)) => Rewrite::Move(Reference { first, last }),
+            _ => Rewrite::Invalid,
+        }
+    })
+    .unwrap_or_else(|| input.to_owned())
+}
+
 /// As [`translate_formula`], but a reference moved past the sheet's edge comes in from the
 /// other one, as Excel reads a relative name's references from another cell.
 pub(crate) fn translate_wrapping(input: &str, rows: i64, cols: i64) -> String {

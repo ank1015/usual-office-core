@@ -1,5 +1,7 @@
-import { newSheetWorkbook } from '../../../spec/acceptance/sheet-fixtures.ts';
+import { newSheetWorkbook, openSheetFixture } from '../../../spec/acceptance/sheet-fixtures.ts';
 import { expect, type Page, test } from '@playwright/test';
+import { loadCoreNode } from '@usual-office/core/node';
+import { Workbook } from '@usual-office/core/sheets';
 
 import { choose, optionsOf, selectIn, toggleFilter } from './ribbon.ts';
 
@@ -493,6 +495,35 @@ test('Sort range sorts the selected rows by the active cell’s column', async (
   await saved(page);
   await page.reload();
   await expect.poll(() => column(page, 'B', 5)).toEqual(['Amount', '25', '10', '40', '5']);
+});
+
+test('[SHEETS-DATA-001] sorting keeps a moved formula’s currency format', async ({ page }) => {
+  loadCoreNode();
+  using workbook = Workbook.create();
+  const sheet = workbook.sheets()[0]?.id ?? '';
+  workbook.apply([
+    { type: 'setCell', sheet, row: 0, col: 0, input: 'Qty' },
+    { type: 'setCell', sheet, row: 0, col: 1, input: 'Price' },
+    { type: 'setCell', sheet, row: 0, col: 2, input: 'Average' },
+    { type: 'setCell', sheet, row: 1, col: 0, input: '1' },
+    { type: 'setCell', sheet, row: 1, col: 1, input: '$2.00' },
+    { type: 'setCell', sheet, row: 2, col: 0, input: '2' },
+    { type: 'setCell', sheet, row: 2, col: 1, input: '$4.00' },
+    { type: 'setCell', sheet, row: 2, col: 2, input: '=AVERAGE(B2:B3)' },
+  ]);
+  await openSheetFixture(page, workbook.toJson());
+  await expect(cell(page, 'C3')).toHaveText('$3.00');
+  await cell(page, 'A2').click();
+  await page.getByRole('button', { name: 'Sort & Filter' }).click();
+  await page
+    .getByRole('menu', { name: 'Sort & Filter' })
+    .getByRole('menuitem', { name: 'Sort Descending' })
+    .click();
+  await expect(cell(page, 'C2')).toHaveText('$4.00');
+  await cell(page, 'C2').click();
+  await expect(page.getByRole('textbox', { name: 'Cell input' })).toHaveValue('=AVERAGE(B1:B2)');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(cell(page, 'C3')).toHaveText('$3.00');
 });
 
 test('advanced range sorting sorts by several columns, under a header row', async ({ page }) => {

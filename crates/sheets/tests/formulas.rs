@@ -31,7 +31,7 @@ fn add(workbook: &mut Workbook, id: &str, name: &str) {
 }
 
 #[test]
-fn every_member_of_an_active_loop_gets_ref_even_with_other_errors() {
+fn every_member_of_an_active_loop_reads_as_zero_even_with_other_errors() {
     let mut workbook = Workbook::new();
     set(&mut workbook, FIRST, "A1", "=B1");
     set(&mut workbook, FIRST, "B1", "=A1");
@@ -44,10 +44,7 @@ fn every_member_of_an_active_loop_gets_ref_even_with_other_errors() {
     set(&mut workbook, FIRST, "A1", "=B1+C1");
     // B1 finishes its evaluation before C1 starts. C1 is still part of the loop via B1.
     for address in ["A1", "B1", "C1"] {
-        assert_eq!(
-            value(&workbook, FIRST, address),
-            Value::Error(FormulaError::Reference)
-        );
+        assert_eq!(value(&workbook, FIRST, address), Value::Number(0.0));
     }
     set(&mut workbook, FIRST, "B1", "2");
     assert_eq!(
@@ -102,12 +99,20 @@ fn a_sparse_range_rebinds_across_sheet_removal_and_addition() {
     add(&mut workbook, "replacement", "COSTS");
     assert_eq!(value(&workbook, FIRST, "A1"), Value::Number(0.0));
     set(&mut workbook, "replacement", "B1", "=Sheet1!A1");
+    // SHEETS-FORMULA-009: the replacement sheet participates in the cycle through the range.
+    assert_eq!(value(&workbook, FIRST, "A1"), Value::Number(0.0));
+    assert_eq!(value(&workbook, "replacement", "B1"), Value::Number(0.0));
     assert_eq!(
-        value(&workbook, FIRST, "A1"),
-        Value::Error(FormulaError::Reference)
+        workbook
+            .circular_reference("replacement")
+            .unwrap()
+            .unwrap()
+            .cell,
+        CellRef::from_a1("B1").unwrap()
     );
     set(&mut workbook, "replacement", "B1", "");
     assert_eq!(value(&workbook, FIRST, "A1"), Value::Number(0.0));
+    assert!(workbook.circular_reference(FIRST).unwrap().is_none());
 }
 
 #[test]
@@ -157,7 +162,10 @@ fn decimal_rounding_and_text_results_are_bounded() {
     assert_eq!(value(&workbook, FIRST, "A1"), Value::Number(-1.01));
     set(&mut workbook, FIRST, "A2", &"a".repeat(25_000));
     set(&mut workbook, FIRST, "A3", "=LEN(A2&A2)");
-    assert_eq!(value(&workbook, FIRST, "A3"), Value::Number(50_000.0));
+    assert_eq!(
+        value(&workbook, FIRST, "A3"),
+        Value::Error(FormulaError::Value)
+    );
     set(&mut workbook, FIRST, "A4", r#"=CONCATENATE(A2,A2,"!")"#);
     assert_eq!(
         value(&workbook, FIRST, "A4"),

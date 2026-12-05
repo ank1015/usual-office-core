@@ -4,6 +4,7 @@ import {
   type DrawingContent,
   type Workbook,
   type Range,
+  type SpillRange,
   toA1,
   type Value,
 } from '@usual-office/core/sheets';
@@ -36,7 +37,7 @@ import {
   type HiddenRun,
   ROW_HEADER,
 } from './gridGeometry.ts';
-import { GridMerges, type GridPlacement } from './GridMerges.tsx';
+import { GridMerges, type GridPlacement, rangeBox } from './GridMerges.tsx';
 import {
   contains,
   type Dimension,
@@ -90,6 +91,7 @@ type Props = {
   formatAt: (row: number, col: number) => CellFormat | undefined;
   nextInputColumn: (row: number, col: number) => number | undefined;
   editing: string | undefined;
+  spill: SpillRange | undefined;
   merges: Range[];
   borders: CellBorders;
   frozenRows: number;
@@ -151,6 +153,7 @@ export function GridWindow({
   formatAt,
   nextInputColumn,
   editing,
+  spill,
   merges,
   borders,
   frozenRows,
@@ -221,6 +224,7 @@ export function GridWindow({
     formatAt,
     nextInputColumn,
     editing,
+    spill,
     merges,
     borders,
     fill,
@@ -376,6 +380,7 @@ type PaneProps = {
   formatAt: (row: number, col: number) => CellFormat | undefined;
   nextInputColumn: (row: number, col: number) => number | undefined;
   editing: string | undefined;
+  spill: SpillRange | undefined;
   merges: Range[];
   borders: CellBorders;
   fill: FillHandle;
@@ -422,6 +427,7 @@ function GridPane({
   formatAt,
   nextInputColumn,
   editing,
+  spill,
   merges,
   borders,
   fill,
@@ -607,6 +613,7 @@ function GridPane({
               effectiveCellFormat(formatAt(row, col), conditions.get(cellKey(row, col)))
             }
           />
+          {spill ? <SpillOutline spill={spill} at={placement} active={active} /> : null}
           <GridBorders {...placement} borders={borders} merges={shownMerges} />
           <FilterMarks {...placement} />
           <ValidationMarks {...placement} active={active} own={own} />
@@ -617,5 +624,44 @@ function GridPane({
       <CommentMarks cols={cols} rowItems={renderedRows} colItems={renderedCols} />
       <NoteMarks cols={cols} rowItems={renderedRows} colItems={renderedCols} />
     </div>
+  );
+}
+
+function SpillOutline({
+  spill,
+  at,
+  active,
+}: {
+  spill: SpillRange;
+  at: GridPlacement;
+  active: { row: number; col: number };
+}) {
+  const { range, blocked } = spill;
+  const drawn = {
+    startRow: Math.max(range.startRow, at.window.startRow),
+    startCol: Math.max(range.startCol, at.window.startCol),
+    endRow: Math.min(range.endRow, at.window.endRow),
+    endCol: Math.min(range.endCol, at.window.endCol),
+  };
+  if (drawn.startRow > drawn.endRow || drawn.startCol > drawn.endCol) return null;
+  const primary = contains(drawn, active.row, active.col);
+  const address = `${toA1(range.startRow, range.startCol)}:${toA1(range.endRow, range.endCol)}`;
+  return (
+    <div
+      className="spill-outline"
+      data-blocked={blocked || undefined}
+      role={primary ? 'img' : undefined}
+      aria-label={
+        primary ? `${blocked ? 'Blocked spill range' : 'Spill range'} ${address}` : undefined
+      }
+      aria-hidden={primary ? undefined : true}
+      style={{
+        ...rangeBox(at, drawn),
+        borderTopColor: drawn.startRow === range.startRow ? undefined : 'transparent',
+        borderBottomColor: drawn.endRow === range.endRow ? undefined : 'transparent',
+        borderLeftColor: drawn.startCol === range.startCol ? undefined : 'transparent',
+        borderRightColor: drawn.endCol === range.endCol ? undefined : 'transparent',
+      }}
+    />
   );
 }
