@@ -482,24 +482,24 @@
   width: 0;
 }
 
-.print-root {
+.sheet-print-root {
   display: none;
 }
 
 @media print {
-  body > :not(.print-root) {
+  body:has(> .sheet-print-root) > :not(.sheet-print-root) {
     display: none !important;
   }
 
-  .print-root {
+  .sheet-print-root {
     display: block;
   }
 
-  .print-root .print-page {
+  .sheet-print-root .print-page {
     break-after: page;
   }
 
-  .print-root .print-page:last-child {
+  .sheet-print-root .print-page:last-child {
     break-after: auto;
   }
 }

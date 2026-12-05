@@ -384,7 +384,7 @@ export function PrintView() {
       </div>
       <style>{[...namedPaper.values()].join('\n')}</style>
       {createPortal(
-        <div className="print-root" role="document" aria-label="Printed pages">
+        <div className="sheet-print-root" role="document" aria-label="Printed pages">
           {pages.map(({ plan, page, pageName, sides }, i) => (
             <PrintPage key={i} page={page} plan={plan} sides={sides} pageName={pageName} />
           ))}
