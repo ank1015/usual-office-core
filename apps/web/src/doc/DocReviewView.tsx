@@ -150,11 +150,15 @@ export function DocReview() {
           }}
         />
       </Group>
-      <Group name="Accessibility">
-        <Button label="Check Accessibility" text icon="review:accessibility" onClick={openAccessibility} />
-      </Group>
       <CommentGroup />
       <TrackingGroup />
+      <Group name="Accessibility">
+        <Button
+          label="Check Accessibility"
+          icon="review:accessibility"
+          onClick={openAccessibility}
+        />
+      </Group>
       <Group name="Changes">
         <Button
           label="Show Changes"

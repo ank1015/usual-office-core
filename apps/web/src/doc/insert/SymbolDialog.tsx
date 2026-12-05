@@ -1,20 +1,20 @@
 import { useState } from 'react';
+import characterData from './symbol-subsets.json';
 import { fontStack, installedFonts } from '../../editor/fonts.ts';
 import { RibbonDialog } from '../../editor/ribbon/controls.tsx';
 
-const subsets = [
-  ['Basic Latin', 0x21, 0x7e],
-  ['Latin-1 Supplement', 0xa1, 0xff],
-  ['Latin Extended-A', 0x100, 0x17f],
-  ['Greek and Coptic', 0x370, 0x3ff],
-  ['Cyrillic', 0x400, 0x4ff],
-  ['General Punctuation', 0x2010, 0x205e],
-  ['Currency Symbols', 0x20a0, 0x20c0],
-  ['Arrows', 0x2190, 0x21ff],
-  ['Mathematical Operators', 0x2200, 0x22ff],
-  ['Geometric Shapes', 0x25a0, 0x25ff],
-  ['Miscellaneous Symbols', 0x2600, 0x26ff],
-] as const;
+// Unicode character names for the ranges offered in Word's symbol picker.
+const subsets = Object.entries(characterData).map(([name, { start, names }]) => ({
+  name,
+  start,
+  names,
+  end: start + names.length - 1,
+}));
+function characterName(point: number) {
+  const block = subsets.find(({ start, end }) => start <= point && point <= end);
+  return block?.names[point - block.start] || '';
+}
+
 const key = 'usual-office-recent-symbols';
 function recent(): string[] {
   try {
@@ -43,7 +43,7 @@ export function SymbolDialog({
   const [font, setFont] = useState(''),
     [subset, setSubset] = useState(1),
     [code, setCode] = useState('00A1');
-  const [, start, end] = subsets[subset]!;
+  const block = subsets[subset] ?? subsets[0];
   const point = /^[0-9a-f]{1,6}$/i.test(code) ? parseInt(code, 16) : 0;
   const valid =
     point >= 0x20 &&
@@ -55,17 +55,17 @@ export function SymbolDialog({
   function select(value: string) {
     setCode(value.toUpperCase());
     const index = subsets.findIndex(
-      ([, first, last]) => parseInt(value, 16) >= first && parseInt(value, 16) <= last,
+      ({ start, end }) => parseInt(value, 16) >= start && parseInt(value, 16) <= end,
     );
     if (index >= 0) setSubset(index);
   }
   function tile(glyph: string) {
-    const hex = glyph.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0');
+    const hex = (glyph.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0');
     return (
       <button
         type="button"
         key={hex}
-        title={'U+' + hex + ' ' + glyph}
+        title={'U+' + hex + ' ' + characterName(parseInt(hex, 16))}
         aria-pressed={glyph === chosen}
         onClick={() => select(hex)}
       >
@@ -102,10 +102,10 @@ export function SymbolDialog({
             onChange={(e) => {
               const i = Number(e.target.value);
               setSubset(i);
-              select(subsets[i]![1].toString(16));
+              if (subsets[i]) select(subsets[i].start.toString(16));
             }}
           >
-            {subsets.map(([name], i) => (
+            {subsets.map(({ name }, i) => (
               <option key={name} value={i}>
                 {name}
               </option>
@@ -119,8 +119,9 @@ export function SymbolDialog({
         className="symbol-grid"
         style={{ fontFamily: fontStack(font || 'Calibri') }}
       >
-        {Array.from({ length: end - start + 1 }, (_, i) => tile(String.fromCodePoint(start + i)))}
+        {block?.names.map((name, i) => (name ? tile(String.fromCodePoint(block.start + i)) : null))}
       </div>
+      <small>{characterName(point)}</small>
       <div>Recently used symbols</div>
       <div role="group" aria-label="Recently used symbols" className="symbol-recent">
         {recent().map(tile)}

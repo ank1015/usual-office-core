@@ -53,14 +53,16 @@ const ALIGNMENTS: { label: string; icon: string; value: Align; shortcut: string 
   { label: 'Justify', icon: 'doc:align-justify', value: 'justify', shortcut: 'mod+j' },
 ];
 
-const compactHomeQuery = '(max-width: 1130px)';
-function compactHome() {
-  return window.matchMedia(compactHomeQuery).matches;
+const homeBreakpoints = ['(max-width: 1130px)', '(max-width: 990px)'];
+function homeDensity() {
+  return homeBreakpoints.filter((query) => window.matchMedia(query).matches).length;
 }
-function watchCompactHome(notify: () => void) {
-  const media = window.matchMedia(compactHomeQuery);
-  media.addEventListener('change', notify);
-  return () => media.removeEventListener('change', notify);
+function watchHomeWidth(notify: () => void) {
+  const media = homeBreakpoints.map((query) => window.matchMedia(query));
+  for (const query of media) query.addEventListener('change', notify);
+  return () => {
+    for (const query of media) query.removeEventListener('change', notify);
+  };
 }
 
 export function DocHome() {
@@ -80,7 +82,26 @@ export function DocHome() {
   const fonts = (query?: string) =>
     fontListEntries((font) => fontKey(font) === fontKey(state.font ?? ''), applyFont, query);
 
-  const compact = useSyncExternalStore(watchCompactHome, compactHome);
+  const density = useSyncExternalStore(watchHomeWidth, homeDensity);
+  const compact = density > 0;
+  const narrow = density > 1;
+  const listOptions = (
+    <>
+      <MenuButton
+        label="Multilevel List"
+        icon={<span>1.₁</span>}
+        menuLabel="List Library"
+        menu={() => [
+          { type: 'heading', label: 'List Library' },
+          { label: '1. / 1.1. / 1.1.1.', run: () => applyPreset('outline') },
+          { label: '1) / a) / i)', run: () => applyPreset('alternating') },
+          { label: '• / ○ / ▪', run: () => applyPreset('bullets') },
+        ]}
+      />
+      <Button label="Decrease Indent" icon="indent-decrease" onClick={() => actions.indent(-1)} />
+      <Button label="Increase Indent" icon="indent-increase" onClick={() => actions.indent(1)} />
+    </>
+  );
   const paragraphOptions = (
     <>
       <Button
@@ -306,7 +327,17 @@ export function DocHome() {
           }
         />
       </Group>
-      <Group name="Paragraph" more={compact ? paragraphOptions : undefined}>
+      <Group
+        name="Paragraph"
+        more={
+          compact ? (
+            <>
+              {narrow && listOptions}
+              {paragraphOptions}
+            </>
+          ) : undefined
+        }
+      >
         <SplitButton
           label="Bullets"
           icon="doc:bullets"
@@ -325,20 +356,7 @@ export function DocHome() {
           menuClassName="doc-list-menu"
           menu={() => numberingEntries(actions)}
         />
-        <MenuButton
-          label="Multilevel List"
-          icon={<span>1.₁</span>}
-          menuLabel="List Library"
-          menu={() => [
-            { type: 'heading', label: 'List Library' },
-            { label: '1. / 1.1. / 1.1.1.', run: () => applyPreset('outline') },
-            { label: '1) / a) / i)', run: () => applyPreset('alternating') },
-            { label: '• / ○ / ▪', run: () => applyPreset('bullets') },
-          ]}
-        />
-        <Button label="Decrease Indent" icon="indent-decrease" onClick={() => actions.indent(-1)} />
-        <Button label="Increase Indent" icon="indent-increase" onClick={() => actions.indent(1)} />
-
+        {!narrow && listOptions}
         {ALIGNMENTS.map(({ label, icon, value, shortcut }) => (
           <Button
             key={value}

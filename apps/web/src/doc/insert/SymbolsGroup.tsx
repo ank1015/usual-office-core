@@ -1,9 +1,15 @@
-import { RibbonDialog, openDialog } from '../../editor/ribbon/controls.tsx';
 import { SymbolDialog, rememberSymbol } from './SymbolDialog.tsx';
 import { openEquation } from './Equation.tsx';
-import { Button, Group, MenuButton, Tiles } from '../../editor/ribbon/controls.tsx';
+import {
+  Button,
+  Group,
+  MenuButton,
+  Tiles,
+  RibbonDialog,
+  openDialog,
+} from '../../editor/ribbon/controls.tsx';
 import { typeText } from '../edits.ts';
-import { EmojiPicker } from './EmojiPicker.tsx';
+import { EmojiPicker, commonEmoji } from './EmojiPicker.tsx';
 import { insertEdit, insertionMarks } from './insertEdit.ts';
 
 const SYMBOLS = [...'•€£¥©®™±≠≤≥÷×∞µαβπΩΣ°Δ☺♥₹'];
@@ -58,11 +64,11 @@ export function SymbolsGroup() {
               label: 'Emoji picker',
               render: () => (
                 <Tiles
-                  items={Array.from('😀😃😄😁😆😅😂🤣😊😇🙂🙃😉😌😍🥰😘😋😎🤩🥳😮😢🤔😴')}
+                  items={commonEmoji}
                   columns={5}
-                  name={(g) => g}
-                  render={(g) => g}
-                  onPick={(g) => insertGlyph(g)}
+                  name={([, name]) => name}
+                  render={([glyph]) => glyph}
+                  onPick={([glyph]) => insertGlyph(glyph)}
                 />
               ),
             },

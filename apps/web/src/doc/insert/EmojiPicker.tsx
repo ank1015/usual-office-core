@@ -2,19 +2,36 @@ import { useState } from 'react';
 
 type Emoji = [glyph: string, name: string];
 
+export const commonEmoji: Emoji[] = [
+  ['😀', 'Grinning face'],
+  ['😃', 'Grinning face with big eyes'],
+  ['😄', 'Grinning face with smiling eyes'],
+  ['😁', 'Beaming face'],
+  ['😆', 'Laughing face'],
+  ['😅', 'Grinning face with sweat'],
+  ['😂', 'Face with tears of joy'],
+  ['🤣', 'Rolling on the floor laughing'],
+  ['😊', 'Smiling face with smiling eyes'],
+  ['😇', 'Smiling face with halo'],
+  ['🙂', 'Slightly smiling face'],
+  ['🙃', 'Upside-down face'],
+  ['😉', 'Winking face'],
+  ['😌', 'Relieved face'],
+  ['😍', 'Smiling face with heart-eyes'],
+  ['🥰', 'Smiling face with hearts'],
+  ['😘', 'Face blowing a kiss'],
+  ['😋', 'Face savoring food'],
+  ['😎', 'Smiling face with sunglasses'],
+  ['🤩', 'Star-struck'],
+  ['🥳', 'Partying face'],
+  ['😮', 'Face with open mouth'],
+  ['😢', 'Crying face'],
+  ['🤔', 'Thinking face'],
+  ['😴', 'Sleeping face'],
+];
+
 const GROUPS: [name: string, emoji: Emoji[]][] = [
-  [
-    'Smileys & Emotion',
-    [
-      ['😀', 'Grinning face'],
-      ['😂', 'Face with tears of joy'],
-      ['😊', 'Smiling face with smiling eyes'],
-      ['😍', 'Smiling face with heart-eyes'],
-      ['🤔', 'Thinking face'],
-      ['😢', 'Crying face'],
-      ['❤️', 'Red heart'],
-    ],
-  ],
+  ['Smileys & Emotion', [...commonEmoji, ['❤️', 'Red heart']]],
   [
     'People & Body',
     [
