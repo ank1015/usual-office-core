@@ -3,63 +3,12 @@ import type { CommentThread, MarkChanges } from '@usual-office/core';
 import { RibbonDialog } from '../editor/ribbon/controls.tsx';
 import { Select } from '../editor/ribbon/Select.tsx';
 import { openDialog } from '../editor/ribbon/hosts.tsx';
-import { shortcuts, displayChord, chordOf } from '../editor/shortcuts.ts';
 import { useEditor } from '../editor/editor.tsx';
 import { docView, useDocView, setDocView } from './docState.ts';
 import type { SelectionMarks } from './edits.ts';
 import { allParagraphs, noteLabel, noteName } from './parts/indexes.ts';
 import { textOf, type DocIndex, type Place } from './model.ts';
 
-export function KeyboardShortcuts({ close }: { close: () => void }) {
-  const [query, setQuery] = useState('');
-  const shown = shortcuts
-    .map((entry) => ({
-      ...entry,
-      keys: chordOf(entry)
-        .split(' ')
-        .filter(Boolean)
-        .map((c) => displayChord(c))
-        .join(' / '),
-    }))
-    .filter(
-      (entry) =>
-        entry.keys &&
-        (entry.label + ' ' + entry.group + ' ' + entry.keys)
-          .toLowerCase()
-          .includes(query.toLowerCase()),
-    );
-  return (
-    <RibbonDialog
-      title="Keyboard shortcuts"
-      shortcutLabel="Keyboard shortcuts"
-      close={close}
-      closeLabel="Close"
-    >
-      <label>
-        Search shortcuts
-        <input value={query} onChange={(e) => setQuery(e.target.value)} />
-      </label>
-      <div className="doc-shortcut-list">
-        {[...new Set(shown.map((s) => s.group))].map((group) => (
-          <section key={group}>
-            <h3>{group}</h3>
-            <dl>
-              {shown
-                .filter((s) => s.group === group)
-                .map((s) => (
-                  <div key={s.id}>
-                    <dt>{s.label}</dt>
-                    <dd>{s.keys}</dd>
-                  </div>
-                ))}
-            </dl>
-          </section>
-        ))}
-        {!shown.length && <p>No matching shortcuts</p>}
-      </div>
-    </RibbonDialog>
-  );
-}
 export function openFontDialog(initial: SelectionMarks, apply: (changes: MarkChanges) => void) {
   openDialog((close) => <FontDialog initial={initial} apply={apply} close={close} />);
 }

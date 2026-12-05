@@ -2,18 +2,6 @@
    ribbon's controls, menus and status bar are the model's (sheet/excel.css): here is only
    what a document has of its own. */
 
-.x-menu-button:has(.doc-style-name) {
-  border: 1px solid var(--x-stroke);
-  border-radius: 3px;
-  background: var(--x-surface);
-}
-.doc-style-name {
-  width: 46px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .doc-styles-menu {
   min-width: min(256px, calc(100vw - 8px));
 }
@@ -25,6 +13,38 @@
 
 .doc-styles-menu .x-menu-icon {
   display: none;
+}
+
+/* Text Alignment's and Border Options' rows of icons, as Word's: the one that is on framed. */
+.doc-icon-tiles {
+  display: grid;
+  gap: 4px;
+  padding: 2px 8px 6px;
+}
+
+.doc-icon-tile {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 32px;
+  border: 2px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--x-icon);
+}
+
+.doc-icon-tile:hover,
+.doc-icon-tile:focus-visible {
+  background: var(--x-hover);
+}
+
+.doc-icon-tile[aria-checked='true'] {
+  border-color: var(--x-text-3);
+}
+
+.doc-icon-tile[aria-disabled='true'] {
+  color: var(--x-disabled);
+  background: transparent;
 }
 
 /* The Bullet Library's and the Numbering Library's tiles. */
@@ -359,6 +379,12 @@
 
 .doc-find-results button:hover {
   background: var(--x-hover);
+}
+
+.doc-find-results .doc-nav-bookmark {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .doc-find-results li[aria-current] button {
@@ -858,7 +884,8 @@
   color: var(--x-text);
 }
 
-/* Keep all six groups on the Home row at the standard desktop width. */
+/* Home's row, as Word's: buttons of one size in every group; a narrower window moves commands
+   into the groups' "…" (DocHome.tsx) rather than squeezing them. */
 .x-ribbon-row[aria-label='Document formatting'] {
   & .x-group {
     gap: 2px;
@@ -888,63 +915,9 @@
   }
 }
 
-.x-ribbon-row[aria-label='Document formatting'] .x-group[aria-label='Paragraph'] {
-  gap: 1px;
-}
-.x-ribbon-row[aria-label='Document formatting'] .x-group[aria-label='Paragraph'] .x-btn {
-  min-width: 24px;
-  padding-inline: 3px;
-  gap: 1px;
-}
-@media (max-width: 1450px) {
-  .x-ribbon-row[aria-label='Document formatting'] .x-group {
-    gap: 1px;
-  }
-  .x-ribbon-row[aria-label='Document formatting'] .x-group ~ .x-group {
-    padding-left: 8px;
-  }
-  .x-ribbon-row[aria-label='Document formatting'] .x-group[aria-label='Paragraph'] {
-    gap: 0;
-    padding-left: 10px;
-  }
-  .x-ribbon-row[aria-label='Document formatting'] .x-group[aria-label='Paragraph'] .x-btn {
-    position: relative;
-    width: 21px;
-    min-width: 21px;
-    padding: 0;
-  }
-  .x-ribbon-row[aria-label='Document formatting'] .x-group[aria-label='Paragraph'] .x-split-arrow {
-    width: 12px;
-    min-width: 12px;
-  }
-  .x-ribbon-row[aria-label='Document formatting']
-    .x-group[aria-label='Paragraph']
-    .x-menu-button
-    .x-chevron {
-    position: absolute;
-    bottom: 0;
-    right: 0;
-    transform: scale(0.65);
-    transform-origin: bottom right;
-  }
-}
-
-.x-ribbon-row[aria-label='Document formatting'] .x-group[aria-label='Styles'] {
-  padding-inline: 2px;
-  gap: 0;
-}
-.x-ribbon-row[aria-label='Document formatting']
-  .x-group[aria-label='Styles']
-  > button[aria-label='Styles'] {
-  padding-inline: 2px;
-  gap: 1px;
-}
-.x-ribbon-row[aria-label='Document formatting']
-  .x-group[aria-label='Styles']
-  > button[aria-label='Styles Pane'] {
-  min-width: 16px;
-  width: 16px;
-  padding: 0;
+/* The Styles box shows the style's name larger than the ribbon's text, as Word's does. */
+.x-ribbon-row[aria-label='Document formatting'] .x-group[aria-label='Styles'] .x-combo input {
+  font-size: 15px;
 }
 
 .doc-line-numbers {
@@ -1087,16 +1060,6 @@
   background: var(--x-hover);
 }
 
-.doc-shortcut-list {
-  max-height: min(55vh, 34rem);
-  overflow: auto;
-}
-.doc-shortcut-list dl > div {
-  display: flex;
-  justify-content: space-between;
-  gap: 2rem;
-  padding: 0.2rem 0;
-}
 .doc-shortcut-fields,
 .doc-shortcut-fields fieldset {
   display: grid;
@@ -1134,4 +1097,40 @@
 .doc-nav-empty strong {
   color: var(--x-text);
   font-weight: 600;
+}
+
+/* Focus (DOCS-TAB-008): the pages alone. The header, ribbon, import bar, ruler and status bar
+   are hidden; the ✕ at the top right brings them back. */
+.editor[data-focus] > :is(.editor-header, .x-ribbon-slot, .doc-import-bar, .x-status-bar) {
+  display: none;
+}
+
+.editor[data-focus] .doc-body {
+  position: relative;
+  margin-top: 0;
+}
+
+.editor[data-focus] .doc-ruler-bar {
+  display: none;
+}
+
+.doc-focus-exit {
+  position: absolute;
+  top: 12px;
+  right: 20px;
+  z-index: 5;
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--x-stroke-soft);
+  border-radius: 4px;
+  background: var(--x-surface, #fff);
+  box-shadow: var(--x-shadow-card);
+  color: var(--x-icon);
+}
+
+.doc-focus-exit:hover {
+  background: var(--x-hover);
 }

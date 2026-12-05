@@ -39,7 +39,7 @@ function NumberDialog({
   const valid = !restart || (/^\d+$/.test(start) && Number(start) <= 2147483647);
   return (
     <RibbonDialog
-      title="Format Page Numbers"
+      title="Page Number Settings"
       close={close}
       action="OK"
       disabled={!valid}
@@ -62,25 +62,26 @@ function NumberDialog({
           onChange={setFormat}
         />
       </RibbonField>
-      <fieldset>
-        <legend>Page numbering</legend>
+      <div className="doc-number-start" role="radiogroup" aria-label="Page numbering">
         <label>
           <input type="radio" checked={!restart} onChange={() => setRestart(false)} />
           Continue from previous section
         </label>
-        <label>
-          <input type="radio" checked={restart} onChange={() => setRestart(true)} />
-          Start at
-        </label>
-        <input
-          aria-label="Starting page number"
-          type="number"
-          min="0"
-          disabled={!restart}
-          value={start}
-          onChange={(e) => setStart(e.currentTarget.value)}
-        />
-      </fieldset>
+        <div>
+          <label>
+            <input type="radio" checked={restart} onChange={() => setRestart(true)} />
+            Start at:
+          </label>
+          <input
+            aria-label="Starting page number"
+            type="number"
+            min="0"
+            disabled={!restart}
+            value={start}
+            onChange={(e) => setStart(e.currentTarget.value)}
+          />
+        </div>
+      </div>
     </RibbonDialog>
   );
 }

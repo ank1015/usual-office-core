@@ -23,7 +23,8 @@ test('[DOCS-SECTION-001] an odd-page section changes only the following paper an
   const mark = page.getByRole('separator', { name: 'Section Break (Odd Page)' });
   await expect(mark).toHaveCount(0);
   await tab('Home').click();
-  await button('Show/Hide ¶').click();
+  await button('More Paragraph Options').click();
+  await page.getByRole('menuitemcheckbox', { name: 'Show/Hide ¶' }).click();
   await expect(mark).toHaveCount(1);
   await expect(mark).toBeVisible();
   await page.keyboard.press('Control+Shift+8');
@@ -72,16 +73,16 @@ test('[DOCS-SECTION-002] edit a first-page header, tab stops and Roman page fiel
   expect(bounds[1]?.mid).toBeCloseTo(312, 0);
   expect(bounds[2]?.end).toBeCloseTo(624, 0);
   await expect(page.getByRole('group', { name: 'Header, page 2', exact: true })).toHaveText('');
-  await button('More options').click();
-  await page.getByRole('menuitem', { name: 'Close Preview' }).click();
+  await button('Close Preview').click();
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
   await button('Page Numbers').click();
-  await page.getByRole('menuitem', { name: 'Page X of Y' }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Include Page Count' }).click();
+  await page.getByRole('menuitem', { name: 'Bottom Center' }).click();
   await button('Page Numbers').click();
-  await page.getByRole('menuitem', { name: 'Format Page Numbers…' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Format Page Numbers' });
+  await page.getByRole('menuitem', { name: 'Manage Page Number' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Page Number Settings' });
   await selectIn(dialog.getByRole('combobox'), 'i, ii, iii, …');
-  await dialog.getByLabel('Start at', { exact: true }).check();
+  await dialog.getByLabel('Start at:', { exact: true }).check();
   await dialog.getByRole('spinbutton').fill('3');
   await dialog.getByRole('button', { name: 'OK' }).click();
   await expect(page.getByRole('group', { name: 'Footer, page 2', exact: true })).toContainText(
@@ -101,7 +102,8 @@ test('[DOCS-SECTION-001] imported newsletter keeps the continuous columns and la
   await expect(sheets).toHaveCount(3);
   await expect(sheets.nth(1)).toHaveCSS('width', '816px');
   await expect(sheets.nth(2)).toHaveCSS('width', '1056px');
-  await page.getByRole('button', { name: 'Show/Hide ¶' }).click();
+  await page.getByRole('button', { name: 'More Paragraph Options', exact: true }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Show/Hide ¶' }).click();
   await expect(page.getByRole('separator', { name: 'Section Break (Continuous)' })).toBeVisible();
   await expect(text(page).locator('[data-column="1"]').first()).toBeVisible();
   await page.emulateMedia({ media: 'print' });

@@ -56,7 +56,6 @@ export function Ribbon({ tabs, end }: { tabs: readonly RibbonTabSpec[]; end?: Re
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
   const underline = useRef<HTMLSpanElement>(null);
   const [moved, setMoved] = useState(false);
-  const options = useDropdown();
   const index = Math.max(
     0,
     tabs.findIndex((t) => t.name === active),
@@ -136,6 +135,18 @@ export function Ribbon({ tabs, end }: { tabs: readonly RibbonTabSpec[]; end?: Re
           />
         </div>
         {end}
+        {/* After Editing and Comments: the ribbon collapsed to its tabs, or shown again. */}
+        <button
+          type="button"
+          className="x-ribbon-toggle"
+          aria-label={collapsed ? 'Expand the ribbon' : 'Collapse the ribbon'}
+          aria-expanded={!collapsed}
+          data-tip={collapsed ? 'Expand the ribbon' : 'Collapse the ribbon'}
+          onPointerDown={(e) => e.preventDefault()}
+          onClick={() => setRibbonTab({ collapsed: !collapsed })}
+        >
+          <Icon icon={collapsed ? 'chevron-down' : 'chevron-up'} size={16} />
+        </button>
       </div>
       <div className="x-ribbon" hidden={collapsed}>
         {tabs.map(({ name, Commands }, at) => (
@@ -151,51 +162,7 @@ export function Ribbon({ tabs, end }: { tabs: readonly RibbonTabSpec[]; end?: Re
             </div>
           </TabContext>
         ))}
-        <div className="x-ribbon-end">
-          <button
-            type="button"
-            className="x-btn"
-            aria-label="Ribbon Display Options"
-            aria-haspopup="menu"
-            aria-expanded={options.open}
-            data-tip="Ribbon Display Options"
-            onPointerDown={(e) => e.preventDefault()}
-            onClick={(e) => options.toggle(e.currentTarget)}
-          >
-            <Icon icon="chevron-down" size={16} />
-          </button>
-          <Dropdown state={options} label="Ribbon Display Options">
-            {() => (
-              <MenuEntries
-                entries={[
-                  { type: 'heading', label: 'Show Ribbon' },
-                  {
-                    label: 'Always Show',
-                    checked: !collapsed,
-                    run: () => setRibbonTab({ collapsed: false }),
-                  },
-                  {
-                    label: 'Collapse',
-                    checked: collapsed,
-                    run: () => setRibbonTab({ collapsed: true }),
-                  },
-                ]}
-              />
-            )}
-          </Dropdown>
-        </div>
       </div>
-      {collapsed ? (
-        <button
-          type="button"
-          className="x-ribbon-expand"
-          aria-label="Show the ribbon"
-          onPointerDown={(e) => e.preventDefault()}
-          onClick={() => setRibbonTab({ collapsed: false })}
-        >
-          <Icon icon="chevron-down" size={16} />
-        </button>
-      ) : null}
     </div>
   );
 }

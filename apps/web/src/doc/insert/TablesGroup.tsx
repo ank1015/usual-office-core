@@ -63,7 +63,11 @@ function TablePicker({ pick }: { pick: (cols: number, rows: number) => void }) {
                 aria-selected={c < cols && r < rows}
                 onPointerDown={(e) => e.preventDefault()}
                 onPointerEnter={() => setSize([c + 1, r + 1])}
-                onFocus={() => setSize([c + 1, r + 1])}
+                // A menu opened with the mouse puts the keyboard on the first cell, but shows no
+                // size, as Word's: only the keyboard's moves (or the pointer) pick one.
+                onFocus={(e) => {
+                  if (e.currentTarget.matches(':focus-visible')) setSize([c + 1, r + 1]);
+                }}
                 onClick={() => pick(c + 1, r + 1)}
               />
             ))}
@@ -147,7 +151,7 @@ export function TablesGroup() {
           },
           { type: 'divider' },
           {
-            label: 'Insert Table…',
+            label: 'Choose row and column',
             icon: 'insert:table',
             run: () => openDialog((close) => <TableDialog close={close} />),
           },

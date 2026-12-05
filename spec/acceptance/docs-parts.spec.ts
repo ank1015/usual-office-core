@@ -44,7 +44,8 @@ test('[DOCS-INSERT-007] page fields follow pagination and can be removed and res
   for (let i = 0; i < 40; i++) await page.keyboard.press('Enter');
   await tab(page, 'Insert');
   await button(page, 'Page Numbers').click();
-  await item(page, 'Page X of Y').click();
+  await page.getByRole('menuitemcheckbox', { name: 'Include Page Count' }).click();
+  await item(page, 'Bottom Center').click();
   const first = page.getByRole('group', { name: 'Footer, page 1', exact: true });
   const second = page.getByRole('group', { name: 'Footer, page 2', exact: true });
   await expect(first).toHaveText('Page 1 of 2');
@@ -154,8 +155,7 @@ test('[DOCS-REF-001] contents and printed page numbers follow a heading across p
   await expect(page.getByRole('group', { name: 'Document status' })).toContainText('Page 2 of 2');
   await tab(page, 'Insert');
   await button(page, 'Page Numbers').click();
-  await item(page, 'Top of Page').click();
-  await item(page, 'Right').click();
+  await item(page, 'Top Right').click();
   const header = page.getByRole('group', { name: 'Header, page 2', exact: true });
   await expect(header.getByRole('paragraph')).toHaveCSS('text-align', 'right');
   await page.emulateMedia({ media: 'print' });

@@ -36,25 +36,18 @@ test('[DOCS-TAB-002] every document tab fits the document ribbon row', async ({ 
     const toolbar = panel.getByRole('toolbar');
     await expect(toolbar).toBeVisible();
     const more = toolbar.getByRole('button', { name: 'More options' });
+    await expect(more).toBeHidden();
     if (name === 'Home') {
-      await more.click();
-      const menu = page.getByRole('menu', { name: 'More options' });
-      await expect(menu.getByRole('menuitem')).toHaveText([
-        /Cut/,
-        /Copy/,
-        'Clear All Formatting',
-        /Clear paragraph formatting/i,
-      ]);
-      await expect(menu.getByRole('menuitemradio')).toHaveCount(2);
+      // Word's Font group keeps Subscript, Superscript and Clear Formatting in its "…" menu.
+      await toolbar.getByRole('button', { name: 'More Formatting Options', exact: true }).click();
+      const menu = page.getByRole('menu', { name: 'More Formatting Options' });
+      await expect(menu.getByRole('menuitemcheckbox')).toHaveCount(2);
+      for (const item of ['Subscript', 'Superscript'])
+        await expect(menu.getByRole('menuitemcheckbox', { name: item, exact: true })).toBeVisible();
       await expect(
-        menu.getByRole('menuitemradio', { name: 'Subscript', exact: true }),
-      ).toBeVisible();
-      await expect(
-        menu.getByRole('menuitemradio', { name: 'Superscript', exact: true }),
+        menu.getByRole('menuitem', { name: 'Clear Formatting', exact: true }),
       ).toBeVisible();
       await page.keyboard.press('Escape');
-    } else {
-      await expect(more).toBeHidden();
     }
     await expect(card).toHaveCSS('height', documentId.height);
     await expect(card).toHaveCSS('border-radius', documentId.radius);

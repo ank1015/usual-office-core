@@ -382,7 +382,7 @@ test('[DOCS-SUGGEST-008] reject a numbering restart and set value from the ribbo
   page,
 }) => {
   await newDocument(page);
-  await button(page, 'Multilevel List').click();
+  await button(page, 'Numbering options').click();
   await page.getByRole('menuitem', { name: '1. / 1.1. / 1.1.1.' }).click();
   await page.keyboard.type('First');
   await page.keyboard.press('Enter');

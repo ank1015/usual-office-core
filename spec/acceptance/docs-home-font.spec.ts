@@ -117,9 +117,9 @@ test('[DOCS-FONT-003] copied formatting includes paragraph settings with the par
 }) => {
   await newDocument(page);
   await page.keyboard.insertText('Source');
-  await page.getByRole('button', { name: 'Center', exact: true }).click();
+  await page.keyboard.press('ControlOrMeta+e');
   await page.keyboard.press('Enter');
-  await page.getByRole('button', { name: 'Align Left', exact: true }).click();
+  await page.keyboard.press('ControlOrMeta+l');
   await page.keyboard.insertText('Destination');
 
   await text(page).getByText('Source', { exact: true }).click({ clickCount: 3 });
@@ -149,8 +149,8 @@ test('[DOCS-FONT-004] the five case commands, Shift+F3 and Undo preserve run for
   const original = 'hELLo world. gooD DAY';
   for (const [name, output, firstWord] of [
     ['Sentence case.', 'Hello world. Good day', 'Hello'],
-    ['lowercase', 'hello world. good day', 'hello'],
-    ['UPPERCASE', 'HELLO WORLD. GOOD DAY', 'HELLO'],
+    ['lower case', 'hello world. good day', 'hello'],
+    ['UPPER CASE', 'HELLO WORLD. GOOD DAY', 'HELLO'],
     ['Capitalize Each Word', 'Hello World. Good Day', 'Hello'],
     ['tOGGLE cASE', 'HellO WORLD. GOOd day', 'HellO'],
   ] as const) {
@@ -176,9 +176,9 @@ test('[DOCS-FONT-005] ribbon and keyboard size changes and Ctrl+Space reset', as
   await page.keyboard.insertText('Sample');
   await page.keyboard.press('ControlOrMeta+a');
   const size = page.getByRole('combobox', { name: 'Font Size' });
-  await page.getByRole('button', { name: 'Increase Font Size', exact: true }).click();
+  await page.getByRole('button', { name: 'Grow Font Size', exact: true }).click();
   await expect(size).toHaveValue('12');
-  await page.getByRole('button', { name: 'Decrease Font Size', exact: true }).click();
+  await page.getByRole('button', { name: 'Shrink Font Size', exact: true }).click();
   await expect(size).toHaveValue('11');
   for (const [key, points] of [
     ['Control+Shift+Period', '12'],
@@ -194,8 +194,9 @@ test('[DOCS-FONT-005] ribbon and keyboard size changes and Ctrl+Space reset', as
     await page.keyboard.press(key);
     await expect(size).toHaveValue(points);
   }
-  for (const name of ['Bold', 'Font Color', 'Highlight Color', 'Center'])
+  for (const name of ['Bold', 'Font Color', 'Highlight'])
     await page.getByRole('button', { name, exact: true }).click();
+  await page.keyboard.press('ControlOrMeta+e');
   const sample = text(page).getByText('Sample', { exact: true });
   await expect(sample).toHaveCSS('background-color', 'rgb(255, 255, 0)');
   await expect(sample).toHaveCSS('color', 'rgb(255, 0, 0)');
@@ -291,12 +292,13 @@ test('[DOCS-DRAG-009] Paste menu and chip switch formatting as one edit', async 
         ]),
     });
   }, markup);
-  await page.getByRole('button', { name: 'Paste options', exact: true }).click();
-  const menu = page.getByRole('menu', { name: 'Paste', exact: true });
-  for (const name of ['Keep Source Formatting', 'Merge Formatting', 'Keep Text Only']) {
+  // Word's Clipboard button: Cut and Copy, then the three ways to paste.
+  await page.getByRole('button', { name: 'Clipboard', exact: true }).click();
+  const menu = page.getByRole('menu', { name: 'Clipboard', exact: true });
+  for (const name of ['Paste', 'Paste Text Only', 'Paste With Merge Formatting']) {
     await expect(menu.getByRole('menuitem', { name, exact: true })).toBeVisible();
   }
-  await menu.getByRole('menuitem', { name: 'Keep Text Only', exact: true }).click();
+  await menu.getByRole('menuitem', { name: 'Paste Text Only', exact: true }).click();
   await expect(paragraphs(page)).toHaveText('Before Rich Plainafter');
   await page.keyboard.press('ControlOrMeta+Shift+v');
   await expect(paragraphs(page)).toHaveText('Before Rich Plain Plainafter');

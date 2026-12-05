@@ -31,7 +31,7 @@ export const shortcuts = [
   binding('fit', 'Page Width', 'View', 'global', 'Mod+Alt+0'),
   binding('marks', 'Show/Hide ¶', 'View', 'global', 'Mod+Shift+8 Ctrl+Shift+8', 'Ctrl+Shift+8'),
   binding('wordCount', 'Word Count', 'View', 'global', 'Mod+Shift+G'),
-  binding('shortcuts', 'Keyboard shortcuts', 'View', 'global', 'Mod+Slash'),
+  binding('shortcuts', 'Keyboard Shortcuts', 'View', 'global', 'Mod+Slash'),
   binding('focusNext', 'Next focus area', 'View', 'global', 'F6'),
   binding('focusPrevious', 'Previous focus area', 'View', 'global', 'Shift+F6'),
   binding('keyTips', 'Key tips', 'View', 'global', 'Ctrl+Alt', 'Meta+Alt'),
@@ -274,6 +274,15 @@ const symbols: Record<string, string> = {
   ArrowLeft: '←',
   ArrowRight: '→',
 };
+/**
+ * A chord's keys one by one, as Word's Keyboard Shortcuts draws them in key caps: ⌘, ⌥ and ⌃ on
+ * a Mac, Shift spelled out.
+ */
+export function chordKeys(chord: string, mac = macPlatform()) {
+  const mods: Record<string, string> = mac ? { Meta: '⌘', Ctrl: '⌃', Alt: '⌥' } : { Meta: 'Win' };
+  return chord.split('+').map((k) => mods[k] ?? symbols[k] ?? k);
+}
+
 export function displayChord(chord: string, mac = macPlatform()) {
   const mods: Record<string, string> = mac
     ? { Meta: '⌘', Ctrl: '⌃', Alt: '⌥', Shift: '⇧' }

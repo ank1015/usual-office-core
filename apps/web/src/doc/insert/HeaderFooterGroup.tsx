@@ -1,4 +1,7 @@
+import { useState } from 'react';
+
 import { Button, Group, MenuButton } from '../../editor/ribbon/controls.tsx';
+import { Icon } from '../../editor/ribbon/Icon.tsx';
 import { useDocView } from '../docState.ts';
 
 import { formatPageNumbers } from './HeaderFooterTab.tsx';
@@ -17,6 +20,78 @@ export function HeaderFooterGroup() {
     </Group>
   );
 }
+type Part = 'header' | 'footer';
+type Align = 'left' | 'center' | 'right';
+const PLACES: readonly [Part, string][] = [
+  ['header', 'Top'],
+  ['footer', 'Bottom'],
+];
+const ALIGNS: readonly Align[] = ['left', 'center', 'right'];
+
+/** Whether page numbers are put as "Page X of Y", as Word's Include Page Count; kept a session. */
+let includeCount = false;
+
+/** A page with "1" where the choice puts it, as Word's gallery draws them. */
+function PlaceThumb({ part, align }: { part: Part; align: Align }) {
+  const x = align === 'left' ? 6 : align === 'center' ? 20 : 34;
+  const y = part === 'header' ? 10 : 50;
+  return (
+    <svg viewBox="0 0 40 56" width="40" height="56" aria-hidden="true">
+      <rect x="0.5" y="0.5" width="39" height="55" fill="#fff" stroke="#8a8886" />
+      <text x={x} y={y} fontSize="8" textAnchor="middle" fill="currentColor">
+        1
+      </text>
+    </svg>
+  );
+}
+
+function NumberGallery({ close }: { close: () => void }) {
+  const { parts } = useDocView();
+  const [count, setCount] = useState(includeCount);
+  return (
+    <div className="doc-page-numbers">
+      <div className="x-menu-heading">Add to Header or Footer</div>
+      {PLACES.map(([part, where]) => (
+        <div key={part} className="doc-page-number-places">
+          {ALIGNS.map((align) => {
+            const name = `${where} ${align[0]?.toUpperCase()}${align.slice(1)}`;
+            return (
+              <button
+                key={align}
+                type="button"
+                role="menuitem"
+                aria-label={name}
+                data-tip={name}
+                onClick={() => {
+                  close();
+                  parts?.number(part, align, count);
+                }}
+              >
+                <PlaceThumb part={part} align={align} />
+              </button>
+            );
+          })}
+        </div>
+      ))}
+      <button
+        type="button"
+        role="menuitemcheckbox"
+        className="x-menu-item"
+        aria-checked={count}
+        onClick={() => {
+          includeCount = !count;
+          setCount(!count);
+        }}
+      >
+        <span className="doc-page-number-check" aria-hidden="true">
+          {count ? <Icon icon="checkmark" /> : null}
+        </span>
+        Include Page Count
+      </button>
+    </div>
+  );
+}
+
 export function PageNumbers() {
   const { parts } = useDocView();
   return (
@@ -25,16 +100,13 @@ export function PageNumbers() {
       icon="parts:number"
       text
       menu={() => [
-        ...(['header', 'footer'] as const).map((part) => ({
-          label: part === 'header' ? 'Top of Page' : 'Bottom of Page',
-          submenu: (['left', 'center', 'right'] as const).map((align) => ({
-            label: align[0]?.toUpperCase() + align.slice(1),
-            run: () => parts?.number(part, align),
-          })),
-        })),
-        { label: 'Page X of Y', run: () => parts?.number('footer', 'center', true) },
-        { label: 'Format Page Numbers…', run: formatPageNumbers },
-        { label: 'Remove Page Numbers', run: () => parts?.removeNumbers() },
+        {
+          type: 'custom',
+          label: 'Page number positions',
+          render: (close) => <NumberGallery close={close} />,
+        },
+        { label: 'Manage Page Number', icon: 'parts:settings', run: formatPageNumbers },
+        { label: 'Remove Page Numbers', icon: 'parts:remove', run: () => parts?.removeNumbers() },
       ]}
     />
   );

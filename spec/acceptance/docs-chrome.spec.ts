@@ -27,8 +27,12 @@ test('[DOCS-TAB-003] the status bar spans the window with the zoom at its right,
   const bar = await status.boundingBox();
   expect(bar?.height).toBeLessThanOrEqual(24);
   const zoom = await status.getByRole('group', { name: 'Zoom' }).boundingBox();
-  expect(zoom && zoom.x + zoom.width).toBeGreaterThan(1280 - 24);
-  expect(zoom && zoom.x + zoom.width).toBeLessThanOrEqual(1280);
+  // Focus (DOCS-TAB-008) is last, at the very right, just after the zoom.
+  const focus = await status.getByRole('button', { name: 'Focus', exact: true }).boundingBox();
+  expect(focus && focus.x + focus.width).toBeGreaterThan(1280 - 24);
+  expect(focus && focus.x + focus.width).toBeLessThanOrEqual(1280);
+  expect(zoom && focus && zoom.x + zoom.width).toBeLessThanOrEqual(focus?.x ?? 0);
+  expect(zoom && focus && focus.x - (zoom.x + zoom.width)).toBeLessThan(16);
   const fit = await status.getByRole('button', { name: /Fit/ }).boundingBox();
   expect(fit && fit.x + fit.width).toBeLessThanOrEqual(1280);
   // As in Word, the page and word counts sit at the right too, before the zoom.
@@ -60,8 +64,8 @@ test('[DOCS-TAB-003] the zoom box shows the percentage between Zoom Out and Zoom
 test('[DOCS-TAB-002] the Styles box shows the whole name of Normal', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await newDocument(page);
-  const name = page.getByRole('button', { name: 'Styles', exact: true }).locator('.doc-style-name');
-  await expect(name).toHaveText('Normal');
+  const name = page.getByRole('combobox', { name: 'Styles', exact: true });
+  await expect(name).toHaveValue('Normal');
   expect(await name.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
 });
 
@@ -89,14 +93,14 @@ test('[DOCS-TAB-005] the save status is not shown while saving works', async ({ 
   expect((await status.boundingBox())?.width).toBeLessThanOrEqual(1);
 });
 
-test('[DOCS-TAB-001] Comments sits just left of Editing in the tab row', async ({ page }) => {
+test('[DOCS-TAB-001] Comments sits just right of Editing in the tab row', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await newDocument(page);
   const comments = await page.getByRole('button', { name: 'Comments', exact: true }).boundingBox();
   const editing = await page.getByRole('button', { name: 'Editing', exact: true }).boundingBox();
   const home = await page.getByRole('tab', { name: 'Home' }).boundingBox();
-  expect(comments && editing && comments.x + comments.width).toBeLessThan(editing?.x ?? 0);
-  expect(comments && editing && editing.x - (comments.x + comments.width)).toBeLessThan(16);
+  expect(comments && editing && editing.x + editing.width).toBeLessThan(comments?.x ?? 0);
+  expect(comments && editing && comments.x - (editing.x + editing.width)).toBeLessThan(16);
   expect(
     comments && home && Math.abs(comments.y + comments.height / 2 - (home.y + home.height / 2)),
   ).toBeLessThan(4);

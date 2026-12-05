@@ -66,7 +66,7 @@ test('[DOCS-TAB-006] menu labels render a full ellipsis glyph', async ({ page })
   await page.keyboard.press('Escape');
   await page.getByRole('tab', { name: 'Insert' }).click();
   await page.getByRole('button', { name: 'Table', exact: true }).click();
-  await expect(page.getByText('Insert Table…', { exact: true })).toBeVisible();
+  await expect(page.getByText('Choose row and column', { exact: true })).toBeVisible();
 });
 
 test('[DOCS-LAYOUT-005, DOCS-LAYOUT-006] Layout converts typed units and rejects an oversized indent', async ({

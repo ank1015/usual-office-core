@@ -19,7 +19,7 @@ test('[DOCS-INSERT-004] a file is inserted at the caret and can be resized, desc
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
   await page.getByRole('button', { name: 'Pictures', exact: true }).click();
   const choosing = page.waitForEvent('filechooser');
-  await page.getByRole('menuitem', { name: 'This Device…', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'This Device', exact: true }).click();
   await (
     await choosing
   ).setFiles({

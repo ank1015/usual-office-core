@@ -89,3 +89,8 @@ export function openFindPane() {
 export function toggleNavigation() {
   setFind(state.pane ? { pane: false } : { pane: true, tab: 'Headings' });
 }
+
+/** Insert › Bookmarks › All Bookmarks: as Word's, the Navigation pane's Headings, which lists them. */
+export function showBookmarks() {
+  setFind({ pane: true, tab: 'Headings' });
+}

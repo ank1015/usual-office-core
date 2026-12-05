@@ -6,6 +6,8 @@ import {
   useSyncExternalStore,
 } from 'react';
 
+import type { MenuEntry } from '../editor/ribbon/menu.tsx';
+
 import {
   Button,
   ComboBox,
@@ -18,26 +20,31 @@ import {
   SplitButton,
 } from '../editor/ribbon/controls.tsx';
 import { fontListEntries, rememberFont } from '../editor/ribbon/home/fonts.tsx';
+import { shortcutForLabel } from '../editor/shortcuts.ts';
 import { fontKey, googleFontsRevision, subscribeGoogleFonts } from '../fonts/googleFonts.ts';
 import { CASE_OPTIONS } from './changeCase.ts';
+import { docView, setDocView, useDocView } from './docState.ts';
 import { DOC_SIZES, fontBoxText, parseDocSize } from './fontSize.ts';
 import {
   bulletEntries,
+  clipboardEntries,
   fontColorEntries,
   highlightEntries,
+  IconTiles,
   lineSpacingEntries,
-  lookStyle,
   numberingEntries,
-  pasteEntries,
   styleEntries,
+  wordColorEntries,
 } from './menus.tsx';
+import {
+  PARAGRAPH_BORDERS,
+  type ParagraphBorder,
+  paragraphBorder,
+  paragraphBordersMenu,
+} from './ParagraphBordersMenu.tsx';
+import { openParagraph } from './ParagraphDialogs.tsx';
+import { formatParagraphs } from './paragraphCommands.ts';
 import type { Align, DocRibbonProps } from './ribbonState.ts';
-
-import { openStyles } from './StylePane.tsx';
-import { openParagraph, bordersMenu } from './ParagraphDialogs.tsx';
-import { applyPreset, formatParagraphs, clearParagraphFormatting } from './paragraphCommands.ts';
-import { wordColorEntries } from './menus.tsx';
-import { useDocView, setDocView } from './docState.ts';
 
 export const DocRibbonContext = createContext<DocRibbonProps | null>(null);
 
@@ -54,7 +61,21 @@ const ALIGNMENTS: { label: string; icon: string; value: Align }[] = [
   { label: 'Justify', icon: 'doc:align-justify', value: 'justify' },
 ];
 
-const homeBreakpoints = ['(max-width: 1130px)', '(max-width: 990px)'];
+/** Word's Special Indent: a first line or hanging indent of half an inch (36 points), or none. */
+function specialIndent(kind: 'none' | 'first' | 'hanging') {
+  formatParagraphs((p) =>
+    kind === 'hanging'
+      ? { indentFirst: -36, indentLeft: Math.max(p.indentLeft ?? 0, 36) }
+      : { indentFirst: kind === 'first' ? 36 : 0 },
+  );
+}
+
+/**
+ * How narrow the window is (DOCS-TAB-007): as Word's, each step moves more of a group into its
+ * own "…" before the row's ⋯ takes whole groups. 1: Line Spacing and Paragraph Options; 2:
+ * the indents, Text Alignment and Strikethrough too.
+ */
+const homeBreakpoints = ['(max-width: 1279px)', '(max-width: 1100px)'];
 function homeDensity() {
   return homeBreakpoints.filter((query) => window.matchMedia(query).matches).length;
 }
@@ -66,20 +87,25 @@ function watchHomeWidth(notify: () => void) {
   };
 }
 
+// Home as Word for the web's single-line ribbon has it: Undo; the Clipboard menu and Format
+// Painter; the font's boxes and buttons, then "More Formatting Options"; the paragraph's lists,
+// indents, Text Alignment, Border Options, Paragraph Shading, Line Spacing and Paragraph
+// Options, then "More Paragraph Options"; the Styles box; and Find. Word's Checklist, Editor,
+// Dictate, Add-ins and Copilot are its online services, and left out.
 export function DocHome() {
   const { state, actions } = useDocRibbon();
   useSyncExternalStore(subscribeGoogleFonts, googleFontsRevision);
-  // What the main parts of Text Highlight Color and Font Color apply: the last chosen, as Word's.
+  // What the main parts of Highlight, Font Color, Border Options and Paragraph Shading apply:
+  // the last chosen, as Word's.
   const [highlight, setHighlight] = useState('#ffff00');
   const [fontColor, setFontColor] = useState('#ff0000');
-  const look = state.styles.find((s) => s.name === state.style);
+  const [border, setBorder] = useState<ParagraphBorder>('Outside Borders');
+  const [shadingColor, setShadingColor] = useState<string | null>(null);
   const list = state.list;
-  const bidi = useDocView(
-    (v) => v.selection && v.index?.paragraph(v.selection.focus.paragraph)?.bidi,
-  );
-  const shading = useDocView(
-    (v) => v.selection && v.index?.paragraph(v.selection.focus.paragraph)?.shading,
-  );
+  const focus = useDocView((v) => v.selection && v.index?.paragraph(v.selection.focus.paragraph));
+  const bidi = focus?.bidi;
+  const shading = focus?.shading;
+  const firstIndent = focus?.indentFirst ?? 0;
   const showMarks = useDocView((v) => v.showMarks);
   const applyFont = (font: string) => {
     rememberFont(font);
@@ -87,50 +113,73 @@ export function DocHome() {
   };
   const fonts = (query?: string) =>
     fontListEntries((font) => fontKey(font) === fontKey(state.font ?? ''), applyFont, query);
-
+  const pickBorder = (option: ParagraphBorder) => {
+    if (option !== 'No Border' && option !== 'Inside Vertical Border') setBorder(option);
+    paragraphBorder(option);
+  };
+  const pickShading = (color: string | null) => {
+    setShadingColor(color);
+    formatParagraphs({ shading: color });
+  };
   const density = useSyncExternalStore(watchHomeWidth, homeDensity);
-  const compact = density > 0;
-  const narrow = density > 1;
-  const listOptions = (
-    <>
-      <MenuButton
-        label="Multilevel List"
-        icon="doc:multilevel-list"
-        menuLabel="List Library"
-        menu={() => [
-          { type: 'heading', label: 'List Library' },
-          { label: '1. / 1.1. / 1.1.1.', run: () => applyPreset('outline') },
-          { label: '1) / a) / i)', run: () => applyPreset('alternating') },
-          { label: '• / ○ / ▪', run: () => applyPreset('bullets') },
-        ]}
-      />
-      <Button label="Decrease Indent" icon="indent-decrease" onClick={() => actions.indent(-1)} />
-      <Button label="Increase Indent" icon="indent-increase" onClick={() => actions.indent(1)} />
-    </>
-  );
-  const paragraphOptions = (
-    <>
-      <Button
-        label="Left-to-right"
-        icon="doc:left-to-right"
-        pressed={!bidi}
-        onClick={() => formatParagraphs({ bidi: false })}
-      />
-      <Button
-        label="Right-to-left"
-        icon="doc:right-to-left"
-        pressed={bidi === true}
-        onClick={() => formatParagraphs({ bidi: true })}
-      />
-      <Button
-        label="Show/Hide ¶"
-        icon="doc:show-marks"
-        pressed={showMarks}
-        onClick={() => setDocView({ showMarks: !showMarks })}
-      />
-      <Button label="Paragraph…" icon="doc:dialog-launcher" onClick={openParagraph} />
-    </>
-  );
+  const align = ALIGNMENTS.find((a) => a.value === state.align);
+  const look = state.styles.find((s) => s.name === state.style);
+
+  const alignmentEntries = (): MenuEntry[] =>
+    ALIGNMENTS.map(({ label, icon, value }) => ({
+      label,
+      icon,
+      shortcut: shortcutForLabel(label),
+      checked: state.align === value,
+      run: () => actions.setAlign(value),
+    }));
+  // What the narrower steps move into the groups' "…" menus, above their own items.
+  const movedFont: MenuEntry[] =
+    density < 2
+      ? []
+      : [
+          {
+            label: 'Strikethrough',
+            icon: 'strikethrough',
+            checked: state.strike === true,
+            checkRole: 'menuitemcheckbox',
+            run: () => actions.toggleMark('strike'),
+          },
+        ];
+  const movedParagraph: MenuEntry[] = [
+    ...(density < 2
+      ? []
+      : [
+          {
+            label: 'Decrease Indent',
+            icon: 'indent-decrease',
+            shortcut: shortcutForLabel('Decrease Indent'),
+            run: () => actions.indent(-1),
+          },
+          {
+            label: 'Increase Indent',
+            icon: 'indent-increase',
+            shortcut: shortcutForLabel('Increase Indent'),
+            run: () => actions.indent(1),
+          },
+          {
+            label: 'Text Alignment',
+            icon: align?.icon ?? 'align-left',
+            submenu: alignmentEntries,
+          },
+        ]),
+    ...(density < 1
+      ? []
+      : [
+          {
+            label: 'Line Spacing',
+            icon: 'doc:line-spacing',
+            submenu: () => lineSpacingEntries(state, actions),
+          },
+          { label: 'Paragraph Options', icon: 'doc:paragraph-options', run: openParagraph },
+          { type: 'divider' } as const,
+        ]),
+  ];
   return (
     <RibbonTab label="Document formatting">
       <Group name="Undo">
@@ -141,39 +190,18 @@ export function DocHome() {
           arrowDisabled={!state.canUndo && !state.canRedo}
           onClick={actions.undo}
           menu={() => [
-            {
-              label: 'Undo',
-              icon: 'undo',
-
-              disabled: !state.canUndo,
-              run: actions.undo,
-            },
-            {
-              label: 'Redo',
-              icon: 'redo',
-
-              disabled: !state.canRedo,
-              run: actions.redo,
-            },
+            { label: 'Undo', icon: 'undo', disabled: !state.canUndo, run: actions.undo },
+            { label: 'Redo', icon: 'redo', disabled: !state.canRedo, run: actions.redo },
           ]}
         />
       </Group>
-      <Group
-        name="Clipboard"
-        more={
-          <>
-            <Button label="Cut" icon="cut" disabled={!state.canCopy} onClick={actions.cut} />
-            <Button label="Copy" icon="copy" disabled={!state.canCopy} onClick={actions.copy} />
-          </>
-        }
-      >
-        <SplitButton
-          label="Paste"
+      <Group name="Clipboard">
+        <MenuButton
+          label="Clipboard"
           icon="paste"
-          onClick={() => actions.paste('keep')}
-          menu={() => pasteEntries(actions.paste)}
+          keywords={['Paste', 'Cut', 'Copy']}
+          menu={() => clipboardEntries(state, actions)}
         />
-
         <Button
           label="Format Painter"
           icon="format-painter"
@@ -182,31 +210,7 @@ export function DocHome() {
           onDoubleClick={() => actions.formatPainter(true)}
         />
       </Group>
-      <Group
-        name="Font"
-        more={
-          <>
-            <Button
-              label="Clear All Formatting"
-              icon="clear-formats"
-              onClick={actions.clearFormatting}
-            />
-
-            <Button
-              label="Subscript"
-              icon="subscript"
-              pressed={state.script === 'sub'}
-              onClick={() => actions.toggleScript('sub')}
-            />
-            <Button
-              label="Superscript"
-              icon="superscript"
-              pressed={state.script === 'super'}
-              onClick={() => actions.toggleScript('super')}
-            />
-          </>
-        }
-      >
+      <Group name="Font">
         <Joined>
           <ComboBox
             label="Font"
@@ -240,13 +244,18 @@ export function DocHome() {
             }}
           />
         </Joined>
-        <Button label="Increase Font Size" icon="grow-font" onClick={() => actions.stepSize(1)} />
         <Button
-          label="Decrease Font Size"
+          label="Grow Font Size"
+          icon="grow-font"
+          shortcut={shortcutForLabel('Increase Font Size')}
+          onClick={() => actions.stepSize(1)}
+        />
+        <Button
+          label="Shrink Font Size"
           icon="shrink-font"
+          shortcut={shortcutForLabel('Decrease Font Size')}
           onClick={() => actions.stepSize(-1)}
         />
-
         <Button
           label="Bold"
           icon="bold"
@@ -265,13 +274,14 @@ export function DocHome() {
           pressed={state.underline === true}
           onClick={() => actions.toggleMark('underline')}
         />
-
-        <Button
-          label="Strikethrough"
-          icon="strikethrough"
-          pressed={state.strike === true}
-          onClick={() => actions.toggleMark('strike')}
-        />
+        {density < 2 && (
+          <Button
+            label="Strikethrough"
+            icon="strikethrough"
+            pressed={state.strike === true}
+            onClick={() => actions.toggleMark('strike')}
+          />
+        )}
         <MenuButton
           label="Change Case"
           icon="doc:change-case"
@@ -280,10 +290,11 @@ export function DocHome() {
           }
         />
         <SplitButton
-          label="Highlight Color"
+          label="Highlight"
           icon="doc:highlight"
           style={{ '--swatch': highlight } as CSSProperties}
           onClick={() => actions.setHighlight(highlight)}
+          menuLabel="Highlight Color"
           menuRole="dialog"
           menuClassName="x-color-menu doc-highlight-menu"
           menu={() =>
@@ -307,21 +318,34 @@ export function DocHome() {
             }, state.color)
           }
         />
+        <MenuButton
+          label="More Formatting Options"
+          icon="more"
+          chevron={false}
+          menu={() => [
+            { type: 'heading', label: 'More Formatting Options' },
+            ...movedFont,
+            {
+              label: 'Subscript',
+              icon: 'subscript',
+              shortcut: shortcutForLabel('Subscript'),
+              checked: state.script === 'sub',
+              checkRole: 'menuitemcheckbox',
+              run: () => actions.toggleScript('sub'),
+            },
+            {
+              label: 'Superscript',
+              icon: 'superscript',
+              shortcut: shortcutForLabel('Superscript'),
+              checked: state.script === 'super',
+              checkRole: 'menuitemcheckbox',
+              run: () => actions.toggleScript('super'),
+            },
+            { label: 'Clear Formatting', icon: 'clear-formats', run: actions.clearFormatting },
+          ]}
+        />
       </Group>
-      <Group
-        name="Paragraph"
-        more={
-          <>
-            {narrow && listOptions}
-            {compact && paragraphOptions}
-            <Button
-              label="Clear paragraph formatting"
-              icon="clear-formats"
-              onClick={clearParagraphFormatting}
-            />
-          </>
-        }
-      >
+      <Group name="Paragraph">
         <SplitButton
           label="Bullets"
           icon="doc:bullets"
@@ -338,63 +362,176 @@ export function DocHome() {
           onClick={actions.toggleNumbering}
           menuLabel="Numbering Library"
           menuClassName="doc-list-menu"
-          menu={() => numberingEntries(actions)}
+          menu={() => numberingEntries(state, actions)}
         />
-        {!narrow && listOptions}
-        {ALIGNMENTS.map(({ label, icon, value }) => (
-          <Button
-            key={value}
-            label={label}
-            icon={icon}
-            pressed={state.align === value}
-            onClick={() => actions.setAlign(value)}
+        {density < 2 && (
+          <>
+            <Button
+              label="Decrease Indent"
+              icon="indent-decrease"
+              onClick={() => actions.indent(-1)}
+            />
+            <Button
+              label="Increase Indent"
+              icon="indent-increase"
+              onClick={() => actions.indent(1)}
+            />
+          </>
+        )}
+        {density < 2 && (
+          <MenuButton
+            label="Text Alignment"
+            icon={align?.icon ?? 'align-left'}
+            keywords={ALIGNMENTS.map((a) => a.label)}
+            menuLabel="Alignment"
+            menu={() => [
+              { type: 'heading', label: 'Alignment' },
+              {
+                type: 'custom',
+                label: 'Alignment',
+                render: () => (
+                  <IconTiles
+                    label="Alignment"
+                    columns={4}
+                    tiles={ALIGNMENTS.map(({ label, icon, value }) => ({
+                      name: label,
+                      icon,
+                      checked: state.align === value,
+                      run: () => actions.setAlign(value),
+                    }))}
+                  />
+                ),
+              },
+            ]}
           />
-        ))}
-        <MenuButton
-          label="Line and Paragraph Spacing"
-          icon="doc:line-spacing"
-          menu={() => lineSpacingEntries(state, actions)}
+        )}
+        <SplitButton
+          label="Border Options"
+          icon={PARAGRAPH_BORDERS.find((b) => b.name === border)?.icon}
+          keywords={PARAGRAPH_BORDERS.map((b) => b.name)}
+          onClick={() => pickBorder(border)}
+          menuClassName="doc-borders-menu"
+          menu={() => paragraphBordersMenu(pickBorder)}
         />
-        {!compact && paragraphOptions}
-        <MenuButton
+        <SplitButton
           label="Paragraph Shading"
           icon="fill-color"
+          style={{ '--swatch': shadingColor ?? 'transparent' } as CSSProperties}
+          onClick={() => pickShading(shadingColor)}
+          menuRole="dialog"
           menuClassName="x-color-menu"
           menu={() =>
-            wordColorEntries((color) => formatParagraphs({ shading: color }), {
+            wordColorEntries(pickShading, {
               title: 'Paragraph Shading',
               none: 'No Color',
               value: shading,
             })
           }
         />
-        <MenuButton label="Borders" icon="border-all" menu={bordersMenu} />
+        {density < 1 && (
+          <>
+            <MenuButton
+              label="Line Spacing"
+              icon="doc:line-spacing"
+              menu={() => lineSpacingEntries(state, actions)}
+            />
+            <Button
+              label="Paragraph Options"
+              icon="doc:paragraph-options"
+              onClick={openParagraph}
+            />
+          </>
+        )}
+        <MenuButton
+          label="More Paragraph Options"
+          icon="more"
+          chevron={false}
+          menu={() => [
+            { type: 'heading', label: 'More Paragraph Options' },
+            ...movedParagraph,
+            {
+              label: 'Special Indent',
+              icon: 'doc:indent-first',
+              submenu: () => [
+                { type: 'heading', label: 'Special Indent' },
+                {
+                  label: 'None',
+                  icon: 'align-left',
+                  checked: firstIndent === 0,
+                  run: () => specialIndent('none'),
+                },
+                {
+                  label: 'First Line',
+                  icon: 'doc:indent-first',
+                  checked: firstIndent > 0,
+                  run: () => specialIndent('first'),
+                },
+                {
+                  label: 'Hanging',
+                  icon: 'doc:indent-hanging',
+                  checked: firstIndent < 0,
+                  run: () => specialIndent('hanging'),
+                },
+              ],
+            },
+            {
+              label: 'Left-to-Right Text Direction',
+              icon: 'doc:left-to-right',
+              checked: !bidi,
+              run: () => formatParagraphs({ bidi: false }),
+            },
+            {
+              label: 'Right-to-Left Text Direction',
+              icon: 'doc:right-to-left',
+              checked: bidi === true,
+              run: () => formatParagraphs({ bidi: true }),
+            },
+            {
+              label: 'Show/Hide ¶',
+              icon: 'doc:show-marks',
+              shortcut: shortcutForLabel('Show/Hide ¶'),
+              checked: showMarks,
+              checkRole: 'menuitemcheckbox',
+              run: () => setDocView({ showMarks: !showMarks }),
+            },
+          ]}
+        />
       </Group>
       <Group name="Styles">
-        <MenuButton
+        <ComboBox
           label="Styles"
-          icon={
-            <span className="doc-style-name" style={look && lookStyle(look, 14)}>
-              {look?.displayName ?? state.style ?? ''}
-            </span>
-          }
+          value={look?.displayName ?? state.style ?? ''}
+          width={120}
           menuClassName="doc-styles-menu"
           menu={() => styleEntries(state, actions)}
+          onCommit={(typed) => {
+            const name = typed.toLowerCase();
+            const style = docView().styles.find(
+              (s) => s.name.toLowerCase() === name || s.displayName?.toLowerCase() === name,
+            );
+            if (style) actions.setStyle(style.name);
+          }}
         />
-        <Button label="Styles Pane" icon="doc:dialog-launcher" onClick={openStyles} />
       </Group>
       <Group name="Editing">
-        <Button label="Find" icon="find" onClick={actions.find} />
-        <Button label="Replace" icon="replace" onClick={actions.replace} />
-        <MenuButton
-          label="Select"
-          icon="doc:select"
+        <SplitButton
+          label="Find"
+          icon="find"
+          onClick={actions.find}
           menu={() => [
+            { label: 'Find', icon: 'find', shortcut: shortcutForLabel('Find'), run: actions.find },
+            { label: 'Replace', icon: 'replace', run: actions.replace },
             {
-              label: 'Select All',
+              label: 'Select',
               icon: 'doc:select',
-
-              run: actions.selectAll,
+              submenu: [
+                {
+                  label: 'Select All',
+                  icon: 'doc:select',
+                  shortcut: shortcutForLabel('Select All'),
+                  run: actions.selectAll,
+                },
+              ],
             },
           ]}
         />

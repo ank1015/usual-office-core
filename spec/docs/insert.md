@@ -4,8 +4,8 @@ The editor uses the document blocks in `engine-blocks.md` and the Insert, Layout
 
 ### DOCS-TAB-004: The tabs
 
-While a document is open the ribbon has File, "Home", "Insert", "Layout", "References", "Review"
-and "View", in that order. With the caret in a table, "Table Design" and "Table Layout" follow.
+While a document is open the ribbon has File, "Home", "Insert", "Layout", "References", "Review",
+"View" and "Help", in that order. With the caret in a table, "Table Design" and "Table Layout" follow.
 Each uses the single-row ribbon of DOCS-TAB-002, including the table styles gallery and Layout's
 Indent and Spacing fields.
 
@@ -20,10 +20,10 @@ shortcut are unavailable in table cells, headers, footers and notes.
 
 ### DOCS-INSERT-002: Tables
 
-"Table" opens a grid of 10 × 8 squares ("Insert Table"): hovering shows `N x M Table`, a click
-puts in a table of that many columns and rows after the caret's paragraph, as wide as the text,
-columns equal, style Table Grid, the caret in its first cell; and "Insert Table…", a dialog with
-Number of columns and Number of rows. In a table, Tab moves to the next cell (at the last, a new
+"Table" opens a grid of 10 × 8 squares under "Insert Table": hovering (or the arrow keys) shows
+`N x M Table`, a click puts in a table of that many columns and rows after the caret's paragraph,
+as wide as the text, columns equal, style Table Grid, the caret in its first cell; and "Choose row
+and column", the Insert Table dialog with Number of columns and Number of rows. In a table, Tab moves to the next cell (at the last, a new
 row), Shift+Tab to the one before, and the arrow keys move between cells at a cell's edges.
 Typing, formatting, Enter and the rest work in a cell as in the body. Column borders can be
 dragged to change the widths.
@@ -39,11 +39,13 @@ Selecting across cells selects cells, shaded as Word shades them.
 
 ### DOCS-INSERT-004: Pictures
 
-"Pictures" › "This Device…" puts in a picture from a file (PNG, JPEG, GIF, WebP, SVG) at the caret,
+"Pictures" › "This Device" (under "Insert Picture From") puts in a picture from a file (PNG, JPEG, GIF, WebP, SVG) at the caret,
 as large as it is up to the text's width. A picture pasted or dropped is put in the same way.
 Clicking a picture selects it, with Word's eight handles: dragging a corner resizes it keeping its
 shape, as one change. "Edit Alt Text…" in its menu (right click) sets its alternative text.
-Delete and Backspace take it out as a character.
+Delete and Backspace take it out as a character. "Shapes" opens Word's gallery, each shape under
+its heading (Lines, Rectangles, Basic Shapes, Block Arrows, Callouts); Basic Shapes' first, "Text
+Box", puts in a box to type in.
 
 ### DOCS-INSERT-005: Links
 
@@ -51,7 +53,15 @@ Delete and Backspace take it out as a character.
 "Address", and "Insert". With the caret in a link it is "Edit Link", with "Remove Link". A link
 is drawn in the Hyperlink style; Ctrl/⌘+click opens it in a new tab, a click puts the caret in it.
 A bare e-mail address in the dialog gets a mailto destination. Typing a URL or e-mail
-address followed by Space or Enter makes it a link.
+address followed by Space or Enter makes it a link. Link's ⌄ has "Insert Link" (with its
+shortcut) and "Linked Content…" (live links to other files).
+
+### DOCS-INSERT-011: Table of Contents and Bookmarks
+
+Insert's "Table of Contents" puts in the contents as References' "Insert Table of Contents" does.
+"Bookmarks" opens a menu: "New Bookmark", the Bookmark dialog (name, Add, Delete, Go to, the
+hidden ones on request; also Ctrl/⌘+Shift+F5), and "All Bookmarks", the Navigation pane's
+Headings, which lists the bookmarks among the headings where each starts; a click selects one.
 
 ### DOCS-INSERT-006: Header and footer
 
@@ -62,9 +72,12 @@ every page. Edits in them are the document's (`setDocPart` to make one, then par
 
 ### DOCS-INSERT-007: Page numbers
 
-"Page Numbers" opens a menu: "Top of Page" and "Bottom of Page", each with "Left", "Center" and
-"Right"; "Page X of Y" at the bottom centre; and "Remove Page Numbers". Each makes the header or
-footer one with the page's number (and the number of pages) in it, aligned so.
+"Page Numbers" opens a menu as Word's: under "Add to Header or Footer", six pages drawn with the
+number where each puts it (Top Left, Top Center, Top Right, Bottom Left, Bottom Center, Bottom
+Right); "Include Page Count", a check box for "Page X of Y"; "Manage Page Number", the Page Number
+Settings dialog (Number format; Continue from previous section or Start at); and "Remove Page
+Numbers". Each place makes the header or footer one with the page's number (and, with the count,
+the number of pages) in it, aligned so.
 
 ### DOCS-INSERT-008: Symbols and emoji
 
@@ -77,9 +90,13 @@ symbols and hexadecimal character code. More Emojis opens a searchable picker wi
 
 ### DOCS-INSERT-009: Equations
 
-Insert › Equation accepts a linear expression with fractions, radicals, subscripts and powers,
-previews its typeset form, and offers common equations and symbols. Double-click opens an
-existing equation for editing. Each equation occupies one text position.
+Insert › Equation opens the Equation Tools pane, as Word's: a box that accepts a linear
+expression with fractions, radicals, subscripts and powers, its typeset preview, and "Insert on
+page" (or Enter), which puts it at the caret and gives the keyboard back to the page; the pane
+stays open. Its tabs: Recent (the equations last inserted, and common equations), Symbols (by
+group) and Structures (Subscripts and Superscripts, Fractions, Brackets, Radicals, Large
+Operators, Functions), each choice put at the box's caret. Double-click opens an existing
+equation in the pane, with "Update equation". Each equation occupies one text position.
 
 ## Layout
 

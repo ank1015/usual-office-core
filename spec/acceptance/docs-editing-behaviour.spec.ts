@@ -73,7 +73,7 @@ test('[DOCS-EDIT-006] Enter keeps character formatting and imported paragraph se
   await key(page, 'Enter');
   await key(page, 'ControlOrMeta+z');
   await key(page, 'ControlOrMeta+Shift+z');
-  await expect(page.getByRole('button', { name: 'Styles', exact: true })).toContainText(
+  await expect(page.getByRole('combobox', { name: 'Styles', exact: true })).toHaveValue(
     'No Spacing',
   );
   await page.keyboard.insertText('Continued');

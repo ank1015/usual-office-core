@@ -35,10 +35,11 @@ export function SymbolsGroup() {
   return (
     <>
       <Group name="Symbols">
-        <Button label="Equation" icon="doc:equation" onClick={() => openEquation()} />
+        <Button label="Equation" icon="doc:equation" text onClick={() => openEquation()} />
         <MenuButton
           label="Symbol"
           icon="doc:symbol"
+          text
           menu={() => [
             {
               type: 'custom',

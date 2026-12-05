@@ -57,12 +57,21 @@ test('[DOCS-TAB-004] contextual commands follow View only while the caret is in 
     'References',
     'Review',
     'View',
+    'Help',
     'Table Design',
     'Table Layout',
   ]);
   await tab(page, 'Table Design').click();
   await page.keyboard.press('Control+Home');
-  await expect(tabs).toHaveText(['Home', 'Insert', 'Layout', 'References', 'Review', 'View']);
+  await expect(tabs).toHaveText([
+    'Home',
+    'Insert',
+    'Layout',
+    'References',
+    'Review',
+    'View',
+    'Help',
+  ]);
   await expect(tab(page, 'Home')).toHaveAttribute('aria-selected', 'true');
 });
 
@@ -180,7 +189,7 @@ test('[DOCS-INSERT-003] repeated header rows follow changes on continuation page
   page,
 }) => {
   await openPicker(page);
-  await page.getByRole('menuitem', { name: 'Insert Table…' }).click();
+  await page.getByRole('menuitem', { name: 'Choose row and column' }).click();
   const dialog = page.getByRole('dialog', { name: 'Insert Table' });
   await dialog.getByRole('spinbutton', { name: 'Number of columns' }).fill('2');
   await dialog.getByRole('spinbutton', { name: 'Number of rows' }).fill('100');

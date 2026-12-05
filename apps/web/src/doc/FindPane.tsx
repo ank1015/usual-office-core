@@ -24,7 +24,7 @@ import {
 import { setFind, useFind } from './findState.ts';
 import { caretAt, type DocIndex } from './model.ts';
 import { allParagraphs } from './parts/indexes.ts';
-import { documentHeadings } from './headings.ts';
+import { documentOutline } from './headings.ts';
 
 /** Past it, the list would take long to draw: the count still has them all. */
 const MOST_LISTED = 500;
@@ -38,7 +38,7 @@ export function FindPane() {
   const index = useMemo(() => body && allParagraphs(body), [body]);
   const { query, matchCase, wholeWord, opened, tab } = find;
   const id = useId();
-  const headings = useMemo(() => documentHeadings(body), [body]);
+  const outline = useMemo(() => documentOutline(body), [body]);
   const options: FindOptions = { matchCase, wholeWord };
 
   const matches = useMemo(
@@ -110,28 +110,47 @@ export function FindPane() {
           role="tabpanel"
           aria-labelledby={`${id}-${tab}`}
         >
-          {tab === 'Headings' && headings.length === 0 ? (
+          {tab === 'Headings' && outline.length === 0 ? (
             <p className="doc-nav-empty">
               This document doesn't have any headings. To add headings for creating an interactive
               outline, go to <strong>Home</strong> &gt; <strong>Styles</strong>.
             </p>
           ) : tab === 'Headings' ? (
+            // As Word's, the bookmarks are listed with the headings, where each starts.
             <ul className="doc-find-results" aria-label="Headings">
-              {headings.map(({ paragraph, level, text }) => (
-                <li key={paragraph}>
-                  <button
-                    type="button"
-                    aria-current={paragraph === selection?.focus.paragraph ? 'location' : undefined}
-                    style={{ paddingInlineStart: 8 + (level - 1) * 16 }}
-                    onClick={() => {
-                      finder?.select(caretAt({ paragraph, at: 0 }));
-                      editor.focusEditor();
-                    }}
-                  >
-                    {text}
-                  </button>
-                </li>
-              ))}
+              {outline.map((item) =>
+                item.kind === 'heading' ? (
+                  <li key={item.paragraph}>
+                    <button
+                      type="button"
+                      aria-current={
+                        item.paragraph === selection?.focus.paragraph ? 'location' : undefined
+                      }
+                      style={{ paddingInlineStart: 8 + (item.level - 1) * 16 }}
+                      onClick={() => {
+                        finder?.select(caretAt({ paragraph: item.paragraph, at: 0 }));
+                        editor.focusEditor();
+                      }}
+                    >
+                      {item.text}
+                    </button>
+                  </li>
+                ) : (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      className="doc-nav-bookmark"
+                      onClick={() => {
+                        finder?.select({ anchor: item.from, focus: item.to });
+                        editor.focusEditor();
+                      }}
+                    >
+                      <Icon icon="parts:bookmark" />
+                      {item.name}
+                    </button>
+                  </li>
+                ),
+              )}
             </ul>
           ) : (
             <>

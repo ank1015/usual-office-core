@@ -45,7 +45,8 @@ test('[LINK-UI-001, LINK-UI-002, LINK-UI-004, LINK-UI-005, LINK-RESOLVE-002, LIN
   await a.keyboard.type('Quarterly sales');
   await a.keyboard.press('Shift+Home');
   await a.getByRole('tab', { name: 'Insert', exact: true }).click();
-  await button(a, 'Bookmark').click();
+  await button(a, 'Bookmarks').click();
+  await a.getByRole('menuitem', { name: 'New Bookmark' }).click();
   await a.getByLabel('Bookmark name').fill('Sales');
   await button(a, 'Add').click();
   await text(a).focus();
@@ -125,7 +126,8 @@ test('[LINK-UI-001, LINK-UI-002, LINK-UI-004, LINK-UI-005, LINK-RESOLVE-002, LIN
   );
   await imported.close();
   await a.bringToFront();
-  await button(a, 'Bookmark').click();
+  await button(a, 'Bookmarks').click();
+  await a.getByRole('menuitem', { name: 'New Bookmark' }).click();
   await a.getByLabel('Bookmark name').fill('Sales');
   await button(a, 'Delete').click();
   await expect(link).toHaveAttribute('data-error', 'missingAddress');
@@ -183,7 +185,8 @@ test('[LINK-ANCHOR-001, LINK-ANCHOR-002, LINK-DOC-002, LINK-UI-003, LINK-VALUE-0
   const b = await context.newPage();
   await newDocument(b);
   await b.getByRole('tab', { name: 'Insert', exact: true }).click();
-  await button(b, 'Linked Content').click();
+  await button(b, 'Link options').click();
+  await b.getByRole('menuitem', { name: 'Linked Content…' }).click();
   const dialog = b.getByRole('dialog', { name: 'Linked Content' });
   await expect(dialog.getByLabel('Preview')).toContainText('East');
   await dialog.getByRole('button', { name: 'Insert', exact: true }).click();

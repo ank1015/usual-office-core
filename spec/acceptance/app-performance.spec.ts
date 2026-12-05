@@ -323,7 +323,8 @@ for (const long of [false, true])
           await page.getByRole('tab', { name, exact: true }).click();
       });
       await phase('styles', async () => {
-        await page.getByRole('button', { name: 'Styles Pane', exact: true }).click();
+        await page.getByRole('button', { name: 'Styles list', exact: true }).click();
+        await page.getByRole('menuitem', { name: 'See More Styles', exact: true }).click();
         await expect(page.getByRole('heading', { name: 'Styles', exact: true })).toBeVisible();
       });
       await phase('comments', async () => {
@@ -381,7 +382,12 @@ test('[DOCS-EDIT-007] typing with the ruler and panes visible', async ({ page })
   await page.getByRole('tab', { name: 'Home', exact: true }).click();
   const result: Record<string, Awaited<ReturnType<typeof countRenders>>> = {};
   for (const pane of ['Styles Pane', 'Comments']) {
-    await page.getByRole('button', { name: pane, exact: true }).click();
+    if (pane === 'Comments') await page.getByRole('button', { name: pane, exact: true }).click();
+    else {
+      // Word opens the Styles pane from the Styles list's See More Styles.
+      await page.getByRole('button', { name: 'Styles list', exact: true }).click();
+      await page.getByRole('menuitem', { name: 'See More Styles', exact: true }).click();
+    }
     await expect(
       page.getByRole('heading', { name: pane === 'Comments' ? pane : 'Styles', exact: true }),
     ).toBeVisible();

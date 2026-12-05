@@ -1,15 +1,50 @@
+// Insert › Links, as Word's: Link (its ⌄ has Insert Link and, in this editor, Linked Content,
+// live links to other files), Table of Contents, and Bookmarks (New Bookmark; All Bookmarks,
+// listed in the Navigation pane). Word's Recent Links lists its online files, so is left out.
+
 import { openLinkedContent } from '../../dataLinks/dialogs.tsx';
-import { Button, Group } from '../../editor/ribbon/controls.tsx';
+import { Button, Group, MenuButton, SplitButton } from '../../editor/ribbon/controls.tsx';
+import { useDocView } from '../docState.ts';
+import { showBookmarks } from '../findState.ts';
+import { openBookmark } from './BookmarkDialog.tsx';
 import { openDocLink } from './LinkDialog.tsx';
 
-import { openBookmark } from './BookmarkDialog.tsx';
-
 export function LinksGroup() {
+  const { parts, selection, body } = useDocView();
+  const inBody = body?.has(selection?.focus.paragraph ?? '') === true;
   return (
     <Group name="Links">
-      <Button label="Link" icon="insert:link" onClick={openDocLink} />
-      <Button label="Linked Content" icon="insert:link" onClick={() => openLinkedContent()} />
-      <Button label="Bookmark" icon="parts:bookmark" onClick={openBookmark} />
+      <SplitButton
+        label="Link"
+        icon="insert:link"
+        text
+        onClick={openDocLink}
+        menu={() => [
+          {
+            label: 'Insert Link',
+            icon: 'insert:link',
+            shortcut: 'mod+k',
+            run: openDocLink,
+          },
+          { label: 'Linked Content…', icon: 'file:link', run: () => openLinkedContent() },
+        ]}
+      />
+      <Button
+        label="Table of Contents"
+        icon="parts:contents"
+        text
+        disabled={!inBody}
+        onClick={() => parts?.contents(false)}
+      />
+      <MenuButton
+        label="Bookmarks"
+        icon="parts:bookmark"
+        text
+        menu={() => [
+          { label: 'New Bookmark', icon: 'parts:new-bookmark', run: openBookmark },
+          { label: 'All Bookmarks', icon: 'parts:bookmarks', run: showBookmarks },
+        ]}
+      />
     </Group>
   );
 }

@@ -1,7 +1,6 @@
 import type { DrawingShape, DocObject } from '@usual-office/core';
-import { useContext, useState } from 'react';
+import { type ReactNode, useContext, useState } from 'react';
 import {
-  Button,
   MenuButton,
   openDialog,
   RibbonDialog,
@@ -15,13 +14,74 @@ import { caretAt, stylesByName, type Place } from '../model.ts';
 import { floating } from './placement.ts';
 import { pictureSelection } from './edits.ts';
 
-const shapes = [
-  ['Line', 'line'],
-  ['Rectangle', 'rect'],
-  ['Oval', 'ellipse'],
-  ['Right Arrow', 'rightArrow'],
-  ['Callout', 'wedgeRectCallout'],
-] as const;
+/** Word's Shapes gallery, its headings and in each the shapes this editor draws. */
+const SHAPE_GROUPS: readonly (readonly [string, readonly (readonly [string, string])[]])[] = [
+  ['Lines', [['Line', 'line']]],
+  ['Rectangles', [['Rectangle', 'rect']]],
+  [
+    'Basic Shapes',
+    [
+      ['Text Box', 'textBox'],
+      ['Oval', 'ellipse'],
+    ],
+  ],
+  ['Block Arrows', [['Right Arrow', 'rightArrow']]],
+  ['Callouts', [['Callout', 'wedgeRectCallout']]],
+];
+
+/** Each shape's name, by its preset, for the shape's accessible name. */
+const SHAPE_NAMES = new Map(
+  SHAPE_GROUPS.flatMap(([, items]) => items.map(([label, preset]) => [preset, label] as const)),
+);
+
+/** Each shape drawn as Word's gallery draws it. */
+function ShapeThumb({ preset }: { preset: string }) {
+  const line = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.2 } as const;
+  const path: Record<string, ReactNode> = {
+    line: <path d="M4 18L18 4" {...line} />,
+    rect: <rect x="3.5" y="5.5" width="15" height="11" {...line} />,
+    textBox: (
+      <>
+        <rect x="3.5" y="4.5" width="15" height="13" {...line} />
+        <path d="M7 8h8M11 8v6" {...line} />
+      </>
+    ),
+    ellipse: <ellipse cx="11" cy="11" rx="7.5" ry="5.5" {...line} />,
+    rightArrow: <path d="M3.5 8.5h9v-4l6 6.5-6 6.5v-4h-9z" {...line} />,
+    wedgeRectCallout: <path d="M3.5 4.5h15v9h-8l-4 4v-4h-3z" {...line} />,
+  };
+  return (
+    <svg viewBox="0 0 22 22" width="22" height="22" aria-hidden="true">
+      {path[preset]}
+    </svg>
+  );
+}
+
+function ShapeGallery({ pick }: { pick: (preset: string) => void }) {
+  return (
+    <div className="doc-shape-gallery">
+      {SHAPE_GROUPS.map(([heading, items]) => (
+        <div key={heading}>
+          <div className="x-menu-heading">{heading}</div>
+          <div className="doc-shape-tiles">
+            {items.map(([label, preset]) => (
+              <button
+                key={preset}
+                type="button"
+                role="menuitem"
+                aria-label={label}
+                data-tip={label}
+                onClick={() => pick(preset)}
+              >
+                <ShapeThumb preset={preset} />
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
 function TextBoxDialog({
   paragraphs,
   close,
@@ -97,15 +157,24 @@ export function ShapeCommands() {
       <MenuButton
         label="Shapes"
         text
-        icon="insert:pictures"
+        icon="insert:shapes"
         disabled={mode === 'Viewing'}
-        menu={() => shapes.map(([label, preset]) => ({ label, run: () => insert(preset) }))}
-      />
-      <Button
-        label="Text Box"
-        text
-        onClick={() => insert('rect', true)}
-        disabled={mode === 'Viewing'}
+        menu={() => [
+          {
+            type: 'custom',
+            label: 'Shapes',
+            render: (close) => (
+              <ShapeGallery
+                pick={(preset) => {
+                  close();
+                  // Word's Text Box is the first of its Basic Shapes: a white box to type in.
+                  if (preset === 'textBox') insert('rect', true);
+                  else insert(preset);
+                }}
+              />
+            ),
+          },
+        ]}
       />
     </>
   );
@@ -190,9 +259,7 @@ export function ShapeObject({ shape, place }: { shape: DrawingShape; place: Plac
         shape.decorative
           ? undefined
           : shape.alt ||
-            (story || shape.paragraphs
-              ? 'Text Box'
-              : (shapes.find(([, key]) => key === shape.preset)?.[0] ?? 'Shape'))
+            (story || shape.paragraphs ? 'Text Box' : (SHAPE_NAMES.get(shape.preset) ?? 'Shape'))
       }
       data-selected={selected || undefined}
       onClick={(event) => {

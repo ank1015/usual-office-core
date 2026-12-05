@@ -168,7 +168,13 @@ for (const style of ['Heading 2', 'Bullets']) {
   test(`[DOCS-KEY-003] Shift+Enter keeps one ${style} paragraph`, async ({ page }) => {
     await seed(page, ['Alpha']);
     if (style === 'Bullets') await button(page, 'Bullets').click();
-    else await choose(page, 'Styles', style);
+    else {
+      await button(page, 'Styles list').click();
+      await page
+        .getByRole('menu', { name: 'Styles', exact: true })
+        .getByRole('menuitemradio', { name: style, exact: true })
+        .click();
+    }
     await at(page, 0, 2);
     await key(page, 'Shift+ArrowRight');
     const first = paragraphs(page).first();
@@ -400,7 +406,7 @@ test('[DOCS-KEY-008] ribbon, dialog, tab and insert actions return the writing p
   await button(page, 'Bold').click();
   await expect(text(page)).toBeFocused();
   await page.keyboard.type('B');
-  await button(page, 'Styles').click();
+  await button(page, 'Styles list').click();
   await key(page, 'Escape');
   await expect(text(page)).toBeFocused();
   await page.keyboard.type('S');

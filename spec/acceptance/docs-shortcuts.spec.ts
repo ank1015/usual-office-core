@@ -79,10 +79,10 @@ for (const mac of [true, false]) {
     );
     await expect(text(page)).toBeFocused();
     await press('Mod+Slash');
-    await dialog('Keyboard shortcuts').getByLabel('Search shortcuts').fill('Subscript');
-    await expect(
-      dialog('Keyboard shortcuts').getByText(mac ? '⌃,' : 'Ctrl+,', { exact: true }),
-    ).toBeVisible();
+    await dialog('Keyboard Shortcuts').getByLabel('Search shortcuts').fill('Subscript');
+    await expect(dialog('Keyboard Shortcuts').locator('kbd')).toHaveText(
+      mac ? ['⌃', ','] : ['Ctrl', ','],
+    );
     await press('Escape');
     await press('Mod+Shift+f');
     await expect(page.getByRole('combobox', { name: 'Font', exact: true })).toBeFocused();
@@ -137,8 +137,9 @@ for (const mac of [true, false]) {
     await expect(page.getByText('Equation (' + equationKey + ')', { exact: true })).toBeVisible();
     await text(page).focus();
     await press(mac ? 'Control+Equal' : 'Alt+Equal');
-    await dialog('Equation').getByRole('textbox').fill('a^2');
-    await dialog('Equation').getByRole('button', { name: 'Insert', exact: true }).click();
+    const pane = page.getByRole('complementary', { name: 'Equation Tools' });
+    await pane.getByRole('textbox', { name: 'Equation', exact: true }).fill('a^2');
+    await pane.getByRole('button', { name: 'Insert on page' }).click();
     const equations = text(page).locator('[data-doc-object="equation"]');
     await expect(equations).toHaveCount(1);
     await press('End');

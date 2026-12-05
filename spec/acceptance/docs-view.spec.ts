@@ -26,6 +26,7 @@ test('[DOCS-VIEW-001] File, Home, Review and View appear in order', async ({ pag
     'References',
     'Review',
     'View',
+    'Help',
   ]);
 });
 

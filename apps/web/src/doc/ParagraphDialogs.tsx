@@ -467,9 +467,3 @@ export function Borders({
     </RibbonDialog>
   );
 }
-export function bordersMenu(): MenuEntry[] {
-  return [
-    ...BORDER_OPTIONS.map((label) => ({ label, run: () => paragraphBorder(label) })),
-    { label: 'Borders and Shading…', run: () => openDialog((close) => <Borders close={close} />) },
-  ];
-}

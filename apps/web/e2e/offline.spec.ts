@@ -46,7 +46,8 @@ test('the parts loaded on first use open with no network', async ({ page, contex
     .click();
   await expect(paragraphs(page)).toHaveText('A misspelled word');
 
-  await page.getByRole('button', { name: 'Styles Pane', exact: true }).click();
+  await page.getByRole('button', { name: 'Styles list', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'See More Styles', exact: true }).click();
   const styles = page.getByRole('complementary', { name: 'Styles', exact: true });
   await expect(styles.getByRole('button', { name: 'Title', exact: true })).toBeVisible();
 
@@ -58,9 +59,9 @@ test('the parts loaded on first use open with no network', async ({ page, contex
   await page.getByRole('tab', { name: 'Insert' }).click();
   const insert = page.getByRole('tabpanel', { name: 'Insert' });
   await insert.getByRole('button', { name: 'Equation', exact: true }).click();
-  const equation = page.getByRole('dialog', { name: 'Equation' });
-  await expect(equation.getByRole('textbox')).toBeVisible();
-  await page.keyboard.press('Escape');
+  const equation = page.getByRole('complementary', { name: 'Equation Tools' });
+  await expect(equation.getByRole('textbox', { name: 'Equation', exact: true })).toBeVisible();
+  await equation.getByRole('button', { name: 'Close' }).click();
   await expect(equation).toHaveCount(0);
 
   await insert.getByRole('button', { name: 'Symbol', exact: true }).click();

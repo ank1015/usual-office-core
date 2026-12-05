@@ -5,14 +5,15 @@ test('[DOCS-INSERT-009] insert, preview and edit an equation', async ({ page }) 
   await newDocument(page);
   await page.getByRole('tab', { name: 'Insert' }).click();
   await page.getByRole('button', { name: 'Equation', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Equation' });
-  await dialog.getByRole('textbox').fill('x=(-b±√(b^2-4ac))/2a');
-  await expect(dialog.locator('math mfrac msqrt msup')).toHaveCount(1);
-  await dialog.getByRole('button', { name: 'Insert', exact: true }).click();
+  const pane = page.getByRole('complementary', { name: 'Equation Tools' });
+  const input = pane.getByRole('textbox', { name: 'Equation', exact: true });
+  await input.fill('x=(-b±√(b^2-4ac))/2a');
+  await expect(pane.getByLabel('Equation preview').locator('math mfrac msqrt msup')).toHaveCount(1);
+  await pane.getByRole('button', { name: 'Insert on page' }).click();
   const equation = page.locator('[data-doc-object="equation"]');
   await equation.dblclick();
-  await dialog.getByRole('textbox').fill('a^2+b^2=c^2');
-  await dialog.getByRole('button', { name: 'OK' }).click();
+  await input.fill('a^2+b^2=c^2');
+  await pane.getByRole('button', { name: 'Update equation' }).click();
   await expect(equation.locator('msup')).toHaveCount(3);
 });
 
@@ -30,8 +31,9 @@ test('[DOCS-INSERT-009, DOCS-REF-003/006, DOCS-FILE-027] reopen a bookmarked equ
   }
   await tab('Insert').click();
   await button('Equation').click();
-  await dialog.getByRole('textbox').fill('a^2+b^2=c^2');
-  await dialog.getByRole('button', { name: 'Insert', exact: true }).click();
+  const pane = page.getByRole('complementary', { name: 'Equation Tools' });
+  await pane.getByRole('textbox', { name: 'Equation', exact: true }).fill('a^2+b^2=c^2');
+  await pane.getByRole('button', { name: 'Insert on page' }).click();
 
   await tab('References').click();
   await button('Insert Caption').click();
@@ -46,7 +48,8 @@ test('[DOCS-INSERT-009, DOCS-REF-003/006, DOCS-FILE-027] reopen a bookmarked equ
   await page.keyboard.press('End');
   await page.keyboard.press('Shift+Home');
   await tab('Insert').click();
-  await button('Bookmark').click();
+  await button('Bookmarks').click();
+  await page.getByRole('menuitem', { name: 'New Bookmark' }).click();
   await dialog.getByLabel('Bookmark name').fill('Theorem');
   await button('Add').click();
   await body.focus();
@@ -76,7 +79,8 @@ test('[DOCS-INSERT-009, DOCS-REF-003/006, DOCS-FILE-027] reopen a bookmarked equ
   await expect(caption).toHaveText('Equation 1 Pythagoras');
   await expect(fields).toHaveText(['Equation 1 Pythagoras', '1']);
   await tab('Insert').click();
-  await button('Bookmark').click();
+  await button('Bookmarks').click();
+  await page.getByRole('menuitem', { name: 'New Bookmark' }).click();
   await choose('Bookmarks', 'Theorem');
   await button('Go to').click();
   await expect

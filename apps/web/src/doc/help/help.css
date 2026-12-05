@@ -1,0 +1,173 @@
+/* Keyboard Shortcuts (DOCS-HELP-001), as Word's: the groups at the left, the search and the
+   shortcuts at the right, each key in a cap. No footer: the ✕ closes it. */
+.doc-help-dialog {
+  width: min(680px, calc(100vw - 32px));
+}
+
+.editor .doc-help-dialog .ribbon-dialog-actions {
+  display: none;
+}
+
+.doc-help-body {
+  display: flex;
+  height: min(440px, 60vh);
+  border-top: 1px solid var(--x-stroke-soft);
+}
+
+.doc-help-groups {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 156px;
+  padding: 12px 8px 12px 0;
+  border-right: 1px solid var(--x-stroke-soft);
+}
+
+.doc-help-groups button {
+  padding: 6px 12px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: none;
+  color: var(--x-text);
+  font: inherit;
+  text-align: left;
+}
+
+.doc-help-groups button:hover {
+  background: var(--x-hover);
+}
+
+.doc-help-groups button[aria-selected='true'] {
+  border-color: var(--x-text);
+  color: #0f6cbd;
+  font-weight: 600;
+}
+
+.doc-help-main {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  padding: 12px 0 0 16px;
+}
+
+.doc-help-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  margin-bottom: 8px;
+  padding: 0 10px;
+  border: 1px solid var(--x-stroke);
+  border-radius: 4px;
+  color: var(--x-icon);
+}
+
+.editor .doc-help-search input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+}
+
+.doc-help-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding-right: 8px;
+}
+
+.doc-help-shortcuts {
+  margin: 0;
+}
+
+.doc-help-shortcuts > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--x-stroke-soft);
+}
+
+.doc-help-shortcuts dt {
+  max-width: 45%;
+}
+
+.doc-help-shortcuts dd {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  margin: 0;
+}
+
+.doc-help-chord {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.doc-help-chord > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.doc-help-shortcuts kbd {
+  display: inline-grid;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 8px;
+  place-items: center;
+  border-radius: 4px;
+  background: #f0f0f0;
+  font: 600 11px var(--x-font);
+}
+
+.doc-help-or,
+.doc-help-plus {
+  color: var(--x-icon);
+  font-size: 12px;
+}
+
+.doc-help-empty {
+  color: var(--x-icon);
+}
+
+/* What's New (DOCS-HELP-002): a card for each change, newest first. */
+.doc-whats-new {
+  display: grid;
+  gap: 12px;
+  padding: 4px 0 12px;
+}
+
+.doc-whats-new-card {
+  padding: 14px 16px;
+  border: 1px solid var(--x-stroke-soft);
+  border-radius: 8px;
+  background: var(--x-surface, #fff);
+}
+
+.doc-whats-new-card h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.doc-whats-new-when {
+  margin: 2px 0 8px;
+  color: var(--x-icon);
+  font-size: 12px;
+}
+
+.doc-whats-new-card ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-left: 18px;
+}

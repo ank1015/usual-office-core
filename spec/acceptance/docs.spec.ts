@@ -9,6 +9,7 @@ const ribbon = (page: Page) => page.getByRole('tablist', { name: 'Document comma
 const home = (page: Page) => page.getByRole('tabpanel', { name: 'Home' });
 const status = (page: Page) => page.getByRole('group', { name: 'Document status' });
 const button = (page: Page, name: string) => home(page).getByRole('button', { name, exact: true });
+const styleBox = (page: Page) => home(page).getByRole('combobox', { name: 'Styles', exact: true });
 
 /** Types as keys are pressed, each its own `beforeinput`. */
 async function type(page: Page, typed: string) {
@@ -27,6 +28,7 @@ test('[DOCS-TAB-002] Home keeps its six command groups on the row', async ({ pag
     'References',
     'Review',
     'View',
+    'Help',
   ]);
   for (const group of ['Undo', 'Clipboard', 'Font', 'Paragraph', 'Styles', 'Editing']) {
     await expect(home(page).getByRole('group', { name: group, exact: true })).toBeVisible();
@@ -152,10 +154,10 @@ test('[DOCS-EDIT-003] Enter, Backspace and Delete', async ({ page }) => {
   await newDocument(page);
   await type(page, 'Title');
   await page.keyboard.press('ControlOrMeta+Alt+Digit1');
-  await expect(button(page, 'Styles')).toContainText('Heading 1');
+  await expect(styleBox(page)).toHaveValue('Heading 1');
   await page.keyboard.press('Enter');
   // At the end of a heading, the next paragraph is Normal.
-  await expect(button(page, 'Styles')).toContainText('Normal');
+  await expect(styleBox(page)).toHaveValue('Normal');
   await type(page, 'Body text');
   await expect(paragraphs(page)).toHaveText(['Title', 'Body text']);
   await page.keyboard.press('Home');
@@ -212,7 +214,7 @@ test.describe('the clipboard', () => {
     await page.keyboard.press('ControlOrMeta+v');
     await expect(paragraphs(page)).toHaveText(['Heading', 'Some bold']);
     await page.keyboard.press('Control+Home');
-    await expect(button(page, 'Styles')).toContainText('Heading 2');
+    await expect(styleBox(page)).toHaveValue('Heading 2');
     await expect(text(page).getByText('bold', { exact: true })).toHaveCSS('font-weight', '700');
     // Cut takes it out.
     await page.keyboard.press('ControlOrMeta+a');
@@ -226,7 +228,7 @@ test.describe('the clipboard', () => {
       '400',
     );
     await page.keyboard.press('Control+Home');
-    await expect(button(page, 'Styles')).toContainText('Normal');
+    await expect(styleBox(page)).toHaveValue('Normal');
 
     // From elsewhere: HTML keeps its bold, headings and lists; plain text a paragraph a line.
     await page.keyboard.press('ControlOrMeta+a');
@@ -304,9 +306,9 @@ test('[DOCS-FONT-001] [DOCS-FONT-002] the font of the selection, and changing it
   await expect(marked).toHaveCSS('font-weight', '700');
   await expect(marked).toHaveCSS('font-style', 'italic');
   await expect(marked).toHaveCSS('text-decoration-line', 'underline line-through');
-  const more = button(page, 'More options');
-  const options = page.getByRole('menu', { name: 'More options' });
-  await button(page, 'Increase Font Size').click();
+  const more = button(page, 'More Formatting Options');
+  const options = page.getByRole('menu', { name: 'More Formatting Options' });
+  await button(page, 'Grow Font Size').click();
   await expect(size).toHaveValue('12');
   await size.fill('20');
   await size.press('Enter');
@@ -322,7 +324,7 @@ test('[DOCS-FONT-001] [DOCS-FONT-002] the font of the selection, and changing it
       : 'Control+Shift+Comma',
   );
   await more.click();
-  await expect(options.getByRole('menuitemradio', { name: 'Superscript' })).toBeChecked();
+  await expect(options.getByRole('menuitemcheckbox', { name: 'Superscript' })).toBeChecked();
   await page.keyboard.press('Escape');
   await expect(marked).toHaveCSS('vertical-align', 'super');
   await page.keyboard.press('ControlOrMeta+a');
@@ -334,9 +336,9 @@ test('[DOCS-FONT-001] [DOCS-FONT-002] the font of the selection, and changing it
     'color',
     'rgb(255, 0, 0)',
   );
-  // Clear All Formatting takes out every mark.
+  // Clear Formatting takes out every mark.
   await more.click();
-  await options.getByRole('menuitem', { name: 'Clear All Formatting' }).click();
+  await options.getByRole('menuitem', { name: 'Clear Formatting' }).click();
   await expect(text(page).getByText('Plain marked', { exact: true })).toHaveCSS(
     'font-weight',
     '400',
@@ -388,29 +390,34 @@ test('[DOCS-PARA-002] alignment, indent and spacing', async ({ page }) => {
   await newDocument(page);
   await type(page, 'centred');
   await page.keyboard.press('ControlOrMeta+e');
-  await expect(button(page, 'Center')).toHaveAttribute('aria-pressed', 'true');
+  // Word's Text Alignment: one button, its menu a row of the four, the current one framed.
+  const alignment = page.getByRole('menu', { name: 'Alignment' });
+  await button(page, 'Text Alignment').click();
+  await expect(alignment.getByRole('menuitemradio', { name: 'Center' })).toBeChecked();
   await expect(paragraphs(page).nth(0)).toHaveCSS('text-align', 'center');
-  await button(page, 'Align Right').click();
+  await alignment.getByRole('menuitemradio', { name: 'Align Right' }).click();
   await expect(paragraphs(page).nth(0)).toHaveCSS('text-align', 'right');
   await page.keyboard.press('ControlOrMeta+l');
-  await expect(button(page, 'Align Left')).toHaveAttribute('aria-pressed', 'true');
+  await button(page, 'Text Alignment').click();
+  await expect(alignment.getByRole('menuitemradio', { name: 'Align Left' })).toBeChecked();
+  await page.keyboard.press('Escape');
   // Increase Indent: half an inch.
   await button(page, 'Increase Indent').click();
   await expect(paragraphs(page).nth(0)).toHaveCSS('padding-left', '48px');
   await button(page, 'Decrease Indent').click();
   await expect(paragraphs(page).nth(0)).toHaveCSS('padding-left', '0px');
-  // Line and Paragraph Spacing: 2, and space before added (12 points).
-  await button(page, 'Line and Paragraph Spacing').click();
-  const menu = page.getByRole('menu', { name: 'Line and Paragraph Spacing' });
+  // Line Spacing: 2, and space before added (12 points).
+  await button(page, 'Line Spacing').click();
+  const menu = page.getByRole('menu', { name: 'Line Spacing' });
   await menu.getByRole('menuitemradio', { name: '2', exact: true }).click();
-  await button(page, 'Line and Paragraph Spacing').click();
+  await button(page, 'Line Spacing').click();
   await expect(menu.getByRole('menuitemradio', { name: '2', exact: true })).toHaveAttribute(
     'aria-checked',
     'true',
   );
   await menu.getByRole('menuitem', { name: 'Add Space Before Paragraph' }).click();
   await expect(paragraphs(page).nth(0)).toHaveCSS('padding-top', '16px');
-  await button(page, 'Line and Paragraph Spacing').click();
+  await button(page, 'Line Spacing').click();
   await expect(menu.getByRole('menuitem', { name: 'Remove Space Before Paragraph' })).toBeVisible();
   await menu.getByRole('menuitem', { name: 'Remove Space After Paragraph' }).click();
   await expect(paragraphs(page).nth(0)).toHaveCSS('padding-bottom', '0px');
@@ -419,13 +426,13 @@ test('[DOCS-PARA-002] alignment, indent and spacing', async ({ page }) => {
 test('[DOCS-STYLE-001] styles: the gallery and the shortcuts', async ({ page }) => {
   await newDocument(page);
   await type(page, 'Words');
-  await expect(button(page, 'Styles')).toContainText('Normal');
+  await expect(styleBox(page)).toHaveValue('Normal');
   await page.keyboard.press('ControlOrMeta+Alt+Digit2');
-  await expect(button(page, 'Styles')).toContainText('Heading 2');
+  await expect(styleBox(page)).toHaveValue('Heading 2');
   await expect(paragraphs(page).nth(0)).toHaveCSS('font-size', /^17\.33/);
   await page.keyboard.press('ControlOrMeta+Shift+n');
-  await expect(button(page, 'Styles')).toContainText('Normal');
-  await button(page, 'Styles').click();
+  await expect(styleBox(page)).toHaveValue('Normal');
+  await button(page, 'Styles list').click();
   const gallery = page.getByRole('menu', { name: 'Styles' });
   const styles = [
     'Normal',
@@ -449,7 +456,7 @@ test('[DOCS-STYLE-001] styles: the gallery and the shortcuts', async ({ page }) 
     await expect(items.nth(index)).toHaveAccessibleName(name);
   }
   await gallery.getByRole('menuitemradio', { name: 'Title', exact: true }).click();
-  await expect(button(page, 'Styles')).toContainText('Title');
+  await expect(styleBox(page)).toHaveValue('Title');
   await expect(paragraphs(page).nth(0)).toHaveCSS('font-size', /^37\.33/);
 });
 
@@ -470,10 +477,16 @@ test('[DOCS-FIND-001] Editing: Find, Replace, Select All, and their keys', async
   await newDocument(page);
   await type(page, 'one two');
   const editing = home(page).getByRole('group', { name: 'Editing', exact: true });
-  for (const [index, name] of ['Find', 'Replace', 'Select'].entries()) {
+  // Word's Editing group is one Find split button: Find, Replace and Select in its menu.
+  for (const [index, name] of ['Find', 'Find options'].entries()) {
     await expect(editing.getByRole('button').nth(index)).toHaveAccessibleName(name);
   }
-  await button(page, 'Select').click();
+  await button(page, 'Find options').click();
+  const findMenu = page.getByRole('menu', { name: 'Find' });
+  for (const [index, name] of ['Find', 'Replace', 'Select'].entries()) {
+    await expect(findMenu.getByRole('menuitem').nth(index)).toHaveAccessibleName(name);
+  }
+  await findMenu.getByRole('menuitem', { name: 'Select', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Select All' }).click();
   await expect(text(page)).toBeFocused();
   await type(page, 'All of it');
@@ -500,7 +513,8 @@ test('[DOCS-FIND-001] Editing: Find, Replace, Select All, and their keys', async
   await expect(text(page)).toBeFocused();
   await button(page, 'Find').click();
   await expect(searchBox(page)).toBeFocused();
-  await button(page, 'Replace').click();
+  await button(page, 'Find options').click();
+  await page.getByRole('menu', { name: 'Find' }).getByRole('menuitem', { name: 'Replace' }).click();
   await expect(replaceDialog(page)).toBeVisible();
 });
 

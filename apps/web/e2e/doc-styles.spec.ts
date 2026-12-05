@@ -10,19 +10,22 @@ test('[DOCS-STYLE-002/003] preview, create, modify and undo a named style', asyn
   await newDocument(page);
   await text(page).pressSequentially('Sample');
   await expect(paragraphs(page).first()).toHaveCSS('font-variant-ligatures', 'none');
-  const button = page.getByRole('button', { name: 'Styles', exact: true });
-  await button.click();
+  const box = page.getByRole('combobox', { name: 'Styles', exact: true });
+  await page.getByRole('button', { name: 'Styles list', exact: true }).click();
   const menu = page.getByRole('menu', { name: 'Styles', exact: true });
   await menu.getByRole('menuitemradio', { name: 'Title', exact: true }).hover();
   await expect(paragraphs(page).first()).toHaveCSS('font-size', /^37\.33/);
-  await menu.getByRole('menuitem', { name: 'Create a Style', exact: true }).click();
+  await menu
+    .getByRole('menuitem', { name: 'Create New Style from Selection', exact: true })
+    .click();
   let dialog = page.getByRole('dialog', { name: 'Create a Style' });
   await dialog.getByLabel('Name', { exact: true }).fill('Margin note');
   await dialog.getByLabel('Size', { exact: true }).fill('14');
   await dialog.getByRole('button', { name: 'OK', exact: true }).click();
-  await expect(button).toHaveText('Margin note');
+  await expect(box).toHaveValue('Margin note');
   await expect(paragraphs(page).first()).toHaveCSS('font-size', /^18\.66/);
-  await page.getByRole('button', { name: 'Styles Pane', exact: true }).click();
+  await page.getByRole('button', { name: 'Styles list', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'See More Styles', exact: true }).click();
   const pane = page.getByRole('complementary', { name: 'Styles', exact: true });
   await pane.getByRole('combobox', { name: 'Show styles' }).click();
   await page.getByRole('option', { name: 'In use', exact: true }).click();
@@ -37,7 +40,7 @@ test('[DOCS-STYLE-002/003] preview, create, modify and undo a named style', asyn
   await text(page).press('ControlOrMeta+z');
   await expect(paragraphs(page).first()).toHaveCSS('font-style', 'normal');
   await page.reload();
-  await expect(button).toHaveText('Margin note');
+  await expect(box).toHaveValue('Margin note');
 });
 
 test('[DOCS-STYLE-003] update Heading 1 from a different style and undo the definition', async ({
@@ -47,7 +50,8 @@ test('[DOCS-STYLE-003] update Heading 1 from a different style and undo the defi
   await text(page).pressSequentially('Reference');
   await text(page).press('ControlOrMeta+a');
   await page.getByRole('button', { name: 'Italic', exact: true }).click();
-  await page.getByRole('button', { name: 'Styles Pane', exact: true }).click();
+  await page.getByRole('button', { name: 'Styles list', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'See More Styles', exact: true }).click();
   const pane = page.getByRole('complementary', { name: 'Styles', exact: true });
   await pane.getByRole('button', { name: 'Options for Heading 1', exact: true }).click();
   await page
@@ -107,7 +111,9 @@ test('[DOCS-STYLE-002/003] apply a style by shortcut and edit its Font effects i
   await apply.getByRole('combobox', { name: 'Style name' }).click();
   await apply.getByRole('option', { name: 'Heading 2', exact: true }).click();
   await apply.getByRole('button', { name: 'Apply', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Styles', exact: true })).toHaveText('Heading 2');
+  await expect(page.getByRole('combobox', { name: 'Styles', exact: true })).toHaveValue(
+    'Heading 2',
+  );
   await text(page).press('Control+Alt+Shift+s');
   const pane = page.getByRole('complementary', { name: 'Styles', exact: true });
   await pane.getByRole('button', { name: 'Options for Heading 2', exact: true }).click();

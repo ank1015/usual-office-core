@@ -1,16 +1,20 @@
-// The dropdowns of a document's Home tab, as Word's: Paste's options, Text Highlight Color (its
-// 15 colours), Font Color (`spec/reference/word/14-font-color.jpg`), the Bullet Library (`11`),
-// the Numbering Library (`12`), Line and Paragraph Spacing (`13`) and the Styles gallery (`10`).
+// The dropdowns of a document's Home tab, as Word for the web's single-line ribbon has them:
+// Clipboard, Highlight (its 15 colours), Font Color (`spec/reference/word/14-font-color.jpg`),
+// the Bullet Library (`11`) and the Numbering Library (`12`), each with Word's Multi-Level List
+// section, Text Alignment's row of four, Border Options, Line Spacing (`13`) and the Styles
+// list (`10`). Paste's own options (`pasteEntries`) are the Paste Options button's and the text
+// menu's, as Word's are.
 
 import { showStylePreview } from './styleSelection.ts';
 import { shortcutForLabel } from '../editor/shortcuts.ts';
-import { openApplyStyles, openStyleEditor, openStyles, updateStyle } from './StylePane.tsx';
+import { openStyleEditor, openStyles, updateStyle } from './StylePane.tsx';
 import { DefineBullet, numberCommands, openParagraph } from './ParagraphDialogs.tsx';
-import type { CSSProperties } from 'react';
+import { type CSSProperties, useContext } from 'react';
 
-import { docView } from './docState.ts';
 import { fontStack } from '../editor/fonts.ts';
-import { type MenuEntry, openDialog, Tiles } from '../editor/ribbon/controls.tsx';
+import { type MenuEntry, openDialog, shortcutText, Tiles } from '../editor/ribbon/controls.tsx';
+import { Icon, type IconRef } from '../editor/ribbon/Icon.tsx';
+import { MenuCloseContext } from '../editor/ribbon/menu.tsx';
 import {
   openMoreColors,
   STANDARD,
@@ -18,8 +22,141 @@ import {
   Swatches,
   themeGrid,
 } from '../editor/ribbon/home/colors.tsx';
-import { BULLETS, NUMBER_FORMATS, numberLabel } from './lists.ts';
+import { BULLETS, type ListPreset, NUMBER_FORMATS, numberLabel } from './lists.ts';
+import { applyPreset } from './paragraphCommands.ts';
 import type { DocRibbonActions, DocRibbonState, PasteMode, StyleLook } from './ribbonState.ts';
+
+/**
+ * Word's Clipboard menu, the one dropdown of the single-line ribbon's clipboard icon: Cut and
+ * Copy (greyed with nothing selected), then Paste in its three ways.
+ */
+export function clipboardEntries(state: DocRibbonState, actions: DocRibbonActions): MenuEntry[] {
+  return [
+    {
+      label: 'Cut',
+      icon: 'cut',
+      shortcut: shortcutForLabel('Cut'),
+      disabled: !state.canCopy,
+      run: actions.cut,
+    },
+    {
+      label: 'Copy',
+      icon: 'copy',
+      shortcut: shortcutForLabel('Copy'),
+      disabled: !state.canCopy,
+      run: actions.copy,
+    },
+    {
+      label: 'Paste',
+      icon: 'paste',
+      shortcut: shortcutForLabel('Paste'),
+      run: () => actions.paste('keep'),
+    },
+    {
+      label: 'Paste Text Only',
+      icon: 'paste-values',
+      shortcut: shortcutForLabel('Paste formatting or plain text'),
+      run: () => actions.paste('text'),
+    },
+    {
+      label: 'Paste With Merge Formatting',
+      icon: 'doc:paste-merge',
+      run: () => actions.paste('merge'),
+    },
+  ];
+}
+
+/** A row of icon tiles in a menu, as Word's Alignment and Border Options: each named on hover. */
+export type IconTile = {
+  name: string;
+  icon: IconRef;
+  /** A tile that is on: Word draws it framed. */
+  checked?: boolean | undefined;
+  disabled?: boolean | undefined;
+  run: () => void;
+};
+
+export function IconTiles({
+  label,
+  tiles,
+  columns,
+}: {
+  label: string;
+  tiles: IconTile[];
+  columns: number;
+}) {
+  const close = useContext(MenuCloseContext);
+  return (
+    <div
+      className="doc-icon-tiles"
+      role="group"
+      aria-label={label}
+      style={{ gridTemplateColumns: `repeat(${columns}, auto)` }}
+    >
+      {tiles.map((tile) => {
+        const key = shortcutForLabel(tile.name);
+        return (
+          <button
+            key={tile.name}
+            type="button"
+            role={tile.checked === undefined ? 'menuitem' : 'menuitemradio'}
+            aria-checked={tile.checked}
+            aria-label={tile.name}
+            aria-disabled={tile.disabled || undefined}
+            tabIndex={-1}
+            className="doc-icon-tile"
+            data-tip={tile.name}
+            data-tip-key={key === undefined ? undefined : shortcutText(key)}
+            onPointerDown={(e) => e.preventDefault()}
+            onClick={() => {
+              if (tile.disabled) return;
+              close();
+              tile.run();
+            }}
+          >
+            <Icon icon={tile.icon} />
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Word's Multi-Level List section, under both libraries: its three outlines. */
+const MULTILEVEL: { preset: ListPreset; name: string; levels: [string, string, string] }[] = [
+  { preset: 'outline', name: '1. / 1.1. / 1.1.1.', levels: ['1.', '1.1.', '1.1.1.'] },
+  { preset: 'alternating', name: '1) / a) / i)', levels: ['1)', 'a)', 'i)'] },
+  { preset: 'bullets', name: '❖ / ➢ / ▪', levels: ['❖', '➢', '▪'] },
+];
+
+function multilevelEntries(): MenuEntry[] {
+  return [
+    { type: 'heading', label: 'Multi-Level List' },
+    {
+      type: 'custom',
+      label: 'Multi-Level List',
+      render: () => (
+        <Tiles
+          label="Multi-Level List"
+          items={MULTILEVEL}
+          columns={3}
+          className="doc-number-tiles"
+          name={(list) => list.name}
+          render={(list) => (
+            <span className="doc-number">
+              {list.levels.map((level, depth) => (
+                <span key={level} className="doc-number-line" style={{ paddingLeft: depth * 6 }}>
+                  <span>{level}</span>
+                </span>
+              ))}
+            </span>
+          )}
+          onPick={(list) => applyPreset(list.preset)}
+        />
+      ),
+    },
+  ];
+}
 
 export function pasteEntries(
   pick: (mode: PasteMode) => void | Promise<void>,
@@ -163,9 +300,10 @@ export function bulletEntries(actions: DocRibbonActions): MenuEntry[] {
         />
       ),
     },
+    ...multilevelEntries(),
     { type: 'divider' },
     {
-      label: 'Define New Bullet…',
+      label: 'Define New Bullet',
       run: () => openDialog((close) => <DefineBullet close={close} save={actions.setBullet} />),
     },
     { type: 'divider' },
@@ -173,7 +311,7 @@ export function bulletEntries(actions: DocRibbonActions): MenuEntry[] {
   ];
 }
 
-export function numberingEntries(actions: DocRibbonActions): MenuEntry[] {
+export function numberingEntries(state: DocRibbonState, actions: DocRibbonActions): MenuEntry[] {
   return [
     { type: 'heading', label: 'Numbering Library' },
     {
@@ -199,9 +337,11 @@ export function numberingEntries(actions: DocRibbonActions): MenuEntry[] {
         />
       ),
     },
+    ...multilevelEntries(),
     { type: 'divider' },
     { label: 'None', run: () => actions.setNumbering(null) },
-    ...numberCommands(),
+    // In a numbered list, what Word's list menu offers for its value.
+    ...(state.list?.kind === 'number' ? [{ type: 'divider' } as const, ...numberCommands()] : []),
   ];
 }
 
@@ -218,10 +358,8 @@ export function lineSpacingEntries(state: DocRibbonState, actions: DocRibbonActi
       run: () => actions.setLineSpacing(lines),
     })),
     { type: 'divider' },
-    {
-      label: 'Line Spacing Options…',
-      run: openParagraph,
-    },
+    { label: 'Line Spacing Options', icon: 'parts:settings', run: openParagraph },
+    { type: 'divider' },
     {
       label: before ? 'Remove Space Before Paragraph' : 'Add Space Before Paragraph',
       icon: 'doc:space-before',
@@ -261,21 +399,32 @@ export function styleEntries(state: DocRibbonState, actions: DocRibbonActions): 
     style: lookStyle(look, listSize(look.size)),
     run: () => actions.setStyle(look.name),
   });
+  // Word's list: each style, its › for applying it or updating it from the selection; then
+  // the Styles pane (See More Styles), a new style, and clearing the selection's formatting.
   return [
     ...state.styles.map((look) => ({
       ...entry(look),
-      submenu: [{ label: 'Apply ' + look.name, run: () => actions.setStyle(look.name) }],
+      submenuLabel: look.displayName ?? look.name,
+      submenu: [
+        {
+          label: 'Apply to selection',
+          icon: 'doc:style-apply',
+          run: () => actions.setStyle(look.name),
+        },
+        {
+          label: 'Update to match selection',
+          icon: 'doc:style-update',
+          run: () => updateStyle(look.name),
+        },
+      ],
     })),
     { type: 'divider' },
-    { label: 'See More Styles', submenu: () => docView().styles.map(entry) },
-    { label: 'Clear Formatting of Selection', icon: 'clear-formats', run: actions.clearFormatting },
-    { label: 'Apply Styles', shortcut: shortcutForLabel('Apply Styles'), run: openApplyStyles },
-    { label: 'Styles Pane', shortcut: shortcutForLabel('Styles Pane'), run: openStyles },
-    { label: 'Create a Style', run: () => openStyleEditor(undefined) },
-    { label: 'Modify Style…', run: () => openStyleEditor(state.style ?? 'Normal') },
+    { label: 'See More Styles', icon: 'doc:style-more', run: openStyles },
     {
-      label: 'Update ' + (state.style ?? 'Normal') + ' to Match Selection',
-      run: () => updateStyle(state.style ?? 'Normal'),
+      label: 'Create New Style from Selection',
+      icon: 'doc:style-new',
+      run: () => openStyleEditor(undefined),
     },
+    { label: 'Clear Formatting of Selection', icon: 'clear-formats', run: actions.clearFormatting },
   ];
 }

@@ -11,7 +11,8 @@ import { useFileInfo } from '../editor/fileInfo.ts';
 import { matchShortcut } from '../editor/shortcuts.ts';
 import { openDialog } from '../editor/ribbon/hosts.tsx';
 import { stepZoom } from './zoom.ts';
-import { GoToDialog, KeyboardShortcuts } from './ShortcutDialogs.tsx';
+import { GoToDialog } from './ShortcutDialogs.tsx';
+import { openKeyboardShortcuts } from './help/KeyboardShortcuts.tsx';
 import { cycleFocus, RibbonKeyTips } from './ShortcutFocus.tsx';
 import { openWordCount } from './DocReviewView.tsx';
 import { DocEditor } from './DocEditor.tsx';
@@ -19,6 +20,8 @@ import { DocRibbon } from './DocRibbon.tsx';
 import { docView, openPrintPreview, setDocView, setZoom, useDocView, zoomOf } from './docState.ts';
 import { DocStatus } from './DocStatus.tsx';
 import { FindPane } from './FindPane.tsx';
+import { setFocusView, useFocusView } from './focusView.ts';
+import { Icon } from '../editor/ribbon/Icon.tsx';
 import { openFindPane, useFind } from './findState.ts';
 import { openReplace } from './ReplaceDialog.tsx';
 import { selectionMarks, selectionParagraphs } from './edits.ts';
@@ -166,7 +169,7 @@ function useDocKeys() {
           openDialog((close) => <GoToDialog close={close} />);
           break;
         case 'shortcuts':
-          openDialog((close) => <KeyboardShortcuts close={close} />);
+          openKeyboardShortcuts();
           break;
         default:
           return;
@@ -181,14 +184,33 @@ function useDocKeys() {
 export function DocTabBody() {
   const editor = useEditor();
   const { pane } = useFind();
+  const focus = useFocusView();
   useDocKeys();
+  // Leaving the document leaves Focus too.
+  useEffect(() => () => setFocusView(false), []);
   return (
     <div className="doc-body">
       <RibbonKeyTips />
-      {pane ? <FindPane /> : null}
+      {pane && !focus ? <FindPane /> : null}
 
       <DocEditor key={`${editor.documentId}`} />
-      <TaskPaneHost />
+      {focus ? (
+        <button
+          type="button"
+          className="doc-focus-exit"
+          aria-label="Exit Focus"
+          data-tip="Exit Focus"
+          onPointerDown={(e) => e.preventDefault()}
+          onClick={() => {
+            setFocusView(false);
+            editor.focusEditor();
+          }}
+        >
+          <Icon icon="dismiss" size={16} />
+        </button>
+      ) : (
+        <TaskPaneHost />
+      )}
     </div>
   );
 }

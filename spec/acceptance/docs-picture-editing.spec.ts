@@ -16,7 +16,7 @@ async function insert(page: Page, width = 120, height = 80) {
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
   await page.getByRole('button', { name: 'Pictures', exact: true }).click();
   const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('menuitem', { name: 'This Device…' }).click();
+  await page.getByRole('menuitem', { name: 'This Device', exact: true }).click();
   await (await chooser).setFiles(file(width, height));
   await expect(image(page)).toBeVisible();
 }
@@ -295,7 +295,8 @@ test('[DOCS-PIC-108] insert a text box with its own editable paragraphs and a Dr
   page,
 }) => {
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
-  await page.getByRole('button', { name: 'Text Box', exact: true }).click();
+  await page.getByRole('button', { name: 'Shapes', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Text Box', exact: true }).click();
   await page.getByRole('textbox', { name: 'Text box paragraphs' }).fill('First\nSecond');
   await page.getByRole('button', { name: 'OK', exact: true }).click();
   const textBox = text(page).getByRole('img', { name: 'Text Box', exact: true });
@@ -539,7 +540,12 @@ test('a bookmarked figure keeps its picture selection and numbered caption', asy
   await insert(page);
   await image(page).click();
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
-  const bookmark = page.getByRole('button', { name: 'Bookmark', exact: true });
+  const bookmark = {
+    click: async () => {
+      await page.getByRole('button', { name: 'Bookmarks', exact: true }).click();
+      await page.getByRole('menuitem', { name: 'New Bookmark' }).click();
+    },
+  };
   await bookmark.click();
   await page.getByRole('textbox', { name: 'Bookmark name' }).fill('Illustration');
   await page.getByRole('button', { name: 'Add', exact: true }).click();

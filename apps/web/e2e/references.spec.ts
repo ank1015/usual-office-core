@@ -13,7 +13,8 @@ test('[DOCS-REF-003] bookmark selection, internal link, copy and reopen', async 
   await page.keyboard.type('Named text');
   await page.keyboard.press('Shift+Home');
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
-  await button('Bookmark').click();
+  await button('Bookmarks').click();
+  await page.getByRole('menuitem', { name: 'New Bookmark' }).click();
   await page.getByLabel('Bookmark name').fill('Source');
   await button('Add').click();
   await body.focus();
@@ -162,7 +163,8 @@ test('[DOCS-REF-005/B35] the break marker clears a long footnote and its continu
       },
     }),
   );
-  await page.getByRole('button', { name: 'Show/Hide ¶' }).click();
+  await page.getByRole('button', { name: 'More Paragraph Options', exact: true }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Show/Hide ¶' }).click();
   const mark = page.getByRole('separator', { name: 'Page Break', exact: true });
   await expect(mark).toBeVisible();
   const surface = page.getByRole('region', { name: 'Document pages' });
@@ -298,7 +300,13 @@ test('[DOCS-REF-003] renamed headings and hidden bookmarks keep their destinatio
     )
     .toBe('h');
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
-  const bookmark = page.getByRole('button', { name: 'Bookmark', exact: true });
+  const bookmarks = page.getByRole('button', { name: 'Bookmarks', exact: true });
+  const bookmark = {
+    click: async () => {
+      await bookmarks.click();
+      await page.getByRole('menuitem', { name: 'New Bookmark' }).click();
+    },
+  };
   await bookmark.click();
   const dialog = page.getByRole('dialog', { name: 'Bookmark', exact: true });
   await expect(dialog.getByRole('option', { name: '_RefChapter' })).toHaveCount(0);
@@ -325,7 +333,8 @@ test('[DOCS-REF-007] copy a selected text-box range and return to it from a capt
   await newDocument(page);
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
-  await button('Text Box').click();
+  await button('Shapes').click();
+  await page.getByRole('menuitem', { name: 'Text Box', exact: true }).click();
   await page.getByRole('textbox', { name: 'Text box paragraphs' }).fill('Box source');
   await button('OK').click();
   const shape = page.getByRole('img', { name: 'Text Box', exact: true }).first();

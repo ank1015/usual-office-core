@@ -8,7 +8,8 @@ test('[DOCS-PARA-102] multilevel outline, numbering value, restart and custom bu
 }) => {
   await newDocument(page);
   const button = (name: string) => page.getByRole('button', { name, exact: true });
-  await button('Multilevel List').click();
+  // Word keeps its multi-level lists at the foot of the Bullets and Numbering menus.
+  await button('Numbering options').click();
   await page.getByRole('menuitem', { name: '1. / 1.1. / 1.1.1.' }).click();
   await page.keyboard.type('One');
   await page.keyboard.press('Enter');
@@ -28,7 +29,7 @@ test('[DOCS-PARA-102] multilevel outline, numbering value, restart and custom bu
   await page.getByRole('menuitem', { name: 'Continue Numbering' }).click();
   await expect(paragraphs(page).nth(2)).toHaveAttribute('data-label', '2.');
   await button('Bullets options').click();
-  await page.getByRole('menuitem', { name: 'Define New Bullet…' }).click();
+  await page.getByRole('menuitem', { name: 'Define New Bullet', exact: true }).click();
   await page.getByRole('textbox', { name: 'Symbol' }).fill('✦');
   await button('OK').click();
   await expect(paragraphs(page).nth(2)).toHaveAttribute('data-label', '✦');
@@ -69,12 +70,15 @@ test('[DOCS-PARA-101/104] apply spacing, direction, borders, custom tabs and sho
       }),
     )
     .toBe(288);
-  await button('Right-to-left').click();
+  const more = page.getByRole('menu', { name: 'More Paragraph Options' });
+  await button('More Paragraph Options').click();
+  await more.getByRole('menuitemradio', { name: 'Right-to-Left Text Direction' }).click();
   await expect(p).toHaveAttribute('dir', 'rtl');
-  await button('Borders').click();
-  await page.getByRole('menuitem', { name: 'Bottom Border', exact: true }).click();
+  await button('Border Options options').click();
+  await page.getByRole('menuitemradio', { name: 'Bottom Border', exact: true }).click();
   await expect(p).toHaveCSS('border-bottom-style', 'solid');
-  await button('Show/Hide ¶').click();
+  await button('More Paragraph Options').click();
+  await more.getByRole('menuitemcheckbox', { name: 'Show/Hide ¶' }).click();
   await expect(p).toHaveAttribute('data-pilcrow', 'true');
   await page.keyboard.press('Control+Shift+8');
   await expect(p).not.toHaveAttribute('data-pilcrow', 'true');
@@ -140,7 +144,7 @@ test('[DOCS-PARA-102] restarting a child keeps its parent number and later paren
   page,
 }) => {
   await newDocument(page);
-  await page.getByRole('button', { name: 'Multilevel List' }).click();
+  await page.getByRole('button', { name: 'Numbering options' }).click();
   await page.getByRole('menuitem', { name: '1. / 1.1. / 1.1.1.' }).click();
   for (const word of ['One', 'Two', 'Three']) {
     await page.keyboard.type(word);
@@ -168,18 +172,23 @@ test('[DOCS-PARA-101] paragraph shading and border settings apply to the selecte
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   await page.keyboard.type('Title');
   const p = paragraphs(page).first();
-  await button('Paragraph Shading').click();
+  await button('Paragraph Shading options').click();
   await page.getByRole('menuitemradio', { name: 'Yellow', exact: true }).click();
   await expect(p).toHaveCSS('background-color', 'rgb(255, 255, 0)');
-  await button('Borders').click();
-  await page.getByRole('menuitem', { name: 'Borders and Shading…' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Borders and Shading' });
-  await selectIn(dialog.getByRole('combobox', { name: 'Setting', exact: true }), 'Outside Borders');
-  await selectIn(dialog.getByRole('combobox', { name: 'Style', exact: true }), 'Dashed');
-  await dialog.getByLabel('Color', { exact: true }).fill('#123456');
-  await dialog.getByLabel('Width', { exact: true }).fill('3');
-  await dialog.getByRole('button', { name: 'OK' }).click();
-  await expect(p).toHaveCSS('border-left', '4px dashed rgb(18, 52, 86)');
+  // Word's Border Options: the line's Style, Weight and Color, then a tile drawn with it.
+  const borders = page.getByRole('menu', { name: 'Border Options' });
+  for (const [submenu, choice] of [
+    ['Style', 'Dashed'],
+    ['Weight', '3 pt'],
+    ['Color', 'Dark Blue'],
+  ] as const) {
+    await button('Border Options options').click();
+    await borders.getByRole('menuitem', { name: submenu, exact: true }).click();
+    await page.getByRole('menuitemradio', { name: choice, exact: true }).click();
+  }
+  await button('Border Options options').click();
+  await borders.getByRole('menuitemradio', { name: 'Outside Borders', exact: true }).click();
+  await expect(p).toHaveCSS('border-left', '4px dashed rgb(0, 32, 96)');
   await text(page).press('ControlOrMeta+z');
   await expect(p).toHaveCSS('border-left-style', 'none');
   await expect(p).toHaveCSS('background-color', 'rgb(255, 255, 0)');

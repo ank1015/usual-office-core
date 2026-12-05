@@ -33,7 +33,8 @@ test('[DOCS-PART-101] numbering preserves the authored footer through removal an
   await page.keyboard.press('Escape');
   await tab(page, 'Insert');
   await button(page, 'Page Numbers').click();
-  await item(page, 'Page X of Y').click();
+  await page.getByRole('menuitemcheckbox', { name: 'Include Page Count' }).click();
+  await item(page, 'Bottom Center').click();
   await expect(footer.getByRole('paragraph')).toHaveText(['Confidential', 'Page 1 of 1']);
   await button(page, 'Page Numbers').click();
   await item(page, 'Remove Page Numbers').click();
@@ -188,7 +189,8 @@ for (const kind of ['Page', 'Column']) {
   test(`[DOCS-PART-108] a manual ${kind.toLowerCase()} break has an editing marker`, async ({
     page,
   }) => {
-    await button(page, 'Show/Hide ¶').click();
+    await button(page, 'More Paragraph Options').click();
+    await page.getByRole('menuitemcheckbox', { name: 'Show/Hide ¶' }).click();
     await page.keyboard.insertText('Before');
     await tab(page, 'Layout');
     if (kind === 'Column') {

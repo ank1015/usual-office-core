@@ -359,19 +359,20 @@
   display: none;
 }
 
-.x-ribbon-expand {
-  position: absolute;
-  top: 0;
-  right: 8px;
-  width: 32px;
-  height: 32px;
+.x-ribbon-toggle {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin-right: 8px;
   padding: 0;
+  align-self: center;
   border: 0;
   border-radius: 4px;
   background: transparent;
+  color: var(--x-icon);
 }
 
-.x-ribbon-expand:hover {
+.x-ribbon-toggle:hover {
   background: var(--x-pressed);
 }
 
@@ -420,25 +421,6 @@
   content: '';
 }
 
-.x-ribbon-end {
-  position: relative;
-  display: flex;
-  flex: none;
-  align-items: center;
-  height: 32px;
-  margin-left: 4px;
-  padding-left: 9px;
-}
-
-.x-ribbon-end::before {
-  position: absolute;
-  top: 4px;
-  left: 0;
-  width: 1px;
-  height: 24px;
-  background: var(--x-divider);
-  content: '';
-}
 .x-btn {
   display: inline-flex;
   flex: none;

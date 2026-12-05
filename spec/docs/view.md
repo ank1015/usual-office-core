@@ -6,7 +6,7 @@ Document view and review controls follow the Word ribbon references in `spec/ref
 
 ### DOCS-VIEW-001: The tabs
 
-File, Home, Insert, Layout, References, Review and View appear in order. The command tabs use the single-row ribbon in DOCS-TAB-002.
+File, Home, Insert, Layout, References, Review, View and Help appear in order. The command tabs use the single-row ribbon in DOCS-TAB-002.
 
 ## View
 
@@ -77,3 +77,18 @@ the preview opens the browser print dialog. “Close” and Escape return to edi
 File › Export › “Download as PDF (.pdf)” opens the same preview and explains that the browser’s
 print destination “Save as PDF” writes the file. The browser receives the file name as the
 suggested PDF title. “Download as Word Document (.docx)” still downloads a Word copy.
+
+## Help
+
+### DOCS-HELP-001: Keyboard Shortcuts
+
+Help's "Keyboard Shortcuts" (and Ctrl/⌘+/) opens a dialog as Word's: the shortcuts' groups listed
+at the left, the first chosen; at the right a "Search Shortcuts" box and the chosen group's
+shortcuts, each its name and its keys in key caps (⌘, ⌥ and ⌃ on a Mac), other keys after "or".
+Typing in the box lists the matches from every group, by name, group or key. The ✕ (and Escape)
+closes it. Word's Help, Contact Support and Feedback, which reach Microsoft online, are left out.
+
+### DOCS-HELP-002: What's New
+
+Help's "What's New" opens a pane, as Word's, listing what has changed in the editor, newest
+first: each change a card with its title, when, and what people will notice.

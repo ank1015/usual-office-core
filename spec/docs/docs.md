@@ -12,11 +12,15 @@ Home lists local documents. New document opens an empty document named “Untitl
 
 While a document is open, the ribbon has File, then "Home" and the tabs of DOCS-VIEW-001
 (tab list "Document commands"). Each tab has one horizontal row of controls in a ribbon card of consistent height, dividers and space below. At narrower widths, groups that no longer
-fit move into "More options" from the right.
+fit move into "More options" from the right. At the tab row's right are "Editing" (its mode
+menu), "Comments" and a chevron that collapses the ribbon to its tabs ("Collapse the ribbon") and
+shows it again ("Expand the ribbon"); choosing a tab also shows it.
 
-Home keeps Undo, Clipboard, Font, Paragraph, Styles and Editing in that order. Redo is in Undo's
-menu. "More options" has Cut and Copy under Clipboard, and Clear All Formatting, Subscript and
-Superscript under Font. All six groups fit at 1280 pixels.
+Home keeps Undo, Clipboard, Font, Paragraph, Styles and Editing in that order, as Word for the
+web's single-line ribbon. Redo is in Undo's menu. Clipboard is one menu: Cut, Copy, Paste, Paste
+Text Only and Paste With Merge Formatting. Font ends with "More Formatting Options" (Subscript,
+Superscript, Clear Formatting) and Paragraph with "More Paragraph Options" (Special Indent,
+Left-to-Right and Right-to-Left Text Direction, Show/Hide ¶). All six groups fit at 1280 pixels.
 File provides Open, Export and Print.
 
 ### DOCS-TAB-003: Its status bar
@@ -95,12 +99,12 @@ all of it has that mark. Font names are listed in their own font; sizes are 8, 9
 ### DOCS-FONT-002: Changing it
 
 Each control in the Font group sets its mark on the selected text, or on what is typed next at
-the caret: Font, Font Size, Increase Font Size and Decrease Font Size (the next size of the
+the caret: Font, Font Size, Grow Font Size and Shrink Font Size (the next size of the
 list), Bold (Ctrl+B), Italic (Ctrl+I), Underline (Ctrl+U), Strikethrough, Subscript and
-Superscript (DOCS-KEY-012), Highlight Color (yellow, and its menu of Word's 15 colours
+Superscript (DOCS-KEY-012), Highlight (yellow, and its menu, Highlight Color, of Word's 15 colours
 and "No Color") and Font Color (red, and its menu as Word's: Automatic, theme colours,
 standard colours, `spec/reference/word/14-font-color.jpg`). Bold, Italic, Underline and the
-others take the mark off when all of the selection has it. Clear All Formatting takes out every
+others take the mark off when all of the selection has it. Clear Formatting takes out every
 mark and makes the paragraphs Normal.
 
 ### DOCS-FONT-003: Format Painter
@@ -114,14 +118,14 @@ selection when formatting has been copied. Each application is one undoable edit
 
 ### DOCS-FONT-004: Change Case
 
-The Change Case menu offers “Sentence case.”, “lowercase”, “UPPERCASE”, “Capitalize Each Word”
+The Change Case menu offers “Sentence case.”, “lower case”, “UPPER CASE”, “Capitalize Each Word”
 and “tOGGLE cASE”. It changes the selection or the word at the caret and retains the formatting,
 links and inline objects. Shift+F3 cycles through lowercase, title case and uppercase. Each
 change is one undo step and keeps the text selected.
 
 ### DOCS-FONT-005: Font sizing and clearing shortcuts
 
-Increase Font Size and Decrease Font Size sit beside the size box. Ctrl/⌘+Shift+> and
+Grow Font Size and Shrink Font Size sit beside the size box. Ctrl/⌘+Shift+> and
 Ctrl/⌘+Shift+< step through the size list. Ctrl/⌘+] and Ctrl/⌘+[ change the size by one point.
 Ctrl/⌘+Space clears direct character formatting, including color and highlight, while retaining
 links and paragraph settings.
@@ -164,11 +168,13 @@ in an empty list paragraph ends the list; Backspace at its start takes it out of
 ### DOCS-PARA-002: Indent, alignment and spacing
 
 Decrease Indent and Increase Indent move a list paragraph a level out or in, and another by half
-an inch. Align Left (Ctrl+L), Center (Ctrl+E), Align Right (Ctrl+R) and Justify (Ctrl+J), one
-pressed for the selection's paragraphs. Line and Paragraph Spacing
-(`spec/reference/word/13-line-spacing.jpg`): 1, 1.15, 1.5, 2, 2.5 and 3, the paragraphs' one
-checked, and "Add Space Before Paragraph" (12 points) and "Remove Space After Paragraph", each
-becoming its opposite when the paragraphs have that space.
+an inch. Text Alignment shows the paragraphs' alignment and drops down "Alignment", a row of Align
+Left (Ctrl+L), Center (Ctrl+E), Align Right (Ctrl+R) and Justify (Ctrl+J), the paragraphs' one
+framed. Line Spacing (`spec/reference/word/13-line-spacing.jpg`): 1, 1.15, 1.5, 2, 2.5 and 3, the
+paragraphs' one checked, Line Spacing Options (the Paragraph dialog), and "Add Space Before
+Paragraph" (12 points) and "Remove Space After Paragraph", each becoming its opposite when the
+paragraphs have that space. More Paragraph Options › Special Indent makes a first-line or
+hanging indent of half an inch, or none.
 
 ### DOCS-PARA-003: List marker formatting
 
@@ -187,8 +193,8 @@ Ctrl+Shift+N Normal.
 
 ### DOCS-FIND-001: The Editing group
 
-Home's last group, Editing, has Find, Replace and Select side by side, each named on hover.
-Select's menu has "Select All" (Ctrl+A), which selects the whole document. Ctrl+F does
+Home's last group, Editing, is Find, as Word's: its main part does Find, and its menu has Find,
+Replace and Select, whose "Select All" (Ctrl+A) selects the whole document. Ctrl+F does
 what Find does and Ctrl+H what Replace does (⌘ on a Mac, where ⌘+Shift+H does it too, as ⌘+H
 hides the app), wherever the keyboard is in the editor, never the browser's own find. Opened
 with text selected in one paragraph, each searches for that text; else for what was last
@@ -224,20 +230,25 @@ back in the text.
 
 ### DOCS-PARA-101: Paragraph settings
 
-The Paragraph launcher, Line Spacing Options and the text context menu open Paragraph.
+Paragraph Options, Line Spacing Options and the text context menu open Paragraph.
 Selected paragraphs accept alignment, left and right indents, first-line or hanging indents,
 spacing before and after, single, multiple, exact or minimum line heights and contextual
 spacing. Pagination honours widow/orphan control, keep with next, keep lines together and
-page break before. Home can set paragraph direction, shading and individual borders.
+page break before. Home can set paragraph direction, shading and borders. Border Options, as
+Word's, draws the last border chosen; its menu has Outside, Bottom, Top, Left and Right Border,
+No Border, All Borders, Inside Borders and Inside Horizontal Border (each framed while the
+paragraphs have it, and taken off by choosing it again; Inside Vertical Border greyed), then
+Weight, Style, Color and Padding, which set the line drawn and restyle the borders there.
 Word interchange keeps these settings.
 
 ### DOCS-PARA-102: List libraries and values
 
-The Bullet Library offers Word's symbols and Define New Bullet. Numbering offers the
+The Bullet Library offers Word's 17 symbols and Define New Bullet. Numbering offers the
 five decimal, letter and Roman formats with a period, closing parenthesis or enclosing
 parentheses. Typed list markers include a), A., i., 1) and decimal starts above one.
-Multilevel List offers nine-level decimal outlines, alternating numbers and bullets.
-Numbering and the list context menu can restart, continue or set a list's value.
+The Multi-Level List section of both libraries offers nine-level decimal outlines, alternating
+numbers and bullets. Numbering (in a numbered list) and the list context menu can restart,
+continue or set a list's value.
 
 ### DOCS-PARA-103: Word list instances
 
@@ -283,6 +294,13 @@ configures these rules for the local browser.
 
 ## Document shell
 
+### DOCS-TAB-008: Focus
+
+The status bar's last button, "Focus", shows the document alone, as Word's Focus: the header,
+ribbon, ruler, panes and status bar are hidden and the pages fill the window. Editing goes on as
+the mode (Editing, Reviewing, Viewing) allows. An "Exit Focus" ✕ at the top right brings it all
+back, the keyboard in the text; leaving the document leaves Focus too.
+
 ### DOCS-TAB-005: Rename, save status and comments
 
 Clicking the file name selects the complete name. Cmd/Ctrl+A selects the name while the field has
@@ -308,6 +326,10 @@ the nine heading and contents levels, list styles, caption, reference and emphas
 Ctrl+Shift+S opens Apply Styles. Ctrl+Alt+Shift+S opens the Styles pane. Their key bindings,
 the Heading 1–3 shortcuts and the Normal shortcut appear in Keyboard shortcuts.
 Hovering a gallery item previews its appearance on the selection until chosen or dismissed.
+The Styles box shows the paragraphs' style; typing a style's name applies it. Its list, as
+Word's, gives each style a › with "Apply to selection" and "Update to match selection", then See
+More Styles (the Styles pane), Create New Style from Selection and Clear Formatting of
+Selection.
 
 ### DOCS-STYLE-003: Define and update styles
 
@@ -365,6 +387,7 @@ wavy and thin-thick-thin. The caret moves to the following paragraph. Undo resto
 
 ### DOCS-TAB-007: Home ribbon collapse order
 
-Home keeps Format Painter in Clipboard, Change Case in Font, and Shading and Borders in
-Paragraph. A narrower window moves secondary paragraph commands into More options before
-moving the whole Paragraph group. All overflow commands remain available in group order.
+Home keeps Format Painter in Clipboard, Change Case in Font, and Paragraph Shading and Border
+Options in Paragraph. A narrower window moves commands into their group's own "…" (Line Spacing
+and Paragraph Options first, then the indents, Text Alignment and Strikethrough) before More
+options takes whole groups. All overflow commands remain available in group order.

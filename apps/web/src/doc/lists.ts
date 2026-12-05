@@ -4,25 +4,25 @@
 
 import type { ListNumbering, ListLevel, NumberingFormat, ParagraphList } from '@usual-office/core';
 
-/** The Bullet Library's bullets, in its order. */
+/** The Bullet Library's bullets, in Word for the web's order (rows of six). */
 export const BULLETS = [
   '•',
   '○',
-  '■',
+  '▪',
   '▫',
   '★',
-  '➔',
-  '➤',
-  '▪',
+  '→',
+  '+',
+  '−',
   '♦',
-  '◆',
+  '◊',
   '❖',
   '➢',
   '☺',
   '☹',
   '✓',
-  '✖',
-  '☑',
+  '✗',
+  '❑',
 ];
 
 /** The Numbering Library's formats, in its order. */

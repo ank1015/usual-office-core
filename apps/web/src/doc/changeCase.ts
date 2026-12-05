@@ -12,8 +12,8 @@ import {
 
 export const CASE_OPTIONS = [
   ['sentence', 'Sentence case.'],
-  ['lower', 'lowercase'],
-  ['upper', 'UPPERCASE'],
+  ['lower', 'lower case'],
+  ['upper', 'UPPER CASE'],
   ['title', 'Capitalize Each Word'],
   ['toggle', 'tOGGLE cASE'],
 ] as const;

@@ -1,6 +1,7 @@
 import { type Document as LocalDocument } from '@usual-office/core';
 import { useCallback, useEffect, useLayoutEffect, useState, useRef } from 'react';
 import { DocTabBody, DocTabRibbon, DocTabStatus } from '../doc/DocTab.tsx';
+import { useFocusView } from '../doc/focusView.ts';
 import { selectBand } from '../doc/table/commands.ts';
 import { resetDocView, useDocView } from '../doc/docState.ts';
 import { paragraphOf, withEdit } from '../doc/changes/history.ts';
@@ -44,6 +45,7 @@ const NOT_SAVED_TIP =
 
 export function DocumentScreen({ file, model }: { file: StoredDocument; model: LocalDocument }) {
   const [importNote, setImportNote] = useState(file.importNote);
+  const focus = useFocusView();
   const requestedName = useRef(file.name);
   // What the File menu shows of the file: its name and when it last changed.
   const [shownName, setShownName] = useState(file.name);
@@ -264,7 +266,7 @@ export function DocumentScreen({ file, model }: { file: StoredDocument; model: L
             },
           }}
         >
-          <div className="editor">
+          <div className="editor" data-focus={focus || undefined}>
             <header className="editor-header x-top-bar">
               <a
                 className="x-home"

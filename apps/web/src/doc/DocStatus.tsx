@@ -1,11 +1,12 @@
 // A document's status bar (DOCS-TAB-003), at its right: "Page N of M", its words, and the zoom:
-// Zoom Out, the percentage (a menu of zooms), Zoom In and Fit.
+// Zoom Out, the percentage (a menu of zooms), Zoom In and Fit; last, Focus (DOCS-TAB-008).
 
 import './doc.css';
 import { memo } from 'react';
 
 import { Icon } from '../editor/ribbon/Icon.tsx';
 import { Dropdown, MenuEntries, useDropdown } from '../editor/ribbon/menu.tsx';
+import { setFocusView } from './focusView.ts';
 import { pageStatus } from './pages.ts';
 import { wordStatus } from './words.ts';
 import { MAX_ZOOM, MIN_ZOOM, stepZoom, ZOOM_CHOICES } from './zoom.ts';
@@ -103,6 +104,16 @@ export const DocStatus = memo(function DocStatus({
           Fit
         </button>
       </div>
+      <button
+        type="button"
+        className="x-bar-button doc-focus"
+        aria-label="Focus"
+        data-tip="Focus"
+        onPointerDown={keep}
+        onClick={() => setFocusView(true)}
+      >
+        <Icon icon="full-screen" size={16} />
+      </button>
     </div>
   );
 });

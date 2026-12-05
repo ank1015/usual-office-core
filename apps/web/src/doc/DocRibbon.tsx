@@ -12,6 +12,7 @@ import { DocLayout } from './DocLayout.tsx';
 import { DocReferences } from './DocReferences.tsx';
 import { DocReview, DocViewRibbon } from './DocReviewView.tsx';
 import { DocInsert } from './insert/DocInsert.tsx';
+import { DocHelp } from './help/DocHelp.tsx';
 import type { DocRibbonProps } from './ribbonState.ts';
 
 import { TableDesign, TableLayout } from './table/TableRibbon.tsx';
@@ -26,6 +27,7 @@ const TABS: readonly RibbonTabSpec[] = [
   { name: 'References', Commands: DocReferences },
   { name: 'Review', Commands: DocReview },
   { name: 'View', Commands: DocViewRibbon },
+  { name: 'Help', Commands: DocHelp },
 ];
 
 import { HeaderFooterTab } from './insert/HeaderFooterTab.tsx';
@@ -65,8 +67,8 @@ export const DocRibbon = memo(
         <Ribbon
           end={
             <div className="doc-mode">
-              <CommentsButton />
               <ModeMenu />
+              <CommentsButton />
             </div>
           }
           tabs={picture ? [...tabs, { name: 'Picture', Commands: PictureRibbon }] : tabs}
