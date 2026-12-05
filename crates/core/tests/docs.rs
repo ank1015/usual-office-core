@@ -844,6 +844,7 @@ fn bookmark_range_moves_and_round_trips_with_its_identity() {
         )])
         .unwrap();
     let view = serde_json::to_value(doc.view()).unwrap();
+    assert_eq!(doc.resolve_anchor("anchor1").unwrap().text, "llo\n wo");
     assert_eq!(
         view["bookmarks"][0]["range"]["to"],
         json!({"paragraph":"next","at":3})
@@ -920,5 +921,33 @@ fn reference_fields_keep_targets_and_cached_results_through_word() {
     assert_eq!(
         blocks[2]["runs"][0]["object"],
         json!({"kind":"reference","anchor":"p1","display":"text","value":"Intro"})
+    );
+}
+
+// DOCS-REF-003
+#[test]
+fn deleting_bookmarked_text_and_undoing_preserves_other_bookmarks() {
+    let mut doc = hello();
+    let mark = |id: &str, name: &str, start: u32, end: u32| json!({"id":id,"name":name,"range":{"from":{"paragraph":"p1","at":start},"to":{"paragraph":"p1","at":end}}});
+    let first = mark("one", "First", 1, 6);
+    let last = mark("last", "Last", 8, 10);
+    apply(
+        &mut doc,
+        json!({"type":"setBookmarks","bookmarks":[first,last]}),
+    );
+    let undo = doc
+        .apply(vec![op(
+            json!({"type":"deleteText","paragraph":"p1","from":0,"to":7}),
+        )])
+        .unwrap();
+    assert!(doc.resolve_anchor("one").unwrap().range.deleted);
+    assert_eq!(doc.resolve_anchor("last").unwrap().text, "rl");
+    let redo = doc.apply(undo).unwrap();
+    assert_eq!(doc.resolve_anchor("one").unwrap().text, "ello ");
+    doc.apply(redo).unwrap();
+    assert!(doc.resolve_anchor("one").unwrap().range.deleted);
+    refused(
+        &mut doc,
+        json!({"type":"setBookmarks","bookmarks":[mark("p1","Duplicate",0,0)]}),
     );
 }

@@ -218,7 +218,7 @@ pub(super) fn beside(p: &Element, marker: &Element, before: bool) -> Option<Elem
     let has_content = result
         .elements()
         .filter(|e| !e.is(W, "pPr"))
-        .flat_map(|e| std::iter::once(e).chain(descendants(e)))
+        .flat_map(descendants)
         .any(|e| {
             e.ns == W
                 && matches!(

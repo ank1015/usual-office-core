@@ -18,6 +18,14 @@ impl Doc {
     /// Paragraphs in body reading order (including cells), then the other parts.
     pub(crate) fn all_paragraphs(&self) -> impl DoubleEndedIterator<Item = &Paragraph> {
         super::references::body(self)
+            .chain(
+                self.paragraphs()
+                    .filter_map(|p| p.section_end.as_deref())
+                    .chain(std::iter::once(&self.page))
+                    .filter_map(|page| page.section.as_deref())
+                    .flat_map(|s| &s.stories)
+                    .flat_map(|story| &story.paragraphs),
+            )
             .chain(&self.header)
             .chain(&self.footer)
             .chain(self.notes.iter().flat_map(|n| &n.paragraphs))

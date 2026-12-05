@@ -7,7 +7,7 @@ use crate::{CommentThread, Doc, DocBlock, Paragraph, Suggestion};
 
 #[derive(Clone)]
 enum Marker {
-    BookmarkStart(usize, String, String),
+    BookmarkStart(usize, String, String, bool),
     BookmarkEnd(usize),
     Start(usize),
     End(usize),
@@ -68,7 +68,12 @@ impl Anchors {
                 .or_default()
                 .entry(from.at)
                 .or_default()
-                .push(Marker::BookmarkStart(i, b.name.clone(), b.id.clone()));
+                .push(Marker::BookmarkStart(
+                    i,
+                    b.name.clone(),
+                    b.id.clone(),
+                    b.range.deleted,
+                ));
             positions
                 .entry(to.paragraph.clone())
                 .or_default()
@@ -115,14 +120,18 @@ impl Anchors {
         if let Some(markers) = self.by_paragraph.get(p).and_then(|m| m.get(&index)) {
             for marker in markers {
                 match marker {
-                    Marker::BookmarkStart(id, name, anchor) => x.empty(
-                        "w:bookmarkStart",
-                        &[
-                            ("w:id", &id.to_string()),
-                            ("w:name", name),
-                            ("uo:id", anchor),
-                        ],
-                    ),
+                    Marker::BookmarkStart(id, name, anchor, deleted) => {
+                        let number = id.to_string();
+                        let mut attrs = vec![
+                            ("w:id", number.as_str()),
+                            ("w:name", name.as_str()),
+                            ("uo:id", anchor.as_str()),
+                        ];
+                        if *deleted {
+                            attrs.push(("uo:deleted", "1"));
+                        }
+                        x.empty("w:bookmarkStart", &attrs);
+                    }
                     Marker::BookmarkEnd(id) => {
                         x.empty("w:bookmarkEnd", &[("w:id", &id.to_string())]);
                     }

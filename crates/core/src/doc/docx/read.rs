@@ -5,6 +5,7 @@
 
 mod comments;
 mod fields;
+mod toc_options;
 use super::review;
 mod parts;
 mod table;
@@ -1060,6 +1061,7 @@ struct Reader {
     bookmarks: HashMap<String, String>,
     named_ranges: Vec<crate::Bookmark>,
     open_bookmarks: HashMap<String, usize>,
+    pending_bookmarks: Vec<Element>,
     anchors: HashMap<String, u32>,
     next_paragraph: usize,
     next_block: usize,
@@ -1116,9 +1118,10 @@ impl Reader {
                     blocks.push(DocBlock::Toc(Toc {
                         id: self.id("toc"),
                         levels: toc.levels,
-                        options: e
-                            .attr(review::UO, "tocOptions")
-                            .and_then(|v| serde_json::from_str(v).ok()),
+                        options: toc_options::read(
+                            &children[at - toc.following - 1..at],
+                            toc.start,
+                        ),
                         entries: None,
                     }));
                     if let Some(after) = fields::beside(children[at - 1], toc.end, false) {
@@ -1160,6 +1163,8 @@ impl Reader {
                 self.body(e, blocks);
             } else if e.is(W, "del") || e.is(W, "moveFrom") {
                 self.left_out.tracked_changes += 1;
+            } else if e.is(W, "bookmarkStart") || e.is(W, "bookmarkEnd") {
+                self.block_bookmark(e);
             } else if e.is(W, "commentRangeStart") || e.is(W, "commentRangeEnd") {
                 self.block_comment_marker(e);
             } else if e.is(W, "sectPr") {
@@ -1189,6 +1194,7 @@ impl Reader {
                 continue;
             }
             match e.name.as_str() {
+                "bookmarkStart" | "bookmarkEnd" => self.block_bookmark(e),
                 "commentRangeStart" | "commentRangeEnd" => self.block_comment_marker(e),
                 "p" => self.paragraph(e),
                 "tbl" => self.flat_table(e),
@@ -1238,6 +1244,9 @@ impl Reader {
             preceding: Vec::new(),
             boundary: None,
         };
+        for marker in std::mem::take(&mut self.pending_bookmarks) {
+            self.bookmark_marker(&marker, &building.place);
+        }
         for id in self.pending_starts.drain(..) {
             self.comment_anchors
                 .entry(id)
@@ -1513,13 +1522,29 @@ impl Reader {
         }
     }
 
+    fn block_bookmark(&mut self, e: &Element) {
+        if e.name == "bookmarkStart"
+            || self.last_place.is_none()
+            || self
+                .pending_bookmarks
+                .iter()
+                .any(|b| b.attr(W, "id") == e.attr(W, "id"))
+        {
+            self.pending_bookmarks.push(e.clone());
+        } else if let Some(place) = self.last_place.clone() {
+            self.bookmark_marker(e, &place);
+        }
+    }
+
     fn bookmark_marker(&mut self, e: &Element, place: &crate::DocPlace) {
         let Some(key) = e.attr(W, "id") else {
             return;
         };
         if e.name == "bookmarkEnd" {
             if let Some(i) = self.open_bookmarks.remove(key) {
-                self.named_ranges[i].range.to.clone_from(place);
+                let range = &mut self.named_ranges[i].range;
+                range.to.clone_from(place);
+                range.deleted &= range.from == range.to;
             }
         } else if let Some(name) = e.attr(W, "name") {
             if e.attr(review::UO, "automatic") == Some("1") {
@@ -1538,7 +1563,7 @@ impl Reader {
                 range: crate::DocRange {
                     from: place.clone(),
                     to: place.clone(),
-                    deleted: false,
+                    deleted: e.attr(review::UO, "deleted") == Some("1"),
                 },
             });
         }

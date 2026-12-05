@@ -177,6 +177,7 @@ fn open_reader(
         bookmarks: HashMap::new(),
         named_ranges: Vec::new(),
         open_bookmarks: HashMap::new(),
+        pending_bookmarks: Vec::new(),
         anchors: HashMap::new(),
         next_paragraph: 0,
         next_block: 0,
@@ -262,8 +263,8 @@ pub(super) fn document(archive: &Archive) -> Result<DocxRead, Error> {
     }
     doc.notes
         .sort_by_key(|n| reader.note_order.get(&n.id).copied().unwrap_or(usize::MAX));
+    reader.finish_bookmarks(&mut doc);
     reader.resolve_anchors(&mut doc);
-    doc.bookmarks = reader.named_ranges;
     let comments = super::comments::threads(
         &doc,
         comments.as_ref(),
@@ -484,9 +485,34 @@ impl Reader {
     fn story(&mut self, root: &Element) -> Vec<Paragraph> {
         self.last_place = None;
         self.pending_starts.clear();
+        self.pending_bookmarks.clear();
+        self.open_bookmarks.clear();
         self.paragraph_list(root)
     }
 
+    fn finish_bookmarks(&mut self, doc: &mut Doc) {
+        // Stories can share a Word part. Retain its first valid destination and avoid
+        // collisions between extension IDs and local paragraph IDs assigned during import.
+        let mut used: std::collections::HashSet<_> =
+            doc.ids().into_iter().map(str::to_owned).collect();
+        let mut names = std::collections::HashSet::new();
+        for mut bookmark in std::mem::take(&mut self.named_ranges) {
+            if bookmark.name.trim().is_empty()
+                || crate::doc::review::check_range(doc, &bookmark.range).is_err()
+                || !names.insert(bookmark.name.to_lowercase())
+            {
+                continue;
+            }
+            while !crate::validate::is_valid_object_id(&bookmark.id)
+                || !used.insert(bookmark.id.clone())
+            {
+                bookmark.id = self.id("bookmark");
+            }
+            self.bookmarks
+                .insert(bookmark.name.clone(), bookmark.id.clone());
+            doc.bookmarks.push(bookmark);
+        }
+    }
     fn resolve_anchors(&mut self, doc: &mut Doc) {
         for (name, count) in &self.anchors {
             if !self.bookmarks.contains_key(name) {

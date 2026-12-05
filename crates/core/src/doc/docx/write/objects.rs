@@ -255,7 +255,12 @@ pub(super) fn toc(x: &mut xml::Writer, t: &Toc, stories: &Stories, width: f64) {
         instruction.push_str(r#" \p " ""#);
     }
     instruction.push(' ');
-    field_marker(x, "begin");
+    x.open("w:r", &[]);
+    x.empty(
+        "w:fldChar",
+        &[("w:fldCharType", "begin"), ("w:dirty", "true")],
+    );
+    x.close("w:r");
     x.open("w:r", &[]);
     x.leaf("w:instrText", &[("xml:space", "preserve")], &instruction);
     x.close("w:r");

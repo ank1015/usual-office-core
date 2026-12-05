@@ -176,7 +176,7 @@ from the part containing the drawing. Reading it restores its format, bytes, siz
 
 Linked runs are in a `w:hyperlink` with their marks. A web or mail address is an external
 relationship of the part containing the link; a place in the document is a bookmark and anchor.
-Reading restores the link, with an anchor naming the imported paragraph.
+Reading restores the link to its bookmark ID or automatic paragraph anchor (DOCS-REF-003).
 
 ### DOCS-FILE-015: Headers and footers
 

@@ -19,9 +19,9 @@ pub use doc::{
     DocxLeftOut, DocxRead, LETTER, LineNumberRestart, LineRule, ListLevel, ListNumbering,
     MarginStory, MarginVariant, MarkChanges, Marks, NoteFormat, NoteKind, NoteOptions,
     NotePlacement, NoteRestart, NumberingFormat, PageNumberFormat, Paragraph, ParagraphAlign,
-    ParagraphBorders, ParagraphChanges, ParagraphList, ReferenceDisplay, Run, SectionOptions,
-    SectionStart, SplitCellIds, Suggestion, TabAlignment, TabLeader, TabStop, TextScript, Toc,
-    TocEntry, TocOptions, doc_from_docx, doc_styles,
+    ParagraphBorders, ParagraphChanges, ParagraphList, ReferenceDisplay, ResolvedAnchor, Run,
+    SectionOptions, SectionStart, SplitCellIds, Suggestion, TabAlignment, TabLeader, TabStop,
+    TextScript, Toc, TocEntry, TocOptions, doc_from_docx, doc_styles,
 };
 pub use document::Document;
 pub use error::Error;

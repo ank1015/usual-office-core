@@ -13,6 +13,7 @@ import init, {
 } from '../wasm/usual_wasm.js';
 export type {
   Bookmark,
+  ResolvedAnchor,
   CaptionLabel,
   ReferenceDisplay,
   SectionOptions,
@@ -168,6 +169,9 @@ export class Document implements Disposable {
   }
   suggestEdits(ops: Op[], mark: Suggestion) {
     return call(() => this.#inner.suggestEdits(ops, mark));
+  }
+  resolveAnchor(id: string) {
+    return call(() => this.#inner.resolveAnchor(id));
   }
   rangeAfter(range: DocRange, ops: Op[]) {
     return call(() => this.#inner.rangeAfter(range, ops));

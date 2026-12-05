@@ -162,14 +162,18 @@ pub enum Op {
         kind: crate::NoteKind,
         options: Option<crate::NoteOptions>,
     },
+    SetBookmarkRange {
+        id: String,
+        range: crate::DocRange,
+    },
     SetBookmarks {
         bookmarks: Vec<crate::Bookmark>,
     },
     /// Selects the heading levels in a table of contents.
     SetToc {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[cfg_attr(feature = "tsify", tsify(optional))]
-        options: Option<crate::TocOptions>,
+        #[serde(default, skip_serializing_if = "crate::Change::is_keep")]
+        #[cfg_attr(feature = "tsify", tsify(optional, type = "TocOptions | null"))]
+        options: crate::Change<crate::TocOptions>,
         toc: String,
         levels: u8,
     },

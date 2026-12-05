@@ -159,7 +159,8 @@ A bookmark has a document-wide ID, an editable Word bookmark name and an ordered
 paragraph IDs and UTF-16 offsets. The ID survives naming and text changes. Both endpoints
 move through edits with the same boundary bias and deletion rules as comment ranges.
 A heading's paragraph ID identifies its whole current text. Resolving a file ID and anchor
-ID gives the current range and its text. Native files and Word interchange retain named
+ID gives the current range and its text. Open the file and call `Document.resolveAnchor(id)`.
+Paragraph boundaries contribute a newline and inline objects occupy one U+FFFC position. Native files and Word interchange retain named
 ranges, including hidden names beginning with an underscore.
 
 Insert › Bookmark adds the current selection, deletes a bookmark or goes to it. The list

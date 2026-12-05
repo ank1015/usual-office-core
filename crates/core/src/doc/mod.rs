@@ -45,7 +45,7 @@ pub use model::{
     Bookmark, Doc, DocMargins, DocPage, DocPictureSize, DocPlace, DocRange, DocStyle, LETTER,
     MarginStory, MarginVariant, MarkChanges, Marks, NoteFormat, NoteOptions, NotePlacement,
     NoteRestart, NumberingFormat, PageNumberFormat, Paragraph, ParagraphAlign, ParagraphChanges,
-    ParagraphList, Run, SectionOptions, SectionStart, Suggestion, TextScript,
+    ParagraphList, ResolvedAnchor, Run, SectionOptions, SectionStart, Suggestion, TextScript,
 };
 
 /// The ID of a new document's one paragraph.
@@ -151,7 +151,9 @@ impl Document {
         }
         let doc = &self.doc;
         let mut back = inverse_with_notes(doc, op)?;
-        if !self.comments.is_empty() {
+        let check_bookmarks = !doc.bookmarks.is_empty()
+            && !matches!(op, Op::SetBookmarks { .. } | Op::SetBookmarkRange { .. });
+        if !self.comments.is_empty() || check_bookmarks {
             // A collapse loses information. Save only those anchors that reversing the
             // text itself cannot recover, leaving messages and concurrent replies alone.
             let mut cursor = self.doc.clone();
@@ -164,6 +166,18 @@ impl Document {
             for undo in &back {
                 review::edit_anchored(&mut cursor, &mut ranges, undo.clone()).ok()?;
             }
+            if check_bookmarks {
+                back.extend(
+                    doc.bookmarks
+                        .iter()
+                        .zip(&cursor.bookmarks)
+                        .filter(|(before, restored)| before.range != restored.range)
+                        .map(|(before, _)| Op::SetBookmarkRange {
+                            id: before.id.clone(),
+                            range: before.range.clone(),
+                        }),
+                );
+            }
             back.extend(
                 self.comments
                     .iter()
@@ -175,11 +189,6 @@ impl Document {
                     })
                     .filter_map(|(t, _)| restore(t)),
             );
-        }
-        if !doc.bookmarks.is_empty() && !matches!(op, Op::SetBookmarks { .. }) {
-            back.push(Op::SetBookmarks {
-                bookmarks: doc.bookmarks.clone(),
-            });
         }
         Some(back)
     }
@@ -197,7 +206,9 @@ pub(crate) fn edit(doc: &mut Doc, op: Op) -> Result<bool, Error> {
         *doc = next;
         return Ok(changed);
     }
-    if !doc.bookmarks.is_empty() && !matches!(op, Op::SetBookmarks { .. }) {
+    if !doc.bookmarks.is_empty()
+        && !matches!(op, Op::SetBookmarks { .. } | Op::SetBookmarkRange { .. })
+    {
         let before = doc.clone();
         let changed = edit_unanchored(doc, op.clone())?;
         if changed {
@@ -495,6 +506,13 @@ fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
             };
             Ok(std::mem::replace(target, options) != options)
         }
+        Op::SetBookmarkRange { id, range } => {
+            review::check_range(doc, &range)?;
+            let Some(b) = doc.bookmarks.iter_mut().find(|b| b.id == id) else {
+                return Ok(false);
+            };
+            Ok(std::mem::replace(&mut b.range, range) != b.range)
+        }
         Op::SetBookmarks { bookmarks } => {
             references::check_bookmarks(doc, &bookmarks)?;
             Ok(std::mem::replace(&mut doc.bookmarks, bookmarks) != doc.bookmarks)
@@ -517,8 +535,9 @@ fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
                     _ => None,
                 })
                 .ok_or_else(|| Error::InvalidDoc(format!("no table of contents {toc:?}")))?;
-            let changed = t.levels != levels || t.options != options;
-            t.options = options;
+            let previous = t.options.clone();
+            options.apply_to(&mut t.options);
+            let changed = t.levels != levels || t.options != previous;
             t.levels = levels;
             Ok(changed)
         }
@@ -793,20 +812,35 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
                 NoteKind::End => doc.endnote_options,
             },
         }],
+        Op::SetBookmarkRange { id, .. } => doc
+            .bookmarks
+            .iter()
+            .filter(|b| b.id == *id)
+            .map(|b| Op::SetBookmarkRange {
+                id: id.clone(),
+                range: b.range.clone(),
+            })
+            .collect(),
         Op::SetBookmarks { .. } => vec![Op::SetBookmarks {
             bookmarks: doc.bookmarks.clone(),
         }],
-        Op::SetToc { toc, .. } => vec![Op::SetToc {
-            toc: toc.clone(),
-            options: doc.blocks.iter().find_map(|b| match b {
-                DocBlock::Toc(t) if &t.id == toc => t.options.clone(),
+        Op::SetToc { toc, options, .. } => {
+            let t = doc.blocks.iter().find_map(|b| match b {
+                DocBlock::Toc(t) if &t.id == toc => Some(t),
                 _ => None,
-            }),
-            levels: doc.blocks.iter().find_map(|b| match b {
-                DocBlock::Toc(t) if &t.id == toc => Some(t.levels),
-                _ => None,
-            })?,
-        }],
+            })?;
+            vec![Op::SetToc {
+                toc: toc.clone(),
+                levels: t.levels,
+                options: if options.is_keep() {
+                    crate::Change::Keep
+                } else {
+                    t.options
+                        .clone()
+                        .map_or(crate::Change::Clear, crate::Change::Set)
+                },
+            }]
+        }
         Op::InsertNote {
             paragraph,
             at,

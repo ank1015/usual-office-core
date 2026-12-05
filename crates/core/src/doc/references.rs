@@ -15,6 +15,59 @@ pub(super) fn body(doc: &Doc) -> impl DoubleEndedIterator<Item = &Paragraph> {
     paragraphs.into_iter()
 }
 
+impl crate::Document {
+    /// Resolves a file-local anchor against this document's current contents.
+    /// Paragraph boundaries contribute a newline and inline objects occupy U+FFFC.
+    #[must_use]
+    pub fn resolve_anchor(&self, id: &str) -> Option<crate::ResolvedAnchor> {
+        let doc = &self.doc;
+        let range = if let Some(b) = doc.bookmarks.iter().find(|b| b.id == id) {
+            b.range.clone()
+        } else {
+            let p = doc.paragraph(id)?;
+            crate::DocRange {
+                from: crate::DocPlace {
+                    paragraph: p.id.clone(),
+                    at: 0,
+                },
+                to: crate::DocPlace {
+                    paragraph: p.id.clone(),
+                    at: super::text::paragraph_length(p),
+                },
+                deleted: false,
+            }
+        };
+        let mut text = String::new();
+        for p in doc
+            .all_paragraphs()
+            .skip_while(|p| p.id != range.from.paragraph)
+        {
+            if p.id != range.from.paragraph {
+                text.push('\n');
+            }
+            let from = if p.id == range.from.paragraph {
+                range.from.at
+            } else {
+                0
+            };
+            let to = if p.id == range.to.paragraph {
+                range.to.at
+            } else {
+                super::text::paragraph_length(p)
+            };
+            let content: String = p.runs.iter().map(|r| r.text.as_str()).collect();
+            text.push_str(
+                &content
+                    [super::text::byte_at(&content, from)?..super::text::byte_at(&content, to)?],
+            );
+            if p.id == range.to.paragraph {
+                return Some(crate::ResolvedAnchor { range, text });
+            }
+        }
+        None
+    }
+}
+
 fn references(doc: &Doc) -> impl Iterator<Item = &str> {
     doc.header
         .iter()
@@ -99,7 +152,13 @@ pub(super) fn labels(doc: &mut Doc) {
     }
     let mut section = 0;
     let mut ids = Vec::new();
-    for p in doc.header.iter().chain(body(doc)).chain(&doc.footer) {
+    for p in doc
+        .header
+        .iter()
+        .chain(body(doc))
+        .chain(&doc.footer)
+        .chain(doc.notes.iter().flat_map(|n| &n.paragraphs))
+    {
         for r in &p.runs {
             if let Some(DocObject::Note { note }) = &r.marks.object {
                 ids.push((section, note.clone()));

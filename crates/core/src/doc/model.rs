@@ -389,6 +389,14 @@ pub struct Bookmark {
     pub range: DocRange,
 }
 
+/// Current model text and UTF-16 endpoints of a bookmark or paragraph anchor.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+pub struct ResolvedAnchor {
+    pub range: DocRange,
+    pub text: String,
+}
+
 /// A comment's two ends. A deleted range is collapsed at the former text.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]

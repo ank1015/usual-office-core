@@ -454,7 +454,7 @@ pub struct DocNote {
 
 impl Doc {
     /// The body paragraphs in reading order, excluding tables and tables of contents.
-    pub fn paragraphs(&self) -> impl Iterator<Item = &Paragraph> {
+    pub fn paragraphs(&self) -> impl DoubleEndedIterator<Item = &Paragraph> {
         self.blocks.iter().filter_map(DocBlock::paragraph)
     }
 
