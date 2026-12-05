@@ -766,6 +766,45 @@ fn column_changes_validate_the_result_and_undo_only_the_columns() {
     assert_eq!(page.color.as_deref(), Some("#123456"));
 }
 
+// DOCS-SUGGEST-007
+#[test]
+fn suggesting_a_removal_that_names_a_paragraph_twice_removes_it_once() {
+    let mark = usual_core::Suggestion {
+        id: "rev".into(),
+        author: "You".into(),
+        time: 1.0,
+    };
+    let mut book = written(&json!([
+        { "id": "a", "style": "Normal", "runs": [{ "text": "One" }] },
+        { "id": "b", "style": "Normal", "runs": [{ "text": "Two" }] },
+        { "id": "c", "style": "Normal", "runs": [{ "text": "Three" }] }
+    ]));
+    // The author's own suggested insertion is taken out, not marked deleted.
+    let typed = book
+        .suggest_edits(
+            &[op(
+                json!({"type":"insertText","paragraph":"a","at":3,"text":"xy"}),
+            )],
+            &mark,
+        )
+        .unwrap();
+    book.apply(typed).unwrap();
+    let remove = |ids: Json| op(json!({"type":"removeParagraphs","paragraphs":ids}));
+    let mut plain = book.clone();
+    plain.apply(vec![remove(json!(["a", "a"]))]).unwrap();
+    assert_eq!(texts(&plain), ["Two", "Three"]);
+    let once = book.suggest_edits(&[remove(json!(["a"]))], &mark).unwrap();
+    for ids in [json!(["a", "a"]), json!(["a", "a", "a"])] {
+        assert_eq!(book.suggest_edits(&[remove(ids)], &mark).unwrap(), once);
+    }
+    assert_eq!(
+        book.suggest_edits(&[remove(json!(["a", "b", "a"]))], &mark)
+            .unwrap(),
+        book.suggest_edits(&[remove(json!(["a", "b"]))], &mark)
+            .unwrap()
+    );
+}
+
 // DOCS-SUGGEST-008 and DOCS-SUGGEST-009
 #[test]
 fn rejecting_formatting_and_table_changes_restores_the_original_document() {

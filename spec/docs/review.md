@@ -40,7 +40,8 @@ are those after the preceding ordinary edits. Typing keeps its formatting and ma
 Deleting keeps the text marked as a deletion, except that deleting the same author's suggested
 insertion takes that text out. Splitting marks the start of the new paragraph as inserted.
 Joining marks the first paragraph's end as joined. A deletion across paragraphs suggests the
-text and every break it would take out. Formatting is tracked as in DOCS-SUGGEST-008.
+text and every break it would take out. A removal that names a paragraph more than once takes it
+out once, as the ordinary removal does. Formatting is tracked as in DOCS-SUGGEST-008.
 
 ## The app
 
