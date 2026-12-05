@@ -12,14 +12,13 @@ workbook are not empty and differ from each other, ignoring case. A new workbook
 "Untitled workbook" and has one empty document, "Document 1". A document added to a workbook is
 named "Document N", with the smallest N not used in it.
 
-A document saved before workbooks existed opens as a workbook of its own, with the document's name
-as both names. Nothing is rewritten until a second document is added; the workbook keeps that ID.
+Documents saved before workbooks (records with no workbook) are not listed or opened.
 
 ### DOCS-BOOK-002: Its address
 
 `#/book/<workbook>/<document>` shows a document of a workbook, and `?at=<anchor>` selects an anchor
 in it (LINK-UI-001). `#/book/<workbook>` shows the document last shown in that workbook, or its
-first. An older `#/doc/<document>` address shows that document in its workbook. An address naming
+first. An address naming
 a workbook or document that does not exist goes to Home.
 
 ### DOCS-BOOK-003: Saved, each document by itself

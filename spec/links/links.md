@@ -12,8 +12,7 @@ A reference is `{ file, part?, at, shown }`:
 
 - `file`: the workbook's ID (DOCS-BOOK-001). It never changes when the workbook is renamed.
 - `part`: the ID of the document or sheet in the workbook. It never changes when the part is
-  renamed or moved. A reference written before workbooks has no `part`: its `file` is the
-  document's ID.
+  renamed or moved.
 - `at`: where in the file. Either `{ anchor }`, the ID of an anchor in the source (LINK-ANCHOR-001),
   or an address in the kind's own form: `{ range: 'B4:D20' }` for a workbook. A document has no
   address form; a link into a document always names an anchor.
@@ -32,8 +31,7 @@ then for a sheet `!` and the address; for an anchor, `#` and the anchor's name.
   "Q3 report", or "Intro" in "Notes".
 - `Summary!B4:D20`, `'Cost plan'!B4`: a sheet's range or cell (reserved).
 
-A part name with spaces or punctuation is quoted with `'`, and a `'` in it is doubled. The older
-form `[Q3 report]#Revenue summary` is still read when typed. Entering a text form resolves the
+A part name with spaces or punctuation is quoted with `'`, and a `'` in it is doubled. Entering a text form resolves the
 names to IDs in this workbook at once. A name that matches no document or anchor in it is refused
 with the error of LINK-ERROR-001.
 
