@@ -1,3 +1,4 @@
+import { LinkedContent } from '../../dataLinks/LinkedContent.tsx';
 import { DrawingFlow } from '../picture/DrawingFlow.tsx';
 import type { Ref } from 'react';
 import { placeAtPoint } from '../dom.ts';
@@ -77,6 +78,16 @@ export function DocumentText({
         >
           <DrawingFlow body={body} layout={layout}>
             {body.doc.blocks.map((block) => {
+              if (block.kind === 'linked')
+                return (
+                  <LinkedContent
+                    key={block.id}
+                    state={block}
+                    blockPage={layout.pieces.get(block.id)?.[0]?.page}
+                    target={{ block: block.id }}
+                    style={{ marginTop: layout.pieces.get(block.id)?.[0]?.margin }}
+                  />
+                );
               if (block.kind === 'toc')
                 return <Contents key={block.id} toc={block} layout={layout} commands={commands} />;
               if (block.kind === 'paragraph')

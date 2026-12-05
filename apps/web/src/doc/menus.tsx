@@ -25,9 +25,11 @@ export function pasteEntries(
   pick: (mode: PasteMode) => void | Promise<void>,
   current?: PasteMode,
   hasText = true,
+  hasLink = true,
 ): MenuEntry[] {
   return [
     { type: 'heading', label: 'Paste Options' },
+    ...(hasLink ? [{ label: 'Paste Link', icon: 'insert:link', run: () => pick('link') }] : []),
     {
       label: 'Keep Source Formatting',
       icon: 'paste-formatting',

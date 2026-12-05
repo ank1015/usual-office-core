@@ -11,6 +11,7 @@ mod op;
 mod validate;
 pub use border::{Border, BorderEdge, BorderLines, BorderStyle};
 pub use comments::{Comment, CommentThread};
+pub use doc::links::*;
 pub use doc::{
     BandRevision, Bookmark, CaptionLabel, Doc, DocAfter, DocBlock, DocBody, DocBorder,
     DocBorderDisplay, DocBorderEffect, DocBorderSide, DocBorderStyle, DocCell, DocCellChanges,

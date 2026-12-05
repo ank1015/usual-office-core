@@ -5,6 +5,7 @@ import {
   CoreError,
 } from '@usual-office/core';
 import { createContext, useContext, useState, useRef } from 'react';
+import { docView } from '../doc/docState.ts';
 import type { DocSelection } from '../doc/model.ts';
 import { EditorPosition } from './editorPosition.ts';
 export type TravelPosition = DocSelection & { marks?: MarkChanges | undefined };
@@ -15,6 +16,7 @@ type Step = {
   selection?: TravelSelection | undefined;
 };
 export type ApplyOptions = {
+  automatic?: boolean;
   selection?: TravelSelection | undefined;
   group?: string | undefined;
   /** Replace the edit at the top of history, applying the alternative to its original input. */
@@ -55,6 +57,18 @@ export function useEditorState(
   function apply(input: Op | Op[], options?: ApplyOptions): boolean {
     if (Array.isArray(input) && input.length === 0) return true;
     const ops = Array.isArray(input) ? input : [input];
+    if (options?.automatic) {
+      try {
+        const reverse = book.apply(ops);
+        if (reverse.length) {
+          if (docView().mode !== 'Viewing') onChange('Update links');
+          setVersion((v) => v + 1);
+        }
+        return true;
+      } catch {
+        return false;
+      }
+    }
     const { undos } = steps.current;
     const last = undos.at(-1);
     const replace = options?.replaceGroup;

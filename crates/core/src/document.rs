@@ -153,6 +153,9 @@ impl Document {
     }
 
     fn apply_one(&mut self, op: Op) -> Result<Vec<Op>, Error> {
+        if let Op::BreakLink { target } = &op {
+            return self.apply(target.break_ops(&self.doc)?);
+        }
         let before = match &op {
             Op::AddComment { .. }
             | Op::ReplyComment { .. }

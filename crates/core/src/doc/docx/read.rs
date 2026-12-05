@@ -1471,7 +1471,18 @@ impl Reader {
                 }
             } else if e.is(W, "sdt") {
                 if let Some(c) = e.child(W, "sdtContent") {
-                    if e.child(W, "sdtPr").is_some_and(|pr| {
+                    if let Some(state) = fields::link(e).filter(|_| !self.in_cell) {
+                        blocks.extend(self.take_paragraphs().into_iter().map(DocBlock::Paragraph));
+                        blocks.push(DocBlock::Linked(crate::LinkedBlock {
+                            id: self.id("linked"),
+                            state,
+                            style: e
+                                .attr(review::UO, "tableStyle")
+                                .filter(|s| !s.is_empty())
+                                .map(str::to_owned),
+                            look: e.attr(review::UO, "tableLook").and_then(|s| s.parse().ok()),
+                        }));
+                    } else if e.child(W, "sdtPr").is_some_and(|pr| {
                         descendants(pr).any(|el| {
                             el.is(W, "docPartGallery")
                                 && val(el)
@@ -1841,6 +1852,8 @@ impl Reader {
                     self.content(e, &linked, building);
                 }
                 "fldSimple" => {
+                    self.left_out.links +=
+                        u32::from(e.attr(W, "instr").is_some_and(fields::external));
                     if let Some(mut object) = e.attr(W, "instr").and_then(fields::page) {
                         fields::cache_result(&mut object, e);
                         let marks = fields::cached_run(e, base)
@@ -1855,7 +1868,12 @@ impl Reader {
                     }
                 }
                 "sdt" => {
-                    if let Some(inner) = e.child(W, "sdtContent") {
+                    if let Some(state) = fields::link(e) {
+                        let marks = fields::cached_run(e, base)
+                            .and_then(|(r, m)| self.marks(r, &m))
+                            .unwrap_or_else(|| base.clone());
+                        building.object(DocObject::Link(Box::new(state)), &marks);
+                    } else if let Some(inner) = e.child(W, "sdtContent") {
                         self.content(inner, base, building);
                     }
                 }
@@ -2140,7 +2158,9 @@ impl Reader {
                     }
                 }
                 "fldChar" => {
-                    if let Some(object) = fields::marker(&mut self.fields, e) {
+                    if let Some(object) =
+                        fields::marker(&mut self.fields, e, &mut self.left_out.links)
+                    {
                         building.flush(text, marks);
                         building.object(object, marks);
                     }

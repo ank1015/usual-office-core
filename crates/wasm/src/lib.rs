@@ -79,6 +79,19 @@ impl Document {
         to_js(&self.inner.view())
     }
 
+    /// Reads the cached source data at an anchor.
+    /// # Errors
+    /// Returns missingAddress if the anchor is gone.
+    #[wasm_bindgen(js_name=linkValue, unchecked_return_type="LinkValue")]
+    pub fn link_value(&self, id: &str) -> Result<JsValue, JsError> {
+        to_js(
+            &self
+                .inner
+                .link_value(id)
+                .map_err(|_| JsError::new("[missingAddress] Missing address"))?,
+        )
+    }
+
     /// Resolves an anchor in the open file to its current text and range.
     /// # Errors
     /// When the result cannot be serialized.

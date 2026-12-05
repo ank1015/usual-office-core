@@ -53,7 +53,7 @@ reused:
   deleted rows and columns.
 
 An anchor's ID and its display name are separate. Hidden anchors, which links create, have names
-starting with `_Link` and are not shown in the Bookmark dialog unless "Hidden bookmarks" is checked.
+starting with `_Ref` and are not shown in the Bookmark dialog unless "Hidden bookmarks" is checked.
 
 ### LINK-ANCHOR-002: Making a link creates an anchor
 
@@ -64,9 +64,9 @@ already made with the error `missingAddress`.
 
 ### LINK-ANCHOR-003: Anchors in Word files
 
-Document anchors are Word bookmarks (`w:bookmarkStart`, `w:bookmarkEnd`); hidden ones keep their
-`_Link` names. A table's anchor is a bookmark around the whole table. Reading a Word file keeps the
-bookmarks with their names, and gives each one a new ID.
+Text ranges are Word bookmarks (`w:bookmarkStart`, `w:bookmarkEnd`). Hidden bookmarks keep
+their `_Ref` names. A whole table uses its native block ID. Importing a Word file creates a new
+local file. It keeps bookmark IDs written by the app and assigns IDs to other bookmarks and tables.
 
 ## Values
 
@@ -131,7 +131,8 @@ Selecting into it selects the block. Table Design's style and style options appl
   the link's marks, and a linked block with ordinary paragraphs or an ordinary table with the
   same contents.
 
-Each gives back its reverse (DOCS-MODEL-006).
+An inline target is `{ object: { paragraph, at } }`. A block target is `{ block: id }`.
+Each operation gives back its reverse (DOCS-MODEL-006).
 
 ### LINK-DOC-004: In the file
 
@@ -217,8 +218,8 @@ In a document, the right-click menu over a selection, a heading or a table has "
 the anchor (LINK-ANCHOR-002) and puts on the clipboard:
 
 - the reference as `application/x-usual-office-link`;
-- the address of the place in the app (`#/doc/<id>?at=<anchor>`) as text, for a hyperlink;
-- the selection itself as HTML and text, as Copy does.
+- the address of the place in the app (`#/doc/<id>?at=<anchor>`) as plain text;
+- the selection as HTML for ordinary paste.
 
 Opening the app's address scrolls to the anchor and selects it.
 

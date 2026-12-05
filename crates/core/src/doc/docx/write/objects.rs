@@ -46,6 +46,9 @@ pub(super) fn run<'a>(
             );
         }
     }
+    if let Some(DocObject::Link(s)) = &marks.object {
+        open_link(x, s, None);
+    }
     let instruction;
     let field = match &marks.object {
         Some(DocObject::Sequence { label, .. }) => {
@@ -126,6 +129,9 @@ pub(super) fn run<'a>(
     if field.is_some() && !tracked {
         x.close("w:fldSimple");
     }
+    if matches!(marks.object, Some(DocObject::Link(_))) {
+        close_link(x);
+    }
     if marks.link.is_some() {
         x.close("w:hyperlink");
     }
@@ -175,6 +181,19 @@ fn content<'a>(x: &mut xml::Writer, run: &'a Run, stories: &mut Stories<'a>) {
         Some(DocObject::Equation { .. }) => unreachable!("math is a paragraph child"),
         Some(DocObject::Reference { value, .. } | DocObject::Sequence { value, .. }) => {
             x.leaf(text, &[("xml:space", "preserve")], value);
+        }
+        Some(DocObject::Link(s)) => {
+            for (i, line) in s
+                .display()
+                .lines()
+                .flat_map(|s| s.split('\u{2028}'))
+                .enumerate()
+            {
+                if i > 0 {
+                    x.empty("w:br", &[]);
+                }
+                x.leaf(text, &[("xml:space", "preserve")], line);
+            }
         }
         Some(DocObject::Tab) => x.empty("w:tab", &[]),
         Some(DocObject::Page | DocObject::Pages | DocObject::SectionPages) => {
@@ -781,4 +800,100 @@ pub(super) fn page_border(x: &mut xml::Writer, b: &DocBorder) {
         x.empty(tag, &attributes);
     }
     x.close("w:pgBorders");
+}
+fn open_link(x: &mut xml::Writer, state: &crate::LinkState, block: Option<&crate::LinkedBlock>) {
+    let data = serde_json::to_string(state).expect("native link");
+    let style = block.and_then(|b| b.style.as_deref()).unwrap_or_default();
+    let look = block
+        .and_then(|b| b.look)
+        .map(|l| l.to_string())
+        .unwrap_or_default();
+    x.open(
+        "w:sdt",
+        &[
+            ("uo:linkState", &data),
+            ("uo:tableStyle", style),
+            ("uo:tableLook", &look),
+        ],
+    );
+    x.open("w:sdtPr", &[]);
+    x.empty(
+        "w:tag",
+        &[(
+            "w:val",
+            &format!(
+                "usual-office-link:{}",
+                serde_json::to_string(&state.link).expect("reference")
+            ),
+        )],
+    );
+    x.empty("w:lock", &[("w:val", "sdtContentLocked")]);
+    x.close("w:sdtPr");
+    x.open("w:sdtContent", &[]);
+}
+fn close_link(x: &mut xml::Writer) {
+    x.close("w:sdtContent");
+    x.close("w:sdt");
+}
+pub(super) fn linked_block(x: &mut xml::Writer, b: &crate::LinkedBlock) {
+    open_link(x, &b.state, Some(b));
+    let paragraph = |x: &mut xml::Writer, s: &str, style: Option<&str>| {
+        x.open("w:p", &[]);
+        if let Some(style) = style {
+            x.open("w:pPr", &[]);
+            x.empty("w:pStyle", &[("w:val", super::style_id(style))]);
+            x.close("w:pPr");
+        }
+        x.open("w:r", &[]);
+        for (i, line) in s.split(['\n', '\u{2028}']).enumerate() {
+            if i > 0 {
+                x.empty("w:br", &[]);
+            }
+            x.leaf("w:t", &[("xml:space", "preserve")], line);
+        }
+        x.close("w:r");
+        x.close("w:p");
+    };
+    match &b.state.cached {
+        Some(crate::LinkValue::Table { columns, rows }) => {
+            x.open("w:tbl", &[]);
+            x.open("w:tblPr", &[]);
+            let id = crate::doc::docx::names::TABLE_STYLES
+                .iter()
+                .find(|(name, _)| Some(*name) == b.style.as_deref())
+                .map_or("TableGrid", |(_, id)| *id);
+            x.empty("w:tblStyle", &[("w:val", id)]);
+            x.empty(
+                "w:tblLook",
+                &[("w:val", &format!("{:04X}", b.look.unwrap_or(0x420)))],
+            );
+            x.close("w:tblPr");
+            x.open("w:tblGrid", &[]);
+            for _ in columns {
+                x.empty("w:gridCol", &[]);
+            }
+            x.close("w:tblGrid");
+            let header = columns.iter().map(|c| c.name.as_str()).collect::<Vec<_>>();
+            for row in std::iter::once(header).chain(
+                rows.iter()
+                    .map(|r| r.iter().map(|c| c.text.as_str()).collect()),
+            ) {
+                x.open("w:tr", &[]);
+                for cell in row {
+                    x.open("w:tc", &[]);
+                    paragraph(x, cell, None);
+                    x.close("w:tc");
+                }
+                x.close("w:tr");
+            }
+            x.close("w:tbl");
+        }
+        Some(crate::LinkValue::Text { paragraphs }) => {
+            for p in paragraphs {
+                paragraph(x, &p.text, p.style.as_deref());
+            }
+        }
+        _ => paragraph(x, &b.state.display(), None),
+    }
+    close_link(x);
 }

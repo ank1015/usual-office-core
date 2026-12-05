@@ -61,7 +61,11 @@ export function PasteOptions({
         <Icon icon="chevron-down" size={12} />
       </button>
       <Dropdown state={menu} label="Paste Options">
-        {() => <MenuEntries entries={pasteEntries(paste.pick, paste.mode, paste.hasText)} />}
+        {() => (
+          <MenuEntries
+            entries={pasteEntries(paste.pick, paste.mode, paste.hasText, paste.hasLink)}
+          />
+        )}
       </Dropdown>
     </div>
   );

@@ -21,7 +21,7 @@ import { cellCaret, selectedTable, tableSelection } from './commands.ts';
 import { leadingTableInRange } from './deleteRange.ts';
 import { TableGrid, cellBlocks } from './grid.ts';
 
-type Block = Exclude<DocBlock, { kind: 'toc' }>;
+type Block = Exclude<DocBlock, { kind: 'toc' | 'linked' }>;
 const attribute = 'data-usual-office-blocks';
 const fresh = () => crypto.randomUUID();
 
@@ -59,7 +59,7 @@ export function clipped(index: DocIndex, at: DocSelection): Block[] | undefined 
   if (!blocks.some((p) => p.kind === 'table')) return;
   const paragraphs = new Map(copied(index, at).map((p) => [p.id, p]));
   return blocks.flatMap((block): Block[] => {
-    if (block.kind === 'toc') return [];
+    if (block.kind === 'toc' || block.kind === 'linked') return [];
     if (block.kind !== 'paragraph') return [block];
     const paragraph = paragraphs.get(block.id);
     return paragraph ? [{ ...paragraph, kind: 'paragraph' }] : [];

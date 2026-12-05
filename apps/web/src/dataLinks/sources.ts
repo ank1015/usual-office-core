@@ -1,0 +1,172 @@
+import {
+  Document,
+  type DocRange,
+  type LinkReference,
+  type LinkState,
+  type LinkValue,
+  type LinkTarget,
+  type LinkError,
+} from '@usual-office/core';
+import { DocIndex, lengthOf, samePlace } from '../doc/model.ts';
+import { allParagraphs } from '../doc/parts/indexes.ts';
+import { documentHeadings } from '../doc/headings.ts';
+import { readFile } from '../storage.ts';
+
+export type Place = { id: string; name: string; kind: 'Heading' | 'Bookmark' | 'Table' };
+export type Entry = { target: LinkTarget; state: LinkState };
+export type Resolution = { value?: LinkValue; error?: LinkError; shown?: string };
+export type Query = { ref: LinkReference; consumer?: string | undefined };
+export function shown(name: string, place: string) {
+  return '[' + name.replaceAll(']', ']]') + ']#' + place;
+}
+export function entries(body: DocIndex): Entry[] {
+  const result: Entry[] = [];
+  for (const b of body.doc.blocks)
+    if (b.kind === 'linked') result.push({ target: { block: b.id }, state: b });
+  for (const p of allParagraphs(body).paragraphs) {
+    let at = 0;
+    for (const r of p.runs ?? []) {
+      if (r.object?.kind === 'link')
+        result.push({ target: { object: { paragraph: p.id, at } }, state: r.object });
+      at += r.text.length;
+    }
+  }
+  return result;
+}
+export function places(body: DocIndex): Place[] {
+  const index = allParagraphs(body);
+  const items: { place: Place; position: number; offset: number }[] = [];
+  function add(id: string, name: string, kind: Place['kind'], p: string, offset = 0) {
+    items.push({ place: { id, name, kind }, position: index.indexOf(p), offset });
+  }
+  for (const b of body.doc.bookmarks ?? [])
+    if (!b.range.deleted) add(b.id, b.name, 'Bookmark', b.range.from.paragraph, b.range.from.at);
+  for (const h of documentHeadings(index)) add(h.paragraph, h.text, 'Heading', h.paragraph);
+  let n = 0;
+  for (const { table } of body.tables.values()) {
+    n++;
+    add(
+      table.id,
+      table.title || 'Table ' + n,
+      'Table',
+      table.rows[0]?.cells[0]?.paragraphs[0]?.id ?? '',
+    );
+  }
+  return items
+    .toSorted((a, b) => a.position - b.position || a.offset - b.offset)
+    .map((i) => i.place);
+}
+function source(file: NonNullable<Awaited<ReturnType<typeof readFile>>>) {
+  const model = Document.fromJson(file.content);
+  const body = new DocIndex(model.view()),
+    index = allParagraphs(body),
+    locations = places(body);
+  const links = entries(body).filter(({ target }) => {
+    if (!('object' in target)) return false;
+    const p = index.paragraph(target.object.paragraph);
+    let at = 0;
+    for (const run of p?.runs ?? []) {
+      if (at === target.object.at) return !run.deleted;
+      at += run.text.length;
+    }
+    return false;
+  });
+  function dependencies(id: string) {
+    const table = body.tables.get(id);
+    const range = model.resolveAnchor(id)?.range;
+    return links
+      .filter(({ target }) => {
+        if (!('object' in target)) return false;
+        if (table) return body.cells.get(target.object.paragraph)?.grid === table;
+        return (
+          range &&
+          index.compare(range.from, target.object) <= 0 &&
+          index.compare(target.object, range.to) < 0
+        );
+      })
+      .map((l) => l.state.link);
+  }
+  return { model, locations, dependencies, name: file.name };
+}
+export async function listPlaces(file: string) {
+  const record = await readFile(file);
+  if (!record) return [];
+  const s = source(record);
+  try {
+    return s.locations;
+  } finally {
+    s.model.free();
+  }
+}
+/** One IndexedDB read and one engine handle per source for the whole batch. */
+export async function resolveBatch(queries: Query[], read = readFile): Promise<Resolution[]> {
+  const cache = new Map<string, Promise<ReturnType<typeof source> | undefined>>();
+  function load(file: string) {
+    let p = cache.get(file);
+    if (!p) {
+      p = read(file).then((f) => f && source(f));
+      cache.set(file, p);
+    }
+    return p;
+  }
+  async function cycle(
+    ref: LinkReference,
+    path: Set<string>,
+    checked: Set<string>,
+  ): Promise<boolean> {
+    if (!('anchor' in ref.at) || ref.part !== undefined) return false;
+    const key = JSON.stringify([ref.file, ref.at.anchor]);
+    if (path.has(key)) return true;
+    if (checked.has(key)) return false;
+    const s = await load(ref.file);
+    if (!s) return false;
+    path.add(key);
+    try {
+      for (const dep of s.dependencies(ref.at.anchor))
+        if (await cycle(dep, path, checked)) return true;
+      checked.add(key);
+      return false;
+    } finally {
+      path.delete(key);
+    }
+  }
+  try {
+    return await Promise.all(
+      queries.map(async ({ ref, consumer }): Promise<Resolution> => {
+        const s = await load(ref.file);
+        if (!s) return { error: 'missingFile' };
+        if (!('anchor' in ref.at) || ref.part !== undefined) return { error: 'missingAddress' };
+        const id = ref.at.anchor;
+        let value: LinkValue;
+        try {
+          value = s.model.linkValue(id);
+        } catch {
+          return { error: 'missingAddress' };
+        }
+        if (ref.file === consumer || (await cycle(ref, new Set(), new Set())))
+          return { error: 'cycle' };
+        const name = s.locations.find((p) => p.id === id)?.name ?? id;
+        return { value, shown: shown(s.name, name) };
+      }),
+    );
+  } finally {
+    for (const p of cache.values()) (await p)?.model.free();
+  }
+}
+function sameRange(a: DocRange, b: DocRange) {
+  return samePlace(a.from, b.from) && samePlace(a.to, b.to);
+}
+export function exactAnchor(index: DocIndex, range: DocRange) {
+  const existing = index.doc.bookmarks?.find((b) => !b.range.deleted && sameRange(b.range, range));
+  if (existing) return existing.id;
+  const h = documentHeadings(index).find((heading) => heading.paragraph === range.from.paragraph);
+  const paragraph = index.paragraph(range.from.paragraph);
+  if (
+    h &&
+    paragraph &&
+    range.to.paragraph === h.paragraph &&
+    (range.from.at === range.to.at || (range.from.at === 0 && range.to.at === lengthOf(paragraph)))
+  )
+    return h.paragraph;
+  return undefined;
+}

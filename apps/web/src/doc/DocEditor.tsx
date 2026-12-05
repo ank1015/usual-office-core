@@ -59,6 +59,9 @@ export function DocEditor() {
   const name = useFileInfo()?.name ?? 'Document';
   const { model, documentId, version, position, onTravel, keyboard } = editor;
   const view = useDocView();
+  useLayoutEffect(() => {
+    setDocView({ documentName: name });
+  }, [name]);
   const textMarkup =
     view.markup === 'All Markup' && view.hiddenMarkup.includes('Insertions and Deletions')
       ? 'No Markup'

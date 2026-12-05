@@ -11,6 +11,7 @@ pub enum DocBlock {
     Paragraph(Paragraph),
     Table(DocTable),
     Toc(Toc),
+    Linked(crate::LinkedBlock),
 }
 
 /// A position between blocks or at the beginning of a nested paragraph list.
@@ -138,6 +139,7 @@ impl DocBlock {
             Self::Paragraph(p) => &p.id,
             Self::Table(t) => &t.id,
             Self::Toc(t) => &t.id,
+            Self::Linked(l) => &l.id,
         }
     }
 
@@ -365,7 +367,7 @@ impl DocCell {
                     }
                     paragraphs.push(p);
                 }
-                DocBlock::Toc(_) => {
+                DocBlock::Toc(_) | DocBlock::Linked(_) => {
                     return Err(Error::InvalidDoc(
                         "a cell contains paragraphs and tables".into(),
                     ));
@@ -660,7 +662,7 @@ impl Doc {
                     .flat_map(|s| s.stories.iter())
                     .map(|s| (s.id.as_str(), s.paragraphs.as_slice()))
                     .collect(),
-                DocBlock::Toc(_) => Vec::new(),
+                DocBlock::Toc(_) | DocBlock::Linked(_) => Vec::new(),
             }
         }))
         .chain(
@@ -699,7 +701,7 @@ impl Doc {
                         );
                     }
                 }
-                DocBlock::Toc(_) => {}
+                DocBlock::Toc(_) | DocBlock::Linked(_) => {}
             }
         }
         if let Some(section) = &mut self.page.section {

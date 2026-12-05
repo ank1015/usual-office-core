@@ -1,6 +1,7 @@
 import { type Document as LocalDocument } from '@usual-office/core';
 import { useEffect, useState, useRef } from 'react';
 import { DocTabBody, DocTabRibbon, DocTabStatus } from '../doc/DocTab.tsx';
+import { selectBand } from '../doc/table/commands.ts';
 import { resetDocView, useDocView } from '../doc/docState.ts';
 import { resetFind } from '../doc/findState.ts';
 import { hrefOf, navigate, useRoute } from '../route.ts';
@@ -97,13 +98,24 @@ export function DocumentScreen({ file, model }: { file: StoredDocument; model: L
     if (target) {
       visited.current = at;
       view.parts.go(target.range.from);
+      view.finder?.select({ anchor: target.range.from, focus: target.range.to });
+    } else {
+      const grid = view.body.tables.get(at),
+        first = grid?.cells[0];
+      if (grid && first) {
+        visited.current = at;
+        const selection = selectBand(grid, first, 'Table');
+        view.parts.go(selection.anchor);
+        view.finder?.select(selection);
+      }
     }
-  }, [at, file.id, model, view.body, view.parts, view.documentId]);
+  }, [at, file.id, model, view.body, view.parts, view.finder, view.documentId]);
   const editor =
     view.mode === 'Viewing'
       ? {
           ...changing,
-          apply: () => false,
+          apply: ((input, options) =>
+            options?.automatic === true && changing.apply(input, options)) as typeof changing.apply,
           undo: () => undefined,
           redo: () => undefined,
           canUndo: false,
@@ -150,6 +162,7 @@ export function DocumentScreen({ file, model }: { file: StoredDocument; model: L
           },
           current: () => model.toJson(),
           saveNow: () => {
+            if (view.mode === 'Viewing') return;
             title.current?.blur();
             const content = model.toJson(),
               changes = history.current;

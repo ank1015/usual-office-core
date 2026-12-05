@@ -84,6 +84,33 @@ export function listFiles(): Promise<FileRecord[]> {
   });
 }
 
+type SaveNotice = { file: string; updatedAt: number };
+const listeners = new Set<(notice: SaveNotice) => void>();
+let channel: BroadcastChannel | undefined;
+function saves() {
+  if (!channel) {
+    channel = new BroadcastChannel('usual-office-document-saves');
+    channel.addEventListener('message', ({ data }) => {
+      for (const f of listeners) f(data);
+    });
+  }
+  return channel;
+}
+export function watchSaves(f: (notice: SaveNotice) => void) {
+  saves();
+  listeners.add(f);
+  return () => {
+    listeners.delete(f);
+  };
+}
+function announce(file: string, updatedAt: number) {
+  const notice = { file, updatedAt };
+  const broadcasts = saves();
+  // BroadcastChannel sends only to listeners in this origin.
+  // oxlint-disable-next-line unicorn/require-post-message-target-origin
+  broadcasts.postMessage(notice);
+  for (const f of listeners) f(notice);
+}
 function found<T>(file: T | undefined): T {
   if (file === undefined) throw new Error('There is no such file.');
   return file;
@@ -137,25 +164,30 @@ export async function createDocument(content: string, name: string, importNote?:
     tx.objectStore(FILES).add(file);
     return () => undefined;
   });
+  announce(file.id, file.updatedAt);
   return file;
 }
 export async function updateFile(id: string, changes: { name: string }) {
-  return found(
+  const saved = found(
     await changeFile(id, (file, tx) => {
       Object.assign(file, changes, { updatedAt: Date.now() });
       tx.objectStore(FILES).put(file);
       return file;
     }),
   );
+  announce(id, saved.updatedAt);
+  return saved;
 }
 export async function saveDocument(id: string, content: string, history: HistoryEntry[]) {
-  return found(
+  const saved = found(
     await changeFile(id, (file, tx) => {
       Object.assign(file, { content, history, updatedAt: Date.now() });
       tx.objectStore(FILES).put(file);
       return file;
     }),
   );
+  announce(id, saved.updatedAt);
+  return saved;
 }
 export function dismissImportNote(id: string) {
   return changeFile(id, (file, tx) => {
@@ -163,9 +195,10 @@ export function dismissImportNote(id: string) {
     tx.objectStore(FILES).put(file);
   });
 }
-export function deleteFile(id: string) {
-  return run('readwrite', (tx) => {
+export async function deleteFile(id: string) {
+  await run('readwrite', (tx) => {
     tx.objectStore(FILES).delete(id);
     return () => undefined;
   });
+  announce(id, Date.now());
 }

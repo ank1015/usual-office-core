@@ -21,7 +21,11 @@ export function documentFlow(
     numbered: !paragraph.suppressLineNumbers,
     sectionBreakAfter: !paragraph.sectionEnd && paragraph.sectionBreakAfter,
   });
-  if (!body.tables.size && !parts.notes.size && !body.doc.blocks.some((b) => b.kind === 'toc'))
+  if (
+    !body.tables.size &&
+    !parts.notes.size &&
+    !body.doc.blocks.some((b) => b.kind === 'toc' || b.kind === 'linked')
+  )
     return body.paragraphs.map(measureBody);
   const rows = new Map<string, number>();
   for (const el of root.querySelectorAll<HTMLElement>('[data-toc-row]'))
@@ -48,7 +52,15 @@ export function documentFlow(
 
   const flow: MeasuredParagraph[] = [];
   for (const block of body.doc.blocks) {
-    if (block.kind === 'toc') {
+    if (block.kind === 'linked') {
+      const el = root.querySelector('[data-linked-block="' + CSS.escape(block.id) + '"]');
+      flow.push({
+        id: block.id,
+        lines: [(el?.getBoundingClientRect().height ?? 20) / scale],
+        before: 0,
+        after: 0,
+      });
+    } else if (block.kind === 'toc') {
       for (let i = 0; i <= (block.entries?.length ?? 0); i++) {
         const id = tocRow(block, i);
         flow.push({ id, lines: [rows.get(id) ?? 0], before: 0, after: 0 });

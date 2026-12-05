@@ -1,0 +1,243 @@
+import {
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react';
+import { type LinkState, type LinkTarget, type LinkedBlock } from '@usual-office/core';
+import { matchShortcut } from '../editor/shortcuts.ts';
+import { useEditor } from '../editor/editor.tsx';
+import { ObjectMenu, useObjectMenu } from '../editor/ribbon/insert/ObjectMenu.tsx';
+import { docView, setDocView } from '../doc/docState.ts';
+import { FieldPage } from '../doc/parts/Fields.tsx';
+import { resolver } from './resolver.ts';
+import {
+  currentEntry,
+  display,
+  errorMessage,
+  needsUpdate,
+  automaticUpdate,
+  sourceUrl,
+  updateLinks,
+} from './commands.ts';
+import { openEditLinks } from './dialogs.tsx';
+import { condition } from '../doc/table/borders.ts';
+import './links.css';
+
+export function LinkedContent({
+  state,
+  target,
+  style,
+  print = false,
+  blockPage,
+}: {
+  state: LinkState;
+  target: LinkTarget;
+  style?: CSSProperties;
+  print?: boolean;
+  blockPage?: number | undefined;
+}) {
+  const piecePage = useContext(FieldPage);
+  const page = blockPage ?? piecePage;
+  const element = useRef<HTMLDivElement & HTMLSpanElement>(null);
+  const editor = useEditor(),
+    menu = useObjectMenu();
+  const latest = useRef({ editor, state, target });
+  useLayoutEffect(() => {
+    latest.current = { editor, state, target };
+  });
+  const [selected, select] = useState(false);
+  const refKey = JSON.stringify({ link: state.link, target });
+  useEffect(() => {
+    const el = element.current;
+    if (!el || print || el.closest('.doc-print-page')) return;
+    let stop: (() => void) | undefined;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry?.isIntersecting) {
+        stop?.();
+        stop = undefined;
+        return;
+      }
+      if (stop) return;
+      const watched = JSON.parse(refKey) as { link: LinkState['link']; target: LinkTarget };
+      stop = resolver.watch(
+        watched.link,
+        (result) => {
+          const live = currentEntry(watched.target);
+          if (
+            !live ||
+            JSON.stringify(live.state.link.at) !== JSON.stringify(watched.link.at) ||
+            live.state.link.file !== watched.link.file ||
+            !needsUpdate(live, result)
+          )
+            return;
+          automaticUpdate(latest.current.editor, live, result);
+        },
+        latest.current.editor.documentId,
+      );
+    });
+    const sheet = el.closest('.doc-pages')?.querySelectorAll(':scope > .doc-page')[page];
+    observer.observe(sheet ?? el);
+    return () => {
+      observer.disconnect();
+      stop?.();
+    };
+  }, [refKey, print, page]);
+  const inline = 'object' in target,
+    Tag = inline ? 'span' : 'div';
+  const value = state.cached,
+    warning = state.error && (
+      <span className="link-warning" aria-label={errorMessage(state)}>
+        ⚠
+      </span>
+    );
+  const editable = docView().mode !== 'Viewing';
+  const text = display(value, state.link.shown);
+  const tableStyles = useMemo(() => editor.model.docTableStyles(), [editor.model]);
+  const tableStyle = tableStyles.find(
+    (s) => s.name === ((state as LinkedBlock).style ?? 'Table Grid'),
+  );
+  function cellStyle(row: number, col: number): CSSProperties {
+    if (value?.type !== 'table') return {};
+    const flags = (state as LinkedBlock).look;
+    const format = condition(
+      {
+        columns: value.columns,
+        rows: { length: value.rows.length + 1 },
+        ...(flags !== undefined && { look: flags }),
+      },
+      row,
+      col,
+      tableStyle,
+    );
+    return {
+      backgroundColor: format.fill ?? 'transparent',
+      color: format.color,
+      fontWeight: format.bold ? 'bold' : 'normal',
+      border: tableStyle?.borderColor ? '1px solid ' + tableStyle.borderColor : 'none',
+    };
+  }
+  return (
+    <>
+      <Tag
+        ref={element}
+        contentEditable={false}
+        tabIndex={print ? undefined : 0}
+        data-linked-block={inline ? undefined : target.block}
+        data-data-link=""
+        data-error={state.error}
+        data-selected={selected || undefined}
+        data-at={inline ? target.object.at : undefined}
+        data-doc-object={inline ? 'link' : undefined}
+        title={errorMessage(state)}
+        style={style}
+        className={inline ? 'linked-inline' : 'linked-block'}
+        onFocus={() => select(true)}
+        onBlur={() => select(false)}
+        onClick={() => {
+          if (inline)
+            docView().finder?.select(
+              { anchor: target.object, focus: { ...target.object, at: target.object.at + 1 } },
+              false,
+            );
+          if (!inline && state.cached?.type === 'table')
+            setDocView({ selectedLinkedTable: target.block });
+          select(true);
+        }}
+        onKeyDownCapture={(e) => {
+          if (matchShortcut(e.nativeEvent, 'document')?.command === 'updateField') {
+            e.preventDefault();
+            e.stopPropagation();
+            void updateLinks(editor, [{ target, state }]);
+          }
+        }}
+        onContextMenu={(e) => {
+          if (print) return;
+          e.preventDefault();
+          e.stopPropagation();
+          select(true);
+          menu.open(e.clientX, e.clientY);
+        }}
+      >
+        {!inline && value?.type === 'table' ? (
+          <table aria-label="Linked table" style={{ borderColor: tableStyle?.borderColor }}>
+            <thead>
+              <tr>
+                {value.columns.map((c, i) => (
+                  <th key={i} style={cellStyle(0, i)}>
+                    {c.name}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {value.rows.map((r, i) => (
+                <tr key={i}>
+                  {r.map((c, j) => (
+                    <td key={j} style={cellStyle(i + 1, j)}>
+                      {c.text}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : !inline && value?.type === 'text' ? (
+          value.paragraphs.map((p, i) => {
+            const s = docView().styles.find((definition) => definition.name === p.style);
+            return (
+              <p
+                key={i}
+                style={
+                  s
+                    ? {
+                        fontFamily: s.font,
+                        fontSize: s.size + 'pt',
+                        color: s.color,
+                        fontWeight: s.bold ? 'bold' : undefined,
+                      }
+                    : undefined
+                }
+              >
+                {p.text}
+              </p>
+            );
+          })
+        ) : value?.type === 'table' || state.error === 'wrongKind' ? (
+          state.link.shown
+        ) : (
+          text
+        )}
+        {warning}
+      </Tag>
+      {!print && (
+        <ObjectMenu
+          menu={menu}
+          label="Link actions"
+          entries={() => [
+            {
+              label: 'Update Link',
+              shortcut: 'F9',
+              disabled: !editable,
+              run: () => void updateLinks(editor, [{ target, state }]),
+            },
+            {
+              label: 'Open Source',
+              run: () => window.open(sourceUrl(state.link), '_blank', 'noopener'),
+            },
+            { label: 'Edit Links to Files…', run: () => openEditLinks(target) },
+            { label: 'Copy', run: () => void navigator.clipboard.writeText(text) },
+            {
+              label: 'Break Link',
+              disabled: !editable,
+              run: () => editor.apply({ type: 'breakLink', ...target }),
+            },
+          ]}
+        />
+      )}
+    </>
+  );
+}

@@ -1,3 +1,4 @@
+import { LinkedContent } from '../dataLinks/LinkedContent.tsx';
 import type { DocObject } from '@usual-office/core';
 import type { CSSProperties } from 'react';
 
@@ -29,6 +30,8 @@ export function InlineObject({
         }
       : {};
   switch (object.kind) {
+    case 'link':
+      return <LinkedContent state={object} target={{ object: place }} style={style} />;
     case 'attachment': {
       const preview = object.parts?.find(
         (p) =>

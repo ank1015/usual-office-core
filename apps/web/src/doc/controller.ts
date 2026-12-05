@@ -1,3 +1,6 @@
+import { clipboardLink } from '../dataLinks/clipboard.ts';
+import { resolver } from '../dataLinks/resolver.ts';
+import { insertLink, updateLinks, currentEntry } from '../dataLinks/commands.ts';
 import { clearFontMetrics } from './lineMetrics.ts';
 // What a document's editor does (`DocEditor.tsx`), apart from drawing it: the selection kept as
 // places in the text, each thing done to the text made operations (`edits.ts`) and applied
@@ -332,6 +335,7 @@ export class DocController {
     setDocView({
       activeThread: undefined,
       activeRevision: undefined,
+      selectedLinkedTable: undefined,
       selectedToc: undefined,
       selection: next,
       // Marks chosen at the caret go when it moves away.
@@ -635,7 +639,20 @@ export class DocController {
     const current = this.#bookmark(at);
     const contents = await readClipboard(false);
     if (contents === undefined || !current()) return;
-    this.#paste(contents, how);
+    if (how === 'link' && contents.reference && !clipboardLink(contents.html)) {
+      const r = await resolver.get(contents.reference, this.#editor?.documentId);
+      if (current())
+        this.#on((index, selection) =>
+          this.#perform(
+            insertLink(index, selection, {
+              link: contents.reference as import('@usual-office/core').LinkReference,
+              checked: Date.now(),
+              ...(r.value && { cached: r.value }),
+              ...(r.error && { error: r.error }),
+            }),
+          ),
+        );
+    } else this.#paste(contents, how);
     this.focusText();
   }
 
@@ -671,6 +688,11 @@ export class DocController {
         if (!current()) return;
         const anchors = cut && blocks ? new Map<string, Place>() : undefined;
         const edit = (mode: PasteMode) => {
+          if (mode === 'link') {
+            const state = clipboardLink(html);
+            return state && insertLink(index, at, state);
+          }
+
           if (blocks && mode !== 'text') {
             return pasteBlocks(
               index,
@@ -715,6 +737,7 @@ export class DocController {
           pasteOptions: {
             at: pasted.focus,
             hasText: Boolean(plain),
+            hasLink: !!clipboardLink(html),
             mode: how,
             pick: (mode) => {
               if (
@@ -967,6 +990,7 @@ export class DocController {
         : caretAt(index.start()));
     setDocView({
       documentId,
+      selectedLinkedTable: undefined,
       selectedToc: undefined,
       selection,
       pending: undefined,
@@ -1275,7 +1299,15 @@ export class DocController {
         openBookmark();
         return true;
       case 'updateField':
-        updateFields('selection');
+        {
+          const spot = index.ordered(at).start;
+          const link = spot && currentEntry({ object: spot });
+          if (link && this.#editor) {
+            void updateLinks(this.#editor, [link]);
+            return true;
+          }
+          updateFields('selection');
+        }
         return true;
       case 'fontDialog':
         openFontDialog(marks(), (changes) => {

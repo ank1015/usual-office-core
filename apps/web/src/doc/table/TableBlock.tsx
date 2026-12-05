@@ -1,3 +1,4 @@
+import { copyLink } from '../../dataLinks/commands.ts';
 import { Fragment, useContext, useRef } from 'react';
 import { StylePreview } from '../parts/ParagraphPieces.tsx';
 import { rowHeights } from './actions.ts';
@@ -75,6 +76,7 @@ export function TableBlock({
       ...(clicked.current ? spelling(clicked.current) : []),
       { label: 'Cut', icon: 'cut', disabled: disabled || empty, run: actions?.cut },
       { label: 'Copy', icon: 'copy', disabled: empty, run: actions?.copy },
+      { label: 'Copy Link', icon: 'insert:link', run: () => void copyLink(model, table.id) },
       { label: 'Paste', icon: 'paste-formatting', disabled, run: () => actions?.paste('keep') },
       { type: 'divider' },
       {

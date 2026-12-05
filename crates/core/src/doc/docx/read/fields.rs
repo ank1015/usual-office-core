@@ -459,7 +459,11 @@ pub(super) fn cached_object(fields: &mut [Field], text: &Element) -> Option<DocO
         None
     }
 }
-pub(super) fn marker(fields: &mut Vec<Field>, e: &Element) -> Option<DocObject> {
+pub(super) fn marker(
+    fields: &mut Vec<Field>,
+    e: &Element,
+    left_out: &mut u32,
+) -> Option<DocObject> {
     match e.attr(W, "fldCharType") {
         Some("begin") => fields.push(Field::default()),
         Some("separate") => {
@@ -469,6 +473,7 @@ pub(super) fn marker(fields: &mut Vec<Field>, e: &Element) -> Option<DocObject> 
         }
         Some("end") => {
             let mut last = fields.pop()?;
+            *left_out += u32::from(external(&last.code));
             if fields.iter().all(Field::shown) {
                 return last.object();
             }
@@ -476,4 +481,76 @@ pub(super) fn marker(fields: &mut Vec<Field>, e: &Element) -> Option<DocObject> 
         _ => {}
     }
     None
+}
+pub(super) fn external(code: &str) -> bool {
+    code.split_whitespace()
+        .next()
+        .is_some_and(|s| s.eq_ignore_ascii_case("LINK") || s.eq_ignore_ascii_case("INCLUDETEXT"))
+}
+pub(super) fn link(e: &Element) -> Option<crate::LinkState> {
+    let tag = super::val(e.child(W, "sdtPr")?.child(W, "tag")?)?;
+    let link: crate::LinkReference =
+        serde_json::from_str(tag.strip_prefix("usual-office-link:")?).ok()?;
+    let mut state = e
+        .attr(review::UO, "linkState")
+        .and_then(|s| serde_json::from_str(s).ok())
+        .unwrap_or_else(|| {
+            let content = e.child(W, "sdtContent");
+            let text = |e: &Element| {
+                descendants(e)
+                    .filter(|n| n.is(W, "t"))
+                    .flat_map(text_of)
+                    .collect::<String>()
+            };
+            let cached = content.map(|c| {
+                if let Some(t) = c.child(W, "tbl") {
+                    let mut rows = t
+                        .elements()
+                        .filter(|e| e.is(W, "tr"))
+                        .map(|r| {
+                            r.elements()
+                                .filter(|e| e.is(W, "tc"))
+                                .map(|cell| crate::LinkCell {
+                                    text: text(cell),
+                                    value: None,
+                                })
+                                .collect::<Vec<_>>()
+                        })
+                        .collect::<Vec<_>>();
+                    let columns = if rows.is_empty() {
+                        vec![]
+                    } else {
+                        rows.remove(0)
+                            .into_iter()
+                            .map(|c| crate::LinkColumn { name: c.text })
+                            .collect()
+                    };
+                    crate::LinkValue::Table { columns, rows }
+                } else {
+                    let mut paragraphs = c
+                        .elements()
+                        .filter(|p| p.is(W, "p"))
+                        .map(|p| crate::LinkParagraph {
+                            text: text(p),
+                            style: None,
+                        })
+                        .collect::<Vec<_>>();
+                    if paragraphs.is_empty() {
+                        paragraphs.push(crate::LinkParagraph {
+                            text: text(c),
+                            style: None,
+                        });
+                    }
+                    crate::LinkValue::Text { paragraphs }
+                }
+            });
+            crate::LinkState {
+                link: link.clone(),
+                cached,
+                checked: 0.,
+                error: None,
+            }
+        });
+    state.link = link;
+    Some(state)
 }
