@@ -125,7 +125,7 @@ function targetsFor(area: HTMLElement, level: Level): Target[] {
         shown,
         label: labelOf(element),
         left: edge ? box.left + 14 : (box.left + box.right) / 2,
-        top: edge ? (box.top + box.bottom - 16) / 2 : box.bottom - 5,
+        top: Math.min(innerHeight - 16, edge ? (box.top + box.bottom - 16) / 2 : box.bottom - 5),
       },
     ];
   });

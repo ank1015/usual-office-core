@@ -106,6 +106,10 @@ export const menuLetters: Readonly<Record<string, Readonly<Record<string, string
     'Transpose Rows and Columns': 'T',
     'Link to source': 'N',
   },
+  Insert: {
+    'Insert Rows Above': 'R',
+    'Insert Columns to the Left': 'C',
+  },
   Delete: {
     'Delete Sheet Rows': 'R',
     'Delete Sheet Columns': 'C',

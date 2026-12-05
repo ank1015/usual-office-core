@@ -24,6 +24,7 @@ test('A7 shows tab Key Tips and activates commands without editing cells', async
   await open(page);
   await expect(badges(page).filter({ hasText: /^H$/ })).toBeVisible();
   await expect(badges(page).filter({ hasText: /^Y1$/ })).toBeVisible();
+  await expect(badges(page).filter({ hasText: /^ZB$/ })).toBeVisible();
   await page.screenshot({ animations: 'disabled', path: test.info().outputPath('tabs.png') });
   await page.keyboard.press('n');
   await expect(tab(page, 'Insert')).toHaveAttribute('aria-selected', 'true');
@@ -115,5 +116,18 @@ test('A7 activates a nested menu item and leaves ordinary Option shortcuts in pl
   await page.keyboard.press('Alt');
   await keys(page, 'Q');
   await expect(search).toBeFocused();
+  await expect(tips(page)).toHaveCount(0);
+});
+
+test('A7 uses the web access sequence for inserting worksheet rows', async ({ page }) => {
+  await open(page);
+  await page.keyboard.press('Escape');
+  await page.keyboard.type('Before');
+  await page.keyboard.press('Enter');
+  await cell(page, 'A1').click();
+  await page.keyboard.press('Alt');
+  await keys(page, 'HIR');
+  await expect(cell(page, 'A1')).toHaveText('');
+  await expect(cell(page, 'A2')).toHaveText('Before');
   await expect(tips(page)).toHaveCount(0);
 });
