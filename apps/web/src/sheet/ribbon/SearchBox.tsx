@@ -198,7 +198,7 @@ export function SearchBox() {
         remember(query);
         rememberQuery(query.trim());
         leave();
-        return openPanel('replace');
+        return openPanel('find-all');
       case 'recent':
         setQuery(option.text);
         setAt(0);
