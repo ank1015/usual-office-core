@@ -1,6 +1,12 @@
 import { columnMeasurements } from './columnMeasure.ts';
 import { textColumns } from './columns.ts';
-import { paginate, type Layout, type MeasuredParagraph, type Piece } from './layout.ts';
+import {
+  paginate,
+  type Layout,
+  type LineNumber,
+  type MeasuredParagraph,
+  type Piece,
+} from './layout.ts';
 import type { DocIndex } from './model.ts';
 import { PAGE_GAP, pixels } from './pages.ts';
 import { sectionsOf, type SectionLayout } from './sections.ts';
@@ -11,12 +17,15 @@ export function layoutSections(
   elements: ReadonlyMap<string, HTMLElement[]>,
   flow: MeasuredParagraph[],
   scale: number,
+  gap = PAGE_GAP,
 ): Layout {
   const { doc } = index;
   const sections = sectionsOf(doc);
   const pieces = new Map<string, Piece[]>();
   const placement: SectionLayout = { sheets: [], starts: [], counts: [] };
   const canvas = Math.max(...sections.map((s) => s.page.width));
+  let nextLineNumber: number | undefined;
+  const numberedLines = new Map<number, LineNumber[]>();
   let cursor = 0;
   let bottom = 0;
   let nextTop = 0;
@@ -34,7 +43,7 @@ export function layoutSections(
       content[content.length - 1] = { ...last, pageBreakAfter: false };
     cursor = end;
     const height = pixels(page.height - page.margins.top - page.margins.bottom);
-    const stride = pixels(page.height) + PAGE_GAP;
+    const stride = pixels(page.height) + gap;
     const columns = textColumns(page);
     const multiple = sections.length > 1;
     const continuous =
@@ -50,7 +59,7 @@ export function layoutSections(
         (page.section?.start === 'evenPage' && start % 2 === 0))
     ) {
       placement.sheets.push({ section: i - 1, top: nextTop });
-      nextTop += pixels(previous.height) + PAGE_GAP;
+      nextTop += pixels(previous.height) + gap;
       placement.counts[i - 1] = (placement.counts[i - 1] ?? 0) + 1;
       start++;
     }
@@ -68,10 +77,15 @@ export function layoutSections(
           stride,
           columns.length,
           wrap,
+          page.lineNumbers,
           multiple
             ? continuous
               ? Math.max(0, bottom + pixels(previous.margins.top - page.margins.top))
               : 0
+            : undefined,
+          page.lineNumbers?.restart === 'continuous' ||
+            (continuous && page.lineNumbers?.restart === 'newPage')
+            ? nextLineNumber
             : undefined,
         ),
       multiple,
@@ -83,6 +97,23 @@ export function layoutSections(
     for (let j = continuous ? 1 : 0; j < result.pages; j++) {
       placement.sheets.push({ section: i, top: nextTop });
       nextTop += stride;
+    }
+    nextLineNumber = result.nextLineNumber;
+    for (const [local, lines] of result.lineNumbers ?? []) {
+      const physical = start + local;
+      const sheet = sections[placement.sheets[physical]?.section ?? i]?.page ?? page;
+      const labels = numberedLines.get(physical) ?? [];
+      for (const line of lines)
+        labels.push({
+          ...line,
+          top: line.top + pixels(page.margins.top - sheet.margins.top),
+          left: pixels(
+            page.margins.left +
+              (columns[line.column]?.left ?? 0) -
+              (page.lineNumbers?.distance ?? 6),
+          ),
+        });
+      numberedLines.set(physical, labels);
     }
     for (const [id, parts] of result.pieces) {
       pieces.set(
@@ -106,5 +137,10 @@ export function layoutSections(
       );
     }
   }
-  return { pieces, pages: placement.sheets.length, sections: placement };
+  return {
+    pieces,
+    pages: placement.sheets.length,
+    sections: placement,
+    lineNumbers: numberedLines,
+  };
 }

@@ -7,7 +7,7 @@ mod review;
 pub(crate) use review::Anchors;
 mod table;
 use super::names::{note_name, note_style};
-use crate::{DocBlock, DocTableStyle, NoteKind};
+use crate::{DocBlock, DocPage, DocTableStyle, LineNumberRestart, NoteKind};
 pub(crate) use parts::write;
 use parts::{Stories, open_story};
 use std::collections::{BTreeMap, BTreeSet};
@@ -202,13 +202,16 @@ fn font_table(doc: &Doc) -> Vec<u8> {
     for style in &all {
         fonts.insert(&style.font);
     }
-    for run in doc
-        .paragraphs()
-        .chain(doc.lists().flat_map(|(_, ps)| ps))
-        .flat_map(|p| &p.runs)
-    {
-        if let Some(font) = &run.marks.font {
-            fonts.insert(font);
+    for paragraph in doc.paragraphs().chain(doc.lists().flat_map(|(_, ps)| ps)) {
+        for marks in paragraph
+            .mark
+            .as_deref()
+            .into_iter()
+            .chain(paragraph.runs.iter().map(|run| &run.marks))
+        {
+            if let Some(font) = &marks.font {
+                fonts.insert(font);
+            }
         }
     }
     let mut x = xml::Writer::new();
@@ -652,7 +655,7 @@ fn document<'a>(doc: &'a Doc, stories: &mut Stories<'a>) -> Vec<u8> {
 }
 
 fn write_section(x: &mut xml::Writer, page: &crate::DocPage, key: &str, stories: &Stories) {
-    use crate::{PageNumberFormat, SectionStart};
+    use crate::SectionStart;
     let options = page.section.as_deref();
     let even = options.and_then(|s| s.different_even);
     let attrs = even
@@ -688,6 +691,13 @@ fn write_section(x: &mut xml::Writer, page: &crate::DocPage, key: &str, stories:
             )],
         );
     }
+    section_layout(x, page);
+    x.close("w:sectPr");
+}
+
+fn section_layout(x: &mut xml::Writer, page: &DocPage) {
+    use crate::PageNumberFormat;
+    let options = page.section.as_deref();
     let mut size = vec![("w:w", twips(page.width)), ("w:h", twips(page.height))];
     if page.width > page.height {
         size.push(("w:orient", "landscape".to_owned()));
@@ -708,6 +718,25 @@ fn write_section(x: &mut xml::Writer, page: &crate::DocPage, key: &str, stories:
     x.empty("w:pgMar", &margins);
     if let Some(border) = &page.border {
         objects::page_border(x, border);
+    }
+    if let Some(numbers) = page.line_numbers {
+        let count = numbers.count_by.to_string();
+        let start = numbers.start.to_string();
+        let restart = match numbers.restart {
+            LineNumberRestart::Continuous => "continuous",
+            LineNumberRestart::NewPage => "newPage",
+            LineNumberRestart::NewSection => "newSection",
+        };
+        let mut attributes = vec![
+            ("w:countBy", count.as_str()),
+            ("w:start", start.as_str()),
+            ("w:restart", restart),
+        ];
+        let distance = numbers.distance.map(twips);
+        if let Some(distance) = &distance {
+            attributes.push(("w:distance", distance.as_str()));
+        }
+        x.empty("w:lnNumType", &attributes);
     }
     if let Some(s) = options {
         let mut attrs = Vec::new();
@@ -734,7 +763,6 @@ fn write_section(x: &mut xml::Writer, page: &crate::DocPage, key: &str, stories:
     write_columns(x, page);
     toggle(x, "w:titlePg", options.and_then(|s| s.different_first));
     x.empty("w:docGrid", &[("w:linePitch", "360")]);
-    x.close("w:sectPr");
 }
 
 fn write_columns(x: &mut xml::Writer, page: &crate::DocPage) {
@@ -787,7 +815,18 @@ fn paragraph_element<'a>(
     stories: &mut Stories<'a>,
     note: Option<NoteKind>,
 ) {
-    paragraph_start(x, paragraph, stories);
+    // A suggestion on the first paragraph has no preceding Word paragraph mark.
+    let first = paragraph
+        .inserted
+        .as_ref()
+        .filter(|_| stories.first_insertions.contains(paragraph.id.as_str()))
+        .map(|mark| serde_json::to_string(mark).expect("a checked suggestion"));
+    if let Some(first) = first {
+        x.open("w:p", &[("uo:inserted", &first)]);
+    } else {
+        x.open("w:p", &[]);
+    }
+    paragraph_properties(x, paragraph, stories);
     if paragraph.column_break_before == Some(true) {
         x.open("w:r", &[]);
         x.empty("w:br", &[("w:type", "column")]);
@@ -827,20 +866,13 @@ fn paragraph_element<'a>(
     x.close("w:p");
 }
 
-fn paragraph_start<'a>(x: &mut xml::Writer, paragraph: &'a Paragraph, stories: &mut Stories<'a>) {
+fn paragraph_properties<'a>(
+    x: &mut xml::Writer,
+    paragraph: &'a Paragraph,
+    stories: &mut Stories<'a>,
+) {
     let list = stories.lists.get(&paragraph.id).copied();
     let inserted = stories.inserted_breaks.get(paragraph.id.as_str()).copied();
-    // A suggestion on the first paragraph has no preceding Word paragraph mark.
-    let first = paragraph
-        .inserted
-        .as_ref()
-        .filter(|_| stories.first_insertions.contains(paragraph.id.as_str()))
-        .map(|mark| serde_json::to_string(mark).expect("a checked suggestion"));
-    if let Some(first) = first {
-        x.open("w:p", &[("uo:inserted", &first)]);
-    } else {
-        x.open("w:p", &[]);
-    }
     let style = style_id(&paragraph.style);
     let margin_tabs = paragraph
         .runs
@@ -850,6 +882,7 @@ fn paragraph_start<'a>(x: &mut xml::Writer, paragraph: &'a Paragraph, stories: &
         || paragraph.section_end.is_some()
         || inserted.is_some()
         || paragraph.joined.is_some()
+        || paragraph.mark.is_some()
         || style != "Normal"
         || paragraph.page_break_before.is_some()
         || list.is_some()
@@ -859,6 +892,7 @@ fn paragraph_start<'a>(x: &mut xml::Writer, paragraph: &'a Paragraph, stories: &
         || paragraph.indent_left.is_some()
         || paragraph.indent_right.is_some()
         || paragraph.indent_first.is_some()
+        || paragraph.suppress_line_numbers.is_some()
         || paragraph.align.is_some();
     if sets {
         x.open("w:pPr", &[]);
@@ -871,6 +905,12 @@ fn paragraph_start<'a>(x: &mut xml::Writer, paragraph: &'a Paragraph, stories: &
             x.empty("w:ilvl", &[("w:val", &level.to_string())]);
             x.empty("w:numId", &[("w:val", &num.to_string())]);
             x.close("w:numPr");
+        }
+        if let Some(suppressed) = paragraph.suppress_line_numbers {
+            x.empty(
+                "w:suppressLineNumbers",
+                &[("w:val", if suppressed { "1" } else { "0" })],
+            );
         }
         if margin_tabs {
             write_margin_tabs(x);
@@ -890,8 +930,11 @@ fn paragraph_start<'a>(x: &mut xml::Writer, paragraph: &'a Paragraph, stories: &
         if let Some(align) = paragraph.align {
             x.empty("w:jc", &[("w:val", jc(align))]);
         }
-        if inserted.is_some() || paragraph.joined.is_some() {
+        if inserted.is_some() || paragraph.joined.is_some() || paragraph.mark.is_some() {
             x.open("w:rPr", &[]);
+            if let Some(mark) = &paragraph.mark {
+                write_marks(x, mark);
+            }
             if let Some(mark) = inserted {
                 stories.revision(x, "w:ins", mark, true);
             }
@@ -932,52 +975,56 @@ fn run_properties(x: &mut xml::Writer, marks: &Marks, style: Option<&str>) {
         if let Some(style) = style {
             x.empty("w:rStyle", &[("w:val", style)]);
         }
-        if let Some(font) = &marks.font {
-            fonts(x, font);
-        }
-        toggle(x, "w:b", marks.bold);
-        toggle(x, "w:bCs", marks.bold);
-        toggle(x, "w:i", marks.italic);
-        toggle(x, "w:iCs", marks.italic);
-        toggle(x, "w:strike", marks.strike);
-        if let Some(color) = &marks.color {
-            x.empty("w:color", &[("w:val", color_value(color))]);
-        }
-        if let Some(points) = marks.size {
-            size(x, points);
-        }
-        let named = marks.highlight.as_ref().and_then(|color| {
-            HIGHLIGHTS
-                .iter()
-                .find(|(_, hex)| hex.eq_ignore_ascii_case(color))
-                .map(|(name, _)| *name)
-        });
-        if let Some(name) = named {
-            x.empty("w:highlight", &[("w:val", name)]);
-        }
-        match marks.underline {
-            Some(true) => x.empty("w:u", &[("w:val", "single")]),
-            Some(false) => x.empty("w:u", &[("w:val", "none")]),
-            None => {}
-        }
-        if let (Some(color), None) = (&marks.highlight, named) {
-            x.empty(
-                "w:shd",
-                &[
-                    ("w:val", "clear"),
-                    ("w:color", "auto"),
-                    ("w:fill", color_value(color)),
-                ],
-            );
-        }
-        if let Some(script) = marks.script {
-            let value = match script {
-                TextScript::Sub => "subscript",
-                TextScript::Super => "superscript",
-            };
-            x.empty("w:vertAlign", &[("w:val", value)]);
-        }
+        write_marks(x, marks);
         x.close("w:rPr");
+    }
+}
+
+fn write_marks(x: &mut xml::Writer, marks: &Marks) {
+    if let Some(font) = &marks.font {
+        fonts(x, font);
+    }
+    toggle(x, "w:b", marks.bold);
+    toggle(x, "w:bCs", marks.bold);
+    toggle(x, "w:i", marks.italic);
+    toggle(x, "w:iCs", marks.italic);
+    toggle(x, "w:strike", marks.strike);
+    if let Some(color) = &marks.color {
+        x.empty("w:color", &[("w:val", color_value(color))]);
+    }
+    if let Some(points) = marks.size {
+        size(x, points);
+    }
+    let named = marks.highlight.as_ref().and_then(|color| {
+        HIGHLIGHTS
+            .iter()
+            .find(|(_, hex)| hex.eq_ignore_ascii_case(color))
+            .map(|(name, _)| *name)
+    });
+    if let Some(name) = named {
+        x.empty("w:highlight", &[("w:val", name)]);
+    }
+    match marks.underline {
+        Some(true) => x.empty("w:u", &[("w:val", "single")]),
+        Some(false) => x.empty("w:u", &[("w:val", "none")]),
+        None => {}
+    }
+    if let (Some(color), None) = (&marks.highlight, named) {
+        x.empty(
+            "w:shd",
+            &[
+                ("w:val", "clear"),
+                ("w:color", "auto"),
+                ("w:fill", color_value(color)),
+            ],
+        );
+    }
+    if let Some(script) = marks.script {
+        let value = match script {
+            TextScript::Sub => "subscript",
+            TextScript::Super => "superscript",
+        };
+        x.empty("w:vertAlign", &[("w:val", value)]);
     }
 }
 

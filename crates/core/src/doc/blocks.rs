@@ -154,6 +154,18 @@ impl DocBlock {
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DocTable {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub look: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub margins: Option<super::DocMargins>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_fit: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub word_style: Option<WordTableStyle>,
     pub id: String,
     pub columns: Vec<f64>,
     pub rows: Vec<DocRow>,
@@ -163,6 +175,33 @@ pub struct DocTable {
     pub align: Option<super::ParagraphAlign>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub indent: Option<f64>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub struct WordTableStyle {
+    /// Word style definitions, including the basedOn chain. Keep properties outside
+    /// the editor's display subset when writing the document back to Word.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub definitions: Vec<String>,
+    pub id: String,
+    #[cfg_attr(feature = "tsify", tsify(type = "Record<string, TableCondition>"))]
+    pub conditions: std::collections::BTreeMap<String, TableCondition>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub struct TableCondition {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fill: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bold: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub borders: Option<crate::BorderLines>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -181,6 +220,14 @@ pub struct DocRow {
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DocCell {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_format: Option<super::Marks>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    #[cfg_attr(
+        feature = "tsify",
+        tsify(optional, type = "Record<string, DocTable[]>")
+    )]
+    pub tables_before: std::collections::BTreeMap<String, Vec<DocTable>>,
     pub id: String,
     pub paragraphs: Vec<Paragraph>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -193,6 +240,150 @@ pub struct DocCell {
     pub borders: Option<crate::BorderLines>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub v_align: Option<crate::VerticalAlign>,
+}
+
+impl DocCell {
+    pub(super) fn blocks(&self) -> Vec<DocBlock> {
+        let mut blocks = Vec::new();
+        for p in &self.paragraphs {
+            blocks.extend(
+                self.tables_before
+                    .get(&p.id)
+                    .into_iter()
+                    .flatten()
+                    .cloned()
+                    .map(DocBlock::Table),
+            );
+            blocks.push(DocBlock::Paragraph(p.clone()));
+        }
+        blocks
+    }
+    fn replace_blocks(&mut self, blocks: Vec<DocBlock>) -> Result<(), Error> {
+        let mut paragraphs = Vec::new();
+        let mut nested = std::collections::BTreeMap::new();
+        let mut pending = Vec::new();
+        for b in blocks {
+            match b {
+                DocBlock::Table(t) => pending.push(t),
+                DocBlock::Paragraph(p) => {
+                    if !pending.is_empty() {
+                        nested.insert(p.id.clone(), std::mem::take(&mut pending));
+                    }
+                    paragraphs.push(p);
+                }
+                DocBlock::Toc(_) => {
+                    return Err(Error::InvalidDoc(
+                        "a cell contains paragraphs and tables".into(),
+                    ));
+                }
+            }
+        }
+        if !pending.is_empty() || paragraphs.is_empty() {
+            return Err(Error::InvalidDoc(
+                "a cell ends in a writable paragraph".into(),
+            ));
+        }
+        self.paragraphs = paragraphs;
+        self.tables_before = nested;
+        Ok(())
+    }
+    fn offset(&self, id: &str) -> Option<usize> {
+        let mut at = 0;
+        for p in &self.paragraphs {
+            for t in self.tables_before.get(&p.id).into_iter().flatten() {
+                if t.id == id {
+                    return Some(at);
+                }
+                at += 1;
+            }
+            if p.id == id {
+                return Some(at);
+            }
+            at += 1;
+        }
+        None
+    }
+}
+
+/// Tables immediately preceding each named paragraph in the cell.
+impl DocTable {
+    pub(crate) fn descendants(&self) -> impl Iterator<Item = &Self> {
+        let mut tables = vec![self];
+        std::iter::from_fn(move || {
+            let table = tables.pop()?;
+            tables.extend(
+                table
+                    .rows
+                    .iter()
+                    .flat_map(|r| &r.cells)
+                    .flat_map(|c| c.tables_before.values().flatten()),
+            );
+            Some(table)
+        })
+    }
+    pub(crate) fn find_mut(&mut self, id: &str) -> Option<&mut Self> {
+        if self.id == id {
+            return Some(self);
+        }
+        self.rows
+            .iter_mut()
+            .flat_map(|r| &mut r.cells)
+            .flat_map(|c| c.tables_before.values_mut().flatten())
+            .find_map(|t| t.find_mut(id))
+    }
+    pub(super) fn remove_nested(
+        &mut self,
+        ids: &std::collections::BTreeSet<&str>,
+    ) -> Result<(), Error> {
+        for cell in self.rows.iter_mut().flat_map(|r| &mut r.cells) {
+            if cell.tables_before.is_empty() {
+                continue;
+            }
+            let mut blocks = cell.blocks();
+            blocks.retain(|b| !ids.contains(b.id()));
+            for b in &mut blocks {
+                if let DocBlock::Table(t) = b {
+                    t.remove_nested(ids)?;
+                }
+            }
+            cell.replace_blocks(blocks)?;
+        }
+        Ok(())
+    }
+    fn cell_mut(&mut self, key: &str) -> Option<&mut DocCell> {
+        for cell in self.rows.iter_mut().flat_map(|r| &mut r.cells) {
+            if cell.id == key {
+                return Some(cell);
+            }
+            if let Some(found) = cell
+                .tables_before
+                .values_mut()
+                .flatten()
+                .find_map(|t| t.cell_mut(key))
+            {
+                return Some(found);
+            }
+        }
+        None
+    }
+    fn cell_lists_mut<'a>(&'a mut self, out: &mut Vec<(&'a str, &'a mut Vec<Paragraph>)>) {
+        for cell in self.rows.iter_mut().flat_map(|r| &mut r.cells) {
+            out.push((&cell.id, &mut cell.paragraphs));
+            for nested in cell.tables_before.values_mut().flatten() {
+                nested.cell_lists_mut(out);
+            }
+        }
+    }
+    pub(crate) fn reading_order<'a>(&'a self, out: &mut Vec<&'a Paragraph>) {
+        for cell in self.rows.iter().flat_map(|r| &r.cells) {
+            for p in &cell.paragraphs {
+                for table in cell.tables_before.get(&p.id).into_iter().flatten() {
+                    table.reading_order(out);
+                }
+                out.push(p);
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -249,8 +440,11 @@ impl Doc {
         for b in &self.blocks {
             ids.push(b.id());
             if let DocBlock::Table(t) = b {
-                for row in &t.rows {
-                    ids.push(&row.id);
+                for table in t.descendants() {
+                    if !std::ptr::eq(t, table) {
+                        ids.push(&table.id);
+                    }
+                    ids.extend(table.rows.iter().map(|r| r.id.as_str()));
                 }
             }
         }
@@ -277,8 +471,8 @@ impl Doc {
         .chain(self.blocks.iter().flat_map(|block| {
             match block {
                 DocBlock::Table(t) => t
-                    .rows
-                    .iter()
+                    .descendants()
+                    .flat_map(|table| &table.rows)
                     .flat_map(|r| r.cells.iter())
                     .map(|c| (c.id.as_str(), c.paragraphs.as_slice()))
                     .collect::<Vec<_>>(),
@@ -303,41 +497,53 @@ impl Doc {
     }
 
     pub(crate) fn lists_mut(&mut self) -> impl Iterator<Item = (&str, &mut Vec<Paragraph>)> {
-        [("header", &mut self.header), ("footer", &mut self.footer)]
-            .into_iter()
-            .chain(
-                self.notes
-                    .iter_mut()
-                    .map(|n| (n.id.as_str(), &mut n.paragraphs)),
-            )
-            .chain(self.blocks.iter_mut().flat_map(|block| {
-                match block {
-                    DocBlock::Table(t) => t
-                        .rows
-                        .iter_mut()
-                        .flat_map(|r| r.cells.iter_mut())
-                        .map(|c| (c.id.as_str(), &mut c.paragraphs))
-                        .collect::<Vec<_>>(),
-                    DocBlock::Paragraph(p) => p
-                        .section_end
-                        .as_mut()
-                        .and_then(|p| p.section.as_mut())
-                        .into_iter()
-                        .flat_map(|s| s.stories.iter_mut())
-                        .map(|s| (s.id.as_str(), &mut s.paragraphs))
-                        .collect(),
-                    DocBlock::Toc(_) => Vec::new(),
+        let mut lists = vec![("header", &mut self.header), ("footer", &mut self.footer)];
+        lists.extend(
+            self.notes
+                .iter_mut()
+                .map(|n| (n.id.as_str(), &mut n.paragraphs)),
+        );
+        for b in &mut self.blocks {
+            match b {
+                DocBlock::Table(t) => t.cell_lists_mut(&mut lists),
+                DocBlock::Paragraph(p) => {
+                    if let Some(section) = p.section_end.as_mut().and_then(|p| p.section.as_mut()) {
+                        lists.extend(
+                            section
+                                .stories
+                                .iter_mut()
+                                .map(|s| (s.id.as_str(), &mut s.paragraphs)),
+                        );
+                    }
                 }
-            }))
-            .chain(
-                self.page
-                    .section
+                DocBlock::Toc(_) => {}
+            }
+        }
+        if let Some(section) = &mut self.page.section {
+            lists.extend(
+                section
+                    .stories
                     .iter_mut()
-                    .flat_map(|s| s.stories.iter_mut())
                     .map(|s| (s.id.as_str(), &mut s.paragraphs)),
-            )
+            );
+        }
+        lists.into_iter()
     }
 
+    pub(super) fn cells(&self) -> impl Iterator<Item = &DocCell> {
+        self.blocks
+            .iter()
+            .filter_map(|b| {
+                if let DocBlock::Table(t) = b {
+                    Some(t)
+                } else {
+                    None
+                }
+            })
+            .flat_map(DocTable::descendants)
+            .flat_map(|t| &t.rows)
+            .flat_map(|r| &r.cells)
+    }
     fn list_mut(&mut self, key: &str) -> Result<&mut Vec<Paragraph>, Error> {
         self.lists_mut()
             .find_map(|(name, list)| (name == key).then_some(list))
@@ -347,6 +553,13 @@ impl Doc {
     pub(crate) fn location(&self, id: &str) -> Result<(Option<String>, usize), Error> {
         if let Some(i) = self.blocks.iter().position(|b| b.id() == id) {
             return Ok((None, i));
+        }
+        if let Some(location) = self
+            .cells()
+            .filter(|c| !c.tables_before.is_empty())
+            .find_map(|c| c.offset(id).map(|i| (Some(c.id.clone()), i)))
+        {
+            return Ok(location);
         }
         self.lists()
             .find_map(|(key, list)| {
@@ -366,7 +579,16 @@ impl Doc {
     pub(crate) fn following(&self, id: &str) -> Option<&Paragraph> {
         let (list, i) = self.location(id).ok()?;
         if let Some(key) = list {
-            self.lists().find(|(k, _)| *k == key)?.1.get(i + 1)
+            let ps = self.lists().find(|(k, _)| *k == key)?.1;
+            let next = ps.get(ps.iter().position(|p| p.id == id)? + 1)?;
+            if self
+                .cells()
+                .find(|c| c.id == key)
+                .is_some_and(|c| c.tables_before.contains_key(&next.id))
+            {
+                return None;
+            }
+            Some(next)
         } else {
             self.blocks.get(i + 1)?.paragraph()
         }
@@ -380,6 +602,16 @@ impl Doc {
         new: Vec<DocBlock>,
     ) -> Result<(), Error> {
         if let Some(key) = list {
+            if let Some(cell) = self.blocks.iter_mut().find_map(|b| match b {
+                DocBlock::Table(t) => t.cell_mut(key),
+                _ => None,
+            }) && (!cell.tables_before.is_empty()
+                || new.iter().any(|b| matches!(b, DocBlock::Table(_))))
+            {
+                let mut blocks = cell.blocks();
+                blocks.splice(at..at + remove, new);
+                return cell.replace_blocks(blocks);
+            }
             let paragraphs = new
                 .into_iter()
                 .map(|b| match b {

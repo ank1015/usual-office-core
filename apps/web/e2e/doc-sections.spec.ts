@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { choose } from './ribbon.ts';
 import { newDocument, text } from '../../../spec/acceptance/doc-fixtures.ts';
 
 test('[DOCS-SECTION-001] an odd-page section changes only the following paper and can be deleted', async ({
@@ -129,4 +130,27 @@ test('[DOCS-SECTION-002] linked headers can be edited independently and linked a
   await expect(page.getByRole('textbox', { name: 'Header, page 2', exact: true })).toHaveText(
     'First header',
   );
+});
+
+test('[DOCS-LAYOUT-008] section line numbering and mixed paper agree in Print Preview', async ({
+  page,
+}) => {
+  await newDocument(page);
+  await page.keyboard.type('Front');
+  await page.getByRole('tab', { name: 'Layout', exact: true }).click();
+  await choose(page, 'Line Numbers', 'Continuous');
+  await choose(page, 'Breaks', 'Next Page');
+  await page.keyboard.type('Body');
+  await choose(page, 'Orientation', 'Landscape');
+  const canvas = page.getByRole('region', { name: 'Document pages' });
+  await expect(canvas.locator('[data-line-number]')).toHaveText(['1', '2']);
+  await choose(page, 'Line Numbers', 'Restart Each Section');
+  await expect(canvas.locator('[data-line-number]')).toHaveText(['1', '1']);
+  await choose(page, 'File', 'Print');
+  const preview = page.getByRole('dialog', { name: 'Print Preview' });
+  const sheets = preview.getByRole('group', { name: /^Page / });
+  await expect(sheets).toHaveCount(2);
+  await expect(sheets.nth(0)).toHaveCSS('width', '816px');
+  await expect(sheets.nth(1)).toHaveCSS('width', '1056px');
+  await expect(preview.locator('[data-line-number]')).toHaveText(['1', '1']);
 });

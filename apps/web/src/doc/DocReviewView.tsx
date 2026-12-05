@@ -2,13 +2,14 @@ import { useFileInfo } from '../editor/fileInfo.ts';
 import { useEditor } from '../editor/editor.tsx';
 import { Button, ComboBox, Group, RibbonDialog, RibbonTab } from '../editor/ribbon/controls.tsx';
 import { openDialog, openPane } from '../editor/ribbon/hosts.tsx';
+import { Icon } from '../editor/ribbon/Icon.tsx';
 import { docView, setDocView, setZoom, useDocView, zoomOf } from './docState.ts';
 import { toggleNavigation, useFind } from './findState.ts';
-import { documentCount } from './words.ts';
-
 import { CommentGroup, TrackingGroup } from './review/ReviewRibbon.tsx';
+import { documentCount } from './words.ts';
+import { MAX_ZOOM, MIN_ZOOM } from './zoom.ts';
 
-const ZOOMS = [50, 75, 100, 150, 200];
+const ZOOMS = [50, 75, 90, 100, 120, 150, 175, 200];
 
 export function DocViewRibbon() {
   const { documentId, focusEditor } = useEditor();
@@ -20,6 +21,13 @@ export function DocViewRibbon() {
     <RibbonTab label="Document view">
       <Group name="Document Views">
         <Button
+          label="Separate Pages"
+          icon="doc:one-page"
+          text
+          pressed={view.separatePages}
+          onClick={() => setDocView({ separatePages: !view.separatePages })}
+        />
+        <Button
           label="Immersive Reader"
           icon="doc:reader"
           text
@@ -30,17 +38,31 @@ export function DocViewRibbon() {
         />
       </Group>
       <Group name="Zoom">
+        <span className="doc-ribbon-zoom-label" aria-hidden="true">
+          <Icon icon="file:zoom" size={16} />
+          Zoom
+        </span>
         <ComboBox
           label="Zoom"
           value={`${zoom}%`}
           width={72}
-          menu={() =>
-            options.map((percent) => ({
+          onCommit={(text) => {
+            if (!/^\d+(?:\.\d+)?\s*%?$/.test(text)) return;
+            const percent = Math.round(Number(text.replace('%', '').trim()));
+            setZoom(documentId, Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, percent)));
+          }}
+          menu={() => [
+            ...options.map((percent) => ({
               label: `${percent}%`,
-              checked: percent === zoom,
+              checked: percent === zoom && view.zoomFit !== 'width',
               run: () => setZoom(documentId, percent),
-            }))
-          }
+            })),
+            { label: 'Fit', checked: view.zoomFit === 'width', run: () => view.fit?.('width') },
+            { type: 'divider' },
+            { label: 'One Page', run: () => view.fit?.('height') },
+            { label: 'Multiple Pages', run: () => view.fit?.('multiple') },
+            { label: 'Page Width', run: () => view.fit?.('width') },
+          ]}
         />
         <Button label="100%" icon="doc:actual-size" text onClick={() => setZoom(documentId, 100)} />
         <Button label="One Page" icon="doc:one-page" text onClick={() => view.fit?.('height')} />

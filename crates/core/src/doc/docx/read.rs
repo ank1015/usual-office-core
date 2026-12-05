@@ -10,7 +10,7 @@ mod parts;
 mod table;
 use super::R;
 use super::names::{A, EMU, IMAGES, PIC, TABLE_STYLES, WP, note_name};
-use crate::{DocBlock, DocNote, DocObject, NoteKind, Toc};
+use crate::{DocBlock, DocLineNumbers, DocNote, DocObject, LineNumberRestart, NoteKind, Toc};
 use parts::Links;
 use std::collections::HashMap;
 
@@ -92,6 +92,7 @@ fn page_of(section: &Element) -> Option<DocPage> {
         header_distance: length(margins, "header", LETTER.header_distance),
         footer_distance: length(margins, "footer", LETTER.footer_distance),
         border: parts::border(section),
+        line_numbers: section.child(W, "lnNumType").map(line_numbers),
         ..LETTER
     };
     if let Some(cols) = section.child(W, "cols") {
@@ -139,6 +140,23 @@ fn page_of(section: &Element) -> Option<DocPage> {
     is_page(&page).then_some(page)
 }
 
+fn line_numbers(e: &Element) -> DocLineNumbers {
+    let start = integer(e, "start").unwrap_or(1).clamp(1, 32767);
+    let count_by = integer(e, "countBy").unwrap_or(1).clamp(1, 32767);
+    DocLineNumbers {
+        start,
+        count_by,
+        distance: number(e, "distance")
+            .filter(|v| *v >= 0.0)
+            .map(|v| from_units(v, TWIPS).min(1584.0)),
+        restart: match e.attr(W, "restart") {
+            Some("continuous") => LineNumberRestart::Continuous,
+            Some("newSection") => LineNumberRestart::NewSection,
+            _ => LineNumberRestart::NewPage,
+        },
+    }
+}
+
 /// Run properties, each as a file sets it (or not). A script and a highlight can also be set to
 /// none, over a style's.
 #[derive(Debug, Clone, Default)]
@@ -169,6 +187,20 @@ impl RunProps {
         take!(
             bold, italic, underline, strike, script, font, size, color, highlight, hidden
         );
+    }
+    fn over(self, base: &Marks) -> Marks {
+        Marks {
+            bold: self.bold.or(base.bold),
+            italic: self.italic.or(base.italic),
+            underline: self.underline.or(base.underline),
+            strike: self.strike.or(base.strike),
+            script: self.script.unwrap_or(base.script),
+            font: self.font.or_else(|| base.font.clone()),
+            size: self.size.or(base.size),
+            color: self.color.or_else(|| base.color.clone()),
+            highlight: self.highlight.unwrap_or_else(|| base.highlight.clone()),
+            ..base.clone()
+        }
     }
 }
 
@@ -361,6 +393,8 @@ struct StyleDef {
 #[derive(Debug, Default)]
 struct Styles {
     by_id: HashMap<String, StyleDef>,
+    table_parents: HashMap<String, String>,
+    table_formats: HashMap<String, crate::doc::WordTableStyle>,
     table_names: HashMap<String, String>,
     default_paragraph: Option<String>,
     run_defaults: RunProps,
@@ -399,7 +433,13 @@ impl Styles {
             if kind == "table"
                 && let Some(name) = style.child(W, "name").and_then(val)
             {
+                if let Some(base) = style.child(W, "basedOn").and_then(val) {
+                    styles.table_parents.insert(id.into(), base.into());
+                }
                 styles.table_names.insert(id.into(), name.into());
+                styles
+                    .table_formats
+                    .insert(id.into(), table::style(style, id));
             }
             if kind != "paragraph" && kind != "character" {
                 continue;
@@ -792,9 +832,18 @@ fn unless_length(value: f64, ours: f64, unit: f64) -> Option<f64> {
     (!same(value, ours, unit)).then_some(value)
 }
 
+fn symbol(e: &Element) -> Option<char> {
+    e.attr(W, "char")
+        .and_then(|h| u32::from_str_radix(h, 16).ok())
+        .and_then(char::from_u32)
+        .map(|c| bullet_char(c, e.attr(W, "font")))
+        .filter(|c| !c.is_control())
+}
+
 struct Reader {
     in_margin: bool,
     sections: Vec<(String, Element)>,
+    in_cell: bool,
     comment_anchors: HashMap<String, comments::Anchor>,
     pending_starts: Vec<String>,
     last_place: Option<crate::DocPlace>,
@@ -1055,6 +1104,8 @@ impl Reader {
 
         let mut paragraph = Paragraph::new(id, name.to_owned());
         self.paragraph_mark(p, ppr, &mut paragraph);
+        paragraph.suppress_line_numbers =
+            ppr.and_then(|p| p.child(W, "suppressLineNumbers")).map(on);
         paragraph.page_break_before = direct.page_break.or(style_para.page_break);
         // Its list: its own, or its style's.
         let num = direct.num.or(style_para.num).filter(|n| *n != 0);
@@ -1077,6 +1128,10 @@ impl Reader {
         paragraph.line_spacing = direct
             .line
             .or_else(|| unless_length(look.line, our_look.line, LINES));
+        if self.in_cell && style_id.is_none() {
+            paragraph.space_after = direct.after;
+            paragraph.line_spacing = direct.line;
+        }
         paragraph.indent_right = direct
             .right
             .or(level_para.right)
@@ -1112,6 +1167,11 @@ impl Reader {
             highlight: style_run.highlight.clone().flatten(),
             ..Marks::default()
         };
+        let mark = ppr.and_then(|p| p.child(W, "rPr")).map_or_else(
+            || base.clone(),
+            |rpr| run_props(rpr, &self.styles.theme).over(&base),
+        );
+        paragraph.mark = (mark != Marks::default()).then(|| Box::new(mark));
         let mut building = self.start_paragraph(&paragraph.id);
         self.content(p, &base, &mut building);
         let context = (
@@ -1316,18 +1376,7 @@ impl Reader {
         if props.hidden == Some(true) {
             return None;
         }
-        Some(Marks {
-            bold: props.bold.or(base.bold),
-            italic: props.italic.or(base.italic),
-            underline: props.underline.or(base.underline),
-            strike: props.strike.or(base.strike),
-            script: props.script.unwrap_or(base.script),
-            font: props.font.or_else(|| base.font.clone()),
-            size: props.size.or(base.size),
-            color: props.color.or_else(|| base.color.clone()),
-            highlight: props.highlight.unwrap_or_else(|| base.highlight.clone()),
-            ..base.clone()
-        })
+        Some(props.over(base))
     }
     fn run<'a>(&mut self, r: &'a Element, base: &Marks, building: &mut Building<'a>) {
         let Some(marks) = self.marks(r, base) else {
@@ -1405,16 +1454,7 @@ impl Reader {
                 "cr" if shown => text.push('\u{2028}'),
                 "br" if shown => self.run_break(e, text, marks, building),
                 "noBreakHyphen" if shown => text.push('-'),
-                "sym" if shown => {
-                    let c = e
-                        .attr(W, "char")
-                        .and_then(|h| u32::from_str_radix(h, 16).ok())
-                        .and_then(char::from_u32)
-                        .map(|c| bullet_char(c, e.attr(W, "font")));
-                    if let Some(c) = c.filter(|c| !c.is_control()) {
-                        text.push(c);
-                    }
-                }
+                "sym" if shown => text.extend(symbol(e)),
                 "instrText" | "delInstrText" => {
                     if let Some(f) = self.fields.last_mut() {
                         f.instruction(e);

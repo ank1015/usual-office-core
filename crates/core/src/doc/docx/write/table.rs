@@ -8,39 +8,7 @@ use crate::{BorderStyle, DocCell, DocTable, VerticalAlign};
 
 pub(super) fn write<'a>(x: &mut xml::Writer, t: &'a DocTable, stories: &mut Stories<'a>) {
     x.open("w:tbl", &[]);
-    x.open("w:tblPr", &[]);
-    if let Some(style) = &t.style
-        && let Some((_, id)) = TABLE_STYLES.iter().find(|(n, _)| *n == style)
-    {
-        x.empty("w:tblStyle", &[("w:val", id)]);
-    }
-    x.empty(
-        "w:tblW",
-        &[("w:w", &twips(t.columns.iter().sum())), ("w:type", "dxa")],
-    );
-    if let Some(align) = t.align {
-        x.empty("w:jc", &[("w:val", jc(align))]);
-    }
-    if let Some(indent) = t.indent {
-        x.empty("w:tblInd", &[("w:w", &twips(indent)), ("w:type", "dxa")]);
-    }
-    x.empty("w:tblLayout", &[("w:type", "fixed")]);
-    x.empty(
-        "w:tblLook",
-        &[
-            (
-                "w:firstRow",
-                if t.rows[0].header == Some(true) {
-                    "1"
-                } else {
-                    "0"
-                },
-            ),
-            ("w:noHBand", "0"),
-            ("w:noVBand", "1"),
-        ],
-    );
-    x.close("w:tblPr");
+    properties(x, t);
     x.open("w:tblGrid", &[]);
     for w in &t.columns {
         x.empty("w:gridCol", &[("w:w", &twips(*w))]);
@@ -91,6 +59,9 @@ pub(super) fn write<'a>(x: &mut xml::Writer, t: &'a DocTable, stories: &mut Stor
                 x.empty("w:p", &[]);
             } else {
                 for p in &cell.paragraphs {
+                    for nested in cell.tables_before.get(&p.id).into_iter().flatten() {
+                        write(x, nested, stories);
+                    }
                     paragraph_element(x, p, stories, None);
                 }
             }
@@ -100,6 +71,62 @@ pub(super) fn write<'a>(x: &mut xml::Writer, t: &'a DocTable, stories: &mut Stor
         x.close("w:tr");
     }
     x.close("w:tbl");
+}
+
+fn properties(x: &mut xml::Writer, t: &DocTable) {
+    x.open("w:tblPr", &[]);
+    if let Some(id) = t.word_style.as_ref().map(|s| s.id.as_str()).or_else(|| {
+        TABLE_STYLES
+            .iter()
+            .find(|(n, _)| Some(*n) == t.style.as_deref())
+            .map(|(_, id)| *id)
+    }) {
+        x.empty("w:tblStyle", &[("w:val", id)]);
+    }
+    x.empty(
+        "w:tblW",
+        &[("w:w", &twips(t.columns.iter().sum())), ("w:type", "dxa")],
+    );
+    if let Some(align) = t.align {
+        x.empty("w:jc", &[("w:val", jc(align))]);
+    }
+    if let Some(indent) = t.indent {
+        x.empty("w:tblInd", &[("w:w", &twips(indent)), ("w:type", "dxa")]);
+    }
+    x.empty(
+        "w:tblLayout",
+        &[(
+            "w:type",
+            if t.auto_fit == Some(true) {
+                "autofit"
+            } else {
+                "fixed"
+            },
+        )],
+    );
+    if let Some(m) = t.margins {
+        x.open("w:tblCellMar", &[]);
+        for (tag, w) in [
+            ("w:top", m.top),
+            ("w:bottom", m.bottom),
+            ("w:left", m.left),
+            ("w:right", m.right),
+        ] {
+            x.empty(tag, &[("w:w", &twips(w)), ("w:type", "dxa")]);
+        }
+        x.close("w:tblCellMar");
+    }
+    x.empty(
+        "w:tblLook",
+        &[("w:val", &format!("{:04X}", t.look.unwrap_or(0x420)))],
+    );
+    if let Some(title) = &t.title {
+        x.empty("w:tblCaption", &[("w:val", title)]);
+    }
+    if let Some(desc) = &t.description {
+        x.empty("w:tblDescription", &[("w:val", desc)]);
+    }
+    x.close("w:tblPr");
 }
 
 fn shading(x: &mut xml::Writer, color: &str) {
@@ -130,7 +157,12 @@ fn cell_properties(x: &mut xml::Writer, c: &DocCell) {
                     tag,
                     &[
                         ("w:val", style),
-                        ("w:sz", sz),
+                        (
+                            "w:sz",
+                            &e.border
+                                .weight
+                                .map_or_else(|| sz.to_owned(), |w| w.to_string()),
+                        ),
                         ("w:color", color_value(&e.border.color)),
                     ],
                 );
@@ -157,24 +189,51 @@ fn cell_properties(x: &mut xml::Writer, c: &DocCell) {
 }
 
 pub(super) fn styles(x: &mut xml::Writer, doc: &Doc, styles: &[DocTableStyle]) {
-    let used: BTreeSet<_> = doc
+    let tables = doc
         .blocks
         .iter()
         .filter_map(|b| match b {
-            DocBlock::Table(t) => Some(t.style.as_deref().unwrap_or("Table Grid")),
+            DocBlock::Table(t) => Some(t),
             _ => None,
         })
-        .collect();
+        .flat_map(DocTable::descendants);
+    let mut imported = BTreeSet::new();
+    let mut used = BTreeSet::new();
+    for table in tables {
+        let Some(style) = &table.word_style else {
+            used.insert(table.style.as_deref().unwrap_or("Table Grid"));
+            continue;
+        };
+        for definition in &style.definitions {
+            if let Ok(el) = xml::parse(definition.as_bytes())
+                && el.is(super::W, "style")
+                && el.attr(super::W, "type") == Some("table")
+                && let Some(id) = el.attr(super::W, "styleId")
+                && imported.insert(id.to_owned())
+            {
+                super::super::write_style_element(x, &el, false);
+            }
+        }
+    }
     for s in styles.iter().filter(|s| used.contains(s.name.as_str())) {
         let Some((_, id)) = TABLE_STYLES.iter().find(|(n, _)| *n == s.name) else {
             continue;
         };
+        if imported.contains(*id) {
+            continue;
+        }
         let mut attr = vec![("w:type", "table"), ("w:styleId", *id)];
         if *id == "TableGrid" {
             attr.push(("w:default", "1"));
         }
         x.open("w:style", &attr);
         x.empty("w:name", &[("w:val", &s.name)]);
+        x.open("w:pPr", &[]);
+        x.empty(
+            "w:spacing",
+            &[("w:after", "0"), ("w:line", "240"), ("w:lineRule", "auto")],
+        );
+        x.close("w:pPr");
         if let Some(color) = &s.border_color {
             x.open("w:tblPr", &[]);
             x.open("w:tblBorders", &[]);
@@ -201,6 +260,10 @@ pub(super) fn styles(x: &mut xml::Writer, doc: &Doc, styles: &[DocTableStyle]) {
         for (kind, fill, color) in [
             ("firstRow", &s.header_fill, s.header_color.as_deref()),
             ("band1Horz", &s.band_fill, None),
+            ("band1Vert", &s.band_fill, None),
+            ("lastRow", &s.header_fill, s.header_color.as_deref()),
+            ("firstCol", &s.header_fill, s.header_color.as_deref()),
+            ("lastCol", &s.header_fill, s.header_color.as_deref()),
         ] {
             if let Some(fill) = fill {
                 x.open("w:tblStylePr", &[("w:type", kind)]);

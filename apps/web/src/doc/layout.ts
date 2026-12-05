@@ -2,6 +2,7 @@
 // A paragraph keeps a UTF-16 offset at each break so editing, printing and fields
 // can share the same placement even when the next column wraps at a different width.
 
+import type { DocLineNumbers } from '@usual-office/core';
 import { FootnoteLayout, type MeasuredNote } from './parts/footnoteLayout.ts';
 
 /** A paragraph as laid out: its space before and after, and each line's height, in pixels. */
@@ -17,6 +18,8 @@ export type MeasuredParagraph = {
   lines: readonly number[];
   columnBreakBefore?: boolean | undefined;
   pageBreakAfter?: boolean | undefined;
+  numbered?: boolean;
+  sectionBreakAfter?: boolean | undefined;
   pageBreakBefore?: boolean | undefined;
   noteOffsets?: ReadonlyMap<number, MeasuredNote[]>;
   footnotes?: ReadonlyMap<number, MeasuredNote[]>;
@@ -38,12 +41,23 @@ export type Piece = import('./columns.ts').ColumnPosition & {
   noteTop?: number;
 };
 
+export type LineNumber = {
+  value: number;
+  column: number;
+  top: number;
+  height: number;
+  left?: number;
+};
+export type PageLineNumbers = ReadonlyMap<number, readonly LineNumber[]>;
+
 export type Layout = {
   /** Each paragraph's pieces, its first from line 0. */
   pieces: ReadonlyMap<string, readonly Piece[]>;
   pages: number;
   endY?: number;
+  nextLineNumber?: number;
   sections?: import('./sections.ts').SectionLayout;
+  lineNumbers?: PageLineNumbers;
 };
 
 export type ColumnMeasure = {
@@ -64,7 +78,9 @@ export function paginate(
   stride: number,
   columns = 1,
   reflow?: (source: MeasuredParagraph, column: number, from: number) => ColumnMeasure | undefined,
+  numbering?: DocLineNumbers,
   sectionTop?: number,
+  firstLineNumber?: number,
 ): Layout {
   const reservations = new Map<number, number>();
   // A reference in a later column can shorten a column already placed on the page.
@@ -76,6 +92,8 @@ export function paginate(
 
   function place(): Layout | undefined {
     const pieces = new Map<string, Piece[]>();
+    const lineNumbers = numbering && new Map<number, LineNumber[]>();
+    let nextNumber = firstLineNumber ?? numbering?.start ?? 1;
     let page = 0;
     let column = 0;
     let earlierBottom = 0;
@@ -88,6 +106,7 @@ export function paginate(
       if (newPage || column === columns) {
         column = 0;
         page++;
+        if (numbering?.restart === 'newPage') nextNumber = numbering.start;
         earlierBottom = 0;
       }
       y = pageTop() + (page === 0 ? (sectionTop ?? 0) : 0);
@@ -155,6 +174,19 @@ export function paginate(
             ...((columns > 1 || sectionTop !== undefined) && { column, columnTop: y - pageTop() }),
             ...(repeat && { repeat }),
           });
+        if (lineNumbers && numbering && source.numbered) {
+          if (nextNumber % numbering.countBy === 0) {
+            let onPage = lineNumbers.get(page);
+            if (!onPage) lineNumbers.set(page, (onPage = []));
+            onPage.push({
+              value: nextNumber,
+              column,
+              top: y - pageTop() + (first ? paragraph.before : 0),
+              height: line,
+            });
+          }
+          nextNumber++;
+        }
         y += occupied;
         const placed = mine.at(-1);
         if (sectionTop !== undefined && placed) placed.endTop = y - pageTop();
@@ -165,11 +197,14 @@ export function paginate(
       }
       y += source.after;
       pieces.set(source.id, mine);
+      if (source.sectionBreakAfter && numbering?.restart === 'newSection')
+        nextNumber = numbering.start;
       pendingPage = !!source.pageBreakAfter;
     }
     notes.appendPieces(pieces, stride);
     return {
       pieces,
+      ...(lineNumbers && { lineNumbers, nextLineNumber: nextNumber }),
       ...(sectionTop !== undefined && { endY: Math.max(earlierBottom, y - pageTop()) }),
       pages: Math.max(page + (pendingPage ? 2 : 1), notes.pages),
     };
@@ -178,6 +213,25 @@ export function paginate(
 
 /** Whether two layouts put every piece in the same place, to a pixel's rounding. */
 export function sameLayout(a: Layout, b: Layout): boolean {
+  if (a.lineNumbers?.size !== b.lineNumbers?.size) return false;
+  for (const [page, lines] of a.lineNumbers ?? []) {
+    const other = b.lineNumbers?.get(page);
+    if (
+      lines.length !== other?.length ||
+      lines.some((line, i) => {
+        const item = other[i];
+        return (
+          !item ||
+          line.value !== item.value ||
+          line.column !== item.column ||
+          line.left !== item.left ||
+          Math.abs(line.top - item.top) > SLACK ||
+          Math.abs(line.height - item.height) > SLACK
+        );
+      })
+    )
+      return false;
+  }
   if (a.pages !== b.pages || a.pieces.size !== b.pieces.size) return false;
   for (const [id, mine] of a.pieces) {
     const theirs = b.pieces.get(id);

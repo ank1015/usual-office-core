@@ -1,10 +1,9 @@
 // Excel's colour dropdown (Fill Color, Font Color, Border Color): "Theme Colors" (the theme's
 // ten, each with five lighter and darker), "Standard Colors", then No Fill (Automatic for text),
-// More Colors… and Eyedropper. Round swatches, named as Excel names them.
+// More Colors… and Eyedropper.
 
-import { useState } from 'react';
-
-import { openDialog, RibbonDialog, RibbonField } from '../controls.tsx';
+import { openDialog } from '../controls.tsx';
+import { CustomColors } from './CustomColors.tsx';
 import type { MenuEntry } from '../menu.tsx';
 
 /** How each theme colour's five choices are named: by how much lighter or darker they are. */
@@ -97,7 +96,7 @@ export function themeGrid(): Swatch[][] {
   return rows;
 }
 
-/** Rows of round swatches, each a radio item named by its colour. */
+/** Rows of swatches, each a radio item named by its colour. */
 export function Swatches({
   rows,
   value,
@@ -137,46 +136,9 @@ export function Swatches({
   );
 }
 
-/** Asks for any colour, as More Colors… does. */
-function MoreColors({
-  value,
-  onPick,
-  close,
-}: {
-  value: string | undefined;
-  onPick: (color: string) => void;
-  close: () => void;
-}) {
-  const [color, setColor] = useState(value ?? '#000000');
-  return (
-    <RibbonDialog
-      title="Colors"
-      close={close}
-      action="OK"
-      submit={() => {
-        close();
-        onPick(color);
-      }}
-    >
-      <RibbonField label="Color">
-        <input type="color" value={color} onChange={(e) => setColor(e.currentTarget.value)} />
-      </RibbonField>
-      <RibbonField label="Hex">
-        <input
-          value={color}
-          onChange={(e) => {
-            const typed = e.currentTarget.value.trim();
-            if (/^#[0-9a-f]{6}$/i.test(typed)) setColor(typed.toLowerCase());
-          }}
-        />
-      </RibbonField>
-    </RibbonDialog>
-  );
-}
-
 /** Opens More Colors…, which asks for any colour. */
 export function openMoreColors(value: string | undefined, onPick: (color: string) => void) {
-  openDialog((close) => <MoreColors value={value} onPick={onPick} close={close} />);
+  openDialog((close) => <CustomColors value={value} onPick={onPick} close={close} />);
 }
 
 /** A colour dropdown's entries. `none` names its reset: "No Fill" or "Automatic". */

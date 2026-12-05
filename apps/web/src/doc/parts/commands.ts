@@ -335,7 +335,13 @@ export class PartCommands {
     const p = this.body()?.paragraph(paragraph);
     if (!p) return;
     this.#finder.perform({
-      ops: [{ type: 'setParagraph', paragraph, settings: { [kind]: null } }],
+      ops: [
+        {
+          type: 'setParagraph',
+          paragraph,
+          settings: { [kind]: null, ...(kind === 'sectionEnd' && { sectionBreakAfter: null }) },
+        },
+      ],
       selection: caretAt({ paragraph, at: lengthOf(p) }),
     });
     this.#focus();

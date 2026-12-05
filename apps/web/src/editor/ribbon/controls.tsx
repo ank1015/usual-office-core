@@ -193,7 +193,12 @@ export function Button({
   keywords,
   pressed,
   onClick,
-}: Common & { pressed?: boolean | undefined; onClick?: () => void }) {
+  onDoubleClick,
+}: Common & {
+  pressed?: boolean | undefined;
+  onClick?: () => void;
+  onDoubleClick?: (() => void) | undefined;
+}) {
   const place = useContext(PlaceContext);
   const off = disabled === true || onClick === undefined;
   useCommand({ label, icon, shortcut, keywords, disabled: off, run: onClick });
@@ -220,7 +225,10 @@ export function Button({
       disabled={off}
       {...tip(label, tooltip, shortcut)}
       onPointerDown={keep}
-      onClick={onClick}
+      onClick={(event) => {
+        if (!onDoubleClick || event.detail < 2) onClick?.();
+      }}
+      onDoubleClick={onDoubleClick}
     >
       <Face icon={icon} text={text} label={label} />
     </button>
@@ -467,6 +475,7 @@ export function ComboBox({
   menu,
   menuLabel,
   menuClassName,
+  filterMenu,
   onCommit,
   disabled,
   keywords,
@@ -477,6 +486,7 @@ export function ComboBox({
   menu: () => MenuEntry[];
   menuLabel?: string | undefined;
   menuClassName?: string | undefined;
+  filterMenu?: ((query: string) => MenuEntry[]) | undefined;
   /** What typing then Enter (or leaving the box) does; without it, the box is read-only. */
   onCommit?: ((text: string) => void) | undefined;
   disabled?: boolean | undefined;
@@ -541,6 +551,15 @@ export function ComboBox({
       data-open={state.open || undefined}
       data-disabled={disabled || undefined}
       data-tip={label}
+      onClickCapture={(event) => {
+        if (
+          filterMenu &&
+          event.target instanceof Element &&
+          event.target.closest('[role^="menuitem"]')
+        ) {
+          discard.current = document.activeElement === input.current;
+        }
+      }}
     >
       <input
         ref={input}
@@ -548,7 +567,7 @@ export function ComboBox({
         aria-label={label}
         aria-expanded={state.open}
         aria-haspopup="menu"
-        aria-autocomplete="none"
+        aria-autocomplete={filterMenu ? 'list' : 'none'}
         disabled={disabled}
         readOnly={onCommit === undefined}
         value={draft ?? value}
@@ -558,9 +577,15 @@ export function ComboBox({
         onClick={() => {
           if (box.current && !state.open) state.show(box.current, false);
         }}
-        onChange={(e) => setDraft(e.currentTarget.value)}
+        onChange={(e) => {
+          setDraft(e.currentTarget.value);
+          if (filterMenu && box.current && !state.open) state.show(box.current, false);
+        }}
         onKeyDown={onKey}
-        onBlur={leave}
+        onBlur={(e) => {
+          if (filterMenu && e.relatedTarget && state.ref.current?.contains(e.relatedTarget)) return;
+          leave();
+        }}
       />
       <button
         type="button"
@@ -577,8 +602,24 @@ export function ComboBox({
       >
         <Icon icon="chevron-down" size={12} />
       </button>
-      <Dropdown state={state} label={menuLabel ?? label} className={menuClassName}>
-        {() => <MenuEntries entries={entriesOf(menu)} />}
+      <Dropdown
+        state={state}
+        label={menuLabel ?? label}
+        className={menuClassName}
+        onDismiss={
+          filterMenu
+            ? () => {
+                discard.current = false;
+                setDraft(undefined);
+              }
+            : undefined
+        }
+      >
+        {() => (
+          <MenuEntries
+            entries={draft !== undefined && filterMenu ? filterMenu(draft) : entriesOf(menu)}
+          />
+        )}
       </Dropdown>
     </div>
   );

@@ -1,6 +1,7 @@
 import { useEditor } from '../editor.tsx';
 import { useFileInfo } from '../fileInfo.ts';
-import { printDocument } from '../../doc/print.ts';
+import { openAutoCorrectOptions } from '../../doc/AutoCorrectOptions.tsx';
+import { openPrintPreview } from '../../doc/docState.ts';
 import { DOCX_TYPE } from '../../file/docx.ts';
 import { saveBlob, fileName } from './download.ts';
 import type { MenuEntry } from './menu.tsx';
@@ -26,9 +27,10 @@ export function useFileMenu(_open: boolean): () => MenuEntry[] {
               fileName(name, 'docx'),
             ),
         },
-        { label: 'Download as PDF (.pdf)', run: () => printDocument(name) },
+        { label: 'Download as PDF (.pdf)', run: () => openPrintPreview('pdf') },
       ],
     },
-    { label: 'Print', run: () => printDocument(name) },
+    { label: 'Print', run: () => openPrintPreview('print') },
+    { label: 'Options', submenu: [{ label: 'AutoCorrect', run: openAutoCorrectOptions }] },
   ];
 }

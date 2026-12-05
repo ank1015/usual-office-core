@@ -3,7 +3,7 @@
 // the document as it is in, operations out; the editor applies them (`DocEditor.tsx`).
 
 import { removeTable } from './table/blocks.ts';
-import { selectedTable } from './table/commands.ts';
+import { cellCaret, deleteBand, tableSelection, selectedTable } from './table/commands.ts';
 import { deleteAcrossCells, leadingTableInRange } from './table/deleteRange.ts';
 import { readingOrder } from './table/grid.ts';
 import type {
@@ -19,7 +19,7 @@ import type {
   TextScript,
 } from '@usual-office/core';
 
-import { stepDocSize } from './fontSize.ts';
+import { clampDocSize, stepDocSize } from './fontSize.ts';
 import type { Indent } from './ruler.ts';
 import {
   caretAt,
@@ -62,6 +62,7 @@ const SETTINGS = [
   'spaceAfter',
   'lineSpacing',
   'list',
+  'mark',
 ] as const;
 
 /** What a paragraph sets, each a value or `null`: to make another set the same. */
@@ -151,6 +152,9 @@ export function typeText(
   const { start, end } = index.ordered(selection);
   const ops = deleteRange(index, start, end);
   const into = replacementStart(index, start, end);
+  const intoParagraph = index.paragraph(into.paragraph);
+  const cellFormat = index.cells.get(into.paragraph)?.position.cell.textFormat;
+  if (cellFormat && intoParagraph && !lengthOf(intoParagraph)) marks = { ...cellFormat, ...marks };
   ops.push({
     type: 'insertText',
     paragraph: into.paragraph,
@@ -241,6 +245,13 @@ export function backspace(
 ): Edit | undefined {
   const table = selectedTable(index, selection);
   if (table) return removeTable(index, table);
+  const band = tableSelection(index, selection);
+  if (band && (selection.cells || band.first !== band.last)) {
+    if (band.bounds.left === 0 && band.bounds.right === band.grid.table.columns.length)
+      return deleteBand('Rows')(index, selection, documentId);
+    if (band.bounds.top === 0 && band.bounds.bottom === band.grid.table.rows.length)
+      return deleteBand('Columns')(index, selection, documentId);
+  }
   const removed = deleteSelection(index, selection);
   if (removed !== undefined) return removed;
   const { focus } = selection;
@@ -279,6 +290,29 @@ export function deleteForward(
   word = false,
   trailingSpaces = true,
 ): Edit | undefined {
+  const range = tableSelection(index, selection);
+  if (
+    range &&
+    (selection.cells || range.first !== range.last) &&
+    index.cells.get(selection.anchor.paragraph)?.grid === range.grid
+  ) {
+    const ids = new Set(range.cells.map((p) => p.cell.id));
+    const table = range.grid.table;
+    const rows = table.rows.map((row) => ({
+      ...row,
+      cells: row.cells.map((cell) => {
+        const first = cell.paragraphs[0];
+        if (!ids.has(cell.id) || !first) return cell;
+        const { tablesBefore: _tables, ...rest } = cell;
+        const { runs: _runs, ...p } = first;
+        return { ...rest, paragraphs: [p] };
+      }),
+    }));
+    return {
+      ops: [{ type: 'restoreDocTable', table: { ...table, rows } }],
+      selection: cellCaret(range.cells[0]?.cell),
+    };
+  }
   const removed = deleteSelection(index, selection);
   if (removed !== undefined) return removed;
   const { focus } = selection;
@@ -292,6 +326,12 @@ export function deleteForward(
       selection,
     };
   }
+  const firstTable = index.doc.blocks[1];
+  if (!text && index.doc.blocks[0]?.id === paragraph.id && firstTable?.kind === 'table')
+    return {
+      ops: [{ type: 'removeParagraphs', paragraphs: [paragraph.id] }],
+      selection: cellCaret(firstTable.rows[0]?.cells[0]),
+    };
   const toc = adjacentObject(index, paragraph.id, 1);
   if (toc) return { ops: [{ type: 'removeParagraphs', paragraphs: [toc.id] }], selection };
   const next = index.paragraphs[index.indexOf(paragraph.id) + 1];
@@ -348,18 +388,52 @@ function markChange<K extends keyof ShownMarks>(
 }
 
 /** Sets marks on each piece of the selected text, each paragraph's by its style. */
+/** Paragraph marks are included when a selection crosses their break or explicitly selects it. */
+export function includesParagraphMark(
+  index: DocIndex,
+  selection: DocSelection,
+  paragraph: Paragraph,
+): boolean {
+  const { end } = index.ordered(selection);
+  return (
+    paragraph.id !== end.paragraph || selection.throughMark === true || selection.cells === true
+  );
+}
+
+function paragraphMarkOp(paragraph: Paragraph, changes: MarkChanges): Op | undefined {
+  const before = paragraph.mark ?? {};
+  const after = withPending(before, changes);
+  if (JSON.stringify(before) === JSON.stringify(after)) return undefined;
+  return {
+    type: 'setParagraph',
+    paragraph: paragraph.id,
+    settings: { mark: Object.keys(after).length ? after : null },
+  };
+}
+
 function formatPieces(
   index: DocIndex,
   styles: Styles,
   selection: DocSelection,
-  changes: (style: DocStyle, marks: Marks) => MarkChanges | undefined,
+  changes: (
+    style: DocStyle,
+    marks: Marks,
+    paragraph: Paragraph,
+    isMark: boolean,
+  ) => MarkChanges | undefined,
 ): Op[] {
   const ops: Op[] = [];
   for (const { paragraph, from, to } of index.pieces(selection)) {
     const style = styleOf(styles, paragraph);
     for (const run of runsIn(paragraph, from, to)) {
-      const marks = changes(style, run.marks);
-      if (marks !== undefined && Object.keys(marks).length > 0) {
+      const marks = changes(style, run.marks, paragraph, false);
+      if (
+        marks !== undefined &&
+        Object.entries(marks).some(
+          ([key, value]) =>
+            value !== undefined && (value ?? undefined) !== run.marks[key as keyof Marks],
+        )
+      ) {
         ops.push({
           type: 'formatText',
           paragraph: paragraph.id,
@@ -369,6 +443,12 @@ function formatPieces(
         });
       }
     }
+  }
+  for (const { paragraph } of index.pieces(selection)) {
+    if (!includesParagraphMark(index, selection, paragraph)) continue;
+    const marks = changes(styleOf(styles, paragraph), paragraph.mark ?? {}, paragraph, true);
+    const op = marks && paragraphMarkOp(paragraph, marks);
+    if (op) ops.push(op);
   }
   // Runs side by side changed the same are one operation, as small a change as it can be.
   return joinFormats(ops);
@@ -460,12 +540,17 @@ function setMarks(
   pending: MarkChanges | undefined,
   changes: (style: DocStyle, marks: Marks) => MarkChanges | undefined,
 ): MarkEdit {
-  if (collapsed(selection)) {
+  if (collapsed(selection) && !selection.throughMark) {
     const paragraph = index.paragraph(selection.focus.paragraph);
     if (paragraph === undefined) return { edit: undefined };
     const style = styleOf(styles, paragraph);
     const marks = withPending(marksAt(paragraph, selection.focus.at), pending);
-    return { pending: { ...pending, ...changes(style, marks) } };
+    const next = changes(style, marks);
+    if (lengthOf(paragraph) === 0 && paragraph.list && next) {
+      const op = paragraphMarkOp(paragraph, next);
+      if (op) return { edit: { ops: [op], selection } };
+    }
+    return { pending: { ...pending, ...next } };
   }
   const ops = formatPieces(index, styles, selection, changes);
   return { edit: ops.length === 0 ? undefined : { ops, selection } };
@@ -518,10 +603,13 @@ export function stepSize(
   selection: DocSelection,
   pending: MarkChanges | undefined,
   direction: 1 | -1,
+  singlePoint = false,
 ): MarkEdit {
-  return setMarks(index, styles, selection, pending, (style, marks) => ({
-    size: markChange(style, 'size', stepDocSize(shownMarks(style, marks).size, direction)),
-  }));
+  return setMarks(index, styles, selection, pending, (style, marks) => {
+    const size = shownMarks(style, marks).size;
+    const next = singlePoint ? clampDocSize(size + direction) : stepDocSize(size, direction);
+    return { size: markChange(style, 'size', next) };
+  });
 }
 
 const NO_MARKS: MarkChanges = {
@@ -537,6 +625,103 @@ const NO_MARKS: MarkChanges = {
   link: null,
 };
 
+/** Reset direct character formatting while retaining links and paragraph settings. */
+export function clearCharacterFormatting(
+  index: DocIndex,
+  styles: Styles,
+  at: DocSelection,
+  pending: MarkChanges | undefined,
+): MarkEdit {
+  const { link: _link, ...format } = NO_MARKS;
+  return setMarks(index, styles, at, pending, () => format);
+}
+
+export type CopiedFormatting = {
+  look: ShownMarks;
+  paragraph?: {
+    style: string;
+    settings: ParagraphChanges;
+  };
+};
+
+export function copyFormatting(
+  index: DocIndex,
+  styles: Styles,
+  selection: DocSelection,
+  pending: MarkChanges | undefined,
+): CopiedFormatting | undefined {
+  const { start } = index.ordered(selection);
+  const paragraph = index.paragraph(start.paragraph);
+  if (!paragraph) return undefined;
+  const style = styleOf(styles, paragraph);
+  const selected = index.pieces(selection)[0];
+  const marks =
+    !collapsed(selection) && selected
+      ? (runsIn(paragraph, selected.from, selected.to)[0]?.marks ?? paragraph.mark ?? {})
+      : withPending(marksAt(paragraph, start.at), pending);
+  const look = shownMarks(style, marks);
+  if (start.at !== 0 || !includesParagraphMark(index, selection, paragraph)) return { look };
+  return {
+    look,
+    paragraph: {
+      style: paragraph.style,
+      settings: settingsOf(paragraph),
+    },
+  };
+}
+
+function appearanceChanges(style: DocStyle, look: ShownMarks, marks: Marks): MarkChanges {
+  return {
+    font: markChange(style, 'font', look.font),
+    size: markChange(style, 'size', look.size),
+    color: markChange(style, 'color', look.color, marks),
+    bold: markChange(style, 'bold', look.bold),
+    italic: markChange(style, 'italic', look.italic),
+    underline: markChange(style, 'underline', look.underline, marks),
+    strike: look.strike || null,
+    script: look.script,
+    highlight: look.highlight,
+  };
+}
+
+export function paintFormatting(
+  index: DocIndex,
+  styles: Styles,
+  at: DocSelection,
+  pending: MarkChanges | undefined,
+  copied: CopiedFormatting,
+): MarkEdit {
+  const para = copied.paragraph;
+  const ops: Op[] = [];
+  const restyled = new Set<string>();
+  if (para) {
+    for (const { paragraph, from } of index.pieces(at)) {
+      if (from !== 0 || !includesParagraphMark(index, at, paragraph)) continue;
+      ops.push({
+        type: 'setParagraph',
+        paragraph: paragraph.id,
+        style: para.style,
+        settings: para.settings,
+      });
+      restyled.add(paragraph.id);
+    }
+  }
+  if (collapsed(at) && !at.throughMark) {
+    return setMarks(index, styles, at, pending, (style, marks) =>
+      appearanceChanges(style, copied.look, marks),
+    );
+  }
+  ops.push(
+    ...formatPieces(index, styles, at, (style, marks, paragraph, isMark) => {
+      const destination =
+        para && restyled.has(paragraph.id) ? (styles.get(para.style) ?? style) : style;
+      if (isMark && restyled.has(paragraph.id)) return undefined;
+      return appearanceChanges(destination, copied.look, marks);
+    }),
+  );
+  return { edit: ops.length ? { ops, selection: at } : undefined };
+}
+
 /** The paragraphs' settings, all taken out but their list. */
 const NO_SETTINGS: ParagraphChanges = {
   align: null,
@@ -546,6 +731,7 @@ const NO_SETTINGS: ParagraphChanges = {
   spaceBefore: null,
   spaceAfter: null,
   lineSpacing: null,
+  mark: null,
 };
 
 /**

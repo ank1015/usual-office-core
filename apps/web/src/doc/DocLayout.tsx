@@ -4,11 +4,12 @@ import { useEditor } from '../editor/editor.tsx';
 import { Button, Group, MenuButton, RibbonTab } from '../editor/ribbon/controls.tsx';
 import { openDialog } from '../editor/ribbon/hosts.tsx';
 import { ColumnsMenu } from './DocColumns.tsx';
-import { CustomMargins, PageBorders } from './DocLayoutDialogs.tsx';
+import { CustomMargins, PageBorders, PaperSize } from './DocLayoutDialogs.tsx';
+import { LineNumbersMenu } from './LineNumbersMenu.tsx';
 import { LayoutParagraph } from './DocLayoutParagraph.tsx';
 import { docView, useDocView } from './docState.ts';
 import { wordColorEntries } from './menus.tsx';
-import { insertPageBreak } from './pageBreak.ts';
+import { canInsertBreak, insertPageBreak } from './pageBreak.ts';
 import {
   changesPage,
   type LayoutPageChanges,
@@ -48,12 +49,14 @@ export function DocLayout() {
     if (now === undefined) return false;
     if (!changesPage(now, settings)) return true;
     if (!activeSection?.end) return apply({ type: 'setDocPage', ...settings });
-    const { columns, border, color, ...dimensions } = settings;
+    const { columns, border, color, lineNumbers, ...dimensions } = settings;
     const updated: DocPage = { ...now, ...dimensions };
     if (columns === null) delete updated.columns;
     else if (columns) updated.columns = columns;
     if (border === null) delete updated.border;
     else if (border) updated.border = border;
+    if (lineNumbers === null) delete updated.lineNumbers;
+    else if (lineNumbers) updated.lineNumbers = lineNumbers;
     if (color === null) delete updated.color;
     else if (color) updated.color = color;
     return apply({
@@ -112,8 +115,8 @@ export function DocLayout() {
           icon="layout:paper"
           text
           disabled={disabled}
-          menu={() =>
-            PAPER_PRESETS.map(({ label, note, width, height }) => {
+          menu={() => [
+            ...PAPER_PRESETS.map(({ label, note, width, height }) => {
               const size = orientPaper({ width, height }, landscape);
               return {
                 label,
@@ -122,15 +125,21 @@ export function DocLayout() {
                 checked: samePaper(page, size),
                 run: () => setPage(size),
               };
-            })
-          }
+            }),
+            { type: 'divider' },
+            {
+              label: 'More Paper Sizes…',
+              run: () =>
+                openDialog((close) => <PaperSize page={page} setPage={setPage} close={close} />),
+            },
+          ]}
         />
         <ColumnsMenu page={page} setPage={setPage} disabled={disabled} />
         <MenuButton
           label="Breaks"
           icon="layout:breaks"
           text
-          disabled={disabled}
+          disabled={view.mode === 'Viewing' || !canInsertBreak(current, view.selection)}
           menu={() => [
             { label: 'Page', icon: 'layout:breaks', run: () => insertPageBreak(editor) },
             {
@@ -145,6 +154,7 @@ export function DocLayout() {
             })),
           ]}
         />
+        <LineNumbersMenu page={page} setPage={setPage} disabled={disabled} />
       </Group>
       <LayoutParagraph
         documentId={documentId}

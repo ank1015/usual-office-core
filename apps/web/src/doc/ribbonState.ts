@@ -11,6 +11,8 @@ import type {
   TextScript,
 } from '@usual-office/core';
 
+import type { CaseChoice } from './changeCase.ts';
+
 export type Align = ParagraphAlign;
 
 export type Script = TextScript;
@@ -39,6 +41,7 @@ export type DocRibbonState = {
   font: string | undefined;
   /** Points. */
   size: number | undefined;
+  color: string | undefined;
   bold: boolean | undefined;
   italic: boolean | undefined;
   underline: boolean | undefined;
@@ -57,20 +60,23 @@ export type DocRibbonState = {
   spaceAfter: number | undefined;
   /** The styles the gallery shows, in its order, each with its look. */
   styles: readonly StyleLook[];
-  /** Format Painter is waiting for the text to give the format to; left out, it is not shown. */
-  painting?: boolean | undefined;
+  /** Format Painter is waiting for its next selection. */
+  painting: boolean;
 };
+
+export type PasteMode = 'keep' | 'merge' | 'text';
 
 /** What each control does. Each is the editor's: a change through its `apply`. */
 export type DocRibbonActions = {
   undo: () => void;
   redo: () => void;
-  /** Paste, with the copied text's formatting, or as text only (Ctrl+Shift+V). */
-  paste: (how: 'keep' | 'text') => void | Promise<void>;
+  /** Paste with source formatting, merged formatting, or text only. */
+  paste: (how: PasteMode) => void | Promise<void>;
   cut: () => void | Promise<void>;
   copy: () => void | Promise<void>;
-  /** Format Painter: when left out, the button is not shown. */
-  formatPainter?: (() => void) | undefined;
+  /** A double click keeps the painter active. */
+  formatPainter: (continuous?: boolean) => void;
+  changeCase: (how: CaseChoice) => void;
   setFont: (font: string) => void;
   setSize: (points: number) => void;
   /** Increase Font Size (1) and Decrease Font Size (-1): each run to its next size. */

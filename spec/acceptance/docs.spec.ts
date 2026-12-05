@@ -95,13 +95,13 @@ test('[DOCS-EDIT-001] typing at the caret, with the marks before it or those cho
   page,
 }) => {
   await newDocument(page);
-  await type(page, 'plain ');
+  await type(page, 'Plain ');
   await page.keyboard.press('ControlOrMeta+b');
   await expect(button(page, 'Bold')).toHaveAttribute('aria-pressed', 'true');
   await type(page, 'bold');
-  await expect(paragraphs(page)).toHaveText(['plain bold']);
+  await expect(paragraphs(page)).toHaveText(['Plain bold']);
   await expect(text(page).getByText('bold', { exact: true })).toHaveCSS('font-weight', '700');
-  await expect(text(page).getByText('plain', { exact: false })).toHaveCSS('font-weight', '400');
+  await expect(text(page).getByText('Plain', { exact: false })).toHaveCSS('font-weight', '400');
   // In place of the selection.
   await page.keyboard.press('Shift+Home');
   await type(page, 'new');
@@ -118,16 +118,16 @@ test('[DOCS-EDIT-001] typing at the caret, with the marks before it or those cho
 
 test('[DOCS-EDIT-002] moving and selecting with the keys and the mouse', async ({ page }) => {
   await newDocument(page);
-  await type(page, 'one two three');
+  await type(page, 'One two three');
   await page.keyboard.press('Control+ArrowLeft');
   await page.keyboard.press('Control+Shift+ArrowLeft');
   await type(page, 'TWO ');
-  await expect(paragraphs(page)).toHaveText(['one TWO three']);
+  await expect(paragraphs(page)).toHaveText(['One TWO three']);
   await page.keyboard.press('Home');
   await type(page, '>');
   await page.keyboard.press('End');
   await type(page, '<');
-  await expect(paragraphs(page)).toHaveText(['>one TWO three<']);
+  await expect(paragraphs(page)).toHaveText(['>One TWO three<']);
   await page.keyboard.press('Enter');
   await type(page, 'alpha');
   // Ctrl+A selects everything, across paragraphs.
@@ -142,7 +142,7 @@ test('[DOCS-EDIT-002] moving and selecting with the keys and the mouse', async (
     .nth(1)
     .dblclick({ position: { x: 8, y: 6 } });
   await type(page, 'term');
-  await expect(paragraphs(page)).toHaveText(['all', 'term']);
+  await expect(paragraphs(page)).toHaveText(['All', 'term']);
   await paragraphs(page).nth(0).click({ clickCount: 3 });
   await type(page, 'every');
   await expect(paragraphs(page)).toHaveText(['every', 'term']);
@@ -199,18 +199,18 @@ test.describe('the clipboard', () => {
     await type(page, 'Heading');
     await page.keyboard.press('ControlOrMeta+Alt+Digit2');
     await page.keyboard.press('Enter');
-    await type(page, 'some ');
+    await type(page, 'Some ');
     await page.keyboard.press('ControlOrMeta+b');
     await type(page, 'bold');
     await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.press('ControlOrMeta+c');
     // Copied as text, a paragraph a line.
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('Heading\nsome bold');
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('Heading\nSome bold');
     // Pasted in another document: its styles and marks with it.
     await addDocument(page);
     await expect(text(page)).toBeFocused();
     await page.keyboard.press('ControlOrMeta+v');
-    await expect(paragraphs(page)).toHaveText(['Heading', 'some bold']);
+    await expect(paragraphs(page)).toHaveText(['Heading', 'Some bold']);
     await page.keyboard.press('Control+Home');
     await expect(button(page, 'Styles')).toContainText('Heading 2');
     await expect(text(page).getByText('bold', { exact: true })).toHaveCSS('font-weight', '700');
@@ -220,8 +220,8 @@ test.describe('the clipboard', () => {
     await expect(paragraphs(page)).toHaveText(['']);
     // Ctrl+Shift+V: the text only.
     await page.keyboard.press('ControlOrMeta+Shift+v');
-    await expect(paragraphs(page)).toHaveText(['Heading', 'some bold']);
-    await expect(text(page).getByText('some bold', { exact: true })).toHaveCSS(
+    await expect(paragraphs(page)).toHaveText(['Heading', 'Some bold']);
+    await expect(text(page).getByText('Some bold', { exact: true })).toHaveCSS(
       'font-weight',
       '400',
     );
@@ -257,40 +257,40 @@ test.describe('the clipboard', () => {
 
 test('[DOCS-EDIT-005] undo a word at a time, the caret where the change was', async ({ page }) => {
   await newDocument(page);
-  await type(page, 'one two');
+  await type(page, 'One two');
   await page.keyboard.press('ControlOrMeta+z');
-  await expect(paragraphs(page)).toHaveText(['one ']);
+  await expect(paragraphs(page)).toHaveText(['One ']);
   await page.keyboard.press('ControlOrMeta+z');
   await expect(paragraphs(page)).toHaveText(['']);
   await page.keyboard.press('ControlOrMeta+y');
-  await expect(paragraphs(page)).toHaveText(['one ']);
+  await expect(paragraphs(page)).toHaveText(['One ']);
   await page.keyboard.press('ControlOrMeta+Shift+z');
-  await expect(paragraphs(page)).toHaveText(['one two']);
+  await expect(paragraphs(page)).toHaveText(['One two']);
   // Every other change at once, as the ribbon's Undo and Redo do.
   await page.keyboard.press('Enter');
   await type(page, 'three');
   await page.keyboard.press('Home');
   await page.keyboard.press('Backspace');
-  await expect(paragraphs(page)).toHaveText(['one twothree']);
+  await expect(paragraphs(page)).toHaveText(['One twothree']);
   await button(page, 'Undo').click();
-  await expect(paragraphs(page)).toHaveText(['one two', 'three']);
+  await expect(paragraphs(page)).toHaveText(['One two', 'three']);
   // After undo, the caret is where the change was.
   await type(page, '>');
-  await expect(paragraphs(page)).toHaveText(['one two', '>three']);
+  await expect(paragraphs(page)).toHaveText(['One two', '>three']);
   // A move of the caret ends the word.
   await page.keyboard.press('End');
   await type(page, 'X');
   await page.keyboard.press('ArrowLeft');
   await type(page, 'Y');
   await page.keyboard.press('ControlOrMeta+z');
-  await expect(paragraphs(page)).toHaveText(['one two', '>threeX']);
+  await expect(paragraphs(page)).toHaveText(['One two', '>threeX']);
 });
 
 test('[DOCS-FONT-001] [DOCS-FONT-002] the font of the selection, and changing it', async ({
   page,
 }) => {
   await newDocument(page);
-  await type(page, 'plain marked');
+  await type(page, 'Plain marked');
   const font = home(page).getByRole('combobox', { name: 'Font', exact: true });
   const size = home(page).getByRole('combobox', { name: 'Font Size' });
   await expect(font).toHaveValue('Calibri (Body)');
@@ -306,8 +306,7 @@ test('[DOCS-FONT-001] [DOCS-FONT-002] the font of the selection, and changing it
   await expect(marked).toHaveCSS('text-decoration-line', 'underline line-through');
   const more = button(page, 'More options');
   const options = page.getByRole('menu', { name: 'More options' });
-  await more.click();
-  await options.getByRole('menuitem', { name: 'Increase Font Size' }).click();
+  await button(page, 'Increase Font Size').click();
   await expect(size).toHaveValue('12');
   await size.fill('20');
   await size.press('Enter');
@@ -327,14 +326,14 @@ test('[DOCS-FONT-001] [DOCS-FONT-002] the font of the selection, and changing it
   await expect(button(page, 'Italic')).toHaveAttribute('aria-pressed', 'false');
   // Font Color's main part: red.
   await button(page, 'Font Color').click();
-  await expect(text(page).getByText('plain ', { exact: true })).toHaveCSS(
+  await expect(text(page).getByText('Plain ', { exact: true })).toHaveCSS(
     'color',
     'rgb(255, 0, 0)',
   );
   // Clear All Formatting takes out every mark.
   await more.click();
   await options.getByRole('menuitem', { name: 'Clear All Formatting' }).click();
-  await expect(text(page).getByText('plain marked', { exact: true })).toHaveCSS(
+  await expect(text(page).getByText('Plain marked', { exact: true })).toHaveCSS(
     'font-weight',
     '400',
   );
@@ -348,7 +347,7 @@ test('[DOCS-PARA-001] lists: Bullets, Numbering, typed, and in them', async ({ p
   await expect(paragraphs(page).nth(0)).toHaveAttribute('data-label', '•');
   await expect(button(page, 'Bullets')).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('Enter');
-  await type(page, 'second');
+  await type(page, 'Second');
   await expect(paragraphs(page).nth(1)).toHaveAttribute('data-label', '•');
   // Tab at its start a level in, Shift+Tab out.
   await page.keyboard.press('Home');
@@ -370,7 +369,7 @@ test('[DOCS-PARA-001] lists: Bullets, Numbering, typed, and in them', async ({ p
   await page.keyboard.press('Home');
   await page.keyboard.press('Backspace');
   await expect(paragraphs(page).nth(3)).not.toHaveAttribute('data-label');
-  await expect(paragraphs(page)).toHaveText(['first', 'second', 'one', 'two']);
+  await expect(paragraphs(page)).toHaveText(['First', 'Second', 'One', 'two']);
   // Bullets on paragraphs that are one: not a list; its library's ★ and None.
   await page.keyboard.press('Control+Home');
   await page.keyboard.press('Shift+ArrowDown');
@@ -462,8 +461,8 @@ test('[DOCS-FIND-001] Editing: Find, Replace, Select All, and their keys', async
   await button(page, 'Select').click();
   await page.getByRole('menuitem', { name: 'Select All' }).click();
   await expect(text(page)).toBeFocused();
-  await type(page, 'all of it');
-  await expect(paragraphs(page)).toHaveText(['all of it']);
+  await type(page, 'All of it');
+  await expect(paragraphs(page)).toHaveText(['All of it']);
 
   // Ctrl+F from the text: the Find pane, searching for what is selected.
   await page.keyboard.press('Home');
@@ -472,7 +471,7 @@ test('[DOCS-FIND-001] Editing: Find, Replace, Select All, and their keys', async
   await page.keyboard.press('Shift+ArrowRight');
   await page.keyboard.press('ControlOrMeta+f');
   await expect(searchBox(page)).toBeFocused();
-  await expect(searchBox(page)).toHaveValue('all');
+  await expect(searchBox(page)).toHaveValue('All');
   await page.keyboard.press('Escape');
   await expect(pane(page)).toHaveCount(0);
   await expect(text(page)).toBeFocused();
@@ -480,7 +479,7 @@ test('[DOCS-FIND-001] Editing: Find, Replace, Select All, and their keys', async
   // Ctrl+H: the Find and Replace dialog, from the ribbon too.
   await page.keyboard.press('ControlOrMeta+h');
   await expect(replaceDialog(page)).toBeVisible();
-  await expect(replaceDialog(page).getByRole('textbox', { name: 'Find what' })).toHaveValue('all');
+  await expect(replaceDialog(page).getByRole('textbox', { name: 'Find what' })).toHaveValue('All');
   await page.keyboard.press('Escape');
   await expect(replaceDialog(page)).toBeHidden();
   await expect(text(page)).toBeFocused();
@@ -550,9 +549,9 @@ test('[DOCS-FIND-002] Find: matches highlighted, counted, listed, next and previ
 
 test('[DOCS-FIND-003] Replace, and Replace All in one change', async ({ page }) => {
   await newDocument(page);
-  await type(page, 'red fish, blue fish');
+  await type(page, 'Red fish, blue fish');
   await page.keyboard.press('Enter');
-  await type(page, 'one fish');
+  await type(page, 'One fish');
   await page.keyboard.press('Control+Home');
   await page.keyboard.press('ControlOrMeta+h');
   const dialog = replaceDialog(page);
@@ -562,14 +561,14 @@ test('[DOCS-FIND-003] Replace, and Replace All in one change', async ({ page }) 
   // With no match selected, Replace first selects one; then replaces it and selects the next.
   await replace.click();
   await expect.poll(() => highlighted(page)).toEqual([2, 1]);
-  await expect(paragraphs(page)).toHaveText(['red fish, blue fish', 'one fish']);
+  await expect(paragraphs(page)).toHaveText(['Red fish, blue fish', 'One fish']);
   await replace.click();
-  await expect(paragraphs(page)).toHaveText(['red cat, blue fish', 'one fish']);
+  await expect(paragraphs(page)).toHaveText(['Red cat, blue fish', 'One fish']);
   await expect.poll(() => highlighted(page)).toEqual([1, 1]);
 
   await dialog.getByRole('button', { name: 'Replace All' }).click();
   await expect(dialog.getByRole('status')).toHaveText('All done. We made 2 replacements.');
-  await expect(paragraphs(page)).toHaveText(['red cat, blue cat', 'one cat']);
+  await expect(paragraphs(page)).toHaveText(['Red cat, blue cat', 'One cat']);
 
   await dialog.getByRole('textbox', { name: 'Find what' }).fill('bird');
   await dialog.getByRole('button', { name: 'Find Next' }).click();
@@ -581,9 +580,9 @@ test('[DOCS-FIND-003] Replace, and Replace All in one change', async ({ page }) 
 
   // Each is one change: Replace All undone at once, then the one Replace.
   await button(page, 'Undo').click();
-  await expect(paragraphs(page)).toHaveText(['red cat, blue fish', 'one fish']);
+  await expect(paragraphs(page)).toHaveText(['Red cat, blue fish', 'One fish']);
   await button(page, 'Undo').click();
-  await expect(paragraphs(page)).toHaveText(['red fish, blue fish', 'one fish']);
+  await expect(paragraphs(page)).toHaveText(['Red fish, blue fish', 'One fish']);
 });
 
 // ---- Together: the app served by the real Worker, for its rooms (as apps/server/e2e is).

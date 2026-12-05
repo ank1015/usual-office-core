@@ -100,11 +100,12 @@ export function mouseEditing(root: HTMLElement, content: HTMLElement, host: Mous
     frame = requestAnimationFrame(scrollMargin);
   }
 
+  const sentences = new Intl.Segmenter(undefined, { granularity: 'sentence' });
   function selectSentence(index: DocIndex, e: MouseEvent) {
     const place = placeAtPoint(root, e.clientX, e.clientY);
     const p = place && index.paragraph(place.paragraph);
     if (!place || !p) return;
-    const segments = new Intl.Segmenter(undefined, { granularity: 'sentence' }).segment(textOf(p));
+    const segments = sentences.segment(textOf(p));
     const sentence = segments.containing(Math.min(place.at, Math.max(0, lengthOf(p) - 1)));
     if (!sentence) return;
     host.select({
@@ -136,12 +137,23 @@ export function mouseEditing(root: HTMLElement, content: HTMLElement, host: Mous
         e.preventDefault();
         host.select(
           e.detail >= 3
-            ? { anchor: index.start(), focus: index.end() }
-            : { anchor: { paragraph: p.id, at: 0 }, focus: { paragraph: p.id, at: lengthOf(p) } },
+            ? { anchor: index.start(), focus: index.end(), throughMark: true }
+            : {
+                anchor: { paragraph: p.id, at: 0 },
+                focus: { paragraph: p.id, at: lengthOf(p) },
+                throughMark: true,
+              },
         );
         return;
       }
-      if (e.detail !== 1) return;
+      const sentenceClick = (e.metaKey || e.ctrlKey) && !e.target.closest('a');
+      if (e.detail !== 1) {
+        if (sentenceClick && !e.target.closest('button,[role=separator],[data-doc-object]')) {
+          e.preventDefault();
+          selectSentence(index, e);
+        }
+        return;
+      }
       const table = e.target.closest<HTMLElement>('[data-drag-table]')?.dataset['dragTable'];
       if (!table && e.target.closest('button,[role=separator]')) return;
       const grid = table && index.tables.get(table);
@@ -169,7 +181,7 @@ export function mouseEditing(root: HTMLElement, content: HTMLElement, host: Mous
         };
         return;
       }
-      if ((e.metaKey || e.ctrlKey) && !e.target.closest('a')) {
+      if (sentenceClick && !object && !grid) {
         e.preventDefault();
         selectSentence(index, e);
       }

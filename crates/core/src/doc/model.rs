@@ -38,6 +38,8 @@ pub struct DocPage {
     pub border: Option<super::DocBorder>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub columns: Option<super::DocColumns>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line_numbers: Option<super::DocLineNumbers>,
     #[serde(default = "default_distance")]
     pub header_distance: f64,
     #[serde(default = "default_distance")]
@@ -67,6 +69,7 @@ pub const LETTER: DocPage = DocPage {
     color: None,
     border: None,
     columns: None,
+    line_numbers: None,
     width: 612.0,
     height: 792.0,
     margins: DocMargins {
@@ -436,8 +439,11 @@ macro_rules! paragraph {
 
 paragraph! {
     /// Properties of the section ending with this paragraph mark.
-    section_end: Box<DocPage>,    inserted: Box<Suggestion>,
+    section_end: Box<DocPage>,
+    inserted: Box<Suggestion>,
     joined: Box<Suggestion>,
+    /// Direct character formatting of the paragraph mark.
+    mark: Box<Marks>,
     align: ParagraphAlign,
     /// Points.
     indent_left: f64,
@@ -456,6 +462,8 @@ paragraph! {
     /// A run-level page break ending this paragraph, before its paragraph mark.
     page_break_after: bool,
     column_break_before: bool,
+    suppress_line_numbers: bool,
+    section_break_after: bool,
 }
 
 /// One of the styles every document has, as Word's built-in ones: how a paragraph of it and its

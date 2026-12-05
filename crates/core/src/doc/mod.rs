@@ -11,8 +11,8 @@ mod blocks;
 
 pub(crate) use blocks::read_blocks;
 pub use blocks::{
-    DocAfter, DocBlock, DocBody, DocCell, DocNote, DocPart, DocRow, DocTable, NoteKind, Toc,
-    TocEntry,
+    DocAfter, DocBlock, DocBody, DocCell, DocNote, DocPart, DocRow, DocTable, NoteKind,
+    TableCondition, Toc, TocEntry, WordTableStyle,
 };
 mod docx;
 pub(crate) mod grid;
@@ -22,7 +22,10 @@ mod page;
 mod references;
 pub(crate) mod review;
 mod suggest;
-pub use page::{DocBorder, DocBorderStyle, DocColumns, DocObject, DocPageChanges};
+pub use page::{
+    DocBorder, DocBorderDisplay, DocBorderEffect, DocBorderSide, DocBorderStyle, DocColumns,
+    DocLineNumbers, DocObject, DocPageChanges, LineNumberRestart,
+};
 mod label;
 mod model;
 pub(crate) mod styles;
@@ -319,6 +322,7 @@ fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
             p.section_end = None;
             new.inserted = None;
             new.joined = p.joined.take();
+            new.section_break_after = p.section_break_after.take();
             new.runs = rest;
             text::normalize(&mut new.runs);
             doc.splice(
@@ -340,6 +344,7 @@ fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
             p.page_break_after = next.page_break_after;
             p.section_end.clone_from(&next.section_end);
             p.joined.clone_from(&next.joined);
+            p.section_break_after = next.section_break_after;
             p.runs.extend(next.runs.clone());
             text::normalize(&mut p.runs);
             doc.splice(list.as_deref(), index, 2, vec![DocBlock::Paragraph(p)])?;
@@ -354,7 +359,10 @@ fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
             if let Some(style) = &style {
                 check_style(style)?;
             }
-            let settings = settings.unwrap_or_default();
+            let mut settings = settings.unwrap_or_default();
+            if let crate::Change::Set(mark) = &mut settings.mark {
+                **mark = checked_paragraph_mark(std::mem::take(mark.as_mut()))?;
+            }
             check_settings(&settings.given())?;
             if !settings.section_end.is_keep() {
                 return structural(doc, |d| {
@@ -404,6 +412,11 @@ fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
             }
             structural(doc, |d| {
                 d.blocks.retain(|b| !ids.contains(b.id()));
+                for b in &mut d.blocks {
+                    if let DocBlock::Table(t) = b {
+                        t.remove_nested(&ids)?;
+                    }
+                }
                 for (key, list) in d.lists_mut() {
                     let occupied = !list.is_empty();
                     list.retain(|p| !ids.contains(p.id.as_str()));
@@ -531,6 +544,7 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
                 id: next.id.clone(),
             }];
             if first.joined.is_some()
+                || first.section_break_after.is_some()
                 || first.section_end.is_some()
                 || first.page_break_after.is_some()
             {
@@ -549,6 +563,9 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
                             .section_end
                             .clone()
                             .map_or(crate::Change::Keep, crate::Change::Set),
+                        section_break_after: first
+                            .section_break_after
+                            .map_or(crate::Change::Keep, crate::Change::Set),
                         ..Default::default()
                     }),
                 });
@@ -558,6 +575,7 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
             made.page_break_after = next.page_break_after;
             made.section_end.clone_from(&next.section_end);
             made.joined.clone_from(&next.joined);
+            made.section_break_after = next.section_break_after;
             if next.runs.is_empty()
                 && let Some(style) = styles::next_of(&first.style)
             {
@@ -664,17 +682,28 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
                 .blocks
                 .iter()
                 .filter_map(|b| match b {
-                    DocBlock::Table(t) if gone.contains(t.id.as_str()) => Some(t),
+                    DocBlock::Table(t) => Some(t),
                     _ => None,
                 })
+                .flat_map(DocTable::descendants)
+                .filter(|t| gone.contains(t.id.as_str()))
+                .flat_map(DocTable::descendants)
                 .flat_map(|t| &t.rows)
                 .flat_map(|r| &r.cells)
                 .map(|c| c.id.as_str())
                 .collect();
+            let nested: std::collections::BTreeMap<_, _> = doc
+                .cells()
+                .filter(|c| !c.tables_before.is_empty())
+                .map(|c| (c.id.as_str(), c))
+                .collect();
             for (key, list) in doc.lists().filter(|(k, _)| !removed_cells.contains(k)) {
                 restore_list(
                     Some(key),
-                    list.iter().cloned().map(DocBlock::Paragraph).collect(),
+                    nested.get(key).map_or_else(
+                        || list.iter().cloned().map(DocBlock::Paragraph).collect(),
+                        |c| c.blocks(),
+                    ),
                 );
             }
             back
@@ -907,6 +936,9 @@ pub(crate) fn normalize_doc(doc: &mut Doc) -> Result<(), Error> {
 fn normalize_paragraph(p: &mut Paragraph) -> Result<(), Error> {
     check_style(&p.style)?;
     check_settings(p)?;
+    if let Some(mark) = &mut p.mark {
+        **mark = checked_paragraph_mark(std::mem::take(mark.as_mut()))?;
+    }
     for run in &mut p.runs {
         text::check_text(&run.text)?;
         page::check_object(&run.text, &run.marks)?;
@@ -915,6 +947,20 @@ fn normalize_paragraph(p: &mut Paragraph) -> Result<(), Error> {
     text::normalize(&mut p.runs);
     p.label = None;
     Ok(())
+}
+
+fn checked_paragraph_mark(mark: Marks) -> Result<Marks, Error> {
+    if mark.object.is_some()
+        || mark.link.is_some()
+        || mark.inserted.is_some()
+        || mark.deleted.is_some()
+        || mark.legacy_literal
+    {
+        return Err(Error::InvalidDoc(
+            "a paragraph mark only has character formatting".into(),
+        ));
+    }
+    checked_marks(mark)
 }
 
 /// Marks as they are kept: colours as `#RRGGBB`.

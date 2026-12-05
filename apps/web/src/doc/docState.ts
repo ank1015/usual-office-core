@@ -3,18 +3,22 @@
 // zoom. How this person views it, not what the file holds: nothing of it is an operation. The
 // editor (`DocEditor.tsx`) writes it; one document is open at a time.
 
-import type { DocRange, DocStyle, MarkChanges } from '@usual-office/core';
+import type { Border, DocRange, DocStyle, MarkChanges } from '@usual-office/core';
 import { useSyncExternalStore } from 'react';
 
 import type { modes, markups } from './review/actions.ts';
 import type { PartCommands } from './parts/commands.ts';
 import type { Edit } from './edits.ts';
-import type { DocTextActions } from './ribbonState.ts';
+import type { DocTextActions, PasteMode } from './ribbonState.ts';
 import { DocIndex, type DocSelection, type Place } from './model.ts';
 import type { Pieces } from './Piece.tsx';
 import { DEFAULT_ZOOM } from './zoom.ts';
 
+export type ZoomFit = 'width' | 'height' | 'multiple';
+export type PrintMode = 'print' | 'pdf';
+
 export type DocView = {
+  borderPainter: Border | undefined;
   mode: (typeof modes)[number];
   markup: (typeof markups)[number];
   activeThread: string | undefined;
@@ -27,6 +31,9 @@ export type DocView = {
   documentId: string | undefined;
 
   selectedToc: string | undefined;
+  painting: boolean;
+  pasteOptions:
+    { at: Place; mode: PasteMode; hasText: boolean; pick: (mode: PasteMode) => void } | undefined;
   index: DocIndex | undefined;
   body: DocIndex | undefined;
   styles: readonly DocStyle[];
@@ -39,7 +46,10 @@ export type DocView = {
   pieces: Pieces;
   ruler: boolean;
   reader: boolean;
-  fit: ((axis: 'width' | 'height') => void) | undefined;
+  printMode: PrintMode | undefined;
+  separatePages: boolean;
+  zoomFit: ZoomFit | undefined;
+  fit: ((mode: ZoomFit) => void) | undefined;
   /** Each document's zoom, in percent: 100 as the file opens (DOCS-TAB-003). */
   zooms: ReadonlyMap<string, number>;
   /** What the ribbon's controls do, while a document is drawn. */
@@ -60,6 +70,7 @@ export type DocFinder = {
 };
 
 const DEFAULTS: DocView = {
+  borderPainter: undefined,
   mode: 'Editing',
   markup: 'All Markup',
   activeThread: undefined,
@@ -70,6 +81,8 @@ const DEFAULTS: DocView = {
   documentId: undefined,
 
   selectedToc: undefined,
+  painting: false,
+  pasteOptions: undefined,
   body: undefined,
   index: undefined,
   styles: [],
@@ -80,6 +93,9 @@ const DEFAULTS: DocView = {
   pieces: new Map(),
   ruler: false,
   reader: false,
+  printMode: undefined,
+  separatePages: true,
+  zoomFit: undefined,
   fit: undefined,
   zooms: new Map(),
   actions: undefined,
@@ -114,8 +130,15 @@ export function zoomOf(of: DocView, documentId: string): number {
   return of.zooms.get(documentId) ?? DEFAULT_ZOOM;
 }
 
-export function setZoom(documentId: string, zoom: number) {
-  setDocView({ zooms: new Map(view.zooms).set(documentId, zoom) });
+export function setZoom(documentId: string, zoom: number, zoomFit?: ZoomFit) {
+  if (zoomOf(view, documentId) === zoom && view.zoomFit === zoomFit) return;
+  setDocView({ zooms: new Map(view.zooms).set(documentId, zoom), zoomFit });
+}
+
+export function openPrintPreview(mode: PrintMode) {
+  if (view.reader || view.printMode) return;
+  view.finder?.selection();
+  setDocView({ printMode: mode });
 }
 
 /** As a model opens. */

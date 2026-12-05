@@ -129,7 +129,7 @@ test('[DOCS-COMMENT-002] a card follows its word onto another page and survives 
 }) => {
   await newDocument(page);
   await page.keyboard.insertText('word');
-  await expect(page.getByRole('status').first()).toHaveText('All changes saved');
+  await expect(page.getByRole('status').first()).toHaveText('Saved to this device');
   await expect(paragraphs(page)).toHaveText(['word']);
   await text(page).press('End');
   await page.keyboard.press('ControlOrMeta+Alt+m');

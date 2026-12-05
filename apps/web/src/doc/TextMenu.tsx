@@ -3,10 +3,10 @@ import { ObjectMenu, useObjectMenu } from '../editor/ribbon/insert/ObjectMenu.ts
 import { openDialog, RibbonDialog, RibbonField } from '../editor/ribbon/controls.tsx';
 import { docView } from './docState.ts';
 import { collapsed } from './model.ts';
-import type { DocTextActions } from './ribbonState.ts';
+import type { DocTextActions, PasteMode } from './ribbonState.ts';
 
 function PasteSpecial({ actions, close }: { actions: DocTextActions; close: () => void }) {
-  const [plain, setPlain] = useState(false);
+  const [mode, setMode] = useState<PasteMode>('keep');
   return (
     <RibbonDialog
       title="Paste Special"
@@ -14,15 +14,13 @@ function PasteSpecial({ actions, close }: { actions: DocTextActions; close: () =
       close={close}
       submit={() => {
         close();
-        void actions.paste(plain ? 'text' : 'keep');
+        void actions.paste(mode);
       }}
     >
       <RibbonField label="Paste as">
-        <select
-          value={plain ? 'text' : 'keep'}
-          onChange={(e) => setPlain(e.target.value === 'text')}
-        >
+        <select value={mode} onChange={(e) => setMode(e.target.value as PasteMode)}>
           <option value="keep">Keep Source Formatting</option>
+          <option value="merge">Merge Formatting</option>
           <option value="text">Keep Text Only</option>
         </select>
       </RibbonField>

@@ -1,16 +1,7 @@
 import type { Marks, Op, Paragraph } from '@usual-office/core';
 
 import { type Edit, typeText } from '../edits.ts';
-import {
-  type DocIndex,
-  type DocSelection,
-  caretAt,
-  collapsed,
-  lengthOf,
-  marksAt,
-  runsIn,
-  textOf,
-} from '../model.ts';
+import { type DocIndex, type DocSelection, caretAt, marksAt, runsIn, textOf } from '../model.ts';
 import { typedAddress } from './linkAddress.ts';
 
 type LinkRange = { from: number; to: number; address: string };
@@ -97,29 +88,20 @@ export function marksForTyping(paragraph: Paragraph, at: number, chosen: Marks):
   return marks;
 }
 
-/** The space and the new link mark go into the same typing change. */
-export function addTypedLink(
-  edit: Edit,
-  paragraph: Paragraph,
-  selection: DocSelection,
-  text: string,
-) {
-  if (!collapsed(selection) || !text.endsWith(' ')) return;
-  const { at } = selection.focus;
-  const beforeSpace = textOf(paragraph).slice(0, at) + text.slice(0, -1);
-  const word = /[^\s\uFFFC]+$/u.exec(beforeSpace);
-  if (word === null) return;
+/** An address just completed by typing. The delimiter is outside the link. */
+export function typedLinkOp(paragraph: Paragraph, at: number, prefix: string): Op | undefined {
+  const word = /[^\s\uFFFC]+$/u.exec(prefix);
+  if (!word) return;
   const from = word.index;
-  if (runsIn(paragraph, from, Math.min(at, lengthOf(paragraph))).some((run) => run.marks.link))
+  const address = word[0].replace(/[.!?,;:]+$/u, '');
+  const link = typedAddress(address);
+  if (!link || runsIn(paragraph, from, at).some((run) => run.marks.link || run.marks.deleted))
     return;
-  const link = typedAddress(word[0]);
-  if (link !== undefined) {
-    edit.ops.push({
-      type: 'formatText',
-      paragraph: paragraph.id,
-      from,
-      to: beforeSpace.length,
-      marks: { link },
-    });
-  }
+  return {
+    type: 'formatText',
+    paragraph: paragraph.id,
+    from,
+    to: from + address.length,
+    marks: { link },
+  };
 }

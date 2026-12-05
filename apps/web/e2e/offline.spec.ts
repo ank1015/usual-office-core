@@ -20,7 +20,7 @@ test('the app works with no network once it has been opened', async ({ page, con
   await page.getByRole('button', { name: 'New document' }).click();
   await expect(page.getByRole('textbox', { name: 'Document' })).toBeFocused();
   await page.keyboard.type('offline');
-  await expect(page.getByRole('status').first()).toHaveText('All changes saved');
+  await expect(page.getByRole('status').first()).toHaveText('Saved to this device');
 
   await page.reload();
   await expect(paragraphs(page)).toHaveText('offline');

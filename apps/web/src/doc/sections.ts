@@ -8,6 +8,8 @@ import type {
   PageNumberFormat,
 } from '@usual-office/core';
 
+import { readingOrder } from './table/grid.ts';
+
 export const breakNames: Record<SectionStart, string> = {
   nextPage: 'Next Page',
   continuous: 'Continuous',
@@ -26,9 +28,7 @@ function indexSections(doc: Doc) {
   for (const block of doc.blocks) {
     byParagraph.set(block.id, sections.length);
     if (block.kind === 'table')
-      for (const row of block.rows)
-        for (const cell of row.cells)
-          for (const p of cell.paragraphs) byParagraph.set(p.id, sections.length);
+      for (const p of readingOrder([block])) byParagraph.set(p.id, sections.length);
     if (block.kind === 'paragraph' && block.sectionEnd)
       sections.push({ end: block.id, page: block.sectionEnd });
   }

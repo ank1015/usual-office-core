@@ -4,17 +4,15 @@ use crate::{Error, Op};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) fn body(doc: &Doc) -> impl DoubleEndedIterator<Item = &Paragraph> {
-    doc.blocks.iter().flat_map(|block| {
-        block.paragraph().into_iter().chain(
-            match block {
-                DocBlock::Table(t) => t.rows.as_slice(),
-                _ => &[],
-            }
-            .iter()
-            .flat_map(|r| &r.cells)
-            .flat_map(|c| &c.paragraphs),
-        )
-    })
+    let mut paragraphs = Vec::new();
+    for block in &doc.blocks {
+        match block {
+            DocBlock::Table(t) => t.reading_order(&mut paragraphs),
+            DocBlock::Paragraph(p) => paragraphs.push(p),
+            DocBlock::Toc(_) => (),
+        }
+    }
+    paragraphs.into_iter()
 }
 
 fn references(doc: &Doc) -> impl Iterator<Item = &str> {

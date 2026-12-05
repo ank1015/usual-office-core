@@ -133,6 +133,34 @@ impl<'a> Stories<'a> {
     }
 }
 
+/// Older native documents recorded a continuous boundary for restarting line numbers.
+fn expand_line_number_sections(doc: &Doc) -> Option<Doc> {
+    if !doc
+        .paragraphs()
+        .any(|p| p.section_end.is_none() && p.section_break_after == Some(true))
+    {
+        return None;
+    }
+    let mut doc = doc.clone();
+    let mut following = &mut doc.page;
+    for block in doc.blocks.iter_mut().rev() {
+        let crate::DocBlock::Paragraph(p) = block else {
+            continue;
+        };
+        if p.section_end.is_none() && p.section_break_after == Some(true) {
+            p.section_end = Some(Box::new(following.clone()));
+            let options = following.section.get_or_insert_with(Default::default);
+            options.start = Some(crate::SectionStart::Continuous);
+            options.number_start = None;
+            options.stories.clear();
+        }
+        if let Some(end) = p.section_end.as_deref_mut() {
+            following = end;
+        }
+    }
+    Some(doc)
+}
+
 pub(crate) fn write(
     doc: &Doc,
     title: &str,
@@ -140,6 +168,8 @@ pub(crate) fn write(
     threads: &[crate::CommentThread],
     anchors: super::Anchors,
 ) -> Vec<u8> {
+    let expanded = expand_line_number_sections(doc);
+    let doc = expanded.as_ref().unwrap_or(doc);
     let (lists, by_id) = Lists::document(doc);
     let mut stories = Stories::new(doc, by_id, anchors);
     for (kind, name) in [
