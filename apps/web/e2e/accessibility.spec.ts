@@ -22,8 +22,6 @@ test('[DOCS-ACCESS-001] investigate issues, jump, apply recommended actions and 
       },
     }),
   );
-  const status = page.getByRole('button', { name: 'Accessibility: Investigate' });
-  await expect(status).toBeVisible();
   await page.getByRole('tab', { name: 'Review' }).click();
   await page.getByRole('button', { name: 'Check Accessibility' }).click();
   const pane = page.getByRole('complementary', { name: 'Accessibility' });
@@ -34,44 +32,8 @@ test('[DOCS-ACCESS-001] investigate issues, jump, apply recommended actions and 
   await link.getByRole('button', { name: 'Recommended actions' }).click();
   await link.getByRole('textbox', { name: 'Link text' }).fill('Annual report');
   await link.getByRole('button', { name: 'Apply' }).click();
-  await expect(page.getByRole('button', { name: 'Accessibility: Good to go' })).toBeVisible();
+  await expect(pane.getByText('Good to go', { exact: true })).toBeVisible();
   await page.getByRole('textbox', { name: 'Document', exact: true }).focus();
   await page.keyboard.press('ControlOrMeta+z');
-  await expect(status).toBeVisible();
-});
-
-// An empty heading and an unclear link.
-const issues = JSON.stringify({
-  version: 1,
-  doc: {
-    page: { width: 612, height: 792, margins: { top: 72, left: 72, bottom: 72, right: 72 } },
-    blocks: [
-      { id: 'h', style: 'Heading 1' },
-      {
-        id: 'text',
-        style: 'Normal',
-        runs: [{ text: 'click here', link: 'https://example.org' }],
-      },
-    ],
-  },
-});
-test('[DOCS-ACCESS-001] the status bar shows the verdict of the document as it opens', async ({
-  page,
-}) => {
-  await openFixture(page, 'Accessibility', issues);
-  await page.addInitScript(() => {
-    const shown: string[] = [];
-    Object.assign(window, { shown });
-    new MutationObserver(() => {
-      const label = [...document.querySelectorAll('button')]
-        .map((button) => button.textContent)
-        .find((text) => text.startsWith('Accessibility:'));
-      if (label && shown.at(-1) !== label) shown.push(label);
-    }).observe(document, { subtree: true, childList: true, characterData: true });
-  });
-  await page.reload();
-  await expect(page.getByRole('button', { name: 'Accessibility: Investigate' })).toBeVisible();
-  expect(await page.evaluate(() => (window as unknown as { shown: string[] }).shown)).toEqual([
-    'Accessibility: Investigate',
-  ]);
+  await expect(link).toBeVisible();
 });

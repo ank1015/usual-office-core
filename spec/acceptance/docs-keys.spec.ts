@@ -57,10 +57,7 @@ async function zoomTo(page: Page, zoom: number) {
   await ribbon(page, 'View').click();
   await page.getByRole('combobox', { name: 'Zoom', exact: true }).click();
   await page.getByRole('menuitemradio', { name: zoom + '%', exact: true }).click();
-  await expect(page.getByRole('slider', { name: 'Zoom' })).toHaveAttribute(
-    'aria-valuetext',
-    zoom + '%',
-  );
+  await expect(page.getByRole('button', { name: 'Zoom', exact: true })).toHaveText(zoom + '%');
 }
 
 for (const zoom of [50, 100, 150]) {
@@ -479,15 +476,15 @@ for (const mac of [true, false]) {
     );
     await newDocument(page);
     const mod = mac ? 'Meta' : 'Control';
-    const slider = page.getByRole('slider', { name: 'Zoom' });
+    const zoom = page.getByRole('button', { name: 'Zoom', exact: true });
     await key(page, mod + '+Equal');
-    await expect(slider).toHaveValue('110');
+    await expect(zoom).toHaveText('110%');
     await key(page, mod + '+Shift+Equal');
-    await expect(slider).toHaveValue('120');
+    await expect(zoom).toHaveText('120%');
     await key(page, mod + '+Minus');
-    await expect(slider).toHaveValue('110');
+    await expect(zoom).toHaveText('110%');
     await key(page, mod + '+Digit0');
-    await expect(slider).toHaveValue('100');
+    await expect(zoom).toHaveText('100%');
     await key(page, mod + '+Alt+Digit0');
     await expect(button(page, 'Fit')).toHaveAttribute('aria-pressed', 'true');
     await key(page, 'Control+Comma');

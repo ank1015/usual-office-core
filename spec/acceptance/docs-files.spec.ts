@@ -55,7 +55,7 @@ test('[DOCS-FILE-010] [DOCS-FILE-011] a document downloads as <file name>.docx, 
 }) => {
   await page.goto('/');
   await newDocument(page);
-  await openFile(page, 'Open');
+  await openFile(page, 'Open', 'View all files');
   await page
     .getByLabel('Import Word document')
     .setInputFiles({ name: 'Q3 report.docx', mimeType: DOCX, buffer: WORD });
@@ -73,6 +73,8 @@ test('[DOCS-FILE-010] [DOCS-FILE-011] a document downloads as <file name>.docx, 
   await expect(exports.getByRole('menuitem')).toHaveText([
     'Download as Word Document (.docx)',
     'Download as PDF (.pdf)',
+    'Download as Markdown (.md)',
+    'Download as Plain Text (.txt)',
   ]);
   const downloading = page.waitForEvent('download');
   await exports.getByRole('menuitem', { name: 'Download as Word Document (.docx)' }).click();
@@ -82,7 +84,7 @@ test('[DOCS-FILE-010] [DOCS-FILE-011] a document downloads as <file name>.docx, 
   expect(saved.subarray(0, 4).toString('latin1')).toBe('PK\u0003\u0004');
 
   // Opened again, it is the same document, with nothing left out to say.
-  await openFile(page, 'Open');
+  await openFile(page, 'Open', 'View all files');
   await page
     .getByLabel('Import Word document')
     .setInputFiles({ name: 'Again.docx', mimeType: DOCX, buffer: saved });

@@ -32,7 +32,7 @@ import { DocIndex, LINE_SEPARATOR, shownParagraph, styleOf, stylesByName } from 
 import { FindMarks } from './FindMarks.tsx';
 import { PAGE_GAP, pixels } from './pages.ts';
 import { PictureEditing } from './picture/Picture.tsx';
-import { fitZoom, stepZoom } from './zoom.ts';
+import { FIT_MARGIN, fitZoom, stepZoom } from './zoom.ts';
 import { type PageLayout } from './Piece.tsx';
 import { surfaceAt } from './parts/indexes.ts';
 import { DocumentText } from './parts/DocumentText.tsx';
@@ -184,7 +184,7 @@ export function DocEditor() {
       const ruler = rulerVisible ? viewport.querySelector('.doc-ruler-bar') : null;
       const height = viewport.clientHeight - (ruler?.getBoundingClientRect().height ?? 0);
       const inset = pageGap * 2;
-      const width = fitZoom(viewport.clientWidth - 2, pageWidth);
+      const width = fitZoom(viewport.clientWidth - 2 - FIT_MARGIN * 2, pageWidth);
       const target = mode === 'multiple' ? pageHeight * 2 + pageGap : pageHeight;
       const byHeight = fitZoom(height - inset - 2, target);
       setZoom(documentId, mode === 'width' ? width : Math.min(byHeight, width), mode);

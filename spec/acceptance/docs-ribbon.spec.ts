@@ -94,10 +94,15 @@ test('[DOCS-TAB-002] every document tab fits the document ribbon row', async ({ 
     }
   }
   const pages = page.getByRole('region', { name: 'Document pages' });
-  const slider = page.getByRole('slider', { name: 'Zoom' });
+  const zoomBox = page
+    .getByRole('group', { name: 'Document status' })
+    .getByRole('button', { name: 'Zoom', exact: true });
+  await page.getByRole('tab', { name: 'View', exact: true }).click();
   for (const zoom of ['50', '100', '500']) {
-    await slider.fill(zoom);
-    await expect(slider).toHaveValue(zoom);
+    const entry = page.getByRole('combobox', { name: 'Zoom', exact: true });
+    await entry.fill(zoom);
+    await entry.press('Enter');
+    await expect(zoomBox).toHaveText(zoom + '%');
     const bottom = await card.evaluate((el) => el.getBoundingClientRect().bottom);
     // The paper itself is decorative. Its editable text starts inside its margins.
     await expect

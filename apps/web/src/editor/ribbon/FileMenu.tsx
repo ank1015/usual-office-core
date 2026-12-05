@@ -1,22 +1,36 @@
+// The File menu, as Word's on the web: at its top, where the file is saved; then New ›, Open ›,
+// Create a Copy ›, Export ›, Print | Rename, Delete, Info ›, Options ›. Files live in this
+// browser, so Share and Move File, which need an account, are left out.
+
+import { Document as LocalDocument } from '@usual-office/core';
+import { useEffect, useState } from 'react';
+
 import { openEditLinks } from '../../dataLinks/dialogs.tsx';
-import { DeleteDialog } from '../../file/DeleteDialog.tsx';
-import { useState } from 'react';
-import { currentAuthor, setAuthor } from '../comments/author.ts';
-import { RibbonDialog, RibbonField } from './controls.tsx';
-import { openDialog } from './hosts.tsx';
-import { useEditor } from '../editor.tsx';
-import { useFileInfo } from '../fileInfo.ts';
 import { openAutoCorrectOptions } from '../../doc/AutoCorrectOptions.tsx';
-import { openPrintPreview } from '../../doc/docState.ts';
+import { docView, openPrintPreview } from '../../doc/docState.ts';
+import { DeleteDialog } from '../../file/DeleteDialog.tsx';
+import { DOCX_TYPE, withoutDocx } from '../../file/docx.ts';
+import { documentMarkdown, documentText } from '../../file/exportText.ts';
+import { readWordFile } from '../../file/readWordFile.ts';
 import { writeWordFile } from '../../file/writeWordFile.ts';
-import { showToast } from '../toast.tsx';
-import { DOCX_TYPE } from '../../file/docx.ts';
 import {
   downloadGoogleFontsWhenUsed,
   setDownloadGoogleFontsWhenUsed,
 } from '../../fonts/googleFonts.ts';
-import { saveBlob, fileName } from './download.ts';
+import { navigate } from '../../route.ts';
+import { createDocument, type FileRecord, lastOpened, listFiles } from '../../storage.ts';
+import { currentAuthor, setAuthor } from '../comments/author.ts';
+import { type Editor, useEditor } from '../editor.tsx';
+import { type FileInfo, useFileInfo } from '../fileInfo.ts';
+import { showToast } from '../toast.tsx';
+import { RibbonDialog, RibbonField } from './controls.tsx';
+import { fileName, saveBlob } from './download.ts';
+import { openDialog } from './hosts.tsx';
+import { Icon } from './Icon.tsx';
 import type { MenuEntry } from './menu.tsx';
+
+/** How many files Open lists, as Word's. */
+const RECENT = 10;
 
 function Options({ close }: { close: () => void }) {
   const [name, setName] = useState(currentAuthor);
@@ -37,43 +51,219 @@ function Options({ close }: { close: () => void }) {
   );
 }
 
-export function useFileMenu(_open: boolean): () => MenuEntry[] {
-  const editor = useEditor();
-  const info = useFileInfo();
-  const name = info?.name ?? 'Document';
-  return () => [
+const report = (cause: unknown) =>
+  showToast(cause instanceof Error ? cause.message : String(cause));
+const workspace = () => navigate({ page: 'workspace' });
+
+async function createAndOpen(content: string, name: string, note?: string) {
+  const file = await createDocument(content, name, note);
+  navigate({ page: 'doc', id: file.id });
+}
+
+/** Opens the device's file picker; the Word file chosen becomes a document here and opens. */
+function openFromDevice() {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = `.docx,${DOCX_TYPE}`;
+  input.hidden = true;
+  input.addEventListener('cancel', () => input.remove());
+  input.addEventListener('change', () => {
+    const chosen = input.files?.[0];
+    input.remove();
+    if (chosen === undefined) return;
+    void readWordFile(chosen)
+      .then((read) => {
+        if (!read) throw new Error('This file could not be opened as a Word document.');
+        return createAndOpen(read.content, withoutDocx(chosen.name), read.note);
+      })
+      .catch(report);
+  });
+  // In the page while the picker is open, as browsers expect of a file input.
+  document.body.append(input);
+  input.click();
+}
+
+function downloadWord(editor: Editor, name: string) {
+  void writeWordFile(editor.model.workerSnapshot(), name).then(
+    (bytes) => saveBlob(new Blob([bytes], { type: DOCX_TYPE }), fileName(name, 'docx')),
+    report,
+  );
+}
+
+function downloadText(name: string, markdown: boolean) {
+  const doc = docView().body?.doc;
+  if (!doc) return;
+  const text = markdown ? documentMarkdown(doc) : documentText(doc);
+  const type = markdown ? 'text/markdown;charset=utf-8' : 'text/plain;charset=utf-8';
+  saveBlob(new Blob([text], { type }), fileName(name, markdown ? 'md' : 'txt'));
+}
+
+function when(ms: number) {
+  return new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+/** When a file was last opened, as Open lists it: the time today, else the date. */
+function openedNote(ms: number, now = Date.now()) {
+  const date = new Date(ms);
+  return date.toDateString() === new Date(now).toDateString()
+    ? date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+    : date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
+/** A size as Word's Info shows it: bytes, KB or MB. */
+function sizeText(bytes: number) {
+  if (bytes < 1024) return `${bytes} bytes`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 102.4) / 10} KB`;
+  return `${Math.round(bytes / 104_857.6) / 10} MB`;
+}
+
+function InfoCard({ file }: { file: FileInfo }) {
+  const rows: [string, string][] = [
+    ['Name', file.name],
+    ['Location', 'This device'],
+    ['Size', sizeText(new Blob([file.current()]).size)],
+    ['Created', when(file.createdAt)],
+    ['Modified', when(file.updatedAt)],
+  ];
+  return (
+    <dl className="x-file-info" aria-label="File info">
+      {rows.map(([term, value]) => (
+        <div key={term}>
+          <dt>{term}</dt>
+          <dd>{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function savedLine(status: string | undefined) {
+  if (status === 'Saving…') return 'Saving to this device…';
+  if (status === 'Not saved') return 'Not saved to this device';
+  return 'Saved to this device';
+}
+
+export function fileMenu(
+  editor: Editor,
+  file: FileInfo | undefined,
+  recent: readonly FileRecord[],
+): MenuEntry[] {
+  const name = file?.name ?? 'Document';
+  const others = recent.filter((entry) => entry.id !== file?.id).slice(0, RECENT);
+  const failed = file?.status === 'Not saved';
+  return [
+    {
+      type: 'custom',
+      label: 'Saved',
+      render: () => (
+        <div className="x-file-saved" data-state={failed ? 'failed' : undefined}>
+          <Icon icon={failed ? 'file:not-saved' : 'layout:device-saved'} />
+          <span>{savedLine(file?.status)}</span>
+        </div>
+      ),
+    },
+    {
+      label: 'New',
+      icon: 'layout:new',
+      submenu: () => [
+        {
+          label: 'Blank document',
+          icon: 'layout:docx',
+          run: () => {
+            using blank = LocalDocument.create();
+            void createAndOpen(blank.toJson(), 'Untitled document').catch(report);
+          },
+        },
+      ],
+    },
     {
       label: 'Open',
-      run: () => {
-        location.hash = '#/';
-      },
+      icon: 'layout:open',
+      submenu: () => [
+        { type: 'heading', label: 'Recently Opened' },
+        ...(others.length === 0
+          ? [{ label: 'No other documents', disabled: true }]
+          : others.map((entry): MenuEntry => ({
+              label: entry.name,
+              icon: 'layout:docx',
+              note: openedNote(lastOpened(entry)),
+              run: () => navigate({ page: 'doc', id: entry.id }),
+            }))),
+        { type: 'divider' },
+        { label: 'View all files', icon: 'file:see-all', run: workspace },
+        { label: 'Open files from this device', icon: 'layout:upload', run: openFromDevice },
+      ],
+    },
+    { type: 'divider' },
+    {
+      label: 'Create a Copy',
+      icon: 'layout:create-copy',
+      submenu: () => [
+        {
+          label: 'Create a copy on this device',
+          icon: 'layout:workspace-copy',
+          disabled: file === undefined,
+          run: () => {
+            if (file) void createAndOpen(file.current(), `Copy of ${name}`).catch(report);
+          },
+        },
+        {
+          label: 'Download a copy',
+          icon: 'layout:download',
+          run: () => downloadWord(editor, name),
+        },
+      ],
     },
     {
       label: 'Export',
-      submenu: [
+      icon: 'layout:export',
+      submenu: () => [
         {
           label: 'Download as Word Document (.docx)',
-          run: () => {
-            void writeWordFile(editor.model.workerSnapshot(), name).then(
-              (bytes) => saveBlob(new Blob([bytes], { type: DOCX_TYPE }), fileName(name, 'docx')),
-              (error: unknown) => showToast(String(error)),
-            );
-          },
+          icon: 'layout:docx',
+          run: () => downloadWord(editor, name),
         },
-        { label: 'Download as PDF (.pdf)', run: () => openPrintPreview('pdf') },
+        { label: 'Download as PDF (.pdf)', icon: 'layout:pdf', run: () => openPrintPreview('pdf') },
+        {
+          label: 'Download as Markdown (.md)',
+          icon: 'layout:markdown',
+          run: () => downloadText(name, true),
+        },
+        {
+          label: 'Download as Plain Text (.txt)',
+          icon: 'layout:text-file',
+          run: () => downloadText(name, false),
+        },
       ],
     },
-    { label: 'Info', submenu: [{ label: 'Edit Links to Files', run: () => openEditLinks() }] },
-    { label: 'Rename', run: () => info?.editName() },
+    { label: 'Print', icon: 'layout:print-blue', run: () => openPrintPreview('print') },
+    { type: 'divider' },
+    { label: 'Rename', icon: 'layout:rename', run: () => file?.editName() },
     {
       label: 'Delete',
+      icon: 'layout:delete-file',
+      disabled: file === undefined,
       run: () =>
-        info &&
-        openDialog((close) => <DeleteDialog file={info} onClose={close} onDelete={info.remove} />),
+        file &&
+        openDialog((close) => <DeleteDialog file={file} onClose={close} onDelete={file.remove} />),
     },
-    { label: 'Print', run: () => openPrintPreview('print') },
+    {
+      label: 'Info',
+      icon: 'layout:info',
+      submenu: () => [
+        ...(file === undefined
+          ? []
+          : ([
+              { type: 'custom', label: 'File info', render: () => <InfoCard file={file} /> },
+              { type: 'divider' },
+            ] as MenuEntry[])),
+        { label: 'Edit Links to Files', icon: 'file:link', run: () => openEditLinks() },
+        { label: 'Open file location', icon: 'file:folder', run: workspace },
+      ],
+    },
     {
       label: 'Options',
+      icon: 'layout:options',
       submenu: () => [
         { label: 'Your name', run: () => openDialog((close) => <Options close={close} />) },
         {
@@ -87,4 +277,24 @@ export function useFileMenu(_open: boolean): () => MenuEntry[] {
       ],
     },
   ];
+}
+
+/**
+ * The File menu's entries, made when it opens. The files in this browser are read each time it
+ * opens, for Open's recent files.
+ */
+export function useFileMenu(): () => MenuEntry[] {
+  const editor = useEditor();
+  const file = useFileInfo();
+  const [recent, setRecent] = useState<FileRecord[]>([]);
+  useEffect(() => {
+    let live = true;
+    void listFiles().then((files) => {
+      if (live) setRecent(files.toSorted((a, b) => lastOpened(b) - lastOpened(a)));
+    }, report);
+    return () => {
+      live = false;
+    };
+  }, []);
+  return () => fileMenu(editor, file, recent);
 }

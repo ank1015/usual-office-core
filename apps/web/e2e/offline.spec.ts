@@ -50,7 +50,8 @@ test('the parts loaded on first use open with no network', async ({ page, contex
   const styles = page.getByRole('complementary', { name: 'Styles', exact: true });
   await expect(styles.getByRole('button', { name: 'Title', exact: true })).toBeVisible();
 
-  await page.getByRole('button', { name: /^Accessibility:/ }).click();
+  await page.getByRole('tab', { name: 'Review' }).click();
+  await page.getByRole('button', { name: 'Check Accessibility' }).click();
   const accessibility = page.getByRole('complementary', { name: 'Accessibility' });
   await expect(accessibility.getByRole('heading', { name: 'Inspection results' })).toBeVisible();
 

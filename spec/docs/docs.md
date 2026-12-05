@@ -21,10 +21,11 @@ File provides Open, Export and Print.
 
 ### DOCS-TAB-003: Its status bar
 
-Under the tab bar, at its left: "Page N of M" (the page the caret is on, of all of them) and
-"N words" ("X of N words" while text is selected; a word is what is between spaces); at its
-right, the zoom: "Zoom Out", a slider, "Zoom In" and its percentage, 10% at a time from 10% to
-500%, 100% as a document opens. Zoom makes the pages and their text larger or smaller.
+Under the tab bar, at its right: "Page N of M" (the page the caret is on, of all of them),
+"N words" ("X of N words" while text is selected; a word is what is between spaces), and the
+zoom: "Zoom Out", the percentage, "Zoom In" and "Fit". Zoom Out and Zoom In go 10% at a time from
+10% to 500%, 100% as a document opens. The percentage opens a menu of View's zoom choices. Zoom
+makes the pages and their text larger or smaller.
 
 ## Pages
 

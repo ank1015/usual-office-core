@@ -1409,10 +1409,55 @@
   }
 }
 
-/* The File menu: 260px wide under the File tab. */
+/* The File menu: 260px wide under the File tab, where the file is saved on a pale green band at
+   its top, as Word's. */
 .x-menu.x-file-menu {
   width: 260px;
-  padding-top: 4px;
+  padding-top: 0;
+  overflow: hidden;
+}
+
+.x-file-saved {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  margin: 0 0 4px;
+  padding: 0 12px;
+  background: #f2fcf3;
+  color: var(--x-text);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.x-file-saved[data-state='failed'] {
+  background: #fdf3f4;
+  color: #c50f1f;
+}
+
+.x-file-info {
+  display: grid;
+  gap: 6px;
+  min-width: 240px;
+  margin: 0;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+
+.x-file-info div {
+  display: grid;
+  grid-template-columns: 72px 1fr;
+  gap: 8px;
+}
+
+.x-file-info dt {
+  color: var(--x-text-3);
+}
+
+.x-file-info dd {
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .x-dialog-note {

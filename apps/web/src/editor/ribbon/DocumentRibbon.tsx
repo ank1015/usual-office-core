@@ -24,7 +24,7 @@ import { Dropdown, MenuEntries, useDropdown } from './menu.tsx';
 export type RibbonTabSpec = { name: string; Commands: ComponentType };
 
 function FileEntries() {
-  const entries = useFileMenu(true);
+  const entries = useFileMenu();
   return <MenuEntries entries={entries()} />;
 }
 function FileButton() {

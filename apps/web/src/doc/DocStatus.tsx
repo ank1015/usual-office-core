@@ -1,14 +1,14 @@
-// A document's status bar (DOCS-TAB-003), as Word's: "Page N of M" and its words at the left;
-// the zoom at the right: Zoom Out, a slider, Zoom In and the percentage.
+// A document's status bar (DOCS-TAB-003), at its right: "Page N of M", its words, and the zoom:
+// Zoom Out, the percentage (a menu of zooms), Zoom In and Fit.
 
 import './doc.css';
 import { memo } from 'react';
 
-import { AccessibilityStatus } from './review/AccessibilityPane.tsx';
 import { Icon } from '../editor/ribbon/Icon.tsx';
+import { Dropdown, MenuEntries, useDropdown } from '../editor/ribbon/menu.tsx';
 import { pageStatus } from './pages.ts';
 import { wordStatus } from './words.ts';
-import { clampZoom, MAX_ZOOM, MIN_ZOOM, stepZoom } from './zoom.ts';
+import { MAX_ZOOM, MIN_ZOOM, stepZoom, ZOOM_CHOICES } from './zoom.ts';
 
 export type DocStatusProps = {
   /** The page the caret is on, from 1. */
@@ -39,12 +39,12 @@ export const DocStatus = memo(function DocStatus({
   onFit,
   onZoom,
 }: DocStatusProps) {
+  const zoomMenu = useDropdown();
   return (
     <div className="model-status x-status-bar doc-status" role="group" aria-label="Document status">
+      <span className="status-spacer" />
       {separatePages && <span className="x-status-text">{pageStatus(page, pages)}</span>}
       <span className="x-status-text">{wordStatus(words, selectedWords)}</span>
-      <AccessibilityStatus />
-      <span className="status-spacer" />
       <div className="x-zoom doc-zoom" role="group" aria-label="Zoom">
         <button
           type="button"
@@ -57,29 +57,30 @@ export const DocStatus = memo(function DocStatus({
         >
           <Icon icon="subtract" size={16} />
         </button>
-        <input
-          type="range"
-          className="doc-zoom-slider"
+        <button
+          type="button"
+          className="x-zoom-box"
           aria-label="Zoom"
-          aria-valuetext={`${zoom}%`}
-          min={Math.min(MIN_ZOOM, zoom)}
-          max={MAX_ZOOM}
-          step="any"
-          value={zoom}
-          onKeyDown={(e) => {
-            const direction =
-              e.key === 'ArrowLeft' || e.key === 'ArrowDown'
-                ? -1
-                : e.key === 'ArrowRight' || e.key === 'ArrowUp'
-                  ? 1
-                  : undefined;
-            if (direction === undefined) return;
-            e.preventDefault();
-            if (direction < 0 && zoom <= MIN_ZOOM) return;
-            onZoom(stepZoom(zoom, direction));
-          }}
-          onChange={(e) => onZoom(clampZoom(Number(e.currentTarget.value)))}
-        />
+          aria-haspopup="menu"
+          aria-expanded={zoomMenu.open}
+          data-tip="Zoom"
+          onPointerDown={keep}
+          onClick={(e) => zoomMenu.toggle(e.currentTarget)}
+        >
+          <span className="doc-zoom-value">{zoom}%</span>
+          <Icon icon="chevron-down" size={12} />
+        </button>
+        <Dropdown state={zoomMenu} label="Zoom">
+          {() => (
+            <MenuEntries
+              entries={ZOOM_CHOICES.map((choice) => ({
+                label: `${choice}%`,
+                checked: choice === zoom,
+                run: () => onZoom(choice),
+              }))}
+            />
+          )}
+        </Dropdown>
         <button
           type="button"
           className="x-bar-button"
@@ -91,7 +92,6 @@ export const DocStatus = memo(function DocStatus({
         >
           <Icon icon="add" size={16} />
         </button>
-        <span className="doc-zoom-value">{zoom}%</span>
         <button
           type="button"
           className="x-bar-button doc-fit"

@@ -123,10 +123,7 @@ test('[DOCS-VIEW-002, DOCS-VIEW-006] wheel zoom and Separate Pages update the ed
   await page.keyboard.down('Control');
   await page.mouse.wheel(0, -80);
   await page.keyboard.up('Control');
-  await expect(status.getByRole('slider', { name: 'Zoom' })).toHaveAttribute(
-    'aria-valuetext',
-    '110%',
-  );
+  await expect(status.getByRole('button', { name: 'Zoom', exact: true })).toHaveText('110%');
   await toggle.click();
   await expect(status).toContainText('Page 2 of 2');
 });

@@ -85,10 +85,9 @@ File > Options stores Your name locally, initially You. Comments and revisions s
 
 ### DOCS-ACCESS-001: Check Accessibility
 
-Review › Check Accessibility and the accessibility status button open a pane listing errors and
-warnings. Each result selects its location and offers recommended actions. Check pictures and
+Review › Check Accessibility opens a pane listing errors and warnings. Each result selects its location and offers recommended actions. Check pictures and
 shapes for missing alt text, tables for missing header rows and merged cells, headings for skipped
 levels and empty text, link labels for unclear text, and visible text for insufficient contrast.
 For an unclear link to a named bookmark, the checker shows the destination and offers its name as replacement text.
-A decorative drawing needs no description. The status reads “Accessibility: Good to go” when the
-list is empty and “Accessibility: Investigate” otherwise. Fixes update the document and support Undo.
+A decorative drawing needs no description. The pane reads “Good to go” when the list is empty.
+Fixes update the document and support Undo.

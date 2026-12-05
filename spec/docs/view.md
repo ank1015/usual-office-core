@@ -15,7 +15,8 @@ File, Home, Insert, Layout, References, Review and View appear in order. The com
 View's Zoom group offers 50%, 75%, 90%, 100%, 120%, 150%, 175%, 200%, Fit, and the
 current percentage when it differs. Entering a percentage sets it. 100% restores actual size.
 One Page fits the height and width, Multiple Pages fits two stacked pages, and Page Width and
-the status bar's Fit fit the viewport width. Ctrl+scroll steps document zoom while over the pages.
+the status bar's Fit fit the viewport width, leaving a margin of the canvas at each side as Word
+does. Ctrl+scroll steps document zoom while over the pages.
 
 ### DOCS-VIEW-003: Ruler
 

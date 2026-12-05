@@ -76,18 +76,24 @@
 
 /* ─── The status bar ───────────────────────────────────────────────────────────────────── */
 
-.doc-zoom-slider {
-  width: 112px;
-  height: 16px;
-  margin: 0 2px;
-  accent-color: #0f6cbd;
+.doc-zoom .x-zoom-box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 64px;
+  height: 20px;
+  padding: 0 4px 0 6px;
+  border: 1px solid #d2d0ce;
+  border-radius: 4px;
+  background: var(--x-surface);
+  color: var(--x-text);
+  font: inherit;
+  font-size: 12px;
 }
 
-.doc-zoom-value {
-  min-width: 40px;
-  padding: 0 6px;
-  color: var(--x-text-2);
-  text-align: right;
+.doc-zoom .x-zoom-box:hover {
+  background: var(--x-hover);
 }
 
 /* ─── The pages ────────────────────────────────────────────────────────────────────────── */

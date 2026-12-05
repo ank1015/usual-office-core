@@ -36,7 +36,7 @@ test('[DOCS-VIEW-002] presets and fit commands set the status zoom and page size
   await newDocument(page);
   await openTab(page, 'View');
   const canvas = page.getByRole('region', { name: 'Document pages' });
-  const slider = status(page).getByRole('slider', { name: 'Zoom' });
+  const zoom = status(page).getByRole('button', { name: 'Zoom', exact: true });
   await panel(page, 'View').getByRole('combobox', { name: 'Zoom', exact: true }).click();
   const menu = page.getByRole('menu', { name: 'Zoom', exact: true });
   await expect(menu.getByRole('menuitemradio')).toHaveText([
@@ -51,16 +51,16 @@ test('[DOCS-VIEW-002] presets and fit commands set the status zoom and page size
     'Fit',
   ]);
   await menu.getByRole('menuitemradio', { name: '75%', exact: true }).click();
-  await expect(slider).toHaveAttribute('aria-valuetext', '75%');
+  await expect(zoom).toHaveText('75%');
   await button(page, 'Zoom In').click();
-  await expect(slider).toHaveAttribute('aria-valuetext', '80%');
+  await expect(zoom).toHaveText('80%');
   await button(page, '100%').click();
-  await expect(slider).toHaveAttribute('aria-valuetext', '100%');
+  await expect(zoom).toHaveText('100%');
 
   await button(page, 'One Page').click();
-  await expect(slider).not.toHaveAttribute('aria-valuetext', '100%');
-  const fit = await slider.getAttribute('aria-valuetext');
-  if (fit === null) throw new Error('The zoom slider did not report its fit value');
+  await expect(zoom).not.toHaveText('100%');
+  const fit = await zoom.textContent();
+  if (fit === null) throw new Error('The zoom box did not report its fit value');
   await panel(page, 'View').getByRole('combobox', { name: 'Zoom', exact: true }).click();
   await expect(menu.getByRole('menuitemradio', { name: fit, exact: true })).toBeChecked();
   await page.keyboard.press('Escape');
@@ -69,14 +69,21 @@ test('[DOCS-VIEW-002] presets and fit commands set the status zoom and page size
     .toBeLessThanOrEqual(1);
   await panel(page, 'View').getByRole('combobox', { name: 'Zoom', exact: true }).click();
   await menu.getByRole('menuitem', { name: 'Multiple Pages', exact: true }).click();
-  await expect.poll(async () => Number(await slider.inputValue())).toBeLessThan(parseInt(fit, 10));
+  await expect
+    .poll(async () => parseInt((await zoom.textContent()) ?? '', 10))
+    .toBeLessThan(parseInt(fit, 10));
   await button(page, 'Fit').click();
   await expect(button(page, 'Fit')).toHaveAttribute('aria-pressed', 'true');
   await button(page, 'Page Width').click();
   await expect
     .poll(() => canvas.evaluate((el) => el.scrollWidth - el.clientWidth))
     .toBeLessThanOrEqual(1);
-  await expect.poll(async () => (await text(page).boundingBox())?.width).toBeGreaterThan(740);
+  await expect.poll(async () => (await text(page).boundingBox())?.width).toBeGreaterThan(700);
+  // Like Word's, the fitted page keeps a margin of the canvas at each side.
+  const sheet = await page.locator('.doc-page').first().boundingBox();
+  const view = await canvas.boundingBox();
+  expect(sheet && view && sheet.x - view.x).toBeGreaterThanOrEqual(20);
+  expect(sheet && view && view.x + view.width - (sheet.x + sheet.width)).toBeGreaterThanOrEqual(20);
 });
 
 test('[DOCS-VIEW-003] ruler drags snap and undo across the selected paragraphs', async ({

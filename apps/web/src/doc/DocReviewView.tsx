@@ -11,9 +11,7 @@ import { toggleNavigation, useFind } from './findState.ts';
 import { openAccessibility } from './review/AccessibilityPane.tsx';
 import { CommentGroup, TrackingGroup } from './review/ReviewRibbon.tsx';
 import { documentCount } from './words.ts';
-import { MAX_ZOOM, MIN_ZOOM } from './zoom.ts';
-
-const ZOOMS = [50, 75, 90, 100, 120, 150, 175, 200];
+import { MAX_ZOOM, MIN_ZOOM, ZOOM_CHOICES as ZOOMS } from './zoom.ts';
 
 export function DocViewRibbon() {
   const { documentId, focusEditor } = useEditor();

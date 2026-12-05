@@ -38,19 +38,20 @@ for (const mac of [true, false]) {
     await press('Escape');
     await text(page).focus();
     await press('F6');
-    const accessibility = page
+    const statusBar = page
       .getByRole('group', { name: 'Document status' })
-      .getByRole('button', { name: /Accessibility/ });
-    await expect(accessibility).toBeFocused();
+      .getByRole('button', { name: 'Zoom Out' });
+    await expect(statusBar).toBeFocused();
     await press('Shift+F6');
     await expect(text(page)).toBeFocused();
-    await accessibility.click();
+    await page.getByRole('tab', { name: 'Review' }).click();
+    await page.getByRole('button', { name: 'Check Accessibility' }).click();
     await text(page).focus();
     await press('F6');
     const pane = page.getByRole('complementary', { name: 'Accessibility' });
     await expect(pane.getByRole('button', { name: 'Close', exact: true })).toBeFocused();
     await press('F6');
-    await expect(accessibility).toBeFocused();
+    await expect(statusBar).toBeFocused();
     await press('Shift+F6');
     await press('Escape');
     await expect(text(page)).toBeFocused();

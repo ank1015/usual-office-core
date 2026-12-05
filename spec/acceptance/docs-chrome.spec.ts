@@ -31,9 +31,30 @@ test('[DOCS-TAB-003] the status bar spans the window with the zoom at its right,
   expect(zoom && zoom.x + zoom.width).toBeLessThanOrEqual(1280);
   const fit = await status.getByRole('button', { name: /Fit/ }).boundingBox();
   expect(fit && fit.x + fit.width).toBeLessThanOrEqual(1280);
-  const accessibility = await status.getByRole('button', { name: /^Accessibility:/ }).boundingBox();
-  expect(accessibility && zoom && accessibility.x + accessibility.width).toBeLessThan(zoom?.x ?? 0);
-  expect(accessibility?.height).toBeLessThanOrEqual(22);
+  // As in Word, the page and word counts sit at the right too, before the zoom.
+  const words = await status.getByText(/\bwords?$/).boundingBox();
+  expect(words && words.x).toBeGreaterThan(1280 / 2);
+  expect(words && zoom && words.x + words.width).toBeLessThan(zoom?.x ?? 0);
+  await expect(status.getByRole('button', { name: /^Accessibility:/ })).toHaveCount(0);
+  await expect(status.getByRole('slider')).toHaveCount(0);
+});
+
+test('[DOCS-TAB-003] the zoom box shows the percentage between Zoom Out and Zoom In', async ({
+  page,
+}) => {
+  await newDocument(page);
+  const status = page.getByRole('group', { name: 'Document status' });
+  const out = await status.getByRole('button', { name: 'Zoom Out' }).boundingBox();
+  const box = status.getByRole('button', { name: 'Zoom', exact: true });
+  const into = await status.getByRole('button', { name: 'Zoom In' }).boundingBox();
+  const middle = await box.boundingBox();
+  expect(out && middle && out.x < middle.x && middle.x < (into?.x ?? 0)).toBe(true);
+  await expect(box).toHaveText('100%');
+  await box.click();
+  const menu = page.getByRole('menu', { name: 'Zoom' });
+  await expect(menu.getByRole('menuitemradio', { name: '100%' })).toBeChecked();
+  await menu.getByRole('menuitemradio', { name: '150%', exact: true }).click();
+  await expect(box).toHaveText('150%');
 });
 
 test('[DOCS-TAB-002] the Styles box shows the whole name of Normal', async ({ page }) => {

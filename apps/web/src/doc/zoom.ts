@@ -5,6 +5,10 @@ export const MIN_ZOOM = 10;
 export const MAX_ZOOM = 500;
 export const ZOOM_STEP = 10;
 export const DEFAULT_ZOOM = 100;
+/** The zoom menus' choices: View's Zoom group and the status bar's. */
+export const ZOOM_CHOICES = [50, 75, 90, 100, 120, 150, 175, 200];
+/** The space Fit leaves at each side of the page, as Word does, in pixels. */
+export const FIT_MARGIN = 24;
 
 /** A zoom made one of the steps: within 10% to 500%, on a 10% step. */
 export function clampZoom(percent: number): number {

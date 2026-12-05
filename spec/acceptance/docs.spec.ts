@@ -44,7 +44,7 @@ test('[DOCS-TAB-003] the status bar: page, words and zoom', async ({ page }) => 
   await expect(status(page)).toContainText('1 of 3 words');
   // Zoom: 10% at a time, from 100%; the pages and their text larger.
   const width = (await text(page).boundingBox())?.width ?? 0;
-  await expect(status(page).getByRole('slider', { name: 'Zoom' })).toHaveValue('100');
+  await expect(status(page).getByRole('button', { name: 'Zoom', exact: true })).toHaveText('100%');
   await status(page).getByRole('button', { name: 'Zoom In' }).click();
   await expect(status(page)).toContainText('110%');
   await expect
