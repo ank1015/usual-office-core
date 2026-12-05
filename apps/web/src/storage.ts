@@ -125,11 +125,12 @@ export function checkpointSave(
   id: string,
   content: string,
   history: HistoryEntry[],
+  updatedAt: number,
 ): Promise<void> | undefined {
   const file = known.get(id);
   if (!connected || !file) return undefined;
   const tx = connected.transaction(FILES, 'readwrite', { durability: 'strict' });
-  const record: StoredDocument = { ...file, content, history, updatedAt: Date.now() };
+  const record: StoredDocument = { ...file, content, history, updatedAt };
   tx.objectStore(FILES).put(record);
   tx.commit();
   remember(id, record);
@@ -773,10 +774,15 @@ export function copyWorkbook(book: string, active: string) {
     return { book: newBook, id: found(ids.get(active)) };
   });
 }
-export async function saveDocument(id: string, content: string, history: HistoryEntry[]) {
+export async function saveDocument(
+  id: string,
+  content: string,
+  history: HistoryEntry[],
+  updatedAt: number,
+) {
   const saved = found(
     await changeFile(id, (file, tx) => {
-      Object.assign(file, { content, history, updatedAt: Date.now() });
+      Object.assign(file, { content, history, updatedAt });
       tx.objectStore(FILES).put(file);
       return file;
     }),

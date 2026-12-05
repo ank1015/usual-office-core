@@ -56,11 +56,16 @@ import './ribbon/ribbon.css';
 import './chrome.css';
 type Status = 'saved' | 'saving' | 'failed';
 type SaveField = 'name' | 'content';
-type ContentWrite = { content: string; history: HistoryEntry[]; checkpointed: boolean };
+type ContentWrite = {
+  content: string;
+  history: HistoryEntry[];
+  updatedAt: number;
+  checkpointed: boolean;
+};
 /** While the page is being hidden or closed: a write that needs no read callback to start. */
 function checkpoint(id: string, write: ContentWrite) {
   if (write.checkpointed) return undefined;
-  const written = checkpointSave(id, write.content, write.history);
+  const written = checkpointSave(id, write.content, write.history, write.updatedAt);
   write.checkpointed = written !== undefined;
   return written;
 }
@@ -374,12 +379,17 @@ const DocumentSession = memo(function DocumentSession({
     save(
       'content',
       async () => {
-        const snapshot = { content: model.toJson(), history: history.current, checkpointed: false };
+        const snapshot = {
+          content: model.toJson(),
+          history: history.current,
+          updatedAt: Date.now(),
+          checkpointed: false,
+        };
         unsaved.current = snapshot;
         writing.current += 1;
         try {
           await ((closing ? checkpoint(file.id, snapshot) : undefined) ??
-            saveDocument(file.id, snapshot.content, snapshot.history));
+            saveDocument(file.id, snapshot.content, snapshot.history, snapshot.updatedAt));
         } finally {
           writing.current -= 1;
           if (unsaved.current === snapshot) unsaved.current = undefined;
