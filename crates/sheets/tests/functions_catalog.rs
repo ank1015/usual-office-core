@@ -29,7 +29,7 @@ const LIBRARY: [(FunctionCategory, &str); 10] = [
     (
         FunctionCategory::Lookup,
         "VLOOKUP HLOOKUP LOOKUP INDEX MATCH XLOOKUP XMATCH CHOOSE ROW COLUMN ROWS COLUMNS ADDRESS \
-         INDIRECT OFFSET HYPERLINK UNIQUE SORT FILTER TRANSPOSE",
+         INDIRECT OFFSET HYPERLINK UNIQUE SORT FILTER TRANSPOSE TAKE DROP CHOOSECOLS CHOOSEROWS HSTACK VSTACK TOCOL TOROW WRAPROWS WRAPCOLS EXPAND SORTBY",
     ),
     (
         FunctionCategory::Date,
@@ -122,7 +122,7 @@ fn excel_catalog_uses_excel_arguments_and_hides_legacy_functions() {
     assert!(
         !catalog
             .iter()
-            .any(|f| matches!(f.name.as_str(), "SPLIT" | "ARRAYFORMULA TAKE DROP CHOOSECOLS CHOOSEROWS HSTACK VSTACK TOCOL TOROW WRAPROWS WRAPCOLS EXPAND SORTBY"))
+            .any(|f| matches!(f.name.as_str(), "SPLIT" | "ARRAYFORMULA"))
     );
     each(&[
         ("=ARRAYFORMULA(1+2)", n(3.0)),
