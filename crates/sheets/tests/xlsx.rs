@@ -282,6 +282,10 @@ fn table_style_options_and_filter_predicates_are_preserved() {
     let (book, omitted) = xlsx::read(&bytes).unwrap();
     assert!(omitted.is_empty(), "{omitted:?}");
     let (again, _) = xlsx::read(&xlsx::write(&book).unwrap().0).unwrap();
+    assert_eq!(
+        usual_sheets::file::to_json(&book),
+        usual_sheets::file::to_json(&again)
+    );
     for model in [&book, &again] {
         let tables = model.tables("sheet-1").unwrap();
         assert_eq!(tables[0].columns[1].name, "Sales");

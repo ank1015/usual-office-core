@@ -23,7 +23,26 @@ pub(super) fn read(
     if let Some(filter) = root.child_s("autoFilter") {
         super::filters::read(book, id, filter, omitted);
     }
-    for (rid, r) in rels {
+    let mut table_parts = Vec::new();
+    for el in root
+        .child_s("tableParts")
+        .into_iter()
+        .flat_map(|e| e.children_s("tablePart"))
+    {
+        if let Some(rel) = el
+            .attr(REL, "id")
+            .and_then(|rid| rels.get(rid))
+            .filter(|r| !r.external && r.kind == "table")
+        {
+            table_parts.push(rel);
+        } else {
+            omitted.insert("missing table relationship".into());
+        }
+    }
+    for r in table_parts
+        .into_iter()
+        .chain(rels.values().filter(|r| r.kind != "table"))
+    {
         if r.external {
             continue;
         }
@@ -34,7 +53,7 @@ pub(super) fn read(
                     omitted.insert("invalid table range".into());
                     continue;
                 };
-                let table = format!("{id}-table-{rid}");
+                let table = format!("{id}-table-{}", book.sheet(id)?.objects.tables.len() + 1);
                 let name = t.a("displayName").or(t.a("name")).unwrap_or("");
                 if book
                     .apply_op(Op::AddTable {

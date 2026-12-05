@@ -180,13 +180,12 @@ pub(super) fn read(
 ) -> Result<(), Error> {
     let root = part(zip, path)?;
     let rels = relationships(zip, path)?;
-    for (i, e) in root.elements().enumerate() {
+    for e in root.elements() {
         let Some(anchor) = e.child(XDR, "from").and_then(marker) else {
             omitted.insert("absolute drawing anchor".into());
             continue;
         };
         let (width, height) = size(e, anchor);
-        let drawing_id = format!("{id}-drawing-{i}");
         let op = if let Some(blip) = descendant(e, DML, "blip") {
             let Some((format, bytes)) = picture_source(blip, &rels, zip, omitted)? else {
                 continue;
@@ -200,7 +199,10 @@ pub(super) fn read(
                 .and_then(|pic| pic.child(XDR, "spPr"))
                 .and_then(|p| p.child(DML, "xfrm"));
             let drawing = Drawing {
-                id: drawing_id,
+                id: format!(
+                    "{id}-picture-{}",
+                    book.sheet(id)?.objects.insert.drawings.len() + 1
+                ),
                 placement: DrawingPlacement::OverCells {
                     anchor,
                     width,
@@ -253,7 +255,7 @@ pub(super) fn read(
             };
             Op::AddChart {
                 sheet: id.into(),
-                id: drawing_id,
+                id: format!("{id}-chart-{}", book.sheet(id)?.objects.charts.len() + 1),
                 spec,
                 anchor,
                 width,

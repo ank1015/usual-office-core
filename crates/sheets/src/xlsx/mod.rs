@@ -243,12 +243,14 @@ fn read_names(
     prefix: &str,
     omitted: &mut Omissions,
 ) {
-    for (i, name) in workbook
+    let mut names: Vec<_> = workbook
         .child_s("definedNames")
         .into_iter()
         .flat_map(|d| d.children_s("definedName"))
-        .enumerate()
-    {
+        .collect();
+    names.sort_by_key(|n| (n.a("localSheetId"), n.a("name")));
+    let mut count = 0;
+    for name in names {
         let scope = name
             .a("localSheetId")
             .and_then(|v| v.parse().ok())
@@ -259,7 +261,7 @@ fn read_names(
             continue;
         }
         let definition = DefinedName {
-            id: format!("{prefix}name-{}", i + 1),
+            id: format!("{prefix}name-{}", count + 1),
             name: name.a("name").unwrap_or("").into(),
             sheet,
             scope,
@@ -270,6 +272,8 @@ fn read_names(
         let label = definition.name.clone();
         if book.apply_op(Op::SetDefinedName { definition }).is_err() {
             omitted.insert(format!("defined name {label}"));
+        } else {
+            count += 1;
         }
     }
 }

@@ -261,7 +261,7 @@ pub(super) fn read(
                         .and_then(|p| p.parse::<u32>().ok())
                         .unwrap_or(u32::MAX),
                     ConditionalRule {
-                        id: format!("{id}-rule-{}", rules.len() + 1),
+                        id: String::new(),
                         ranges: ranges.clone(),
                         anchor: None,
                         stop_if_true: e.flag("stopIfTrue"),
@@ -277,7 +277,9 @@ pub(super) fn read(
         }
     }
     rules.sort_by_key(|(p, _)| *p);
-    for (_, rule) in rules {
+    let mut count = 0;
+    for (_, mut rule) in rules {
+        rule.id = format!("{id}-rule-{}", count + 1);
         if book
             .apply_op(Op::SetConditionalRule {
                 sheet: id.into(),
@@ -286,6 +288,8 @@ pub(super) fn read(
             .is_err()
         {
             omitted.insert("conditional formatting rule".into());
+        } else {
+            count += 1;
         }
     }
 }
