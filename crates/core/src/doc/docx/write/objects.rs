@@ -6,7 +6,32 @@ use crate::{
     DocBorder, DocBorderDisplay, DocBorderEffect, DocBorderSide, DocBorderStyle, DocObject, Toc,
 };
 
-pub(super) fn run<'a>(x: &mut xml::Writer, run: &'a Run, stories: &mut Stories<'a>) {
+/// Lift inherited prefixes onto the paragraph so imported math can be emitted verbatim.
+pub(super) fn equation_namespaces(runs: &[Run]) -> xml::Namespaces {
+    let mut scope = xml::Namespaces::new();
+    for run in runs {
+        if let Some(DocObject::Equation { namespaces, .. }) = &run.marks.object {
+            for (prefix, uri) in namespaces {
+                let attr = xml::namespace_attr(prefix);
+                if super::parts::story_attributes()
+                    .iter()
+                    .any(|(name, known)| *name == attr && *known != uri)
+                {
+                    continue;
+                }
+                scope.entry(prefix.clone()).or_insert_with(|| uri.clone());
+            }
+        }
+    }
+    scope
+}
+
+pub(super) fn run<'a>(
+    x: &mut xml::Writer,
+    run: &'a Run,
+    stories: &mut Stories<'a>,
+    scope: &xml::Namespaces,
+) {
     let marks = &run.marks;
     if let Some(link) = &marks.link {
         if let Some(anchor) = link.strip_prefix('#') {
@@ -57,8 +82,19 @@ pub(super) fn run<'a>(x: &mut xml::Writer, run: &'a Run, stories: &mut Stories<'
         x.close("w:r");
         field_marker(x, "separate");
     }
-    if let Some(DocObject::Equation { omml, .. }) = &marks.object {
-        x.fragment(omml);
+    if let Some(DocObject::Equation {
+        omml, namespaces, ..
+    }) = &marks.object
+    {
+        if namespaces
+            .iter()
+            .all(|(prefix, uri)| scope.get(prefix) == Some(uri))
+        {
+            x.fragment(omml);
+        } else {
+            // Equations pasted from different sources can use one prefix for different URIs.
+            x.fragment(&xml::standalone(omml, namespaces));
+        }
     } else {
         content(x, run, stories);
     }
@@ -118,7 +154,7 @@ fn content<'a>(x: &mut xml::Writer, run: &'a Run, stories: &mut Stories<'a>) {
             }
         }
         Some(DocObject::Attachment { markup, parts, .. }) => {
-            x.fragment(&stories.attachment(markup, parts))
+            x.fragment(&stories.attachment(markup, parts));
         }
         Some(DocObject::Equation { .. }) => unreachable!("math is a paragraph child"),
         Some(DocObject::Tab) => x.empty("w:tab", &[]),

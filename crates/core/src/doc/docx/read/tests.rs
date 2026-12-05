@@ -567,7 +567,17 @@ fn docs_file_028_office_math_retains_structure_and_surrounding_runs() {
     assert_eq!(runs.len(), 3);
     let object = runs[1].marks.object.clone();
     let model = crate::Document::from_doc(imported.doc, vec![]).unwrap();
-    let again = read(&model.docx("Math").unwrap()).unwrap();
+    let bytes = model.docx("Math").unwrap();
+    let main = Archive::new(&bytes)
+        .unwrap()
+        .read("word/document.xml")
+        .unwrap()
+        .unwrap();
+    assert!(
+        std::str::from_utf8(&main).unwrap().contains(formula),
+        "retain the exact original OMML"
+    );
+    let again = read(&bytes).unwrap();
     assert_eq!(
         again.doc.paragraphs().next().unwrap().runs[1].marks.object,
         object

@@ -40,10 +40,42 @@ const STRICT: [(&str, &str); 5] = [
     ),
 ];
 
+pub(crate) type Namespaces = std::collections::BTreeMap<String, String>;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Fragment {
+    pub source: String,
+    pub namespaces: Namespaces,
+}
+
+pub(crate) fn namespace_attr(prefix: &str) -> String {
+    if prefix.is_empty() {
+        "xmlns".into()
+    } else {
+        format!("xmlns:{prefix}")
+    }
+}
+
+pub(crate) fn standalone(source: &str, namespaces: &Namespaces) -> String {
+    let end = source
+        .find(|c: char| c.is_whitespace() || c == '>' || c == '/')
+        .unwrap_or(source.len());
+    let mut out = source[..end].to_owned();
+    for (prefix, uri) in namespaces {
+        out.push(' ');
+        out.push_str(&namespace_attr(prefix));
+        out.push_str("=\"");
+        out.push_str(&escape(uri));
+        out.push('"');
+    }
+    out.push_str(&source[end..]);
+    out
+}
+
 /// An element: its namespace (empty for none), its local name, its attributes and what is in it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Element {
-    pub fragment: Option<String>,
+    pub fragment: Option<Box<Fragment>>,
     pub ns: String,
     pub name: String,
     pub attributes: Vec<Attribute>,
@@ -342,7 +374,7 @@ impl<'a> Parser<'a> {
             return;
         }
         let source = &self.text[open.start..self.at];
-        let mut namespaces = String::new();
+        let mut namespaces = Namespaces::new();
         let mut seen = std::collections::HashSet::new();
         for (i, (prefix, uri)) in self.scopes.iter().enumerate().rev() {
             if !seen.insert(prefix)
@@ -352,20 +384,14 @@ impl<'a> Parser<'a> {
             {
                 continue;
             }
-            if prefix.is_empty() {
-                namespaces.push_str(" xmlns=");
-            } else if source.contains(&format!("{prefix}:")) {
-                namespaces.push_str(&format!(" xmlns:{prefix}="));
-            } else {
-                continue;
+            if prefix.is_empty() || source.contains(&format!("{prefix}:")) {
+                namespaces.insert(prefix.clone(), uri.clone());
             }
-            namespaces.push('"');
-            namespaces.push_str(&escape(uri));
-            namespaces.push('"');
         }
-        let mut xml = source.to_owned();
-        xml.insert_str(1 + open.qname.len(), &namespaces);
-        open.element.fragment = Some(xml);
+        open.element.fragment = Some(Box::new(Fragment {
+            source: source.into(),
+            namespaces,
+        }));
     }
 
     /// A start tag, from its `<`: the element it opens, and whether it closes itself (`/>`).
@@ -447,9 +473,9 @@ impl<'a> Parser<'a> {
         Ok((
             Open {
                 element,
-                start,
                 qname,
                 declared,
+                start,
             },
             closed,
         ))

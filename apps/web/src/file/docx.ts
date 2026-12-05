@@ -1,11 +1,6 @@
 // Word interchange and import messages (DOCS-FILE-010, DOCS-FILE-011).
 
-import {
-  CoreError,
-  docFromDocx,
-  type DocxLeftOut,
-  Document as LocalDocument,
-} from '@usual-office/core';
+import { CoreError, snapshotFromDocx, type DocxLeftOut } from '@usual-office/core';
 
 export const DOCX_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
@@ -56,11 +51,10 @@ export function importDocx(
 ): { content: string; note: string | undefined } | undefined {
   let read;
   try {
-    read = docFromDocx(bytes);
+    read = snapshotFromDocx(bytes);
   } catch (error) {
     if (error instanceof CoreError && error.code === 'invalid_docx') return undefined;
     throw error;
   }
-  using model = LocalDocument.fromDoc(read.doc, read.comments);
-  return { content: model.toJson(), note: leftOutNote(read.leftOut) };
+  return { content: read.content, note: leftOutNote(read.leftOut) };
 }

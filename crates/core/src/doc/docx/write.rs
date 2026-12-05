@@ -1058,7 +1058,15 @@ fn paragraph_element<'a>(
         .formatted
         .as_ref()
         .map(|r| serde_json::to_string(r).expect("checked revision"));
-    let mut attrs = Vec::new();
+    let scope = objects::equation_namespaces(&paragraph.runs);
+    let declarations: Vec<_> = scope
+        .iter()
+        .map(|(prefix, uri)| (xml::namespace_attr(prefix), uri.as_str()))
+        .collect();
+    let mut attrs: Vec<_> = declarations
+        .iter()
+        .map(|(attr, uri)| (attr.as_str(), *uri))
+        .collect();
     if let Some(first) = &first {
         attrs.push(("uo:inserted", first.as_str()));
     }
@@ -1093,10 +1101,10 @@ fn paragraph_element<'a>(
         if let Some((markup, parts)) = chunk(run) {
             x.close("w:p");
             x.fragment(&stories.attachment(markup, parts));
-            x.open("w:p", &[]);
+            x.open("w:p", &attrs);
             paragraph_properties(x, paragraph, stories);
         } else {
-            objects::run(x, run, stories);
+            objects::run(x, run, stories, &scope);
         }
     }
     stories

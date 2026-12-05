@@ -8,11 +8,17 @@ import { insertTarget, insertionMarks } from './insertEdit.ts';
 import { equationMath, linearEquation, linearText } from './math.ts';
 
 type Equation = Extract<DocObject, { kind: 'equation' }>;
-export function MathPreview({ omml }: { omml: string }) {
+export function MathPreview({
+  omml,
+  namespaces,
+}: {
+  omml: string;
+  namespaces?: Record<string, string> | undefined;
+}) {
   const host = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
-    host.current?.replaceChildren(equationMath(omml));
-  }, [omml]);
+    host.current?.replaceChildren(equationMath(omml, namespaces));
+  }, [omml, namespaces]);
   return <span ref={host} />;
 }
 const examples = [
@@ -51,7 +57,9 @@ function EquationDialog({
   save: (object: Equation) => void;
 }) {
   const [initial] = useState(() =>
-    existing ? (existing.linear ?? linearText(equationMath(existing.omml))) : '',
+    existing
+      ? (existing.linear ?? linearText(equationMath(existing.omml, existing.namespaces)))
+      : '',
   );
   const [input, setInput] = useState(initial);
   const field = useRef<HTMLInputElement>(null);
@@ -79,7 +87,14 @@ function EquationDialog({
         <input ref={field} autoFocus value={input} onChange={(e) => setInput(e.target.value)} />
       </label>
       <div className="equation-preview" aria-label="Equation preview">
-        {preview.omml ? <MathPreview omml={preview.omml} /> : <small>{preview.error}</small>}
+        {preview.omml ? (
+          <MathPreview
+            omml={preview.omml}
+            namespaces={input === initial ? existing?.namespaces : undefined}
+          />
+        ) : (
+          <small>{preview.error}</small>
+        )}
       </div>
       <label>
         Common equations{' '}

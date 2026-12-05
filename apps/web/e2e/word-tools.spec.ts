@@ -24,12 +24,23 @@ test('[DOCS-FILE-027] import shows progress and recovers from an invalid Word fi
   page,
 }) => {
   await page.goto('/');
+  const progressShown = page.getByRole('progressbar', { name: 'Import progress' });
+  let release = () => {};
+  const paused = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route('**/import.worker-*.js', async (route) => {
+    await paused;
+    await route.continue();
+  });
   const workerRequest = page.waitForEvent('worker');
   await page.getByLabel('Import Word document').setInputFiles({
     name: 'bad.docx',
     mimeType: 'application/octet-stream',
     buffer: Buffer.from('invalid'),
   });
+  await expect(progressShown).toBeVisible();
+  release();
   await workerRequest;
   await expect(page.getByRole('alert')).toContainText('could not be opened');
   await expect(page.getByRole('progressbar')).toHaveCount(0);

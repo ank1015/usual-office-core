@@ -69,6 +69,9 @@ pub enum DocObject {
     },
     Equation {
         omml: String,
+        #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+        #[cfg_attr(feature = "tsify", tsify(type = "Record<string, string>", optional))]
+        namespaces: std::collections::BTreeMap<String, String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         linear: Option<String>,
     },
@@ -152,46 +155,7 @@ pub(super) fn check_object(text: &str, marks: &super::Marks) -> Result<(), Error
             }
             anchor
         }
-        _ => {
-            return match object {
-                Some(DocObject::Attachment { markup, parts, .. }) => {
-                    let root = crate::ooxml::xml::parse(markup.as_bytes()).ok();
-                    if root
-                        .filter(|r| r.ns == crate::ooxml::xml::WORD)
-                        .and_then(|r| r.fragment)
-                        .as_deref()
-                        != Some(markup)
-                        || parts.iter().any(|p| {
-                            !matches!(
-                                p.relation.as_str(),
-                                "oleObject" | "package" | "aFChunk" | "image"
-                            ) || p.name.is_empty()
-                                || matches!(p.name.as_str(), "." | "..")
-                                || p.name.contains(['/', '\\'])
-                        })
-                    {
-                        Err(Error::InvalidDoc("invalid embedded document".into()))
-                    } else {
-                        Ok(())
-                    }
-                }
-                Some(DocObject::Equation { omml, .. }) => {
-                    let root = crate::ooxml::xml::parse(omml.as_bytes()).ok();
-                    if root
-                        .filter(|r| r.ns == crate::ooxml::xml::MATH)
-                        .and_then(|r| r.fragment)
-                        .as_deref()
-                        == Some(omml)
-                    {
-                        Ok(())
-                    } else {
-                        Err(Error::InvalidDoc("invalid Office Math equation".into()))
-                    }
-                }
-                Some(DocObject::Note { note }) => crate::validate::check_id(note),
-                _ => Ok(()),
-            };
-        }
+        _ => return check_inline_content(object),
     };
     if anchor
         .as_ref()
@@ -217,6 +181,59 @@ pub(super) fn check_object(text: &str, marks: &super::Marks) -> Result<(), Error
             Err(Error::InvalidDoc(
                 "a picture needs matching image bytes and positive dimensions".into(),
             ))
+        }
+        Some(DocObject::Note { note }) => crate::validate::check_id(note),
+        _ => Ok(()),
+    }
+}
+
+fn check_inline_content(object: Option<&DocObject>) -> Result<(), Error> {
+    match object {
+        Some(DocObject::Attachment { markup, parts, .. }) => {
+            let root = crate::ooxml::xml::parse(markup.as_bytes()).ok();
+            if root
+                .filter(|r| r.ns == crate::ooxml::xml::WORD)
+                .and_then(|r| r.fragment)
+                .is_none_or(|f| f.source != *markup)
+                || parts.iter().any(|p| {
+                    !matches!(
+                        p.relation.as_str(),
+                        "oleObject" | "package" | "aFChunk" | "image"
+                    ) || p.name.is_empty()
+                        || matches!(p.name.as_str(), "." | "..")
+                        || p.name.contains(['/', '\\'])
+                })
+            {
+                Err(Error::InvalidDoc("invalid embedded document".into()))
+            } else {
+                Ok(())
+            }
+        }
+        Some(DocObject::Equation {
+            omml, namespaces, ..
+        }) => {
+            if namespaces.keys().any(|p| {
+                p == "xmlns"
+                    || p == "xml"
+                    || !p
+                        .chars()
+                        .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.'))
+            }) {
+                return Err(Error::InvalidDoc(
+                    "invalid equation namespace prefix".into(),
+                ));
+            }
+            let expanded = crate::ooxml::xml::standalone(omml, namespaces);
+            let root = crate::ooxml::xml::parse(expanded.as_bytes()).ok();
+            if root
+                .filter(|r| r.ns == crate::ooxml::xml::MATH)
+                .and_then(|r| r.fragment)
+                .is_some_and(|f| f.source == expanded)
+            {
+                Ok(())
+            } else {
+                Err(Error::InvalidDoc("invalid Office Math equation".into()))
+            }
         }
         Some(DocObject::Note { note }) => crate::validate::check_id(note),
         _ => Ok(()),

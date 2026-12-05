@@ -99,8 +99,22 @@ function convert(node: Element): Element {
   }
 }
 
-export function equationMath(omml: string) {
-  const root = new DOMParser().parseFromString(omml, 'application/xml').documentElement;
+export function equationMath(omml: string, namespaces?: Record<string, string>) {
+  const declarations = Object.entries(namespaces ?? {})
+    .map(
+      ([prefix, uri]) =>
+        ' xmlns' +
+        (prefix ? ':' + prefix : '') +
+        '="' +
+        escape(uri).replaceAll('"', '&quot;') +
+        '"',
+    )
+    .join('');
+  const root = new DOMParser().parseFromString(
+    '<scope' + declarations + '>' + omml + '</scope>',
+    'application/xml',
+  ).documentElement.firstElementChild;
+  if (!root) return math('math');
   const out = math('math', convert(root));
   out.setAttribute('display', root.localName === 'oMathPara' ? 'block' : 'inline');
   return out;
@@ -156,7 +170,7 @@ export function linearEquation(source: string) {
   function expression(min: number, depth: number): Expression {
     let left = atom(depth);
     while (i < tokens.length && tokens[i] !== ')') {
-      const op = tokens[i]!;
+      const op = tokens[i] ?? '';
       const precedence =
         op === '^' || op === '_'
           ? 5
@@ -164,7 +178,7 @@ export function linearEquation(source: string) {
             ? 1
             : /^[+±−-]$/u.test(op)
               ? 2
-              : /^[\/×÷·*]$/u.test(op)
+              : /^[/×÷·*]$/u.test(op)
                 ? 3
                 : 4;
       if (precedence < min) break;

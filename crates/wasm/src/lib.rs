@@ -159,6 +159,28 @@ pub fn doc_from_docx(bytes: &[u8]) -> Result<JsValue, JsError> {
     to_js(&usual_core::doc_from_docx(bytes).map_err(error)?)
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Snapshot {
+    content: String,
+    left_out: usual_core::DocxLeftOut,
+}
+
+/// Read Word directly into a native snapshot for local storage. The intermediate document
+/// stays in wasm, including image data and embedded parts.
+///
+/// # Errors
+/// When the Word file cannot be read or the document cannot be validated.
+#[wasm_bindgen(js_name = snapshotFromDocx, unchecked_return_type = "{ content: string; leftOut: DocxLeftOut }")]
+pub fn snapshot_from_docx(bytes: &[u8]) -> Result<JsValue, JsError> {
+    let read = usual_core::doc_from_docx(bytes).map_err(error)?;
+    let model = usual_core::Document::from_doc(read.doc, read.comments).map_err(error)?;
+    to_js(&Snapshot {
+        content: model.to_json(),
+        left_out: read.left_out,
+    })
+}
+
 // By value, as `map_err` passes it.
 #[allow(clippy::needless_pass_by_value)]
 fn error(e: usual_core::Error) -> JsError {

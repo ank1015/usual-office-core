@@ -5,13 +5,13 @@ export async function readWordFile(file: File, progress?: (stage: string) => voi
   const worker = new Worker(new URL('./import.worker.ts', import.meta.url), { type: 'module' });
   try {
     return await new Promise<ReturnType<typeof importDocx>>((resolve, reject) => {
-      worker.onmessage = ({ data }: MessageEvent<ImportMessage>) => {
+      worker.addEventListener('message', ({ data }: MessageEvent<ImportMessage>) => {
         if ('stage' in data) progress?.(data.stage);
         else if ('error' in data) reject(new Error(data.error));
         else resolve(data.result);
-      };
-      worker.onerror = (event) => reject(new Error(event.message));
-      worker.postMessage(file);
+      });
+      worker.addEventListener('error', (event) => reject(new Error(event.message)));
+      worker.postMessage(file, []);
     });
   } finally {
     worker.terminate();

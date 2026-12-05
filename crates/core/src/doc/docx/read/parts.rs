@@ -128,7 +128,8 @@ impl Links {
         Ok(links)
     }
     pub(super) fn attachment(&self, e: &Element) -> Option<DocObject> {
-        let markup = e.fragment.clone()?;
+        let fragment = e.fragment.as_ref()?;
+        let markup = xml::standalone(&fragment.source, &fragment.namespaces);
         let mut parts = Vec::new();
         for attr in descendants(e)
             .flat_map(|n| &n.attributes)

@@ -502,19 +502,20 @@ fn finish_story(
     }
 }
 
-pub(super) fn open_story(x: &mut xml::Writer, root: &str) {
+pub(super) fn story_attributes() -> [(&'static str, &'static str); 8] {
     use crate::doc::docx::names::{A, PIC, WP};
-    x.open(
-        root,
-        &[
-            ("xmlns:w", W),
-            ("xmlns:r", R),
-            ("xmlns:wp", WP),
-            ("xmlns:a", A),
-            ("xmlns:pic", PIC),
-            ("xmlns:mc", crate::doc::docx::review::MC),
-            ("xmlns:uo", crate::doc::docx::review::UO),
-            ("mc:Ignorable", "uo"),
-        ],
-    );
+    [
+        ("xmlns:w", W),
+        ("xmlns:r", R),
+        ("xmlns:wp", WP),
+        ("xmlns:a", A),
+        ("xmlns:pic", PIC),
+        ("xmlns:mc", crate::doc::docx::review::MC),
+        ("xmlns:uo", crate::doc::docx::review::UO),
+        ("mc:Ignorable", "uo"),
+    ]
+}
+
+pub(super) fn open_story(x: &mut xml::Writer, root: &str) {
+    x.open(root, &story_attributes());
 }

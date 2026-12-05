@@ -66,7 +66,7 @@ export function InlineObject({
             openEquation(object, place);
           }}
         >
-          <MathPreview omml={object.omml} />
+          <MathPreview omml={object.omml} namespaces={object.namespaces} />
         </span>
       );
     case 'tab':

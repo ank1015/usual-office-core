@@ -1166,15 +1166,21 @@ impl Reader {
             }
         }
     }
-    fn block_object(&mut self, e: &Element) {
-        let object = if e.ns == MATH {
-            e.fragment.as_ref().map(|omml| DocObject::Equation {
-                omml: omml.clone(),
+    fn inline_object(&self, e: &Element) -> Option<DocObject> {
+        let fragment = e.fragment.as_ref()?;
+        if e.ns == MATH {
+            Some(DocObject::Equation {
+                omml: fragment.source.clone(),
+                namespaces: fragment.namespaces.clone(),
                 linear: None,
             })
         } else {
             self.links.attachment(e)
-        };
+        }
+    }
+
+    fn block_object(&mut self, e: &Element) {
+        let object = self.inline_object(e);
         if let Some(object) = object {
             let mut paragraph = Paragraph::new(self.paragraph_id(), "Normal".into());
             paragraph.runs.push(Run {
@@ -1466,16 +1472,8 @@ impl Reader {
                 }
                 continue;
             }
-            if e.ns == MATH {
-                if let Some(omml) = &e.fragment {
-                    building.object(
-                        DocObject::Equation {
-                            omml: omml.clone(),
-                            linear: None,
-                        },
-                        base,
-                    );
-                }
+            if let Some(object) = self.inline_object(e) {
+                building.object(object, base);
                 continue;
             }
             if e.is(review::UO, "rangeEnd") {
@@ -1659,10 +1657,15 @@ impl Reader {
                 }
                 continue;
             }
+            let shown = self.fields.iter().all(fields::Field::shown);
+            if shown && let Some(object) = self.inline_object(e) {
+                building.flush(text, marks);
+                building.object(object, marks);
+                continue;
+            }
             if e.ns != W {
                 continue;
             }
-            let shown = self.fields.iter().all(fields::Field::shown);
             if (e.is(W, "t") || e.is(W, "delText"))
                 && !shown
                 && let Some(object) = fields::cached_object(&mut self.fields)
@@ -1697,12 +1700,6 @@ impl Reader {
                 }
                 "fldChar" => {
                     if let Some(object) = fields::marker(&mut self.fields, e) {
-                        building.flush(text, marks);
-                        building.object(object, marks);
-                    }
-                }
-                "object" if shown => {
-                    if let Some(object) = self.links.attachment(e) {
                         building.flush(text, marks);
                         building.object(object, marks);
                     }
