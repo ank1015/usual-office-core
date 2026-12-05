@@ -12,7 +12,8 @@
     "check": "scripts/check.sh",
     "check:full": "scripts/check.sh --full",
     "test:e2e": "pnpm build && playwright test",
-    "fix": "prettier --write . && oxlint --fix && cargo fmt --all"
+    "fix": "prettier --write . && oxlint --fix && cargo fmt --all",
+    "preview": "pnpm --filter @usual-office/web preview"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1",

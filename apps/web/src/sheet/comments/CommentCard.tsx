@@ -5,7 +5,7 @@
 // reply to the cell's open one. Escape closes it and gives the keyboard back to the cells. While
 // the Comments pane is open, the threads are there: the card shows only for writing a new one.
 
-import { type CellRef, type CommentThread, type DocRange, fromA1, toA1 } from '@usual-office/core';
+import { type CellRef, type CommentThread, type DocRange } from '@usual-office/core';
 import {
   type KeyboardEvent,
   type ReactNode,
@@ -15,189 +15,13 @@ import {
   useState,
 } from 'react';
 
-import { type Editor, useEditor } from '../editor.tsx';
-import type { Selection } from '../gridSelection.ts';
+import { type Editor } from '../editor.tsx';
 import { RibbonDialog } from '../ribbon/controls.tsx';
-import { usePaneId } from '../ribbon/hosts.tsx';
 import { IS_MAC } from '../ribbon/menu.tsx';
 import { currentAuthor } from './author.ts';
-import { COMMENTS_PANE } from './navigate.ts';
-import { closeCommentRequest, openThreadAt, threadsOf, useCommentRequest } from './threads.ts';
 import { commentTime } from './time.ts';
 import './comments.css';
 
-/** How long a hovered cell's card stays once the pointer leaves it, to reach the card. */
-const HOVER_GRACE = 300;
-/** The gap between the cell and its card. */
-const GAP = 6;
-/** The least space kept between the card and the window's edges. */
-const MARGIN = 8;
-
-const sameCell = (a: CellRef | undefined, b: CellRef | undefined) =>
-  a !== undefined && b !== undefined && a.row === b.row && a.col === b.col;
-
-/** A cell of the grid under the pointer, read from the cell drawn there. */
-function cellUnder(target: EventTarget | null): CellRef | undefined {
-  if (!(target instanceof Element)) return;
-  const label = target.closest('.grid [role="gridcell"]')?.getAttribute('aria-label');
-  return label ? fromA1(label) : undefined;
-}
-
-/** Puts the card beside its cell: on the right if it fits, else on the left; hidden when the
- * cell is out of the grid's view. */
-function place(card: HTMLElement, at: CellRef) {
-  const grid = document.querySelector<HTMLElement>('[role="grid"]');
-  const label = toA1(at.row, at.col);
-  const cell = grid?.querySelector<HTMLElement>(`[role="gridcell"][aria-label="${label}"]`);
-  const view = grid?.getBoundingClientRect();
-  const rect = cell?.getBoundingClientRect();
-  if (
-    rect === undefined ||
-    view === undefined ||
-    rect.bottom <= view.top ||
-    rect.top >= view.bottom ||
-    rect.right <= view.left ||
-    rect.left >= view.right
-  ) {
-    card.style.visibility = 'hidden';
-    return;
-  }
-  const { width, height } = card.getBoundingClientRect();
-  const right = rect.right + GAP;
-  const left =
-    right + width <= innerWidth - MARGIN ? right : Math.max(MARGIN, rect.left - GAP - width);
-  const top = Math.max(MARGIN, Math.min(rect.top, innerHeight - MARGIN - height));
-  card.style.left = `${left}px`;
-  card.style.top = `${top}px`;
-  card.style.visibility = '';
-}
-
-export function CommentCard() {
-  const editor = useEditor();
-  const { active } = editor.selection;
-  const request = useCommentRequest();
-  const threads = threadsOf(editor);
-  const inPane = usePaneId() === COMMENTS_PANE;
-  const card = useRef<HTMLDivElement>(null);
-  const [hover, setHover] = useState<CellRef>();
-  // The cell whose card has the keyboard: it stays while the keyboard is in it.
-  const [pinned, setPinned] = useState<CellRef>();
-  // The selection whose card Escape closed: selecting again shows it again.
-  const [dismissed, setDismissed] = useState<Selection>();
-  // Another sheet shown: the cell hovered or pinned was on the one before, and is not this
-  // sheet's cell of the same place.
-  const [sheetOf, setSheetOf] = useState(editor.sheet);
-  if (sheetOf !== editor.sheet) {
-    setSheetOf(editor.sheet);
-    setHover(undefined);
-    setPinned(undefined);
-  }
-  // For the handlers below, which are set up once.
-  const threadsNow = useRef(threads);
-  const targetNow = useRef<CellRef>(undefined);
-
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const onMove = (e: PointerEvent) => {
-      clearTimeout(timer);
-      if (e.target instanceof Element && card.current?.contains(e.target)) return;
-      const at = cellUnder(e.target);
-      if (at !== undefined && openThreadAt(threadsNow.current, at.row, at.col)) {
-        setHover((was) => (sameCell(was, at) ? was : at));
-        return;
-      }
-      timer = setTimeout(() => setHover(undefined), HOVER_GRACE);
-    };
-    // The grid's scroll, and the window's size, move the cell.
-    const replace = () => {
-      if (card.current !== null && targetNow.current !== undefined) {
-        place(card.current, targetNow.current);
-      }
-    };
-    document.addEventListener('pointermove', onMove);
-    document.addEventListener('scroll', replace, true);
-    window.addEventListener('resize', replace);
-    return () => {
-      clearTimeout(timer);
-      document.removeEventListener('pointermove', onMove);
-      document.removeEventListener('scroll', replace, true);
-      window.removeEventListener('resize', replace);
-    };
-  }, [card, threadsNow, targetNow]);
-
-  // A request holds while the selection it was made on does.
-  const requested = request?.selection === editor.selection ? request : undefined;
-  const hasThread = (at: CellRef | undefined) =>
-    at !== undefined && openThreadAt(threads, at.row, at.col) !== undefined;
-  const shown = (): CellRef | undefined =>
-    (hasThread(pinned) ? pinned : undefined) ??
-    (hasThread(hover) ? hover : undefined) ??
-    (hasThread(active) && dismissed !== editor.selection ? active : undefined);
-  const target: CellRef | undefined = requested ?? (inPane ? undefined : shown());
-  const thread = target && openThreadAt(threads, target.row, target.col);
-
-  useLayoutEffect(() => {
-    threadsNow.current = threads;
-    targetNow.current = target;
-    if (card.current !== null && target !== undefined) place(card.current, target);
-  });
-
-  if (target === undefined) return null;
-
-  function close() {
-    closeCommentRequest();
-    setPinned(undefined);
-    setHover(undefined);
-    setDismissed(editor.selection);
-    editor.focusGrid();
-  }
-
-  /** After posting: the card shows the cell's thread, and the cells have the keyboard. */
-  function done() {
-    closeCommentRequest();
-    setPinned(undefined);
-    editor.focusGrid();
-  }
-
-  return (
-    <div
-      ref={card}
-      className="comment-card"
-      role="dialog"
-      aria-label="Comment"
-      onFocus={() => setPinned(target)}
-      onBlur={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget)) setPinned(undefined);
-      }}
-      onKeyDown={(e) => {
-        if (e.key !== 'Escape' || e.defaultPrevented) return;
-        e.preventDefault();
-        close();
-      }}
-    >
-      {thread === undefined ? (
-        <NewComment
-          key={`new:${target.row}:${target.col}`}
-          editor={editor}
-          at={{ row: target.row, col: target.col }}
-          onDone={done}
-          onCancel={close}
-        />
-      ) : (
-        <Thread
-          key={thread.id}
-          editor={editor}
-          thread={thread}
-          focusReply={requested?.n}
-          onDone={done}
-          onCancel={() => (requested === undefined ? editor.focusGrid() : close())}
-        />
-      )}
-    </div>
-  );
-}
-
-/** A new thread: on a cell, or on a page's element (at row 0, column 0: decision 0024). */
 export function NewComment({
   editor,
   at,

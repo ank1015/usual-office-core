@@ -13,41 +13,16 @@ import {
   useState,
 } from 'react';
 
-import { ShareButton } from '../../share/ShareButton.tsx';
 import { useEditor } from '../editor.tsx';
 import { resetRibbonTab, setRibbonTab, useRibbonTab } from './commands.ts';
 import { TabContext } from './controls.tsx';
-import { DataRibbon } from './DataRibbon.tsx';
 import { useFileMenu } from './FileMenu.tsx';
-import { FormulasRibbon } from './FormulasRibbon.tsx';
-import { HomeRibbon } from './HomeRibbon.tsx';
 import { Icon } from './Icon.tsx';
-import { InsertRibbon } from './InsertRibbon.tsx';
-import { LayoutRibbon } from './LayoutRibbon.tsx';
-import { ReviewRibbon } from './ReviewRibbon.tsx';
 import { Dropdown, MenuEntries, useDropdown } from './menu.tsx';
 
 /** A ribbon tab: its name, and what it shows. */
 export type RibbonTabSpec = { name: string; Commands: ComponentType };
 
-/** The tabs of a sheet's ribbon, in order. */
-const SHEET_TABS: readonly RibbonTabSpec[] = [
-  { name: 'Home', Commands: HomeRibbon },
-  { name: 'Insert', Commands: InsertRibbon },
-  { name: 'Page Layout', Commands: LayoutRibbon },
-  { name: 'Formulas', Commands: FormulasRibbon },
-  { name: 'Data', Commands: DataRibbon },
-  { name: 'Review', Commands: ReviewRibbon },
-];
-
-export function WorkbookRibbon() {
-  return <Ribbon tabs={SHEET_TABS} />;
-}
-
-/**
- * File, then `tabs`: the ribbon of a kind of tab (decision 0020). The tab chosen is kept across
- * kinds; where a kind has no tab of its name, its first is shown.
- */
 export function Ribbon({ tabs, end }: { tabs: readonly RibbonTabSpec[]; end?: ReactNode }) {
   const editor = useEditor();
   const { tab: chosen, collapsed } = useRibbonTab();
@@ -118,7 +93,7 @@ export function Ribbon({ tabs, end }: { tabs: readonly RibbonTabSpec[]; end?: Re
         <Dropdown state={file} label="File" className="x-file-menu">
           {() => <MenuEntries entries={fileEntries()} />}
         </Dropdown>
-        <div className="x-tabs" role="tablist" aria-label="Workbook commands">
+        <div className="x-tabs" role="tablist" aria-label="Document commands">
           {tabs.map(({ name }, at) => (
             <button
               key={name}
@@ -150,7 +125,6 @@ export function Ribbon({ tabs, end }: { tabs: readonly RibbonTabSpec[]; end?: Re
           />
         </div>
         {end}
-        <ShareButton afterClose={editor.focusGrid} />
       </div>
       <div className="x-ribbon" hidden={collapsed}>
         {tabs.map(({ name, Commands }, at) => (

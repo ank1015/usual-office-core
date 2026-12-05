@@ -1,5 +1,4 @@
 import { useEditor } from '../sheet/editor.tsx';
-import { ChangesAndHistory } from '../sheet/ribbon/ChangesAndHistory.tsx';
 import { Button, ComboBox, Group, RibbonDialog, RibbonTab } from '../sheet/ribbon/controls.tsx';
 import { openDialog } from '../sheet/ribbon/hosts.tsx';
 import { docView, setDocView, setZoom, useDocView, zoomOf } from './docState.ts';
@@ -109,9 +108,7 @@ export function DocReview() {
       </Group>
       <CommentGroup />
       <TrackingGroup />
-      <Group name="Changes">
-        <ChangesAndHistory />
-      </Group>
+      <Group name="Changes"></Group>
     </RibbonTab>
   );
 }

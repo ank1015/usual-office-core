@@ -153,7 +153,7 @@ export function DocTabBody() {
     <div className="doc-body">
       {pane ? <FindPane /> : null}
       {/* Each document starts afresh as it is opened, as a sheet's grid does. */}
-      <DocEditor key={`${editor.sheet}:${editor.opening}`} />
+      <DocEditor key={`${editor.sheet}`} />
       <TaskPaneHost />
     </div>
   );

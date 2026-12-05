@@ -10,7 +10,6 @@
   },
   "dependencies": {
     "@usual-office/core": "workspace:*",
-    "@usual-office/sdk": "workspace:*",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

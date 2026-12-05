@@ -15,12 +15,8 @@
       "workspace": [],
       "external": []
     },
-    "@usual-office/sdk": {
-      "workspace": ["@usual-office/core"],
-      "external": ["@cfworker/json-schema"]
-    },
     "@usual-office/web": {
-      "workspace": ["@usual-office/core", "@usual-office/sdk"],
+      "workspace": ["@usual-office/core"],
       "external": [
         "react",
         "react-dom",
@@ -29,19 +25,6 @@
         "@vitejs/plugin-react",
         "vite",
         "vite-plugin-pwa"
-      ]
-    },
-    "@usual-office/server": {
-      "workspace": ["@usual-office/core", "@usual-office/sdk"],
-      "external": [
-        "wrangler",
-        "@cloudflare/workers-types",
-        "@cloudflare/workers-oauth-provider",
-        "@modelcontextprotocol/server",
-        "@modelcontextprotocol/client",
-        "quickjs-emscripten-core",
-        "@jitl/quickjs-ng-wasmfile-release-sync",
-        "zod"
       ]
     }
   }

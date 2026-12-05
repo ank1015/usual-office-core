@@ -14,17 +14,6 @@ export default defineConfig({
         // The release engine is under 6 MiB, with room to grow and still be precached.
         maximumFileSizeToCacheInBytes: 10 * 1024 * 1024,
         navigateFallback: 'index.html',
-        // What the server's Worker answers (apps/server, `run_worker_first` in its wrangler.jsonc)
-        // is never the app, and never kept: its API, and the pages agents sign in with (MCP's
-        // OAuth). Only the files above are cached; nothing at run time. Each is matched with the
-        // address's query, as /authorize?response_type=code.
-        navigateFallbackDenylist: [
-          /^\/api([/?]|$)/,
-          /^\/mcp([/?]|$)/,
-          /^\/authorize([/?]|$)/,
-          /^\/oauth([/?]|$)/,
-          /^\/\.well-known\//,
-        ],
       },
       manifest: {
         name: 'Usual Office',

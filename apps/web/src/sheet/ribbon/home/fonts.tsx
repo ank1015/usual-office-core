@@ -5,10 +5,8 @@
 import { useState } from 'react';
 
 import { DEFAULT_FONT, fontStack } from '../../cellStyle.ts';
-import type { Editor } from '../../editor.tsx';
 import { Icon } from '../Icon.tsx';
 import { type MenuEntry, MenuItemView } from '../menu.tsx';
-import { formatSelection } from './format.ts';
 
 /** The theme's fonts: the body font is the cells' default. */
 export const BODY_FONT = DEFAULT_FONT;
@@ -125,11 +123,4 @@ export function fontListEntries(
       render: () => <FontList isCurrent={isCurrent} onPick={onPick} />,
     },
   ];
-}
-
-export function fontEntries(editor: Editor, current: string | undefined): MenuEntry[] {
-  return fontListEntries(
-    (family) => (family === null ? current === undefined : current === family),
-    (family) => formatSelection(editor, { fontFamily: family }),
-  );
 }

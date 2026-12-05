@@ -24,13 +24,9 @@
     "packages/*/test",
     "apps/*/src",
     "apps/*/e2e",
-    "apps/server/test",
     "spec/acceptance",
     "apps/*/*.ts",
     "scripts",
     "*.ts"
-  ],
-  // The server's code runs in Cloudflare's runtime, and is checked with its types
-  // (apps/server/tsconfig.json).
-  "exclude": ["apps/server/src"]
+  ]
 }

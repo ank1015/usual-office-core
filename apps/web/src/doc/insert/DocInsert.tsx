@@ -9,7 +9,6 @@ import { IllustrationsGroup } from './IllustrationsGroup.tsx';
 import { LinksGroup } from './LinksGroup.tsx';
 import { HeaderFooterGroup } from './HeaderFooterGroup.tsx';
 import { SymbolsGroup } from './SymbolsGroup.tsx';
-import { WorkbookGroup } from './WorkbookGroup.tsx';
 
 import { CommentGroup } from '../review/ReviewRibbon.tsx';
 
@@ -23,7 +22,6 @@ export function DocInsert() {
       <CommentGroup insert />
       <HeaderFooterGroup />
       <SymbolsGroup />
-      <WorkbookGroup />
     </RibbonTab>
   );
 }

@@ -3,7 +3,6 @@ import { useEditor } from '../../sheet/editor.tsx';
 import { Thread, NewComment } from '../../sheet/comments/CommentCard.tsx';
 import { CONTROLS } from '../../sheet/comments/CommentsPane.tsx';
 import { reviewAuthor } from './author.ts';
-import { usePresenceLink } from '../../sheet/presence/presence.tsx';
 import { setDocView, useDocView } from '../docState.ts';
 import { newComment, selectRange } from './actions.ts';
 import type { DocThread } from './ranges.ts';
@@ -12,7 +11,6 @@ import { textOf } from '../model.ts';
 
 export function DraftComment({ range }: { range: DocRange }) {
   const editor = useEditor();
-  const link = usePresenceLink();
   function done(id?: string) {
     setDocView({ draft: undefined, activeThread: id });
     editor.focusGrid();
@@ -21,7 +19,7 @@ export function DraftComment({ range }: { range: DocRange }) {
     <NewComment
       editor={editor}
       at={range}
-      author={reviewAuthor(link)}
+      author={reviewAuthor()}
       onDone={done}
       onCancel={() => done()}
     />
@@ -31,7 +29,6 @@ export function DraftComment({ range }: { range: DocRange }) {
 export function ThreadBody({ thread }: { thread: DocThread }) {
   const editor = useEditor();
   const view = useDocView();
-  const link = usePresenceLink();
   return (
     <>
       {thread.deleted && (
@@ -41,7 +38,7 @@ export function ThreadBody({ thread }: { thread: DocThread }) {
         <Thread
           editor={editor}
           thread={thread}
-          author={reviewAuthor(link)}
+          author={reviewAuthor()}
           focusReply={undefined}
           onDone={editor.focusGrid}
           onCancel={editor.focusGrid}

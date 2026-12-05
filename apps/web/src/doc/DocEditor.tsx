@@ -12,8 +12,7 @@ import { useEditor } from '../sheet/editor.tsx';
 import { DocController, readDoc } from './controller.ts';
 import { setDocView, setZoom, useDocView, zoomOf } from './docState.ts';
 import { ReviewLayer } from './review/ReviewLayer.tsx';
-import { ReviewAppearance, reviewPeople } from './review/appearance.ts';
-import { usePeers, usePresenceLink } from '../sheet/presence/presence.tsx';
+import { ReviewAppearance, person } from './review/appearance.ts';
 import { reviewAuthor } from './review/author.ts';
 import { TextMenu } from './TextMenu.tsx';
 import { DocPages } from './DocPages.tsx';
@@ -25,7 +24,6 @@ import { readCellValues } from './insert/cellValues.ts';
 import { TableGrid } from './table/grid.ts';
 import { DocIndex, shownParagraph, styleOf, stylesByName } from './model.ts';
 import { FindMarks } from './FindMarks.tsx';
-import { PeerMarks } from './PeerMarks.tsx';
 import { PAGE_GAP, pixels } from './pages.ts';
 import { PictureEditing } from './picture/Picture.tsx';
 import { fitZoom } from './zoom.ts';
@@ -39,15 +37,9 @@ const NOT_LAID_OUT: PageLayout = { pieces: new Map(), pages: 1, splitParagraphs:
 
 export function DocEditor() {
   const editor = useEditor();
-  const { workbook, sheet, version, position, onTravel, onReceive, keyboard } = editor;
+  const { workbook, sheet, version, position, onTravel, keyboard } = editor;
   const view = useDocView();
-  const link = usePresenceLink();
-  const peers = usePeers();
-  const self = link?.peers.self;
-  const appearance = useMemo(
-    () => ({ markup: view.markup, person: reviewPeople(peers, self) }),
-    [view.markup, peers, self],
-  );
+  const appearance = useMemo(() => ({ markup: view.markup, person }), [view.markup]);
   const zoom = zoomOf(view, sheet);
   const scale = zoom / 100;
   const canvas = useRef<HTMLDivElement>(null);
@@ -102,7 +94,7 @@ export function DocEditor() {
   const editingIndex = surface?.index ?? index;
   useLayoutEffect(() => {
     control.update({
-      author: () => reviewAuthor(link),
+      author: reviewAuthor,
       editor,
       liveIndex,
       styles,
@@ -146,7 +138,6 @@ export function DocEditor() {
     });
   }, [paperWidth, paperHeight, sheet]);
   useEffect(() => onTravel(control.travelled), [control, onTravel]);
-  useEffect(() => onReceive(control.received), [control, onReceive]);
 
   // The pages laid out after each drawing (DOCS-PAGE-002), until they settle.
   useLayoutEffect(
@@ -249,7 +240,6 @@ export function DocEditor() {
           <DocumentText drawing={drawing} part={part} bodyRef={root} flowRef={flow} />
         </PictureEditing>
         <ReviewLayer content={content} index={index} scale={scale} />
-        <PeerMarks root={root} index={index} layout={layout} scale={scale} />
         <FindMarks root={content} index={index} layout={layout} />
       </DocPages>
       <TextMenu content={content} actions={control.actions} />

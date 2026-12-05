@@ -37,8 +37,6 @@ step "Boundaries (boundaries.json)" node scripts/check-boundaries.ts
 step "Rust tests" cargo test --quiet --workspace
 step "The engine, built for the browser" scripts/build-wasm.sh --dev
 step "Types" pnpm --silent tsc -p .
-step "Types, of the scripts' API (packages/sdk/api.d.ts)" pnpm --silent tsc -p packages/sdk/tsconfig.api.json
-step "Types, for the server (Cloudflare's runtime)" pnpm --silent tsc -p apps/server
 step "TypeScript tests" pnpm --silent vitest run
 
 if [ "$full" = true ]; then

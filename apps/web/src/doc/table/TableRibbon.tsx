@@ -10,13 +10,10 @@ import {
   RibbonTab,
 } from '../../sheet/ribbon/controls.tsx';
 import { colorEntries } from '../../sheet/ribbon/home/colors.tsx';
-import { goToRange } from '../../sheet/links/links.ts';
-import { cellSource } from '../insert/cellValues.ts';
-import { setDocView, useDocView } from '../docState.ts';
+import { useDocView } from '../docState.ts';
 import { runTable } from './actions.ts';
 import {
   canMerge,
-  cellCaret,
   cellSettings,
   deleteBand,
   insertBand,
@@ -86,55 +83,6 @@ function StyleGallery({
   );
 }
 
-export function SheetTableDesign() {
-  const editor = useEditor();
-  const { sheetTable, index, finder, mode } = useDocView();
-  const block = index?.doc.blocks.find((b) => b.id === sheetTable);
-  if (block?.kind !== 'sheetTable') return null;
-  const sheet = editor.sheet;
-  const canEdit = mode === 'Editing';
-  return (
-    <RibbonTab label="Table Design">
-      <Group name="Workbook">
-        <Button
-          label="Edit in Sheet"
-          text
-          icon="doc:cell-value"
-          disabled={!cellSource(block.ref, editor.sheets)}
-          onClick={() => {
-            const source = editor.workbook.docSheetRange(block.ref);
-            goToRange(editor, source.sheet, source.range);
-          }}
-        />
-        <Button
-          label="Convert to Table"
-          text
-          icon="insert:table"
-          disabled={!canEdit}
-          onClick={() => {
-            const table = editor.workbook.docSheetTable(sheet, block.id);
-            if (
-              finder?.perform({
-                ops: [{ type: 'convertSheetTable', sheet, block: { kind: 'table', ...table } }],
-                selection: cellCaret(table.rows[0]?.cells[0]),
-              })
-            ) {
-              setDocView({ sheetTable: undefined });
-              editor.focusGrid();
-            }
-          }}
-        />
-      </Group>
-      {!block.formatting && canEdit && (
-        <StyleGallery
-          looks={editor.workbook.docTableStyles()}
-          current={block.style ?? 'Table Grid'}
-          choose={(style) => editor.apply({ type: 'setSheetTable', sheet, table: block.id, style })}
-        />
-      )}
-    </RibbonTab>
-  );
-}
 export function TableDesign() {
   const selected = useTable();
   const { workbook, focusGrid } = useEditor();

@@ -10,7 +10,7 @@ import { DocReview, DocViewRibbon } from './DocReviewView.tsx';
 import { DocInsert } from './insert/DocInsert.tsx';
 import type { DocRibbonProps } from './ribbonState.ts';
 
-import { SheetTableDesign, TableDesign, TableLayout } from './table/TableRibbon.tsx';
+import { TableDesign, TableLayout } from './table/TableRibbon.tsx';
 import { useDocView } from './docState.ts';
 
 import { ModeMenu } from './review/ReviewRibbon.tsx';
@@ -30,12 +30,8 @@ const TABLE_TABS = [
   { name: 'Table Layout', Commands: TableLayout },
 ];
 
-const SHEET_TABLE_TABS = [...TABS, { name: 'Table Design', Commands: SheetTableDesign }];
-
 export function DocRibbon(props: DocRibbonProps) {
-  const { index, selection, sheetTable } = useDocView();
-  const linked =
-    sheetTable && index?.doc.blocks.some((b) => b.kind === 'sheetTable' && b.id === sheetTable);
+  const { index, selection } = useDocView();
   const inside = selection && index?.cells.has(selection.focus.paragraph);
   return (
     <DocRibbonContext value={props}>
@@ -45,7 +41,7 @@ export function DocRibbon(props: DocRibbonProps) {
             <ModeMenu />
           </div>
         }
-        tabs={linked ? SHEET_TABLE_TABS : inside ? TABLE_TABS : TABS}
+        tabs={inside ? TABLE_TABS : TABS}
       />
     </DocRibbonContext>
   );
