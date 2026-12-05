@@ -22,7 +22,10 @@ mod page;
 mod references;
 pub(crate) mod review;
 mod suggest;
-pub use page::{DocBorder, DocBorderStyle, DocColumns, DocObject, DocPageChanges};
+pub use page::{
+    DocBorder, DocBorderDisplay, DocBorderEffect, DocBorderSide, DocBorderStyle, DocColumns,
+    DocLineNumbers, DocObject, DocPageChanges, LineNumberRestart,
+};
 mod label;
 mod model;
 pub(crate) mod styles;
@@ -316,6 +319,7 @@ fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
             let mut new = Paragraph::new(id, style).setting_as(&p);
             new.inserted = None;
             new.joined = p.joined.take();
+            new.section_break_after = p.section_break_after.take();
             new.runs = rest;
             text::normalize(&mut new.runs);
             doc.splice(
@@ -335,6 +339,7 @@ fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
                 ))
             })?;
             p.joined.clone_from(&next.joined);
+            p.section_break_after = next.section_break_after;
             p.runs.extend(next.runs.clone());
             text::normalize(&mut p.runs);
             doc.splice(list.as_deref(), index, 2, vec![DocBlock::Paragraph(p)])?;
@@ -509,12 +514,18 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
                 at: text::paragraph_length(first),
                 id: next.id.clone(),
             }];
-            if first.joined.is_some() {
+            if first.joined.is_some() || first.section_break_after.is_some() {
                 back.push(Op::SetParagraph {
                     paragraph: paragraph.clone(),
                     style: None,
                     settings: Some(ParagraphChanges {
-                        joined: crate::Change::Set(first.joined.clone()?),
+                        joined: first
+                            .joined
+                            .clone()
+                            .map_or(crate::Change::Keep, crate::Change::Set),
+                        section_break_after: first
+                            .section_break_after
+                            .map_or(crate::Change::Keep, crate::Change::Set),
                         ..Default::default()
                     }),
                 });
@@ -522,6 +533,7 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
             let mut made = first.clone();
             made.inserted = None;
             made.joined.clone_from(&next.joined);
+            made.section_break_after = next.section_break_after;
             if next.runs.is_empty()
                 && let Some(style) = styles::next_of(&first.style)
             {

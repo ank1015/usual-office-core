@@ -360,3 +360,53 @@ fn what_is_not_a_word_file_is_refused_saying_why() {
     assert_eq!(error.code(), "invalid_docx");
     assert!(error.to_string().contains("damaged"), "{error}");
 }
+
+// DOCS-LAYOUT-008: The settings and suppressed paragraphs use Word's own elements.
+#[test]
+fn line_numbering_and_section_boundaries_round_trip_through_word() {
+    let mut book = written(
+        &json!([
+            {"id":"p1", "style":"Normal", "sectionBreakAfter":true, "runs":[{"text":"First"}]},
+            {"id":"p2", "style":"Normal", "suppressLineNumbers":true, "runs":[{"text":"Second"}]}
+        ]),
+        None,
+    );
+    apply(
+        &mut book,
+        json!({"type":"setDocPage","lineNumbers":{
+            "restart":"newSection","start":4,"countBy":2,"distance":12.5
+        }}),
+    );
+    let bytes = book.docx("Numbered").unwrap();
+    // The engine writes stored ZIP entries, so the XML is also visible in the archive bytes.
+    let raw = String::from_utf8_lossy(&bytes);
+    assert_eq!(
+        raw.matches(
+            r#"<w:lnNumType w:countBy="2" w:start="4" w:restart="newSection" w:distance="250"/>"#
+        )
+        .count(),
+        2
+    );
+    assert!(raw.contains(r#"<w:suppressLineNumbers w:val="1"/>"#));
+    let (view, _) = round_trip(&book);
+    assert_eq!(view.page.line_numbers, book.view().page.line_numbers);
+    let paragraphs = view.paragraphs().collect::<Vec<_>>();
+    assert_eq!(paragraphs[0].section_break_after, Some(true));
+    assert_eq!(paragraphs[1].suppress_line_numbers, Some(true));
+}
+
+// DOCS-LAYOUT-007: A Word page border can apply only to the first page, with any edge omitted.
+#[test]
+fn selected_border_edges_and_text_relative_distances_round_trip_through_word() {
+    let mut book = Document::default();
+    apply(
+        &mut book,
+        json!({"type":"setDocPage","border":{
+            "style":"double","color":"#226688","width":2.5,"offset":8,
+            "offsets":{"top":8,"right":10,"bottom":8,"left":11},
+            "sides":["top","left","right"],"fromText":true,"display":"firstPage"
+        }}),
+    );
+    let (view, _) = round_trip(&book);
+    assert_eq!(view.page.border, book.view().page.border);
+}
