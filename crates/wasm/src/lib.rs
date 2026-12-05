@@ -120,15 +120,14 @@ impl Document {
         &mut self,
         #[wasm_bindgen(unchecked_param_type = "Op[]")] ops: JsValue,
     ) -> Result<JsValue, JsValue> {
-        let old = self
+        let editor = self
             .editor
-            .as_ref()
+            .as_mut()
             .ok_or_else(|| JsError::new("Open the editor view first"))?;
-        let reverse = self.inner.apply(from_js(ops)?).map_err(error)?;
-        let next = EditorView::read(&self.inner);
-        let result = to_js(&next.changes(old, reverse))?;
-        self.editor = Some(next);
-        Ok(result)
+        let ops = from_js(ops)?;
+        Ok(editor
+            .apply(&mut self.inner, ops, |changes| to_js(changes))
+            .map_err(error)??)
     }
 
     /// A document's content: its page, and its paragraphs, each list paragraph with its label.

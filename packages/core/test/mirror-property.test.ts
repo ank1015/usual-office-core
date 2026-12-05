@@ -28,7 +28,8 @@ function enrichedLong(): { doc: Doc; comments: CommentThread[] } {
   const { doc, comments } = longDocument();
   const blocks: DocBlock[] = [];
   for (const block of doc.blocks) {
-    blocks.push(block);
+    // Every heading level in the TOC, so typing often reaches a listed heading.
+    blocks.push(block.kind === 'toc' ? { ...block, levels: 3 } : block);
     const n = block.id.startsWith('p') ? Number(block.id.slice(1)) : NaN;
     if (n % 10 === 0)
       blocks.push({
@@ -193,7 +194,12 @@ function run(source: { doc: Doc; comments?: CommentThread[] }, seed: number, ste
   for (let i = 0; i < steps; i++) {
     const view = book.editorView().doc;
     const all = paragraphsOf(view);
-    const p = pick(all);
+    const listed = new Set(
+      view.blocks.flatMap((b) =>
+        b.kind === 'toc' ? (b.entries ?? []).map((e) => e.paragraph) : [],
+      ),
+    );
+    const p = pick(random(5) ? all : all.filter((q) => listed.has(q.id))) ?? pick(all);
     if (!p) throw new Error('No paragraphs');
     const len = length(p);
     const at = random(len + 1);
@@ -492,8 +498,30 @@ function run(source: { doc: Doc; comments?: CommentThread[] }, seed: number, ste
   }
 }
 
+/** A TOC as Word saved it, binding its rows to headings by their text. */
+function authoredToc() {
+  const { doc, comments } = enrichedLong();
+  const rows = ['Chapter 2', 'Chapter 3', 'Chapter 4'].map((text) => ({
+    paragraph: '',
+    level: 1,
+    text,
+  }));
+  return {
+    doc: {
+      ...doc,
+      blocks: doc.blocks
+        .slice(0, 40)
+        .map((b) => (b.kind === 'toc' ? { ...b, manualRows: rows } : b)),
+    },
+    comments: comments.filter((c) =>
+      doc.blocks.slice(0, 40).some((b) => b.id === c.from?.paragraph),
+    ),
+  };
+}
+
 const sources = {
   long: enrichedLong,
+  authoredToc,
   numbered: () => fixture('ComplexNumberedLists.docx'),
   textBox: () => fixture('picture-text-box.docx'),
   word: () => fixture('word.docx'),

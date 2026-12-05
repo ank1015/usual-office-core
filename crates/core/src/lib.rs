@@ -24,7 +24,8 @@ pub use doc::{
     ParagraphBorders, ParagraphChanges, ParagraphList, PictureBorder, PictureWrap,
     ReferenceDisplay, ResolvedAnchor, RevisionCategory, Run, SectionOptions, SectionStart,
     SplitCellIds, Suggestion, TabAlignment, TabLeader, TabStop, TableRevision, TextBoxStory,
-    TextScript, Toc, TocEntry, TocOptions, UnderlineStyle, doc_from_docx, doc_styles,
+    TextScript, Toc, TocEntry, TocOptions, UnderlineStyle, ViewEntry, ViewPart, doc_from_docx,
+    doc_styles,
 };
 pub use document::Document;
 pub use error::Error;

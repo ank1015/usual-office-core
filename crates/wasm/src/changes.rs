@@ -2,9 +2,11 @@
 //! label or a caption in a different block) travel with the operation that caused them.
 use serde::Serialize;
 use std::collections::HashMap;
-use usual_core::{Change, CommentThread, Doc, DocBlock, DocNote, Op, Paragraph};
+use usual_core::{
+    Change, CommentThread, Doc, DocBlock, DocNote, Op, Paragraph, ViewEntry, ViewPart,
+};
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, PartialEq, Serialize)]
 pub struct EditorView {
     pub doc: Doc,
     pub comments: Vec<CommentThread>,
@@ -151,7 +153,122 @@ pub struct ViewChanges<'a> {
     settings: Option<SettingsDelta<'a>>,
 }
 
+/// Copy the settings the resolved view shares with the stored document where they differ.
+fn sync_settings(view: &mut Doc, doc: &Doc) {
+    let Doc {
+        page,
+        styles,
+        style_defaults,
+        footnote_options,
+        endnote_options,
+        bookmarks,
+        blocks: _,
+        header: _,
+        footer: _,
+        notes: _,
+    } = doc;
+    if view.page != *page {
+        view.page.clone_from(page);
+    }
+    if view.styles != *styles {
+        view.styles.clone_from(styles);
+    }
+    if view.style_defaults != *style_defaults {
+        view.style_defaults.clone_from(style_defaults);
+    }
+    if view.footnote_options != *footnote_options {
+        view.footnote_options.clone_from(footnote_options);
+    }
+    if view.endnote_options != *endnote_options {
+        view.endnote_options.clone_from(endnote_options);
+    }
+    if view.bookmarks != *bookmarks {
+        view.bookmarks.clone_from(bookmarks);
+    }
+}
+
+fn entry_delta<'a, T>(delta: &mut Option<ListDelta<'a, T>>, index: usize, value: &'a T) {
+    delta
+        .get_or_insert_with(|| ListDelta {
+            splice: None,
+            values: Vec::new(),
+        })
+        .values
+        .push((index, value));
+}
+
 impl EditorView {
+    /// Apply one batch to `document` and hand its reverse and the view's changes to `publish`.
+    /// Plain typing patches only the edited entries (`Document::text_edit_view`); any other
+    /// batch compares the whole resolved view before and after.
+    ///
+    /// # Errors
+    /// When the batch is refused, having changed nothing.
+    pub fn apply<R>(
+        &mut self,
+        document: &mut usual_core::Document,
+        ops: Vec<Op>,
+        publish: impl FnOnce(&ViewChanges<'_>) -> R,
+    ) -> Result<R, usual_core::Error> {
+        let targets = self.doc.text_edit_targets(&ops);
+        let reverse = document.apply(ops)?;
+        let Some(entries) = targets.and_then(|t| document.text_edit_view(&self.doc, &t)) else {
+            let next = Self::read(document);
+            let result = publish(&next.changes(self, reverse));
+            *self = next;
+            return Ok(result);
+        };
+        let (doc, comments) = (document.doc(), document.comments());
+        let mut changes = ViewChanges {
+            reverse,
+            blocks: None,
+            header: None,
+            footer: None,
+            notes: None,
+            comments: list(&self.comments, comments, |c| &c.id),
+            settings: SettingsDelta::between(&self.doc, doc),
+        };
+        for (part, index, entry) in &entries {
+            match (part, entry) {
+                (ViewPart::Blocks, ViewEntry::Block(b)) => {
+                    entry_delta(&mut changes.blocks, *index, b);
+                }
+                (ViewPart::Header, ViewEntry::Margin(p)) => {
+                    entry_delta(&mut changes.header, *index, p);
+                }
+                (ViewPart::Footer, ViewEntry::Margin(p)) => {
+                    entry_delta(&mut changes.footer, *index, p);
+                }
+                (ViewPart::Notes, ViewEntry::Note(n)) => entry_delta(&mut changes.notes, *index, n),
+                _ => unreachable!("a view entry is in its own part"),
+            }
+        }
+        let result = publish(&changes);
+        let (settings, threads) = (changes.settings.is_some(), changes.comments.is_some());
+        for (part, index, entry) in entries {
+            match (part, entry) {
+                (ViewPart::Blocks, ViewEntry::Block(b)) => self.doc.blocks[index] = b,
+                (ViewPart::Header, ViewEntry::Margin(p)) => self.doc.header[index] = p,
+                (ViewPart::Footer, ViewEntry::Margin(p)) => self.doc.footer[index] = p,
+                (ViewPart::Notes, ViewEntry::Note(n)) => self.doc.notes[index] = n,
+                _ => unreachable!("a view entry is in its own part"),
+            }
+        }
+        if settings {
+            sync_settings(&mut self.doc, doc);
+        }
+        if threads {
+            self.comments = comments.to_vec();
+        }
+        // Checks and browser tests run the debug engine: each patched view must be the full one.
+        #[cfg(all(debug_assertions, not(feature = "boundary-perf")))]
+        assert!(
+            *self == Self::read(document),
+            "the patched editor view differs from the resolved view"
+        );
+        Ok(result)
+    }
+
     pub fn read(doc: &usual_core::Document) -> Self {
         Self {
             doc: doc.view(),
