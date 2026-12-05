@@ -87,6 +87,9 @@ try {
       const insert = [{ type: 'insertText', paragraph, at: 25, text: 'x' }];
       const place = { paragraph, at: 25 };
       measure(name + '_range_after', 11, () => doc.rangeAfter({ from: place, to: place }, insert));
+      measure(name + '_suggest', 11, () =>
+        doc.suggestEdits(insert, { id: 'revision', author: 'Author', time: 1 }),
+      );
       const cursor = Document.fromJson(json);
       let undo = cursor.apply(insert);
       measure(

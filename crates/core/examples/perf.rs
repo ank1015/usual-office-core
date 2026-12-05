@@ -8,7 +8,7 @@ use std::{
     path::PathBuf,
     time::{Duration, Instant},
 };
-use usual_core::{DocPlace, DocRange, Document, Op, doc_from_docx};
+use usual_core::{DocPlace, DocRange, Document, Op, Suggestion, doc_from_docx};
 
 fn median<T>(name: &str, mut f: impl FnMut() -> T) {
     let mut times = Vec::new();
@@ -44,6 +44,15 @@ fn reverse_and_range(doc: &Document, paragraph: &str) {
     };
     median("range_after", || {
         doc.range_after(range.clone(), std::slice::from_ref(&insert))
+            .unwrap()
+    });
+    let mark = Suggestion {
+        id: "revision".into(),
+        author: "Author".into(),
+        time: 1.0,
+    };
+    median("suggest", || {
+        doc.suggest_edits(std::slice::from_ref(&insert), &mark)
             .unwrap()
     });
     let mut cursor = doc.clone();

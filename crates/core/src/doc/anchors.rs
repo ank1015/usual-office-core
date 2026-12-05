@@ -216,6 +216,16 @@ fn point(steps: &[Step], p: &str, at: u32, bias: Bias) -> Option<(String, u32)> 
     Some((p, x))
 }
 
+/// Inserting ordinary text preserves every paragraph ID and its reading order. The
+/// before-document is used only to locate surviving paragraphs for this kind of edit.
+pub(super) fn before_edit(doc: &Doc, op: &Op) -> Option<Doc> {
+    if matches!(op, Op::InsertText { text, .. } if !text.contains('\u{fffc}')) {
+        None
+    } else {
+        Some(doc.clone())
+    }
+}
+
 pub(crate) fn move_ranges(before: &Doc, after: &Doc, op: &Op, ranges: &mut [crate::DocRange]) {
     let steps = steps(Some(before), op, Some(after));
     for r in ranges {

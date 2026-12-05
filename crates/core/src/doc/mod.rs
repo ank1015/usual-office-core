@@ -249,11 +249,11 @@ pub(crate) fn edit(doc: &mut Doc, op: Op) -> Result<bool, Error> {
     if !doc.bookmarks.is_empty()
         && !matches!(op, Op::SetBookmarks { .. } | Op::SetBookmarkRange { .. })
     {
-        let before = doc.clone();
+        let before = anchors::before_edit(doc, &op);
+        let mut ranges: Vec<_> = doc.bookmarks.iter().map(|b| b.range.clone()).collect();
         let changed = edit_unanchored(doc, op.clone())?;
         if changed {
-            let mut ranges: Vec<_> = before.bookmarks.iter().map(|b| b.range.clone()).collect();
-            anchors::move_ranges(&before, doc, &op, &mut ranges);
+            anchors::move_ranges(before.as_ref().unwrap_or(doc), doc, &op, &mut ranges);
             for (bookmark, range) in doc.bookmarks.iter_mut().zip(ranges) {
                 bookmark.range = range;
             }
