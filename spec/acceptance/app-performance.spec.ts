@@ -225,6 +225,8 @@ for (const long of [false, true])
     }
     async function recordProfile(name: string, action: () => Promise<unknown>) {
       await client.send('Profiler.enable');
+      // 0.2 ms samples: ten keys at the default 1 ms leave too few to attribute.
+      await client.send('Profiler.setSamplingInterval', { interval: 200 });
       await client.send('Profiler.start');
       await action();
       const { profile } = await client.send('Profiler.stop');
