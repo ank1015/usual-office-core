@@ -226,3 +226,16 @@ Coupon dates follow maturity at annual, semiannual or quarterly intervals. PRICE
 deducts accrued interest from discounted future cash flows. YIELD inverts this price.
 Duration weights the payment times by present value. Discount, maturity-interest and
 Treasury bill functions use the applicable settlement, maturity and day-count basis.
+
+### SHEETS-FORMULA-025: Text conversion
+
+FIXED and DOLLAR round at the requested decimal position. NUMBERVALUE accepts
+explicit decimal and grouping separators. UNICODE and UNICHAR use Unicode code points.
+Strict ARRAYTOTEXT and VALUETOTEXT quote text and preserve embedded quotation marks.
+
+### SHEETS-FORMULA-026: Reference information
+
+ISREF and AREAS inspect a reference including unions. FORMULATEXT reads the original
+formula and ISFORMULA checks whether the referenced cell contains one. SHEET returns
+a one-based sheet index and SHEETS counts worksheets. CELL can report a reference's
+row, column, absolute address, contents or value type.

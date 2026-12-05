@@ -305,3 +305,49 @@ fn bond_prices() {
         0.05134336756224504,
     );
 }
+
+// SHEETS-FORMULA-025
+#[test]
+fn text_conversions() {
+    assert_eq!(calc("=FIXED(1234.56,1)"), t("1,234.6"), "FIXED(1234.56,1)");
+    assert_eq!(
+        calc("=DOLLAR(-1234.56,1)"),
+        t("($1,234.6)"),
+        "DOLLAR(-1234.56,1)"
+    );
+    close("=NUMBERVALUE(\"2.500,27\",\",\",\".\")", &[], 2500.27);
+    close("=UNICODE(\"😀\")", &[], 128512.0);
+    assert_eq!(calc("=UNICHAR(128512)"), t("😀"), "UNICHAR(128512)");
+    assert_eq!(
+        calc("=VALUETOTEXT(\"abc\",1)"),
+        t("\"abc\""),
+        "VALUETOTEXT(\"abc\",1)"
+    );
+    assert_eq!(
+        calc("=ARRAYTOTEXT({1,2;3,4},1)"),
+        t("{1,2;3,4}"),
+        "ARRAYTOTEXT({{1,2;3,4}},1)"
+    );
+}
+
+// SHEETS-FORMULA-026
+#[test]
+fn information() {
+    assert_eq!(calc("=ISFORMULA(A1)"), b(false), "ISFORMULA(A1)");
+    assert_eq!(calc("=ISREF(A1:A3)"), b(true), "ISREF(A1:A3)");
+    assert_eq!(calc("=ISNONTEXT(NA())"), b(true), "ISNONTEXT(NA())");
+    close("=SHEET()", &[], 1.0);
+    close("=SHEETS()", &[], 1.0);
+    assert_eq!(
+        calc("=CELL(\"address\",B5)"),
+        t("$B$5"),
+        "CELL(\"address\",B5)"
+    );
+}
+
+// SHEETS-FORMULA-026
+#[test]
+fn reference_lookup() {
+    close("=AREAS((A1:B2,D4))", &[], 2.0);
+    assert_eq!(calc("=FORMULATEXT(A1)"), NA, "FORMULATEXT(A1)");
+}

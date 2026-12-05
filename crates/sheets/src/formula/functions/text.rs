@@ -420,3 +420,131 @@ pub(super) fn textsplit(c: &mut Call) -> Result<Operand> {
         .collect();
     Ok(array(Array::new(height, width, values)?))
 }
+
+fn formatted_decimal(c: &Call, currency: bool) -> Result<Operand> {
+    let digits = c.num_or(1, 2.0)?.trunc();
+    if digits > 127.0 {
+        return Err(Code::Value);
+    }
+    let rounded = super::math::round_decimal(c.num(0)?, digits, super::math::Rounding::Half)?;
+    let precision = whole(digits.max(0.0)).unwrap_or(0);
+    let text = format!("{:.*}", precision, rounded.abs());
+    let (integer, fraction) = text.split_once('.').unwrap_or((&text, ""));
+    let commas = currency || !c.truth_or(2, false)?;
+    let mut styled = String::new();
+    if rounded < 0.0 {
+        styled.push(if currency { '(' } else { '-' });
+    }
+    if currency {
+        styled.push('$');
+    }
+    for (i, ch) in integer.chars().enumerate() {
+        if commas && i > 0 && (integer.len() - i).is_multiple_of(3) {
+            styled.push(',');
+        }
+        styled.push(ch);
+    }
+    if !fraction.is_empty() {
+        styled.push('.');
+        styled.push_str(fraction);
+    }
+    if rounded < 0.0 && currency {
+        styled.push(')');
+    }
+    txt(Ok(styled))
+}
+pub(super) fn fixed(c: &mut Call) -> Result<Operand> {
+    formatted_decimal(c, false)
+}
+pub(super) fn dollar(c: &mut Call) -> Result<Operand> {
+    formatted_decimal(c, true)
+}
+pub(super) fn numbervalue(c: &mut Call) -> Result<Operand> {
+    let input = c.text(0)?;
+    let separator = |i, default| -> Result<Option<char>> {
+        if c.has(i) {
+            Ok(c.text(i)?.chars().next())
+        } else {
+            Ok(Some(default))
+        }
+    };
+    let dec = separator(1, '.')?;
+    let group = separator(2, ',')?;
+    if dec == group && dec.is_some() {
+        return Err(Code::Value);
+    }
+    let mut normalized = String::new();
+    let mut point = false;
+    let mut percent = 0;
+    for ch in input.chars().filter(|c| !c.is_whitespace()) {
+        if ch == '%' {
+            percent += 1;
+            continue;
+        }
+        if percent > 0 {
+            return Err(Code::Value);
+        }
+        if Some(ch) == dec {
+            if point {
+                return Err(Code::Value);
+            }
+            point = true;
+            normalized.push('.');
+        } else if Some(ch) == group {
+            if point {
+                return Err(Code::Value);
+            }
+        } else if ch == '.' {
+            return Err(Code::Value);
+        } else {
+            normalized.push(ch);
+        }
+    }
+    let n = if normalized.is_empty() {
+        0.0
+    } else {
+        normalized.parse::<f64>().map_err(|_| Code::Value)?
+    };
+    num(n * 0.01_f64.powi(percent))
+}
+fn rendered(value: Value, strict: bool) -> Result<String> {
+    match value {
+        Value::Text(s) if strict => Ok(format!("\"{}\"", s.replace('"', "\"\""))),
+        Value::Error(e) => Ok(numfmt::error_code(e).to_owned()),
+        v => to_text(v),
+    }
+}
+fn strict(c: &Call) -> Result<bool> {
+    match c.num_or(1, 0.0)? {
+        0.0 => Ok(false),
+        1.0 => Ok(true),
+        _ => Err(Code::Value),
+    }
+}
+pub(super) fn valuetotext(c: &mut Call) -> Result<Operand> {
+    txt(rendered(c.value(0), strict(c)?))
+}
+pub(super) fn arraytotext(c: &mut Call) -> Result<Operand> {
+    let strict = strict(c)?;
+    let a = c.grid(0).to_array(c.book)?;
+    let mut out = TextOutput::default();
+    if strict {
+        out.append("{")?;
+    }
+    for (i, v) in a.values.iter().enumerate() {
+        if i != 0 {
+            out.append(if !strict {
+                ", "
+            } else if i % a.cols == 0 {
+                ";"
+            } else {
+                ","
+            })?;
+        }
+        out.append(&rendered(v.clone(), strict)?)?;
+    }
+    if strict {
+        out.append("}")?;
+    }
+    Ok(Operand::Value(Value::Text(out.value)))
+}

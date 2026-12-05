@@ -111,3 +111,93 @@ pub(super) fn isomitted(c: &mut Call) -> Result<Operand> {
         Operand::Omitted
     ))))
 }
+
+pub(super) fn isnontext(c: &mut Call) -> Result<Operand> {
+    is(c, |v| !matches!(v, Value::Text(_)))
+}
+fn reference(c: &Call, i: usize) -> Result<super::Place> {
+    let area = c.written_area(i).ok_or(Code::Value)?;
+    Ok(super::Place {
+        sheet: area.sheet,
+        at: area.first,
+    })
+}
+pub(super) fn isformula(c: &mut Call) -> Result<Operand> {
+    val(Ok(Value::Bool(
+        reference(c, 0)
+            .ok()
+            .and_then(|p| c.book.formula_text(p))
+            .is_some(),
+    )))
+}
+pub(super) fn formulatext(c: &mut Call) -> Result<Operand> {
+    c.book
+        .formula_text(reference(c, 0).map_err(|_| Code::NotAvailable)?)
+        .filter(|s| s.chars().count() <= 8192)
+        .map_or(Err(Code::NotAvailable), |s| val(Ok(Value::Text(s.into()))))
+}
+fn is_reference(op: &Operand) -> bool {
+    match op {
+        Operand::Range(_) | Operand::Ref(_) => true,
+        Operand::Union(parts) => parts.iter().all(is_reference),
+        _ => false,
+    }
+}
+pub(super) fn isref(c: &mut Call) -> Result<Operand> {
+    val(Ok(Value::Bool(is_reference(&c.args[0]))))
+}
+pub(super) fn areas(c: &mut Call) -> Result<Operand> {
+    if !is_reference(&c.args[0]) {
+        return Err(Code::Value);
+    }
+    num(if let Operand::Union(a) = &c.args[0] {
+        super::super::eval::count(a.len())
+    } else {
+        1.0
+    })
+}
+pub(super) fn sheet(c: &mut Call) -> Result<Operand> {
+    let i = if !c.has(0) {
+        c.place.sheet
+    } else if let Some(a) = c.written_area(0) {
+        a.sheet
+    } else if let Value::Text(name) = c.value(0) {
+        c.book.sheet_named(&name).ok_or(Code::NotAvailable)?
+    } else {
+        return Err(Code::Value);
+    };
+    num(super::super::eval::count(i + 1))
+}
+pub(super) fn sheets(c: &mut Call) -> Result<Operand> {
+    if !c.has(0) {
+        return num(super::super::eval::count(c.book.sheet_count()));
+    }
+    if c.written_area(0).is_some() {
+        num(1.0)
+    } else {
+        Err(Code::Value)
+    }
+}
+pub(super) fn cell(c: &mut Call) -> Result<Operand> {
+    let p = if c.has(1) { reference(c, 1)? } else { c.place };
+    match c.text(0)?.to_ascii_lowercase().as_str() {
+        "address" => val(Ok(Value::Text(format!(
+            "{d}{}{d}{}",
+            crate::cell::column_name(p.at.col),
+            p.at.row + 1,
+            d = '$'
+        )))),
+        "row" => num(f64::from(p.at.row + 1)),
+        "col" => num(f64::from(p.at.col + 1)),
+        "contents" => val(Ok(c.book.value(p))),
+        "type" => val(Ok(Value::Text(
+            match c.book.value(p) {
+                Value::Empty => "b",
+                Value::Text(_) => "l",
+                _ => "v",
+            }
+            .into(),
+        ))),
+        _ => Err(Code::Value),
+    }
+}

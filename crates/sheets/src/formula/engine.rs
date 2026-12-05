@@ -394,6 +394,18 @@ pub(super) struct Book<'a> {
 }
 
 impl Book<'_> {
+    pub(super) fn formula_text(&self, place: Place) -> Option<&str> {
+        self.sheets
+            .get(place.sheet)?
+            .cells
+            .get(&place.at)
+            .filter(|s| s.starts_with('='))
+            .map(String::as_str)
+    }
+    pub(super) fn sheet_count(&self) -> usize {
+        self.sheets.len()
+    }
+
     pub(super) fn subtotal_includes(&self, place: Place, ignore_hidden: bool) -> bool {
         let filtered = self
             .filtered
