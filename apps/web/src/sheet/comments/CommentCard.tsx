@@ -1,5 +1,5 @@
 import { type CellRef, type CommentThread, fromA1, toA1 } from '@usual-office/core/sheets';
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { useFileInfo } from '../../editor/fileInfo.ts';
 import { hrefOf, useRoute } from '../../route.ts';
@@ -236,7 +236,7 @@ export function NewComment({
       <Composer
         label="Comment"
         submit="Comment"
-        placeholder="Start a conversation"
+        placeholder="@mention or comment"
         focus={1}
         onCancel={onCancel}
         onSubmit={(text) => {
@@ -262,6 +262,7 @@ export function Thread({
   editor,
   thread,
   focusReply,
+  showTimestamp = true,
   onDone,
   onCancel,
 }: {
@@ -269,15 +270,14 @@ export function Thread({
   thread: CommentThread;
   /** Set when Insert comment asked to reply: the reply box takes the keyboard. */
   focusReply: number | undefined;
+  showTimestamp?: boolean;
   onDone: () => void;
   onCancel: () => void;
 }) {
   const file = useFileInfo();
-  const inPane = usePaneId() === COMMENTS_PANE;
 
   function setResolved(resolved: boolean) {
     if (!editor.apply({ type: 'resolveThread', thread: thread.id, resolved })) return;
-    if (resolved && !inPane) openCommentsPane(thread.id);
     onDone();
   }
 
@@ -306,35 +306,45 @@ export function Thread({
     if (!first) return null;
     return (
       <div className="comment-resolved">
-        <div className="comment-head">
-          <strong>Resolved</strong>
+        <div className="comment-head comment-resolved-header">
+          <strong>
+            <CommentGlyph name="resolve" /> Resolved
+          </strong>
           <div className="comment-actions">
-            <Address at={thread} />
             <button
               type="button"
               className="comment-icon"
-              aria-label="Reopen Thread"
-              title="Reopen Thread"
+              aria-label="Link to comment"
+              title="Link to comment"
+              onClick={() => void copyLink()}
+            >
+              <Icon icon="insert:link" size={16} />
+            </button>
+            <button
+              type="button"
+              className="comment-icon"
+              aria-label="Reopen thread"
+              title="Reopen thread"
               onClick={() => setResolved(false)}
             >
               <Icon icon="undo" size={16} />
             </button>
-            <MoreMenu
-              actions={[
-                { label: 'Link to Comment', icon: 'insert:link', run: () => void copyLink() },
-                {
-                  label: 'Delete Thread',
-                  icon: 'review:delete-comment',
-                  run: () => remove(thread.id),
-                },
-              ]}
-            />
+            <button
+              type="button"
+              className="comment-icon"
+              aria-label="Delete thread"
+              title="Delete thread"
+              onClick={() => remove(thread.id)}
+            >
+              <Icon icon="review:delete-comment" size={16} />
+            </button>
           </div>
         </div>
         <div className="comment-message">
-          <Byline author={first.author} muted>
-            <CommentTimestamp at={first.at} />
-          </Byline>
+          <div className="comment-head">
+            <Byline author={first.author} muted />
+            <Address at={thread} />
+          </div>
           <p className="comment-text">{first.text}</p>
           {replies.length > 0 ? (
             <p className="comment-text comment-time">
@@ -354,6 +364,7 @@ export function Thread({
           editor={editor}
           message={message}
           at={i === 0 ? thread : undefined}
+          showTimestamp={showTimestamp}
           actions={
             i === 0
               ? {
@@ -369,6 +380,7 @@ export function Thread({
         <Composer
           label="Reply"
           submit="Reply"
+          placeholder="@mention or reply"
           collapsed
           focus={focusReply}
           onCancel={onCancel}
@@ -405,15 +417,7 @@ function avatarColor(name: string) {
   return AVATAR_COLORS[hash % AVATAR_COLORS.length];
 }
 
-function Byline({
-  author,
-  children,
-  muted = false,
-}: {
-  author: string;
-  children?: ReactNode;
-  muted?: boolean;
-}) {
+function Byline({ author, muted = false }: { author: string; muted?: boolean }) {
   return (
     <div className="comment-byline">
       <span
@@ -425,7 +429,6 @@ function Byline({
       </span>
       <span className="comment-who">
         <span className="comment-author">{author}</span>
-        {children}
       </span>
     </div>
   );
@@ -449,22 +452,24 @@ function Message({
   editor,
   message,
   at,
+  showTimestamp,
   actions,
 }: {
   editor: Editor;
   message: CommentThread['messages'][number];
   at: CellRef | undefined;
+  showTimestamp: boolean;
   actions: { link?: () => void; resolve?: () => void; remove: () => void };
 }) {
   const [editing, setEditing] = useState(false);
   const items: MenuEntry[] = [
-    ...(actions.link ? [{ label: 'Link to Comment', icon: 'insert:link', run: actions.link }] : []),
-    { label: 'Edit Comment', icon: 'insert:edit-text', run: () => setEditing(true) },
+    ...(actions.link ? [{ label: 'Link to comment', icon: 'insert:link', run: actions.link }] : []),
+    { label: 'Edit comment', icon: 'insert:edit-text', run: () => setEditing(true) },
     ...(actions.resolve
-      ? [{ label: 'Resolve Thread', icon: <CommentGlyph name="resolve" />, run: actions.resolve }]
+      ? [{ label: 'Resolve thread', icon: <CommentGlyph name="resolve" />, run: actions.resolve }]
       : []),
     {
-      label: at ? 'Delete Thread' : 'Delete Comment',
+      label: at ? 'Delete thread' : 'Delete comment',
       icon: 'review:delete-comment',
       run: actions.remove,
     },
@@ -472,9 +477,7 @@ function Message({
   return (
     <div className="comment-message" role="article">
       <div className="comment-head">
-        <Byline author={message.author}>
-          <CommentTimestamp at={message.at} />
-        </Byline>
+        <Byline author={message.author} />
         <div className="comment-actions">
           {at ? <Address at={at} /> : null}
           <MoreMenu actions={items} />
@@ -498,7 +501,10 @@ function Message({
           }}
         />
       ) : (
-        <p className="comment-text">{message.text}</p>
+        <>
+          <p className="comment-text">{message.text}</p>
+          {showTimestamp ? <CommentTimestamp at={message.at} /> : null}
+        </>
       )}
     </div>
   );

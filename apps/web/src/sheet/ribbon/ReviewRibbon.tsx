@@ -2,6 +2,7 @@ import { useFileInfo } from '../../editor/fileInfo.ts';
 import { WorkbookStatistics } from '../bottom/WorkbookStatistics.tsx';
 import { openCommentsPane } from '../comments/CommentsPane.tsx';
 import {
+  COMMENTS_PANE,
   deleteComments,
   selectedThreads,
   stepComment,
@@ -24,7 +25,7 @@ import {
   workbookHasNotes,
 } from '../notes/notes.ts';
 import { Button, Group, MenuButton, type MenuEntry, RibbonTab } from './controls.tsx';
-import { openDialog } from './hosts.tsx';
+import { closePane, openDialog, usePaneId } from './hosts.tsx';
 import './review.css';
 
 const statistics = () => openDialog((close) => <WorkbookStatistics close={close} />);
@@ -83,6 +84,7 @@ export function ReviewRibbon() {
   const editor = useEditor();
   const { all } = useNotes();
   const versionHistory = useFileInfo()?.versionHistory;
+  const commentsOpen = usePaneId() === COMMENTS_PANE;
   const { row, col } = editor.selection.active;
   const hasNote = noteAt(notesOf(editor), row, col) !== undefined;
   const hasThread = openThreadAt(threadsOf(editor), row, col) !== undefined;
@@ -101,7 +103,8 @@ export function ReviewRibbon() {
           label="Show Comments"
           icon="review:show-comments"
           text
-          onClick={() => openCommentsPane()}
+          pressed={commentsOpen}
+          onClick={() => (commentsOpen ? closePane() : openCommentsPane())}
         />
         <Button
           label="Previous Comment"

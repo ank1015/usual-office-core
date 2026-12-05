@@ -1,4 +1,4 @@
-// Excel's Comments pane (Review › Comment › Show Comments; spec/reference/excel/78): its title and
+// Excel's Comments pane (Review › Show Comments; spec/reference/excel/78): its title and
 // ✕, a New button that writes a comment on the active cell, and the open sheet's threads by their
 // cells' places, each a card as the comment card draws it; choosing one selects its cell. With
 // none, "There are no comments in this file." On a page, its threads on its elements
@@ -86,6 +86,7 @@ function CommentsPane({ threadId }: { threadId: string | undefined }) {
                   editor={editor}
                   thread={thread}
                   focusReply={undefined}
+                  showTimestamp={current}
                   onDone={editor.focusGrid}
                   onCancel={editor.focusGrid}
                 />

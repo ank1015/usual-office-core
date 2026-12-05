@@ -15,17 +15,16 @@
     border-top-color: #a0a0a0;
   }
 
-  /* The card, as Excel for the web's comments card: a Fluent card of 300px, its messages under
-   their authors' initials, the reply box's buttons inside it. */
+  /* The floating thread beside the cell. */
   .comment-card {
     position: fixed;
     z-index: 20;
     box-sizing: border-box;
-    width: 300px;
+    width: 246px;
     max-height: calc(100dvh - 16px);
     overflow-y: auto;
     padding: 12px 12px 12px;
-    border: 1px solid transparent;
+    border: 1px solid #8764b8;
     border-radius: 4px;
     background: var(--x-surface, #fff);
     color: var(--x-text, #242424);
@@ -58,11 +57,11 @@
     flex: none;
     align-items: center;
     justify-content: center;
-    width: 32px;
-    height: 32px;
+    width: 24px;
+    height: 24px;
     border-radius: 50%;
     color: #fff;
-    font-size: 13px;
+    font-size: 11px;
     font-weight: 600;
     letter-spacing: 0.2px;
   }
@@ -79,6 +78,11 @@
     font-weight: 600;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .comment-message > .comment-time {
+    display: block;
+    margin: 2px 0 0 32px;
   }
 
   .comment-time {
@@ -107,8 +111,8 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 32px;
-    height: 32px;
+    width: 24px;
+    height: 24px;
     padding: 0;
     border: 0;
     border-radius: 4px;
@@ -131,9 +135,23 @@
   }
 
   /* The text lines up with the author's name, right of the initials. */
-  .comment-text,
+  .comment-text {
+    margin: 4px 0 0 32px;
+  }
+
   .comment-message > .comment-composer {
-    margin: 4px 0 0 40px;
+    margin-top: 8px;
+  }
+
+  .comment-resolved-header {
+    align-items: center;
+    margin-bottom: 4px;
+  }
+
+  .comment-resolved-header strong {
+    display: flex;
+    align-items: center;
+    gap: 4px;
   }
 
   .comment-text {
@@ -142,7 +160,7 @@
   }
 
   .comment-reply {
-    margin-top: 16px;
+    margin-top: 8px;
   }
 
   /* Fluent's text area: the box holds the text and, below it on the right, ✕ and send. */
@@ -207,7 +225,13 @@
 
   /* The Comments pane, as Excel's: on its light grey, a New button, then each thread as a card. */
   .x-pane:has(.comments-pane) {
+    flex-basis: 300px;
     background: #edebe9;
+  }
+
+  .x-pane:has(.comments-pane) .x-pane-header {
+    height: 44px;
+    padding-left: 12px;
   }
 
   .comments-pane {

@@ -182,9 +182,9 @@ test('[SHEETS-REVIEW-005] Changes shows saved bylines, values and sheet and rang
   const cards = pane.getByRole('article');
   const edit = cards.filter({ hasText: 'after' });
   await expect(edit).toContainText('Morgan Lee');
-  await expect(edit).toContainText('November 28, 2026 at 4:21 PM');
+  await expect(edit.getByText('Just now')).toHaveAttribute('title', 'November 28, 2026 at 4:21 PM');
   await expect(edit).toContainText('Edited Sheet1 B2');
-  await expect(edit).toContainText('before→after');
+  await expect(edit.getByRole('group', { name: 'Changed from before to after' })).toBeVisible();
   await expect(cards.filter({ hasText: 'other sheet' })).toBeVisible();
   await edit.getByRole('button', { name: 'B2', exact: true }).click();
   await expect(page.getByRole('tab', { name: 'Sheet1', exact: true })).toHaveAttribute(
@@ -193,25 +193,32 @@ test('[SHEETS-REVIEW-005] Changes shows saved bylines, values and sheet and rang
   );
   await expect(nameBox(page)).toHaveValue('B2');
 
-  const scope = pane.getByRole('combobox', { name: 'Change scope' });
-  await scope.selectOption('sheet');
-  await pane.getByRole('combobox', { name: 'Filter by sheet' }).selectOption({ label: 'Sheet1' });
+  const openFilters = () => pane.getByRole('button', { name: 'Filter changes' }).click();
+  const filters = pane.getByRole('menu', { name: 'Filter changes' });
+  await openFilters();
+  await filters.getByRole('menuitem', { name: 'Sheet', exact: true }).click();
+  await pane
+    .getByRole('menu', { name: 'Sheet', exact: true })
+    .getByRole('menuitemradio', { name: 'Sheet1', exact: true })
+    .click();
   await expect(cards.filter({ hasText: 'other sheet' })).toHaveCount(0);
   await expect(edit).toBeVisible();
-  await scope.selectOption('range');
-  const range = pane.getByRole('textbox', { name: 'Filter by range' });
-  await range.fill('A1');
-  await pane.getByRole('button', { name: 'Apply', exact: true }).click();
+  const rangeMenu = pane.getByRole('menu', { name: 'Range', exact: true });
+  const range = rangeMenu.getByRole('textbox', { name: 'Filter by range' });
+  async function applyRange(address: string) {
+    await openFilters();
+    await filters.getByRole('menuitem', { name: 'Range', exact: true }).click();
+    await range.fill(address);
+    await rangeMenu.getByRole('button', { name: 'Apply', exact: true }).click();
+  }
+  await applyRange('A1');
   await expect(pane.getByText('No changes to show.')).toBeVisible();
-  await range.fill('B2:C5');
-  await pane.getByRole('button', { name: 'Apply', exact: true }).click();
+  await applyRange('B2:C5');
   await expect(edit).toBeVisible();
 
-  await page.getByRole('tab', { name: 'Sheet1', exact: true }).click();
   await cell(page, 'B2').click({ button: 'right' });
   await item(page, 'Cell actions', 'Show Changes').click();
-  await expect(scope).toHaveValue('range');
-  await expect(range).toHaveValue('B2');
+  await expect(pane.getByText('Sheet1 B2', { exact: true })).toBeVisible();
   await expect(edit).toBeVisible();
 });
 
@@ -234,6 +241,7 @@ test('[SHEETS-REVIEW-006] Workbook Statistics opens directly from Proofing', asy
 test('the Comments pane lists the sheet’s threads by position; a thread selects its cell', async ({
   page,
 }) => {
+  await page.clock.setFixedTime(new Date('2026-11-28T16:21:00Z'));
   await newSpreadsheet(page);
   await openReview(page);
   await tools(page).getByRole('button', { name: 'Show Comments', exact: true }).click();
@@ -259,10 +267,13 @@ test('the Comments pane lists the sheet’s threads by position; a thread select
   await expect(pane).not.toContainText('There are no comments in this file.');
   // The selected cell's thread is the current one.
   await expect(threads.nth(0)).toHaveAttribute('aria-current', 'true');
+  await expect(threads.nth(0)).toContainText('November 28, 2026 at 4:21 PM');
+  await expect(threads.nth(2)).not.toContainText('November 28, 2026 at 4:21 PM');
 
   await threads.nth(2).getByText('Third').click();
   await expect(nameBox(page)).toHaveValue('C3');
   await expect(threads.nth(2)).toHaveAttribute('aria-current', 'true');
+  await expect(threads.nth(2)).toContainText('November 28, 2026 at 4:21 PM');
 
   // A reply in the pane is the thread's.
   await threads.nth(2).getByRole('textbox', { name: 'Reply' }).click();

@@ -218,7 +218,7 @@ test('[SHEETS-REVIEW-003] a message’s menu edits it and deletes it; undo resto
   await expect(messages(page)).toHaveCount(2);
 
   await messages(page).first().getByRole('button', { name: 'More options' }).click();
-  await page.getByRole('menuitem', { name: 'Delete Thread', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Delete thread', exact: true }).click();
   await expect(mark(page, 'B2')).toHaveCount(0);
   await expect(card(page)).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: 'Cell input' })).toBeFocused();
@@ -338,7 +338,7 @@ test('[SHEETS-REVIEW-003] comment actions and a reply box with send and ✕', as
   await cell(page, 'B2').click();
   await insertComment(page);
   const box = card(page).getByRole('textbox', { name: 'Comment' });
-  await expect(box).toHaveAttribute('placeholder', 'Start a conversation');
+  await expect(box).toHaveAttribute('placeholder', '@mention or comment');
   const send = card(page).getByRole('button', { name: 'Comment', exact: true });
   await expect(send).toHaveAttribute('title', /^Post comment \((Ctrl|⌘)\+Enter\)$/);
   await expect(send).toBeDisabled();
@@ -351,10 +351,10 @@ test('[SHEETS-REVIEW-003] comment actions and a reply box with send and ✕', as
   const first = messages(page).first();
   await first.getByRole('button', { name: 'More options' }).click();
   await expect(card(page).getByRole('menuitem')).toHaveText([
-    'Link to Comment',
-    'Edit Comment',
-    'Resolve Thread',
-    'Delete Thread',
+    'Link to comment',
+    'Edit comment',
+    'Resolve thread',
+    'Delete thread',
   ]);
   await page.keyboard.press('Escape');
 
@@ -368,7 +368,7 @@ test('[SHEETS-REVIEW-003] comment actions and a reply box with send and ✕', as
   await card(page).getByRole('button', { name: 'Reply', exact: true }).click();
   await expect(messages(page).nth(1).getByRole('button', { name: 'More options' })).toBeVisible();
   await messages(page).nth(1).getByRole('button', { name: 'More options' }).click();
-  await expect(card(page).getByRole('menuitem')).toHaveText(['Edit Comment', 'Delete Comment']);
+  await expect(card(page).getByRole('menuitem')).toHaveText(['Edit comment', 'Delete comment']);
 });
 
 test('[SHEETS-REVIEW-001] a resolved thread stays in Comments and can reopen', async ({ page }) => {
@@ -378,14 +378,14 @@ test('[SHEETS-REVIEW-001] a resolved thread stays in Comments and can reopen', a
   await page.getByRole('button', { name: 'Show Comments', exact: true }).click();
   const pane = page.getByRole('complementary', { name: 'Comments', exact: true });
   await pane.getByRole('button', { name: 'More options', exact: true }).click();
-  await pane.getByRole('menuitem', { name: 'Resolve Thread', exact: true }).click();
+  await pane.getByRole('menuitem', { name: 'Resolve thread', exact: true }).click();
   await expect(pane.getByRole('listitem').getByText('Resolved', { exact: true })).toBeVisible();
   await expect(mark(page, 'B2')).toHaveCSS('border-top-color', 'rgb(160, 160, 160)');
   const filter = pane.getByRole('combobox', { name: 'Filter comments' });
   await filter.selectOption('active');
   await expect(pane.getByText('No comments match this filter.')).toBeVisible();
   await filter.selectOption('resolved');
-  await pane.getByRole('button', { name: 'Reopen Thread', exact: true }).click();
+  await pane.getByRole('button', { name: 'Reopen thread', exact: true }).click();
   await expect(pane.getByText('No comments match this filter.')).toBeVisible();
   await filter.selectOption('all');
   await expect(pane.getByRole('textbox', { name: 'Reply' })).toBeVisible();
@@ -420,7 +420,7 @@ test('[SHEETS-REVIEW-003/008/009] a copied comment link finds a thread after its
   await comment(page, 'C3', 'Follows this cell');
   await expect(mark(page, 'C3')).toHaveCSS('border-top-color', 'rgb(135, 100, 184)');
   await messages(page).first().getByRole('button', { name: 'More options' }).click();
-  await card(page).getByRole('menuitem', { name: 'Link to Comment', exact: true }).click();
+  await card(page).getByRole('menuitem', { name: 'Link to comment', exact: true }).click();
   await expect(page.getByText('Comment link copied', { exact: true })).toBeVisible();
   const link = await page.evaluate(() => navigator.clipboard.readText());
   expect(link).toContain('at=comment%3A');

@@ -3,6 +3,48 @@
     background: #edebe9;
   }
 
+  .x-pane:has(.sheet-changes) .x-pane-header {
+    height: 44px;
+    padding-left: 16px;
+  }
+
+  .changes-scope {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .changes-scope .x-btn {
+    height: 24px;
+  }
+
+  .changes-filter-menu {
+    min-width: 236px;
+  }
+
+  .changes-filter-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 6px 12px;
+  }
+
+  .changes-filter-heading button {
+    border: 0;
+    background: transparent;
+    color: var(--x-green, #0f7c41);
+    font: inherit;
+  }
+
+  .changes-filter-heading button:disabled {
+    color: var(--x-disabled, #bdbdbd);
+  }
+
+  .changes-filters {
+    padding: 8px;
+  }
+
   .sheet-changes,
   .changes-filters,
   .changes-list {
@@ -60,15 +102,16 @@
   }
 
   .change-byline time {
-    display: block;
+    margin-left: auto;
+    white-space: nowrap;
     color: var(--x-text-3, #616161);
     font-size: 12px;
   }
 
   .change-avatar {
     display: grid;
-    width: 30px;
-    height: 30px;
+    width: 22px;
+    height: 22px;
     flex: none;
     place-items: center;
     border-radius: 50%;
@@ -80,24 +123,37 @@
   .change-detail {
     display: grid;
     gap: 4px;
-    padding: 8px 0 0 38px;
+    padding: 4px 0 0 26px;
     overflow-wrap: anywhere;
   }
 
   .change-values {
+    display: grid;
+    gap: 2px;
+  }
+
+  .change-values :is(ins, del) {
     display: flex;
-    flex-wrap: wrap;
     align-items: baseline;
-    gap: 4px;
+    gap: 6px;
+    text-decoration: none;
+  }
+
+  .change-values :is(ins, del)::before {
+    flex: none;
+    font-size: 12px;
+  }
+
+  .change-values ins::before {
+    content: '◉';
   }
 
   .change-values del {
     color: var(--x-text-3, #616161);
   }
 
-  .change-values ins {
-    color: var(--x-green, #0f7c41);
-    text-decoration: none;
+  .change-values del::before {
+    content: '•';
   }
 
   .change-cell {

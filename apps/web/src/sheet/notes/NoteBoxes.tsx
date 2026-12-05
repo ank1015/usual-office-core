@@ -31,8 +31,7 @@ import {
 import './notes.css';
 
 /** How far right of its cell, and how far above its top, the box is. */
-const OFFSET_X = 12;
-const OFFSET_Y = 8;
+const OFFSET_X = 2;
 const MARGIN = 8;
 const MIN_WIDTH = 150;
 const MIN_HEIGHT = 90;
@@ -153,7 +152,7 @@ function place(box: HTMLElement, line: SVGSVGElement, at: CellRef, geometry: Geo
       : rect.left - OFFSET_X - width;
   const left = clamp(base + geometry.x, MARGIN, Math.max(MARGIN, innerWidth - width - MARGIN));
   const top = clamp(
-    Math.max(view.top, rect.top - OFFSET_Y) + geometry.y,
+    Math.max(view.top, rect.top) + geometry.y,
     MARGIN,
     Math.max(MARGIN, innerHeight - height - MARGIN),
   );
@@ -260,7 +259,12 @@ function NoteBox({
 
   return (
     <>
-      <svg ref={line} className="note-arrow" aria-hidden="true">
+      <svg
+        ref={line}
+        className="note-arrow"
+        aria-hidden="true"
+        style={position && !geometry.x && !geometry.y ? { display: 'none' } : undefined}
+      >
         <defs>
           <marker
             id={head}

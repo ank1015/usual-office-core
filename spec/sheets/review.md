@@ -9,11 +9,11 @@ Resolve and reopen are undoable. Resolved cells keep a grey marker.
 ### SHEETS-REVIEW-002: Comment bylines
 
 A comment card identifies its cell. Messages carry the author's name from File › Options when
-posted and show the original date and time in the browser's language and time zone.
+posted. The active card shows the original date and time in the browser's language and time zone.
 
 ### SHEETS-REVIEW-003: Comment actions
 
-A thread's menu offers Link to Comment, Edit Comment, Resolve Thread, and Delete Thread. A
+A thread's menu offers Link to comment, Edit comment, Resolve thread, and Delete thread. A
 copied link opens the thread in the same locally stored workbook and selects its current cell.
 Deleting a thread is immediate and undoable. The grid menu offers New Comment on an unannotated
 cell and comment actions on one with a thread.
@@ -34,7 +34,7 @@ selected range as the filter.
 
 ### SHEETS-REVIEW-006: Review ribbon
 
-Review groups direct commands for workbook statistics, new, previous, next and delete comment,
+Review's single-line ribbon groups direct commands for workbook statistics, new, previous, next and delete comment,
 the Comments pane, and Show Changes. Notes opens its dropdown from a single button. Review
 commands remain available in ribbon overflow and command search.
 
