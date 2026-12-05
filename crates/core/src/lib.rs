@@ -21,7 +21,8 @@ pub use doc::{
     Marks, NoteKind, NumberingFormat, PageNumberFormat, Paragraph, ParagraphAlign,
     ParagraphBorders, ParagraphChanges, ParagraphList, PictureBorder, PictureWrap,
     RevisionCategory, Run, SectionOptions, SectionStart, SplitCellIds, Suggestion, TabAlignment,
-    TabLeader, TabStop, TableRevision, TextScript, Toc, TocEntry, doc_from_docx, doc_styles,
+    TabLeader, TabStop, TableRevision, TextScript, Toc, TocEntry, UnderlineStyle, doc_from_docx,
+    doc_styles,
 };
 pub use document::Document;
 pub use error::Error;

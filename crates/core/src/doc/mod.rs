@@ -50,7 +50,7 @@ pub use model::{
     Doc, DocMargins, DocPage, DocPictureSize, DocPlace, DocRange, DocStyle, LETTER, MarginStory,
     MarginVariant, MarkChanges, Marks, NumberingFormat, PageNumberFormat, Paragraph,
     ParagraphAlign, ParagraphChanges, ParagraphList, RevisionCategory, Run, SectionOptions,
-    SectionStart, Suggestion, TextScript,
+    SectionStart, Suggestion, TextScript, UnderlineStyle,
 };
 
 /// The ID of a new document's one paragraph.
@@ -1010,9 +1010,13 @@ fn checked_marks(mut marks: Marks) -> Result<Marks, Error> {
             "a font size of {size} points is not one: it is 1 to {MAX_FONT_SIZE}"
         )));
     }
-    for color in [&mut marks.color, &mut marks.highlight]
-        .into_iter()
-        .flatten()
+    for color in [
+        &mut marks.color,
+        &mut marks.highlight,
+        &mut marks.underline_color,
+    ]
+    .into_iter()
+    .flatten()
     {
         if crate::format::normalize_color(color).is_err() {
             return Err(Error::InvalidDoc(format!(

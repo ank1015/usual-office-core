@@ -609,3 +609,24 @@ fn version_one_cover_paragraphs_upgrade_to_first_page_stories() {
     assert_eq!(first.paragraphs.len(), 1);
     assert_eq!(first.paragraphs[0].first_page_only, None);
 }
+
+// DOCS-KEY-013
+#[test]
+fn keyboard_font_effects_survive_word() {
+    for marks in [
+        json!({"caps":true}),
+        json!({"smallCaps":true}),
+        json!({"underline":true,"underlineStyle":"words","underlineColor":"#123456"}),
+        json!({"underline":true,"underlineStyle":"double"}),
+    ] {
+        let mut book = written(
+            &json!([{"id":"p1","style":"Normal","runs":[{"text":"abc"}]}]),
+            None,
+        );
+        apply(
+            &mut book,
+            json!({"type":"formatText","paragraph":"p1","from":0,"to":3,"marks":marks}),
+        );
+        assert_eq!(round_trip(&book).0, book.view());
+    }
+}
