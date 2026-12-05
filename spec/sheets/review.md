@@ -34,9 +34,9 @@ selected range as the filter.
 
 ### SHEETS-REVIEW-006: Review ribbon
 
-Review's single-line ribbon groups direct commands for workbook statistics, new, previous, next and delete comment,
-the Comments pane, and Show Changes. Notes opens its dropdown from a single button. Review
-commands remain available in ribbon overflow and command search.
+Review's single-line ribbon groups direct commands for spelling, workbook statistics, new,
+previous, next and delete comment, the Comments pane, and Show Changes. Notes opens its dropdown
+from a single button. Review commands remain available in ribbon overflow and command search.
 
 ### SHEETS-REVIEW-007: Version History
 
@@ -51,3 +51,18 @@ back at the original address.
 
 The cell's top-right corner shows a purple triangle for an active comment and a red triangle
 for a note.
+
+### SHEETS-REVIEW-010: Spelling
+
+F7 and Review › Spelling open the Spelling pane. A check visits the active sheet's text cells
+in row order, starting at the active cell and wrapping once to the beginning. A selection of
+more than one cell limits the check to those cells. Formula results, spill cells and non-text
+values are skipped.
+
+The pane shows the current cell's text under Not in Dictionary, marks the word being checked,
+and lists Suggestions from the shared English (U.S.) dictionary. Ignore skips the occurrence.
+Ignore All skips that word for the check. Add to Dictionary saves the word in the local
+dictionary shared with documents. Change replaces the occurrence with the selected suggestion.
+Change All replaces occurrences of that word in the checked cells. Each Change or Change All is
+one undoable workbook edit. The pane reports “All spellings are perfect.” and “Spell Check
+complete. You are good to go!” at the end.
