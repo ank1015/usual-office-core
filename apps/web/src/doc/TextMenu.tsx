@@ -1,3 +1,6 @@
+import { readClipboard } from './clipboard.ts';
+import { clipboardLink } from '../dataLinks/clipboard.ts';
+import { useEditor } from '../editor/editor.tsx';
 import { matchShortcut } from '../editor/shortcuts.ts';
 import { Select } from '../editor/ribbon/Select.tsx';
 import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
@@ -14,6 +17,16 @@ import type { DocTextActions, PasteMode } from './ribbonState.ts';
 
 function PasteSpecial({ actions, close }: { actions: DocTextActions; close: () => void }) {
   const [mode, setMode] = useState<PasteMode>('keep');
+  const [hasLink, setHasLink] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void readClipboard(false).then((data) => {
+      if (active) setHasLink(!!data && (!!data.reference || !!clipboardLink(data.html)));
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
   return (
     <RibbonDialog
       title="Paste Special"
@@ -33,6 +46,7 @@ function PasteSpecial({ actions, close }: { actions: DocTextActions; close: () =
               { value: 'keep', label: 'Keep Source Formatting' },
               { value: 'merge', label: 'Merge Formatting' },
               { value: 'text', label: 'Keep Text Only' },
+              ...(hasLink ? [{ value: 'link' as const, label: 'Paste Link' }] : []),
             ] as const
           }
           onChange={setMode}
@@ -55,6 +69,7 @@ export function TextMenu({
   actions: DocTextActions;
   spelling: ReturnType<typeof useSpelling>;
 }) {
+  const { model } = useEditor();
   const menu = useObjectMenu();
   const [target, setTarget] = useState<{ place: Place; point: ToolbarPoint }>();
   const [floating, setFloating] = useState<ToolbarPoint>();
@@ -86,7 +101,7 @@ export function TextMenu({
           e.defaultPrevented ||
           e.shiftKey ||
           !(e.target instanceof Element) ||
-          e.target.closest('table,.doc-picture,button')
+          e.target.closest('table,.doc-picture,button,[data-data-link]')
         )
           return;
         const object = e.target.closest<HTMLElement>('[data-doc-object="reference"]');
@@ -198,8 +213,12 @@ export function TextMenu({
         menu={menu}
         label="Text options"
         entries={() =>
-          contextEntries(actions, target?.place, target ? spelling.entries(target.place) : [], () =>
-            showToast('The link could not be copied.'),
+          contextEntries(
+            model,
+            actions,
+            target?.place,
+            target ? spelling.entries(target.place) : [],
+            () => showToast('The link could not be copied.'),
           )
         }
         toolbar={target && <MiniToolbar point={target.point} close={menu.state.close} />}

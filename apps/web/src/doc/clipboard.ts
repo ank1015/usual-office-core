@@ -32,7 +32,9 @@ import {
 import type { PasteMode } from './ribbonState.ts';
 import { isPictureMime, pictureFiles } from './picture/files.ts';
 
+import { parseReference, linkMime } from '../dataLinks/clipboard.ts';
 export type ClipboardContents = {
+  reference?: import('@usual-office/core').LinkReference | undefined;
   html: string | undefined;
   text: string | undefined;
   pictures: File[];
@@ -40,6 +42,8 @@ export type ClipboardContents = {
 
 export function fromDataTransfer(data: DataTransfer, plain: boolean): ClipboardContents {
   return {
+    ...(!plain &&
+      data.types.includes(linkMime) && { reference: parseReference(data.getData(linkMime)) }),
     html: !plain && data.types.includes('text/html') ? data.getData('text/html') : undefined,
     text: data.types.includes('text/plain') ? data.getData('text/plain') : undefined,
     pictures: plain ? [] : pictureFiles(data),
@@ -51,6 +55,8 @@ export async function readClipboard(plain: boolean): Promise<ClipboardContents |
   try {
     for (const item of await navigator.clipboard.read()) {
       if (!plain) {
+        const custom = item.types.find((t) => t === linkMime || t === 'web ' + linkMime);
+        if (custom) contents.reference = parseReference(await (await item.getType(custom)).text());
         const imageType = item.types.find(isPictureMime);
         if (imageType !== undefined) {
           contents.pictures.push(
@@ -244,7 +250,7 @@ export function destinationFormatting(
   };
 }
 
-type ClipboardBlock = Exclude<DocBlock, { kind: 'toc' }>;
+type ClipboardBlock = Exclude<DocBlock, { kind: 'toc' | 'linked' }>;
 
 export function mergeBlockFormatting(
   block: ClipboardBlock,

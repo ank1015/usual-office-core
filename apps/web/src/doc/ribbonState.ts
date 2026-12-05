@@ -64,7 +64,7 @@ export type DocRibbonState = {
   painting: boolean;
 };
 
-export type PasteMode = 'keep' | 'merge' | 'text';
+export type PasteMode = 'keep' | 'merge' | 'text' | 'link';
 
 /** What each control does. Each is the editor's: a change through its `apply`. */
 export type DocRibbonActions = {

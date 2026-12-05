@@ -1,3 +1,4 @@
+import { LinkedContent } from '../dataLinks/LinkedContent.tsx';
 import { DrawingFlow, positionDrawings } from './picture/DrawingFlow.tsx';
 import type { DocPage } from '@usual-office/core';
 import type { DocTableStyle } from '@usual-office/core';
@@ -65,6 +66,12 @@ function PrintPages({
   const pages = useMemo(() => {
     const byPage: ReactNode[][] = Array.from({ length: layout.pages }, () => []);
     for (const block of index.doc.blocks) {
+      if (block.kind === 'linked') {
+        byPage[layout.pieces.get(block.id)?.[0]?.page ?? 0]?.push(
+          <LinkedContent key={block.id} state={block} target={{ block: block.id }} print />,
+        );
+        continue;
+      }
       if (block.kind === 'toc') {
         const tocPages = new Set(
           [undefined, ...(block.entries ?? [])].map(

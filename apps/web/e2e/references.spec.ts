@@ -340,8 +340,9 @@ test('[DOCS-REF-007] copy a selected text-box range and return to it from a capt
     .getByRole('menu', { name: 'Text options' })
     .getByRole('menuitem', { name: 'Copy Link', exact: true })
     .click();
+  // Copy Link writes its HTML and custom reference together with the URL.
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('?at=');
   const url = await page.evaluate(() => navigator.clipboard.readText());
-  expect(url).toContain('?at=');
   await page.getByRole('tab', { name: 'References', exact: true }).click();
   await button('Insert Caption').click();
   await page.getByRole('textbox', { name: 'Caption text' }).fill('Inset');

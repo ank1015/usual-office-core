@@ -2,7 +2,7 @@ import type { DocBlock, DocCell, DocRow, DocTable, Paragraph } from '@usual-offi
 import { htmlFragment } from '../clipboard.ts';
 import type { Picture } from '../picture/files.ts';
 
-type Block = Exclude<DocBlock, { kind: 'toc' }>;
+type Block = Exclude<DocBlock, { kind: 'toc' | 'linked' }>;
 const id = () => crypto.randomUUID();
 
 /** Parse each outer table separately so rich text either side keeps its original order. */

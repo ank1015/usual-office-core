@@ -126,10 +126,40 @@ function StyleGallery({
 
 export function TableDesign() {
   const selected = useTable();
-  const { borderPainter } = useDocView();
+  const { borderPainter, body, selectedLinkedTable, mode: editorMode } = useDocView();
   const [pen, setPen] = useState<Border>({ style: 'solid', color: '#000000', weight: 4 });
-  const { model, focusEditor } = useEditor();
+  const { model, focusEditor, apply } = useEditor();
   const looks = useMemo(() => model.docTableStyles(), [model]);
+  const linked = body?.doc.blocks.find((b) => b.id === selectedLinkedTable);
+  if (linked?.kind === 'linked' && linked.cached?.type === 'table') {
+    const set = (style: string | undefined, look: number | undefined) =>
+      apply({ type: 'setLinkedTableStyle', block: linked.id, style, look });
+    return (
+      <RibbonTab label="Table Design">
+        <StyleGallery
+          looks={looks}
+          current={linked.style ?? 'Table Grid'}
+          choose={(style) => {
+            if (editorMode !== 'Viewing') set(style, linked.look);
+          }}
+        />
+        <Group name="Formatting">
+          <MenuButton
+            label="Table Style Options"
+            icon="insert:table"
+            menu={() =>
+              styleOptions.map(([label, bit]) => ({
+                label,
+                checked: !!((linked.look ?? 0x420) & bit) !== bit >= 512,
+                disabled: editorMode === 'Viewing',
+                run: () => set(linked.style, (linked.look ?? 0x420) ^ bit),
+              }))
+            }
+          />
+        </Group>
+      </RibbonTab>
+    );
+  }
   if (!selected) return null;
   const current = selected.grid.table.style ?? 'Table Grid';
   return (

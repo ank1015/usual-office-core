@@ -7,7 +7,8 @@ import { openFindPane, setFind } from './findState.ts';
 import { openDocLink } from './insert/LinkDialog.tsx';
 import { destination } from './insert/anchors.ts';
 import { updateFields } from './parts/ReferenceDialogs.tsx';
-import { hrefOf } from '../route.ts';
+import { copyLink } from '../dataLinks/commands.ts';
+import type { Document } from '@usual-office/core';
 import { externalAddress } from './insert/linkAddress.ts';
 import { changeLink, linkTarget } from './insert/linkEdits.ts';
 import { collapsed, textOf, type Place } from './model.ts';
@@ -16,12 +17,13 @@ import { pasteEntries } from './menus.tsx';
 import type { DocTextActions } from './ribbonState.ts';
 
 export function contextEntries(
+  model: Document,
   actions: DocTextActions,
   at: Place | undefined,
   proofing: MenuEntry[],
   clipboardError: () => void,
 ): MenuEntry[] {
-  const { mode, index, selection, finder } = docView();
+  const { mode, index, selection } = docView();
   if (!index || !selection) return [];
   const readOnly = mode === 'Viewing',
     empty = collapsed(selection);
@@ -62,45 +64,7 @@ export function contextEntries(
           {
             label: 'Copy Link',
             icon: 'insert:link',
-            run: () => {
-              const { body, documentId } = docView();
-              if (!body || !documentId) return;
-              const { start, end } = index.ordered(selection);
-              let anchor = start.paragraph;
-              if (!readOnly) {
-                const existing = body.doc.bookmarks?.find(
-                  (b) =>
-                    b.range.from.paragraph === start.paragraph &&
-                    b.range.from.at === start.at &&
-                    b.range.to.paragraph === end.paragraph &&
-                    b.range.to.at === end.at,
-                );
-                anchor = existing?.id ?? crypto.randomUUID();
-                if (
-                  !existing &&
-                  !finder?.perform({
-                    selection,
-                    ops: [
-                      {
-                        type: 'setBookmarks',
-                        bookmarks: [
-                          ...(body.doc.bookmarks ?? []),
-                          {
-                            id: anchor,
-                            name: '_Ref' + anchor.replaceAll('-', ''),
-                            range: { from: start, to: end },
-                          },
-                        ],
-                      },
-                    ],
-                  })
-                )
-                  return;
-              }
-              copy(
-                new URL(hrefOf({ page: 'doc', id: documentId, at: anchor }), location.href).href,
-              );
-            },
+            run: () => void copyLink(model),
           },
         ]
       : []),
@@ -181,7 +145,7 @@ export function contextEntries(
                 disabled: readOnly,
                 run: () => {
                   const edit = changeLink(index, link, link.text, null);
-                  if (edit) finder?.perform(edit);
+                  if (edit) docView().finder?.perform(edit);
                 },
               },
             ]

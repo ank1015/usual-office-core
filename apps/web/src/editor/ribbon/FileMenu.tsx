@@ -1,3 +1,4 @@
+import { openEditLinks } from '../../dataLinks/dialogs.tsx';
 import { DeleteDialog } from '../../file/DeleteDialog.tsx';
 import { useState } from 'react';
 import { currentAuthor, setAuthor } from '../comments/author.ts';
@@ -59,6 +60,7 @@ export function useFileMenu(_open: boolean): () => MenuEntry[] {
         { label: 'Download as PDF (.pdf)', run: () => openPrintPreview('pdf') },
       ],
     },
+    { label: 'Info', submenu: [{ label: 'Edit Links to Files', run: () => openEditLinks() }] },
     { label: 'Rename', run: () => info?.editName() },
     {
       label: 'Delete',

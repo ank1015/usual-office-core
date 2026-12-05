@@ -69,7 +69,10 @@ export const styleOptions = [
   ['Banded Columns', 1024],
 ] as const;
 export function condition(
-  table: DocTable,
+  table: Pick<DocTable, 'look' | 'wordStyle'> & {
+    columns: { length: number };
+    rows: { length: number };
+  },
   row: number,
   col: number,
   style: DocTableStyle | undefined,
