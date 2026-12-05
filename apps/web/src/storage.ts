@@ -1,7 +1,12 @@
+import { Workbook, type Op as SheetOp } from '@usual-office/core/sheets';
 // The local document database is versioned independently of native document files.
 /** A named group of a workbook's documents (DOCS-BOOK-008). */
 export type DocGroup = { id: string; name: string };
 export type FileRecord = {
+  kind?: 'doc' | 'sheet' | 'sheets';
+  sheet?: string;
+  color?: string | null;
+  hidden?: boolean;
   book: string;
   bookName: string;
   tab: number;
@@ -19,11 +24,14 @@ export type FileRecord = {
 export type HistoryEntry = {
   at: number;
   action: string;
+  sheet?: string | undefined;
+  range?: string;
   paragraph?: string | undefined;
   author?: string | undefined;
   count?: number;
 };
-export type StoredDocument = FileRecord & { history?: HistoryEntry[] };
+export type SheetVersion = { id: string; at: number; content: string };
+export type StoredDocument = FileRecord & { history?: HistoryEntry[]; versions?: SheetVersion[] };
 const DB_NAME = 'usual-office-documents';
 const DB_VERSION = 1;
 const FILES = 'documents';
@@ -149,7 +157,8 @@ export function lastOpened(file: FileRecord): number {
 export function listFiles(): Promise<FileRecord[]> {
   return run('readonly', (tx) => {
     const request = tx.objectStore(FILES).getAll();
-    return () => (request.result as StoredDocument[]).filter((file) => file.book);
+    return () =>
+      (request.result as StoredDocument[]).filter((file) => file.book && file.kind !== 'sheets');
   });
 }
 
@@ -158,6 +167,7 @@ const sameGroup = (a: DocGroup | null | undefined, b: DocGroup | null | undefine
   (a?.id ?? null) === (b?.id ?? null) && (a?.name ?? null) === (b?.name ?? null);
 type Change = Metadata & { book?: string; deleted?: true; noteDismissed?: true };
 type SaveNotice = Metadata & {
+  remote?: boolean;
   book?: string;
   file: string;
   updatedAt: number;
@@ -228,7 +238,7 @@ function saves() {
       }
       if (known.has(data.file)) refresh(data.file);
       repair(data);
-      for (const f of listeners) f(data);
+      for (const f of listeners) f({ ...data, remote: true });
     });
   }
   return channel;
@@ -256,7 +266,7 @@ function found<T>(file: T | undefined): T {
 /** Read and update the selected fields in one IndexedDB transaction. */
 function changeFile<T>(
   id: string,
-  change: (file: FileRecord, tx: IDBTransaction) => T,
+  change: (file: StoredDocument, tx: IDBTransaction) => T,
   stores?: string[],
 ) {
   return run(
@@ -277,12 +287,15 @@ function changeFile<T>(
 export function readFile(id: string): Promise<StoredDocument | undefined> {
   return run('readonly', (tx) => {
     const req = tx.objectStore(FILES).get(id);
-    return () => (req.result?.book ? req.result : undefined);
+    return () => {
+      if (req.result?.kind === 'sheets') remember(id, req.result);
+      return req.result?.book ? req.result : undefined;
+    };
   });
 }
 export async function openFile(book: string, id: string) {
   return changeFile(id, (file, tx) => {
-    if (file.book !== book) return undefined;
+    if (file.book !== book || file.kind === 'sheets' || file.hidden) return undefined;
     file.lastOpenedAt = Date.now();
     tx.objectStore(FILES).put(file);
     return file as StoredDocument;
@@ -295,7 +308,8 @@ export function workbookDocuments<T extends FileRecord>(files: T[], book: string
 export function recentWorkbooks(files: FileRecord[]) {
   const recent = new Map<string, FileRecord>();
   for (const file of files.toSorted((a, b) => lastOpened(b) - lastOpened(a) || a.tab - b.tab)) {
-    if (!recent.has(file.book)) recent.set(file.book, file);
+    if (!file.hidden && file.kind !== 'sheets' && !recent.has(file.book))
+      recent.set(file.book, file);
   }
   return [...recent.values()];
 }
@@ -340,14 +354,40 @@ export async function createWorkbook(content: string, importedName?: string, not
 
 // Read membership, validate names/order and commit all affected records together.
 // Deliver notices only after commit, so every observer sees the complete change.
+export const pendingSheetSaves = new Map<string, () => Promise<void>>();
+
+export type TabPosition = Pick<FileRecord, 'id' | 'sheet' | 'tab' | 'group'>;
+type GridTabEdit = {
+  reverse: SheetOp[];
+  before: TabPosition[];
+  after: TabPosition[];
+  record: StoredDocument;
+};
+export const gridTabHistory = new Map<string, (edit: GridTabEdit) => void>();
+function positions(tabs: FileRecord[]): TabPosition[] {
+  return tabs
+    .toSorted((a, b) => a.tab - b.tab)
+    .map(({ id, sheet, tab, group }) => ({
+      id,
+      tab,
+      ...(sheet && { sheet }),
+      ...(group && { group }),
+    }));
+}
+
 async function editWorkbook<T>(
   book: string,
   edit: (
     docs: StoredDocument[],
     put: (doc: StoredDocument, fields?: Metadata) => void,
     remove: (doc: StoredDocument) => void,
+    snapshot: StoredDocument | undefined,
+    grid: () => Pick<Workbook, 'sheets' | 'apply' | 'toJson'>,
   ) => T,
+  flushSheets = true,
 ) {
+  if (flushSheets) await pendingSheetSaves.get(book)?.();
+  let history: GridTabEdit | undefined;
   const notices: (SaveNotice & { book: string })[] = [];
   const records = new Map<string, StoredDocument | undefined>();
   let failure: unknown;
@@ -357,22 +397,75 @@ async function editWorkbook<T>(
     let result: T;
     req.onsuccess = () => {
       try {
-        const docs = workbookDocuments(req.result, book);
+        const all = workbookDocuments(req.result, book);
+        const docs = all.filter((d) => d.kind !== 'sheets');
+        const snapshot = all.find((d) => d.kind === 'sheets');
+        const previousOrder = docs.flatMap((d) => d.sheet ?? []);
+        let model: Workbook | undefined;
+        const before = positions(docs);
+        const reverse: SheetOp[] = [];
+        function grid() {
+          const wb = (model ??= snapshot ? Workbook.fromJson(snapshot.content) : Workbook.create());
+          return {
+            sheets: () => wb.sheets(),
+            toJson: () => wb.toJson(),
+            apply: (ops: SheetOp | SheetOp[]) => {
+              const applied = wb.apply(ops);
+              reverse.unshift(...applied.reverse);
+              return applied;
+            },
+          };
+        }
         if (!docs.length) throw new Error('Workbook not found.');
-        result = edit(
-          docs,
-          (doc, fields = {}) => {
-            Object.assign(doc, fields, { updatedAt: Date.now() });
-            store.put(doc);
-            records.set(doc.id, doc);
-            notices.push({ file: doc.id, book: doc.book, updatedAt: doc.updatedAt, ...fields });
-          },
-          (doc) => {
-            store.delete(doc.id);
-            records.set(doc.id, undefined);
-            notices.push({ file: doc.id, book, updatedAt: Date.now(), deleted: true });
-          },
-        );
+        const put = (doc: StoredDocument, fields: Metadata = {}) => {
+          Object.assign(doc, fields, { updatedAt: Date.now() });
+          store.put(doc);
+          records.set(doc.id, doc);
+          notices.push({ file: doc.id, book: doc.book, updatedAt: doc.updatedAt, ...fields });
+        };
+        const remove = (doc: StoredDocument) => {
+          store.delete(doc.id);
+          records.set(doc.id, undefined);
+          notices.push({ file: doc.id, book, updatedAt: Date.now(), deleted: true });
+        };
+        try {
+          result = edit(docs, put, remove, snapshot, grid);
+          const tabs = new Map(docs.map((d) => [d.id, d]));
+          for (const [id, record] of records) {
+            if (!record) tabs.delete(id);
+            else if (record.book === book && record.kind !== 'sheets') tabs.set(id, record);
+          }
+          const order = [...tabs.values()]
+            .toSorted((a, b) => a.tab - b.tab)
+            .flatMap((d) => d.sheet ?? []);
+          const after = positions([...tabs.values()]);
+          const moved = before.some(
+            (t) =>
+              t.sheet &&
+              after.some((a) => a.id === t.id && (a.tab !== t.tab || a.group?.id !== t.group?.id)),
+          );
+          if (!order.length && snapshot) remove(snapshot);
+          else if (
+            order.length &&
+            (model || moved || order.some((id, i) => id !== previousOrder[i]))
+          ) {
+            const wb = grid();
+            order.forEach((id, to) => {
+              if (wb.sheets()[to]?.id !== id) wb.apply({ type: 'moveSheet', sheet: id, to });
+            });
+            const record = snapshot ?? {
+              ...newRecord(book, found(docs[0]).bookName, '', ''),
+              id: sheetsId(book),
+              kind: 'sheets' as const,
+              tab: -1,
+            };
+            record.content = wb.toJson();
+            put(record);
+            if (snapshot && (reverse.length || moved)) history = { reverse, before, after, record };
+          }
+        } finally {
+          model?.free();
+        }
       } catch (error) {
         failure = error;
         tx.abort();
@@ -382,6 +475,7 @@ async function editWorkbook<T>(
   }).catch((error) => {
     throw failure ?? error;
   });
+  if (history) gridTabHistory.get(book)?.(history);
   for (const [id, record] of records) remember(id, record);
   for (const { file, updatedAt, book: affected, ...fields } of notices) {
     noteChange(file, { book: affected, ...fields });
@@ -390,7 +484,14 @@ async function editWorkbook<T>(
   return committed;
 }
 export function renameWorkbook(book: string, bookName: string) {
-  return editWorkbook(book, (docs, put) => docs.forEach((doc) => put(doc, { bookName })));
+  return editWorkbook(
+    book,
+    (docs, put, _remove, snapshot) => {
+      for (const doc of docs) put(doc, { bookName });
+      if (snapshot) put(snapshot, { bookName });
+    },
+    false,
+  );
 }
 export function deleteWorkbook(book: string) {
   return editWorkbook(book, (docs, _put, remove) => docs.forEach(remove));
@@ -414,8 +515,49 @@ export function addDocument(book: string, content: string, name?: string, note?:
     return file;
   });
 }
+export const sheetsId = (book: string) => book + '/sheets';
+
+export function addSheet(book: string, pasted?: string) {
+  return editWorkbook(book, (docs, put, _remove, snapshot, grid) => {
+    let n = 1;
+    while (hasName(docs, 'Sheet' + n)) n++;
+    let name = 'Sheet' + n;
+    const wb = grid();
+    const sheet = snapshot ? crypto.randomUUID() : found(wb.sheets()[0]).id;
+    if (pasted && snapshot) {
+      wb.apply({ type: 'pasteSheet', id: sheet, snapshot: pasted });
+      const pastedName = found(wb.sheets().find((s) => s.id === sheet)).name;
+      if (!hasName(docs, pastedName)) name = pastedName;
+      else wb.apply({ type: 'renameSheet', sheet, name });
+    } else if (snapshot) wb.apply({ type: 'addSheet', id: sheet, name });
+    else if (wb.sheets()[0]?.name !== name) wb.apply({ type: 'renameSheet', sheet, name });
+    const first = found(docs[0]);
+    const tab = {
+      ...newRecord(book, first.bookName, name, ''),
+      kind: 'sheet' as const,
+      sheet,
+      createdAt: first.createdAt,
+      tab: docs.length,
+    };
+    put(tab);
+    return tab;
+  });
+}
+
+export function setSheetAppearance(
+  book: string,
+  op: Extract<SheetOp, { type: 'setSheetColor' | 'hideSheet' | 'showSheet' }>,
+) {
+  return editWorkbook(book, (docs, put, _remove, _snapshot, grid) => {
+    const tab = found(docs.find((d) => d.sheet === op.sheet));
+    const wb = grid();
+    wb.apply(op);
+    const sheet = found(wb.sheets().find((s) => s.id === op.sheet));
+    put({ ...tab, color: sheet.color, hidden: sheet.hidden });
+  });
+}
 export function renameDocument(book: string, id: string, name: string) {
-  return editWorkbook(book, (docs, put) => {
+  return editWorkbook(book, (docs, put, _remove, _snapshot, grid) => {
     if (!name.trim()) return;
     if (
       hasName(
@@ -424,7 +566,9 @@ export function renameDocument(book: string, id: string, name: string) {
       )
     )
       throw new Error('There is already a document named ' + name + '.');
-    put(found(docs.find((d) => d.id === id)), { name });
+    const tab = found(docs.find((d) => d.id === id));
+    if (tab.sheet) grid().apply({ type: 'renameSheet', sheet: tab.sheet, name });
+    put(tab, { name });
   });
 }
 /**
@@ -529,7 +673,7 @@ export function moveDocument(book: string, id: string, to: number) {
   });
 }
 export function duplicateDocument(book: string, id: string) {
-  return editWorkbook(book, (docs, put) => {
+  return editWorkbook(book, (docs, put, _remove, _snapshot, grid) => {
     const original = found(docs.find((d) => d.id === id));
     const copy = {
       ...original,
@@ -537,15 +681,31 @@ export function duplicateDocument(book: string, id: string) {
       createdAt: original.createdAt,
       tab: -1,
     };
+    if (original.sheet) {
+      const wb = grid();
+      copy.sheet = crypto.randomUUID();
+      wb.apply({ type: 'duplicateSheet', sheet: original.sheet, id: copy.sheet });
+      const base = found(wb.sheets().find((s) => s.id === copy.sheet)).name;
+      let name = base;
+      for (let n = 2; hasName(docs, name); n++) {
+        const suffix = ' ' + n;
+        name = [...base].slice(0, 31 - suffix.length).join('') + suffix;
+      }
+      if (name !== base) wb.apply({ type: 'renameSheet', sheet: copy.sheet, name });
+      copy.name = name;
+      copy.hidden = false;
+    }
     docs.splice(docs.indexOf(original) + 1, 0, copy);
     reorder(docs, put);
     return copy;
   });
 }
 export function removeDocument(book: string, id: string) {
-  return editWorkbook(book, (docs, put, remove) => {
+  return editWorkbook(book, (docs, put, remove, _snapshot, grid) => {
     if (docs.length === 1) throw new Error('A workbook needs at least one document.');
     const doc = found(docs.find((d) => d.id === id));
+    if (doc.sheet && docs.some((d) => d.id !== id && d.sheet))
+      grid().apply({ type: 'removeSheet', sheet: doc.sheet });
     remove(doc);
     const remaining = docs.filter((d) => d.id !== id);
     reorder(remaining, put);
@@ -554,17 +714,27 @@ export function removeDocument(book: string, id: string) {
   });
 }
 export function copyWorkbook(book: string, active: string) {
-  return editWorkbook(book, (docs, put) => {
+  return editWorkbook(book, (docs, put, _remove, snapshot) => {
     const newBook = crypto.randomUUID();
     const ids = new Map(docs.map((doc) => [doc.id, crypto.randomUUID()]));
+    if (snapshot)
+      put({
+        ...snapshot,
+        id: sheetsId(newBook),
+        book: newBook,
+        bookName: 'Copy of ' + snapshot.bookName,
+        createdAt: Date.now(),
+      });
     for (const doc of docs) {
-      const content = JSON.stringify(
-        JSON.parse(doc.content, (key, value) => {
-          if (key === 'link' && value?.file === book)
-            return { ...value, file: newBook, part: ids.get(value.part) ?? value.part };
-          return value;
-        }),
-      );
+      const content = doc.sheet
+        ? ''
+        : JSON.stringify(
+            JSON.parse(doc.content, (key, value) => {
+              if (key === 'link' && value?.file === book)
+                return { ...value, file: newBook, part: ids.get(value.part) ?? value.part };
+              return value;
+            }),
+          );
       put({
         ...doc,
         id: found(ids.get(doc.id)),
@@ -608,4 +778,136 @@ async function deleteFile(id: string, book: string | undefined) {
     return () => undefined;
   });
   announce(id, Date.now(), { ...(book && { book }), deleted: true });
+}
+
+/** Local sheet versions share the grid record and its transaction. Keep the newest even
+ * when it alone exceeds the closed editor's 20 MiB history budget. */
+function keepSheetVersion(file: StoredDocument, content: string, at: number) {
+  if (file.versions?.[0]?.content === content) return false;
+  const versions: SheetVersion[] = [{ id: crypto.randomUUID(), at, content }];
+  let bytes = new Blob([content]).size;
+  for (const previous of file.versions ?? []) {
+    bytes += new Blob([previous.content]).size;
+    if (versions.length >= 50 || bytes > 20 * 1024 * 1024) break;
+    versions.push(previous);
+  }
+  file.versions = versions;
+  return true;
+}
+export async function saveSheetVersion(id: string) {
+  const result = found(
+    await changeFile(id, (file, tx) => {
+      const kept = keepSheetVersion(file, file.content, Date.now());
+      if (kept) tx.objectStore(FILES).put(file);
+      return { kept, versions: file.versions ?? [] };
+    }),
+  );
+  return result;
+}
+
+/** Replay pending local edits on a newer snapshot. Operations which create a worksheet
+ * (such as inserting a PivotTable) publish its tab in the same transaction as its cells. */
+export async function saveSheetEdits(
+  id: string,
+  base: string,
+  content: string,
+  ops: SheetOp[],
+  history: HistoryEntry[],
+  structure: boolean,
+  keepVersion: boolean,
+  positionsToRestore: TabPosition[] | undefined,
+) {
+  let failure: unknown;
+  const record = await run('readwrite', (tx) => {
+    const store = tx.objectStore(FILES);
+    const req: IDBRequest<StoredDocument | undefined> = store.get(id);
+    let saved: StoredDocument;
+    req.onsuccess = () => {
+      try {
+        const file = found(req.result);
+        if (file.kind !== 'sheets') throw new Error('Sheet data is unavailable.');
+        if (file.content !== base) {
+          using current = Workbook.fromJson(file.content);
+          current.apply(ops);
+          content = current.toJson();
+        }
+        if (keepVersion) keepSheetVersion(file, file.content, file.updatedAt);
+        saved = { ...file, content, history, updatedAt: Date.now() };
+        store.put(saved);
+        if (structure) {
+          const members: IDBRequest<StoredDocument[]> = store.getAll();
+          members.onsuccess = () => {
+            try {
+              using model = Workbook.fromJson(content);
+              const sheets = model.sheets();
+              const docs = workbookDocuments(members.result, file.book).filter(
+                (d) => d.kind !== 'sheets',
+              );
+              const bySheet = new Map(docs.filter((d) => d.sheet).map((d) => [d.sheet, d]));
+              const documents = docs.filter((d) => !d.sheet);
+              const ordered = sheets.map((sheet) => {
+                if (hasName(documents, sheet.name))
+                  throw new Error('This tab name is already in use.');
+                const previous = bySheet.get(sheet.id);
+                bySheet.delete(sheet.id);
+                const tab = previous ?? {
+                  ...newRecord(file.book, file.bookName, sheet.name, ''),
+                  kind: 'sheet' as const,
+                  sheet: sheet.id,
+                  createdAt: file.createdAt,
+                  tab: -1,
+                };
+                const position = positionsToRestore?.find((t) => t.sheet === sheet.id);
+                if (position)
+                  Object.assign(tab, { id: position.id, group: position.group ?? null });
+                Object.assign(tab, { name: sheet.name, hidden: sheet.hidden, color: sheet.color });
+                store.put(tab);
+                return tab;
+              });
+              for (const removed of bySheet.values()) store.delete(removed.id);
+              // Keep document slots, insert worksheets in engine order, then keep groups together.
+              let slot = 0;
+              const tabs = docs.flatMap((d) => (d.sheet ? ordered.slice(slot, ++slot) : [d]));
+              tabs.push(...ordered.slice(slot));
+              if (positionsToRestore) {
+                const places = new Map(positionsToRestore.map((t) => [t.id, t]));
+                tabs.sort(
+                  (a, b) => (places.get(a.id)?.tab ?? a.tab) - (places.get(b.id)?.tab ?? b.tab),
+                );
+                for (const tab of tabs) {
+                  const place = places.get(tab.id);
+                  if (place && !sameGroup(tab.group, place.group)) {
+                    tab.group = place.group ?? null;
+                    store.put(tab);
+                  }
+                }
+              }
+              reorder(tabs, (tab, fields) => {
+                Object.assign(tab, fields);
+                store.put(tab);
+              });
+              const ids = tabs.toSorted((a, b) => a.tab - b.tab).flatMap((t) => t.sheet ?? []);
+              ids.forEach((sheet, to) => {
+                if (model.sheets()[to]?.id !== sheet) model.apply({ type: 'moveSheet', sheet, to });
+              });
+              saved.content = model.toJson();
+              store.put(saved);
+            } catch (error) {
+              failure = error;
+              tx.abort();
+            }
+          };
+        }
+      } catch (error) {
+        failure = error;
+        tx.abort();
+      }
+    };
+    return () => saved;
+  }).catch((error) => {
+    throw failure ?? error;
+  });
+  remember(id, record);
+  announce(id, record.updatedAt, structure ? { book: record.book } : undefined);
+  return record;
 }

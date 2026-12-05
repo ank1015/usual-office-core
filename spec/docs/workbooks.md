@@ -46,7 +46,10 @@ records together in one transaction, whichever editor is showing. Sheet order an
 the engine match the shared tabs. Changes to groups keep that order too. Local grid edits
 save after paint and flush when leaving, hiding the page or choosing Save. Other browser tabs
 receive notices of changes to cells and tabs. The open workbook keeps one spreadsheet handle
-and one grid edit history across sheets and visits to documents.
+and one grid edit history across sheets and visits to documents. File › Version History on a sheet
+shows earlier local grid snapshots. The grids record keeps the version before the first edit,
+then at five-minute intervals while editing, on request and before restore. An earlier version
+can be viewed read-only, downloaded or restored as one undoable grid edit.
 
 ## The status bar's tabs
 

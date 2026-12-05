@@ -34,7 +34,7 @@ function Choose({
   change: Entry[] | undefined;
 }) {
   const editor = useEditor();
-  const files = useFileInfo()?.docs ?? noDocuments;
+  const files = useFileInfo()?.docs.filter((d) => d.kind !== 'sheet') ?? noDocuments;
   const [file, setFile] = useState(
       change?.[0]?.state.link.part ?? files.find((f) => f.id !== editor.documentId)?.id ?? '',
     ),

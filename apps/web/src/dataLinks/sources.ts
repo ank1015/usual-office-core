@@ -96,7 +96,7 @@ function source(file: NonNullable<Awaited<ReturnType<typeof readFile>>>) {
 }
 export async function listPlaces(book: string, file: string) {
   const record = await readFile(file);
-  if (record?.book !== book) return [];
+  if (record?.book !== book || record.kind === 'sheet' || record.kind === 'sheets') return [];
   const s = source(record);
   try {
     return s.locations;
@@ -110,7 +110,7 @@ export async function resolveBatch(queries: Query[], read = readFile): Promise<R
   function load(file: string) {
     let p = cache.get(file);
     if (!p) {
-      p = read(file).then((f) => f && source(f));
+      p = read(file).then((f) => (f && (!f.kind || f.kind === 'doc') ? source(f) : undefined));
       cache.set(file, p);
     }
     return p;
