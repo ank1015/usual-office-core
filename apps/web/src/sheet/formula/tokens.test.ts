@@ -117,7 +117,7 @@ test('function suggestions are alphabetical', () => {
   expect(first('SU').slice(0, 3)).toEqual(['SUBSTITUTE', 'SUBTOTAL', 'SUM']);
   expect(first('CO')).toEqual(first('CO').toSorted((a, b) => a.localeCompare(b)));
   expect(first('IF')[0]).toBe('IF');
-  expect(first('av')[0]).toBe('AVERAGE');
+  expect(first('av').slice(0, 2)).toEqual(['AVEDEV', 'AVERAGE']);
 });
 
 describe('where a reference can go', () => {
