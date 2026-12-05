@@ -4,13 +4,14 @@
 // pages laid out from where the browser put each line (`layout.ts`). One per document drawn;
 // the component gives it what it draws with (`update`) and the DOM it drew (`attach`).
 
+import { cutThreads, pastedAnchors, type CutThreads } from './review/cut.ts';
 import { rangeAfter } from './review/anchors.ts';
 import { joinedFlow } from './review/flow.ts';
-import { newComment } from './review/actions.ts';
+import { newComment, toggleTracking } from './review/actions.ts';
 import { suggestEdit, nextUndeleted } from './review/suggest.ts';
 import type { Indent } from './ruler.ts';
 
-import type { Doc, DocPage, MarkChanges, Op } from '@usual-office/core';
+import type { Doc, DocPage, Suggestion, MarkChanges, Op } from '@usual-office/core';
 import type { RefObject } from 'react';
 
 import type { EditorPosition } from '../editor/editorPosition.ts';
@@ -169,6 +170,8 @@ export class DocController {
   #composing: { selection: DocSelection; paragraph: string } | undefined;
   /** The undo group typing goes in: a word at a time (DOCS-EDIT-005). */
   #typing: { id: string; time: number; mode: DocView['mode']; caret: Place } | undefined;
+  #consecutive: { mark: Suggestion; caret: Place; kind: 'insert' | 'delete' } | undefined;
+  #cut: CutThreads | undefined;
   #clipboardVersion = 0;
   /** Asked to show the caret, after a change or a move by the keys. */
   #reveal = false;
@@ -273,6 +276,7 @@ export class DocController {
   #keep(next: DocSelection, reveal = false) {
     if (!sameSelection(keptSelection(), next)) {
       this.#typing = undefined;
+      this.#consecutive = undefined;
       this.#clipboardVersion++;
     }
     const { pending } = docView();
@@ -294,19 +298,40 @@ export class DocController {
   }
 
   /** Applies a change, the caret after it; false when the editor took none of it. */
-  #perform(edit: Edit | undefined, group?: { id: string; time: number }): boolean {
+  #perform(
+    edit: Edit | undefined,
+    group?: { id: string; time: number },
+    cut?: CutThreads,
+    blocks?: ReadonlyMap<string, Place>,
+  ): boolean {
     const editor = this.#editor;
     if (editor === undefined || edit === undefined || edit.ops.length === 0) return false;
     if (docView().mode === 'Viewing') return false;
     const end = tableEndOp(this.#body()?.doc);
     if (end) edit = { ...edit, ops: [end, ...edit.ops] };
-    if (docView().mode === 'Suggesting') {
+    const from = this.#selection();
+    let consecutive: { mark: Suggestion; caret: Place; kind: 'insert' | 'delete' } | undefined;
+    if (docView().mode === 'Reviewing') {
       try {
-        edit = suggestEdit(editor.model, edit, {
-          id: group?.id ?? crypto.randomUUID(),
-          author: this.#drawn?.author?.() ?? 'You',
-          time: group?.time ?? Date.now(),
-        });
+        const author = this.#drawn?.author?.() ?? 'You';
+        const kind = group
+          ? 'insert'
+          : edit.ops.length === 1 && edit.ops[0]?.type === 'deleteText'
+            ? 'delete'
+            : undefined;
+        const last = this.#consecutive;
+        const mark =
+          kind &&
+          last &&
+          last.kind === kind &&
+          last.mark.author === author &&
+          from &&
+          collapsed(from) &&
+          samePlace(last.caret, from.focus)
+            ? last.mark
+            : { id: crypto.randomUUID(), author, time: Date.now() };
+        edit = suggestEdit(editor.model, edit, mark);
+        if (kind) consecutive = { mark, kind, caret: edit.selection.focus };
       } catch (error) {
         editor.setError({
           operation: edit.ops[0]?.type ?? 'insertText',
@@ -315,9 +340,10 @@ export class DocController {
         return false;
       }
     }
+    if (cut)
+      edit = { ...edit, ops: [...edit.ops, ...pastedAnchors(editor.model, edit, cut, blocks)] };
     const draft = docView().draft;
     const moved = draft && rangeAfter(editor.model, draft, edit.ops);
-    const from = this.#selection();
     if (
       !editor.apply(edit.ops, { group: group?.id, selection: from && { from, to: edit.selection } })
     )
@@ -326,6 +352,7 @@ export class DocController {
     this.#clipboardVersion++;
     this.#typing = undefined;
     this.#keep(edit.selection, true);
+    this.#consecutive = consecutive;
     if (moved) setDocView({ draft: moved });
     return true;
   }
@@ -403,7 +430,10 @@ export class DocController {
     const at = this.#selection();
     if (drawn === undefined || index === undefined || at === undefined || collapsed(at)) return;
     const current = this.#bookmark(at);
-    const { text, html } = clipboardSelection(index, at, drawn.styles);
+    const data = clipboardSelection(index, at, drawn.styles);
+    const move = cut && cutThreads(index, at, drawn.editor.model.comments());
+    const html = move ? `<div data-review-cut="${move.token}">${data.html}</div>` : data.html;
+    const { text } = data;
     try {
       const item = new ClipboardItem({
         'text/plain': new Blob([text], { type: 'text/plain' }),
@@ -414,7 +444,7 @@ export class DocController {
       // The browser did not copy the text, so a cut must leave it in place.
       return;
     }
-    if (cut && current()) this.#perform(cutSelection(index, at));
+    if (cut && current() && this.#perform(cutSelection(index, at))) this.#cut = move || undefined;
   }
 
   async #insertPictures(files: File[], at = this.#selection(), current?: () => boolean) {
@@ -487,6 +517,8 @@ export class DocController {
   #paste({ html, text, pictures }: ReturnType<typeof fromDataTransfer>, plain = false) {
     const surface = this.#current();
     if (!surface) return;
+    const cut =
+      this.#cut && html?.includes(`data-review-cut="${this.#cut.token}"`) ? this.#cut : undefined;
     const { page } = surface.doc;
     const blocks =
       (html ? clipboardBlocks(html) : undefined) ??
@@ -494,7 +526,10 @@ export class DocController {
         ? sheetRange(html, text, page.width - page.margins.left - page.margins.right)
         : undefined);
     if (blocks) {
-      this.#on((current, at) => this.#perform(pasteBlocks(current, at, blocks)));
+      this.#on((current, at) => {
+        const anchors = cut && new Map<string, Place>();
+        this.#perform(pasteBlocks(current, at, blocks, anchors), undefined, cut, anchors);
+      });
       return;
     }
     const ours = html ? documentFragment(html) : undefined;
@@ -512,7 +547,7 @@ export class DocController {
                   documentId,
                   at,
                   { paragraphs, exact: false },
-                  docView().mode === 'Suggesting',
+                  docView().mode === 'Reviewing',
                 ),
               );
               this.focusText();
@@ -542,8 +577,13 @@ export class DocController {
     ) {
       fragment = { paragraphs: textFragment(text), exact: false };
     }
+
     this.#on((index, at, documentId) =>
-      this.#perform(paste(index, documentId, at, fragment, docView().mode === 'Suggesting')),
+      this.#perform(
+        paste(index, documentId, at, fragment, docView().mode === 'Reviewing'),
+        undefined,
+        cut,
+      ),
     );
   }
 
@@ -695,6 +735,7 @@ export class DocController {
       reader: false,
     });
     this.#typing = undefined;
+    this.#consecutive = undefined;
     this.#clipboardVersion++;
     this.#root?.focus({ preventScroll: true });
     return () => {
@@ -723,6 +764,7 @@ export class DocController {
     const at = keptSelection();
     this.#stale = true;
     this.#typing = undefined;
+    this.#consecutive = undefined;
     this.#clipboardVersion++;
     if (before === undefined || read === undefined || at === undefined) return;
     const after = new DocIndex(read);
@@ -884,7 +926,7 @@ export class DocController {
   #deleteForward(index: DocIndex, at: DocSelection, word = false, trailingSpaces = true) {
     return deleteForward(
       index,
-      docView().mode === 'Suggesting' ? nextUndeleted(index, at) : at,
+      docView().mode === 'Reviewing' ? nextUndeleted(index, at) : at,
       word,
       trailingSpaces,
     );
@@ -913,6 +955,12 @@ export class DocController {
       e.stopPropagation();
     };
 
+    if ((e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && key === 'e') {
+      done();
+      this.#consecutive = undefined;
+      toggleTracking();
+      return;
+    }
     if ((e.metaKey || e.ctrlKey) && e.altKey && !e.shiftKey && e.code === 'KeyM') {
       done();
       newComment();
@@ -1142,8 +1190,15 @@ export class DocController {
       if (collapsed(at) || !e.clipboardData) return;
       const { text, html } = clipboardSelection(index, at, styles);
       e.clipboardData.setData('text/plain', text);
-      e.clipboardData.setData('text/html', html);
-      if (cut && this.#perform(cutSelection(index, at))) this.focusText();
+      const move = cut && this.#editor && cutThreads(index, at, this.#editor.model.comments());
+      e.clipboardData.setData(
+        'text/html',
+        move ? `<div data-review-cut="${move.token}">${html}</div>` : html,
+      );
+      if (cut && this.#perform(cutSelection(index, at))) {
+        this.#cut = move || undefined;
+        this.focusText();
+      }
     });
   }
 

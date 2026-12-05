@@ -2,8 +2,18 @@ import type { DocRange } from '@usual-office/core';
 import { docView, setDocView } from '../docState.ts';
 import { commentRange } from './ranges.ts';
 
-export const modes = ['Editing', 'Suggesting', 'Viewing'] as const;
-export const markups = ['All Markup', 'Simple Markup', 'No Markup'] as const;
+export const modes = ['Editing', 'Reviewing', 'Viewing'] as const;
+export const markups = ['All Markup', 'Simple Markup', 'No Markup', 'Original'] as const;
+
+export const markupFilters = ['Insertions and Deletions', 'Formatting', 'Comments'] as const;
+
+export function toggleTracking() {
+  setDocView({
+    mode: docView().mode === 'Reviewing' ? 'Editing' : 'Reviewing',
+    pending: undefined,
+    draft: undefined,
+  });
+}
 
 export function newComment() {
   const view = docView();

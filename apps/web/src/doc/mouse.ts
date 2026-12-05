@@ -240,6 +240,20 @@ export function mouseEditing(root: HTMLElement, content: HTMLElement, host: Mous
     },
     options,
   );
+  // Chromium can include the next paragraph's start in a double-click at line end.
+  // Limit the completed word gesture to its paragraph, preserving native word dragging.
+  root.addEventListener(
+    'dblclick',
+    (event) => {
+      const range = readSelection(root);
+      if (!range || range.anchor.paragraph === range.focus.paragraph) return;
+      const hit = placeAtPoint(root, event.clientX, event.clientY);
+      const p = hit && host.current()?.paragraph(hit.paragraph);
+      if (p && p.id === range.anchor.paragraph && range.focus.at === 0)
+        host.select({ anchor: range.anchor, focus: { paragraph: p.id, at: lengthOf(p) } });
+    },
+    options,
+  );
   root.ownerDocument.defaultView?.addEventListener('blur', clear, options);
   root.ownerDocument.addEventListener(
     'keydown',

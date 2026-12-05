@@ -6,7 +6,7 @@
 import type { DocRange, DocStyle, MarkChanges } from '@usual-office/core';
 import { useSyncExternalStore } from 'react';
 
-import type { modes, markups } from './review/actions.ts';
+import type { modes, markups, markupFilters } from './review/actions.ts';
 import type { PartCommands } from './parts/commands.ts';
 import type { Edit } from './edits.ts';
 import type { DocTextActions } from './ribbonState.ts';
@@ -17,6 +17,7 @@ import { DEFAULT_ZOOM } from './zoom.ts';
 export type DocView = {
   mode: (typeof modes)[number];
   markup: (typeof markups)[number];
+  hiddenMarkup: readonly (typeof markupFilters)[number][];
   activeThread: string | undefined;
   activeRevision: string | undefined;
   draft: DocRange | undefined;
@@ -60,6 +61,7 @@ export type DocFinder = {
 const DEFAULTS: DocView = {
   mode: 'Editing',
   markup: 'All Markup',
+  hiddenMarkup: [],
   activeThread: undefined,
   activeRevision: undefined,
   draft: undefined,
@@ -94,6 +96,8 @@ function subscribe(listener: () => void) {
 }
 
 export function setDocView(next: Partial<DocView>) {
+  if (next.activeThread) next = { ...next, activeRevision: undefined };
+  else if (next.activeRevision) next = { ...next, activeThread: undefined };
   const changed = (Object.keys(next) as (keyof DocView)[]).some((key) => next[key] !== view[key]);
   if (!changed) return;
   view = { ...view, ...next };

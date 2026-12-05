@@ -1,4 +1,6 @@
 import './table.css';
+import { useContext } from 'react';
+import { ReviewAppearance } from '../review/appearance.ts';
 import type { DocTableStyle } from '@usual-office/core';
 
 import { columnStyle } from '../columns.ts';
@@ -40,6 +42,7 @@ export function TableBlock({
   print?: boolean;
 }) {
   const { table } = grid;
+  const { textMarkup } = useContext(ReviewAppearance);
   const { focusEditor } = useEditor();
   const menu = useObjectMenu();
   function command(run: TableCommand) {
@@ -63,7 +66,7 @@ export function TableBlock({
         label: 'Delete Table',
         run: () => command((index, _at) => removeTable(index, table.id)),
       },
-    ].map((item) => ({ ...item, disabled: docView().mode !== 'Editing' }));
+    ].map((item) => ({ ...item, disabled: docView().mode === 'Viewing' }));
   const first =
     selected &&
     grid.cells.find((p) => p.cell.paragraphs.some((q) => q.id === selected.anchor.paragraph));
@@ -137,6 +140,8 @@ export function TableBlock({
       );
     });
   }
+  if (table.revision?.deleted && textMarkup !== 'All Markup' && textMarkup !== 'Original')
+    return null;
   return (
     <div style={columnStyle(part)}>
       <table

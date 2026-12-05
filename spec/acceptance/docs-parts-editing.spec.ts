@@ -213,7 +213,7 @@ test('[DOCS-PART-109] clicking a suggestion selects its text and keeps its decis
 }) => {
   await page.keyboard.insertText('draft');
   await button(page, 'Editing').click();
-  await page.getByRole('menuitemradio', { name: 'Suggesting' }).click();
+  await page.getByRole('menuitemradio', { name: 'Reviewing' }).click();
   await text(page).press('End');
   await page.keyboard.type('X');
   const card = page.getByRole('article', { name: 'Suggestion' });

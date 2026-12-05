@@ -35,7 +35,7 @@ function now() {
     index,
     at,
     matches:
-      docView().mode === 'Suggesting'
+      docView().mode === 'Reviewing'
         ? matches.filter((match) => {
             const p = index.paragraph(match.paragraph);
             return p && runsIn(p, match.from, match.to).every((r) => !r.marks.deleted);

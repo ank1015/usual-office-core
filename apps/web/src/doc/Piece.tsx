@@ -12,6 +12,7 @@ import {
   runsIn,
   shownParagraph,
 } from './model.ts';
+import { previousFormat } from './review/original.ts';
 import { ReviewAppearance, revisionStyle } from './review/appearance.ts';
 import { InlineObject } from './InlineObject.tsx';
 
@@ -83,7 +84,7 @@ export const Piece = memo(
     columnTop,
     page,
   }: PieceProps) {
-    const { markup, person } = useContext(ReviewAppearance);
+    const { textMarkup: markup, person } = useContext(ReviewAppearance);
     const shown = shownParagraph(style, paragraph);
     const css: CSSProperties = {
       ...columnStyle({ column, columnTop, page }),
@@ -113,7 +114,9 @@ export const Piece = memo(
     const runs = runsIn(paragraph, from, to);
     const breakEnd =
       last && (runs.at(-1)?.text.endsWith(LINE_SEPARATOR) || (from > 0 && from === to));
-    const emptyLine = markup !== 'All Markup' && runs.every((run) => run.marks.deleted);
+    const emptyLine =
+      markup !== 'All Markup' &&
+      runs.every((run) => (markup === 'Original' ? run.marks.inserted : run.marks.deleted));
     return (
       <p
         className="doc-p"
@@ -128,7 +131,10 @@ export const Piece = memo(
       >
         {!breakEnd && (runs.length === 0 || emptyLine) && <br />}
         {runs.map((run) => {
-          const look = runStyle(style, run.marks);
+          const look = runStyle(
+            style,
+            markup === 'Original' ? previousFormat(run.marks) : run.marks,
+          );
           revisionStyle(look, run.marks, markup, person);
           if (run.marks.object !== undefined) {
             return (

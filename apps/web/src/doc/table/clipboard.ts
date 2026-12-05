@@ -1,7 +1,7 @@
 import type { DocBlock, DocTable, Op, Paragraph } from '@usual-office/core';
 import { copied, textFragment, fragmentHtml, fragmentText, isParagraph } from '../clipboard.ts';
 import { fromHtml, fromTsv } from '../../editor/clipboard.ts';
-import { caretAt, type DocIndex, type DocSelection, type Styles } from '../model.ts';
+import { caretAt, type DocIndex, type DocSelection, type Place, type Styles } from '../model.ts';
 import {
   deleteRange,
   deleteSelection,
@@ -192,8 +192,13 @@ export function sheetRange(
   ];
 }
 
-function newBlock(block: Block): Block {
-  if (block.kind !== 'table') return { ...block, id: fresh() };
+function newBlock(block: Block, anchors?: Map<string, Place>): Block {
+  const paragraphId = (old: string) => {
+    const id = fresh();
+    anchors?.set(old, { paragraph: id, at: 0 });
+    return id;
+  };
+  if (block.kind !== 'table') return { ...block, id: paragraphId(block.id) };
   return {
     ...block,
     id: fresh(),
@@ -203,7 +208,7 @@ function newBlock(block: Block): Block {
       cells: r.cells.map((c) => ({
         ...c,
         id: fresh(),
-        paragraphs: c.paragraphs.map((p) => ({ ...p, id: fresh() })),
+        paragraphs: c.paragraphs.map((p) => ({ ...p, id: paragraphId(p.id) })),
       })),
     })),
   };
@@ -233,8 +238,13 @@ function pasteCells(index: DocIndex, at: DocSelection, source: DocTable): Edit |
   return { ops, selection: cellCaret(grid.cells[0]?.cell) };
 }
 
-export function pasteBlocks(index: DocIndex, at: DocSelection, source: Block[]): Edit | undefined {
-  const blocks = source.map(newBlock);
+export function pasteBlocks(
+  index: DocIndex,
+  at: DocSelection,
+  source: Block[],
+  anchors?: Map<string, Place>,
+): Edit | undefined {
+  const blocks = source.map((block) => newBlock(block, anchors));
   const first = blocks[0],
     last = blocks.at(-1);
   if (!first || !last) return;
@@ -254,6 +264,10 @@ export function pasteBlocks(index: DocIndex, at: DocSelection, source: Block[]):
   const prefix = first.kind === 'paragraph';
   const split = prefix || start.at > 0;
   const tailId = split ? last.id : into.id;
+  const head = source[0],
+    endBlock = source.at(-1);
+  if (prefix && head) anchors?.set(head.id, start);
+  if (endBlock) anchors?.set(endBlock.id, { paragraph: tailId, at: 0 });
   if (split) ops.push(...splitParagraphOps(into, start.at, tailId));
   const middle = blocks.slice(prefix ? 1 : 0, -1);
   const before = index.doc.blocks.findIndex((b) => b.id === into.id) - 1;
