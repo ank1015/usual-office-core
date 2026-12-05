@@ -211,3 +211,11 @@ accept numeric weekend codes or a seven-character mask beginning on Monday, and 
 
 BESSELJ, BESSELY, BESSELI and BESSELK use integer orders, truncating fractional
 orders. Negative orders give #NUM!. The second-kind functions require positive x.
+
+### SHEETS-FORMULA-023: Cash flows, depreciation and interest
+
+IPMT and PPMT separate interest and principal for each period, including payments due
+at the beginning of the period. CUMIPMT and CUMPRINC sum those components inclusively.
+XNPV and XIRR discount each payment from its actual date using a 365-day denominator.
+MIRR uses separate finance and reinvestment rates. Depreciation functions respect salvage
+value and allow the applicable fixed, declining-balance or straight-line convention.
