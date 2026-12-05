@@ -199,7 +199,7 @@ test('Value Filters leave out a row field’s items by their values, Top 10 too'
   await menu(page, 'Value Filters')
     .getByRole('menuitem', { name: 'Greater Than...', exact: true })
     .click();
-  const filter = dialog(page, 'Value Filter (Region)');
+  const filter = dialog(page, 'Custom Filter');
   await expect(filter.getByRole('combobox', { name: 'Value field' })).toHaveText('Sum of Sales');
   await expect(filter.getByRole('combobox', { name: 'Comparison' })).toHaveText('is greater than');
   await filter.getByRole('textbox', { name: 'Value' }).fill('6');
@@ -295,9 +295,10 @@ test('PivotTable › From Table/Range makes a report on a new sheet, built in th
 
   // Row Labels sorts, by label or by value.
   await report.getByRole('button', { name: 'Row Labels filter and sort' }).click();
-  await menu(page, 'Row Labels')
-    .getByRole('menuitemradio', { name: 'Sort Largest to Smallest' })
-    .click();
+  await menu(page, 'Row Labels').getByRole('menuitem', { name: 'Sort By Value...' }).click();
+  const sort = dialog(page, 'Sort By Value (Region)');
+  await sort.getByRole('radio', { name: 'Largest to Smallest' }).check();
+  await sort.getByRole('button', { name: 'OK', exact: true }).click();
   await expect(rows.nth(1)).toHaveText('East30');
   await expect(rows.nth(2)).toHaveText('Bo20');
 
@@ -312,7 +313,7 @@ test('PivotTable › From Table/Range makes a report on a new sheet, built in th
   await expect(settings.getByRole('textbox', { name: 'Custom Name:' })).toHaveValue(
     'Average of Sales',
   );
-  await settings.getByRole('tab', { name: 'Show Values As' }).click();
+  await settings.getByRole('tab', { name: 'Show Value As' }).click();
   await selectIn(settings.getByRole('combobox', { name: 'Show values as' }), '% of Grand Total');
   await settings.getByRole('button', { name: 'OK' }).click();
   await expect(report.getByRole('columnheader', { name: 'Average of Sales' })).toBeVisible();
@@ -452,7 +453,7 @@ test('Shapes has Excel’s sections; a shape is drawn by dragging, then moved, r
   await insert(page).getByRole('button', { name: 'Shapes' }).click();
   const gallery = menu(page, 'Shapes');
   if (process.env.PARITY_SCREENSHOTS === '1')
-    await page.screenshot({ path: 'target/insert-shapes.png' });
+    await page.screenshot({ path: 'target/insert-shapes.png', animations: 'disabled' });
   for (const section of [
     'Lines',
     'Rectangles',
@@ -704,7 +705,7 @@ test('Link inserts a link in Excel’s dialog, to an address or a place in this 
   const link = dialog(page, 'Insert link');
   await expect(link.getByRole('textbox', { name: 'URL' })).toBeFocused();
   if (process.env.PARITY_SCREENSHOTS === '1')
-    await page.screenshot({ path: 'target/insert-link.png' });
+    await page.screenshot({ path: 'target/insert-link.png', animations: 'disabled' });
   await link.getByRole('textbox', { name: 'Display Text' }).fill('Example');
   await link.getByRole('textbox', { name: 'URL' }).fill('https://example.com/');
   await link.getByRole('button', { name: 'OK' }).click();
@@ -791,4 +792,113 @@ test('[SHEETS-OBJECTS-003] inserts an email link', async ({ page }) => {
     'href',
     'mailto:person@example.com',
   );
+});
+
+test('[SHEETS-PIVOT-001] value filters use row totals when the report has column fields', async ({
+  page,
+}) => {
+  await newSpreadsheet(page);
+  await typeRows(page, [
+    ['Region', 'Product', 'Sales'],
+    ['East', 'A', '3'],
+    ['East', 'B', '4'],
+    ['West', 'A', '5'],
+  ]);
+  await cell(page, 'A1').click();
+  await insert(page).getByRole('button', { name: 'PivotTable', exact: true }).click();
+  await menu(page, 'PivotTable').getByRole('menuitem', { name: 'From Table/Range' }).click();
+  const create = dialog(page, 'Create PivotTable');
+  await expect(create.getByText('Select a table or range')).toBeVisible();
+  await expect(page.locator('[role="gridcell"][aria-label="C4"]')).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  if (process.env.PARITY_SCREENSHOTS === '1')
+    await page.screenshot({ path: 'target/create-pivottable.png', animations: 'disabled' });
+  await create.getByRole('button', { name: 'OK', exact: true }).click();
+  const pane = page.getByRole('complementary', { name: 'PivotTable Fields' });
+  await pane.getByRole('checkbox', { name: 'Region', exact: true }).check();
+  await pane.getByRole('checkbox', { name: 'Sales', exact: true }).check();
+  await pane.getByRole('button', { name: 'Product field options' }).click();
+  await menu(page, 'Product field options')
+    .getByRole('menuitem', { name: 'Add to Columns' })
+    .click();
+  const report = page.getByRole('table', { name: 'Report' });
+  await report.getByRole('button', { name: 'Row Labels filter and sort' }).click();
+  await expect(
+    menu(page, 'Row Labels').getByRole('checkbox', { name: 'Select All' }),
+  ).toBeChecked();
+  if (process.env.PARITY_SCREENSHOTS === '1')
+    await page.screenshot({ path: 'target/pivot-filter-and-fields.png', animations: 'disabled' });
+  await menu(page, 'Row Labels')
+    .getByRole('menuitem', { name: 'Value Filters', exact: true })
+    .click();
+  await menu(page, 'Value Filters')
+    .getByRole('menuitem', { name: 'Greater Than...', exact: true })
+    .click();
+  await dialog(page, 'Custom Filter')
+    .getByRole('textbox', { name: 'Value', exact: true })
+    .fill('6');
+  await dialog(page, 'Custom Filter')
+    .getByRole('textbox', { name: 'Value', exact: true })
+    .press('Enter');
+  await expect(report.getByRole('cell', { name: 'East', exact: true })).toBeVisible();
+  await expect(report.getByRole('cell', { name: 'West', exact: true })).toHaveCount(0);
+  await report.getByRole('button', { name: 'Column Labels filter and sort' }).click();
+  const columns = menu(page, 'Column Labels');
+  await columns.getByRole('searchbox', { name: 'Search filter items' }).fill('B');
+  await columns.getByRole('checkbox', { name: 'B', exact: true }).uncheck();
+  await columns.getByRole('button', { name: 'Apply' }).click();
+  await expect(report.getByRole('columnheader', { name: 'B', exact: true })).toHaveCount(0);
+});
+
+test('[SHEETS-PIVOT-002] a date field stays in Rows, expands and opens source details', async ({
+  page,
+}) => {
+  await newSpreadsheet(page);
+  await typeRows(page, [
+    ['Region', 'Date', 'Sales'],
+    ['East', '1/5/2024', '4'],
+    ['East', '1/6/2024', '6'],
+  ]);
+  await cell(page, 'A1').click();
+  await insert(page).getByRole('button', { name: 'PivotTable', exact: true }).click();
+  await menu(page, 'PivotTable').getByRole('menuitem', { name: 'From Table/Range' }).click();
+  await dialog(page, 'Create PivotTable').getByRole('button', { name: 'OK', exact: true }).click();
+  const pane = page.getByRole('complementary', { name: 'PivotTable Fields' });
+  await pane.getByRole('checkbox', { name: 'Region', exact: true }).check();
+  await pane
+    .getByRole('list', { name: 'Fields', exact: true })
+    .getByText('Date', { exact: true })
+    .dragTo(pane.getByRole('region', { name: 'Rows', exact: true }), {
+      targetPosition: { x: 20, y: 45 },
+    });
+  await expect(pane.getByRole('checkbox', { name: 'Date', exact: true })).toBeChecked();
+  await pane.getByRole('checkbox', { name: 'Sales', exact: true }).check();
+  const report = page.getByRole('table', { name: 'Report' });
+  await expect(report.getByRole('cell', { name: '1/5/2024', exact: true })).toBeVisible();
+  await report.getByRole('button', { name: 'Collapse East' }).click();
+  await expect(report.getByRole('cell', { name: '1/5/2024', exact: true })).toHaveCount(0);
+  await report.getByRole('button', { name: 'Expand East' }).click();
+  await report.getByRole('button', { name: 'Row Labels filter and sort' }).click();
+  await menu(page, 'Row Labels').getByRole('menuitem', { name: 'Date', exact: true }).click();
+  await menu(page, 'Date').getByRole('menuitem', { name: 'Date Filters' }).click();
+  await menu(page, 'Date Filters').getByRole('menuitem', { name: 'Before', exact: true }).click();
+  await dialog(page, 'Custom Filter').getByRole('textbox', { name: 'Value' }).fill('1/6/2024');
+  await dialog(page, 'Custom Filter').getByRole('button', { name: 'OK', exact: true }).click();
+  await expect(report.getByRole('cell', { name: '1/6/2024', exact: true })).toHaveCount(0);
+  await report
+    .getByRole('row')
+    .filter({ has: page.getByRole('cell', { name: '1/5/2024', exact: true }) })
+    .getByRole('cell', { name: '4', exact: true })
+    .dblclick();
+  await expect(page.getByRole('tab', { name: 'Detail1', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(cell(page, 'A1')).toHaveText(
+    'Details for Sum of Sales - Region: East, Date: 1/5/2024',
+  );
+  await expect(cell(page, 'C4')).toHaveText('4');
+  await expect(cell(page, 'C5')).toBeEmpty();
 });

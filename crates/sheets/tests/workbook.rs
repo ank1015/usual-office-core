@@ -130,6 +130,7 @@ fn a_refused_operation_changes_nothing() {
         .into_iter()
         .chain(refused_home_operations(&sheet))
         .chain(refused_insert_operations(&sheet))
+        .chain(refused_pivot_operations(&sheet))
         .chain(refused_slicer_and_drawing_moves(&sheet))
         .chain(refused_data_operations(&sheet))
         .chain(refused_outline_and_split_operations(&sheet))
@@ -204,10 +205,7 @@ fn refused_home_operations(sheet: &str) -> Vec<Op> {
 }
 
 fn refused_insert_operations(sheet: &str) -> Vec<Op> {
-    use usual_sheets::{
-        CellRef, ChartAnchor, Drawing, DrawingContent, DrawingPlacement, ImageFormat,
-        PivotAggregate, PivotMeasure, PivotShowAs, PivotSort, PivotSource, PivotTable,
-    };
+    use usual_sheets::{ChartAnchor, Drawing, DrawingContent, DrawingPlacement, ImageFormat};
     let cell = CellRef { row: 0, col: 0 };
     let drawing = |placement, content, rotation| Op::SetDrawing {
         sheet: sheet.to_owned(),
@@ -226,28 +224,6 @@ fn refused_insert_operations(sheet: &str) -> Vec<Op> {
         format: ImageFormat::Png,
         bytes: b"\x89PNG\r\n\x1a\n\0\0".to_vec(),
         alt_text: String::new(),
-    };
-    let pivot = |field, name: Option<String>, sort| Op::SetPivotTable {
-        sheet: sheet.to_owned(),
-        pivot: PivotTable {
-            id: "invalid".into(),
-            source: PivotSource::Range {
-                sheet: sheet.to_owned(),
-                range: region(0, 0, 1, 1),
-            },
-            anchor: cell,
-            rows: vec![],
-            columns: vec![],
-            filters: vec![],
-            measures: vec![PivotMeasure {
-                field,
-                aggregate: PivotAggregate::Sum,
-                show_as: PivotShowAs::Normal,
-                name,
-            }],
-            sort,
-            value_filters: vec![],
-        },
     };
     vec![
         Op::SetCheckboxes {
@@ -280,6 +256,40 @@ fn refused_insert_operations(sheet: &str) -> Vec<Op> {
             png(),
             f64::NAN,
         ),
+    ]
+}
+
+fn refused_pivot_operations(sheet: &str) -> Vec<Op> {
+    use usual_sheets::{
+        PivotAggregate, PivotMeasure, PivotShowAs, PivotSort, PivotSource, PivotTable,
+    };
+    let cell = CellRef { row: 0, col: 0 };
+    let pivot = |field, name: Option<String>, sort| Op::SetPivotTable {
+        sheet: sheet.to_owned(),
+        pivot: PivotTable {
+            label_filters: vec![],
+            id: "invalid".into(),
+            source: PivotSource::Range {
+                sheet: sheet.to_owned(),
+                range: region(0, 0, 1, 1),
+            },
+            anchor: cell,
+            rows: vec![],
+            columns: vec![],
+            filters: vec![],
+            measures: vec![PivotMeasure {
+                base_field: None,
+                base_item: None,
+                field,
+                aggregate: PivotAggregate::Sum,
+                show_as: PivotShowAs::Normal,
+                name,
+            }],
+            sort,
+            value_filters: vec![],
+        },
+    };
+    vec![
         pivot(2, None, None),
         pivot(1, Some("  ".into()), None),
         pivot(1, Some("x".repeat(256)), None),

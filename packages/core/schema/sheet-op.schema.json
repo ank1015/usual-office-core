@@ -5679,6 +5679,14 @@
         "aggregate": {
           "$ref": "#/$defs/PivotAggregate"
         },
+        "baseField": {
+          "type": ["integer", "null"],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "baseItem": {
+          "type": ["string", "null"]
+        },
         "field": {
           "type": "integer",
           "format": "uint32",
@@ -5700,7 +5708,22 @@
       "oneOf": [
         {
           "type": "string",
-          "enum": ["percentOfGrandTotal", "percentOfColumnTotal", "percentOfRowTotal"]
+          "enum": [
+            "percentOfGrandTotal",
+            "percentOfColumnTotal",
+            "percentOfRowTotal",
+            "percentOf",
+            "percentOfParentRowTotal",
+            "percentOfParentColumnTotal",
+            "percentOfParentTotal",
+            "differenceFrom",
+            "percentDifferenceFrom",
+            "runningTotalIn",
+            "percentRunningTotalIn",
+            "rankSmallestToLargest",
+            "rankLargestToSmallest",
+            "index"
+          ]
         },
         {
           "description": "No Calculation.",
@@ -5794,6 +5817,12 @@
         },
         "id": {
           "type": "string"
+        },
+        "labelFilters": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PivotFilter"
+          }
         },
         "measures": {
           "type": "array",

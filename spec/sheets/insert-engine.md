@@ -85,3 +85,18 @@ command ends editing and leaves focus on the sheet. A slicer starts beside its r
 
 The link dialog provides a URL, a workbook location, or an email address. A workbook location
 can be a cell, range, table, or defined name.
+
+### SHEETS-PIVOT-001: Pivot filters and the field pane
+
+Row and column headers show sort and filter commands with item search and a checklist.
+Filters are applied to source rows and recalculate the report. Value filters compare
+the totals of the chosen field across the other axis. A field can be moved from its
+menu or dropped anywhere in an area, with an insertion line.
+
+### SHEETS-PIVOT-002: Pivot dates, details and value display
+
+Date-formatted source fields stay on the label axis and are rendered as dates. Outer
+row items can be collapsed and expanded. Double-click a numeric report cell to open
+a Detail sheet of its contributing source rows. Show Values As includes totals,
+base-field and base-item comparisons, running totals, ranks, and Index. The Create
+PivotTable dialog highlights the source range.
