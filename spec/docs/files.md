@@ -25,6 +25,8 @@ parts stored, of the parts Word writes for a document:
 | `word/fontTable.xml`           | every font it uses                                             |
 | `word/_rels/document.xml.rels` | where its styles, numbering, settings and fonts are            |
 
+A document with a custom default tab interval writes that interval to Word settings.
+
 The same document always gives the same bytes: every part has one time (1980-01-01 00:00), and
 nothing in it is of the time it was written.
 
@@ -97,8 +99,7 @@ as the others are.
 
 - **Paragraphs**, in the order they come, wherever they are: the body's; each table cell's, row
   by row; a text box's, after the paragraph it is in; and those in content controls.
-- **Text**: a field's shown text, except the fields in DOCS-FILE-016 and 019. A tab or a line
-  break becomes a space. Tracked insertions and deletions keep their marks (DOCS-FILE-023), hidden text is omitted,
+- **Text**: a field's shown text, except the fields in DOCS-FILE-016 and 019. A manual line break stays inside the paragraph. Tabs keep their alignment stops in body text, headers and footers. Tracked insertions and deletions keep their marks (DOCS-FILE-023), hidden text is omitted,
   and a symbol (`w:sym`) kept as its character.
 - **Styles**: a paragraph's style is the document's of the same name or ID (Word's names, any
   case: `heading 1` is Heading 1; "List Paragraph" is Normal); a style that is none of them is
@@ -111,8 +112,7 @@ as the others are.
 - **Marks and settings**: a run's own formatting and its character style's, and a paragraph's
   own settings, as DOCS-FILE-003 maps them, back. `w:dstrike` is `strike`; any underline but
   `none` is `underline`; shading of a colour on text without a highlight is its `highlight`;
-  `auto` colour is `#000000`. Spacing that is not a multiple of a line (exact, at least) is not
-  read. A length is read as the shortest decimal written back the same (259 240ths is 1.08).
+  `auto` colour is `#000000`. Exact and minimum line heights use points. A length is read as the shortest decimal written back the same (259 240ths is 1.08).
 - **No space between paragraphs of a style that has none between its own** (Word's
   `w:contextualSpacing`, as List Paragraph's): the paragraph's space after is 0 where the next
   is of its style, and its space before 0 where the one before is.
@@ -127,10 +127,10 @@ as the others are.
   `upperRoman` `I.` or `I)`). Its bullet is its level's character, Word's in its symbol fonts as
   the character it shows: Symbol's U+F0B7 `•`, Courier New's `o` `○`, Wingdings' U+F0A7 `▪`,
   U+F0D8 `➢` and U+F0FC `✓`, and one not known `•`. A bullet or format that is its level's own
-  (DOCS-MODEL-002) is left out. Its number is counted again by the document's rule.
+  (DOCS-MODEL-002) is left out. Each numbered instance uses its own counters, start overrides and level templates (DOCS-PARA-103).
 - A list paragraph's indents are its own, else its level's in the file where they are not the
   document's for its level (36 points a level, hanging 18).
-- The page is the last section's size and margins; Letter with 1 inch margins when it has none
+- Each section keeps its size and margins; Letter with 1 inch margins when it has none
   or they are not a page.
 
 ### DOCS-FILE-008: What is left out, counted
@@ -138,7 +138,7 @@ as the others are.
 `leftOut` counts each unsupported item once (DOCS-FILE-020). Its counts are `pictures`
 (unsupported pictures, shapes and charts), `tables` (flattened), `textBoxes` (text kept),
 `equations`, `notes` (unresolved references), `comments` (unusable comments or references), `headersAndFooters` (unused or
-unresolved references), `links` (unsupported links, text kept), `trackedChanges` (unsupported revisions read as accepted), `breaks` (run-level page breaks, section breaks), and `styles`
+unresolved references), `links` (unsupported links, text kept), `trackedChanges` (unsupported revisions read as accepted), `breaks` (unsupported break kinds), and `styles`
 (paragraphs of an unknown style, DOCS-FILE-006).
 
 ### DOCS-FILE-009: The same, there and back
@@ -181,12 +181,11 @@ Reading restores the link, with an anchor naming the imported paragraph.
 ### DOCS-FILE-015: Headers and footers
 
 A header or footer has its own part (`word/header1.xml`, `word/footer1.xml`) and a default
-`w:headerReference` or `w:footerReference` in the section. Reading follows the last section's
-default references. Paragraphs there keep their formatting, lists, links and objects as in the body.
+`w:headerReference` or `w:footerReference` in the section. Reading follows each section’s default, first and even references. Missing references inherit the preceding story of that kind. Paragraphs there keep their formatting, lists, links and objects as in the body.
 
 ### DOCS-FILE-016: Page numbers
 
-Page and pages objects are Word fields `PAGE` and `NUMPAGES`. A simple or complex field of either kind reads as one marked object.
+Page, pages and sectionPages objects are Word fields `PAGE`, `NUMPAGES` and `SECTIONPAGES`. A simple or complex field of each kind reads as one marked object.
 
 ### DOCS-FILE-017: Footnotes and endnotes
 
@@ -198,7 +197,7 @@ is refused with `invalid_doc`.
 
 ### DOCS-FILE-018: Page setup and page breaks
 
-A paragraph's page break is `w:pageBreakBefore`. The last section's `w:pgSz` and `w:pgMar` keep
+A paragraph's page break is `w:pageBreakBefore`. Each section's `w:pgSz` and `w:pgMar` keep
 the page size, orientation, margins and header and footer distances. A page border is four equal
 edges in `w:pgBorders`, measured from the page, its width in eighths of a point and offset in
 points, limited to 0.25–12 points wide and 0–31 points from the edge. Page colour is
@@ -208,7 +207,8 @@ points, limited to 0.25–12 points wide and 0–31 points from the edge. Page c
 
 A table of contents is a Word field (`TOC \o "1-3"` for three levels), with the headings it
 lists as its cached text. Reading the field restores one toc block at that position with its
-level limit. Its entries are derived from the headings, including after an edit.
+level limit. Its entries are derived from the headings, including after an edit. Caption indexes
+for figures and tables keep their cached entries so importing a template preserves their extent.
 
 ### DOCS-FILE-020: What is kept and what is counted
 
@@ -216,8 +216,8 @@ DOCS-FILE-005 to 009 now read blocks, header, footer and notes as DOCS-BLOCK-001
 assigned on import and references follow the new IDs. Supported tables, pictures, links,
 notes, headers, footers and paragraph page breaks do not count in `leftOut`. A table where only
 paragraphs fit, or whose rows do not fit its grid, keeps its cell text and counts once. Floating or unsupported
-drawings, unresolved note references, unsupported links (text kept), and unused first-page, even-page or section
-headers and footers count in their existing categories. Other omissions count as DOCS-FILE-008.
+drawings, unresolved note references, unsupported links (text kept), and unresolved header or footer references
+count in their existing categories. Other omissions count as DOCS-FILE-008.
 
 ## Review
 

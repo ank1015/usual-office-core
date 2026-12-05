@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::{LineRule, ListNumbering, ParagraphBorders, TabStop};
 use crate::format::Change;
 
 /// A document's content: its page, and its paragraphs in order.
@@ -27,6 +28,8 @@ pub struct Doc {
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DocPage {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section: Option<Box<SectionOptions>>,
     pub width: f64,
     pub height: f64,
     pub margins: DocMargins,
@@ -36,6 +39,9 @@ pub struct DocPage {
     pub border: Option<super::DocBorder>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub columns: Option<super::DocColumns>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub default_tab_stop: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub line_numbers: Option<super::DocLineNumbers>,
     #[serde(default = "default_distance")]
@@ -61,11 +67,13 @@ const fn default_distance() -> f64 {
 
 /// Letter, with 1 inch margins: every document's page, as Word's in the United States.
 pub const LETTER: DocPage = DocPage {
+    section: None,
     header_distance: default_distance(),
     footer_distance: default_distance(),
     color: None,
     border: None,
     columns: None,
+    default_tab_stop: None,
     line_numbers: None,
     width: 612.0,
     height: 792.0,
@@ -83,7 +91,7 @@ pub const LETTER: DocPage = DocPage {
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase")]
 pub struct Run {
-    /// No line breaks or tabs.
+    /// UTF-16 editing offsets count a tab or a manual line break as one.
     pub text: String,
     #[serde(flatten)]
     pub marks: Marks,
@@ -158,14 +166,20 @@ pub enum NumberingFormat {
     Upper,
     #[serde(rename = "A)")]
     UpperParen,
+    #[serde(rename = "(A)")]
+    UpperParens,
     #[serde(rename = "i.")]
     LowerRoman,
     #[serde(rename = "i)")]
     LowerRomanParen,
+    #[serde(rename = "(i)")]
+    LowerRomanParens,
     #[serde(rename = "I.")]
     UpperRoman,
     #[serde(rename = "I)")]
     UpperRomanParen,
+    #[serde(rename = "(I)")]
+    UpperRomanParens,
 }
 
 /// The dimensions of a resized inline picture, in points.
@@ -435,6 +449,8 @@ macro_rules! paragraph {
 }
 
 paragraph! {
+    /// Properties of the section ending with this paragraph mark.
+    section_end: Box<DocPage>,
     inserted: Box<Suggestion>,
     joined: Box<Suggestion>,
     /// Direct character formatting of the paragraph mark.
@@ -453,7 +469,19 @@ paragraph! {
     /// A multiple of a line: 1, 1.15, 2.
     line_spacing: f64,
     list: ParagraphList,
+    numbering: Box<ListNumbering>,
+    tab_stops: Vec<TabStop>,
+    bidi: bool,
+    keep_next: bool,
+    keep_lines: bool,
+    widow_control: bool,
+    contextual_spacing: bool,
+    line_rule: LineRule,
+    shading: String,
+    borders: Box<ParagraphBorders>,
     page_break_before: bool,
+    /// A run-level page break ending this paragraph, before its paragraph mark.
+    page_break_after: bool,
     column_break_before: bool,
     suppress_line_numbers: bool,
     section_break_after: bool,
@@ -505,4 +533,62 @@ pub struct DocStyle {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub next: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub enum SectionStart {
+    NextPage,
+    Continuous,
+    EvenPage,
+    OddPage,
+}
+
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub enum PageNumberFormat {
+    Decimal,
+    LowerRoman,
+    UpperRoman,
+    LowerLetter,
+    UpperLetter,
+}
+
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub enum MarginVariant {
+    Default,
+    First,
+    Even,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub struct MarginStory {
+    pub id: String,
+    pub part: super::DocPart,
+    pub variant: MarginVariant,
+    pub paragraphs: Vec<Paragraph>,
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub struct SectionOptions {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<SectionStart>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub number_format: Option<PageNumberFormat>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub number_start: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub different_first: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub different_even: Option<bool>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stories: Vec<MarginStory>,
 }

@@ -2,11 +2,12 @@
 // 15 colours), Font Color (`spec/reference/word/14-font-color.jpg`), the Bullet Library (`11`),
 // the Numbering Library (`12`), Line and Paragraph Spacing (`13`) and the Styles gallery (`10`).
 
+import { DefineBullet, numberCommands, openParagraph } from './ParagraphDialogs.tsx';
 import type { CSSProperties } from 'react';
 
 import { docView } from './docState.ts';
 import { fontStack } from '../editor/fonts.ts';
-import { type MenuEntry, Tiles } from '../editor/ribbon/controls.tsx';
+import { type MenuEntry, openDialog, Tiles } from '../editor/ribbon/controls.tsx';
 import {
   openMoreColors,
   STANDARD,
@@ -158,6 +159,11 @@ export function bulletEntries(actions: DocRibbonActions): MenuEntry[] {
       ),
     },
     { type: 'divider' },
+    {
+      label: 'Define New Bullet…',
+      run: () => openDialog((close) => <DefineBullet close={close} save={actions.setBullet} />),
+    },
+    { type: 'divider' },
     { label: 'None', run: () => actions.setBullet(null) },
   ];
 }
@@ -190,6 +196,7 @@ export function numberingEntries(actions: DocRibbonActions): MenuEntry[] {
     },
     { type: 'divider' },
     { label: 'None', run: () => actions.setNumbering(null) },
+    ...numberCommands(),
   ];
 }
 
@@ -206,6 +213,10 @@ export function lineSpacingEntries(state: DocRibbonState, actions: DocRibbonActi
       run: () => actions.setLineSpacing(lines),
     })),
     { type: 'divider' },
+    {
+      label: 'Line Spacing Options…',
+      run: openParagraph,
+    },
     {
       label: before ? 'Remove Space Before Paragraph' : 'Add Space Before Paragraph',
       icon: 'doc:space-before',

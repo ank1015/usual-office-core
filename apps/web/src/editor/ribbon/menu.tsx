@@ -32,9 +32,9 @@ export type MenuItemEntry = {
   shortcut?: string | undefined;
   /** Text shown at the item's right instead of a shortcut ("Body" in the font list). */
   note?: string | undefined;
-  description?: string | undefined;
-  /** A radio item when given: checked or not. */
+  /** A checkable item when given. */
   checked?: boolean | undefined;
+  checkRole?: 'menuitemcheckbox' | undefined;
   disabled?: boolean | undefined;
   /**
    * What choosing it does. With `submenu` too, the item is split: its text runs this, its `›`
@@ -48,6 +48,7 @@ export type MenuItemEntry = {
   keepOpen?: boolean | undefined;
   /** The accessible name, when not the label (a font drawn in itself keeps its name). */
   ariaLabel?: string | undefined;
+  description?: string | undefined;
   style?: CSSProperties | undefined;
   /** Words the ribbon's search also finds it by. */
   keywords?: string[] | undefined;
@@ -481,10 +482,11 @@ export function MenuItemView({
       <button
         ref={item}
         type="button"
-        role={radio ? 'menuitemradio' : 'menuitem'}
+        role={radio ? (entry.checkRole ?? 'menuitemradio') : 'menuitem'}
         aria-checked={radio ? entry.checked : undefined}
         // The name is the label: the shortcut and note beside it are not part of it.
         aria-label={entry.ariaLabel ?? entry.label}
+        aria-description={entry.description}
         aria-keyshortcuts={entry.shortcut}
         aria-haspopup={hasSub && !split ? 'menu' : undefined}
         aria-expanded={hasSub && !split ? open : undefined}

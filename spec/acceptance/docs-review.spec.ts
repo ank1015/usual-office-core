@@ -91,6 +91,7 @@ for (const surface of ['Header', 'Footer', 'Footnote', 'Endnote', 'Table cell'])
     const change = page.getByRole('article', { name: 'Suggestion' });
     await expect(change).toContainText('Inserted: edited');
     await change.getByRole('button', { name: 'Accept' }).click();
+    await page.getByRole('tab', { name: 'Insert', exact: true }).click();
     await button(page, 'New Comment').click();
     const card = page.getByRole('dialog', { name: 'Comment', exact: true });
     await card.getByRole('textbox', { name: 'Comment' }).fill(surface + ' thread');

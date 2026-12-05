@@ -98,7 +98,7 @@ describe('[DOCS-MODEL-002] reading it', () => {
     expect(model.toJson()).not.toContain('"label"');
   });
 
-  test('offsets are UTF-16 code units, and a paragraph has no line breaks or tabs', () => {
+  test('offsets are UTF-16 code units, and tabs occupy one position', () => {
     using model = book([{ id: 'p1', style: 'Normal', runs: [{ text: 'a😀b' }] }]);
     model.apply({ type: 'insertText', paragraph: 'p1', at: 3, text: '!' });
     expect(texts(model)).toEqual(['a😀!b']);
@@ -108,7 +108,9 @@ describe('[DOCS-MODEL-002] reading it', () => {
         'invalid_offset',
       );
     }
-    for (const text of ['a\nb', 'a\rb', 'a\tb']) {
+    model.apply({ type: 'insertText', paragraph: 'p1', at: 0, text: '\t' });
+    expect(texts(model)).toEqual(['\ta😀!b']);
+    for (const text of ['a\nb', 'a\rb']) {
       expect(refused(model, { type: 'insertText', paragraph: 'p1', at: 0, text })).toBe(
         'invalid_doc',
       );

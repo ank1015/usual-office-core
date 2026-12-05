@@ -714,6 +714,74 @@
   cursor: default;
 }
 
+.doc-paragraph-dialog fieldset {
+  display: grid;
+  gap: 5px;
+  border: 1px solid #d5d5d5;
+  margin: 8px 0;
+}
+.doc-paragraph-dialog [role='tablist'],
+.doc-para-buttons {
+  display: flex;
+  gap: 8px;
+}
+.doc-paragraph-dialog [role='tab'][aria-selected='true'] {
+  border-bottom: 2px solid #185abd;
+}
+.doc-ruler-stop {
+  position: absolute;
+  bottom: 0;
+  transform: translateX(-50%);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #263950;
+  cursor: ew-resize;
+  line-height: 10px;
+}
+.doc-p [data-tab] {
+  display: inline-block;
+  position: relative;
+  text-indent: 0;
+  white-space: pre;
+  tab-size: 0;
+  vertical-align: baseline;
+}
+.doc-p [data-leader]::after {
+  position: absolute;
+  inset: auto 0 0.2em;
+  content: '';
+  pointer-events: none;
+}
+.doc-p [data-leader='dot']::after {
+  border-bottom: 1px dotted;
+}
+.doc-p [data-leader='hyphen']::after {
+  border-bottom: 1px dashed;
+}
+.doc-p [data-leader='underscore']::after {
+  border-bottom: 1px solid;
+}
+.doc-p [data-mark] {
+  position: relative;
+}
+.doc-p [data-mark]::before,
+.doc-p[data-pilcrow]::after {
+  position: absolute;
+  content: attr(data-mark);
+  color: #53718f;
+  pointer-events: none;
+  text-indent: 0;
+}
+.doc-p[data-pilcrow]::after {
+  content: '¶';
+}
+@media print {
+  .doc-p [data-mark]::before,
+  .doc-p[data-pilcrow]::after {
+    display: none;
+  }
+}
 .doc-paste-options {
   position: absolute;
   z-index: 4;
@@ -757,6 +825,47 @@
   & .x-split-arrow {
     width: 14px;
     min-width: 14px;
+  }
+}
+
+.x-ribbon-row[aria-label='Document formatting'] .x-group[aria-label='Paragraph'] {
+  gap: 1px;
+}
+.x-ribbon-row[aria-label='Document formatting'] .x-group[aria-label='Paragraph'] .x-btn {
+  min-width: 24px;
+  padding-inline: 3px;
+  gap: 1px;
+}
+@media (max-width: 1450px) {
+  .x-ribbon-row[aria-label='Document formatting'] .x-group {
+    gap: 1px;
+  }
+  .x-ribbon-row[aria-label='Document formatting'] .x-group ~ .x-group {
+    padding-left: 8px;
+  }
+  .x-ribbon-row[aria-label='Document formatting'] .x-group[aria-label='Paragraph'] {
+    gap: 0;
+    padding-left: 10px;
+  }
+  .x-ribbon-row[aria-label='Document formatting'] .x-group[aria-label='Paragraph'] .x-btn {
+    position: relative;
+    width: 21px;
+    min-width: 21px;
+    padding: 0;
+  }
+  .x-ribbon-row[aria-label='Document formatting'] .x-group[aria-label='Paragraph'] .x-split-arrow {
+    width: 12px;
+    min-width: 12px;
+  }
+  .x-ribbon-row[aria-label='Document formatting']
+    .x-group[aria-label='Paragraph']
+    .x-menu-button
+    .x-chevron {
+    position: absolute;
+    bottom: 0;
+    right: 0;
+    transform: scale(0.65);
+    transform-origin: bottom right;
   }
 }
 

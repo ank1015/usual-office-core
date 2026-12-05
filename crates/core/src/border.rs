@@ -4,6 +4,9 @@ use serde::{Deserialize, Serialize};
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(deny_unknown_fields)]
 pub struct Border {
+    /// Line weight in eighths of a point, as stored in Word.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weight: Option<u16>,
     pub style: BorderStyle,
     pub color: String,
 }

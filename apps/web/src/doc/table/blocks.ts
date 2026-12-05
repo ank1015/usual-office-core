@@ -1,3 +1,4 @@
+import { cellBlocks } from './grid.ts';
 import type { Doc, DocBlock, Op, Paragraph } from '@usual-office/core';
 import { deleteRange, splitParagraphOps, type Edit } from '../edits.ts';
 import { caretAt, type DocIndex, type DocSelection, lengthOf } from '../model.ts';
@@ -5,7 +6,12 @@ import { caretAt, type DocIndex, type DocSelection, lengthOf } from '../model.ts
 type Insertable = DocBlock | Paragraph;
 
 export function insertBlocks(index: DocIndex, selection: DocSelection, blocks: Insertable[]) {
-  return blockInsertion(index, selection, blocks, 'before')?.ops;
+  return blockInsertion(
+    index,
+    selection,
+    blocks,
+    index.cells.has(selection.focus.paragraph) ? 'after' : 'before',
+  )?.ops;
 }
 
 /** Insert at the range and leave a writing position immediately after the blocks. */
@@ -16,7 +22,8 @@ export function blockInsertion(
   emptyParagraph: 'before' | 'after',
 ): Edit | undefined {
   const { start, end } = index.ordered(selection);
-  const body = index.doc.blocks;
+  const cell = index.cells.get(start.paragraph)?.position.cell;
+  const body = cell ? cellBlocks(cell) : index.doc.blocks;
   const pos = body.findIndex((b) => b.id === start.paragraph);
   const paragraph = body[pos];
   const last = body.findIndex((b) => b.id === end.paragraph);
@@ -38,12 +45,17 @@ export function blockInsertion(
     following = crypto.randomUUID();
     blocks = [...blocks, { id: following, style: 'Normal' }];
   }
-  ops.push({ type: 'insertParagraphs', ...(after && { after }), paragraphs: blocks });
+  ops.push({
+    type: 'insertParagraphs',
+    ...(after ? { after } : cell ? { in: cell.id } : {}),
+    paragraphs: blocks,
+  });
   return { ops, selection: caretAt({ paragraph: following, at: 0 }) };
 }
 
 export function besideBlock(index: DocIndex, id: string, back: boolean) {
-  const body = index.doc.blocks;
+  const parent = index.parents.get(id) ?? index.cells.get(id);
+  const body = parent ? cellBlocks(parent.position.cell) : index.doc.blocks;
   const at = body.findIndex((b) => b.id === id);
   const neighbor = at >= 0 ? body[at + (back ? -1 : 1)] : undefined;
   const grid = neighbor?.kind === 'table' && index.tables.get(neighbor.id);
@@ -61,6 +73,18 @@ export function besideBlock(index: DocIndex, id: string, back: boolean) {
 }
 
 export function removeTable(index: DocIndex, id: string): Edit | undefined {
+  const parent = index.parents.get(id);
+  if (parent) {
+    const cell = parent.position.cell;
+    const before = Object.entries(cell.tablesBefore ?? {}).find(([, tables]) =>
+      tables.some((t) => t.id === id),
+    )?.[0];
+    if (before)
+      return {
+        ops: [{ type: 'removeParagraphs', paragraphs: [id] }],
+        selection: caretAt({ paragraph: before, at: 0 }),
+      };
+  }
   const body = index.doc.blocks;
   const at = body.findIndex((b) => b.id === id && b.kind === 'table');
   if (at < 0) return;
@@ -87,17 +111,20 @@ export function withTableEnd(doc: Doc): Doc {
   const last = doc.blocks.at(-1);
   if (last?.kind !== 'table') return doc;
   const ids = new Set<string>();
-  for (const block of doc.blocks) {
-    ids.add(block.id);
-    if (block.kind !== 'table') continue;
-    for (const row of block.rows) {
-      ids.add(row.id);
-      for (const cell of row.cells) {
-        ids.add(cell.id);
-        for (const p of cell.paragraphs) ids.add(p.id);
+  function take(blocks: DocBlock[]) {
+    for (const block of blocks) {
+      ids.add(block.id);
+      if (block.kind !== 'table') continue;
+      for (const row of block.rows) {
+        ids.add(row.id);
+        for (const cell of row.cells) {
+          ids.add(cell.id);
+          take(cellBlocks(cell));
+        }
       }
     }
   }
+  take(doc.blocks);
   for (const p of [...(doc.header ?? []), ...(doc.footer ?? [])]) ids.add(p.id);
   for (const note of doc.notes ?? []) {
     ids.add(note.id);

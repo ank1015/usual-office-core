@@ -25,11 +25,11 @@ export function DocumentText({
   const { body, layout, styles, commands, redrawn } = drawing;
   const margin = part && 'margin' in part ? part.margin : undefined;
   return (
-    <DocumentFields value={{ body, pages: layout.pages, ...(commands && { commands }) }}>
+    <DocumentFields value={{ body, layout, pages: layout.pages, ...(commands && { commands }) }}>
       <div
         ref={flowRef}
         className="doc-text"
-        data-columns={(body.doc.page.columns?.count ?? 1) > 1 || undefined}
+        data-columns={!!layout.sections || (body.doc.page.columns?.count ?? 1) > 1 || undefined}
         data-margin-edit={margin}
       >
         <div
@@ -75,7 +75,6 @@ export function DocumentText({
                 <ParagraphPieces
                   key={block.id}
                   paragraph={body.paragraph(block.id) ?? block}
-
                   selected={drawing.selected}
                   styles={styles}
                   layout={layout}
@@ -94,7 +93,6 @@ export function DocumentText({
                   part={section}
                   styles={styles}
                   look={look}
-
                   redrawn={redrawn}
                   selected={drawing.selected}
                 />

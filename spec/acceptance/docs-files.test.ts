@@ -267,8 +267,8 @@ describe('[DOCS-FILE-006] what is read', () => {
     expect(paragraphs.map((p) => (p.runs ?? []).map((r) => r.text).join(''))).toEqual([
       'Project plan',
       'Goals',
-      // A tab and a line break as spaces, the field's shown page number, no hidden text.
-      'We ship on time and well. Tab then break. Shaded marked page ￼ of the plan, see the site.￼',
+      // A tab, a line break, the field's shown page number, no hidden text.
+      'We ship on time and well. Tab\tthen\u2028break. Shaded marked page ￼ of the plan, see the site.￼',
       // Both revisions stay available for review.
       'Kept text, removed inserted.',
       'First point',
@@ -311,7 +311,13 @@ describe('[DOCS-FILE-006] what is read', () => {
     // Its Heading 2 is in Arial: its text says so.
     expect(paragraphs[15]?.runs).toEqual([{ text: 'Arial heading', font: 'Arial' }]);
     // List Paragraph has no space between its own.
-    expect(paragraphs.slice(4, 9).map((p) => p.spaceAfter)).toEqual([0, 0, 0, 0, undefined]);
+    expect(paragraphs.slice(4, 9).map((p) => p.contextualSpacing)).toEqual([
+      true,
+      true,
+      true,
+      true,
+      true,
+    ]);
   });
 });
 
@@ -356,7 +362,7 @@ describe('[DOCS-FILE-008] what is left out, counted', () => {
       headersAndFooters: 0,
       links: 0,
       trackedChanges: 0,
-      breaks: 1,
+      breaks: 0,
       styles: 1,
     });
   });
@@ -827,4 +833,23 @@ test('[DOCS-FILE-025] unequal gutters keep the space following each Word column'
   source.apply({ type: 'setDocPage', columns });
   const bytes = source.docx('Memo');
   expect(docFromDocx(bytes).doc.page.columns).toEqual(columns);
+});
+
+test('[DOCS-TABLE-109] invoice table retains its conditional Word style and cell line breaks', () => {
+  const source = readFileSync(
+    new URL('../../crates/core/tests/fixtures/4-invoice.docx', import.meta.url),
+  );
+  const imported = docFromDocx(source);
+  const table = imported.doc.blocks.find(
+    (b) => b.kind === 'table' && b.style === 'Light Grid Accent 1',
+  );
+  if (table?.kind !== 'table') throw new Error('Missing invoice table');
+  expect(table.wordStyle?.conditions['band1Horz']?.fill).toBe('#D3DFEE');
+  using model = LocalDocument.fromDoc(imported.doc);
+  const exported = model.docx('Invoice');
+  expect(parts(exported).get('word/document.xml')).toContain('<w:br/>');
+  const reopened = docFromDocx(exported).doc.blocks.find(
+    (b) => b.kind === 'table' && b.style === table.style,
+  );
+  expect(reopened).toMatchObject({ look: table.look, wordStyle: table.wordStyle });
 });

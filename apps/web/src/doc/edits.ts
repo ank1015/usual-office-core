@@ -1,9 +1,10 @@
+import { listDefinition } from './lists.ts';
 // What each thing done in a document changes (DOCS-EDIT, DOCS-FONT, DOCS-PARA, DOCS-STYLE): the
 // operations (spec/docs/engine.md), made into one change, and where the caret is after. Pure:
 // the document as it is in, operations out; the editor applies them (`DocEditor.tsx`).
 
 import { removeTable } from './table/blocks.ts';
-import { selectedTable } from './table/commands.ts';
+import { cellCaret, deleteBand, tableSelection, selectedTable } from './table/commands.ts';
 import { deleteAcrossCells, leadingTableInRange } from './table/deleteRange.ts';
 import { readingOrder } from './table/grid.ts';
 import type {
@@ -54,6 +55,16 @@ export const INDENT_STEP = 36;
 export const MAX_LEVEL = 8;
 
 const SETTINGS = [
+  'numbering',
+  'tabStops',
+  'bidi',
+  'keepNext',
+  'keepLines',
+  'widowControl',
+  'contextualSpacing',
+  'lineRule',
+  'shading',
+  'borders',
   'align',
   'indentLeft',
   'indentRight',
@@ -147,11 +158,14 @@ export function typeText(
   text: string,
   marks?: Marks | undefined,
 ): Edit | undefined {
-  const clean = text.replace(/[\r\n\t]+/g, ' ');
+  const clean = text.replace(/[\r\n]+/g, ' ');
   if (clean === '') return deleteSelection(index, selection);
   const { start, end } = index.ordered(selection);
   const ops = deleteRange(index, start, end);
   const into = replacementStart(index, start, end);
+  const intoParagraph = index.paragraph(into.paragraph);
+  const cellFormat = index.cells.get(into.paragraph)?.position.cell.textFormat;
+  if (cellFormat && intoParagraph && !lengthOf(intoParagraph)) marks = { ...cellFormat, ...marks };
   ops.push({
     type: 'insertText',
     paragraph: into.paragraph,
@@ -166,7 +180,7 @@ export function typeText(
 const outOfList = (paragraph: string): Op => ({
   type: 'setParagraph',
   paragraph,
-  settings: { list: null },
+  settings: { list: null, numbering: null },
 });
 
 /**
@@ -242,6 +256,13 @@ export function backspace(
 ): Edit | undefined {
   const table = selectedTable(index, selection);
   if (table) return removeTable(index, table);
+  const band = tableSelection(index, selection);
+  if (band && (selection.cells || band.first !== band.last)) {
+    if (band.bounds.left === 0 && band.bounds.right === band.grid.table.columns.length)
+      return deleteBand('Rows')(index, selection, documentId);
+    if (band.bounds.top === 0 && band.bounds.bottom === band.grid.table.rows.length)
+      return deleteBand('Columns')(index, selection, documentId);
+  }
   const removed = deleteSelection(index, selection);
   if (removed !== undefined) return removed;
   const { focus } = selection;
@@ -280,6 +301,29 @@ export function deleteForward(
   word = false,
   trailingSpaces = true,
 ): Edit | undefined {
+  const range = tableSelection(index, selection);
+  if (
+    range &&
+    (selection.cells || range.first !== range.last) &&
+    index.cells.get(selection.anchor.paragraph)?.grid === range.grid
+  ) {
+    const ids = new Set(range.cells.map((p) => p.cell.id));
+    const table = range.grid.table;
+    const rows = table.rows.map((row) => ({
+      ...row,
+      cells: row.cells.map((cell) => {
+        const first = cell.paragraphs[0];
+        if (!ids.has(cell.id) || !first) return cell;
+        const { tablesBefore: _tables, ...rest } = cell;
+        const { runs: _runs, ...p } = first;
+        return { ...rest, paragraphs: [p] };
+      }),
+    }));
+    return {
+      ops: [{ type: 'restoreDocTable', table: { ...table, rows } }],
+      selection: cellCaret(range.cells[0]?.cell),
+    };
+  }
   const removed = deleteSelection(index, selection);
   if (removed !== undefined) return removed;
   const { focus } = selection;
@@ -293,6 +337,12 @@ export function deleteForward(
       selection,
     };
   }
+  const firstTable = index.doc.blocks[1];
+  if (!text && index.doc.blocks[0]?.id === paragraph.id && firstTable?.kind === 'table')
+    return {
+      ops: [{ type: 'removeParagraphs', paragraphs: [paragraph.id] }],
+      selection: cellCaret(firstTable.rows[0]?.cells[0]),
+    };
   const toc = adjacentObject(index, paragraph.id, 1);
   if (toc) return { ops: [{ type: 'removeParagraphs', paragraphs: [toc.id] }], selection };
   const next = index.paragraphs[index.indexOf(paragraph.id) + 1];
@@ -318,17 +368,28 @@ export function autoList(index: DocIndex, caret: Place): Edit | undefined {
   const paragraph = index.paragraph(caret.paragraph);
   if (paragraph === undefined || paragraph.list !== undefined) return undefined;
   const typed = textOf(paragraph).slice(0, caret.at);
+  const match = /^(\d{1,5}|[aAiI])([.)]) $/.exec(typed);
+  const token = match?.[1] ?? '';
+  const start = /^\d/.test(token) ? Number(token) : 1;
+  if (start > 32767) return undefined;
+  const format = match ? ((token.replace(/\d+/, '1') + match[2]) as NumberingFormat) : undefined;
   const list: ParagraphList | undefined =
     typed === '* ' || typed === '- '
       ? { kind: 'bullet', level: 0 }
-      : typed === '1. '
-        ? { kind: 'number', level: 0 }
+      : format
+        ? { kind: 'number', level: 0, ...(format !== '1.' && { format }) }
         : undefined;
-  if (list === undefined) return undefined;
+  if (!list) return undefined;
+  const numbering =
+    start === 1 ? undefined : listDefinition(crypto.randomUUID(), 'alternating', list, start);
   return {
     ops: [
       { type: 'deleteText', paragraph: paragraph.id, from: 0, to: caret.at },
-      { type: 'setParagraph', paragraph: paragraph.id, settings: { list } },
+      {
+        type: 'setParagraph',
+        paragraph: paragraph.id,
+        settings: { list, ...(numbering && { numbering }) },
+      },
     ],
     selection: caretAt({ paragraph: paragraph.id, at: 0 }),
   };
@@ -685,6 +746,15 @@ export function paintFormatting(
 
 /** The paragraphs' settings, all taken out but their list. */
 const NO_SETTINGS: ParagraphChanges = {
+  tabStops: null,
+  bidi: null,
+  keepNext: null,
+  keepLines: null,
+  widowControl: null,
+  contextualSpacing: null,
+  lineRule: null,
+  shading: null,
+  borders: null,
   align: null,
   indentLeft: null,
   indentRight: null,
@@ -817,6 +887,7 @@ export function setLineSpacing(
   lines: number,
 ): Edit | undefined {
   return setParagraphs(index, styles, selection, (_, style) => ({
+    lineRule: null,
     lineSpacing: style.lineSpacing === lines ? null : lines,
   }));
 }
@@ -862,7 +933,15 @@ export function indent(
     const { list } = paragraph;
     if (list !== undefined) {
       const level = Math.min(MAX_LEVEL, Math.max(0, list.level + direction));
-      return level === list.level ? undefined : { list: { ...list, level } };
+      if (level === list.level) return undefined;
+      const definition = paragraph.numbering?.levels.find((l) => l.list.level === level);
+      return definition
+        ? {
+            list: definition.list,
+            indentLeft: null,
+            indentFirst: null,
+          }
+        : { list: { ...list, level } };
     }
     const left = shownParagraph(style, paragraph).indentLeft;
     const steps = left / INDENT_STEP;
@@ -902,7 +981,7 @@ export function setList(
       list = choice.format === null ? null : { kind: 'number', level, format: choice.format };
     }
     if (list === null && paragraph.list === undefined) return undefined;
-    return { list };
+    return { list, numbering: null };
   });
 }
 

@@ -60,6 +60,8 @@ pub enum DocObject {
     },
     Page,
     Pages,
+    SectionPages,
+    Tab,
     Note {
         note: String,
     },
@@ -216,9 +218,20 @@ impl DocLineNumbers {
 }
 
 pub(super) fn valid_decoration(p: &DocPage) -> bool {
-    [p.header_distance, p.footer_distance]
-        .iter()
-        .all(|x| x.is_finite() && *x >= 0.0)
+    if let Some(section) = &p.section
+        && (section.stories.len() > 6
+            || section.stories.iter().enumerate().any(|(i, s)| {
+                section.stories[..i]
+                    .iter()
+                    .any(|prev| prev.part == s.part && prev.variant == s.variant)
+            }))
+    {
+        return false;
+    }
+    p.default_tab_stop.is_none_or(|v| v.is_finite() && v > 0.0)
+        && [p.header_distance, p.footer_distance]
+            .iter()
+            .all(|x| x.is_finite() && *x >= 0.0)
         && p.columns
             .as_ref()
             .is_none_or(|c| c.fits(p.width - p.margins.left - p.margins.right))
@@ -244,6 +257,8 @@ pub(super) fn valid_decoration(p: &DocPage) -> bool {
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DocPageChanges {
+    #[serde(default, skip_serializing_if = "Change::is_keep")]
+    pub section: Change<Box<super::SectionOptions>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub width: Option<f64>,
@@ -270,6 +285,9 @@ pub struct DocPageChanges {
     pub columns: Change<DocColumns>,
     #[serde(default, skip_serializing_if = "Change::is_keep")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub default_tab_stop: Change<f64>,
+    #[serde(default, skip_serializing_if = "Change::is_keep")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
     pub line_numbers: Change<DocLineNumbers>,
 }
 
@@ -291,6 +309,8 @@ impl DocPageChanges {
         if let Some(value) = self.footer_distance {
             p.footer_distance = value;
         }
+        self.default_tab_stop.apply_to(&mut p.default_tab_stop);
+        self.section.apply_to(&mut p.section);
         self.line_numbers.apply_to(&mut p.line_numbers);
         self.columns.apply_to(&mut p.columns);
         self.color.apply_to(&mut p.color);
@@ -317,6 +337,11 @@ impl DocPageChanges {
     }
     pub(super) fn undoing(&self, p: &DocPage) -> Self {
         Self {
+            section: if self.section.is_keep() {
+                Change::Keep
+            } else {
+                p.section.clone().map_or(Change::Clear, Change::Set)
+            },
             width: self.width.map(|_| p.width),
             height: self.height.map(|_| p.height),
             margins: self.margins.map(|_| p.margins),
@@ -326,6 +351,11 @@ impl DocPageChanges {
                 Change::Keep
             } else {
                 p.color.clone().map_or(Change::Clear, Change::Set)
+            },
+            default_tab_stop: if self.default_tab_stop.is_keep() {
+                Change::Keep
+            } else {
+                p.default_tab_stop.map_or(Change::Clear, Change::Set)
             },
             columns: if self.columns.is_keep() {
                 Change::Keep

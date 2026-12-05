@@ -4,14 +4,21 @@ import { NUMBER_FORMATS, numberLabel } from './lists.ts';
 
 test('the Numbering Library’s tiles count 1, 2, 3 in each format', () => {
   expect(NUMBER_FORMATS.map((format) => numberLabel(format, 3))).toEqual([
-    '3.',
-    '3)',
-    '(3)',
     'III.',
     'C.',
-    'c)',
+    '3.',
     'c.',
     'iii.',
+    'III)',
+    'C)',
+    '3)',
+    'c)',
+    'iii)',
+    '(III)',
+    '(C)',
+    '(3)',
+    '(c)',
+    '(iii)',
   ]);
 });
 

@@ -3,7 +3,7 @@
 // zoom. How this person views it, not what the file holds: nothing of it is an operation. The
 // editor (`DocEditor.tsx`) writes it; one document is open at a time.
 
-import type { DocRange, DocStyle, MarkChanges } from '@usual-office/core';
+import type { Border, DocRange, DocStyle, MarkChanges } from '@usual-office/core';
 import { useSyncExternalStore } from 'react';
 
 import type { modes, markups } from './review/actions.ts';
@@ -18,6 +18,7 @@ export type ZoomFit = 'width' | 'height' | 'multiple';
 export type PrintMode = 'print' | 'pdf';
 
 export type DocView = {
+  borderPainter: Border | undefined;
   mode: (typeof modes)[number];
   markup: (typeof markups)[number];
   activeThread: string | undefined;
@@ -25,6 +26,8 @@ export type DocView = {
   draft: DocRange | undefined;
   parts: PartCommands | undefined;
   marginPage: number;
+  marginSection?: number;
+  sectionLayout?: import('./sections.ts').SectionLayout | undefined;
   documentId: string | undefined;
 
   selectedToc: string | undefined;
@@ -42,6 +45,7 @@ export type DocView = {
   pages: number;
   pieces: Pieces;
   ruler: boolean;
+  showMarks: boolean;
   reader: boolean;
   printMode: PrintMode | undefined;
   separatePages: boolean;
@@ -67,6 +71,7 @@ export type DocFinder = {
 };
 
 const DEFAULTS: DocView = {
+  borderPainter: undefined,
   mode: 'Editing',
   markup: 'All Markup',
   activeThread: undefined,
@@ -88,6 +93,7 @@ const DEFAULTS: DocView = {
   pages: 1,
   pieces: new Map(),
   ruler: false,
+  showMarks: false,
   reader: false,
   printMode: undefined,
   separatePages: true,
