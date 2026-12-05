@@ -54,6 +54,7 @@ export type {
   DocStyle,
   NamedStyle,
   TextScript,
+  UnderlineStyle,
   DocColumns,
   DocBody,
   DocPictureSize,

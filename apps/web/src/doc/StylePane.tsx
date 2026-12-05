@@ -7,7 +7,8 @@ import { openPane } from '../editor/ribbon/hosts.tsx';
 import { fontStack } from '../editor/fonts.ts';
 import { docView, useDocView } from './docState.ts';
 import { listedStyles, showStylePreview, type StyleFilter } from './styleSelection.ts';
-import { setCharacterStyle } from './edits.ts';
+import { FontDialog } from './ShortcutDialogs.tsx';
+import { setCharacterStyle, withPending } from './edits.ts';
 import { setDocView } from './docState.ts';
 import { paragraphTarget } from './paragraphCommands.ts';
 import { Borders, ParagraphDialog, Tabs } from './ParagraphDialogs.tsx';
@@ -60,15 +61,12 @@ function fromSelection(style: NamedStyle): NamedStyle {
   if (!t) return style;
   const p = t.index.paragraph(t.selection.focus.paragraph) ?? t.first;
   const look = styleOf(stylesByName(docView().styles), p);
-  const { font, size, color, bold, italic, underline } = shownMarks(
-    look,
-    marksAt(p, t.selection.focus.at),
-  );
+  const formatting = shownMarks(look, marksAt(p, t.selection.focus.at));
   const { list, ...settings } = shownParagraph(look, p);
   const effective = styledParagraph(look, p);
   return {
     ...style,
-    run: { ...style.run, font, size, color, bold, italic, underline },
+    run: { ...style.run, ...formatting },
     ...(style.character
       ? {}
       : {
@@ -228,9 +226,11 @@ function StyleEditor({ styleKey, close }: { styleKey: string | undefined; close:
     );
   if (format === 'Font')
     return (
-      <RibbonDialog title="Font" close={cancelFormat} action="OK" submit={back}>
-        {fontFields}
-      </RibbonDialog>
+      <FontDialog
+        initial={shownMarks(base ?? styleOf(stylesByName(view.styles), p), withPending({}, s.run))}
+        apply={run}
+        close={back}
+      />
     );
   const bases = view.styles.filter((b) => {
     if (!!b.character !== !!s.character) return false;
@@ -362,6 +362,30 @@ function StyleEditor({ styleKey, close }: { styleKey: string | undefined; close:
   );
 }
 
+function ApplyStyles({ close }: { close: () => void }) {
+  const view = useDocView();
+  const paragraph = view.index?.paragraph(view.selection?.focus.paragraph ?? '');
+  const [key, setKey] = useState(paragraph?.style ?? 'Normal');
+  return (
+    <RibbonDialog
+      title="Apply Styles"
+      shortcutLabel="Apply Styles"
+      close={close}
+      action="Apply"
+      submit={() => {
+        close();
+        view.actions?.setStyle(key);
+      }}
+    >
+      <RibbonField label="Style name">
+        <Select label="Style name" options={options(view.styles)} value={key} onChange={setKey} />
+      </RibbonField>
+    </RibbonDialog>
+  );
+}
+export function openApplyStyles() {
+  openDialog((close) => <ApplyStyles close={close} />);
+}
 function StylesPane() {
   const view = useDocView();
   const menu = useObjectMenu();

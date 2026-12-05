@@ -79,7 +79,7 @@ test('a selection ending at a page break counts the text before its boundary', (
     ],
   ]);
   const selection = { anchor: { paragraph: 'a', at: 4 }, focus: { paragraph: 'a', at: 0 } };
-  expect(documentCount(document(), selection, 2, layout)).toEqual({
+  expect(documentCount(document(), selection, 2, layout).counts).toEqual({
     pages: 1,
     words: 1,
     characters: 4,

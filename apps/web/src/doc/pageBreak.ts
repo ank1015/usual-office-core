@@ -62,5 +62,9 @@ export function insertPageBreak(
   const at = finder?.selection();
   if (finder === undefined || index === undefined || at === undefined) return;
   const edit = pageBreakEdit(index, at, kind);
-  if (edit !== undefined && finder.perform(edit)) focusEditor();
+  if (
+    edit !== undefined &&
+    finder.perform(edit, () => insertPageBreak({ documentId, focusEditor }, kind))
+  )
+    focusEditor();
 }

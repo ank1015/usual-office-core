@@ -15,9 +15,10 @@ export type FileInfo = {
   status: string;
   /** Renames the file, as typing a name in the top bar does. */
   rename: (name: string) => void;
-  /** The model's file as it is now (not as of the render that gave this). */
+  saveNow: () => void;
   editName: () => void;
   remove: () => Promise<void>;
+  /** The model's file as it is now (not as of the render that gave this). */
   current: () => string;
 };
 

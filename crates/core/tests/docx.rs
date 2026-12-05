@@ -608,9 +608,9 @@ fn named_styles_inherit_roundtrip_and_reverse_exactly() {
     let mut book = Document::default();
     let before = book.to_json();
     let actions = json!([
-        {"type":"setStyle","key":"Base","definition":{"name":"Base prose","basedOn":"Normal","paragraph":{"spaceBefore":6,"indentLeft":18},"run":{"size":14,"font":"Cambria"}}},
+        {"type":"setStyle","key":"Base","definition":{"name":"Base prose","basedOn":"Normal","paragraph":{"spaceBefore":6,"indentLeft":18},"run":{"size":14,"font":"Cambria","smallCaps":true,"underline":true,"underlineStyle":"double","underlineColor":"#226699"}}},
         {"type":"setStyle","key":"Aside","definition":{"name":"Aside text","basedOn":"Base","next":"Base","linked":"AsideChar","paragraph":{"align":"right","tabStops":[{"position":72,"alignment":"right","leader":"dot"}],"borders":{"bottom":{"style":"single","color":"#334455","width":1,"offset":0}}},"run":{"bold":true}}},
-        {"type":"setStyle","key":"AsideChar","definition":{"name":"Aside emphasis","character":true,"linked":"Aside","run":{"italic":true}}},
+        {"type":"setStyle","key":"AsideChar","definition":{"name":"Aside emphasis","character":true,"linked":"Aside","run":{"italic":true,"caps":true}}},
         {"type":"setParagraph","paragraph":"p1","style":"Aside"},
         {"type":"insertText","paragraph":"p1","at":0,"text":"A","marks":{"characterStyle":"AsideChar","underline":true}},
         {"type":"splitParagraph","paragraph":"p1","at":1,"id":"p2"}
@@ -626,6 +626,8 @@ fn named_styles_inherit_roundtrip_and_reverse_exactly() {
         let p = doc.paragraphs().next().unwrap();
         assert_eq!(p.style, "Aside");
         assert_eq!(p.runs[0].marks.font, None);
+        assert_eq!(p.runs[0].marks.small_caps, None);
+        assert_eq!(p.runs[0].marks.caps, None);
         assert_eq!(
             p.runs[0].marks.character_style.as_deref(),
             Some("AsideChar")
@@ -643,6 +645,17 @@ fn named_styles_inherit_roundtrip_and_reverse_exactly() {
         assert_eq!(look.font, "Cambria");
         assert_eq!(look.size.to_bits(), 14f64.to_bits());
         assert_eq!(look.bold, Some(true));
+        let marks = look.run.as_ref().unwrap();
+        assert_eq!(marks.small_caps, Some(true));
+        assert_eq!(
+            marks.underline_style,
+            Some(usual_core::UnderlineStyle::Double)
+        );
+        assert_eq!(marks.underline_color.as_deref(), Some("#226699"));
+        assert_eq!(
+            serde_json::to_value(&doc.styles["AsideChar"].run).unwrap()["caps"],
+            true
+        );
         assert_eq!(look.indent_left, Some(18.));
         assert_eq!(
             serde_json::to_value(s).unwrap()["paragraph"]["tabStops"][0]["position"],
@@ -767,4 +780,25 @@ fn version_one_cover_paragraphs_upgrade_to_first_page_stories() {
     assert_eq!(first.variant, usual_core::MarginVariant::First);
     assert_eq!(first.paragraphs.len(), 1);
     assert_eq!(first.paragraphs[0].first_page_only, None);
+}
+
+// DOCS-KEY-013
+#[test]
+fn keyboard_font_effects_survive_word() {
+    for marks in [
+        json!({"caps":true}),
+        json!({"smallCaps":true}),
+        json!({"underline":true,"underlineStyle":"words","underlineColor":"#123456"}),
+        json!({"underline":true,"underlineStyle":"double"}),
+    ] {
+        let mut book = written(
+            &json!([{"id":"p1","style":"Normal","runs":[{"text":"abc"}]}]),
+            None,
+        );
+        apply(
+            &mut book,
+            json!({"type":"formatText","paragraph":"p1","from":0,"to":3,"marks":marks}),
+        );
+        assert_eq!(round_trip(&book).0, book.view());
+    }
 }

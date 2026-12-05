@@ -35,7 +35,7 @@ import type { Align, DocRibbonProps } from './ribbonState.ts';
 
 import { openStyles } from './StylePane.tsx';
 import { openParagraph, bordersMenu } from './ParagraphDialogs.tsx';
-import { applyPreset, formatParagraphs } from './paragraphCommands.ts';
+import { applyPreset, formatParagraphs, clearParagraphFormatting } from './paragraphCommands.ts';
 import { wordColorEntries } from './menus.tsx';
 import { useDocView, setDocView } from './docState.ts';
 
@@ -47,11 +47,11 @@ function useDocRibbon(): DocRibbonProps {
   return props;
 }
 
-const ALIGNMENTS: { label: string; icon: string; value: Align; shortcut: string }[] = [
-  { label: 'Align Left', icon: 'align-left', value: 'left', shortcut: 'mod+l' },
-  { label: 'Center', icon: 'align-center', value: 'center', shortcut: 'mod+e' },
-  { label: 'Align Right', icon: 'align-right', value: 'right', shortcut: 'mod+r' },
-  { label: 'Justify', icon: 'doc:align-justify', value: 'justify', shortcut: 'mod+j' },
+const ALIGNMENTS: { label: string; icon: string; value: Align }[] = [
+  { label: 'Align Left', icon: 'align-left', value: 'left' },
+  { label: 'Center', icon: 'align-center', value: 'center' },
+  { label: 'Align Right', icon: 'align-right', value: 'right' },
+  { label: 'Justify', icon: 'doc:align-justify', value: 'justify' },
 ];
 
 const homeBreakpoints = ['(max-width: 1130px)', '(max-width: 990px)'];
@@ -132,7 +132,6 @@ export function DocHome() {
         <SplitButton
           label="Undo"
           icon="undo"
-          shortcut="mod+z"
           disabled={!state.canUndo}
           arrowDisabled={!state.canUndo && !state.canRedo}
           onClick={actions.undo}
@@ -140,14 +139,14 @@ export function DocHome() {
             {
               label: 'Undo',
               icon: 'undo',
-              shortcut: 'mod+z',
+
               disabled: !state.canUndo,
               run: actions.undo,
             },
             {
               label: 'Redo',
               icon: 'redo',
-              shortcut: 'mod+y',
+
               disabled: !state.canRedo,
               run: actions.redo,
             },
@@ -158,27 +157,14 @@ export function DocHome() {
         name="Clipboard"
         more={
           <>
-            <Button
-              label="Cut"
-              icon="cut"
-              shortcut="mod+x"
-              disabled={!state.canCopy}
-              onClick={actions.cut}
-            />
-            <Button
-              label="Copy"
-              icon="copy"
-              shortcut="mod+c"
-              disabled={!state.canCopy}
-              onClick={actions.copy}
-            />
+            <Button label="Cut" icon="cut" disabled={!state.canCopy} onClick={actions.cut} />
+            <Button label="Copy" icon="copy" disabled={!state.canCopy} onClick={actions.copy} />
           </>
         }
       >
         <SplitButton
           label="Paste"
           icon="paste"
-          shortcut="mod+v"
           onClick={() => actions.paste('keep')}
           menu={() => pasteEntries(actions.paste)}
         />
@@ -204,14 +190,12 @@ export function DocHome() {
             <Button
               label="Subscript"
               icon="subscript"
-              shortcut="mod+="
               pressed={state.script === 'sub'}
               onClick={() => actions.toggleScript('sub')}
             />
             <Button
               label="Superscript"
               icon="superscript"
-              shortcut="mod+shift+="
               pressed={state.script === 'super'}
               onClick={() => actions.toggleScript('super')}
             />
@@ -251,37 +235,28 @@ export function DocHome() {
             }}
           />
         </Joined>
-        <Button
-          label="Increase Font Size"
-          icon="grow-font"
-          shortcut="mod+shift+>"
-          onClick={() => actions.stepSize(1)}
-        />
+        <Button label="Increase Font Size" icon="grow-font" onClick={() => actions.stepSize(1)} />
         <Button
           label="Decrease Font Size"
           icon="shrink-font"
-          shortcut="mod+shift+<"
           onClick={() => actions.stepSize(-1)}
         />
 
         <Button
           label="Bold"
           icon="bold"
-          shortcut="mod+b"
           pressed={state.bold === true}
           onClick={() => actions.toggleMark('bold')}
         />
         <Button
           label="Italic"
           icon="italic"
-          shortcut="mod+i"
           pressed={state.italic === true}
           onClick={() => actions.toggleMark('italic')}
         />
         <Button
           label="Underline"
           icon="underline"
-          shortcut="mod+u"
           pressed={state.underline === true}
           onClick={() => actions.toggleMark('underline')}
         />
@@ -331,12 +306,15 @@ export function DocHome() {
       <Group
         name="Paragraph"
         more={
-          compact ? (
-            <>
-              {narrow && listOptions}
-              {paragraphOptions}
-            </>
-          ) : undefined
+          <>
+            {narrow && listOptions}
+            {compact && paragraphOptions}
+            <Button
+              label="Clear paragraph formatting"
+              icon="clear-formats"
+              onClick={clearParagraphFormatting}
+            />
+          </>
         }
       >
         <SplitButton
@@ -358,12 +336,11 @@ export function DocHome() {
           menu={() => numberingEntries(actions)}
         />
         {!narrow && listOptions}
-        {ALIGNMENTS.map(({ label, icon, value, shortcut }) => (
+        {ALIGNMENTS.map(({ label, icon, value }) => (
           <Button
             key={value}
             label={label}
             icon={icon}
-            shortcut={shortcut}
             pressed={state.align === value}
             onClick={() => actions.setAlign(value)}
           />
@@ -402,8 +379,8 @@ export function DocHome() {
         <Button label="Styles Pane" icon={<span>↘</span>} onClick={openStyles} />
       </Group>
       <Group name="Editing">
-        <Button label="Find" icon="find" shortcut="mod+f" onClick={actions.find} />
-        <Button label="Replace" icon="replace" shortcut="mod+h" onClick={actions.replace} />
+        <Button label="Find" icon="find" onClick={actions.find} />
+        <Button label="Replace" icon="replace" onClick={actions.replace} />
         <MenuButton
           label="Select"
           icon="doc:select"
@@ -411,7 +388,7 @@ export function DocHome() {
             {
               label: 'Select All',
               icon: 'doc:select',
-              shortcut: 'mod+a',
+
               run: actions.selectAll,
             },
           ]}

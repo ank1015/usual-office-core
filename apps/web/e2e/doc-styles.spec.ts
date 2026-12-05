@@ -96,3 +96,34 @@ test('[DOCS-FILE-019] Update Table refreshes authored contents and Undo restores
   await text(page).press('ControlOrMeta+z');
   await expect(toc).toContainText('Earlier edition');
 });
+
+test('[DOCS-STYLE-002/003] apply a style by shortcut and edit its Font effects in the Styles pane', async ({
+  page,
+}) => {
+  await newDocument(page);
+  await text(page).pressSequentially('On the page');
+  await text(page).press('Control+Shift+s');
+  const apply = page.getByRole('dialog', { name: 'Apply Styles', exact: true });
+  await apply.getByRole('combobox', { name: 'Style name' }).click();
+  await apply.getByRole('option', { name: 'Heading 2', exact: true }).click();
+  await apply.getByRole('button', { name: 'Apply', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Styles', exact: true })).toHaveText('Heading 2');
+  await text(page).press('Control+Alt+Shift+s');
+  const pane = page.getByRole('complementary', { name: 'Styles', exact: true });
+  await pane.getByRole('button', { name: 'Options for Heading 2', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Modify Style…' }).click();
+  const modify = page.getByRole('dialog', { name: 'Modify Style' });
+  await modify.getByRole('combobox', { name: 'Format', exact: true }).click();
+  await modify.getByRole('option', { name: 'Font', exact: true }).click();
+  const font = page.getByRole('dialog', { name: 'Font', exact: true });
+  await font.getByLabel('Small caps').check();
+  await font.getByRole('combobox', { name: 'Underline style' }).click();
+  await font.getByRole('option', { name: 'Double', exact: true }).click();
+  await font.getByRole('button', { name: 'OK', exact: true }).click();
+  await modify.getByRole('button', { name: 'OK', exact: true }).click();
+  const sample = paragraphs(page).first().getByText('On the page');
+  await expect(sample).toHaveCSS('font-variant-caps', 'small-caps');
+  await expect(sample).toHaveCSS('text-decoration-style', 'double');
+  await text(page).press('ControlOrMeta+z');
+  await expect(sample).toHaveCSS('font-variant-caps', 'normal');
+});

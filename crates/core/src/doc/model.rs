@@ -437,6 +437,14 @@ pub struct DocRange {
     pub deleted: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub enum UnderlineStyle {
+    Double,
+    Words,
+}
+
 marks! {
     character_style: String,
     formatted: Vec<super::FormatRevision>,
@@ -445,6 +453,10 @@ marks! {
     bold: bool,
     italic: bool,
     underline: bool,
+    caps: bool,
+    small_caps: bool,
+    underline_style: UnderlineStyle,
+    underline_color: String,
     strike: bool,
     script: TextScript,
     font: String,

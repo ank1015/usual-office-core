@@ -4,7 +4,7 @@ import { openDialog, RibbonDialog } from '../../editor/ribbon/controls.tsx';
 import { typeText } from '../edits.ts';
 import type { Place } from '../model.ts';
 import { docView } from '../docState.ts';
-import { insertTarget, insertionMarks } from './insertEdit.ts';
+import { insertEdit, insertTarget, insertionMarks } from './insertEdit.ts';
 import { equationMath, linearEquation, linearText } from './math.ts';
 
 type Equation = Extract<DocObject, { kind: 'equation' }>;
@@ -38,6 +38,12 @@ export function openEquation(existing?: Equation, place?: Place) {
       existing={existing}
       close={close}
       save={(object) => {
+        if (!existing) {
+          insertEdit((index, _id, at) =>
+            typeText(index, at, '\uFFFC', { ...insertionMarks(index, at), object }),
+          );
+          return;
+        }
         const edit = typeText(target.index, selection, '\uFFFC', {
           ...insertionMarks(target.index, selection),
           object,
@@ -73,6 +79,7 @@ function EquationDialog({
   return (
     <RibbonDialog
       title="Equation"
+      shortcutLabel="Equation"
       close={close}
       action={existing ? 'OK' : 'Insert'}
       disabled={!input.trim() || !preview.omml}

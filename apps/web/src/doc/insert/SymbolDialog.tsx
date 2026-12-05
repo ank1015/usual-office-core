@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import characterData from './symbol-subsets.json';
 import { fontStack, installedFonts } from '../../editor/fonts.ts';
+import { shortcutForLabel } from '../../editor/shortcuts.ts';
 import { RibbonDialog } from '../../editor/ribbon/controls.tsx';
 
 // Unicode character names for the ranges offered in Word's symbol picker.
@@ -61,11 +62,15 @@ export function SymbolDialog({
   }
   function tile(glyph: string) {
     const hex = (glyph.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0');
+    const description = 'U+' + hex + ' ' + characterName(parseInt(hex, 16));
+    const shortcut = shortcutForLabel(glyph);
     return (
       <button
         type="button"
         key={hex}
-        title={'U+' + hex + ' ' + characterName(parseInt(hex, 16))}
+        title={shortcut ? undefined : description}
+        data-tip={shortcut ? description : undefined}
+        data-shortcut-label={glyph}
         aria-pressed={glyph === chosen}
         onClick={() => select(hex)}
       >

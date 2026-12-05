@@ -8,7 +8,7 @@ export function runTable(command: TableCommand) {
   const selection = finder?.selection();
   if (!index || !selection || !documentId) return;
   const edit = command(index, selection, documentId);
-  if (edit) finder?.perform(edit);
+  if (edit) finder?.perform(edit, () => runTable(command));
 }
 
 /** Row geometry on the editing surface, converted from screen pixels to points. */

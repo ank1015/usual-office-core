@@ -6,7 +6,7 @@ import { openDialog, RibbonDialog, RibbonField } from '../../editor/ribbon/contr
 import { caretAt, textOf } from '../model.ts';
 import { useDocView, type DocFinder } from '../docState.ts';
 import { allParagraphs } from '../parts/indexes.ts';
-import { insertTarget } from './insertEdit.ts';
+import { insertEdit, insertTarget } from './insertEdit.ts';
 import { linkAddress } from './linkAddress.ts';
 import { changeLink, linkTarget } from './linkEdits.ts';
 
@@ -63,7 +63,17 @@ function LinkDialog({
         display.trim() === '' ? (internal && label) || url || '' : display,
         url,
       );
-      if (edit === undefined || !editor.perform(edit)) return;
+      const repeat = () =>
+        insertEdit((index, _id, at) => {
+          const next = linkTarget(index, at);
+          return changeLink(
+            index,
+            next,
+            text === initial.text && next.text ? next.text : display || url || '',
+            url,
+          );
+        });
+      if (edit === undefined || !editor.perform(edit, repeat)) return;
     } else editor.select(caretAt(current.index.ordered(target.selection).end));
     close();
     queueMicrotask(focusEditor);
@@ -72,6 +82,7 @@ function LinkDialog({
   return (
     <RibbonDialog
       title={existing ? 'Edit Link' : 'Insert Link'}
+      shortcutLabel="Link"
       className="doc-insert-dialog"
       close={close}
       submit={() => {

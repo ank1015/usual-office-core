@@ -316,7 +316,11 @@ test('[DOCS-FONT-001] [DOCS-FONT-002] the font of the selection, and changing it
   await expect(button(page, 'Bold')).toHaveAttribute('aria-pressed', 'false');
   await expect(marked).toHaveCSS('font-weight', '400');
   // Superscript (Ctrl+Shift+=), and the selection mixed: the size box blank.
-  await page.keyboard.press('ControlOrMeta+Shift+Equal');
+  await page.keyboard.press(
+    (await page.evaluate(() => navigator.platform.includes('Mac')))
+      ? 'Control+Shift+Equal'
+      : 'Control+Shift+Comma',
+  );
   await more.click();
   await expect(options.getByRole('menuitemradio', { name: 'Superscript' })).toBeChecked();
   await page.keyboard.press('Escape');
@@ -423,7 +427,7 @@ test('[DOCS-STYLE-001] styles: the gallery and the shortcuts', async ({ page }) 
   await expect(button(page, 'Styles')).toContainText('Normal');
   await button(page, 'Styles').click();
   const gallery = page.getByRole('menu', { name: 'Styles' });
-  await expect(gallery.getByRole('menuitemradio')).toHaveText([
+  const styles = [
     'Normal',
     'No Spacing',
     'Heading 1',
@@ -438,7 +442,12 @@ test('[DOCS-STYLE-001] styles: the gallery and the shortcuts', async ({ page }) 
     'Subtle Emphasis',
     'Intense Emphasis',
     'Book Title',
-  ]);
+  ];
+  const items = gallery.getByRole('menuitemradio');
+  await expect(items).toHaveCount(styles.length);
+  for (const [index, name] of styles.entries()) {
+    await expect(items.nth(index)).toHaveAccessibleName(name);
+  }
   await gallery.getByRole('menuitemradio', { name: 'Title', exact: true }).click();
   await expect(button(page, 'Styles')).toContainText('Title');
   await expect(paragraphs(page).nth(0)).toHaveCSS('font-size', /^37\.33/);

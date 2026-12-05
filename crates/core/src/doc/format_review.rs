@@ -93,7 +93,7 @@ macro_rules! properties {
     };
 }
 properties!(
-    Bold:bold:bool, Italic:italic:bool, Underline:underline:bool, Strike:strike:bool,
+    Bold:bold:bool, Italic:italic:bool, Underline:underline:bool, Caps:caps:bool, SmallCaps:small_caps:bool, UnderlineStyle:underline_style:super::UnderlineStyle, UnderlineColor:underline_color:String, Strike:strike:bool,
     Script:script:TextScript, Font:font:String, Size:size:f64, Color:color:String,
     Highlight:highlight:String, Link:link:String, CharacterStyle:character_style:String;
     Align:align:ParagraphAlign, IndentLeft:indent_left:f64, IndentRight:indent_right:f64,

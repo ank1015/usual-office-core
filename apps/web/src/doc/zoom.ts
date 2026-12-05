@@ -1,12 +1,12 @@
-// A document's zoom (DOCS-TAB-003): 10% at a time from 50% to 500%, 100% as it opens. In
+// A document's zoom (DOCS-TAB-003): 10% at a time from 10% to 500%, 100% as it opens. In
 // percent, as the status bar shows it.
 
-export const MIN_ZOOM = 50;
+export const MIN_ZOOM = 10;
 export const MAX_ZOOM = 500;
 export const ZOOM_STEP = 10;
 export const DEFAULT_ZOOM = 100;
 
-/** A zoom made one of the steps: within 50% to 500%, on a 10% step. */
+/** A zoom made one of the steps: within 10% to 500%, on a 10% step. */
 export function clampZoom(percent: number): number {
   const stepped = Math.round(percent / ZOOM_STEP) * ZOOM_STEP;
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, stepped));
@@ -26,5 +26,5 @@ export function stepZoom(percent: number, direction: 1 | -1): number {
 
 // Fit commands round down so the far edge stays inside the viewport, even below 50%.
 export function fitZoom(available: number, page: number): number {
-  return Math.max(1, Math.min(MAX_ZOOM, Math.floor((available / page) * 100)));
+  return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.floor((available / page) * 100)));
 }

@@ -61,6 +61,7 @@
 // Each control keeps the keyboard on the cells: pressing one does not take the focus from the
 // formula bar's input (AGENTS.md), and closing a menu gives the keyboard back to the cells.
 
+import { shortcutForLabel } from '../shortcuts.ts';
 import {
   createContext,
   type CSSProperties,
@@ -199,6 +200,7 @@ export function Button({
   onClick?: () => void;
   onDoubleClick?: (() => void) | undefined;
 }) {
+  shortcut = shortcutForLabel(label) ?? shortcut;
   const place = useContext(PlaceContext);
   const off = disabled === true || onClick === undefined;
   useCommand({ label, icon, shortcut, keywords, disabled: off, run: onClick });
@@ -283,6 +285,7 @@ export function SplitButton({
     /** For the main part: `--swatch` colours the bar under Fill Color's icon. */
     style?: CSSProperties | undefined;
   }) {
+  shortcut = shortcutForLabel(label) ?? shortcut;
   const place = useContext(PlaceContext);
   const state = useDropdown();
   const arrow = useRef<HTMLButtonElement>(null);
@@ -363,6 +366,7 @@ export function MenuButton({
   menuClassName,
   chevron = true,
 }: Common & MenuProps & { chevron?: boolean }) {
+  shortcut = shortcutForLabel(label) ?? shortcut;
   const place = useContext(PlaceContext);
   const state = useDropdown();
   const button = useRef<HTMLButtonElement>(null);
@@ -869,6 +873,7 @@ export function RibbonField({ label, children }: { label: string; children: Reac
  */
 export function RibbonDialog({
   title,
+  shortcutLabel,
   children,
   close,
   submit,
@@ -882,6 +887,7 @@ export function RibbonDialog({
   focusCancel,
 }: {
   title: string;
+  shortcutLabel?: string;
   children: ReactNode;
   close: () => void;
   submit?: (() => void) | undefined;
@@ -1008,7 +1014,12 @@ export function RibbonDialog({
             drag.current = undefined;
           }}
         >
-          <h2>{title}</h2>
+          <h2
+            data-tip={shortcutLabel && shortcutForLabel(shortcutLabel) ? title : undefined}
+            data-shortcut-label={shortcutLabel}
+          >
+            {title}
+          </h2>
           <button
             type="button"
             className="x-dialog-close"

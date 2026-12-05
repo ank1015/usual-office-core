@@ -53,6 +53,10 @@ function runStyle(style: DocStyle, marks: Marks): CSSProperties {
     css.fontWeight = wordFontWeight(marks.font ?? style.font, marks.bold ?? style.bold);
   if (marks.italic !== undefined) css.fontStyle = marks.italic ? 'italic' : 'normal';
   const underline = marks.underline ?? (marks.link !== undefined || style.underline === true);
+  if (marks.caps) css.textTransform = 'uppercase';
+  if (marks.smallCaps) css.fontVariantCaps = 'small-caps';
+  if (underline && marks.underlineStyle === 'double') css.textDecorationStyle = 'double';
+  if (underline && marks.underlineColor) css.textDecorationColor = marks.underlineColor;
   const lines = [underline && 'underline', marks.strike === true && 'line-through'];
   const decoration = lines.filter(Boolean).join(' ');
   if (decoration !== '') css.textDecorationLine = decoration;
@@ -297,12 +301,18 @@ export const Piece = memo(
             );
           }
           const text = run.text.replaceAll(LINE_SEPARATOR, '\n');
-          const parts = text.split(showMarks ? /([ \t\n])/ : /(\t)/).filter(Boolean);
+          const parts = text
+            .split(marks.underlineStyle === 'words' ? /(\s)/ : showMarks ? /([ \t\n])/ : /(\t)/)
+            .filter(Boolean);
           let at = run.from;
           return parts.map((part) => {
             const offset = at;
             at += part.length;
             const mark = showMarks ? { ' ': '·', '\t': '→', '\n': '↵' }[part] : undefined;
+            const partLook =
+              marks.underlineStyle === 'words' && /^\s+$/.test(part)
+                ? { ...look, textDecorationLine: marks.strike ? 'line-through' : 'none' }
+                : look;
             if (part === '\t' || run.marks.link === undefined)
               return (
                 <span
@@ -310,13 +320,19 @@ export const Piece = memo(
                   data-at={offset}
                   data-tab={part === '\t' || undefined}
                   data-mark={mark}
-                  style={look}
+                  style={partLook}
                 >
                   {part}
                 </span>
               );
             return (
-              <RunLink key={offset} at={offset} mark={mark} address={run.marks.link} style={look}>
+              <RunLink
+                key={offset}
+                at={offset}
+                mark={mark}
+                address={run.marks.link}
+                style={partLook}
+              >
                 {part}
               </RunLink>
             );
