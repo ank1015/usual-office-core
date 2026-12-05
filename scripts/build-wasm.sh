@@ -20,6 +20,12 @@ if [ "$have" != "$want" ]; then
   exit 1
 fi
 
+# With fat LTO, LLVM's default inlining duplicates large Serde visitors throughout the
+# linked module. Limit that growth in the shipping wasm while retaining opt-level "s".
+if [ "$profile" = release ]; then
+  export CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="${CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS:-} -C llvm-args=-inline-threshold=15"
+fi
+
 cargo build --quiet -p usual-wasm --target wasm32-unknown-unknown --profile "$profile"
 rm -rf packages/core/wasm
 
