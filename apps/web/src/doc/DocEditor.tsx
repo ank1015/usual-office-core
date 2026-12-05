@@ -15,6 +15,7 @@ import { docView, setDocView, setZoom, useDocView, zoomOf, type ZoomFit } from '
 import { ReviewLayer } from './review/ReviewLayer.tsx';
 import { ReviewAppearance, person } from './review/appearance.ts';
 import { reviewAuthor } from './review/author.ts';
+import { FormattingMarks } from './Piece.tsx';
 import { PasteOptions } from './PasteOptions.tsx';
 import { TextMenu } from './TextMenu.tsx';
 import { sectionsOf, sectionOf } from './sections.ts';
@@ -266,6 +267,7 @@ export function DocEditor() {
                 page={rulerPage}
                 scale={scale}
                 indents={indents}
+                tabStops={active?.tabStops}
                 onIndent={control.rulerIndent}
               />
             ) : null}
@@ -273,7 +275,9 @@ export function DocEditor() {
         }
       >
         <PictureEditing value={control.pictureEditing}>
-          <DocumentText drawing={drawing} part={part} bodyRef={root} flowRef={flow} />
+          <FormattingMarks value={view.showMarks}>
+            <DocumentText drawing={drawing} part={part} bodyRef={root} flowRef={flow} />
+          </FormattingMarks>
         </PictureEditing>
         <ReviewLayer content={content} index={index} scale={scale} />
         <FindMarks root={content} index={index} layout={layout} />

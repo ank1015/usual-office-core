@@ -1,5 +1,5 @@
 import type { DocNote, DocPart } from '@usual-office/core';
-import { useLayoutEffect, useRef, type MouseEvent } from 'react';
+import { type MouseEvent } from 'react';
 import { sectionsOf, pageNumber, variantOf, marginOf } from '../sections.ts';
 import { pageStyles } from '../DocPages.tsx';
 import { columnStyle } from '../columns.ts';
@@ -34,14 +34,6 @@ export function marginName(part: DocPart, page: number) {
 
 export function PageMargins({ drawing, page }: { drawing: PartsDrawing; page: number }) {
   const { body, styles, active, commands, redrawn, printPage } = drawing;
-  const headerRef = useRef<HTMLDivElement>(null),
-    footerRef = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const cleanups = [headerRef.current, footerRef.current].flatMap((el) =>
-      el ? [alignMarginTabs(el)] : [],
-    );
-    return () => cleanups.forEach((fn) => fn());
-  });
   const sections = sectionsOf(body.doc);
   const placement = drawing.layout.sections;
   const sheet = placement?.sheets[page];
@@ -86,7 +78,6 @@ export function PageMargins({ drawing, page }: { drawing: PartsDrawing; page: nu
         onClick={active && 'margin' in active ? open : undefined}
       >
         <div
-          ref={header ? headerRef : footerRef}
           className="doc-margin-text"
           style={header ? { top: distance } : { bottom: distance }}
           role={editing ? 'textbox' : undefined}
@@ -110,39 +101,6 @@ export function PageMargins({ drawing, page }: { drawing: PartsDrawing; page: nu
       </div>
     );
   });
-}
-
-/** Measure the following tab field in its own font and align its center or right edge. */
-function alignMarginTabs(root: HTMLElement) {
-  if (!root.querySelector('[data-doc-object="tab"]')) return () => {};
-  function align() {
-    for (const p of root.querySelectorAll<HTMLElement>('p:has([data-doc-object="tab"])')) {
-      const tabs = Array.from(p.querySelectorAll<HTMLElement>('[data-doc-object="tab"]'));
-      for (const tab of tabs) tab.style.width = '0px';
-      const box = p.getBoundingClientRect();
-      if (!box.width || !p.offsetWidth) continue;
-      const scale = box.width / p.offsetWidth;
-      for (const [i, tab] of tabs.entries()) {
-        const range = document.createRange();
-        range.selectNodeContents(p);
-        range.setStartAfter(tab);
-        const next = tabs[i + 1];
-        if (next) range.setEndBefore(next);
-        const field = range.getBoundingClientRect().width / scale;
-        const current = (tab.getBoundingClientRect().left - box.left) / scale;
-        const stop = i === 0 ? Math.min(312, p.offsetWidth / 2) : Math.min(624, p.offsetWidth);
-        tab.style.width = Math.max(0, stop - current - field * (i === 0 ? 0.5 : 1)) + 'px';
-      }
-    }
-  }
-  align();
-  const observer = new ResizeObserver(align);
-  observer.observe(root);
-  document.fonts.addEventListener('loadingdone', align);
-  return () => {
-    observer.disconnect();
-    document.fonts.removeEventListener('loadingdone', align);
-  };
 }
 
 function Note({ note, drawing, page }: { note: DocNote; drawing: PartsDrawing; page: number }) {

@@ -137,7 +137,11 @@ fn resolve(dir: &str, target: &str) -> String {
     path.join("/")
 }
 
-fn open_reader(archive: &Archive, links: Links) -> Result<Reader, Error> {
+fn open_reader(
+    archive: &Archive,
+    links: Links,
+    settings: Option<&Element>,
+) -> Result<Reader, Error> {
     let related = |kind| {
         links
             .target(kind, None)
@@ -146,6 +150,10 @@ fn open_reader(archive: &Archive, links: Links) -> Result<Reader, Error> {
             .map(Option::flatten)
     };
     let styles = Styles::new(related("styles")?.as_ref(), related("theme")?.as_ref());
+    let default_tab_stop = settings
+        .and_then(|s| s.child(W, "defaultTabStop").and_then(|e| number(e, "val")))
+        .filter(|v| *v > 0.0 && (*v - 720.).abs() >= 0.5)
+        .map(|v| from_units(v, super::TWIPS));
     let numbering = Numbering::new(related("numbering")?.as_ref());
     Ok(Reader {
         in_margin: false,
@@ -157,11 +165,12 @@ fn open_reader(archive: &Archive, links: Links) -> Result<Reader, Error> {
         last_place: None,
         inserted_breaks: HashMap::new(),
         numbering,
+        default_tab_stop,
         ours: styles::all(),
         paragraphs: vec![],
         left_out: DocxLeftOut::default(),
         fields: vec![],
-        contexts: vec![],
+
         links,
         note_ids: HashMap::new(),
         note_order: HashMap::new(),
@@ -189,13 +198,14 @@ pub(super) fn document(archive: &Archive) -> Result<DocxRead, Error> {
             .transpose()
             .map(Option::flatten)
     };
-    let even = related("settings")?
+    let settings = related("settings")?;
+    let even = settings
         .as_ref()
         .and_then(|s| s.child(W, "evenAndOddHeaders"))
         .is_some_and(super::on);
     let comments = related("comments")?;
     let extended = related("commentsExtended")?;
-    let mut reader = open_reader(archive, links)?;
+    let mut reader = open_reader(archive, links, settings.as_ref())?;
     let mut note_parts = Vec::new();
     for (kind, rel) in [(NoteKind::Foot, "footnotes"), (NoteKind::End, "endnotes")] {
         if let Some(path) = reader.links.target(rel, None)
@@ -231,6 +241,7 @@ pub(super) fn document(archive: &Archive) -> Result<DocxRead, Error> {
         .child(W, "background")
         .and_then(|e| e.attr(W, "color"))
         .and_then(hex);
+    doc.page.default_tab_stop = reader.default_tab_stop;
     for (kind, path, xml) in note_parts {
         reader.links = Links::read(archive, &path)?;
         for (id, e) in note_elements(&xml, kind) {
@@ -519,5 +530,29 @@ pub(super) fn border(section: &Element) -> Option<DocBorder> {
             Some("notFirstPage") => Some(DocBorderDisplay::NotFirstPage),
             _ => None,
         },
+    })
+}
+
+pub(super) fn border_edge(edge: &Element) -> Option<DocBorder> {
+    let style = match val(edge)? {
+        "single" => DocBorderStyle::Single,
+        "double" => DocBorderStyle::Double,
+        "dashed" => DocBorderStyle::Dashed,
+        "dotted" => DocBorderStyle::Dotted,
+        _ => return None,
+    };
+    Some(DocBorder {
+        style,
+        sides: None,
+        offsets: None,
+        from_text: None,
+        effect: None,
+        display: None,
+        width: number(edge, "sz").unwrap_or(4.).max(2.) / 8.,
+        offset: number(edge, "space").unwrap_or(0.).max(0.),
+        color: edge
+            .attr(W, "color")
+            .and_then(hex)
+            .unwrap_or_else(|| "#000000".into()),
     })
 }

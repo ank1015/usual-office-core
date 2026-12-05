@@ -21,6 +21,15 @@ test('[DOCS-SECTION-001] an odd-page section changes only the following paper an
   await expect(sheets.first()).toHaveCSS('width', '816px');
   await expect(sheets.last()).toHaveCSS('width', '1056px');
   const mark = page.getByRole('separator', { name: 'Section Break (Odd Page)' });
+  await expect(mark).toHaveCount(0);
+  await tab('Home').click();
+  await button('Show/Hide ¶').click();
+  await expect(mark).toHaveCount(1);
+  await expect(mark).toBeVisible();
+  await page.keyboard.press('Control+Shift+8');
+  await expect(mark).toHaveCount(0);
+  await page.keyboard.press('Meta+8');
+  await expect(mark).toHaveCount(1);
   await mark.focus();
   await page.keyboard.press('Delete');
   await expect(sheets).toHaveCount(1);
@@ -91,9 +100,11 @@ test('[DOCS-SECTION-001] imported newsletter keeps the continuous columns and la
   await expect(sheets).toHaveCount(3);
   await expect(sheets.nth(1)).toHaveCSS('width', '816px');
   await expect(sheets.nth(2)).toHaveCSS('width', '1056px');
+  await page.getByRole('button', { name: 'Show/Hide ¶' }).click();
   await expect(page.getByRole('separator', { name: 'Section Break (Continuous)' })).toBeVisible();
   await expect(text(page).locator('[data-column="1"]').first()).toBeVisible();
   await page.emulateMedia({ media: 'print' });
+  await expect(page.getByRole('separator', { name: /^Section Break/ }).first()).toBeHidden();
   await expect(page.getByRole('group', { name: 'Page 3', exact: true })).toContainText(
     /landscape appendix/i,
   );

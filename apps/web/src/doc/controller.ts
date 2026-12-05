@@ -42,6 +42,7 @@ import { type DocFinder, type DocView, docView, setDocView } from './docState.ts
 import {
   columnLine,
   domOf,
+  tabbedLineEdge,
   measureLines,
   piecesById,
   placeAtPoint,
@@ -113,6 +114,7 @@ import {
   previousWord,
   samePlace,
   shownParagraph,
+  paragraphEdges,
   styleOf,
   type Styles,
   textOf,
@@ -1318,6 +1320,12 @@ export class DocController {
       (e.metaKey && !e.altKey && (key === 'ArrowLeft' || key === 'ArrowRight'))
     ) {
       done();
+      const edge =
+        this.#root && tabbedLineEdge(this.#root, at.focus, key === 'End' || key === 'ArrowRight');
+      if (edge) {
+        this.#moveTo(edge, e.shiftKey);
+        return;
+      }
       const dom = document.getSelection();
       const { anchorNode, anchorOffset } = dom ?? {};
       if (
@@ -1390,8 +1398,8 @@ export class DocController {
         return;
       }
       const inList = index.between(start, end).some((p) => p.list !== undefined);
-      if (collapsed(at) ? at.focus.at === 0 : inList) act.indent(e.shiftKey ? -1 : 1);
-      else if (!e.shiftKey) this.#insertSpacing('    ', at);
+      if (inList && (!collapsed(at) || at.focus.at === 0)) act.indent(e.shiftKey ? -1 : 1);
+      else if (!e.shiftKey) this.#insertSpacing('\t', at);
     }
   };
 
@@ -1634,10 +1642,14 @@ export class DocController {
           this.#measures.set(paragraph.id, measure);
         }
         const shown = shownParagraph(styleOf(styles, paragraph), paragraph);
+        const edges = paragraphEdges(paragraph, shown, index);
         const measuredParagraph = {
           id: paragraph.id,
-          before: pixels(shown.spaceBefore),
-          after: pixels(shown.spaceAfter),
+          before: pixels(edges.before),
+          after: pixels(edges.after),
+          widowControl: paragraph.widowControl ?? true,
+          keepNext: paragraph.keepNext,
+          keepLines: paragraph.keepLines,
           lines: measure.lines,
           pageBreakBefore: paragraph.pageBreakBefore,
           pageBreakAfter: paragraph.pageBreakAfter,

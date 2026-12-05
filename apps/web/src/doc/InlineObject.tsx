@@ -7,10 +7,12 @@ import type { Place } from './model.ts';
 
 export function InlineObject({
   object,
+  showMarks,
   place,
   style,
 }: {
   object: DocObject;
+  showMarks?: boolean;
   place: Place;
   style: CSSProperties;
 }) {
@@ -20,6 +22,8 @@ export function InlineObject({
       return (
         <span
           data-at={at}
+          data-tab="true"
+          data-mark={showMarks ? '→' : undefined}
           data-doc-object="tab"
           contentEditable={false}
           style={{ display: 'inline-block', width: 0 }}

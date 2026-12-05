@@ -228,9 +228,10 @@ pub(super) fn valid_decoration(p: &DocPage) -> bool {
     {
         return false;
     }
-    [p.header_distance, p.footer_distance]
-        .iter()
-        .all(|x| x.is_finite() && *x >= 0.0)
+    p.default_tab_stop.is_none_or(|v| v.is_finite() && v > 0.0)
+        && [p.header_distance, p.footer_distance]
+            .iter()
+            .all(|x| x.is_finite() && *x >= 0.0)
         && p.columns
             .as_ref()
             .is_none_or(|c| c.fits(p.width - p.margins.left - p.margins.right))
@@ -284,6 +285,9 @@ pub struct DocPageChanges {
     pub columns: Change<DocColumns>,
     #[serde(default, skip_serializing_if = "Change::is_keep")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub default_tab_stop: Change<f64>,
+    #[serde(default, skip_serializing_if = "Change::is_keep")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
     pub line_numbers: Change<DocLineNumbers>,
 }
 
@@ -305,6 +309,7 @@ impl DocPageChanges {
         if let Some(value) = self.footer_distance {
             p.footer_distance = value;
         }
+        self.default_tab_stop.apply_to(&mut p.default_tab_stop);
         self.section.apply_to(&mut p.section);
         self.line_numbers.apply_to(&mut p.line_numbers);
         self.columns.apply_to(&mut p.columns);
@@ -346,6 +351,11 @@ impl DocPageChanges {
                 Change::Keep
             } else {
                 p.color.clone().map_or(Change::Clear, Change::Set)
+            },
+            default_tab_stop: if self.default_tab_stop.is_keep() {
+                Change::Keep
+            } else {
+                p.default_tab_stop.map_or(Change::Clear, Change::Set)
             },
             columns: if self.columns.is_keep() {
                 Change::Keep

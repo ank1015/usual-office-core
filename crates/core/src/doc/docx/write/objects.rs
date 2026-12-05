@@ -117,12 +117,17 @@ fn content<'a>(x: &mut xml::Writer, run: &'a Run, stories: &mut Stories<'a>) {
             x.leaf(text, &[], "1");
         }
         None => {
-            for (i, line) in run.text.split('\u{2028}').enumerate() {
+            for (i, part) in run.text.split('\t').enumerate() {
                 if i > 0 {
-                    x.empty("w:br", &[]);
+                    x.empty("w:tab", &[]);
                 }
-                if !line.is_empty() {
-                    x.leaf(text, &[("xml:space", "preserve")], line);
+                for (j, line) in part.split('\u{2028}').enumerate() {
+                    if j > 0 {
+                        x.empty("w:br", &[]);
+                    }
+                    if !line.is_empty() {
+                        x.leaf(text, &[("xml:space", "preserve")], line);
+                    }
                 }
             }
         }

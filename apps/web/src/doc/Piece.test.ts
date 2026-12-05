@@ -1,6 +1,10 @@
 import { expect, test } from 'vitest';
 
-import { fontFamily, piecesOf } from './Piece.tsx';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { ParagraphPieces } from './parts/ParagraphPieces.tsx';
+import { LETTER } from './pages.ts';
+import { FormattingMarks, fontFamily, piecesOf } from './Piece.tsx';
 import { documentFragment, fragmentHtml } from './clipboard.ts';
 
 test('font names survive CSS strings and the quoted HTML style attribute', () => {
@@ -32,3 +36,34 @@ test('a cached page break cannot slice between the halves of an emoji after dele
   );
   expect(pieces.every((piece) => text.slice(piece.from, piece.to).isWellFormed())).toBe(true);
 });
+
+test.each([
+  [{ sectionEnd: LETTER, sectionBreakAfter: true }, 'Next Page'],
+  [{ sectionBreakAfter: true }, 'Continuous'],
+] as const)(
+  '[DOCS-PARA-104] a section ending %j has one %s marker and is hidden in print',
+  (ending, name) => {
+    const paragraph = {
+      id: 'end',
+      style: 'Normal',
+      ...ending,
+      runs: [{ text: 'Last line' }],
+    };
+    const render = (show: boolean, print = false) =>
+      renderToStaticMarkup(
+        createElement(
+          FormattingMarks.Provider,
+          { value: show },
+          createElement(ParagraphPieces, {
+            paragraph,
+            styles: new Map(),
+            ...(print && { printPage: 0 }),
+          }),
+        ),
+      );
+    expect(render(true)).toContain('aria-label="Section Break (' + name + ')"');
+    expect(render(true).match(/role="separator"/g)).toHaveLength(1);
+    expect(render(false)).not.toContain('role="separator"');
+    expect(render(true, true)).not.toContain('role="separator"');
+  },
+);

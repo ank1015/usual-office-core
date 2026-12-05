@@ -303,16 +303,45 @@ export const LIST_HANG = 18;
 
 export function shownParagraph(style: DocStyle, paragraph: Paragraph): ShownParagraph {
   const { list } = paragraph;
-  const listLeft = list === undefined ? undefined : LIST_INDENT * (list.level + 1);
+  const level = paragraph.numbering?.levels.find((l) => l.list.level === list?.level);
+  const listLeft =
+    level?.indentLeft ?? (list === undefined ? undefined : LIST_INDENT * (list.level + 1));
   return {
     align: paragraph.align ?? style.align ?? 'left',
     indentLeft: paragraph.indentLeft ?? listLeft ?? style.indentLeft ?? 0,
     indentRight: paragraph.indentRight ?? style.indentRight ?? 0,
-    indentFirst: paragraph.indentFirst ?? (list === undefined ? 0 : -LIST_HANG),
+    indentFirst:
+      paragraph.indentFirst ?? level?.indentFirst ?? (list === undefined ? 0 : -LIST_HANG),
     spaceBefore: paragraph.spaceBefore ?? style.spaceBefore,
     spaceAfter: paragraph.spaceAfter ?? style.spaceAfter,
     lineSpacing: paragraph.lineSpacing ?? style.lineSpacing,
     list,
+  };
+}
+
+// Word groups consecutive paragraphs with matching borders and uses the between edge inside a group.
+export function paragraphEdges(p: Paragraph, shown: ShownParagraph, story?: DocIndex | null) {
+  const at = story?.indexOf(p.id) ?? -1;
+  const neighbor = (delta: number) => {
+    const adjacent = at < 0 ? undefined : story?.paragraphs[at + delta];
+    return adjacent && story?.cells.get(p.id)?.position === story?.cells.get(adjacent.id)?.position
+      ? adjacent
+      : undefined;
+  };
+  const prev = neighbor(-1),
+    next = neighbor(1);
+  const sameBorders = (other?: Paragraph) =>
+    p.borders && other?.borders && JSON.stringify(p.borders) === JSON.stringify(other.borders);
+  const top = sameBorders(prev) ? undefined : p.borders?.top;
+  const bottom = sameBorders(next) ? p.borders?.between : p.borders?.bottom;
+  return {
+    top,
+    bottom,
+    before:
+      (p.contextualSpacing && prev?.style === p.style ? 0 : shown.spaceBefore) + (top?.offset ?? 0),
+    after:
+      (p.contextualSpacing && next?.style === p.style ? 0 : shown.spaceAfter) +
+      (bottom?.offset ?? 0),
   };
 }
 

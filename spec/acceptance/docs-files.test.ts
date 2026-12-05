@@ -267,8 +267,8 @@ describe('[DOCS-FILE-006] what is read', () => {
     expect(paragraphs.map((p) => (p.runs ?? []).map((r) => r.text).join(''))).toEqual([
       'Project plan',
       'Goals',
-      // A tab as a space and a manual line break, the field's shown page number, no hidden text.
-      'We ship on time and well. Tab then\u2028break. Shaded marked page ￼ of the plan, see the site.￼',
+      // A tab, a line break, the field's shown page number, no hidden text.
+      'We ship on time and well. Tab\tthen\u2028break. Shaded marked page ￼ of the plan, see the site.￼',
       // Both revisions stay available for review.
       'Kept text, removed inserted.',
       'First point',
@@ -311,7 +311,13 @@ describe('[DOCS-FILE-006] what is read', () => {
     // Its Heading 2 is in Arial: its text says so.
     expect(paragraphs[15]?.runs).toEqual([{ text: 'Arial heading', font: 'Arial' }]);
     // List Paragraph has no space between its own.
-    expect(paragraphs.slice(4, 9).map((p) => p.spaceAfter)).toEqual([0, 0, 0, 0, undefined]);
+    expect(paragraphs.slice(4, 9).map((p) => p.contextualSpacing)).toEqual([
+      true,
+      true,
+      true,
+      true,
+      true,
+    ]);
   });
 });
 

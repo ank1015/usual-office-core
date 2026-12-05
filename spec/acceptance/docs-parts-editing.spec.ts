@@ -188,6 +188,7 @@ for (const kind of ['Page', 'Column']) {
   test(`[DOCS-PART-108] a manual ${kind.toLowerCase()} break has an editing marker`, async ({
     page,
   }) => {
+    await button(page, 'Show/Hide ¶').click();
     await page.keyboard.insertText('Before');
     await tab(page, 'Layout');
     if (kind === 'Column') {

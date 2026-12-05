@@ -45,6 +45,7 @@ export type DocView = {
   pages: number;
   pieces: Pieces;
   ruler: boolean;
+  showMarks: boolean;
   reader: boolean;
   printMode: PrintMode | undefined;
   separatePages: boolean;
@@ -92,6 +93,7 @@ const DEFAULTS: DocView = {
   pages: 1,
   pieces: new Map(),
   ruler: false,
+  showMarks: false,
   reader: false,
   printMode: undefined,
   separatePages: true,

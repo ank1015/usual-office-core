@@ -44,7 +44,7 @@ Inspecting the destination does not move the caret on hover.
 
 ### DOCS-PART-108: Manual break markers
 
-A manual page or column break has a dotted marker labelled “Page Break” or “Column Break”
+When Show/Hide ¶ is enabled, a manual page or column break has a dotted marker labelled “Page Break” or “Column Break”
 in the editing view. Removing the break removes its marker. Markers contribute no text to
 the document and do not print.
 
@@ -68,7 +68,7 @@ number takes it back just before the reference. The existing double-click gestur
 
 Manual line breaks stay inside their paragraph. Manual page breaks and page-break-before
 start a new page. Layout › Breaks inserts a Next Page, Continuous, Even Page or Odd Page
-section at the selection. The section break can be removed, and undo restores it. Sections
+section at the selection. Show/Hide ¶ displays one marker with its section break type. The marker can be deleted, and undo restores the break. Print and Print Preview omit these marks. Sections
 keep their page size, margins, orientation and columns in the editor and Word files.
 
 ### DOCS-SECTION-002: Section headers, footers and page numbers

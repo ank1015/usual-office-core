@@ -552,11 +552,7 @@ fn what_cannot_be_done_to_a_document_is_refused_saying_why() {
         .0,
         "invalid_doc"
     );
-    for (bad, said) in [
-        ("a\nb", "line break"),
-        ("a\rb", "carriage return"),
-        ("a\tb", "tab"),
-    ] {
+    for (bad, said) in [("a\nb", "line break"), ("a\rb", "carriage return")] {
         let (code, message) = say(&mut book, text(0, bad));
         assert_eq!(code, "invalid_doc");
         assert!(message.contains(said), "{message}");

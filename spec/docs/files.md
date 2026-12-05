@@ -25,6 +25,8 @@ parts stored, of the parts Word writes for a document:
 | `word/fontTable.xml`           | every font it uses                                             |
 | `word/_rels/document.xml.rels` | where its styles, numbering, settings and fonts are            |
 
+A document with a custom default tab interval writes that interval to Word settings.
+
 The same document always gives the same bytes: every part has one time (1980-01-01 00:00), and
 nothing in it is of the time it was written.
 
@@ -97,7 +99,7 @@ as the others are.
 
 - **Paragraphs**, in the order they come, wherever they are: the body's; each table cell's, row
   by row; a text box's, after the paragraph it is in; and those in content controls.
-- **Text**: a field's shown text, except the fields in DOCS-FILE-016 and 019. A manual line break stays inside the paragraph. A tab in a header or footer keeps its alignment stop. Tracked insertions and deletions keep their marks (DOCS-FILE-023), hidden text is omitted,
+- **Text**: a field's shown text, except the fields in DOCS-FILE-016 and 019. A manual line break stays inside the paragraph. Tabs keep their alignment stops in body text, headers and footers. Tracked insertions and deletions keep their marks (DOCS-FILE-023), hidden text is omitted,
   and a symbol (`w:sym`) kept as its character.
 - **Styles**: a paragraph's style is the document's of the same name or ID (Word's names, any
   case: `heading 1` is Heading 1; "List Paragraph" is Normal); a style that is none of them is
@@ -110,8 +112,7 @@ as the others are.
 - **Marks and settings**: a run's own formatting and its character style's, and a paragraph's
   own settings, as DOCS-FILE-003 maps them, back. `w:dstrike` is `strike`; any underline but
   `none` is `underline`; shading of a colour on text without a highlight is its `highlight`;
-  `auto` colour is `#000000`. Spacing that is not a multiple of a line (exact, at least) is not
-  read. A length is read as the shortest decimal written back the same (259 240ths is 1.08).
+  `auto` colour is `#000000`. Exact and minimum line heights use points. A length is read as the shortest decimal written back the same (259 240ths is 1.08).
 - **No space between paragraphs of a style that has none between its own** (Word's
   `w:contextualSpacing`, as List Paragraph's): the paragraph's space after is 0 where the next
   is of its style, and its space before 0 where the one before is.
@@ -126,7 +127,7 @@ as the others are.
   `upperRoman` `I.` or `I)`). Its bullet is its level's character, Word's in its symbol fonts as
   the character it shows: Symbol's U+F0B7 `•`, Courier New's `o` `○`, Wingdings' U+F0A7 `▪`,
   U+F0D8 `➢` and U+F0FC `✓`, and one not known `•`. A bullet or format that is its level's own
-  (DOCS-MODEL-002) is left out. Its number is counted again by the document's rule.
+  (DOCS-MODEL-002) is left out. Each numbered instance uses its own counters, start overrides and level templates (DOCS-PARA-103).
 - A list paragraph's indents are its own, else its level's in the file where they are not the
   document's for its level (36 points a level, hanging 18).
 - Each section keeps its size and margins; Letter with 1 inch margins when it has none
