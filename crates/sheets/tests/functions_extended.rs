@@ -489,10 +489,10 @@ fn international_text() {
     close("=SEARCHB(\"bc\",\"abcd\")", &[], 2.0);
     assert_eq!(
         calc("=ASC(\"ＡＢＣ１２\")"),
-        t("ABC12"),
+        t("ＡＢＣ１２"),
         "ASC(\"ＡＢＣ１２\")"
     );
-    assert_eq!(calc("=DBCS(\"ABC12\")"), t("ＡＢＣ１２"), "DBCS(\"ABC12\")");
+    assert_eq!(calc("=DBCS(\"ABC12\")"), t("ABC12"), "DBCS(\"ABC12\")");
     assert_eq!(
         calc("=BAHTTEXT(21.25)"),
         t("ยี่สิบเอ็ดบาทยี่สิบห้าสตางค์"),
@@ -520,4 +520,69 @@ fn grouped_values() {
     );
     close("=PERCENTOF({1;2},{1;2;3})", &[], 0.5);
     close("=INDEX(BYROW({1,2;3,4},SUM),2)", &[], 7.0);
+}
+
+// SHEETS-FORMULA-035
+#[test]
+fn database_fields() {
+    close(
+        "=DSUM({\"Name\",\"Sales\";\"Ann\",2;\"Ben\",4;\"Ann\",4},\"Sales\",{\"Name\";\"Ann\"})",
+        &[],
+        6.0,
+    );
+    close(
+        "=DAVERAGE({\"Name\",\"Sales\";\"Ann\",2;\"Ben\",4;\"Ann\",4},\"Sales\",{\"Name\";\"Ann\"})",
+        &[],
+        3.0,
+    );
+    close(
+        "=DCOUNT({\"Name\",\"Sales\";\"Ann\",2;\"Ben\",4;\"Ann\",4},\"Sales\",{\"Name\";\"Ann\"})",
+        &[],
+        2.0,
+    );
+    close(
+        "=DCOUNTA({\"Name\",\"Sales\";\"Ann\",2;\"Ben\",4;\"Ann\",4},\"Sales\",{\"Name\";\"Ann\"})",
+        &[],
+        2.0,
+    );
+    close(
+        "=DMAX({\"Name\",\"Sales\";\"Ann\",2;\"Ben\",4;\"Ann\",4},\"Sales\",{\"Name\";\"Ann\"})",
+        &[],
+        4.0,
+    );
+    close(
+        "=DMIN({\"Name\",\"Sales\";\"Ann\",2;\"Ben\",4;\"Ann\",4},\"Sales\",{\"Name\";\"Ann\"})",
+        &[],
+        2.0,
+    );
+    close(
+        "=DPRODUCT({\"Name\",\"Sales\";\"Ann\",2;\"Ben\",4;\"Ann\",4},\"Sales\",{\"Name\";\"Ann\"})",
+        &[],
+        8.0,
+    );
+    close(
+        "=DSTDEV({\"Name\",\"Sales\";\"Ann\",2;\"Ben\",4;\"Ann\",4},\"Sales\",{\"Name\";\"Ann\"})",
+        &[],
+        1.4142135623730951,
+    );
+    close(
+        "=DSTDEVP({\"Name\",\"Sales\";\"Ann\",2;\"Ben\",4;\"Ann\",4},\"Sales\",{\"Name\";\"Ann\"})",
+        &[],
+        1.0,
+    );
+    close(
+        "=DVAR({\"Name\",\"Sales\";\"Ann\",2;\"Ben\",4;\"Ann\",4},\"Sales\",{\"Name\";\"Ann\"})",
+        &[],
+        2.0,
+    );
+    close(
+        "=DVARP({\"Name\",\"Sales\";\"Ann\",2;\"Ben\",4;\"Ann\",4},\"Sales\",{\"Name\";\"Ann\"})",
+        &[],
+        1.0,
+    );
+    close(
+        "=DGET({\"Name\",\"Sales\";\"Ann\",2;\"Ben\",4;\"Ann\",4},\"Sales\",{\"Name\";\"Ben\"})",
+        &[],
+        4.0,
+    );
 }

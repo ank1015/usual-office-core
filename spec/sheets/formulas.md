@@ -279,7 +279,7 @@ with a dollar sign and group number. Invalid patterns produce #VALUE!.
 
 ### SHEETS-FORMULA-033: International text
 
-ASC and DBCS convert character widths. The byte-position text functions follow
+ASC and DBCS preserve character widths in the default English editing language. The byte-position text functions follow
 their character-position equivalents for the workbook's single-byte default language.
 BAHTTEXT spells a currency amount in Thai with baht and satang units.
 
@@ -289,3 +289,11 @@ GROUPBY aggregates observations sharing row fields. PIVOTBY also splits each
 group by column fields. Both accept an aggregation function or a LAMBDA, support
 multiple value fields and allow a filter array. A total-depth argument of zero
 omits totals. PERCENTOF divides a subset sum by the overall sum.
+
+### SHEETS-FORMULA-035: Database fields and criteria
+
+Database functions identify fields by column label or one-based index. Criteria in
+the same row must all match, and a record may match any criteria row. DGET requires
+exactly one matching record. DCOUNT and DCOUNTA distinguish numeric and nonempty
+fields. DSUM, DAVERAGE, DMIN, DMAX, DPRODUCT and the variance and standard-deviation
+functions aggregate the matching records.

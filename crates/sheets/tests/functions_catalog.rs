@@ -5,7 +5,11 @@ mod common;
 use common::*;
 use usual_sheets::{FunctionCategory, Value, function_catalog};
 
-const LIBRARY: [(FunctionCategory, &str); 10] = [
+const LIBRARY: [(FunctionCategory, &str); 11] = [
+    (
+        FunctionCategory::Database,
+        "DSUM DAVERAGE DCOUNT DCOUNTA DMAX DMIN DPRODUCT DSTDEV DSTDEVP DVAR DVARP DGET",
+    ),
     (
         FunctionCategory::Math,
         "SUBTOTAL SUM SUMIF SUMIFS SUMPRODUCT PRODUCT ROUND ROUNDUP ROUNDDOWN INT TRUNC MOD POWER SQRT ABS \

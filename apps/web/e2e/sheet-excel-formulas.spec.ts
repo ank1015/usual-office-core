@@ -207,6 +207,7 @@ test('Insert function finds a function by category or search; Next asks for its 
     'Math & Trig',
     'Statistical',
     'Lookup & Reference',
+    'Database',
     'Text',
     'Logical',
     'Information',

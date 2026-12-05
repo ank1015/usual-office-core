@@ -5,6 +5,7 @@ mod array;
 mod bessel;
 mod bond;
 mod criteria;
+mod database;
 pub(super) mod date;
 mod distribution;
 mod engineering;
@@ -95,6 +96,7 @@ pub enum FunctionCategory {
     Financial,
     Engineering,
     Compatibility,
+    Database,
 }
 
 /// A function as listed in the app's Excel catalog.
@@ -539,6 +541,18 @@ use FunctionCategory::{
 };
 
 static SPECS: &[Spec] = &[
+    spec(FunctionCategory::Database, "DSUM", 3, 3, "rrr", database::dsum, "DSUM(database, field, criteria)", "Returns the sum for records matching the specified criteria."),
+    spec(FunctionCategory::Database, "DAVERAGE", 3, 3, "rrr", database::daverage, "DAVERAGE(database, field, criteria)", "Returns the average for records matching the specified criteria."),
+    spec(FunctionCategory::Database, "DCOUNT", 3, 3, "rrr", database::dcount, "DCOUNT(database, field, criteria)", "Returns the count of numbers for records matching the specified criteria."),
+    spec(FunctionCategory::Database, "DCOUNTA", 3, 3, "rrr", database::dcounta, "DCOUNTA(database, field, criteria)", "Returns the count of nonblank cells for records matching the specified criteria."),
+    spec(FunctionCategory::Database, "DMAX", 3, 3, "rrr", database::dmax, "DMAX(database, field, criteria)", "Returns the maximum for records matching the specified criteria."),
+    spec(FunctionCategory::Database, "DMIN", 3, 3, "rrr", database::dmin, "DMIN(database, field, criteria)", "Returns the minimum for records matching the specified criteria."),
+    spec(FunctionCategory::Database, "DPRODUCT", 3, 3, "rrr", database::dproduct, "DPRODUCT(database, field, criteria)", "Returns the product for records matching the specified criteria."),
+    spec(FunctionCategory::Database, "DSTDEV", 3, 3, "rrr", database::dstdev, "DSTDEV(database, field, criteria)", "Returns the sample standard deviation for records matching the specified criteria."),
+    spec(FunctionCategory::Database, "DSTDEVP", 3, 3, "rrr", database::dstdevp, "DSTDEVP(database, field, criteria)", "Returns the population standard deviation for records matching the specified criteria."),
+    spec(FunctionCategory::Database, "DVAR", 3, 3, "rrr", database::dvar, "DVAR(database, field, criteria)", "Returns the sample variance for records matching the specified criteria."),
+    spec(FunctionCategory::Database, "DVARP", 3, 3, "rrr", database::dvarp, "DVARP(database, field, criteria)", "Returns the population variance for records matching the specified criteria."),
+    spec(FunctionCategory::Database, "DGET", 3, 3, "rrr", database::dget, "DGET(database, field, criteria)", "Extracts a single record that matches the specified criteria."),
     // Math
     spec(Math, "SUBTOTAL", 2, MANY, "s|r", stats::subtotal, "SUBTOTAL(function_num, ref1, [ref2], …)", "Returns a subtotal in a list or database, ignoring other subtotals."),
     spec(Math, "SUM", 1, MANY, "|r", math::sum, "SUM(number1, [number2], …)", "Adds all the numbers in a range of cells."),
@@ -793,8 +807,8 @@ static SPECS: &[Spec] = &[
     spec(Text, "REPLACEB", 4, 4, "ssss", text::replace, "REPLACEB(old_text, start_num, num_bytes, new_text)", "Replaces part of a text string using byte positions."),
     spec(Text, "FINDB", 2, 3, "sss", text::find, "FINDB(find_text, within_text, [start_num])", "Finds text and returns its byte position."),
     spec(Text, "SEARCHB", 2, 3, "sss", text::search, "SEARCHB(find_text, within_text, [start_num])", "Finds text and returns its byte position."),
-    spec(Text, "ASC", 1, 1, "s", text::asc, "ASC(text)", "Converts full-width characters to half-width characters."),
-    spec(Text, "DBCS", 1, 1, "s", text::dbcs, "DBCS(text)", "Converts half-width characters to full-width characters."),
+    spec(Text, "ASC", 1, 1, "s", text::character_width, "ASC(text)", "Converts full-width characters to half-width characters."),
+    spec(Text, "DBCS", 1, 1, "s", text::character_width, "DBCS(text)", "Converts half-width characters to full-width characters."),
     spec(Text, "BAHTTEXT", 1, 1, "s", text::bahttext, "BAHTTEXT(number)", "Converts a number to Thai text with the baht currency suffix."),
     // Lookup
     spec(Lookup, "VLOOKUP", 3, 4, "srss", lookup::vlookup, "VLOOKUP(lookup_value, table_array, col_index_num, [range_lookup])", "Searches the first column of a table and returns a value from the matching row."),
