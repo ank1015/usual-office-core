@@ -13,6 +13,8 @@ import init, {
 } from '../wasm/usual_wasm.js';
 export type {
   Bookmark,
+  CaptionLabel,
+  ReferenceDisplay,
   SectionOptions,
   SectionStart,
   MarginStory,

@@ -20,7 +20,26 @@ pub(super) fn run<'a>(x: &mut xml::Writer, run: &'a Run, stories: &mut Stories<'
             );
         }
     }
-    let field = match marks.object {
+    let instruction;
+    let field = match &marks.object {
+        Some(DocObject::Sequence { label, .. }) => {
+            instruction = format!(r"SEQ {} \* ARABIC", label.name());
+            Some(instruction.as_str())
+        }
+        Some(DocObject::Reference {
+            anchor, display, ..
+        }) => {
+            let name = stories
+                .anchor_names
+                .get(anchor.as_str())
+                .map_or(anchor.as_str(), String::as_str);
+            instruction = match display {
+                crate::ReferenceDisplay::Text => format!(r"REF {name} \h"),
+                crate::ReferenceDisplay::Page => format!(r"PAGEREF {name} \h"),
+                crate::ReferenceDisplay::Position => format!(r"REF {name} \p \h"),
+            };
+            Some(instruction.as_str())
+        }
         Some(DocObject::Page) => Some("PAGE"),
         Some(DocObject::SectionPages) => Some("SECTIONPAGES"),
         Some(DocObject::Pages) => Some("NUMPAGES"),
@@ -108,6 +127,9 @@ fn content<'a>(x: &mut xml::Writer, run: &'a Run, stories: &mut Stories<'a>) {
                     &[("w:id", &id.to_string())],
                 );
             }
+        }
+        Some(DocObject::Reference { value, .. } | DocObject::Sequence { value, .. }) => {
+            x.leaf(text, &[("xml:space", "preserve")], value);
         }
         Some(DocObject::Tab) => x.empty("w:tab", &[]),
         Some(DocObject::Page | DocObject::Pages | DocObject::SectionPages) => {

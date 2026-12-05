@@ -1,6 +1,7 @@
 import { Button, Group, RibbonTab, openDialog } from '../editor/ribbon/controls.tsx';
 import { useDocView } from './docState.ts';
 
+import { CaptionDialog, CrossReferenceDialog, updateFields } from './parts/ReferenceDialogs.tsx';
 import { NoteDialog } from './parts/NoteDialog.tsx';
 import { TocDialog } from './parts/TocDialog.tsx';
 
@@ -22,7 +23,6 @@ export function DocReferences() {
 
         <Button
           label="Remove Table of Contents"
-          text
           icon="parts:remove"
           disabled={!inBody || !index?.doc.blocks.some((b) => b.kind === 'toc')}
           onClick={() => parts?.contents(true)}
@@ -30,7 +30,6 @@ export function DocReferences() {
         <Button
           label="Custom Table of Contents"
           icon="parts:contents"
-          text
           disabled={!inBody && !selectedToc}
           onClick={() => {
             const toc = body?.doc.blocks.find((b) => b.id === selectedToc);
@@ -65,17 +64,39 @@ export function DocReferences() {
         />
         <Button
           label="Show Footnotes"
-          text
           icon="parts:footnote"
           disabled={!notes.some((n) => n.kind === 'foot')}
           onClick={() => parts?.showNote('foot')}
         />
         <Button
           label="Show Endnotes"
-          text
           icon="parts:endnote"
           disabled={!notes.some((n) => n.kind === 'end')}
           onClick={() => parts?.showNote('end')}
+        />
+      </Group>
+      <Group name="Captions">
+        <Button
+          label="Insert Caption"
+          text
+          icon="parts:contents"
+          disabled={!inBody}
+          onClick={() => openDialog((close) => <CaptionDialog close={close} />)}
+        />
+        <Button
+          label="Cross-reference"
+          text
+          icon="insert:link"
+          disabled={!selection}
+          onClick={() => openDialog((close) => <CrossReferenceDialog close={close} />)}
+        />
+        <Button
+          label="Update Field"
+          icon="parts:contents"
+          disabled={
+            !body?.paragraphs.some((p) => p.runs?.some((r) => r.object?.kind === 'reference'))
+          }
+          onClick={updateFields}
         />
       </Group>
     </RibbonTab>

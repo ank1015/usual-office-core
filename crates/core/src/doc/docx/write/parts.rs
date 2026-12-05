@@ -82,11 +82,17 @@ impl<'a> Stories<'a> {
         for link in paragraphs()
             .filter(|p| p.style.starts_with("Heading "))
             .map(|p| p.id.as_str())
-            .chain(
-                paragraphs()
-                    .flat_map(|p| &p.runs)
-                    .filter_map(|r| r.marks.link.as_deref()?.strip_prefix('#')),
-            )
+            .chain(paragraphs().flat_map(|p| &p.runs).flat_map(|r| {
+                r.marks
+                    .link
+                    .as_deref()
+                    .and_then(|l| l.strip_prefix('#'))
+                    .into_iter()
+                    .chain(match &r.marks.object {
+                        Some(crate::DocObject::Reference { anchor, .. }) => Some(anchor.as_str()),
+                        _ => None,
+                    })
+            }))
         {
             if anchor_names.contains_key(link) {
                 continue;

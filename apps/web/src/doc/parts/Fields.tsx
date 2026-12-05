@@ -76,11 +76,13 @@ export function Field({
   const page = useContext(FieldPage);
   const note = object.kind === 'note' && doc ? partsOf(doc.body).notes.get(object.note) : undefined;
   const label =
-    doc && (object.kind === 'page' || object.kind === 'pages' || object.kind === 'sectionPages')
-      ? pageField(object.kind, doc.body.doc, doc.layout, doc.pages, page, paragraph)
-      : note && doc
-        ? noteLabel(note, doc.body, doc.layout?.pieces)
-        : undefined;
+    object.kind === 'reference' || object.kind === 'sequence'
+      ? object.value
+      : doc && (object.kind === 'page' || object.kind === 'pages' || object.kind === 'sectionPages')
+        ? pageField(object.kind, doc.body.doc, doc.layout, doc.pages, page, paragraph)
+        : note && doc
+          ? noteLabel(note, doc.body, doc.layout?.pieces)
+          : undefined;
   return (
     <span
       data-at={at}

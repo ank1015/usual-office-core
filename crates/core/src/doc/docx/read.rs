@@ -1476,7 +1476,8 @@ impl Reader {
                     self.content(e, &linked, building);
                 }
                 "fldSimple" => {
-                    if let Some(object) = e.attr(W, "instr").and_then(fields::page) {
+                    if let Some(mut object) = e.attr(W, "instr").and_then(fields::page) {
+                        fields::cache_result(&mut object, e);
                         let marks = fields::cached_run(e, base)
                             .map_or_else(|| Some(base.clone()), |(r, marks)| self.marks(r, &marks));
                         if let Some(marks) = marks
@@ -1633,7 +1634,7 @@ impl Reader {
             let shown = self.fields.iter().all(fields::Field::shown);
             if (e.is(W, "t") || e.is(W, "delText"))
                 && !shown
-                && let Some(object) = fields::cached_object(&mut self.fields)
+                && let Some(object) = fields::cached_object(&mut self.fields, e)
             {
                 building.flush(text, marks);
                 building.object(object, marks);

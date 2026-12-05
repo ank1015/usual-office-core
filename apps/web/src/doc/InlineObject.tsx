@@ -38,6 +38,8 @@ export function InlineObject({
         </span>
       );
     case 'note':
+    case 'reference':
+    case 'sequence':
     case 'page':
     case 'sectionPages':
     case 'pages':

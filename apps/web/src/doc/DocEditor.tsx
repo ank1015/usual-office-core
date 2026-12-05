@@ -91,7 +91,11 @@ export function DocEditor() {
   const margin = part && 'margin' in part ? part.margin : undefined;
   const marginPage = Math.min(view.marginPage, layout.pages) - 1;
   const activeSurface =
-    part && 'note' in part ? part.note.id : margin ? marginName(margin, marginPage) : undefined;
+    part && 'note' in part
+      ? part.note.kind + ':' + part.note.id
+      : margin
+        ? marginName(margin, marginPage)
+        : undefined;
   const editingIndex = surface?.index ?? index;
   useLayoutEffect(() => {
     control.update({

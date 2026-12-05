@@ -1,8 +1,8 @@
 import type { DocRange } from '@usual-office/core';
-import { lengthOf, textOf, type DocIndex } from '../model.ts';
-import { allParagraphs } from '../parts/indexes.ts';
+import { lengthOf, runsIn, type DocIndex } from '../model.ts';
+import { allParagraphs, partsOf, noteLabel } from '../parts/indexes.ts';
 
-export function resolveAnchor(body: DocIndex, id: string) {
+export function resolveAnchor(body: DocIndex, id: string, pieces?: import('../Piece.tsx').Pieces) {
   const index = allParagraphs(body);
   let range: DocRange | undefined = body.doc.bookmarks?.find((b) => b.id === id)?.range;
   if (!range) {
@@ -15,10 +15,17 @@ export function resolveAnchor(body: DocIndex, id: string) {
   const text = index.paragraphs
     .slice(index.indexOf(from.paragraph), index.indexOf(to.paragraph) + 1)
     .map((p) =>
-      textOf(p).slice(
-        p.id === from.paragraph ? from.at : 0,
-        p.id === to.paragraph ? to.at : undefined,
-      ),
+      runsIn(p, p.id === from.paragraph ? from.at : 0, p.id === to.paragraph ? to.at : lengthOf(p))
+        .map((run) => {
+          const object = run.marks.object;
+          if (object?.kind === 'reference' || object?.kind === 'sequence') return object.value;
+          if (object?.kind === 'note') {
+            const note = partsOf(body).notes.get(object.note);
+            if (note) return noteLabel(note, body, pieces) ?? '';
+          }
+          return run.text;
+        })
+        .join(''),
     )
     .join('\n');
   return { range, text };

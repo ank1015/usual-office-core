@@ -505,6 +505,11 @@ impl Reader {
                 p.inserted = Some(mark);
             }
             for r in &mut p.runs {
+                if let Some(DocObject::Reference { anchor, .. }) = &mut r.marks.object
+                    && let Some(id) = self.bookmarks.get(anchor)
+                {
+                    anchor.clone_from(id);
+                }
                 if let Some(name) = r.marks.link.as_deref().and_then(|l| l.strip_prefix('#')) {
                     r.marks.link = self.bookmarks.get(name).map(|id| format!("#{id}"));
                 }

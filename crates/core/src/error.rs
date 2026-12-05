@@ -68,7 +68,7 @@ impl fmt::Display for Error {
             ),
             Self::UnknownStyle(name) => write!(
                 f,
-                "a document has no style {name:?}: its styles are Normal, No Spacing, Heading 1 to Heading 9, Title, Subtitle, Quote, Header, Footer, Footnote Text, Endnote Text and Hyperlink"
+                "a document has no style {name:?}: its styles are Normal, No Spacing, Heading 1 to Heading 9, Title, Subtitle, Quote, Header, Footer, Caption, Footnote Text, Endnote Text and Hyperlink"
             ),
             Self::InvalidDoc(why) => f.write_str(why),
             Self::InvalidDocx(why) => write!(f, "not a Word document (.docx) this opens: {why}"),

@@ -50,7 +50,7 @@ const fn heading(name: &'static str, size: f64, color: &'static str, before: f64
 /// The style a paragraph has unless it is given another.
 pub(crate) const NORMAL: &str = "Normal";
 
-const STYLES: [Built; 19] = [
+const STYLES: [Built; 20] = [
     Built {
         after: 8.0,
         ..style(NORMAL, BODY, 11.0, "#000000")
@@ -98,6 +98,11 @@ const STYLES: [Built; 19] = [
     Built {
         line: 1.0,
         ..style("Footer", BODY, 11.0, "#000000")
+    },
+    Built {
+        italic: true,
+        next: Some(NORMAL),
+        ..style("Caption", BODY, 9.0, "#44546A")
     },
     style("Footnote Text", BODY, 10.0, "#000000"),
     style("Endnote Text", BODY, 10.0, "#000000"),

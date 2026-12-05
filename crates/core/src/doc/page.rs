@@ -48,6 +48,15 @@ impl DocColumns {
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum DocObject {
+    Sequence {
+        label: CaptionLabel,
+        value: String,
+    },
+    Reference {
+        anchor: String,
+        display: ReferenceDisplay,
+        value: String,
+    },
     Picture {
         format: ImageFormat,
         #[serde(with = "crate::image::base64")]
@@ -65,6 +74,32 @@ pub enum DocObject {
     Note {
         note: String,
     },
+}
+
+#[derive(Debug, Clone, Copy, Ord, PartialOrd, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+pub enum CaptionLabel {
+    Figure,
+    Table,
+    Equation,
+}
+impl CaptionLabel {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Figure => "Figure",
+            Self::Table => "Table",
+            Self::Equation => "Equation",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub enum ReferenceDisplay {
+    Text,
+    Page,
+    Position,
 }
 
 pub(super) fn check_object(text: &str, marks: &super::Marks) -> Result<(), Error> {
@@ -99,6 +134,7 @@ pub(super) fn check_object(text: &str, marks: &super::Marks) -> Result<(), Error
                 "a picture needs matching image bytes and positive dimensions".into(),
             ))
         }
+        Some(DocObject::Reference { anchor, .. }) => crate::validate::check_id(anchor),
         Some(DocObject::Note { note }) => crate::validate::check_id(note),
         _ => Ok(()),
     }

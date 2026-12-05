@@ -153,6 +153,11 @@ pub enum Op {
     RestoreDocTable {
         table: crate::DocTable,
     },
+    UpdateField {
+        paragraph: String,
+        at: u32,
+        value: String,
+    },
     SetNoteOptions {
         kind: crate::NoteKind,
         options: Option<crate::NoteOptions>,

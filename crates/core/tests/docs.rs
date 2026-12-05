@@ -233,6 +233,7 @@ fn every_document_has_word_s_built_in_styles() {
             "Quote",
             "Header",
             "Footer",
+            "Caption",
             "Footnote Text",
             "Endnote Text",
             "Hyperlink"
@@ -588,7 +589,7 @@ fn what_cannot_be_done_to_a_document_is_refused_saying_why() {
         say(&mut book, json!({ "type": "setParagraph", "paragraph": "p1", "style": "Heading 10" })),
         (
             "unknown_style",
-            "a document has no style \"Heading 10\": its styles are Normal, No Spacing, Heading 1 to Heading 9, Title, Subtitle, Quote, Header, Footer, Footnote Text, Endnote Text and Hyperlink".into()
+            "a document has no style \"Heading 10\": its styles are Normal, No Spacing, Heading 1 to Heading 9, Title, Subtitle, Quote, Header, Footer, Caption, Footnote Text, Endnote Text and Hyperlink".into()
         )
     );
     assert_eq!(
@@ -902,5 +903,22 @@ fn note_numbering_and_placement_survive_word_export() {
     assert_eq!(
         serde_json::to_value(imported.doc).unwrap()["footnoteOptions"],
         options
+    );
+}
+
+// DOCS-REF-006
+#[test]
+fn reference_fields_keep_targets_and_cached_results_through_word() {
+    let doc = written(&json!([
+      {"id":"h","style":"Heading 1","runs":[{"text":"Intro"}]},
+      {"id":"c","style":"Caption","runs":[{"text":"Figure "},{"text":"￼","object":{"kind":"sequence","label":"Figure","value":"1"}}]},
+      {"id":"r","style":"Normal","runs":[{"text":"￼","object":{"kind":"reference","anchor":"h","display":"text","value":"Intro"}}]}
+    ]));
+    let read = usual_core::doc_from_docx(&doc.docx("Fields").unwrap()).unwrap();
+    let blocks = &serde_json::to_value(read.doc).unwrap()["blocks"];
+    assert_eq!(blocks[1]["runs"][1]["object"]["kind"], "sequence");
+    assert_eq!(
+        blocks[2]["runs"][0]["object"],
+        json!({"kind":"reference","anchor":"p1","display":"text","value":"Intro"})
     );
 }

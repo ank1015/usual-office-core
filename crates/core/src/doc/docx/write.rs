@@ -1525,6 +1525,7 @@ mod tests {
                 "Quote",
                 "Header",
                 "Footer",
+                "Caption",
                 "FootnoteText",
                 "EndnoteText",
                 "Hyperlink",

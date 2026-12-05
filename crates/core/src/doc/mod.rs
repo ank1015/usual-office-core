@@ -24,8 +24,8 @@ pub(crate) use references::check_bookmarks;
 pub(crate) mod review;
 mod suggest;
 pub use page::{
-    DocBorder, DocBorderDisplay, DocBorderEffect, DocBorderSide, DocBorderStyle, DocColumns,
-    DocLineNumbers, DocObject, DocPageChanges, LineNumberRestart,
+    CaptionLabel, DocBorder, DocBorderDisplay, DocBorderEffect, DocBorderSide, DocBorderStyle,
+    DocColumns, DocLineNumbers, DocObject, DocPageChanges, LineNumberRestart, ReferenceDisplay,
 };
 mod paragraph;
 pub use paragraph::{
@@ -473,6 +473,18 @@ fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
             d.blocks = paragraphs.into_blocks();
             Ok(())
         }),
+        Op::UpdateField {
+            paragraph,
+            at,
+            value,
+        } => one(doc, &paragraph, |p| {
+            let i = references::reference_run(p, at)
+                .ok_or_else(|| Error::InvalidDoc("no cross-reference at this position".into()))?;
+            if let Some(DocObject::Reference { value: old, .. }) = &mut p.runs[i].marks.object {
+                *old = value;
+            }
+            Ok(())
+        }),
         Op::SetNoteOptions { kind, options } => {
             if let Some(o) = options {
                 o.check(kind)?;
@@ -761,6 +773,19 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
                 blocks: doc.blocks.clone(),
             },
         }],
+        Op::UpdateField { paragraph, at, .. } => {
+            let p = doc.paragraph(paragraph)?;
+            let Some(DocObject::Reference { value, .. }) =
+                &p.runs[references::reference_run(p, *at)?].marks.object
+            else {
+                return None;
+            };
+            vec![Op::UpdateField {
+                paragraph: paragraph.clone(),
+                at: *at,
+                value: value.clone(),
+            }]
+        }
         Op::SetNoteOptions { kind, .. } => vec![Op::SetNoteOptions {
             kind: *kind,
             options: match kind {

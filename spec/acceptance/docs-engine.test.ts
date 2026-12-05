@@ -149,6 +149,7 @@ describe('[DOCS-MODEL-003] its styles', () => {
       'Quote',
       'Header',
       'Footer',
+      'Caption',
       'Footnote Text',
       'Endnote Text',
       'Hyperlink',

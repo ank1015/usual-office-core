@@ -84,3 +84,32 @@ test('[DOCS-REF-005] format notes, convert them and undo', async ({ page }) => {
   await page.keyboard.press('ControlOrMeta+z');
   await expect(page.getByRole('textbox', { name: 'Footnote c' })).toHaveText('Reference text');
 });
+
+test('[DOCS-REF-006] a caption is numbered and Update Field refreshes its cross-reference', async ({
+  page,
+}) => {
+  await newDocument(page);
+  const body = page.getByRole('textbox', { name: 'Document', exact: true });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await body.pressSequentially('Photograph');
+  await page.getByRole('tab', { name: 'References' }).click();
+  await button('Insert Caption').click();
+  await page.getByRole('textbox', { name: 'Caption text' }).fill('Harbor');
+  await button('OK').click();
+  const caption = body.getByRole('paragraph').filter({ hasText: 'Figure 1 Harbor' });
+  await expect(caption).toBeVisible();
+  await caption.click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await button('Cross-reference').click();
+  const dialog = page.getByRole('dialog', { name: 'Cross-reference' });
+  await dialog.getByRole('combobox', { name: 'Reference type' }).selectOption('Caption');
+  await dialog.getByRole('button', { name: 'Insert' }).click();
+  const field = body.locator('[data-doc-object="reference"]');
+  await expect(field).toHaveText('Figure 1 Harbor');
+  await caption.first().click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' view');
+  await button('Update Field').click();
+  await expect(field).toHaveText('Figure 1 Harbor view');
+});

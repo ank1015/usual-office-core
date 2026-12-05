@@ -28,7 +28,54 @@ fn references(doc: &Doc) -> impl Iterator<Item = &str> {
         })
 }
 
+fn number_captions(doc: &mut Doc) {
+    let mut counts = BTreeMap::new();
+    let mut values = BTreeMap::new();
+    for p in body(doc) {
+        for (i, run) in p.runs.iter().enumerate() {
+            if let Some(DocObject::Sequence { label, .. }) = &run.marks.object {
+                let count = counts.entry(*label).or_insert(0u64);
+                *count += 1;
+                values
+                    .entry(p.id.clone())
+                    .or_insert_with(Vec::new)
+                    .push((i, count.to_string()));
+            }
+        }
+    }
+    if values.is_empty() {
+        return;
+    }
+    let mut set = |p: &mut Paragraph| {
+        for (i, number) in values.remove(&p.id).into_iter().flatten() {
+            if let Some(DocObject::Sequence { value, .. }) = &mut p.runs[i].marks.object {
+                *value = number;
+            }
+        }
+    };
+    for b in &mut doc.blocks {
+        if let DocBlock::Paragraph(p) = b {
+            set(p);
+        }
+    }
+    for (_, ps) in doc.lists_mut() {
+        for p in ps {
+            set(p);
+        }
+    }
+}
+
+pub(super) fn reference_run(p: &Paragraph, at: u32) -> Option<usize> {
+    let mut offset = 0;
+    p.runs.iter().position(|r| {
+        let start = offset;
+        offset += super::text::length(&r.text);
+        start == at && matches!(r.marks.object, Some(DocObject::Reference { .. }))
+    })
+}
+
 pub(super) fn labels(doc: &mut Doc) {
+    number_captions(doc);
     let headings = body(doc)
         .filter_map(|p| {
             let level = p.style.strip_prefix("Heading ")?.parse().ok()?;
