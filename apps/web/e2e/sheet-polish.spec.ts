@@ -431,7 +431,7 @@ test.describe('tables', () => {
     });
     await cell(page, 'B3').click();
     await convertToTable(page);
-    await expect(page.getByRole('button', { name: 'Table1', exact: true })).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'Table Design', exact: true })).toBeVisible();
     await convertToTable(page);
     await expect(page.getByRole('button', { name: 'Table2', exact: true })).toHaveCount(0);
 

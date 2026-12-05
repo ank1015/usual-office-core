@@ -4,10 +4,14 @@
 //! found by name when the formula is worked out, so a table added, resized or moved later is
 //! what the reference gives; renaming a table or a column rewrites the references to it.
 
+use crate::cell::column_name;
 use crate::objects::Table;
 use crate::{CellRef, FormulaError};
 
-use super::Area;
+use super::{
+    Area,
+    parse::{Kind, tokenize},
+};
 
 /// Which rows of a table a reference takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -31,7 +35,6 @@ pub(crate) struct TableRef {
     /// The sheet of a sheet's own defined name written `Sheet!Name`.
     pub(super) sheet: Option<usize>,
     rows: Rows,
-    totals: bool,
     /// The first and last column, by name; all of them when `None`.
     columns: Option<(String, String)>,
 }
@@ -113,7 +116,7 @@ fn items(inner: &str) -> Option<Vec<&str>> {
     Some(items)
 }
 
-fn specifier(text: &str, rows: &mut Rows, totals: &mut bool) -> bool {
+fn specifier(text: &str, rows: &mut Rows) -> bool {
     match text.to_ascii_lowercase().as_str() {
         "#all" => {
             rows.totals = true;
@@ -123,7 +126,6 @@ fn specifier(text: &str, rows: &mut Rows, totals: &mut bool) -> bool {
         "#data" => rows.data = true,
         "#totals" => rows.totals = true,
         "#headers" => rows.headers = true,
-        "#totals" => *totals = true,
         "#this row" => rows.this_row = true,
         _ => return false,
     }
@@ -163,7 +165,6 @@ impl TableRef {
             implicit: true,
             sheet: None,
             rows: Rows::default(),
-            totals: false,
             columns: None,
         }
     }
@@ -182,7 +183,6 @@ impl TableRef {
         let table = text[..open].to_owned();
         let inner = text[open + 1..].strip_suffix(']')?;
         let mut rows = Rows::default();
-        let mut totals = false;
         let mut columns = None;
         let inner = inner.trim();
         if let Some(rest) = inner.strip_prefix('@') {
@@ -196,7 +196,7 @@ impl TableRef {
                 let bracketed = item.strip_prefix('[').and_then(|i| i.strip_suffix(']'));
                 match bracketed {
                     Some(spec) if spec.starts_with('#') && !spec.contains(']') => {
-                        if !specifier(spec.trim(), &mut rows, &mut totals) {
+                        if !specifier(spec.trim(), &mut rows) {
                             return None;
                         }
                     }
@@ -213,7 +213,7 @@ impl TableRef {
                 }
             }
         } else if inner.starts_with('#') {
-            if !specifier(inner, &mut rows, &mut totals) {
+            if !specifier(inner, &mut rows) {
                 return None;
             }
         } else if !inner.is_empty() {
@@ -227,7 +227,6 @@ impl TableRef {
             implicit: false,
             sheet: None,
             rows,
-            totals,
             columns,
         })
     }
@@ -260,9 +259,6 @@ impl TableRef {
             if totals {
                 specifiers.push("[#Totals]".to_owned());
             }
-        }
-        if self.totals {
-            specifiers.push("[#Totals]".to_owned());
         }
         let inside = if this_row {
             match &self.columns {
@@ -298,10 +294,6 @@ impl TableRef {
         names: &[String],
         at: CellRef,
     ) -> Result<Area, FormulaError> {
-        // A totals reference requires a table totals row.
-        if self.totals {
-            return Err(FormulaError::Reference);
-        }
         let range = table.range;
         let index = |name: &str| {
             names
@@ -435,4 +427,70 @@ pub(super) fn rewrite_token<'a>(
             _ => None,
         }
     }
+}
+
+/// Resolves references to the converted table in the formula's original context.
+pub(crate) fn converted_input(
+    input: &str,
+    table: &Table,
+    names: &[String],
+    at: CellRef,
+    other_sheet: Option<&str>,
+) -> Option<String> {
+    let tokens = tokenize(input)?;
+    let mut rewritten = String::new();
+    let mut start = 0;
+    for (index, token) in tokens.iter().enumerate() {
+        let token_text = &input[token.span.clone()];
+        let reference = if token.kind == Kind::Structured {
+            let reference = TableRef::parse(token_text)?;
+            if reference.table.is_empty() {
+                if other_sheet.is_some() || !table.range.has(at) {
+                    continue;
+                }
+            } else if !reference.table.eq_ignore_ascii_case(&table.name) {
+                continue;
+            }
+            reference
+        } else if token.kind == Kind::Word
+            && token_text.eq_ignore_ascii_case(&table.name)
+            && !tokens
+                .get(index + 1)
+                .is_some_and(|next| matches!(next.kind, Kind::Open | Kind::Bang | Kind::Colon))
+            && !index
+                .checked_sub(1)
+                .is_some_and(|prior| tokens[prior].kind == Kind::Bang)
+        {
+            TableRef::bare(token_text)
+        } else {
+            continue;
+        };
+        rewritten.push_str(&input[start..token.span.start]);
+        match reference.area(0, table, names, at) {
+            Ok(area) => {
+                if let Some(sheet) = other_sheet {
+                    rewritten.push_str(&format!("'{}'!", sheet.replace('\'', "''")));
+                }
+                let address = |cell: CellRef| {
+                    if reference.rows.this_row {
+                        cell.to_a1()
+                    } else {
+                        format!("${}${}", column_name(cell.col), cell.row + 1)
+                    }
+                };
+                rewritten.push_str(&address(area.first));
+                if area.first != area.last {
+                    rewritten.push(':');
+                    rewritten.push_str(&address(area.last));
+                }
+            }
+            Err(error) => rewritten.push_str(crate::numfmt::error_code(error)),
+        }
+        start = token.span.end;
+    }
+    if start == 0 {
+        return None;
+    }
+    rewritten.push_str(&input[start..]);
+    Some(rewritten)
 }

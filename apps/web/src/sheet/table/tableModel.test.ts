@@ -1,54 +1,26 @@
 import type { CellView, Op, TableView, Value } from '@usual-office/core/sheets';
 import { describe, expect, test } from 'vitest';
 
-import { dataRegion, guessType, insertOps, invalidReason, withGrowth } from './tableModel.ts';
+import { convertOps, insertOps, invalidReason, withGrowth } from './tableModel.ts';
 
 const text = (value: string): Value => ({ type: 'text', value });
 const number = (value: number): Value => ({ type: 'number', value });
 
-describe('guessType', () => {
-  test('a column of one kind of value gets its type', () => {
-    expect(guessType([{ value: { type: 'bool', value: true }, format: undefined }])).toEqual({
-      type: 'checkbox',
-    });
-    expect(
-      guessType([
-        { value: number(0.1), format: { numberFormat: { kind: 'percent' } } },
-        { value: { type: 'empty' }, format: undefined },
-      ]),
-    ).toEqual({ type: 'percent' });
-    expect(guessType([{ value: number(3), format: undefined }])).toEqual({ type: 'number' });
-    expect(guessType([{ value: text('a'), format: undefined }])).toEqual({ type: 'text' });
-    expect(guessType([])).toEqual({ type: 'auto' });
-    expect(
-      guessType([
-        { value: text('a'), format: undefined },
-        { value: number(1), format: undefined },
-      ]),
-    ).toEqual({ type: 'auto' });
-  });
-
-  test('a few repeated values are a dropdown, in the order they come', () => {
-    const type = guessType(
-      ['Open', 'Done', 'Open'].map((v) => ({ value: text(v), format: undefined })),
-    );
-    expect(type.type === 'dropdown' && type.options.map((o) => o.value)).toEqual(['Open', 'Done']);
-    expect(
-      guessType([...'abcdefghi', 'a'].map((v) => ({ value: text(v), format: undefined }))).type,
-    ).toBe('text');
-  });
-});
-
-test('the data region takes in what touches it, corners included', () => {
-  const filled = new Set(['1:1', '1:2', '2:3', '5:5']);
+test('TBL-06, TBL-13: new tables assign unique headers without adding column types', () => {
+  const headers = ['Units', 'units', 'Units2', ''];
+  const range = { startRow: 0, startCol: 0, endRow: 3, endCol: 3 };
   const cellAt = (row: number, col: number) =>
-    filled.has(`${row}:${col}`) ? ({ row, col, input: 'x' } as CellView) : undefined;
-  expect(dataRegion(cellAt, { row: 1, col: 1 }, 100, 26)).toEqual({
-    startRow: 1,
-    endRow: 2,
-    startCol: 1,
-    endCol: 3,
-  });
+    ({
+      row,
+      col,
+      input: headers[col],
+      value: text(headers[col] ?? ''),
+    }) as CellView;
+  expect(convertOps('s', range, 't', 'Table1', cellAt)).toEqual([
+    { type: 'addTable', sheet: 's', id: 't', range, name: 'Table1', hasHeader: true },
+    { type: 'setCell', sheet: 's', row: 0, col: 1, input: 'units3' },
+    { type: 'setCell', sheet: 's', row: 0, col: 3, input: 'Column 1' },
+  ]);
 });
 
 test('a value is checked against its column type', () => {
@@ -131,6 +103,21 @@ describe('withGrowth', () => {
       { type: 'setCell', sheet: 's', row: 0, col: 2, input: 'Column 1' },
       set,
     ]);
+  });
+
+  test('TBL-05: auto-expansion does not absorb other data in the adjacent row', () => {
+    const edit: Op = { type: 'setCell', sheet: 's', row: 3, col: 0, input: 'New' };
+    expect(
+      withGrowth([edit], {
+        tables: () => [table],
+        merges: () => [],
+        formats: () => [],
+        cellAt: (_sheet, row, col) =>
+          row === 3 && col === 1
+            ? ({ row, col, input: 'Existing', value: text('Existing') } as CellView)
+            : undefined,
+      }),
+    ).toEqual([edit]);
   });
 
   test('typing farther away, emptying, or a structural change leaves it', () => {

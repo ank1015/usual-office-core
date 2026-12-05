@@ -3,7 +3,7 @@
 // Top 10 AutoFilter (the top or bottom items or percent).
 
 import type { Condition, Op } from '@usual-office/core/sheets';
-import { useId, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { useEditor } from '../editor.tsx';
 import { openDialog, RibbonDialog } from '../ribbon/controls.tsx';
@@ -90,7 +90,7 @@ function CustomFilterDialog({
       value={value}
       onChange={(e) => onPick(e.currentTarget.value as Operator | '')}
     >
-      {blank ? <option value="" /> : null}
+      {blank ? <option value="">None</option> : null}
       {OPERATORS.map((op) => (
         <option key={op} value={op}>
           {operatorName(op, target.kind)}
@@ -101,7 +101,7 @@ function CustomFilterDialog({
 
   return (
     <RibbonDialog
-      title="Custom AutoFilter"
+      title="Custom Filter"
       className="filter-dialog"
       close={close}
       action="OK"
@@ -110,8 +110,9 @@ function CustomFilterDialog({
         if (condition !== undefined) set(condition);
       }}
     >
-      <p className="filter-dialog-lead">Show rows where:</p>
-      <p className="filter-dialog-column">{target.name}</p>
+      <p className="filter-dialog-lead">
+        Show items where: <strong>{target.name}</strong>
+      </p>
       <div className="filter-dialog-row">
         {operator('First condition', first.op, false, (op) => {
           if (op !== '') setFirst({ ...first, op });
@@ -126,11 +127,11 @@ function CustomFilterDialog({
       <div className="filter-dialog-join" role="radiogroup" aria-label="Join">
         <label>
           <input type="radio" name={join} checked={and} onChange={() => setAnd(true)} />
-          And
+          and
         </label>
         <label>
           <input type="radio" name={join} checked={!and} onChange={() => setAnd(false)} />
-          Or
+          or
         </label>
       </div>
       <div className="filter-dialog-row">
@@ -148,11 +149,6 @@ function CustomFilterDialog({
           <option key={value} value={value} />
         ))}
       </datalist>
-      <p className="filter-dialog-hint">
-        Use ? to represent any single character
-        <br />
-        Use * to represent any series of characters
-      </p>
     </RibbonDialog>
   );
 }
@@ -170,12 +166,19 @@ function TopFilterDialog({
   const [top, setTop] = useState(start.top);
   const [count, setCount] = useState(String(start.count));
   const [percent, setPercent] = useState(start.percent);
+  const number = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    queueMicrotask(() => {
+      number.current?.focus();
+      number.current?.select();
+    });
+  }, []);
   const n = Number(count);
   // Excel's: 1 to 500 items, 0 to 100 percent.
   const valid = Number.isInteger(n) && n >= 1 && n <= (percent ? 100 : 500);
   return (
     <RibbonDialog
-      title="Top 10 AutoFilter"
+      title={`Top 10 Filter - ${target.name}`}
       className="filter-dialog filter-top-dialog"
       close={close}
       action="OK"
@@ -184,7 +187,7 @@ function TopFilterDialog({
         if (valid) set(topCondition({ top, count: n, percent }, target.place));
       }}
     >
-      <p className="filter-dialog-lead">Show</p>
+      <p className="filter-dialog-lead">Show:</p>
       <div className="filter-dialog-row">
         <Select
           aria-label="Top or bottom"
@@ -195,10 +198,9 @@ function TopFilterDialog({
           <option value="bottom">Bottom</option>
         </Select>
         <input
-          type="number"
+          ref={number}
+          inputMode="numeric"
           aria-label="Number"
-          min={1}
-          max={percent ? 100 : 500}
           aria-invalid={!valid}
           value={count}
           onChange={(e) => setCount(e.currentTarget.value)}

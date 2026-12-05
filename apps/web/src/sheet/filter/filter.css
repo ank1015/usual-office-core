@@ -146,7 +146,7 @@
 
   .filter-buttons {
     display: flex;
-    justify-content: flex-end;
+    justify-content: flex-start;
     gap: 8px;
     padding: 12px;
   }
@@ -212,6 +212,10 @@
   /* Custom AutoFilter and Top 10 AutoFilter. */
   .editor .sheet-dialog.filter-dialog {
     width: min(480px, calc(100vw - 32px));
+  }
+
+  .editor .sheet-dialog.filter-top-dialog {
+    width: min(370px, calc(100vw - 32px));
   }
 
   .filter-dialog-lead {

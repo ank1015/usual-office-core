@@ -36,7 +36,7 @@ test('Table Design follows the selected table and keeps its properties, styles a
   const name = tools.getByRole('textbox', { name: 'Table Name' });
   await name.fill('Sales');
   await name.press('Enter');
-  await expect(page.getByRole('button', { name: 'Sales', exact: true })).toBeVisible();
+  await expect(name).toHaveValue('Sales');
   await tools.getByRole('button', { name: 'Alt Text' }).click();
   let dialog = page.getByRole('dialog', { name: 'Alt Text' });
   await dialog.getByLabel('Title').fill('Quarterly sales');

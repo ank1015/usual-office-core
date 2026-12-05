@@ -74,6 +74,7 @@ import { useGridViewport } from './useGridViewport.ts';
 import { useFillHandle } from './fill/useFillHandle.ts';
 import { FilterPopups } from './filter/FilterPopups.tsx';
 import { useSheetFilter } from './filter/sheetFilter.ts';
+import { visibleBands } from './filter/visibleRows.ts';
 
 const ORIGIN = { row: 0, col: 0 };
 /** The title of the message box for an insertion refused for the cells it would push off. */
@@ -112,9 +113,12 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
   const input = editor.cellInput;
   const { layout, cells, formats, merges } = editor.view;
   const { rowCount, columnCount } = layout;
-  const onClear = (ranges: Range[]) => editor.apply({ type: 'clearCells', sheet, ranges });
   const data = useMemo(() => indexCells(cells), [cells]);
   const { filtered } = useSheetFilter();
+  const onClear = (ranges: Range[]) => {
+    const visible = ranges.flatMap((range) => visibleBands(range, filtered));
+    if (visible.length) editor.apply({ type: 'clearCells', sheet, ranges: visible });
+  };
   const rows = useMemo(
     () =>
       new GridAxis(rowCount, DEFAULT_ROW_HEIGHT, rowRuns(layout, formats, cells, merges, filtered)),

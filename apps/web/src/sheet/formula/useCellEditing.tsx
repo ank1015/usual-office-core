@@ -19,10 +19,12 @@ import {
 import type { Editor } from '../editor.tsx';
 import { withTypedLink } from '../links/linkUrl.ts';
 import type { Dimension, SelectionKind } from '../gridSelection.ts';
+import { columnData, tableAt } from '../table/tableModel.ts';
 import { functionNamed, suggestionsFor, type Suggestion } from './catalog.ts';
 import type { EditSession } from './editStore.ts';
 import { FormulaAssist } from './FormulaAssist.tsx';
 import { refContext } from './formulaTables.ts';
+import { escapeColumn } from './tableRefs.ts';
 import { suggestionsAt as offeredAt } from './suggest.ts';
 import {
   addressOf,
@@ -32,6 +34,7 @@ import {
   cycleReference,
   isFormula,
   sheetPrefix,
+  tokenize,
 } from './tokens.ts';
 import './formula.css';
 
@@ -175,7 +178,22 @@ export function useCellEditing(
     const s = store.get();
     if (s === undefined) return;
     store.set(undefined);
-    const text = closeParentheses(s.text);
+    let text = closeParentheses(s.text);
+    if (isFormula(text)) {
+      const table = tableAt(editor.workbook.tables(s.origin.sheet), s.origin.row, s.origin.col);
+      if (table) {
+        const prefix = table.name.toLowerCase() + '[@';
+        text =
+          '=' +
+          tokenize(text)
+            .map((token) =>
+              token.kind === 'table' && token.text.toLowerCase().startsWith(prefix)
+                ? token.text.slice(table.name.length)
+                : token.text,
+            )
+            .join('');
+      }
+    }
     if (text === s.initial) return;
     const sheet = s.origin.sheet,
       at = cellOf(s);
@@ -223,7 +241,7 @@ export function useCellEditing(
   }
 
   /** Puts the reference of the range from `anchor` to `focus` in, in place of the one pointed. */
-  function point(anchor: CellRef, focus: CellRef, kind: SelectionKind) {
+  function point(anchor: CellRef, focus: CellRef, kind: SelectionKind, mouse = false) {
     const s = store.get();
     if (s === undefined) return;
     const caret = caretNow(s);
@@ -237,7 +255,25 @@ export function useCellEditing(
     };
     const shown = editor.sheets.find((sheet) => sheet.id === editor.sheet)?.name ?? '';
     const prefix = s.origin.sheet === editor.sheet ? '' : sheetPrefix(shown);
-    const ref = prefix + addressOf(area, kind);
+    let ref = prefix + addressOf(area, kind);
+    if (
+      mouse &&
+      kind === 'cell' &&
+      sameCell(anchor, focus) &&
+      s.origin.row === focus.row &&
+      s.origin.sheet === editor.sheet
+    ) {
+      const table = tableAt(editor.workbook.tables(editor.sheet), focus.row, focus.col);
+      if (table) {
+        const column = focus.col - table.range.startCol;
+        const range = columnData(table, column);
+        const name = table.columns[column]?.name;
+        if (range && name && focus.row >= range.startRow && focus.row <= range.endRow) {
+          const escaped = escapeColumn(name);
+          ref = `${table.name}[@${/^[\p{L}\p{N}_]+$/u.test(name) ? escaped : `[${escaped}]`}]`;
+        }
+      }
+    }
     store.update({
       text: s.text.slice(0, start) + ref + s.text.slice(end),
       caret: start + ref.length,
@@ -388,7 +424,7 @@ export function useCellEditing(
     e.currentTarget.setPointerCapture(e.pointerId);
     drag.current = { pointer: e.pointerId, kind: target.kind };
     const extend = e.shiftKey && s.pointing?.kind === target.kind;
-    point(extend ? (s.pointing?.anchor ?? target.at) : target.at, target.at, target.kind);
+    point(extend ? (s.pointing?.anchor ?? target.at) : target.at, target.at, target.kind, true);
     input.current?.focus({ preventScroll: true });
     return true;
   }
@@ -399,7 +435,7 @@ export function useCellEditing(
     const target = grid.hit(e.clientX, e.clientY);
     const p = store.get()?.pointing;
     if (target?.kind === d.kind && p !== undefined && !sameCell(p.focus, target.at)) {
-      point(p.anchor, target.at, d.kind);
+      point(p.anchor, target.at, d.kind, true);
     }
     return true;
   }

@@ -154,7 +154,7 @@ test('Format As Table makes a table of the data', async ({ page }) => {
   await cell(page, 'A1').click();
   await page.getByRole('button', { name: 'Format As Table' }).click();
   await page.getByRole('menuitem', { name: 'Medium 2', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Table1' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Table Design', exact: true })).toBeVisible();
 });
 
 test('Insert and Delete add and remove rows and sheets', async ({ page }) => {

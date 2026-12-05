@@ -12,7 +12,8 @@ import {
 import { useSyncExternalStore } from 'react';
 
 import { type Editor, useEditor } from '../editor.tsx';
-import { sameRange } from '../gridSelection.ts';
+import { contains, indexCells, sameRange } from '../gridSelection.ts';
+import { openMessage } from '../ribbon/data/message.tsx';
 import type { Shortcut } from '../shortcuts.ts';
 
 export type SheetFilter = {
@@ -107,35 +108,33 @@ export function dataRegion(cells: CellView[], at: CellRef): Range {
   return region;
 }
 
-/**
- * The range a new filter takes: the selection, or, when it is one cell, the data around it;
- * the whole sheet when there is none.
- */
-export function newFilterRange(editor: Editor): Range {
+/** The active table, selection or connected region of data to filter. */
+export function newFilterRange(editor: Editor): Range | undefined {
   const { last, active } = editor.selection;
-  const { cells, merges, layout } = editor.view;
+  const { cells, merges } = editor.view;
+  const table = editor.workbook
+    .tables(editor.sheet)
+    .find((candidate) => candidate.hasHeader && contains(candidate.range, active.row, active.col));
+  if (table) {
+    return { ...table.range, endRow: table.range.endRow - Number(table.style.totalRow === true) };
+  }
   const one =
     (last.startRow === last.endRow && last.startCol === last.endCol) ||
     merges.some((m) => sameRange(m, last));
-  if (!one) return last;
-  const region = dataRegion(cells, active);
-  const empty =
-    region.startRow === region.endRow &&
-    region.startCol === region.endCol &&
-    !cells.some((c) => c.row === active.row && c.col === active.col && c.input !== '');
-  if (!empty) return region;
-  return { startRow: 0, startCol: 0, endRow: layout.rowCount - 1, endCol: layout.columnCount - 1 };
+  if (!cells.some((c) => c.input !== '' && contains(last, c.row, c.col))) return;
+  return one ? indexCells(cells).currentRegion(active) : last;
 }
 
 /** Creates a filter, or removes the one there is: the toolbar's Create a filter. */
 export function toggleFilter(editor: Editor) {
   const { filter } = sheetFilter(editor);
   closeFilterPopup();
-  editor.apply({
-    type: 'setFilter',
-    sheet: editor.sheet,
-    range: filter === null ? newFilterRange(editor) : null,
-  });
+  const range = filter === null ? newFilterRange(editor) : null;
+  if (range === undefined) {
+    openMessage('Filter', 'Select a cell in the range you want to filter.');
+    return;
+  }
+  editor.apply({ type: 'setFilter', sheet: editor.sheet, range });
 }
 
 export const columnName = (col: number) => toA1(0, col).replace(/\d+$/, '');
