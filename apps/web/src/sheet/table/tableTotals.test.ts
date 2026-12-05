@@ -39,4 +39,11 @@ test('totals preserve adjacent data and their functions through resizing, hiding
   book.apply(totalRowOps(editor(), table()));
   expect(cell(3)?.input).toBe('=SUBTOTAL(101,B2:B3)');
   expect(cell(3)?.value).toEqual({ type: 'number', value: 4 });
+  book.apply(totalRowOps(editor(), table()));
+  book.apply(resizeTableOps(editor(), table(), { ...range, endRow: 4 }));
+  book.apply(totalRowOps(editor(), table()));
+  expect(cell(5)?.input).toBe('=SUBTOTAL(101,B2:B5)');
+  book.apply({ type: 'setCell', sheet, row: 5, col: 1, input: '=SUBTOTAL(9,A2:A3)' });
+  book.apply(resizeTableOps(editor(), table(), { ...range, endRow: 6 }));
+  expect(cell(6)?.input).toBe('=SUBTOTAL(9,A2:A3)');
 });

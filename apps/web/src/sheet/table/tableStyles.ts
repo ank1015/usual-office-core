@@ -11,13 +11,41 @@ export function presetColor({ family, index }: TableStylePreset) {
   return slot === 0 ? BLACK : (ACCENTS[slot - 1] ?? BLACK);
 }
 
+export function presetTooltip(preset: TableStylePreset) {
+  const colors = ['Blue', 'Orange', 'Gray', 'Gold', 'Light Blue', 'Green'];
+  const slot = ACCENTS.indexOf(presetColor(preset));
+  return (colors[slot] ?? 'Black') + ', Table Style ' + presetName(preset);
+}
+
 export function presetName(preset: TableStylePreset) {
   return `${preset.family[0]?.toUpperCase()}${preset.family.slice(1)} ${preset.index}`;
 }
 
-/** OOXML theme tints scale HSL luminance towards white or black. */
+function rgb(color: string) {
+  return [1, 3, 5].map((offset) => Number.parseInt(color.slice(offset, offset + 2), 16));
+}
+
+function hex(channels: number[]) {
+  return (
+    '#' +
+    channels
+      .map((v) =>
+        Math.round(Math.max(0, Math.min(255, v)))
+          .toString(16)
+          .padStart(2, '0'),
+      )
+      .join('')
+  );
+}
+
+/** OOXML theme tints keep the hue and saturation, changing only HSL lightness. */
 function tint(color: string, percent: number) {
-  return `hsl(from ${color} h s calc(l * ${1 - Math.abs(percent) / 100} + ${Math.max(0, percent)}))`;
+  const channels = rgb(color);
+  const light = (Math.min(...channels) + Math.max(...channels)) / 2;
+  const next = percent < 0 ? light * (1 + percent / 100) : light + ((255 - light) * percent) / 100;
+  const chroma = Math.min(light, 255 - light);
+  const ratio = chroma === 0 ? 0 : Math.min(next, 255 - next) / chroma;
+  return hex(channels.map((c) => next + (c - light) * ratio));
 }
 
 export function tablePalette(preset: TableStylePreset | undefined, accent: string, clear = false) {
@@ -28,7 +56,7 @@ export function tablePalette(preset: TableStylePreset | undefined, accent: strin
     headerRule: '',
     body: WHITE,
     text: BLACK,
-    band: `color-mix(in srgb, ${accent} 12%, white)`,
+    band: hex(rgb(accent).map((c) => c * 0.12 + 255 * 0.88)),
     total: WHITE,
     totalText: BLACK,
     totalRule: '3px double ' + accent,

@@ -34,13 +34,15 @@ export function TableSettingsDialog({ table }: { table: TableView }) {
     const ops: Op[] = [];
     if (table.hasHeader !== header)
       ops.push({ type: 'setTableHeader', table: table.id, hasHeader: header });
+    let updated = { ...table, hasHeader: header };
     if (color !== tableColor(table)) {
       const style = { ...table.style, color, cleared: false };
       delete style.preset;
+      updated = { ...updated, style };
       ops.push({ type: 'setTableStyle', table: table.id, style });
     }
     if (range.trim().toUpperCase() !== rangeText(table))
-      ops.push(...resizeTableOps(editor, table, parsed));
+      ops.push(...resizeTableOps(editor, updated, parsed));
     if (name.trim() !== table.name)
       ops.push({ type: 'renameTable', table: table.id, name: name.trim() });
     dialog.current?.close();

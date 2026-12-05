@@ -76,6 +76,7 @@ export function ResizeTableDialog({ table, close }: Props) {
     );
   return (
     <RibbonDialog
+      className="table-resize-dialog"
       title="Resize Table"
       action="OK"
       close={close}
@@ -110,8 +111,8 @@ export function ResizeTableDialog({ table, close }: Props) {
         </span>
       </RibbonField>
       <p>
-        The headers must remain in the same row, and the resulting table range must overlap the
-        original table range.
+        Note: The headers must remain in the same row, and the resulting table range must overlap
+        the original table range.
       </p>
     </RibbonDialog>
   );

@@ -438,6 +438,7 @@ export function Tiles<T>({
   items,
   columns,
   name,
+  tooltip,
   render,
   onPick,
   className,
@@ -446,6 +447,7 @@ export function Tiles<T>({
   items: T[];
   columns: number;
   name: (item: T) => string;
+  tooltip?: ((item: T) => string) | undefined;
   render: (item: T) => ReactNode;
   onPick: (item: T) => void;
   className?: string | undefined;
@@ -466,7 +468,7 @@ export function Tiles<T>({
           tabIndex={-1}
           className="x-tile"
           aria-label={name(item)}
-          data-tip={name(item)}
+          data-tip={tooltip?.(item) ?? name(item)}
           onPointerDown={keep}
           onClick={() => {
             close();

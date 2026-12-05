@@ -299,16 +299,23 @@
     padding-inline: 5px;
   }
   .table-design-options {
-    display: grid;
-    grid-template-rows: repeat(2, 16px);
-    grid-auto-flow: column;
-    gap: 0 8px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
   }
   .table-design-options .x-check {
     font-size: 12px;
     white-space: nowrap;
     gap: 3px;
     margin: 0;
+  }
+  .x-overflow-menu .table-design-options {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+  }
+  .x-overflow-menu .table-design-options label {
+    padding: 5px 12px;
   }
   .table-design-options input {
     width: 13px;
@@ -334,13 +341,52 @@
     outline: 2px solid #606060;
     outline-offset: 1px;
   }
+  .table-design-gallery {
+    width: min(520px, 95vw);
+  }
+  .x-table-tile > span {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .x-table-tile i {
+    display: grid;
+    place-items: center;
+  }
+  .x-table-tile i::before {
+    content: '';
+    width: 45%;
+    border-bottom: 1px solid currentColor;
+    opacity: 0.65;
+  }
+  .table-design-gallery button:hover .x-table-tile {
+    outline: 2px solid #606060;
+    outline-offset: 1px;
+  }
   .table-design-gallery .x-table-tile {
     width: 48px;
-    height: 28px;
+    height: 44px;
+  }
+  .table-design-reference {
+    position: relative;
   }
   .table-design-reference input {
-    flex: 1;
-    min-width: 0;
+    width: 100%;
+    padding-inline-end: 30px;
+  }
+  .table-design-reference button {
+    position: absolute;
+    right: 1px;
+    height: calc(100% - 2px);
+    border: none;
+    background: transparent;
+    padding: 0 5px;
+  }
+  .sheet-dialog.table-resize-dialog {
+    width: min(480px, 95vw);
+  }
+  .table-total-menu {
+    width: 190px;
+    font-weight: normal;
   }
   .table-column-button[data-with-filter] {
     right: 20px;
@@ -361,6 +407,9 @@
     background: white;
     color: #333;
     z-index: 3;
+  }
+  .table-total-button {
+    right: -17px;
   }
   .table-filter-button:hover,
   .table-total-button:hover {

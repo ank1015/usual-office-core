@@ -1,11 +1,11 @@
 import { type TableStyle, type TableView, tableStyleCatalog } from '@usual-office/core/sheets';
 import { useState } from 'react';
 import { useEditor } from '../editor.tsx';
-import { sameRange } from '../gridSelection.ts';
+import { convertToRange } from '../table/convertToRange.ts';
 import { useSheetTables } from '../table/tableActions.ts';
 import { formatTableEntries, TableTile } from '../table/TableGallery.tsx';
 import { tableAt } from '../table/tableModel.ts';
-import { presetColor, presetName } from '../table/tableStyles.ts';
+import { presetColor, presetName, presetTooltip } from '../table/tableStyles.ts';
 import { tableDataRange, totalRowOps } from '../table/tableTotals.ts';
 import {
   Button,
@@ -81,16 +81,7 @@ export function TableDesignRibbon() {
         close={close}
         action="OK"
         submit={() => {
-          const filter = editor.workbook.filter(editor.sheet);
-          const remove = { type: 'removeTable', table: table.id } as const;
-          if (
-            editor.apply(
-              filter && sameRange(filter.range, tableDataRange(table))
-                ? [{ type: 'setFilter', sheet: editor.sheet, range: null }, remove]
-                : remove,
-            )
-          )
-            close();
+          if (convertToRange(editor, table)) close();
         }}
       >
         <p>Convert the table to a normal range?</p>
@@ -160,13 +151,16 @@ export function TableDesignRibbon() {
       <Group name="Table Styles">
         <div className="table-design-strip">
           {tableStyleCatalog()
-            .filter((p) => p.family === 'medium' && p.index <= 7)
+            .filter(
+              (p) =>
+                (p.family === 'light' && p.index === 21) || (p.family === 'medium' && p.index <= 6),
+            )
             .map((p) => (
               <button
                 type="button"
                 key={p.index}
                 aria-label={'Table Style ' + presetName(p)}
-                data-tip={'Table Style ' + presetName(p)}
+                data-tip={presetTooltip(p)}
                 onPointerDown={(e) => e.preventDefault()}
                 onClick={() => applyStyle({ preset: p, color: presetColor(p), cleared: false })}
               >

@@ -273,7 +273,8 @@ export function useTableLook() {
         (table.style.showColumnStripes && column % 2 === 0));
     const first = col === table.range.startCol;
     const last = col === table.range.endCol;
-    const emphasized = (table.style.showFirstColumn && first) || (table.style.showLastColumn && last);
+    const emphasized =
+      (table.style.showFirstColumn && first) || (table.style.showLastColumn && last);
     const fill = total
       ? palette.total
       : emphasized && palette.column

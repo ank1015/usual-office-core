@@ -38,6 +38,17 @@ function totalInputs(editor: TotalEditor, table: TableView) {
   return table.columns.map((_, i) => inputs.get(table.range.startCol + i) ?? '');
 }
 
+/** Only extend the standard column calculation. A user-entered formula can refer elsewhere. */
+function copyTotal(input: string | undefined, from: TableView, to: TableView, col: number) {
+  const aggregate = input?.match(/^=SUBTOTAL\((\d+),/i);
+  if (aggregate) {
+    const code = Number(aggregate[1]);
+    if (input?.toUpperCase() === totalFormula(from, col, code).toUpperCase())
+      return totalFormula(to, col, code);
+  }
+  return input;
+}
+
 function addTotal(editor: TotalEditor, table: TableView, data: Range, inputs?: string[]): Op[] {
   const { sheet } = editor;
   const row = data.endRow + 1;
@@ -52,17 +63,14 @@ function addTotal(editor: TotalEditor, table: TableView, data: Range, inputs?: s
   ];
   for (let col = data.startCol; col <= data.endCol; col++) {
     const saved = inputs?.[col - table.range.startCol];
-    const aggregate = saved?.match(/^=SUBTOTAL\((\d+),[A-Z]+\d+:[A-Z]+\d+\)$/i);
-    const code = aggregate ? Number(aggregate[1]) : undefined;
+    const resized = { ...table, range, style };
     const input =
-      code !== undefined
-        ? totalFormula({ ...table, range, style }, col, code)
-        : (saved ??
-          (col === data.endCol
-            ? totalFormula({ ...table, range, style }, col, 109)
-            : col === data.startCol
-              ? 'Total'
-              : ''));
+      copyTotal(saved, table, resized, col) ??
+      (col === data.endCol
+        ? totalFormula(resized, col, 109)
+        : col === data.startCol
+          ? 'Total'
+          : '');
     if (input) ops.push({ type: 'setCell', sheet, row, col, input });
     const format = editor.view.formats.at(data.endRow, col)?.numberFormat;
     if (format && format.kind !== 'text')
@@ -100,11 +108,33 @@ export function totalRowOps(editor: TotalEditor, table: TableView) {
 }
 
 export function resizeTableOps(editor: TotalEditor, table: TableView, range: Range): Op[] {
-  if (!table.style.totalRow) return [{ type: 'resizeTable', table: table.id, range }];
+  if (!table.style.totalRow) {
+    const ops: Op[] = [{ type: 'resizeTable', table: table.id, range }];
+    const saved = table.style.savedTotals;
+    if (saved) {
+      const next = { ...table, range };
+      const savedTotals = Array.from({ length: range.endCol - range.startCol + 1 }, (_, i) => {
+        const col = range.startCol + i;
+        return copyTotal(saved[col - table.range.startCol], table, next, col) ?? '';
+      });
+      ops.push({ type: 'setTableStyle', table: table.id, style: { ...table.style, savedTotals } });
+    }
+    return ops;
+  }
   const data = { ...range, endRow: range.endRow - 1 };
+  return withTotalRow(editor, table, data, [{ type: 'resizeTable', table: table.id, range: data }]);
+}
+
+/** Keep the same column functions around an operation that changes the data range. */
+export function withTotalRow(
+  editor: TotalEditor,
+  table: TableView,
+  data: Range,
+  edits: Op[],
+): Op[] {
   return [
     ...removeTotal(editor, table),
-    { type: 'resizeTable', table: table.id, range: data },
+    ...edits,
     ...addTotal(editor, table, data, totalInputs(editor, table)),
   ];
 }

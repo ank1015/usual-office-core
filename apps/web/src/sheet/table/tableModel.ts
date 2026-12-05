@@ -2,6 +2,7 @@
 // table and inserting in it, and how a table's cells look and are checked. The engine keeps a
 // table's range, names and types; the look and the checks are the app's, from them.
 
+import { presetColor } from './tableStyles.ts';
 import type {
   CellFormat,
   CellView,
@@ -66,7 +67,11 @@ export const COLUMN_TYPES: { type: ColumnType['type']; label: string }[] = [
 export const MAX_RATING = 5;
 
 export function tableColor(table: TableView) {
-  return table.style.color ?? TABLE_COLORS[0] ?? '#5b6b7a';
+  return (
+    table.style.color ??
+    (table.style.preset ? presetColor(table.style.preset) : TABLE_COLORS[0]) ??
+    '#5b6b7a'
+  );
 }
 
 export function contains(range: Range, row: number, col: number) {

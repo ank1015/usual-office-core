@@ -32,30 +32,32 @@ export function TotalCellMenu({
       >
         ▾
       </button>
-      <Dropdown state={dropdown} label={label}>
+      <Dropdown state={dropdown} label={label} className="table-total-menu">
         {() => (
-          <MenuEntries
-            entries={[
-              ...TOTAL_FUNCTIONS.map(([name, code]) => {
-                const formula = totalFormula(table, col, code);
-                return {
-                  label: name,
-                  checked: input === formula,
-                  run: () => {
-                    editor.apply({
-                      type: 'setCell',
-                      sheet: editor.sheet,
-                      row: table.range.endRow,
-                      col,
-                      input: formula,
-                    });
-                    editor.focusGrid();
-                  },
-                };
-              }),
-              { label: 'More Functions...', run: openInsertFunction },
-            ]}
-          />
+          <div onPointerDown={(e) => e.stopPropagation()}>
+            <MenuEntries
+              entries={[
+                ...TOTAL_FUNCTIONS.map(([name, code]) => {
+                  const formula = totalFormula(table, col, code);
+                  return {
+                    label: name,
+                    checked: input === formula,
+                    run: () => {
+                      editor.apply({
+                        type: 'setCell',
+                        sheet: editor.sheet,
+                        row: table.range.endRow,
+                        col,
+                        input: formula,
+                      });
+                      editor.focusGrid();
+                    },
+                  };
+                }),
+                { label: 'More Functions...', run: openInsertFunction },
+              ]}
+            />
+          </div>
         )}
       </Dropdown>
     </>
