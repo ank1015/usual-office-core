@@ -215,11 +215,13 @@ export const tableShortcuts: Shortcut[] = [
  * the workbook only when a cell is typed next to a table.
  */
 export function growTables(workbook: Workbook, ops: Op[]): Op[] {
+  const added = new Set(ops.flatMap((op) => (op.type === 'addSheet' ? [op.id] : [])));
   const tables = new Map<string, TableView[]>();
   const cells = new Map<string, Map<string, CellView>>();
   const formats = new Map<string, FormatRegion[]>();
   return withGrowth(ops, {
     tables: (sheet) => {
+      if (added.has(sheet)) return [];
       let found = tables.get(sheet);
       if (found === undefined) {
         found = workbook.tables(sheet);

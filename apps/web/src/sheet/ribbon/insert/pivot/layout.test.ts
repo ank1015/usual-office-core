@@ -26,6 +26,7 @@ const data: PivotData = {
   rowTotals: [],
   columnTotals: [[30]],
   grandTotals: [30],
+  sourceRows: [],
   rowItems: [
     { depth: 0, label: text('East'), values: [10], totals: [10], leaf: false },
     { depth: 1, label: text('Ann'), values: [10], totals: [10], leaf: true },

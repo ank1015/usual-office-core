@@ -4621,6 +4621,9 @@
         "content": {
           "$ref": "#/$defs/DrawingContent"
         },
+        "details": {
+          "$ref": "#/$defs/DrawingDetails"
+        },
         "flipHorizontal": {
           "description": "Mirrored left to right (a line drawn from right to left).",
           "type": "boolean"
@@ -4710,6 +4713,35 @@
         }
       ]
     },
+    "DrawingDetails": {
+      "description": "Editor properties shared by shapes, text boxes, and pictures.",
+      "type": "object",
+      "properties": {
+        "altDescription": {
+          "type": "string"
+        },
+        "altTitle": {
+          "type": "string"
+        },
+        "crop": {
+          "description": "Percentage trimmed at each edge, in top, right, bottom, left order.",
+          "type": ["array", "null"],
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 4,
+          "minItems": 4
+        },
+        "group": {
+          "type": ["string", "null"]
+        },
+        "name": {
+          "type": ["string", "null"]
+        }
+      },
+      "additionalProperties": false
+    },
     "DrawingPlacement": {
       "oneOf": [
         {
@@ -4755,6 +4787,9 @@
     "DrawingStyle": {
       "type": "object",
       "properties": {
+        "bold": {
+          "type": "boolean"
+        },
         "fill": {
           "type": ["string", "null"]
         },
@@ -4765,11 +4800,20 @@
           "type": ["number", "null"],
           "format": "double"
         },
+        "italic": {
+          "type": "boolean"
+        },
+        "strikethrough": {
+          "type": "boolean"
+        },
         "stroke": {
           "type": ["string", "null"]
         },
         "textColor": {
           "type": ["string", "null"]
+        },
+        "underline": {
+          "type": "boolean"
         }
       },
       "additionalProperties": false
@@ -5645,6 +5689,14 @@
         "aggregate": {
           "$ref": "#/$defs/PivotAggregate"
         },
+        "baseField": {
+          "type": ["integer", "null"],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "baseItem": {
+          "type": ["string", "null"]
+        },
         "field": {
           "type": "integer",
           "format": "uint32",
@@ -5666,7 +5718,22 @@
       "oneOf": [
         {
           "type": "string",
-          "enum": ["percentOfGrandTotal", "percentOfColumnTotal", "percentOfRowTotal"]
+          "enum": [
+            "percentOfGrandTotal",
+            "percentOfColumnTotal",
+            "percentOfRowTotal",
+            "percentOf",
+            "percentOfParentRowTotal",
+            "percentOfParentColumnTotal",
+            "percentOfParentTotal",
+            "differenceFrom",
+            "percentDifferenceFrom",
+            "runningTotalIn",
+            "percentRunningTotalIn",
+            "rankSmallestToLargest",
+            "rankLargestToSmallest",
+            "index"
+          ]
         },
         {
           "description": "No Calculation.",
@@ -5760,6 +5827,12 @@
         },
         "id": {
           "type": "string"
+        },
+        "labelFilters": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PivotFilter"
+          }
         },
         "measures": {
           "type": "array",

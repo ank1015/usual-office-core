@@ -36,6 +36,9 @@ function nextSheetName(editor: Editor) {
 
 export function openCreatePivot(editor: Editor) {
   const source = startingSource(editor);
+  const table = editor.workbook.tables(editor.sheet).find((item) => item.name === source);
+  const from = table?.range ?? parseReference(editor, source)?.range;
+  if (from) editor.setSelection({ ...editor.selection, prior: [], last: from });
   openDialog((close) => <CreatePivot close={close} initial={source} />);
 }
 
@@ -110,10 +113,12 @@ function CreatePivot({ close, initial }: { close: () => void; initial: string })
       disabled={source.trim() === '' || (place === 'existing' && location.trim() === '')}
     >
       <p className="insert-dialog-section">Choose the data that you want to analyze</p>
+      <p className="insert-dialog-line">Select a table or range</p>
       <RibbonField label="Table/Range:">
         <input
           value={source}
           spellCheck={false}
+          onFocus={(event) => event.currentTarget.select()}
           onChange={(e) => {
             setSource(e.target.value);
             setMessage(undefined);

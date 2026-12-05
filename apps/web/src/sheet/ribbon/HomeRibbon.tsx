@@ -17,6 +17,8 @@ import {
   subscribe,
   togglePaint,
 } from '../clipboard.ts';
+import { applyDrawingFormat } from './insert/drawingActions.ts';
+import { useObjects } from './insert/objectStore.ts';
 import { useEditor } from '../editor.tsx';
 import {
   Button,
@@ -98,6 +100,7 @@ function usePaintFormat() {
 
 export function HomeRibbon() {
   const editor = useEditor();
+  useObjects();
   const format = activeFormat(editor);
   const painterOn = usePaintFormat();
   // What the main parts of Borders, Fill Color and Font Color apply: the last chosen, as Excel.
@@ -194,7 +197,10 @@ export function HomeRibbon() {
             onCommit={(text) => {
               const typed = parseSize(text);
               // Not given the keyboard back here: the box may be left for another input.
-              if (typed !== undefined)
+              if (
+                typed !== undefined &&
+                applyDrawingFormat(editor, { fontSize: typed }) === undefined
+              )
                 editor.apply(
                   editor.ranges.map((range) => ({
                     type: 'setFormat',

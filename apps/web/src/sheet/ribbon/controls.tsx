@@ -426,7 +426,7 @@ export function Tiles<T>({
   columns: number;
   name: (item: T) => string;
   render: (item: T) => ReactNode;
-  onPick: (item: T) => void;
+  onPick: (item: T, draw: boolean) => void;
   className?: string | undefined;
 }) {
   const close = useContext(MenuCloseContextValue);
@@ -447,9 +447,9 @@ export function Tiles<T>({
           aria-label={name(item)}
           data-tip={name(item)}
           onPointerDown={keep}
-          onClick={() => {
+          onClick={(event) => {
             close();
-            onPick(item);
+            onPick(item, event.shiftKey);
           }}
         >
           {render(item)}

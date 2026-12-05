@@ -72,3 +72,38 @@ A histogram bins numeric observations from the selected value series, ignoring t
 Automatic bin widths follow Scott’s rule and interval labels show both bounds.
 A scatter chart uses the numeric category values for X when provided, and uses the source positions
 1 through N with text categories.
+
+### SHEETS-OBJECTS-001: Drawing names and selection
+
+A Shapes gallery click inserts and selects a drawing near the viewport center. Shift-click
+arms the crosshair for drawing a custom size. The Name box shows the selected drawing's name
+and accepts a replacement. Shift or Command-click selects multiple drawings. A group moves
+and is deleted as one selection. Drawing names, groups, text formatting, alternative text
+and picture crops persist in native workbook files.
+
+### SHEETS-OBJECTS-002: Picture and text commands
+
+The drawing menu exposes Cut, Copy, Paste, Alt Text, stacking order, and checked aspect
+locking. Picture crops are reversible and Reset Picture clears the crop and orientation.
+Formatting controls apply font and emphasis to the selected drawing's text. A checkbox
+command ends editing and leaves focus on the sheet. A slicer starts beside its report or table.
+
+### SHEETS-OBJECTS-003: Insert link destinations
+
+The link dialog provides a URL, a workbook location, or an email address. A workbook location
+can be a cell, range, table, or defined name.
+
+### SHEETS-PIVOT-001: Pivot filters and the field pane
+
+Row and column headers show sort and filter commands with item search and a checklist.
+Filters are applied to source rows and recalculate the report. Value filters compare
+the totals of the chosen field across the other axis. A field can be moved from its
+menu or dropped anywhere in an area, with an insertion line.
+
+### SHEETS-PIVOT-002: Pivot dates, details and value display
+
+Date-formatted source fields stay on the label axis and are rendered as dates. Outer
+row items can be collapsed and expanded. Double-click a numeric report cell to open
+a Detail sheet of its contributing source rows. Show Values As includes totals,
+base-field and base-item comparisons, running totals, ranks, and Index. The Create
+PivotTable dialog highlights the source range.
