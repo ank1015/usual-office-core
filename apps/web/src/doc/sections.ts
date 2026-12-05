@@ -49,6 +49,9 @@ export const bodySection = (doc: Doc, id: string | undefined) =>
   id === undefined ? undefined : indexed(doc).byParagraph.get(id);
 export const sectionOf = (doc: Doc, id: string | undefined) =>
   bodySection(doc, id) ?? sectionsOf(doc).length - 1;
+export function pageOfParagraph(doc: Doc, id: string | undefined) {
+  return sectionsOf(doc)[sectionOf(doc, id)]?.page ?? doc.page;
+}
 export function sectionEdit(section: Section, page: DocPage): Op {
   return section.end
     ? { type: 'setParagraph', paragraph: section.end, settings: { sectionEnd: page } }

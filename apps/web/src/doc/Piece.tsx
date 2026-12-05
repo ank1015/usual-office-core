@@ -28,6 +28,7 @@ import { InlineObject } from './InlineObject.tsx';
 import { RunLink } from './insert/RunLink.tsx';
 import { cssFontName } from './font.ts';
 import { columnStyle, type ColumnPosition } from './columns.ts';
+import { useTwoSidedWrap, WrapSpace } from './picture/DrawingFlow.tsx';
 import { pixels } from './pages.ts';
 
 import { DocumentFields } from './parts/Fields.tsx';
@@ -166,7 +167,19 @@ export const Piece = memo(
             : LINE * shown.lineSpacing,
       ['--doc-hang' as string]: `${Math.max(0, -pixels(shown.indentFirst))}px`,
     };
-    const runs = runsIn(paragraph, from, to);
+    const twoSided = useTwoSidedWrap(page ?? 0);
+    const originalRuns = runsIn(paragraph, from, to);
+    const runs = twoSided
+      ? originalRuns.flatMap((run) => {
+          if (run.marks.object) return [run];
+          return [...run.text.matchAll(/[^\s]+[ \t]*|\s+/gu)].map((match) => ({
+            ...run,
+            from: run.from + match.index,
+            to: run.from + match.index + match[0].length,
+            text: match[0],
+          }));
+        })
+      : originalRuns;
     if (first && paragraph.label !== undefined) {
       const mark = shownMarks(style, paragraph.mark ?? {});
       Object.assign(css, {
@@ -189,6 +202,8 @@ export const Piece = memo(
         dir={paragraph.bidi ? 'rtl' : undefined}
         data-pilcrow={(showMarks && last) || undefined}
         className="doc-p"
+        data-two-sided={twoSided || undefined}
+        data-drawing-page={page ?? 0}
         data-p={replica ? undefined : paragraph.id}
         data-joined={markup !== 'All Markup' && last && paragraph.joined ? true : undefined}
         data-column={column}
@@ -198,6 +213,7 @@ export const Piece = memo(
         data-has-objects={runs.some((run) => run.marks.object !== undefined) || undefined}
         style={css}
       >
+        <WrapSpace id={paragraph.id} from={from} />
         {!breakEnd && (runs.length === 0 || emptyLine) && <br />}
         {runs.map((run) => {
           const look = runStyle(

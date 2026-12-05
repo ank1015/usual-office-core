@@ -1,6 +1,10 @@
 // The document tabs use the model’s ribbon and File menu.
 
 import './doc.css';
+import { useEffect } from 'react';
+import { setRibbonTab } from '../editor/ribbon/commands.ts';
+import { PictureRibbon } from './picture/PictureRibbon.tsx';
+import { selectedPictureEnd } from './picture/edits.ts';
 
 import { Ribbon, type RibbonTabSpec } from '../editor/ribbon/DocumentRibbon.tsx';
 import { DocHome, DocRibbonContext } from './DocHome.tsx';
@@ -37,6 +41,11 @@ export function DocRibbon(props: DocRibbonProps) {
   const { index, selection, body } = useDocView();
   const part = surfaceAt(body, selection?.focus.paragraph)?.part;
   const inside = selection && index?.cells.has(selection.focus.paragraph);
+  const tabs = part && 'margin' in part ? MARGIN_TABS : inside ? TABLE_TABS : TABS;
+  const picture = Boolean(index && selection && selectedPictureEnd(index, selection));
+  useEffect(() => {
+    if (picture) setRibbonTab({ tab: 'Picture', collapsed: false });
+  }, [picture]);
   return (
     <DocRibbonContext value={props}>
       <Ribbon
@@ -45,7 +54,7 @@ export function DocRibbon(props: DocRibbonProps) {
             <ModeMenu />
           </div>
         }
-        tabs={part && 'margin' in part ? MARGIN_TABS : inside ? TABLE_TABS : TABS}
+        tabs={picture ? [...tabs, { name: 'Picture', Commands: PictureRibbon }] : tabs}
       />
     </DocRibbonContext>
   );

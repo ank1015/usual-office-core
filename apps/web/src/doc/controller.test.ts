@@ -42,6 +42,7 @@ function open(texts = ['cat']) {
   const editor = { model, documentId, apply, undo: vi.fn(), redo: vi.fn(), setError: vi.fn() };
   const root = Object.assign(new EventTarget(), {
     focus: vi.fn(),
+    querySelector: () => null,
     querySelectorAll: () => [],
     getClientRects: () => [{}],
   });
@@ -218,6 +219,7 @@ function measuredPieces(doc: ReturnType<typeof open>, count: number) {
   const geometry = vi.fn(() => ({ top: 0, bottom: 1000 }));
   const pieces = Array.from({ length: count }, (_, i) => ({
     dataset: { p: 'a', from: String(i), to: String(i + 1) },
+    querySelector: () => null,
     getBoundingClientRect: geometry,
   }));
   Object.assign(doc.root, { querySelectorAll: () => pieces });

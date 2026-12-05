@@ -255,12 +255,17 @@ type Box = { top: number; bottom: number };
 
 function lineRects(piece: HTMLElement): DOMRect[] {
   const range = new Range();
-  if (piece.dataset['hasObjects'] === undefined) {
+  if (piece.dataset['hasObjects'] === undefined && !piece.querySelector('[data-wrap-space]')) {
     range.selectNodeContents(piece);
     return [...range.getClientRects()];
   }
   // A picture's frame contributes to its line, while its handles and drag outline do not.
   return [...piece.childNodes].flatMap((child) => {
+    if (
+      child instanceof HTMLElement &&
+      (child.hasAttribute('data-wrap-space') || child.hasAttribute('data-drawing-anchor'))
+    )
+      return [];
     if (child instanceof HTMLElement && isObject(child)) return [objectBox(child)];
     range.selectNode(child);
     return [...range.getClientRects()];
@@ -402,6 +407,7 @@ export function measureLines(pieces: readonly HTMLElement[], scale: number) {
     for (const run of piece.querySelectorAll<HTMLElement>('[data-at]')) {
       if (run.classList.contains('doc-break-end') && run.getBoundingClientRect().top >= below - 1)
         return numberOf(run, 'at');
+      if (run.hasAttribute('data-drawing-anchor')) continue;
       if (isObject(run)) {
         if (objectBox(run).top >= below - 1) return numberOf(run, 'at');
         continue;

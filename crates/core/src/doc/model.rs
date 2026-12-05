@@ -224,6 +224,10 @@ macro_rules! marks {
         #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
         #[serde(rename_all = "camelCase", deny_unknown_fields)]
         pub struct MarkChanges {
+            /// Replace a drawing in place, keeping comment and selection endpoints intact.
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            #[cfg_attr(feature = "tsify", tsify(optional))]
+            pub drawing: Option<Box<super::DocObject>>,
             /// New dimensions for the pictures in the span.
             #[serde(default, skip_serializing_if = "Option::is_none")]
             #[cfg_attr(feature = "tsify", tsify(optional))]
@@ -246,6 +250,7 @@ macro_rules! marks {
 
 
             pub(crate) fn apply(&self, marks: &mut Marks) {
+                if let Some(drawing)=&self.drawing { marks.object = Some(*drawing.clone()); }
                 $(self.$field.apply_to(&mut marks.$field);)*
                 if let Some(super::DocObject::Picture { width, height, alt, .. }) = &mut marks.object {
                     if let Some(size) = self.picture_size {
@@ -269,6 +274,7 @@ macro_rules! marks {
                         (None, Change::Keep)
                     };
                 Self {
+                    drawing:self.drawing.as_ref().and_then(|_|marks.object.clone().map(Box::new)),
                     picture_size,
                     picture_alt,
                     $($field: if self.$field.is_keep() {
@@ -496,6 +502,8 @@ paragraph! {
     column_break_before: bool,
     suppress_line_numbers: bool,
     section_break_after: bool,
+    /// Part of the distinct first-page header or footer that contains a cover drawing.
+    first_page_only: bool,
 }
 
 /// One of the styles every document has, as Word's built-in ones: how a paragraph of it and its

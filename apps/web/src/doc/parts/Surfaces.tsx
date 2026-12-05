@@ -79,6 +79,7 @@ export function PageMargins({ drawing, page }: { drawing: PartsDrawing; page: nu
       >
         <div
           className="doc-margin-text"
+          data-margin-section={i}
           style={header ? { top: distance } : { bottom: distance }}
           role={editing ? 'textbox' : undefined}
           aria-label={editing ? name : undefined}

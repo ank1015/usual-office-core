@@ -1,6 +1,7 @@
 //! Inline drawings, links, fields and section decoration.
 use super::{Run, Stories, color_value, note_name, run_properties, units, xml};
 use crate::doc::docx::names::{EMU, PIC};
+use crate::doc::drawing::PictureEffect;
 use crate::{
     DocBorder, DocBorderDisplay, DocBorderEffect, DocBorderSide, DocBorderStyle, DocObject, Toc,
 };
@@ -99,15 +100,10 @@ fn content<'a>(x: &mut xml::Writer, run: &'a Run, stories: &mut Stories<'a>) {
     };
     run_properties(x, marks, style, stories);
     match &marks.object {
-        Some(DocObject::Picture {
-            format,
-            bytes,
-            width,
-            height,
-            alt,
-        }) => {
-            let (id, rel) = stories.image(*format, bytes);
-            drawing(x, &id, &rel, *width, *height, alt.as_deref());
+        Some(object @ (DocObject::Picture { .. } | DocObject::Shape(_))) => {
+            stories.drawing_count += 1;
+            let id = stories.drawing_count.to_string();
+            drawing(x, &id, object, stories);
         }
         Some(DocObject::Note { note }) => {
             if let Some(&(kind, id)) = stories.notes.get(note.as_str()) {
@@ -140,7 +136,25 @@ fn content<'a>(x: &mut xml::Writer, run: &'a Run, stories: &mut Stories<'a>) {
     x.close("w:r");
 }
 
-fn drawing(x: &mut xml::Writer, id: &str, rel: &str, width: f64, height: f64, alt: Option<&str>) {
+fn drawing<'a>(x: &mut xml::Writer, id: &str, object: &'a DocObject, stories: &mut Stories<'a>) {
+    let (width, height, anchor, alt, decorative) = match object {
+        DocObject::Picture {
+            width,
+            height,
+            anchor,
+            alt,
+            decorative,
+            ..
+        } => (
+            *width,
+            *height,
+            anchor,
+            alt.as_deref(),
+            *decorative == Some(true),
+        ),
+        DocObject::Shape(shape) => (shape.width, shape.height, &shape.anchor, None, false),
+        _ => return,
+    };
     let (cx, cy) = (
         units(width, EMU).max(1).to_string(),
         units(height, EMU).max(1).to_string(),
@@ -148,18 +162,217 @@ fn drawing(x: &mut xml::Writer, id: &str, rel: &str, width: f64, height: f64, al
     let extent = [("cx", cx.as_str()), ("cy", cy.as_str())];
     let name = format!("Picture {id}");
     x.open("w:drawing", &[]);
-    x.open("wp:inline", &[]);
-    x.empty("wp:extent", &extent);
+    let container = drawing_frame(x, anchor.as_deref(), &extent);
     let mut attrs = vec![("id", id), ("name", &name)];
     if let Some(alt) = alt {
         attrs.push(("descr", alt));
     }
-    x.empty("wp:docPr", &attrs);
+    if decorative {
+        x.open("wp:docPr", &attrs);
+        x.open("a:extLst", &[]);
+        x.open(
+            "a:ext",
+            &[("uri", "{C183D7F6-B498-43B3-948B-1728B52AA6E4}")],
+        );
+        x.empty(
+            "adec:decorative",
+            &[
+                (
+                    "xmlns:adec",
+                    "http://schemas.microsoft.com/office/drawing/2017/decorative",
+                ),
+                ("val", "1"),
+            ],
+        );
+        x.close("a:ext");
+        x.close("a:extLst");
+        x.close("wp:docPr");
+    } else {
+        x.empty("wp:docPr", &attrs);
+    }
+    x.open("wp:cNvGraphicFramePr", &[]);
+    x.empty("a:graphicFrameLocks", &[("noChangeAspect", "1")]);
+    x.close("wp:cNvGraphicFramePr");
     x.open("a:graphic", &[]);
+    match object {
+        DocObject::Picture {
+            format,
+            bytes,
+            border,
+            appearance,
+            ..
+        } => {
+            let (_, rel) = stories.image(*format, bytes);
+            picture_graphic(
+                x,
+                id,
+                &rel,
+                &name,
+                &extent,
+                border.as_deref(),
+                appearance.as_deref(),
+            );
+        }
+        DocObject::Shape(shape) => shape_graphic(x, shape, &extent),
+        _ => unreachable!(),
+    }
+    x.close("a:graphic");
+    x.close(container);
+    x.close("w:drawing");
+}
+
+fn drawing_frame(
+    x: &mut xml::Writer,
+    anchor: Option<&crate::DrawingAnchor>,
+    extent: &[(&str, &str)],
+) -> &'static str {
+    let container = if let Some(anchor) = anchor {
+        let gap = anchor.distance;
+        x.open(
+            "wp:anchor",
+            &[
+                ("distL", &units(gap.map_or(0., |m| m.left), EMU).to_string()),
+                (
+                    "distR",
+                    &units(gap.map_or(0., |m| m.right), EMU).to_string(),
+                ),
+                ("distT", &units(gap.map_or(0., |m| m.top), EMU).to_string()),
+                (
+                    "distB",
+                    &units(gap.map_or(0., |m| m.bottom), EMU).to_string(),
+                ),
+                ("simplePos", "0"),
+                ("relativeHeight", &anchor.layer.to_string()),
+                (
+                    "behindDoc",
+                    if anchor.wrap == crate::PictureWrap::BehindText {
+                        "1"
+                    } else {
+                        "0"
+                    },
+                ),
+                ("locked", "0"),
+                ("layoutInCell", "1"),
+                ("allowOverlap", "1"),
+            ],
+        );
+        x.empty("wp:simplePos", &[("x", "0"), ("y", "0")]);
+        for (tag, axis) in [
+            ("wp:positionH", &anchor.horizontal),
+            ("wp:positionV", &anchor.vertical),
+        ] {
+            x.open(tag, &[("relativeFrom", &axis.relative_from)]);
+            if let Some(align) = &axis.align {
+                x.leaf("wp:align", &[], align);
+            } else {
+                x.leaf("wp:posOffset", &[], &units(axis.offset, EMU).to_string());
+            }
+            x.close(tag);
+        }
+        "wp:anchor"
+    } else {
+        x.open(
+            "wp:inline",
+            &[
+                ("distT", "0"),
+                ("distB", "0"),
+                ("distL", "0"),
+                ("distR", "0"),
+            ],
+        );
+        "wp:inline"
+    };
+    x.empty("wp:extent", extent);
+    if let Some(anchor) = anchor {
+        use crate::PictureWrap;
+        let side = anchor.wrap_side.as_deref().unwrap_or("bothSides");
+        match anchor.wrap {
+            PictureWrap::Square => x.empty("wp:wrapSquare", &[("wrapText", side)]),
+            PictureWrap::TopAndBottom => x.empty("wp:wrapTopAndBottom", &[]),
+            PictureWrap::BehindText | PictureWrap::InFrontOfText => x.empty("wp:wrapNone", &[]),
+            PictureWrap::Tight | PictureWrap::Through => {
+                let tag = if anchor.wrap == PictureWrap::Tight {
+                    "wp:wrapTight"
+                } else {
+                    "wp:wrapThrough"
+                };
+                x.open(tag, &[("wrapText", side)]);
+                x.open("wp:wrapPolygon", &[("edited", "0")]);
+                x.empty("wp:start", &[("x", "0"), ("y", "0")]);
+                for (px, py) in [
+                    ("21600", "0"),
+                    ("21600", "21600"),
+                    ("0", "21600"),
+                    ("0", "0"),
+                ] {
+                    x.empty("wp:lineTo", &[("x", px), ("y", py)]);
+                }
+                x.close("wp:wrapPolygon");
+                x.close(tag);
+            }
+        }
+    }
+    container
+}
+
+fn shape_graphic(x: &mut xml::Writer, shape: &crate::DrawingShape, extent: &[(&str, &str)]) {
+    const WPS: &str = "http://schemas.microsoft.com/office/word/2010/wordprocessingShape";
+    x.open("a:graphicData", &[("uri", WPS)]);
+    x.open("wps:wsp", &[("xmlns:wps", WPS)]);
+    x.empty(
+        "wps:cNvSpPr",
+        &[("txBox", if shape.paragraphs.is_some() { "1" } else { "0" })],
+    );
+    x.open("wps:spPr", &[]);
+    x.open("a:xfrm", &[]);
+    x.empty("a:off", &[("x", "0"), ("y", "0")]);
+    x.empty("a:ext", extent);
+    x.close("a:xfrm");
+    x.open("a:prstGeom", &[("prst", &shape.preset)]);
+    x.empty("a:avLst", &[]);
+    x.close("a:prstGeom");
+    if let Some(fill) = &shape.fill {
+        x.open("a:solidFill", &[]);
+        x.empty("a:srgbClr", &[("val", color_value(fill))]);
+        x.close("a:solidFill");
+    }
+    x.open("a:ln", &[("w", "12700")]);
+    x.open("a:solidFill", &[]);
+    x.empty("a:srgbClr", &[("val", "305780")]);
+    x.close("a:solidFill");
+    x.close("a:ln");
+    x.close("wps:spPr");
+    if let Some(ps) = &shape.paragraphs {
+        x.open("wps:txbx", &[]);
+        x.open("w:txbxContent", &[]);
+        for p in ps {
+            x.open("w:p", &[]);
+            x.open("w:r", &[]);
+            x.leaf("w:t", &[("xml:space", "preserve")], p);
+            x.close("w:r");
+            x.close("w:p");
+        }
+        x.close("w:txbxContent");
+        x.close("wps:txbx");
+    }
+    x.empty("wps:bodyPr", &[]);
+    x.close("wps:wsp");
+    x.close("a:graphicData");
+}
+
+fn picture_graphic(
+    x: &mut xml::Writer,
+    id: &str,
+    rel: &str,
+    name: &str,
+    extent: &[(&str, &str)],
+    border: Option<&crate::PictureBorder>,
+    appearance: Option<&crate::doc::drawing::PictureAppearance>,
+) {
     x.open("a:graphicData", &[("uri", PIC)]);
     x.open("pic:pic", &[]);
     x.open("pic:nvPicPr", &[]);
-    x.empty("pic:cNvPr", &[("id", "0"), ("name", &name)]);
+    x.empty("pic:cNvPr", &[("id", id), ("name", name)]);
     x.empty("pic:cNvPicPr", &[]);
     x.close("pic:nvPicPr");
     x.open("pic:blipFill", &[]);
@@ -171,19 +384,66 @@ fn drawing(x: &mut xml::Writer, id: &str, rel: &str, width: f64, height: f64, al
     x.open("pic:spPr", &[]);
     x.open("a:xfrm", &[]);
     x.empty("a:off", &[("x", "0"), ("y", "0")]);
-    x.empty("a:ext", &extent);
+    x.empty("a:ext", extent);
     x.close("a:xfrm");
-    x.open("a:prstGeom", &[("prst", "rect")]);
+    x.open(
+        "a:prstGeom",
+        &[("prst", appearance.map_or("rect", |a| a.geometry.as_str()))],
+    );
     x.empty("a:avLst", &[]);
     x.close("a:prstGeom");
-    for tag in [
-        "pic:spPr",
-        "pic:pic",
-        "a:graphicData",
-        "a:graphic",
-        "wp:inline",
-        "w:drawing",
-    ] {
+    if let Some(border) = border {
+        x.open("a:ln", &[("w", &units(border.width, EMU).to_string())]);
+        x.open("a:solidFill", &[]);
+        x.empty("a:srgbClr", &[("val", color_value(&border.color))]);
+        x.close("a:solidFill");
+        x.empty(
+            "a:prstDash",
+            &[(
+                "val",
+                match border.style {
+                    DocBorderStyle::Dotted => "dot",
+                    DocBorderStyle::Dashed => "dash",
+                    _ => "solid",
+                },
+            )],
+        );
+        x.close("a:ln");
+    }
+    if let Some(effect) = appearance.and_then(|a| a.effect) {
+        if effect == PictureEffect::Bevel {
+            x.open("a:sp3d", &[]);
+            x.empty("a:bevelT", &[("w", "50800"), ("h", "38100")]);
+            x.close("a:sp3d");
+        } else {
+            x.open("a:effectLst", &[]);
+            match effect {
+                PictureEffect::Shadow => {
+                    x.open(
+                        "a:outerShdw",
+                        &[("blurRad", "38100"), ("dist", "25400"), ("dir", "2700000")],
+                    );
+                    x.open("a:srgbClr", &[("val", "000000")]);
+                    x.empty("a:alpha", &[("val", "45000")]);
+                    x.close("a:srgbClr");
+                    x.close("a:outerShdw");
+                }
+                PictureEffect::Reflection => x.empty(
+                    "a:reflection",
+                    &[
+                        ("stA", "35000"),
+                        ("endPos", "45000"),
+                        ("sy", "-100000"),
+                        ("algn", "bl"),
+                    ],
+                ),
+                PictureEffect::SoftEdge => x.empty("a:softEdge", &[("rad", "50800")]),
+                PictureEffect::Bevel => unreachable!(),
+            }
+            x.close("a:effectLst");
+        }
+    }
+    for tag in ["pic:spPr", "pic:pic", "a:graphicData"] {
         x.close(tag);
     }
 }

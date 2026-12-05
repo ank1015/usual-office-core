@@ -20,12 +20,14 @@ mod docx;
 pub(crate) mod grid;
 pub(crate) mod table;
 pub use table::{DocCellChanges, DocTableChanges, DocTableStyle, SplitCellIds};
+pub mod drawing;
 mod page;
 mod references;
 pub(crate) mod review;
 mod suggest;
 mod table_bands;
 mod table_review;
+pub use drawing::{DrawingAnchor, DrawingAxis, DrawingShape, PictureBorder, PictureWrap};
 pub use page::{
     DocBorder, DocBorderDisplay, DocBorderEffect, DocBorderSide, DocBorderStyle, DocColumns,
     DocLineNumbers, DocObject, DocPageChanges, LineNumberRestart,
@@ -298,7 +300,21 @@ fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
                             "only an existing picture can be changed".into(),
                         ));
                     }
+                    if let Some(drawing) = marks.drawing.as_deref()
+                        && !matches!(
+                            (&run.marks.object, drawing),
+                            (Some(DocObject::Picture { .. }), DocObject::Picture { .. })
+                                | (Some(DocObject::Shape(_)), DocObject::Shape(_))
+                        )
+                    {
+                        return Err(Error::InvalidDoc(
+                            "only an existing drawing of the same kind can be replaced".into(),
+                        ));
+                    }
                     marks.apply(&mut run.marks);
+                    if marks.drawing.is_some() {
+                        page::check_object(&run.text, &run.marks)?;
+                    }
                 }
                 text::normalize(&mut p.runs);
                 Ok(())

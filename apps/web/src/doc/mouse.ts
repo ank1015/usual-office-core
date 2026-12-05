@@ -1,3 +1,5 @@
+import { pageOfParagraph } from './sections.ts';
+import type { DrawingAnchor } from '@usual-office/core';
 import { boxesOf, piecesById, placeAtPoint, placeOf, readSelection } from './dom.ts';
 import {
   caretAt,
@@ -15,7 +17,13 @@ type MouseHost = {
   current: () => DocIndex | undefined;
   selection: () => DocSelection | undefined;
   select: (at: DocSelection) => void;
-  drop: (source: DocSelection, target: Place, copy: boolean, table?: string) => void;
+  drop: (
+    source: DocSelection,
+    target: Place,
+    copy: boolean,
+    table?: string,
+    anchor?: DrawingAnchor,
+  ) => void;
   external: (data: DataTransfer, place: Place) => void;
 };
 type Press = {
@@ -24,6 +32,7 @@ type Press = {
   source: DocSelection;
   index: DocIndex;
   table?: string;
+  floating?: { anchor: DrawingAnchor; dx: number; dy: number };
   object: boolean;
   moved: boolean;
 };
@@ -176,6 +185,13 @@ export function mouseEditing(root: HTMLElement, content: HTMLElement, host: Mous
           x: e.clientX,
           y: e.clientY,
           moved: false,
+          ...(run?.dataset['drawingAnchor'] && {
+            floating: {
+              anchor: JSON.parse(run.dataset['drawingAnchor']),
+              dx: e.clientX - run.getBoundingClientRect().left,
+              dy: e.clientY - run.getBoundingClientRect().top,
+            },
+          }),
           object: !!object || !!grid,
           ...(table && { table }),
         };
@@ -224,6 +240,7 @@ export function mouseEditing(root: HTMLElement, content: HTMLElement, host: Mous
     'mouseup',
     (e) => {
       const drag = press;
+      const target = drag && placeAtPoint(root, e.clientX, e.clientY);
       clear();
       if (!drag) {
         const object =
@@ -240,11 +257,35 @@ export function mouseEditing(root: HTMLElement, content: HTMLElement, host: Mous
         return;
       }
       if (e.button !== 0 || drag.index !== host.current()) return;
-      const target = placeAtPoint(root, e.clientX, e.clientY);
       if (!target) return;
       if (drag.moved) {
-        if (content.contains(document.elementFromPoint(e.clientX, e.clientY)))
-          host.drop(drag.source, target, copyDrag(e), drag.table);
+        if (!content.contains(document.elementFromPoint(e.clientX, e.clientY))) return;
+        let anchor: DrawingAnchor | undefined;
+        if (drag.floating) {
+          const { anchor: was, dx, dy } = drag.floating;
+          const p = piecesById(root)
+            .get(target.paragraph)
+            ?.findLast((piece) => Number(piece.dataset['from']) <= target.at);
+          const page = content
+            .closest('.doc-pages')
+            ?.querySelectorAll('.doc-page')
+            .item(Number(p?.dataset['drawingPage'] ?? 0))
+            ?.getBoundingClientRect();
+          if (!page || !p) return;
+          const points = pageOfParagraph(drag.index.doc, target.paragraph).width / page.width;
+          const fixed =
+            was.vertical.relativeFrom === 'page' || was.vertical.relativeFrom === 'margin';
+          anchor = {
+            ...was,
+            horizontal: { relativeFrom: 'page', offset: (e.clientX - dx - page.left) * points },
+            vertical: {
+              relativeFrom: fixed ? 'page' : 'paragraph',
+              offset:
+                (e.clientY - dy - (fixed ? page.top : p.getBoundingClientRect().top)) * points,
+            },
+          };
+        }
+        host.drop(drag.source, target, copyDrag(e), drag.table, anchor);
       } else if (!drag.object) {
         if (e.metaKey || e.ctrlKey) selectSentence(drag.index, e);
         else host.select(caretAt(target));

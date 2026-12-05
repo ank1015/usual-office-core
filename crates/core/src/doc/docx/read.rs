@@ -3,6 +3,7 @@
 //! as its own formatting, what makes it look as it did; its lists; its page. What a document
 //! has no place for is left out, and counted.
 
+mod chart;
 mod comments;
 mod fields;
 use super::review;
