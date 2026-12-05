@@ -26,6 +26,19 @@ export function ColumnsMenu({ page, setPage, disabled }: Setup & { disabled: boo
       menu={() => [
         ...presets.map(([label, columns]) => ({
           label,
+          icon: (
+            <span className={'doc-column-preview preview-' + label.toLowerCase()}>
+              {Array.from({ length: columns?.count ?? 1 }, (_, i) => (
+                <i key={i} />
+              ))}
+            </span>
+          ),
+          preview:
+            label === 'Left' || label === 'Right'
+              ? 'Narrow ' + label.toLowerCase() + ' column'
+              : label === 'One'
+                ? 'Single column'
+                : label + ' equal columns',
           checked: sameColumns(page.columns, columns),
           run: () => setPage({ columns }),
         })),

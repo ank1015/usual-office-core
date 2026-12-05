@@ -66,7 +66,18 @@ pub enum DocObject {
         height: f64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         alt: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        anchor: Option<Box<super::DrawingAnchor>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        border: Option<Box<super::PictureBorder>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        decorative: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        appearance: Option<Box<super::drawing::PictureAppearance>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        original: Option<Box<super::drawing::OriginalPicture>>,
     },
+    Shape(super::DrawingShape),
     Page,
     Pages,
     SectionPages,
@@ -114,6 +125,57 @@ pub(super) fn check_object(text: &str, marks: &super::Marks) -> Result<(), Error
         return Err(Error::InvalidDoc(
             "an object occupies exactly one U+FFFC character".into(),
         ));
+    }
+    let anchor = match object {
+        Some(DocObject::Shape(s)) => {
+            if !(DocPictureSize {
+                width: s.width,
+                height: s.height,
+            })
+            .valid()
+                || (s.story.is_some() && s.paragraphs.is_some())
+                || s.preset.is_empty()
+                || s.fill
+                    .as_ref()
+                    .is_some_and(|v| !crate::format::valid_color(v))
+            {
+                return Err(Error::InvalidDoc("invalid drawing shape".into()));
+            }
+            &s.anchor
+        }
+        Some(DocObject::Picture {
+            anchor,
+            border,
+            original,
+            ..
+        }) => {
+            if border.as_ref().is_some_and(|b| {
+                !b.width.is_finite() || b.width <= 0. || !crate::format::valid_color(&b.color)
+            }) || original.as_ref().is_some_and(|p| {
+                p.bytes.len() > 4 * 1024 * 1024
+                    || !p.format.accepts(&p.bytes)
+                    || !(DocPictureSize {
+                        width: p.width,
+                        height: p.height,
+                    })
+                    .valid()
+            }) {
+                return Err(Error::InvalidDoc("invalid picture appearance".into()));
+            }
+            anchor
+        }
+        _ => {
+            return match object {
+                Some(DocObject::Note { note }) => crate::validate::check_id(note),
+                _ => Ok(()),
+            };
+        }
+    };
+    if anchor
+        .as_ref()
+        .is_some_and(|a| !a.horizontal.offset.is_finite() || !a.vertical.offset.is_finite())
+    {
+        return Err(Error::InvalidDoc("invalid drawing position".into()));
     }
     match object {
         Some(DocObject::Picture {

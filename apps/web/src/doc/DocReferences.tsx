@@ -81,7 +81,7 @@ export function DocReferences() {
           label="Insert Caption"
           text
           icon="parts:caption"
-          disabled={!inBody}
+          disabled={!selection}
           onClick={() => openDialog((close) => <CaptionDialog close={close} />)}
         />
         <Button

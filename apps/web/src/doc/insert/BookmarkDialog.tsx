@@ -1,3 +1,4 @@
+import { Select } from '../../editor/ribbon/Select.tsx';
 import { useState } from 'react';
 import type { Bookmark } from '@usual-office/core';
 import { RibbonDialog, RibbonField } from '../../editor/ribbon/controls.tsx';
@@ -75,26 +76,25 @@ export function BookmarkDialog({ close }: { close: () => void }) {
       <RibbonField label="Bookmark name">
         <input value={name} onChange={(e) => setName(e.target.value)} />
       </RibbonField>
-      <select
-        aria-label="Bookmarks"
-        size={6}
-        value={selected?.id ?? ''}
-        onChange={(e) => setName(bookmarks.find((b) => b.id === e.target.value)?.name ?? '')}
-      >
-        {shown.map((b) => (
-          <option key={b.id} value={b.id}>
-            {b.name}
-          </option>
-        ))}
-      </select>
+      <Select
+        label={'Bookmarks'}
+        value={selected?.id}
+        options={shown.map((b) => ({ value: b.id, label: b.name }))}
+        onChange={(id) => setName(bookmarks.find((b) => b.id === id)?.name ?? '')}
+        placeholder="Select a bookmark"
+      />
       <RibbonField label="Sort by">
-        <select
+        <Select
+          label={'Sort by'}
           value={location ? 'location' : 'name'}
-          onChange={(e) => setLocation(e.target.value === 'location')}
-        >
-          <option value="name">Name</option>
-          <option value="location">Location</option>
-        </select>
+          options={
+            [
+              { value: 'name', label: 'Name' },
+              { value: 'location', label: 'Location' },
+            ] as const
+          }
+          onChange={(v) => setLocation(v === 'location')}
+        />
       </RibbonField>
       <label>
         <input type="checkbox" checked={hidden} onChange={(e) => setHidden(e.target.checked)} />

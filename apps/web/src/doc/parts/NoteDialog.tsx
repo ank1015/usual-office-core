@@ -1,3 +1,4 @@
+import { Select } from '../../editor/ribbon/Select.tsx';
 import type { NoteKind, NoteOptions, Op } from '@usual-office/core';
 import { useState } from 'react';
 import { RibbonDialog, RibbonField } from '../../editor/ribbon/controls.tsx';
@@ -60,39 +61,50 @@ export function NoteDialog({ close }: { close: () => void }) {
       }
     >
       <RibbonField label="Note type">
-        <select value={kind} onChange={(e) => setKind(e.target.value as NoteKind)}>
-          <option value="foot">Footnotes</option>
-          <option value="end">Endnotes</option>
-        </select>
+        <Select
+          label={'Note type'}
+          value={kind}
+          options={
+            [
+              { value: 'foot', label: 'Footnotes' },
+              { value: 'end', label: 'Endnotes' },
+            ] as const
+          }
+          onChange={setKind}
+        />
       </RibbonField>
       <RibbonField label="Location">
-        <select
+        <Select
+          label={'Location'}
           value={opts.placement}
-          onChange={(e) => update({ placement: e.target.value as NoteOptions['placement'] })}
-        >
-          {kind === 'foot' ? (
-            <>
-              <option value="pageBottom">Bottom of page</option>
-              <option value="beneathText">Below text</option>
-            </>
-          ) : (
-            <>
-              <option value="docEnd">End of document</option>
-              <option value="sectEnd">End of section</option>
-            </>
-          )}
-        </select>
+          options={
+            kind === 'foot'
+              ? ([
+                  { value: 'pageBottom', label: 'Bottom of page' },
+                  { value: 'beneathText', label: 'Below text' },
+                ] as const)
+              : ([
+                  { value: 'docEnd', label: 'End of document' },
+                  { value: 'sectEnd', label: 'End of section' },
+                ] as const)
+          }
+          onChange={(placement) => update({ placement })}
+        />
       </RibbonField>
       <RibbonField label="Number format">
-        <select
+        <Select
+          label={'Number format'}
           value={opts.format}
-          onChange={(e) => update({ format: e.target.value as NoteOptions['format'] })}
-        >
-          <option value="decimal">1, 2, 3</option>
-          <option value="lowerLetter">a, b, c</option>
-          <option value="lowerRoman">i, ii, iii</option>
-          <option value="symbol">*, †, ‡</option>
-        </select>
+          options={
+            [
+              { value: 'decimal', label: '1, 2, 3' },
+              { value: 'lowerLetter', label: 'a, b, c' },
+              { value: 'lowerRoman', label: 'i, ii, iii' },
+              { value: 'symbol', label: '*, †, ‡' },
+            ] as const
+          }
+          onChange={(format) => update({ format })}
+        />
       </RibbonField>
       <RibbonField label="Start at">
         <input
@@ -104,14 +116,18 @@ export function NoteDialog({ close }: { close: () => void }) {
         />
       </RibbonField>
       <RibbonField label="Numbering">
-        <select
+        <Select
+          label={'Numbering'}
           value={opts.restart}
-          onChange={(e) => update({ restart: e.target.value as NoteOptions['restart'] })}
-        >
-          <option value="continuous">Continuous</option>
-          <option value="eachSect">Restart each section</option>
-          <option value="eachPage">Restart each page</option>
-        </select>
+          options={
+            [
+              { value: 'continuous', label: 'Continuous' },
+              { value: 'eachSect', label: 'Restart each section' },
+              { value: 'eachPage', label: 'Restart each page' },
+            ] as const
+          }
+          onChange={(restart) => update({ restart })}
+        />
       </RibbonField>
     </RibbonDialog>
   );

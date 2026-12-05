@@ -6,7 +6,7 @@
 import type { Border, DocRange, DocStyle, MarkChanges } from '@usual-office/core';
 import { useSyncExternalStore } from 'react';
 
-import type { modes, markups } from './review/actions.ts';
+import type { modes, markups, markupFilters } from './review/actions.ts';
 import type { PartCommands } from './parts/commands.ts';
 import type { Edit } from './edits.ts';
 import type { DocTextActions, PasteMode } from './ribbonState.ts';
@@ -21,6 +21,7 @@ export type DocView = {
   borderPainter: Border | undefined;
   mode: (typeof modes)[number];
   markup: (typeof markups)[number];
+  hiddenMarkup: readonly (typeof markupFilters)[number][];
   activeThread: string | undefined;
   activeRevision: string | undefined;
   draft: DocRange | undefined;
@@ -57,6 +58,8 @@ export type DocView = {
   actions: DocTextActions | undefined;
   /** What finding and replacing does, while a document is drawn. */
   finder: DocFinder | undefined;
+  cropping: boolean;
+  pictureEditing?: import('./picture/Picture.tsx').Editing | undefined;
   pickPicture: (() => void) | undefined;
 };
 
@@ -74,6 +77,7 @@ const DEFAULTS: DocView = {
   borderPainter: undefined,
   mode: 'Editing',
   markup: 'All Markup',
+  hiddenMarkup: [],
   activeThread: undefined,
   activeRevision: undefined,
   draft: undefined,
@@ -102,6 +106,7 @@ const DEFAULTS: DocView = {
   zooms: new Map(),
   actions: undefined,
   finder: undefined,
+  cropping: false,
   pickPicture: undefined,
 };
 
@@ -114,6 +119,16 @@ function subscribe(listener: () => void) {
 }
 
 export function setDocView(next: Partial<DocView>) {
+  if (next.activeThread) next = { ...next, activeRevision: undefined };
+  else if (next.activeRevision) next = { ...next, activeThread: undefined };
+  if (
+    view.cropping &&
+    'selection' in next &&
+    (next.selection?.anchor.paragraph !== view.selection?.anchor.paragraph ||
+      next.selection?.anchor.at !== view.selection?.anchor.at ||
+      next.selection?.focus.at !== view.selection?.focus.at)
+  )
+    next = { ...next, cropping: false };
   const changed = (Object.keys(next) as (keyof DocView)[]).some((key) => next[key] !== view[key]);
   if (!changed) return;
   view = { ...view, ...next };

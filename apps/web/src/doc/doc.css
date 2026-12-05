@@ -2,6 +2,11 @@
    ribbon's controls, menus and status bar are the model's (sheet/excel.css): here is only
    what a document has of its own. */
 
+.x-menu-button:has(.doc-style-name) {
+  border: 1px solid var(--x-stroke);
+  border-radius: 3px;
+  background: var(--x-surface);
+}
 .doc-style-name {
   width: 62px;
   overflow: hidden;
@@ -9,11 +14,12 @@
 }
 
 .doc-styles-menu {
-  min-width: 152px;
+  min-width: min(256px, calc(100vw - 8px));
 }
 
 .doc-styles-menu .x-menu-item {
   height: 36px;
+  padding-left: 15px;
 }
 
 .doc-styles-menu .x-menu-icon {
@@ -526,7 +532,7 @@
   gap: 6px;
 }
 
-.doc-reader-tools select {
+.doc-reader-tools .x-select {
   padding: 4px;
   font: inherit;
 }
@@ -708,6 +714,13 @@
   cursor: default;
 }
 
+.doc-paragraph-dialog .ribbon-field {
+  grid-template-columns: minmax(5em, 1fr) minmax(5em, 1.3fr) 1.2em;
+  align-items: center;
+}
+.doc-paragraph-dialog .ribbon-field > .x-select {
+  grid-column: 2 / -1;
+}
 .doc-paragraph-dialog fieldset {
   display: grid;
   gap: 5px;
@@ -877,4 +890,96 @@
 .doc-line-numbers > span {
   position: absolute;
   translate: -100% 0;
+}
+
+.doc-column-preview {
+  display: flex;
+  gap: 2px;
+  width: 28px;
+  height: 34px;
+  padding: 4px;
+  border: 1px solid #616161;
+  background: white;
+}
+.doc-column-preview i {
+  flex: 1;
+  background: repeating-linear-gradient(#858585 0 1px, transparent 1px 3px);
+}
+.preview-left i:last-child,
+.preview-right i:first-child {
+  flex: 2;
+}
+::highlight(doc-spelling) {
+  text-decoration: underline wavy #c42b1c;
+}
+.doc-mini-toolbar {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  max-width: calc(100vw - 8px);
+  padding: 4px;
+  border: 1px solid var(--x-stroke);
+  border-radius: 5px;
+  background: var(--x-surface);
+  box-shadow: var(--x-shadow-menu);
+  font: 14px var(--x-font);
+  overflow: visible;
+  transition: opacity 180ms;
+}
+.doc-mini-toolbar:popover-open {
+  display: flex;
+  flex-wrap: wrap;
+}
+.doc-mini-toolbar[data-away='true'] {
+  opacity: 0;
+}
+.doc-mini-control {
+  display: inline-flex;
+  align-items: center;
+}
+.doc-mini-control > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 28px;
+  min-width: 26px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  border-radius: 3px;
+  color: var(--x-text);
+}
+.doc-mini-control > button:is(:hover, [aria-pressed='true'], [aria-expanded='true']) {
+  background: var(--x-checked);
+}
+.doc-mini-control > button.doc-mini-arrow {
+  min-width: 12px;
+  padding: 0;
+}
+.doc-mini-control > button:is([aria-label='Font'], [aria-label='Font Size']) {
+  border: 1px solid var(--x-stroke);
+  margin-right: 2px;
+}
+.doc-mini-control > button[aria-label='Font'] span {
+  max-width: 90px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.doc-paste-icons {
+  display: flex;
+  gap: 4px;
+  padding: 0 12px 4px;
+}
+.doc-paste-icons button {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 32px;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+}
+.doc-paste-icons button:hover {
+  background: var(--x-hover);
 }

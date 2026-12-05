@@ -1,5 +1,10 @@
 import { rowHeights } from './actions.ts';
 import './table.css';
+import { useContext, useRef } from 'react';
+import { CellSpelling } from '../proofing/useSpelling.ts';
+import { placeAtPoint } from '../dom.ts';
+import type { Place } from '../model.ts';
+import { ReviewAppearance } from '../review/appearance.ts';
 import type { DocTableStyle } from '@usual-office/core';
 
 import { columnStyle } from '../columns.ts';
@@ -47,8 +52,11 @@ export function TableBlock({
   print?: boolean;
 }) {
   const { table } = grid;
+  const { textMarkup } = useContext(ReviewAppearance);
   const { model, focusEditor } = useEditor();
   const menu = useObjectMenu();
+  const spelling = useContext(CellSpelling);
+  const clicked = useRef<Place>(undefined);
   function command(run: TableCommand) {
     const { finder, documentId, selection } = docView();
     const index = finder?.current();
@@ -62,12 +70,14 @@ export function TableBlock({
       empty = !selection || collapsed(selection);
     const range = index && selection && tableSelection(index, selection);
     return [
-      { label: 'Cut', disabled: disabled || empty, run: actions?.cut },
-      { label: 'Copy', disabled: empty, run: actions?.copy },
-      { label: 'Paste', disabled, run: () => actions?.paste('keep') },
+      ...(clicked.current ? spelling(clicked.current) : []),
+      { label: 'Cut', icon: 'cut', disabled: disabled || empty, run: actions?.cut },
+      { label: 'Copy', icon: 'copy', disabled: empty, run: actions?.copy },
+      { label: 'Paste', icon: 'paste-formatting', disabled, run: () => actions?.paste('keep') },
       { type: 'divider' },
       {
         label: 'Insert',
+        icon: 'insert-table-rows',
         disabled,
         submenu: (['Above', 'Below', 'Left', 'Right'] as const).map((side) => ({
           label: 'Insert ' + side,
@@ -76,6 +86,7 @@ export function TableBlock({
       },
       {
         label: 'Delete',
+        icon: 'insert:delete',
         disabled,
         submenu: [
           { label: 'Delete Cells…', run: () => showTableDialog('Delete Cells') },
@@ -87,10 +98,16 @@ export function TableBlock({
       },
       {
         label: 'Merge Cells',
+        icon: 'merge-cells',
         disabled: disabled || !range || !canMerge(range),
         run: () => command(mergeCells),
       },
-      { label: 'Split Cells…', disabled, run: () => showTableDialog('Split Cells') },
+      {
+        label: 'Split Cells…',
+        icon: 'unmerge-cells',
+        disabled,
+        run: () => showTableDialog('Split Cells'),
+      },
       {
         label: 'Distribute',
         disabled,
@@ -99,14 +116,25 @@ export function TableBlock({
           run: () => command(distribute(axis, axis === 'Rows' ? rowHeights() : undefined)),
         })),
       },
-      { label: 'Table Properties…', disabled, run: () => showTableDialog('Table Properties') },
+      {
+        label: 'Table Properties…',
+        icon: 'insert:table',
+        disabled,
+        run: () => showTableDialog('Table Properties'),
+      },
       {
         label: 'Sort…',
+        icon: 'sort-ascending',
         disabled: disabled || grid.cells.some((p) => p.bottom - p.row > 1),
         run: () => showTableDialog('Sort'),
       },
       { label: 'Repeat Header Rows', disabled, run: () => command(repeatHeaders) },
-      { label: 'New Comment…', disabled: mode === 'Viewing', run: newComment },
+      {
+        label: 'New Comment…',
+        icon: 'review:new-comment',
+        disabled: mode === 'Viewing',
+        run: newComment,
+      },
     ];
   };
   const first =
@@ -213,6 +241,7 @@ export function TableBlock({
                         first
                         last
                         margin={0}
+                        page={part.page}
                         replica={replica}
                       />,
                     ];
@@ -225,6 +254,8 @@ export function TableBlock({
       );
     });
   }
+  if (table.revision?.deleted && textMarkup !== 'All Markup' && textMarkup !== 'Original')
+    return null;
   return (
     <div style={columnStyle(part)}>
       <table
@@ -274,8 +305,9 @@ export function TableBlock({
                 if (e.defaultPrevented) return;
                 e.preventDefault();
                 {
-                  const cell =
-                    e.target instanceof Element && e.target.closest('td')?.dataset['docCell'];
+                  const target = e.target instanceof Element && e.target.closest('td');
+                  clicked.current = target ? placeAtPoint(target, e.clientX, e.clientY) : undefined;
+                  const cell = target && target.dataset['docCell'];
                   const p = cell && grid.byId.get(cell);
                   if (!p) return;
                   const { index, selection, finder } = docView();

@@ -188,3 +188,9 @@ Insert Caption numbers Figure, Table and Equation captions independently with SE
 in the Caption style. Cross-reference inserts text, page number or relative position for
 a heading, bookmark, footnote or caption. Update Field refreshes the result. Word files
 retain REF and PAGEREF instructions.
+
+**DOCS-REF-007.** Copy Link on selected text creates a hidden bookmark for that range.
+Text box paragraphs can own bookmark ranges and numbered captions. Opening a link to a
+bookmark inside a text box moves the caret into that box. In Reviewing mode, bookmarks
+follow their text through review decisions. An inserted caption or cross-reference can
+be accepted or rejected with its text.

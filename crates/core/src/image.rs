@@ -11,6 +11,8 @@ pub enum ImageFormat {
     Tiff,
     Ico,
     Svg,
+    Emf,
+    Wmf,
 }
 
 impl ImageFormat {
@@ -24,6 +26,10 @@ impl ImageFormat {
             Self::Bmp => starts(b"BM"),
             Self::Tiff => starts(b"II*\0") || starts(b"MM\0*"),
             Self::Ico => starts(b"\0\0\x01\0"),
+            Self::Emf => starts(b"\x01\0\0\0") && data.get(40..44) == Some(b" EMF"),
+            Self::Wmf => {
+                starts(b"\xd7\xcd\xc6\x9a") || starts(b"\x01\0\x09\0") || starts(b"\x02\0\x09\0")
+            }
             Self::Svg => std::str::from_utf8(data).is_ok_and(|xml| {
                 xml.split('<').skip(1).any(|tag| {
                     let name = tag.split([' ', '\t', '\r', '\n', '>', '/']).next();

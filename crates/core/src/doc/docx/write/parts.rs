@@ -5,7 +5,7 @@ use super::{
     zip,
 };
 use crate::doc::docx::names::{IMAGES, note_name};
-use crate::{DocTableStyle, NoteKind};
+use crate::{DocBlock, DocTableStyle, NoteKind};
 
 #[derive(Default)]
 pub(super) struct Relationships(Vec<(&'static str, String)>);
@@ -58,6 +58,7 @@ pub(super) struct Stories<'a> {
     pub(super) section_refs: BTreeMap<&'a str, Vec<MarginReference>>,
     pub(super) rels: Relationships,
     pub(super) anchors: super::Anchors,
+    pub(super) drawing_count: usize,
     pub(super) next_revision: usize,
     pub(super) inserted_breaks: BTreeMap<&'a str, &'a crate::Suggestion>,
     pub(super) first_insertions: BTreeSet<&'a str>,
@@ -78,7 +79,21 @@ impl<'a> Stories<'a> {
             .collect();
         let mut used: BTreeSet<_> = anchor_names.values().map(|s| s.to_lowercase()).collect();
         let mut n = doc.bookmarks.len();
-        let paragraphs = || doc.paragraphs().chain(doc.lists().flat_map(|(_, ps)| ps));
+        let paragraphs = || {
+            doc.paragraphs()
+                .chain(doc.lists().flat_map(|(_, ps)| ps))
+                .chain(
+                    doc.blocks
+                        .iter()
+                        .filter_map(|b| match b {
+                            DocBlock::Table(t) => t.revision.as_ref()?.original.as_ref(),
+                            _ => None,
+                        })
+                        .flat_map(|t| &t.rows)
+                        .flat_map(|r| &r.cells)
+                        .flat_map(|c| &c.paragraphs),
+                )
+        };
         for link in paragraphs()
             .filter(|p| p.style.starts_with("Heading "))
             .map(|p| p.id.as_str())
@@ -123,6 +138,7 @@ impl<'a> Stories<'a> {
             mixed_even: false,
             section_refs: BTreeMap::new(),
             anchors,
+            drawing_count: 0,
             next_revision: 0,
             inserted_breaks,
             first_insertions,

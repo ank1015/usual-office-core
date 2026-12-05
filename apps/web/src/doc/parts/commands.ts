@@ -260,6 +260,10 @@ export class PartCommands {
     const body = this.body();
     if (!body) return;
     const part = surfaceAt(body, this.#finder.selection()?.focus.paragraph)?.part;
+    if (part && 'box' in part) {
+      this.go(part.host);
+      return;
+    }
     if (part && 'note' in part) {
       this.toReference(part.note.id);
       return;

@@ -96,9 +96,11 @@ impl Anchors {
                 cut(p);
             }
         }
-        for (_, list) in doc.lists_mut() {
-            for p in list {
-                cut(p);
+        for boxes in [false, true] {
+            for (_, list) in doc.lists_mut(boxes) {
+                for p in list {
+                    cut(p);
+                }
             }
         }
         // If only a TOC survives, put the collapsed ranges on its Word field result.

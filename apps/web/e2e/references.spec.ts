@@ -20,10 +20,10 @@ test('[DOCS-REF-003] bookmark selection, internal link, copy and reopen', async 
   await page.keyboard.press('End');
   await page.keyboard.press('Enter');
   await button('Link').click();
-  await page.getByRole('combobox', { name: 'Link to', exact: true }).selectOption('internal');
-  await page
-    .getByRole('combobox', { name: 'Headings and bookmarks' })
-    .selectOption({ label: 'Source' });
+  await page.getByRole('combobox', { name: 'Link to', exact: true }).click();
+  await page.getByRole('option', { name: 'This document', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Headings and bookmarks', exact: true }).click();
+  await page.getByRole('option', { name: 'Source', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Insert', exact: true }).click();
   const link = body.getByRole('link', { name: 'Source' });
   await link.hover();
@@ -73,9 +73,10 @@ test('[DOCS-REF-005] format notes, convert them and undo', async ({ page }) => {
   await page.keyboard.type('Reference text');
   await button('Footnote and Endnote Options').click();
   const dialog = page.getByRole('dialog', { name: 'Footnote and Endnote' });
-  await dialog.getByRole('combobox', { name: 'Number format' }).selectOption('lowerLetter');
+  await dialog.getByRole('combobox', { name: 'Number format', exact: true }).click();
+  await dialog.getByRole('option', { name: 'a, b, c', exact: true }).click();
   await dialog.getByRole('spinbutton', { name: 'Start at' }).fill('3');
-  await button('Apply').click();
+  await button('OK').click();
   await expect(page.getByRole('textbox', { name: 'Footnote c' })).toHaveText('Reference text');
   await button('Footnote and Endnote Options').click();
   await button('Convert footnotes to endnotes').click();
@@ -103,7 +104,8 @@ test('[DOCS-REF-006] a caption is numbered and Update Field refreshes its cross-
   await page.keyboard.press('Enter');
   await button('Cross-reference').click();
   const dialog = page.getByRole('dialog', { name: 'Cross-reference' });
-  await dialog.getByRole('combobox', { name: 'Reference type' }).selectOption('Caption');
+  await dialog.getByRole('combobox', { name: 'Reference type', exact: true }).click();
+  await dialog.getByRole('option', { name: 'Caption', exact: true }).click();
   await dialog.getByRole('button', { name: 'Insert' }).click();
   const field = body.locator('[data-doc-object="reference"]');
   await expect(field).toHaveText('Figure 1 Harbor');
@@ -294,14 +296,59 @@ test('[DOCS-REF-003] renamed headings and hidden bookmarks keep their destinatio
   const dialog = page.getByRole('dialog', { name: 'Bookmark', exact: true });
   await expect(dialog.getByRole('option', { name: '_RefChapter' })).toHaveCount(0);
   await dialog.getByRole('checkbox', { name: 'Hidden bookmarks' }).check();
-  await dialog.getByRole('listbox', { name: 'Bookmarks' }).selectOption('hidden');
+  await dialog.getByRole('combobox', { name: 'Bookmarks', exact: true }).click();
+  await dialog.getByRole('option', { name: '_RefChapter', exact: true }).click();
   await dialog.getByRole('button', { name: 'Go to' }).click();
   await expect.poll(() => page.evaluate(() => document.getSelection()?.toString())).toBe('Chapter');
   await bookmark.click();
   await dialog.getByRole('checkbox', { name: 'Hidden bookmarks' }).check();
-  await dialog.getByRole('listbox', { name: 'Bookmarks' }).selectOption('hidden');
+  await dialog.getByRole('combobox', { name: 'Bookmarks', exact: true }).click();
+  await dialog.getByRole('option', { name: '_RefChapter', exact: true }).click();
   await dialog.getByRole('button', { name: 'Delete' }).click();
   await bookmark.click();
   await dialog.getByRole('checkbox', { name: 'Hidden bookmarks' }).check();
   await expect(dialog.getByRole('option', { name: '_RefChapter' })).toHaveCount(0);
+});
+
+test('[DOCS-REF-007] copy a selected text-box range and return to it from a caption', async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await newDocument(page);
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  await button('Text Box').click();
+  await page.getByRole('textbox', { name: 'Text box paragraphs' }).fill('Box source');
+  await button('OK').click();
+  const shape = page.getByRole('img', { name: 'Text Box', exact: true }).first();
+  await shape.dblclick();
+  await button('Edit in document').click();
+  const box = page.getByRole('textbox', { name: 'Text box content', exact: true }).first();
+  await expect(box).toBeFocused();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Shift+Home');
+  await page.keyboard.press('ContextMenu');
+  await page
+    .getByRole('menu', { name: 'Text options' })
+    .getByRole('menuitem', { name: 'Copy Link', exact: true })
+    .click();
+  const url = await page.evaluate(() => navigator.clipboard.readText());
+  expect(url).toContain('?at=');
+  await page.getByRole('tab', { name: 'References', exact: true }).click();
+  await button('Insert Caption').click();
+  await page.getByRole('textbox', { name: 'Caption text' }).fill('Inset');
+  await button('OK').click();
+  await expect(box).toContainText('Figure 1 Inset');
+  await expect(page.getByText('Saved to this device', { exact: true }).first()).toBeVisible();
+  await page.goto(url);
+  await page.reload();
+  await expect(box).toBeFocused();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => document.getSelection()?.focusNode?.parentElement?.closest('p')?.textContent,
+      ),
+    )
+    .toBe('Box source');
 });

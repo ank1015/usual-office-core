@@ -1,3 +1,4 @@
+import { Select } from '../../editor/ribbon/Select.tsx';
 import { useState } from 'react';
 import type { Bookmark, CaptionLabel, DocRange, Op, ReferenceDisplay } from '@usual-office/core';
 import { RibbonDialog, RibbonField } from '../../editor/ribbon/controls.tsx';
@@ -8,7 +9,7 @@ import { insertTarget, insertionMarks } from '../insert/insertEdit.ts';
 import { lengthOf, textOf, type DocIndex, type Place, caretAt } from '../model.ts';
 import { pageOf } from '../Piece.tsx';
 import { bodySection, formattedNumber, pageNumber, sectionsOf } from '../sections.ts';
-import { allParagraphs, partsOf, noteLabel } from './indexes.ts';
+import { allParagraphs, partsOf, noteLabel, surfaceAt } from './indexes.ts';
 
 export function CaptionDialog({ close }: { close: () => void }) {
   const [label, setLabel] = useState<CaptionLabel>('Figure');
@@ -34,11 +35,12 @@ export function CaptionDialog({ close }: { close: () => void }) {
   return (
     <RibbonDialog title="Insert Caption" action="OK" close={close} submit={insert}>
       <RibbonField label="Label">
-        <select value={label} onChange={(e) => setLabel(e.target.value as CaptionLabel)}>
-          {['Figure', 'Table', 'Equation'].map((l) => (
-            <option key={l}>{l}</option>
-          ))}
-        </select>
+        <Select
+          label={'Label'}
+          value={label}
+          options={['Figure', 'Table', 'Equation'] as const}
+          onChange={setLabel}
+        />
       </RibbonField>
       <RibbonField label="Caption text">
         <input value={caption} onChange={(e) => setCaption(e.target.value)} />
@@ -58,7 +60,8 @@ function result(
   if (display === 'position')
     return allParagraphs(body).compare(range.from, at) <= 0 ? 'above' : 'below';
   const view = docView(),
-    physical = pageOf(view.pieces, range.from),
+    owner = surfaceAt(body, range.from.paragraph)?.part,
+    physical = pageOf(view.pieces, owner && 'box' in owner ? owner.host : range.from),
     sections = sectionsOf(body.doc);
   const section =
     bodySection(body.doc, range.from.paragraph) ??
@@ -104,8 +107,10 @@ function targets(body: DocIndex, kind: string, display: ReferenceDisplay): Targe
       range: b.range,
       value: resolveAnchor(body, b.id)?.text ?? '',
     }));
-  return body.paragraphs
-    .filter((p) => (kind === 'Heading' ? p.style.startsWith('Heading ') : p.style === 'Caption'))
+  return allParagraphs(body)
+    .paragraphs.filter((p) =>
+      kind === 'Heading' ? p.style.startsWith('Heading ') : p.style === 'Caption',
+    )
     .map((p) => {
       const value = resolveAnchor(body, p.id)?.text ?? '';
       return {
@@ -165,33 +170,37 @@ export function CrossReferenceDialog({ close }: { close: () => void }) {
       disabled={!selected}
     >
       <RibbonField label="Reference type">
-        <select
+        <Select
+          label={'Reference type'}
           value={kind}
-          onChange={(e) => {
-            setKind(e.target.value);
+          options={['Heading', 'Bookmark', 'Footnote', 'Caption']}
+          onChange={(v) => {
+            setKind(v);
             choose('');
           }}
-        >
-          {['Heading', 'Bookmark', 'Footnote', 'Caption'].map((s) => (
-            <option key={s}>{s}</option>
-          ))}
-        </select>
+        />
       </RibbonField>
       <RibbonField label="Insert reference to">
-        <select value={display} onChange={(e) => setDisplay(e.target.value as ReferenceDisplay)}>
-          <option value="text">Text</option>
-          <option value="page">Page number</option>
-          <option value="position">Above/below</option>
-        </select>
+        <Select
+          label={'Insert reference to'}
+          value={display}
+          options={
+            [
+              { value: 'text', label: 'Text' },
+              { value: 'page', label: 'Page number' },
+              { value: 'position', label: 'Above/below' },
+            ] as const
+          }
+          onChange={setDisplay}
+        />
       </RibbonField>
       <RibbonField label={'For which ' + kind.toLowerCase()}>
-        <select size={6} value={selected?.id ?? ''} onChange={(e) => choose(e.target.value)}>
-          {options.map((o) => (
-            <option key={o.id} value={o.id}>
-              {o.name}
-            </option>
-          ))}
-        </select>
+        <Select
+          label={'For which ' + kind.toLowerCase()}
+          value={selected?.id}
+          options={options.map((o) => ({ value: o.id, label: o.name }))}
+          onChange={choose}
+        />
       </RibbonField>
     </RibbonDialog>
   );

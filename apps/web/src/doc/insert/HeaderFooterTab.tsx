@@ -1,8 +1,10 @@
+import { Select } from '../../editor/ribbon/Select.tsx';
 import { useState } from 'react';
 import type { PageNumberFormat, SectionOptions } from '@usual-office/core';
 import {
   Button,
   Group,
+  MenuButton,
   RibbonDialog,
   RibbonField,
   RibbonTab,
@@ -50,16 +52,15 @@ function NumberDialog({
       }}
     >
       <RibbonField label="Number format">
-        <select
+        <Select
+          label="Number format"
           value={format}
-          onChange={(e) => setFormat(e.currentTarget.value as PageNumberFormat)}
-        >
-          {(Object.keys(formats) as PageNumberFormat[]).map((f) => (
-            <option value={f} key={f}>
-              {formats[f]}
-            </option>
-          ))}
-        </select>
+          options={(Object.keys(formats) as PageNumberFormat[]).map((value) => ({
+            value,
+            label: formats[value],
+          }))}
+          onChange={setFormat}
+        />
       </RibbonField>
       <fieldset>
         <legend>Page numbering</legend>
@@ -138,22 +139,27 @@ export function HeaderFooterTab() {
         />
       </Group>
       <Group name="Options">
-        <label>
-          <input
-            type="checkbox"
-            checked={!!ctx?.section.page.section?.differentFirst}
-            onChange={(e) => parts?.setOptions({ differentFirst: e.currentTarget.checked })}
-          />
-          Different First Page
-        </label>
-        <label>
-          <input
-            type="checkbox"
-            checked={!!ctx?.section.page.section?.differentEven}
-            onChange={(e) => parts?.setOptions({ differentEven: e.currentTarget.checked })}
-          />
-          Different Odd &amp; Even Pages
-        </label>
+        <MenuButton
+          label="Options"
+          icon="parts:margin"
+          text
+          menu={() => [
+            {
+              label: 'Different First Page',
+              checkRole: 'menuitemcheckbox',
+              checked: !!ctx?.section.page.section?.differentFirst,
+              run: () =>
+                parts?.setOptions({ differentFirst: !ctx?.section.page.section?.differentFirst }),
+            },
+            {
+              label: 'Different Odd & Even Pages',
+              checkRole: 'menuitemcheckbox',
+              checked: !!ctx?.section.page.section?.differentEven,
+              run: () =>
+                parts?.setOptions({ differentEven: !ctx?.section.page.section?.differentEven }),
+            },
+          ]}
+        />
       </Group>
       <Group name="Header and footer commands">
         <Button

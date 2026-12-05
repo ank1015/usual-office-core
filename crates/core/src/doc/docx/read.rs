@@ -3,6 +3,7 @@
 //! as its own formatting, what makes it look as it did; its lists; its page. What a document
 //! has no place for is left out, and counted.
 
+mod chart;
 mod comments;
 mod fields;
 mod toc_options;
@@ -1143,7 +1144,8 @@ impl Reader {
                 }
             } else if e.is(W, "tbl") {
                 blocks.extend(self.take_paragraphs().into_iter().map(DocBlock::Paragraph));
-                if let Some(t) = table::read(self, e) {
+                if let Some((t, pair)) = table::reviewed(self, e, children.get(at).copied()) {
+                    at += usize::from(pair);
                     blocks.push(DocBlock::Table(t));
                 } else {
                     self.flat_table(e);
@@ -1256,14 +1258,9 @@ impl Reader {
         building
     }
 
-    fn paragraph(&mut self, p: &Element) {
-        let ppr = p.child(W, "pPr");
+    fn paragraph_properties(&mut self, ppr: Option<&Element>, id: String) -> (Paragraph, Marks) {
         let direct = ppr.map(paragraph_props).unwrap_or_default();
         let style_id = ppr.and_then(|ppr| ppr.child(W, "pStyle")).and_then(val);
-        if let Some(section) = ppr.and_then(|ppr| ppr.child(W, "sectPr")) {
-            self.section(section);
-        }
-        let id = self.paragraph_id();
         let (style_run, style_para) = self.styles.paragraph_style(style_id);
         let (name, kept) = self.styles.ours(style_id);
         if !kept {
@@ -1278,7 +1275,6 @@ impl Reader {
         let look = Look::from(&style_run, &style_para);
 
         let mut paragraph = Paragraph::new(id, name.to_owned());
-        self.paragraph_mark(p, ppr, &mut paragraph);
         let mut effective = style_para.clone();
         effective.under(&direct);
         paragraph.bidi = effective.bidi;
@@ -1357,6 +1353,31 @@ impl Reader {
             |rpr| run_props(rpr, &self.styles.theme).over(&base),
         );
         paragraph.mark = (mark != Marks::default()).then(|| Box::new(mark));
+        (paragraph, base)
+    }
+    fn paragraph(&mut self, p: &Element) {
+        let ppr = p.child(W, "pPr");
+        if let Some(section) = ppr.and_then(|ppr| ppr.child(W, "sectPr")) {
+            self.section(section);
+        }
+        let id = self.paragraph_id();
+        let (mut paragraph, base) = self.paragraph_properties(ppr, id);
+        self.paragraph_mark(p, ppr, &mut paragraph);
+        if let Some(change) = ppr.and_then(|pr| pr.child(W, "pPrChange"))
+            && let Some(mark) = review::suggestion(change)
+        {
+            let history = p
+                .attr(review::UO, "formatted")
+                .and_then(|v| serde_json::from_str(v).ok())
+                .unwrap_or_else(|| {
+                    let (old, _) =
+                        self.paragraph_properties(change.child(W, "pPr"), paragraph.id.clone());
+                    paragraph.revisions_from(&old, &mark)
+                });
+            if !history.is_empty() {
+                paragraph.formatted = Some(history);
+            }
+        }
         let mut building = self.start_paragraph(&paragraph.id);
         self.content(p, &base, &mut building);
         self.finish_paragraph(&paragraph, building);
@@ -1579,8 +1600,28 @@ impl Reader {
     }
 
     fn marks(&self, r: &Element, base: &Marks) -> Option<Marks> {
-        let mut props = RunProps::default();
         let rpr = r.child(W, "rPr");
+        let mut marks = self.run_marks(r, rpr, base)?;
+        if let Some(change) = rpr.and_then(|pr| pr.child(W, "rPrChange"))
+            && let Some(mark) = review::suggestion(change)
+        {
+            let history = r
+                .attr(review::UO, "formatted")
+                .and_then(|v| serde_json::from_str(v).ok())
+                .unwrap_or_else(|| {
+                    let old = self
+                        .run_marks(r, change.child(W, "rPr"), base)
+                        .unwrap_or_else(|| base.clone());
+                    marks.revisions_from(&old, &mark)
+                });
+            if !history.is_empty() {
+                marks.formatted = Some(history);
+            }
+        }
+        Some(marks)
+    }
+    fn run_marks(&self, r: &Element, rpr: Option<&Element>, base: &Marks) -> Option<Marks> {
+        let mut props = RunProps::default();
         if let Some(style) = rpr.and_then(|rpr| rpr.child(W, "rStyle")).and_then(val) {
             props = self.styles.character_style(style);
             if matches!(style, "FootnoteReference" | "EndnoteReference")
@@ -1637,6 +1678,46 @@ impl Reader {
             }
             _ => text.push('\u{2028}'),
         }
+    }
+
+    fn drawing(&mut self, e: &Element) -> Option<DocObject> {
+        let mut object = self.links.picture(e)?;
+        if let DocObject::Shape(shape) = &mut object
+            && let Some(content) = text_boxes(e).into_iter().next()
+            && (content.attr(review::UO, "story").is_some()
+                || descendants(content).any(|n| {
+                    n.is(W, "bookmarkStart")
+                        || n.is(W, "fldSimple")
+                        || n.is(W, "fldChar")
+                        || (n.is(W, "pStyle")
+                            && val(n).is_some_and(|style| {
+                                style == "Caption" || style.starts_with("Heading")
+                            }))
+                }))
+        {
+            let paragraphs = self.take_paragraphs();
+            let fields = std::mem::take(&mut self.fields);
+            let place = self.last_place.take();
+            let starts = std::mem::take(&mut self.pending_starts);
+            let pending = std::mem::take(&mut self.pending_bookmarks);
+            let bookmarks = std::mem::take(&mut self.open_bookmarks);
+            let ps = self.paragraph_list(content);
+            self.open_bookmarks = bookmarks;
+            self.pending_bookmarks = pending;
+            self.pending_starts = starts;
+            self.last_place = place;
+            self.fields = fields;
+            self.paragraphs = paragraphs;
+            shape.story = Some(Box::new(crate::TextBoxStory {
+                id: content
+                    .attr(review::UO, "story")
+                    .filter(|v| crate::validate::is_valid_object_id(v))
+                    .map_or_else(|| self.id("textBox"), str::to_owned),
+                paragraphs: ps,
+            }));
+            shape.paragraphs = None;
+        }
+        Some(object)
     }
 
     fn run_content<'a>(
@@ -1696,7 +1777,7 @@ impl Reader {
                     }
                 }
                 "drawing" | "pict" | "object" if shown => {
-                    if let Some(object) = self.links.picture(e) {
+                    if let Some(object) = self.drawing(e) {
                         building.flush(text, marks);
                         building.object(object, marks);
                     } else {

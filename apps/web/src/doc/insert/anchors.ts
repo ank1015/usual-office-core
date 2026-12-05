@@ -1,3 +1,5 @@
+import { docView } from '../docState.ts';
+import { hrefOf } from '../../route.ts';
 import type { DocRange } from '@usual-office/core';
 import { lengthOf, runsIn, type DocIndex } from '../model.ts';
 import { allParagraphs, partsOf, noteLabel } from '../parts/indexes.ts';
@@ -29,4 +31,16 @@ export function resolveAnchor(body: DocIndex, id: string, pieces?: import('../Pi
     )
     .join('\n');
   return { range, text };
+}
+
+export function destination(address: string) {
+  const { body, documentId } = docView();
+  if (!body || !documentId || !address.startsWith('#')) return;
+  const at = address.slice(1);
+  const anchor = resolveAnchor(body, at);
+  if (anchor)
+    return {
+      place: anchor.range.from,
+      href: new URL(hrefOf({ page: 'doc', id: documentId, at }), location.href).href,
+    };
 }

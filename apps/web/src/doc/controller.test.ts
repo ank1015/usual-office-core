@@ -42,6 +42,7 @@ function open(texts = ['cat']) {
   const editor = { model, documentId, apply, undo: vi.fn(), redo: vi.fn(), setError: vi.fn() };
   const root = Object.assign(new EventTarget(), {
     focus: vi.fn(),
+    querySelector: () => null,
     querySelectorAll: () => [],
     getClientRects: () => [{}],
   });
@@ -218,6 +219,7 @@ function measuredPieces(doc: ReturnType<typeof open>, count: number) {
   const geometry = vi.fn(() => ({ top: 0, bottom: 1000 }));
   const pieces = Array.from({ length: count }, (_, i) => ({
     dataset: { p: 'a', from: String(i), to: String(i + 1) },
+    querySelector: () => null,
     getBoundingClientRect: geometry,
   }));
   Object.assign(doc.root, { querySelectorAll: () => pieces });
@@ -272,7 +274,7 @@ test('a paragraph reintroduced after deletion is measured again', () => {
 
 test('forward deletion keeps moving across text and breaks already suggested for deletion', () => {
   const doc = open(['ab', 'cd']);
-  setDocView({ mode: 'Suggesting' });
+  setDocView({ mode: 'Reviewing' });
   for (let key = 0; key < 4; key++) doc.event('beforeinput', { inputType: 'deleteContentForward' });
   doc.model.apply({ type: 'acceptSuggestions' });
   expect(doc.text()).toEqual(['d']);
@@ -281,7 +283,7 @@ test('forward deletion keeps moving across text and breaks already suggested for
 test('a four-line paste replacing a selection can be rejected as one change', () => {
   const doc = open(['original']);
   doc.select(range(0, 8));
-  setDocView({ mode: 'Suggesting' });
+  setDocView({ mode: 'Reviewing' });
   doc.event('paste', { clipboardData: transfer({ 'text/plain': 'one\ntwo\nthree\nfour' }) });
   expect(doc.apply).toHaveBeenCalledTimes(1);
   const marked = doc.model.toJson();

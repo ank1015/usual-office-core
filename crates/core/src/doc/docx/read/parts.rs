@@ -1,9 +1,11 @@
 //! Locate parts from their owner and relationship ID. A story has its own relationship scope.
+use super::descendants;
 use super::{
     A, Archive, Doc, DocBlock, DocNote, DocObject, DocxLeftOut, DocxRead, EMU, Element, Error,
     HashMap, IMAGES, LETTER, NoteKind, Numbering, PACKAGE_RELATIONSHIPS, PIC, Paragraph, R, Reader,
     Styles, W, WP, from_units, hex, invalid, note_name, number, page_of, styles, text, val, xml,
 };
+use crate::doc::drawing::{PictureAppearance, PictureEffect};
 use crate::{
     DocBorder, DocBorderDisplay, DocBorderEffect, DocBorderSide, DocBorderStyle, DocMargins,
 };
@@ -58,6 +60,16 @@ impl Links {
                 {
                     links.images.insert(id.into(), (*format, bytes));
                 }
+                if !external
+                    && kind == "chart"
+                    && let Some(bytes) = archive.read(&target).map_err(invalid)?
+                    && let Ok(chart) = xml::parse(&bytes)
+                    && let Some(svg) = super::chart::preview(&chart)
+                {
+                    links
+                        .images
+                        .insert(id.into(), (crate::ImageFormat::Svg, svg));
+                }
                 links.rels.push(Relation {
                     id: id.into(),
                     kind: kind.into(),
@@ -88,38 +100,283 @@ impl Links {
             .map(|r| r.target.as_str())
     }
     pub(super) fn picture(&self, e: &Element) -> Option<DocObject> {
-        let inline = e.child(WP, "inline")?;
-        let pic = inline
-            .child(A, "graphic")?
-            .child(A, "graphicData")?
-            .elements()
-            .find(|e| {
-                e.is(PIC, "pic") || e.is("http://purl.oclc.org/ooxml/drawingml/picture", "pic")
-            })?;
-        let fill = pic.child(&pic.ns, "blipFill")?;
-        let rel = fill.child(A, "blip")?.attr(R, "embed")?;
-        let (format, bytes) = self.images.get(rel)?;
-        let extent = inline.child(WP, "extent")?;
-        let size = |name| {
+        let Some(frame) = e.child(WP, "inline").or_else(|| e.child(WP, "anchor")) else {
+            return self.vml(e);
+        };
+        let extent = frame.child(WP, "extent")?;
+        let size = |key| {
             extent
-                .attr("", name)?
+                .attr("", key)?
                 .parse::<u32>()
                 .ok()
-                .filter(|n| *n > 0)
-                .map(|n| from_units(f64::from(n), EMU))
+                .filter(|v| *v > 0)
+                .map(|v| from_units(f64::from(v), EMU))
         };
+        let (width, height) = (size("cx")?, size("cy")?);
+        let anchor = frame
+            .is(WP, "anchor")
+            .then(|| Box::new(drawing_anchor(frame)));
+        let data = frame.child(A, "graphic")?.child(A, "graphicData")?;
+        let props = frame.child(WP, "docPr");
+        if let Some(shape) = data.elements().find(|n| n.name == "wsp") {
+            return Some(DocObject::Shape(crate::DrawingShape {
+                preset: descendants(shape)
+                    .find(|n| n.is(A, "prstGeom"))
+                    .and_then(|n| n.attr("", "prst"))
+                    .unwrap_or("rect")
+                    .into(),
+                width,
+                height,
+                anchor,
+                paragraphs: box_paragraphs(shape),
+                story: None,
+                fill: descendants(shape)
+                    .find(|n| n.is(A, "solidFill"))
+                    .and_then(|n| n.child(A, "srgbClr"))
+                    .and_then(|n| hex(n.attr("", "val")?)),
+            }));
+        }
+        if let Some(chart) = data.elements().find(|n| n.name == "chart") {
+            let (format, bytes) = self.images.get(chart.attr(R, "id")?)?;
+            return Some(DocObject::Picture {
+                format: *format,
+                bytes: bytes.clone(),
+                width,
+                height,
+                anchor,
+                alt: props.and_then(|p| p.attr("", "descr")).map(str::to_owned),
+                border: None,
+                decorative: None,
+                original: None,
+                appearance: None,
+            });
+        }
+        let pic = data.elements().find(|n| {
+            n.is(PIC, "pic") || n.is("http://purl.oclc.org/ooxml/drawingml/picture", "pic")
+        })?;
+        let rel = descendants(pic)
+            .find(|n| n.is(A, "blip"))?
+            .attr(R, "embed")?;
+        let (format, bytes) = self.images.get(rel)?;
+        let appearance = picture_appearance(pic);
+        let line = pic.child(&pic.ns, "spPr").and_then(|p| p.child(A, "ln"));
+        let border = line.and_then(|l| {
+            let color = hex(l
+                .child(A, "solidFill")?
+                .child(A, "srgbClr")?
+                .attr("", "val")?)?;
+            Some(Box::new(crate::PictureBorder {
+                color,
+                width: from_units(l.attr("", "w")?.parse().ok()?, EMU),
+                style: match l.child(A, "prstDash").and_then(|d| d.attr("", "val")) {
+                    Some("dash") => DocBorderStyle::Dashed,
+                    Some("dot") => DocBorderStyle::Dotted,
+                    _ => DocBorderStyle::Single,
+                },
+            }))
+        });
         Some(DocObject::Picture {
+            original: None,
+            appearance,
             format: *format,
             bytes: bytes.clone(),
-            width: size("cx")?,
-            height: size("cy")?,
-            alt: inline
-                .child(WP, "docPr")
-                .and_then(|p| p.attr("", "descr"))
-                .map(str::to_owned),
+            width,
+            height,
+            anchor,
+            border,
+            decorative: props
+                .and_then(|p| {
+                    descendants(p)
+                        .find(|e| e.name == "decorative" && e.attr("", "val") == Some("1"))
+                })
+                .map(|_| true),
+            alt: props.and_then(|p| p.attr("", "descr")).map(str::to_owned),
         })
     }
+
+    fn vml(&self, e: &Element) -> Option<DocObject> {
+        const V: &str = "urn:schemas-microsoft-com:vml";
+        let shape = descendants(e).find(|n| {
+            n.ns == V
+                && matches!(
+                    n.name.as_str(),
+                    "shape" | "rect" | "oval" | "line" | "roundrect"
+                )
+        })?;
+        let style = shape.attr("", "style")?;
+        let property = |key: &str| {
+            style
+                .split(';')
+                .filter_map(|s| s.trim().split_once(':'))
+                .find(|(k, _)| *k == key)
+                .map(|(_, v)| v.trim())
+        };
+        let length = |key| {
+            property(key).and_then(|v| {
+                for (unit, scale) in [("pt", 1.), ("in", 72.), ("px", 0.75), ("cm", 72. / 2.54)] {
+                    if let Some(s) = v.strip_suffix(unit) {
+                        return s.parse::<f64>().ok().map(|n| n * scale);
+                    }
+                }
+                v.parse().ok()
+            })
+        };
+        let width = length("width")?.max(0.75);
+        let height = length("height")?.max(0.75);
+        let anchor = (property("position") == Some("absolute")).then(|| {
+            Box::new(crate::DrawingAnchor {
+                wrap: crate::PictureWrap::Square,
+                horizontal: crate::DrawingAxis {
+                    relative_from: "column".into(),
+                    offset: length("margin-left").unwrap_or(0.),
+                    align: None,
+                },
+                vertical: crate::DrawingAxis {
+                    relative_from: "paragraph".into(),
+                    offset: length("margin-top").unwrap_or(0.),
+                    align: None,
+                },
+                layer: 0,
+                distance: None,
+                wrap_side: None,
+            })
+        });
+        if let Some(rel) = descendants(shape)
+            .find(|n| n.is(V, "imagedata"))
+            .and_then(|n| n.attr(R, "id"))
+        {
+            let (format, bytes) = self.images.get(rel)?;
+            return Some(DocObject::Picture {
+                original: None,
+                appearance: None,
+                format: *format,
+                bytes: bytes.clone(),
+                width,
+                height,
+                anchor,
+                border: None,
+                decorative: None,
+                alt: shape.attr("", "alt").map(str::to_owned),
+            });
+        }
+        Some(DocObject::Shape(crate::DrawingShape {
+            width,
+            height,
+            anchor,
+            preset: match shape.name.as_str() {
+                "oval" => "ellipse",
+                "line" => "line",
+                "roundrect" => "roundRect",
+                _ => "rect",
+            }
+            .into(),
+            paragraphs: box_paragraphs(shape),
+            story: None,
+            fill: shape
+                .attr("", "fillcolor")
+                .and_then(|c| hex(c.trim_start_matches('#'))),
+        }))
+    }
 }
+fn picture_appearance(pic: &Element) -> Option<Box<PictureAppearance>> {
+    let sp = pic.child(&pic.ns, "spPr");
+    let geometry = sp
+        .and_then(|s| s.child(A, "prstGeom"))
+        .and_then(|n| n.attr("", "prst"))
+        .unwrap_or("rect");
+
+    let effect = sp.and_then(|s| {
+        descendants(s).find_map(|n| match n.name.as_str() {
+            "outerShdw" => Some(PictureEffect::Shadow),
+            "softEdge" => Some(PictureEffect::SoftEdge),
+            "reflection" => Some(PictureEffect::Reflection),
+            "bevelT" => Some(PictureEffect::Bevel),
+            _ => None,
+        })
+    });
+    (geometry != "rect" || effect.is_some()).then(|| {
+        Box::new(PictureAppearance {
+            geometry: geometry.into(),
+            effect,
+        })
+    })
+}
+fn box_paragraphs(shape: &Element) -> Option<Vec<String>> {
+    let content = descendants(shape).find(|e| e.is(W, "txbxContent"))?;
+    Some(
+        descendants(content)
+            .filter(|e| e.is(W, "p"))
+            .map(|p| {
+                descendants(p)
+                    .filter(|t| t.is(W, "t"))
+                    .map(Element::text)
+                    .collect()
+            })
+            .collect(),
+    )
+}
+
+fn drawing_anchor(frame: &Element) -> crate::DrawingAnchor {
+    use crate::{DrawingAnchor, DrawingAxis, PictureWrap};
+    let axis = |tag, base: &str| {
+        let pos = frame.child(WP, tag);
+        DrawingAxis {
+            relative_from: pos
+                .and_then(|p| p.attr("", "relativeFrom"))
+                .unwrap_or(base)
+                .into(),
+            offset: pos
+                .and_then(|p| p.child(WP, "posOffset"))
+                .and_then(|n| n.text().parse::<i32>().ok())
+                .map_or(0., |v| from_units(f64::from(v), EMU)),
+            align: pos.and_then(|p| p.child(WP, "align")).map(Element::text),
+        }
+    };
+    let wrap = if frame.child(WP, "wrapSquare").is_some() {
+        PictureWrap::Square
+    } else if frame.child(WP, "wrapTopAndBottom").is_some() {
+        PictureWrap::TopAndBottom
+    } else if frame.child(WP, "wrapThrough").is_some() {
+        PictureWrap::Through
+    } else if frame.child(WP, "wrapTight").is_some() {
+        PictureWrap::Tight
+    } else if matches!(frame.attr("", "behindDoc"), Some("true" | "1")) {
+        PictureWrap::BehindText
+    } else {
+        PictureWrap::InFrontOfText
+    };
+    let gap = |name| {
+        frame
+            .attr("", name)
+            .and_then(|s| s.parse::<u32>().ok())
+            .map_or(0., |v| from_units(f64::from(v), EMU))
+    };
+    let distance = DocMargins {
+        left: gap("distL"),
+        right: gap("distR"),
+        top: gap("distT"),
+        bottom: gap("distB"),
+    };
+    DrawingAnchor {
+        distance: [distance.left, distance.right, distance.top, distance.bottom]
+            .iter()
+            .any(|v| *v > 0.)
+            .then_some(distance),
+        wrap_side: frame
+            .elements()
+            .find_map(|n| n.attr("", "wrapText"))
+            .filter(|v| *v != "bothSides")
+            .map(str::to_owned),
+        wrap,
+        horizontal: axis("positionH", "column"),
+        vertical: axis("positionV", "paragraph"),
+        layer: frame
+            .attr("", "relativeHeight")
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0),
+    }
+}
+
 fn resolve(dir: &str, target: &str) -> String {
     let mut path: Vec<_> = dir.split('/').filter(|s| !s.is_empty()).collect();
     if target.starts_with('/') {
@@ -547,9 +804,11 @@ impl Reader {
                 resolve(p);
             }
         }
-        for (_, ps) in doc.lists_mut() {
-            for p in ps {
-                resolve(p);
+        for boxes in [false, true] {
+            for (_, ps) in doc.lists_mut(boxes) {
+                for p in ps {
+                    resolve(p);
+                }
             }
         }
     }

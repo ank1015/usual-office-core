@@ -2,6 +2,7 @@
 //! into one (`spec/docs/files.md`). What both sides share is here: Word's names for the styles,
 //! its highlight colours, and its units.
 
+mod bands;
 mod names;
 mod read;
 mod review;
@@ -215,9 +216,11 @@ impl Document {
                 resolve_objects(p, &notes)?;
             }
         }
-        for (_, list) in doc.lists_mut() {
-            for p in list {
-                resolve_objects(p, &notes)?;
+        for boxes in [false, true] {
+            for (_, list) in doc.lists_mut(boxes) {
+                for p in list {
+                    resolve_objects(p, &notes)?;
+                }
             }
         }
         super::references::labels(&mut doc);

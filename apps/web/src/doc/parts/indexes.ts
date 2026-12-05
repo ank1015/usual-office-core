@@ -3,7 +3,7 @@ import { DocIndex, type Place } from '../model.ts';
 
 import { bodySection, formattedNumber, sectionsOf } from '../sections.ts';
 
-export type Part = { margin: DocPart } | { note: DocNote };
+export type Part = { margin: DocPart } | { note: DocNote } | { box: string; host: Place };
 export type Surface = { part: Part; index: DocIndex };
 
 function collect(body: DocIndex) {
@@ -24,6 +24,29 @@ function collect(body: DocIndex) {
     const index = new DocIndex(body.doc, note.paragraphs, note.id);
     for (const p of index.paragraphs) byParagraph.set(p.id, { part: { note }, index });
   }
+  const boxes = [];
+  const owners = [
+    ...body.paragraphs,
+    ...new Set(
+      Array.from(byParagraph.values(), (s) => s.index).flatMap((index) => index.paragraphs),
+    ),
+  ];
+  for (const p of owners) {
+    let at = 0;
+    for (const run of p.runs ?? []) {
+      if (run.object?.kind === 'shape' && run.object.story) {
+        const story = run.object.story;
+        const index = new DocIndex(body.doc, story.paragraphs, story.id);
+        for (const inner of story.paragraphs)
+          byParagraph.set(inner.id, {
+            index,
+            part: { box: story.id, host: { paragraph: p.id, at } },
+          });
+        boxes.push(...story.paragraphs);
+      }
+      at += run.text.length;
+    }
+  }
   if (notes.size) {
     for (const p of body.paragraphs) {
       let at = 0;
@@ -33,7 +56,7 @@ function collect(body: DocIndex) {
       }
     }
   }
-  return { byParagraph, notes, references };
+  return { byParagraph, notes, references, boxes };
 }
 
 const cached = new WeakMap<DocIndex, ReturnType<typeof collect>>();
@@ -103,6 +126,7 @@ export function allParagraphs(body: DocIndex) {
   const previous = allIndexes.get(body);
   if (previous) return previous;
   const other = [
+    ...partsOf(body).boxes,
     ...sectionsOf(body.doc).flatMap(
       (s) => s.page.section?.stories?.flatMap((story) => story.paragraphs) ?? [],
     ),

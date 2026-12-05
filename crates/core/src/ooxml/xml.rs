@@ -87,7 +87,6 @@ impl Element {
     }
 
     /// Its text: the text in it, outside the elements in it.
-    #[cfg(test)]
     pub(crate) fn text(&self) -> String {
         self.children
             .iter()

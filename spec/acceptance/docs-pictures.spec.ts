@@ -59,7 +59,7 @@ test('[DOCS-INSERT-004] a file is inserted at the caret and can be resized, desc
   await page.getByRole('menuitem', { name: 'Edit Alt Text…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Edit Alt Text' });
   await dialog.getByRole('textbox', { name: 'Alternative text' }).fill('Blue bar');
-  await dialog.getByRole('button', { name: 'Apply', exact: true }).click();
+  await dialog.getByRole('button', { name: 'OK', exact: true }).click();
   const described = doc(page).getByRole('img', { name: 'Blue bar' });
   await expect(described).toBeVisible();
   await expect(page.getByText('Saved to this device', { exact: true })).toBeVisible();

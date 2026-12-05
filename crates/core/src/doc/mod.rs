@@ -7,22 +7,30 @@
 //! only that, whatever else changed in the document since.
 
 mod anchors;
+mod format_review;
+pub use format_review::{FormatProperty, FormatRevision};
 mod blocks;
 
 pub(crate) use blocks::read_blocks;
 pub use blocks::{
-    DocAfter, DocBlock, DocBody, DocCell, DocNote, DocPart, DocRow, DocTable, NoteKind,
-    TableCondition, Toc, TocEntry, TocOptions, WordTableStyle,
+    BandRevision, DocAfter, DocBlock, DocBody, DocCell, DocNote, DocPart, DocRow, DocTable,
+    NoteKind, TableCondition, TableRevision, Toc, TocEntry, TocOptions, WordTableStyle,
 };
 mod docx;
 pub(crate) mod grid;
 pub(crate) mod table;
 pub use table::{DocCellChanges, DocTableChanges, DocTableStyle, SplitCellIds};
+pub mod drawing;
 mod page;
 mod references;
 pub(crate) use references::check_bookmarks;
 pub(crate) mod review;
 mod suggest;
+mod table_bands;
+mod table_review;
+pub use drawing::{
+    DrawingAnchor, DrawingAxis, DrawingShape, PictureBorder, PictureWrap, TextBoxStory,
+};
 pub use page::{
     CaptionLabel, DocBorder, DocBorderDisplay, DocBorderEffect, DocBorderSide, DocBorderStyle,
     DocColumns, DocLineNumbers, DocObject, DocPageChanges, LineNumberRestart, ReferenceDisplay,
@@ -45,7 +53,8 @@ pub use model::{
     Bookmark, Doc, DocMargins, DocPage, DocPictureSize, DocPlace, DocRange, DocStyle, LETTER,
     MarginStory, MarginVariant, MarkChanges, Marks, NoteFormat, NoteOptions, NotePlacement,
     NoteRestart, NumberingFormat, PageNumberFormat, Paragraph, ParagraphAlign, ParagraphChanges,
-    ParagraphList, ResolvedAnchor, Run, SectionOptions, SectionStart, Suggestion, TextScript,
+    ParagraphList, ResolvedAnchor, RevisionCategory, Run, SectionOptions, SectionStart, Suggestion,
+    TextScript,
 };
 
 /// The ID of a new document's one paragraph.
@@ -86,8 +95,10 @@ impl Document {
             DocBlock::Paragraph(p) => Some(p),
             _ => None,
         }));
-        for (_, list) in doc.lists_mut() {
-            label::label(list);
+        for boxes in [false, true] {
+            for (_, list) in doc.lists_mut(boxes) {
+                label::label(list);
+            }
         }
         references::labels(&mut doc);
         doc
@@ -330,7 +341,21 @@ fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
                             "only an existing picture can be changed".into(),
                         ));
                     }
+                    if let Some(drawing) = marks.drawing.as_deref()
+                        && !matches!(
+                            (&run.marks.object, drawing),
+                            (Some(DocObject::Picture { .. }), DocObject::Picture { .. })
+                                | (Some(DocObject::Shape(_)), DocObject::Shape(_))
+                        )
+                    {
+                        return Err(Error::InvalidDoc(
+                            "only an existing drawing of the same kind can be replaced".into(),
+                        ));
+                    }
                     marks.apply(&mut run.marks);
+                    if marks.drawing.is_some() {
+                        page::check_object(&run.text, &run.marks)?;
+                    }
                 }
                 text::normalize(&mut p.runs);
                 Ok(())
@@ -457,13 +482,15 @@ fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
                         t.remove_nested(&ids)?;
                     }
                 }
-                for (key, list) in d.lists_mut() {
-                    let occupied = !list.is_empty();
-                    list.retain(|p| !ids.contains(p.id.as_str()));
-                    if occupied && list.is_empty() && matches!(key, "header" | "footer") {
-                        return Err(Error::InvalidDoc(
-                            "a list keeps at least one paragraph".into(),
-                        ));
+                for boxes in [false, true] {
+                    for (key, list) in d.lists_mut(boxes) {
+                        let occupied = !list.is_empty();
+                        list.retain(|p| !ids.contains(p.id.as_str()));
+                        if occupied && list.is_empty() && matches!(key, "header" | "footer") {
+                            return Err(Error::InvalidDoc(
+                                "a list keeps at least one paragraph".into(),
+                            ));
+                        }
                     }
                 }
                 Ok(())
@@ -958,8 +985,21 @@ fn one(
     if p == *old {
         return Ok(false);
     }
+    // Adding or replacing a drawing story also changes the document-wide paragraph namespace.
+    if stories_in(old).ne(stories_in(&p)) {
+        return structural(doc, |d| {
+            d.splice(list.as_deref(), index, 1, vec![DocBlock::Paragraph(p)])
+        });
+    }
     doc.splice(list.as_deref(), index, 1, vec![DocBlock::Paragraph(p)])?;
     Ok(true)
+}
+
+fn stories_in(p: &Paragraph) -> impl Iterator<Item = &TextBoxStory> {
+    p.runs.iter().filter_map(|r| match &r.marks.object {
+        Some(DocObject::Shape(s)) => s.story.as_deref(),
+        _ => None,
+    })
 }
 
 fn paragraph_of<'a>(doc: &'a Doc, id: &str) -> Result<&'a Paragraph, Error> {
@@ -1041,22 +1081,29 @@ pub(crate) fn normalize_doc(doc: &mut Doc) -> Result<(), Error> {
     for n in &mut doc.notes {
         n.label = None;
     }
-    for (index, (key, list)) in doc.lists_mut().enumerate() {
-        if index >= 2 && matches!(key, "header" | "footer") {
-            return Err(Error::InvalidDoc(format!(
-                "{key:?} already names a document part"
-            )));
-        }
-        if list.is_empty() && index >= 2 {
-            return Err(Error::InvalidDoc(
-                "a list keeps at least one paragraph".into(),
-            ));
-        }
-        for p in list {
-            if p.section_end.is_some() {
-                return Err(Error::InvalidDoc("a section must end in the body".into()));
+    for boxes in [false, true] {
+        for (index, (key, list)) in doc.lists_mut(boxes).enumerate() {
+            if (boxes || index >= 2) && matches!(key, "header" | "footer") {
+                return Err(Error::InvalidDoc(format!(
+                    "{key:?} already names a document part"
+                )));
             }
-            normalize_paragraph(p)?;
+            if list.is_empty() && (boxes || index >= 2) {
+                return Err(Error::InvalidDoc(
+                    "a list keeps at least one paragraph".into(),
+                ));
+            }
+            for p in list {
+                if p.section_end.is_some() {
+                    return Err(Error::InvalidDoc("a section must end in the body".into()));
+                }
+                if boxes && stories_in(p).next().is_some() {
+                    return Err(Error::InvalidDoc(
+                        "a text box cannot contain another text box".into(),
+                    ));
+                }
+                normalize_paragraph(p)?;
+            }
         }
     }
     Ok(())
@@ -1098,6 +1145,7 @@ fn checked_paragraph_mark(mark: Marks) -> Result<Marks, Error> {
 /// Marks as they are kept: colours as `#RRGGBB`.
 fn checked_marks(mut marks: Marks) -> Result<Marks, Error> {
     let invalid = |why: &str| Err(Error::InvalidDoc(why.to_owned()));
+    format_review::validate(marks.formatted.as_ref(), true)?;
     review::check_suggestions([marks.inserted.as_deref(), marks.deleted.as_deref()])?;
     if let Some(link) = &marks.link {
         page::check_link(link)?;
@@ -1130,6 +1178,7 @@ fn checked_marks(mut marks: Marks) -> Result<Marks, Error> {
 
 /// Refuses what a paragraph cannot set apart from its style.
 fn check_settings(paragraph: &Paragraph) -> Result<(), Error> {
+    format_review::validate(paragraph.formatted.as_ref(), false)?;
     if paragraph
         .section_end
         .as_ref()

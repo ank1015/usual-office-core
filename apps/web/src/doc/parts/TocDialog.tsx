@@ -1,5 +1,6 @@
+import { Select } from '../../editor/ribbon/Select.tsx';
 import { useState } from 'react';
-import type { Toc, TocOptions, TabLeader } from '@usual-office/core';
+import type { Toc, TocOptions } from '@usual-office/core';
 import { RibbonDialog, RibbonField } from '../../editor/ribbon/controls.tsx';
 import { docView } from '../docState.ts';
 
@@ -52,16 +53,20 @@ export function TocDialog({ toc, close }: { toc?: Toc | undefined; close: () => 
         </label>
       ))}
       <RibbonField label="Tab leader">
-        <select
-          disabled={!options.pageNumbers || !options.rightAlign}
+        <Select
+          label={'Tab leader'}
           value={options.leader}
-          onChange={(e) => setOptions({ ...options, leader: e.target.value as TabLeader })}
-        >
-          <option value="none">None</option>
-          <option value="dot">Dots</option>
-          <option value="hyphen">Dashes</option>
-          <option value="underscore">Underline</option>
-        </select>
+          options={
+            [
+              { value: 'none', label: 'None' },
+              { value: 'dot', label: 'Dots' },
+              { value: 'hyphen', label: 'Dashes' },
+              { value: 'underscore', label: 'Underline' },
+            ] as const
+          }
+          onChange={(leader) => setOptions({ ...options, leader })}
+          disabled={!options.pageNumbers || !options.rightAlign}
+        />
       </RibbonField>
     </RibbonDialog>
   );

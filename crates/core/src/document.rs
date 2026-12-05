@@ -26,6 +26,7 @@ impl Document {
         if !doc::is_page(&doc.page) {
             return Err(Error::InvalidDoc("invalid page dimensions".into()));
         }
+        upgrade_cover_drawings(&mut doc);
         doc::normalize_doc(&mut doc)?;
         doc::check_bookmarks(&doc, &doc.bookmarks)?;
         let mut document = Self {
@@ -211,5 +212,52 @@ impl Document {
         } else {
             vec![Op::RestoreComments { comments: before }]
         })
+    }
+}
+
+/// Earlier version-one picture imports stored cover paragraphs in the default margin.
+fn upgrade_cover_drawings(doc: &mut Doc) {
+    use crate::{DocPart, MarginStory, MarginVariant};
+    for (part, prefix) in [
+        (DocPart::Header, "cover-header"),
+        (DocPart::Footer, "cover-footer"),
+    ] {
+        if !part
+            .paragraphs(doc)
+            .iter()
+            .any(|p| p.first_page_only == Some(true))
+        {
+            continue;
+        }
+        let taken = doc.ids();
+        let mut id = prefix.to_owned();
+        let mut suffix = 1;
+        while taken.contains(&id.as_str()) {
+            id = format!("{prefix}-{suffix}");
+            suffix += 1;
+        }
+        let paragraphs = match part {
+            DocPart::Header => &mut doc.header,
+            DocPart::Footer => &mut doc.footer,
+        }
+        .extract_if(.., |p| p.first_page_only.take() == Some(true))
+        .collect();
+        let section = doc
+            .blocks
+            .iter_mut()
+            .find_map(|block| match block {
+                crate::DocBlock::Paragraph(p) => p.section_end.as_deref_mut(),
+                _ => None,
+            })
+            .unwrap_or(&mut doc.page)
+            .section
+            .get_or_insert_with(Default::default);
+        section.different_first = Some(true);
+        section.stories.push(MarginStory {
+            id,
+            part,
+            variant: MarginVariant::First,
+            paragraphs,
+        });
     }
 }

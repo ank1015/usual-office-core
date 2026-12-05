@@ -332,6 +332,40 @@ impl DocCellChanges {
 }
 
 pub(super) fn validate(t: &DocTable) -> Result<(), Error> {
+    if let Some(revision) = &t.revision {
+        super::review::check_suggestions([Some(&revision.mark), None])?;
+        for step in &revision.bands {
+            super::review::check_suggestions([Some(&step.mark), None])?;
+        }
+        for original in revision
+            .original
+            .iter()
+            .chain(revision.bands.iter().map(|b| &b.before))
+        {
+            if original.revision.is_some() || original.id != t.id {
+                return Err(invalid("invalid original table in revision"));
+            }
+            validate(original)?;
+            let ids: std::collections::HashSet<_> = original.content_ids().collect();
+            if ids.len() != original.content_ids().count() {
+                return Err(invalid("duplicate ID in original grid"));
+            }
+            for p in original
+                .rows
+                .iter()
+                .flat_map(|r| &r.cells)
+                .flat_map(|c| &c.paragraphs)
+            {
+                super::normalize_paragraph(&mut p.clone())?;
+            }
+        }
+    }
+    if t.revision
+        .as_ref()
+        .is_some_and(|r| !super::table_bands::valid(t, r))
+    {
+        return Err(invalid("incompatible table band revisions"));
+    }
     if t.margins.is_some_and(|m| {
         [m.top, m.left, m.bottom, m.right]
             .iter()
@@ -437,6 +471,8 @@ pub(super) fn edit(doc: &mut Doc, op: Op) -> Result<bool, Error> {
                 _ => None,
             })
             .expect("located table");
+        let restoring =
+            matches!(&op, Op::RestoreDocTable { table } if table.revision != t.revision);
         match op {
             Op::RestoreDocTable { table, .. } => *t = table,
             Op::InsertTableRows { at, rows, .. } => grid::insert_rows(t, at, rows)?,
@@ -456,6 +492,17 @@ pub(super) fn edit(doc: &mut Doc, op: Op) -> Result<bool, Error> {
                     .expect("located cell"),
             ),
             _ => unreachable!("table edit"),
+        }
+        if !restoring
+            && t.revision
+                .as_ref()
+                .is_some_and(|r| !super::table_bands::valid(t, r))
+        {
+            t.revision
+                .as_mut()
+                .expect("pending table revision")
+                .bands
+                .clear();
         }
         Ok(())
     })

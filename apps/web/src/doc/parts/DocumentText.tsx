@@ -1,3 +1,4 @@
+import { DrawingFlow } from '../picture/DrawingFlow.tsx';
 import type { Ref } from 'react';
 import { placeAtPoint } from '../dom.ts';
 import type { Part } from './indexes.ts';
@@ -41,6 +42,7 @@ export function DocumentText({
           aria-label="Document"
           aria-multiline="true"
           spellCheck
+          lang="en-US"
           onKeyDownCapture={(e) => {
             if (e.target !== e.currentTarget || e.shiftKey || e.altKey || e.metaKey || e.ctrlKey)
               return;
@@ -59,45 +61,54 @@ export function DocumentText({
               setDocView({ selectedToc: undefined });
           }}
           onMouseDown={(e) => {
-            if (!part) return;
+            if (
+              !part ||
+              (e.target instanceof Element &&
+                e.target.closest('[data-box-text][data-active-surface]'))
+            )
+              return;
             e.preventDefault();
             if (margin) return;
             const at = placeAtPoint(e.currentTarget, e.clientX, e.clientY);
             if (at) commands?.go(at);
           }}
         >
-          {body.doc.blocks.map((block) => {
-            if (block.kind === 'toc')
-              return <Contents key={block.id} toc={block} layout={layout} commands={commands} />;
-            if (block.kind === 'paragraph')
-              return (
-                <ParagraphPieces
-                  key={block.id}
-                  paragraph={body.paragraph(block.id) ?? block}
-                  selected={drawing.selected}
-                  styles={styles}
-                  layout={layout}
-                  again={redrawn?.get(block.id) ?? 0}
-                />
+          <DrawingFlow body={body} layout={layout}>
+            {body.doc.blocks.map((block) => {
+              if (block.kind === 'toc')
+                return <Contents key={block.id} toc={block} layout={layout} commands={commands} />;
+              if (block.kind === 'paragraph')
+                return (
+                  <ParagraphPieces
+                    key={block.id}
+                    paragraph={body.paragraph(block.id) ?? block}
+
+                    selected={drawing.selected}
+                    styles={styles}
+                    layout={layout}
+                    again={redrawn?.get(block.id) ?? 0}
+                  />
+                );
+              const grid = body.tables.get(block.id);
+              if (!grid) return null;
+              const look = drawing.tableStyles.find(
+                (s) => s.name === (grid.table.style ?? 'Table Grid'),
               );
-            const grid = body.tables.get(block.id);
-            if (!grid) return null;
-            const look = drawing.tableStyles.find(
-              (s) => s.name === (grid.table.style ?? 'Table Grid'),
-            );
-            return tablePages(grid.table, layout.pieces).map((section) => (
-              <FieldPage key={block.id + ':' + section.start} value={section.page}>
-                <TableBlock
-                  grid={grid}
-                  part={section}
-                  styles={styles}
-                  look={look}
-                  redrawn={redrawn}
-                  selected={drawing.selected}
-                />
-              </FieldPage>
-            ));
-          })}
+              return tablePages(grid.table, layout.pieces).map((section) => (
+                <FieldPage key={block.id + ':' + section.start} value={section.page}>
+                  <TableBlock
+                    grid={grid}
+                    part={section}
+                    styles={styles}
+                    look={look}
+
+                    redrawn={redrawn}
+                    selected={drawing.selected}
+                  />
+                </FieldPage>
+              ));
+            })}
+          </DrawingFlow>
         </div>
         <Endnotes drawing={drawing} />
       </div>

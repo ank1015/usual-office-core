@@ -14,6 +14,7 @@ import { saveBlob, fileName } from '../editor/ribbon/download.ts';
 import { navigate } from '../route.ts';
 import { Artwork } from './Artwork.tsx';
 import { FileList, type DocumentRow } from './FileList.tsx';
+import { RibbonDialog } from '../editor/ribbon/controls.tsx';
 import './workspace.css';
 function DeleteDialog({
   file,
@@ -24,21 +25,14 @@ function DeleteDialog({
   onDelete: () => Promise<void>;
   onClose: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const cancel = useRef<HTMLButtonElement>(null);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string>();
-  useEffect(() => {
-    dialog.current?.showModal();
-    cancel.current?.focus();
-  }, []);
-
   async function confirm() {
     setDeleting(true);
     setError(undefined);
     try {
       await onDelete();
-      dialog.current?.close();
+      onClose();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
       setDeleting(false);
@@ -46,37 +40,17 @@ function DeleteDialog({
   }
 
   return (
-    <dialog
-      ref={dialog}
-      className="delete-dialog"
-      aria-labelledby="delete-file-title"
-      onClose={onClose}
-      onCancel={(e) => {
-        if (deleting) e.preventDefault();
-      }}
+    <RibbonDialog
+      title={`Delete ${file.name}?`}
+      action="Delete"
+      close={onClose}
+      busy={deleting}
+      focusCancel
+      submit={() => void confirm()}
     >
-      <h2 id="delete-file-title">Delete {file.name}?</h2>
       <p>This document will be deleted from this browser.</p>
       {error !== undefined && <p role="alert">{error}</p>}
-      <div className="dialog-buttons">
-        <button
-          ref={cancel}
-          type="button"
-          disabled={deleting}
-          onClick={() => dialog.current?.close()}
-        >
-          Cancel
-        </button>
-        <button
-          type="button"
-          className="confirm-delete"
-          disabled={deleting}
-          onClick={() => void confirm()}
-        >
-          Delete
-        </button>
-      </div>
-    </dialog>
+    </RibbonDialog>
   );
 }
 
