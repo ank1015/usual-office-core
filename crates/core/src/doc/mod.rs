@@ -969,7 +969,11 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
                 to: at.checked_add(1)?,
             }];
             // An older standalone reference would otherwise keep the newly supplied body alive.
-            if references::referenced(doc).contains(&note.id) {
+            // A reference in a text box or a section's margin keeps no body, so taking it out
+            // leaves the body.
+            if !references::keeps_notes(doc, paragraph)
+                || references::referenced(doc).contains(&note.id)
+            {
                 undo.push(Op::RestoreDocNote {
                     id: note.id.clone(),
                     at: 0,

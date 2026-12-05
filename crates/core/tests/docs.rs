@@ -687,6 +687,30 @@ fn what_cannot_be_done_to_a_document_is_refused_saying_why() {
 // DOCS-MODEL-006
 
 #[test]
+fn undoing_a_note_in_a_text_box_or_section_margin_restores_the_document() {
+    let mut book = written(&json!([
+        {"id":"host","style":"Normal","runs":[{"text":"Box: "},{"text":"\u{fffc}","object":{"kind":"shape","preset":"rect","height":72,"width":144,
+            "story":{"id":"box","paragraphs":[{"id":"inside","style":"Normal","runs":[{"text":"Box text"}]}]}}}]}
+    ]));
+    let mut file: Json = serde_json::from_str(&book.to_json()).unwrap();
+    file["doc"]["page"]["section"] = json!({"stories":[{"id":"first","part":"header","variant":"first",
+        "paragraphs":[{"id":"top","style":"Normal","runs":[{"text":"Head"}]}]}]});
+    book = Document::from_json(&file.to_string()).unwrap();
+    let view = |book: &Document| serde_json::to_value(book.view()).unwrap();
+    for paragraph in ["inside", "top", "host"] {
+        let mut noted = book.clone();
+        let back = noted
+            .apply(vec![op(json!({"type":"insertNote","paragraph":paragraph,"at":2,
+                "note":{"id":"n","kind":"foot","paragraphs":[{"id":"n-p","style":"Footnote Text","runs":[{"text":"Note"}]}]}}))])
+            .unwrap();
+        assert_eq!(noted.view().notes.len(), 1, "{paragraph}");
+        noted.apply(back).unwrap();
+        assert_eq!(noted.to_json(), book.to_json(), "{paragraph}");
+        assert_eq!(view(&noted), view(&book), "{paragraph}");
+    }
+}
+
+#[test]
 fn undoing_an_edit_puts_back_what_it_changed_and_only_that() {
     let mut book = written(&json!([
         { "id": "a", "style": "Normal", "runs": [{ "text": "Hello" }] },

@@ -453,11 +453,11 @@ impl Edits {
                 json!({"type":"setBookmarks","bookmarks":bookmarks})
             }
             70..=72 => {
-                // A note in a text box is not reversed exactly, on the baseline too.
-                let p = if matches!(p.place, Place::Body | Place::Cell) {
-                    p
-                } else {
+                // Text boxes and margins as well as the body; not in notes.
+                let p = if p.place == Place::Note {
                     self.rng.pick(&body).clone()
+                } else {
+                    p
                 };
                 let id = self.id("n");
                 let kind = *self.rng.pick(&["foot", "end"]);
