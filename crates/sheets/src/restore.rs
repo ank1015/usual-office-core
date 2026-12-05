@@ -86,6 +86,9 @@ pub struct SheetRestore {
 pub struct SheetParts {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub view: Option<crate::layout::WorksheetView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
     pub name: Option<String>,
     /// The tab's colour, `null` for none.
     #[serde(
@@ -307,6 +310,9 @@ impl SheetParts {
 
     /// Checks it against the sheet it is put back into, before anything changes.
     fn check(&self, sheet: &Sheet) -> Result<(), Error> {
+        if let Some(view) = self.view {
+            view.check()?;
+        }
         if let Some(name) = &self.name {
             crate::workbook::check_sheet_name_syntax(name)?;
         }
@@ -445,6 +451,9 @@ impl SheetParts {
         }
         if let Some(columns) = self.columns {
             sheet.columns.restore(columns);
+        }
+        if let Some(view) = self.view {
+            sheet.view = view;
         }
         if let Some(layout) = self.page_layout {
             sheet.page_layout = layout;

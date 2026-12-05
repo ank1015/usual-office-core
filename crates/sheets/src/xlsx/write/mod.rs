@@ -1,3 +1,4 @@
+mod comments;
 mod drawing;
 mod grid;
 mod objects;
@@ -80,6 +81,7 @@ impl Relations {
 struct Package {
     zip: zip::Writer,
     types: Writer,
+    comments: comments::Comments,
     tables: u32,
     charts: u32,
     images: u32,
@@ -109,6 +111,7 @@ pub fn write(book: &Workbook) -> Result<(Vec<u8>, Vec<String>), Error> {
     let mut p = Package {
         zip: zip::Writer::default(),
         types: Writer::new(),
+        comments: comments::Comments::default(),
         tables: 0,
         charts: 0,
         images: 0,
@@ -168,6 +171,7 @@ pub fn write(book: &Workbook) -> Result<(Vec<u8>, Vec<String>), Error> {
         }
     }
     w.close("sheets");
+    comments::people(&mut p, &mut rels);
     w.open("definedNames", &[]);
     for name in book.defined_names() {
         let mut a = vec![("name", name.name)];

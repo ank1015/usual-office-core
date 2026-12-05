@@ -159,7 +159,7 @@ pub(super) fn read(
                     }
                 }
             }
-            "drawing" | "vmlDrawing" | "hyperlink" => (),
+            "threadedComment" | "drawing" | "vmlDrawing" | "hyperlink" => (),
             kind => {
                 omitted.insert(kind.to_owned());
             }

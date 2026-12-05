@@ -293,6 +293,20 @@ export class Workbook implements Disposable {
     return new Workbook(call(() => WasmWorkbook.fromJson(json))).#clocked();
   }
 
+  static readXlsx(bytes: Uint8Array, prefix = '') {
+    const [content, leftOut] = call(() => WasmWorkbook.readXlsx(bytes, prefix));
+    return { content, leftOut };
+  }
+
+  static appendImported(existing: string, source: string, names: string[]): string {
+    return call(() => WasmWorkbook.appendImported(existing, source, names));
+  }
+
+  toXlsx() {
+    const [bytes, leftOut] = call(() => this.#inner.toXlsx());
+    return { bytes, leftOut };
+  }
+
   /** Apply the operations as one edit. Apply the returned reverse to undo it. */
   apply(input: Op | Op[], clock: Clock = clockNow()): Applied {
     return call(() => this.#inner.applyBatch(Array.isArray(input) ? input : [input], clock));

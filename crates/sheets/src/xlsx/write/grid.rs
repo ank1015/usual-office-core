@@ -55,6 +55,8 @@ pub(super) fn sheet(
         &[
             ("workbookViewId", "0"),
             ("rightToLeft", bit(s.page_layout.right_to_left)),
+            ("showGridLines", bit(s.view.gridlines)),
+            ("zoomScale", &s.view.zoom.to_string()),
         ],
     );
     let (row, col) = (s.rows.frozen, s.columns.frozen);
@@ -91,6 +93,13 @@ pub(super) fn sheet(
             columns.insert(c, (dim.width, dim.hidden.unwrap_or(false), None));
         }
     }
+    for group in &s.outlines {
+        if group.axis == crate::DataAxis::Columns {
+            for col in group.start..=group.end {
+                columns.entry(col).or_insert((None, false, None));
+            }
+        }
+    }
     let mut row_styles = Vec::new();
     for r in &s.formats.0 {
         if r.range.start_row == 0 && r.range.end_row == crate::MAX_ROWS - 1 {
@@ -113,7 +122,7 @@ pub(super) fn sheet(
             include(&mut cells, r.range)?;
         }
     }
-    for (h, lines) in [(true, &s.horizontal), (false, &s.vertical)] {
+    for lines in [&s.horizontal, &s.vertical] {
         for region in &lines.0 {
             let mut r = region.range;
             r.start_row = r.start_row.min(crate::MAX_ROWS - 1);
@@ -121,7 +130,6 @@ pub(super) fn sheet(
             r.start_col = r.start_col.min(crate::MAX_COLS - 1);
             r.end_col = r.end_col.min(crate::MAX_COLS - 1);
             include(&mut cells, r)?;
-            let _ = h;
         }
     }
     if !columns.is_empty() {
@@ -129,6 +137,10 @@ pub(super) fn sheet(
         for (col, (width, hidden, style)) in columns {
             let n = (col + 1).to_string();
             let mut a = vec![("min", n.clone()), ("max", n)];
+            let level = crate::xlsx::outline::level(s, crate::DataAxis::Columns, col);
+            if level > 0 {
+                a.push(("outlineLevel", level.to_string()));
+            }
             if hidden {
                 a.push(("hidden", "1".into()));
             }
@@ -144,6 +156,11 @@ pub(super) fn sheet(
         w.close("cols");
     }
     let mut rows: BTreeSet<u32> = cells.iter().map(|at| at.row).collect();
+    for g in &s.outlines {
+        if g.axis == crate::DataAxis::Rows {
+            rows.extend(g.start..=g.end);
+        }
+    }
     for r in &layout.rows {
         rows.extend(r.row..=r.end.unwrap_or(r.row));
     }
@@ -154,6 +171,10 @@ pub(super) fn sheet(
     let mut cells = cells.into_iter().peekable();
     for row in rows {
         let mut a = vec![("r", (row + 1).to_string())];
+        let level = crate::xlsx::outline::level(s, crate::DataAxis::Rows, row);
+        if level > 0 {
+            a.push(("outlineLevel", level.to_string()));
+        }
         let pos = layout
             .rows
             .partition_point(|r| r.end.unwrap_or(r.row) < row);
@@ -192,6 +213,7 @@ pub(super) fn sheet(
     objects::links(&mut w, s, rels);
     print::write(&mut w, s);
     drawing::write(&mut w, book, i, p, rels, omitted)?;
+    super::comments::threads(s, i, p, rels);
     objects::notes(s, i, p, rels);
     objects::tables(&mut w, book, s, p, rels)?;
     w.close("worksheet");

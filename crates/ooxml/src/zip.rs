@@ -206,7 +206,6 @@ impl<'a> Archive<'a> {
     }
 
     /// The names of its parts, in order.
-    #[cfg(test)]
     pub fn names(&self) -> Vec<&str> {
         self.entries.iter().map(|e| e.name.as_str()).collect()
     }

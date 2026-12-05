@@ -170,6 +170,21 @@ export const SheetSession = memo(function SheetSession({
         .catch(report),
     versionHistory: () => openVersionHistory(session),
     sheetExport: {
+      excel: () => {
+        try {
+          const { bytes, leftOut } = session.model.toXlsx();
+          saveBlob(
+            new Blob([bytes], {
+              type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            }),
+            fileName(name, 'xlsx'),
+          );
+          if (docs.some((d) => !d.sheet)) leftOut.unshift('document tabs');
+          if (leftOut.length) showToast('Left out: ' + leftOut.join(', ') + '.');
+        } catch (error) {
+          report(error);
+        }
+      },
       csv: () =>
         saveBlob(
           new Blob([sheetCsv(editor)], { type: 'text/csv;charset=utf-8' }),

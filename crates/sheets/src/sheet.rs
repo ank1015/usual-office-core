@@ -23,6 +23,7 @@ pub(crate) struct Sheet {
     pub(crate) horizontal: Regions<Border>,
     pub(crate) vertical: Regions<Border>,
     pub(crate) merges: Vec<Range>,
+    pub(crate) view: crate::layout::WorksheetView,
     pub(crate) rows: Axis,
     pub(crate) page_layout: PageLayout,
     pub(crate) outlines: Vec<crate::OutlineGroup>,
@@ -44,6 +45,7 @@ impl Sheet {
             horizontal: Regions::default(),
             vertical: Regions::default(),
             merges: Vec::new(),
+            view: crate::layout::WorksheetView::default(),
             rows: Axis::new(MAX_ROWS),
             page_layout: PageLayout::default(),
             outlines: Vec::new(),
@@ -253,6 +255,7 @@ impl Sheet {
     }
     fn describe_layout(&self, outline: bool) -> SheetLayout {
         SheetLayout {
+            view: (self.view != crate::layout::WorksheetView::default()).then_some(self.view),
             row_count: self.rows.count,
             column_count: self.columns.count,
             rows: self.rows.rows(outline),

@@ -1,7 +1,11 @@
 //! Excel workbook interchange through the shared Office Open XML package reader.
+mod append;
+mod comments;
 mod drawings;
+pub use append::append;
 mod grid;
 mod objects;
+mod outline;
 mod package;
 mod print;
 mod rules;
@@ -70,6 +74,14 @@ fn related<'a>(rels: &'a Relationships, kind: &str) -> Option<&'a str> {
 /// # Errors
 /// Returns a file error for malformed packages or an unusable workbook.
 pub fn read(bytes: &[u8]) -> Result<(Workbook, Vec<String>), Error> {
+    read_with_prefix(bytes, "")
+}
+
+/// Uses a boundary-supplied prefix for new sheet and object identities.
+///
+/// # Errors
+/// Returns the same file errors as [`read`].
+pub fn read_with_prefix(bytes: &[u8], prefix: &str) -> Result<(Workbook, Vec<String>), Error> {
     let zip = Archive::new(bytes).map_err(Error::InvalidFile)?;
     let root = relationships(&zip, "")?;
     let path = related(&root, "officeDocument")
@@ -93,6 +105,10 @@ pub fn read(bytes: &[u8]) -> Result<(Workbook, Vec<String>), Error> {
         .map(|path| part(&zip, path).map(|el| styles::read(&el, &mut omitted)))
         .transpose()?
         .unwrap_or_default();
+    let authors = related(&rels, "person")
+        .map(|path| part(&zip, path).map(|el| comments::people(&el)))
+        .transpose()?
+        .unwrap_or_default();
     let mut drawings = Vec::new();
     let mut sheets = BTreeMap::new();
     for (index, s) in workbook
@@ -109,7 +125,7 @@ pub fn read(bytes: &[u8]) -> Result<(Workbook, Vec<String>), Error> {
             omitted.insert(r.kind.clone());
             continue;
         }
-        let id = format!("sheet-{}", index + 1);
+        let id = format!("{prefix}sheet-{}", index + 1);
         book.add_sheet(id.clone(), s.a("name").unwrap_or("").into())?;
         let sheet = book.sheet_mut(&id)?;
         sheet.hidden = matches!(s.a("state"), Some("hidden" | "veryHidden"));
@@ -118,9 +134,13 @@ pub fn read(bytes: &[u8]) -> Result<(Workbook, Vec<String>), Error> {
         }
         let root = part(&zip, &r.target)?;
         grid::read(sheet, &root, &strings, &styles, &mut omitted)?;
+        outline::read(sheet, &root);
         let sheet_rels = relationships(&zip, &r.target)?;
         if let Some(path) = related(&sheet_rels, "drawing") {
             drawings.push((id.clone(), path.to_owned()));
+        }
+        if let Some(path) = related(&sheet_rels, "threadedComment") {
+            comments::read(&mut book, &id, &part(&zip, path)?, &authors, &mut omitted);
         }
         objects::read(&mut book, &id, &root, &zip, &sheet_rels, &mut omitted)?;
         print::read(&mut book, &id, &root, &mut omitted);
@@ -153,7 +173,7 @@ pub fn read(bytes: &[u8]) -> Result<(Workbook, Vec<String>), Error> {
             continue;
         }
         let definition = DefinedName {
-            id: format!("name-{}", i + 1),
+            id: format!("{prefix}name-{}", i + 1),
             name: name.a("name").unwrap_or("").into(),
             sheet,
             scope,

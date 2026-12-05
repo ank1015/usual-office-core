@@ -30,9 +30,12 @@ pub(super) fn read(
         .and_then(|v| v.child_s("sheetView"))
     {
         sheet.page_layout.right_to_left = view.flag("rightToLeft");
-        if view.a("showGridLines") == Some("0") || view.a("zoomScale").is_some_and(|z| z != "100") {
-            omitted.insert("gridline visibility or zoom".into());
-        }
+        sheet.view.gridlines = !matches!(view.a("showGridLines"), Some("0" | "false"));
+        sheet.view.zoom = view
+            .a("zoomScale")
+            .and_then(|s| s.parse().ok())
+            .filter(|n| (10..=400).contains(n))
+            .unwrap_or(100);
         if let Some(pane) = view.child_s("pane") {
             if matches!(pane.a("state"), Some("frozen" | "frozenSplit")) {
                 let split = |name| pane.a(name).and_then(|n| n.parse().ok()).unwrap_or(0);
@@ -55,6 +58,21 @@ pub(super) fn read(
                 .and_then(|n| n.checked_sub(1))
         };
         if let (Some(start), Some(end)) = (index("min"), index("max")) {
+            if let Some(style) = col
+                .a("style")
+                .and_then(|v| v.parse::<usize>().ok())
+                .and_then(|i| styles.cells.get(i))
+            {
+                sheet.set_format(
+                    Range {
+                        start_row: 0,
+                        end_row: crate::MAX_ROWS - 1,
+                        start_col: start,
+                        end_col: end,
+                    },
+                    style.format.clone().into(),
+                )?;
+            }
             dimension(&mut sheet.columns, start, end, col, "width", 7.)?;
         }
     }
@@ -75,6 +93,21 @@ pub(super) fn read(
         CellRef::new(index, 0)?;
         next_row = index + 1;
         dimension(&mut sheet.rows, index, index, row, "ht", 4. / 3.)?;
+        if let Some(style) = row
+            .a("s")
+            .and_then(|v| v.parse::<usize>().ok())
+            .and_then(|i| styles.cells.get(i))
+        {
+            sheet.set_format(
+                Range {
+                    start_row: index,
+                    end_row: index,
+                    start_col: 0,
+                    end_col: crate::MAX_COLS - 1,
+                },
+                style.format.clone().into(),
+            )?;
+        }
         let mut col = 0;
         for c in row.children_s("c") {
             let at = match c.a("r") {

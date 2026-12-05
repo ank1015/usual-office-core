@@ -22,6 +22,7 @@ import {
   useState,
 } from 'react';
 
+import { setViewOptions } from './viewOptions.ts';
 import { EditStore } from './formula/editStore.ts';
 import { type Selection, single } from './gridSelection.ts';
 import { CellBorders, CellFormats, usedEnd } from './sheetData.ts';
@@ -183,7 +184,13 @@ export function useEditorState(
   }
   const [error, setError] = useState<Refusal>();
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number }>();
-  const [zoom, setZoom] = useState(1);
+  const savedView = useMemo(() => book.layout(sheet).view, [book, sheet]);
+  const [zoomOverride, setZoomOverride] = useState<{ sheet: string; value: number }>();
+  const zoom = zoomOverride?.sheet === sheet ? zoomOverride.value : (savedView?.zoom ?? 100) / 100;
+  const setZoom = (value: number) => setZoomOverride({ sheet, value });
+  useEffect(() => {
+    setViewOptions({ gridlines: savedView?.gridlines ?? true });
+  }, [savedView, sheet]);
   const [edit] = useState(() => new EditStore());
   const [showFormulas, setShowFormulas] = useState(false);
 

@@ -8,6 +8,35 @@ use crate::Error;
 
 pub(crate) const MAX_FROZEN: u32 = 100;
 
+/// View saved with a worksheet by Excel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WorksheetView {
+    pub gridlines: bool,
+    pub zoom: u16,
+}
+impl Default for WorksheetView {
+    fn default() -> Self {
+        Self {
+            gridlines: true,
+            zoom: 100,
+        }
+    }
+}
+impl WorksheetView {
+    pub(crate) fn check(self) -> Result<(), Error> {
+        if (10..=400).contains(&self.zoom) {
+            Ok(())
+        } else {
+            Err(Error::Bounds(
+                "worksheet zoom must be from 10 to 400 percent",
+            ))
+        }
+    }
+}
+
 /// Size and dimension overrides for one sheet. Every sheet has Excel's 1,048,576 rows and 16,384
 /// columns. Unlisted rows are 20 pixels high and unlisted columns are 64 pixels wide. Hidden
 /// entries do not change those defaults.
@@ -16,6 +45,9 @@ pub(crate) const MAX_FROZEN: u32 = 100;
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SheetLayout {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub view: Option<WorksheetView>,
     pub row_count: u32,
     pub column_count: u32,
     pub columns: Vec<ColumnLayout>,

@@ -173,6 +173,7 @@ export function DocumentScreen(
                   titleRef={titleRef}
                 />
               )}
+              {props.file.importNote && <ImportNotice key={props.file.id} file={props.file} />}
               {props.grids && (
                 <SheetSession
                   session={props.grids}
@@ -246,7 +247,6 @@ const DocumentSession = memo(function DocumentSession({
   titleRef: RefObject<HTMLInputElement | null>;
   publish: (values: FrameValues) => void;
 }) {
-  const [importNote, setImportNote] = useState(file.importNote);
   const requestedName = useRef(file.bookName);
   // What the File menu shows of the file: its name and when it last changed.
   const [updatedAt, setUpdatedAt] = useState(file.updatedAt);
@@ -504,6 +504,16 @@ const DocumentSession = memo(function DocumentSession({
   });
   return (
     <SessionContexts session={session}>
+      <DocTabBody pending={!contentReady} />
+    </SessionContexts>
+  );
+});
+
+function ImportNotice({ file }: { file: FileRecord }) {
+  const [importNote, setImportNote] = useState(file.importNote);
+  return (
+    <>
+      {' '}
       {importNote && (
         <aside className="doc-import-bar" aria-label="Import information">
           <span role="alert">{importNote}</span>
@@ -512,7 +522,7 @@ const DocumentSession = memo(function DocumentSession({
             onClick={() => {
               void dismissImportNote(file.id).then(
                 () => setImportNote(undefined),
-                (error) => editor.setError({ operation: 'setDoc', message: String(error) }),
+                (error) => showToast(String(error)),
               );
             }}
           >
@@ -520,10 +530,9 @@ const DocumentSession = memo(function DocumentSession({
           </button>
         </aside>
       )}
-      <DocTabBody pending={!contentReady} />
-    </SessionContexts>
+    </>
   );
-});
+}
 
 function WorkbookHeader({
   info,
