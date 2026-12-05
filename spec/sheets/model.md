@@ -185,3 +185,9 @@ base64 salt, spin count and base64 hash. Passwords and session grants stay out o
 Review › Protect Workbook locks workbook structure. Adding, pasting, duplicating, deleting,
 renaming, reordering, hiding and unhiding worksheets are refused by the engine until structure
 protection is turned off. Cell edits on other sheets continue under their own permissions.
+
+Excel interchange stores the structure lock in `workbookProtection`, the sheet lock and allowed
+actions in `sheetProtection`, named editable rectangles in `protectedRanges`, and Locked and
+Hidden in cell styles. Reopening a native or Excel file requires fresh session authorization.
+Legacy SpreadsheetML password verifiers and salted SHA-512 verifiers are preserved. Removing
+an imported workbook structure password requires that password.

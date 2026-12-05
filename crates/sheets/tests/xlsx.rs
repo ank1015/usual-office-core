@@ -402,3 +402,30 @@ fn oversized_blank_formatting_keeps_the_workbook_and_styled_data() {
     );
     assert_eq!(again.format("sheet-1", 5, 4).unwrap().bold, Some(true));
 }
+
+// SHEETS-PROTECT-001. Defaults and polarity from independently authored SpreadsheetML.
+#[test]
+fn reads_excel_sheet_restrictions_and_legacy_edit_range() {
+    use usual_sheets::AllowedAction;
+    let bytes = fixture(
+        r#"<sheetData/><sheetProtection sheet="1" objects="1" scenarios="1" selectLockedCells="1" formatRows="0"/><protectedRanges><protectedRange name="Input" sqref="B2:C4" password="83AF"/></protectedRanges>"#,
+        &[],
+        "",
+    );
+    let (mut book, omitted) = xlsx::read(&bytes).unwrap();
+    assert!(omitted.is_empty());
+    let sheet = book.sheets().remove(0);
+    let policy = sheet.protection.unwrap();
+    assert_eq!(
+        policy.allowed,
+        [
+            AllowedAction::SelectUnlockedCells,
+            AllowedAction::FormatRows
+        ]
+    );
+    let range = usual_sheets::parse_range("B2:C4").unwrap();
+    assert!(!book.editable_range(&sheet.id, range).unwrap());
+    book.access_protection(&sheet.id, Some("Input"), "password", false)
+        .unwrap();
+    assert!(book.editable_range(&sheet.id, range).unwrap());
+}

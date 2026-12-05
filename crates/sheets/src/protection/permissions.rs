@@ -16,6 +16,9 @@ impl Workbook {
     /// # Errors
     /// The workbook structure or worksheet disallows the operation.
     pub fn check_permission(&self, op: &Op) -> Result<(), Error> {
+        if matches!(op, Op::ProtectWorkbook { .. }) && self.structure_password_required() {
+            return Err(Error::ProtectionPassword);
+        }
         if self.structure_protected
             && match op {
                 Op::AddSheet { .. }
@@ -74,9 +77,21 @@ impl Workbook {
             Ok(allowed(Action::Sort) && (rows.start_row > rows.end_row || editable(rows)?))
         };
         Ok(match op {
-            Op::MoveRange { source_sheet, sources, sheet, at, insert } => {
-                (source_sheet != id || all_editable(sources)?) && (sheet != id ||
-                    insert.is_none() && editable(crate::home::range_move::move_destination(sources, *at, self.sheet(source_sheet)?.bounds())?)?)
+            Op::MoveRange {
+                source_sheet,
+                sources,
+                sheet,
+                at,
+                insert,
+            } => {
+                (source_sheet != id || all_editable(sources)?)
+                    && (sheet != id
+                        || insert.is_none()
+                            && editable(crate::home::range_move::move_destination(
+                                sources,
+                                *at,
+                                self.sheet(source_sheet)?.bounds(),
+                            )?)?)
             }
             Op::SetSheetProtection { sheet, .. } => {
                 sheet != id || data.protection.password.is_none()

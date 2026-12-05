@@ -21,6 +21,7 @@ pub struct Workbook {
     pub(crate) sheets: Vec<Sheet>,
     pub(crate) formulas: Formulas,
     pub(crate) structure_protected: bool,
+    pub(crate) structure_password: Option<crate::PasswordHash>,
     pub(crate) grants: crate::protection::Grants,
 }
 
@@ -88,6 +89,7 @@ impl Workbook {
             sheets: vec![Sheet::new(FIRST_SHEET_ID.into(), FIRST_SHEET_NAME.into())],
             formulas: Formulas::default(),
             structure_protected: false,
+            structure_password: None,
             grants: Default::default(),
         }
     }
@@ -97,6 +99,7 @@ impl Workbook {
             sheets: Vec::new(),
             formulas: Formulas::default(),
             structure_protected: false,
+            structure_password: None,
             grants: Default::default(),
         }
     }
@@ -160,6 +163,10 @@ impl Workbook {
                 Ok(())
             }
             Op::ProtectWorkbook { enabled } => {
+                if !enabled {
+                    self.structure_password = None;
+                }
+                self.grants.structure_access = false;
                 self.structure_protected = enabled;
                 self.grants.clear_inverses();
                 Ok(())

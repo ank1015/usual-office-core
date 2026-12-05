@@ -82,6 +82,14 @@ impl Workbook {
         self.inner.structure_protected()
     }
 
+    #[wasm_bindgen(js_name=structurePasswordRequired)]
+    pub fn structure_password_required(&self) -> bool {
+        self.inner.structure_password_required()
+    }
+    #[wasm_bindgen(js_name=authorizeStructure)]
+    pub fn authorize_structure(&mut self, password: &str) -> Result<(), JsError> {
+        self.inner.authorize_structure(password).map_err(error)
+    }
     #[wasm_bindgen(js_name=protectionPaused)]
     pub fn protection_paused(&self, sheet: &str) -> bool {
         self.inner.protection_paused(sheet)

@@ -90,6 +90,8 @@ pub(super) struct FileRef<'a> {
         skip_serializing_if = "std::ops::Not::not"
     )]
     structure_protected: bool,
+    #[serde(rename = "structurePassword", skip_serializing_if = "Option::is_none")]
+    structure_password: Option<&'a crate::PasswordHash>,
     sheets: Vec<SheetRef<'a>>,
     #[serde(rename = "definedNames", skip_serializing_if = "Vec::is_empty")]
     defined_names: Vec<DefinedName>,
@@ -143,6 +145,7 @@ impl<'a> From<&'a Workbook> for FileRef<'a> {
             format: FORMAT,
             version: VERSION,
             structure_protected: workbook.structure_protected,
+            structure_password: workbook.structure_password.as_ref(),
             sheets: workbook.sheets.iter().map(SheetRef::from).collect(),
             defined_names: workbook.defined_names(),
             calculation_mode: (workbook.calculation_mode() != CalculationMode::Automatic)
@@ -194,6 +197,8 @@ struct File {
     _version: u32,
     #[serde(default, rename = "structureProtected")]
     structure_protected: bool,
+    #[serde(default, rename = "structurePassword")]
+    structure_password: Option<crate::PasswordHash>,
     sheets: Vec<SheetFile>,
     #[serde(default, rename = "definedNames")]
     defined_names: Vec<DefinedName>,
@@ -372,6 +377,13 @@ pub(super) fn read(json: &str) -> Result<Workbook, Error> {
     }
     for (sheet, policy) in workbook.sheets.iter_mut().zip(policies) {
         sheet.protection = policy;
+    }
+    if let Some(hash) = file.structure_password {
+        if !file.structure_protected {
+            return Err(invalid("Structure password requires protection"));
+        }
+        hash.check().map_err(invalid)?;
+        workbook.structure_password = Some(hash);
     }
     workbook.structure_protected = file.structure_protected;
     Ok(workbook)

@@ -4,35 +4,6 @@
   "description": "One change to a workbook. Applying it either does all of it or, refused, nothing.\n\nIDs are given by the caller, not made here: the engine makes no random numbers, so the same\noperations on the same workbook always give the same workbook.",
   "oneOf": [
     {
-      "type": "object",
-      "properties": {
-        "protection": {
-          "$ref": "#/$defs/Protection"
-        },
-        "sheet": {
-          "type": "string"
-        },
-        "type": {
-          "type": "string",
-          "const": "setSheetProtection"
-        }
-      },
-      "required": ["type", "sheet", "protection"]
-    },
-    {
-      "type": "object",
-      "properties": {
-        "enabled": {
-          "type": "boolean"
-        },
-        "type": {
-          "type": "string",
-          "const": "protectWorkbook"
-        }
-      },
-      "required": ["type", "enabled"]
-    },
-    {
       "description": "Sets a cell's input, as a person types it. An empty input empties the cell.",
       "type": "object",
       "properties": {
@@ -2370,6 +2341,16 @@
             "$ref": "#/$defs/SheetRestore"
           }
         },
+        "structurePassword": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PasswordHash"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "structureProtected": {
           "type": ["boolean", "null"]
         },
@@ -2394,6 +2375,37 @@
         }
       },
       "required": ["type", "file"]
+    },
+    {
+      "description": "Replaces the protection settings of one sheet.",
+      "type": "object",
+      "properties": {
+        "protection": {
+          "$ref": "#/$defs/Protection"
+        },
+        "sheet": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "setSheetProtection"
+        }
+      },
+      "required": ["type", "sheet", "protection"]
+    },
+    {
+      "description": "Locks or unlocks the workbook's sheet structure.",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "type": {
+          "type": "string",
+          "const": "protectWorkbook"
+        }
+      },
+      "required": ["type", "enabled"]
     }
   ],
   "$defs": {

@@ -272,7 +272,11 @@ impl Sheet {
     }
 }
 
-pub(crate) fn move_destination(sources: &[Range], at: CellRef, bounds: Range) -> Result<Range, Error> {
+pub(crate) fn move_destination(
+    sources: &[Range],
+    at: CellRef,
+    bounds: Range,
+) -> Result<Range, Error> {
     Ok(move_placements(sources, at, bounds)?.1)
 }
 

@@ -394,6 +394,12 @@ export class Workbook implements Disposable {
   editableRange(sheet: string, range: Range) {
     return call(() => this.#inner.editableRange(sheet, range));
   }
+  structurePasswordRequired() {
+    return this.#inner.structurePasswordRequired();
+  }
+  authorizeStructure(password: string) {
+    call(() => this.#inner.authorizeStructure(password));
+  }
   accessProtection(sheet: string, range: string | undefined, password: string, resume = false) {
     call(() => this.#inner.accessProtection(sheet, range, password, resume));
   }

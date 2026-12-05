@@ -259,3 +259,70 @@ fn allowed_actions_are_independent_and_cover_existing_objects_and_line_spans() {
         }
     }
 }
+
+#[test]
+fn xlsx_preserves_protection_and_drops_session_grants() {
+    use usual_sheets::xlsx;
+    let mut book = Workbook::new();
+    book.apply(edit(0, "=6*7")).unwrap();
+    for (col, fmt) in [(0, json!({"hidden":true})), (1, json!({"locked":false}))] {
+        book.apply(op(
+            json!({"type":"setFormat","sheet":S,"range":rect(0,col,0,col),"format":fmt}),
+        ))
+        .unwrap();
+    }
+    let hash = usual_sheets::PasswordHash::new("input", &[7; 16], 3).unwrap();
+    policy(
+        &mut book,
+        json!({"enabled":true,"allowed":["selectLockedCells","sort"],"password":hash,"ranges":[{"name":"Budget","range":rect(0,2,0,2),"password":hash}]}),
+    );
+    book.apply(Op::ProtectWorkbook { enabled: true }).unwrap();
+    book.access_protection(S, None, "input", false).unwrap();
+    let (bytes, omitted) = xlsx::write(&book).unwrap();
+    assert!(omitted.is_empty(), "{omitted:?}");
+    let (mut imported, omitted) = xlsx::read(&bytes).unwrap();
+    assert!(omitted.is_empty(), "{omitted:?}");
+    assert!(imported.structure_protected());
+    assert_eq!(imported.sheets()[0].protection, book.sheets()[0].protection);
+    assert_eq!(imported.cell(S, 0, 0).unwrap().unwrap().input, "");
+    imported.apply(edit(1, "unlocked")).unwrap();
+    assert!(imported.apply(edit(2, "locked")).is_err());
+    imported
+        .access_protection(S, Some("Budget"), "input", false)
+        .unwrap();
+    imported.apply(edit(2, "allowed")).unwrap();
+}
+
+#[test]
+fn imported_workbook_password_survives_export_and_gates_unprotect() {
+    let mut snapshot: Value = serde_json::from_str(&file::to_json(&Workbook::new())).unwrap();
+    snapshot["structureProtected"] = json!(true);
+    snapshot["structurePassword"] =
+        json!({"algorithmName":"XOR","saltValue":"","hashValue":"83AF","spinCount":0});
+    let book = file::from_json(&snapshot.to_string()).unwrap();
+    let (bytes, _) = usual_sheets::xlsx::write(&book).unwrap();
+    let (mut book, _) = usual_sheets::xlsx::read(&bytes).unwrap();
+    assert!(book.structure_password_required());
+    assert!(book.apply(Op::ProtectWorkbook { enabled: false }).is_err());
+    assert!(book.authorize_structure("wrong").is_err());
+    book.authorize_structure("password").unwrap();
+    book.apply(Op::ProtectWorkbook { enabled: false }).unwrap();
+    assert!(!book.structure_protected());
+}
+
+#[test]
+fn paste_options_can_replace_an_edit_in_an_unlocked_range_and_undo_as_one_step() {
+    let mut book = Workbook::new();
+    policy(
+        &mut book,
+        json!({"enabled":true,"ranges":[{"name":"Inputs","range":rect(0,1,0,1)}]}),
+    );
+    let before = file::to_json(&book);
+    let previous = book.apply_with_reverse(edit(1, "12")).unwrap().reverse;
+    let mut replace = previous.clone();
+    replace.push(edit(1, "24"));
+    let mut undo = book.apply_ops_with_reverse(replace).unwrap().reverse;
+    undo.extend(previous);
+    book.apply_ops_with_reverse(undo).unwrap();
+    assert_eq!(file::to_json(&book), before);
+}

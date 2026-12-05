@@ -44,7 +44,15 @@ impl PasswordHash {
         })
     }
 
-    fn check(&self) -> Result<(), Error> {
+    pub(crate) fn check(&self) -> Result<(), Error> {
+        if self.algorithm_name == "XOR"
+            && self.salt_value.is_empty()
+            && self.spin_count == 0
+            && self.hash_value.len() == 4
+            && u16::from_str_radix(&self.hash_value, 16).is_ok()
+        {
+            return Ok(());
+        }
         if self.algorithm_name != "SHA-512"
             || self.spin_count > 10_000_000
             || !base64::decode(&self.salt_value).is_some_and(|b| (1..=256).contains(&b.len()))
@@ -56,6 +64,20 @@ impl PasswordHash {
     }
 
     fn verify(&self, password: &str) -> Result<(), Error> {
+        if self.algorithm_name == "XOR" {
+            // Legacy SpreadsheetML verifier (15-bit rotation, UTF-16 code units).
+            let chars: Vec<_> = password.encode_utf16().collect();
+            let rotate = |value: u16| ((value << 1) & 0x7fff) | ((value >> 14) & 1);
+            let value = chars.iter().rev().fold(0, |hash, ch| rotate(hash) ^ ch);
+            let result = rotate(value)
+                ^ u16::try_from(chars.len()).map_err(|_| Error::ProtectionPassword)?
+                ^ 0xce4b;
+            return if u16::from_str_radix(&self.hash_value, 16) == Ok(result) {
+                Ok(())
+            } else {
+                Err(Error::ProtectionPassword)
+            };
+        }
         let salt = base64::decode(&self.salt_value).ok_or(Error::ProtectionPassword)?;
         if Self::new(password, &salt, self.spin_count)?.hash_value != self.hash_value {
             return Err(Error::ProtectionPassword);
@@ -158,6 +180,7 @@ impl Protection {
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Grants {
+    pub(crate) structure_access: bool,
     paused: BTreeSet<String>,
     ranges: BTreeMap<String, BTreeSet<String>>,
     // Only inverses issued under the current permissions may bypass normal edit checks.
@@ -168,6 +191,7 @@ pub(crate) struct Grants {
 
 #[derive(Debug, Clone, PartialEq)]
 struct Inverse {
+    len: usize,
     from: u64,
     to: u64,
     key: [u8; 64],
@@ -191,16 +215,26 @@ impl Grants {
     pub(crate) fn revision(&self) -> u64 {
         self.revision
     }
-    pub(crate) fn inverse_target(&self, ops: &[Op]) -> Option<u64> {
-        if self.inverses.is_empty() || !ops.iter().all(|op| matches!(op, Op::Restore(_))) {
-            return None;
+    /// Grouped undo can contain several issued reverses. Paste Options can also follow
+    /// its reverse with a fresh edit, which must go through the usual permission checks.
+    pub(crate) fn inverse_prefix(&self, ops: &[Op]) -> (usize, Option<u64>) {
+        let mut offset = 0;
+        let mut revision = self.revision;
+        while matches!(ops.get(offset), Some(Op::Restore(_))) {
+            let found = self.inverses.iter().rev().find(|inverse| {
+                inverse.from == revision
+                    && ops
+                        .get(offset..offset + inverse.len)
+                        .is_some_and(|part| Self::key(part) == inverse.key)
+            });
+            let Some(inverse) = found else { break };
+            offset += inverse.len;
+            revision = inverse.to;
         }
-        let key = Self::key(ops);
-        self.inverses
-            .iter()
-            .rev()
-            .find(|i| i.from == self.revision && i.key == key)
-            .map(|i| i.to)
+        (
+            offset,
+            (offset > 0 && offset == ops.len()).then_some(revision),
+        )
     }
     fn key(ops: &[Op]) -> [u8; 64] {
         sha512::digest(&serde_json::to_vec(ops).expect("operations serialize"))
@@ -210,6 +244,7 @@ impl Grants {
             self.sequence += 1;
             self.revision = target.unwrap_or(self.sequence);
             self.inverses.push_back(Inverse {
+                len: ops.len(),
                 from: self.revision,
                 to: previous,
                 key: Self::key(ops),
@@ -224,6 +259,21 @@ impl Grants {
 impl Workbook {
     pub fn structure_protected(&self) -> bool {
         self.structure_protected
+    }
+    pub fn structure_password_required(&self) -> bool {
+        self.structure_protected
+            && self.structure_password.is_some()
+            && !self.grants.structure_access
+    }
+    /// Authorizes one change to password-protected workbook structure settings.
+    /// # Errors
+    /// The workbook password does not match.
+    pub fn authorize_structure(&mut self, password: &str) -> Result<(), Error> {
+        if let Some(hash) = &self.structure_password {
+            hash.verify(password)?;
+        }
+        self.grants.structure_access = true;
+        Ok(())
     }
     pub fn protection_paused(&self, sheet: &str) -> bool {
         self.grants.paused.contains(sheet)

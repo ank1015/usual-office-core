@@ -34,6 +34,9 @@ pub struct Restore {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub structure_protected: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub structure_password: Option<crate::PasswordHash>,
     /// The sheets (by ID) the change added, which go.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
@@ -633,6 +636,8 @@ impl Workbook {
     pub(crate) fn restore(&mut self, restore: Restore) -> Result<(), Error> {
         self.check_restore(&restore)?;
         if let Some(locked) = restore.structure_protected {
+            self.structure_password = restore.structure_password.clone();
+            self.grants.structure_access = false;
             self.structure_protected = locked;
             self.grants.clear_inverses();
         }
@@ -708,6 +713,12 @@ impl Workbook {
     }
 
     fn check_restore(&self, restore: &Restore) -> Result<(), Error> {
+        if let Some(hash) = &restore.structure_password {
+            if restore.structure_protected != Some(true) {
+                return Err(Error::InvalidData("Structure password requires protection"));
+            }
+            hash.check()?;
+        }
         let mut ids: Vec<&str> = self.sheets.iter().map(|s| s.id.as_str()).collect();
         let mut dropped = BTreeSet::new();
         for id in &restore.drop {

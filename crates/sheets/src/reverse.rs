@@ -130,6 +130,7 @@ pub(crate) struct Before {
     names: Vec<DefinedName>,
     mode: CalculationMode,
     structure_protected: bool,
+    structure_password: Option<crate::PasswordHash>,
 }
 
 /// The smallest rectangle around two.
@@ -284,10 +285,10 @@ impl Workbook {
             && (self.formulas.has_volatile()
                 || self.calculation_mode() == crate::CalculationMode::Manual))
             .then(|| self.formulas.clone());
-        let target = self.grants.inverse_target(&ops);
+        let (trusted, target) = self.grants.inverse_prefix(&ops);
         let previous = self.grants.revision();
         let grants = (ops.len() > 1).then(|| self.grants.clone());
-        let result = self.apply_parts(ops, observe, target.is_some());
+        let result = self.apply_parts(ops, observe, trusted);
         if let Ok(parts) = &result {
             if self.structure_protected || self.sheets.iter().any(|s| s.protection.enabled) {
                 let inverse: Vec<_> = parts
@@ -312,12 +313,12 @@ impl Workbook {
         &mut self,
         ops: Vec<Op>,
         observe: &mut dyn FnMut(&Workbook, &Applied),
-        trusted: bool,
+        trusted: usize,
     ) -> Result<Vec<Applied>, Error> {
         if separate_moves(&ops) {
             return match <[Op; 1]>::try_from(ops) {
                 Ok([op]) => {
-                    if !trusted {
+                    if trusted == 0 {
                         self.check_permission(&op)?;
                     }
                     let applied = self.apply_moving(op)?;
@@ -332,8 +333,8 @@ impl Workbook {
             scope = self.widen(scope, op);
         }
         let before = self.keep(&scope);
-        for op in ops {
-            let allowed = if trusted {
+        for (i, op) in ops.into_iter().enumerate() {
+            let allowed = if i < trusted {
                 Ok(())
             } else {
                 self.check_permission(&op)
@@ -359,11 +360,11 @@ impl Workbook {
         &mut self,
         ops: Vec<Op>,
         observe: &mut dyn FnMut(&Workbook, &Applied),
-        trusted: bool,
+        trusted: usize,
     ) -> Result<Vec<Applied>, Error> {
         let mut done: Vec<Applied> = Vec::new();
-        for op in ops {
-            match self.apply_parts(vec![op], observe, trusted) {
+        for (i, op) in ops.into_iter().enumerate() {
+            match self.apply_parts(vec![op], observe, usize::from(i < trusted)) {
                 Ok(applied) => done.push(joined(applied)),
                 Err(error) => {
                     for applied in done.into_iter().rev() {
@@ -383,7 +384,7 @@ impl Workbook {
     /// restore of what that does not bring back, found by applying it to a copy.
     fn apply_moving(&mut self, op: Op) -> Result<Applied, Error> {
         let Some(back) = opposite(&op) else {
-            return self.apply_each(vec![op], &mut |_, _| {}, false).map(joined);
+            return self.apply_each(vec![op], &mut |_, _| {}, 0).map(joined);
         };
         let before = self.keep(&Scope::All);
         self.apply_op(op)?;
@@ -418,6 +419,7 @@ impl Workbook {
             formulas: self.formulas.shadow(),
             grants: self.grants.clone(),
             structure_protected: self.structure_protected,
+            structure_password: self.structure_password.clone(),
         }
     }
 
@@ -506,6 +508,7 @@ impl Workbook {
             names: self.defined_names(),
             mode: self.calculation_mode(),
             structure_protected: self.structure_protected,
+            structure_password: self.structure_password.clone(),
         }
     }
 
@@ -570,7 +573,10 @@ impl Workbook {
             restore.names = Some(before.names.clone());
             changed.workbook = true;
         }
-        if self.structure_protected != before.structure_protected {
+        if self.structure_protected != before.structure_protected
+            || self.structure_password != before.structure_password
+        {
+            restore.structure_password = before.structure_password.clone();
             restore.structure_protected = Some(before.structure_protected);
             changed.workbook = true;
         }
