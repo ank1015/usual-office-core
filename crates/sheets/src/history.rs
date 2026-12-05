@@ -772,6 +772,25 @@ impl Workbook {
                     formatted(sheet, area),
                 ]
             }
+            Op::MoveRange {
+                sheet,
+                at: to,
+                sources,
+                ..
+            } => {
+                let count = sources
+                    .iter()
+                    .map(|r| span(*r).0)
+                    .fold(0, u32::saturating_add);
+                let columns = sources.first().map_or(1, |r| span(*r).1);
+                let area = sized(*to, count, columns);
+                vec![words(
+                    sheet,
+                    format!("Moved cells to {}", at(sheet, area)),
+                    Some(area),
+                )]
+            }
+
             Op::InsertCopiedCells {
                 sheet,
                 at: to,
@@ -1159,6 +1178,11 @@ impl Workbook {
                     Some(range),
                 )]
             }
+            Op::SetWorksheetView { sheet, .. } => vec![words(
+                sheet,
+                format!("Changed the view on {}", name(sheet)),
+                None,
+            )],
             Op::Freeze {
                 sheet,
                 rows: 0,
@@ -1362,6 +1386,7 @@ impl Workbook {
             Op::RemoveTable { table }
             | Op::RenameTable { table, .. }
             | Op::ResizeTable { table, .. }
+            | Op::SetTableHeader { table, .. }
             | Op::SetTableStyle { table, .. }
             | Op::SetTableColumn { table, .. } => {
                 let Some((sheet, table_name, range)) = self.table_of(table) else {
@@ -1383,7 +1408,7 @@ impl Workbook {
                         format!("Resized the table {table_name} to {}", at(&sheet, *new)),
                         Some(around(range, *new)),
                     )],
-                    Op::SetTableStyle { .. } => vec![words(
+                    Op::SetTableHeader { .. } | Op::SetTableStyle { .. } => vec![words(
                         &sheet,
                         format!("Changed the style of the table {table_name}"),
                         Some(range),
@@ -1542,6 +1567,8 @@ impl Workbook {
                 (parts.merges.is_some(), "merged cells"),
                 (parts.rows.is_some(), "rows"),
                 (parts.columns.is_some(), "columns"),
+                (parts.view.is_some(), "the worksheet view"),
+                (parts.cached.is_some(), "saved formula results"),
                 (parts.page_layout.is_some(), "the page layout"),
                 (parts.outlines.is_some(), "the outline"),
                 (parts.links.is_some(), "links"),

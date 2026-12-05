@@ -794,6 +794,10 @@ impl Workbook {
             Some(Value::Number(n)) => Some(*n),
             _ => None,
         };
+        let text_categories = spec.kind == ChartKind::Scatter
+            && labels
+                .as_ref()
+                .is_some_and(|labels| labels.iter().any(|value| matches!(value, Value::Text(_))));
         Ok(ChartData {
             labels: (0..points)
                 .map(|i| match &labels {
@@ -803,8 +807,8 @@ impl Workbook {
                 .collect(),
             x: (0..points)
                 .map(|i| match &labels {
-                    Some(labels) => number(labels.get(i)),
-                    None => Some(f64::from((i + 1) as u32)),
+                    Some(labels) if !text_categories => number(labels.get(i)),
+                    _ => Some(f64::from((i + 1) as u32)),
                 })
                 .collect(),
             series: series

@@ -123,7 +123,10 @@ export function argumentsOf(syntax: string): { fixed: Argument[]; repeat: string
   for (const part of parts) {
     const optional = part.startsWith('[');
     const body = part.replace(/^\[|\]$/g, '');
-    if (/…|\.\.\./.test(body)) {
+    if (/^(…|\.\.\.)$/.test(body)) {
+      const previous = fixed.at(-1);
+      if (previous?.optional) repeat = [previous.name.replace(/\d+$/, '')];
+    } else if (/…|\.\.\./.test(body)) {
       // `[value2, …]` repeats `value`; `[criteria_range2, criterion2, …]` repeats both.
       const names = body
         .split(',')

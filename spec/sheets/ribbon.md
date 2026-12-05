@@ -61,9 +61,9 @@ shows only for the keyboard. With reduced motion, only fades.
 Home's controls, left to right, are Excel's, with Excel's menus and items
 (the source repository’s `spec/reference/excel/README.md`, screenshots 01–03, 20, 21, 30–44, 50):
 
-Undo ⌄ (Undo, Redo) · Paste ⌄ (Cut, Copy, Paste; Paste Special: Values only, Formulas only,
-Formatting only, Link to source, Keep Source Column Widths, Transpose Rows and Columns) · Format
-Painter | Font box · Font Size box · Bold · Borders ⌄ (the 16 border presets; Border Color ›,
+Undo ⌄ (Undo, Redo) · Paste ⌄ (Paste; Paste Special: Values only, Formulas only, Formatting
+only, Link to source, Keep Source Column Widths, Transpose Rows and Columns) · Cut · Copy ·
+Format Painter | Font box · Font Size box · Bold · Borders ⌄ (the 16 border presets; Border Color ›,
 Border Style ›, More Border Styles) · Fill Color ⌄ · Font Color ⌄ (Theme Colors, Standard
 Colors, No Fill or Automatic, More Colors…) · More Font Options (Grow Font, Shrink Font, Italic,
 Underline, Strikethrough, Double Underline, Superscript, Subscript, More Font Styles) |
@@ -74,8 +74,8 @@ Format box (General, Number, Currency, Accounting, Short Date, Long Date, Time, 
 Percentage, Fraction, Scientific, Text; More Number Formats…) · Accounting Number Format ⌄
 (dollar, pound, euro, yuan, franc) · Decrease Decimal · Increase Decimal | Conditional
 Formatting ⌄ (Highlight Cell Rules ›, Top/Bottom Rules ›, Data Bars ›, Color Scales ›, Icon
-Sets ›, New Rule, Clear Rules ›, Manage Rules in a pane) · Cell Styles (a gallery, each style
-drawn in itself) · Format As Table (a gallery of Light, Medium and Dark styles) | Insert ⌄
+Sets ›, New Rule, Clear Rules ›, Manage Rules in a pane) · Format As Table (a gallery of Light,
+Medium and Dark styles) · Cell Styles (a gallery, each style drawn in itself) | Insert ⌄
 (Insert Copied Cells…, rows, columns, table rows and columns, cells shifting right or down,
 Insert Sheet) · Format ⌄ (Row Height…, Auto Fit Row Height, Column Width…, Auto Fit Column
 Width; Hide & Unhide ›; Rename Sheet…, Reorder Sheet…, Copy Sheet, Paste Sheet, Tab Color ›;
@@ -122,3 +122,85 @@ prompt and warning when applicable. Split and duplicate cleanup show a preview b
 the changes. The group and ungroup menus operate on the selected rows or columns, and groups
 can be opened and closed. External queries, linked workbooks and live data types need
 connection services.
+
+### SHEETS-RIBBON-007: Number formats
+
+Home's Number Format menu lists the format names in ribbon order. More Number Formats and
+Ctrl+1 open the Number page of Format Cells. Its category and controls track the selected cell. General, Number, Currency, Accounting, Date, Time, Percentage, Fraction, Scientific, Text,
+Special, and Custom are available.
+
+Number, Currency, Accounting, Percentage, and Scientific let the user set decimal places.
+Number offers grouping. Number and Currency show a list of negative styles. Currency and
+Accounting offer a symbol. Date, Time, and Special offer a type list and a locale. Fraction lists
+variable and fixed denominator types. Custom shows a sample of the entered code and a list of
+built-in and saved codes. A user can apply a code, cancel a draft, or delete a saved code from
+the list. Increase and Decrease Decimal on a General value do not add a thousands separator.
+
+### SHEETS-RIBBON-008: Contextual tabs and Table Design
+
+The selected object determines which contextual tabs follow the standard ribbon tabs. Selecting a table cell
+makes Table Design available. Leaving the table while that tab is active returns to Home.
+Table Design edits the selected table's name, range and alt text, opens Remove Duplicates
+for its data, and converts it to a range. Its options control Header Row, Total Row, Banded
+Rows, Banded Columns, First Column, Last Column and Filter Button. The gallery offers the
+built-in Light, Medium and Dark table styles and Clear without altering cell formats.
+
+Total Row adds a final row with Total at the left and a sum in the last column. Each total
+cell offers None, Average, Count, Count Numbers, Max, Min, StdDev, Sum, Var and More Functions.
+The selected aggregate is an editable SUBTOTAL formula over that column's data. Table design
+changes are undoable and persist in version 1 workbooks.
+
+### SHEETS-DATA-UI-001: Data controls
+
+Create Filter and Remove Filter share a toggle. Clear and Reapply are direct commands.
+Filtered header text stops before the dropdown button. Group and Ungroup offer explicit
+row and column commands. Queries & Connections shows the workbook's connection status.
+
+### SHEETS-DATA-UI-002: Sort and validation inputs
+
+Custom Sort selects its source range while configuring the sort. Added levels start without a
+column or row. Validation provides reference pickers for list sources and comparison bounds.
+An invalid input uses the rule's custom alert, or the standard validation message.
+
+### SHEETS-DATA-UI-003: Data cleanup
+
+Split Text to Columns detects a delimiter from the source and allows changing it before applying.
+Remove Duplicates shows a Select all columns checkbox and reports the duplicate and unique values.
+
+### SHEETS-HOME-UI-001: Fill
+
+Home › Fill copies formulas, values, and formatting from the edge of the selection, translating
+relative references. Down, Right, Up, and Left fill from the top, left, bottom, and right,
+respectively. Ctrl+D and Ctrl+R invoke downward and rightward copies from the grid.
+Series fills across rows or down columns and accepts a linear, growth, or date rule, a step,
+and an optional stop value. Date steps can use days, weekdays, months, or years. After an
+outward fill-handle drag, Auto Fill Options can copy cells, continue a series, copy formatting
+alone, or fill values and formulas while retaining the destination formatting, and also offers Flash Fill. Undo reverses
+the drag and its selected options in a single step.
+
+### SHEETS-HOME-UI-002: Clear
+
+Home › Clear offers Clear All, Clear Formats, Clear Contents, Clear Comments, Clear Notes,
+and Remove Hyperlinks. The last three are disabled when the selection contains none of the
+corresponding objects. Removing stored hyperlinks preserves the cell input and formatting,
+including when the URL itself is the cell text.
+
+### SHEETS-HOME-UI-003: Home formatting and layout controls
+
+The Cells group places Insert, Delete, and Format on the ribbon when there is space. Row Height
+and Column Width initially use points and characters, with a Pixels option. Changing the unit
+converts the current value. Sort & Filter and Find & Select show their menu headings.
+
+Font and Border Color put Automatic first. More Colors shows a hue slider, a gradient,
+a preview, and synchronized Hex and RGB values. Border styles show their line samples next to
+their labels. The Font Size list highlights the current size. Cell Styles includes Hyperlink and
+Followed Hyperlink and displays their full names.
+
+Format Cells provides direct font effect and size controls, wrap and shrink-to-fit buttons,
+merge choices, numeric indent and orientation controls, and a border palette with both diagonals.
+The formatting sections share a tab strip. Draw Border applies an edge or outlines a dragged area.
+Draw Border Grid draws all edges of the dragged area, and Erase Border clears the edges under
+the pointer or in the dragged area. Each stroke is one undoable edit.
+Selecting a style in Format As Table opens a confirmation with the proposed range and headers
+option when creating a table. Inside an existing table, it changes the style directly. The merge warning
+asks before discarding other values.

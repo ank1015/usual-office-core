@@ -91,7 +91,7 @@ type SortOn = 'values' | 'cellColor' | 'fontColor' | 'icon';
 type Level = {
   key: number;
   /** The column (row, sorting left to right) it sorts by. */
-  index: number;
+  index: number | undefined;
   on: SortOn;
   /** For values: A to Z, Z to A, or a custom list (in its order, or reversed). */
   order: 'ascending' | 'descending' | 'list';
@@ -103,7 +103,7 @@ type Level = {
 };
 
 let levelKeys = 0;
-function newLevel(index: number): Level {
+function newLevel(index?: number): Level {
   levelKeys += 1;
   return {
     key: levelKeys,
@@ -161,6 +161,7 @@ const ICON_NAMES = ['first', 'second', 'third', 'fourth', 'fifth'];
 export function openCustomSort(editor: Editor, range = currentRegion(editor)) {
   // A filter's range may be whole columns: the dialog lists the lines of their used part.
   const used = usedPart(editor, range);
+  editor.setSelection({ active: editor.selection.active, prior: [], last: used });
   openDialog((close) => <CustomSortDialog range={used} close={close} />);
 }
 
@@ -190,11 +191,12 @@ export function CustomSortDialog({ range, close }: { range: Range; close: () => 
   const update = (at: number, change: Partial<Level>) =>
     setLevels(levels.map((level, i) => (i === at ? { ...level, ...change } : level)));
 
+  const ready = levels.length > 0 && levels.every((level) => level.index !== undefined);
   function sort() {
-    const keys: DataSortKey[] = levels.map((level) => ({
-      index: level.index,
-      order: orderOf(level),
-    }));
+    if (!ready) return;
+    const keys: DataSortKey[] = levels.flatMap((level) =>
+      level.index === undefined ? [] : [{ index: level.index, order: orderOf(level) }],
+    );
     const applied = editor.apply({
       type: 'sortData',
       sheet: editor.sheet,
@@ -238,6 +240,7 @@ export function CustomSortDialog({ range, close }: { range: Range; close: () => 
       close={close}
       action="OK"
       submit={sort}
+      disabled={!ready}
       className="x-sort-dialog"
     >
       <div className="x-sort-tools" role="toolbar" aria-label="Sort levels">
@@ -246,7 +249,7 @@ export function CustomSortDialog({ range, close }: { range: Range; close: () => 
           className="x-tool"
           disabled={levels.length >= 64}
           onClick={() => {
-            setLevels([...levels, newLevel(first(axis))]);
+            setLevels([...levels, newLevel()]);
             setSelected(levels.length);
           }}
         >
@@ -382,7 +385,7 @@ export function CustomSortDialog({ range, close }: { range: Range; close: () => 
         </div>
         {levels.map((level, at) => {
           const found =
-            level.on === 'values'
+            level.on === 'values' || level.index === undefined
               ? { colors: [], icons: [] }
               : appearances(editor, range, axis, level.index, level.on);
           const name = at === 0 ? 'Sort by' : 'Then by';
@@ -399,9 +402,14 @@ export function CustomSortDialog({ range, close }: { range: Range; close: () => 
               <span className="x-sort-name">{name}</span>
               <Select
                 aria-label={axis === 'rows' ? 'Column' : 'Row'}
-                value={level.index}
-                onChange={(e) => update(at, { index: Number(e.currentTarget.value) })}
+                value={level.index ?? ''}
+                onChange={(e) =>
+                  update(at, {
+                    index: e.currentTarget.value === '' ? undefined : Number(e.currentTarget.value),
+                  })
+                }
               >
+                <option value="" disabled hidden />
                 {lines.map((line) => (
                   <option key={line} value={line}>
                     {lineName(editor, range, axis, line, hasHeaders)}
@@ -414,7 +422,9 @@ export function CustomSortDialog({ range, close }: { range: Range; close: () => 
                 onChange={(e) => {
                   const on = e.currentTarget.value as SortOn;
                   const shown =
-                    on === 'values' ? undefined : appearances(editor, range, axis, level.index, on);
+                    on === 'values' || level.index === undefined
+                      ? undefined
+                      : appearances(editor, range, axis, level.index, on);
                   update(at, {
                     on,
                     color: shown?.colors[0],

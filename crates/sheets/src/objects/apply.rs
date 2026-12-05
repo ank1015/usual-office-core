@@ -82,6 +82,7 @@ impl Workbook {
             Op::AddTable { .. }
                 | Op::RemoveTable { .. }
                 | Op::ResizeTable { .. }
+                | Op::SetTableHeader { .. }
                 | Op::SetTableColumn { .. }
         );
         self.apply_table_or_chart_op(op)?;
@@ -117,6 +118,7 @@ impl Workbook {
                 name,
                 column_type,
             } => self.set_table_column(&table, column, name, column_type),
+            Op::SetTableHeader { table, has_header } => self.set_table_header(&table, has_header),
             Op::SetTableStyle { table, style } => self.set_table_style(&table, style),
             Op::AddChart {
                 sheet,
@@ -191,10 +193,27 @@ impl Workbook {
     ///
     /// [`Error::UnknownSheet`] when no sheet has the ID.
     pub fn links(&self, sheet: &str) -> Result<Vec<CellLink>, Error> {
+        self.cell_links(sheet, true)
+    }
+
+    /// Explicitly stored links, excluding links computed by formulas.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::UnknownSheet`] when no sheet has the ID.
+    pub fn stored_links(&self, sheet: &str) -> Result<Vec<CellLink>, Error> {
+        self.cell_links(sheet, false)
+    }
+
+    fn cell_links(&self, sheet: &str, include_formulas: bool) -> Result<Vec<CellLink>, Error> {
         let index = self.sheet_index(sheet)?;
         let set = &self.sheets[index].objects.links;
-        // A link set on a cell wins over one its formula makes (`HYPERLINK`).
-        let made = self.formulas.links(index);
+        // A stored link wins over a link returned by a formula at the same cell.
+        let made = if include_formulas {
+            self.formulas.links(index)
+        } else {
+            Vec::new()
+        };
         let mut links: Vec<CellLink> = set
             .iter()
             .map(|(&at, url)| (at, url.clone()))
@@ -226,13 +245,15 @@ impl Workbook {
             return Err(Error::InvalidTable("cells in a table cannot be merged"));
         }
         self.prune_cells(id, |s| s.merge(range, how))?;
-        let sheet = self.sheet_mut(id)?;
+        let index = self.sheet_index(id)?;
+        let sheet = &mut self.sheets[index];
         let merges = &sheet.merges;
         sheet.objects.links.retain(|&at, _| {
             !merges
                 .iter()
                 .any(|m| m.has(at) && (m.start_row, m.start_col) != (at.row, at.col))
         });
+        self.formulas.merges_changed(&self.sheets, index, range);
         Ok(())
     }
 

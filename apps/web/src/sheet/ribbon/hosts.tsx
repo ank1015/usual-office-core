@@ -16,6 +16,8 @@ export type Pane = {
   /** Which pane: opening the one open again keeps it. */
   id: string;
   title: string;
+  heading?: string | undefined;
+  back?: (() => void) | undefined;
   render: Render;
   /** The ⋯ menu at the pane's top right; without it, no ⋯. */
   menu?: (() => MenuEntry[]) | undefined;
@@ -96,6 +98,8 @@ export function TaskPaneHost() {
     <TaskPane
       key={pane.id}
       title={pane.title}
+      heading={pane.heading}
+      back={pane.back}
       menu={pane.menu}
       role={pane.role}
       still={pane.id === first}
@@ -112,6 +116,8 @@ export function TaskPaneHost() {
  */
 export function TaskPane({
   title,
+  heading,
+  back,
   menu,
   role,
   close,
@@ -119,12 +125,15 @@ export function TaskPane({
   children,
 }: {
   title: string;
+  heading?: string | undefined;
+  back?: (() => void) | undefined;
   menu?: (() => MenuEntry[]) | undefined;
   role?: 'dialog' | undefined;
   close: () => void;
   still?: boolean | undefined;
   children: ReactNode;
 }) {
+  const editor = useEditor();
   const more = useDropdown();
   const moreButton = useRef<HTMLButtonElement>(null);
   return (
@@ -133,6 +142,24 @@ export function TaskPane({
       role={role}
       aria-label={title}
       data-still={still || undefined}
+      onKeyDownCapture={(e) => {
+        if (e.nativeEvent.isComposing || !(e.ctrlKey || e.metaKey) || e.altKey) return;
+        const key = e.key.toLowerCase();
+        // A text field in a pane still has its own typing history.
+        if (
+          e.target instanceof HTMLElement &&
+          (e.target.isContentEditable ||
+            e.target.matches(
+              'textarea, input:not([type=checkbox]):not([type=radio]):not([type=button])',
+            ))
+        )
+          return;
+        if (key !== 'z' && (key !== 'y' || e.shiftKey)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (key === 'y' || e.shiftKey) editor.redo();
+        else editor.undo();
+      }}
       onKeyDown={(e) => {
         if (e.key === 'Escape' && !e.defaultPrevented) {
           e.preventDefault();
@@ -141,7 +168,17 @@ export function TaskPane({
       }}
     >
       <header className="x-pane-header">
-        <h2>{title}</h2>
+        {back ? (
+          <button
+            type="button"
+            className="x-pane-button x-pane-back-button"
+            aria-label="Back to all formatting options"
+            onClick={back}
+          >
+            <Icon icon="chevron-left" size={16} />
+          </button>
+        ) : null}
+        <h2>{heading ?? title}</h2>
         {menu === undefined ? null : (
           <>
             <button

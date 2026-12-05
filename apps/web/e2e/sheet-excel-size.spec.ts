@@ -154,7 +154,7 @@ test('inserting rows that would push cells off the sheet shows Excel’s message
 test('a fill on a whole column paints every row, down to the last', async ({ page }) => {
   await newSpreadsheet(page);
   await columnHeader(page, 'C').click();
-  await expect(nameBox(page)).toHaveValue('C1:C1048576');
+  await expect(nameBox(page)).toHaveAttribute('title', 'C:C');
   await page.getByRole('button', { name: 'Bold', exact: true }).click();
   await page.getByRole('button', { name: 'Fill Color options' }).click();
   await page

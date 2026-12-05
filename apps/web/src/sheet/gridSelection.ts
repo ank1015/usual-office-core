@@ -4,6 +4,7 @@ import {
   CoreError,
   fromA1,
   type Range,
+  toA1,
 } from '@usual-office/core/sheets';
 
 import { type GridAxis, lowerBound } from './gridGeometry.ts';
@@ -135,6 +136,79 @@ export function mergesIn(merges: Range[], range: Range): Range[] {
   return merges.filter((merge) => overlaps(merge, range));
 }
 
+/** Visits a selection in column (Enter) or row (Tab) order, skipping hidden cells. */
+export function cycleSelection(
+  selection: Selection,
+  axis: Dimension,
+  direction: 1 | -1,
+  rows: GridAxis,
+  cols: GridAxis,
+  merges: Range[],
+): CellRef {
+  const areas = [...selection.prior, selection.last];
+  const cross = axis === 'row' ? 'col' : 'row';
+  const along = axis === 'row' ? rows : cols;
+  const acrossAxis = axis === 'row' ? cols : rows;
+  const bounds = (range: Range, dimension: Dimension) =>
+    dimension === 'row'
+      ? ([range.startRow, range.endRow] as const)
+      : ([range.startCol, range.endCol] as const);
+  let index = areas.findLastIndex((range) =>
+    contains(range, selection.active.row, selection.active.col),
+  );
+  let from: CellRef | undefined = selection.active;
+  let wrapped = 0;
+  for (;;) {
+    const area = areas[index];
+    if (!area) return selection.active;
+    const [low, high] = bounds(area, axis);
+    const [first, last] = bounds(area, cross);
+    const leading = direction > 0 ? low : high;
+    const edge = direction > 0 ? first : last;
+    const occupied = from && cellArea(merges, from);
+    const after = occupied ? bounds(occupied, axis)[direction > 0 ? 1 : 0] + direction : leading;
+    let line: number | undefined = from?.[cross] ?? acrossAxis.shown(edge, direction);
+    let position = along.shown(after, direction);
+    if (from && (position === undefined || position < low || position > high)) {
+      line = acrossAxis.shown(from[cross] + direction, direction);
+      position = along.shown(leading, direction);
+    }
+    if (
+      line !== undefined &&
+      line >= first &&
+      line <= last &&
+      position !== undefined &&
+      position >= low &&
+      position <= high
+    ) {
+      const at: CellRef = { ...selection.active, [axis]: position, [cross]: line };
+      const owner = topLeft(merges, at);
+      if (
+        (owner.row === at.row && owner.col === at.col) ||
+        (direction < 0 && owner[cross] === at[cross])
+      )
+        return owner;
+      from = at;
+    } else {
+      index = (index + direction + areas.length) % areas.length;
+      from = undefined;
+      if (++wrapped > areas.length) return selection.active;
+    }
+  }
+}
+
+/** The range shown by the Name box's tooltip, with compact row or column addresses. */
+export function selectionAddress(range: Range, rows: number, columns: number) {
+  const { startRow, startCol, endRow, endCol } = range;
+  const wholeRows = startCol === 0 && endCol === columns - 1;
+  const wholeColumns = startRow === 0 && endRow === rows - 1;
+  if (wholeRows && !wholeColumns) return `${startRow + 1}:${endRow + 1}`;
+  if (wholeColumns && !wholeRows)
+    return `${toA1(0, startCol).slice(0, -1)}:${toA1(0, endCol).slice(0, -1)}`;
+  const first = toA1(startRow, startCol);
+  return startRow === endRow && startCol === endCol ? first : `${first}:${toA1(endRow, endCol)}`;
+}
+
 export function parseSelection(input: string, rows: number, columns: number, allowGrowth = false) {
   const [a, b, ...rest] = input.trim().split(':');
   if (!a || b === '' || rest.length) return;
@@ -166,6 +240,13 @@ function insert(index: Map<number, number[]>, key: number, value: number) {
 
 const keyOf = (row: number, col: number) => `${row}:${col}`;
 
+function intersects(values: number[] | undefined, low: number, high: number) {
+  return (
+    values !== undefined &&
+    (values[lowerBound(values.length, (i) => (values[i] ?? Infinity) >= low)] ?? Infinity) <= high
+  );
+}
+
 /** Workbook cells come in row then column order, so each axis index is already sorted. */
 export function indexCells(cells: CellView[]) {
   const byPlace = new Map<string, CellView>();
@@ -196,6 +277,18 @@ export function indexCells(cells: CellView[]) {
     return { ...from, [axis]: values[next] ?? edge };
   }
 
+  function currentRegion(active: CellRef) {
+    const range = between(active, active);
+    for (;;) {
+      const before = { ...range };
+      if (intersects(byRow.get(range.startRow - 1), range.startCol, range.endCol)) range.startRow--;
+      if (intersects(byRow.get(range.endRow + 1), range.startCol, range.endCol)) range.endRow++;
+      if (intersects(byCol.get(range.startCol - 1), range.startRow, range.endRow)) range.startCol--;
+      if (intersects(byCol.get(range.endCol + 1), range.startRow, range.endRow)) range.endCol++;
+      if (sameRange(before, range)) return range;
+    }
+  }
+
   function nextInputColumn(row: number, col: number) {
     const values = byRow.get(row);
     if (!values) return;
@@ -207,6 +300,7 @@ export function indexCells(cells: CellView[]) {
     end,
     jump,
     nextInputColumn,
+    currentRegion,
   };
 }
 

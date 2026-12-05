@@ -184,7 +184,11 @@ export function DocumentScreen(
                   }
                   search={sheet ? sheetFrame && <SheetSearch /> : docFrame && <SearchBox />}
                   titleRef={titleRef}
+                  showSaveStatus={sheet}
                 />
+              )}
+              {props.file.importNote && (
+                <ImportNotice key={'notice-' + props.file.id} file={props.file} />
               )}
               {props.grids && (
                 <SheetSession
@@ -270,7 +274,6 @@ const DocumentSession = memo(function DocumentSession({
   titleRef: RefObject<HTMLInputElement | null>;
   publish: (values: FrameValues) => void;
 }) {
-  const [importNote, setImportNote] = useState(file.importNote);
   const requestedName = useRef(file.bookName);
   // What the File menu shows of the file: its name and when it last changed.
   const [updatedAt, setUpdatedAt] = useState(file.updatedAt);
@@ -528,26 +531,31 @@ const DocumentSession = memo(function DocumentSession({
   });
   return (
     <SessionContexts session={session}>
-      {importNote && (
-        <aside className="doc-import-bar" aria-label="Import information">
-          <span role="alert">{importNote}</span>
-          <button
-            aria-label="Dismiss import information"
-            onClick={() => {
-              void dismissImportNote(file.id).then(
-                () => setImportNote(undefined),
-                (error) => editor.setError({ operation: 'setDoc', message: String(error) }),
-              );
-            }}
-          >
-            ×
-          </button>
-        </aside>
-      )}
       <DocTabBody pending={!contentReady} />
     </SessionContexts>
   );
 });
+
+function ImportNotice({ file }: { file: FileRecord }) {
+  const [importNote, setImportNote] = useState(file.importNote);
+  if (!importNote) return null;
+  return (
+    <aside className="doc-import-bar" aria-label="Import information">
+      <span role="alert">{importNote}</span>
+      <button
+        aria-label="Dismiss import information"
+        onClick={() => {
+          void dismissImportNote(file.id).then(
+            () => setImportNote(undefined),
+            (error) => showToast(String(error)),
+          );
+        }}
+      >
+        ×
+      </button>
+    </aside>
+  );
+}
 
 function WorkbookHeader({
   info,
@@ -557,6 +565,7 @@ function WorkbookHeader({
   focus,
   titleRef,
   search,
+  showSaveStatus,
 }: {
   info: FileInfo;
   requestedName: RefObject<string>;
@@ -564,6 +573,7 @@ function WorkbookHeader({
   nameFailed: boolean;
   focus: () => void;
   search: ReactNode;
+  showSaveStatus: boolean;
   titleRef: RefObject<HTMLInputElement | null>;
 }) {
   const cancelRename = useRef(false);
@@ -614,7 +624,7 @@ function WorkbookHeader({
       />
       <span
         role="status"
-        className="editor-status x-saved"
+        className={showSaveStatus ? 'editor-status x-saved x-sheet-saved' : 'editor-status x-saved'}
         data-state={state}
         data-tip={state === 'failed' ? NOT_SAVED_TIP : undefined}
       >

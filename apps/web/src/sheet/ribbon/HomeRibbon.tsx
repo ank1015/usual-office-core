@@ -1,15 +1,16 @@
 import { may, protectedSheet, selectionEditable } from '../protection/policy.ts';
 // Home, as Excel for the web's simplified ribbon has it (spec/reference/excel, 01–03, 20, 21,
-// 30–44): Undo · Paste · Format Painter | Font · Size · Bold · Borders · Fill Color · Font Color
-// · More Font Options | Alignment · Wrap Text · Merge & Center | Number Format · Accounting ·
+// 30–44): Undo · Paste · Cut · Copy · Format Painter | Font · Size · Bold · Borders · Fill Color
+// · Font Color · More Font Options | Alignment · Wrap Text · Merge & Center | Number Format · Accounting ·
 // Decrease and Increase Decimal | Conditional Formatting · Cell Styles · Format As Table |
 // Insert · Format (Delete in ⋯) | AutoSum · Sort & Filter · Find & Select (Clear in ⋯).
 
-import { type Border, formatNumber, type NumberFormat } from '@usual-office/core/sheets';
+import type { Border } from '@usual-office/core/sheets';
 import { type CSSProperties, useEffect, useState, useSyncExternalStore } from 'react';
 
 import { DEFAULT_FONT_SIZE } from '../cellStyle.ts';
 import {
+  copyFromMenu,
   paintSelection,
   painting,
   pasteFromMenu,
@@ -17,6 +18,8 @@ import {
   subscribe,
   togglePaint,
 } from '../clipboard.ts';
+import { applyDrawingFormat } from './insert/drawingActions.ts';
+import { useObjects } from './insert/objectStore.ts';
 import { useEditor } from '../editor.tsx';
 import {
   Button,
@@ -28,9 +31,9 @@ import {
   RibbonTab,
   SplitButton,
 } from './controls.tsx';
+import { fillEntries } from './home/fill.tsx';
 import { colorEntries } from './home/colors.tsx';
 import {
-  activeCell,
   activeFormat,
   changePlaces,
   formatSelection,
@@ -45,6 +48,7 @@ import {
   accountingEntries,
   accountingFormat,
   alignmentEntries,
+  applyBorders,
   autoSum,
   autoSumEntries,
   bordersEntries,
@@ -99,12 +103,8 @@ function usePaintFormat() {
 
 export function HomeRibbon() {
   const editor = useEditor();
+  useObjects();
   const format = activeFormat(editor);
-  const value = activeCell(editor)?.value;
-  const example = (shown: NumberFormat | null) =>
-    value?.type === 'number'
-      ? formatNumber(value.value, shown ?? undefined).text.trim()
-      : undefined;
   const painterOn = usePaintFormat();
   // What the main parts of Borders, Fill Color and Font Color apply: the last chosen, as Excel.
   const [border, setBorder] = useState<(typeof BORDER_PRESETS)[number]>(BOTTOM_BORDER);
@@ -114,17 +114,14 @@ export function HomeRibbon() {
   const size = format.fontSize ?? DEFAULT_FONT_SIZE;
   const wrapped = format.wrap === 'wrap';
 
+  function copyCells(cut: boolean) {
+    copyFromMenu(editor, cut);
+    editor.focusGrid();
+  }
+
   const applyBorder = (preset: (typeof BORDER_PRESETS)[number]) => {
     setBorder(preset);
-    editor.apply(
-      editor.ranges.map((range) => ({
-        type: 'applyBorderPreset',
-        sheet: editor.sheet,
-        range,
-        preset: preset.preset,
-        pen,
-      })),
-    );
+    applyBorders(editor, preset.preset, pen);
     editor.focusGrid();
   };
 
@@ -163,6 +160,8 @@ export function HomeRibbon() {
           onClick={() => void pasteFromMenu(editor, 'all')}
           menu={() => pasteEntries(editor)}
         />
+        <Button label="Cut" icon="cut" shortcut="mod+x" onClick={() => copyCells(true)} />
+        <Button label="Copy" icon="copy" shortcut="mod+c" onClick={() => copyCells(false)} />
         <Button
           label="Format Painter"
           disabled={!may(editor, 'formatCells')}
@@ -185,8 +184,9 @@ export function HomeRibbon() {
           <ComboBox
             label="Font Size"
             disabled={!may(editor, 'formatCells')}
+            menuClassName="x-font-size-menu"
             value={String(size)}
-            width={56}
+            width={48}
             menu={() =>
               SIZES.map((s) => ({
                 label: String(s),
@@ -197,7 +197,10 @@ export function HomeRibbon() {
             onCommit={(text) => {
               const typed = parseSize(text);
               // Not given the keyboard back here: the box may be left for another input.
-              if (typed !== undefined)
+              if (
+                typed !== undefined &&
+                applyDrawingFormat(editor, { fontSize: typed }) === undefined
+              )
                 editor.apply(
                   editor.ranges.map((range) => ({
                     type: 'setFormat',
@@ -312,8 +315,6 @@ export function HomeRibbon() {
               label: name,
               icon,
               checked: numberFormatName(format.numberFormat) === name,
-              // The active cell's number in each, as Excel's desktop list shows it.
-              note: example(make()),
               run: () => formatSelection(editor, { numberFormat: make() }),
             })),
             { type: 'divider' as const },
@@ -356,24 +357,20 @@ export function HomeRibbon() {
           menu={() => conditionalEntries(editor)}
         />
         <Gallery
-          label="Cell Styles"
-          disabled={!may(editor, 'formatCells')}
-          icon="cell-styles"
-          menuClassName="x-cell-styles"
-          menu={() => cellStylesEntries(editor)}
-        />
-        <Gallery
           label="Format As Table"
           disabled={protectedSheet(editor)}
           icon="format-as-table"
           menuClassName="x-table-styles"
           menu={() => formatTableEntries(editor)}
         />
+        <Gallery
+          label="Cell Styles"
+          icon="cell-styles"
+          menuClassName="x-cell-styles"
+          menu={() => cellStylesEntries(editor)}
+        />
       </Group>
-      <Group
-        name="Cells"
-        more={<MenuButton label="Delete" icon="delete-cells" menu={() => deleteEntries(editor)} />}
-      >
+      <Group name="Cells">
         <SplitButton
           label="Insert"
           disabled={protectedSheet(editor)}
@@ -381,11 +378,17 @@ export function HomeRibbon() {
           onClick={() => insertCells(editor)}
           menu={() => insertEntries(editor)}
         />
+        <MenuButton label="Delete" icon="delete-cells" menu={() => deleteEntries(editor)} />
         <MenuButton label="Format" icon="format-cells" menu={() => formatEntries(editor)} />
       </Group>
       <Group
         name="Editing"
-        more={<MenuButton label="Clear" icon="clear" menu={() => clearEntries(editor)} />}
+        more={
+          <>
+            <MenuButton label="Clear" icon="clear" menu={() => clearEntries(editor)} />
+            <MenuButton label="Fill" icon="data:arrow-down" menu={() => fillEntries(editor)} />
+          </>
+        }
       >
         <SplitButton
           label="AutoSum"

@@ -43,14 +43,13 @@
     min-width: 18px;
     padding: 0 3px;
     border-radius: 2px;
-    color: rgb(255 255 255 / 85%);
+    color: inherit;
     font-size: 10px;
     font-weight: 500;
   }
 
   .table-column-button:hover {
-    background: rgb(255 255 255 / 18%);
-    color: white;
+    background: color-mix(in srgb, currentColor 18%, transparent);
   }
 
   .table-type-glyph::before {
@@ -278,5 +277,151 @@
 
   .sheet-dialog.table-dialog button.table-add-option {
     color: var(--accent);
+  }
+}
+
+@scope (body:has(.sheet-active)) {
+  .x-contextual-tab {
+    color: var(--x-green, #107c41);
+  }
+  .table-design-name {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12px;
+  }
+  .table-design-name input {
+    width: 85px;
+    height: 26px;
+    border: 1px solid #aaa;
+    border-radius: 3px;
+    padding-inline: 5px;
+  }
+  .table-design-options {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .table-design-options .x-check {
+    font-size: 12px;
+    white-space: nowrap;
+    gap: 3px;
+    margin: 0;
+  }
+  .x-overflow-menu .table-design-options {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+  }
+  .x-overflow-menu .table-design-options label {
+    padding: 5px 12px;
+  }
+  .table-design-options input {
+    width: 13px;
+    height: 13px;
+    margin: 0;
+    accent-color: #107c41;
+  }
+  .table-design-strip,
+  .table-design-reference {
+    display: flex;
+    align-items: center;
+  }
+  .table-design-strip button {
+    border: 0;
+    background: transparent;
+    padding: 2px;
+  }
+  .table-design-strip .x-table-tile {
+    width: 24px;
+    height: 22px;
+  }
+  .x-table-tile[data-current] {
+    outline: 2px solid #606060;
+    outline-offset: 1px;
+  }
+  .table-design-gallery {
+    width: min(520px, 95vw);
+  }
+  .x-table-tile > span {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .x-table-tile i {
+    display: grid;
+    place-items: center;
+  }
+  .x-table-tile i::before {
+    content: '';
+    width: 45%;
+    border-bottom: 1px solid currentColor;
+    opacity: 0.65;
+  }
+  .table-design-gallery button:hover .x-table-tile {
+    outline: 2px solid #606060;
+    outline-offset: 1px;
+  }
+  .table-design-gallery .x-table-tile {
+    width: 48px;
+    height: 44px;
+  }
+  .table-design-reference {
+    position: relative;
+  }
+  .table-design-reference input {
+    width: 100%;
+    padding-inline-end: 30px;
+  }
+  :scope .table-resize-dialog .table-design-reference button:not(.sheet-tool) {
+    position: absolute;
+    right: 1px;
+    height: calc(100% - 2px);
+    border: none;
+    background: transparent;
+    padding: 0 5px;
+  }
+  :scope .sheet-dialog.x-dialog.table-resize-dialog {
+    width: min(480px, 95vw);
+  }
+  :scope .sheet-dialog.table-resize-dialog::backdrop {
+    background: rgb(255 255 255 / 36%);
+  }
+  :scope .table-resize-dialog .table-design-reference input {
+    min-height: 28px;
+    border-radius: 2px;
+  }
+  :scope .table-resize-dialog .sheet-dialog-buttons button {
+    min-width: 96px;
+  }
+  .table-total-menu {
+    width: 190px;
+    font-weight: normal;
+  }
+  .table-column-button[data-with-filter] {
+    right: 20px;
+  }
+  .table-filter-button,
+  .table-total-button {
+    position: absolute;
+    right: 1px;
+    top: 50%;
+    transform: translateY(-50%);
+    display: grid;
+    place-items: center;
+    width: 16px;
+    height: 16px;
+    padding: 0;
+    border: 1px solid #adadad;
+    border-radius: 2px;
+    background: white;
+    color: #333;
+    z-index: 3;
+  }
+  .table-total-button {
+    right: -17px;
+  }
+  .table-filter-button:hover,
+  .table-total-button:hover {
+    background: #e7f1ea;
   }
 }

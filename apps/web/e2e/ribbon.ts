@@ -39,9 +39,13 @@ export async function choose(page: Page, button: string, ...items: string[]) {
   }
 }
 
-/** Sort & Filter › Filter: makes a filter, or takes it off. */
+/** Use the Home menu to make a filter or take it off. */
 export async function toggleFilter(page: Page) {
-  await choose(page, 'Sort & Filter', 'Filter');
+  await page.getByRole('button', { name: 'Sort & Filter', exact: true }).click();
+  await page
+    .getByRole('menu', { name: 'Sort & Filter', exact: true })
+    .getByRole('menuitemradio', { name: /^(Create )?Filter$/ })
+    .click();
 }
 
 /** Convert to table, by its keys (Insert › Table is the Insert tab's). */
@@ -64,6 +68,10 @@ export async function insertChart(page: Page, address: string) {
   await page.getByRole('gridcell', { name: address, exact: true }).click({ button: 'right' });
   await page
     .getByRole('menu', { name: 'Cell actions' })
+    .getByRole('menuitem', { name: 'Insert', exact: true })
+    .click();
+  await page
+    .getByRole('menu', { name: 'Insert', exact: true })
     .getByRole('menuitem', { name: 'Insert chart' })
     .click();
 }

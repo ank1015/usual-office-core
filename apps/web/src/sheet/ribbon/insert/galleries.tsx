@@ -9,7 +9,7 @@ import { insertChart } from '../../chart/insertChart.ts';
 import type { Editor } from '../../editor.tsx';
 import { Icon, Tiles } from '../controls.tsx';
 import type { MenuEntry } from '../menu.tsx';
-import { startDrawing } from './objectStore.ts';
+import { insertDrawing, startDrawing } from './objectStore.ts';
 import { COMMON_SHAPES } from './shapes.ts';
 import { ShapeSvg } from './ShapeSvg.tsx';
 
@@ -18,8 +18,11 @@ function ShapeTile({ shape }: { shape: string }) {
   return <ShapeSvg shape={shape} width={16} height={16} outline />;
 }
 
-function drawShape(shape: string) {
-  startDrawing(shape === 'Text Box' ? { kind: 'textBox' } : { kind: 'shape', shape });
+function drawShape(shape: string, draw: boolean) {
+  const request =
+    shape === 'Text Box' ? { kind: 'textBox' as const } : { kind: 'shape' as const, shape };
+  if (draw) startDrawing(request);
+  else insertDrawing(request);
 }
 
 export function shapesEntries(): MenuEntry[] {

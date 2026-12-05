@@ -958,6 +958,7 @@ fn picture(id: &str) -> usual_sheets::Drawing {
     let mut bytes = b"\x89PNG\r\n\x1a\n".to_vec();
     bytes.extend_from_slice(&[0; 8]);
     usual_sheets::Drawing {
+        details: usual_sheets::DrawingDetails::default(),
         id: id.into(),
         placement: usual_sheets::DrawingPlacement::OverCells {
             anchor: usual_sheets::ChartAnchor {
@@ -1305,6 +1306,7 @@ fn a_formula_is_worked_out_in_a_cell_without_being_put_there() {
 
 fn shape(id: &str, rotation: f64) -> usual_sheets::Drawing {
     usual_sheets::Drawing {
+        details: usual_sheets::DrawingDetails::default(),
         id: id.into(),
         content: usual_sheets::DrawingContent::Shape {
             shape: "Line".into(),
@@ -1410,6 +1412,7 @@ fn sales_pivot(
     sort: Option<usual_sheets::PivotSort>,
 ) -> usual_sheets::PivotTable {
     usual_sheets::PivotTable {
+        label_filters: vec![],
         id: "p".into(),
         anchor: CellRef { row: 0, col: 8 },
         source: usual_sheets::PivotSource::Range {
@@ -1419,6 +1422,8 @@ fn sales_pivot(
         rows,
         columns,
         measures: vec![usual_sheets::PivotMeasure {
+            base_field: None,
+            base_item: None,
             field: 2,
             aggregate: usual_sheets::PivotAggregate::Sum,
             show_as,
@@ -1455,6 +1460,53 @@ fn items(data: &usual_sheets::PivotData) -> Vec<String> {
             format!("{label} {} {total}{outer}", item.depth)
         })
         .collect()
+}
+
+#[test]
+fn pivot_labels_and_details_keep_the_same_source_rows() {
+    use usual_sheets::{PivotFilter, PivotShowAs, Value};
+
+    let mut workbook = sales();
+    let mut pivot = sales_pivot(vec![0], vec![3], PivotShowAs::Normal, None);
+    pivot.label_filters.push(PivotFilter {
+        field: 0,
+        selected: vec![Value::Text("east".into())],
+    });
+    let data = pivot_on(&mut workbook, pivot.clone());
+    assert_eq!(items(&data), ["East 0 40"]);
+    assert_eq!(data.source_rows, [1, 2]);
+
+    pivot.label_filters[0].selected.clear();
+    let empty = pivot_on(&mut workbook, pivot);
+    assert!(empty.source_rows.is_empty());
+    assert!(empty.row_items.is_empty());
+}
+
+// SHEETS-PIVOT-002
+#[test]
+fn pivot_show_values_as_compares_peers_and_uses_aggregate_parent_totals() {
+    use usual_sheets::{PivotAggregate, PivotShowAs as As, Value};
+
+    let mut workbook = sales();
+    let mut pivot = sales_pivot(vec![0], vec![], As::RunningTotalIn, None);
+    pivot.measures[0].base_field = Some(0);
+    let data = pivot_on(&mut workbook, pivot.clone());
+    assert_eq!(data.values, [[Some(40.0)], [Some(100.0)], [Some(105.0)]]);
+
+    pivot.measures[0].show_as = As::RankLargestToSmallest;
+    let data = pivot_on(&mut workbook, pivot.clone());
+    assert_eq!(data.values, [[Some(2.0)], [Some(1.0)], [Some(3.0)]]);
+
+    pivot.measures[0].show_as = As::DifferenceFrom;
+    pivot.measures[0].base_item = Some(serde_json::to_string(&Value::Text("East".into())).unwrap());
+    let data = pivot_on(&mut workbook, pivot);
+    assert_eq!(data.values, [[Some(0.0)], [Some(20.0)], [Some(-35.0)]]);
+
+    // Average of East (10, 30) is 20. Each column uses that aggregate as its denominator.
+    let mut pivot = sales_pivot(vec![], vec![0, 3], As::PercentOfParentColumnTotal, None);
+    pivot.measures[0].aggregate = PivotAggregate::Average;
+    let data = pivot_on(&mut workbook, pivot);
+    assert_eq!(data.values[0][..2], [Some(0.5), Some(1.5)]);
 }
 
 /// The sales pivot (Sum of Sales) with one value filter on `field`.
@@ -2019,4 +2071,32 @@ fn a_table_slicer_is_refused_outside_its_table_and_goes_with_it() {
         .unwrap();
     assert!(workbook.slicers(FIRST).unwrap().is_empty());
     assert!(workbook.filtered_rows(FIRST).unwrap().is_empty());
+}
+
+#[test]
+fn drawing_names_and_picture_crops_survive_a_native_round_trip() {
+    let mut workbook = Workbook::new();
+    let mut drawing = picture("named-picture");
+    drawing.details.name = Some("  Budget image  ".into());
+    drawing.details.crop = Some([10.0, 0.0, 20.0, 5.0]);
+    workbook
+        .apply(Op::SetDrawing {
+            sheet: FIRST.into(),
+            drawing,
+        })
+        .unwrap();
+    let expected = workbook.drawings(FIRST).unwrap();
+    assert_eq!(expected[0].details.name.as_deref(), Some("Budget image"));
+    let reopened = file::from_json(&file::to_json(&workbook)).unwrap();
+    assert_eq!(reopened.drawings(FIRST).unwrap(), expected);
+    let mut bad = expected[0].clone();
+    bad.details.crop = Some([60.0, 0.0, 40.0, 0.0]);
+    assert!(
+        workbook
+            .apply(Op::SetDrawing {
+                sheet: FIRST.into(),
+                drawing: bad
+            })
+            .is_err()
+    );
 }

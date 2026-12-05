@@ -1,5 +1,4 @@
-// Copy, cut and paste of cells, paste special, paint format and clearing formats, as Google
-// Sheets does them.
+// Copy, cut and paste of cells, Paste Special, and Format Painter.
 //
 // Copying puts the cells on the system clipboard twice: as tab-separated text and as an HTML
 // table with their formats, for other apps. It also keeps a copy here, with the cells' inputs,
@@ -12,11 +11,16 @@ import {
   type BorderRegion,
   type CellFormat,
   type CellRef,
+  type CellNote,
+  type ClipboardRange,
+  type CommentThread,
+  type InsertShift,
   type ClipboardValidation,
   type FormatRegion,
   type Op,
   type Range,
   translateFormula,
+  transposeFormula,
   type Value,
 } from '@usual-office/core/sheets';
 import type { ClipboardEvent, KeyboardEvent } from 'react';
@@ -38,10 +42,10 @@ import {
 } from './sheetData.ts';
 
 /** What paste puts: everything, or one of Paste special's choices. */
-export type PasteMode = 'all' | 'values' | 'format' | 'transposed' | 'widths' | 'noBorders';
+export type PasteMode = 'all' | 'values' | 'format' | 'transposed' | 'widths' | 'formulas' | 'link';
 
 /** And, inside: `typed`, cells from another app put as typed, the cells' formats left alone. */
-type Mode = PasteMode | 'typed';
+type Mode = PasteMode | 'typed' | 'typedValues' | 'typedTranspose';
 
 /** Cells copied, relative to the copied range's top-left cell. */
 export type Copied = {
@@ -67,6 +71,9 @@ export type Copied = {
   /** The data validation rules in the range, as the engine copies them: a paste of everything
    * puts them on the cells pasted, in place of the rules there, as Excel does. */
   validations?: ClipboardValidation[];
+  comments?: CommentThread[];
+  notes?: CellNote[];
+  merges?: FormatRegion['range'][];
   /** Rectangles of lines above (`horizontal`) and left of (`vertical`) cells, the lines under
    * the last row (`rows`) and right of the last column (`cols`) included. */
   borders: { horizontal: BorderRegion[]; vertical: BorderRegion[] };
@@ -82,10 +89,20 @@ type Mark = { origin: object; sheet: string; range: Range; version: number };
 /** Paint format, waiting for the next selection. */
 type Painter = { origin: object; copied: Copied; selection: unknown };
 
+type LastPaste = {
+  origin: object;
+  sheet: string;
+  version: number;
+  area: Range;
+  copied: Copied;
+  replace: (editor: Editor, mode: PasteMode) => void;
+};
+
 type State = {
   copied?: Copied | undefined;
   mark?: Mark | undefined;
   painter?: Painter | undefined;
+  lastPaste?: LastPaste | undefined;
 };
 
 let state: State = {};
@@ -108,19 +125,32 @@ export function translateInput(input: string, rowOffset: number, colOffset: numb
   return translateFormula(input, rowOffset, colOffset);
 }
 
-/** The range the copy marker shows on the editor's open sheet, if any. */
-export function markOf(s: State, editor: Editor): Range | undefined {
+/** An active clipboard selection in this editor, including after changing sheets. */
+export function activeMark(s: State, editor: Editor) {
   const { mark } = s;
-  if (mark === undefined || mark.origin !== editor.cellInput) return;
-  if (mark.sheet !== editor.sheet || mark.version !== editor.version) return;
-  return mark.range;
+  return mark?.origin === editor.cellInput && mark.version === editor.version ? mark : undefined;
 }
 
-/** Hides the copy marker and cancels paint format, as Escape does. Says whether it did. */
+/** The copied or cut cells visible on the open sheet. */
+export function markOf(s: State, editor: Editor) {
+  const mark = activeMark(s, editor);
+  return mark?.sheet === editor.sheet ? mark.range : undefined;
+}
+
+export function lastPasteOf(s: State, editor: Editor) {
+  const last = s.lastPaste;
+  if (last?.origin !== editor.cellInput || last.version !== editor.version) return;
+  if (last.sheet !== editor.sheet || !sameRange(last.area, editor.selection.last)) return;
+  return last;
+}
+
+/** Hides the clipboard controls and cancels Format Painter on Escape. */
 export function dismiss(editor: Editor): boolean {
-  const s = state;
-  const shown = markOf(s, editor) !== undefined || s.painter !== undefined;
-  if (shown) update({ mark: undefined, painter: undefined });
+  const shown =
+    activeMark(state, editor) !== undefined ||
+    state.painter !== undefined ||
+    lastPasteOf(state, editor) !== undefined;
+  if (shown) update({ mark: undefined, painter: undefined, lastPaste: undefined });
   return shown;
 }
 
@@ -311,12 +341,49 @@ function cellText(node: Node): string {
   return out;
 }
 
-/** An HTML table's cells, spans filled with empty cells; `undefined` without a table. */
-export function fromHtml(html: string): string[][] | undefined {
-  const doc = new DOMParser().parseFromString(html, 'text/html');
-  const table = doc.querySelector('table');
+/** Colors from inline styles and legacy table attributes, in the engine's opaque hex format. */
+function htmlColor(color: string | null | undefined): string | undefined {
+  if (!color || !CSS.supports('color', color)) return;
+  const context = document.createElement('canvas').getContext('2d');
+  if (!context) return;
+  context.fillStyle = color;
+  const normalized = context.fillStyle;
+  if (typeof normalized === 'string' && /^#[0-9a-f]{6}$/.test(normalized)) return normalized;
+}
+
+function htmlFormat(cell: HTMLTableCellElement): CellFormat {
+  const styled = cell.querySelector<HTMLElement>('span[style]');
+  const style = cell.style;
+  const weight = style.fontWeight || styled?.style.fontWeight;
+  const bold =
+    weight === 'bold' ||
+    Number(weight) >= 600 ||
+    cell.tagName === 'TH' ||
+    !!cell.querySelector('b,strong');
+  const italic =
+    style.fontStyle === 'italic' ||
+    styled?.style.fontStyle === 'italic' ||
+    !!cell.querySelector('i,em');
+  const fillColor = htmlColor(style.backgroundColor || cell.getAttribute('bgcolor'));
+  const textColor = htmlColor(
+    style.color || styled?.style.color || cell.querySelector('font')?.getAttribute('color'),
+  );
+  return {
+    ...(bold ? { bold } : {}),
+    ...(italic ? { italic } : {}),
+    ...(fillColor ? { fillColor } : {}),
+    ...(textColor ? { textColor } : {}),
+  };
+}
+
+/** An HTML table's text and direct formats from a detached, inert fragment. */
+function fromHtml(html: string): { grid: string[][]; formats: FormatRegion[] } | undefined {
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  const table = template.content.querySelector('table');
   if (table === null) return;
   const grid: string[][] = [];
+  const formats: FormatRegion[] = [];
   Array.from(table.rows).forEach((tr, r) => {
     grid[r] ??= [];
     let c = 0;
@@ -328,6 +395,8 @@ export function fromHtml(html: string): string[][] | undefined {
         .map((l) => l.trim())
         .join('\n')
         .replace(/^\n+|\n+$/g, '');
+      const format = htmlFormat(td);
+      if (Object.keys(format).length > 0) formats.push({ range: cellRange(r, c), format });
       for (let dr = 0; dr < Math.max(1, td.rowSpan); dr++) {
         const spanned = (grid[r + dr] ??= []);
         for (let dc = 0; dc < Math.max(1, td.colSpan); dc++) {
@@ -338,10 +407,19 @@ export function fromHtml(html: string): string[][] | undefined {
     }
   });
   const width = Math.max(0, ...grid.map((row) => row.length));
-  return grid.map((row) => Array.from({ length: width }, (_, i) => row[i] ?? ''));
+  return {
+    grid: grid.map((row) => Array.from({ length: width }, (_, i) => row[i] ?? '')),
+    formats,
+  };
 }
 
 // ─── Copying ─────────────────────────────────────────────────────────────────────────────────
+
+const sameRange = (a: Range, b: Range) =>
+  a.startRow === b.startRow &&
+  a.startCol === b.startCol &&
+  a.endRow === b.endRow &&
+  a.endCol === b.endCol;
 
 const inside = (range: Range, row: number, col: number) =>
   row >= range.startRow && row <= range.endRow && col >= range.startCol && col <= range.endCol;
@@ -415,10 +493,27 @@ export function copyOf(editor: Editor, range: Range, cut: boolean): Copied {
       const row = inside(range, item.row, item.col) ? copyRowOf(runs, item.row) : undefined;
       return row === undefined ? [] : [{ ...item, row, col: item.col - range.startCol }];
     });
-  const cells = copied(view.cells);
+  const source = workbook.copyRange(sheet, range);
+  const inputs = new Map(source.cells.map(({ row, col, input }) => [`${row}:${col}`, input]));
+  const cells = copied(
+    view.cells.map((cell) => ({
+      ...cell,
+      input: inputs.get(`${cell.row}:${cell.col}`) ?? cell.input,
+    })),
+  );
   const formats = moved(view.formats.within(range), runs, range.startCol);
   const links = copied(workbook.links(sheet));
-  const validations = workbook.copyRange(sheet, range).validations ?? [];
+  const validations = source.validations ?? [];
+  const notes = copied(workbook.notes(sheet));
+  const comments = copied(workbook.comments(sheet));
+  const merges = view.merges.flatMap((merge) => {
+    const part = intersect(merge, range);
+    if (!part || !sameRange(part, merge)) return [];
+    const [region] = moved([{ range: merge }], runs, range.startCol);
+    return region && region.range.endRow - region.range.startRow === merge.endRow - merge.startRow
+      ? [region.range]
+      : [];
+  });
   // The lines above each row copied, and the one under the range's last row: the copy's last.
   const lineRuns = runs.map((run) => (run.to === range.endRow ? { ...run, to: run.to + 1 } : run));
   if (hiddenRows?.at(-1) === range.endRow) {
@@ -467,6 +562,9 @@ export function copyOf(editor: Editor, range: Range, cut: boolean): Copied {
     cells,
     formats,
     links,
+    notes,
+    comments,
+    merges,
     ...(validations.length > 0 ? { validations } : {}),
     borders: { horizontal, vertical },
     widths,
@@ -481,6 +579,7 @@ function copySelection(editor: Editor, cut: boolean) {
   const copied = copyOf(editor, editor.selection.last, cut);
   update({
     copied,
+    lastPaste: undefined,
     mark: {
       origin: editor.cellInput,
       sheet: editor.sheet,
@@ -536,79 +635,128 @@ function tiling(target: Range, rows: number, cols: number, used: CellRef | undef
   };
 }
 
-/** Ops to paste a copy into one tile at (top, left). */
-function tileOps(
-  editor: Editor,
+/** Places a source rectangle, swapping its axes for a transpose. */
+function placed(r: Range, top: number, left: number, transposed: boolean): Range {
+  return transposed
+    ? {
+        startRow: top + r.startCol,
+        endRow: top + r.endCol,
+        startCol: left + r.startRow,
+        endCol: left + r.endRow,
+      }
+    : {
+        startRow: top + r.startRow,
+        endRow: top + r.endRow,
+        startCol: left + r.startCol,
+        endCol: left + r.endCol,
+      };
+}
+
+function annotationOps(
+  sheet: string,
   c: Copied,
-  mode: Mode,
-  top: number,
-  left: number,
-  move: boolean,
+  place: (row: number, col: number) => CellRef,
 ): Op[] {
+  const ops: Op[] = (c.notes ?? []).map(({ row, col, text }) => ({
+    type: 'setNote',
+    sheet,
+    ...place(row, col),
+    text,
+  }));
+  for (const comment of c.comments ?? []) {
+    const thread = crypto.randomUUID();
+    for (const [index, message] of comment.messages.entries()) {
+      const id = index === 0 ? thread : crypto.randomUUID();
+      const { author, text, at, editedAt } = message;
+      ops.push(
+        index === 0
+          ? { type: 'addComment', sheet, ...place(comment.row, comment.col), id, author, text, at }
+          : { type: 'replyComment', thread, id, author, text, at },
+      );
+      if (editedAt !== undefined) ops.push({ type: 'editComment', id, text, at: editedAt });
+    }
+    if (comment.resolved) ops.push({ type: 'resolveThread', thread, resolved: true });
+  }
+  return ops;
+}
+
+const isTyped = (mode: Mode) =>
+  mode === 'typed' || mode === 'typedValues' || mode === 'typedTranspose';
+const isTranspose = (mode: Mode) => mode === 'transposed' || mode === 'typedTranspose';
+const fullPaste = (mode: Mode) => mode === 'all' || mode === 'widths' || mode === 'transposed';
+
+function linkOps(sheet: string, c: Copied, top: number, left: number): Op[] {
+  return runsOf(c.range, c.hiddenRows).map(({ from, to, at }) => ({
+    type: 'pasteRange',
+    sheet,
+    at: { row: top + at, col: left },
+    mode: 'linkToSource',
+    // The engine only reads the source address for a linked paste.
+    source: {
+      sheet: c.sheet,
+      range: { ...c.range, startRow: from, endRow: to },
+      cells: [],
+      formats: [],
+      borders: [],
+      widths: [],
+    },
+  }));
+}
+
+/** Ops to paste a copy into one tile at (top, left). */
+function tileOps(editor: Editor, c: Copied, mode: Mode, top: number, left: number): Op[] {
   const { sheet } = editor;
-  const transposed = mode === 'transposed';
+  if (mode === 'link') return linkOps(sheet, c, top, left);
+  const transposed = isTranspose(mode);
+  const typed = isTyped(mode);
   const place = (row: number, col: number) =>
     transposed ? { row: top + col, col: left + row } : { row: top + row, col: left + col };
   const ops: Op[] = [];
   if (mode !== 'format') {
-    // A spilled value comes again from its formula when that is pasted with it; without it,
-    // the value is pasted.
+    // A spill is recalculated if its formula is pasted too.
     const formulas = c.cells.filter((cell) => cell.input.startsWith('='));
-    const spillsFromCopy = (cell: Copied['cells'][number]) =>
-      formulas.some((f) => f.row <= cell.row && f.col <= cell.col);
     for (const cell of c.cells) {
       const to = place(cell.row, cell.col);
-      let input: string;
-      if (mode === 'values' || isSpilled(cell)) {
+      const formula = cell.input.startsWith('=');
+      if (mode === 'formulas' && !formula) continue;
+      let input = cell.input;
+      if (mode === 'values') {
         if (cell.value.type === 'empty') continue;
-        if (mode !== 'values' && spillsFromCopy(cell)) continue;
+        input = cell.value.type === 'text' ? `'${cell.value.value}` : valueInput(cell.value);
+      } else if (isSpilled(cell)) {
+        if (formulas.some((f) => f.row <= cell.row && f.col <= cell.col)) continue;
         input = valueInput(cell.value);
-      } else if (cell.input.startsWith('=') && !move && mode !== 'typed') {
-        input = translateInput(
-          cell.input,
-          to.row - sheetRowOf(c, cell.row),
-          to.col - (c.range.startCol + cell.col),
-        );
-      } else {
-        input = cell.input;
+      } else if (formula && !typed) {
+        const from = { row: sheetRowOf(c, cell.row), col: c.range.startCol + cell.col };
+        input = transposed
+          ? transposeFormula(input, from, to)
+          : translateInput(input, to.row - from.row, to.col - from.col);
+      } else if (mode === 'typedValues' && formula) {
+        input = `'${input}`;
       }
-      const set = { type: 'setCell', sheet, row: to.row, col: to.col, input } as const;
-      // Text from another app that is an address is made a link, as typing it does.
-      ops.push(...(mode === 'typed' ? withTypedLink(set) : [set]));
-    }
-    for (const link of mode === 'values' ? [] : (c.links ?? [])) {
-      const to = place(link.row, link.col);
-      ops.push({ type: 'setLink', sheet, row: to.row, col: to.col, url: link.url });
+      const set = { type: 'setCell', sheet, ...to, input } as const;
+      ops.push(...(typed && mode !== 'typedValues' ? withTypedLink(set) : [set]));
     }
   }
-  /** A rectangle of the copy where it goes: transposed, its rows become columns. */
-  const placed = (r: Range): Range =>
-    transposed
-      ? {
-          startRow: top + r.startCol,
-          endRow: top + r.endCol,
-          startCol: left + r.startRow,
-          endCol: left + r.endRow,
-        }
-      : {
-          startRow: top + r.startRow,
-          endRow: top + r.endRow,
-          startCol: left + r.startCol,
-          endCol: left + r.endCol,
-        };
-  if (mode !== 'values' && mode !== 'typed') {
+  if (fullPaste(mode)) {
+    for (const { row, col, url } of c.links ?? []) {
+      ops.push({ type: 'setLink', sheet, ...place(row, col), url });
+    }
+    ops.push(...annotationOps(sheet, c, place));
+  }
+  if (fullPaste(mode) || mode === 'format' || mode === 'typed' || mode === 'typedTranspose') {
     for (const { range, format } of c.formats) {
-      ops.push({ type: 'setFormat', sheet, range: placed(range), format });
+      ops.push({ type: 'setFormat', sheet, range: placed(range, top, left, transposed), format });
     }
   }
-  if (mode === 'all' || mode === 'format' || mode === 'transposed') {
+  if (fullPaste(mode) || mode === 'format') {
     // A line above a cell is, transposed, a line left of it.
     const lines = [
       ...c.borders.horizontal.map((region) => ({ ...region, vertical: transposed })),
       ...c.borders.vertical.map((region) => ({ ...region, vertical: !transposed })),
     ];
     for (const { range, border, vertical } of lines) {
-      const to = placed(range);
+      const to = placed(range, top, left, transposed);
       ops.push(
         vertical
           ? setLinesOp(sheet, true, [to.startCol, to.endCol], [to.startRow, to.endRow], border)
@@ -628,60 +776,110 @@ function copiedRanges(c: Copied): Range[] {
   }));
 }
 
+function refusePasteMerge(editor: Editor) {
+  editor.setError({
+    operation: 'pasteRange',
+    code: 'invalid_merge',
+    message: "We can't do that to a merged cell.",
+  });
+}
+
+function sizeForPaste(editor: Editor, rows: number, columns: number): Op[] {
+  const { rowCount, columnCount } = editor.view.layout;
+  return rows > rowCount || columns > columnCount
+    ? [
+        {
+          type: 'setSheetSize',
+          sheet: editor.sheet,
+          rows: Math.max(rows, rowCount),
+          columns: Math.max(columns, columnCount),
+        },
+      ]
+    : [];
+}
+
+/** Sends a live cut to the same move operation as a selection-border drag. */
+function cutOps(editor: Editor, c: Copied, sourceMerges: Range[]) {
+  if (c.rows === 0 || c.cols === 0) return;
+  const { sheet, selection } = editor;
+  const { startRow: row, startCol: col } = selection.last;
+  const area = { startRow: row, endRow: row + c.rows - 1, startCol: col, endCol: col + c.cols - 1 };
+  const existingMerges = editor.view.merges.filter(
+    (merge) => sheet !== c.sheet || !sourceMerges.some((source) => sameRange(source, merge)),
+  );
+  const single = c.rows === 1 && c.cols === 1;
+  const existing = single
+    ? existingMerges.find((merge) => merge.startRow === row && merge.startCol === col)
+    : undefined;
+  if (
+    sourceMerges.length !== (c.merges?.length ?? 0) ||
+    existingMerges.some(
+      (merge) =>
+        merge !== existing &&
+        intersect(merge, area) &&
+        !c.merges?.some((source) => sameRange(placed(source, row, col, false), merge)),
+    )
+  ) {
+    refusePasteMerge(editor);
+    return;
+  }
+  const ops: Op[] = sizeForPaste(editor, area.endRow + 1, area.endCol + 1);
+  ops.push({
+    type: 'moveRange',
+    sourceSheet: c.sheet,
+    sources: copiedRanges(c),
+    sheet,
+    at: { row, col },
+  });
+  return { ops, areas: [existing ?? area] };
+}
+
 /** Ops to paste a copy into every selected range, and the area each one filled. */
-function pasteOps(editor: Editor, c: Copied, mode: Mode, move: boolean) {
+function pasteOps(editor: Editor, c: Copied, mode: Mode) {
   const { sheet } = editor;
-  const transposed = mode === 'transposed';
+  const transposed = isTranspose(mode);
   const rows = transposed ? c.cols : c.rows;
   const cols = transposed ? c.rows : c.cols;
+  if (rows === 0 || cols === 0) return;
   const ops: Op[] = [];
   const areas: Range[] = [];
-  if (move) {
-    for (const source of copiedRanges(c)) {
-      ops.push(
-        { type: 'clearCells', sheet: c.sheet, ranges: [source] },
-        { type: 'clearFormat', sheet: c.sheet, range: source },
-        { type: 'setBorders', sheet: c.sheet, range: source, borders: NO_BORDERS },
-      );
-      if (mode === 'all' && c.validations !== undefined)
-        ops.push({ type: 'setDataValidation', sheet: c.sheet, range: source });
-    }
-  }
   let needRows = editor.view.layout.rowCount;
   let needCols = editor.view.layout.columnCount;
   const body: Op[] = [];
+  const existingMerges = editor.view.merges;
   for (const target of editor.ranges) {
-    const { down, across, area } = tiling(target, rows, cols, editor.view.used);
-    areas.push(area);
+    const merge = existingMerges.find(
+      (m) =>
+        sameRange(m, target) ||
+        (sameRange(target, cellRange(target.startRow, target.startCol)) &&
+          inside(m, target.startRow, target.startCol)),
+    );
+    const anchor = merge ? cellRange(merge.startRow, merge.startCol) : target;
+    const { down, across, area } = tiling(anchor, rows, cols, editor.view.used);
+    areas.push(merge && rows === 1 && cols === 1 ? merge : area);
     needRows = Math.max(needRows, area.endRow + 1);
     needCols = Math.max(needCols, area.endCol + 1);
-    if (mode === 'widths') {
-      // Columns side by side of one width are set together: a whole row copied is 16,384.
-      for (let i = 0; i < across * cols; i++) {
-        const width = c.widths[i % cols] ?? DEFAULT_COLUMN_WIDTH;
-        const last = body.at(-1);
-        if (last?.type === 'setColumnWidth' && last.width === width && i > 0) last.end += 1;
-        else {
-          const col = area.startCol + i;
-          body.push({ type: 'setColumnWidth', sheet, start: col, end: col, width });
-        }
-      }
-      continue;
-    }
-    const rules = mode === 'all' && c.hiddenRows === undefined;
+    const rules = fullPaste(mode) && !transposed && c.hiddenRows === undefined;
     if (rules) body.push({ type: 'setDataValidation', sheet, range: area });
-    if (mode !== 'format') body.push({ type: 'clearCells', sheet, ranges: [area] });
-    if (mode !== 'values' && mode !== 'typed') {
-      body.push({ type: 'clearFormat', sheet, range: area });
+    if (mode !== 'format' && mode !== 'formulas' && mode !== 'link')
+      body.push({ type: 'clearCells', sheet, ranges: [area] });
+    if (fullPaste(mode) || mode === 'format') {
+      body.push(
+        { type: 'clearFormat', sheet, range: area },
+        { type: 'setBorders', sheet, range: area, borders: NO_BORDERS },
+      );
     }
-    if (mode === 'all' || mode === 'format' || mode === 'transposed') {
-      body.push({ type: 'setBorders', sheet, range: area, borders: NO_BORDERS });
-    }
+    if (mode === 'values' || mode === 'typedValues')
+      body.push({ type: 'setFormat', sheet, range: area, format: { numberFormat: null } });
+    const newMerges: Range[] = [];
     for (let i = 0; i < down; i++) {
       for (let j = 0; j < across; j++) {
         const top = area.startRow + i * rows;
         const left = area.startCol + j * cols;
-        body.push(...tileOps(editor, c, mode, top, left, move));
+        if (fullPaste(mode)) {
+          for (const m of c.merges ?? []) newMerges.push(placed(m, top, left, transposed));
+        }
+        body.push(...tileOps(editor, c, mode, top, left));
         if (rules && c.validations !== undefined)
           body.push({
             type: 'pasteValidations',
@@ -692,13 +890,37 @@ function pasteOps(editor: Editor, c: Copied, mode: Mode, move: boolean) {
           });
       }
     }
+    const crossesMerge = existingMerges.some(
+      (m) =>
+        intersect(m, area) &&
+        !(m === merge && rows === 1 && cols === 1) &&
+        !newMerges.some((next) => sameRange(next, m)),
+    );
+    if (crossesMerge) {
+      refusePasteMerge(editor);
+      return;
+    }
+    for (const range of newMerges) {
+      if (!existingMerges.some((m) => sameRange(range, m))) {
+        body.push({ type: 'merge', sheet, range, how: 'all' });
+      }
+    }
+    if (mode === 'values' || mode === 'typedValues')
+      body.push({ type: 'setFormat', sheet, range: area, format: { numberFormat: null } });
+    if (mode === 'widths') {
+      // Columns side by side of one width are set together.
+      for (let i = 0; i < across * cols; i++) {
+        const width = c.widths[i % cols] ?? DEFAULT_COLUMN_WIDTH;
+        const last = body.at(-1);
+        if (last?.type === 'setColumnWidth' && last.width === width && i > 0) last.end += 1;
+        else {
+          const col = area.startCol + i;
+          body.push({ type: 'setColumnWidth', sheet, start: col, end: col, width });
+        }
+      }
+    }
   }
-  const { rowCount, columnCount } = editor.view.layout;
-  if (mode !== 'widths' && (needRows > rowCount || needCols > columnCount)) {
-    ops.push({ type: 'setSheetSize', sheet, rows: needRows, columns: needCols });
-  } else if (mode === 'widths' && needCols > columnCount) {
-    ops.push({ type: 'setSheetSize', sheet, rows: rowCount, columns: needCols });
-  }
+  ops.push(...sizeForPaste(editor, needRows, needCols));
   const policy = editor.workbook.sheets().find((s) => s.id === sheet)?.protection;
   if (policy?.enabled && !editor.workbook.protectionPaused(sheet) && mode !== 'format') {
     // Normal paste into editable cells keeps the destination protection and validation.
@@ -719,8 +941,8 @@ function pasteOps(editor: Editor, c: Copied, mode: Mode, move: boolean) {
   return { ops, areas };
 }
 
-/** Pastes cells from another app (or another document), as typed input. */
-function pasteText(editor: Editor, grid: string[][]) {
+/** A local snapshot of cells received as text or HTML from another app. */
+function externalCopy(editor: Editor, grid: string[][], formats: FormatRegion[]): Copied {
   const cells: Copied['cells'] = [];
   grid.forEach((row, r) =>
     row.forEach((input, col) => {
@@ -729,16 +951,15 @@ function pasteText(editor: Editor, grid: string[][]) {
   );
   const rows = grid.length;
   const cols = Math.max(1, ...grid.map((row) => row.length));
-  if (rows === 0) return;
-  const pasted: Copied = {
+  return {
     ...emptyCopy(editor),
     rows,
     cols,
     shown: { rows, cols },
     cells,
+    formats,
     range: { startRow: 0, startCol: 0, endRow: rows - 1, endCol: cols - 1 },
   };
-  pasteCopy(editor, pasted, 'typed', false);
 }
 
 function emptyCopy(editor: Editor): Copied {
@@ -759,46 +980,76 @@ function emptyCopy(editor: Editor): Copied {
   };
 }
 
-/**
- * Pastes a copy into the selection; a single range ends selecting what was pasted. Returns the
- * areas pasted, or `undefined` when the paste was refused.
- */
-function pasteCopy(editor: Editor, c: Copied, mode: Mode, move: boolean) {
-  const { ops, areas } = pasteOps(editor, c, mode, move);
-  if (!editor.apply(ops)) return;
-  const area = areas[0];
-  if (areas.length === 1 && area !== undefined && mode !== 'widths') {
-    editor.setSelection({
+/** Pastes into the original selection again when a Paste Options item is chosen. */
+function pasteCopy(editor: Editor, c: Copied, mode: Mode, move: boolean, showOptions = true) {
+  const base = { view: editor.view, selection: editor.selection, ranges: editor.ranges };
+  const cutMerges = move
+    ? editor.workbook.merges(c.sheet).filter((merge) => intersect(merge, c.range))
+    : [];
+  const group = `paste:${crypto.randomUUID()}`;
+  function apply(current: Editor, chosen: Mode, moving: boolean, replace = false) {
+    const destination = { ...current, ...base };
+    const result = moving ? cutOps(destination, c, cutMerges) : pasteOps(destination, c, chosen);
+    if (!result?.ops.length || !current.apply(result.ops, { group, replaceGroup: replace })) return;
+    const [area] = result.areas;
+    if (result.areas.length !== 1 || !area) {
+      update({ lastPaste: undefined });
+      return true;
+    }
+    current.setSelection({
       active: { row: area.startRow, col: area.startCol },
       prior: [],
       last: area,
     });
+    if (!showOptions) return true;
+    update({
+      lastPaste: {
+        origin: current.cellInput,
+        sheet: current.sheet,
+        version: current.version + 1,
+        area,
+        copied: c,
+        replace: (next, option) => {
+          const nextMode = c.id === '' ? externalMode(option) : option;
+          if (!nextMode || chosen === nextMode) return;
+          const nextMark = activeMark(state, next);
+          apply(next, nextMode, move && option === 'all', true);
+          if (nextMark && state.lastPaste?.version === next.version + 1) {
+            update({ mark: { ...nextMark, version: next.version + 1 } });
+          }
+        },
+      },
+    });
+    return true;
   }
-  return areas;
+  return apply(editor, mode, move);
 }
 
-/** Pastes this app's copy: a cut moves (once), a copy stays marked to paste again. */
+/** Whether this mode has the local source it needs. */
+export function canPaste(editor: Editor, mode: PasteMode, copied = state.copied) {
+  if (mode === 'format' && copied?.id === '') return copied.formats.length > 0;
+  if (mode === 'formulas' || mode === 'link' || mode === 'widths')
+    return copied !== undefined && copied.id !== '' && copied.origin === editor.cellInput;
+  return true;
+}
+
+/** Pastes this app's copy: a cut moves once, a copy stays marked to paste again. */
 function pasteInternal(editor: Editor, c: Copied, mode: PasteMode) {
-  const marked = state.mark;
-  const shown = marked?.origin === editor.cellInput && marked.version === editor.version;
-  // A cut whose marker is gone (Escape, an edit, another document) pastes as a copy.
-  const move = c.cut && shown && c.origin === editor.cellInput && mode !== 'widths';
-  const version = editor.version;
-  const areas = pasteCopy(editor, c, mode, move);
-  if (areas === undefined) return;
-  const area = areas[0];
-  if (move && area !== undefined) {
-    update({ copied: { ...c, cut: false, sheet: editor.sheet, range: area }, mark: undefined });
-  } else if (shown && marked !== undefined) {
-    // Still marked after the paste's own change.
-    update({ mark: { ...marked, version: version + 1 } });
+  if (!canPaste(editor, mode, c)) return;
+  const marked = state.copied === c ? activeMark(state, editor) : undefined;
+  const move = c.cut && marked !== undefined && mode === 'all';
+  if (!pasteCopy(editor, c, mode, move)) return;
+  if (move) {
+    // A consumed cut cannot be pasted again as a move.
+    update({ copied: { ...c, cut: false }, mark: undefined });
+  } else if (marked) {
+    update({ mark: { ...marked, version: editor.version + 1 } });
   }
 }
 
 /** The clipboard's content, from a paste event or the async clipboard. */
 type Content = { html: string; text: string };
 
-/** Whether the clipboard holds this app's copy that is kept here. */
 function ours(content: Content): Copied | undefined {
   const { copied } = state;
   if (copied === undefined) return;
@@ -806,20 +1057,31 @@ function ours(content: Content): Copied | undefined {
   if (content.html === '' && content.text !== '' && content.text === copied.text) return copied;
 }
 
+function externalMode(mode: PasteMode): Mode | undefined {
+  switch (mode) {
+    case 'all':
+      return 'typed';
+    case 'values':
+      return 'typedValues';
+    case 'transposed':
+      return 'typedTranspose';
+    case 'format':
+      return 'format';
+    default:
+      return;
+  }
+}
+
 /** Pastes what the clipboard holds into the selection. */
 export function paste(editor: Editor, content: Content, mode: PasteMode) {
   const own = ours(content);
   if (own !== undefined) return pasteInternal(editor, own, mode);
-  // Other apps' formats and widths are not read: those choices paste nothing from them.
-  if (mode === 'format' || mode === 'widths') return;
-  if (content.html === '' && content.text === '') return;
-  const grid = (content.html === '' ? undefined : fromHtml(content.html)) ?? fromTsv(content.text);
-  pasteText(editor, mode === 'transposed' ? transpose(grid) : grid);
-}
-
-function transpose(grid: string[][]): string[][] {
-  const cols = Math.max(0, ...grid.map((r) => r.length));
-  return Array.from({ length: cols }, (_, c) => grid.map((row) => row[c] ?? ''));
+  const external = externalMode(mode);
+  if (!external || (content.html === '' && content.text === '')) return;
+  const parsed = content.html === '' ? undefined : fromHtml(content.html);
+  if (mode === 'format' && !parsed?.formats.length) return;
+  const copy = externalCopy(editor, parsed?.grid ?? fromTsv(content.text), parsed?.formats ?? []);
+  pasteCopy(editor, copy, external, false);
 }
 
 // ─── Clipboard events, menus and shortcuts ───────────────────────────────────────────────────
@@ -841,6 +1103,22 @@ export function clipboardEvents(editor: Editor, editing: boolean) {
   }
   return {
     onKeyDownCapture: (e: KeyboardEvent<HTMLTextAreaElement>) => {
+      if (
+        e.key === 'Enter' &&
+        !editing &&
+        !e.nativeEvent.isComposing &&
+        !e.shiftKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        activeMark(state, editor) &&
+        state.copied
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
+        pasteInternal(editor, state.copied, 'all');
+        return;
+      }
       if (e.key.toLowerCase() !== 'v' || !(e.ctrlKey || e.metaKey) || e.altKey) return;
       pending = e.shiftKey ? 'values' : 'all';
       if (editing || !e.shiftKey) return;
@@ -884,6 +1162,9 @@ export function copyFromMenu(editor: Editor, cut: boolean) {
 
 /** Paste from a menu: reads the async clipboard, or (refused) pastes the copy kept here. */
 export async function pasteFromMenu(editor: Editor, mode: PasteMode) {
+  if (!canPaste(editor, mode)) return;
+  const { copied } = state;
+  if (copied && activeMark(state, editor)) return pasteInternal(editor, copied, mode);
   let content: Content | undefined;
   try {
     const items = await navigator.clipboard.read();
@@ -897,7 +1178,6 @@ export async function pasteFromMenu(editor: Editor, mode: PasteMode) {
     content = undefined;
   }
   if (content !== undefined) return paste(editor, content, mode);
-  const { copied } = state;
   if (copied !== undefined) pasteInternal(editor, copied, mode);
 }
 
@@ -906,6 +1186,68 @@ export async function pasteFromMenu(editor: Editor, mode: PasteMode) {
 export function pasteKept(editor: Editor, mode: PasteMode) {
   const { copied } = state;
   if (copied !== undefined) pasteInternal(editor, copied, mode);
+}
+
+/** Whether the context menu can insert the current copy. */
+export function canInsertCopy(editor: Editor) {
+  return (
+    activeMark(state, editor) !== undefined && state.copied?.cut === false && state.copied.rows > 0
+  );
+}
+
+/** Inserts the copied cells and shifts the destination's cells within the same undo step. */
+export function insertCopy(editor: Editor, shift: InsertShift) {
+  const c = state.copied;
+  if (!c || !canInsertCopy(editor)) return;
+  const { sheet } = editor;
+  const { startRow: row, startCol: col } = editor.selection.last;
+  const range = { ...c.range, endRow: c.range.startRow + c.rows - 1 };
+  const links = new Map((c.links ?? []).map((link) => [`${link.row}:${link.col}`, link.url]));
+  const source: ClipboardRange = {
+    sheet: c.sheet,
+    range,
+    cells: c.cells
+      .filter((cell) => cell.input !== '')
+      .map((cell) => {
+        const fromRow = sheetRowOf(c, cell.row);
+        const toRow = c.range.startRow + cell.row;
+        const link = links.get(`${cell.row}:${cell.col}`);
+        return {
+          row: toRow,
+          col: c.range.startCol + cell.col,
+          input: translateInput(cell.input, toRow - fromRow, 0),
+          ...(link === undefined ? {} : { link }),
+        };
+      }),
+    formats: c.formats.map((f) => ({
+      ...f,
+      range: placed(f.range, range.startRow, range.startCol, false),
+    })),
+    borders: [false, true].flatMap((vertical) =>
+      (vertical ? c.borders.vertical : c.borders.horizontal).map((b) => ({
+        ...b,
+        range: placed(b.range, range.startRow, range.startCol, false),
+        vertical,
+      })),
+    ),
+    widths: c.widths,
+    ...(c.hiddenRows === undefined && c.validations ? { validations: c.validations } : {}),
+  };
+  const at = { row, col };
+  const ops: Op[] = [
+    { type: 'insertCopiedCells', sheet, at, source, shift },
+    ...annotationOps(sheet, c, (r, column) => ({ row: row + r, col: col + column })),
+  ];
+  for (const merge of c.merges ?? []) {
+    ops.push({ type: 'merge', sheet, range: placed(merge, row, col, false), how: 'all' });
+  }
+  if (!editor.apply(ops)) return;
+  update({ mark: undefined, lastPaste: undefined });
+  editor.setSelection({
+    active: at,
+    last: { startRow: row, startCol: col, endRow: row + c.rows - 1, endCol: col + c.cols - 1 },
+    prior: [],
+  });
 }
 
 /** Clears the format and borders of every selected range. */
@@ -945,5 +1287,5 @@ export function paintSelection(editor: Editor) {
   if (painter === undefined || painter.origin !== editor.cellInput) return;
   if (painter.selection === editor.selection) return;
   update({ painter: undefined });
-  pasteCopy(editor, painter.copied, 'format', false);
+  pasteCopy(editor, painter.copied, 'format', false, false);
 }

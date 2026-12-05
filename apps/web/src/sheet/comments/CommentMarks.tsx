@@ -1,4 +1,4 @@
-// The small orange triangle in the top-right corner of each cell with an open comment thread,
+// The corner triangle of each cell with a comment thread,
 // drawn by the pane that holds the cell (a merged cell's, at the merged area's corner).
 
 import { toA1 } from '@usual-office/core/sheets';
@@ -20,11 +20,17 @@ export function CommentMarks({
   colItems: PaneColumn[];
 }) {
   const editor = useEditor();
-  const threads = threadsOf(editor).filter((t) => !t.resolved);
+  const threads = threadsOf(editor);
   if (threads.length === 0) return null;
   const rowsHere = new Map(rowItems.map((r) => [r.index, r]));
   const colsHere = new Map(colItems.map((c) => [c.index, c]));
-  return threads.map((thread) => {
+  // When a cell has more than one thread, its active threads take precedence.
+  const markers = new Map<string, (typeof threads)[number]>();
+  for (const thread of threads) {
+    const address = toA1(thread.row, thread.col);
+    if (!markers.has(address) || !thread.resolved) markers.set(address, thread);
+  }
+  return Array.from(markers, ([address, thread]) => {
     const area = cellArea(editor.view.merges, thread);
     const row = rowsHere.get(area.startRow);
     const corner = cols.shown(area.endCol, -1);
@@ -32,10 +38,11 @@ export function CommentMarks({
     if (row === undefined || col === undefined) return null;
     return (
       <div
-        key={thread.id}
+        key={address}
         role="img"
-        aria-label={`Comment in ${toA1(thread.row, thread.col)}`}
+        aria-label={`Comment in ${address}`}
         className="comment-mark"
+        data-resolved={thread.resolved || undefined}
         style={{ top: row.top, left: col.left + col.size }}
       />
     );

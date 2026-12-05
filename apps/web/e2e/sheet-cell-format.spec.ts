@@ -3,8 +3,6 @@ import { inflateSync } from 'node:zlib';
 
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
-import { selectIn } from './ribbon.ts';
-
 async function newSpreadsheet(page: Page) {
   await page.setViewportSize({ width: 1400, height: 820 });
   await newSheetWorkbook(page);
@@ -41,7 +39,8 @@ async function reload(page: Page) {
 async function select(page: Page, range: string, selected = range) {
   await nameBox(page).fill(range);
   await nameBox(page).press('Enter');
-  await expect(nameBox(page)).toHaveValue(selected);
+  if (selected.includes(':')) await expect(nameBox(page)).toHaveAttribute('title', selected);
+  else await expect(nameBox(page)).toHaveValue(selected);
 }
 
 async function type(page: Page, at: string, text: string) {
@@ -181,7 +180,7 @@ test('vertical align and wrapping: wrapped text shows on several lines', async (
   await expect.poll(async () => (await box(label(b2))).y - (await box(b2)).y).toBeLessThan(2);
 
   const pane = await alignmentPane(page);
-  await selectIn(pane.getByRole('combobox', { name: 'Text control' }), 'Clip');
+  await pane.getByRole('button', { name: 'Wrap', exact: true }).click();
   await expect.poll(async () => (await box(b2)).height).toBe(20);
   await expect(label(b2)).toHaveCSS('white-space', 'nowrap');
   await pane.getByRole('button', { name: 'Close' }).click();
@@ -219,7 +218,7 @@ test('text rotation: the choices and a custom angle', async ({ page }) => {
 
   // Format Cells takes any angle.
   const pane = await alignmentPane(page);
-  const angle = pane.getByRole('spinbutton', { name: 'Custom angle' });
+  const angle = pane.getByRole('spinbutton', { name: 'Orientation (degrees)' });
   await expect(angle).toHaveValue('90');
   await angle.fill('30');
   await angle.press('Enter');
@@ -371,7 +370,7 @@ test('merging: the warning, one cell drawn, selecting and moving over it', async
 
   // Merging cells that hold more than the top-left value asks first.
   await merge.click();
-  const warning = page.getByRole('dialog', { name: 'Merge cells' });
+  const warning = page.getByRole('dialog', { name: 'Excel' });
   await expect(warning).toContainText('only keeps the upper-left value');
   await warning.getByRole('button', { name: 'Cancel' }).click();
   await expect(warning).toBeHidden();
@@ -408,10 +407,10 @@ test('merging: the warning, one cell drawn, selecting and moving over it', async
   // A selection grows to take in the merged cells it touches.
   await select(page, 'C2');
   await page.keyboard.press('Shift+ArrowLeft');
-  await expect(nameBox(page)).toHaveValue('A1:C2');
+  await expect(nameBox(page)).toHaveAttribute('title', 'A1:C2');
   // Shrinking leaves the merged cell whole; the rows it took in stay.
   await page.keyboard.press('Shift+ArrowRight');
-  await expect(nameBox(page)).toHaveValue('C1:C2');
+  await expect(nameBox(page)).toHaveAttribute('title', 'C1:C2');
   await select(page, 'B2:C3', 'A1:C3');
 
   // Editing goes to the top-left.

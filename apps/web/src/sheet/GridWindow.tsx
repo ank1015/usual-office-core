@@ -4,20 +4,25 @@ import {
   type DrawingContent,
   type Workbook,
   type Range,
+  type SpillRange,
   toA1,
   type Value,
 } from '@usual-office/core/sheets';
 import { type CSSProperties, useMemo } from 'react';
 
 import { CellEditor } from './CellEditor.tsx';
+import { FormulaErrorMark } from './FormulaErrorMark.tsx';
+import { fitNumber } from './numberDisplay.ts';
 import { CellFill } from './CellFill.tsx';
 import { cellLook } from './cellStyle.ts';
 import { CommentMarks } from './comments/CommentMarks.tsx';
 import { ChartLayers } from './chart/ChartLayer.tsx';
 import { CopyMark } from './CopyMark.tsx';
-import { GridBorders } from './GridBorders.tsx';
-import { FillHandleMark, FillMarks } from './fill/FillMarks.tsx';
-import { FilterMarks } from './filter/FilterMarks.tsx';
+import { PasteOptions } from './PasteOptions.tsx';
+import { CellDiagonals, GridBorders } from './GridBorders.tsx';
+import { FillHandleMark, FillMarks, paneRect } from './fill/FillMarks.tsx';
+import { FILTER_BUTTON_ROOM, FilterMarks } from './filter/FilterMarks.tsx';
+import { useSheetFilter } from './filter/sheetFilter.ts';
 import type { FillHandle } from './fill/useFillHandle.ts';
 import { cellKey, useEditor } from './editor.tsx';
 import { FormulaRanges } from './formula/FormulaRanges.tsx';
@@ -32,7 +37,7 @@ import {
   type HiddenRun,
   ROW_HEADER,
 } from './gridGeometry.ts';
-import { GridMerges, type GridPlacement } from './GridMerges.tsx';
+import { GridMerges, type GridPlacement, rangeBox } from './GridMerges.tsx';
 import {
   contains,
   type Dimension,
@@ -86,6 +91,7 @@ type Props = {
   formatAt: (row: number, col: number) => CellFormat | undefined;
   nextInputColumn: (row: number, col: number) => number | undefined;
   editing: string | undefined;
+  spill: SpillRange | undefined;
   merges: Range[];
   borders: CellBorders;
   frozenRows: number;
@@ -100,6 +106,7 @@ type Props = {
   /** Freezes that many rows or columns, from dragging the frozen divider. */
   onFreeze: (axis: Dimension, count: number) => void;
   fill: FillHandle;
+  drop: Range | undefined;
 };
 
 const columnLabel = (index: number) => toA1(0, index).slice(0, -1);
@@ -146,6 +153,7 @@ export function GridWindow({
   formatAt,
   nextInputColumn,
   editing,
+  spill,
   merges,
   borders,
   frozenRows,
@@ -156,6 +164,7 @@ export function GridWindow({
   onShow,
   onFreeze,
   fill,
+  drop,
 }: Props) {
   const { workbook, sheet, version } = useEditor();
   const pictures = useMemo(
@@ -215,9 +224,11 @@ export function GridWindow({
     formatAt,
     nextInputColumn,
     editing,
+    spill,
     merges,
     borders,
     fill,
+    drop,
   };
   const headers = { ranges, resize, onFit, onShow };
   const charts = {
@@ -341,6 +352,7 @@ export function GridWindow({
         frozenColumns={frozen.columns}
       />
       <CopyMark rows={rows} cols={cols} view={viewport.view} />
+      <PasteOptions rows={rows} cols={cols} view={viewport.view} />
       <TableTabs rows={rows} cols={cols} view={viewport.view} frozen={frozen} />
       <FormulaRanges rows={rows} cols={cols} view={viewport.view} />
     </div>
@@ -368,9 +380,11 @@ type PaneProps = {
   formatAt: (row: number, col: number) => CellFormat | undefined;
   nextInputColumn: (row: number, col: number) => number | undefined;
   editing: string | undefined;
+  spill: SpillRange | undefined;
   merges: Range[];
   borders: CellBorders;
   fill: FillHandle;
+  drop: Range | undefined;
 };
 
 /** Where the pane's rows and columns are, for what is drawn over them. */
@@ -413,17 +427,21 @@ function GridPane({
   formatAt,
   nextInputColumn,
   editing,
+  spill,
   merges,
   borders,
   fill,
+  drop,
 }: PaneProps) {
   const placement = placementOf(rows, cols, renderedRows, renderedCols);
+  const dropRect = drop && paneRect(drop, renderedRows, renderedCols);
   const shownMerges = placement ? mergesIn(merges, placement.window) : [];
   const editor = useEditor();
   const { showFormulas } = editor;
   const conditions = useConditionalWindow(placement?.window);
   const links = useLinks();
   const tableLook = useTableLook();
+  const filterRange = useSheetFilter().filter?.range;
 
   function labelWidth(row: number, col: number, offset: number) {
     let stop = nextInputColumn(row, col) ?? cols.count;
@@ -460,26 +478,35 @@ function GridPane({
             const isActive = row === active.row && col === active.col;
             const shown = isActive && editing !== undefined;
             const { selected, edges } = selectionStyle(ranges, row, col, rows, cols);
+            const key = cellKey(row, col);
+            const condition = conditions.get(key);
+            const format = effectiveCellFormat(formatAt(row, col), condition);
             const text = shown
               ? editing
               : cell === undefined
                 ? undefined
                 : asFormula
                   ? input
-                  : display(cell);
-            const key = cellKey(row, col);
-            const condition = conditions.get(key);
-            const format = effectiveCellFormat(formatAt(row, col), condition);
-            const look = cellLook(format, value, text);
+                  : format?.wrap === 'shrink'
+                    ? cell.display
+                    : fitNumber(cell, format, width);
+            const look = cellLook(format, value, text, shown ? undefined : width);
             const picture = pictures.get(key);
             const table = tableLook(row, col, cell, value, `${label}${row + 1}`);
+            const filterHeader =
+              filterRange !== undefined &&
+              row === filterRange.startRow &&
+              col >= filterRange.startCol &&
+              col <= filterRange.endCol &&
+              width >= FILTER_BUTTON_ROOM - 2;
             // Text overflows into the empty cells to its right, unless it wraps or is clipped.
-            const maxWidth =
-              !shown &&
-              value?.type === 'text' &&
-              text &&
-              look.wrap === 'overflow' &&
-              look.align === 'left'
+            const maxWidth = filterHeader
+              ? Math.max(0, width - FILTER_BUTTON_ROOM)
+              : !shown &&
+                  value?.type === 'text' &&
+                  text &&
+                  look.wrap === 'overflow' &&
+                  look.align === 'left'
                 ? labelWidth(row, col, colOffset)
                 : undefined;
             return (
@@ -493,6 +520,7 @@ function GridPane({
                 style={{ ...table?.style, ...look.box, left, width }}
               >
                 <ConditionMarks condition={condition} />
+                <CellDiagonals format={format} />
                 {shown ? (
                   <CellEditor
                     text={editing}
@@ -529,17 +557,41 @@ function GridPane({
                   table.content
                 ) : text ? (
                   <span
-                    className={maxWidth === undefined ? undefined : 'grid-label'}
+                    className={
+                      filterHeader
+                        ? 'grid-filter-label'
+                        : maxWidth === undefined
+                          ? undefined
+                          : 'grid-label'
+                    }
                     style={{
                       paddingInline: Math.min(4, (width - 1) / 2),
                       ...look.text,
                       // A number format's colour ([Red]) wins over the text colour, as in Sheets.
                       ...(cell?.color === undefined || shown ? {} : { color: cell.color }),
                       maxWidth,
+                      ...(filterHeader
+                        ? {
+                            paddingInline: Math.max(
+                              0,
+                              Math.min(4, (width - FILTER_BUTTON_ROOM) / 2),
+                            ),
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'clip',
+                          }
+                        : {}),
                     }}
                   >
-                    {!asFormula && cell?.fill !== undefined ? <CellFill fill={cell.fill} /> : text}
+                    {!asFormula && cell?.fill !== undefined && text === cell.display ? (
+                      <CellFill fill={cell.fill} />
+                    ) : (
+                      text
+                    )}
                   </span>
+                ) : null}
+                {isActive && !shown && value?.type === 'error' && text ? (
+                  <FormulaErrorMark message={text} />
                 ) : null}
                 {table?.extra}
                 <FillHandleMark fill={fill} row={row} col={col} />
@@ -563,16 +615,56 @@ function GridPane({
             formatAt={(row, col) =>
               effectiveCellFormat(formatAt(row, col), conditions.get(cellKey(row, col)))
             }
-            display={display}
           />
+          {spill ? <SpillOutline spill={spill} at={placement} active={active} /> : null}
           <GridBorders {...placement} borders={borders} merges={shownMerges} />
           <FilterMarks {...placement} />
           <ValidationMarks {...placement} active={active} own={own} />
         </>
       ) : null}
+      {dropRect ? <div className="grid-drop-outline" style={dropRect} aria-hidden="true" /> : null}
       <FillMarks fill={fill} rowItems={renderedRows} colItems={renderedCols} />
       <CommentMarks cols={cols} rowItems={renderedRows} colItems={renderedCols} />
       <NoteMarks cols={cols} rowItems={renderedRows} colItems={renderedCols} />
     </div>
+  );
+}
+
+function SpillOutline({
+  spill,
+  at,
+  active,
+}: {
+  spill: SpillRange;
+  at: GridPlacement;
+  active: { row: number; col: number };
+}) {
+  const { range, blocked } = spill;
+  const drawn = {
+    startRow: Math.max(range.startRow, at.window.startRow),
+    startCol: Math.max(range.startCol, at.window.startCol),
+    endRow: Math.min(range.endRow, at.window.endRow),
+    endCol: Math.min(range.endCol, at.window.endCol),
+  };
+  if (drawn.startRow > drawn.endRow || drawn.startCol > drawn.endCol) return null;
+  const primary = contains(drawn, active.row, active.col);
+  const address = `${toA1(range.startRow, range.startCol)}:${toA1(range.endRow, range.endCol)}`;
+  return (
+    <div
+      className="spill-outline"
+      data-blocked={blocked || undefined}
+      role={primary ? 'img' : undefined}
+      aria-label={
+        primary ? `${blocked ? 'Blocked spill range' : 'Spill range'} ${address}` : undefined
+      }
+      aria-hidden={primary ? undefined : true}
+      style={{
+        ...rangeBox(at, drawn),
+        borderTopColor: drawn.startRow === range.startRow ? undefined : 'transparent',
+        borderBottomColor: drawn.endRow === range.endRow ? undefined : 'transparent',
+        borderLeftColor: drawn.startCol === range.startCol ? undefined : 'transparent',
+        borderRightColor: drawn.endCol === range.endCol ? undefined : 'transparent',
+      }}
+    />
   );
 }

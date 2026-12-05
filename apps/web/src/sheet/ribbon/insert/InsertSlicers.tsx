@@ -9,6 +9,7 @@ import { type Editor, useEditor } from '../../editor.tsx';
 import { tableAt } from '../../table/tableModel.ts';
 import { sheetTables } from '../../table/tableActions.ts';
 import { openDialog, RibbonDialog } from '../controls.tsx';
+import { reportLayout } from './pivot/fit.ts';
 import { objects } from './objectStore.ts';
 
 /** Excel's slicer size: 1.8 in × 2.5 in. */
@@ -52,8 +53,27 @@ function InsertSlicers({
   const [checked, setChecked] = useState<number[]>([]);
 
   function submit() {
-    const { row, col } = editor.selection.active;
-    const { columnCount } = editor.view.layout;
+    const { workbook, sheet } = editor;
+    const { columnCount, rowCount } = editor.view.layout;
+    const table =
+      source.type === 'table'
+        ? sheetTables(editor).find((item) => item.id === source.id)
+        : undefined;
+    const pivot =
+      source.type === 'pivot'
+        ? workbook.pivotTables(sheet).find((item) => item.id === source.id)
+        : undefined;
+    const report = pivot ? reportLayout(pivot, workbook.pivotData(sheet, pivot.id)) : undefined;
+    const firstRow = table?.range.startRow ?? pivot?.anchor.row ?? editor.selection.active.row;
+    const firstCol = table?.range.startCol ?? pivot?.anchor.col ?? editor.selection.active.col;
+    const right = table
+      ? table.range.endCol + 1
+      : firstCol + (report?.placeholder === false ? report.columns : 4);
+    const below = table
+      ? table.range.endRow + 1
+      : firstRow + (report?.placeholder === false ? report.rows.length : 5);
+    const row = right < columnCount ? firstRow : Math.min(below, rowCount - 1);
+    const col = right < columnCount ? right : firstCol;
     const ops: Op[] = checked.map((field, i): Op => {
       const slicer: Slicer = {
         id: crypto.randomUUID(),
@@ -61,7 +81,7 @@ function InsertSlicers({
         ...(source.type === 'table' ? { table: source.id } : {}),
         field,
         selected: [],
-        anchor: { row, col: Math.min(col + 1, columnCount - 1), dx: 16 + 28 * i, dy: 28 * i },
+        anchor: { row, col, dx: 16 + 28 * i, dy: 28 * i },
         ...SLICER_SIZE,
       };
       return { type: 'setSlicer', sheet: editor.sheet, slicer };

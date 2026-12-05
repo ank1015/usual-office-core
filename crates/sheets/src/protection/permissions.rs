@@ -74,6 +74,10 @@ impl Workbook {
             Ok(allowed(Action::Sort) && (rows.start_row > rows.end_row || editable(rows)?))
         };
         Ok(match op {
+            Op::MoveRange { source_sheet, sources, sheet, at, insert } => {
+                (source_sheet != id || all_editable(sources)?) && (sheet != id ||
+                    insert.is_none() && editable(crate::home::range_move::move_destination(sources, *at, self.sheet(source_sheet)?.bounds())?)?)
+            }
             Op::SetSheetProtection { sheet, .. } => {
                 sheet != id || data.protection.password.is_none()
             }
@@ -202,6 +206,7 @@ impl Workbook {
             }
             Op::DeleteTableRows { table, .. }
             | Op::DeleteTableColumns { table, .. }
+            | Op::SetTableHeader { table, .. }
             | Op::RenameTable { table, .. }
             | Op::RemoveTable { table }
             | Op::ResizeTable { table, .. }
@@ -274,6 +279,7 @@ impl Workbook {
             | Op::CalculateWorkbook
             | Op::SetDefinedName { .. }
             | Op::RemoveDefinedName { .. }
+            | Op::SetWorksheetView { .. }
             | Op::Freeze { .. }
             | Op::SetPageSetup { .. }
             | Op::SetSheetRightToLeft { .. }

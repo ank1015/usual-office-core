@@ -4,6 +4,7 @@ mod chart;
 mod drawing;
 pub(crate) use drawing::base64;
 mod pivot;
+mod pivot_values;
 
 use std::collections::BTreeSet;
 
@@ -18,8 +19,8 @@ pub use chart::{
 };
 
 pub use drawing::{
-    Drawing, DrawingContent, DrawingPlacement, DrawingStyle, ImageFormat, ShapePreset,
-    shape_catalog,
+    Drawing, DrawingContent, DrawingDetails, DrawingPlacement, DrawingStyle, ImageFormat,
+    ShapePreset, shape_catalog,
 };
 pub use pivot::{
     PivotAggregate, PivotData, PivotFilter, PivotMeasure, PivotRowItem, PivotShowAs, PivotSort,

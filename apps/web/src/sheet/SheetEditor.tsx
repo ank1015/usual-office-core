@@ -1,9 +1,10 @@
-import { parseSelection } from './gridSelection.ts';
-import { overlaps } from './table/tableModel.ts';
+import type { CellRef } from '@usual-office/core/sheets';
 import { VersionGrid, VersionBar, VersionContext } from './versions/VersionHistory.tsx';
 import type { SheetVersion } from '../storage.ts';
 import { usePaneId } from './ribbon/hosts.tsx';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
+import { useRoute } from '../route.ts';
+import { goToRange } from './ribbon/home/menus.tsx';
 import { Grid } from './Grid.tsx';
 import { GridMenu } from './menu/GridMenu.tsx';
 import { SheetPanels } from './SheetPanels.tsx';
@@ -14,50 +15,64 @@ import { TablePopups } from './table/TablePopups.tsx';
 import { WorkbookRibbon } from './ribbon/WorkbookRibbon.tsx';
 import { closeDialog, closePane, DialogHost, openPane } from './ribbon/hosts.tsx';
 import { closeChanges, useChangesRequest } from './history/request.ts';
+import { ChangesPane } from './history/ChangesPane.tsx';
 import { useEditor } from './editor.tsx';
-import { useViewOptions } from './viewOptions.ts';
+import { parseSelection } from './gridSelection.ts';
 import { useFileInfo } from '../editor/fileInfo.ts';
 import { Toasts } from './toast.tsx';
 import './sheet.css';
 import './ribbon/ribbon.css';
 import './excel.css';
 
-function Changes() {
-  const request = useChangesRequest();
-  const info = useFileInfo();
-  const filter = request?.filter;
-  const selected =
-    filter?.scope === 'range' ? parseSelection(filter.range, 1048576, 16384) : undefined;
-  function matches(text: string | undefined) {
-    const range = text && parseSelection(text, 1048576, 16384);
-    return !!(range && selected && overlaps(range, selected));
-  }
-  const entries = info?.history.filter(
-    (h) =>
-      !filter ||
-      filter.scope === 'workbook' ||
-      (h.sheet === filter.sheet && (filter.scope === 'sheet' || matches(h.range))),
-  );
-  return (
-    <ol>
-      {entries?.map((h, i) => (
-        <li key={i}>{h.action}</li>
-      ))}
-    </ol>
-  );
-}
-
 export function SheetEditor({ pending }: { pending: boolean }) {
   const editor = useEditor();
   const info = useFileInfo();
+  const route = useRoute();
+  const at = route.page === 'doc' && route.id === info?.id ? route.at : undefined;
+  const visited = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (pending || !at?.startsWith('sheet:')) {
+      visited.current = undefined;
+      return;
+    }
+    const key = `${editor.sheet}!${at}`;
+    if (visited.current === key) return;
+    const { rowCount, columnCount } = editor.view.layout;
+    const range = parseSelection(at.slice(6), rowCount, columnCount);
+    if (range) {
+      visited.current = key;
+      goToRange(editor, range);
+    }
+  }, [at, editor, pending]);
   const pane = usePaneId();
   const [viewing, view] = useState<SheetVersion>();
   if (viewing && pane !== 'version-history') view(undefined);
-  const { gridlines } = useViewOptions();
+  const { gridlines } = editor;
   const changes = useChangesRequest();
+  const changeTarget = useRef<{ sheet: string; cell: CellRef }>(undefined);
+  useEffect(() => {
+    const target = changeTarget.current;
+    if (!pending && target?.sheet === editor.sheet && editor.goToCell.current) {
+      changeTarget.current = undefined;
+      editor.goToCell.current(target.cell);
+      editor.focusGrid();
+    }
+  }, [pending, editor]);
   useEffect(() => {
     if (changes)
-      openPane({ id: 'sheet-changes', title: 'Show Changes', render: () => <Changes /> });
+      openPane({
+        id: 'sheet-changes',
+        title: 'Changes',
+        render: () => (
+          <ChangesPane
+            key={changes.n}
+            initial={changes.filter}
+            setTarget={(target) => {
+              changeTarget.current = target;
+            }}
+          />
+        ),
+      });
   }, [changes]);
   useEffect(
     () => () => {
@@ -99,7 +114,7 @@ export function SheetEditor({ pending }: { pending: boolean }) {
           <>
             <GridMenu />
             <SheetPanels />
-            <CommentCard />
+            <CommentCard pending={pending} />
             <NoteBoxes />
             <LinkLayer />
             <TablePopups />

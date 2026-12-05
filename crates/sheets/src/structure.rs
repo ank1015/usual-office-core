@@ -301,6 +301,10 @@ impl Sheet {
             .filter_map(|(at, input)| change.cell(at).map(|at| (at, input)))
             .collect();
         self.protection.ranges = ranges;
+        self.cached = std::mem::take(&mut self.cached)
+            .into_iter()
+            .filter_map(|(at, v)| change.cell(at).map(|at| (at, v)))
+            .collect();
         self.merges = merges.into_iter().flatten().collect();
         self.merges.sort_unstable();
         change.regions(&mut self.formats, false, 0);

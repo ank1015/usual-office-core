@@ -1,61 +1,80 @@
-import { may, selectionEditable } from '../protection/policy.ts';
-// Sorting, from the grid's menu: Sort range ▸, by the active cell's column or with the advanced
-// options; and from a column's header menu, sorting the sheet by that column.
+import { may } from '../protection/policy.ts';
+import type { DataSortOrder } from '@usual-office/core/sheets';
 
 import type { Editor } from '../editor.tsx';
-import { columnName, openSortDialog } from '../filter/sheetFilter.ts';
+import { effectiveCellFormat } from '../ribbon/CellDecorations.tsx';
+import { currentRegion, guessHeaders } from '../ribbon/data/region.ts';
+import { openCustomSort } from '../ribbon/data/sort.tsx';
 import type { MenuEntry } from './entries.ts';
 
-/** An entry's `run`, left out when it is not available (the entry is then disabled). */
-function run(action: (() => void) | undefined) {
-  return action === undefined ? {} : { run: action };
-}
-
 export function sortItems(editor: Editor): MenuEntry[] {
-  const { last, active, prior } = editor.selection;
-  // Sheets sorts one range of more than one row.
-  const sortable =
-    may(editor, 'sort') &&
-    selectionEditable(editor) &&
-    prior.length === 0 &&
-    last.endRow > last.startRow;
-  const by = (ascending: boolean) =>
-    sortable
-      ? () =>
-          editor.apply({
-            type: 'sortRange',
-            sheet: editor.sheet,
-            range: last,
-            keys: [{ column: active.col, ascending }],
-            hasHeader: false,
-          })
-      : undefined;
-  const name = columnName(active.col);
+  const { active, last } = editor.selection;
+  const range = currentRegion(editor);
+  const hasRange = range.startRow < range.endRow && may(editor,'sort') && editor.workbook.editableRange(editor.sheet,range);
+  const explicit = last.startRow !== last.endRow || last.startCol !== last.endCol;
+  const sort = (order: DataSortOrder) => () =>
+    editor.apply({
+      type: 'sortData',
+      sheet: editor.sheet,
+      range,
+      options: {
+        axis: 'rows',
+        hasHeader: !explicit && guessHeaders(editor, range),
+        keys: [{ index: active.col, order }],
+      },
+    });
+  const cell = {
+    startRow: active.row,
+    endRow: active.row,
+    startCol: active.col,
+    endCol: active.col,
+  };
+  const condition = editor.workbook.conditionalFormats(editor.sheet, cell)[0];
+  const format = effectiveCellFormat(editor.view.formats.at(active.row, active.col), condition);
+  const value = editor.view.cells.find((c) => c.row === active.row && c.col === active.col)?.value;
+  const numeric = value?.type === 'number';
+  const command = (label: string, icon: string, order: DataSortOrder, supported = true) => ({
+    label,
+    icon,
+    ...(hasRange && supported ? { run: sort(order) } : {}),
+  });
   return [
     {
-      label: 'Sort range',
+      label: 'Sort',
+      icon: 'sort-filter',
       submenu: [
-        { label: `Sort range by column ${name} (A to Z)`, ...run(by(true)) },
-        { label: `Sort range by column ${name} (Z to A)`, ...run(by(false)) },
+        command(numeric ? 'Smallest to Largest' : 'Sort A to Z', 'sort-ascending', {
+          type: 'values',
+          ascending: true,
+        }),
+        command(numeric ? 'Largest to Smallest' : 'Sort Z to A', 'sort-descending', {
+          type: 'values',
+          ascending: false,
+        }),
+        'divider',
+        command('Cell Color On Top', 'fill-color', {
+          type: 'cellColor',
+          color: format?.fillColor,
+          first: true,
+        }),
+        command('Font Color On Top', 'font-color', {
+          type: 'fontColor',
+          color: format?.textColor,
+          first: true,
+        }),
+        command(
+          'Formatting Icon On Top',
+          'conditional-formatting',
+          { type: 'icon', icon: condition?.icon, first: true },
+          condition?.icon !== undefined,
+        ),
         'divider',
         {
-          label: 'Advanced range sorting options',
-          ...run(sortable ? () => openSortDialog(last) : undefined),
+          label: 'Custom Sort',
+          icon: 'custom-sort',
+          ...(hasRange ? { run: () => openCustomSort(editor, range) } : {}),
         },
       ],
     },
   ];
-}
-
-/** Sorts the rows below the frozen ones by the active cell's column: Sort sheet A → Z. */
-export function sortSheet(editor: Editor, ascending: boolean) {
-  const { rowCount, columnCount, frozenRows } = editor.view.layout;
-  if (frozenRows >= rowCount - 1) return;
-  editor.apply({
-    type: 'sortRange',
-    sheet: editor.sheet,
-    range: { startRow: frozenRows, endRow: rowCount - 1, startCol: 0, endCol: columnCount - 1 },
-    keys: [{ column: editor.selection.active.col, ascending }],
-    hasHeader: false,
-  });
 }

@@ -2,6 +2,7 @@
 
 mod clipboard;
 mod conditional;
+pub(crate) mod range_move;
 mod styles;
 
 use serde::{Deserialize, Serialize};

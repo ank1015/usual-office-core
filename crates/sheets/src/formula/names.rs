@@ -125,6 +125,12 @@ impl<'a> Expansion<'a> {
                     }
                     Expr::Array(rows)
                 }
+                Expr::Union(mut areas) => {
+                    for area in &mut areas {
+                        *area = prior(*area);
+                    }
+                    Expr::Union(areas)
+                }
                 Expr::Call(fun, mut args) => {
                     for node in &mut args {
                         *node = prior(*node);
@@ -166,7 +172,7 @@ impl<'a> Expansion<'a> {
             Expr::Unary(_, child) => add(1, child),
             Expr::Binary(_, left, right) => add(add(1, left), right),
             Expr::Array(items) => items.iter().flatten().fold(1, add),
-            Expr::Call(_, args) => args.iter().fold(1, add),
+            Expr::Call(_, args) | Expr::Union(args) => args.iter().fold(1, add),
             _ => 1,
         }
     }
@@ -352,13 +358,26 @@ impl Workbook {
     ) -> Result<Vec<Value>, Error> {
         let index = self.sheet_index(sheet)?;
         CellRef::new(at.row, at.col)?;
-        Ok(super::evaluate_values(
-            &self.formulas,
-            &self.sheets,
-            index,
-            at,
-            input,
-        ))
+        Ok(super::evaluate_values(self, index, at, input))
+    }
+
+    fn calculate_and_refresh_imported_cache(&mut self, scope: Option<usize>) {
+        self.formulas.calculate(&self.sheets, scope);
+        for (index, sheet) in self.sheets.iter_mut().enumerate() {
+            if scope.is_none_or(|i| i == index) {
+                sheet.cached.retain(|at, value| {
+                    sheet.cells.get(at).is_some_and(|input| {
+                        self.formulas.value(
+                            super::Place {
+                                sheet: index,
+                                at: *at,
+                            },
+                            input,
+                        ) == *value
+                    })
+                });
+            }
+        }
     }
 
     pub(crate) fn apply_formula_options(&mut self, op: Op) -> Result<(), Error> {
@@ -370,17 +389,17 @@ impl Workbook {
                     && mode != CalculationMode::Manual;
                 self.formulas.mode = mode;
                 if calculate {
-                    self.formulas.calculate(&self.sheets, None);
+                    self.calculate_and_refresh_imported_cache(None);
                 }
                 Ok(())
             }
             Op::CalculateWorkbook => {
-                self.formulas.calculate(&self.sheets, None);
+                self.calculate_and_refresh_imported_cache(None);
                 Ok(())
             }
             Op::CalculateSheet { sheet } => {
                 let index = self.sheet_index(&sheet)?;
-                self.formulas.calculate(&self.sheets, Some(index));
+                self.calculate_and_refresh_imported_cache(Some(index));
                 Ok(())
             }
             op => self.apply_data(op),
@@ -633,19 +652,34 @@ impl Workbook {
         name: &str,
         change: Move,
     ) -> Result<Vec<NameChange>, Error> {
+        self.names_after_reference_move(
+            id,
+            |definition| {
+                moved_input(&definition.refers_to, change, |qualified| {
+                    qualified.map_or(definition.sheet == id, |s| s == name)
+                })
+            },
+            |at| change.cell(at),
+        )
+    }
+
+    pub(crate) fn names_after_reference_move(
+        &self,
+        id: &str,
+        rewrite: impl Fn(&DefinedName) -> Option<String>,
+        place: impl Fn(CellRef) -> Option<CellRef>,
+    ) -> Result<Vec<NameChange>, Error> {
         self.formulas
             .names
             .values()
             .map(|definition| {
-                let input = moved_input(&definition.refers_to, change, |qualified| {
-                    qualified.map_or(definition.sheet == id, |s| s == name)
-                })
-                .map(|input| checked_length(&input).map(|()| input))
-                .transpose()?;
+                let input = rewrite(definition)
+                    .map(|input| checked_length(&input).map(|()| input))
+                    .transpose()?;
                 let anchor = definition
                     .anchor
                     .filter(|_| definition.sheet == id)
-                    .and_then(|at| change.cell(at))
+                    .and_then(&place)
                     .filter(|&at| Some(at) != definition.anchor);
                 Ok((input, anchor))
             })

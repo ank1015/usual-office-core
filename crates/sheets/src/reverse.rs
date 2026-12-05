@@ -646,7 +646,10 @@ fn note(changed: &mut Changed, sheet: &str, parts: &SheetParts) {
         changed.sheets = true;
     }
     let cells = cells_of(parts).into_iter().reduce(around);
-    let layout = parts.merges.is_some() || parts.rows.is_some() || parts.columns.is_some();
+    let layout = parts.view.is_some()
+        || parts.merges.is_some()
+        || parts.rows.is_some()
+        || parts.columns.is_some();
     let mut kinds = Vec::new();
     let mut kind = |given: bool, name: &str| {
         if given {
@@ -721,6 +724,8 @@ fn partial(sheet: &Sheet, area: &[Range]) -> Sheet {
         vertical: crate::range::Regions(touching(&sheet.vertical.0, area)),
         merges: sheet.merges.clone(),
         rows: sheet.rows.clone(),
+        cached: sheet.cached.clone(),
+        view: sheet.view,
         page_layout: sheet.page_layout.clone(),
         outlines: sheet.outlines.clone(),
         validation: crate::range::Regions(touching(&sheet.validation.0, area)),
@@ -899,6 +904,16 @@ fn sheet_diff(was: &Sheet, now: &Sheet, area: Option<&[Range]>) -> SheetParts {
         merges: (was.merges != now.merges).then(|| was.merges.clone()),
         rows: (was.rows != now.rows).then(|| was.rows.state()),
         columns: (was.columns != now.columns).then(|| was.columns.state()),
+        cached: (was.cached != now.cached).then(|| {
+            was.cached
+                .iter()
+                .map(|(&at, value)| crate::restore::CachedCell {
+                    at,
+                    value: value.clone(),
+                })
+                .collect()
+        }),
+        view: (was.view != now.view).then_some(was.view),
         page_layout: (was.page_layout != now.page_layout).then(|| was.page_layout.clone()),
         outlines: (was.outlines != now.outlines).then(|| was.outlines.clone()),
         links: texts(cells_diff(&a.links, &b.links, area)),

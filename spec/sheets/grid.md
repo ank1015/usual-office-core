@@ -53,9 +53,8 @@ into, whose input the "Cell input" box holds. Every cell of the selection is `ar
 every other cell in the page is `aria-selected="false"`. A spreadsheet opens with A1 selected and
 active.
 
-The name box (SHEETS-CHROME-005) holds the last range of the selection: its address alone when it
-is one cell (`B5`), otherwise its top-left and bottom-right cells (`B5:C8`; a whole column is
-`B1:B1048576`, a whole row `A3:XFD3`).
+The name box (SHEETS-CHROME-005) shows the active cell's address. Its selection tooltip shows
+the last range as `B5:C8`, with whole rows written as `2:6` and whole columns as `B:D`.
 
 The selection is drawn with a 2-pixel border in Excel's green round its last range, and the headers
 of its rows and columns are highlighted: light green, green text, and a green line on their inner
@@ -107,13 +106,17 @@ When the cell is not being edited:
   after every move, the active cell is brought into view as the paragraph below says; where the
   two differ (rows of different heights, a tall last row), bringing the active cell into view
   wins.
-- Ctrl+A selects every cell of the sheet; the active cell stays where it is.
+- Alt+Page Down and Alt+Page Up move and scroll a viewport of columns right and left.
+- Ctrl+A first selects the contiguous region around the active cell, bounded by blank rows and
+  columns. A second press selects the sheet. With no neighbouring data on an empty cell it
+  selects the sheet immediately. The active cell stays where it is.
 - Shift+Space selects the whole rows of the last range, and Ctrl+Space its whole columns; the
   active cell stays.
 - Delete or Backspace empties every cell of the selection, every range of it, as one change.
 
-Enter, Tab, typing and Escape do what they did before (`spec/sheets/tabs.md` and the editor's own
-tests): after Enter, the cell below is active and selected alone; after Tab, the cell to the right.
+Enter moves down and Tab moves right, after committing any edit. Shift reverses the direction.
+When several cells are selected, Enter cycles through them by column and Tab by row, wrapping
+and keeping the range selected. F2 or a double-click edits the cell's current input.
 
 Each move keeps the active cell wholly in view: the grid scrolls as little as it can to show it.
 A cell taller or wider than the view cannot be wholly in view: its top edge and left edge are
@@ -124,7 +127,77 @@ brought into view instead.
 The name box can now be typed into. Enter selects the cell or range typed (`C5`, `c5`, `B2:D4`,
 `D4:B2`, which is the same range, `B:B` for the whole column, `3:3` for the whole row), makes its
 top-left cell active, scrolls it into view, and gives the keyboard back to the cells: any address
-of the sheet, up to `XFD1048576`, the grid scrolling there. Invalid input (such as `ZZZ0`, `hello`,
-or a coordinate past the sheet's last row or column, `XFE1` or `A1048577`) keeps the existing
-selection and gives the keyboard back to the cells. Escape
-leaves the name box as it was and gives the keyboard back to the cells.
+of the sheet, up to `XFD1048576`, the grid scrolling there. A sheet-qualified address can open another sheet. An existing range name goes to the range it
+refers to. A valid new name defines a workbook-scoped name for the selection's last range.
+Invalid addresses and names keep the existing selection. Enter and Escape give the keyboard
+back to the grid.
+
+### SHEETS-GRID-008: AutoSum from the grid
+
+Alt+= or Cmd+Shift+T proposes a SUM of the contiguous numeric run immediately above the active
+cell, or to its left when there is none above. With a range selected, it writes column totals
+below that range as a single change. For a single selected row it writes a row total at its
+right.
+
+### SHEETS-GRID-009: Grid shortcuts and focus
+
+Ctrl/Command+5 toggles strikethrough and Ctrl/Command+1 opens Format Cells. Ctrl+; enters the
+current local date and Ctrl+Shift+; the current local time. Ctrl+9 and Ctrl+0 hide the selected
+rows and columns respectively, and adding Shift unhides them. Shift+F11 adds a sheet.
+Shift+F10 or the context-menu key opens Cell actions at the active cell.
+
+Undo and redo also work when the keyboard is on a task pane's controls. Paste, Insert Checkbox
+and completed menu commands return the keyboard to the grid. The Formula Bar shows its caret
+only during an edit.
+
+### SHEETS-GRID-010: Wheel and hidden boundaries
+
+A typical vertical wheel tick scrolls about six default rows at 100% zoom. Ctrl/Command+wheel
+changes sheet zoom in ten-percentage-point steps. A hidden run has a double line at its header
+boundary. Double-clicking the line, or activating it by keyboard, shows the hidden rows or
+columns again.
+
+### SHEETS-GRID-011: Dragging a selection border
+
+Drag a single selection's border to move the cells and select the destination. Alt-drag copies
+the cells with normal relative formula translation. Shift-drag inserts cells at the destination,
+shifting cells down when dragging a horizontal border or right when dragging a vertical border.
+Formulas and defined names referring to a moved cell or a range wholly inside the move follow it,
+including references from another sheet and references written with dollar signs. The move and
+its reference changes undo together.
+
+### SHEETS-CLIP-004: Clipboard commands
+
+Copy and cut show a moving dashed border and a status message. Enter pastes the active copy into
+the selection. The ribbon and context menu offer the same Paste Special choices. Formulas only and
+Link to source are available for a copied range from the workbook. Insert Copied Cells offers Shift
+cells right and Shift cells down while a copy is active. A floating Paste Options button at the
+bottom-right of the pasted range lets users reapply the last paste in another mode as one undo step.
+It shows a clipboard icon, Ctrl, and a dropdown arrow. The menu lists Paste, the six Paste
+Special commands, and a disabled Split Text to Columns command.
+
+### SHEETS-GRID-007: Fitting numbers and showing formula errors
+
+General numbers that are too wide lose decimal places or switch to scientific notation.
+A formatted number or date that cannot fit shows hash marks across the cell. The formula bar
+keeps the input. Entering a number with a format or a date can grow a column that has never
+been resized enough to display it. The new width is saved and can grow further with later
+entries. A column with a user-set width keeps that width, including when it was set to the
+default width. Formatting cells alone does not grow the column.
+
+Formula errors show in the cell's ordinary text and fill with a green corner marker. Selecting
+the cell shows an Error checking button that identifies the error.
+
+### SHEETS-MENU-001: Cell and header context menus
+
+Right-clicking a cell or header opens its menu with a formatting toolbar. The cell menu groups
+clipboard, insert and delete, filter and sort, formatting, links, and review commands. A submenu
+opens beside its parent only when an action is available. The select-all corner selects the
+whole sheet and opens the cell menu.
+
+### SHEETS-MENU-002: Context actions on selections and annotations
+
+The multi-area menu omits commands that require one area. Clear Contents applies to every area
+and structural line commands apply to the distinct selected rows or columns in one undo step.
+A header menu can unhide lines inside its selection and offers AutoFit and Custom size.
+Commented, noted, and linked cells offer actions for the existing annotation or link.

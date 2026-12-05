@@ -41,12 +41,15 @@ fn every_kind_of_operation_is_in_the_schema() {
         "setCell",
         "setSheetProtection",
         "protectWorkbook",
+        "moveRange",
+        "setTableHeader",
         "restore",
+        "setWorksheetView",
         "replaceWorkbook",
         "removeChart",
         "calculateWorkbook",
     ] {
         assert!(kinds.iter().any(|k| k == kind), "{kind} in {kinds:?}");
     }
-    assert_eq!(kinds.len(), 108);
+    assert_eq!(kinds.len(), 111);
 }

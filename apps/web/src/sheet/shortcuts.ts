@@ -13,6 +13,7 @@ import { panelShortcuts } from './panels.ts';
 import { filterShortcuts } from './filter/sheetFilter.ts';
 import { dataShortcuts } from './ribbon/data/shortcuts.ts';
 import { formulasShortcuts } from './ribbon/formulas/shortcuts.ts';
+import { helpShortcuts } from './ribbon/HelpRibbon.tsx';
 import { homeShortcuts } from './ribbon/home/shortcuts.ts';
 import { tableShortcuts } from './table/tableActions.ts';
 
@@ -32,6 +33,7 @@ export type Shortcut = {
 const all: Shortcut[] = [
   // First: Alt+↓ opens a validation list only in a cell that has one, else goes on to the next
   ...dataShortcuts,
+  ...helpShortcuts,
   ...homeShortcuts,
   ...formulasShortcuts,
   ...filterShortcuts,

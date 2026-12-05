@@ -4,6 +4,7 @@
 import {
   type CellRef,
   type CellView,
+  type FormatRegion,
   type Op,
   type Range,
   type TableStyle,
@@ -137,7 +138,10 @@ function selectedCheckboxes(editor: Editor) {
         const range = clipWholeToUsed(selected, editor.view.used);
         if (range === undefined || col < range.startCol || col > range.endCol) continue;
         const from = Math.max(range.startRow, dataStart(table));
-        const to = Math.min(range.endRow, table.range.endRow);
+        const to = Math.min(
+          range.endRow,
+          table.range.endRow - Number(table.style.totalRow === true),
+        );
         for (let row = from; row <= to; row++) found.push({ row, col });
       }
     });
@@ -148,14 +152,24 @@ function selectedCheckboxes(editor: Editor) {
 function isActiveCheckbox(editor: Editor) {
   const { row, col } = editor.selection.active;
   const table = tableAt(sheetTables(editor), row, col);
-  if (table === undefined || row < dataStart(table)) return false;
+  if (
+    table === undefined ||
+    row < dataStart(table) ||
+    (table.style.totalRow && row === table.range.endRow)
+  )
+    return false;
   return table.columns[col - table.range.startCol]?.columnType.type === 'checkbox';
 }
 
 /** The table of a data cell of a dropdown column, if the cell is one. */
 function dropdownTable(editor: Editor, at: CellRef) {
   const table = tableAt(sheetTables(editor), at.row, at.col);
-  if (table === undefined || at.row < dataStart(table)) return undefined;
+  if (
+    table === undefined ||
+    at.row < dataStart(table) ||
+    (table.style.totalRow && at.row === table.range.endRow)
+  )
+    return undefined;
   return table.columns[at.col - table.range.startCol]?.columnType.type === 'dropdown'
     ? table
     : undefined;
@@ -214,10 +228,13 @@ export const tableShortcuts: Shortcut[] = [
  * the workbook only when a cell is typed next to a table.
  */
 export function growTables(workbook: Workbook, ops: Op[]): Op[] {
+  const added = new Set(ops.flatMap((op) => (op.type === 'addSheet' ? [op.id] : [])));
   const tables = new Map<string, TableView[]>();
   const cells = new Map<string, Map<string, CellView>>();
+  const formats = new Map<string, FormatRegion[]>();
   return withGrowth(ops, {
     tables: (sheet) => {
+      if (added.has(sheet)) return [];
       let found = tables.get(sheet);
       if (found === undefined) {
         found = workbook.tables(sheet);
@@ -226,6 +243,14 @@ export function growTables(workbook: Workbook, ops: Op[]): Op[] {
       return found;
     },
     merges: (sheet) => workbook.merges(sheet),
+    formats: (sheet) => {
+      let found = formats.get(sheet);
+      if (found === undefined) {
+        found = workbook.formatRegions(sheet);
+        formats.set(sheet, found);
+      }
+      return found;
+    },
     cellAt: (sheet, row, col) => {
       let byPlace = cells.get(sheet);
       if (byPlace === undefined) {

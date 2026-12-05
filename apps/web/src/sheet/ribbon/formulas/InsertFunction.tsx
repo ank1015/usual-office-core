@@ -449,7 +449,7 @@ export function FunctionArguments({ name, close }: { name: string; close: () => 
                   setValues(next);
                 }}
               />
-              <output>{text === '' ? '' : `= ${shown ?? '#ERROR!'}`}</output>
+              <output>{text === '' ? '' : `= ${shown ?? '#VALUE!'}`}</output>
             </label>
           );
         })}

@@ -1,44 +1,69 @@
-// Excel's Comments pane (Review › Comment › Show Comments; spec/reference/excel/78): its title and
+// Excel's Comments pane (Review › Show Comments; spec/reference/excel/78): its title and
 // ✕, a New button that writes a comment on the active cell, and the open sheet's threads by their
 // cells' places, each a card as the comment card draws it; choosing one selects its cell. With
 // none, "There are no comments in this file." On a page, its threads on its elements
 // (`PageComments`, decision 0024).
 
-import type { PointerEvent } from 'react';
+import { type PointerEvent, useEffect, useRef, useState } from 'react';
 
 import { useEditor } from '../editor.tsx';
 import { openPane } from '../ribbon/hosts.tsx';
 import { Icon } from '../ribbon/Icon.tsx';
 import { Thread } from './CommentCard.tsx';
-import { COMMENTS_PANE, threadsInOrder } from './navigate.ts';
-import { insertComment } from './threads.ts';
+import { COMMENTS_PANE } from './navigate.ts';
+import { insertComment, threadsOf } from './threads.ts';
 import './comments.css';
 
-export function openCommentsPane() {
-  openPane({ id: COMMENTS_PANE, title: 'Comments', render: () => <CommentsPane /> });
+export function openCommentsPane(threadId?: string) {
+  openPane({
+    id: COMMENTS_PANE,
+    title: 'Comments',
+    render: () => <CommentsPane key={threadId} threadId={threadId} />,
+  });
 }
 
 /** What inside a thread's card is its own control, which choosing the card leaves alone. */
 export const CONTROLS = 'button, textarea, input, [role="menu"], [role="dialog"]';
 
 /** The open tab's threads: a sheet's, or a page's. */
-function CommentsPane() {
+function CommentsPane({ threadId }: { threadId: string | undefined }) {
   const editor = useEditor();
-  const threads = threadsInOrder(editor);
+  const [filter, setFilter] = useState('all');
+  const all = threadsOf(editor);
+  const threads = all.filter((t) => filter === 'all' || t.resolved === (filter === 'resolved'));
+  const linked = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    linked.current?.scrollIntoView({ block: 'nearest' });
+  }, []);
   const { active } = editor.selection;
   return (
     <div className="comments-pane">
-      <button
-        type="button"
-        className="comments-pane-new"
-        onPointerDown={(e) => e.preventDefault()}
-        onClick={() => insertComment(editor)}
-      >
-        <Icon icon="review:show-comments" />
-        New
-      </button>
+      <div className="comments-pane-controls">
+        <button
+          type="button"
+          className="comments-pane-new"
+          onPointerDown={(e) => e.preventDefault()}
+          onClick={() => insertComment(editor)}
+        >
+          <Icon icon="review:show-comments" />
+          New
+        </button>
+        <select
+          aria-label="Filter comments"
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+        >
+          <option value="all">All comments</option>
+          <option value="active">Active</option>
+          <option value="resolved">Resolved</option>
+        </select>
+      </div>
       {threads.length === 0 ? (
-        <p className="comments-pane-empty">There are no comments in this file.</p>
+        <p className="comments-pane-empty">
+          {all.length === 0
+            ? 'There are no comments in this file.'
+            : 'No comments match this filter.'}
+        </p>
       ) : (
         <ul className="comments-pane-list" aria-label="Comment threads">
           {threads.map((thread) => {
@@ -52,6 +77,7 @@ function CommentsPane() {
             return (
               <li
                 key={thread.id}
+                ref={thread.id === threadId ? linked : undefined}
                 className="comments-pane-thread"
                 aria-current={current || undefined}
                 onPointerDown={choose}
@@ -60,6 +86,7 @@ function CommentsPane() {
                   editor={editor}
                   thread={thread}
                   focusReply={undefined}
+                  showTimestamp={current}
                   onDone={editor.focusGrid}
                   onCancel={editor.focusGrid}
                 />

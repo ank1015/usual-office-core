@@ -85,14 +85,19 @@ test.describe('at 1512 × 806', () => {
     await expect(cell(page, 'A1')).toHaveCSS('font-family', /^Calibri/);
   });
 
-  test('every Home group fits, with only Delete and Clear in the overflow', async ({ page }) => {
+  test('SHEETS-HOME-UI-003 the single-line ribbon keeps Insert and Delete visible', async ({
+    page,
+  }) => {
     await newSpreadsheet(page);
     const toolbar = page.getByRole('toolbar', { name: 'Formatting' });
     for (const group of ['Clipboard', 'Font', 'Alignment', 'Number', 'Styles', 'Cells', 'Editing'])
       await expect(toolbar.getByRole('group', { name: group })).toBeVisible();
+    const cells = toolbar.getByRole('group', { name: 'Cells' });
+    await expect(cells.getByRole('button', { name: 'Insert', exact: true })).toBeVisible();
+    await expect(cells.getByRole('button', { name: 'Delete', exact: true })).toBeVisible();
     await toolbar.getByRole('button', { name: 'More options' }).click();
     const more = page.getByRole('menu', { name: 'More options' });
-    await expect(more.getByRole('menuitem')).toHaveText(['Delete', 'Clear']);
+    await expect(more.getByRole('menuitem')).toHaveText(['Clear', 'Fill']);
   });
 });
 
@@ -155,7 +160,7 @@ test('narrowing the window moves groups into the overflow menu, from the right',
 test('the ribbon collapses and shows again', async ({ page }) => {
   await newSpreadsheet(page);
   await page.getByRole('button', { name: 'Ribbon Display Options' }).click();
-  await page.getByRole('menuitemradio', { name: 'Collapse' }).click();
+  await page.getByRole('menuitemradio', { name: 'Show tabs only' }).click();
   await expect(page.getByRole('toolbar', { name: 'Formatting' })).toBeHidden();
   await page.getByRole('tab', { name: 'Insert' }).click();
   await expect(page.getByRole('toolbar', { name: 'Insert tools' })).toBeVisible();

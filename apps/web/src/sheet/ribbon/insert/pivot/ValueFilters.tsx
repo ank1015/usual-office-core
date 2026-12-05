@@ -220,14 +220,14 @@ function ValueFilterDialog({
     </RibbonDialog>
   ) : (
     <RibbonDialog
-      title={`Value Filter (${name})`}
+      title="Custom Filter"
       className="pivot-value-filter"
       close={close}
       action="OK"
       submit={submit}
       disabled={condition === undefined}
     >
-      <p className="insert-dialog-line">Show items for which</p>
+      <p className="insert-dialog-line">Show items where: {name}</p>
       <div className="pivot-value-filter-row">
         {measures}
         <Select
@@ -243,6 +243,7 @@ function ValueFilterDialog({
         </Select>
         <input
           aria-label={twoEnds(comparing) ? 'From' : 'Value'}
+          placeholder="Input value"
           inputMode="decimal"
           value={first}
           onChange={(e) => setFirst(e.currentTarget.value)}

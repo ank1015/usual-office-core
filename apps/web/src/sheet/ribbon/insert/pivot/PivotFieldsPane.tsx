@@ -37,6 +37,7 @@ export function openPivotFields(id: string) {
 
 /** What is being dragged: a field from the list, or from an area at an index. */
 type Dragged = { field: number; from?: { area: Area; index: number } | undefined };
+const PANE_AREAS = [AREAS[0], AREAS[2], AREAS[1], AREAS[3]];
 const DRAG_TYPE = 'application/x-usual-pivot-field';
 
 function PivotFields({ id }: { id: string }) {
@@ -82,83 +83,94 @@ function PivotFields({ id }: { id: string }) {
     dragged.current = item;
     e.dataTransfer.effectAllowed = 'move';
     e.dataTransfer.setData(DRAG_TYPE, JSON.stringify(item));
-  }
-
-  function draggedOf(e: DragEvent): Dragged | undefined {
-    const text = e.dataTransfer.getData(DRAG_TYPE);
-    if (text !== '') return JSON.parse(text) as Dragged;
-    return dragged.current;
+    e.dataTransfer.setData('text/plain', String(item.field));
   }
 
   return (
     <div className="pivot-fields">
-      <p className="pivot-fields-caption">Choose fields to add to report:</p>
-      <div className="pivot-fields-search">
-        <Icon icon="search" size={16} />
-        <input
-          aria-label="Search fields"
-          placeholder="Search"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
-      </div>
-      <ul
-        className="pivot-field-list"
-        aria-label="Fields"
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={(e) => {
-          // Dropped back on the list: out of the report.
-          e.preventDefault();
-          const item = draggedOf(e);
-          if (item?.from !== undefined) update(removeField(pivot, item.from.area, item.from.index));
-        }}
-      >
-        {shown.map(({ name, field }) => (
-          <li
-            key={field}
-            draggable
-            onDragStart={(e) => onDragStart(e, { field })}
-            onDragEnd={() => (dragged.current = undefined)}
+      <p className="pivot-fields-caption">
+        Choose fields to add to the report and drag them between the areas below:
+      </p>
+      <div className="pivot-fields-layout">
+        <div className="pivot-fields-left">
+          <div className="pivot-fields-search">
+            <Icon icon="search" size={16} />
+            <input
+              aria-label="Search fields"
+              placeholder="Search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+          <ul
+            className="pivot-field-list"
+            aria-label="Fields"
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              // Dropped back on the list: out of the report.
+              e.preventDefault();
+              const item = dragged.current;
+              if (item?.from !== undefined)
+                update(removeField(pivot, item.from.area, item.from.index));
+            }}
           >
-            <label>
-              <input
-                type="checkbox"
-                checked={fieldUsed(pivot, field)}
-                onChange={(e) =>
-                  update(
-                    e.target.checked
-                      ? placeField(
-                          pivot,
-                          field,
-                          kinds(field) === 'number' ? 'values' : 'rows',
-                          undefined,
-                          kinds,
-                        )
-                      : removeEverywhere(pivot, field),
-                  )
-                }
-              />
-              <span>{name}</span>
-            </label>
-          </li>
-        ))}
-      </ul>
-      <p className="pivot-fields-caption">Drag fields between areas below:</p>
-      <div className="pivot-areas">
-        {AREAS.map(({ area, label, icon }) => (
-          <AreaBox
-            key={area}
-            area={area}
-            label={label}
-            icon={icon}
-            pivot={pivot}
-            fields={fields}
-            kinds={kinds}
-            update={update}
-            onDragStart={onDragStart}
-            draggedOf={draggedOf}
-          />
-        ))}
+            {shown.map(({ name, field }) => (
+              <li
+                key={field}
+                draggable
+                onDragStart={(e) => onDragStart(e, { field })}
+                onDragEnd={() => (dragged.current = undefined)}
+              >
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={fieldUsed(pivot, field)}
+                    onChange={(e) =>
+                      update(
+                        e.target.checked
+                          ? placeField(
+                              pivot,
+                              field,
+                              kinds(field) === 'number' ? 'values' : 'rows',
+                              undefined,
+                              kinds,
+                            )
+                          : removeEverywhere(pivot, field),
+                      )
+                    }
+                  />
+                  <span>{name}</span>
+                </label>
+                <FieldOptions
+                  name={name}
+                  entries={() =>
+                    PANE_AREAS.map(({ area, label, icon }) => ({
+                      label: `Add to ${label}`,
+                      icon,
+                      run: () => update(placeField(pivot, field, area, undefined, kinds)),
+                    }))
+                  }
+                />
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div className="pivot-areas">
+          {PANE_AREAS.map(({ area, label, icon }) => (
+            <AreaBox
+              key={area}
+              area={area}
+              label={label}
+              icon={icon}
+              pivot={pivot}
+              fields={fields}
+              kinds={kinds}
+              update={update}
+              onDragStart={onDragStart}
+              draggedOf={() => dragged.current}
+            />
+          ))}
+        </div>
       </div>
     </div>
   );
@@ -183,15 +195,15 @@ function AreaBox({
   kinds: FieldKinds;
   update: (next: PivotTable) => boolean;
   onDragStart: (e: DragEvent, item: Dragged) => void;
-  draggedOf: (e: DragEvent) => Dragged | undefined;
+  draggedOf: () => Dragged | undefined;
 }) {
   const list = useRef<HTMLUListElement>(null);
-  const [over, setOver] = useState(false);
+  const [over, setOver] = useState<number>();
   const items = areaItems(pivot, area);
 
   /** Where in the area a drop at the pointer goes: before the item it is over the top half of. */
   function dropIndex(clientY: number) {
-    const chips = Array.from(list.current?.querySelectorAll('li') ?? []);
+    const chips = Array.from(list.current?.querySelectorAll(':scope > li.pivot-chip') ?? []);
     const at = chips.findIndex((chip) => {
       const box = chip.getBoundingClientRect();
       return clientY < box.top + box.height / 2;
@@ -203,20 +215,21 @@ function AreaBox({
     <section
       className="pivot-area"
       aria-label={label}
-      data-over={over || undefined}
+      data-over={over !== undefined || undefined}
       onDragOver={(e) => {
         e.preventDefault();
         e.dataTransfer.dropEffect = 'move';
-        setOver(true);
+        setOver(dropIndex(e.clientY));
       }}
       onDragLeave={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false);
+        if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget))
+          setOver(undefined);
       }}
       onDrop={(e) => {
         e.preventDefault();
         e.stopPropagation();
-        setOver(false);
-        const item = draggedOf(e);
+        setOver(undefined);
+        const item = draggedOf();
         if (item === undefined) return;
         update(placeField(pivot, item.field, area, dropIndex(e.clientY), kinds, item.from));
       }}
@@ -237,6 +250,7 @@ function AreaBox({
               area={area}
               index={index}
               count={items.length}
+              insertion={over === index}
               pivot={pivot}
               field={field}
               kinds={kinds}
@@ -245,6 +259,7 @@ function AreaBox({
             />
           );
         })}
+        {over === items.length ? <li className="pivot-drop-end" aria-hidden="true" /> : null}
       </ul>
     </section>
   );
@@ -256,6 +271,7 @@ function AreaChip({
   area,
   index,
   count,
+  insertion,
   pivot,
   field,
   kinds,
@@ -267,6 +283,7 @@ function AreaChip({
   area: Area;
   index: number;
   count: number;
+  insertion: boolean;
   pivot: PivotTable;
   field: number;
   kinds: FieldKinds;
@@ -340,7 +357,12 @@ function AreaChip({
       : []),
   ];
   return (
-    <li draggable onDragStart={onDragStart} className="pivot-chip">
+    <li
+      draggable
+      onDragStart={onDragStart}
+      className="pivot-chip"
+      data-drop-before={insertion || undefined}
+    >
       <span>{name}</span>
       <button
         type="button"
@@ -352,9 +374,31 @@ function AreaChip({
       >
         <Icon icon="chevron-down" size={12} />
       </button>
-      <Dropdown state={menu} label={`${name} options`}>
+      <Dropdown state={menu} label={`${name} options`} className="pivot-chip-menu">
         {() => <MenuEntries entries={entries()} />}
       </Dropdown>
     </li>
+  );
+}
+
+function FieldOptions({ name, entries }: { name: string; entries: () => MenuEntry[] }) {
+  const menu = useDropdown();
+  const label = `${name} field options`;
+  return (
+    <>
+      <button
+        type="button"
+        className="pivot-field-options"
+        aria-haspopup="menu"
+        aria-label={label}
+        aria-expanded={menu.open}
+        onClick={(e) => menu.toggle(e.currentTarget)}
+      >
+        <Icon icon="chevron-down" size={12} />
+      </button>
+      <Dropdown label={label} state={menu} className="pivot-chip-menu">
+        {() => <MenuEntries entries={entries()} />}
+      </Dropdown>
+    </>
   );
 }

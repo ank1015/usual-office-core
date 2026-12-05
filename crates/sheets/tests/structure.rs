@@ -436,7 +436,7 @@ fn ref_literals_parse_and_give_ref() {
     assert_eq!(value(&workbook, S, "A2"), error(FormulaError::Reference));
     assert_eq!(value(&workbook, S, "A3"), error(FormulaError::NotAvailable));
     assert_eq!(value(&workbook, S, "A4"), error(FormulaError::DivideByZero));
-    assert_eq!(value(&workbook, S, "A5"), error(FormulaError::Parse));
+    assert_eq!(value(&workbook, S, "A5"), error(FormulaError::Value));
 }
 
 #[test]
@@ -792,6 +792,7 @@ fn sizes_and_hidden_rows_and_columns_move_with_them() {
             start: 1,
             end: 1,
             width: 200,
+            automatic: None,
         },
         Op::HideColumns {
             sheet: S.into(),
