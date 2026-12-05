@@ -360,3 +360,29 @@ fn what_is_not_a_word_file_is_refused_saying_why() {
     assert_eq!(error.code(), "invalid_docx");
     assert!(error.to_string().contains("damaged"), "{error}");
 }
+
+#[test]
+fn docs_table_107_nested_table_edits_undo_and_word_round_trip() {
+    let mut book = written(
+        &json!([{"kind":"table","id":"outer","columns":[120],"rows":[{"id":"r","cells":[{"id":"cell","paragraphs":[{"id":"before","style":"Normal"},{"id":"after","style":"Normal"}]}]}]}]),
+        None,
+    );
+    let original = book.to_json();
+    let ops=serde_json::from_value(json!([
+      {"type":"insertParagraphs","after":"before","paragraphs":[{"kind":"table","id":"inner","columns":[60],"rows":[{"id":"ir","cells":[{"id":"ic","paragraphs":[{"id":"p","style":"Normal"}]}]}]}]},
+      {"type":"insertText","paragraph":"p","at":0,"text":"Inside"},
+      {"type":"setTableCell","cell":"ic","settings":{"shading":"#123456"}}
+    ])).unwrap();
+    let undo = book.apply(ops).unwrap();
+    let (doc, left_out) = round_trip(&book);
+    assert_eq!(left_out.tables, 0);
+    let usual_core::DocBlock::Table(outer) = &doc.blocks[0] else {
+        panic!("missing outer table")
+    };
+    let cell = &outer.rows[0].cells[0];
+    let inner = &cell.tables_before[&cell.paragraphs[1].id][0];
+    assert_eq!(inner.rows[0].cells[0].paragraphs[0].runs[0].text, "Inside");
+    assert_eq!(inner.rows[0].cells[0].shading.as_deref(), Some("#123456"));
+    book.apply(undo).unwrap();
+    assert_eq!(book.to_json(), original);
+}

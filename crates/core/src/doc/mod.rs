@@ -11,8 +11,8 @@ mod blocks;
 
 pub(crate) use blocks::read_blocks;
 pub use blocks::{
-    DocAfter, DocBlock, DocBody, DocCell, DocNote, DocPart, DocRow, DocTable, NoteKind, Toc,
-    TocEntry,
+    DocAfter, DocBlock, DocBody, DocCell, DocNote, DocPart, DocRow, DocTable, NoteKind,
+    TableCondition, Toc, TocEntry, WordTableStyle,
 };
 mod docx;
 pub(crate) mod grid;
@@ -383,6 +383,11 @@ fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
             }
             structural(doc, |d| {
                 d.blocks.retain(|b| !ids.contains(b.id()));
+                for b in &mut d.blocks {
+                    if let DocBlock::Table(t) = b {
+                        t.remove_nested(&ids)?;
+                    }
+                }
                 for (key, list) in d.lists_mut() {
                     let occupied = !list.is_empty();
                     list.retain(|p| !ids.contains(p.id.as_str()));
@@ -628,17 +633,28 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
                 .blocks
                 .iter()
                 .filter_map(|b| match b {
-                    DocBlock::Table(t) if gone.contains(t.id.as_str()) => Some(t),
+                    DocBlock::Table(t) => Some(t),
                     _ => None,
                 })
+                .flat_map(DocTable::descendants)
+                .filter(|t| gone.contains(t.id.as_str()))
+                .flat_map(DocTable::descendants)
                 .flat_map(|t| &t.rows)
                 .flat_map(|r| &r.cells)
                 .map(|c| c.id.as_str())
                 .collect();
+            let nested: std::collections::BTreeMap<_, _> = doc
+                .cells()
+                .filter(|c| !c.tables_before.is_empty())
+                .map(|c| (c.id.as_str(), c))
+                .collect();
             for (key, list) in doc.lists().filter(|(k, _)| !removed_cells.contains(k)) {
                 restore_list(
                     Some(key),
-                    list.iter().cloned().map(DocBlock::Paragraph).collect(),
+                    nested.get(key).map_or_else(
+                        || list.iter().cloned().map(DocBlock::Paragraph).collect(),
+                        |c| c.blocks(),
+                    ),
                 );
             }
             back

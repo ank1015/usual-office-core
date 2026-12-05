@@ -91,14 +91,16 @@ each intervening space in points, one nonnegative value per gap. Invalid setting
 (points); `rows` `[{ id, header?, height?, cells }]`, `header` a row repeated at the top of each
 page; `cells` `[{ id, paragraphs, span?, rowSpan?, shading?, borders?, vAlign? }]`, `span` the
 columns it covers (1 when left out), `rowSpan` the rows (a cell covered by one above is left out
-of its row). `style` one of `'Table Grid'`, `'Plain Table 1'`, `'Grid Table 1 Light'`,
-`'Grid Table 4 - Accent 1'`, `'List Table 3 - Accent 1'` (Word's, with their looks, given by
-`document.docTableStyles()`), `'Table Grid'` when left out.
+of its row). The gallery styles are returned by `document.docTableStyles()`. An omitted style
+uses Table Grid. A cell’s optional `tablesBefore` maps a paragraph ID to the nested tables
+immediately preceding it. Tables and paragraphs at every depth have document-wide IDs.
+An imported Word style can carry its source definition and its conditional cell formatting.
+The optional `look` field uses the Word table look flags. Table dimensions and margins use points.
 
 ### DOCS-TABLE-002: Changing a table
 
 - `insertTable { after, table }` puts a table after the block `after` (or first) in the
-  body. A table is not put in a cell, a header, a footer or a note.
+  body. Cell insertion puts the new table before the following cell paragraph.
 - `insertTableRows { table, at, rows }` and `removeTableRows { table, rows }`;
   `insertTableColumns { table, at, widths, cells }` (`cells` the new cells, a row at a
   time) and `removeTableColumns { table, at, count }`.
