@@ -1,6 +1,7 @@
 import type { DocObject } from '@usual-office/core';
 import type { CSSProperties } from 'react';
 
+import { MathPreview, openEquation } from './insert/Equation.tsx';
 import { Field } from './parts/Fields.tsx';
 import { ShapeObject } from './picture/Shapes.tsx';
 import { drawingPlacement } from './picture/placement.ts';
@@ -28,6 +29,23 @@ export function InlineObject({
         }
       : {};
   switch (object.kind) {
+    case 'equation':
+      return (
+        <span
+          data-at={at}
+          data-doc-object="equation"
+          contentEditable={false}
+          aria-label="Equation"
+          style={style}
+          onDoubleClick={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            openEquation(object, place);
+          }}
+        >
+          <MathPreview omml={object.omml} />
+        </span>
+      );
     case 'tab':
       return (
         <span

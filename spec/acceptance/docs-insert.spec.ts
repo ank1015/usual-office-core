@@ -104,15 +104,38 @@ test('[DOCS-INSERT-008] choose a symbol and search the grouped emoji picker', as
   await showInsert(page);
   await insert(page, 'Symbol').click();
   const symbols = page.getByRole('menu', { name: 'Symbol', exact: true });
-  await expect(symbols.getByRole('menuitem')).toHaveCount(22);
+  await expect(symbols.getByRole('menuitem')).toHaveCount(26);
   await symbols.getByRole('menuitem', { name: '©', exact: true }).click();
   await expect(documentText(page)).toBeFocused();
   await insert(page, 'Emoji').click();
   const emoji = page.getByRole('menu', { name: 'Emoji', exact: true });
-  await expect(emoji.getByRole('group', { name: 'Animals & Nature' })).toBeVisible();
-  const search = emoji.getByRole('searchbox', { name: 'Search emoji' });
-  await expect(search).toBeFocused();
+  await emoji.getByRole('menuitem', { name: 'More Emojis' }).click();
+  const dialog = page.getByRole('dialog', { name: 'More Emojis' });
+  await dialog.getByRole('button', { name: 'Animals & Nature' }).click();
+  const search = dialog.getByRole('searchbox', { name: 'Search emoji' });
   await search.fill('cat');
-  await emoji.getByRole('menuitem', { name: 'Cat face', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Cat face', exact: true }).click();
   await expect(paragraphs(page)).toHaveText(['A©🐱']);
+});
+
+test('[DOCS-INSERT-010] More Symbols selects a font, subset and character code and remembers the insertion', async ({
+  page,
+}) => {
+  await newDocument(page);
+  await showInsert(page);
+  async function more() {
+    await insert(page, 'Symbol').click();
+    await page.getByRole('menuitem', { name: 'More Symbols' }).click();
+    return page.getByRole('dialog', { name: 'Symbol', exact: true });
+  }
+  const dialog = await more();
+  await dialog.getByRole('combobox', { name: 'Font', exact: true }).selectOption('Calibri');
+  await dialog.getByLabel('Subset').selectOption({ label: 'Greek and Coptic' });
+  await dialog.getByLabel('Character code').fill('03A9');
+  await dialog.getByRole('button', { name: 'Insert', exact: true }).click();
+  await expect(paragraphs(page)).toHaveText(['Ω']);
+  await more();
+  await expect(
+    dialog.getByRole('group', { name: 'Recently used symbols' }).getByRole('button', { name: 'Ω' }),
+  ).toBeVisible();
 });

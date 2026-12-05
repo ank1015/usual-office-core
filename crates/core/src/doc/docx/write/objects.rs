@@ -57,7 +57,11 @@ pub(super) fn run<'a>(x: &mut xml::Writer, run: &'a Run, stories: &mut Stories<'
         x.close("w:r");
         field_marker(x, "separate");
     }
-    content(x, run, stories);
+    if let Some(DocObject::Equation { omml, .. }) = &marks.object {
+        x.fragment(omml);
+    } else {
+        content(x, run, stories);
+    }
     if field.is_some() && tracked {
         field_marker(x, "end");
     }
@@ -113,6 +117,7 @@ fn content<'a>(x: &mut xml::Writer, run: &'a Run, stories: &mut Stories<'a>) {
                 );
             }
         }
+        Some(DocObject::Equation { .. }) => unreachable!("math is a paragraph child"),
         Some(DocObject::Tab) => x.empty("w:tab", &[]),
         Some(DocObject::Page | DocObject::Pages | DocObject::SectionPages) => {
             x.leaf(text, &[], "1");

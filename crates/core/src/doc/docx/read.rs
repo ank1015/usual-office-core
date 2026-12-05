@@ -31,7 +31,7 @@ use crate::{
 };
 
 const MC: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
-const MATH: &str = "http://schemas.openxmlformats.org/officeDocument/2006/math";
+use crate::ooxml::xml::MATH;
 const DRAWING: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
 const PACKAGE_RELATIONSHIPS: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
 
@@ -1443,8 +1443,14 @@ impl Reader {
                 continue;
             }
             if e.ns == MATH {
-                if e.name == "oMath" || e.name == "oMathPara" {
-                    self.left_out.equations += 1;
+                if let Some(omml) = &e.math {
+                    building.object(
+                        DocObject::Equation {
+                            omml: omml.clone(),
+                            linear: None,
+                        },
+                        base,
+                    );
                 }
                 continue;
             }

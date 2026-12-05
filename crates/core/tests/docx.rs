@@ -337,7 +337,6 @@ fn a_word_file_s_lists_page_and_what_is_left_out() {
             pictures: 0,
             tables: 0,
             text_boxes: 0,
-            equations: 0,
             notes: 0,
             comments: 0,
             headers_and_footers: 0,

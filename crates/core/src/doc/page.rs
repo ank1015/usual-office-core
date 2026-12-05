@@ -48,6 +48,11 @@ impl DocColumns {
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum DocObject {
+    Equation {
+        omml: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        linear: Option<String>,
+    },
     Picture {
         format: ImageFormat,
         #[serde(with = "crate::image::base64")]
@@ -130,6 +135,14 @@ pub(super) fn check_object(text: &str, marks: &super::Marks) -> Result<(), Error
         }
         _ => {
             return match object {
+                Some(DocObject::Equation { omml, .. }) => {
+                    let root = crate::ooxml::xml::parse(omml.as_bytes()).ok();
+                    if root.and_then(|r| r.math).as_deref() == Some(omml) {
+                        Ok(())
+                    } else {
+                        Err(Error::InvalidDoc("invalid Office Math equation".into()))
+                    }
+                }
                 Some(DocObject::Note { note }) => crate::validate::check_id(note),
                 _ => Ok(()),
             };

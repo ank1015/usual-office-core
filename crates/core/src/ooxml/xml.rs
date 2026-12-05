@@ -6,6 +6,7 @@
 //! is refused, as Office Open XML has none (and its entities could make a small file huge).
 
 /// The namespace of `xml:space`.
+pub(crate) const MATH: &str = "http://schemas.openxmlformats.org/officeDocument/2006/math";
 const XML: &str = "http://www.w3.org/XML/1998/namespace";
 
 /// The deepest elements are nested: far deeper than any document's, and shallow enough to read
@@ -40,6 +41,7 @@ const STRICT: [(&str, &str); 5] = [
 /// An element: its namespace (empty for none), its local name, its attributes and what is in it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Element {
+    pub math: Option<String>,
     pub ns: String,
     pub name: String,
     pub attributes: Vec<Attribute>,
@@ -173,6 +175,10 @@ impl Writer {
         self.close(name);
     }
 
+    pub(crate) fn fragment(&mut self, xml: &str) {
+        self.out.push_str(xml);
+    }
+
     pub(crate) fn finish(self) -> Vec<u8> {
         self.out.into_bytes()
     }
@@ -183,6 +189,7 @@ struct Open {
     element: Element,
     qname: String,
     declared: usize,
+    start: usize,
 }
 
 /// Reads a part into its root element.
@@ -250,10 +257,11 @@ impl<'a> Parser<'a> {
                 let start = self.at;
                 let end = self.skip_past(">", "a closing tag")?;
                 let name = self.text[start..end].trim().to_owned();
-                let open = stack.pop().ok_or("a tag is closed that was not opened")?;
+                let mut open = stack.pop().ok_or("a tag is closed that was not opened")?;
                 if open.qname != name {
                     return Err(format!("<{}> is closed by </{name}>", open.qname));
                 }
+                self.capture_math(&mut open);
                 self.scopes.truncate(self.scopes.len() - open.declared);
                 match stack.last_mut() {
                     Some(parent) => parent.element.children.push(Node::Element(open.element)),
@@ -263,8 +271,9 @@ impl<'a> Parser<'a> {
                 if root.is_some() {
                     return Err("a part has more than one root element".into());
                 }
-                let (open, closed) = self.start_tag()?;
+                let (mut open, closed) = self.start_tag()?;
                 if closed {
+                    self.capture_math(&mut open);
                     self.scopes.truncate(self.scopes.len() - open.declared);
                     match stack.last_mut() {
                         Some(parent) => parent.element.children.push(Node::Element(open.element)),
@@ -293,8 +302,42 @@ impl<'a> Parser<'a> {
         root.ok_or_else(|| "a part has no root element".to_owned())
     }
 
+    // Preserve the original markup, including vendor extensions and whitespace. Add only
+    // inherited namespace declarations needed to make the equation portable between stories.
+    fn capture_math(&self, open: &mut Open) {
+        if open.element.ns != MATH || !matches!(open.element.name.as_str(), "oMath" | "oMathPara") {
+            return;
+        }
+        let source = &self.text[open.start..self.at];
+        let mut namespaces = String::new();
+        let mut seen = std::collections::HashSet::new();
+        for (i, (prefix, uri)) in self.scopes.iter().enumerate().rev() {
+            if !seen.insert(prefix)
+                || i >= self.scopes.len() - open.declared
+                || prefix == "xml"
+                || uri.is_empty()
+            {
+                continue;
+            }
+            if prefix.is_empty() {
+                namespaces.push_str(" xmlns=");
+            } else if source.contains(&format!("{prefix}:")) {
+                namespaces.push_str(&format!(" xmlns:{prefix}="));
+            } else {
+                continue;
+            }
+            namespaces.push('"');
+            namespaces.push_str(&escape(uri));
+            namespaces.push('"');
+        }
+        let mut xml = source.to_owned();
+        xml.insert_str(1 + open.qname.len(), &namespaces);
+        open.element.math = Some(xml);
+    }
+
     /// A start tag, from its `<`: the element it opens, and whether it closes itself (`/>`).
     fn start_tag(&mut self) -> Result<(Open, bool), String> {
+        let start = self.at;
         self.at += 1;
         let qname = self.name()?;
         let mut raw: Vec<(String, String)> = Vec::new();
@@ -356,6 +399,7 @@ impl<'a> Parser<'a> {
             attributes.push(Attribute { ns, name, value });
         }
         let element = Element {
+            math: None,
             ns,
             name,
             attributes,
@@ -364,6 +408,7 @@ impl<'a> Parser<'a> {
         Ok((
             Open {
                 element,
+                start,
                 qname,
                 declared,
             },

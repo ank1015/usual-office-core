@@ -132,7 +132,6 @@ pub struct DocxLeftOut {
     pub tables: u32,
     /// Text boxes: their text is kept, after the paragraph they are in.
     pub text_boxes: u32,
-    pub equations: u32,
     /// Unresolved footnote and endnote references.
     pub notes: u32,
     pub comments: u32,

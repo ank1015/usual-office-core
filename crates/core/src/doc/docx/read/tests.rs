@@ -555,3 +555,22 @@ fn docs_table_109_cell_breaks_and_invoice_style() {
         "First\u{2028}Second"
     );
 }
+
+#[test]
+fn docs_file_028_office_math_retains_structure_and_surrounding_runs() {
+    let formula = "<q:oMathPara><q:oMath><q:f><q:num><q:r><q:t>α</q:t></q:r></q:num><q:den><q:r><q:t>2</q:t></q:r></q:den></q:f></q:oMath></q:oMathPara>";
+    let main = format!(
+        r#"<w:document xmlns:w="{W}" xmlns:q="{MATH}"><w:body><w:p><w:r><w:t>Before</w:t></w:r>{formula}<w:r><w:t>After</w:t></w:r></w:p></w:body></w:document>"#
+    );
+    let imported = read(&docx(&[("word/document.xml", &main)])).unwrap();
+    let runs = &imported.doc.paragraphs().next().unwrap().runs;
+    assert_eq!(runs.len(), 3);
+    let object = runs[1].marks.object.clone();
+    let model = crate::Document::from_doc(imported.doc, vec![]).unwrap();
+    let again = read(&model.docx("Math").unwrap()).unwrap();
+    assert_eq!(
+        again.doc.paragraphs().next().unwrap().runs[1].marks.object,
+        object
+    );
+    assert!(again.left_out.is_empty());
+}

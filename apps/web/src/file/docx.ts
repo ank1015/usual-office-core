@@ -27,7 +27,6 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 export function leftOutNote(left: DocxLeftOut): string | undefined {
   const gone = [
     left.pictures > 0 && plural(left.pictures, 'picture', 'pictures'),
-    left.equations > 0 && plural(left.equations, 'equation', 'equations'),
     left.notes > 0 && plural(left.notes, 'footnote or endnote', 'footnotes and endnotes'),
     left.comments > 0 && plural(left.comments, 'comment', 'comments'),
     left.headersAndFooters > 0 &&
