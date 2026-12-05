@@ -517,9 +517,9 @@ export class Workbook implements Disposable {
     return call(() => this.#inner.insertChartData(sheet, id));
   }
 
-  /** The linked cells (`setLink`), in row and then column order. */
-  links(sheet: string): CellLink[] {
-    return call(() => this.#inner.links(sheet));
+  /** Linked cells in row and column order, including formula results unless storedOnly is true. */
+  links(sheet: string, storedOnly?: boolean): CellLink[] {
+    return call(() => this.#inner.links(sheet, storedOnly));
   }
 
   /** The comment threads, by cell in row and then column order, then as they were added. */

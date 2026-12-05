@@ -232,6 +232,8 @@ pub enum CellStyle {
     Calculation,
     CheckCell,
     ExplanatoryText,
+    FollowedHyperlink,
+    Hyperlink,
     Input,
     LinkedCell,
     Note,
@@ -262,6 +264,8 @@ pub fn cell_style_catalog() -> Vec<CellStyle> {
         S::Calculation,
         S::CheckCell,
         S::ExplanatoryText,
+        S::FollowedHyperlink,
+        S::Hyperlink,
         S::Input,
         S::LinkedCell,
         S::Note,
@@ -374,6 +378,15 @@ impl CellStyle {
                 patch.fill_color = set("#a5a5a5");
                 patch.text_color = set("#ffffff");
                 Some(Edges::All(BorderStyle::Double, "#3f3f3f"))
+            }
+            S::Hyperlink | S::FollowedHyperlink => {
+                patch.text_color = set(if self == S::Hyperlink {
+                    "#0563c1"
+                } else {
+                    "#954f72"
+                });
+                patch.underline = Change::Set(true);
+                None
             }
             S::Input => {
                 patch.fill_color = set("#ffcc99");

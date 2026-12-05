@@ -82,3 +82,10 @@ the same workbook. Linking a range of over one million cells is refused. Sheet c
 carry a self-contained sheet snapshot between workbooks. The destination assigns the sheet's new
 ID and resolves name and object ID conflicts. The snapshot keeps chart data sources on the
 copied sheet and drops sources on other sheets.
+
+### SHEETS-HOME-005: Diagonal borders and hyperlink styles
+
+A cell format can carry diagonal-up and diagonal-down strokes. Each uses the same style and
+color validation as other borders. Diagonals are local to the cell and clear with its format.
+Shrink to fit is a text control alongside wrapping and clipping. Hyperlink and Followed Hyperlink
+apply underline and their respective theme text colors to cells, leaving inputs alone.
