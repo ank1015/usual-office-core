@@ -1,6 +1,6 @@
 import type { DocBlock, DocTable, Op, Paragraph } from '@usual-office/core';
 import { copied, textFragment, fragmentHtml, fragmentText, isParagraph } from '../clipboard.ts';
-import { fromHtml, fromTsv } from '../../editor/clipboard.ts';
+import { fromTsv } from '../../editor/clipboard.ts';
 import { caretAt, type DocIndex, type DocSelection, type Styles } from '../model.ts';
 import {
   deleteRange,
@@ -12,7 +12,7 @@ import {
 import { insertBlocks, removeTable } from './blocks.ts';
 import { cellCaret, selectedTable, tableSelection } from './commands.ts';
 import { leadingTableInRange } from './deleteRange.ts';
-import { TableGrid } from './grid.ts';
+import { TableGrid, cellBlocks } from './grid.ts';
 
 type Block = Exclude<DocBlock, { kind: 'toc' }>;
 const attribute = 'data-usual-office-blocks';
@@ -65,43 +65,46 @@ export function clipboardSelection(index: DocIndex, at: DocSelection, styles: St
     const paragraphs = copied(index, at);
     return { text: fragmentText(paragraphs), html: fragmentHtml(paragraphs, styles) };
   }
-  const text: string[] = [],
-    html: string[] = [];
-  for (const block of blocks) {
-    if (block.kind === 'paragraph') {
-      text.push(fragmentText([block]));
-      html.push(fragmentHtml([block], styles));
-    } else {
-      const table = block;
-      if (!table) continue;
-      text.push(
-        table.rows.map((r) => r.cells.map((c) => fragmentText(c.paragraphs)).join('\t')).join('\n'),
-      );
-      html.push(
-        '<table>' +
-          table.rows
-            .map(
-              (r) =>
-                '<tr>' +
-                r.cells
-                  .map(
-                    (c) =>
-                      `<td rowspan="${c.rowSpan ?? 1}" colspan="${c.span ?? 1}">${fragmentHtml(c.paragraphs, styles)}</td>`,
-                  )
-                  .join('') +
-                '</tr>',
-            )
-            .join('') +
-          '</table>',
-      );
+  function render(list: readonly (DocBlock | Paragraph)[]): { text: string; html: string } {
+    const text: string[] = [],
+      html: string[] = [];
+    for (const block of list) {
+      if (!('kind' in block) || block.kind === 'paragraph') {
+        text.push(fragmentText([block]));
+        html.push(fragmentHtml([block], styles));
+      } else if (block.kind === 'table') {
+        const rows = block.rows.map((r) =>
+          r.cells.map((c) => ({ cell: c, content: render(cellBlocks(c)) })),
+        );
+        text.push(rows.map((row) => row.map((c) => c.content.text).join('\t')).join('\n'));
+        html.push(
+          '<table>' +
+            rows
+              .map(
+                (row) =>
+                  '<tr>' +
+                  row
+                    .map(
+                      ({ cell, content }) =>
+                        `<td rowspan="${cell.rowSpan ?? 1}" colspan="${cell.span ?? 1}">${content.html}</td>`,
+                    )
+                    .join('') +
+                  '</tr>',
+              )
+              .join('') +
+            '</table>',
+        );
+      }
     }
+    return { text: text.join('\n'), html: html.join('') };
   }
+  const { text, html } = render(blocks);
   const data = JSON.stringify(blocks)
     .replaceAll('&', '&amp;')
     .replaceAll('"', '&quot;')
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;');
-  return { text: text.join('\n'), html: `<div ${attribute}="${data}">${html.join('')}</div>` };
+  return { text, html: `<div ${attribute}="${data}">${html}</div>` };
 }
 
 export function cutSelection(index: DocIndex, at: DocSelection) {
@@ -163,17 +166,7 @@ export function sheetRange(
   width: number,
 ): Block[] | undefined {
   let grid: string[][] | undefined;
-  if (html) {
-    if (!/<table[\s>]/i.test(html)) return;
-    const template = document.createElement('template');
-    template.innerHTML = html;
-    const table = template.content.querySelector('table');
-    if (!table) return;
-    table.remove();
-    template.content.querySelectorAll('style,script').forEach((el) => el.remove());
-    if (template.content.textContent?.trim()) return;
-    grid = fromHtml(table.outerHTML);
-  } else if (text?.includes('\t')) {
+  if (!html && text?.includes('\t')) {
     grid = fromTsv(text);
   }
   const count = grid?.[0]?.length;
@@ -192,28 +185,32 @@ export function sheetRange(
   ];
 }
 
+function cloneCell(c: import('@usual-office/core').DocCell) {
+  const tablesBefore: NonNullable<typeof c.tablesBefore> = {};
+  const paragraphs = c.paragraphs.map((p) => {
+    const id = fresh();
+    const nested = c.tablesBefore?.[p.id];
+    if (nested) tablesBefore[id] = nested.map(cloneTable);
+    return { ...p, id };
+  });
+  return { ...c, id: fresh(), paragraphs, tablesBefore };
+}
+function cloneTable(table: DocTable): DocTable {
+  return {
+    ...table,
+    id: fresh(),
+    rows: table.rows.map((r) => ({ ...r, id: fresh(), cells: r.cells.map(cloneCell) })),
+  };
+}
 function newBlock(block: Block): Block {
   if (block.kind !== 'table') return { ...block, id: fresh() };
-  return {
-    ...block,
-    id: fresh(),
-    rows: block.rows.map((r) => ({
-      ...r,
-      id: fresh(),
-      cells: r.cells.map((c) => ({
-        ...c,
-        id: fresh(),
-        paragraphs: c.paragraphs.map((p) => ({ ...p, id: fresh() })),
-      })),
-    })),
-  };
+  return { ...cloneTable(block), kind: 'table' };
 }
 
 function pasteCells(index: DocIndex, at: DocSelection, source: DocTable): Edit | undefined {
   const target = tableSelection(index, at);
   if (!target) return;
-  const ops: Op[] = [];
-  const replaced: string[] = [];
+  const replacements = new Map<string, (typeof source.rows)[number]['cells'][number]>();
   const grid = new TableGrid(source);
   for (const p of grid.cells) {
     const dest = target.grid.at(target.bounds.top + p.row, target.bounds.left + p.col);
@@ -225,12 +222,29 @@ function pasteCells(index: DocIndex, at: DocSelection, source: DocTable): Edit |
       dest.bottom - dest.row !== p.bottom - p.row
     )
       return;
-    ops.push({ type: 'insertParagraphs', in: dest.cell.id, paragraphs: p.cell.paragraphs });
-    replaced.push(...dest.cell.paragraphs.map((paragraph) => paragraph.id));
+    replacements.set(dest.cell.id, {
+      ...dest.cell,
+      paragraphs: p.cell.paragraphs,
+      tablesBefore: p.cell.tablesBefore ?? {},
+    });
   }
-  if (!replaced.length) return;
-  ops.push({ type: 'removeParagraphs', paragraphs: replaced });
-  return { ops, selection: cellCaret(grid.cells[0]?.cell) };
+  if (!replacements.size) return;
+  const table = target.grid.table;
+  return {
+    ops: [
+      {
+        type: 'restoreDocTable',
+        table: {
+          ...table,
+          rows: table.rows.map((r) => ({
+            ...r,
+            cells: r.cells.map((c) => replacements.get(c.id) ?? c),
+          })),
+        },
+      },
+    ],
+    selection: cellCaret(grid.cells[0]?.cell),
+  };
 }
 
 export function pasteBlocks(index: DocIndex, at: DocSelection, source: Block[]): Edit | undefined {
@@ -238,8 +252,23 @@ export function pasteBlocks(index: DocIndex, at: DocSelection, source: Block[]):
   const first = blocks[0],
     last = blocks.at(-1);
   if (!first || !last) return;
-  if (index.cells.has(at.focus.paragraph))
-    return first.kind === 'table' && blocks.length === 1 ? pasteCells(index, at, first) : undefined;
+  if (index.cells.has(at.focus.paragraph)) {
+    if (
+      (at.cells || index.cellRange(at.anchor, at.focus)) &&
+      first.kind === 'table' &&
+      blocks.length === 1
+    )
+      return pasteCells(index, at, first);
+    const ops = insertBlocks(index, at, blocks);
+    if (!ops) return;
+    return {
+      ops,
+      selection:
+        first.kind === 'table'
+          ? cellCaret(first.rows[0]?.cells[0])
+          : caretAt({ paragraph: first.id, at: 0 }),
+    };
+  }
   if (last.kind !== 'paragraph') {
     const ops = insertBlocks(index, at, blocks);
     return (

@@ -41,3 +41,31 @@ lines and cells separated by tabs. Pasting into body text inserts that grid at t
 Pasting into a compatible cell range puts each source cell's contents in the corresponding
 destination cell. Copying or cutting a whole table preserves its formatting, merged cells
 and paragraphs. A body selection enclosing a table preserves its block order on paste.
+
+### DOCS-TABLE-107: Rich and nested tables
+
+HTML paste keeps tables, cell spans, links and surrounding paragraphs in source order.
+Pictures with clipboard bytes become inline pictures. Web pictures without bytes retain a link.
+Insert Table or paste at a caret in a cell nests the table there. A selected destination
+range still accepts a compatible copied grid. Nested cells remain editable after saving
+and after a Word round trip.
+
+### DOCS-TABLE-108: Grid editing
+
+Split Cells asks for the number of columns and rows and whether to merge the selection
+before splitting. Splitting a merged rectangle to its original dimensions restores its grid.
+Deleting a band from a merged cell contracts its span. Backspace removes selected rows
+or columns and Delete clears them. Delete removes an empty first paragraph before a table.
+Tab appends a row with the previous row’s formatting. Cell paragraphs use single spacing
+and no space after by default.
+
+### DOCS-TABLE-109: Table design and layout
+
+The style gallery groups plain, grid and list styles and offers Clear. Header Row, Total
+Row, Banded Rows, First Column, Last Column and Banded Columns control conditional styles.
+Word import and export preserve table styles, their conditions and cell line breaks.
+Borders can be applied to individual edges with a chosen line style, colour and weight.
+Table Layout supports selecting bands, sizing and distributing them, AutoFit, cell
+alignment and margins, repeating headers, sorting, properties and alternative text.
+Hover controls select and insert bands. The cell context menu offers clipboard, insertion,
+deletion, merge, split, distribution, properties and comment commands.

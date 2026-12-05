@@ -494,7 +494,14 @@ export function htmlFragment(
       const picture = pictures[image++];
       if (picture) {
         current ??= { ...block, runs: [] };
-        current.runs.push({ text: '\uFFFC', object: picture });
+        current.runs.push({ text: '\uFFFC', ...marks, object: picture });
+      } else {
+        const src = element.getAttribute('src') ?? '';
+        const link = externalAddress(src.startsWith('//') ? 'https:' + src : src) ?? marks.link;
+        if (link) {
+          current ??= { ...block, runs: [] };
+          current.runs.push({ ...marks, link, text: element.getAttribute('alt') || link });
+        }
       }
       return;
     }

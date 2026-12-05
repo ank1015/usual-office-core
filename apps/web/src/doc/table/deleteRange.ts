@@ -5,6 +5,7 @@ import { type DocIndex, lengthOf, type Place } from '../model.ts';
 export function leadingTableInRange(index: DocIndex, start: Place, end: Place) {
   if (start.at !== 0 || index.cells.has(end.paragraph)) return;
   const grid = index.cells.get(start.paragraph)?.grid;
+  if (grid && index.parents.has(grid.table.id)) return;
   if (grid?.cells[0]?.cell.paragraphs[0]?.id === start.paragraph) return grid.table.id;
 }
 
@@ -19,8 +20,16 @@ export function deleteAcrossCells(index: DocIndex, start: Place, end: Place): Op
   const inRectangle = first && first.grid === last?.grid;
   if (!inRectangle) {
     const body = index.doc.blocks;
-    const from = body.findIndex((b) => b.id === (first?.grid.table.id ?? start.paragraph));
-    const to = body.findIndex((b) => b.id === (last?.grid.table.id ?? end.paragraph));
+    function outer(id: string) {
+      let parent = index.parents.get(id);
+      while (parent) {
+        id = parent.grid.table.id;
+        parent = index.parents.get(id);
+      }
+      return id;
+    }
+    const from = body.findIndex((b) => b.id === outer(first?.grid.table.id ?? start.paragraph));
+    const to = body.findIndex((b) => b.id === outer(last?.grid.table.id ?? end.paragraph));
     for (const b of body.slice(from + 1, to)) gone.add(b.id);
     const leading = leadingTableInRange(index, start, end);
     if (leading) gone.add(leading);

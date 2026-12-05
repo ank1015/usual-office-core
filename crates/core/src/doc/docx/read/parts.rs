@@ -149,6 +149,7 @@ fn open_reader(archive: &Archive, links: Links) -> Result<Reader, Error> {
     let styles = Styles::new(related("styles")?.as_ref(), related("theme")?.as_ref());
     let numbering = Numbering::new(related("numbering")?.as_ref());
     Ok(Reader {
+        in_cell: false,
         styles,
         comment_anchors: HashMap::new(),
         pending_starts: Vec::new(),

@@ -103,13 +103,17 @@ fn docs_file_020_fallbacks_count_once_and_keep_the_text() {
     };
     let ps = &table.rows[0].cells[0].paragraphs;
     assert_eq!(
-        (&*ps[0].runs[0].text, &*ps[1].runs[0].text),
+        (
+            &*table.rows[0].cells[0].tables_before[&ps[0].id][0].rows[0].cells[0].paragraphs[0]
+                .runs[0]
+                .text,
+            &*ps[0].runs[0].text
+        ),
         ("Nested cell", "Still here")
     );
     assert_eq!(
         read.left_out,
         DocxLeftOut {
-            tables: 1,
             links: 1,
             notes: 1,
             pictures: 1,
@@ -294,4 +298,20 @@ fn a_column_break_inside_a_word_run_preserves_the_text_and_marks_on_both_sides()
     assert_eq!(ps[1].column_break_before, Some(true));
     assert_eq!(read.doc.page.columns.unwrap().count, 2);
     assert_eq!(read.left_out.breaks, 0);
+}
+
+#[test]
+fn docs_table_109_cell_breaks_and_invoice_style() {
+    let xml = format!(
+        r#"<w:document xmlns:w="{W}"><w:body><w:tbl><w:tblPr><w:tblStyle w:val="LightGrid-Accent1"/></w:tblPr><w:tr><w:tc><w:p><w:r><w:t>First</w:t><w:br/><w:t>Second</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>"#
+    );
+    let read = read(&docx(&[("word/document.xml", &xml)])).unwrap();
+    let DocBlock::Table(t) = &read.doc.blocks[0] else {
+        panic!("missing table")
+    };
+    assert_eq!(t.style.as_deref(), Some("Light Grid Accent 1"));
+    assert_eq!(
+        t.rows[0].cells[0].paragraphs[0].runs[0].text,
+        "First\u{2028}Second"
+    );
 }

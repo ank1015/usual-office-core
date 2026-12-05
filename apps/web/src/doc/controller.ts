@@ -130,7 +130,8 @@ import { choosePicture, readPicture } from './picture/files.ts';
 import { mouseEditing } from './mouse.ts';
 import { dragEdit } from './dragEdit.ts';
 import { openPasteSpecial } from './TextMenu.tsx';
-import { pastedPictures } from './picture/pasted.ts';
+import { webBlocks } from './table/webClipboard.ts';
+import { clipboardPictures, pastedPictures } from './picture/pasted.ts';
 
 import type { DocTextActions, PasteMode } from './ribbonState.ts';
 
@@ -642,6 +643,27 @@ export class DocController {
         });
       };
 
+      if (html && !blocks && how !== 'text' && !index.container && /<table[\s>]/i.test(html)) {
+        const limit = pictureLimits(index, into, styles, start.at);
+        void clipboardPictures(html, pictures, limit)
+          .then(({ inline, extra }) => {
+            if (!current()) return;
+            const richBlocks = webBlocks(html, limit.width, inline);
+            if (extra.length)
+              richBlocks.push({
+                kind: 'paragraph',
+                id: crypto.randomUUID(),
+                style: 'Normal',
+                runs: extra.map((object) => ({ text: '\uFFFC', object })),
+              });
+            if (this.#perform(pasteBlocks(index, at, richBlocks))) this.focusText();
+          })
+          .catch((error: unknown) => {
+            if (current())
+              this.#editor?.setError({ operation: 'insertText', message: String(error) });
+          });
+        return;
+      }
       if (!ours && !blocks && (pictures.length || (html && /<img[\s>]/i.test(html)))) {
         void pastedPictures(html, text, pictures, pictureLimits(index, into, styles, start.at))
           .then((paragraphs) => insert(paragraphs.length ? paragraphs : source))
@@ -1087,6 +1109,11 @@ export class DocController {
       e.stopPropagation();
     };
 
+    if (e.key === 'Escape' && docView().borderPainter) {
+      done();
+      setDocView({ borderPainter: undefined });
+      return;
+    }
     if ((e.metaKey || e.ctrlKey) && e.altKey && !e.shiftKey && e.code === 'KeyM') {
       done();
       newComment();

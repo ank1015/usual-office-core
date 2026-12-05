@@ -393,6 +393,8 @@ struct StyleDef {
 #[derive(Debug, Default)]
 struct Styles {
     by_id: HashMap<String, StyleDef>,
+    table_parents: HashMap<String, String>,
+    table_formats: HashMap<String, crate::doc::WordTableStyle>,
     table_names: HashMap<String, String>,
     default_paragraph: Option<String>,
     run_defaults: RunProps,
@@ -431,7 +433,13 @@ impl Styles {
             if kind == "table"
                 && let Some(name) = style.child(W, "name").and_then(val)
             {
+                if let Some(base) = style.child(W, "basedOn").and_then(val) {
+                    styles.table_parents.insert(id.into(), base.into());
+                }
                 styles.table_names.insert(id.into(), name.into());
+                styles
+                    .table_formats
+                    .insert(id.into(), table::style(style, id));
             }
             if kind != "paragraph" && kind != "character" {
                 continue;
@@ -824,7 +832,16 @@ fn unless_length(value: f64, ours: f64, unit: f64) -> Option<f64> {
     (!same(value, ours, unit)).then_some(value)
 }
 
+fn symbol(e: &Element) -> Option<char> {
+    e.attr(W, "char")
+        .and_then(|h| u32::from_str_radix(h, 16).ok())
+        .and_then(char::from_u32)
+        .map(|c| bullet_char(c, e.attr(W, "font")))
+        .filter(|c| !c.is_control())
+}
+
 struct Reader {
+    in_cell: bool,
     comment_anchors: HashMap<String, comments::Anchor>,
     pending_starts: Vec<String>,
     last_place: Option<crate::DocPlace>,
@@ -1095,6 +1112,10 @@ impl Reader {
         paragraph.line_spacing = direct
             .line
             .or_else(|| unless_length(look.line, our_look.line, LINES));
+        if self.in_cell && style_id.is_none() {
+            paragraph.space_after = direct.after;
+            paragraph.line_spacing = direct.line;
+        }
         paragraph.indent_right = direct
             .right
             .or(level_para.right)
@@ -1364,26 +1385,18 @@ impl Reader {
                         }
                     }
                 }
-                "tab" | "ptab" | "cr" if shown => text.push(' '),
+                "cr" if shown => text.push(if self.in_cell { '\u{2028}' } else { ' ' }),
+                "tab" | "ptab" if shown => text.push(' '),
                 "br" if shown => match e.attr(W, "type") {
                     Some("column") => {
                         building.flush(text, marks);
                         building.break_column(|| self.paragraph_id());
                     }
                     Some("page") => self.left_out.breaks += 1,
-                    _ => text.push(' '),
+                    _ => text.push(if self.in_cell { '\u{2028}' } else { ' ' }),
                 },
                 "noBreakHyphen" if shown => text.push('-'),
-                "sym" if shown => {
-                    let c = e
-                        .attr(W, "char")
-                        .and_then(|h| u32::from_str_radix(h, 16).ok())
-                        .and_then(char::from_u32)
-                        .map(|c| bullet_char(c, e.attr(W, "font")));
-                    if let Some(c) = c.filter(|c| !c.is_control()) {
-                        text.push(c);
-                    }
-                }
+                "sym" if shown => text.extend(symbol(e)),
                 "instrText" | "delInstrText" => {
                     if let Some(f) = self.fields.last_mut() {
                         f.instruction(e);

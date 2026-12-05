@@ -1,11 +1,11 @@
 import { type DocTable, type Op, Document as LocalDocument } from '@usual-office/core';
 import { expect, test } from 'vitest';
 import { copied, fragmentText } from '../clipboard.ts';
-import { insertBand, type TableCommand } from './commands.ts';
+import { addRow, deleteBand, insertBand, type TableCommand } from './commands.ts';
 import { measureRows } from './pagination.ts';
 import { paginate } from '../layout.ts';
 import { caretAt, DocIndex } from '../model.ts';
-import { backspace, deleteForward, selectionAfter } from '../edits.ts';
+import { backspace, deleteForward, selectionAfter, typeText } from '../edits.ts';
 
 test('cell paragraphs are indexed in reading order and cannot join across cells', () => {
   using book = LocalDocument.create();
@@ -165,4 +165,86 @@ test('a repeated heading stays with a row whose footnote needs a fresh page', ()
   );
   const layout = paginate([{ id: 'body', before: 0, after: 0, lines: [35] }, ...rows], 100, 120);
   for (const id of ['head', 'row', 'foot']) expect(layout.pieces.get(id)?.[0]?.page).toBe(1);
+});
+
+test('[DOCS-TABLE-108] a full-width merged header contracts around a deleted column', () => {
+  using book = LocalDocument.create();
+  const cells = ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => ({
+    id,
+    paragraphs: [{ id: 'p' + id, style: 'Normal', runs: [{ text: id }] }],
+  }));
+  book.apply({
+    type: 'insertTable',
+    table: {
+      id: 't',
+      style: 'Table Grid',
+      columns: [40, 50, 60],
+      rows: [
+        { id: 'r1', cells: cells.slice(0, 3) },
+        { id: 'r2', cells: cells.slice(3) },
+      ],
+    },
+  });
+  book.apply({ type: 'mergeTableCells', table: 't', from: 'a', to: 'c' });
+  const before = book.toJson();
+  const index = new DocIndex(book.view());
+  const edit = deleteBand('Columns')(index, caretAt({ paragraph: 'pa', at: 0 }), 'doc');
+  if (!edit) throw new Error('Expected a column deletion');
+  const undo = book.apply(edit.ops);
+  const t = new DocIndex(book.view()).tables.get('t')?.table;
+  expect(t?.columns).toEqual([50, 60]);
+  expect(t?.rows[0]?.cells[0]).toMatchObject({ id: 'a', span: 2 });
+  expect(t?.rows[1]?.cells.map((c) => c.id)).toEqual(['e', 'f']);
+  book.apply(undo);
+  expect(book.toJson()).toBe(before);
+});
+
+test('[DOCS-TABLE-108] Tab carries each cell’s paragraph and text formatting to the new row', () => {
+  using book = LocalDocument.create();
+  book.apply({
+    type: 'insertTable',
+    table: {
+      id: 't',
+      columns: [80],
+      rows: [
+        {
+          id: 'r',
+          height: 21,
+          cells: [
+            {
+              id: 'c',
+              shading: '#ABCDEF',
+              paragraphs: [
+                {
+                  id: 'p',
+                  style: 'Normal',
+                  align: 'right',
+                  runs: [{ text: 'previous', font: 'Georgia', size: 14, bold: true }],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  });
+  const grid = new DocIndex(book.view()).tables.get('t');
+  if (!grid) throw new Error('Expected table');
+  const add = addRow(grid, 1, 0);
+  book.apply(add.ops);
+  const next = new DocIndex(book.view());
+  const type = typeText(next, add.selection, 'next');
+  if (!type) throw new Error('Expected text edit');
+  book.apply(type.ops);
+  expect(new DocIndex(book.view()).tables.get('t')?.table.rows[1]).toMatchObject({
+    height: 21,
+    cells: [
+      {
+        shading: '#ABCDEF',
+        paragraphs: [
+          { align: 'right', runs: [{ text: 'next', font: 'Georgia', size: 14, bold: true }] },
+        ],
+      },
+    ],
+  });
 });
