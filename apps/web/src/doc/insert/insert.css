@@ -9,7 +9,6 @@
   --x-green-pressed: #0f3c80;
 }
 
-.doc-symbol-tiles .x-tile,
 .doc-emoji-picker .x-tile {
   justify-content: center;
   min-width: 32px;
@@ -21,6 +20,22 @@
 
 .doc-emoji-picker {
   padding: 4px;
+}
+
+/* The Symbol and Emoji menus' tiles, as Word's: as large as an icon row, spaced as a grid of buttons. */
+.doc-symbol-tiles,
+.doc-emoji-tiles {
+  gap: 6px;
+  padding: 8px 10px 6px;
+}
+
+.doc-symbol-tiles .x-tile,
+.doc-emoji-tiles .x-tile {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  font-size: 24px;
+  line-height: 1;
 }
 
 .doc-emoji-picker input {
@@ -157,3 +172,9 @@
   max-height: 3em;
   object-fit: contain;
 }
+
+/* Symbols are letters: a little smaller than the faces, still well above the menu's text. */
+.doc-symbol-tiles .x-tile {
+  font-size: 20px;
+}
+

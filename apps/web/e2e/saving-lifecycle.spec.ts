@@ -3,7 +3,12 @@ import { expect, test, type Page } from '@playwright/test';
 import { docFromDocx, loadCoreNode } from '../../../packages/core/src/node.ts';
 import { newDocument, paragraphs, text } from '../../../spec/acceptance/doc-fixtures.ts';
 
-type Stored = { name: string; content: string; updatedAt: number; history: { action: string }[] };
+type Stored = {
+  name: string;
+  content: string;
+  updatedAt: number;
+  history: { action: string; count?: number }[];
+};
 
 /** The stored record, read the way another tab would, with the database's version. */
 function stored(page: Page, id: string) {
@@ -189,7 +194,7 @@ test('an edit is stored soon after it paints, so a crash would keep it', async (
   await page.waitForTimeout(150);
   const file = (await stored(other, id)).file;
   expect(JSON.parse(file?.content ?? '{}').doc.blocks[0].runs[0].text).toBe('Before the crash!');
-  expect(file?.history.map((h) => h.action)).toEqual(['insertText', 'insertText']);
+  expect(file?.history.map((h) => [h.action, h.count ?? 1])).toEqual([['insertText', 2]]);
 });
 
 /**

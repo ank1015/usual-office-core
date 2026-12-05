@@ -54,8 +54,10 @@ export function SymbolsGroup() {
                 />
               ),
             },
+            { type: 'divider' },
             {
               label: 'More Symbols',
+              icon: 'doc:symbol',
               run: () =>
                 openDialog((close) => (
                   <Suspense fallback={null}>
@@ -81,11 +83,14 @@ export function SymbolsGroup() {
                   name={([, name]) => name}
                   render={([glyph]) => glyph}
                   onPick={([glyph]) => insertGlyph(glyph)}
+                  className="doc-emoji-tiles"
                 />
               ),
             },
+            { type: 'divider' },
             {
               label: 'More Emojis',
+              icon: 'doc:emoji',
               run: () =>
                 openDialog((close) => (
                   <RibbonDialog title="More Emojis" close={close} closeLabel="Close">

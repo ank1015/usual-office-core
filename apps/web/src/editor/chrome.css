@@ -731,6 +731,12 @@
   white-space: nowrap;
 }
 
+/* A button straight in a menu (a list's options) is only as wide as its words: as wide as the
+   menu, its hover and checked rows run edge to edge. */
+.x-menu > .x-menu-item {
+  width: 100%;
+}
+
 .x-menu-item:hover:not([aria-disabled='true']),
 .x-menu-item:focus-visible,
 .x-menu-item[aria-expanded='true'],
@@ -1101,15 +1107,34 @@
 .editor .editor-dialog-buttons,
 .x-dialog .ribbon-dialog-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
   margin-top: 24px;
 }
 
+/* A dialog's own buttons (Convert…) at the footer's left, as Word's; on a row of their own
+   when OK and Cancel would not fit beside them. */
+.x-dialog .ribbon-dialog-extra {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-inline-end: auto;
+}
+
+/* OK and Cancel stay together, at the right. */
+.x-dialog .ribbon-dialog-main {
+  display: flex;
+  gap: 8px;
+  margin-inline-start: auto;
+}
+
 .editor-dialog .editor-dialog-buttons button {
+  flex: none;
   min-width: 80px;
   height: 32px;
   padding: 0 16px;
+  white-space: nowrap;
   border: 1px solid var(--x-stroke);
   border-radius: 4px;
   background: var(--x-surface);
@@ -1172,8 +1197,8 @@
   flex: 0 0 320px;
   flex-direction: column;
   min-height: 0;
-  border-left: 1px solid var(--x-stroke-soft);
-  background: var(--x-surface);
+  /* As Word's, a pane is on the canvas's grey, its cards and fields white on it. */
+  background: var(--x-page);
   animation: x-pane-in var(--x-slow) var(--x-ease);
 }
 
@@ -1195,6 +1220,10 @@
   gap: 4px;
   height: 52px;
   padding: 0 8px 0 20px;
+}
+
+.x-pane-header[data-back] {
+  padding-left: 8px;
 }
 
 .x-pane-header h2 {

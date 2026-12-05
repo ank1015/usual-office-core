@@ -8,7 +8,14 @@ export type FileRecord = {
   updatedAt: number;
   lastOpenedAt: number;
 };
-export type HistoryEntry = { at: number; action: string };
+/** One edit in Show Changes: what it did, where, who made it, and how many in a run. */
+export type HistoryEntry = {
+  at: number;
+  action: string;
+  paragraph?: string | undefined;
+  author?: string | undefined;
+  count?: number;
+};
 export type StoredDocument = FileRecord & { history?: HistoryEntry[] };
 const DB_NAME = 'usual-office-documents';
 const DB_VERSION = 1;

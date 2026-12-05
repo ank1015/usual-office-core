@@ -1,10 +1,11 @@
 import './doc-layout.css';
 
 import { useEditor } from '../editor/editor.tsx';
-import { Button, Group, MenuButton, RibbonTab } from '../editor/ribbon/controls.tsx';
+import { Group, MenuButton, RibbonTab } from '../editor/ribbon/controls.tsx';
 import { openDialog } from '../editor/ribbon/hosts.tsx';
 import { ColumnsMenu } from './DocColumns.tsx';
-import { CustomMargins, PageBorders, PaperSize } from './DocLayoutDialogs.tsx';
+import { CustomMargins, PaperSize } from './DocLayoutDialogs.tsx';
+import { pageBordersMenu } from './PageBordersMenu.tsx';
 import { LineNumbersMenu } from './LineNumbersMenu.tsx';
 import { LayoutParagraph } from './DocLayoutParagraph.tsx';
 import { docView, useDocView } from './docState.ts';
@@ -179,16 +180,11 @@ export function DocLayout() {
         focusEditor={focusEditor}
       />
       <Group name="Page Background">
-        <Button
+        <MenuButton
           label="Page Borders"
-          icon="layout:entire-model"
-          text
+          icon="layout:page-borders"
           disabled={disabled}
-          onClick={() =>
-            openDialog((close) => (
-              <PageBorders border={page.border} setPage={setPage} close={close} />
-            ))
-          }
+          menu={() => pageBordersMenu(page.border, setPage)}
         />
         <MenuButton
           label="Page Color"

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useState, useRef } from 'react
 import { DocTabBody, DocTabRibbon, DocTabStatus } from '../doc/DocTab.tsx';
 import { selectBand } from '../doc/table/commands.ts';
 import { resetDocView, useDocView } from '../doc/docState.ts';
+import { paragraphOf, withEdit } from '../doc/changes/history.ts';
 import { resetFind } from '../doc/findState.ts';
 import { hrefOf, navigate, useRoute } from '../route.ts';
 import {
@@ -14,6 +15,7 @@ import {
   type HistoryEntry,
   updateFile,
 } from '../storage.ts';
+import { currentAuthor } from './comments/author.ts';
 import { EditorContext, useEditorState } from './editor.tsx';
 import { EditorFocus } from './editorFocus.ts';
 import { FileInfoContext } from './fileInfo.ts';
@@ -114,8 +116,13 @@ export function DocumentScreen({ file, model }: { file: StoredDocument; model: L
 
   const [entries, setEntries] = useState<HistoryEntry[]>(file.history ?? []);
   const history = useRef(entries);
-  const changing = useEditorState(model, file.id, (action, at) => {
-    const next = [...history.current, { at, action }].slice(-100);
+  const changing = useEditorState(model, file.id, (action, at, ops) => {
+    const next = withEdit(history.current, {
+      at,
+      action,
+      paragraph: paragraphOf(ops),
+      author: currentAuthor(),
+    });
     history.current = next;
     setEntries(next);
     if (!pending.current) {

@@ -37,7 +37,8 @@ export function Select<V extends string>({
         aria-haspopup="listbox"
         aria-controls={id}
         aria-expanded={menu.open}
-        disabled={disabled}
+        // With nothing to choose, no empty list opens: the placeholder says why.
+        disabled={disabled || choices.length === 0}
         onClick={(e) => menu.toggle(e.currentTarget)}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {

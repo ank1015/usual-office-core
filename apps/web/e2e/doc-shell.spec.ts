@@ -137,6 +137,7 @@ test('[DOCS-LAYOUT-007] page border custom edges, text distances and first-page 
   await page.keyboard.type('Second');
   await page.getByRole('tab', { name: 'Layout' }).click();
   await page.getByRole('button', { name: 'Page Borders', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'More Border Options…', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Page Borders' });
   await expect(dialog.getByRole('radio')).toHaveCount(5);
   await dialog.getByRole('radio', { name: 'Custom' }).check();

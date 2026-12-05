@@ -12,6 +12,13 @@ import {
   snapIndent,
 } from './ruler.ts';
 
+/** Word's indent markers, outlined: ▽ first line, △ over a box for the left, △ for the right. */
+const MARKER_SHAPES: Record<Indent, string> = {
+  indentFirst: 'M.5.5h9v2L5 7 .5 2.5z',
+  indentLeft: 'M5 .5l4.5 4.5v1.5h-9V5zM.5 6.5h9v3h-9z',
+  indentRight: 'M5 .5l4.5 4.5v2.5h-9V5z',
+};
+
 const MARKERS = [
   ['indentFirst', 'First Line Indent'],
   ['indentLeft', 'Left Indent'],
@@ -92,18 +99,28 @@ export const DocRuler = memo(
             className="doc-ruler-margin"
             style={{ right: 0, width: position(page.margins.right) }}
           />
-          {Array.from({ length: Math.floor(page.width / INDENT_INCREMENT) + 1 }, (_, i) => (
-            <span
-              key={i}
-              className="doc-ruler-tick"
-              style={{ left: position(i * INDENT_INCREMENT) }}
-              data-inch={i % 8 === 0 || undefined}
-              data-half={i % 4 === 0 || undefined}
-              aria-hidden="true"
-            >
-              {i % 8 === 0 ? i / 8 : undefined}
-            </span>
-          ))}
+          {/* As Word's, counted from the left margin both ways: inches numbered, halves a line,
+              quarters a dot. */}
+          {Array.from(
+            { length: Math.floor(page.width / (INDENT_INCREMENT * 2)) + 1 },
+            (_, i) => i - Math.floor(page.margins.left / (INDENT_INCREMENT * 2)),
+          ).map((quarter) => {
+            const at = page.margins.left + quarter * INDENT_INCREMENT * 2;
+            if (quarter === 0 || at <= 0 || at >= page.width) return null;
+            const inch = quarter % 4 === 0;
+            return (
+              <span
+                key={quarter}
+                className="doc-ruler-tick"
+                style={{ left: position(at) }}
+                data-inch={inch || undefined}
+                data-half={(!inch && quarter % 2 === 0) || undefined}
+                aria-hidden="true"
+              >
+                {inch ? Math.abs(quarter / 4) : undefined}
+              </span>
+            );
+          })}
           {tabStops.map((stop) => (
             <button
               type="button"
@@ -199,7 +216,11 @@ export const DocRuler = memo(
                   const value = snapIndent(indents[key] + direction * INDENT_INCREMENT, limits);
                   if (value !== indents[key]) onIndent(key, value);
                 }}
-              />
+              >
+                <svg viewBox={key === 'indentLeft' ? '0 0 10 10' : '0 0 10 8'} aria-hidden="true">
+                  <path d={MARKER_SHAPES[key]} />
+                </svg>
+              </button>
             );
           })}
         </div>

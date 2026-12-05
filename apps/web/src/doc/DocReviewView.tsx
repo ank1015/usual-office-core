@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import { collapsed } from './model.ts';
 import { piecesById, measureLines } from './dom.ts';
-import { useFileInfo } from '../editor/fileInfo.ts';
 import { useEditor } from '../editor/editor.tsx';
 import { Button, ComboBox, Group, RibbonDialog, RibbonTab } from '../editor/ribbon/controls.tsx';
-import { openDialog, openPane } from '../editor/ribbon/hosts.tsx';
+import { openDialog } from '../editor/ribbon/hosts.tsx';
 import { Icon } from '../editor/ribbon/Icon.tsx';
 import { docView, setDocView, setZoom, useDocView, zoomOf } from './docState.ts';
 import { toggleNavigation, useFind } from './findState.ts';
+import { openChanges } from './changes/ChangesPane.tsx';
 import { openAccessibility } from './review/AccessibilityPane.tsx';
 import { CommentGroup, TrackingGroup } from './review/ReviewRibbon.tsx';
 import { documentCount } from './words.ts';
@@ -184,26 +184,6 @@ function WordCount({ close }: { close: () => void }) {
   );
 }
 
-function Changes() {
-  const file = useFileInfo();
-  return (
-    <>
-      <ol>
-        {file?.history.toReversed().map((entry, i) => (
-          <li key={i}>
-            <time>{new Date(entry.at).toLocaleTimeString()}</time>{' '}
-            {entry.action
-              .replace(
-                /([a-z])([A-Z])/g,
-                (__, before: string, after: string) => before + ' ' + after.toLowerCase(),
-              )
-              .replace(/^./, (first) => first.toUpperCase())}
-          </li>
-        ))}
-      </ol>
-    </>
-  );
-}
 export function DocReview() {
   return (
     <RibbonTab label="Document review">
@@ -220,12 +200,7 @@ export function DocReview() {
         />
       </Group>
       <Group name="Changes">
-        <Button
-          label="Show Changes"
-          text
-          icon="file:recent"
-          onClick={() => openPane({ id: 'changes', title: 'Changes', render: () => <Changes /> })}
-        />
+        <Button label="Show Changes" text icon="file:recent" onClick={openChanges} />
       </Group>
     </RibbonTab>
   );

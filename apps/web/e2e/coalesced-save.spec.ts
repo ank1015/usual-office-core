@@ -41,14 +41,20 @@ test('a burst writes one complete history and closing immediately preserves the 
         open.onsuccess = () => {
           const get = open.result.transaction('documents').objectStore('documents').get(id);
           get.onsuccess = () => {
-            resolve(get.result.history.map((entry: { action: string }) => entry.action));
+            resolve(
+              get.result.history.map(
+                (entry: { action: string; count?: number }) =>
+                  `${entry.action} ×${entry.count ?? 1}`,
+              ),
+            );
             open.result.close();
           };
         };
       }),
     url.split('/').at(-1) ?? '',
   );
-  expect(actions).toEqual(Array<string>(6).fill('insertText'));
+  // Six keystrokes in one paragraph are one change in Show Changes, kept with their count.
+  expect(actions).toEqual(['insertText ×6']);
 });
 
 // Decision 0004: the database the previous build wrote opens as it is, with no upgrade.

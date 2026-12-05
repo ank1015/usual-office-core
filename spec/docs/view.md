@@ -57,7 +57,12 @@ text.
 
 ### DOCS-REVIEW-002: Local changes
 
-Show Changes lists recent local edits and undo and redo actions with their times. The list survives closing and reopening the file.
+Show Changes lists recent local edits as cards, newest first: one card for each place edited at
+a time, with who made the edits and when, what they did (Added text, Deleted text, Formatted
+text…), and the paragraph's words as they are now. Undo and redo are part of the card of the
+place they changed, not changes of their own. Choosing a card puts the caret at the start of its
+paragraph; a card whose paragraph is gone says so. The list survives closing and reopening the
+file.
 
 ## Printing
 

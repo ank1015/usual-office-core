@@ -239,12 +239,23 @@ test('[DOCS-REVIEW-002] Review shows the local document changes', async ({ page 
   await openTab(page, 'Review');
   await button(page, 'Show Changes').click();
   const changes = page.getByRole('complementary', { name: 'Changes' });
-  await expect(changes).toContainText('Insert text');
+  // Typing a word is one change, in a card with who made it and the paragraph's words.
+  const cards = changes.getByRole('list', { name: 'Changes' }).getByRole('listitem');
+  await expect(cards).toHaveCount(1);
+  await expect(cards.first()).toContainText('Added text');
+  await expect(cards.first()).toContainText('Draft');
+  await expect(changes).not.toContainText('Insert text');
   await expect(page.getByRole('status').first()).toHaveText('Saved to this device');
   await page.reload();
   await openTab(page, 'Review');
   await button(page, 'Show Changes').click();
-  await expect(changes).toContainText('Insert text');
+  await expect(cards).toHaveCount(1);
+  await expect(cards.first()).toContainText('Added text');
+
+  // A card goes to the text it names.
+  await cards.first().getByRole('button').click();
+  await page.keyboard.type('First ');
+  await expect(paragraphs(page).first()).toHaveText('First Draft');
 });
 
 async function observePrint(page: Page) {

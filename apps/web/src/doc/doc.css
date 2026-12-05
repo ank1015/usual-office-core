@@ -250,8 +250,6 @@
 .doc-body > .x-pane:has(.doc-find) {
   order: -1;
   flex-basis: 300px;
-  border-right: 1px solid var(--x-stroke-soft);
-  border-left: 0;
   animation-name: doc-pane-in;
 }
 
@@ -273,9 +271,9 @@
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 6px;
+  gap: 10px;
   min-height: 0;
-  padding: 0 16px 12px 20px;
+  padding: 0 16px 12px;
 }
 
 .doc-find-box {
@@ -287,6 +285,10 @@
   border-bottom-color: var(--x-text-3);
   border-radius: 4px;
   background: var(--x-surface);
+}
+
+.doc-find-box .x-icon {
+  color: var(--x-text-2);
 }
 
 .doc-find-box:focus-within {
@@ -404,12 +406,13 @@
 
 .doc-nav-tabs {
   display: flex;
-  gap: 8px;
-  border-bottom: 1px solid var(--x-stroke-soft);
+  gap: 4px;
+  margin-inline-start: -8px;
 }
 
 .doc-nav-tabs button {
   padding: 6px 8px;
+  border-radius: 4px 4px 0 0;
   border: 0;
   border-bottom: 2px solid transparent;
   border-radius: 0;
@@ -441,68 +444,109 @@
   top: 0;
   width: max-content;
   min-width: 100%;
-  padding: 3px 0;
+  padding: 6px 0;
   background: var(--x-page);
 }
 
+/* As Word's: a thin strip, white over the text and faintly grey over the margins, its scale in
+   dots and numbers, its indent markers outlined. */
 .doc-ruler {
   position: relative;
-  height: 26px;
+  height: 16px;
   margin: auto;
-  border-block: 1px solid #a6a6a6;
+  border-radius: 2px;
   background: #fff;
-  color: #424242;
+  box-shadow: 0 0 0 1px #e1dfdd;
+  color: #605e5c;
   user-select: none;
 }
 
 .doc-ruler-margin {
   position: absolute;
   inset-block: 0;
-  background: #dedede;
+  background: #f3f2f1;
 }
 
+.doc-ruler-margin:first-child {
+  border-radius: 2px 0 0 2px;
+}
+
+.doc-ruler-margin:nth-child(2) {
+  border-radius: 0 2px 2px 0;
+}
+
+/* A quarter inch: a dot in the middle of the strip. */
 .doc-ruler-tick {
   position: absolute;
-  bottom: 0;
-  height: 3px;
-  border-left: 1px solid #767676;
+  top: 7px;
+  width: 2px;
+  height: 2px;
+  border-radius: 50%;
+  background: #8a8886;
+  translate: -50% 0;
 }
 
 .doc-ruler-tick[data-half] {
+  top: 5px;
+  width: 1px;
   height: 6px;
+  border-radius: 0;
 }
 
 .doc-ruler-tick[data-inch] {
-  height: 8px;
-  padding-left: 2px;
-  font: 10px/1 var(--x-font);
-  text-indent: -1px;
+  top: 0;
+  width: auto;
+  height: 16px;
+  border-radius: 0;
+  background: none;
+  font: 10px/16px var(--x-font);
 }
 
 .doc-ruler-marker {
   position: absolute;
   z-index: 1;
-  bottom: -1px;
-  width: 13px;
-  height: 12px;
+  bottom: -4px;
+  display: block;
+  width: 11px;
+  height: 11px;
   padding: 0;
   border: 0;
   border-radius: 0;
-  background: #424242;
-  clip-path: polygon(50% 0, 100% 60%, 100% 100%, 0 100%, 0 60%);
+  background: none;
+  color: #605e5c;
   cursor: ew-resize;
   touch-action: none;
   translate: -50% 0;
 }
 
+.doc-ruler-marker svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: #fff;
+  stroke: currentColor;
+  stroke-width: 1;
+}
+
 .doc-ruler-marker[data-indent='indentFirst'] {
-  top: -1px;
+  top: -3px;
   bottom: auto;
-  clip-path: polygon(0 0, 100% 0, 100% 40%, 50% 100%, 0 40%);
+  height: 9px;
+}
+
+.doc-ruler-marker[data-indent='indentRight'] {
+  bottom: -3px;
+  height: 9px;
 }
 
 .doc-ruler-marker:is(:hover, :focus-visible) {
-  background: #0f6cbd;
+  outline: none;
+  color: #0f6cbd;
+}
+
+.doc-ruler-marker:is(:hover, :focus-visible) svg {
+  fill: #cfe4fa;
 }
 
 .editor .doc-reader {
@@ -1074,4 +1118,20 @@
   border: 1px solid #777;
   padding: 1px 4px;
   border-radius: 3px;
+}
+
+/* Without headings, Word's card saying how to add them. */
+.doc-nav-empty {
+  margin: 0;
+  padding: 16px;
+  border: 1px solid var(--x-stroke-soft);
+  border-radius: 4px;
+  background: var(--x-surface);
+  color: var(--x-text-2);
+  line-height: 20px;
+}
+
+.doc-nav-empty strong {
+  color: var(--x-text);
+  font-weight: 600;
 }

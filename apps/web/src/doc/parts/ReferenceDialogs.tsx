@@ -211,6 +211,7 @@ export function CrossReferenceDialog({ close }: { close: () => void }) {
           label={'For which ' + kind.toLowerCase()}
           value={selected?.id}
           options={options.map((o) => ({ value: o.id, label: o.name }))}
+          placeholder={`There are no ${kind.toLowerCase()}s in this document`}
           onChange={choose}
         />
       </RibbonField>

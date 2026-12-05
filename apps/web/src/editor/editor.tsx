@@ -27,7 +27,7 @@ type Refusal = { operation: Op['type']; message: string; code?: string };
 export function useEditorState(
   book: LocalDocument,
   documentId: string,
-  onChange: (action: string, at: number) => void,
+  onChange: (action: string, at: number, ops: readonly Op[]) => void,
 ) {
   const [version, setVersion] = useState(0);
   const [position] = useState(() => new EditorPosition());
@@ -48,7 +48,7 @@ export function useEditorState(
   function commit(ops: Op[], action?: string): { reverse: Op[] } | { refused: unknown } {
     try {
       const reverse = book.apply(ops);
-      if (reverse.length) onChange(action ?? ops[0]?.type ?? 'Edit', Date.now());
+      if (reverse.length) onChange(action ?? ops[0]?.type ?? 'Edit', Date.now(), ops);
       return { reverse };
     } catch (refused) {
       return { refused };
@@ -61,7 +61,7 @@ export function useEditorState(
       try {
         const reverse = book.apply(ops);
         if (reverse.length) {
-          if (docView().mode !== 'Viewing') onChange('Update links', Date.now());
+          if (docView().mode !== 'Viewing') onChange('Update links', Date.now(), ops);
           setVersion((v) => v + 1);
         }
         return true;

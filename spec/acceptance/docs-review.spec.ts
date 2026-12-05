@@ -40,7 +40,8 @@ test('[DOCS-COMMENT-002/003] reply, resolve, reopen and delete comment threads i
   await expect(threads).toContainText('Yes');
   await threads.getByRole('button', { name: 'Resolve thread' }).click();
   await selectIn(filter, 'All');
-  await button(page, 'Delete All Resolved').click();
+  await button(page, 'Delete options').click();
+  await page.getByRole('menuitem', { name: 'Delete All Resolved', exact: true }).click();
   await expect(threads).toHaveCount(0);
   await text(page).press('ControlOrMeta+z');
   await expect(threads.getByRole('button', { name: 'Reopen' })).toBeVisible();

@@ -129,10 +129,13 @@ message.
 
 ### DOCS-LAYOUT-007: Page Borders
 
-Page Borders offers None, Box, Shadow, 3-D and Custom. Choose the line style, color and width,
-and in Custom select the edges. Apply to offers the whole document, its first page only or all
-pages except the first. Options sets the four distances in points, measured from paper edges
-or text margins. The editor and print use the same border. The native file and Word file retain
+Page Borders is a menu, as Word's. Under Border Options a row of buttons turns the Box and each
+edge (Top, Bottom, Left, Right) on and off at once, pressed while drawn. Weight (¼ to 6 pt),
+Style (Single, Double, Dashed, Dotted) and Color change the line, adding a box when there is no
+border yet. Apply to offers the whole document, its first page only or all pages except the
+first. Remove Page Border takes it off. More Border Options… opens the dialog: None, Box, Shadow,
+3-D and Custom; line style, color and width; the edges in Custom; Apply to; and Options, the four
+distances in points, measured from paper edges or text margins. The editor and print use the same border. The native file and Word file retain
 the supported border settings.
 
 ### DOCS-LAYOUT-008: Line Numbers

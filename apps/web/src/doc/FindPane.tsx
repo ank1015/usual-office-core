@@ -58,7 +58,7 @@ export function FindPane() {
   }
 
   /** Searched as it is typed, or as an option changes. */
-  function search(next: { query?: string } & Partial<FindOptions>) {
+  function search(next: { query?: string; tab?: 'Results' } & Partial<FindOptions>) {
     setFind(next);
     if (index === undefined) return;
     const found = findAll(index, next.query ?? query, { ...options, ...next });
@@ -71,7 +71,7 @@ export function FindPane() {
   }
 
   return (
-    <TaskPane title="Navigation" close={close}>
+    <TaskPane title="Navigation" close={close} back>
       <div className="doc-find">
         <div className="doc-nav-tabs" role="tablist" aria-label="Navigation views">
           {(['Headings', 'Results'] as const).map((name) => (
@@ -96,13 +96,26 @@ export function FindPane() {
             </button>
           ))}
         </div>
+        <SearchBox
+          // Made again at each opening (Ctrl+F again), it takes the keyboard.
+          key={opened}
+          autoFocus={opened > 0}
+          query={query}
+          search={(text) => search({ query: text, ...(text === '' ? {} : { tab: 'Results' }) })}
+          go={go}
+        />
         <div
           id={`${id}-panel`}
           className="doc-nav-content"
           role="tabpanel"
           aria-labelledby={`${id}-${tab}`}
         >
-          {tab === 'Headings' ? (
+          {tab === 'Headings' && headings.length === 0 ? (
+            <p className="doc-nav-empty">
+              This document doesn't have any headings. To add headings for creating an interactive
+              outline, go to <strong>Home</strong> &gt; <strong>Styles</strong>.
+            </p>
+          ) : tab === 'Headings' ? (
             <ul className="doc-find-results" aria-label="Headings">
               {headings.map(({ paragraph, level, text }) => (
                 <li key={paragraph}>
@@ -122,14 +135,6 @@ export function FindPane() {
             </ul>
           ) : (
             <>
-              <SearchBox
-                // Made again at each opening (Ctrl+F again), it takes the keyboard.
-                key={opened}
-                autoFocus={opened > 0}
-                query={query}
-                search={(text) => search({ query: text })}
-                go={go}
-              />
               <label className="x-check">
                 <input
                   type="checkbox"
@@ -211,7 +216,7 @@ function SearchBox({
         ref={input}
         role="searchbox"
         aria-label="Search document"
-        placeholder="Search document"
+        placeholder="Search in document"
         spellCheck={false}
         value={query}
         onChange={(e) => search(e.currentTarget.value)}

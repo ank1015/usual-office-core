@@ -122,7 +122,7 @@
   accent-color: #0f6cbd;
 }
 
-.editor .doc-layout-dialog .ribbon-dialog-actions > .primary:enabled {
+.editor .doc-layout-dialog .ribbon-dialog-actions .primary:enabled {
   background: #0f6cbd;
   border-color: #0f6cbd;
 }
@@ -181,4 +181,21 @@
 
 .doc-page-border-options {
   border: 1px solid var(--x-stroke);
+}
+
+/* Page Borders' edges, as Word's: the box and each edge in a row, pressed when drawn. */
+.doc-border-edges {
+  display: flex;
+  gap: 4px;
+  padding: 2px 8px 6px;
+}
+
+.doc-border-edges .x-btn {
+  width: 36px;
+  height: 32px;
+  justify-content: center;
+}
+
+.doc-border-edges .x-btn[aria-pressed='true'] {
+  background: var(--x-checked);
 }

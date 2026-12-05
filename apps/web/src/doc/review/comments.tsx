@@ -1,3 +1,4 @@
+import { Icon } from '../../editor/ribbon/Icon.tsx';
 import { Select } from '../../editor/ribbon/Select.tsx';
 import { memo, useState } from 'react';
 import { commentTime } from '../../editor/comments/time.ts';
@@ -126,23 +127,6 @@ export function DocumentComments() {
   return <CommentsPaneBody threads={rows} active={thread?.id} viewing={viewing} />;
 }
 
-function DeleteResolved({ threads, viewing }: { threads: DocThread[]; viewing: boolean }) {
-  const editor = useEditor();
-  return (
-    <button
-      type="button"
-      disabled={viewing || !threads.some((t) => t.resolved)}
-      onClick={() =>
-        editor.apply(
-          threads.filter((t) => t.resolved).map((t) => ({ type: 'deleteComment', id: t.id })),
-        )
-      }
-    >
-      Delete All Resolved
-    </button>
-  );
-}
-
 const CommentsPaneBody = memo(
   function CommentsPaneBody({
     threads,
@@ -160,27 +144,31 @@ const CommentsPaneBody = memo(
     );
     return (
       <div className="comments-pane">
-        <label>
-          Filter{' '}
+        <div className="comments-pane-bar">
+          <button
+            type="button"
+            className="comments-pane-new"
+            disabled={viewing}
+            onClick={newComment}
+          >
+            <Icon icon="review:new-comment" />
+            New
+          </button>
+          <span className="comments-pane-count">
+            {visible.length} {visible.length === 1 ? 'item' : 'items'}
+          </span>
           <Select
             label="Filter comments"
             value={filter}
             options={['All', 'Active', 'Resolved']}
             onChange={setFilter}
           />
-        </label>
-        <span>
-          {visible.length} {visible.length === 1 ? 'item' : 'items'}
-        </span>
-        <DeleteResolved threads={threads} viewing={viewing} />
-        <button type="button" className="comments-pane-new" disabled={viewing} onClick={newComment}>
-          New
-        </button>
+        </div>
         {!visible.length ? (
           <p className="comments-pane-empty">
             {threads.length
               ? 'No comments match this filter.'
-              : 'There are no comments in this document.'}
+              : 'There are no comments in this file.'}
           </p>
         ) : (
           <ul className="comments-pane-list" aria-label="Comment threads">

@@ -19,12 +19,14 @@
   width: 300px;
   max-height: calc(100dvh - 16px);
   overflow-y: auto;
-  padding: 12px 12px 12px;
+  padding: 16px;
   border: 1px solid transparent;
-  border-radius: 4px;
+  border-radius: 8px;
   background: var(--x-surface, #fff);
   color: var(--x-text, #242424);
-  box-shadow: var(--x-shadow-menu);
+  box-shadow:
+    0 0 2px rgb(0 0 0 / 12%),
+    0 4px 12px rgb(0 0 0 / 14%);
   font-family: var(--x-font);
   font-size: 14px;
   line-height: 20px;
@@ -156,6 +158,56 @@
   margin: 4px 0 0 40px;
 }
 
+/* A new comment or an edit, as Word's: the box at the card's width under the author, its
+   outline blue while typing, then Cancel and the post button in words. */
+.comment-compose-wide {
+  margin-top: 12px;
+}
+
+.comment-compose-wide textarea {
+  min-height: 40px;
+  padding: 9px 12px;
+}
+
+.comment-text-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.comment-text-buttons button {
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  font: inherit;
+  font-weight: 600;
+}
+
+.comment-cancel {
+  color: #0f6cbd;
+}
+
+.comment-cancel:hover {
+  background: var(--x-hover, #f5f5f5);
+}
+
+.comment-text-buttons .comment-post {
+  background: #0f6cbd;
+  color: #fff;
+}
+
+.comment-text-buttons .comment-post:hover:not(:disabled) {
+  background: #115ea3;
+}
+
+.comment-text-buttons .comment-post:disabled {
+  background: #f0f0f0;
+  color: var(--x-disabled, #bdbdbd);
+}
+
 .comment-text {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
@@ -165,22 +217,22 @@
   margin-top: 16px;
 }
 
-/* Fluent's text area: the box holds the text and, below it on the right, ✕ and send. */
+/* Word's comment box: rounded, blue all round while typing; a reply's ✕ and send below the
+   text on the right. */
 .comment-composer {
   box-sizing: border-box;
   border: 1px solid var(--x-stroke, #d1d1d1);
-  border-bottom-color: var(--x-text-3, #616161);
-  border-radius: 4px;
+  border-radius: 6px;
   background: var(--x-surface, #fff);
 }
 
 .comment-composer:hover {
   border-color: var(--x-text-3, #616161);
-  border-bottom-color: var(--x-text, #242424);
 }
 
 .comment-composer[data-focused] {
-  border-bottom: 2px solid var(--x-green, #0f7c41);
+  border-color: #0f6cbd;
+  box-shadow: 0 0 0 1px #0f6cbd;
 }
 
 .comment-composer textarea {
@@ -216,30 +268,45 @@
   height: 28px;
 }
 
-/* Send is Excel's green once there is something to post. */
+/* Send is Word's blue once there is something to post. */
 .comment-send:not(:disabled) {
-  color: var(--x-green, #0f7c41);
+  color: #0f6cbd;
 }
 
 .comment-send:not(:disabled):hover {
-  color: var(--x-green-hover, #0c6a37);
+  color: #115ea3;
 }
 
 .editor .x-dialog.editor-dialog.comment-confirm {
   width: min(400px, calc(100vw - 32px));
 }
 
-/* The Comments pane, as Excel's: on its light grey, a New button, then each thread as a card. */
-.x-pane:has(.comments-pane) {
-  background: #edebe9;
-}
-
+/* The Comments pane, as Word's: on the pane's grey, New, the count and the filter in one row,
+   then each thread as a card. */
 .comments-pane {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 12px;
   padding-top: 4px;
+}
+
+.comments-pane-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.comments-pane-count {
+  flex: 1;
+  color: var(--x-text-2, #424242);
+  text-align: center;
+}
+
+.comments-pane-bar .x-select {
+  width: auto;
+  min-width: 0;
 }
 
 .comments-pane-new {

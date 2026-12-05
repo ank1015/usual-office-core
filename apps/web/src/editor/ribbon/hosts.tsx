@@ -116,6 +116,7 @@ export function TaskPane({
   role,
   close,
   still,
+  back = false,
   children,
 }: {
   title: string;
@@ -123,6 +124,8 @@ export function TaskPane({
   role?: 'dialog' | undefined;
   close: () => void;
   still?: boolean | undefined;
+  /** A pane at the pages' left closes with ← before its title, as Word's Navigation. */
+  back?: boolean | undefined;
   children: ReactNode;
 }) {
   const more = useDropdown();
@@ -140,7 +143,19 @@ export function TaskPane({
         }
       }}
     >
-      <header className="x-pane-header">
+      <header className="x-pane-header" data-back={back || undefined}>
+        {back && (
+          <button
+            type="button"
+            className="x-pane-button"
+            aria-label="Close"
+            data-tip="Close"
+            onPointerDown={(e) => e.preventDefault()}
+            onClick={close}
+          >
+            <Icon icon="layout:back" />
+          </button>
+        )}
         <h2>{title}</h2>
         {menu === undefined ? null : (
           <>
@@ -160,15 +175,17 @@ export function TaskPane({
             </Dropdown>
           </>
         )}
-        <button
-          type="button"
-          className="x-pane-button"
-          aria-label="Close"
-          onPointerDown={(e) => e.preventDefault()}
-          onClick={close}
-        >
-          <Icon icon="dismiss" />
-        </button>
+        {!back && (
+          <button
+            type="button"
+            className="x-pane-button"
+            aria-label="Close"
+            onPointerDown={(e) => e.preventDefault()}
+            onClick={close}
+          >
+            <Icon icon="dismiss" />
+          </button>
+        )}
       </header>
       <div className="x-pane-body">{children}</div>
     </aside>

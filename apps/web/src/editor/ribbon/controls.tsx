@@ -1041,21 +1041,23 @@ export function RibbonDialog({
           ) : null}
         </div>
         <div className="editor-dialog-buttons ribbon-dialog-actions">
-          {buttons}
-          {submit === undefined ? null : (
-            <button type="submit" className="primary" disabled={disabled || busy}>
-              {action}
+          {buttons === undefined ? null : <div className="ribbon-dialog-extra">{buttons}</div>}
+          <div className="ribbon-dialog-main">
+            {submit === undefined ? null : (
+              <button type="submit" className="primary" disabled={disabled || busy}>
+                {action}
+              </button>
+            )}
+            <button
+              type="button"
+              className={closeLabel === undefined ? undefined : 'primary'}
+              data-dialog-initial={focusCancel || undefined}
+              disabled={busy}
+              onClick={dismiss}
+            >
+              {submit === undefined ? (closeLabel ?? 'Close') : 'Cancel'}
             </button>
-          )}
-          <button
-            type="button"
-            className={closeLabel === undefined ? undefined : 'primary'}
-            data-dialog-initial={focusCancel || undefined}
-            disabled={busy}
-            onClick={dismiss}
-          >
-            {submit === undefined ? (closeLabel ?? 'Close') : 'Cancel'}
-          </button>
+          </div>
         </div>
       </form>
     </dialog>

@@ -168,15 +168,29 @@ test('[DOCS-LAYOUT-003] every page takes the chosen color and borders, and can c
     await palette.getByRole('menuitemradio', { name, exact: true }).click();
   }
   await color('Yellow');
-  await button(page, 'Page Borders').click();
-  const borders = page.getByRole('dialog', { name: 'Page Borders' });
-  await borders.getByRole('radio', { name: 'Box' }).check();
-  await borders.getByRole('combobox', { name: 'Style' }).click();
-  await borders.getByRole('option', { name: 'Dashed', exact: true }).click();
-  await borders.getByLabel('Color', { exact: true }).fill('#123456');
-  await borders.getByRole('spinbutton', { name: 'Width' }).fill('3');
-  await borders.getByRole('button', { name: 'OK' }).click();
-  await expect(borders).toBeHidden();
+  // Page Borders is Word's menu: the box at once, then the line's weight, style and color.
+  const borders = page.getByRole('menu', { name: 'Page Borders' });
+  async function border(item: string, choice?: string) {
+    if (!(await borders.isVisible())) await button(page, 'Page Borders').click();
+    if (choice === undefined) {
+      await borders.getByRole('button', { name: item, exact: true }).click();
+      return;
+    }
+    await borders.getByRole('menuitem', { name: item, exact: true }).click();
+    await page
+      .getByRole('menu', { name: item, exact: true })
+      .getByRole('menuitemradio', { name: choice, exact: true })
+      .click();
+  }
+  await border('Box');
+  await expect(borders.getByRole('button', { name: 'Box', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await border('Style', 'Dashed');
+  await border('Weight', '3 pt');
+  await border('Color', 'Dark Blue');
+  await page.keyboard.press('Escape');
 
   // Read the same decoration on each physical page in print.
   await page.emulateMedia({ media: 'print' });
@@ -192,15 +206,13 @@ test('[DOCS-LAYOUT-003] every page takes the chosen color and borders, and can c
       .toBe('4px');
     await expect
       .poll(() => documentId.evaluate((el) => getComputedStyle(el, '::before').borderTopColor))
-      .toBe('rgb(18, 52, 86)');
+      .toBe('rgb(0, 32, 96)');
   }
 
   await page.emulateMedia({ media: 'screen' });
   await color('No Color');
   await button(page, 'Page Borders').click();
-  await expect(borders.getByRole('radio', { name: 'Box' })).toBeChecked();
-  await borders.getByRole('radio', { name: 'None' }).check();
-  await borders.getByRole('button', { name: 'OK' }).click();
+  await borders.getByRole('menuitem', { name: 'Remove Page Border', exact: true }).click();
   await page.emulateMedia({ media: 'print' });
   await expect(paper(page)).toHaveCount(2);
   await expect(paper(page).first()).toHaveCSS('background-color', 'rgb(255, 255, 255)');

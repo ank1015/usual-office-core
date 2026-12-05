@@ -41,7 +41,8 @@ export function NewComment({
       <Composer
         label="Comment"
         submit="Comment"
-        placeholder="Start a conversation"
+        placeholder="Add a comment"
+        wide
         focus={1}
         onCancel={onCancel}
         onSubmit={(text) => {
@@ -210,6 +211,7 @@ function Message({
           label="Edit comment"
           submit="Save"
           initial={message.text}
+          wide
           focus={1}
           onCancel={() => setEditing(false)}
           onSubmit={(text) => {
@@ -315,6 +317,7 @@ function Composer({
   placeholder,
   initial = '',
   collapsed = false,
+  wide = false,
   focus,
   onSubmit,
   onCancel,
@@ -324,6 +327,11 @@ function Composer({
   placeholder?: string;
   initial?: string;
   collapsed?: boolean;
+  /**
+   * As Word's new comment and edit: the box under the author at the card's width, Cancel and the
+   * post button in words below it. Otherwise (a reply) ✕ and send sit in the box.
+   */
+  wide?: boolean;
   focus?: number | undefined;
   onSubmit: (text: string) => void;
   onCancel: () => void;
@@ -346,6 +354,52 @@ function Composer({
     onSubmit(text.trim());
     setText('');
     if (collapsed) box.current?.focus();
+  }
+
+  if (wide) {
+    return (
+      <div className="comment-compose-wide">
+        <div className="comment-composer" data-focused={focused || undefined}>
+          <textarea
+            ref={box}
+            aria-label={label}
+            placeholder={placeholder ?? label}
+            rows={1}
+            value={text}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
+            onChange={(e) => setText(e.currentTarget.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                e.preventDefault();
+                post();
+              }
+            }}
+          />
+        </div>
+        <div className="comment-text-buttons">
+          <button
+            type="button"
+            className="comment-cancel"
+            onClick={() => {
+              setText(initial);
+              onCancel();
+            }}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="comment-post"
+            title={`${IS_MAC ? '⌘' : 'Ctrl'}+Enter`}
+            disabled={empty}
+            onClick={post}
+          >
+            {submit}
+          </button>
+        </div>
+      </div>
+    );
   }
 
   return (
