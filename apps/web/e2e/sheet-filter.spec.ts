@@ -591,7 +591,8 @@ test('Date Filters: the periods follow today while the sheet is open; Before... 
   await cell(page, 'B1').click();
   await choose(page, 'Format', 'Column Width...');
   const width = page.getByRole('dialog', { name: 'Column Width' });
-  await width.getByRole('textbox', { name: 'Column width in pixels' }).fill('100');
+  await width.getByRole('radio', { name: 'Pixels' }).check();
+  await width.getByRole('textbox', { name: 'Value' }).fill('100');
   await width.getByRole('button', { name: 'OK' }).click();
   await expect(cell(page, 'B1')).toHaveText('11/28/2026');
   await cell(page, 'A2').click();
