@@ -28,14 +28,17 @@ The document model and its editing operations are defined in Rust and exposed th
     `level` 0 to 8. `bullet` is its character (`•` when left out, then `○`, `▪` by level, over
     again); `format` is one of `'1.'`, `'1)'`, `'(1)'`, `'a.'`, `'a)'`, `'(a)'`, `'A.'`, `'A)'`,
     `'i.'`, `'i)'`, `'I.'`, `'I)'` (`'1.'`, `'a.'`, `'i.'` by level when left out, over again).
+  - Tab stops are a paragraph list of position (points), alignment and leader. The page's
+    default tab interval is in points. Paragraph properties include direction, contextual
+    spacing, borders, shading and the pagination controls of DOCS-PARA-101. Exact and
+    minimum line spacing measure the line height in points.
   - `label`: what a list paragraph shows before its text: its bullet, or its number in its
     format (`3.`, `b)`, `iv.`). A numbered paragraph counts the numbered paragraphs at its level
     before it, back to the last paragraph at a lower level or not in a list; one at a level
-    below restarts those above it.
+    below restarts those above it. A paragraph with a numbering instance uses the independent counters and level definitions of DOCS-PARA-103.
 
 Text is counted in UTF-16 code units, as JavaScript's `length`: an offset `at` is between two
-of them, 0 the paragraph's start. A paragraph's text has no line breaks or tabs: `\n`, `\r`
-and `\t` are refused where text is given.
+of them, 0 the paragraph's start. A tab occupies one position in a paragraph. Raw newline and carriage return characters are refused.
 
 ### DOCS-MODEL-003: Its styles
 

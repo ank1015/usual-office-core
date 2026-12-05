@@ -17,7 +17,6 @@ use std::collections::HashMap;
 use super::{
     DocxLeftOut, DocxRead, HALF_POINTS, HIGHLIGHTS, LINES, STYLE_IDS, TWIPS, W, from_units, units,
 };
-use crate::Error;
 use crate::doc::label::{self, LEVELS};
 use crate::doc::model::{
     Doc, DocMargins, DocPage, DocStyle, LETTER, Marks, NumberingFormat, Paragraph, ParagraphAlign,
@@ -26,6 +25,9 @@ use crate::doc::model::{
 use crate::doc::{MAX_FONT_SIZE, is_page, styles, text};
 use crate::ooxml::xml::{self, Element, Node};
 use crate::ooxml::zip::Archive;
+use crate::{
+    Error, LineRule, ListLevel, ListNumbering, ParagraphBorders, TabAlignment, TabLeader, TabStop,
+};
 
 const MC: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
 const MATH: &str = "http://schemas.openxmlformats.org/officeDocument/2006/math";
@@ -186,6 +188,14 @@ struct ParagraphProps {
     level: Option<u8>,
     /// No space between it and the paragraphs of its style beside it.
     contextual: Option<bool>,
+    bidi: Option<bool>,
+    keep_next: Option<bool>,
+    keep_lines: Option<bool>,
+    widow_control: Option<bool>,
+    line_rule: Option<LineRule>,
+    shading: Option<String>,
+    borders: Option<ParagraphBorders>,
+    tabs: Vec<(f64, Option<TabStop>)>,
     page_break: Option<bool>,
 }
 
@@ -194,13 +204,38 @@ impl ParagraphProps {
         macro_rules! take {
             ($($field:ident),*) => {
                 $(if over.$field.is_some() {
-                    self.$field = over.$field;
+                    self.$field.clone_from(&over.$field);
                 })*
             };
         }
         take!(
-            align, left, right, first, before, after, line, num, level, contextual, page_break
+            align,
+            left,
+            right,
+            first,
+            before,
+            after,
+            line,
+            num,
+            level,
+            contextual,
+            page_break,
+            bidi,
+            keep_next,
+            keep_lines,
+            widow_control,
+            shading,
+            borders
         );
+        if over.line.is_some() {
+            self.line_rule = over.line_rule;
+        }
+        for entry in &over.tabs {
+            self.tabs
+                .retain(|(position, _)| !same(*position, entry.0, TWIPS));
+            self.tabs.push(entry.clone());
+        }
+        self.tabs.sort_by(|a, b| a.0.total_cmp(&b.0));
     }
 }
 
@@ -284,6 +319,41 @@ fn run_props(rpr: &Element, theme: &ThemeFonts) -> RunProps {
     props
 }
 
+fn tab_stops(e: &Element) -> Vec<(f64, Option<TabStop>)> {
+    let mut tabs = Vec::new();
+    for stop in e.elements().filter(|e| e.is(W, "tab")) {
+        let Some(position) = number(stop, "pos").map(|n| from_units(n, TWIPS)) else {
+            continue;
+        };
+        let alignment = match val(stop) {
+            Some("clear") => {
+                tabs.push((position, None));
+                continue;
+            }
+            Some("right" | "end") => TabAlignment::Right,
+            Some("center") => TabAlignment::Center,
+            Some("decimal") => TabAlignment::Decimal,
+            Some("bar") => TabAlignment::Bar,
+            _ => TabAlignment::Left,
+        };
+        let leader = match stop.attr(W, "leader") {
+            Some("dot" | "middleDot") => TabLeader::Dot,
+            Some("hyphen") => TabLeader::Hyphen,
+            Some("underscore" | "heavy") => TabLeader::Underscore,
+            _ => TabLeader::None,
+        };
+        tabs.push((
+            position,
+            Some(TabStop {
+                position,
+                alignment,
+                leader,
+            }),
+        ));
+    }
+    tabs
+}
+
 fn paragraph_props(ppr: &Element) -> ParagraphProps {
     let mut props = ParagraphProps::default();
     for e in ppr.elements() {
@@ -324,13 +394,36 @@ fn paragraph_props(ppr: &Element) -> ParagraphProps {
                 props.after = number(e, "after")
                     .filter(|v| *v >= 0.0)
                     .map(|v| from_units(v, TWIPS));
-                // Spacing of so many points (exact, at least) has no multiple of a line to be.
-                if matches!(e.attr(W, "lineRule"), None | Some("auto")) {
-                    props.line = number(e, "line")
-                        .filter(|v| *v > 0.0)
-                        .map(|v| from_units(v, LINES));
-                }
+                props.line_rule = match e.attr(W, "lineRule") {
+                    Some("exact") => Some(LineRule::Exact),
+                    Some("atLeast") => Some(LineRule::AtLeast),
+                    _ => None,
+                };
+                let unit = if props.line_rule.is_some() {
+                    TWIPS
+                } else {
+                    LINES
+                };
+                props.line = number(e, "line")
+                    .filter(|n| *n > 0.0)
+                    .map(|n| from_units(n, unit));
             }
+            "bidi" => props.bidi = Some(on(e)),
+            "keepNext" => props.keep_next = Some(on(e)),
+            "keepLines" => props.keep_lines = Some(on(e)),
+            "widowControl" => props.widow_control = Some(on(e)),
+            "shd" => props.shading = e.attr(W, "fill").and_then(hex),
+            "pBdr" => {
+                let side = |name| e.child(W, name).and_then(parts::border_edge);
+                props.borders = Some(ParagraphBorders {
+                    top: side("top"),
+                    bottom: side("bottom"),
+                    left: side("left"),
+                    right: side("right"),
+                    between: side("between"),
+                });
+            }
+            "tabs" => props.tabs = tab_stops(e),
             "pageBreakBefore" => props.page_break = Some(on(e)),
             "contextualSpacing" => props.contextual = Some(on(e)),
             "numPr" => {
@@ -535,6 +628,10 @@ fn theme_fonts(theme: &Element) -> ThemeFonts {
 /// A list's level, as the file's numbering has it.
 #[derive(Debug, Clone, Default)]
 struct Level {
+    start: u32,
+    start_override: Option<u32>,
+    restart: Option<u8>,
+    style: Option<String>,
     format: String,
     text: String,
     font: Option<String>,
@@ -545,10 +642,21 @@ struct Level {
 #[derive(Debug, Default)]
 struct Numbering {
     nums: HashMap<u32, Vec<Option<Level>>>,
+    definitions: std::collections::BTreeMap<u32, ListNumbering>,
 }
 
 fn level_of(lvl: &Element) -> Level {
     Level {
+        start_override: None,
+        start: lvl
+            .child(W, "start")
+            .and_then(|e| integer(e, "val"))
+            .unwrap_or(1),
+        restart: lvl
+            .child(W, "lvlRestart")
+            .and_then(|e| integer(e, "val"))
+            .and_then(|v| u8::try_from(v).ok()),
+        style: lvl.child(W, "pStyle").and_then(val).map(str::to_owned),
         format: lvl
             .child(W, "numFmt")
             .and_then(val)
@@ -591,6 +699,17 @@ impl Numbering {
             }
         }
         let mut nums = HashMap::new();
+        let mut definitions = std::collections::BTreeMap::new();
+        let names: HashMap<_, _> = part
+            .elements()
+            .filter(|e| e.is(W, "abstractNum"))
+            .filter_map(|e| {
+                Some((
+                    e.attr(W, "abstractNumId")?,
+                    e.child(W, "name").and_then(val)?,
+                ))
+            })
+            .collect();
         for num in part.elements().filter(|e| e.is(W, "num")) {
             let Some(id) = integer(num, "numId") else {
                 continue;
@@ -603,12 +722,88 @@ impl Numbering {
                 .unwrap_or_else(|| vec![None; usize::from(LEVELS)]);
             for over in num.elements().filter(|e| e.is(W, "lvlOverride")) {
                 levels_of(over, &mut levels);
+                if let Some(index) = integer(over, "ilvl")
+                    && let Some(Some(l)) = levels.get_mut(index as usize)
+                    && let Some(start) = over
+                        .child(W, "startOverride")
+                        .and_then(|e| integer(e, "val"))
+                {
+                    l.start_override = Some(start);
+                }
+            }
+            let name = num
+                .child(W, "abstractNumId")
+                .and_then(val)
+                .and_then(|s| names.get(s))
+                .copied();
+            if name != Some("Usual Office implicit list") {
+                let definitions_for_levels = (0..LEVELS)
+                    .filter_map(|i| {
+                        let l = levels[usize::from(i)].as_ref()?;
+                        Some(ListLevel {
+                            list: list_of(i, Some(l)),
+                            pattern: l.text.clone(),
+                            start: l.start,
+                            start_override: l.start_override,
+                            restart: l.restart,
+                            style: l.style.clone(),
+                            indent_left: l.para.left,
+                            indent_first: l.para.first,
+                        })
+                    })
+                    .collect();
+                definitions.insert(
+                    id,
+                    ListNumbering {
+                        values: Vec::new(),
+                        id: name
+                            .and_then(|s| s.strip_prefix("Usual Office list "))
+                            .map_or_else(|| format!("num{id}"), str::to_owned),
+                        levels: definitions_for_levels,
+                    },
+                );
             }
             nums.insert(id, levels);
         }
-        Self { nums }
+        Self { nums, definitions }
     }
 
+    fn apply(
+        &self,
+        paragraph: &mut Paragraph,
+        style_id: Option<&str>,
+        direct: &ParagraphProps,
+        style_para: &ParagraphProps,
+    ) -> (u8, ParagraphProps) {
+        let requested = direct.num.or(style_para.num);
+        let linked = style_id.and_then(|style| {
+            self.definitions
+                .iter()
+                .filter(|(id, _)| requested.is_none_or(|n| n == **id))
+                .find_map(|(id, def)| {
+                    def.levels
+                        .iter()
+                        .find(|l| l.style.as_deref() == Some(style))
+                        .map(|l| (*id, l.list.level()))
+                })
+        });
+        let num = requested.or(linked.map(|(id, _)| id)).filter(|n| *n != 0);
+        let level = direct
+            .level
+            .or(linked.map(|(_, i)| i))
+            .or(style_para.level)
+            .unwrap_or(0);
+        let mut level_para = ParagraphProps::default();
+        if let Some(num) = num {
+            let found = self.level(num, level);
+            if let Some(found) = found {
+                level_para = found.para.clone();
+            }
+            paragraph.list = Some(list_of(level, found));
+            paragraph.numbering = self.definitions.get(&num).cloned().map(Box::new);
+        }
+        (level, level_para)
+    }
     fn level(&self, num: u32, level: u8) -> Option<&Level> {
         self.nums.get(&num)?.get(usize::from(level))?.as_ref()
     }
@@ -653,10 +848,13 @@ fn list_of(level: u8, found: Option<&Level>) -> ParagraphList {
         "lowerLetter" if parens => F::LowerParens,
         "lowerLetter" if paren => F::LowerParen,
         "lowerLetter" => F::Lower,
+        "upperLetter" if parens => F::UpperParens,
         "upperLetter" if paren => F::UpperParen,
         "upperLetter" => F::Upper,
+        "lowerRoman" if parens => F::LowerRomanParens,
         "lowerRoman" if paren => F::LowerRomanParen,
         "lowerRoman" => F::LowerRoman,
+        "upperRoman" if parens => F::UpperRomanParens,
         "upperRoman" if paren => F::UpperRomanParen,
         "upperRoman" => F::UpperRoman,
         _ if parens => F::DecimalParens,
@@ -710,6 +908,15 @@ fn bullet_char(c: char, font: Option<&str>) -> char {
         .iter()
         .find(|(name, at, _)| *name == font && *at == low)
         .map_or('•', |(_, _, shown)| *shown)
+}
+
+fn symbol(e: &Element) -> Option<char> {
+    let c = e
+        .attr(W, "char")
+        .and_then(|h| u32::from_str_radix(h, 16).ok())
+        .and_then(char::from_u32)
+        .map(|c| bullet_char(c, e.attr(W, "font")));
+    c.filter(|c| !c.is_control())
 }
 
 /// How one of the document's styles looks, every part of it a value: to compare a file's
@@ -793,6 +1000,7 @@ fn unless_length(value: f64, ours: f64, unit: f64) -> Option<f64> {
 }
 
 struct Reader {
+    default_tab_stop: Option<f64>,
     comment_anchors: HashMap<String, comments::Anchor>,
     pending_starts: Vec<String>,
     last_place: Option<crate::DocPlace>,
@@ -811,9 +1019,6 @@ struct Reader {
     anchors: HashMap<String, u32>,
     next_paragraph: usize,
     next_block: usize,
-    /// Each paragraph's style in the file, and whether it has no space beside the paragraphs
-    /// of that style.
-    contexts: Vec<(Option<String>, bool)>,
 }
 
 /// A run's text and marks, as it is read.
@@ -835,8 +1040,6 @@ impl Reader {
         format!("p{}", self.next_paragraph)
     }
     fn take_paragraphs(&mut self) -> Vec<Paragraph> {
-        self.contextual_spacing();
-        self.contexts.clear();
         std::mem::take(&mut self.paragraphs)
     }
     fn paragraph_list(&mut self, parent: &Element) -> Vec<Paragraph> {
@@ -938,34 +1141,6 @@ impl Reader {
         }
     }
 
-    /// Takes out the space between paragraphs of a style that has none between its own (as
-    /// Word's List Paragraph), where the paragraph next to one is of its style.
-    fn contextual_spacing(&mut self) {
-        for i in 0..self.paragraphs.len() {
-            let (style, contextual) = &self.contexts[i];
-            if !contextual {
-                continue;
-            }
-            let same = |j: Option<usize>| {
-                j.and_then(|j| self.contexts.get(j))
-                    .is_some_and(|(other, _)| other == style)
-            };
-            let (before, after) = (same(i.checked_sub(1)), same(Some(i + 1)));
-            let paragraph = &mut self.paragraphs[i];
-            let ours = self
-                .ours
-                .iter()
-                .find(|s| s.name == paragraph.style)
-                .expect("one of the document's styles");
-            if before && paragraph.space_before.unwrap_or(ours.space_before) != 0.0 {
-                paragraph.space_before = Some(0.0);
-            }
-            if after && paragraph.space_after.unwrap_or(ours.space_after) != 0.0 {
-                paragraph.space_after = Some(0.0);
-            }
-        }
-    }
-
     fn section(&mut self, section: &Element) {
         let parts = section
             .elements()
@@ -1037,18 +1212,23 @@ impl Reader {
 
         let mut paragraph = Paragraph::new(id, name.to_owned());
         self.paragraph_mark(p, ppr, &mut paragraph);
+        let mut effective = style_para.clone();
+        effective.under(&direct);
+        paragraph.bidi = effective.bidi;
+        paragraph.keep_next = effective.keep_next;
+        paragraph.keep_lines = effective.keep_lines;
+        paragraph.widow_control = effective.widow_control;
+        paragraph.contextual_spacing = effective.contextual;
+        paragraph.shading = effective.shading;
+        paragraph.borders = effective.borders.map(Box::new);
+        paragraph.line_rule = effective.line_rule;
+        let stops: Vec<_> = effective.tabs.into_iter().filter_map(|(_, s)| s).collect();
+        paragraph.tab_stops = (!stops.is_empty()).then_some(stops);
         paragraph.page_break_before = direct.page_break.or(style_para.page_break);
         // Its list: its own, or its style's.
-        let num = direct.num.or(style_para.num).filter(|n| *n != 0);
-        let level = direct.level.or(style_para.level).unwrap_or(0);
-        let mut level_para = ParagraphProps::default();
-        if let Some(num) = num {
-            let found = self.numbering.level(num, level);
-            if let Some(found) = found {
-                level_para = found.para.clone();
-            }
-            paragraph.list = Some(list_of(level, found));
-        }
+        let (level, level_para) =
+            self.numbering
+                .apply(&mut paragraph, style_id, &direct, &style_para);
         paragraph.align = direct.align.or_else(|| unless(look.align, &our_look.align));
         paragraph.space_before = direct
             .before
@@ -1056,9 +1236,13 @@ impl Reader {
         paragraph.space_after = direct
             .after
             .or_else(|| unless_length(look.after, our_look.after, TWIPS));
-        paragraph.line_spacing = direct
-            .line
-            .or_else(|| unless_length(look.line, our_look.line, LINES));
+        paragraph.line_spacing = if paragraph.line_rule.is_some() {
+            effective.line
+        } else {
+            direct
+                .line
+                .or_else(|| unless_length(look.line, our_look.line, LINES))
+        };
         paragraph.indent_right = direct
             .right
             .or(level_para.right)
@@ -1096,21 +1280,10 @@ impl Reader {
         };
         let mut building = self.start_paragraph(&paragraph.id);
         self.content(p, &base, &mut building);
-        let context = (
-            style_id
-                .or(self.styles.default_paragraph.as_deref())
-                .map(str::to_owned),
-            direct.contextual.or(style_para.contextual).unwrap_or(false),
-        );
-        self.finish_paragraph(&paragraph, building, &context);
+        self.finish_paragraph(&paragraph, building);
     }
 
-    fn finish_paragraph(
-        &mut self,
-        paragraph: &Paragraph,
-        mut building: Building<'_>,
-        context: &(Option<String>, bool),
-    ) {
+    fn finish_paragraph(&mut self, paragraph: &Paragraph, mut building: Building<'_>) {
         self.last_place = Some(building.place.clone());
         // Word stores a tracked paragraph mark at the end of the entire paragraph.
         if building.place.paragraph != paragraph.id
@@ -1140,7 +1313,6 @@ impl Reader {
             part.runs = runs;
             crate::doc::blocks::upgrade_literal_runs(&mut part);
             self.paragraphs.push(part);
-            self.contexts.push(context.clone());
         }
         for text_box in building.boxes {
             self.left_out.text_boxes += 1;
@@ -1328,29 +1500,25 @@ impl Reader {
                     for node in &e.children {
                         if let Node::Text(t) = node {
                             text.extend(t.chars().map(|c| match c {
-                                '\t' | '\n' | '\r' => ' ',
+                                '\n' | '\r' => ' ',
                                 c => c,
                             }));
                         }
                     }
                 }
-                "tab" | "ptab" | "cr" if shown => text.push(' '),
+                "tab" | "ptab" if shown => text.push('\t'),
+                "cr" if shown => text.push('\u{2028}'),
                 "br" if shown => match e.attr(W, "type") {
                     Some("column") => {
                         building.flush(text, marks);
                         building.break_column(|| self.paragraph_id());
                     }
                     Some("page") => self.left_out.breaks += 1,
-                    _ => text.push(' '),
+                    _ => text.push('\u{2028}'),
                 },
                 "noBreakHyphen" if shown => text.push('-'),
                 "sym" if shown => {
-                    let c = e
-                        .attr(W, "char")
-                        .and_then(|h| u32::from_str_radix(h, 16).ok())
-                        .and_then(char::from_u32)
-                        .map(|c| bullet_char(c, e.attr(W, "font")));
-                    if let Some(c) = c.filter(|c| !c.is_control()) {
+                    if let Some(c) = symbol(e) {
                         text.push(c);
                     }
                 }

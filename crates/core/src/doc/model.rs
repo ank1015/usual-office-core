@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::{LineRule, ListNumbering, ParagraphBorders, TabStop};
 use crate::format::Change;
 
 /// A document's content: its page, and its paragraphs in order.
@@ -36,6 +37,9 @@ pub struct DocPage {
     pub border: Option<super::DocBorder>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub columns: Option<super::DocColumns>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub default_tab_stop: Option<f64>,
     #[serde(default = "default_distance")]
     pub header_distance: f64,
     #[serde(default = "default_distance")]
@@ -64,6 +68,7 @@ pub const LETTER: DocPage = DocPage {
     color: None,
     border: None,
     columns: None,
+    default_tab_stop: None,
     width: 612.0,
     height: 792.0,
     margins: DocMargins {
@@ -80,7 +85,7 @@ pub const LETTER: DocPage = DocPage {
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase")]
 pub struct Run {
-    /// No line breaks or tabs.
+    /// UTF-16 editing offsets count a tab or a manual line break as one.
     pub text: String,
     #[serde(flatten)]
     pub marks: Marks,
@@ -155,14 +160,20 @@ pub enum NumberingFormat {
     Upper,
     #[serde(rename = "A)")]
     UpperParen,
+    #[serde(rename = "(A)")]
+    UpperParens,
     #[serde(rename = "i.")]
     LowerRoman,
     #[serde(rename = "i)")]
     LowerRomanParen,
+    #[serde(rename = "(i)")]
+    LowerRomanParens,
     #[serde(rename = "I.")]
     UpperRoman,
     #[serde(rename = "I)")]
     UpperRomanParen,
+    #[serde(rename = "(I)")]
+    UpperRomanParens,
 }
 
 /// The dimensions of a resized inline picture, in points.
@@ -448,6 +459,16 @@ paragraph! {
     /// A multiple of a line: 1, 1.15, 2.
     line_spacing: f64,
     list: ParagraphList,
+    numbering: Box<ListNumbering>,
+    tab_stops: Vec<TabStop>,
+    bidi: bool,
+    keep_next: bool,
+    keep_lines: bool,
+    widow_control: bool,
+    contextual_spacing: bool,
+    line_rule: LineRule,
+    shading: String,
+    borders: Box<ParagraphBorders>,
     page_break_before: bool,
     column_break_before: bool,
 }

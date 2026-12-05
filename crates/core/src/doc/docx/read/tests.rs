@@ -295,3 +295,45 @@ fn a_column_break_inside_a_word_run_preserves_the_text_and_marks_on_both_sides()
     assert_eq!(read.doc.page.columns.unwrap().count, 2);
     assert_eq!(read.left_out.breaks, 0);
 }
+
+#[test]
+fn docs_para_103_heading_levels_follow_style_links_and_start_overrides() {
+    let main = format!(
+        r#"<w:document xmlns:w="{W}"><w:body>
+        <w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr></w:p><w:p/>
+        <w:p><w:pPr><w:pStyle w:val="Heading2"/></w:pPr></w:p>
+        <w:p><w:pPr><w:pStyle w:val="Heading3"/></w:pPr></w:p>
+        <w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr></w:p>
+        <w:p><w:pPr><w:pStyle w:val="Heading2"/></w:pPr></w:p>
+        </w:body></w:document>"#
+    );
+    let numbering = format!(
+        r#"<w:numbering xmlns:w="{W}"><w:abstractNum w:abstractNumId="8">
+        <w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:pStyle w:val="Heading1"/><w:lvlText w:val="%1"/></w:lvl>
+        <w:lvl w:ilvl="1"><w:numFmt w:val="decimal"/><w:pStyle w:val="Heading2"/><w:lvlText w:val="%1.%2"/></w:lvl>
+        <w:lvl w:ilvl="2"><w:numFmt w:val="decimal"/><w:pStyle w:val="Heading3"/><w:lvlText w:val="%1.%2.%3"/></w:lvl>
+        </w:abstractNum><w:num w:numId="15"><w:abstractNumId w:val="8"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="3"/></w:lvlOverride></w:num></w:numbering>"#
+    );
+    let rels = format!(
+        r#"<Relationships xmlns="{PACKAGE_RELATIONSHIPS}"><Relationship Id="n" Type="{R}/numbering" Target="numbering.xml"/></Relationships>"#
+    );
+    let bytes = docx(&[
+        ("word/document.xml", &main),
+        ("word/numbering.xml", &numbering),
+        ("word/_rels/document.xml.rels", &rels),
+    ]);
+    let book = crate::Document::from_doc(read(&bytes).unwrap().doc, vec![]).unwrap();
+    for doc in [
+        book.view(),
+        crate::Document::from_doc(read(&book.docx("Headings").unwrap()).unwrap().doc, vec![])
+            .unwrap()
+            .view(),
+    ] {
+        assert_eq!(
+            doc.paragraphs()
+                .filter_map(|p| p.label.as_deref())
+                .collect::<Vec<_>>(),
+            ["3", "3.1", "3.1.1", "4", "4.1"]
+        );
+    }
+}

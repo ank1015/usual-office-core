@@ -110,7 +110,21 @@ fn content<'a>(x: &mut xml::Writer, run: &'a Run, stories: &mut Stories<'a>) {
             }
         }
         Some(DocObject::Page | DocObject::Pages) => x.leaf(text, &[], "1"),
-        None => x.leaf(text, &[("xml:space", "preserve")], &run.text),
+        None => {
+            for (i, part) in run.text.split('\t').enumerate() {
+                if i > 0 {
+                    x.empty("w:tab", &[]);
+                }
+                for (j, line) in part.split('\u{2028}').enumerate() {
+                    if j > 0 {
+                        x.empty("w:br", &[]);
+                    }
+                    if !line.is_empty() {
+                        x.leaf(text, &[("xml:space", "preserve")], line);
+                    }
+                }
+            }
+        }
     }
     x.close("w:r");
 }

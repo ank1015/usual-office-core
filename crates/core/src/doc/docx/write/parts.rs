@@ -201,7 +201,7 @@ pub(crate) fn write(
     out.add("docProps/core.xml", &core(title));
     out.add("docProps/app.xml", &app());
     out.add("word/document.xml", &main);
-    out.add("word/styles.xml", &styles_part(doc, styles));
+    out.add("word/styles.xml", &styles_part(doc, styles, &lists));
     if numbered {
         out.add("word/numbering.xml", &numbering(&lists));
     }

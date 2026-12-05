@@ -145,6 +145,10 @@ fn open_reader(archive: &Archive, links: Links) -> Result<Reader, Error> {
             .map(Option::flatten)
     };
     let styles = Styles::new(related("styles")?.as_ref(), related("theme")?.as_ref());
+    let default_tab_stop = related("settings")?
+        .and_then(|s| s.child(W, "defaultTabStop").and_then(|e| number(e, "val")))
+        .filter(|v| *v > 0.0 && (*v - 720.).abs() >= 0.5)
+        .map(|v| from_units(v, super::TWIPS));
     let numbering = Numbering::new(related("numbering")?.as_ref());
     Ok(Reader {
         styles,
@@ -153,11 +157,12 @@ fn open_reader(archive: &Archive, links: Links) -> Result<Reader, Error> {
         last_place: None,
         inserted_breaks: HashMap::new(),
         numbering,
+        default_tab_stop,
         ours: styles::all(),
         paragraphs: vec![],
         left_out: DocxLeftOut::default(),
         fields: vec![],
-        contexts: vec![],
+
         links,
         note_ids: HashMap::new(),
         note_order: HashMap::new(),
@@ -166,6 +171,18 @@ fn open_reader(archive: &Archive, links: Links) -> Result<Reader, Error> {
         next_paragraph: 0,
         next_block: 0,
     })
+}
+
+fn document_page(xml: &Element, body: &Element, default_tab_stop: Option<f64>) -> crate::DocPage {
+    let mut page = crate::DocPage {
+        default_tab_stop,
+        ..body.child(W, "sectPr").and_then(page_of).unwrap_or(LETTER)
+    };
+    page.color = xml
+        .child(W, "background")
+        .and_then(|e| e.attr(W, "color"))
+        .and_then(hex);
+    page
 }
 
 pub(super) fn document(archive: &Archive) -> Result<DocxRead, Error> {
@@ -218,11 +235,7 @@ pub(super) fn document(archive: &Archive) -> Result<DocxRead, Error> {
             "Normal".into(),
         )));
     }
-    doc.page = body.child(W, "sectPr").and_then(page_of).unwrap_or(LETTER);
-    doc.page.color = xml
-        .child(W, "background")
-        .and_then(|e| e.attr(W, "color"))
-        .and_then(hex);
+    doc.page = document_page(&xml, body, reader.default_tab_stop);
     for (kind, ps) in [("header", &mut doc.header), ("footer", &mut doc.footer)] {
         let tag = format!("{kind}Reference");
         let id = descendants(body)
@@ -325,7 +338,9 @@ impl Reader {
 
 pub(super) fn border(section: &Element) -> Option<DocBorder> {
     let edges = section.child(W, "pgBorders")?;
-    let edge = edges.child(W, "top")?;
+    border_edge(edges.child(W, "top")?)
+}
+pub(super) fn border_edge(edge: &Element) -> Option<DocBorder> {
     let style = match val(edge)? {
         "single" => DocBorderStyle::Single,
         "double" => DocBorderStyle::Double,
@@ -335,7 +350,7 @@ pub(super) fn border(section: &Element) -> Option<DocBorder> {
     };
     Some(DocBorder {
         style,
-        width: from_units(number(edge, "sz").unwrap_or(4.).max(2.), 8.),
+        width: number(edge, "sz").unwrap_or(4.).max(2.) / 8.,
         offset: number(edge, "space").unwrap_or(0.).max(0.),
         color: edge
             .attr(W, "color")

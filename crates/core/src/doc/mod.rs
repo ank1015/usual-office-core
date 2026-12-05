@@ -23,6 +23,10 @@ mod references;
 pub(crate) mod review;
 mod suggest;
 pub use page::{DocBorder, DocBorderStyle, DocColumns, DocObject, DocPageChanges};
+mod paragraph;
+pub use paragraph::{
+    LineRule, ListLevel, ListNumbering, ParagraphBorders, TabAlignment, TabLeader, TabStop,
+};
 mod label;
 mod model;
 pub(crate) mod styles;
@@ -868,6 +872,9 @@ fn normalize_paragraph(p: &mut Paragraph) -> Result<(), Error> {
     }
     text::normalize(&mut p.runs);
     p.label = None;
+    if let Some(def) = &mut p.numbering {
+        def.values.clear();
+    }
     Ok(())
 }
 
@@ -930,6 +937,50 @@ fn check_settings(paragraph: &Paragraph) -> Result<(), Error> {
         .is_some_and(|v| !v.is_finite() || v <= 0.0)
     {
         return invalid("lineSpacing is not a multiple of a line above 0".to_owned());
+    }
+    if paragraph
+        .tab_stops
+        .as_ref()
+        .is_some_and(|tabs| tabs.iter().any(|s| !s.position.is_finite()))
+    {
+        return invalid("tab positions must be finite".into());
+    }
+    if paragraph
+        .shading
+        .as_deref()
+        .is_some_and(|s| !crate::format::valid_color(s))
+    {
+        return invalid("invalid paragraph shading color".into());
+    }
+    if let Some(b) = &paragraph.borders
+        && [&b.top, &b.left, &b.bottom, &b.right, &b.between]
+            .into_iter()
+            .flatten()
+            .any(|e| {
+                !(e.width.is_finite()
+                    && e.width > 0.0
+                    && e.offset.is_finite()
+                    && e.offset >= 0.0
+                    && crate::format::valid_color(&e.color))
+            })
+    {
+        return invalid("invalid paragraph border".into());
+    }
+    if let Some(def) = &paragraph.numbering {
+        let mut levels = BTreeSet::new();
+        if def.id.is_empty()
+            || def.levels.len() > usize::from(label::LEVELS)
+            || def.levels.iter().any(|l| {
+                l.list.level() >= label::LEVELS
+                    || !levels.insert(l.list.level())
+                    || [l.indent_left, l.indent_first]
+                        .into_iter()
+                        .flatten()
+                        .any(|n| !n.is_finite())
+            })
+        {
+            return invalid("invalid list level definition".into());
+        }
     }
     match &paragraph.list {
         Some(list) if list.level() >= label::LEVELS => invalid(format!(
