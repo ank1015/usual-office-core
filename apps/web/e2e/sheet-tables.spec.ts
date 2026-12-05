@@ -1,160 +1,303 @@
-import { newSheetWorkbook } from '../../../spec/acceptance/sheet-fixtures.ts';
+import { newSheetWorkbook, openSheetFixture } from '../../../spec/acceptance/sheet-fixtures.ts';
 import { expect, type Page, test } from '@playwright/test';
+import { loadCoreNode } from '@usual-office/core/node';
+import { type Op, Workbook } from '@usual-office/core/sheets';
 
-import { convertToTable } from './ribbon.ts';
+import { convertToTable, toggleFilter } from './ribbon.ts';
 
-async function newSpreadsheet(page: Page) {
-  await page.setViewportSize({ width: 1440, height: 800 });
-  await newSheetWorkbook(page);
-  await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
+test.use({ viewport: { width: 1512, height: 806 } });
+
+const cell = (page: Page, address: string) =>
+  page.getByRole('gridcell', { name: address, exact: true });
+const tableDesign = (page: Page) => page.getByRole('tab', { name: 'Table Design', exact: true });
+const input = (page: Page) => page.getByRole('textbox', { name: 'Cell input' });
+const filter = (page: Page, col: string) =>
+  page.getByRole('button', { name: `Filter column ${col}`, exact: true });
+const filterDialog = (page: Page, col: string) =>
+  page.getByRole('dialog', { name: `Filter column ${col}`, exact: true });
+
+const SALES = [
+  ['Region', 'Units', 'Cost'],
+  ['North', '2'],
+  ['South', '11'],
+  ['North', '6'],
+];
+
+async function openTable(
+  page: Page,
+  rows: string[][] = SALES,
+  types: Pick<Extract<Op, { type: 'setTableColumn' }>, 'column' | 'columnType'>[] = [],
+  numberFormat?: { kind: 'currency' },
+  start = 0,
+) {
+  loadCoreNode();
+  using workbook = Workbook.create();
+  const sheet = workbook.sheets()[0]?.id ?? '';
+  const table = 'sales';
+  const endRow = start + rows.length - 1;
+  const endCol = start + (rows[0]?.length ?? 1) - 1;
+  workbook.apply([
+    ...rows.flatMap((line, row) =>
+      line.map((entry, col): Op => ({
+        type: 'setCell',
+        sheet,
+        row: row + start,
+        col: col + start,
+        input: entry,
+      })),
+    ),
+    {
+      type: 'addTable',
+      sheet,
+      id: table,
+      range: { startRow: start, startCol: start, endRow, endCol },
+      name: 'Table1',
+      hasHeader: true,
+    },
+    ...types.map((column): Op => ({ type: 'setTableColumn', table, ...column })),
+  ]);
+  if (numberFormat)
+    workbook.apply({
+      type: 'setFormat',
+      sheet,
+      range: { startRow: start + 1, startCol: start + (types[0]?.column ?? 0), endRow, endCol },
+      format: { numberFormat },
+    });
+  await openSheetFixture(page, workbook.toJson());
 }
 
-function cell(page: Page, address: string) {
-  return page.getByRole('gridcell', { name: address, exact: true });
-}
-
-/** Clicks a cell by its corner, away from a checkbox or stars in it. */
 async function select(page: Page, address: string) {
   await cell(page, address).click({ position: { x: 3, y: 3 } });
 }
 
-async function saved(page: Page) {
-  await expect(page.getByRole('status')).toHaveText('Saved to this device');
+async function type(page: Page, address: string, text: string) {
+  await select(page, address);
+  await page.keyboard.type(text);
+  await page.keyboard.press('Enter');
+}
+
+async function namedSelection(page: Page, value: string) {
+  const name = page.getByRole('textbox', { name: 'Name box' });
+  await name.fill(value);
+  await name.press('Enter');
 }
 
 async function reload(page: Page) {
-  await saved(page);
+  await expect(page.getByRole('status')).toHaveText('Saved to this device');
   await page.reload();
   await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
 }
 
-/** Types rows of cells from the active cell: Tab between cells, Enter after each row. */
-async function typeRows(page: Page, rows: string[][]) {
-  for (const row of rows) {
-    for (const [i, input] of row.entries()) {
-      await page.keyboard.type(input);
-      await page.keyboard.press(i === row.length - 1 ? 'Enter' : 'Tab');
-    }
-  }
+async function paste(page: Page, text: string) {
+  await page.evaluate((content) => {
+    const data = new DataTransfer();
+    data.setData('text/plain', content);
+    document.activeElement?.dispatchEvent(
+      new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }),
+    );
+  }, text);
 }
 
-const TASKS = [
-  ['Task', 'Status', 'Done', 'Cost', 'Due'],
-  ['Plan', 'Open', 'TRUE', '$10', '1/2/2027'],
-  ['Build', 'Done', 'FALSE', '$20', '1/3/2027'],
-  ['Ship', 'Open', 'TRUE', '$5', '1/4/2027'],
-];
-
-/** The tasks typed at B2, made a table (B2:F5) from a cell inside it. */
-async function taskTable(page: Page) {
-  await cell(page, 'B2').click();
-  await typeRows(page, TASKS);
-  await cell(page, 'C3').click();
-  await convertToTable(page);
-  await expect(tab(page, 'Table1')).toBeVisible();
-}
-
-function tab(page: Page, name: string) {
-  return page.getByRole('button', { name, exact: true });
-}
-
-async function tableMenu(page: Page, table: string, item: string) {
-  await tab(page, table).click();
-  await page
-    .getByRole('menu', { name: `${table} menu` })
-    .getByRole('menuitem', { name: item, exact: true })
-    .click();
-}
-
-async function columnType(page: Page, column: string, type: string) {
-  await page.getByRole('button', { name: `${column} column`, exact: true }).click();
-  await page
-    .getByRole('menu', { name: `${column} column` })
-    .getByRole('menuitemradio', { name: type, exact: true })
-    .click();
-}
-
-async function expectType(page: Page, column: string, type: string) {
-  await page.getByRole('button', { name: `${column} column`, exact: true }).click();
-  const menu = page.getByRole('menu', { name: `${column} column` });
-  await expect(menu.getByRole('menuitemradio', { name: type, exact: true })).toHaveAttribute(
-    'aria-checked',
-    'true',
-  );
-  await page.keyboard.press('Escape');
-  await expect(menu).toBeHidden();
-}
-
-test('Convert to table makes a table of the data around the cell, typed from its data', async ({
+test('[TBL-01] Convert to Range follows references, clears the filter and undoes together', async ({
   page,
 }) => {
-  await newSpreadsheet(page);
-  await taskTable(page);
-
-  // The header band, in the table's colour, with each column's menu.
-  await expect(cell(page, 'B2')).toHaveCSS('background-color', 'rgb(91, 107, 122)');
-  await expect(cell(page, 'B2')).toHaveCSS('color', 'rgb(255, 255, 255)');
-  for (const name of ['Task', 'Status', 'Done', 'Cost', 'Due'])
-    await expect(page.getByRole('button', { name: `${name} column` })).toBeVisible();
-  // Rows in alternating colours.
-  await expect(cell(page, 'B3')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
-  await expect(cell(page, 'B4')).not.toHaveCSS('background-color', 'rgb(255, 255, 255)');
-  await expect(cell(page, 'A3')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
-
-  // Types guessed as Sheets guesses them.
-  await expectType(page, 'Task', 'Text');
-  await expectType(page, 'Status', 'Dropdown');
-  await expectType(page, 'Done', 'Checkbox');
-  await expectType(page, 'Cost', 'Currency');
-  await expectType(page, 'Due', 'Date');
-  await expect(cell(page, 'C3')).toHaveText('Open');
-  await expect(page.getByRole('checkbox', { name: 'D3' })).toBeChecked();
-  await expect(page.getByRole('checkbox', { name: 'D4' })).not.toBeChecked();
-  await expect(cell(page, 'E3')).toHaveText('$10');
-
-  await reload(page);
-  await expect(tab(page, 'Table1')).toBeVisible();
-  await expect(page.getByRole('checkbox', { name: 'D5' })).toBeChecked();
-  await expect(cell(page, 'B2')).toHaveCSS('background-color', 'rgb(91, 107, 122)');
-});
-
-test('undo takes a table away; the shortcut converts the selection', async ({ page }) => {
-  await newSpreadsheet(page);
-  await typeRows(page, [
-    ['Name', 'Score'],
-    ['Ann', '3'],
-    ['Bob', '5'],
-  ]);
-  await cell(page, 'A1').click();
-  await cell(page, 'B2').click({ modifiers: ['Shift'] });
-  await page.keyboard.press('ControlOrMeta+Alt+t');
-  await expect(tab(page, 'Table1')).toBeVisible();
-  // Only the selection: row 3 is not in it.
-  await expect(cell(page, 'A3')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
-  await expect(page.getByRole('button', { name: 'Score column' })).toBeVisible();
-
+  await openTable(page);
+  await type(page, 'E2', '=SUM(Table1[Units])');
+  await type(page, 'C2', '=[@Units]*2');
+  await filter(page, 'A').click();
+  await filterDialog(page, 'A').getByRole('checkbox', { name: 'South', exact: true }).uncheck();
+  await filterDialog(page, 'A').getByRole('button', { name: 'Apply' }).click();
+  await expect(cell(page, 'B3')).toHaveCount(0);
+  await select(page, 'C2');
+  await tableDesign(page).click();
+  await page.getByRole('button', { name: 'Convert to Range', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Convert to Range' });
+  await expect(dialog.getByText('Convert the table to a normal range?')).toBeVisible();
+  await dialog.getByRole('button', { name: 'OK' }).click();
+  await expect(filter(page, 'A')).toHaveCount(0);
+  await expect(cell(page, 'B3')).toHaveText('11');
+  await expect(cell(page, 'E2')).toHaveText('19');
+  await select(page, 'E2');
+  await expect(input(page)).toHaveValue('=SUM($B$2:$B$4)');
+  await select(page, 'C2');
+  await expect(input(page)).toHaveValue('=B2*2');
   await page.keyboard.press('ControlOrMeta+z');
-  await expect(tab(page, 'Table1')).toBeHidden();
-  await expect(cell(page, 'A1')).toHaveText('Name');
-  await expect(page.getByRole('button', { name: 'Score column' })).toBeHidden();
-  await reload(page);
-  await expect(tab(page, 'Table1')).toBeHidden();
+  await expect(input(page)).toHaveValue('=[@Units]*2');
+  await expect(filter(page, 'A')).toBeVisible();
 });
 
-test('a column type formats its cells and flags what does not fit', async ({ page }) => {
-  await newSpreadsheet(page);
-  await typeRows(page, [
-    ['Item', 'Amount'],
-    ['Pen', '0.5'],
-    ['Ink', '2'],
-  ]);
-  await cell(page, 'A1').click();
-  await convertToTable(page);
-  await expectType(page, 'Amount', 'Number');
+test('[TBL-02, TBL-05, TBL-06] typed adjacent entries expand with their own undo option', async ({
+  page,
+}) => {
+  await openTable(page);
+  await type(page, 'A5', 'East');
+  const options = page.getByRole('button', { name: 'AutoCorrect Options' });
+  await expect(options).toBeVisible();
+  await page.screenshot({
+    animations: 'disabled',
+    path: test.info().outputPath('table-autoexpansion.png'),
+  });
+  await options.click();
+  await page.getByRole('menuitem', { name: 'Undo Table AutoExpansion' }).click();
+  await expect(cell(page, 'A5')).toHaveText('East');
+  await select(page, 'A5');
+  await expect(tableDesign(page)).toHaveCount(0);
+  await page.keyboard.press('Delete');
+  await paste(page, 'East');
+  await expect(cell(page, 'A5')).toHaveText('East');
+  await expect(tableDesign(page)).toHaveCount(0);
+  await type(page, 'D1', 'Units');
+  await expect(cell(page, 'D1')).toHaveText('Units2');
+  await expect(filter(page, 'D')).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(cell(page, 'D1')).toHaveText('');
+  await expect(filter(page, 'D')).toHaveCount(0);
+});
 
-  await columnType(page, 'Amount', 'Percent');
-  await expect(cell(page, 'B2')).toHaveText('50.00%');
-  await columnType(page, 'Amount', 'Currency');
+test('[TBL-03, TBL-04] mouse-picking creates a structured reference and fills a calculated column', async ({
+  page,
+}) => {
+  await openTable(page);
+  await select(page, 'C2');
+  await page.keyboard.type('=');
+  await select(page, 'B2');
+  await expect(input(page)).toHaveValue('=Table1[@Units]');
+  await page.keyboard.type('*2');
+  await page.screenshot({
+    animations: 'disabled',
+    path: test.info().outputPath('table-reference.png'),
+  });
+  await page.keyboard.press('Enter');
+  await expect(cell(page, 'C2')).toHaveText('4');
+  await expect(cell(page, 'C3')).toHaveText('22');
+  await expect(cell(page, 'C4')).toHaveText('12');
+  await select(page, 'C2');
+  await expect(input(page)).toHaveValue('=[@Units]*2');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(cell(page, 'C2')).toHaveText('4');
+  await expect(cell(page, 'C3')).toHaveText('');
+  await expect(cell(page, 'C4')).toHaveText('');
+});
+
+test('[TBL-07, TBL-13] offscreen table headers replace letters only while the table is active', async ({
+  page,
+}) => {
+  await openTable(page, [
+    ['Region', 'Units', 'Cost'],
+    ...Array.from({ length: 65 }, () => ['East', '2']),
+  ]);
+  await expect(filter(page, 'B')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Units column', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Table1', exact: true })).toHaveCount(0);
+  await namedSelection(page, 'B47');
+  await expect(page.getByRole('columnheader', { name: /^Units/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Filter table column Units' })).toBeVisible();
+  await page.screenshot({
+    animations: 'disabled',
+    path: test.info().outputPath('table-sticky-headings.png'),
+  });
+  await select(page, 'E47');
+  await expect(page.getByRole('columnheader', { name: 'B', exact: true })).toBeVisible();
+});
+
+test('[TBL-08, TBL-09, TBL-10] filtered rows keep their values and visible rows keep alternating bands', async ({
+  page,
+}) => {
+  await openTable(page);
+  await filter(page, 'A').click();
+  const menu = filterDialog(page, 'A');
+  await menu.getByRole('checkbox', { name: 'South', exact: true }).uncheck();
+  await menu.getByRole('button', { name: 'Apply' }).click();
+  await expect(page.getByText('2 of 3 records found', { exact: true })).toBeVisible();
+  const row = page.getByRole('rowheader', { name: '4', exact: true });
+  await expect(row).toHaveAttribute('data-filtered');
+  await expect(row).toHaveCSS('color', 'rgb(43, 98, 200)');
+  const background = (address: string) =>
+    cell(page, address).evaluate((element) => getComputedStyle(element).backgroundColor);
+  expect(await background('B2')).not.toBe(await background('B4'));
+  await namedSelection(page, 'B2:B4');
+  await expect(page.getByRole('button', { name: /Sum: 8$/ })).toBeVisible();
+  await page.screenshot({
+    animations: 'disabled',
+    path: test.info().outputPath('table-filtered-rows.png'),
+  });
+  await paste(page, '20\n40');
+  await expect(cell(page, 'B2')).toHaveText('20');
+  await expect(cell(page, 'B4')).toHaveText('40');
+  await namedSelection(page, 'B2:B4');
+  await page.keyboard.press('Delete');
+  await expect(cell(page, 'B2')).toHaveText('');
+  await expect(cell(page, 'B4')).toHaveText('');
+  await filter(page, 'A').click();
+  await menu.getByRole('menuitem', { name: "Clear Filter from 'Region'" }).click();
+  await expect(cell(page, 'B3')).toHaveText('11');
+});
+
+test('[TBL-11, TBL-12] a blank cell cannot start a filter and a title above the data is excluded', async ({
+  page,
+}) => {
+  await newSheetWorkbook(page);
+  await type(page, 'A1', 'Sales report');
+  await type(page, 'A2', 'Region');
+  await type(page, 'B2', 'Units');
+  await type(page, 'A3', 'East');
+  await type(page, 'B3', '2');
+  await select(page, 'H10');
+  await toggleFilter(page);
+  const filterAlert = page.getByRole('dialog', { name: 'Filter', exact: true });
+  await expect(
+    filterAlert.getByText('Select a cell in the range you want to filter.'),
+  ).toBeVisible();
+  await filterAlert.getByRole('button', { name: 'OK' }).click();
+  await select(page, 'A2');
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  await page.getByRole('button', { name: 'Table', exact: true }).click();
+  const create = page.getByRole('dialog', { name: 'Create Table' });
+  await expect(create).toHaveCSS('width', '480px');
+  await expect(
+    create.getByRole('textbox', { name: 'Where is the data for your table?' }),
+  ).toHaveValue('A2:B3');
+  await expect(create.getByRole('checkbox', { name: 'My table has headers' })).toBeChecked();
+  await page.screenshot({
+    animations: 'disabled',
+    path: test.info().outputPath('create-table.png'),
+  });
+  await create.getByRole('button', { name: 'OK' }).click();
+  await expect(filter(page, 'B')).toBeVisible();
+});
+
+test('creating a table from a selected range can be undone and stays undone after reloading', async ({
+  page,
+}) => {
+  await newSheetWorkbook(page);
+  await type(page, 'A1', 'Region');
+  await type(page, 'B1', 'Units');
+  await type(page, 'A2', 'East');
+  await type(page, 'B2', '2');
+  await type(page, 'A3', 'West');
+  await namedSelection(page, 'A1:B2');
+  await convertToTable(page);
+  await expect(filter(page, 'B')).toBeVisible();
+  await expect(cell(page, 'A3')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(cell(page, 'A1')).toHaveText('Region');
+  await expect(filter(page, 'B')).toHaveCount(0);
+  await reload(page);
+  await expect(filter(page, 'B')).toHaveCount(0);
+});
+
+test('legacy column metadata preserves number formatting and warnings', async ({ page }) => {
+  await openTable(
+    page,
+    [
+      ['Item', 'Amount'],
+      ['Pen', '0.5'],
+      ['Ink', '2'],
+    ],
+    [{ column: 1, columnType: { type: 'currency' } }],
+    { kind: 'currency' },
+  );
+  await expect(cell(page, 'B2')).toHaveText('$0.50');
   await expect(cell(page, 'B3')).toHaveText('$2.00');
 
   await cell(page, 'B3').click();
@@ -165,19 +308,19 @@ test('a column type formats its cells and flags what does not fit', async ({ pag
   await expect(page.getByRole('img', { name: 'B3: Enter a number' })).toBeHidden();
 
   await reload(page);
-  await expectType(page, 'Amount', 'Currency');
   await expect(cell(page, 'B2')).toHaveText('$0.50');
 });
 
 test('checkboxes toggle with a click and with Space', async ({ page }) => {
-  await newSpreadsheet(page);
-  await typeRows(page, [
-    ['Task', 'Done'],
-    ['A', 'FALSE'],
-    ['B', 'FALSE'],
-  ]);
-  await cell(page, 'A1').click();
-  await convertToTable(page);
+  await openTable(
+    page,
+    [
+      ['Task', 'Done'],
+      ['A', 'FALSE'],
+      ['B', 'FALSE'],
+    ],
+    [{ column: 1, columnType: { type: 'checkbox' } }],
+  );
   const b2 = page.getByRole('checkbox', { name: 'B2' });
   const b3 = page.getByRole('checkbox', { name: 'B3' });
 
@@ -205,12 +348,11 @@ test('checkboxes toggle with a click and with Space', async ({ page }) => {
 });
 
 test('a rating column shows stars to click', async ({ page }) => {
-  await newSpreadsheet(page);
-  await typeRows(page, [['Film', 'Stars'], ['Up', '4'], ['Cars']]);
-  await cell(page, 'A1').click();
-  await cell(page, 'B3').click({ modifiers: ['Shift'] });
-  await convertToTable(page);
-  await columnType(page, 'Stars', 'Rating');
+  await openTable(
+    page,
+    [['Film', 'Stars'], ['Up', '4'], ['Cars']],
+    [{ column: 1, columnType: { type: 'rating' } }],
+  );
   const up = page.getByRole('group', { name: 'B2', exact: true });
   await expect(up.getByRole('button', { name: '4 stars' })).toHaveAttribute('aria-pressed', 'true');
   await expect(up.getByRole('button', { name: '5 stars' })).toHaveAttribute(
@@ -240,8 +382,29 @@ test('a rating column shows stars to click', async ({ page }) => {
 });
 
 test('a dropdown column picks from its options, edited with their colours', async ({ page }) => {
-  await newSpreadsheet(page);
-  await taskTable(page);
+  await openTable(
+    page,
+    [
+      ['Task', 'Status'],
+      ['Plan', 'Open'],
+      ['Build', 'Done'],
+      ['Ship', 'Open'],
+    ],
+    [
+      {
+        column: 1,
+        columnType: {
+          type: 'dropdown',
+          options: [
+            { value: 'Open', color: '#e8eaed' },
+            { value: 'Done', color: '#ceead6' },
+          ],
+        },
+      },
+    ],
+    undefined,
+    1,
+  );
 
   await page.getByRole('button', { name: 'C4 options' }).click();
   const options = page.getByRole('menu', { name: 'C4 options' });
@@ -288,110 +451,4 @@ test('a dropdown column picks from its options, edited with their colours', asyn
   await expect(
     page.getByRole('menu', { name: 'C5 options' }).getByRole('menuitemradio'),
   ).toHaveText(['Open', 'Done', 'Blocked']);
-});
-
-test('the table menu renames the table and sets its colour and header', async ({ page }) => {
-  await newSpreadsheet(page);
-  await taskTable(page);
-
-  await tableMenu(page, 'Table1', 'Rename table');
-  const name = page.getByRole('textbox', { name: 'Table name' });
-  await expect(name).toBeFocused();
-  await name.fill('Tasks');
-  await name.press('Enter');
-  await expect(tab(page, 'Tasks')).toBeVisible();
-
-  await tableMenu(page, 'Tasks', 'Table settings');
-  const dialog = page.getByRole('dialog', { name: 'Table settings' });
-  await expect(dialog.getByRole('textbox', { name: 'Table range' })).toHaveValue('B2:F5');
-  await dialog.getByRole('radio', { name: '#1a73e8' }).click();
-  await dialog.getByRole('button', { name: 'Done' }).click();
-  await expect(cell(page, 'B2')).toHaveCSS('background-color', 'rgb(26, 115, 232)');
-
-  await tableMenu(page, 'Tasks', 'Table settings');
-  await dialog.getByRole('checkbox', { name: 'Header row' }).uncheck();
-  await dialog.getByRole('button', { name: 'Done' }).click();
-  // The first row is data now: no header band, the columns keep their names and types.
-  await expect(cell(page, 'B2')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
-  await expect(page.getByRole('button', { name: 'Done column' })).toBeHidden();
-  await expect(page.getByRole('checkbox', { name: 'D3' })).toBeChecked();
-  await expect(page.getByRole('img', { name: 'D2: Enter TRUE or FALSE' })).toBeVisible();
-
-  await page.keyboard.press('ControlOrMeta+z');
-  await expect(page.getByRole('button', { name: 'Done column' })).toBeVisible();
-  await reload(page);
-  await expect(tab(page, 'Tasks')).toBeVisible();
-  await expect(cell(page, 'B2')).toHaveCSS('background-color', 'rgb(26, 115, 232)');
-});
-
-test('a table is converted to a normal range, or deleted with its data', async ({ page }) => {
-  await newSpreadsheet(page);
-  await taskTable(page);
-
-  await tableMenu(page, 'Table1', 'Convert to normal range');
-  await expect(tab(page, 'Table1')).toBeHidden();
-  await expect(cell(page, 'B2')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
-  await expect(cell(page, 'D3')).toHaveText('TRUE');
-  await page.keyboard.press('ControlOrMeta+z');
-  await expect(tab(page, 'Table1')).toBeVisible();
-
-  await tableMenu(page, 'Table1', 'Delete table');
-  await expect(tab(page, 'Table1')).toBeHidden();
-  await expect(cell(page, 'B2')).toHaveText('');
-  await expect(cell(page, 'E3')).toHaveText('');
-  await page.keyboard.press('ControlOrMeta+z');
-  await expect(cell(page, 'B2')).toHaveText('Task');
-  await expect(tab(page, 'Table1')).toBeVisible();
-  await page.keyboard.press('ControlOrMeta+Shift+z');
-  await expect(tab(page, 'Table1')).toBeHidden();
-  await reload(page);
-  await expect(cell(page, 'B2')).toHaveText('');
-  await expect(tab(page, 'Table1')).toBeHidden();
-});
-
-test('rows and columns are inserted in the table, and it grows as it is typed next to', async ({
-  page,
-}) => {
-  await newSpreadsheet(page);
-  await taskTable(page);
-  // Something beside the table, which inserting in the table leaves alone.
-  await cell(page, 'H4').click();
-  await page.keyboard.type('beside\n');
-
-  await cell(page, 'C4').click();
-  await tableMenu(page, 'Table1', 'Insert row above');
-  await expect(cell(page, 'B4')).toHaveText('');
-  await expect(cell(page, 'B5')).toHaveText('Build');
-  await expect(cell(page, 'H4')).toHaveText('beside');
-  await expect(cell(page, 'B6')).not.toHaveCSS('background-color', 'rgb(255, 255, 255)');
-  await expect(page.getByRole('checkbox', { name: 'D4' })).toBeVisible();
-
-  await tableMenu(page, 'Table1', 'Insert column right');
-  await expect(cell(page, 'D2')).toHaveText('Column 1');
-  await expect(page.getByRole('button', { name: 'Column 1 column' })).toBeVisible();
-  await expect(page.getByRole('checkbox', { name: 'E3' })).toBeVisible();
-  await page.keyboard.press('ControlOrMeta+z');
-  await expect(cell(page, 'D2')).toHaveText('Done');
-
-  // Typing directly below the table grows it by a row; right of it, by a column.
-  await cell(page, 'B7').click();
-  await page.keyboard.type('Test\n');
-  await expect(page.getByRole('checkbox', { name: 'D7' })).toBeVisible();
-  await cell(page, 'G3').click();
-  await page.keyboard.type('Owner\n');
-  await expect(cell(page, 'G2')).toHaveText('Column 1');
-  await expect(page.getByRole('button', { name: 'Column 1 column' })).toBeVisible();
-  // Below the table with a gap, it does not grow.
-  await cell(page, 'B9').click();
-  await page.keyboard.type('Notes\n');
-  await expect(cell(page, 'B9')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
-
-  await page.keyboard.press('ControlOrMeta+z');
-  await page.keyboard.press('ControlOrMeta+z');
-  await expect(page.getByRole('button', { name: 'Column 1 column' })).toBeHidden();
-  await expect(cell(page, 'G3')).toHaveText('');
-  await page.keyboard.press('ControlOrMeta+Shift+z');
-  await reload(page);
-  await expect(page.getByRole('checkbox', { name: 'D7' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Column 1 column' })).toBeVisible();
 });

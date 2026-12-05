@@ -36,7 +36,7 @@ test('Table Design follows the selected table and keeps its properties, styles a
   const name = tools.getByRole('textbox', { name: 'Table Name' });
   await name.fill('Sales');
   await name.press('Enter');
-  await expect(page.getByRole('button', { name: 'Sales', exact: true })).toBeVisible();
+  await expect(name).toHaveValue('Sales');
   await tools.getByRole('button', { name: 'Alt Text' }).click();
   let dialog = page.getByRole('dialog', { name: 'Alt Text' });
   await dialog.getByLabel('Title').fill('Quarterly sales');
@@ -113,7 +113,7 @@ test('Total Row writes editable column subtotals, follows filters, and restores 
   await expect(cell(page, 'B4')).toContainText('4');
   await page.getByRole('button', { name: 'Filter column A', exact: true }).click();
   await page.getByRole('checkbox', { name: 'West', exact: true }).uncheck();
-  await page.getByRole('button', { name: 'OK', exact: true }).click();
+  await page.getByRole('button', { name: 'Apply', exact: true }).click();
   await expect(cell(page, 'B4')).toContainText('2');
   await expect(cell(page, 'A3')).toHaveCount(0);
   await total.uncheck();

@@ -16,6 +16,8 @@ panes and worksheet views, including formatting on empty cells.
 
 Exchange defined names, tables, filters, conditional formatting, validation, hyperlinks, comments,
 notes, pictures, supported charts and print settings through their SpreadsheetML parts.
+Rule priority, data bar fill mode, negative color and automatic limits, and conditional
+cell outlines survive export and reopening.
 
 ### SHEETS-XLSX-004: Download an Excel workbook
 

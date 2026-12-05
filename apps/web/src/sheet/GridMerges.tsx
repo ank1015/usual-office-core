@@ -5,6 +5,7 @@ import {
   type CellFormat,
   type CellRef,
   type CellView,
+  type ConditionalFormat,
   type Range,
   toA1,
 } from '@usual-office/core/sheets';
@@ -22,6 +23,11 @@ import { cellLook, TEXT_PADDING } from './cellStyle.ts';
 import type { GridAxis } from './gridGeometry.ts';
 import { contains, mergesIn, sheetEdges } from './gridSelection.ts';
 import { useLinks } from './links/links.ts';
+import {
+  ConditionMarks,
+  effectiveCellFormat,
+  withConditionalNumber,
+} from './ribbon/CellDecorations.tsx';
 import './cellFormat.css';
 
 /**
@@ -61,6 +67,7 @@ type Props = GridPlacement & {
   fill: FillHandle;
   cellAt: (row: number, col: number) => CellView | undefined;
   formatAt: (row: number, col: number) => CellFormat | undefined;
+  conditionAt: (row: number, col: number) => ConditionalFormat | undefined;
 };
 
 export function GridMerges({
@@ -73,6 +80,7 @@ export function GridMerges({
   fill,
   cellAt,
   formatAt,
+  conditionAt,
   ...at
 }: Props) {
   const links = useLinks();
@@ -87,25 +95,29 @@ export function GridMerges({
     const isActive = row === active.row && col === active.col;
     const shown = isActive && editing !== undefined;
     const box = rangeBox(at, merge);
-    const format = formatAt(row, col);
+    const condition = conditionAt(row, col);
+    const renderedCell = withConditionalNumber(cell, condition);
+    const format = effectiveCellFormat(formatAt(row, col), condition);
     const text = shown
       ? editing
       : asFormula
         ? input
-        : format?.wrap === 'shrink'
-          ? cell?.display
-          : fitNumber(cell, format, box.width);
+        : condition?.hideValue
+          ? undefined
+          : format?.wrap === 'shrink'
+            ? renderedCell?.display
+            : fitNumber(renderedCell, format, box.width);
     const look = cellLook(format, value, text, shown ? undefined : box.width);
     const label =
-      !asFormula && cell?.fill !== undefined && text === cell.display ? (
-        <CellFill fill={cell.fill} />
+      !asFormula && renderedCell?.fill !== undefined && text === renderedCell.display ? (
+        <CellFill fill={renderedCell.fill} />
       ) : (
         text
       );
     const textStyle = {
       ...look.text,
       paddingInline: Math.min(TEXT_PADDING, (box.width - 1) / 2),
-      ...(!asFormula && cell?.color ? { color: cell.color } : {}),
+      ...(!asFormula && renderedCell?.color ? { color: renderedCell.color } : {}),
     };
     const kind = value?.type === 'error' ? 'formula-error' : (value?.type ?? '');
     let selected = false;
@@ -131,6 +143,7 @@ export function GridMerges({
           className={`${className} grid-merge-part`}
           style={{ ...look.box, ...box }}
         >
+          <ConditionMarks condition={condition} />
           <CellDiagonals format={format} />
           {text && !shown ? <span style={textStyle}>{label}</span> : null}
         </div>
@@ -148,6 +161,7 @@ export function GridMerges({
           className={className}
           style={{ ...look.box, ...box }}
         >
+          <ConditionMarks condition={condition} />
           <CellDiagonals format={format} />
           {shown ? (
             <CellEditor

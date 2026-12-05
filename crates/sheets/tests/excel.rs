@@ -52,6 +52,7 @@ fn rule(id: &str, ranges: &str, effect: ConditionalEffect) -> ConditionalRule {
         ranges: vec![range(ranges)],
         anchor: None,
         stop_if_true: false,
+        border: None,
         effect,
     }
 }
@@ -111,6 +112,52 @@ fn a_formula_entered_in_manual_mode_is_worked_out_but_not_what_depends_on_it() {
     workbook.apply(Op::CalculateWorkbook).unwrap();
     assert_eq!(value(&workbook, "B1"), n(14.0));
     assert_eq!(value(&workbook, "C1"), n(8.0));
+}
+
+// SHEETS-HOME-003, CF-01
+#[test]
+fn new_rules_win_and_edits_keep_priority_through_undo_and_reopen() {
+    let mut workbook = column(&["5"]);
+    let make = |id, color| {
+        rule(
+            id,
+            "A1",
+            ConditionalEffect::CellValue {
+                operator: ValidationOperator::Greater,
+                formulas: vec!["=0".into()],
+                format: fill(color),
+            },
+        )
+    };
+    add_rule(&mut workbook, make("older", "#ff0000"));
+    let before = file::to_json(&workbook);
+    let added = workbook
+        .apply_ops_with_reverse(vec![Op::SetConditionalRule {
+            sheet: FIRST.into(),
+            rule: make("newer", "#00ff00"),
+        }])
+        .unwrap();
+    let assert_newest = |workbook: &Workbook| {
+        let rules = workbook.conditional_rules(FIRST).unwrap();
+        assert_eq!(
+            rules.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
+            ["newer", "older"]
+        );
+        assert_eq!(
+            formats(workbook, "A1")[0].format.fill_color,
+            Change::Set("#00ff00".into())
+        );
+    };
+    assert_newest(&workbook);
+    let redo = workbook
+        .apply_ops_with_reverse(added.reverse)
+        .unwrap()
+        .reverse;
+    assert_eq!(file::to_json(&workbook), before);
+    workbook.apply_ops_with_reverse(redo).unwrap();
+    add_rule(&mut workbook, make("older", "#0000ff"));
+    assert_newest(&workbook);
+    assert_newest(&file::from_json(&file::to_json(&workbook)).unwrap());
 }
 
 #[test]
@@ -173,12 +220,12 @@ fn renaming_a_sheet_rewrites_conditional_and_filter_formulas() {
         .unwrap();
     let rules = workbook.conditional_rules(FIRST).unwrap();
     assert!(matches!(
-        &rules[0].effect,
+        &rules[1].effect,
         ConditionalEffect::Condition { condition: Condition::CustomFormula { formula }, .. }
             if formula == "='Other Sheet'!A1>1"
     ));
     assert!(matches!(
-        &rules[1].effect,
+        &rules[0].effect,
         ConditionalEffect::CellValue { formulas, .. } if formulas == &["='Other Sheet'!$B$1"]
     ));
     let filter = workbook.filter(FIRST).unwrap().unwrap();
@@ -424,13 +471,57 @@ fn errors_average_variants_and_stop_if_true() {
                 min: None,
                 max: None,
                 bar_only: false,
+                gradient: false,
             },
         ),
     );
+    workbook
+        .apply(Op::MoveConditionalRule {
+            sheet: FIRST.into(),
+            id: "big".into(),
+            to: 0,
+        })
+        .unwrap();
     let shown = formats(&workbook, "A1:A3");
     assert!(shown[0].data_bar.is_some());
     assert!(shown[1].data_bar.is_none() && shown[2].data_bar.is_none());
     assert_eq!(shown[2].format.fill_color, Change::Set("#ff0000".into()));
+}
+
+// SHEETS-HOME-003, CF-03
+#[test]
+fn automatic_data_bars_keep_a_signed_axis_and_gradient_across_reopen() {
+    let mut workbook = column(&["-20", "0", "20", "40"]);
+    add_rule(
+        &mut workbook,
+        rule(
+            "bar",
+            "A1:A5",
+            ConditionalEffect::DataBar {
+                color: "#638ec6".into(),
+                gradient: true,
+                negative_color: None,
+                min: None,
+                max: None,
+                bar_only: false,
+            },
+        ),
+    );
+    let workbook = file::from_json(&file::to_json(&workbook)).unwrap();
+    let bars = formats(&workbook, "A1:A5");
+    assert_eq!(bars.len(), 4);
+    for (entry, sign, color) in [
+        (&bars[0], -1.0, "#ff0000"),
+        (&bars[1], 0.0, "#638ec6"),
+        (&bars[2], 1.0, "#638ec6"),
+        (&bars[3], 2.0, "#638ec6"),
+    ] {
+        let bar = entry.data_bar.as_ref().unwrap();
+        assert_eq!(bar.color, color);
+        assert!(bar.gradient);
+        assert!((bar.axis - 1.0 / 3.0).abs() <= f64::EPSILON);
+        assert!((bar.fraction - sign / 3.0).abs() <= f64::EPSILON);
+    }
 }
 
 #[test]
@@ -476,6 +567,7 @@ fn scales_bars_and_icons_take_excel_thresholds() {
                     formula: "=$A$4".into(),
                 }),
                 bar_only: true,
+                gradient: false,
             },
         ),
     );
@@ -826,6 +918,7 @@ fn every_new_kind_of_rule_comes_back_from_the_file() {
             min: Some(Threshold::Percent { value: 10.0 }),
             max: Some(Threshold::Max),
             bar_only: true,
+            gradient: false,
         },
         ConditionalEffect::ColorScale {
             stops: vec![
@@ -2067,7 +2160,10 @@ fn a_table_slicer_is_refused_outside_its_table_and_goes_with_it() {
     assert_eq!(file::from_json(&json).unwrap(), workbook);
 
     workbook
-        .apply(Op::RemoveTable { table: "t".into() })
+        .apply(Op::RemoveTable {
+            table: "t".into(),
+            convert_references: None,
+        })
         .unwrap();
     assert!(workbook.slicers(FIRST).unwrap().is_empty());
     assert!(workbook.filtered_rows(FIRST).unwrap().is_empty());

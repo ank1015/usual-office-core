@@ -101,8 +101,11 @@ impl Workbook {
                 name,
                 has_header,
             } => self.add_table(&sheet, id, range, name, has_header),
-            Op::RemoveTable { table } => {
-                self.remove_table(&table)?;
+            Op::RemoveTable {
+                table,
+                convert_references,
+            } => {
+                self.remove_table(&table, convert_references == Some(true))?;
                 self.refresh_pivot_sources();
                 Ok(())
             }

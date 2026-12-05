@@ -27,6 +27,7 @@ export function absolute(range: Range, sheet?: string) {
 export function parseReference(
   editor: Pick<Editor, 'sheets' | 'sheet' | 'workbook'>,
   input: string,
+  allowGrowth = false,
 ): { sheet: string; range: Range } | undefined {
   const text = input.trim().replace(/^=/, '');
   const bang = text.lastIndexOf('!');
@@ -41,6 +42,6 @@ export function parseReference(
     address = text.slice(bang + 1);
   }
   const { rowCount, columnCount } = editor.workbook.layout(sheet);
-  const range = parseSelection(address.replaceAll('$', ''), rowCount, columnCount);
+  const range = parseSelection(address.replaceAll('$', ''), rowCount, columnCount, allowGrowth);
   return range === undefined ? undefined : { sheet, range };
 }

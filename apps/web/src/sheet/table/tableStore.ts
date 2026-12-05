@@ -1,6 +1,4 @@
-// Which of the tables' menus and dialogs is open, and which table's name is being edited in its
-// tab. Kept outside React, as `panels.ts` is, because the cells, the tabs and the shortcuts
-// open them from different places; `TablePopups` shows them.
+// The option picker and editor for dropdown columns in existing workbooks.
 
 import { useSyncExternalStore } from 'react';
 
@@ -8,15 +6,12 @@ import { useSyncExternalStore } from 'react';
 export type Anchor = { left: number; top: number; bottom: number };
 
 export type TablePopup =
-  | { kind: 'tableMenu'; table: string; at: Anchor }
-  | { kind: 'columnMenu'; table: string; column: number; at: Anchor }
   | { kind: 'picker'; table: string; row: number; col: number; at: Anchor }
-  | { kind: 'settings'; table: string }
   | { kind: 'editDropdown'; table: string; column: number };
 
-type State = { popup: TablePopup | undefined; renaming: string | undefined };
+type State = { popup: TablePopup | undefined };
 
-let state: State = { popup: undefined, renaming: undefined };
+let state: State = { popup: undefined };
 const listeners = new Set<() => void>();
 
 function set(next: State) {
@@ -34,11 +29,6 @@ export function tablePopup() {
 
 export function closeTablePopup() {
   if (state.popup !== undefined) set({ ...state, popup: undefined });
-}
-
-/** Starts (a table's ID) or ends (`undefined`) editing a table's name in its tab. */
-export function setRenaming(table: string | undefined) {
-  set({ ...state, renaming: table });
 }
 
 export function anchorOf(el: Element): Anchor {

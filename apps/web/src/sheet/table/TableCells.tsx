@@ -1,9 +1,6 @@
-// How a table's cells are drawn in the grid: the header band in the table's colour with each
-// column's type menu, alternating row colours, and the cells of typed columns as Sheets draws
-// them: checkboxes, stars, coloured chips with their dropdown, and a warning on a value that
-// does not fit its column's type.
+// Table styling, column filters, totals and the display of existing typed values.
 
-import type { CellView, ColumnType, Value } from '@usual-office/core/sheets';
+import type { CellView, Value } from '@usual-office/core/sheets';
 import type { CSSProperties, PointerEvent, ReactNode } from 'react';
 
 import { type Editor, useEditor } from '../editor.tsx';
@@ -11,7 +8,6 @@ import { single } from '../gridSelection.ts';
 import { toggleCheckboxes, useSheetTables } from './tableActions.ts';
 import {
   CHIP_COLORS,
-  columnLabel,
   dataStart,
   invalidReason,
   MAX_RATING,
@@ -22,6 +18,7 @@ import {
 } from './tableModel.ts';
 import { columnName, openFilterMenu, useSheetFilter } from '../filter/sheetFilter.ts';
 import { FilterIcon } from '../filter/FilterMarks.tsx';
+import { filteredRowCount } from '../filter/visibleRows.ts';
 import { sameRange } from '../gridSelection.ts';
 import { tableDataRange } from './tableTotals.ts';
 import { tablePalette } from './tableStyles.ts';
@@ -51,47 +48,6 @@ function press(editor: Editor, row: number, col: number) {
     editor.setSelection(single({ row, col }));
     editor.focusGrid();
   };
-}
-
-const GLYPHS: Partial<Record<ColumnType['type'], string>> = {
-  text: 'T',
-  number: '123',
-  percent: '%',
-  currency: '$',
-  checkbox: '☑',
-  dropdown: '≡',
-  rating: '★',
-};
-
-/** Clock hands, a calendar: drawn, for the types no character shows well. */
-const DRAWN: Partial<Record<ColumnType['type'], ReactNode>> = {
-  date: <path d="M1.5 2.5h9v8h-9zM1.5 5h9M4 1v2.5M8 1v2.5" />,
-  time: <path d="M6 1.5a4.5 4.5 0 1 1 0 9a4.5 4.5 0 1 1 0-9M6 3.5V6l2 1.2" />,
-  dateTime: <path d="M1.5 2.5h9v8h-9zM1.5 5h9M4 1v2.5M8 1v2.5M6 6.5v2h1.5" />,
-  duration: (
-    <path d="M3 1.5h6M3 10.5h6M3.5 1.5c0 3 5 3 5 4.5s-5 1.5-5 4.5M8.5 1.5c0 3-5 3-5 4.5s5 1.5 5 4.5" />
-  ),
-};
-
-function TypeGlyph({ type }: { type: ColumnType['type'] }) {
-  const drawn = DRAWN[type];
-  if (drawn !== undefined)
-    return (
-      <svg
-        width="12"
-        height="12"
-        viewBox="0 0 12 12"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.1"
-        aria-hidden="true"
-      >
-        {drawn}
-      </svg>
-    );
-  const shown = GLYPHS[type];
-  // Drawn by CSS, so that it is no part of the header's text.
-  return shown === undefined ? null : <span className="table-type-glyph" data-glyph={shown} />;
 }
 
 function Checkbox({
@@ -188,7 +144,7 @@ function Warning({ reason, address }: { reason: string; address: string }) {
 export function useTableLook() {
   const editor = useEditor();
   const tables = useSheetTables();
-  const { filter } = useSheetFilter();
+  const { filter, filtered } = useSheetFilter();
   const palettes = new Map(
     tables.map((table) => [
       table.id,
@@ -210,7 +166,6 @@ export function useTableLook() {
     const color = tableColor(table);
     const palette = palettes.get(table.id);
     if (!palette) return;
-    const name = columnLabel(table, column);
     const type = table.columns[column]?.columnType ?? { type: 'auto' };
     if (table.hasHeader && row === table.range.startRow) {
       return {
@@ -221,55 +176,31 @@ export function useTableLook() {
           borderBottom: palette.headerRule || undefined,
           fontWeight: palette.headerBold ? 600 : 'normal',
         } as CSSProperties,
-        extra: (
-          <>
-            {table.style.filterButton !== false &&
-            (!filter || !sameRange(filter.range, tableDataRange(table))) ? (
-              <button
-                type="button"
-                className="table-filter-button"
-                aria-label={`Filter column ${columnName(col)}`}
-                aria-haspopup="dialog"
-                onPointerDown={press(editor, row, col)}
-                onClick={(e) => {
-                  const box = e.currentTarget.getBoundingClientRect();
-                  openFilterMenu(col, { x: box.left, y: box.bottom }, tableDataRange(table));
-                }}
-              >
-                <FilterIcon state="none" />
-              </button>
-            ) : null}
+        extra:
+          table.style.filterButton !== false &&
+          (!filter || !sameRange(filter.range, tableDataRange(table))) ? (
             <button
               type="button"
-              className="table-column-button"
-              data-with-filter={table.style.filterButton !== false || undefined}
-              aria-label={`${name} column`}
-              aria-haspopup="menu"
-              tabIndex={-1}
+              className="table-filter-button"
+              aria-label={`Filter column ${columnName(col)}`}
+              aria-haspopup="dialog"
               onPointerDown={press(editor, row, col)}
-              onClick={(e) =>
-                openTablePopup({
-                  kind: 'columnMenu',
-                  table: table.id,
-                  column,
-                  at: anchorOf(e.currentTarget.parentElement ?? e.currentTarget),
-                })
-              }
+              onClick={(e) => {
+                const box = e.currentTarget.getBoundingClientRect();
+                openFilterMenu(col, { x: box.left, y: box.bottom }, tableDataRange(table));
+              }}
             >
-              <TypeGlyph type={type.type} />
-              <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
-                <path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" strokeWidth="1.4" />
-              </svg>
+              <FilterIcon state="none" />
             </button>
-          </>
-        ),
+          ) : null,
       };
     }
     const total = table.style.totalRow && row === table.range.endRow;
+    const firstData = dataStart(table);
+    const visibleRow = row - firstData - filteredRowCount(filtered, firstData, row - 1);
     const band =
       !total &&
-      ((table.style.showRowStripes !== false &&
-        (row - dataStart(table)) % 2 === (table.style.preset ? 0 : 1)) ||
+      ((table.style.showRowStripes !== false && visibleRow % 2 === (table.style.preset ? 0 : 1)) ||
         (table.style.showColumnStripes && column % 2 === 0));
     const first = col === table.range.startCol;
     const last = col === table.range.endCol;

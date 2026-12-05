@@ -418,24 +418,36 @@ test.describe('the fill handle, with links and merged cells', () => {
 });
 
 test.describe('tables', () => {
-  test('Convert to table does nothing with the active cell in a table; a dropdown opens on Enter and on a double-click', async ({
+  test('Convert to table does nothing inside a table; legacy dropdowns still open on Enter and double-click', async ({
     page,
   }) => {
-    await open(page, {
-      B2: 'Task',
-      C2: 'Status',
-      B3: 'Plan',
-      C3: 'Open',
-      B4: 'Build',
-      C4: 'Done',
-      B5: 'Ship',
-      C5: 'Open',
-    });
+    const id = 'tasks';
+    await open(
+      page,
+      {
+        B2: 'Task',
+        C2: 'Status',
+        B3: 'Plan',
+        C3: 'Open',
+        B4: 'Build',
+        C4: 'Done',
+        B5: 'Ship',
+        C5: 'Open',
+      },
+      (sheet) => [
+        { type: 'addTable', sheet, id, name: 'Table1', range: range(1, 1, 4, 2), hasHeader: true },
+        {
+          type: 'setTableColumn',
+          table: id,
+          column: 1,
+          columnType: { type: 'dropdown', options: [{ value: 'Open' }, { value: 'Done' }] },
+        },
+      ],
+    );
     await cell(page, 'B3').click();
     await convertToTable(page);
-    await expect(page.getByRole('button', { name: 'Table1', exact: true })).toBeVisible();
-    await convertToTable(page);
-    await expect(page.getByRole('button', { name: 'Table2', exact: true })).toHaveCount(0);
+    await page.getByRole('tab', { name: 'Table Design', exact: true }).click();
+    await expect(page.getByRole('textbox', { name: 'Table Name' })).toHaveValue('Table1');
 
     await cell(page, 'C4').click({ position: { x: 3, y: 3 } });
     await page.keyboard.press('Enter');

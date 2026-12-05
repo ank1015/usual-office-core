@@ -50,7 +50,9 @@ import {
   sheetEdges,
 } from './gridSelection.ts';
 import { useTableLook } from './table/TableCells.tsx';
-import { TableTabs } from './table/TableTabs.tsx';
+import { useSheetTables } from './table/tableActions.ts';
+import { tableAt } from './table/tableModel.ts';
+import { AutoCorrectOptions } from './table/AutoCorrectOptions.tsx';
 import { useGridResize } from './useGridResize.ts';
 import { ValidationMarks } from './validation/ValidationMarks.tsx';
 import { useLinks } from './links/links.ts';
@@ -58,6 +60,7 @@ import {
   ConditionMarks,
   effectiveCellFormat,
   useConditionalWindow,
+  withConditionalNumber,
 } from './ribbon/CellDecorations.tsx';
 import { GridObjects, Picture } from './ribbon/GridObjects.tsx';
 import type { CellBorders } from './sheetData.ts';
@@ -247,7 +250,16 @@ export function GridWindow({
     fill,
     drop,
   };
-  const headers = { ranges, resize, onFit, onShow };
+  const table = tableAt(useSheetTables(), active.row, active.col);
+  const top = y.logical + frozen.fullHeight;
+  const headerTable =
+    table?.hasHeader &&
+    table.range.startRow >= frozen.rows &&
+    rows.offset(table.range.startRow + 1) <= top &&
+    rows.offset(table.range.endRow + 1) > top
+      ? table
+      : undefined;
+  const headers = { ranges, resize, onFit, onShow, headerTable };
   const charts = {
     rows,
     cols,
@@ -391,7 +403,7 @@ export function GridWindow({
       />
       <CopyMark rows={rows} cols={cols} view={viewport.view} />
       <PasteOptions rows={rows} cols={cols} view={viewport.view} />
-      <TableTabs rows={rows} cols={cols} view={viewport.view} frozen={frozen} />
+      <AutoCorrectOptions rows={rows} cols={cols} view={viewport.view} />
       <FormulaRanges
         rows={rows}
         cols={cols}
@@ -526,15 +538,18 @@ function GridPane({
             const key = cellKey(row, col);
             const condition = conditions.get(key);
             const format = effectiveCellFormat(formatAt(row, col), condition);
+            const renderedCell = withConditionalNumber(cell, condition);
             const text = shown
               ? editing
               : cell === undefined
                 ? undefined
                 : asFormula
                   ? input
-                  : format?.wrap === 'shrink'
-                    ? cell.display
-                    : fitNumber(cell, format, width);
+                  : condition?.hideValue
+                    ? undefined
+                    : format?.wrap === 'shrink'
+                      ? renderedCell?.display
+                      : fitNumber(renderedCell, format, width);
             const look = cellLook(format, value, text, shown ? undefined : width);
             const picture = pictures.get(key);
             const table = tableLook(row, col, cell, value, `${label}${row + 1}`);
@@ -613,7 +628,9 @@ function GridPane({
                       paddingInline: Math.min(4, (width - 1) / 2),
                       ...look.text,
                       // A number format's colour ([Red]) wins over the text colour, as in Sheets.
-                      ...(cell?.color === undefined || shown ? {} : { color: cell.color }),
+                      ...(asFormula || renderedCell?.color === undefined || shown
+                        ? {}
+                        : { color: renderedCell.color }),
                       maxWidth,
                       ...(filterHeader
                         ? {
@@ -628,8 +645,10 @@ function GridPane({
                         : {}),
                     }}
                   >
-                    {!asFormula && cell?.fill !== undefined && text === cell.display ? (
-                      <CellFill fill={cell.fill} />
+                    {!asFormula &&
+                    renderedCell?.fill !== undefined &&
+                    text === renderedCell.display ? (
+                      <CellFill fill={renderedCell.fill} />
                     ) : (
                       text
                     )}
@@ -657,9 +676,8 @@ function GridPane({
             own={own}
             fill={fill}
             cellAt={cellAt}
-            formatAt={(row, col) =>
-              effectiveCellFormat(formatAt(row, col), conditions.get(cellKey(row, col)))
-            }
+            formatAt={formatAt}
+            conditionAt={(row, col) => conditions.get(cellKey(row, col))}
           />
           {spill ? <SpillOutline spill={spill} at={placement} active={active} /> : null}
           <GridBorders {...placement} borders={borders} merges={shownMerges} />

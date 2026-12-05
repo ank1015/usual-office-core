@@ -122,19 +122,12 @@ test('Conditional Formatting highlights cells greater than a value', async ({ pa
   await menu(page, 'Highlight Cell Rules')
     .getByRole('menuitem', { name: 'Greater Than...' })
     .click();
-  const dialog = page.getByRole('dialog', { name: 'Greater Than' });
-  await dialog.getByRole('textbox', { name: 'Value' }).fill('5');
-  await dialog.getByRole('button', { name: 'OK' }).click();
-  await cell(page, 'C5').click();
+  const pane = page.getByRole('complementary', { name: 'Conditional Formatting' });
+  await pane.getByRole('textbox', { name: 'Value' }).fill('5');
+  await pane.getByRole('button', { name: 'Done' }).click();
   await expect(cell(page, 'A2')).toHaveCSS('background-color', 'rgb(255, 199, 206)');
   await expect(cell(page, 'A1')).not.toHaveCSS('background-color', 'rgb(255, 199, 206)');
-
-  await page.getByRole('button', { name: 'Conditional Formatting' }).click();
-  await menu(page, 'Conditional Formatting')
-    .getByRole('menuitem', { name: 'Manage Rules' })
-    .click();
-  const pane = page.getByRole('complementary', { name: 'Conditional Formatting' });
-  await expect(pane.getByRole('listitem')).toHaveText([/^Cell Value greater than 5/]);
+  await expect(pane.getByRole('listitem')).toContainText('Cell Value greater than 5');
   await pane.getByRole('button', { name: 'Delete Rule' }).click();
   await expect(cell(page, 'A2')).not.toHaveCSS('background-color', 'rgb(255, 199, 206)');
   await pane.getByRole('button', { name: 'Close' }).click();
@@ -166,9 +159,9 @@ test('Format As Table makes a table of the data', async ({ page }) => {
   const create = page.getByRole('dialog', { name: 'Format As Table' });
   await expect(create).toContainText('The data for your table is in the following range: A1:B2');
   await expect(create.getByRole('checkbox', { name: 'My table has headers' })).toBeChecked();
-  await expect(page.getByRole('button', { name: 'Table1' })).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: 'Table Design', exact: true })).toHaveCount(0);
   await create.getByRole('button', { name: 'OK' }).click();
-  await expect(page.getByRole('button', { name: 'Table1' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Table Design', exact: true })).toBeVisible();
 });
 
 test('Insert and Delete add and remove rows and sheets', async ({ page }) => {

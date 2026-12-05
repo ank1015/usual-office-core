@@ -171,7 +171,13 @@ fn a_table_is_renamed_restyled_resized_and_turned_back_into_a_range() {
     assert_eq!(staff.range, range(0, 1, 5, 4));
     assert_eq!(names(&staff), ["Age", "Column 2", "Name", "Column 4"]);
     assert_eq!(staff.columns[0].column_type, ColumnType::Number);
-    apply(&mut workbook, Op::RemoveTable { table: "t1".into() });
+    apply(
+        &mut workbook,
+        Op::RemoveTable {
+            table: "t1".into(),
+            convert_references: None,
+        },
+    );
     assert!(workbook.tables(SHEET).unwrap().is_empty());
     assert_eq!(super::inputs(&workbook, SHEET).len(), 11);
 }
@@ -261,6 +267,7 @@ fn tables_that_are_not_valid_are_refused() {
         (
             Op::RemoveTable {
                 table: "nope".into(),
+                convert_references: None,
             },
             "unknown_object",
         ),
