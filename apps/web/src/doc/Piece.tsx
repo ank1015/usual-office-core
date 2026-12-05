@@ -196,6 +196,7 @@ export type PieceAt = ColumnPosition & {
 };
 export type Pieces = ReadonlyMap<string, readonly PieceAt[]>;
 export type PageLayout = {
+  lineNumbers?: import('./layout.ts').PageLineNumbers;
   pieces: Pieces;
   pages: number;
   splitParagraphs: ReadonlyMap<string, string>;

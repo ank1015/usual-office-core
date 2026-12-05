@@ -15,8 +15,13 @@ export function documentFlow(
   lineStart: (id: string, line: number) => number | undefined,
 ) {
   const parts = partsOf(body);
+  const measureBody = (paragraph: Paragraph): MeasuredParagraph => ({
+    ...measure(paragraph),
+    numbered: !paragraph.suppressLineNumbers,
+    sectionBreakAfter: paragraph.sectionBreakAfter,
+  });
   if (!body.tables.size && !parts.notes.size && !body.doc.blocks.some((b) => b.kind === 'toc'))
-    return body.paragraphs.map(measure);
+    return body.paragraphs.map(measureBody);
   const rows = new Map<string, number>();
   for (const el of root.querySelectorAll<HTMLElement>('[data-toc-row]'))
     rows.set(el.dataset['tocRow'] ?? '', el.getBoundingClientRect().height / scale);
@@ -60,7 +65,7 @@ export function documentFlow(
       }
       flow.push(...measureRows(block, heights, notesByRow));
     } else {
-      const measured = measure(body.paragraph(block.id) ?? block);
+      const measured = measureBody(body.paragraph(block.id) ?? block);
       const footnotes = new Map<number, MeasuredNote[]>();
       const noteOffsets = new Map<number, MeasuredNote[]>();
       attach(noteOffsets, block, (at) => at);

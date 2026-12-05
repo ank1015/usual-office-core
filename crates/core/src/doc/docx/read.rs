@@ -10,7 +10,7 @@ mod parts;
 mod table;
 use super::R;
 use super::names::{A, EMU, IMAGES, PIC, TABLE_STYLES, WP, note_name};
-use crate::{DocBlock, DocNote, DocObject, NoteKind, Toc};
+use crate::{DocBlock, DocLineNumbers, DocNote, DocObject, LineNumberRestart, NoteKind, Toc};
 use parts::Links;
 use std::collections::HashMap;
 
@@ -92,6 +92,7 @@ fn page_of(section: &Element) -> Option<DocPage> {
         header_distance: length(margins, "header", LETTER.header_distance),
         footer_distance: length(margins, "footer", LETTER.footer_distance),
         border: parts::border(section),
+        line_numbers: section.child(W, "lnNumType").map(line_numbers),
         ..LETTER
     };
     if let Some(cols) = section.child(W, "cols") {
@@ -137,6 +138,23 @@ fn page_of(section: &Element) -> Option<DocPage> {
         }
     }
     is_page(&page).then_some(page)
+}
+
+fn line_numbers(e: &Element) -> DocLineNumbers {
+    let start = integer(e, "start").unwrap_or(1).clamp(1, 32767);
+    let count_by = integer(e, "countBy").unwrap_or(1).clamp(1, 32767);
+    DocLineNumbers {
+        start,
+        count_by,
+        distance: number(e, "distance")
+            .filter(|v| *v >= 0.0)
+            .map(|v| from_units(v, TWIPS).min(1584.0)),
+        restart: match e.attr(W, "restart") {
+            Some("continuous") => LineNumberRestart::Continuous,
+            Some("newSection") => LineNumberRestart::NewSection,
+            _ => LineNumberRestart::NewPage,
+        },
+    }
 }
 
 /// Run properties, each as a file sets it (or not). A script and a highlight can also be set to
@@ -1031,7 +1049,8 @@ impl Reader {
         let ppr = p.child(W, "pPr");
         let direct = ppr.map(paragraph_props).unwrap_or_default();
         let style_id = ppr.and_then(|ppr| ppr.child(W, "pStyle")).and_then(val);
-        if let Some(section) = ppr.and_then(|ppr| ppr.child(W, "sectPr")) {
+        let section = ppr.and_then(|ppr| ppr.child(W, "sectPr"));
+        if let Some(section) = section {
             self.left_out.breaks += 1;
             self.section(section);
         }
@@ -1051,6 +1070,9 @@ impl Reader {
 
         let mut paragraph = Paragraph::new(id, name.to_owned());
         self.paragraph_mark(p, ppr, &mut paragraph);
+        paragraph.suppress_line_numbers =
+            ppr.and_then(|p| p.child(W, "suppressLineNumbers")).map(on);
+        paragraph.section_break_after = section.map(|_| true);
         paragraph.page_break_before = direct.page_break.or(style_para.page_break);
         // Its list: its own, or its style's.
         let num = direct.num.or(style_para.num).filter(|n| *n != 0);

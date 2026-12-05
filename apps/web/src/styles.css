@@ -10,7 +10,7 @@
   --line: #dadce0;
   --muted: #5f6368;
   --head: #f8f9fa;
-  font-family: Inter, system-ui, sans-serif;
+  font-family: 'UI Ellipsis', Inter, system-ui, sans-serif;
   font-feature-settings: 'cv11', 'ss01';
   -webkit-font-smoothing: antialiased;
   color: #202124;

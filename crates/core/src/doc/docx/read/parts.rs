@@ -5,7 +5,9 @@ use super::{
     Styles, W, WP, descendants, from_units, hex, invalid, note_name, number, page_of, styles, text,
     val, xml,
 };
-use crate::{DocBorder, DocBorderStyle};
+use crate::{
+    DocBorder, DocBorderDisplay, DocBorderEffect, DocBorderSide, DocBorderStyle, DocMargins,
+};
 
 fn part(archive: &Archive, name: &str) -> Result<Option<Element>, Error> {
     archive
@@ -325,21 +327,70 @@ impl Reader {
 
 pub(super) fn border(section: &Element) -> Option<DocBorder> {
     let edges = section.child(W, "pgBorders")?;
-    let edge = edges.child(W, "top")?;
-    let style = match val(edge)? {
-        "single" => DocBorderStyle::Single,
-        "double" => DocBorderStyle::Double,
-        "dashed" => DocBorderStyle::Dashed,
-        "dotted" => DocBorderStyle::Dotted,
-        _ => return None,
+    let sides = [
+        (DocBorderSide::Top, "top"),
+        (DocBorderSide::Left, "left"),
+        (DocBorderSide::Bottom, "bottom"),
+        (DocBorderSide::Right, "right"),
+    ];
+    let found: Vec<_> = sides
+        .into_iter()
+        .filter_map(|(side, name)| {
+            let edge = edges.child(W, name)?;
+            let style = match val(edge)? {
+                "single" | "threeDEmboss" | "threeDEngrave" => DocBorderStyle::Single,
+                "double" => DocBorderStyle::Double,
+                "dashed" => DocBorderStyle::Dashed,
+                "dotted" => DocBorderStyle::Dotted,
+                _ => return None,
+            };
+            Some((side, edge, style))
+        })
+        .collect();
+    let (_, edge, style) = found.first()?;
+    let space = |e| number(e, "space").unwrap_or(0.).max(0.);
+    let offset = space(edge);
+    let offset_of = |side| {
+        found
+            .iter()
+            .find(|(s, _, _)| *s == side)
+            .map_or(offset, |(_, e, _)| space(e))
+    };
+    let offsets = DocMargins {
+        top: offset_of(DocBorderSide::Top),
+        left: offset_of(DocBorderSide::Left),
+        bottom: offset_of(DocBorderSide::Bottom),
+        right: offset_of(DocBorderSide::Right),
+    };
+    let effect = if matches!(val(edge), Some("threeDEmboss" | "threeDEngrave")) {
+        Some(DocBorderEffect::ThreeD)
+    } else if found
+        .iter()
+        .any(|(_, e, _)| matches!(e.attr(W, "shadow"), Some("1" | "true" | "on")))
+    {
+        Some(DocBorderEffect::Shadow)
+    } else {
+        None
     };
     Some(DocBorder {
-        style,
+        style: style.clone(),
         width: from_units(number(edge, "sz").unwrap_or(4.).max(2.), 8.),
-        offset: number(edge, "space").unwrap_or(0.).max(0.),
+        offset,
         color: edge
             .attr(W, "color")
             .and_then(hex)
             .unwrap_or_else(|| "#000000".into()),
+        from_text: (edges.attr(W, "offsetFrom") == Some("text")).then_some(true),
+        sides: (found.len() < 4).then(|| found.iter().map(|(side, _, _)| *side).collect()),
+        offsets: ([offsets.top, offsets.left, offsets.bottom, offsets.right]
+            .iter()
+            .any(|v| (*v - offset).abs() > f64::EPSILON))
+        .then_some(offsets),
+        effect,
+        display: match edges.attr(W, "display") {
+            Some("firstPage") => Some(DocBorderDisplay::FirstPage),
+            Some("notFirstPage") => Some(DocBorderDisplay::NotFirstPage),
+            _ => None,
+        },
     })
 }

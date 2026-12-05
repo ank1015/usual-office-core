@@ -22,6 +22,7 @@ export type PartsDrawing = {
   marginPage?: number;
   redrawn?: ReadonlyMap<string, number>;
   printPage?: number;
+  pageGap?: number;
 };
 
 export function marginName(part: DocPart, page: number) {
@@ -31,7 +32,7 @@ export function marginName(part: DocPart, page: number) {
 export function PageMargins({ drawing, page }: { drawing: PartsDrawing; page: number }) {
   const { body, styles, active, commands, redrawn, printPage } = drawing;
   const setup = body.doc.page;
-  const start = printPage === undefined ? pageTop(page, setup) : 0;
+  const start = printPage === undefined ? pageTop(page, setup, drawing.pageGap) : 0;
   return (['header', 'footer'] as const).map((part) => {
     const name = marginName(part, page);
     const editing =
@@ -153,7 +154,7 @@ export function Footnotes({ drawing }: { drawing: PartsDrawing }) {
   const top = (page: number, y: number) =>
     pixels(body.doc.page.margins.top) +
     y +
-    (printPage === undefined ? pageTop(page, body.doc.page) : 0);
+    (printPage === undefined ? pageTop(page, body.doc.page, drawing.pageGap) : 0);
   const rendered = [...references.keys()].map((id) => {
     const note = notes.get(id);
     if (note?.kind !== 'foot') return null;
