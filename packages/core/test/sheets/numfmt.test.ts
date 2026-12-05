@@ -21,8 +21,16 @@ describe('number formats through the wasm engine', () => {
         input: '1234.5',
         value: { type: 'number', value: 1234.5 },
         display: '$1,234.50',
+        formattedNumber: true,
       },
-      { row: 1, col: 0, input: '12%', value: { type: 'number', value: 0.12 }, display: '12%' },
+      {
+        row: 1,
+        col: 0,
+        input: '12%',
+        value: { type: 'number', value: 0.12 },
+        display: '12%',
+        formattedNumber: true,
+      },
     ]);
     expect(workbook.format(id, 0, 0)).toEqual({ numberFormat: { kind: 'currency' } });
   });
@@ -46,7 +54,7 @@ describe('number formats through the wasm engine', () => {
     expect(isValidNumberFormat('"open')).toBe(false);
     expect(changeDecimals(undefined, { type: 'number', value: 5 }, true)).toEqual({
       kind: 'number',
-      pattern: '#,##0.0',
+      pattern: '0.0',
     });
     expect(changeDecimals({ kind: 'date' }, { type: 'number', value: 5 }, true)).toBeUndefined();
   });
