@@ -36,6 +36,7 @@ export type DocView = {
   pages: number;
   pieces: Pieces;
   ruler: boolean;
+  showMarks: boolean;
   reader: boolean;
   fit: ((axis: 'width' | 'height') => void) | undefined;
   /** Each document's zoom, in percent: 100 as the file opens (DOCS-TAB-003). */
@@ -77,6 +78,7 @@ const DEFAULTS: DocView = {
   pages: 1,
   pieces: new Map(),
   ruler: false,
+  showMarks: false,
   reader: false,
   fit: undefined,
   zooms: new Map(),

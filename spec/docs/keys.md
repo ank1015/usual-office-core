@@ -25,10 +25,8 @@ the lines. Undo reverses the insertion as one step.
 
 ### DOCS-KEY-004: Tab while writing
 
-At the start of an ordinary paragraph, Tab increases the paragraph's indent by one
-ribbon indent step and Shift+Tab decreases it to a minimum of zero. Inside a line,
-Tab inserts four spaces and advances the caret. It replaces an ordinary text
-selection with the same spacing. Shift+Tab within a line keeps the caret there.
+In ordinary text, Tab inserts one tab character, replacing any selected text. It has no
+effect on the indentation of the next paragraph. Shift+Tab keeps the caret there.
 The list-level shortcuts at the start of a list item and Tab navigation in tables
 continue to work.
 

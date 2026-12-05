@@ -1,6 +1,9 @@
 import { expect, test } from 'vitest';
 
-import { fontFamily, piecesOf } from './Piece.tsx';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { ParagraphPieces } from './parts/ParagraphPieces.tsx';
+import { FormattingMarks, fontFamily, piecesOf } from './Piece.tsx';
 import { documentFragment, fragmentHtml } from './clipboard.ts';
 
 test('font names survive CSS strings and the quoted HTML style attribute', () => {
@@ -31,4 +34,23 @@ test('a cached page break cannot slice between the halves of an emoji after dele
     JSON.stringify(paragraph),
   );
   expect(pieces.every((piece) => text.slice(piece.from, piece.to).isWellFormed())).toBe(true);
+});
+
+test('[DOCS-PARA-101] a section ending is visible with formatting marks and hidden in print', () => {
+  const paragraph = { id: 'end', style: 'Normal', sectionEnd: {}, runs: [{ text: 'Last line' }] };
+  const render = (show: boolean, print = false) =>
+    renderToStaticMarkup(
+      createElement(
+        FormattingMarks.Provider,
+        { value: show },
+        createElement(ParagraphPieces, {
+          paragraph,
+          styles: new Map(),
+          ...(print && { printPage: 0 }),
+        }),
+      ),
+    );
+  expect(render(true)).toContain('aria-label="Section Break"');
+  expect(render(false)).not.toContain('aria-label="Section Break"');
+  expect(render(true, true)).not.toContain('aria-label="Section Break"');
 });

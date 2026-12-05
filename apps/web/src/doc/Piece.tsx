@@ -2,7 +2,14 @@
 // one page, a `<p>` with its runs as spans, set as its style and its own settings make it.
 
 import type { DocStyle, Marks, Paragraph } from '@usual-office/core';
-import { type CSSProperties, memo, useContext } from 'react';
+import {
+  type CSSProperties,
+  memo,
+  useContext,
+  createContext,
+  useLayoutEffect,
+  useRef,
+} from 'react';
 
 import {
   HYPERLINK_COLOR,
@@ -11,6 +18,7 @@ import {
   type Place,
   runsIn,
   shownParagraph,
+  paragraphEdges,
 } from './model.ts';
 import { ReviewAppearance, revisionStyle } from './review/appearance.ts';
 import { InlineObject } from './InlineObject.tsx';
@@ -19,6 +27,11 @@ import { RunLink } from './insert/RunLink.tsx';
 import { cssFontName } from './font.ts';
 import { columnStyle, type ColumnPosition } from './columns.ts';
 import { pixels } from './pages.ts';
+
+import { DocumentFields } from './parts/Fields.tsx';
+import { surfaceAt } from './parts/indexes.ts';
+import { layoutTabs } from './tabLayout.ts';
+export const FormattingMarks = createContext(false);
 
 /** A line's height in Calibri, of its size: Word's single line spacing. */
 const LINE = 1.22;
@@ -85,20 +98,55 @@ export const Piece = memo(
   }: PieceProps) {
     const { markup, person } = useContext(ReviewAppearance);
     const shown = shownParagraph(style, paragraph);
+    const fields = useContext(DocumentFields);
+    const showMarks = useContext(FormattingMarks);
+    const el = useRef<HTMLParagraphElement>(null);
+    const interval = fields?.body.doc.page.defaultTabStop ?? 36;
+    useLayoutEffect(() => {
+      const p = el.current;
+      if (!p || !p.querySelector('[data-tab]')) return;
+      const measure = () => layoutTabs(p, paragraph.tabStops ?? [], interval);
+      measure();
+      const observer = new ResizeObserver(measure);
+      observer.observe(p);
+      document.fonts.addEventListener('loadingdone', measure);
+      return () => {
+        observer.disconnect();
+        document.fonts.removeEventListener('loadingdone', measure);
+      };
+    }, [paragraph, interval, from, to, showMarks, style]);
+    const story = fields && (surfaceAt(fields.body, paragraph.id)?.index ?? fields.body);
+    const edges = paragraphEdges(paragraph, shown, story);
+    const border = (edge: NonNullable<Paragraph['borders']>['bottom']) =>
+      edge &&
+      px(edge.width) + ' ' + (edge.style === 'single' ? 'solid' : edge.style) + ' ' + edge.color;
+    const bars = paragraph.tabStops?.filter((s) => s.alignment === 'bar') ?? [];
     const css: CSSProperties = {
       ...columnStyle({ column, columnTop, page }),
       marginTop: column !== undefined || margin === 0 ? undefined : margin,
-      paddingTop: first ? px(shown.spaceBefore) : 0,
-      paddingBottom: last ? px(shown.spaceAfter) : 0,
+      backgroundColor: paragraph.shading,
+      borderTop: first ? border(edges.top) : undefined,
+      borderBottom: last ? border(edges.bottom) : undefined,
+      borderLeft: border(paragraph.borders?.left),
+      borderRight: border(paragraph.borders?.right),
+      backgroundImage:
+        bars.map(() => 'linear-gradient(currentColor,currentColor)').join(',') || undefined,
+      backgroundSize: bars.map(() => '1px 100%').join(','),
+      backgroundPosition: bars.map((s) => px(s.position) + ' top').join(','),
+      backgroundRepeat: 'no-repeat',
+      paddingTop: first ? px(edges.before) : 0,
+      paddingBottom: last ? px(edges.after) : 0,
       paddingLeft:
         column === undefined
-          ? px(Math.max(0, shown.indentLeft))
-          : 'calc(var(--doc-note-inset, 0px) + ' + px(Math.max(0, shown.indentLeft)) + ')',
-      paddingRight: px(Math.max(0, shown.indentRight)),
+          ? px(Math.max(0, shown.indentLeft) + (paragraph.borders?.left?.offset ?? 0))
+          : 'calc(var(--doc-note-inset, 0px) + ' +
+            px(Math.max(0, shown.indentLeft) + (paragraph.borders?.left?.offset ?? 0)) +
+            ')',
+      paddingRight: px(Math.max(0, shown.indentRight) + (paragraph.borders?.right?.offset ?? 0)),
       marginLeft: shown.indentLeft < 0 ? px(shown.indentLeft) : undefined,
       marginRight: shown.indentRight < 0 ? px(shown.indentRight) : undefined,
       textIndent: first ? px(shown.indentFirst) : 0,
-      textAlign: shown.align,
+      textAlign: paragraph.bidi && !paragraph.align ? 'right' : shown.align,
       // A piece the paragraph goes on from is its lines but the last: justified to the end.
       textAlignLast: !last && shown.align === 'justify' ? 'justify' : undefined,
       fontFamily: fontFamily(style.font),
@@ -107,7 +155,12 @@ export const Piece = memo(
       fontWeight: style.bold === true ? 700 : 400,
       fontStyle: style.italic === true ? 'italic' : 'normal',
       letterSpacing: style.letterSpacing === undefined ? undefined : `${style.letterSpacing}pt`,
-      lineHeight: LINE * shown.lineSpacing,
+      lineHeight:
+        paragraph.lineRule === 'exact'
+          ? px(shown.lineSpacing)
+          : paragraph.lineRule === 'atLeast'
+            ? px(Math.max(style.size * LINE, shown.lineSpacing))
+            : LINE * shown.lineSpacing,
       ['--doc-hang' as string]: `${Math.max(0, -pixels(shown.indentFirst))}px`,
     };
     const runs = runsIn(paragraph, from, to);
@@ -116,6 +169,9 @@ export const Piece = memo(
     const emptyLine = markup !== 'All Markup' && runs.every((run) => run.marks.deleted);
     return (
       <p
+        ref={el}
+        dir={paragraph.bidi ? 'rtl' : undefined}
+        data-pilcrow={(showMarks && last) || undefined}
         className="doc-p"
         data-p={replica ? undefined : paragraph.id}
         data-joined={markup !== 'All Markup' && last && paragraph.joined ? true : undefined}
@@ -129,6 +185,10 @@ export const Piece = memo(
         {!breakEnd && (runs.length === 0 || emptyLine) && <br />}
         {runs.map((run) => {
           const look = runStyle(style, run.marks);
+          if (paragraph.lineRule === 'atLeast')
+            look.lineHeight = px(
+              Math.max(shown.lineSpacing, (run.marks.size ?? style.size) * LINE),
+            );
           revisionStyle(look, run.marks, markup, person);
           if (run.marks.object !== undefined) {
             return (
@@ -141,15 +201,30 @@ export const Piece = memo(
             );
           }
           const text = run.text.replaceAll(LINE_SEPARATOR, '\n');
-          return run.marks.link === undefined ? (
-            <span key={run.from} data-at={run.from} style={look}>
-              {text}
-            </span>
-          ) : (
-            <RunLink key={run.from} at={run.from} address={run.marks.link} style={look}>
-              {text}
-            </RunLink>
-          );
+          const parts = text.split(showMarks ? /([ \t\n])/ : /(\t)/).filter(Boolean);
+          let at = run.from;
+          return parts.map((part) => {
+            const offset = at;
+            at += part.length;
+            const mark = showMarks ? { ' ': '·', '\t': '→', '\n': '↵' }[part] : undefined;
+            if (part === '\t' || run.marks.link === undefined)
+              return (
+                <span
+                  key={offset}
+                  data-at={offset}
+                  data-tab={part === '\t' || undefined}
+                  data-mark={mark}
+                  style={look}
+                >
+                  {part}
+                </span>
+              );
+            return (
+              <RunLink key={offset} at={offset} mark={mark} address={run.marks.link} style={look}>
+                {part}
+              </RunLink>
+            );
+          });
         })}
         {breakEnd && (
           <span className="doc-break-end" data-at={to} data-caret={cellCaret === to || undefined}>

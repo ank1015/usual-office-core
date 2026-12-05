@@ -1,3 +1,4 @@
+import { listDefinition } from './lists.ts';
 // What each thing done in a document changes (DOCS-EDIT, DOCS-FONT, DOCS-PARA, DOCS-STYLE): the
 // operations (spec/docs/engine.md), made into one change, and where the caret is after. Pure:
 // the document as it is in, operations out; the editor applies them (`DocEditor.tsx`).
@@ -54,6 +55,16 @@ export const INDENT_STEP = 36;
 export const MAX_LEVEL = 8;
 
 const SETTINGS = [
+  'numbering',
+  'tabStops',
+  'bidi',
+  'keepNext',
+  'keepLines',
+  'widowControl',
+  'contextualSpacing',
+  'lineRule',
+  'shading',
+  'borders',
   'align',
   'indentLeft',
   'indentRight',
@@ -146,7 +157,7 @@ export function typeText(
   text: string,
   marks?: Marks | undefined,
 ): Edit | undefined {
-  const clean = text.replace(/[\r\n\t]+/g, ' ');
+  const clean = text.replace(/[\r\n]+/g, ' ');
   if (clean === '') return deleteSelection(index, selection);
   const { start, end } = index.ordered(selection);
   const ops = deleteRange(index, start, end);
@@ -165,7 +176,7 @@ export function typeText(
 const outOfList = (paragraph: string): Op => ({
   type: 'setParagraph',
   paragraph,
-  settings: { list: null },
+  settings: { list: null, numbering: null },
 });
 
 /**
@@ -317,17 +328,28 @@ export function autoList(index: DocIndex, caret: Place): Edit | undefined {
   const paragraph = index.paragraph(caret.paragraph);
   if (paragraph === undefined || paragraph.list !== undefined) return undefined;
   const typed = textOf(paragraph).slice(0, caret.at);
+  const match = /^(\d{1,5}|[aAiI])([.)]) $/.exec(typed);
+  const token = match?.[1] ?? '';
+  const start = /^\d/.test(token) ? Number(token) : 1;
+  if (start > 32767) return undefined;
+  const format = match ? ((token.replace(/\d+/, '1') + match[2]) as NumberingFormat) : undefined;
   const list: ParagraphList | undefined =
     typed === '* ' || typed === '- '
       ? { kind: 'bullet', level: 0 }
-      : typed === '1. '
-        ? { kind: 'number', level: 0 }
+      : format
+        ? { kind: 'number', level: 0, ...(format !== '1.' && { format }) }
         : undefined;
-  if (list === undefined) return undefined;
+  if (!list) return undefined;
+  const numbering =
+    start === 1 ? undefined : listDefinition(crypto.randomUUID(), 'alternating', list, start);
   return {
     ops: [
       { type: 'deleteText', paragraph: paragraph.id, from: 0, to: caret.at },
-      { type: 'setParagraph', paragraph: paragraph.id, settings: { list } },
+      {
+        type: 'setParagraph',
+        paragraph: paragraph.id,
+        settings: { list, ...(numbering && { numbering }) },
+      },
     ],
     selection: caretAt({ paragraph: paragraph.id, at: 0 }),
   };
@@ -539,6 +561,15 @@ const NO_MARKS: MarkChanges = {
 
 /** The paragraphs' settings, all taken out but their list. */
 const NO_SETTINGS: ParagraphChanges = {
+  tabStops: null,
+  bidi: null,
+  keepNext: null,
+  keepLines: null,
+  widowControl: null,
+  contextualSpacing: null,
+  lineRule: null,
+  shading: null,
+  borders: null,
   align: null,
   indentLeft: null,
   indentRight: null,
@@ -670,6 +701,7 @@ export function setLineSpacing(
   lines: number,
 ): Edit | undefined {
   return setParagraphs(index, styles, selection, (_, style) => ({
+    lineRule: null,
     lineSpacing: style.lineSpacing === lines ? null : lines,
   }));
 }
@@ -715,7 +747,15 @@ export function indent(
     const { list } = paragraph;
     if (list !== undefined) {
       const level = Math.min(MAX_LEVEL, Math.max(0, list.level + direction));
-      return level === list.level ? undefined : { list: { ...list, level } };
+      if (level === list.level) return undefined;
+      const definition = paragraph.numbering?.levels.find((l) => l.list.level === level);
+      return definition
+        ? {
+            list: definition.list,
+            indentLeft: null,
+            indentFirst: null,
+          }
+        : { list: { ...list, level } };
     }
     const left = shownParagraph(style, paragraph).indentLeft;
     const steps = left / INDENT_STEP;
@@ -755,7 +795,7 @@ export function setList(
       list = choice.format === null ? null : { kind: 'number', level, format: choice.format };
     }
     if (list === null && paragraph.list === undefined) return undefined;
-    return { list };
+    return { list, numbering: null };
   });
 }
 

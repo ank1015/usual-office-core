@@ -44,7 +44,7 @@ Inspecting the destination does not move the caret on hover.
 
 ### DOCS-PART-108: Manual break markers
 
-A manual page or column break has a dotted marker labelled “Page Break” or “Column Break”
+When Show/Hide ¶ is enabled, a manual page or column break has a dotted marker labelled “Page Break” or “Column Break”
 in the editing view. Removing the break removes its marker. Markers contribute no text to
 the document and do not print.
 

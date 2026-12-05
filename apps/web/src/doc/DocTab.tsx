@@ -8,7 +8,7 @@ import { useEditor } from '../editor/editor.tsx';
 import { copied, fragmentText } from './clipboard.ts';
 import { DocEditor } from './DocEditor.tsx';
 import { DocRibbon } from './DocRibbon.tsx';
-import { docView, setZoom, useDocView, zoomOf } from './docState.ts';
+import { docView, setDocView, setZoom, useDocView, zoomOf } from './docState.ts';
 import { DocStatus } from './DocStatus.tsx';
 import { FindPane } from './FindPane.tsx';
 import { openFindPane, useFind } from './findState.ts';
@@ -123,7 +123,13 @@ function useDocKeys() {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || !(e.ctrlKey || e.metaKey) || e.altKey) return;
       const key = e.key.toLowerCase();
-      if (key === 'p' && !e.shiftKey) {
+      if (
+        (e.metaKey && !e.shiftKey && key === '8') ||
+        (e.ctrlKey && e.shiftKey && (e.code === 'Digit8' || key === '*' || key === '8'))
+      ) {
+        e.preventDefault();
+        setDocView({ showMarks: !docView().showMarks });
+      } else if (key === 'p' && !e.shiftKey) {
         e.preventDefault();
         printDocument();
       } else if (docView().reader) {

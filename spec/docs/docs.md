@@ -103,11 +103,10 @@ mark and makes the paragraphs Normal.
 
 ### DOCS-PARA-001: Lists
 
-Bullets makes the selected paragraphs a bulleted list, or not when they are one; its menu,
-"Bullet Library" (`spec/reference/word/11-bullet-library.jpg`), has • ○ ■ ◆ ➢ ✓ ★ and "None".
-Numbering does the same with numbers; its menu, "Numbering Library", has `1.` `1)` `(1)` `I.`
-`A.` `a)` `a.` `i.` and "None". Typing `*`, `-` or `1.` and a space at a paragraph's start makes
-it a list. In a list: Tab at the start of a paragraph moves it a level in, Shift+Tab out; Enter
+Bullets and Numbering toggle a list for all selected paragraphs. Their libraries
+offer the symbols and formats in DOCS-PARA-102 and None. Typing a list marker
+followed by a space converts the paragraph to a list. In a list, Tab at the start
+of a paragraph moves it a level in and Shift+Tab out. Enter
 in an empty list paragraph ends the list; Backspace at its start takes it out of the list.
 
 ### DOCS-PARA-002: Indent, alignment and spacing
@@ -164,3 +163,34 @@ find what you were looking for." What is put in has the marks of the text it rep
 character's). Each Replace, and each Replace All, is one change, undone at once (DOCS-EDIT-005).
 Its matches are highlighted as the Find pane's are; Escape, Cancel and ✕ close it, the keyboard
 back in the text.
+
+### DOCS-PARA-101: Paragraph settings
+
+The Paragraph launcher, Line Spacing Options and the text context menu open Paragraph.
+Selected paragraphs accept alignment, left and right indents, first-line or hanging indents,
+spacing before and after, single, multiple, exact or minimum line heights and contextual
+spacing. Pagination honours widow/orphan control, keep with next, keep lines together and
+page break before. Home can set paragraph direction, shading and individual borders.
+Word interchange keeps these settings.
+
+### DOCS-PARA-102: List libraries and values
+
+The Bullet Library offers Word's symbols and Define New Bullet. Numbering offers the
+five decimal, letter and Roman formats with a period, closing parenthesis or enclosing
+parentheses. Typed list markers include a), A., i., 1) and decimal starts above one.
+Multilevel List offers nine-level decimal outlines, alternating numbers and bullets.
+Numbering and the list context menu can restart, continue or set a list's value.
+
+### DOCS-PARA-103: Word list instances
+
+Each numbering instance counts independently by level, including across intervening
+prose. Level overrides, start values, heading style links and ancestor placeholders
+determine the marker. Export preserves the numbering and its level definitions.
+
+### DOCS-PARA-104: Tab stops and formatting marks
+
+Tabs align following text to a left, centre, right or decimal stop, with optional dotted,
+dashed or underlined leaders. Bar stops draw a rule. Tabs offers Set, Clear, Clear All and
+the default interval. Ruler clicks add stops and dragging moves them. Word interchange
+keeps stops and tab characters. Pasting text and replacing matches preserve literal tabs. Show/Hide ¶ toggles paragraph and whitespace marks in the
+editor, including manual breaks. Ctrl+Shift+8 or Cmd+8 toggles the same setting.

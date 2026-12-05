@@ -8,6 +8,9 @@ import { FootnoteLayout, type MeasuredNote } from './parts/footnoteLayout.ts';
 export type MeasuredParagraph = {
   id: string;
   before: number;
+  widowControl?: boolean | undefined;
+  keepNext?: boolean | undefined;
+  keepLines?: boolean | undefined;
   /** Space occupied by a table’s heading rows when this row starts a new page. */
   headerHeight?: number;
   /** Rows joined by a merged cell or heading should move together if they fit. */
@@ -88,7 +91,7 @@ export function paginate(
       y = pageTop();
     }
     const notes = new FootnoteLayout(height);
-    for (const source of paragraphs) {
+    for (const [sourceIndex, source] of paragraphs.entries()) {
       const mine: Piece[] = [];
       let previous = y;
       let moved = false;
@@ -109,7 +112,51 @@ export function paginate(
         const header = first ? (paragraph.headerHeight ?? 0) : 0;
         const repeat = moved && header > 0 && header + line <= height + SLACK;
         const occupied = line + (first ? paragraph.before : 0) + (repeat ? header : 0);
-        const keep = first ? (paragraph.keepHeight ?? line) : line;
+        let keep = first ? (paragraph.keepHeight ?? line) : line;
+        // Include the first and last pair of lines in the fit decision.
+        if (paragraph.widowControl && (i === 0 || i === paragraph.lines.length - 2))
+          keep = Math.max(keep, line + (paragraph.lines[i + 1] ?? 0));
+        if (
+          first &&
+          (paragraph.keepLines || (paragraph.widowControl && paragraph.lines.length === 3))
+        )
+          keep = Math.max(
+            keep,
+            paragraph.lines.reduce((a, b) => a + b, 0),
+          );
+        if (source.keepNext && i === paragraph.lines.length - 1) {
+          const following = paragraphs[sourceIndex + 1];
+          if (following && !following.pageBreakBefore && !following.columnBreakBefore) {
+            const count = following.keepLines
+              ? following.lines.length
+              : following.widowControl
+                ? 2
+                : 1;
+            keep = Math.max(
+              keep,
+              line +
+                source.after +
+                following.before +
+                following.lines.slice(0, count).reduce((a, b) => a + b, 0),
+            );
+          }
+        }
+        if (first && source.keepNext) {
+          let group = paragraph.lines.reduce((a, b) => a + b, 0);
+          let previousParagraph = source;
+          for (let j = sourceIndex + 1; previousParagraph.keepNext && j < paragraphs.length; j++) {
+            const next = paragraphs[j];
+            if (!next || next.pageBreakBefore || next.columnBreakBefore) break;
+            const count =
+              next.keepNext || next.keepLines ? next.lines.length : next.widowControl ? 2 : 1;
+            group +=
+              previousParagraph.after +
+              next.before +
+              next.lines.slice(0, count).reduce((a, b) => a + b, 0);
+            previousParagraph = next;
+          }
+          if (group + paragraph.before <= height + SLACK) keep = Math.max(keep, group);
+        }
         const together = keep + header <= height + SLACK;
         const bottom = y - pageTop() + occupied + (together ? keep - line : 0);
         const attached = paragraph.footnotes?.get(i);

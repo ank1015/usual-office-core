@@ -3,7 +3,7 @@ import { columnStyle } from '../columns.ts';
 import { useContext } from 'react';
 
 import { collapsed, type DocSelection, lengthOf, type Styles, styleOf } from '../model.ts';
-import { type PageLayout, Piece, piecesOf } from '../Piece.tsx';
+import { type PageLayout, Piece, piecesOf, FormattingMarks } from '../Piece.tsx';
 import { FieldPage, DocumentFields, paragraphLayoutKey } from './Fields.tsx';
 
 export function ParagraphPieces({
@@ -26,6 +26,7 @@ export function ParagraphPieces({
   printPage?: number;
 }) {
   const fields = useContext(DocumentFields);
+  const showMarks = useContext(FormattingMarks);
   const json =
     fields && layout
       ? paragraphLayoutKey(paragraph, fields.body, layout)
@@ -57,22 +58,35 @@ export function ParagraphPieces({
     : paragraph.columnBreakBefore
       ? 'Column Break'
       : undefined;
-  if (!label || printPage !== undefined) return lines;
+  if (!showMarks || printPage !== undefined) return lines;
+  // A section property belongs to its ending paragraph mark.
+  const sectionEnd = 'sectionEnd' in paragraph && paragraph.sectionEnd;
+  if (!label && !sectionEnd) return lines;
   const first = pieces[0];
   return (
     <>
-      <span
-        className="doc-break-marker"
-        role="separator"
-        aria-label={label}
-        contentEditable={false}
-        style={
-          first?.column === undefined
-            ? undefined
-            : { ...columnStyle(first), transform: 'translateY(-100%)' }
-        }
-      />
+      {label && (
+        <span
+          className="doc-break-marker"
+          role="separator"
+          aria-label={label}
+          contentEditable={false}
+          style={
+            first?.column === undefined
+              ? undefined
+              : { ...columnStyle(first), transform: 'translateY(-100%)' }
+          }
+        />
+      )}
       {lines}
+      {sectionEnd ? (
+        <span
+          className="doc-break-marker doc-section-mark"
+          role="separator"
+          aria-label="Section Break"
+          contentEditable={false}
+        />
+      ) : null}
     </>
   );
 }

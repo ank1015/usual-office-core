@@ -199,10 +199,10 @@ export function textFragment(text: string): Paragraph[] {
     });
 }
 
-/** Text a paragraph can hold: no tabs or control characters. */
+/** Keep tab characters in pasted text. Other ASCII controls are not paragraph text. */
 export function cleanText(text: string): string {
   // oxlint-disable-next-line no-control-regex -- control characters are what is taken out.
-  return text.replace(/\t/g, ' ').replace(/[\u0000-\u001f\u007f]/g, '');
+  return text.replace(/[\u0000-\u0008\u000a-\u001f\u007f]/g, '');
 }
 
 /**

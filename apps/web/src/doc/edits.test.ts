@@ -264,6 +264,11 @@ describe('[DOCS-PARA-001] lists', () => {
       ['* ', '•'],
       ['- ', '•'],
       ['1. ', '1.'],
+      ['a) ', 'a)'],
+      ['A. ', 'A.'],
+      ['i. ', 'i.'],
+      ['1) ', '1)'],
+      ['3. ', '3.'],
     ] as const) {
       const doc = book([typed]);
       doc.apply(autoList(doc.index(), at('a', typed.length))?.ops ?? []);
