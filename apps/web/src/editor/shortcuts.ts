@@ -45,7 +45,7 @@ export const shortcuts = [
   binding('smallCaps', 'Small caps', 'Characters', 'document', 'Mod+Shift+K'),
   binding('double', 'Double underline', 'Characters', 'document', 'Mod+Shift+D'),
   binding('words', 'Words-only underline', 'Characters', 'document', 'Mod+Shift+W'),
-  binding('sub', 'Subscript', 'Characters', 'document', 'Ctrl+Equal', 'Ctrl+Comma'),
+  binding('sub', 'Subscript', 'Characters', 'document', 'Ctrl+Comma'),
   binding('super', 'Superscript', 'Characters', 'document', 'Ctrl+Shift+Equal', 'Ctrl+Shift+Comma'),
   binding('cycleCase', 'Change Case', 'Characters', 'document', 'Shift+F3'),
   binding(
@@ -124,6 +124,9 @@ export const shortcuts = [
   binding('pageBreak', 'Page Break', 'Insert', 'document', 'Mod+Enter Ctrl+Enter', 'Mod+Enter'),
   binding('columnBreak', 'Column Break', 'Insert', 'document', 'Mod+Shift+Enter'),
   binding('link', 'Link', 'Insert', 'document', 'Mod+K Ctrl+K', 'Mod+K'),
+  binding('equation', 'Equation', 'Insert', 'document', 'Ctrl+Equal', 'Alt+Equal'),
+  binding('bookmark', 'Bookmark', 'Insert', 'document', 'Mod+Shift+F5'),
+  binding('updateField', 'Update Field', 'References', 'document', 'F9'),
   binding('footnote', 'Insert Footnote', 'Insert', 'document', 'Mod+Alt+F Ctrl+Alt+F', 'Mod+Alt+F'),
   binding('endnote', 'Insert Endnote', 'Insert', 'document', 'Mod+Alt+D Ctrl+Alt+D', 'Mod+Alt+D'),
   binding('copyright', 'Copyright symbol', 'Insert', 'document', 'Mod+Alt+C'),
@@ -278,8 +281,25 @@ export function displayChord(chord: string, mac = macPlatform()) {
     .map((k) => mods[k] ?? symbols[k] ?? k)
     .join(mac ? '' : '+');
 }
+export const insertedSymbols: Partial<Record<Shortcut['command'], string>> = {
+  copyright: '©',
+  registered: '®',
+  trademark: '™',
+  ellipsis: '…',
+  nbsp: '\u00a0',
+  nbhyphen: '\u2011',
+  softHyphen: '\u00ad',
+  emDash: '—',
+  enDash: '–',
+};
+const byLabel = new Map<string, Shortcut>();
+for (const entry of shortcuts) {
+  byLabel.set(entry.label.toLowerCase(), entry);
+  const symbol = insertedSymbols[entry.command];
+  if (symbol) byLabel.set(symbol, entry);
+}
 export function shortcutForLabel(label: string) {
-  const entry = shortcuts.find((s) => s.label.toLowerCase() === label.toLowerCase());
+  const entry = byLabel.get(label.toLowerCase());
   return entry && (chordOf(entry).split(' ')[0] || undefined);
 }
 function indexChords(platform: 'mac' | 'windows') {

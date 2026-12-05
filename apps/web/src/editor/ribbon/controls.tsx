@@ -873,6 +873,7 @@ export function RibbonField({ label, children }: { label: string; children: Reac
  */
 export function RibbonDialog({
   title,
+  shortcutLabel,
   children,
   close,
   submit,
@@ -886,6 +887,7 @@ export function RibbonDialog({
   focusCancel,
 }: {
   title: string;
+  shortcutLabel?: string;
   children: ReactNode;
   close: () => void;
   submit?: (() => void) | undefined;
@@ -1012,7 +1014,12 @@ export function RibbonDialog({
             drag.current = undefined;
           }}
         >
-          <h2>{title}</h2>
+          <h2
+            data-tip={shortcutLabel && shortcutForLabel(shortcutLabel) ? title : undefined}
+            data-shortcut-label={shortcutLabel}
+          >
+            {title}
+          </h2>
           <button
             type="button"
             className="x-dialog-close"

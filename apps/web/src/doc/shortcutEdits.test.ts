@@ -6,16 +6,25 @@ import { moveRows, splitTable } from './shortcutEdits.ts';
 
 test('[DOCS-KEY-014] a bookmark source contributes only while registered', () => {
   using book = LocalDocument.create();
+  const place = { paragraph: 'p1', at: 0 };
+  book.apply({
+    type: 'setBookmarks',
+    bookmarks: [
+      { id: 'native', name: 'Chapter', range: { from: place, to: place } },
+      { id: 'hidden', name: '_Ref1', range: { from: place, to: place } },
+    ],
+  });
   const index = new DocIndex(book.view());
-  expect(goToDestinations(index, [])).not.toHaveProperty('Bookmark');
+  const native = { label: 'Chapter', place };
+  expect(goToDestinations(index, [])['Bookmark']).toEqual([native]);
   const bookmarks = [{ label: 'Exhibit A', place: index.start() }];
   const remove = registerBookmarkSource(() => bookmarks);
   try {
-    expect(goToDestinations(index, [])['Bookmark']).toEqual(bookmarks);
+    expect(goToDestinations(index, [])['Bookmark']).toEqual([native, ...bookmarks]);
   } finally {
     remove();
   }
-  expect(goToDestinations(index, [])).not.toHaveProperty('Bookmark');
+  expect(goToDestinations(index, [])['Bookmark']).toEqual([native]);
 });
 
 const cell = (id: string) => ({

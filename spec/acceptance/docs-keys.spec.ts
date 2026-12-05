@@ -490,7 +490,7 @@ for (const mac of [true, false]) {
     await expect(slider).toHaveValue('100');
     await key(page, mod + '+Alt+Digit0');
     await expect(button(page, 'Fit')).toHaveAttribute('aria-pressed', 'true');
-    await key(page, 'Control+' + (mac ? 'Equal' : 'Comma'));
+    await key(page, 'Control+Comma');
     await page.keyboard.type('x');
     await expect(paragraphs(page).first().getByText('x', { exact: true })).toHaveCSS(
       'vertical-align',

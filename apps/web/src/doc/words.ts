@@ -71,7 +71,14 @@ export function documentCount(
       const object = run.marks.object;
       if (!object) text += run.text;
       else if (object.kind === 'tab') text += '\t';
-      else if (include && object.kind === 'note') notes.add(object.note);
+      else if (object.kind === 'reference' || object.kind === 'sequence') text += object.value;
+      else if (include && object.kind === 'shape' && object.story) {
+        for (const paragraph of object.story.paragraphs) {
+          const fragment = whole(paragraph);
+          fragments.push(fragment);
+          read(fragment);
+        }
+      } else if (include && object.kind === 'note') notes.add(object.note);
       else if (include && object.kind === 'shape' && object.paragraphs) {
         boxes.push({ paragraph: part.paragraph.id, at: run.from, text: object.paragraphs });
         strings.push(...object.paragraphs);

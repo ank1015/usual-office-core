@@ -82,6 +82,7 @@ function LinkDialog({
   return (
     <RibbonDialog
       title={existing ? 'Edit Link' : 'Insert Link'}
+      shortcutLabel="Link"
       className="doc-insert-dialog"
       close={close}
       submit={() => {

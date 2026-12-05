@@ -6,6 +6,7 @@ import { shortcuts, displayChord, chordOf } from '../editor/shortcuts.ts';
 import { useEditor } from '../editor/editor.tsx';
 import { docView, useDocView, setDocView } from './docState.ts';
 import type { SelectionMarks } from './edits.ts';
+import { allParagraphs, noteLabel, noteName } from './parts/indexes.ts';
 import { textOf, type DocIndex, type Place } from './model.ts';
 
 export function KeyboardShortcuts({ close }: { close: () => void }) {
@@ -27,7 +28,12 @@ export function KeyboardShortcuts({ close }: { close: () => void }) {
           .includes(query.toLowerCase()),
     );
   return (
-    <RibbonDialog title="Keyboard shortcuts" close={close} closeLabel="Close">
+    <RibbonDialog
+      title="Keyboard shortcuts"
+      shortcutLabel="Keyboard shortcuts"
+      close={close}
+      closeLabel="Close"
+    >
       <label>
         Search shortcuts
         <input value={query} onChange={(e) => setQuery(e.target.value)} />
@@ -78,6 +84,7 @@ function FontDialog({
   return (
     <RibbonDialog
       title="Font"
+      shortcutLabel="Font dialog"
       close={close}
       submit={() => {
         apply(changes);
@@ -204,6 +211,11 @@ export function registerBookmarkSource(source: BookmarkSource) {
   bookmarkSources.add(source);
   return () => bookmarkSources.delete(source);
 }
+registerBookmarkSource((index) =>
+  (index.doc.bookmarks ?? [])
+    .filter((bookmark) => !bookmark.name.startsWith('_'))
+    .map((bookmark) => ({ label: bookmark.name, place: bookmark.range.from })),
+);
 const forParagraph = (id: string, label: string) => ({ label, place: { paragraph: id, at: 0 } });
 export function goToDestinations(index: DocIndex, comments: CommentThread[]) {
   const view = docView();
@@ -213,8 +225,9 @@ export function goToDestinations(index: DocIndex, comments: CommentThread[]) {
       if (!pages.has(piece.page)) pages.set(piece.page, { paragraph: p.id, at: piece.from });
     }
 
+  const anchors = allParagraphs(index).paragraphs;
   const pictures: Destination[] = [];
-  for (const p of index.paragraphs) {
+  for (const p of anchors) {
     let offset = 0;
     for (const run of p.runs ?? []) {
       if (run.object?.kind === 'picture')
@@ -233,7 +246,7 @@ export function goToDestinations(index: DocIndex, comments: CommentThread[]) {
           ? [
               forParagraph(
                 n.paragraphs[0].id,
-                (kind === 'foot' ? 'Footnote ' : 'Endnote ') + (n.label || i + 1),
+                noteName(n, noteLabel(n, index, view.pieces) ?? String(i + 1)),
               ),
             ]
           : [],
@@ -244,12 +257,10 @@ export function goToDestinations(index: DocIndex, comments: CommentThread[]) {
       place: pages.get(page),
       page,
     })),
-    Heading: index.paragraphs
+    Heading: anchors
       .filter((p) => /^Heading [1-9]$/.test(p.style))
       .map((p) => forParagraph(p.id, textOf(p) || p.style)),
-    ...(bookmarkSources.size
-      ? { Bookmark: [...bookmarkSources].flatMap((get) => get(index)) }
-      : {}),
+    Bookmark: [...bookmarkSources].flatMap((get) => get(index)),
     Comment: comments.flatMap((c) =>
       c.from ? [{ place: c.from, label: c.messages[0]?.text ?? 'Comment', thread: c.id }] : [],
     ),
@@ -274,6 +285,7 @@ export function GoToDialog({ close }: { close: () => void }) {
   return (
     <RibbonDialog
       title="Go To"
+      shortcutLabel="Go To"
       action="Go To"
       disabled={!target}
       close={close}

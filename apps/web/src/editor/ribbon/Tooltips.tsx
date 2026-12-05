@@ -32,7 +32,9 @@ export function Tooltips() {
         if (!el.isConnected) return;
         const box = el.getBoundingClientRect();
         const above = box.bottom + 40 > innerHeight;
-        const shortcut = shortcutForLabel(el.getAttribute('aria-label') ?? el.dataset['tip'] ?? '');
+        const shortcut = shortcutForLabel(
+          el.dataset['shortcutLabel'] ?? el.getAttribute('aria-label') ?? el.dataset['tip'] ?? '',
+        );
         setShown({
           text: el.dataset['tip'] ?? '',
           key: shortcut ? displayChord(shortcut) : el.dataset['tipKey'],

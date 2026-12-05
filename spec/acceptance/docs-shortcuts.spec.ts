@@ -3,6 +3,11 @@ import { newDocument, openFixture, paragraphs, text } from './doc-fixtures.ts';
 
 const para = (id: string, words: string) => ({ id, style: 'Normal', runs: [{ text: words }] });
 
+const cachedReference = (value: string) => ({
+  text: '\uFFFC',
+  object: { kind: 'reference', anchor: 'heading', display: 'text', value },
+});
+
 async function platform(page: Page, mac: boolean) {
   await page.addInitScript(
     (apple) =>
@@ -33,8 +38,21 @@ for (const mac of [true, false]) {
     await press('Escape');
     await text(page).focus();
     await press('F6');
-    await expect(page.getByRole('button', { name: 'Zoom Out' })).toBeFocused();
+    const accessibility = page
+      .getByRole('group', { name: 'Document status' })
+      .getByRole('button', { name: /Accessibility/ });
+    await expect(accessibility).toBeFocused();
     await press('Shift+F6');
+    await expect(text(page)).toBeFocused();
+    await accessibility.click();
+    await text(page).focus();
+    await press('F6');
+    const pane = page.getByRole('complementary', { name: 'Accessibility' });
+    await expect(pane.getByRole('button', { name: 'Close', exact: true })).toBeFocused();
+    await press('F6');
+    await expect(accessibility).toBeFocused();
+    await press('Shift+F6');
+    await press('Escape');
     await expect(text(page)).toBeFocused();
     await press(mac ? 'Control+Alt' : 'Meta+Alt');
     const tips = page.getByLabel('Ribbon key tips');
@@ -62,7 +80,7 @@ for (const mac of [true, false]) {
     await press('Mod+Slash');
     await dialog('Keyboard shortcuts').getByLabel('Search shortcuts').fill('Subscript');
     await expect(
-      dialog('Keyboard shortcuts').getByText(mac ? '⌃=' : 'Ctrl+,', { exact: true }),
+      dialog('Keyboard shortcuts').getByText(mac ? '⌃,' : 'Ctrl+,', { exact: true }),
     ).toBeVisible();
     await press('Escape');
     await press('Mod+Shift+f');
@@ -89,6 +107,49 @@ for (const mac of [true, false]) {
     await expect(count.getByText('Lines', { exact: true })).toBeVisible();
     await count.getByLabel('Include textboxes, footnotes and endnotes').uncheck();
   });
+  test(`[DOCS-KEY-017] bookmark navigation, equations and shortcut hints on ${os}`, async ({
+    page,
+  }) => {
+    const press = await platform(page, mac);
+    const button = (name: string) => page.getByRole('button', { name, exact: true });
+    const dialog = (name: string) => page.getByRole('dialog', { name, exact: true });
+    const bookmarkKey = mac ? '⌘⇧F5' : 'Ctrl+Shift+F5';
+    const equationKey = mac ? '⌃=' : 'Alt+=';
+    await page.keyboard.insertText('First');
+    await press('Enter');
+    await page.keyboard.insertText('Anchor');
+    await press('Shift+Home');
+    await press('Mod+Shift+F5');
+    await dialog('Bookmark').getByRole('heading').hover();
+    await expect(page.getByText('Bookmark (' + bookmarkKey + ')', { exact: true })).toBeVisible();
+    await dialog('Bookmark').getByLabel('Bookmark name').fill('Source');
+    await dialog('Bookmark').getByRole('button', { name: 'Add' }).click();
+    await press('Control+Home');
+    await press('F5');
+    await dialog('Go To').getByLabel('Go to what').selectOption('Bookmark');
+    await dialog('Go To').getByLabel('Destination').selectOption({ label: 'Source' });
+    await dialog('Go To').getByRole('button', { name: 'Go To' }).click();
+    await page.keyboard.insertText('Here ');
+    await expect(paragraphs(page).nth(1)).toHaveText('Here Anchor');
+    await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+    await button('Equation').hover();
+    await expect(page.getByText('Equation (' + equationKey + ')', { exact: true })).toBeVisible();
+    await text(page).focus();
+    await press(mac ? 'Control+Equal' : 'Alt+Equal');
+    await dialog('Equation').getByRole('textbox').fill('a^2');
+    await dialog('Equation').getByRole('button', { name: 'Insert', exact: true }).click();
+    const equations = text(page).locator('[data-doc-object="equation"]');
+    await expect(equations).toHaveCount(1);
+    await press('End');
+    await press('F4');
+    await expect(equations).toHaveCount(2);
+    await button('Symbol').click();
+    await page.getByRole('menuitem', { name: 'More Symbols' }).click();
+    await dialog('Symbol').getByRole('button', { name: '©', exact: true }).hover();
+    await expect(page.locator('.x-tooltip')).toHaveText(
+      'U+00A9 COPYRIGHT SIGN (' + (mac ? '⌘⌥C' : 'Ctrl+Alt+C') + ')',
+    );
+  });
   test(`[DOCS-KEY-013] font effects, scripts and a single undoable Font dialog edit on ${os}`, async ({
     page,
   }) => {
@@ -101,7 +162,7 @@ for (const mac of [true, false]) {
       ['Mod+Shift+k', 'font-variant-caps', 'small-caps'],
       ['Mod+Shift+d', 'text-decoration-style', 'double'],
       ['Mod+Shift+w', 'text-decoration-line', 'underline'],
-      [mac ? 'Control+Equal' : 'Control+Comma', 'vertical-align', 'sub'],
+      ['Control+Comma', 'vertical-align', 'sub'],
       [mac ? 'Control+Shift+Equal' : 'Control+Shift+Comma', 'vertical-align', 'super'],
     ] as const) {
       await press(chord);
@@ -231,6 +292,13 @@ test('[DOCS-KEY-014] Go To uses document destinations and Word Count includes op
     { kind: 'note', note: 'end' },
     picture,
     { kind: 'shape', preset: 'rect', width: 80, height: 20, paragraphs: ['Box text'] },
+    {
+      kind: 'shape',
+      preset: 'rect',
+      width: 80,
+      height: 20,
+      story: { id: 'story', paragraphs: [para('box', 'Named box')] },
+    },
   ];
   const from = { paragraph: 'first', at: 0 };
   await openFixture(
@@ -253,6 +321,13 @@ test('[DOCS-KEY-014] Go To uses document destinations and Word Count includes op
             ...para('last', ''),
             pageBreakBefore: true,
             runs: objects.map((object) => ({ text: '\uFFFC', object })),
+          },
+        ],
+        bookmarks: [
+          {
+            id: 'boxMark',
+            name: 'Box',
+            range: { from: { paragraph: 'box', at: 1 }, to: { paragraph: 'box', at: 4 } },
           },
         ],
         notes: ['foot', 'end'].map((kind) => ({
@@ -279,6 +354,7 @@ test('[DOCS-KEY-014] Go To uses document destinations and Word Count includes op
     ['Comment', 'first'],
     ['Footnote', 'footnote'],
     ['Endnote', 'endnote'],
+    ['Bookmark', 'box'],
     ['Table', 'inside'],
     ['Picture', 'last'],
   ] as const) {
@@ -301,7 +377,7 @@ test('[DOCS-KEY-014] Go To uses document destinations and Word Count includes op
   await page.keyboard.press('ControlOrMeta+Shift+g');
   const dialog = page.getByRole('dialog', { name: 'Word Count' });
   const words = dialog.getByText('Words', { exact: true }).locator('..').getByRole('definition');
-  await expect(words).toHaveText('8');
+  await expect(words).toHaveText('10');
   await dialog.getByLabel('Include textboxes, footnotes and endnotes').uncheck();
   await expect(words).toHaveText('2');
 });
@@ -332,4 +408,33 @@ test('[DOCS-KEY-014] repeated ribbon formatting and paragraph moves resolve at t
     'font-style',
     'italic',
   );
+});
+
+test('[DOCS-KEY-017] F9 refreshes the active field or all selected fields', async ({ page }) => {
+  await openFixture(
+    page,
+    'Update fields',
+    JSON.stringify({
+      version: 1,
+      doc: {
+        page: { width: 612, height: 792, margins: { top: 72, left: 72, bottom: 72, right: 72 } },
+        blocks: [
+          { ...para('heading', 'Chapter'), style: 'Heading 1' },
+          { ...para('one', ''), runs: [cachedReference('First cached value')] },
+          { ...para('two', ''), runs: [cachedReference('Second cached value')] },
+        ],
+      },
+    }),
+  );
+  const fields = text(page).locator('[data-doc-object="reference"]');
+  await expect(fields).toHaveText(['First cached value', 'Second cached value']);
+  await page.keyboard.press('Control+End');
+  await page.keyboard.press('F9');
+  await expect(fields).toHaveText(['First cached value', 'Chapter']);
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('F9');
+  await expect(fields).toHaveText(['Chapter', 'Chapter']);
+  await page.getByRole('tab', { name: 'References' }).click();
+  await page.getByRole('button', { name: 'Update Field' }).hover();
+  await expect(page.locator('.x-tooltip')).toHaveText('Update Field (F9)');
 });

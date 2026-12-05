@@ -1,13 +1,16 @@
 import { Select } from '../../editor/ribbon/Select.tsx';
 import { useState } from 'react';
 import type { Bookmark } from '@usual-office/core';
-import { RibbonDialog, RibbonField } from '../../editor/ribbon/controls.tsx';
+import { openDialog, RibbonDialog, RibbonField } from '../../editor/ribbon/controls.tsx';
 import { useEditor } from '../../editor/editor.tsx';
 import { useDocView } from '../docState.ts';
 import { allParagraphs } from '../parts/indexes.ts';
 import { insertTarget } from './insertEdit.ts';
 
-export function BookmarkDialog({ close }: { close: () => void }) {
+export function openBookmark() {
+  openDialog((close) => <BookmarkDialog close={close} />);
+}
+function BookmarkDialog({ close }: { close: () => void }) {
   const { focusEditor } = useEditor();
   const { body, finder } = useDocView();
   const [name, setName] = useState('');
@@ -36,6 +39,7 @@ export function BookmarkDialog({ close }: { close: () => void }) {
   return (
     <RibbonDialog
       title="Bookmark"
+      shortcutLabel="Bookmark"
       close={close}
       action="Add"
       disabled={!/^[\p{L}][\p{L}\p{N}_]{0,39}$/u.test(name)}

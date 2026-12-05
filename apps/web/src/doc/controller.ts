@@ -25,7 +25,7 @@ import type { RefObject } from 'react';
 
 import type { EditorPosition } from '../editor/editorPosition.ts';
 import type { Editor, TravelPosition } from '../editor/editor.tsx';
-import { matchShortcut, type Shortcut } from '../editor/shortcuts.ts';
+import { insertedSymbols, matchShortcut, type Shortcut } from '../editor/shortcuts.ts';
 import { setRibbonTab } from '../editor/ribbon/commands.ts';
 import { moveParagraphs, moveRows, splitTable } from './shortcutEdits.ts';
 import { applyPreset, clearParagraphFormatting, formatParagraphs } from './paragraphCommands.ts';
@@ -102,6 +102,9 @@ import { cellCaret, cellSelection, selectedTable } from './table/commands.ts';
 import { openCellMenu, tableKey } from './table/keys.ts';
 import { paragraphLayoutKey } from './parts/Fields.tsx';
 
+import { openBookmark } from './insert/BookmarkDialog.tsx';
+import { openEquation } from './insert/Equation.tsx';
+import { updateFields } from './parts/ReferenceDialogs.tsx';
 import { openDocLink } from './insert/LinkDialog.tsx';
 import { marksForTyping } from './insert/linkEdits.ts';
 import { PartCommands } from './parts/commands.ts';
@@ -187,17 +190,6 @@ const sameSelection = (a: DocSelection | undefined, b: DocSelection) =>
 
 const keptSelection = () => docView().selection;
 
-const insertedSymbols: Partial<Record<Shortcut['command'], string>> = {
-  copyright: '©',
-  registered: '®',
-  trademark: '™',
-  ellipsis: '…',
-  nbsp: '\u00a0',
-  nbhyphen: '\u2011',
-  softHyphen: '\u00ad',
-  emDash: '—',
-  enDash: '–',
-};
 export class DocController {
   readonly #host: Host;
   #drawn: Drawn | undefined;
@@ -1267,6 +1259,15 @@ export class DocController {
         this.#applyMarks({ underline: enabled, underlineStyle: enabled ? command : null });
         return true;
       }
+      case 'equation':
+        openEquation();
+        return true;
+      case 'bookmark':
+        openBookmark();
+        return true;
+      case 'updateField':
+        updateFields('selection');
+        return true;
       case 'fontDialog':
         openFontDialog(marks(), (changes) => {
           this.#applyMarks(changes);

@@ -83,7 +83,7 @@ One platform-specific command table drives dispatch, ribbon tooltips and the sea
 
 ### DOCS-KEY-012: Document zoom
 
-Zoom In and Zoom Out use the status bar's 10% steps from 10% through 500%. Reset restores 100%, and Page Width uses the viewport fit. Both Equal and Shift+Equal zoom in. Zoom takes precedence over script formatting and the optional hyphen. Mac uses Control+Equal for subscript and Control+Shift+Equal for superscript. Windows/Linux use Control+Comma and Control+Shift+Comma.
+Zoom In and Zoom Out use the status bar's 10% steps from 10% through 500%. Reset restores 100%, and Page Width uses the viewport fit. Both Equal and Shift+Equal zoom in. Zoom takes precedence over script formatting and the optional hyphen. Subscript uses Control+Comma on all three platforms. Superscript uses Control+Shift+Equal on Mac and Ctrl+Shift+Comma on Windows/Linux.
 
 ### DOCS-KEY-013: Character formatting
 
@@ -127,7 +127,7 @@ F6 cycles through the title bar, ribbon, text, open panes and status bar. Shift 
 | Characters | Small caps                                               | ⌘⇧K                                                                 | Ctrl+Shift+K                                                                  |
 | Characters | Double underline                                         | ⌘⇧D                                                                 | Ctrl+Shift+D                                                                  |
 | Characters | Words-only underline                                     | ⌘⇧W                                                                 | Ctrl+Shift+W                                                                  |
-| Characters | Subscript                                                | ⌃=                                                                  | Ctrl+,                                                                        |
+| Characters | Subscript                                                | ⌃,                                                                  | Ctrl+,                                                                        |
 | Characters | Superscript                                              | ⌃⇧=                                                                 | Ctrl+Shift+,                                                                  |
 | Characters | Change Case                                              | ⇧F3                                                                 | Shift+F3                                                                      |
 | Characters | Clear character formatting                               | ⌘Space / ⌃Space                                                     | Ctrl+Space                                                                    |
@@ -157,6 +157,9 @@ F6 cycles through the title bar, ribbon, text, open panes and status bar. Shift 
 | Insert     | Page Break                                               | ⌘Enter / ⌃Enter                                                     | Ctrl+Enter                                                                    |
 | Insert     | Column Break                                             | ⌘⇧Enter                                                             | Ctrl+Shift+Enter                                                              |
 | Insert     | Link                                                     | ⌘K / ⌃K                                                             | Ctrl+K                                                                        |
+| Insert     | Bookmark                                                 | ⌘⇧F5                                                                | Ctrl+Shift+F5                                                                 |
+| Insert     | Equation                                                 | ⌃=                                                                  | Alt+=                                                                         |
+| References | Update Field                                             | F9                                                                  | F9                                                                            |
 | Insert     | Insert Footnote                                          | ⌘⌥F / ⌃⌥F                                                           | Ctrl+Alt+F                                                                    |
 | Insert     | Insert Endnote                                           | ⌘⌥D / ⌃⌥D                                                           | Ctrl+Alt+D                                                                    |
 | Insert     | Copyright symbol                                         | ⌘⌥C                                                                 | Ctrl+Alt+C                                                                    |
@@ -207,3 +210,9 @@ F6 cycles through the title bar, ribbon, text, open panes and status bar. Shift 
 | Navigation | Cancel the current editing tool or leave a document part | Escape                                                              | Escape                                                                        |
 
 The unmodified primary-modifier T chord opens a browser tab. Increase hanging indent uses the alternate shown above. On Windows/Linux, Ctrl+Shift+[ decreases font size by one preset because Ctrl+Shift+, applies superscript. Where vertical merges join rows, moving a row moves the joined rows together. Splitting across a merge leaves its text in the upper table.
+
+### DOCS-KEY-017: Bookmarks, equations and fields
+
+The Bookmark shortcut opens the same dialog as Insert › Bookmark. Go To lists the document's named bookmarks and jumps to the start of the chosen range. Hidden cross-reference anchors stay in the Bookmark dialog's hidden-bookmark list. F9 updates the cross-reference at the caret or the fields in the selection, including a whole-document selection. References › Update Field updates all cross-references.
+
+Microsoft documents Insert › Equation for Word for the web. This editor also uses Word's desktop equation chords, Control+= on Mac and Alt+= on Windows/Linux. Mac subscript therefore uses Control+Comma, leaving ⌘= and ⌘+ for document zoom. The ribbon, dialog titles and symbol pickers show the available chords. Check Accessibility is available on the Review ribbon and through key tips. [Word for the web equations](https://support.microsoft.com/en-us/education/onenote/create-equations-in-word-for-the-web) · [Microsoft's equation shortcut reference](https://support.microsoft.com/en-us/accessibility/office-accessibility/use-keyboard-to-work-with-equations)

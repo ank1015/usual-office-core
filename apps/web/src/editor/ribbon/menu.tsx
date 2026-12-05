@@ -509,6 +509,8 @@ export function MenuItemView({
           (typeof entry.preview === 'string' ? entry.preview : entry.preview?.join(', '))
         }
         aria-keyshortcuts={entry.shortcut}
+        data-tip={entry.shortcut ? entry.label : undefined}
+        data-tip-key={entry.shortcut && shortcutText(entry.shortcut)}
         aria-haspopup={hasSub && !split ? 'menu' : undefined}
         aria-expanded={hasSub && !split ? open : undefined}
         aria-disabled={entry.disabled ? 'true' : undefined}

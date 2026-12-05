@@ -163,7 +163,13 @@ function WordCount({ close }: { close: () => void }) {
     ['Lines', lines],
   ] as const;
   return (
-    <RibbonDialog title="Word Count" className="doc-word-count" close={close} closeLabel="OK">
+    <RibbonDialog
+      title="Word Count"
+      shortcutLabel="Word Count"
+      className="doc-word-count"
+      close={close}
+      closeLabel="OK"
+    >
       <dl>
         {rows.map(([name, value]) => (
           <div key={name}>
