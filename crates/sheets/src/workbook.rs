@@ -156,13 +156,6 @@ impl Workbook {
 
     fn apply_edit(&mut self, op: Op) -> Result<(), Error> {
         match op {
-            Op::SetSheetProtection { sheet, protection } => {
-                self.set_sheet_protection(&sheet, protection)
-            }
-            Op::ProtectWorkbook { enabled } => {
-                self.set_structure_protection(enabled);
-                Ok(())
-            }
             Op::SetCell {
                 sheet,
                 row,
@@ -264,6 +257,13 @@ impl Workbook {
     /// and removing them.
     fn apply_tab(&mut self, op: Op) -> Result<(), Error> {
         match op {
+            Op::SetSheetProtection { sheet, protection } => {
+                self.set_sheet_protection(&sheet, protection)
+            }
+            Op::ProtectWorkbook { enabled } => {
+                self.set_structure_protection(enabled);
+                Ok(())
+            }
             Op::AddSheet { id, name } => self.add_sheet(id, name),
             Op::RenameSheet { sheet, name } => self.rename_sheet(&sheet, name),
             Op::RemoveSheet { sheet } => self.remove_sheet(&sheet),

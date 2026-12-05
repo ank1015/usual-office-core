@@ -1568,6 +1568,7 @@ impl Workbook {
                 (parts.rows.is_some(), "rows"),
                 (parts.columns.is_some(), "columns"),
                 (parts.view.is_some(), "the worksheet view"),
+                (parts.protection.is_some(), "protection"),
                 (parts.cached.is_some(), "saved formula results"),
                 (parts.page_layout.is_some(), "the page layout"),
                 (parts.outlines.is_some(), "the outline"),
@@ -1603,6 +1604,13 @@ impl Workbook {
         };
         if restore.order.is_some() && restore.drop.is_empty() && restore.put.is_empty() {
             said.push(book("Moved sheets"));
+        }
+        if let Some(enabled) = restore.structure_protected {
+            said.push(book(if enabled {
+                "Protected workbook structure"
+            } else {
+                "Unprotected workbook structure"
+            }));
         }
         if restore.names.is_some() {
             said.push(book("Changed the defined names"));
