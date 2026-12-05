@@ -1,8 +1,7 @@
 # Sheets: formulas
 
 A cell whose input starts with `=` holds a formula: the cell shows what the formula gives, and
-the formula bar shows the formula. Formulas work as Google Sheets' do: where this file does not
-say, Google Sheets' behaviour is the answer, and where it does, this file is. This is the
+the formula bar shows the formula. Formula behavior follows the requirements below and the Excel for the web cases they cover. This is the
 engine's part: parsing, operators, references, recalculation, errors and the first functions.
 The rest of the function library, and editing formulas (suggestions, coloured references), are
 later changes.
@@ -13,13 +12,13 @@ value is one of:
 
 - `{ type: 'number', value }`, `{ type: 'text', value }`, `{ type: 'bool', value }`, as today;
 - `{ type: 'empty' }`: a formula whose answer is nothing (`=A1` when A1 is empty);
-- `{ type: 'error', value }`, where `value` is the error's code: `#ERROR!`, `#DIV/0!`,
-  `#VALUE!`, `#REF!`, `#NAME?`, `#N/A` or `#NUM!`.
+- `{ type: 'error', value }`, where `value` is the error's code: `#NULL!`, `#DIV/0!`,
+  `#VALUE!`, `#REF!`, `#NAME?`, `#N/A`, `#NUM!`, `#SPILL!` or `#CALC!`.
 
 ### SHEETS-FORMULA-001: Formulas and text
 
 An input that starts with `=` is a formula. One that cannot be read as a formula (`=`, `=1+`,
-`=(1`) gives `#ERROR!`. An input that starts with an apostrophe is text, without the apostrophe:
+`=(1`) gives `#VALUE!`. An input that starts with an apostrophe is text, without the apostrophe:
 `'=1+2` is the text `=1+2`, and `'42` the text `42`.
 
 ### SHEETS-FORMULA-002: Values and operators
@@ -72,8 +71,9 @@ value.
 - `#DIV/0!`: dividing by 0 (or by an empty cell).
 - `#VALUE!`: a value of the wrong kind (`="a"+1`).
 - `#NAME?`: a function there is no such (`=FOO(1)`), or a name that is not a reference (`=abc`).
-- `#REF!`: SHEETS-FORMULA-003's, and a formula that depends on itself, directly or not (`A1`
-  holding `=B1` and `B1` holding `=A1`: both give `#REF!`).
+- `#REF!`: an invalid reference, including a reference to a table's absent totals row.
+- `#SPILL!`: an array result cannot occupy its destination cells.
+- `#CALC!`: a calculation cannot produce a result, such as an empty array.
 - `#N/A`: `=NA()`.
 - `#NUM!`: a number that cannot be (`=SQRT(-1)` is later; `=10^400`, too large, is now).
 
@@ -108,7 +108,8 @@ A number joined into text is written as it reads: `=CONCATENATE("x", 2.5)` is `x
 ### SHEETS-FORMULA-007: In the grid
 
 A cell with a formula shows its value, as any cell shows its value; an empty value shows
-nothing, and an error its code (`#DIV/0!`). Selecting the cell shows the formula, as it was
+nothing, and an error its code (`#DIV/0!`). Errors are centered by default and marked with
+a green triangle in the upper leading corner. Selecting the cell shows the formula, as it was
 typed, in the formula bar.
 
 ### SHEETS-FORMULA-008: Kept, and fast
@@ -118,3 +119,41 @@ and are the same. The budget, measured in the engine's acceptance test (Node, th
 as `pnpm check` builds it): on a new workbook, setting A1 to 1 and A2 to A10000 each to the cell
 above plus 1 (`=A1+1`, `=A2+1`, …), one `apply` each, then setting A1 to 11, takes under 2
 seconds in all; A10000 then gives 10,010, with no stack overflow.
+
+### SHEETS-FORMULA-009: Circular references
+
+With iterative calculation disabled, each formula in an active dependency cycle returns 0.
+Other formulas can use that value. The status bar shows “Circular References: D4”, using the
+first circular address in row and column order on the current sheet, or a workbook-level warning when the
+cycle is on another sheet. Breaking the cycle removes the warning on recalculation.
+
+### SHEETS-FORMULA-010: Spill ranges
+
+Selecting an array formula or one of its spilled results outlines its range in blue. A blocked
+array formula shows a dashed outline of its intended range and `#SPILL!` at the anchor. Inputs,
+other spills, merged cells, tables and worksheet edges can block an array. Selecting
+a spilled result shows the anchor formula as read-only, gray text in the formula bar.
+
+### SHEETS-FORMULA-011: Dynamic array functions
+
+SORT takes an array, an optional one-based sort index (default 1), an optional order (1 ascending
+or -1 descending), and an optional flag to sort columns. FILTER selects rows or columns based on
+a matching include vector. With no matches it returns its optional fallback, or `#CALC!`.
+A zero-size SEQUENCE returns `#CALC!`. Array indices in CHOOSE return an array of the chosen values.
+ROW and COLUMN return row and column numbers for the corresponding dimension of a range.
+
+### SHEETS-FORMULA-012: Reference unions
+
+A comma inside a parenthesized expression joins areas for functions accepting multiple areas.
+For example, `SUM((A1:A2,B3))` sums both areas. A union used as a single cell result returns
+`#VALUE!`.
+
+### SHEETS-FORMULA-013: Numeric and text limits
+
+Zero raised to zero returns `#NUM!`. Formula text results can contain at most 32,767 characters.
+TYPE returns 64 for an array, including a single-element array literal.
+
+### SHEETS-FORMULA-014: Function catalog
+
+The function catalog uses Excel's argument names and describes each function's behavior.
+Legacy inputs using SPLIT or ARRAYFORMULA still calculate. Excel's function lists omit both.

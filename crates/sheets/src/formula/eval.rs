@@ -102,6 +102,28 @@ pub(super) enum Operand {
     /// A reference whose cells are all worked out.
     Range(Area),
     Array(Rc<Array>),
+    /// A flat list of areas or values joined by a comma operator.
+    Union(Rc<[Operand]>),
+}
+
+#[derive(Debug, Clone, Copy)]
+enum ReferenceMember {
+    Whole,
+    Union(usize),
+}
+
+impl Operand {
+    /// The next unresolved reference, either the operand itself or one member of its union.
+    fn pending(&self) -> Option<ReferenceMember> {
+        match self {
+            Self::Ref(_) => Some(ReferenceMember::Whole),
+            Self::Union(items) => items
+                .iter()
+                .position(|item| matches!(item, Self::Ref(_)))
+                .map(ReferenceMember::Union),
+            _ => None,
+        }
+    }
 }
 
 /// What a formula gives.
@@ -117,6 +139,7 @@ enum Task {
     /// Works out the cells of the reference at this operand slot, resuming at the cursor.
     Ensure {
         slot: usize,
+        member: ReferenceMember,
         cursor: Option<Place>,
     },
     Unary(Unary),
@@ -130,6 +153,11 @@ enum Task {
     Ifs(Node, usize),
     Switch(Node, usize),
     Choose(Node),
+    ChooseArray {
+        indices: Rc<Array>,
+        base: usize,
+    },
+    Union(usize),
     IfError(Node, bool),
     IfErrorMerge(bool),
     Array(Node, usize),
@@ -150,7 +178,7 @@ pub(super) struct Evaluation {
     place: Place,
     tasks: Vec<Task>,
     operands: Vec<Operand>,
-    /// Cells found to be in a loop with this one: they read as `#REF!`.
+    /// Cells found to be in a loop with this one: they read as zero.
     cyclic: Vec<Place>,
     /// Every reference whose cells were worked out, for formulas whose references are computed.
     read: Option<Vec<Area>>,
@@ -209,9 +237,13 @@ impl Evaluation {
     /// Asks for the cells of the reference at `slot` to be worked out before `retry` runs
     /// again. False when there is nothing to work out.
     fn demand(&mut self, slot: usize, retry: Task) -> bool {
-        if matches!(self.operands[slot], Operand::Ref(_)) {
+        if let Some(member) = self.operands[slot].pending() {
             self.tasks.push(retry);
-            self.tasks.push(Task::Ensure { slot, cursor: None });
+            self.tasks.push(Task::Ensure {
+                slot,
+                member,
+                cursor: None,
+            });
             true
         } else {
             false
@@ -220,7 +252,7 @@ impl Evaluation {
 
     fn demand_top(&mut self, count: usize, retry: Task) -> bool {
         let len = self.operands.len();
-        let first = (len - count..len).find(|&slot| matches!(self.operands[slot], Operand::Ref(_)));
+        let first = (len - count..len).find(|&slot| self.operands[slot].pending().is_some());
         match first {
             Some(slot) => self.demand(slot, retry),
             None => false,
@@ -231,15 +263,30 @@ impl Evaluation {
         while let Some(task) = self.tasks.pop() {
             match task {
                 Task::Enter(node) => self.enter(formula, node, book),
-                Task::Ensure { slot, cursor } => {
-                    let Operand::Ref(area) = self.operands[slot] else {
+                Task::Ensure {
+                    slot,
+                    member,
+                    cursor,
+                } => {
+                    let operand = &mut self.operands[slot];
+                    let operand = match (member, operand) {
+                        (ReferenceMember::Union(i), Operand::Union(items)) => {
+                            &mut Rc::make_mut(items)[i]
+                        }
+                        (_, operand) => operand,
+                    };
+                    let Operand::Ref(area) = *operand else {
                         continue;
                     };
                     if let Some((cursor, wait)) = book.pending(area, cursor, &self.cyclic) {
-                        self.tasks.push(Task::Ensure { slot, cursor });
+                        self.tasks.push(Task::Ensure {
+                            slot,
+                            member,
+                            cursor,
+                        });
                         return Step::Read(wait);
                     }
-                    self.operands[slot] = Operand::Range(area);
+                    *operand = Operand::Range(area);
                     if let Some(read) = &mut self.read {
                         read.push(area);
                     }
@@ -253,6 +300,19 @@ impl Evaluation {
                 Task::Ifs(node, at) => self.ifs(formula, node, at, book),
                 Task::Switch(node, at) => self.switch(formula, node, at, book),
                 Task::Choose(node) => self.choose(formula, node, book),
+                Task::ChooseArray { indices, base } => {
+                    self.choose_array(indices, base, book);
+                }
+                Task::Union(base) => {
+                    let mut items = Vec::new();
+                    for operand in self.operands.drain(base..) {
+                        match operand {
+                            Operand::Union(union) => items.extend(union.iter().cloned()),
+                            other => items.push(other),
+                        }
+                    }
+                    self.operands.push(Operand::Union(items.into()));
+                }
                 Task::IfError(node, na) => self.if_error(formula, node, na, book),
                 Task::IfErrorMerge(na) => self.if_error_merge(na, book),
                 Task::Array(node, base) => self.array_task(formula, node, base, book),
@@ -309,7 +369,7 @@ impl Evaluation {
     fn call_task(&mut self, function: Function, base: usize, book: &Book) {
         let pending = (base..self.operands.len()).find(|&slot| {
             function.param(slot - base) != Param::Reference
-                && matches!(self.operands[slot], Operand::Ref(_))
+                && self.operands[slot].pending().is_some()
         });
         if let Some(slot) = pending {
             self.demand(slot, Task::Call(function, base));
@@ -420,16 +480,84 @@ impl Evaluation {
         }
         let args = call_args(formula, node);
         let index = self.pop();
-        let index = self.resolve(index, book);
-        match number(&index).map(f64::trunc) {
-            Ok(n) if n >= 1.0 && n < count(args.len()) => {
-                let chosen = functions::whole(n).expect("an index below the count");
-                self.tasks.push(Task::Branch);
-                self.tasks.push(Task::Enter(args[chosen]));
+        let indices = match &index {
+            Operand::Array(array) => Some(array.clone()),
+            Operand::Range(area) if area.single().is_none() => {
+                match functions::materialize(*area, book) {
+                    Ok(array) => Some(Rc::new(array)),
+                    Err(code) => return self.push(Err(code)),
+                }
             }
-            Ok(_) => self.push(Err(Code::Value)),
+            _ => None,
+        };
+        if let Some(indices) = indices {
+            self.tasks.push(Task::ChooseArray {
+                indices,
+                base: self.operands.len(),
+            });
+            // With an array index, Excel evaluates every value argument once.
+            for &arg in args.iter().skip(1).rev() {
+                self.enter_as_array(arg);
+            }
+            return;
+        }
+        match choose_index(&self.resolve(index, book), args.len()) {
+            Ok(index) => {
+                self.tasks.push(Task::Branch);
+                self.tasks.push(Task::Enter(args[index]));
+            }
             Err(code) => self.push(Err(code)),
         }
+    }
+
+    fn choose_array(&mut self, indices: Rc<Array>, base: usize, book: &Book) {
+        if let Some(slot) =
+            (base..self.operands.len()).find(|&slot| self.operands[slot].pending().is_some())
+        {
+            self.demand(slot, Task::ChooseArray { indices, base });
+            return;
+        }
+        let choices = self
+            .operands
+            .split_off(base)
+            .into_iter()
+            .map(|operand| match operand {
+                Operand::Range(area) => match functions::materialize(area, book) {
+                    Ok(array) => Rc::new(array),
+                    Err(code) => single(Value::Error(code)),
+                },
+                other => self.stretchable(other, book),
+            })
+            .collect::<Vec<_>>();
+        let rows = choices
+            .iter()
+            .fold(indices.rows, |rows, choice| rows.max(choice.rows));
+        let cols = choices
+            .iter()
+            .fold(indices.cols, |cols, choice| cols.max(choice.cols));
+        if rows.saturating_mul(cols) > MAX_ARRAY {
+            return self.push(Err(Code::Number));
+        }
+        let mut values = Vec::with_capacity(rows * cols);
+        for row in 0..rows {
+            for col in 0..cols {
+                values.push(
+                    match choose_index(&indices.stretched(row, col), choices.len() + 1) {
+                        Ok(index) => choices[index - 1].stretched(row, col),
+                        Err(code) => Value::Error(code),
+                    },
+                );
+            }
+        }
+        self.push_operand(
+            Array::new(rows, cols, values).map(|array| Operand::Array(Rc::new(array))),
+        );
+    }
+
+    fn enter_as_array(&mut self, node: Node) {
+        self.tasks.push(Task::Mode(self.array_mode));
+        self.tasks.push(Task::Enter(node));
+        self.tasks.push(Task::Mode(true));
     }
 
     fn if_error_merge(&mut self, na: bool, book: &Book) {
@@ -453,7 +581,7 @@ impl Evaluation {
 
     fn array_task(&mut self, formula: &Formula, node: Node, base: usize, book: &Book) {
         if (base..self.operands.len())
-            .find(|&slot| matches!(self.operands[slot], Operand::Ref(_)))
+            .find(|&slot| self.operands[slot].pending().is_some())
             .is_some_and(|slot| self.demand(slot, Task::Array(node, base)))
         {
             return;
@@ -468,6 +596,7 @@ impl Evaluation {
 
     fn enter(&mut self, formula: &Formula, node: Node, book: &Book) {
         match &formula.nodes[node] {
+            Expr::Invalid => self.push(Err(Code::Value)),
             Expr::Literal(value) => self.push(Ok(value.clone())),
             Expr::Reference(None) => self.push(Err(Code::Reference)),
             Expr::Reference(Some(area)) => self.operands.push(Operand::Ref(*area)),
@@ -484,6 +613,12 @@ impl Evaluation {
             Expr::Array(rows) => {
                 self.tasks.push(Task::Array(node, self.operands.len()));
                 for &item in rows.iter().flatten().rev() {
+                    self.tasks.push(Task::Enter(item));
+                }
+            }
+            Expr::Union(items) => {
+                self.tasks.push(Task::Union(self.operands.len()));
+                for &item in items.iter().rev() {
                     self.tasks.push(Task::Enter(item));
                 }
             }
@@ -544,7 +679,7 @@ impl Evaluation {
             }
             Lazy::Choose => {
                 self.tasks.push(Task::Choose(node));
-                self.tasks.push(Task::Enter(args[0]));
+                self.enter_as_array(args[0]);
             }
             Lazy::IfError | Lazy::IfNa => {
                 self.tasks.push(Task::IfError(node, lazy == Lazy::IfNa));
@@ -644,6 +779,7 @@ impl Evaluation {
                 None => Value::Error(Code::Value),
             },
             Operand::Array(array) => array.values[0].clone(),
+            Operand::Union(_) => Value::Error(Code::Value),
         }
     }
 
@@ -750,7 +886,6 @@ impl Evaluation {
             args,
             book,
             place: self.place,
-            array_mode: self.array_mode,
             random: &mut self.random,
             link: &mut self.link,
         })
@@ -794,11 +929,7 @@ impl Evaluation {
             .flat_map(|b| b.values.iter().cloned())
             .collect();
         let array = Array::new(height, width, values)?;
-        Ok(if array.values.len() == 1 {
-            Operand::Value(array.values[0].clone())
-        } else {
-            Operand::Array(Rc::new(array))
-        })
+        Ok(Operand::Array(Rc::new(array)))
     }
 
     fn answer(&self, operand: Operand, written: bool, book: &Book) -> Answer {
@@ -843,6 +974,12 @@ fn written(formula: &Formula) -> bool {
 }
 
 /// The arguments of the call at `node`.
+fn choose_index(value: &Value, limit: usize) -> Result<usize> {
+    functions::whole(number(value)?)
+        .filter(|&i| (1..limit).contains(&i))
+        .ok_or(Code::Value)
+}
+
 fn call_args(formula: &Formula, node: Node) -> &[Node] {
     match &formula.nodes[node] {
         Expr::Call(_, args) => args,
@@ -1032,8 +1169,8 @@ pub(super) fn number_text(n: f64) -> String {
     out
 }
 
-// Sheets' result limit also bounds formulas that repeatedly concatenate their own results.
-pub(super) const MAX_TEXT_RESULT: usize = 50_000;
+// Excel's cell text limit also bounds intermediate formula text.
+pub(super) const MAX_TEXT_RESULT: usize = crate::MAX_INPUT_LEN;
 
 #[derive(Default)]
 pub(super) struct TextOutput {
@@ -1130,6 +1267,7 @@ impl Binary {
                     Self::Multiply => a * b,
                     Self::Divide if b == 0.0 => return Err(Code::DivideByZero),
                     Self::Divide => a / b,
+                    Self::Power if a == 0.0 && b == 0.0 => return Err(Code::Number),
                     Self::Power if a == 0.0 && b < 0.0 => return Err(Code::DivideByZero),
                     Self::Power => a.powf(b),
                     _ => unreachable!(),

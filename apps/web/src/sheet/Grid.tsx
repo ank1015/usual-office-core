@@ -166,6 +166,10 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
         : step(from, axis, delta),
   });
   const { editing, setEditing } = formula;
+  const spill = editing === undefined ? editor.workbook.spillRange(sheet, active) : undefined;
+  const ghost =
+    spill !== undefined &&
+    (spill.range.startRow !== active.row || spill.range.startCol !== active.col);
 
   useLayoutEffect(() => {
     if (!document.activeElement?.closest('.doc-tabs input, [role=combobox][type=search]')) {
@@ -308,7 +312,7 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
     if (e.ctrlKey && ['PageUp', 'PageDown'].includes(e.key)) return;
     if (e.key === 'Enter') {
       e.preventDefault();
-      if (editing === undefined && !e.shiftKey) return setEditing(current?.input ?? '');
+      if (editing === undefined && !e.shiftKey && !ghost) return setEditing(current?.input ?? '');
       commit();
       const back = e.shiftKey ? undefined : tabStart.current;
       tabStart.current = undefined;
@@ -371,13 +375,13 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
       editor.apply({ type: 'toggleCheckboxes', sheet, ranges });
     } else if (e.key === 'F2') {
       e.preventDefault();
-      setEditing(current?.input ?? '');
+      if (!ghost) setEditing(current?.input ?? '');
     } else if (e.key === 'Delete' || e.key === 'Backspace') {
       e.preventDefault();
       if (cells.some(({ row, col }) => ranges.some((range) => contains(range, row, col)))) {
         onClear(ranges);
       }
-    } else if (e.key.length === 1 && !ctrl && !e.altKey) {
+    } else if (e.key.length === 1 && !ctrl && !e.altKey && !ghost) {
       // Let the key go into an empty formula input, replacing the old contents.
       e.currentTarget.value = '';
       setEditing('');
@@ -672,17 +676,18 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
           {/* A text area, so that expanded it shows the text on several lines, wrapped; its
               keys are the cells' (Enter puts the edit in, as in one line). */}
           <textarea
-            readOnly={readOnly}
+            readOnly={readOnly || ghost}
             ref={input}
             className="cell-input"
+            data-spill-ghost={ghost || undefined}
             aria-label="Cell input"
             rows={1}
             wrap={barExpanded ? 'soft' : 'off'}
             spellCheck={false}
-            value={editing ?? current?.input ?? ''}
+            value={editing ?? (ghost ? spill.formula : current?.input) ?? ''}
             onChange={formula.onChange}
             onSelect={formula.onSelect}
-            onPointerDown={formula.onBarPointerDown}
+            onPointerDown={ghost ? undefined : formula.onBarPointerDown}
             onKeyDown={(e) => {
               onKey(e);
               // Never a new line from Enter: it is the cells' key.
@@ -777,7 +782,7 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
             }}
             onDoubleClick={(e) => {
               const target = hit(e.clientX, e.clientY);
-              if (target?.kind !== 'cell' || editing !== undefined) return;
+              if (target?.kind !== 'cell' || editing !== undefined || ghost) return;
               // A merged cell is edited in its top-left; a dropdown's opens its picker.
               const at = topLeft(merges, target.at);
               if (openPickerAt(editor, at)) return;
@@ -794,6 +799,7 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
               formatAt={formats.at.bind(formats)}
               nextInputColumn={data.nextInputColumn}
               editing={formula.cellEditing}
+              spill={spill}
               merges={merges}
               borders={editor.view.borders}
               frozenRows={layout.frozenRows}

@@ -208,13 +208,7 @@ fn finish_calculation(
             {
                 let result = book.formulas.value(place, input);
                 if result != value
-                    && (manual
-                        || matches!(
-                            result,
-                            crate::Value::Error(
-                                crate::FormulaError::Name | crate::FormulaError::Parse
-                            )
-                        ))
+                    && (manual || book.formulas.needs_imported_result(place, &result))
                 {
                     book.sheets[index].cached.insert(at, value.clone());
                     if manual {

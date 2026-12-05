@@ -62,8 +62,8 @@ pub use op::{DeleteShift, InsertShift, MergeHow, Op};
 pub use page_layout::*;
 pub use range::{Range, Region};
 pub use read::{
-    CellRead, MAX_READ_CELLS, NameSummary, ObjectSummary, RangeRead, SheetSummary, TableSummary,
-    parse_range, range_a1,
+    CellRead, CircularReference, MAX_READ_CELLS, NameSummary, ObjectSummary, RangeRead,
+    SheetSummary, SpillRange, TableSummary, parse_range, range_a1,
 };
 pub use restore::{
     CellInput, CellText, ListRestore, RegionsRestore, Restore, SheetParts, SheetPut, SheetRestore,
