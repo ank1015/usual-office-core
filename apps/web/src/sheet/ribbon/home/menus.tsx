@@ -1,6 +1,7 @@
 // Home's dropdowns, with exactly Excel's items (spec/reference/excel, 20, 21, 30–44), and what
 // each does.
 
+import { copiedSheet, copySheet } from '../../sheetClipboard.ts';
 import {
   type Border,
   type BorderPreset,
@@ -688,9 +689,6 @@ function ReorderDialog({ close }: { close: () => void }) {
   );
 }
 
-// A sheet copied by Copy Sheet, for Paste Sheet.
-let copiedSheet: string | undefined;
-
 export function formatEntries(editor: Editor): MenuEntry[] {
   const { sheet } = editor;
   const { last } = editor.selection;
@@ -782,17 +780,18 @@ export function formatEntries(editor: Editor): MenuEntry[] {
       label: 'Copy Sheet',
       icon: 'copy',
       run: () => {
-        copiedSheet = editor.workbook.copySheet(sheet);
+        copySheet(editor.workbook.copySheet(sheet));
         editor.focusGrid();
       },
     },
     {
       label: 'Paste Sheet',
       icon: 'paste',
-      disabled: copiedSheet === undefined,
+      disabled: copiedSheet() === undefined,
       run: () => {
-        if (copiedSheet !== undefined)
-          editor.apply({ type: 'pasteSheet', id: crypto.randomUUID(), snapshot: copiedSheet });
+        const copied = copiedSheet();
+        if (copied !== undefined)
+          editor.apply({ type: 'pasteSheet', id: crypto.randomUUID(), snapshot: copied });
       },
     },
     {

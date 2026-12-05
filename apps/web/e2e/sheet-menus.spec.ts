@@ -122,7 +122,7 @@ test('a sheet tab’s menu stays open when its colours close', async ({ page }) 
   await tabMenu.getByRole('menuitem', { name: 'Tab Color' }).hover();
   const colors = page.getByRole('menu', { name: 'Tab Color' });
   await expect(colors).toBeVisible();
-  await tabMenu.getByRole('menuitem', { name: 'Rename', exact: true }).hover();
+  await tabMenu.getByRole('menuitem', { name: 'Rename…', exact: true }).hover();
   await expect(colors).toBeHidden();
   await expect(tabMenu).toBeVisible();
   await tabMenu.getByRole('menuitem', { name: 'Tab Color' }).hover();

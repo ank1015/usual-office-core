@@ -171,7 +171,7 @@ test('SHEETS-HOME-UI-003 Format Cells changes font, fit, merges, and diagonals',
   await cell(page, 'A1').click();
   await button(page, 'More Font Options').click();
   await item(page, 'More Font Styles').click();
-  const pane = page.getByRole('complementary', { name: 'Format Cells' });
+  const pane = page.getByRole('complementary', { name: 'All formatting options' });
   await pane.getByRole('button', { name: 'Bold', exact: true }).click();
   await pane.getByRole('button', { name: 'Italic', exact: true }).click();
   await pane.getByRole('button', { name: 'Grow Font', exact: true }).click();
@@ -196,19 +196,32 @@ test('SHEETS-HOME-UI-003 Format Cells changes font, fit, merges, and diagonals',
   await expect(cell(page, 'A1').locator('.grid-cell-diagonals')).toHaveCount(0);
 });
 
-test('SHEETS-HOME-UI-003 the Border tools draw and erase a cell edge', async ({ page }) => {
-  await button(page, 'Borders options').click();
-  await item(page, 'More Border Styles').click();
-  const pane = page.getByRole('complementary', { name: 'Format Cells' });
-  await pane.getByRole('button', { name: 'Draw Border', exact: true }).click();
-  await cell(page, 'A2').click({ position: { x: 30, y: 2 } });
-  const borders = page.locator('.grid-borders');
-  await expect(borders.first()).toBeAttached();
-  await pane.getByRole('button', { name: 'Erase Border', exact: true }).click();
-  await cell(page, 'A2').click({ position: { x: 30, y: 2 } });
-  await expect(borders).toHaveCount(0);
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('grid', { name: 'Sheet' })).not.toHaveAttribute(
-    'data-border-drawing',
-  );
-});
+for (const headings of [true, false]) {
+  test(`SHEETS-HOME-UI-003 the Border tools draw and erase a cell edge with headings ${headings ? 'shown' : 'hidden'}`, async ({
+    page,
+  }) => {
+    if (!headings) {
+      await page.getByRole('tab', { name: 'View', exact: true }).click();
+      await page
+        .getByRole('tabpanel', { name: 'View', exact: true })
+        .getByRole('button', { name: 'Headings', exact: true })
+        .click();
+      await expect(page.getByRole('columnheader')).toHaveCount(0);
+      await page.getByRole('tab', { name: 'Home', exact: true }).click();
+    }
+    await button(page, 'Borders options').click();
+    await item(page, 'More Border Styles').click();
+    const pane = page.getByRole('complementary', { name: 'All formatting options' });
+    await pane.getByRole('button', { name: 'Draw Border', exact: true }).click();
+    await cell(page, 'A2').click({ position: { x: 30, y: 2 } });
+    const borders = page.locator('.grid-borders');
+    await expect(borders.first()).toBeAttached();
+    await pane.getByRole('button', { name: 'Erase Border', exact: true }).click();
+    await cell(page, 'A2').click({ position: { x: 30, y: 2 } });
+    await expect(borders).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('grid', { name: 'Sheet' })).not.toHaveAttribute(
+      'data-border-drawing',
+    );
+  });
+}

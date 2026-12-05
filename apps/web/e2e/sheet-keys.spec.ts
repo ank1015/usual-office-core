@@ -245,7 +245,7 @@ test('SHEETS-GRID-009: format, date, time and sheet insertion shortcuts', async 
     'line-through',
   );
   await page.keyboard.press('ControlOrMeta+1');
-  const pane = page.getByRole('complementary', { name: 'Format Cells' });
+  const pane = page.getByRole('complementary', { name: 'All formatting options' });
   await expect(pane).toBeVisible();
   await pane.getByRole('button', { name: 'Close', exact: true }).click();
 
@@ -367,7 +367,7 @@ test('SHEETS-CLIP-004: keyboard Cell actions exposes Paste Special and Insert Co
 test('SHEETS-GRID-009: pane controls accept workbook undo and redo', async ({ page }) => {
   await page.keyboard.type('edit\n');
   await page.keyboard.press('ControlOrMeta+1');
-  const pane = page.getByRole('complementary', { name: 'Format Cells' });
+  const pane = page.getByRole('complementary', { name: 'All formatting options' });
   const close = pane.getByRole('button', { name: 'Close', exact: true });
   await close.focus();
   await page.keyboard.press('ControlOrMeta+z');

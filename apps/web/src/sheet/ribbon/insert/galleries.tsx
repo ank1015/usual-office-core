@@ -164,18 +164,15 @@ export const CHART_SECTIONS: { name: string; types: ChartType[] }[] = [
     ],
   },
   {
-    name: 'Hierarchy',
+    name: 'Hierarchical',
     types: [
       { preset: 'Treemap', name: 'Treemap', icon: 'chart-treemap' },
       { preset: 'Sunburst', name: 'Sunburst', icon: 'chart-sunburst' },
     ],
   },
   {
-    name: 'Waterfall and Funnel',
-    types: [
-      { preset: 'Waterfall', name: 'Waterfall', icon: 'chart-waterfall' },
-      { preset: 'Funnel', name: 'Funnel', icon: 'chart-funnel' },
-    ],
+    name: 'Waterfall',
+    types: [{ preset: 'Waterfall', name: 'Waterfall', icon: 'chart-waterfall' }],
   },
   {
     name: 'Radar',
@@ -184,6 +181,10 @@ export const CHART_SECTIONS: { name: string; types: ChartType[] }[] = [
       { preset: 'Radar with Markers', name: 'Radar with Markers', icon: 'chart-radar-markers' },
       { preset: 'Filled Radar', name: 'Filled Radar', icon: 'chart-filled-radar' },
     ],
+  },
+  {
+    name: 'Funnel',
+    types: [{ preset: 'Funnel', name: 'Funnel', icon: 'chart-funnel' }],
   },
 ];
 
@@ -198,18 +199,25 @@ export function insertChartType(editor: Editor, type: ChartType) {
   insertChart(editor, preset, { excel: true });
 }
 
-function chartTiles(editor: Editor, section: (typeof CHART_SECTIONS)[number], large: boolean) {
+function chartTiles(editor: Editor, section: (typeof CHART_SECTIONS)[number]) {
   return (
     <Tiles
       label={section.name}
       items={section.types}
-      columns={large ? 6 : 3}
+      columns={3}
       className="insert-chart-tiles"
       name={(type) => type.name}
-      render={(type) => <Icon icon={`insert:${type.icon}`} size={large ? 44 : 44} />}
+      render={(type) => <Icon icon={`insert:${type.icon}`} size={44} />}
       onPick={(type) => insertChartType(editor, type)}
     />
   );
+}
+
+function chartEntries(editor: Editor, section: (typeof CHART_SECTIONS)[number]): MenuEntry[] {
+  return [
+    { type: 'heading', label: section.name },
+    { type: 'custom', label: section.name, render: () => chartTiles(editor, section) },
+  ];
 }
 
 /** One section's chart types: the ribbon's Column, Line… buttons drop these down. */
@@ -217,16 +225,27 @@ export function chartSectionEntries(
   editor: Editor,
   section: (typeof CHART_SECTIONS)[number],
 ): MenuEntry[] {
-  return [
-    { type: 'heading', label: section.name },
-    { type: 'custom', label: section.name, render: () => chartTiles(editor, section, false) },
-  ];
+  if (section.name === 'Scatter') {
+    return [
+      ...chartEntries(editor, {
+        name: 'Scatter',
+        types: section.types.filter(({ preset }) => preset !== 'Bubble'),
+      }),
+      ...chartEntries(editor, {
+        name: 'Bubble',
+        types: section.types.filter(({ preset }) => preset === 'Bubble'),
+      }),
+    ];
+  }
+  if (section.name === 'Pie') {
+    return section.types.flatMap((type) =>
+      chartEntries(editor, { name: type.name === 'Pie' ? '2-D Pie' : type.name, types: [type] }),
+    );
+  }
+  return chartEntries(editor, section);
 }
 
-/** Every chart type, by section: the gallery's ⌄. */
+/** The additional chart families in the Other Charts gallery. */
 export function chartGalleryEntries(editor: Editor): MenuEntry[] {
-  return CHART_SECTIONS.flatMap((section): MenuEntry[] => [
-    { type: 'heading', label: section.name },
-    { type: 'custom', label: section.name, render: () => chartTiles(editor, section, true) },
-  ]);
+  return CHART_SECTIONS.slice(7).flatMap((section) => chartEntries(editor, section));
 }

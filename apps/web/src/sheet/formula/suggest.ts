@@ -47,7 +47,13 @@ export function suggestionsAt(
       .filter((t) => t.name.toLowerCase().startsWith(lower))
       .map((t) => ({ name: t.name, description: '', group: 'Tables', insert: t.name })),
   ];
-  return list.length === 0 ? undefined : { start: typed.start, typed: typed.name, list };
+  return list.length === 0
+    ? undefined
+    : {
+        start: typed.start,
+        typed: typed.name,
+        list: list.toSorted((a, b) => a.name.localeCompare(b.name)),
+      };
 }
 
 /** The columns of the table whose brackets the caret is in, that start with what is typed. */

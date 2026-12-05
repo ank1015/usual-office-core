@@ -12,6 +12,8 @@ import { type PointerEvent, type KeyboardEvent, useEffect, useRef, useState } fr
 import { useAutoScroll } from '../autoScroll.ts';
 import { useEditor } from '../editor.tsx';
 import { COLUMN_HEADER, type GridAxis, ROW_HEADER } from '../gridGeometry.ts';
+import { useObjectMenu } from '../ribbon/insert/ObjectMenu.tsx';
+import { copyChart, pasteChart } from './chartClipboard.ts';
 import { usePanel } from '../panels.ts';
 import type { useGridViewport } from '../useGridViewport.ts';
 import { ChartMenu } from './ChartMenu.tsx';
@@ -32,6 +34,12 @@ import './chart.css';
 const MIN_SIZE = 40;
 /** How far the pointer moves before a press on a chart becomes a drag. */
 const DRAG_START = 3;
+const NUDGE: Record<string, [number, number]> = {
+  ArrowLeft: [-1, 0],
+  ArrowUp: [0, -1],
+  ArrowRight: [1, 0],
+  ArrowDown: [0, 1],
+};
 
 type Layer = 'scrolling' | 'top' | 'left' | 'corner';
 
@@ -55,6 +63,7 @@ export function ChartLayers({
   view,
   frozenRows,
   frozenColumns,
+  headings = true,
 }: {
   part: 'scrolling' | 'frozen';
   rows: GridAxis;
@@ -62,14 +71,15 @@ export function ChartLayers({
   view: ReturnType<typeof useGridViewport>['view'];
   frozenRows: number;
   frozenColumns: number;
+  headings?: boolean;
 }) {
   const views = useCharts();
   if (views.length === 0) return null;
   const { x, y } = view;
   // Where the sheet's top-left corner is in each layer: the scrolling ones are placed in the
   // stage, the frozen ones in a box stuck at the top (or left) of the cells.
-  const scrolledX = ROW_HEADER + x.native - x.logical;
-  const scrolledY = COLUMN_HEADER + y.native - y.logical;
+  const scrolledX = (headings ? ROW_HEADER : 0) + x.native - x.logical;
+  const scrolledY = (headings ? COLUMN_HEADER : 0) + y.native - y.logical;
   const origins: Record<Layer, [number, number]> = {
     scrolling: [scrolledX, scrolledY],
     top: [scrolledX, 0],
@@ -168,7 +178,7 @@ function ChartFrame({
   const gesture = useRef<Gesture>(undefined);
   const [preview, setPreview] = useState<Box>();
   const [hover, setHover] = useState<Hover>();
-  const [menu, setMenu] = useState<{ x: number; y: number } | 'button'>();
+  const menu = useObjectMenu();
   const placed: Box = {
     x: cols.offset(chart.anchor.col) + chart.anchor.dx,
     y: rows.offset(chart.anchor.row) + chart.anchor.dy,
@@ -205,8 +215,9 @@ function ChartFrame({
     const band = sheetView.querySelector('.grid-band')?.getBoundingClientRect().height ?? 0;
     const side = sheetView.querySelector('.grid-pane-left')?.getBoundingClientRect().width ?? 0;
     const zoom = at.width / Math.max(1, el.offsetWidth);
-    const left = seen.left + (ROW_HEADER * zoom + side);
-    const top = seen.top + (COLUMN_HEADER * zoom + band);
+    const headings = !sheetView.hasAttribute('data-no-headings');
+    const left = seen.left + ((headings ? ROW_HEADER : 0) * zoom + side);
+    const top = seen.top + ((headings ? COLUMN_HEADER : 0) * zoom + band);
     const right = seen.left + sheetView.clientWidth;
     const bottom = seen.top + sheetView.clientHeight;
     const dx =
@@ -299,6 +310,22 @@ function ChartFrame({
 
   function onKey(e: KeyboardEvent<HTMLDivElement>) {
     if (e.target !== e.currentTarget) return;
+    if (Object.hasOwn(NUDGE, e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      const [dx, dy] = NUDGE[e.key] ?? [0, 0];
+      const direction = grid()?.dataset['direction'] === 'rtl' ? -1 : 1;
+      const step = e.shiftKey ? 10 : 1;
+      const next = moved(placed, 'move', direction * dx * step, dy * step);
+      editor.apply({
+        type: 'moveChart',
+        chart: chart.id,
+        anchor: anchorAt(rows, cols, next.x, next.y),
+        width: chart.width,
+        height: chart.height,
+      });
+      return;
+    }
     const mod = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();
     if (e.key === 'Delete' || e.key === 'Backspace') {
@@ -325,6 +352,7 @@ function ChartFrame({
       className={selected ? 'chart-frame selected' : 'chart-frame'}
       role="figure"
       aria-label={chart.spec.title || 'Chart'}
+      aria-description={chart.spec.appearance?.altText}
       tabIndex={-1}
       {...{ [CHART_UI]: '' }}
       style={{ left: originX + box.x, top: originY + box.y, width: box.width, height: box.height }}
@@ -344,9 +372,21 @@ function ChartFrame({
         e.preventDefault();
         e.stopPropagation();
         select();
-        setMenu({ x: e.clientX, y: e.clientY });
+        menu.open(e.clientX, e.clientY);
       }}
       onKeyDown={onKey}
+      onCopy={(event) => {
+        event.preventDefault();
+        copyChart(editor, chart, event.clipboardData);
+      }}
+      onCut={(event) => {
+        event.preventDefault();
+        copyChart(editor, chart, event.clipboardData);
+        remove();
+      }}
+      onPaste={(event) => {
+        if (pasteChart(editor, event.clipboardData)) event.preventDefault();
+      }}
     >
       {view.insert ? (
         <InsertChartSvg
@@ -379,7 +419,8 @@ function ChartFrame({
             aria-label="Chart menu"
             aria-haspopup="menu"
             onPointerDown={(e) => e.stopPropagation()}
-            onClick={() => setMenu(menu === undefined ? 'button' : undefined)}
+            aria-expanded={menu.state.open}
+            onClick={(event) => menu.state.toggle(event.currentTarget)}
           >
             <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
               <circle cx="8" cy="3.5" r="1.4" />
@@ -389,18 +430,7 @@ function ChartFrame({
           </button>
         </>
       ) : null}
-      {menu === undefined ? null : (
-        <ChartMenu
-          chart={chart}
-          at={menu}
-          frame={frame}
-          onClose={() => {
-            setMenu(undefined);
-            frame.current?.focus({ preventScroll: true });
-          }}
-          onDelete={remove}
-        />
-      )}
+      <ChartMenu chart={chart} frame={frame} menu={menu} onDelete={remove} />
     </div>
   );
 }

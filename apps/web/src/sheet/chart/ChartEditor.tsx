@@ -7,8 +7,8 @@ import { toA1 } from '@usual-office/core/sheets';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { useEditor } from '../editor.tsx';
-import { closePanel } from '../panels.ts';
-import { CHART_UI, leaveChart, useSelectedChart } from './chartStore.ts';
+import { closePanel, usePanel } from '../panels.ts';
+import { CHART_UI, leaveChart, requestedChartTab, useSelectedChart } from './chartStore.ts';
 import { seriesColor, seriesName } from './ChartSvg.tsx';
 import { ChartCustomize } from './ChartCustomize.tsx';
 import { Check, Cross, Field, Row, Select } from './controls.tsx';
@@ -37,6 +37,19 @@ const TYPES: { value: string; label: string; kind: ChartKind; stacking: Stacking
   { value: 'doughnut', label: 'Doughnut chart', kind: 'doughnut', stacking: 'none' },
   { value: 'scatter', label: 'Scatter chart', kind: 'scatter', stacking: 'none' },
   { value: 'combo', label: 'Combo chart', kind: 'combo', stacking: 'none' },
+  ...(
+    [
+      ['bubble', 'Bubble'],
+      ['histogram', 'Histogram'],
+      ['pareto', 'Pareto'],
+      ['boxAndWhisker', 'Box and Whisker'],
+      ['treemap', 'Treemap'],
+      ['sunburst', 'Sunburst'],
+      ['waterfall', 'Waterfall'],
+      ['radar', 'Radar'],
+      ['funnel', 'Funnel'],
+    ] as const
+  ).map(([kind, label]) => ({ value: kind, kind, label, stacking: 'none' as const })),
 ];
 
 const STACKABLE: ChartKind[] = ['column', 'bar', 'area', 'line'];
@@ -54,7 +67,13 @@ export function ChartEditor() {
   const editor = useEditor();
   const id = useSelectedChart();
   const view = useCharts().find((v) => v.chart.id === id);
-  const [tab, setTab] = useState<'setup' | 'customize'>('setup');
+  const { opened } = usePanel();
+  const [tab, setTab] = useState(requestedChartTab);
+  const [opening, setOpening] = useState(opened);
+  if (opening !== opened) {
+    setOpening(opened);
+    setTab(requestedChartTab());
+  }
   const aside = useRef<HTMLElement>(null);
   const tabs = useId();
 
@@ -99,7 +118,11 @@ export function ChartEditor() {
           options={TYPES.map((t) => [t.value, t.label] as const)}
           onChange={(value) => {
             const type = TYPES.find((t) => t.value === value);
-            if (type) update({ ...spec, kind: type.kind, stacking: type.stacking });
+            if (type) {
+              const next = { ...spec, kind: type.kind, stacking: type.stacking };
+              if (type.kind !== spec.kind) delete next.insertOptions;
+              update(next);
+            }
           }}
         />
       </Row>

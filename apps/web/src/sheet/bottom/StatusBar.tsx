@@ -12,8 +12,7 @@ import { Dropdown, MenuEntries, useDropdown } from '../ribbon/menu.tsx';
 import { SelectionSummary } from './SelectionSummary.tsx';
 import { WorkbookStatistics } from './WorkbookStatistics.tsx';
 
-/** The zoom menu's choices. */
-const ZOOMS = [50, 75, 90, 100, 125, 150, 200];
+import { ZOOM_PRESETS } from './zoom.ts';
 
 function useFullScreen() {
   const [on, setOn] = useState(() => document.fullscreenElement !== null);
@@ -29,6 +28,15 @@ export function StatusBar() {
   const editor = useEditor();
   const { zoom, setZoom, focusGrid, workbook, sheet } = editor;
   const circular = workbook.circularReference(sheet);
+  const entry = useSyncExternalStore(editor.edit.subscribe, editor.edit.get);
+  const mode =
+    entry === undefined
+      ? 'Ready'
+      : entry.mode === 'edit'
+        ? 'Edit'
+        : entry.pointing
+          ? 'Point'
+          : 'Enter';
   const copying = activeMark(useSyncExternalStore(subscribe, snapshot), editor) !== undefined;
   const zoomMenu = useDropdown();
   const fullScreen = useFullScreen();
@@ -40,6 +48,9 @@ export function StatusBar() {
 
   return (
     <>
+      <span className="x-status-mode" aria-label="Cell mode">
+        {mode}
+      </span>
       {!copying && (
         <button
           type="button"
@@ -90,9 +101,8 @@ export function StatusBar() {
         <Dropdown state={zoomMenu} label="Zoom">
           {() => (
             <MenuEntries
-              entries={ZOOMS.map((z) => ({
+              entries={ZOOM_PRESETS.map((z) => ({
                 label: `${z}%`,
-                checked: z === percent,
                 run: () => changeZoom(z),
               }))}
             />

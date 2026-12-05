@@ -27,6 +27,7 @@ import {
   seriesName,
   shapePath,
   textWidth,
+  svgText,
 } from './look.ts';
 import { type AxisScale, lineStartsAtZero, project, tickCount, valueScale } from './scale.ts';
 import { trendPoints } from './trend.ts';
@@ -94,7 +95,11 @@ function tickWidth(scale: AxisScale, format: NumberFormat | undefined) {
 /** How many minor ticks an axis has between two major ones: none unless it draws them. */
 function minorOf(options: AxisOptions) {
   const g = options.gridlines;
-  return g?.minor || g?.minorTicks ? (g.minorCount ?? 1) : 0;
+  return g?.minor ||
+    g?.minorTicks ||
+    (options.appearance?.minorTicks && options.appearance?.minorTicks !== 'none')
+    ? (g?.minorCount ?? 1)
+    : 0;
 }
 
 /** Lines across the plot at positions along an axis. */
@@ -119,14 +124,24 @@ function lines(
 }
 
 /** Tick marks outside the plot, from an edge, `length` long (negative: to the left or up). */
-function ticks(key: string, at: number[], vertical: boolean, edge: number, length: number) {
+function ticks(
+  key: string,
+  at: number[],
+  vertical: boolean,
+  edge: number,
+  length: number,
+  position: NonNullable<AxisOptions['appearance']>['majorTicks'] = 'outside',
+) {
+  if (position === 'none') return null;
+  const from = position === 'inside' || position === 'cross' ? edge - length : edge;
+  const to = position === 'inside' ? edge : edge + length;
   return (
     <g key={key} stroke={AXIS} strokeWidth={1}>
       {at.map((p, i) =>
         vertical ? (
-          <line key={i} x1={p} x2={p} y1={edge} y2={edge + length} />
+          <line key={i} x1={p} x2={p} y1={from} y2={to} />
         ) : (
-          <line key={i} x1={edge} x2={edge + length} y1={p} y2={p} />
+          <line key={i} x1={from} x2={to} y1={p} y2={p} />
         ),
       )}
     </g>
@@ -259,6 +274,8 @@ export function Axes({ spec, data, formats, box, labels, hover, onHover, id }: P
       max: options.max,
       log: options.logScale === true && !percent,
       minorCount: minorOf(options),
+      majorUnit: options.appearance?.majorUnit,
+      minorUnit: options.appearance?.minorUnit,
     });
   };
   const left = scaleOf(leftMembers, leftStacks, valueOptions);
@@ -275,6 +292,8 @@ export function Axes({ spec, data, formats, box, labels, hover, onHover, id }: P
         max: h.max,
         log: h.logScale === true,
         minorCount: minorOf(h),
+        majorUnit: h.appearance?.majorUnit,
+        minorUnit: h.appearance?.minorUnit,
       })
     : undefined;
   const xFormat = h.format ?? formats.labels;
@@ -381,15 +400,33 @@ export function Axes({ spec, data, formats, box, labels, hover, onHover, id }: P
         : side === 'left'
           ? [plot.left, -1, false]
           : [plot.right, 1, false];
-    if (gl?.majorTicks)
-      over.push(ticks(`${key}-ticks`, scale.ticks.map(at), vertical, edge, dir * 5));
-    if (gl?.minorTicks)
-      over.push(ticks(`${key}-minor-ticks`, scale.minor.map(at), vertical, edge, dir * 3));
+    if (options.appearance?.majorTicks || gl?.majorTicks)
+      over.push(
+        ticks(
+          `${key}-ticks`,
+          scale.ticks.map(at),
+          vertical,
+          edge,
+          dir * 5,
+          options.appearance?.majorTicks,
+        ),
+      );
+    if (options.appearance?.minorTicks || gl?.minorTicks)
+      over.push(
+        ticks(
+          `${key}-minor-ticks`,
+          scale.minor.map(at),
+          vertical,
+          edge,
+          dir * 3,
+          options.appearance?.minorTicks,
+        ),
+      );
   };
   const valueSide = bar ? 'bottom' : 'left';
   if (!valueOptions.hideLabels)
     over.push(
-      <g key="values" fontSize={11} fill={MUTED}>
+      <g key="values" {...svgText(valueOptions.appearance?.text, 11, MUTED)}>
         {valueTexts(left, valueAt, leftFormat, valueSide)}
       </g>,
     );
@@ -397,7 +434,7 @@ export function Axes({ spec, data, formats, box, labels, hover, onHover, id }: P
   if (right && rightAt) {
     if (!r.hideLabels)
       over.push(
-        <g key="right-values" fontSize={11} fill={MUTED}>
+        <g key="right-values" {...svgText(r.appearance?.text, 11, MUTED)}>
           {valueTexts(right, rightAt, rightFormat, 'right')}
         </g>,
       );
@@ -406,7 +443,7 @@ export function Axes({ spec, data, formats, box, labels, hover, onHover, id }: P
   if (xScale && xAt) {
     if (!h.hideLabels)
       over.push(
-        <g key="x-values" fontSize={11} fill={MUTED}>
+        <g key="x-values" {...svgText(h.appearance?.text, 11, MUTED)}>
           {valueTexts(xScale, xAt, xFormat, 'bottom')}
         </g>,
       );
@@ -420,7 +457,7 @@ export function Axes({ spec, data, formats, box, labels, hover, onHover, id }: P
     const room = bar ? plot.left - box.left - 8 - (spec.yAxisTitle ? 22 : 0) : band * every - 4;
     if (!labelOptions.hideLabels)
       over.push(
-        <g key="labels" fontSize={11} fill={MUTED}>
+        <g key="labels" {...svgText(labelOptions.appearance?.text, 11, MUTED)}>
           {labels.map((label, p) =>
             p % every !== 0 ? null : bar ? (
               <text key={p} x={plot.left - 8} y={centerOf(p) + 4} textAnchor="end">
@@ -436,12 +473,44 @@ export function Axes({ spec, data, formats, box, labels, hover, onHover, id }: P
       );
     const gl = labelOptions.gridlines;
     const centers = labels.map((_, p) => centerOf(p));
-    if (gl?.majorTicks)
+    if (gl?.majorTicks || labelOptions.appearance?.majorTicks) {
       over.push(
         bar
-          ? ticks('label-ticks', centers, false, plot.left, -5)
-          : ticks('label-ticks', centers, true, plot.bottom, 5),
+          ? ticks('label-ticks', centers, false, plot.left, -5, labelOptions.appearance?.majorTicks)
+          : ticks(
+              'label-ticks',
+              centers,
+              true,
+              plot.bottom,
+              5,
+              labelOptions.appearance?.majorTicks,
+            ),
       );
+    }
+    if (gl?.minorTicks || labelOptions.appearance?.minorTicks) {
+      const betweenLabels = centers
+        .slice(1)
+        .map((value, index) => (value + (centers[index] ?? value)) / 2);
+      over.push(
+        bar
+          ? ticks(
+              'label-minor',
+              betweenLabels,
+              false,
+              plot.left,
+              -3,
+              labelOptions.appearance?.minorTicks,
+            )
+          : ticks(
+              'label-minor',
+              betweenLabels,
+              true,
+              plot.bottom,
+              3,
+              labelOptions.appearance?.minorTicks,
+            ),
+      );
+    }
   }
 
   // The marks: columns (or bars) first, then areas, lines and points over them.
@@ -469,8 +538,7 @@ export function Axes({ spec, data, formats, box, labels, hover, onHover, id }: P
       x={x}
       y={y}
       textAnchor={anchor}
-      fontSize={11}
-      fill={labelsOf(s)?.color ?? (inside ? '#ffffff' : INK)}
+      {...svgText(labelsOf(s)?.text, 11, labelsOf(s)?.color ?? (inside ? '#ffffff' : INK))}
       pointerEvents="none"
     >
       {text}
@@ -478,7 +546,8 @@ export function Axes({ spec, data, formats, box, labels, hover, onHover, id }: P
   );
 
   const slots = stacking === 'none' ? columnSeries.length : 1;
-  const group = band * (slots > 1 ? 0.75 : 0.6);
+  const gap = spec.appearance?.gapWidth;
+  const group = band * (gap === undefined ? (slots > 1 ? 0.75 : 0.6) : 100 / (100 + gap));
   const barSize = group / Math.max(1, slots);
   columnSeries.forEach((s, slot) => {
     const at = axisOf(s);
@@ -503,6 +572,7 @@ export function Axes({ spec, data, formats, box, labels, hover, onHover, id }: P
           width={w}
           height={height}
           fill={color}
+          stroke={styleOf(s)?.outline}
           opacity={hover && !hovering(s, p) ? 0.8 : 1}
           role="img"
           aria-label={name(s, p, value)}
@@ -537,7 +607,8 @@ export function Axes({ spec, data, formats, box, labels, hover, onHover, id }: P
   });
 
   // The baseline (zero, or the axis's end) over the columns: a thin axis.
-  const base = valueAt(left.log ? left.min : Math.max(left.min, Math.min(0, left.max)));
+  const crossing = valueOptions.appearance?.crossesAt ?? (left.log ? left.min : 0);
+  const base = valueAt(Math.max(left.min, Math.min(crossing, left.max)));
   over.push(
     bar ? (
       <line key="axis" x1={base} x2={base} y1={plot.top} y2={plot.bottom} stroke={AXIS} />
@@ -547,6 +618,22 @@ export function Axes({ spec, data, formats, box, labels, hover, onHover, id }: P
   );
 
   const xOf = (p: number) => (xAt ? xAt(data.x[p] ?? 0) : centerOf(p));
+  const crossesAt = labelOptions.appearance?.crossesAt;
+  if (crossesAt !== undefined) {
+    const category = Math.max(0, Math.min(points - 1, crossesAt - 1));
+    const at =
+      xScale && xAt
+        ? xAt(Math.max(xScale.min, Math.min(crossesAt, xScale.max)))
+        : centerOf(category);
+    over.push(
+      bar ? (
+        <line key="other-axis" x1={plot.left} x2={plot.right} y1={at} y2={at} stroke={AXIS} />
+      ) : (
+        <line key="other-axis" x1={at} x2={at} y1={plot.top} y2={plot.bottom} stroke={AXIS} />
+      ),
+    );
+  }
+
   data.series.forEach((series, s) => {
     const kind = kinds[s];
     const style = styleOf(s);
@@ -586,7 +673,7 @@ export function Axes({ spec, data, formats, box, labels, hover, onHover, id }: P
                 key={`l${s}:${i}`}
                 d={d}
                 fill="none"
-                stroke={color}
+                stroke={style?.outline ?? color}
                 strokeWidth={width}
                 strokeLinejoin="round"
                 strokeLinecap="round"
@@ -608,7 +695,7 @@ export function Axes({ spec, data, formats, box, labels, hover, onHover, id }: P
               key={`m${s}:${pt.p}`}
               d={shapePath(shape, pt.x, pt.y, drawn)}
               fill={color}
-              stroke={kind === 'point' ? 'none' : '#ffffff'}
+              stroke={style?.outline ?? (kind === 'point' ? 'none' : '#ffffff')}
               strokeWidth={1.5}
               pointerEvents="none"
             />,

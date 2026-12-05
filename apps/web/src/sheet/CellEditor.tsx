@@ -32,6 +32,7 @@ export function CellEditor({
     session?.place === 'cell' && session.text === text
       ? Math.min(session.caret, text.length)
       : undefined;
+  const completion = caret === undefined ? undefined : session?.completion;
   return (
     <span
       className="grid-editor"
@@ -47,7 +48,18 @@ export function CellEditor({
         paddingInline: Math.min(TEXT_PADDING, (width - 1) / 2),
       }}
     >
-      <span>{isFormula(text) ? <FormulaText text={text} /> : text}</span>
+      <span>
+        {completion !== undefined ? (
+          <>
+            {text.slice(0, completion)}
+            <span className="grid-editor-completion">{text.slice(completion)}</span>
+          </>
+        ) : isFormula(text) ? (
+          <FormulaText text={text} />
+        ) : (
+          text
+        )}
+      </span>
       {caret !== undefined && (
         <span className="grid-editor-caret" aria-hidden="true">
           {/* The text is drawn by CSS from the attributes: it is not the cell's text twice. */}

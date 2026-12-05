@@ -24,6 +24,7 @@ import { HomeRibbon } from './HomeRibbon.tsx';
 import { Icon } from './Icon.tsx';
 import { InsertRibbon } from './InsertRibbon.tsx';
 import { LayoutRibbon } from './LayoutRibbon.tsx';
+import { ViewRibbon } from './ViewRibbon.tsx';
 import { ReviewRibbon } from './ReviewRibbon.tsx';
 import { Dropdown, MenuEntries, useDropdown } from './menu.tsx';
 
@@ -38,6 +39,7 @@ const SHEET_TABS: readonly RibbonTabSpec[] = [
   { name: 'Formulas', Commands: FormulasRibbon },
   { name: 'Data', Commands: DataRibbon },
   { name: 'Review', Commands: ReviewRibbon },
+  { name: 'View', Commands: ViewRibbon },
   { name: 'Help', Commands: HelpRibbon },
 ];
 

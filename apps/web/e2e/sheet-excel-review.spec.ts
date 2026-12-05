@@ -92,6 +92,17 @@ test('[SHEETS-REVIEW-006] Review exposes grouped commands and a single Notes dro
   page,
 }) => {
   await newSpreadsheet(page);
+  const tabs = page.getByRole('tablist', { name: 'Workbook commands' }).getByRole('tab');
+  await expect(tabs).toHaveText([
+    'Home',
+    'Insert',
+    'Page Layout',
+    'Formulas',
+    'Data',
+    'Review',
+    'View',
+    'Help',
+  ]);
   await openReview(page);
   const ribbon = tools(page);
   for (const [group, names] of [

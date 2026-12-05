@@ -42,7 +42,15 @@ export function revealed(id: string) {
 }
 
 /** Opens the chart editor on a chart. */
-export function editChart(id: string) {
+export type ChartEditorTab = 'setup' | 'customize';
+let editorTab: ChartEditorTab = 'setup';
+
+export function requestedChartTab() {
+  return editorTab;
+}
+
+export function editChart(id: string, tab: ChartEditorTab = 'setup') {
+  editorTab = tab;
   selectChart(id);
   openPanel('chart');
 }

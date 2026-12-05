@@ -5,7 +5,8 @@ mod common;
 use common::{FIRST, set};
 use usual_sheets::{
     Error, HeaderFooter, HeaderFooterRun, HeaderFooterText, LineSpan, Op, PageOrder, PageSetup,
-    PrintFields, PrintPage, PrintPlanRequest, PrintScope, RunScript, RunUnderline, Workbook, file,
+    PaperSize, PrintFields, PrintPage, PrintPlanRequest, PrintScope, RunScript, RunUnderline,
+    Workbook, file,
 };
 
 fn plan(workbook: &Workbook, scope: PrintScope) -> Vec<PrintPage> {
@@ -35,6 +36,28 @@ fn sections(left: &str, center: &str, right: &str) -> HeaderFooterText {
 
 fn span(start: u32, end: u32) -> LineSpan {
     LineSpan { start, end }
+}
+
+#[test]
+fn print_uses_jis_b_series_paper_dimensions() {
+    let mut workbook = Workbook::new();
+    set(&mut workbook, "A1", "data");
+    for (paper, width_mm, height_mm) in
+        [(PaperSize::B4, 257.0, 364.0), (PaperSize::B5, 182.0, 257.0)]
+    {
+        workbook
+            .apply(Op::SetPageSetup {
+                sheet: FIRST.into(),
+                setup: PageSetup {
+                    paper,
+                    ..PageSetup::default()
+                },
+            })
+            .unwrap();
+        let page = &plan(&workbook, PrintScope::Sheet)[0];
+        assert!((page.paper_width - width_mm / 25.4 * 96.0).abs() < 1e-8);
+        assert!((page.paper_height - height_mm / 25.4 * 96.0).abs() < 1e-8);
+    }
 }
 
 #[test]

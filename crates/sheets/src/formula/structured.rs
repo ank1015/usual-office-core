@@ -31,7 +31,6 @@ pub(crate) struct TableRef {
     /// The sheet of a sheet's own defined name written `Sheet!Name`.
     pub(super) sheet: Option<usize>,
     rows: Rows,
-    totals: bool,
     /// The first and last column, by name; all of them when `None`.
     columns: Option<(String, String)>,
 }
@@ -113,7 +112,7 @@ fn items(inner: &str) -> Option<Vec<&str>> {
     Some(items)
 }
 
-fn specifier(text: &str, rows: &mut Rows, totals: &mut bool) -> bool {
+fn specifier(text: &str, rows: &mut Rows) -> bool {
     match text.to_ascii_lowercase().as_str() {
         "#all" => {
             rows.totals = true;
@@ -123,7 +122,6 @@ fn specifier(text: &str, rows: &mut Rows, totals: &mut bool) -> bool {
         "#data" => rows.data = true,
         "#totals" => rows.totals = true,
         "#headers" => rows.headers = true,
-        "#totals" => *totals = true,
         "#this row" => rows.this_row = true,
         _ => return false,
     }
@@ -163,7 +161,6 @@ impl TableRef {
             implicit: true,
             sheet: None,
             rows: Rows::default(),
-            totals: false,
             columns: None,
         }
     }
@@ -182,7 +179,6 @@ impl TableRef {
         let table = text[..open].to_owned();
         let inner = text[open + 1..].strip_suffix(']')?;
         let mut rows = Rows::default();
-        let mut totals = false;
         let mut columns = None;
         let inner = inner.trim();
         if let Some(rest) = inner.strip_prefix('@') {
@@ -196,7 +192,7 @@ impl TableRef {
                 let bracketed = item.strip_prefix('[').and_then(|i| i.strip_suffix(']'));
                 match bracketed {
                     Some(spec) if spec.starts_with('#') && !spec.contains(']') => {
-                        if !specifier(spec.trim(), &mut rows, &mut totals) {
+                        if !specifier(spec.trim(), &mut rows) {
                             return None;
                         }
                     }
@@ -213,7 +209,7 @@ impl TableRef {
                 }
             }
         } else if inner.starts_with('#') {
-            if !specifier(inner, &mut rows, &mut totals) {
+            if !specifier(inner, &mut rows) {
                 return None;
             }
         } else if !inner.is_empty() {
@@ -227,7 +223,6 @@ impl TableRef {
             implicit: false,
             sheet: None,
             rows,
-            totals,
             columns,
         })
     }
@@ -260,9 +255,6 @@ impl TableRef {
             if totals {
                 specifiers.push("[#Totals]".to_owned());
             }
-        }
-        if self.totals {
-            specifiers.push("[#Totals]".to_owned());
         }
         let inside = if this_row {
             match &self.columns {
@@ -298,10 +290,6 @@ impl TableRef {
         names: &[String],
         at: CellRef,
     ) -> Result<Area, FormulaError> {
-        // A totals reference requires a table totals row.
-        if self.totals {
-            return Err(FormulaError::Reference);
-        }
         let range = table.range;
         let index = |name: &str| {
             names

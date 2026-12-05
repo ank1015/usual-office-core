@@ -26,20 +26,21 @@ import { openDialog } from '../ribbon/hosts.tsx';
 import { Icon, type IconRef } from '../ribbon/Icon.tsx';
 import { Dropdown, type MenuEntry, MenuEntries, useDropdown } from '../ribbon/menu.tsx';
 import { type Page, readSheet } from './pages.ts';
+import { setViewOptions } from '../viewOptions.ts';
 import { PrintPage } from './PrintPage.tsx';
 
 /** Excel's paper sizes, as its list names them. */
 export const PAPERS: [PaperSize, string][] = [
   ['letter', 'Letter (8.5"x11")'],
   ['legal', 'Legal (8.5"x14")'],
-  ['executive', 'Executive (7.25"x10.5")'],
   ['statement', 'Statement (5.5"x8.5")'],
-  ['tabloid', 'Tabloid (11"x17")'],
+  ['executive', 'Executive (7.25"x10.5")'],
   ['a3', 'A3 (11.69"x16.54")'],
   ['a4', 'A4 (8.27"x11.69")'],
   ['a5', 'A5 (5.83"x8.27")'],
-  ['b4', 'B4 (9.84"x13.90")'],
-  ['b5', 'B5 (6.93"x9.84")'],
+  ['b4', 'B4 (10.12"x14.33")'],
+  ['b5', 'B5 (7.17"x10.12")'],
+  ['tabloid', 'Tabloid (11"x17")'],
 ];
 
 const SCOPES: [PrintScope, string, string][] = [
@@ -79,6 +80,11 @@ function marginInches(margins: PageSetup['margins']) {
   return margins.custom;
 }
 
+function marginNote(margins: PageSetup['margins']) {
+  const { top, bottom, left, right } = marginInches(margins);
+  return `Top: ${top}″   Bottom: ${bottom}″\nLeft: ${left}″   Right: ${right}″`;
+}
+
 /** The left and right margins, where the header and footer are drawn between. */
 function sideMargins(margins: PageSetup['margins']): [number, number] {
   const { left, right } = marginInches(margins);
@@ -88,14 +94,14 @@ function sideMargins(margins: PageSetup['margins']): [number, number] {
 export function PrintView() {
   const editor = useEditor();
   const file = useFileInfo();
-  const { workbook, sheets, sheet, selection } = editor;
+  const { workbook, workbookId, sheets, sheet, selection } = editor;
   const dialog = useRef<HTMLDialogElement>(null);
   const back = useRef<HTMLButtonElement>(null);
   const preview = useRef<HTMLDivElement>(null);
   const [scope, setScope] = useState<PrintScope>('sheet');
   const [ignore, setIgnore] = useState(false);
   const [at, setAt] = useState(0);
-  const [room, setRoom] = useState({ width: 0, height: 0 });
+  const [room, setRoom] = useState(0);
   const layout = workbook.pageLayout(sheet);
   const { setup } = layout;
   const update = (patch: Partial<PageSetup>) =>
@@ -108,11 +114,13 @@ export function PrintView() {
   }, []);
 
   useLayoutEffect(() => {
+    setViewOptions(workbookId, sheet, { pageBreaks: true }, editor.view.layout.view?.gridlines);
+  }, [workbookId, sheet, editor.view.layout.view?.gridlines]);
+
+  useLayoutEffect(() => {
     const box = preview.current;
     if (box === null) return;
-    const watch = new ResizeObserver(() =>
-      setRoom({ width: box.clientWidth, height: box.clientHeight }),
-    );
+    const watch = new ResizeObserver(() => setRoom(box.clientWidth));
     watch.observe(box);
     return () => watch.disconnect();
   }, []);
@@ -173,15 +181,7 @@ export function PrintView() {
       `@page ${pageName} { size: ${plan.paperWidth / 96}in ${plan.paperHeight / 96}in; margin: 0; }`,
     ]),
   );
-  const zoom =
-    current === undefined
-      ? 1
-      : Math.min(
-          1,
-          (room.width - 48) / current.plan.paperWidth,
-          (room.height - 88) / current.plan.paperHeight,
-        );
-
+  const zoom = current && room > 48 ? (room - 48) / current.plan.paperWidth : 1;
   const margins = setup.margins;
   const marginName = typeof margins === 'string' ? margins : 'custom';
   const scale = setup.scale.type;
@@ -311,6 +311,7 @@ export function PrintView() {
                 ...MARGINS.map(([name, label, icon]): MenuEntry => ({
                   label,
                   icon,
+                  note: marginNote(name),
                   checked: marginName === name,
                   run: () => update({ margins: name }),
                 })),

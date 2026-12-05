@@ -1,3 +1,4 @@
+import { clampZoom, readSheetZoom, saveSheetZoom } from './bottom/zoom.ts';
 import type { TabPosition } from '../storage.ts';
 import {
   type Applied,
@@ -6,6 +7,7 @@ import {
   type CellView,
   type Changed,
   type Op,
+  type PageLayout,
   type Range,
   type SheetInfo,
   type SheetLayout,
@@ -24,6 +26,7 @@ import {
 
 import { widenNumberEntry } from './numberDisplay.ts';
 import { EditStore } from './formula/editStore.ts';
+import { readViewOptions } from './viewOptions.ts';
 import { type Selection, single } from './gridSelection.ts';
 import { CellBorders, CellFormats, usedEnd } from './sheetData.ts';
 import { growTables } from './table/tableActions.ts';
@@ -54,6 +57,7 @@ export type ChangeHandlers = {
 /** What the open sheet holds, read once per change. */
 export type SheetView = {
   layout: SheetLayout;
+  pageLayout: PageLayout;
   cells: CellView[];
   /** The cells' set format attributes, by cell or as the engine's rectangles. */
   formats: CellFormats;
@@ -100,8 +104,7 @@ export type Editor = {
   /** The scale the grid is drawn at (1 is 100%): this person's, not the file's. */
   zoom: number;
   setZoom: (zoom: number) => void;
-  gridlines: boolean;
-  setGridlines: (shown: boolean) => void;
+  zoomToSelection: RefObject<(() => void) | null>;
   exportExcel: () => ReturnType<Workbook['toXlsx']>;
   /** The formula bar's input, which holds the keyboard while the cells have it. */
   cellInput: RefObject<HTMLTextAreaElement | null>;
@@ -138,6 +141,7 @@ function readView(workbook: Workbook, sheet: string, _version: number): SheetVie
   const merges = workbook.merges(sheet);
   return {
     layout: workbook.layout(sheet),
+    pageLayout: workbook.pageLayout(sheet),
     cells,
     formats: new CellFormats(regions),
     borders: new CellBorders(workbook.borderRegions(sheet)),
@@ -168,6 +172,7 @@ export function useEditorState(
   // Read in handlers: two changes in one event each see the one before.
   const steps = useRef(history);
   const cellInput = useRef<HTMLTextAreaElement>(null);
+  const zoomToSelection = useRef<(() => void) | null>(null);
   const goToCell = useRef<(at: CellRef) => void>(null);
   const keyboard = useRef<(() => void) | null>(null);
 
@@ -207,22 +212,25 @@ export function useEditorState(
 
   const view = useMemo(() => readView(book, sheet, version), [book, sheet, version]);
 
-  const [viewOverrides, setViewOverrides] = useState<
-    Record<string, { zoom: number; gridlines: boolean }>
-  >({});
-  const settings = viewOverrides[sheet] ?? view.layout.view ?? { zoom: 100, gridlines: true };
-  const zoom = settings.zoom / 100;
-  const setZoom = (scale: number) =>
-    setViewOverrides((current) => ({
-      ...current,
-      [sheet]: { ...settings, zoom: Math.round(scale * 100) },
-    }));
-  const setGridlines = (gridlines: boolean) =>
-    setViewOverrides((current) => ({ ...current, [sheet]: { ...settings, gridlines } }));
+  const [zooms, setZooms] = useState<Record<string, number>>({});
+  const zoom =
+    zooms[sheet] ??
+    readSheetZoom(handlers.workbookId, sheet, (view.layout.view?.zoom ?? 100) / 100);
+  function setZoom(value: number) {
+    const next = clampZoom(value);
+    setZooms((previous) => ({ ...previous, [sheet]: next }));
+    saveSheetZoom(handlers.workbookId, sheet, next);
+  }
   function exportExcel() {
     const ops: Op[] = sheets.flatMap(({ id }) => {
-      const override = viewOverrides[id];
-      return override ? [{ type: 'setWorksheetView', sheet: id, view: override }] : [];
+      const imported = book.layout(id).view ?? { zoom: 100, gridlines: true };
+      const level = Math.round(
+        (zooms[id] ?? readSheetZoom(handlers.workbookId, id, imported.zoom / 100)) * 100,
+      );
+      const { gridlines } = readViewOptions(handlers.workbookId, id, imported.gridlines);
+      return level === imported.zoom && gridlines === imported.gridlines
+        ? []
+        : [{ type: 'setWorksheetView', sheet: id, view: { zoom: level, gridlines } }];
     });
     if (!ops.length) return book.toXlsx();
     using copy = Workbook.fromJson(book.toJson());
@@ -407,8 +415,7 @@ export function useEditorState(
     keyboard,
     zoom,
     setZoom,
-    gridlines: settings.gridlines,
-    setGridlines,
+    zoomToSelection,
     exportExcel,
     cellInput,
     goToCell,

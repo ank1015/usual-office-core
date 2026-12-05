@@ -864,6 +864,7 @@ export function RibbonDialog({
   className,
   buttons,
   modeless = false,
+  showCancel = true,
 }: {
   title: string;
   children: ReactNode;
@@ -879,6 +880,7 @@ export function RibbonDialog({
    * boxes take ranges picked on the grid.
    */
   modeless?: boolean | undefined;
+  showCancel?: boolean | undefined;
 }) {
   const { cellInput, focusGrid, error } = useEditor();
   const [previousError] = useState(error);
@@ -961,9 +963,11 @@ export function RibbonDialog({
               {action}
             </button>
           )}
-          <button type="button" onClick={dismiss}>
-            {submit === undefined ? 'Close' : 'Cancel'}
-          </button>
+          {showCancel ? (
+            <button type="button" onClick={dismiss}>
+              {submit === undefined ? 'Close' : 'Cancel'}
+            </button>
+          ) : null}
         </div>
       </form>
     </dialog>
