@@ -24,6 +24,7 @@ macro_rules! properties {
             $($run(Option<$rtype>),)+
             $($para(Option<$ptype>),)+
             Style(String),
+            FinalSection(Option<Box<super::SectionOptions>>),
         }
 
         impl FormatProperty {
@@ -98,7 +99,14 @@ properties!(
     Align:align:ParagraphAlign, IndentLeft:indent_left:f64, IndentRight:indent_right:f64,
     IndentFirst:indent_first:f64, SpaceBefore:space_before:f64, SpaceAfter:space_after:f64,
     LineSpacing:line_spacing:f64, List:list:ParagraphList, PageBreakBefore:page_break_before:bool,
-    ColumnBreakBefore:column_break_before:bool
+    ColumnBreakBefore:column_break_before:bool, PageBreakAfter:page_break_after:bool,
+    SectionBreakAfter:section_break_after:bool, SectionEnd:section_end:Box<super::DocPage>,
+    Numbering:numbering:Box<super::ListNumbering>, TabStops:tab_stops:Vec<super::TabStop>,
+    Bidi:bidi:bool, KeepNext:keep_next:bool, KeepLines:keep_lines:bool,
+    WidowControl:widow_control:bool, ContextualSpacing:contextual_spacing:bool,
+    LineRule:line_rule:super::LineRule, Shading:shading:String,
+    Borders:borders:Box<super::ParagraphBorders>, Mark:mark:Box<Marks>,
+    SuppressLineNumbers:suppress_line_numbers:bool
 );
 
 fn record(
@@ -201,6 +209,14 @@ pub(super) fn validate(
             ));
         }
         for value in [&rev.before, &rev.after] {
+            if let FormatProperty::FinalSection(section) = value
+                && !super::is_page(&super::DocPage {
+                    section: section.clone(),
+                    ..super::LETTER
+                })
+            {
+                return Err(crate::Error::InvalidDoc("invalid section revision".into()));
+            }
             if run {
                 let mut changes = MarkChanges::default();
                 changes.restore(value.clone());

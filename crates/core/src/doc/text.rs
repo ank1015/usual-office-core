@@ -74,19 +74,16 @@ pub(crate) fn check_span(paragraph: &Paragraph, from: u32, to: u32) -> Result<()
     Ok(())
 }
 
-/// Refuses text a paragraph cannot hold: line breaks and tabs.
+/// Refuses raw paragraph breaks. Tabs and manual line separators are editable text.
 pub(crate) fn check_text(text: &str) -> Result<(), Error> {
     let found = |c: char, name: &str| {
         text.contains(c).then(|| {
             Error::InvalidDoc(format!(
-                "the text has a {name}: a paragraph's text has no line breaks or tabs (split it into paragraphs)"
+                "the text has a {name}: a paragraph's text has no raw line breaks (split it into paragraphs)"
             ))
         })
     };
-    match found('\n', "line break (\\n)")
-        .or_else(|| found('\r', "carriage return (\\r)"))
-        .or_else(|| found('\t', "tab (\\t)"))
-    {
+    match found('\n', "line break (\\n)").or_else(|| found('\r', "carriage return (\\r)")) {
         Some(error) => Err(error),
         None => Ok(()),
     }
@@ -152,18 +149,17 @@ pub(crate) fn marks_at(paragraph: &Paragraph, at: u32) -> Marks {
         }
         start = end;
     }
-    paragraph
-        .runs
-        .first()
-        .map(|run| Marks {
+    paragraph.runs.first().map_or_else(
+        || paragraph.mark.as_deref().cloned().unwrap_or_default(),
+        |run| Marks {
             object: None,
             formatted: None,
             inserted: None,
             deleted: None,
             legacy_literal: false,
             ..run.marks.clone()
-        })
-        .unwrap_or_default()
+        },
+    )
 }
 
 /// The pieces of a paragraph's text from `from` to `to`, each with its offset and marks, in

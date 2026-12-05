@@ -39,8 +39,18 @@ test('[DOCS-VIEW-002] presets and fit commands set the status zoom and page size
   const slider = status(page).getByRole('slider', { name: 'Zoom' });
   await panel(page, 'View').getByRole('combobox', { name: 'Zoom', exact: true }).click();
   const menu = page.getByRole('menu', { name: 'Zoom', exact: true });
-  await expect(menu.getByRole('menuitemradio')).toHaveText(['50%', '75%', '100%', '150%', '200%']);
-  await menu.getByRole('menuitemradio', { name: '75%' }).click();
+  await expect(menu.getByRole('menuitemradio')).toHaveText([
+    '50%',
+    '75%',
+    '90%',
+    '100%',
+    '120%',
+    '150%',
+    '175%',
+    '200%',
+    'Fit',
+  ]);
+  await menu.getByRole('menuitemradio', { name: '75%', exact: true }).click();
   await expect(slider).toHaveAttribute('aria-valuetext', '75%');
   await button(page, 'Zoom In').click();
   await expect(slider).toHaveAttribute('aria-valuetext', '80%');
@@ -57,6 +67,11 @@ test('[DOCS-VIEW-002] presets and fit commands set the status zoom and page size
   await expect
     .poll(() => canvas.evaluate((el) => el.scrollHeight - el.clientHeight))
     .toBeLessThanOrEqual(1);
+  await panel(page, 'View').getByRole('combobox', { name: 'Zoom', exact: true }).click();
+  await menu.getByRole('menuitem', { name: 'Multiple Pages', exact: true }).click();
+  await expect.poll(async () => Number(await slider.inputValue())).toBeLessThan(parseInt(fit, 10));
+  await button(page, 'Fit').click();
+  await expect(button(page, 'Fit')).toHaveAttribute('aria-pressed', 'true');
   await button(page, 'Page Width').click();
   await expect
     .poll(() => canvas.evaluate((el) => el.scrollWidth - el.clientWidth))
@@ -217,7 +232,7 @@ test('[DOCS-REVIEW-002] Review shows the local document changes', async ({ page 
   await button(page, 'Show Changes').click();
   const changes = page.getByRole('complementary', { name: 'Changes' });
   await expect(changes).toContainText('Insert text');
-  await expect(page.getByRole('status').first()).toHaveText('All changes saved');
+  await expect(page.getByRole('status').first()).toHaveText('Saved to this device');
   await page.reload();
   await openTab(page, 'Review');
   await button(page, 'Show Changes').click();
@@ -243,12 +258,23 @@ test('[DOCS-PRINT-001] Print and its shortcut print the pages without editor chr
   await page.keyboard.type('Last page');
   await expect(status(page)).toContainText('Page 2 of 2');
   await observePrint(page);
+  const preview = page.getByRole('dialog', { name: 'Print Preview' });
+  const printed = () => page.evaluate(() => document.body.dataset['printedTitle']);
   await button(page, 'File').click();
   await page.getByRole('menuitem', { name: 'Print', exact: true }).click();
-  await expect.poll(() => page.evaluate(() => document.body.dataset['printedTitle'])).toBeDefined();
+  await expect(preview).toBeVisible();
+  await expect(preview.getByRole('group', { name: /^Page / })).toHaveCount(2);
+  expect(await printed()).toBeUndefined();
+  await preview.getByRole('button', { name: 'Print', exact: true }).click();
+  await expect.poll(printed).toBe('Untitled document');
+  await preview.getByRole('button', { name: 'Close' }).click();
+  await expect(text(page)).toBeFocused();
   await page.evaluate(() => delete document.body.dataset['printedTitle']);
   await page.keyboard.press('ControlOrMeta+p');
-  await expect.poll(() => page.evaluate(() => document.body.dataset['printedTitle'])).toBeDefined();
+  await expect(preview).toBeVisible();
+  expect(await printed()).toBeUndefined();
+  await page.keyboard.press('Escape');
+  await expect(preview).toBeHidden();
 
   await expect(printPages(page)).toHaveCount(0);
   await page.emulateMedia({ media: 'print' });
@@ -278,11 +304,89 @@ test('[DOCS-PRINT-002] Download as PDF suggests the document name and uses the s
   await button(page, 'File').click();
   await page.getByRole('menuitem', { name: 'Export' }).hover();
   await page.getByRole('menuitem', { name: 'Download as PDF (.pdf)', exact: true }).click();
+  const preview = page.getByRole('dialog', { name: 'Print Preview' });
+  await expect(preview.getByText(/Save as PDF/)).toBeVisible();
+  expect(await page.evaluate(() => document.body.dataset['printedTitle'])).toBeUndefined();
+  await preview.getByRole('button', { name: 'Print', exact: true }).click();
   await expect
     .poll(() => page.evaluate(() => document.body.dataset['printedTitle']))
     .toBe('Untitled document');
   await expect(page).toHaveTitle(title);
+  await preview.getByRole('button', { name: 'Close' }).click();
+  await button(page, 'File').click();
+  await page.getByRole('menuitem', { name: 'Export' }).hover();
+  const wordFile = page.waitForEvent('download');
+  await page
+    .getByRole('menuitem', { name: 'Download as Word Document (.docx)', exact: true })
+    .click();
+  expect((await wordFile).suggestedFilename()).toBe('Untitled document.docx');
   await page.emulateMedia({ media: 'print' });
   await expect(printPages(page)).toHaveCount(1);
   await expect(printPages(page).getByRole('paragraph')).toHaveText('PDF draft');
+});
+
+test('[DOCS-VIEW-005] reader preferences and installed speech voices work locally', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const voices = [
+      { voiceURI: 'local', name: 'Local voice', lang: 'en', localService: true, default: true },
+      { voiceURI: 'other', name: 'Another voice', lang: 'en', localService: true, default: false },
+      { voiceURI: 'remote', name: 'Remote voice', lang: 'en', localService: false, default: false },
+    ];
+    const synth = new EventTarget();
+    Object.assign(synth, {
+      getVoices: () => voices,
+      speak: (utterance: SpeechSynthesisUtterance) => {
+        document.body.dataset['speech'] =
+          `${utterance.voice?.name} ${utterance.rate} ${utterance.text}`;
+      },
+      pause: () => {
+        document.body.dataset['playback'] = 'paused';
+      },
+      resume: () => {
+        document.body.dataset['playback'] = 'resumed';
+      },
+      cancel: () => {
+        document.body.dataset['playback'] = 'cancelled';
+      },
+    });
+    Object.defineProperty(window, 'speechSynthesis', { value: synth });
+    Object.defineProperty(window, 'SpeechSynthesisUtterance', {
+      value: class extends EventTarget {
+        text: string;
+        constructor(phrase: string) {
+          super();
+          this.text = phrase;
+        }
+      },
+    });
+  });
+  await newDocument(page);
+  await page.keyboard.type('Read this aloud');
+  await openTab(page, 'View');
+  await button(page, 'Immersive Reader').click();
+  const reader = page.getByRole('dialog', { name: 'Immersive Reader' });
+  await reader.getByRole('checkbox', { name: 'Increase Spacing' }).check();
+  await reader.getByRole('combobox', { name: 'Font' }).selectOption('Sitka');
+  await reader.getByRole('combobox', { name: 'Theme' }).selectOption('Dark');
+  await expect(reader).toHaveCSS('background-color', 'rgb(32, 33, 36)');
+  await expect(reader.getByRole('paragraph').first()).toHaveCSS('font-family', /Sitka/);
+  await expect(reader.getByRole('paragraph').first()).not.toHaveCSS('letter-spacing', 'normal');
+  const voice = reader.getByRole('combobox', { name: 'Voice', exact: true });
+  await expect(voice.getByRole('option')).toHaveText(['Local voice', 'Another voice']);
+  await voice.selectOption('other');
+  await reader.getByRole('slider', { name: 'Voice speed' }).fill('1.5');
+  await reader.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(page.locator('body')).toHaveAttribute(
+    'data-speech',
+    'Another voice 1.5 Read this aloud',
+  );
+  await reader.getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect(page.locator('body')).toHaveAttribute('data-playback', 'paused');
+  await reader.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(page.locator('body')).toHaveAttribute('data-playback', 'resumed');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('body')).toHaveAttribute('data-playback', 'cancelled');
+  await expect(paragraphs(page)).toHaveText('Read this aloud');
 });

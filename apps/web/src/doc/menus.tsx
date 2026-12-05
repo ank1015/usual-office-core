@@ -2,10 +2,11 @@
 // 15 colours), Font Color (`spec/reference/word/14-font-color.jpg`), the Bullet Library (`11`),
 // the Numbering Library (`12`), Line and Paragraph Spacing (`13`) and the Styles gallery (`10`).
 
+import { DefineBullet, numberCommands, openParagraph } from './ParagraphDialogs.tsx';
 import type { CSSProperties } from 'react';
 
 import { fontStack } from '../editor/fonts.ts';
-import { type MenuEntry, Tiles } from '../editor/ribbon/controls.tsx';
+import { type MenuEntry, openDialog, Tiles } from '../editor/ribbon/controls.tsx';
 import {
   openMoreColors,
   STANDARD,
@@ -14,22 +15,35 @@ import {
   themeGrid,
 } from '../editor/ribbon/home/colors.tsx';
 import { BULLETS, NUMBER_FORMATS, numberLabel } from './lists.ts';
-import type { DocRibbonActions, DocRibbonState, StyleLook } from './ribbonState.ts';
+import type { DocRibbonActions, DocRibbonState, PasteMode, StyleLook } from './ribbonState.ts';
 
-export function pasteEntries(actions: DocRibbonActions): MenuEntry[] {
+export function pasteEntries(
+  pick: (mode: PasteMode) => void | Promise<void>,
+  current?: PasteMode,
+  hasText = true,
+): MenuEntry[] {
   return [
     { type: 'heading', label: 'Paste Options' },
     {
       label: 'Keep Source Formatting',
       icon: 'paste-formatting',
       shortcut: 'mod+v',
-      run: () => actions.paste('keep'),
+      checked: current === undefined ? undefined : current === 'keep',
+      run: () => pick('keep'),
+    },
+    {
+      label: 'Merge Formatting',
+      icon: 'doc:paste-merge',
+      checked: current === undefined ? undefined : current === 'merge',
+      run: () => pick('merge'),
     },
     {
       label: 'Keep Text Only',
+      disabled: !hasText,
       icon: 'paste-values',
       shortcut: 'mod+shift+v',
-      run: () => actions.paste('text'),
+      checked: current === undefined ? undefined : current === 'text',
+      run: () => pick('text'),
     },
   ];
 }
@@ -61,7 +75,7 @@ export const HIGHLIGHTS: Swatch[][] = [
 
 export function highlightEntries(onPick: (color: string | null) => void): MenuEntry[] {
   return [
-    { type: 'heading', label: 'Text Highlight Color' },
+    { type: 'heading', label: 'Highlight Color' },
     {
       type: 'custom',
       label: 'Highlight Colors',
@@ -75,8 +89,11 @@ export function highlightEntries(onPick: (color: string | null) => void): MenuEn
 }
 
 /** Word's: Automatic, the theme's colours and their shades, the standard ones, More Colors. */
-export function fontColorEntries(onPick: (color: string | null) => void): MenuEntry[] {
-  return wordColorEntries(onPick, { title: 'Font Color', none: 'Automatic' });
+export function fontColorEntries(
+  onPick: (color: string | null) => void,
+  value: string | undefined,
+): MenuEntry[] {
+  return wordColorEntries(onPick, { title: 'Font Color', none: 'Automatic', value });
 }
 
 export function wordColorEntries(
@@ -141,6 +158,11 @@ export function bulletEntries(actions: DocRibbonActions): MenuEntry[] {
       ),
     },
     { type: 'divider' },
+    {
+      label: 'Define New Bullet…',
+      run: () => openDialog((close) => <DefineBullet close={close} save={actions.setBullet} />),
+    },
+    { type: 'divider' },
     { label: 'None', run: () => actions.setBullet(null) },
   ];
 }
@@ -173,6 +195,7 @@ export function numberingEntries(actions: DocRibbonActions): MenuEntry[] {
     },
     { type: 'divider' },
     { label: 'None', run: () => actions.setNumbering(null) },
+    ...numberCommands(),
   ];
 }
 
@@ -189,6 +212,10 @@ export function lineSpacingEntries(state: DocRibbonState, actions: DocRibbonActi
       run: () => actions.setLineSpacing(lines),
     })),
     { type: 'divider' },
+    {
+      label: 'Line Spacing Options…',
+      run: openParagraph,
+    },
     {
       label: before ? 'Remove Space Before Paragraph' : 'Add Space Before Paragraph',
       icon: 'doc:space-before',

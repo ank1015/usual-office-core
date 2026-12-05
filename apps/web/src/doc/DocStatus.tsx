@@ -18,15 +18,28 @@ export type DocStatusProps = {
   selectedWords?: number | undefined;
   /** In percent. */
   zoom: number;
+  separatePages: boolean;
+  fitted: boolean;
+  onFit: () => void;
   onZoom: (percent: number) => void;
 };
 
 const keep = (e: { preventDefault: () => void }) => e.preventDefault();
 
-export function DocStatus({ page, pages, words, selectedWords, zoom, onZoom }: DocStatusProps) {
+export function DocStatus({
+  page,
+  pages,
+  words,
+  selectedWords,
+  zoom,
+  separatePages,
+  fitted,
+  onFit,
+  onZoom,
+}: DocStatusProps) {
   return (
     <div className="model-status x-status-bar doc-status" role="group" aria-label="Document status">
-      <span className="x-status-text">{pageStatus(page, pages)}</span>
+      {separatePages && <span className="x-status-text">{pageStatus(page, pages)}</span>}
       <span className="x-status-text">{wordStatus(words, selectedWords)}</span>
       <span className="status-spacer" />
       <div className="x-zoom doc-zoom" role="group" aria-label="Zoom">
@@ -76,6 +89,16 @@ export function DocStatus({ page, pages, words, selectedWords, zoom, onZoom }: D
           <Icon icon="add" size={16} />
         </button>
         <span className="doc-zoom-value">{zoom}%</span>
+        <button
+          type="button"
+          className="x-bar-button doc-fit"
+          aria-pressed={fitted}
+          onPointerDown={keep}
+          onClick={onFit}
+        >
+          <Icon icon="doc:page-width" size={16} />
+          Fit
+        </button>
       </div>
     </div>
   );

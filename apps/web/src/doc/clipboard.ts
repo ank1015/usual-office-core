@@ -5,7 +5,7 @@
 // elsewhere keeps its bold, italic, underline, strikethrough, headings and lists; plain text is
 // a paragraph a line.
 
-import type { DocStyle, Marks, Op, Paragraph, Run } from '@usual-office/core';
+import type { DocBlock, DocStyle, Marks, Op, Paragraph, Run } from '@usual-office/core';
 
 import { dataUrlForImage } from '../image.ts';
 import { externalAddress } from './insert/linkAddress.ts';
@@ -29,9 +29,10 @@ import {
   styleOf,
   type Styles,
 } from './model.ts';
+import type { PasteMode } from './ribbonState.ts';
 import { isPictureMime, pictureFiles } from './picture/files.ts';
 
-type ClipboardContents = {
+export type ClipboardContents = {
   html: string | undefined;
   text: string | undefined;
   pictures: File[];
@@ -88,7 +89,7 @@ export function copied(index: DocIndex, selection: DocSelection): Paragraph[] {
   });
 }
 
-const textOfRuns = (paragraph: Paragraph) =>
+export const textOfRuns = (paragraph: Paragraph) =>
   (paragraph.runs ?? [])
     .map((r) => (r.object?.kind === 'picture' ? (r.object.alt ?? '') : r.text))
     .join('');
@@ -199,10 +200,75 @@ export function textFragment(text: string): Paragraph[] {
     });
 }
 
-/** Text a paragraph can hold: no tabs or control characters. */
+/** Keep emphasis and objects while taking the destination's font and paragraph style. */
+export function destinationFormatting(
+  source: Paragraph,
+  destination: Paragraph,
+  base: Marks,
+  how: Exclude<PasteMode, 'keep'>,
+): Paragraph {
+  const { link: _link, ...marks } = base;
+  const {
+    id: _id,
+    label: _label,
+    runs: _runs,
+    inserted: _inserted,
+    joined: _joined,
+    pageBreakBefore: _pageBreak,
+    columnBreakBefore: _columnBreak,
+    list: destinationList,
+    ...settings
+  } = destination;
+  const list = how === 'merge' ? (source.list ?? destinationList) : destinationList;
+  return {
+    ...settings,
+    id: source.id,
+    style: destination.style,
+    ...(list && { list }),
+    runs: (source.runs ?? []).map((run) => {
+      if (how === 'text') return { text: run.text, ...marks };
+      const { text, bold, italic, underline, strike, script, link, object, legacyLiteral } = run;
+      return {
+        ...marks,
+        text,
+        ...(bold !== undefined && { bold }),
+        ...(italic !== undefined && { italic }),
+        ...(underline !== undefined && { underline }),
+        ...(strike !== undefined && { strike }),
+        ...(script !== undefined && { script }),
+        ...(link !== undefined && { link }),
+        ...(object !== undefined && { object }),
+        ...(legacyLiteral !== undefined && { legacyLiteral }),
+      };
+    }),
+  };
+}
+
+type ClipboardBlock = Exclude<DocBlock, { kind: 'toc' }>;
+
+export function mergeBlockFormatting(
+  block: ClipboardBlock,
+  into: Paragraph,
+  marks: Marks,
+): ClipboardBlock {
+  if (block.kind === 'paragraph')
+    return { ...destinationFormatting(block, into, marks, 'merge'), kind: 'paragraph' };
+  return {
+    ...block,
+    rows: block.rows.map((row) => ({
+      ...row,
+      cells: row.cells.map((cell) => ({
+        ...cell,
+        paragraphs: cell.paragraphs.map((p) => destinationFormatting(p, into, marks, 'merge')),
+      })),
+    })),
+  };
+}
+
+/** Keep tab characters in pasted text. Other ASCII controls are not paragraph text. */
 export function cleanText(text: string): string {
   // oxlint-disable-next-line no-control-regex -- control characters are what is taken out.
-  return text.replace(/\t/g, ' ').replace(/[\u0000-\u001f\u007f]/g, '');
+  return text.replace(/[\u0000-\u0008\u000a-\u001f\u007f]/g, '');
 }
 
 /**
@@ -428,7 +494,14 @@ export function htmlFragment(
       const picture = pictures[image++];
       if (picture) {
         current ??= { ...block, runs: [] };
-        current.runs.push({ text: '\uFFFC', object: picture });
+        current.runs.push({ text: '\uFFFC', ...marks, object: picture });
+      } else {
+        const src = element.getAttribute('src') ?? '';
+        const link = externalAddress(src.startsWith('//') ? 'https:' + src : src) ?? marks.link;
+        if (link) {
+          current ??= { ...block, runs: [] };
+          current.runs.push({ ...marks, link, text: element.getAttribute('alt') || link });
+        }
       }
       return;
     }

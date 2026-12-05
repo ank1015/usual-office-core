@@ -25,18 +25,18 @@ the lines. Undo reverses the insertion as one step.
 
 ### DOCS-KEY-004: Tab while writing
 
-At the start of an ordinary paragraph, Tab increases the paragraph's indent by one
-ribbon indent step and Shift+Tab decreases it to a minimum of zero. Inside a line,
-Tab inserts four spaces and advances the caret. It replaces an ordinary text
-selection with the same spacing. Shift+Tab within a line keeps the caret there.
+In ordinary text, Tab inserts one tab character, replacing any selected text. It has no
+effect on the indentation of the next paragraph. Shift+Tab keeps the caret there.
 The list-level shortcuts at the start of a list item and Tab navigation in tables
 continue to work.
 
 ### DOCS-KEY-005: Moving by paragraph and line
 
-Cmd+Up and Option+Up go to the start of the current paragraph or, from its start,
-to the start of the preceding paragraph. Cmd+Down and Option+Down go to the end of
-the current paragraph or, from its end, to the end of the following paragraph.
+Cmd+Up and Cmd+Down go to the start of the preceding or following paragraph on Mac.
+At the start of the document Cmd+Up stops there, and in the last paragraph Cmd+Down
+goes to the end. Option+Up goes to the start of the current paragraph or, from its
+start, to the start of the preceding paragraph. Option+Down goes to the end of the
+current paragraph or, from its end, to the end of the following paragraph.
 Ctrl+Up goes to the current or preceding paragraph's start and Ctrl+Down goes to the
 next paragraph's start, or the document's end in the last paragraph.
 Cmd+Left and Cmd+Right go to the start and end of the visual line. Adding Shift
@@ -70,3 +70,9 @@ break resumes on the following page. Inserting a symbol resumes after the symbol
 Inserting a table of contents in body text places it at the caret, splitting a paragraph
 when text lies on both sides. The next keystroke goes into body text immediately after
 the contents. Undo restores the original paragraph.
+
+### DOCS-KEY-010: Ending a line with a note reference
+
+End and Cmd+Right reach the end of their visual line, including after a terminal
+footnote or endnote reference. Backspace there removes that reference and its
+note, leaving the following paragraph and its style intact. Undo restores the note.

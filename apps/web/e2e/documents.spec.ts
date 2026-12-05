@@ -6,7 +6,7 @@ test('[DOCS-TAB-001] a local document can be named, reopened, downloaded and del
 }) => {
   await newDocument(page);
   await page.keyboard.insertText('First draft');
-  await expect(page.getByRole('status').first()).toHaveText('All changes saved');
+  await expect(page.getByRole('status').first()).toHaveText('Saved to this device');
   await page.getByRole('link', { name: 'Back to the workspace' }).click();
   const menu = (name: string) => page.getByRole('button', { name: 'More actions for ' + name });
   await menu('Untitled document').click();

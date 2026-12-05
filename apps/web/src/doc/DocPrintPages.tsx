@@ -2,10 +2,14 @@ import type { DocPage } from '@usual-office/core';
 import type { DocTableStyle } from '@usual-office/core';
 import { TableBlock } from './table/TableBlock.tsx';
 import { tablePages } from './table/pagination.ts';
-import { type ReactNode, useMemo } from 'react';
-import { createPortal } from 'react-dom';
+import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal, flushSync } from 'react-dom';
 
-import { ColumnRules, pageStyles } from './DocPages.tsx';
+import { sectionsOf } from './sections.ts';
+import type { PrintMode } from './docState.ts';
+import { printDocument } from './print.ts';
+import { person, ReviewAppearance } from './review/appearance.ts';
+import { borderHidden, ColumnRules, PageLineNumbers, pageStyles } from './DocPages.tsx';
 import { paragraphLayoutKey } from './parts/Fields.tsx';
 
 import { type DocIndex, type Styles, styleOf } from './model.ts';
@@ -14,14 +18,43 @@ import { FieldPage, DocumentFields } from './parts/Fields.tsx';
 import { Endnotes, Footnotes, PageMargins } from './parts/Surfaces.tsx';
 import { type PageLayout, Piece, piecesOf } from './Piece.tsx';
 
+type PrintProps = Parameters<typeof PrintPages>[0];
+
+/** Build the print tree only when it is shown: the preview, or the browser's own Print. */
+export function DocPrintPages(props: PrintProps) {
+  const [printing, setPrinting] = useState(false);
+  useLayoutEffect(() => {
+    const media = window.matchMedia('print');
+    const changed = () => setPrinting(media.matches);
+    const before = () => flushSync(() => setPrinting(true));
+    const after = () => setPrinting(media.matches);
+    changed();
+    media.addEventListener('change', changed);
+    window.addEventListener('beforeprint', before);
+    window.addEventListener('afterprint', after);
+    return () => {
+      media.removeEventListener('change', changed);
+      window.removeEventListener('beforeprint', before);
+      window.removeEventListener('afterprint', after);
+    };
+  }, []);
+  return props.mode !== undefined || printing ? <PrintPages {...props} /> : null;
+}
+
 /** Paper uses the editor's page breaks and text styles, at their actual size. */
-export function DocPrintPages({
+function PrintPages({
+  mode,
+  name,
+  close,
   index,
   tableStyles,
   styles,
   layout,
   page,
 }: {
+  mode: PrintMode | undefined;
+  name: string;
+  close: () => void;
   index: DocIndex;
   tableStyles: DocTableStyle[];
   styles: Styles;
@@ -52,7 +85,6 @@ export function DocPrintPages({
             <TableBlock
               key={block.id + part.start}
               grid={grid}
-
               part={part}
               styles={styles}
               look={look}
@@ -67,14 +99,7 @@ export function DocPrintPages({
       for (const piece of piecesOf(paragraph, layout, json)) {
         byPage[piece.page]?.push(
           <FieldPage key={`${paragraph.id}:${piece.from}`} value={piece.page}>
-            <Piece
-              paragraph={paragraph}
-              json={json}
-              style={style}
-
-              {...piece}
-              margin={0}
-            />
+            <Piece paragraph={paragraph} json={json} style={style} {...piece} margin={0} />
           </FieldPage>,
         );
       }
@@ -82,20 +107,35 @@ export function DocPrintPages({
     return byPage;
   }, [index, styles, layout, tableStyles]);
 
-  return createPortal(
-    <section
-      className="print-root doc-print"
-      aria-label="Printable document"
-      style={pageStyles(page)}
-    >
-      <style>{`@page usual-document { size: ${page.width}pt ${page.height}pt; margin: 0; }`}</style>
-      <DocumentFields value={{ body: index, pages: layout.pages }}>
+  const paper = (
+    <ReviewAppearance value={{ markup: 'No Markup', textMarkup: 'No Markup', person }}>
+      <DocumentFields value={{ body: index, layout, pages: layout.pages }}>
         {pages.map((pieces, i) => {
+          const sheet =
+            sectionsOf(index.doc)[layout.sections?.sheets[i]?.section ?? 0]?.page ?? page;
           const drawing = { body: index, styles, layout, printPage: i };
           return (
-            <div key={i} className="doc-print-page" role="group" aria-label={`Page ${i + 1}`}>
-              <ColumnRules page={page} layout={layout} number={i} />
-              <div className="doc-text" data-columns={(page.columns?.count ?? 1) > 1 || undefined}>
+            <div
+              key={i}
+              style={{
+                ...pageStyles(sheet),
+                ['--doc-page-stride' as string]: '0px',
+                page: 'sheet-' + i,
+              }}
+              className="doc-print-page"
+              data-border-hidden={
+                borderHidden(
+                  sheet,
+                  i - (layout.sections?.starts[layout.sections.sheets[i]?.section ?? 0] ?? 0),
+                ) || undefined
+              }
+              role="group"
+              aria-label={`Page ${i + 1}`}
+            >
+              <style>{`@page sheet-${i} { size: ${sheet.width}pt ${sheet.height}pt; margin: 0; }`}</style>
+              <ColumnRules page={sheet} layout={layout} number={i} />
+              <PageLineNumbers page={sheet} layout={layout} number={i} />
+              <div className="doc-text" data-columns={(sheet.columns?.count ?? 1) > 1 || undefined}>
                 <FieldPage value={i}>{pieces}</FieldPage>
                 <Endnotes drawing={drawing} />
               </div>
@@ -105,7 +145,89 @@ export function DocPrintPages({
           );
         })}
       </DocumentFields>
-    </section>,
-    document.body,
+    </ReviewAppearance>
+  );
+  return (
+    <>
+      {createPortal(
+        <section
+          className="print-root doc-print"
+          aria-label="Printable document"
+          style={pageStyles(page)}
+        >
+          <style>{`@page usual-document { size: ${page.width}pt ${page.height}pt; margin: 0; }`}</style>
+          {paper}
+        </section>,
+        document.body,
+      )}
+      {mode && (
+        <PrintPreview mode={mode} name={name} close={close} page={page}>
+          {paper}
+        </PrintPreview>
+      )}
+    </>
+  );
+}
+
+function PrintPreview({
+  mode,
+  name,
+  close,
+  page,
+  children,
+}: {
+  mode: PrintMode;
+  name: string;
+  close: () => void;
+  page: DocPage;
+  children: ReactNode;
+}) {
+  const modal = useRef<HTMLDialogElement>(null);
+
+  useLayoutEffect(() => {
+    const dialog = modal.current;
+    dialog?.showModal();
+    return () => dialog?.close();
+  }, []);
+
+  function dismiss() {
+    modal.current?.close();
+    close();
+  }
+
+  return (
+    <dialog
+      ref={modal}
+      className="doc-print-preview"
+      aria-label="Print Preview"
+      onCancel={(event) => {
+        event.preventDefault();
+        dismiss();
+      }}
+    >
+      <header className="doc-print-toolbar">
+        <h2>Print Preview</h2>
+        {mode === 'pdf' && <p>Click Print, then choose “Save as PDF” as the destination.</p>}
+        <div>
+          <button type="button" className="x-btn" onClick={dismiss}>
+            Close
+          </button>
+          <button
+            type="button"
+            className="x-btn doc-print-button"
+            onClick={() => printDocument(name)}
+          >
+            Print
+          </button>
+        </div>
+      </header>
+      <section
+        className="doc-print-preview-pages"
+        aria-label="Preview pages"
+        style={pageStyles(page)}
+      >
+        {children}
+      </section>
+    </dialog>
   );
 }

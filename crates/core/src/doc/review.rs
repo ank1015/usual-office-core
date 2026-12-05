@@ -17,7 +17,18 @@ pub(crate) fn check_suggestions(marks: [Option<&Suggestion>; 2]) -> Result<(), E
 impl Doc {
     /// Paragraphs in body reading order (including cells), then the other parts.
     pub(crate) fn all_paragraphs(&self) -> impl DoubleEndedIterator<Item = &Paragraph> {
+        let pages = self
+            .blocks
+            .iter()
+            .filter_map(|b| b.paragraph()?.section_end.as_deref())
+            .chain(std::iter::once(&self.page));
         super::references::body(self)
+            .chain(
+                pages
+                    .filter_map(|page| page.section.as_ref())
+                    .flat_map(|section| &section.stories)
+                    .flat_map(|s| &s.paragraphs),
+            )
             .chain(&self.header)
             .chain(&self.footer)
             .chain(self.notes.iter().flat_map(|n| &n.paragraphs))
@@ -52,17 +63,15 @@ pub(crate) fn check_range(doc: &Doc, range: &DocRange) -> Result<(), Error> {
     Ok(())
 }
 
+fn selected_mark(mark: Option<&Suggestion>, ids: Option<&[String]>) -> bool {
+    mark.is_some_and(|m| ids.is_none_or(|ids| ids.contains(&m.id)))
+}
+
 pub(crate) fn decision(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
     let (ids, category, accept) = match op {
         Op::AcceptSuggestions { ids, category } => (ids, category, true),
         Op::RejectSuggestions { ids, category } => (ids, category, false),
         _ => return None,
-    };
-    let selected = |mark: &Option<Box<Suggestion>>| {
-        *category != Some(crate::RevisionCategory::Formatting)
-            && mark
-                .as_ref()
-                .is_some_and(|m| ids.as_ref().is_none_or(|ids| ids.contains(&m.id)))
     };
     let tables = if *category == Some(crate::RevisionCategory::Formatting) {
         Vec::new()
@@ -72,7 +81,12 @@ pub(crate) fn decision(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
     let projected = projected_tables(doc, &tables);
     let doc = projected.as_ref().unwrap_or(doc);
     let mut ops = Vec::new();
+    let mut page = crate::DocPageChanges::default();
     // Resolve nested content before a reference to it can disappear.
+    let selected = |mark: &Option<Box<Suggestion>>| {
+        *category != Some(crate::RevisionCategory::Formatting)
+            && selected_mark(mark.as_deref(), ids.as_deref())
+    };
     for p in doc.all_paragraphs().rev() {
         let mut to = text::paragraph_length(p);
         for run in p.runs.iter().rev() {
@@ -123,7 +137,12 @@ pub(crate) fn decision(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
                 p.formatted.as_deref().unwrap_or_default(),
                 ids.as_ref(),
                 accept,
-                |v| changes.restore(v, &mut style),
+                |v| match v {
+                    super::FormatProperty::FinalSection(value) => {
+                        page.section = value.map_or(crate::Change::Clear, crate::Change::Set);
+                    }
+                    other => changes.restore(other, &mut style),
+                },
             );
         }
         if !changes.is_empty() || style.is_some() {
@@ -140,6 +159,9 @@ pub(crate) fn decision(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
                 paragraph: p.id.clone(),
             });
         }
+    }
+    if !page.section.is_keep() {
+        ops.push(Op::SetDocPage { settings: page });
     }
     Some(
         tables

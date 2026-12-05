@@ -19,7 +19,27 @@ const FORMATS: [NumberingFormat; 3] = [
 /// Gives each list paragraph its label (DOCS-MODEL-002).
 pub(crate) fn label<'a>(paragraphs: impl IntoIterator<Item = &'a mut Paragraph>) {
     let mut counts = [0; LEVELS as usize];
+    let mut instances = std::collections::HashMap::new();
     for paragraph in paragraphs {
+        if let (Some(list), Some(def)) = (&paragraph.list, &mut paragraph.numbering) {
+            counts.fill(0);
+            let values = instances
+                .entry(def.id.clone())
+                .or_insert([None; LEVELS as usize]);
+            paragraph.label = Some(instance_label(values, def, list));
+            def.values = (0..=list.level())
+                .map(|level| {
+                    let start = def
+                        .levels
+                        .iter()
+                        .find(|l| l.list.level() == level)
+                        .map_or(1, |l| l.start_override.unwrap_or(l.start));
+                    values[usize::from(level)]
+                        .map_or(start, |v| u32::try_from(v).unwrap_or(u32::MAX))
+                })
+                .collect();
+            continue;
+        }
         let number = next_number(&mut counts, paragraph);
         paragraph.label = paragraph.list.as_ref().map(|list| match list {
             ParagraphList::Bullet { level, bullet } => bullet_of(*level, bullet.as_deref()),
@@ -27,6 +47,53 @@ pub(crate) fn label<'a>(paragraphs: impl IntoIterator<Item = &'a mut Paragraph>)
                 numbered(number.unwrap_or(1), format_of(*level, *format))
             }
         });
+    }
+}
+
+fn instance_label(
+    counts: &mut [Option<u64>; LEVELS as usize],
+    def: &super::ListNumbering,
+    list: &ParagraphList,
+) -> String {
+    let level = list.level();
+    let at = usize::from(level);
+    let definition = |index: u8| def.levels.iter().find(|l| l.list.level() == index);
+    let start =
+        |index| definition(index).map_or(1, |l| u64::from(l.start_override.unwrap_or(l.start)));
+    for i in level + 1..LEVELS {
+        let restart = definition(i).and_then(|l| l.restart).unwrap_or(i);
+        if level < restart {
+            counts[usize::from(i)] = None;
+        }
+    }
+    let n = counts[at].map_or_else(|| start(level), |last| last + 1);
+    counts[at] = Some(n);
+    match list {
+        ParagraphList::Bullet { bullet, .. } => bullet_of(level, bullet.as_deref()),
+        ParagraphList::Number { format, .. } => {
+            let Some(l) = definition(level) else {
+                return numbered(n, format_of(level, *format));
+            };
+            let mut chars = l.pattern.chars().peekable();
+            let mut result = String::new();
+            while let Some(c) = chars.next() {
+                if c == '%'
+                    && let Some(d @ '1'..='9') = chars.peek().copied()
+                {
+                    chars.next();
+                    let i = d as u8 - b'1';
+                    let fmt = match definition(i).map(|d| &d.list) {
+                        Some(ParagraphList::Number { format, .. }) => format_of(i, *format),
+                        _ => NumberingFormat::Decimal,
+                    };
+                    let number = numbered(counts[usize::from(i)].unwrap_or_else(|| start(i)), fmt);
+                    result.push_str(number.trim_matches(['(', ')', '.']));
+                } else {
+                    result.push(c);
+                }
+            }
+            result
+        }
     }
 }
 
@@ -42,7 +109,7 @@ pub(crate) fn numbers(paragraphs: &[Paragraph]) -> Vec<Option<u64>> {
 }
 
 fn next_number(counts: &mut [u64; LEVELS as usize], paragraph: &Paragraph) -> Option<u64> {
-    let Some(list) = &paragraph.list else {
+    let (Some(list), None) = (&paragraph.list, &paragraph.numbering) else {
         *counts = [0; LEVELS as usize];
         return None;
     };
@@ -75,6 +142,9 @@ pub(crate) fn format_of(level: u8, format: Option<NumberingFormat>) -> Numbering
 /// A number in a format: `3.`, `b)`, `(iv)`.
 pub(crate) fn numbered(n: u64, format: NumberingFormat) -> String {
     use NumberingFormat as F;
+    if n > 32767 {
+        return n.to_string();
+    }
     let (number, before, after) = match format {
         F::Decimal => (n.to_string(), "", "."),
         F::DecimalParen => (n.to_string(), "", ")"),
@@ -83,10 +153,13 @@ pub(crate) fn numbered(n: u64, format: NumberingFormat) -> String {
         F::LowerParen => (letters(n), "", ")"),
         F::LowerParens => (letters(n), "(", ")"),
         F::Upper => (letters(n).to_uppercase(), "", "."),
+        F::UpperParens => (letters(n).to_uppercase(), "(", ")"),
         F::UpperParen => (letters(n).to_uppercase(), "", ")"),
         F::LowerRoman => (roman(n), "", "."),
+        F::LowerRomanParens => (roman(n), "(", ")"),
         F::LowerRomanParen => (roman(n), "", ")"),
         F::UpperRoman => (roman(n).to_uppercase(), "", "."),
+        F::UpperRomanParens => (roman(n).to_uppercase(), "(", ")"),
         F::UpperRomanParen => (roman(n).to_uppercase(), "", ")"),
     };
     format!("{before}{number}{after}")

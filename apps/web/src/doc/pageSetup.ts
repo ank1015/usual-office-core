@@ -82,7 +82,7 @@ export function sameColumns(a: DocPage['columns'], b: DocPage['columns'] | null)
 
 export type LayoutPageChanges = Pick<
   DocPageChanges,
-  'width' | 'height' | 'margins' | 'color' | 'border' | 'columns'
+  'width' | 'height' | 'margins' | 'color' | 'border' | 'columns' | 'lineNumbers'
 >;
 
 function sameBorder(a: DocBorder | null | undefined, b: DocBorder | undefined) {
@@ -90,6 +90,15 @@ function sameBorder(a: DocBorder | null | undefined, b: DocBorder | undefined) {
     a?.style === b?.style &&
     a?.width === b?.width &&
     a?.offset === b?.offset &&
+    Boolean(a?.fromText) === Boolean(b?.fromText) &&
+    a?.effect === b?.effect &&
+    a?.display === b?.display &&
+    (a?.sides === undefined) === (b?.sides === undefined) &&
+    MARGIN_SIDES.every(
+      (side) =>
+        a?.sides?.includes(side) === b?.sides?.includes(side) &&
+        (a?.offsets?.[side] ?? a?.offset) === (b?.offsets?.[side] ?? b?.offset),
+    ) &&
     a?.color.toLowerCase() === b?.color.toLowerCase()
   );
 }
@@ -97,6 +106,11 @@ function sameBorder(a: DocBorder | null | undefined, b: DocBorder | undefined) {
 /** Rechoosing the current setup should leave undo and redo available as they were. */
 export function changesPage(page: DocPage, changes: LayoutPageChanges): boolean {
   return (
+    (changes.lineNumbers !== undefined &&
+      (changes.lineNumbers?.restart !== page.lineNumbers?.restart ||
+        changes.lineNumbers?.start !== page.lineNumbers?.start ||
+        changes.lineNumbers?.countBy !== page.lineNumbers?.countBy ||
+        changes.lineNumbers?.distance !== page.lineNumbers?.distance)) ||
     (changes.columns !== undefined && !sameColumns(page.columns, changes.columns)) ||
     (changes.width !== undefined && changes.width !== page.width) ||
     (changes.height !== undefined && changes.height !== page.height) ||

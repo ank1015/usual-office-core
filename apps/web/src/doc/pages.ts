@@ -23,8 +23,8 @@ export function pixels(points: number): number {
 }
 
 /** Where page `index` (from 0) starts. */
-export function pageTop(index: number, page: PageSize = LETTER): number {
-  return index * (pixels(page.height) + PAGE_GAP);
+export function pageTop(index: number, page: PageSize = LETTER, gap = PAGE_GAP): number {
+  return index * (pixels(page.height) + gap);
 }
 
 /**

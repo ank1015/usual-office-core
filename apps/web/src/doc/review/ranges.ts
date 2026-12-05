@@ -117,11 +117,13 @@ export function revisions(index: DocIndex): Revision[] {
             ? value.kind === 'bullet'
               ? 'Bullets'
               : 'Numbering'
-            : name + ': ' + String(value);
+            : typeof value === 'object'
+              ? name
+              : name + ': ' + String(value);
     add(revision.mark, 'Formatted', from, to, label);
   }
-  for (const block of index.doc.blocks) {
-    if (block.kind !== 'table' || !block.revision) continue;
+  for (const { table: block } of index.tables.values()) {
+    if (!block.revision) continue;
     const bands = block.revision.bands ?? [];
     const steps = [block.revision, ...bands];
     for (const [i, change] of steps.entries()) {

@@ -20,19 +20,23 @@ import { LETTER, pixels, PAGE_GAP } from './pages.ts';
 
 export function DocPages({
   pages,
+  sections,
   layout,
   zoom,
   page = LETTER,
+  separatePages = true,
   contentRef,
   canvasRef,
   ruler,
   children,
 }: {
   pages: number;
+  sections?: { page: DocPage }[];
   layout?: PageLayout;
   /** In percent. */
   zoom: number;
   page?: DocPage | undefined;
+  separatePages?: boolean;
   /** What is drawn over the pages, for its editor to find where things are. */
   contentRef?: Ref<HTMLDivElement> | undefined;
   canvasRef?: Ref<HTMLDivElement> | undefined;
@@ -40,17 +44,44 @@ export function DocPages({
   children?: ReactNode;
 }) {
   const clicks = usePartClicks();
-  const style = { ...pageStyles(page), zoom: zoom / 100 };
+  const style = { ...pageStyles(page, separatePages ? PAGE_GAP : 0), zoom: zoom / 100 };
   return (
-    <div ref={canvasRef} className="doc-canvas" role="region" aria-label="Document pages">
+    <div
+      ref={canvasRef}
+      className="doc-canvas"
+      data-continuous={!separatePages || undefined}
+      role="region"
+      aria-label="Document pages"
+    >
       {ruler}
       <div className="doc-page-inset">
-        <div className="doc-pages" style={style}>
-          {Array.from({ length: Math.max(1, pages) }, (_, i) => (
-            <div key={i} className="doc-page" aria-hidden="true">
-              <ColumnRules page={page} layout={layout} number={i} />
-            </div>
-          ))}
+        <div
+          className="doc-pages"
+          style={{
+            ...style,
+            ...(sections && { width: pixels(Math.max(...sections.map((s) => s.page.width))) }),
+          }}
+        >
+          {Array.from({ length: Math.max(1, pages) }, (_, i) => {
+            const sheet = sections?.[layout?.sections?.sheets[i]?.section ?? 0]?.page ?? page;
+            return (
+              <div
+                key={i}
+                className="doc-page"
+                style={{ ...pageStyles(sheet, separatePages ? PAGE_GAP : 0), alignSelf: 'center' }}
+                aria-hidden="true"
+                data-border-hidden={
+                  borderHidden(
+                    sheet,
+                    i - (layout?.sections?.starts[layout.sections.sheets[i]?.section ?? 0] ?? 0),
+                  ) || undefined
+                }
+              >
+                <ColumnRules page={sheet} layout={layout} number={i} />
+                <PageLineNumbers page={sheet} layout={layout} number={i} />
+              </div>
+            );
+          })}
           <div ref={contentRef} className="doc-content" {...clicks}>
             {children}
           </div>
@@ -60,21 +91,32 @@ export function DocPages({
   );
 }
 
-export function pageStyles(page: DocPage): CSSProperties {
+export function pageStyles(page: DocPage, gap = PAGE_GAP): CSSProperties {
   const { margins, border } = page;
   const lengths: Record<string, string> = {};
   for (const [i, col] of textColumns(page).entries()) {
     lengths['--doc-column-left-' + i] = pixels(col.left) + 'px';
     lengths['--doc-column-width-' + i] = pixels(col.width) + 'px';
   }
+  const insets = (['top', 'right', 'bottom', 'left'] as const).map((side) => {
+    const distance = border?.offsets?.[side] ?? border?.offset ?? 0;
+    return pixels(border?.fromText ? margins[side] - distance : distance) + 'px';
+  });
+  const widths = (['top', 'right', 'bottom', 'left'] as const).map(
+    (side) =>
+      pixels(border && (!border.sides || border.sides.includes(side)) ? border.width : 0) + 'px',
+  );
   return {
     ...lengths,
-    '--doc-page-stride': pixels(page.height) + PAGE_GAP + 'px',
+    '--doc-page-gap': gap + 'px',
+    '--doc-page-stride': pixels(page.height) + gap + 'px',
     '--doc-page-color': page.color,
-    '--doc-page-border-offset': border === undefined ? undefined : `${pixels(border.offset)}px`,
-    '--doc-page-border-width': border === undefined ? undefined : `${pixels(border.width)}px`,
+    '--doc-page-border-offset': insets.join(' '),
+    '--doc-page-border-width': widths.join(' '),
+    '--doc-page-border-shadow': border?.effect === 'shadow' ? '3px 3px 0 #0005' : undefined,
     '--doc-page-border-color': border?.color,
-    '--doc-page-border-style': border?.style === 'single' ? 'solid' : border?.style,
+    '--doc-page-border-style':
+      border?.effect === 'threeD' ? 'ridge' : border?.style === 'single' ? 'solid' : border?.style,
     '--doc-page-width': `${pixels(page.width)}px`,
     '--doc-page-height': `${pixels(page.height)}px`,
     '--doc-margin-top': `${pixels(margins.top)}px`,
@@ -82,6 +124,12 @@ export function pageStyles(page: DocPage): CSSProperties {
     '--doc-margin-bottom': `${pixels(margins.bottom)}px`,
     '--doc-margin-left': `${pixels(margins.left)}px`,
   } as CSSProperties;
+}
+
+export function borderHidden(page: DocPage, index: number) {
+  return page.border?.display === 'firstPage'
+    ? index > 0
+    : page.border?.display === 'notFirstPage' && index === 0;
 }
 
 export function ColumnRules({
@@ -113,4 +161,36 @@ export function ColumnRules({
         }}
       />
     ));
+}
+
+export function PageLineNumbers({
+  page,
+  layout,
+  number,
+}: {
+  page: DocPage;
+  layout: PageLayout | undefined;
+  number: number;
+}) {
+  const lines = layout?.lineNumbers?.get(number);
+  if (!lines?.length) return null;
+  const columns = textColumns(page);
+  const distance = page.lineNumbers?.distance ?? 6;
+  return (
+    <div className="doc-line-numbers" aria-hidden="true">
+      {lines.map(({ value, column, top, height, left }, i) => (
+        <span
+          key={i}
+          data-line-number={value}
+          style={{
+            left: left ?? pixels(page.margins.left + (columns[column]?.left ?? 0) - distance),
+            top: pixels(page.margins.top) + top,
+            lineHeight: `${height}px`,
+          }}
+        >
+          {value}
+        </span>
+      ))}
+    </div>
+  );
 }

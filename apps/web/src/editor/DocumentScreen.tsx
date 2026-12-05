@@ -5,9 +5,10 @@ import { resetDocView, useDocView } from '../doc/docState.ts';
 import { resetFind } from '../doc/findState.ts';
 import { hrefOf } from '../route.ts';
 import { saveDocument, type StoredDocument, type HistoryEntry, updateFile } from '../storage.ts';
+import { openCommentsPane } from './comments/CommentsPane.tsx';
 import { EditorContext, useEditorState } from './editor.tsx';
 import { FileInfoContext } from './fileInfo.ts';
-import { DialogHost } from './ribbon/hosts.tsx';
+import { closePane, DialogHost, usePaneId } from './ribbon/hosts.tsx';
 import { Icon } from './ribbon/Icon.tsx';
 import { SearchBox } from './ribbon/SearchBox.tsx';
 import { Tooltips } from './ribbon/Tooltips.tsx';
@@ -37,6 +38,8 @@ export function DocumentScreen({ file, model }: { file: StoredDocument; model: L
     name: 'saved',
     content: 'saved',
   });
+  const commentsOpen = usePaneId() === 'comments';
+  const cancelRename = useRef(false);
   const title = useRef<HTMLInputElement>(null);
   const saves = useRef(Promise.resolve());
   const latest = useRef<Partial<Record<SaveField, Promise<void>>>>({});
@@ -45,7 +48,7 @@ export function DocumentScreen({ file, model }: { file: StoredDocument; model: L
     ? 'Not saved'
     : statuses.includes('saving')
       ? 'Saving…'
-      : 'All changes saved';
+      : 'Saved to this device';
 
   /** Saves, one save after another, so that changes are kept in the order they were made. */
   function save(field: SaveField, write: () => Promise<void>, onSaved?: () => void) {
@@ -139,7 +142,14 @@ export function DocumentScreen({ file, model }: { file: StoredDocument; model: L
               className="editor-title"
               aria-label="File name"
               defaultValue={file.name}
+              onFocus={(e) => e.currentTarget.select()}
+              onClick={(e) => e.currentTarget.select()}
               onBlur={(e) => {
+                if (cancelRename.current) {
+                  cancelRename.current = false;
+                  e.currentTarget.value = requestedName.current;
+                  return;
+                }
                 const name = e.currentTarget.value.trim();
                 e.currentTarget.value = name || requestedName.current;
                 if (name !== '' && (name !== requestedName.current || fields.name === 'failed')) {
@@ -149,7 +159,19 @@ export function DocumentScreen({ file, model }: { file: StoredDocument; model: L
                 }
               }}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') e.currentTarget.blur();
+                if (e.nativeEvent.isComposing) return;
+                const key = e.key.toLowerCase();
+                if (key === 'a' && (e.metaKey || e.ctrlKey)) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  e.currentTarget.select();
+                } else if (key === 'enter' || key === 'escape') {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  cancelRename.current = key === 'escape';
+                  e.currentTarget.blur();
+                  editor.focusEditor();
+                }
               }}
             />
             <span
@@ -162,6 +184,16 @@ export function DocumentScreen({ file, model }: { file: StoredDocument; model: L
               {message}
             </span>
             <SearchBox />
+            <button
+              type="button"
+              className="x-btn x-header-comments"
+              aria-label="Comments"
+              aria-pressed={commentsOpen}
+              onClick={() => (commentsOpen ? closePane() : openCommentsPane())}
+            >
+              <Icon icon="review:show-comments" size={16} />
+              <span>Comments</span>
+            </button>
           </header>
           <div className="x-ribbon-slot">
             <DocTabRibbon />

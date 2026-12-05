@@ -69,11 +69,11 @@ margin) and "No Markup". Each suggestion has a card at the page's right: who, wh
 
 ### DOCS-SUGGEST-008: Reviewing formatting
 
-A formatting revision records the previous and proposed value of each affected run or paragraph property. The margin describes the change, for example “Formatted: Bold”. Accept keeps the proposed formatting. Reject restores each affected run's or paragraph's prior formatting, including its style and list.
+A formatting revision records the previous and proposed value of each affected run or paragraph property. The margin describes the change, for example “Formatted: Bold”. Accept keeps the proposed formatting. Reject restores each affected run's or paragraph's prior formatting, including its style, numbering restart or set value, paragraph mark, direction, tab stops, borders and shading. A section-break decision includes the section settings on both sides of the break.
 
 ### DOCS-SUGGEST-009: Reviewing tables
 
-In Reviewing mode insert and delete table, row and column commands, merge and split work in the document. The margin identifies pending table structure beside the affected cells. Separate insertions or deletions on the same axis of an unmerged table can be decided independently. Overlapping edits, or a change of axis, share the decision for the grid. Accept keeps the resulting grid. Reject restores the original grid and retains edits in surviving cells.
+In Reviewing mode insert and delete table, row and column commands, merge and split work in the document. The margin identifies pending table structure beside the affected cells, including nested tables and edits to a selected row or column. Separate insertions or deletions on the same axis of an unmerged table can be decided independently. Overlapping edits, or a change of axis, share the decision for the grid. Accept keeps the resulting grid. Reject restores the original grid and retains edits in surviving cells.
 
 ### DOCS-SUGGEST-010: Consecutive edits and review commands
 

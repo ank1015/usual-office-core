@@ -77,7 +77,7 @@ describe('[DOCS-EDIT-004] copy and paste', () => {
     expect(textFragment('one\r\ntwo\n\tthree').map((p) => p.runs?.[0]?.text)).toEqual([
       'one',
       'two',
-      ' three',
+      '\tthree',
     ]);
   });
 

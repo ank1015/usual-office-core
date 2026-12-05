@@ -2,10 +2,11 @@
 use super::{
     A, Archive, Doc, DocBlock, DocNote, DocObject, DocxLeftOut, DocxRead, EMU, Element, Error,
     HashMap, IMAGES, LETTER, NoteKind, Numbering, PACKAGE_RELATIONSHIPS, PIC, Paragraph, R, Reader,
-    Styles, W, WP, descendants, from_units, hex, invalid, note_name, number, page_of, styles, text,
-    val, xml,
+    Styles, W, WP, from_units, hex, invalid, note_name, number, page_of, styles, text, val, xml,
 };
-use crate::{DocBorder, DocBorderStyle};
+use crate::{
+    DocBorder, DocBorderDisplay, DocBorderEffect, DocBorderSide, DocBorderStyle, DocMargins,
+};
 
 fn part(archive: &Archive, name: &str) -> Result<Option<Element>, Error> {
     archive
@@ -136,7 +137,11 @@ fn resolve(dir: &str, target: &str) -> String {
     path.join("/")
 }
 
-fn open_reader(archive: &Archive, links: Links) -> Result<Reader, Error> {
+fn open_reader(
+    archive: &Archive,
+    links: Links,
+    settings: Option<&Element>,
+) -> Result<Reader, Error> {
     let related = |kind| {
         links
             .target(kind, None)
@@ -145,19 +150,27 @@ fn open_reader(archive: &Archive, links: Links) -> Result<Reader, Error> {
             .map(Option::flatten)
     };
     let styles = Styles::new(related("styles")?.as_ref(), related("theme")?.as_ref());
+    let default_tab_stop = settings
+        .and_then(|s| s.child(W, "defaultTabStop").and_then(|e| number(e, "val")))
+        .filter(|v| *v > 0.0 && (*v - 720.).abs() >= 0.5)
+        .map(|v| from_units(v, super::TWIPS));
     let numbering = Numbering::new(related("numbering")?.as_ref());
     Ok(Reader {
+        in_margin: false,
+        sections: Vec::new(),
+        in_cell: false,
         styles,
         comment_anchors: HashMap::new(),
         pending_starts: Vec::new(),
         last_place: None,
         inserted_breaks: HashMap::new(),
         numbering,
+        default_tab_stop,
         ours: styles::all(),
         paragraphs: vec![],
         left_out: DocxLeftOut::default(),
         fields: vec![],
-        contexts: vec![],
+
         links,
         note_ids: HashMap::new(),
         note_order: HashMap::new(),
@@ -185,9 +198,14 @@ pub(super) fn document(archive: &Archive) -> Result<DocxRead, Error> {
             .transpose()
             .map(Option::flatten)
     };
+    let settings = related("settings")?;
+    let even = settings
+        .as_ref()
+        .and_then(|s| s.child(W, "evenAndOddHeaders"))
+        .is_some_and(super::on);
     let comments = related("comments")?;
     let extended = related("commentsExtended")?;
-    let mut reader = open_reader(archive, links)?;
+    let mut reader = open_reader(archive, links, settings.as_ref())?;
     let mut note_parts = Vec::new();
     for (kind, rel) in [(NoteKind::Foot, "footnotes"), (NoteKind::End, "endnotes")] {
         if let Some(path) = reader.links.target(rel, None)
@@ -218,30 +236,12 @@ pub(super) fn document(archive: &Archive) -> Result<DocxRead, Error> {
             "Normal".into(),
         )));
     }
-    doc.page = body.child(W, "sectPr").and_then(page_of).unwrap_or(LETTER);
+    read_sections(archive, &mut reader, &mut doc, body, even)?;
     doc.page.color = xml
         .child(W, "background")
         .and_then(|e| e.attr(W, "color"))
         .and_then(hex);
-    for (kind, ps) in [("header", &mut doc.header), ("footer", &mut doc.footer)] {
-        let tag = format!("{kind}Reference");
-        let id = descendants(body)
-            .filter(|s| s.is(W, "sectPr"))
-            .flat_map(Element::elements)
-            .filter(|e| e.is(W, &tag) && e.attr(W, "type") == Some("default"))
-            .last()
-            .and_then(|e| e.attr(R, "id"));
-        if let Some(path) = id.and_then(|id| reader.links.target(kind, Some(id)))
-            && let Some(story) = part(archive, path)?
-        {
-            let links = Links::read(archive, path)?;
-            let main = std::mem::replace(&mut reader.links, links);
-            *ps = reader.story(&story);
-            reader.links = main;
-            reader.left_out.headers_and_footers =
-                reader.left_out.headers_and_footers.saturating_sub(1);
-        }
-    }
+    doc.page.default_tab_stop = reader.default_tab_stop;
     for (kind, path, xml) in note_parts {
         reader.links = Links::read(archive, &path)?;
         for (id, e) in note_elements(&xml, kind) {
@@ -269,6 +269,146 @@ pub(super) fn document(archive: &Archive) -> Result<DocxRead, Error> {
         doc,
         left_out: reader.left_out,
     })
+}
+
+fn read_sections(
+    archive: &Archive,
+    reader: &mut Reader,
+    doc: &mut Doc,
+    body: &Element,
+    even: bool,
+) -> Result<(), Error> {
+    let mut first = true;
+    let mut sections = std::mem::take(&mut reader.sections).into_iter().peekable();
+    for block in &mut doc.blocks {
+        if let DocBlock::Paragraph(p) = block
+            && sections.peek().is_some_and(|(id, _)| id == &p.id)
+        {
+            let (_, section) = sections.next().unwrap();
+            p.section_break_after = Some(true);
+            p.section_end = Some(Box::new(read_section(
+                archive,
+                reader,
+                &section,
+                even,
+                first,
+                &mut doc.header,
+                &mut doc.footer,
+            )?));
+            first = false;
+        }
+    }
+    if let Some(section) = body.child(W, "sectPr") {
+        doc.page = read_section(
+            archive,
+            reader,
+            section,
+            even,
+            first,
+            &mut doc.header,
+            &mut doc.footer,
+        )?;
+    }
+    Ok(())
+}
+
+fn read_section(
+    archive: &Archive,
+    reader: &mut Reader,
+    section: &Element,
+    even: bool,
+    first: bool,
+    header: &mut Vec<Paragraph>,
+    footer: &mut Vec<Paragraph>,
+) -> Result<crate::DocPage, Error> {
+    use crate::{
+        DocPart, MarginStory, MarginVariant, PageNumberFormat, SectionOptions, SectionStart,
+    };
+    let mut page = page_of(section).unwrap_or(LETTER);
+    let numbering = section.child(W, "pgNumType");
+    let mut options = SectionOptions {
+        start: section
+            .child(W, "type")
+            .and_then(val)
+            .and_then(|v| match v {
+                "nextPage" => Some(SectionStart::NextPage),
+                "continuous" => Some(SectionStart::Continuous),
+                "oddPage" => Some(SectionStart::OddPage),
+                "evenPage" => Some(SectionStart::EvenPage),
+                _ => None,
+            }),
+        different_first: section.child(W, "titlePg").map(super::on),
+        different_even: match section.attr(super::review::UO, "differentEven") {
+            Some("absent") => None,
+            Some(v) => Some(v == "1"),
+            None => even.then_some(true),
+        },
+        number_start: numbering.and_then(|n| super::integer(n, "start")),
+        number_format: numbering
+            .and_then(|n| n.attr(W, "fmt"))
+            .and_then(|v| match v {
+                "decimal" => Some(PageNumberFormat::Decimal),
+                "lowerRoman" => Some(PageNumberFormat::LowerRoman),
+                "upperRoman" => Some(PageNumberFormat::UpperRoman),
+                "lowerLetter" => Some(PageNumberFormat::LowerLetter),
+                "upperLetter" => Some(PageNumberFormat::UpperLetter),
+                _ => None,
+            }),
+        stories: Vec::new(),
+    };
+    for e in section.elements() {
+        let (part, kind) = if e.is(W, "headerReference") {
+            (DocPart::Header, "header")
+        } else if e.is(W, "footerReference") {
+            (DocPart::Footer, "footer")
+        } else {
+            continue;
+        };
+        let variant = match e.attr(W, "type") {
+            Some("default") => MarginVariant::Default,
+            Some("first") => MarginVariant::First,
+            Some("even") => MarginVariant::Even,
+            _ => continue,
+        };
+        let original = e.attr(super::review::UO, "originalEven");
+        if original == Some("") {
+            reader.left_out.headers_and_footers =
+                reader.left_out.headers_and_footers.saturating_sub(1);
+            continue;
+        }
+        let Some(path) = original
+            .or_else(|| e.attr(R, "id"))
+            .and_then(|id| reader.links.target(kind, Some(id)))
+        else {
+            continue;
+        };
+        let Some(story) = self::part(archive, path)? else {
+            continue;
+        };
+        let links = Links::read(archive, path)?;
+        let main = std::mem::replace(&mut reader.links, links);
+        reader.in_margin = true;
+        let paragraphs = reader.story(&story);
+        reader.in_margin = false;
+        reader.links = main;
+        if first && variant == MarginVariant::Default {
+            *if part == DocPart::Header {
+                &mut *header
+            } else {
+                &mut *footer
+            } = paragraphs;
+        } else {
+            options.stories.push(MarginStory {
+                id: reader.id(kind),
+                part,
+                variant,
+                paragraphs,
+            });
+        }
+        reader.left_out.headers_and_footers = reader.left_out.headers_and_footers.saturating_sub(1);
+    }
+    page.section = (options != SectionOptions::default()).then(|| Box::new(options));
+    Ok(page)
 }
 
 fn note_elements(xml: &Element, kind: NoteKind) -> impl Iterator<Item = (i32, &Element)> {
@@ -325,7 +465,75 @@ impl Reader {
 
 pub(super) fn border(section: &Element) -> Option<DocBorder> {
     let edges = section.child(W, "pgBorders")?;
-    let edge = edges.child(W, "top")?;
+    let sides = [
+        (DocBorderSide::Top, "top"),
+        (DocBorderSide::Left, "left"),
+        (DocBorderSide::Bottom, "bottom"),
+        (DocBorderSide::Right, "right"),
+    ];
+    let found: Vec<_> = sides
+        .into_iter()
+        .filter_map(|(side, name)| {
+            let edge = edges.child(W, name)?;
+            let style = match val(edge)? {
+                "single" | "threeDEmboss" | "threeDEngrave" => DocBorderStyle::Single,
+                "double" => DocBorderStyle::Double,
+                "dashed" => DocBorderStyle::Dashed,
+                "dotted" => DocBorderStyle::Dotted,
+                _ => return None,
+            };
+            Some((side, edge, style))
+        })
+        .collect();
+    let (_, edge, style) = found.first()?;
+    let space = |e| number(e, "space").unwrap_or(0.).max(0.);
+    let offset = space(edge);
+    let offset_of = |side| {
+        found
+            .iter()
+            .find(|(s, _, _)| *s == side)
+            .map_or(offset, |(_, e, _)| space(e))
+    };
+    let offsets = DocMargins {
+        top: offset_of(DocBorderSide::Top),
+        left: offset_of(DocBorderSide::Left),
+        bottom: offset_of(DocBorderSide::Bottom),
+        right: offset_of(DocBorderSide::Right),
+    };
+    let effect = if matches!(val(edge), Some("threeDEmboss" | "threeDEngrave")) {
+        Some(DocBorderEffect::ThreeD)
+    } else if found
+        .iter()
+        .any(|(_, e, _)| matches!(e.attr(W, "shadow"), Some("1" | "true" | "on")))
+    {
+        Some(DocBorderEffect::Shadow)
+    } else {
+        None
+    };
+    Some(DocBorder {
+        style: style.clone(),
+        width: from_units(number(edge, "sz").unwrap_or(4.).max(2.), 8.),
+        offset,
+        color: edge
+            .attr(W, "color")
+            .and_then(hex)
+            .unwrap_or_else(|| "#000000".into()),
+        from_text: (edges.attr(W, "offsetFrom") == Some("text")).then_some(true),
+        sides: (found.len() < 4).then(|| found.iter().map(|(side, _, _)| *side).collect()),
+        offsets: ([offsets.top, offsets.left, offsets.bottom, offsets.right]
+            .iter()
+            .any(|v| (*v - offset).abs() > f64::EPSILON))
+        .then_some(offsets),
+        effect,
+        display: match edges.attr(W, "display") {
+            Some("firstPage") => Some(DocBorderDisplay::FirstPage),
+            Some("notFirstPage") => Some(DocBorderDisplay::NotFirstPage),
+            _ => None,
+        },
+    })
+}
+
+pub(super) fn border_edge(edge: &Element) -> Option<DocBorder> {
     let style = match val(edge)? {
         "single" => DocBorderStyle::Single,
         "double" => DocBorderStyle::Double,
@@ -335,7 +543,12 @@ pub(super) fn border(section: &Element) -> Option<DocBorder> {
     };
     Some(DocBorder {
         style,
-        width: from_units(number(edge, "sz").unwrap_or(4.).max(2.), 8.),
+        sides: None,
+        offsets: None,
+        from_text: None,
+        effect: None,
+        display: None,
+        width: number(edge, "sz").unwrap_or(4.).max(2.) / 8.,
         offset: number(edge, "space").unwrap_or(0.).max(0.),
         color: edge
             .attr(W, "color")

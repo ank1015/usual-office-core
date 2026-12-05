@@ -23,6 +23,7 @@ pub(super) fn page(code: &str) -> Option<DocObject> {
         .as_str()
     {
         "PAGE" => Some(DocObject::Page),
+        "SECTIONPAGES" => Some(DocObject::SectionPages),
         "NUMPAGES" => Some(DocObject::Pages),
         _ => None,
     }
@@ -30,6 +31,13 @@ pub(super) fn page(code: &str) -> Option<DocObject> {
 fn levels(code: &str) -> Option<u8> {
     let mut words = code.split_whitespace();
     if !words.next()?.eq_ignore_ascii_case("TOC") {
+        return None;
+    }
+    // A caption index has its own cached entries, distinct from a heading TOC.
+    if words
+        .clone()
+        .any(|w| w.eq_ignore_ascii_case("\\c") || w.eq_ignore_ascii_case("\\a"))
+    {
         return None;
     }
     while let Some(word) = words.next() {

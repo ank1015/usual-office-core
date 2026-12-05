@@ -19,6 +19,36 @@ pub(crate) use write::write;
 
 /// The namespace of `WordprocessingML`, Word's XML.
 const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+/// Copy Word style properties using namespace-resolved names and escaped attributes.
+fn write_style_element(
+    out: &mut crate::ooxml::xml::Writer,
+    el: &crate::ooxml::xml::Element,
+    root: bool,
+) {
+    if el.ns != W {
+        return;
+    }
+    let name = format!("w:{}", el.name);
+    let attrs: Vec<_> = el
+        .attributes
+        .iter()
+        .filter(|a| a.ns == W)
+        .map(|a| (format!("w:{}", a.name), a.value.as_str()))
+        .collect();
+    let mut attributes: Vec<_> = attrs.iter().map(|(k, v)| (k.as_str(), *v)).collect();
+    if root {
+        attributes.push(("xmlns:w", W));
+    }
+    if el.elements().next().is_none() {
+        out.empty(&name, &attributes);
+    } else {
+        out.open(&name, &attributes);
+        for child in el.elements() {
+            write_style_element(out, child, false);
+        }
+        out.close(&name);
+    }
+}
 /// The namespace of relationships' IDs (`r:id`).
 const R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 

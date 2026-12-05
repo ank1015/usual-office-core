@@ -263,20 +263,23 @@ fn a_word_file_is_read_into_paragraphs_with_their_styles_and_marks() {
         .map(|p| {
             let mut p = serde_json::to_value(p).unwrap();
             p.as_object_mut().unwrap().remove("label");
+            if let Some(def) = p.as_object_mut().unwrap().remove("numbering") {
+                p["numberingId"] = def["id"].clone();
+            }
             p
         })
         .collect();
     assert_eq!(
         Json::Array(shown),
         json!([
-            { "id": "p1", "style": "Title", "runs": [{ "text": "Project plan" }] },
-            { "id": "p2", "style": "Heading 1", "runs": [{ "text": "Goals" }] },
+            { "id": "p1", "style": "Title", "contextualSpacing":true, "runs": [{ "text": "Project plan" }] },
+            { "id": "p2", "style": "Heading 1","keepLines":true,"keepNext":true, "runs": [{ "text": "Goals" }] },
             { "id": "p3", "style": "Normal", "runs": [
                 { "text": "We ship " },
                 { "text": "on time", "bold": true },
                 { "text": " and " },
                 { "text": "well", "italic": true, "color": "#C00000" },
-                { "text": ". Tab then break. " },
+                { "text": ". Tab\tthen\u{2028}break. " },
                 { "text": "Shaded", "highlight": "#FFDAB9" },
                 { "text": " " },
                 { "text": "marked", "highlight": "#00FF00" },
@@ -292,25 +295,27 @@ fn a_word_file_is_read_into_paragraphs_with_their_styles_and_marks() {
             ] },
             // Word's List Paragraph has no space between its paragraphs.
             { "id": "p5", "style": "Normal", "list": { "kind": "bullet", "level": 0 },
-              "spaceAfter": 0.0, "runs": [{ "text": "First point" }] },
+              "contextualSpacing":true,"numberingId":"num1", "runs": [{ "text": "First point" }] },
             { "id": "p6", "style": "Normal", "list": { "kind": "bullet", "level": 1 },
-              "spaceAfter": 0.0, "runs": [{ "text": "Under it" }] },
+              "contextualSpacing":true,"numberingId":"num1", "runs": [{ "text": "Under it" }] },
             { "id": "p7", "style": "Normal", "list": { "kind": "bullet", "level": 2 },
-              "spaceAfter": 0.0, "runs": [{ "text": "Under that" }] },
+              "contextualSpacing":true,"numberingId":"num1", "runs": [{ "text": "Under that" }] },
             { "id": "p8", "style": "Normal", "list": { "kind": "number", "level": 0 },
-              "spaceAfter": 0.0, "runs": [{ "text": "Step one" }] },
+              "contextualSpacing":true,"numberingId":"num2", "runs": [{ "text": "Step one" }] },
             { "id": "p9", "style": "Normal", "list": { "kind": "number", "level": 1, "format": "a)" },
-              "runs": [{ "text": "Step one, a" }] },
+              "contextualSpacing":true,"numberingId":"num2", "runs": [{ "text": "Step one, a" }] },
             // A style not one of the document's: Normal, with what it set.
-            { "id": "p10", "style": "Normal", "spaceBefore": 6.0, "runs": [
+            { "id": "p10", "style": "Normal", "spaceBefore": 6.0,
+              "mark": { "bold": true, "color": "#7030A0" }, "runs": [
                 { "text": "My own style", "bold": true, "color": "#7030A0" }
             ] },
             { "id": "p11", "style": "Normal", "runs": [{ "text": "Cell A1" }] },
             { "id": "p12", "style": "Normal", "runs": [{ "text": "Cell B1" }] },
             { "id": "p13", "style": "Normal", "runs": [{ "text": "After the table, with a box." }, {"text":"￼","object":{"kind":"picture","width":0.75,"height":0.75,"format":"png","bytes":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="}}] },
             { "id": "p14", "style": "Normal", "runs": [{ "text": "In the text box" }] },
-            { "id": "p15", "style": "Quote", "runs": [{ "text": "Said and done." }] },
-            { "id": "p16", "style": "Heading 2", "runs": [{ "text": "Arial heading", "font": "Arial" }] }
+            { "id": "p15", "style": "Quote", "pageBreakAfter":true, "runs": [{ "text": "Said and done." }] },
+            { "id": "p17", "style": "Heading 2","keepNext":true,"keepLines":true, "mark": { "font": "Arial" },
+              "runs": [{ "text": "Arial heading", "font": "Arial" }] }
         ])
     );
 }
@@ -339,7 +344,7 @@ fn a_word_file_s_lists_page_and_what_is_left_out() {
             headers_and_footers: 0,
             links: 0,
             tracked_changes: 0,
-            breaks: 1,
+            breaks: 0,
             styles: 1,
         }
     );
@@ -359,4 +364,174 @@ fn what_is_not_a_word_file_is_refused_saying_why() {
     let error = doc_from_docx(&docx).unwrap_err();
     assert_eq!(error.code(), "invalid_docx");
     assert!(error.to_string().contains("damaged"), "{error}");
+}
+
+#[test]
+fn docs_para_103_numbered_lists_keep_their_instances_and_starts() {
+    let source = include_bytes!("fixtures/ComplexNumberedLists.docx");
+    let imported = doc_from_docx(source).unwrap();
+    let book = Document::from_doc(imported.doc, vec![]).unwrap();
+    for doc in [book.view(), round_trip(&book).0] {
+        let actual = doc
+            .paragraphs()
+            .filter_map(|p| p.label.as_deref())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            actual,
+            [
+                "1.", "2.", "a.", "b.", "c.", "3.", "4.", "1.", "2.", "3.", "10.", "11.", "12.",
+                "13."
+            ]
+        );
+    }
+}
+
+#[test]
+fn docs_para_104_resume_dates_use_right_tabs() {
+    let imported = doc_from_docx(include_bytes!("fixtures/1-resume.docx")).unwrap();
+    let book = Document::from_doc(imported.doc, vec![]).unwrap();
+    for doc in [book.view(), round_trip(&book).0] {
+        let job = serde_json::to_value(doc.paragraphs().nth(3).unwrap()).unwrap();
+        assert!(
+            job["runs"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|r| r["text"].as_str().unwrap().contains('\t'))
+        );
+        assert_eq!(job["tabStops"][0]["alignment"], "right");
+        assert_eq!(job["tabStops"][0]["position"], 496.8);
+        let experience = serde_json::to_value(doc.paragraphs().nth(2).unwrap()).unwrap();
+        assert_eq!(
+            experience["borders"]["bottom"],
+            json!({"width":0.75,"color":"#1F4E79","offset":1.0,"style":"single"})
+        );
+    }
+}
+
+#[test]
+fn docs_para_101_paragraph_settings_survive_word_and_exact_undo() {
+    let book = written(
+        &json!([{"id":"p1","style":"Quote","bidi":true,"lineRule":"exact","lineSpacing":15.5,"spaceBefore":3,"spaceAfter":7,"contextualSpacing":true,"keepLines":true,"keepNext":true,"widowControl":false,"pageBreakBefore":true,"indentFirst":-12,"indentLeft":24,"indentRight":9,"shading":"#FFEE99","borders":{"bottom":{"width":1.5,"style":"double","offset":3,"color":"#AA2233"}},"tabStops":[{"position":72,"alignment":"decimal","leader":"dot"},{"position":150,"alignment":"bar","leader":"none"}],"runs":[{"text":"Cost\t12.50"}]}]),
+        None,
+    );
+    let (back, left) = round_trip(&book);
+    assert!(left.is_empty());
+    assert_eq!(back, book.view());
+    let mut edited = book;
+    let before = edited.to_json();
+    let change=serde_json::from_value(json!({"type":"setParagraph","paragraph":"p1","settings":{"tabStops":null,"borders":null,"lineRule":"atLeast","lineSpacing":18,"bidi":false,"shading":null,"keepNext":false}})).unwrap();
+    let reverse = edited.apply(vec![change]).unwrap();
+    edited.apply(reverse).unwrap();
+    assert_eq!(edited.to_json(), before);
+}
+
+// DOCS-MODEL-009
+#[test]
+fn paragraph_mark_formatting_round_trips_separately_from_list_text() {
+    let book = written(
+        &json!([{
+            "id": "p1", "style": "Normal", "list": {"kind": "number", "level": 0},
+            "mark": {"bold": true, "size": 24.5, "font": "Georgia", "color": "#12AB56"},
+            "runs": [{"text": "Ordinary text"}]
+        }]),
+        None,
+    );
+    let (doc, _) = round_trip(&book);
+    assert_eq!(doc, book.view());
+}
+
+// DOCS-LAYOUT-008: The settings and suppressed paragraphs use Word's own elements.
+#[test]
+fn line_numbering_and_section_boundaries_round_trip_through_word() {
+    let mut book = written(
+        &json!([
+            {"id":"p1", "style":"Normal", "sectionBreakAfter":true, "runs":[{"text":"First"}]},
+            {"id":"p2", "style":"Normal", "suppressLineNumbers":true, "runs":[{"text":"Second"}]}
+        ]),
+        None,
+    );
+    apply(
+        &mut book,
+        json!({"type":"setDocPage","lineNumbers":{
+            "restart":"newSection","start":4,"countBy":2,"distance":12.5
+        }}),
+    );
+    let bytes = book.docx("Numbered").unwrap();
+    // The engine writes stored ZIP entries, so the XML is also visible in the archive bytes.
+    let raw = String::from_utf8_lossy(&bytes);
+    assert_eq!(
+        raw.matches(
+            r#"<w:lnNumType w:countBy="2" w:start="4" w:restart="newSection" w:distance="250"/>"#
+        )
+        .count(),
+        2
+    );
+    assert!(raw.contains(r#"<w:suppressLineNumbers w:val="1"/>"#));
+    let (view, _) = round_trip(&book);
+    assert_eq!(view.page.line_numbers, book.view().page.line_numbers);
+    let paragraphs = view.paragraphs().collect::<Vec<_>>();
+    assert_eq!(paragraphs[0].section_break_after, Some(true));
+    assert_eq!(paragraphs[1].suppress_line_numbers, Some(true));
+}
+
+// DOCS-LAYOUT-007: A Word page border can apply only to the first page, with any edge omitted.
+#[test]
+fn selected_border_edges_and_text_relative_distances_round_trip_through_word() {
+    let mut book = Document::default();
+    apply(
+        &mut book,
+        json!({"type":"setDocPage","border":{
+            "style":"double","color":"#226688","width":2.5,"offset":8,
+            "offsets":{"top":8,"right":10,"bottom":8,"left":11},
+            "sides":["top","left","right"],"fromText":true,"display":"firstPage"
+        }}),
+    );
+    let (view, _) = round_trip(&book);
+    assert_eq!(view.page.border, book.view().page.border);
+}
+
+#[test]
+fn docs_table_107_nested_table_edits_undo_and_word_round_trip() {
+    let mut book = written(
+        &json!([{"kind":"table","id":"outer","columns":[120],"rows":[{"id":"r","cells":[{"id":"cell","paragraphs":[{"id":"before","style":"Normal"},{"id":"after","style":"Normal"}]}]}]}]),
+        None,
+    );
+    let original = book.to_json();
+    let ops=serde_json::from_value(json!([
+      {"type":"insertParagraphs","after":"before","paragraphs":[{"kind":"table","id":"inner","columns":[60],"rows":[{"id":"ir","cells":[{"id":"ic","paragraphs":[{"id":"p","style":"Normal"}]}]}]}]},
+      {"type":"insertText","paragraph":"p","at":0,"text":"Inside"},
+      {"type":"setTableCell","cell":"ic","settings":{"shading":"#123456"}}
+    ])).unwrap();
+    let undo = book.apply(ops).unwrap();
+    let (doc, left_out) = round_trip(&book);
+    assert_eq!(left_out.tables, 0);
+    let usual_core::DocBlock::Table(outer) = &doc.blocks[0] else {
+        panic!("missing outer table")
+    };
+    let cell = &outer.rows[0].cells[0];
+    let inner = &cell.tables_before[&cell.paragraphs[1].id][0];
+    assert_eq!(inner.rows[0].cells[0].paragraphs[0].runs[0].text, "Inside");
+    assert_eq!(inner.rows[0].cells[0].shading.as_deref(), Some("#123456"));
+    book.apply(undo).unwrap();
+    assert_eq!(book.to_json(), original);
+}
+
+#[test]
+fn docs_section_002_header_tab_stops_replace_or_clear_the_style_defaults() {
+    let mut doc = Doc::default();
+    doc.page.default_tab_stop = Some(24.0);
+    doc.header = serde_json::from_value(json!([
+        {"id":"h1","style":"Header","tabStops":[{"position":180,"alignment":"right","leader":"dot"}],"runs":[{"text":"Name"},{"text":"￼","object":{"kind":"tab"}},{"text":"Date"}]},
+        {"id":"h2","style":"Header","tabStops":[]}
+    ])).unwrap();
+    let book = Document::from_doc(doc.clone(), vec![]).unwrap();
+    let (back, left) = round_trip(&book);
+    assert!(left.is_empty());
+    assert_eq!(back.page.default_tab_stop, Some(24.0));
+    for (actual, expected) in back.header.iter().zip(&doc.header) {
+        assert_eq!(actual.tab_stops, expected.tab_stops);
+        assert_eq!(actual.runs, expected.runs);
+    }
+    assert_eq!(back.header.len(), 2);
 }

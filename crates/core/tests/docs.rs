@@ -552,11 +552,7 @@ fn what_cannot_be_done_to_a_document_is_refused_saying_why() {
         .0,
         "invalid_doc"
     );
-    for (bad, said) in [
-        ("a\nb", "line break"),
-        ("a\rb", "carriage return"),
-        ("a\tb", "tab"),
-    ] {
+    for (bad, said) in [("a\nb", "line break"), ("a\rb", "carriage return")] {
         let (code, message) = say(&mut book, text(0, bad));
         assert_eq!(code, "invalid_doc");
         assert!(message.contains(said), "{message}");
@@ -975,4 +971,180 @@ fn disjoint_columns_remain_separate_in_a_word_copy() {
     };
     assert_eq!(t.columns, [80., 60.]);
     assert_eq!(t.rows[0].cells[0].paragraphs[0].runs[0].text, "second");
+}
+
+// DOCS-MODEL-009
+#[test]
+fn paragraph_mark_formatting_is_independent_and_reversible() {
+    let mut book = hello();
+    let before = book.clone();
+    let reverse = book
+        .apply(vec![op(json!({
+            "type": "setParagraph", "paragraph": "p1",
+            "settings": { "mark": { "size": 24.5, "bold": true, "color": "#12ab56" } }
+        }))])
+        .unwrap();
+    assert_eq!(
+        paragraphs(&book)[0]["mark"],
+        json!({
+            "size": 24.5, "bold": true, "color": "#12AB56"
+        })
+    );
+    assert_eq!(paragraphs(&book)[0]["runs"], paragraphs(&before)[0]["runs"]);
+    let dressed = book.clone();
+    let redo = book.apply(reverse).unwrap();
+    assert_eq!(book, before);
+    book.apply(redo).unwrap();
+    assert_eq!(book, dressed);
+    assert_eq!(Document::from_json(&book.to_json()).unwrap(), book);
+
+    refused(
+        &mut book,
+        json!({
+            "type": "setParagraph", "paragraph": "p1",
+            "settings": { "mark": { "size": 2000 } }
+        }),
+    );
+}
+
+// DOCS-LAYOUT-008: Existing version 1 files gain optional numbering, with exact undo.
+#[test]
+fn numbering_and_suppression_are_atomic_and_reversible() {
+    let mut book = hello();
+    let unnumbered = book.clone();
+    let back = book.apply(vec![
+        op(json!({"type":"setDocPage","lineNumbers":{"restart":"continuous","start":1,"countBy":5}})),
+        op(json!({"type":"setParagraph","paragraph":"p1","settings":{"suppressLineNumbers":true}})),
+    ]).unwrap();
+    let numbered = book.clone();
+    let reopened = Document::from_json(&book.to_json()).unwrap();
+    assert_eq!(reopened, numbered);
+    assert!(matches!(
+        refused(
+            &mut book,
+            json!({"type":"setDocPage","lineNumbers":{
+                "restart":"newPage","start":1,"countBy":0
+            }})
+        ),
+        Error::InvalidDoc(_)
+    ));
+    let redo = book.apply(back).unwrap();
+    assert_eq!(book, unnumbered);
+    book.apply(redo).unwrap();
+    assert_eq!(book, numbered);
+}
+
+// DOCS-LAYOUT-008: Splitting keeps a section boundary after the same text.
+#[test]
+fn section_boundaries_follow_paragraph_splits_and_undo() {
+    let mut book = written(&json!([
+        {"id":"a","style":"Normal","sectionBreakAfter":true,"runs":[{"text":"First"}]},
+        {"id":"b","style":"Normal","runs":[{"text":"Second"}]}
+    ]));
+    let original = book.clone();
+    let back = book
+        .apply(vec![op(
+            json!({"type":"splitParagraph","paragraph":"a","at":3,"id":"c"}),
+        )])
+        .unwrap();
+    assert_eq!(paragraphs(&book)[0]["sectionBreakAfter"], Json::Null);
+    assert_eq!(paragraphs(&book)[1]["sectionBreakAfter"], true);
+    book.apply(back).unwrap();
+    assert_eq!(book, original);
+    let restore = book
+        .apply(vec![op(json!({"type":"joinParagraphs","paragraph":"a"}))])
+        .unwrap();
+    assert_eq!(paragraphs(&book)[0]["sectionBreakAfter"], Json::Null);
+    book.apply(restore).unwrap();
+    assert_eq!(book, original);
+}
+
+// DOCS-SUGGEST-008/009. Commands added by the sections, lists and tables work in Reviewing.
+#[test]
+fn reviewing_extended_paragraph_properties_and_sections() {
+    let base = hello();
+    let page = serde_json::to_value(&base.view().page).unwrap();
+    let mark = usual_core::Suggestion {
+        id: "review".into(),
+        author: "You".into(),
+        time: 1.0,
+    };
+    for ops in [
+        vec![op(
+            json!({"type":"setParagraph","paragraph":"p1","settings":{
+            "shading":"#123456","bidi":true,"keepNext":true,"mark":{"italic":true},
+            "borders":{"bottom":{"style":"single","color":"#123456","width":1,"offset":0}},
+            "tabStops":[{"position":72,"alignment":"right","leader":"dot"}]}}),
+        )],
+        vec![
+            op(json!({"type":"splitParagraph","paragraph":"p1","at":3,"id":"other"})),
+            op(json!({"type":"setDocPage","section":{"start":"evenPage"}})),
+            op(json!({"type":"setParagraph","paragraph":"p1","settings":{"sectionEnd":page}})),
+        ],
+    ] {
+        let mut pending = base.clone();
+        let edits = pending.suggest_edits(&ops, &mark).unwrap();
+        pending.apply(edits).unwrap();
+        let mut accepted = pending.clone();
+        apply(&mut accepted, json!({"type":"acceptSuggestions"}));
+        let mut expected = base.clone();
+        expected.apply(ops).unwrap();
+        assert_eq!(accepted, expected);
+        apply(&mut pending, json!({"type":"rejectSuggestions"}));
+        assert_eq!(pending, base);
+    }
+}
+
+// DOCS-SUGGEST-009. The parent grid and the nested row retain their own decisions in Word.
+#[test]
+fn nested_table_row_and_parent_column_survive_review() {
+    let mut book = hello();
+    let cell = |id: &str| json!({"id":id,"paragraphs":[{"id":format!("p{id}"),"style":"Normal","runs":[{"text":id}]}]});
+    let mut parent = cell("outer");
+    parent["tablesBefore"] =
+        json!({"pouter":[{"id":"inner","columns":[60],"rows":[{"id":"r","cells":[cell("one")]}]}]});
+    apply(
+        &mut book,
+        json!({"type":"insertTable","after":"p1","table":{"id":"t","columns":[80],"rows":[{"id":"base","cells":[parent]}]}}),
+    );
+    for (id, change) in [
+        (
+            "row",
+            json!({"type":"insertTableRows","table":"inner","at":1,"rows":[{"id":"added","cells":[cell("two")]}]}),
+        ),
+        (
+            "column",
+            json!({"type":"insertTableColumns","table":"t","at":1,"widths":[80],"cells":[[cell("other")]]}),
+        ),
+    ] {
+        let mark = usual_core::Suggestion {
+            id: id.into(),
+            author: "You".into(),
+            time: 1.0,
+        };
+        let edits = book.suggest_edits(&[op(change)], &mark).unwrap();
+        book.apply(edits).unwrap();
+    }
+    let word = usual_core::doc_from_docx(&book.docx("Nested review").unwrap()).unwrap();
+    for mut copy in [book, Document::from_doc(word.doc, word.comments).unwrap()] {
+        apply(
+            &mut copy,
+            json!({"type":"rejectSuggestions","ids":["column"]}),
+        );
+        let view = copy.view();
+        let usual_core::DocBlock::Table(t) = &view.blocks[1] else {
+            panic!("expected a table")
+        };
+        assert_eq!(t.columns.len(), 1);
+        let nested = t.rows[0].cells[0].tables_before.values().next().unwrap();
+        assert_eq!(nested[0].rows.len(), 2);
+        apply(&mut copy, json!({"type":"rejectSuggestions","ids":["row"]}));
+        let view = copy.view();
+        let usual_core::DocBlock::Table(t) = &view.blocks[1] else {
+            panic!("expected a table")
+        };
+        let nested = t.rows[0].cells[0].tables_before.values().next().unwrap();
+        assert_eq!(nested[0].rows.len(), 1);
+        assert_eq!(nested[0].rows[0].cells[0].paragraphs[0].runs[0].text, "one");
+    }
 }

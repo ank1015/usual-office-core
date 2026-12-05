@@ -103,13 +103,17 @@ fn docs_file_020_fallbacks_count_once_and_keep_the_text() {
     };
     let ps = &table.rows[0].cells[0].paragraphs;
     assert_eq!(
-        (&*ps[0].runs[0].text, &*ps[1].runs[0].text),
+        (
+            &*table.rows[0].cells[0].tables_before[&ps[0].id][0].rows[0].cells[0].paragraphs[0]
+                .runs[0]
+                .text,
+            &*ps[0].runs[0].text
+        ),
         ("Nested cell", "Still here")
     );
     assert_eq!(
         read.left_out,
         DocxLeftOut {
-            tables: 1,
             links: 1,
             notes: 1,
             pictures: 1,
@@ -294,4 +298,222 @@ fn a_column_break_inside_a_word_run_preserves_the_text_and_marks_on_both_sides()
     assert_eq!(ps[1].column_break_before, Some(true));
     assert_eq!(read.doc.page.columns.unwrap().count, 2);
     assert_eq!(read.left_out.breaks, 0);
+}
+
+#[test]
+fn docs_para_103_heading_levels_follow_style_links_and_start_overrides() {
+    let main = format!(
+        r#"<w:document xmlns:w="{W}"><w:body>
+        <w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr></w:p><w:p/>
+        <w:p><w:pPr><w:pStyle w:val="Heading2"/></w:pPr></w:p>
+        <w:p><w:pPr><w:pStyle w:val="Heading3"/></w:pPr></w:p>
+        <w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr></w:p>
+        <w:p><w:pPr><w:pStyle w:val="Heading2"/></w:pPr></w:p>
+        </w:body></w:document>"#
+    );
+    let numbering = format!(
+        r#"<w:numbering xmlns:w="{W}"><w:abstractNum w:abstractNumId="8">
+        <w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:pStyle w:val="Heading1"/><w:lvlText w:val="%1"/></w:lvl>
+        <w:lvl w:ilvl="1"><w:numFmt w:val="decimal"/><w:pStyle w:val="Heading2"/><w:lvlText w:val="%1.%2"/></w:lvl>
+        <w:lvl w:ilvl="2"><w:numFmt w:val="decimal"/><w:pStyle w:val="Heading3"/><w:lvlText w:val="%1.%2.%3"/></w:lvl>
+        </w:abstractNum><w:num w:numId="15"><w:abstractNumId w:val="8"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="3"/></w:lvlOverride></w:num></w:numbering>"#
+    );
+    let rels = format!(
+        r#"<Relationships xmlns="{PACKAGE_RELATIONSHIPS}"><Relationship Id="n" Type="{R}/numbering" Target="numbering.xml"/></Relationships>"#
+    );
+    let bytes = docx(&[
+        ("word/document.xml", &main),
+        ("word/numbering.xml", &numbering),
+        ("word/_rels/document.xml.rels", &rels),
+    ]);
+    let book = crate::Document::from_doc(read(&bytes).unwrap().doc, vec![]).unwrap();
+    for doc in [
+        book.view(),
+        crate::Document::from_doc(read(&book.docx("Headings").unwrap()).unwrap().doc, vec![])
+            .unwrap()
+            .view(),
+    ] {
+        assert_eq!(
+            doc.paragraphs()
+                .filter_map(|p| p.label.as_deref())
+                .collect::<Vec<_>>(),
+            ["3", "3.1", "3.1.1", "4", "4.1"]
+        );
+    }
+}
+
+#[test]
+fn docs_section_001_imported_breaks_keep_their_positions() {
+    let main = format!(
+        r#"<w:document xmlns:w="{W}"><w:body><w:p><w:r><w:t>A</w:t><w:br/><w:t>B</w:t><w:br w:type="page"/><w:t>C</w:t></w:r></w:p><w:p><w:pPr><w:pageBreakBefore/></w:pPr></w:p></w:body></w:document>"#
+    );
+    let imported = read(&docx(&[("word/document.xml", &main)])).unwrap();
+    let mut ps = imported.doc.paragraphs();
+    assert_eq!(ps.next().unwrap().runs[0].text, "A\u{2028}B");
+    assert_eq!(ps.next().unwrap().page_break_before, Some(true));
+    assert_eq!(ps.next().unwrap().page_break_before, Some(true));
+    drop(ps);
+
+    let file = crate::Document::from_doc(imported.doc, vec![])
+        .unwrap()
+        .docx("Breaks")
+        .unwrap();
+    let xml = String::from_utf8(
+        zip::Archive::new(&file)
+            .unwrap()
+            .read("word/document.xml")
+            .unwrap()
+            .unwrap(),
+    )
+    .unwrap();
+    assert!(xml.contains("<w:br/>"));
+}
+
+#[test]
+fn docs_section_002_margin_variants_numbering_and_sections_round_trip() {
+    let main = format!(
+        r#"<w:document xmlns:w="{W}" xmlns:r="{R}"><w:body>
+    <w:p><w:pPr><w:sectPr><w:headerReference w:type="first" r:id="a"/><w:pgNumType w:fmt="lowerRoman"/><w:titlePg/></w:sectPr></w:pPr><w:r><w:t>Cover</w:t></w:r></w:p>
+    <w:p/><w:sectPr><w:headerReference w:type="even" r:id="a"/><w:type w:val="oddPage"/><w:pgSz w:w="15840" w:h="12240" w:orient="landscape"/><w:pgNumType w:start="1"/><w:cols w:num="2"/></w:sectPr></w:body></w:document>"#
+    );
+    let header = format!(
+        r#"<w:hdr xmlns:w="{W}"><w:p><w:r><w:t>Left</w:t><w:tab/></w:r><w:fldSimple w:instr="SECTIONPAGES"/></w:p></w:hdr>"#
+    );
+    let settings = format!(r#"<w:settings xmlns:w="{W}"><w:evenAndOddHeaders/></w:settings>"#);
+    let rels = format!(
+        r#"<Relationships xmlns="{PACKAGE_RELATIONSHIPS}"><Relationship Id="a" Type="{R}/header" Target="header.xml"/><Relationship Id="b" Type="{R}/settings" Target="settings.xml"/></Relationships>"#
+    );
+    let mut file = docx(&[
+        ("word/document.xml", &main),
+        ("word/_rels/document.xml.rels", &rels),
+        ("word/header.xml", &header),
+        ("word/settings.xml", &settings),
+    ]);
+    for _ in 0..2 {
+        let imported = read(&file).unwrap();
+        assert!(imported.left_out.is_empty());
+        let doc = imported.doc;
+        let cover = doc.blocks[0]
+            .paragraph()
+            .unwrap()
+            .section_end
+            .as_ref()
+            .unwrap()
+            .section
+            .as_ref()
+            .unwrap();
+        assert_eq!(
+            cover.number_format,
+            Some(crate::PageNumberFormat::LowerRoman)
+        );
+        assert_eq!(cover.different_first, Some(true));
+        assert_eq!(cover.stories[0].variant, crate::MarginVariant::First);
+        let body = doc.page.section.as_ref().unwrap();
+        assert_eq!(body.different_even, Some(true));
+        assert_eq!(body.number_start, Some(1));
+        assert_eq!(body.start, Some(crate::SectionStart::OddPage));
+        assert_eq!(body.stories[0].variant, crate::MarginVariant::Even);
+        let runs = &body.stories[0].paragraphs[0].runs;
+        assert_eq!(runs[1].marks.object, Some(DocObject::Tab));
+        assert_eq!(runs[2].marks.object, Some(DocObject::SectionPages));
+        assert!(doc.page.width > doc.page.height);
+        assert_eq!(doc.page.columns.as_ref().unwrap().count, 2);
+        let mut book = crate::Document::from_doc(doc, vec![]).unwrap();
+        let before = book.view();
+        let reverse = book
+            .apply(vec![crate::Op::JoinParagraphs {
+                paragraph: before.blocks[0].id().into(),
+            }])
+            .unwrap();
+        book.apply(reverse).unwrap();
+        assert_eq!(book.view(), before);
+        file = book.docx("Sections").unwrap();
+    }
+}
+
+#[test]
+fn docs_section_001_lists_of_figures_keep_their_cached_entries() {
+    let main = format!(
+        r#"<w:document xmlns:w="{W}"><w:body>
+        <w:p><w:fldSimple w:instr='TOC \h \z \c "Figure"'><w:r><w:t>Figure 1. Results</w:t></w:r></w:fldSimple></w:p>
+        </w:body></w:document>"#
+    );
+    let doc = read(&docx(&[("word/document.xml", &main)])).unwrap().doc;
+    assert_eq!(
+        doc.blocks[0].paragraph().unwrap().runs[0].text,
+        "Figure 1. Results"
+    );
+}
+
+#[test]
+fn docs_section_002_sections_with_different_even_page_policies() {
+    let main = format!(
+        r#"<w:document xmlns:w="{W}" xmlns:r="{R}"><w:body>
+    <w:p><w:pPr><w:sectPr><w:headerReference w:type="default" r:id="a"/><w:headerReference w:type="even" r:id="b"/></w:sectPr></w:pPr></w:p>
+    <w:p/><w:sectPr/></w:body></w:document>"#
+    );
+    let rels = format!(
+        r#"<Relationships xmlns="{PACKAGE_RELATIONSHIPS}"><Relationship Id="a" Type="{R}/header" Target="h1.xml"/><Relationship Id="b" Type="{R}/header" Target="h2.xml"/></Relationships>"#
+    );
+    let header =
+        |text| format!(r#"<w:hdr xmlns:w="{W}"><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:hdr>"#);
+    let mut doc = read(&docx(&[
+        ("word/document.xml", &main),
+        ("word/_rels/document.xml.rels", &rels),
+        ("word/h1.xml", &header("Default")),
+        ("word/h2.xml", &header("Even")),
+    ]))
+    .unwrap()
+    .doc;
+    doc.page
+        .section
+        .get_or_insert_with(Default::default)
+        .different_even = Some(true);
+    let bytes = crate::Document::from_doc(doc, vec![])
+        .unwrap()
+        .docx("Mixed headers")
+        .unwrap();
+    let xml = String::from_utf8(
+        zip::Archive::new(&bytes)
+            .unwrap()
+            .read("word/document.xml")
+            .unwrap()
+            .unwrap(),
+    )
+    .unwrap();
+    assert!(xml.contains("uo:originalEven"));
+    let imported = read(&bytes).unwrap();
+    assert!(imported.left_out.is_empty());
+    let doc = imported.doc;
+    assert_eq!(doc.header[0].runs[0].text, "Default");
+    let cover = doc.blocks[0]
+        .paragraph()
+        .unwrap()
+        .section_end
+        .as_ref()
+        .unwrap()
+        .section
+        .as_ref()
+        .unwrap();
+    assert_eq!(cover.different_even, None);
+    assert_eq!(cover.stories[0].paragraphs[0].runs[0].text, "Even");
+    let body = doc.page.section.unwrap();
+    assert_eq!(body.different_even, Some(true));
+    assert!(body.stories.is_empty());
+}
+
+#[test]
+fn docs_table_109_cell_breaks_and_invoice_style() {
+    let xml = format!(
+        r#"<w:document xmlns:w="{W}"><w:body><w:tbl><w:tblPr><w:tblStyle w:val="LightGrid-Accent1"/></w:tblPr><w:tr><w:tc><w:p><w:r><w:t>First</w:t><w:br/><w:t>Second</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>"#
+    );
+    let read = read(&docx(&[("word/document.xml", &xml)])).unwrap();
+    let DocBlock::Table(t) = &read.doc.blocks[0] else {
+        panic!("missing table")
+    };
+    assert_eq!(t.style.as_deref(), Some("Light Grid Accent 1"));
+    assert_eq!(
+        t.rows[0].cells[0].paragraphs[0].runs[0].text,
+        "First\u{2028}Second"
+    );
 }

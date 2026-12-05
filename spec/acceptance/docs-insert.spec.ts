@@ -39,7 +39,7 @@ test('[DOCS-INSERT-001] Page Break splits at the caret, and the shortcut does th
   await page.keyboard.press('ControlOrMeta+Enter');
   await page.keyboard.type('page three');
   await expect(status(page)).toContainText('Page 3 of 3');
-  await expect(paragraphs(page)).toHaveText(['left', 'right', 'still on page two', 'page three']);
+  await expect(paragraphs(page)).toHaveText(['left', 'right', 'Still on page two', 'Page three']);
 });
 
 test('[DOCS-INSERT-005] insert, follow, edit and remove a link, and link a typed URL', async ({

@@ -175,8 +175,37 @@ impl Suggesting<'_> {
                     settings: Some(changes),
                 })
             }
+            Op::SetDocPage { settings } if !settings.section.is_keep() => self.section(op.clone()),
             _ => self.structure(ordinary, op),
         }
+    }
+
+    fn section(&mut self, op: Op) -> Result<(), Error> {
+        let before = self.doc.page.section.clone();
+        self.emit(op)?;
+        let after = self.doc.page.section.clone();
+        let anchor = self
+            .doc
+            .all_paragraphs()
+            .next()
+            .map(|p| (p.id.clone(), p.formatted.clone().unwrap_or_default()));
+        if before != after
+            && let Some((id, mut history)) = anchor
+        {
+            history.push(super::FormatRevision {
+                mark: self.mark.clone(),
+                before: super::FormatProperty::FinalSection(before),
+                after: super::FormatProperty::FinalSection(after),
+            });
+            self.set(
+                &id,
+                ParagraphChanges {
+                    formatted: Change::Set(history),
+                    ..Default::default()
+                },
+            )?;
+        }
+        Ok(())
     }
 
     fn format(&mut self, s: &Span, marks: &MarkChanges) -> Result<(), Error> {
@@ -229,9 +258,7 @@ impl Suggesting<'_> {
             }
             Op::RemoveParagraphs { paragraphs } => {
                 for id in paragraphs {
-                    if let Some(DocBlock::Table(before)) =
-                        self.doc.blocks.iter().find(|b| b.id() == id)
-                    {
+                    if let Some(before) = self.doc.table(id) {
                         let mut next = before.clone();
                         super::table_review::changed(
                             before,
@@ -256,28 +283,27 @@ impl Suggesting<'_> {
             | Op::InsertTableColumns { .. }
             | Op::RemoveTableColumns { .. }
             | Op::MergeTableCells { .. }
-            | Op::SplitTableCell { .. } => {
+            | Op::SplitTableCell { .. }
+            | Op::RestoreDocTable { .. } => {
                 let before = super::table::table_of(&self.doc, op)
                     .expect("validated table edit")
                     .clone();
                 let mut proposed = self.doc.clone();
                 super::table::edit(&mut proposed, op.clone())?;
                 let mut next = proposed
-                    .blocks
-                    .iter()
-                    .find_map(|b| match b {
-                        DocBlock::Table(t) if t.id == before.id => Some(t.clone()),
-                        _ => None,
-                    })
-                    .expect("a grid edit retains its table");
+                    .table(&before.id)
+                    .ok_or_else(|| Error::InvalidDoc("missing edited table".into()))?
+                    .clone();
                 let description = match op {
                     Op::InsertTableRows { .. } => "Inserted row",
                     Op::RemoveTableRows { .. } => "Deleted row",
                     Op::InsertTableColumns { .. } => "Inserted column",
                     Op::RemoveTableColumns { .. } => "Deleted column",
                     Op::MergeTableCells { .. } => "Merged cells",
+                    Op::RestoreDocTable { .. } => "Changed table",
                     _ => "Split cell",
                 };
+                next.revision.clone_from(&before.revision);
                 super::table_review::changed(&before, &mut next, self.mark, description, false);
                 self.emit(Op::RestoreDocTable { table: next })
             }

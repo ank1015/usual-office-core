@@ -2,6 +2,7 @@ import { bodyParagraphs } from '@usual-office/core';
 import { type Op, type Paragraph, Document as LocalDocument } from '@usual-office/core';
 import { describe, expect, test } from 'vitest';
 
+import { changeCase } from './changeCase.ts';
 import {
   autoList,
   backspace,
@@ -264,6 +265,11 @@ describe('[DOCS-PARA-001] lists', () => {
       ['* ', '•'],
       ['- ', '•'],
       ['1. ', '1.'],
+      ['a) ', 'a)'],
+      ['A. ', 'A.'],
+      ['i. ', 'i.'],
+      ['1) ', '1)'],
+      ['3. ', '3.'],
     ] as const) {
       const doc = book([typed]);
       doc.apply(autoList(doc.index(), at('a', typed.length))?.ops ?? []);
@@ -347,4 +353,35 @@ test('[DOCS-LAYOUT-001] Enter after a page break keeps it at the start of its ow
   doc.apply(edit.ops);
   expect(doc.texts()).toEqual(['Two', '']);
   expect(doc.index().paragraphs.map((p) => p.pageBreakBefore)).toEqual([true, undefined]);
+});
+
+test('[DOCS-FONT-004] case expansion preserves run marks, backward selection and comment anchors', () => {
+  const doc = book([
+    {
+      runs: [{ text: '😀 stra', bold: true }, { text: 'ße', italic: true }, { text: ' wider' }],
+    },
+  ]);
+  doc.model.apply({
+    type: 'addComment',
+    id: 'c1',
+    from: at('a', 7),
+    to: at('a', 9),
+    text: 'Accent',
+    author: 'You',
+    at: 1,
+  });
+  const before = doc.model.toJson();
+  const selection = range(['a', 9], ['a', 3]);
+  const edit = changeCase(doc.index(), selection, 'upper', doc.model.comments());
+  expect(edit?.selection).toEqual(range(['a', 10], ['a', 3]));
+  const inverse = doc.apply(edit?.ops ?? []);
+  expect(doc.texts()).toEqual(['😀 STRASSE wider']);
+  expect(bodyParagraphs(doc.model.view().blocks)[0]?.runs).toMatchObject([
+    { text: '😀 STRA', bold: true },
+    { text: 'SSE', italic: true },
+    { text: ' wider' },
+  ]);
+  expect(doc.model.comments()[0]).toMatchObject({ from: at('a', 7), to: at('a', 10) });
+  doc.apply(inverse);
+  expect(doc.model.toJson()).toBe(before);
 });

@@ -63,6 +63,10 @@ pub(super) fn restore(original: &DocTable, live: &DocTable) -> DocTable {
         .flat_map(|c| &c.paragraphs)
         .map(|p| &p.id)
         .collect();
+    let nested_by_paragraph: HashMap<_, _> = cells
+        .values()
+        .flat_map(|cell| &cell.tables_before)
+        .collect();
     for cell in restored.rows.iter_mut().flat_map(|r| &mut r.cells) {
         // A merge moves the other cells' paragraphs into the first cell.
         // Return them to their original cells with any subsequent text edits.
@@ -75,6 +79,10 @@ pub(super) fn restore(original: &DocTable, live: &DocTable) -> DocTable {
             let merged = current.paragraphs.iter().any(|p| {
                 original_ids.contains(&p.id) && !cell.paragraphs.iter().any(|q| q.id == p.id)
             });
+            let replaced = !cell
+                .paragraphs
+                .iter()
+                .any(|p| current.paragraphs.iter().any(|q| q.id == p.id));
             if merged {
                 cell.paragraphs.extend(
                     current
@@ -83,8 +91,17 @@ pub(super) fn restore(original: &DocTable, live: &DocTable) -> DocTable {
                         .filter(|p| !original_ids.contains(&p.id))
                         .cloned(),
                 );
-            } else {
+            } else if !replaced {
                 cell.paragraphs.clone_from(&current.paragraphs);
+            }
+        }
+        for p in &cell.paragraphs {
+            if paragraphs.contains_key(&p.id) {
+                if let Some(tables) = nested_by_paragraph.get(&p.id) {
+                    cell.tables_before.insert(p.id.clone(), (*tables).clone());
+                } else {
+                    cell.tables_before.remove(&p.id);
+                }
             }
         }
     }
@@ -92,42 +109,65 @@ pub(super) fn restore(original: &DocTable, live: &DocTable) -> DocTable {
 }
 
 pub(super) fn decision(doc: &Doc, ids: Option<&Vec<String>>, accept: bool) -> Vec<Op> {
-    let mut ops = Vec::new();
-    for b in &doc.blocks {
-        let DocBlock::Table(table) = b else {
-            continue;
-        };
-        let Some(rev) = &table.revision else {
-            continue;
-        };
-        if !rev.bands.is_empty() {
-            if let Some(next) = super::table_bands::resolve(table, rev, ids, accept) {
-                ops.push(Op::RestoreDocTable { table: next });
+    fn visit(
+        doc: &Doc,
+        table: &DocTable,
+        ids: Option<&Vec<String>>,
+        accept: bool,
+        ops: &mut Vec<Op>,
+    ) {
+        let decision = table.revision.as_ref().and_then(|rev| {
+            if !rev.bands.is_empty() {
+                return super::table_bands::resolve(table, rev, ids, accept)
+                    .map(|table| Op::RestoreDocTable { table });
             }
-            continue;
-        }
-        if ids.is_some_and(|ids| !ids.contains(&rev.mark.id)) {
-            continue;
-        }
-        if (accept && rev.deleted) || (!accept && rev.original.is_none()) {
-            let mut paragraphs = vec![table.id.clone()];
-            if !accept {
-                paragraphs.extend(
-                    rev.accompanying
-                        .iter()
-                        .filter(|id| doc.paragraph(id).is_some_and(|p| p.runs.is_empty()))
-                        .cloned(),
-                );
+            if ids.is_some_and(|ids| !ids.contains(&rev.mark.id)) {
+                return None;
             }
-            ops.push(Op::RemoveParagraphs { paragraphs });
-        } else {
-            let mut next = if !accept && let Some(original) = &rev.original {
-                restore(original, table)
+            if (accept && rev.deleted) || (!accept && rev.original.is_none()) {
+                let mut paragraphs = vec![table.id.clone()];
+                if !accept {
+                    paragraphs.extend(
+                        rev.accompanying
+                            .iter()
+                            .filter(|id| doc.paragraph(id).is_some_and(|p| p.runs.is_empty()))
+                            .cloned(),
+                    );
+                }
+                Some(Op::RemoveParagraphs { paragraphs })
             } else {
-                table.clone()
-            };
-            next.revision = None;
-            ops.push(Op::RestoreDocTable { table: next });
+                let mut next = if !accept && let Some(original) = &rev.original {
+                    restore(original, table)
+                } else {
+                    table.clone()
+                };
+                next.revision = None;
+                Some(Op::RestoreDocTable { table: next })
+            }
+        });
+        let mut nested_ops = Vec::new();
+        let remaining = match &decision {
+            Some(Op::RemoveParagraphs { .. }) => None,
+            Some(Op::RestoreDocTable { table }) => Some(table),
+            _ => Some(table),
+        };
+        if let Some(remaining) = remaining {
+            for nested in remaining
+                .rows
+                .iter()
+                .flat_map(|r| &r.cells)
+                .flat_map(|c| c.tables_before.values().flatten())
+            {
+                visit(doc, nested, ids, accept, &mut nested_ops);
+            }
+        }
+        ops.extend(decision);
+        ops.extend(nested_ops);
+    }
+    let mut ops = Vec::new();
+    for block in &doc.blocks {
+        if let DocBlock::Table(t) = block {
+            visit(doc, t, ids, accept, &mut ops);
         }
     }
     ops

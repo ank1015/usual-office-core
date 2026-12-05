@@ -1,3 +1,4 @@
+import { rowHeights } from './actions.ts';
 import './table.css';
 import { useContext } from 'react';
 import { ReviewAppearance } from '../review/appearance.ts';
@@ -6,15 +7,21 @@ import type { DocTableStyle } from '@usual-office/core';
 import { columnStyle } from '../columns.ts';
 import { Piece } from '../Piece.tsx';
 import { collapsed, type DocSelection, lengthOf, styleOf, type Styles } from '../model.ts';
-import { type TableGrid, cellsBetween } from './grid.ts';
-import { cellLook } from './borders.ts';
+import { TableGrid, cellsBetween, cellsInBounds } from './grid.ts';
+import { cellLook, condition, setBorders } from './borders.ts';
 import { Handles } from './Handles.tsx';
 import { useEditor } from '../../editor/editor.tsx';
 import { ObjectMenu, useObjectMenu } from '../../editor/ribbon/insert/ObjectMenu.tsx';
 import { docView, setDocView } from '../docState.ts';
-import { removeTable } from './blocks.ts';
+import { showTableDialog } from './TableDialogs.tsx';
+import { newComment } from '../review/actions.ts';
+import type { MenuEntry } from '../../editor/ribbon/menu.tsx';
 import {
   cellCaret,
+  canMerge,
+  mergeCells,
+  repeatHeaders,
+  distribute,
   insertBand,
   deleteBand,
   tableSelection,
@@ -43,7 +50,7 @@ export function TableBlock({
 }) {
   const { table } = grid;
   const { textMarkup } = useContext(ReviewAppearance);
-  const { focusEditor } = useEditor();
+  const { model, focusEditor } = useEditor();
   const menu = useObjectMenu();
   function command(run: TableCommand) {
     const { finder, documentId, selection } = docView();
@@ -52,29 +59,77 @@ export function TableBlock({
     const edit = run(index, selection, documentId);
     if (edit && finder?.perform(edit)) focusEditor();
   }
-  const entries = () =>
-    [
-      ...(['Above', 'Below', 'Left', 'Right'] as const).map((side) => ({
-        label: 'Insert ' + side,
-        run: () => command(insertBand(side)),
-      })),
-      ...(['Rows', 'Columns'] as const).map((band) => ({
-        label: 'Delete ' + band,
-        run: () => command(deleteBand(band)),
-      })),
+  const entries = (): MenuEntry[] => {
+    const { mode, actions, selection, index } = docView();
+    const disabled = mode !== 'Editing',
+      empty = !selection || collapsed(selection);
+    const range = index && selection && tableSelection(index, selection);
+    return [
+      { label: 'Cut', disabled: disabled || empty, run: actions?.cut },
+      { label: 'Copy', disabled: empty, run: actions?.copy },
+      { label: 'Paste', disabled, run: () => actions?.paste('keep') },
+      { type: 'divider' },
       {
-        label: 'Delete Table',
-        run: () => command((index, _at) => removeTable(index, table.id)),
+        label: 'Insert',
+        disabled,
+        submenu: (['Above', 'Below', 'Left', 'Right'] as const).map((side) => ({
+          label: 'Insert ' + side,
+          run: () => command(insertBand(side)),
+        })),
       },
-    ].map((item) => ({ ...item, disabled: docView().mode === 'Viewing' }));
+      {
+        label: 'Delete',
+        disabled,
+        submenu: [
+          { label: 'Delete Cells…', run: () => showTableDialog('Delete Cells') },
+          ...(['Rows', 'Columns', 'Table'] as const).map((band) => ({
+            label: 'Delete ' + band,
+            run: () => command(deleteBand(band)),
+          })),
+        ],
+      },
+      {
+        label: 'Merge Cells',
+        disabled: disabled || !range || !canMerge(range),
+        run: () => command(mergeCells),
+      },
+      { label: 'Split Cells…', disabled, run: () => showTableDialog('Split Cells') },
+      {
+        label: 'Distribute',
+        disabled,
+        submenu: (['Rows', 'Columns'] as const).map((axis) => ({
+          label: 'Distribute ' + axis,
+          run: () => command(distribute(axis, axis === 'Rows' ? rowHeights() : undefined)),
+        })),
+      },
+      { label: 'Table Properties…', disabled, run: () => showTableDialog('Table Properties') },
+      {
+        label: 'Sort…',
+        disabled: disabled || grid.cells.some((p) => p.bottom - p.row > 1),
+        run: () => showTableDialog('Sort'),
+      },
+      { label: 'Repeat Header Rows', disabled, run: () => command(repeatHeaders) },
+      { label: 'New Comment…', disabled: mode === 'Viewing', run: newComment },
+    ];
+  };
   const first =
     selected &&
     grid.cells.find((p) => p.cell.paragraphs.some((q) => q.id === selected.anchor.paragraph));
   const last =
     selected &&
     grid.cells.find((p) => p.cell.paragraphs.some((q) => q.id === selected.focus.paragraph));
+  const band = selected?.band;
   const shaded = new Set(
-    first && last && (selected?.cells || first !== last) ? cellsBetween(grid, first, last) : [],
+    band?.table === table.id
+      ? cellsInBounds(grid, {
+          left: band.axis === 'Column' ? band.at : 0,
+          right: band.axis === 'Column' ? band.at + 1 : table.columns.length,
+          top: band.axis === 'Row' ? band.at : 0,
+          bottom: band.axis === 'Row' ? band.at + 1 : table.rows.length,
+        })
+      : first && last && (selected?.cells || first !== last)
+        ? cellsBetween(grid, first, last)
+        : [],
   );
   const width = table.columns.reduce((a, b) => a + b, 0);
   function rows(start: number, end: number, replica: boolean) {
@@ -93,6 +148,8 @@ export function TableBlock({
         >
           {cells.map((p) => {
             const { cell } = p;
+            const format = condition(table, r, p.col, look);
+            const m = table.margins;
             return (
               <td
                 key={cell.id}
@@ -100,16 +157,47 @@ export function TableBlock({
                 rowSpan={Math.min(end, p.bottom) - r}
                 data-doc-cell={!replica && !print ? cell.id : undefined}
                 data-selected={shaded.has(p) || undefined}
-                style={cellLook(cell, r, look)}
+                style={{
+                  ...cellLook(cell, format, look),
+                  ...(m && {
+                    padding: [m.top, m.right, m.bottom, m.left].map((v) => v + 'pt').join(' '),
+                  }),
+                }}
               >
                 {p.row === r &&
-                  cell.paragraphs.map((paragraph) => {
-                    const style = styleOf(styles, paragraph);
-                    const headerStyle =
-                      r === 0 && look?.headerColor && paragraph.style === 'Normal'
-                        ? { ...style, color: look.headerColor, bold: true }
-                        : style;
-                    return (
+                  cell.paragraphs.flatMap((paragraph) => {
+                    const style = {
+                      ...styleOf(styles, paragraph),
+                      spaceAfter: 0,
+                      lineSpacing: 1,
+                      ...cell.textFormat,
+                    };
+                    const headerStyle = {
+                      ...style,
+                      ...(format.color && { color: format.color }),
+                      ...(format.bold !== undefined && { bold: format.bold }),
+                    };
+                    return [
+                      ...(cell.tablesBefore?.[paragraph.id] ?? []).map((nested) => (
+                        <TableBlock
+                          key={nested.id}
+                          grid={new TableGrid(nested)}
+                          part={{
+                            page: part.page,
+                            start: 0,
+                            end: nested.rows.length,
+                            margin: 0,
+                            repeat: false,
+                          }}
+                          styles={styles}
+                          look={model
+                            .docTableStyles()
+                            .find((s) => s.name === (nested.style ?? 'Table Grid'))}
+                          redrawn={redrawn}
+                          selected={selected}
+                          print={print || replica}
+                        />
+                      )),
                       <Piece
                         key={paragraph.id + ':' + (redrawn?.get(paragraph.id) ?? 0)}
                         paragraph={paragraph}
@@ -129,8 +217,8 @@ export function TableBlock({
                         last
                         margin={0}
                         replica={replica}
-                      />
-                    );
+                      />,
+                    ];
                   })}
                 {!print && !replica && <Handles grid={grid} p={p} focus={focusEditor} />}
               </td>
@@ -146,7 +234,45 @@ export function TableBlock({
     <div style={columnStyle(part)}>
       <table
         className="doc-table"
-        aria-label="Document table"
+        aria-label={table.title || 'Document table'}
+        aria-description={table.description}
+        onPointerDownCapture={(e) => {
+          const { borderPainter: pen, finder, documentId, mode } = docView();
+          if (
+            !pen ||
+            print ||
+            mode !== 'Editing' ||
+            !documentId ||
+            e.button !== 0 ||
+            !(e.target instanceof Element)
+          )
+            return;
+          const td = e.target.closest('td'),
+            index = finder?.current();
+          const pos = td?.dataset['docCell'] && grid.byId.get(td.dataset['docCell']);
+          if (!td || !pos || !index) return;
+          e.preventDefault();
+          e.stopPropagation();
+          const rect = td.getBoundingClientRect();
+          const distances = [
+            Math.abs(e.clientY - rect.top),
+            Math.abs(e.clientY - rect.bottom),
+            Math.abs(e.clientX - rect.left),
+            Math.abs(e.clientX - rect.right),
+          ];
+          const edge = (['Top Border', 'Bottom Border', 'Left Border', 'Right Border'] as const)[
+            distances.indexOf(Math.min(...distances))
+          ];
+          if (edge) {
+            const change = setBorders(edge, pen, look?.borderColor)(
+              index,
+              cellCaret(pos.cell),
+              documentId,
+            );
+            if (change) finder?.perform(change);
+          }
+          setDocView({ borderPainter: undefined });
+        }}
         onContextMenu={
           !print
             ? (e) => {
@@ -186,8 +312,9 @@ export function TableBlock({
           }
         }}
         style={{
-          width: width + 'pt',
-          maxWidth: 'var(--doc-table-max-width)',
+          width: table.autoFit ? 'max-content' : width + 'pt',
+          tableLayout: table.autoFit ? 'auto' : 'fixed',
+          maxWidth: 'min(100%, var(--doc-table-max-width))',
           marginTop: print || part.column !== undefined ? 0 : part.margin,
           marginLeft:
             table.align === 'center' || table.align === 'right'
@@ -198,7 +325,7 @@ export function TableBlock({
       >
         <colgroup>
           {table.columns.map((w, i) => (
-            <col key={i} style={{ width: (w / width) * 100 + '%' }} />
+            <col key={i} style={{ width: table.autoFit ? undefined : (w / width) * 100 + '%' }} />
           ))}
         </colgroup>
         {part.repeat && (

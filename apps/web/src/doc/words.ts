@@ -5,14 +5,7 @@ import { pageOf, type Pieces } from './Piece.tsx';
 
 /** How many words `text` has: its pieces between spaces (any white space, line ends too). */
 export function countWords(text: string): number {
-  let words = 0;
-  let inWord = false;
-  for (const char of text) {
-    const space = /\s/.test(char);
-    if (!space && !inWord) words++;
-    inWord = !space;
-  }
-  return words;
+  return text.match(/\S+/g)?.length ?? 0;
 }
 
 /** What the status bar says: "N words", or "X of N words" while text is selected. */

@@ -229,23 +229,19 @@ test('[DOCS-KEY-003] typing on a trailing manual break creates text on its new l
   await expect(first).toHaveText('Alpha Bravo');
 });
 
-test('[DOCS-KEY-004] Tab indents at the start and inserts editable spaces within a line', async ({
+test('[DOCS-KEY-004] Tab inserts an editable tab and the next paragraph keeps its indent', async ({
   page,
 }) => {
   await seed(page, ['Alpha']);
   const first = paragraphs(page).first();
   await key(page, 'Home');
   await key(page, 'Tab');
-  await expect(first).toHaveCSS('padding-left', '48px');
-  await key(page, 'Shift+Tab');
-  await expect(first).toHaveCSS('padding-left', '0px');
-  await key(page, 'ArrowRight');
-  await key(page, 'Shift+ArrowRight');
-  await key(page, 'Tab');
-  await expect.poll(() => first.textContent()).toBe('A    pha');
-  await key(page, 'Shift+Tab');
-  await page.keyboard.type('Q');
-  await expect.poll(() => first.textContent()).toBe('A    Qpha');
+  await expect.poll(() => first.textContent()).toBe('\tAlpha');
+  await key(page, 'End');
+  await key(page, 'Enter');
+  await page.keyboard.type('Bravo');
+  await expect(paragraphs(page).nth(1)).toHaveCSS('padding-left', '0px');
+  await expect.poll(() => paragraphs(page).nth(1).textContent()).toBe('Bravo');
 });
 
 async function selection(page: Page) {
@@ -271,8 +267,8 @@ test('[DOCS-KEY-005] paragraph and line chords move or extend from the original 
   await seed(page, ['First', 'Middle text', 'Last']);
   for (const modifier of ['Meta', 'Alt', 'Control']) {
     for (const [direction, first, second] of [
-      ['Up', [1, 0], [0, 0]],
-      ['Down', modifier === 'Control' ? [2, 0] : [1, 11], [2, 4]],
+      ['Up', modifier === 'Meta' ? [0, 0] : [1, 0], [0, 0]],
+      ['Down', modifier === 'Alt' ? [1, 11] : [2, 0], [2, 4]],
     ] as const) {
       await at(page, 0, 0);
       await key(page, 'ArrowDown');

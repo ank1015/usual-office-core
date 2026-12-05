@@ -7,7 +7,7 @@ mod review;
 pub(crate) use review::Anchors;
 mod table;
 use super::names::{note_name, note_style};
-use crate::{DocBlock, DocTableStyle, NoteKind};
+use crate::{DocBlock, DocPage, DocTableStyle, LineNumberRestart, NoteKind};
 pub(crate) use parts::write;
 use parts::{Stories, open_story};
 use std::collections::{BTreeMap, BTreeSet};
@@ -158,7 +158,18 @@ fn settings(doc: &Doc) -> Vec<u8> {
     if doc.page.color.is_some() {
         x.empty("w:displayBackgroundShape", &[]);
     }
-    x.empty("w:defaultTabStop", &[("w:val", "720")]);
+    x.empty(
+        "w:defaultTabStop",
+        &[("w:val", &twips(doc.page.default_tab_stop.unwrap_or(36.0)))],
+    );
+    if doc
+        .paragraphs()
+        .filter_map(|p| p.section_end.as_deref())
+        .chain(std::iter::once(&doc.page))
+        .any(|p| p.section.as_ref().and_then(|s| s.different_even) == Some(true))
+    {
+        x.empty("w:evenAndOddHeaders", &[]);
+    }
     x.empty("w:characterSpacingControl", &[("w:val", "doNotCompress")]);
     for (kind, tag, fmt) in [
         (NoteKind::Foot, "w:footnotePr", "decimal"),
@@ -194,13 +205,16 @@ fn font_table(doc: &Doc) -> Vec<u8> {
     for style in &all {
         fonts.insert(&style.font);
     }
-    for run in doc
-        .paragraphs()
-        .chain(doc.lists().flat_map(|(_, ps)| ps))
-        .flat_map(|p| &p.runs)
-    {
-        if let Some(font) = &run.marks.font {
-            fonts.insert(font);
+    for paragraph in doc.paragraphs().chain(doc.lists().flat_map(|(_, ps)| ps)) {
+        for marks in paragraph
+            .mark
+            .as_deref()
+            .into_iter()
+            .chain(paragraph.runs.iter().map(|run| &run.marks))
+        {
+            if let Some(font) = &marks.font {
+                fonts.insert(font);
+            }
         }
     }
     let mut x = xml::Writer::new();
@@ -255,10 +269,20 @@ fn color_value(color: &str) -> &str {
     color.trim_start_matches('#')
 }
 
-fn spacing(x: &mut xml::Writer, before: Option<f64>, after: Option<f64>, line: Option<f64>) {
+fn spacing(
+    x: &mut xml::Writer,
+    before: Option<f64>,
+    after: Option<f64>,
+    line: Option<f64>,
+    rule: Option<crate::LineRule>,
+) {
     let before = before.map(|v| twips(v.max(0.0)));
     let after = after.map(|v| twips(v.max(0.0)));
-    let line = line.map(|v| units(v, LINES).max(1).to_string());
+    let line = line.map(|v| {
+        units(v, if rule.is_some() { TWIPS } else { LINES })
+            .max(1)
+            .to_string()
+    });
     let mut attributes = Vec::new();
     if let Some(before) = &before {
         attributes.push(("w:before", before.as_str()));
@@ -268,7 +292,14 @@ fn spacing(x: &mut xml::Writer, before: Option<f64>, after: Option<f64>, line: O
     }
     if let Some(line) = &line {
         attributes.push(("w:line", line.as_str()));
-        attributes.push(("w:lineRule", "auto"));
+        attributes.push((
+            "w:lineRule",
+            match rule {
+                Some(crate::LineRule::Exact) => "exact",
+                Some(crate::LineRule::AtLeast) => "atLeast",
+                None => "auto",
+            },
+        ));
     }
     if !attributes.is_empty() {
         x.empty("w:spacing", &attributes);
@@ -297,7 +328,7 @@ fn indent(x: &mut xml::Writer, left: Option<f64>, right: Option<f64>, first: Opt
 /// The styles, each with every part of its look given, so that an app reading it needs no
 /// defaults of its own; and the defaults, as Word's before 2023 (Calibri 11, 8 points after,
 /// 1.08 lines).
-fn styles_part(doc: &Doc, table_styles: &[DocTableStyle]) -> Vec<u8> {
+fn styles_part(doc: &Doc, table_styles: &[DocTableStyle], lists: &Lists) -> Vec<u8> {
     let all = styles::all();
     let normal = &all[0];
     let mut x = xml::Writer::new();
@@ -324,12 +355,21 @@ fn styles_part(doc: &Doc, table_styles: &[DocTableStyle]) -> Vec<u8> {
         None,
         Some(normal.space_after),
         Some(normal.line_spacing),
+        None,
     );
     x.close("w:pPr");
     x.close("w:pPrDefault");
     x.close("w:docDefaults");
     for style in &all {
-        style_element(&mut x, style);
+        let linked = lists.nums.iter().enumerate().find_map(|(i, n)| {
+            n.definition
+                .as_ref()?
+                .levels
+                .iter()
+                .find(|l| l.style.as_deref() == Some(style_id(&style.name)))
+                .map(|_| i + 1)
+        });
+        style_element(&mut x, style, linked);
     }
     x.open(
         "w:style",
@@ -366,7 +406,7 @@ fn styles_part(doc: &Doc, table_styles: &[DocTableStyle]) -> Vec<u8> {
     x.finish()
 }
 
-fn style_element(x: &mut xml::Writer, style: &DocStyle) {
+fn style_element(x: &mut xml::Writer, style: &DocStyle, num: Option<usize>) {
     let id = style_id(&style.name);
     let (_, _, word_name) = STYLE_IDS
         .iter()
@@ -408,11 +448,20 @@ fn style_element(x: &mut xml::Writer, style: &DocStyle) {
     x.empty("w:uiPriority", &[("w:val", priority)]);
     x.empty("w:qFormat", &[]);
     x.open("w:pPr", &[]);
+    if let Some(id) = num {
+        x.open("w:numPr", &[]);
+        x.empty("w:numId", &[("w:val", &id.to_string())]);
+        x.close("w:numPr");
+    }
+    if matches!(id, "Header" | "Footer") {
+        write_margin_tabs(x);
+    }
     spacing(
         x,
         Some(style.space_before),
         Some(style.space_after),
         Some(style.line_spacing),
+        None,
     );
     indent(x, style.indent_left, style.indent_right, None);
     if let Some(align) = style.align {
@@ -456,6 +505,7 @@ enum Shows {
 /// where it starts, and where its count is as the document is read.
 #[derive(Debug, Default)]
 struct Num {
+    definition: Option<crate::ListNumbering>,
     levels: [Option<(Shows, u64)>; LEVELS as usize],
     /// Each level's last number, `None` when it starts again at the next.
     counts: [Option<u64>; LEVELS as usize],
@@ -509,6 +559,23 @@ impl Lists {
                 lists.of.push(None);
                 continue;
             };
+            if let Some(def) = &paragraph.numbering {
+                let index = if let Some(i) = lists
+                    .nums
+                    .iter()
+                    .position(|n| n.definition.as_ref() == Some(def.as_ref()))
+                {
+                    i
+                } else {
+                    lists.nums.push(Num {
+                        definition: Some((**def).clone()),
+                        ..Num::default()
+                    });
+                    lists.nums.len() - 1
+                };
+                lists.of.push(Some((index + 1, list.level())));
+                continue;
+            }
             let (level, shows) = match list {
                 ParagraphList::Bullet { level, bullet } => (
                     *level,
@@ -527,7 +594,11 @@ impl Lists {
                         && (number.is_none() || num.counts[at].map_or(*start, |n| n + 1) == wanted)
                 }
             };
-            let index = if let Some(index) = lists.nums.iter().rposition(fits) {
+            let index = if let Some(index) = lists
+                .nums
+                .iter()
+                .rposition(|n| n.definition.is_none() && fits(n))
+            {
                 index
             } else {
                 lists.nums.push(Num::default());
@@ -552,6 +623,27 @@ fn numbering(lists: &Lists) -> Vec<u8> {
         let id = index.to_string();
         x.open("w:abstractNum", &[("w:abstractNumId", &id)]);
         x.empty("w:multiLevelType", &[("w:val", "hybridMultilevel")]);
+        let name = num.definition.as_ref().map_or_else(
+            || "Usual Office implicit list".into(),
+            |d| format!("Usual Office list {}", d.id),
+        );
+        x.empty("w:name", &[("w:val", &name)]);
+        if let Some(def) = &num.definition {
+            for l in &def.levels {
+                let level = l.list.level();
+                let shows = match &l.list {
+                    ParagraphList::Bullet { bullet, .. } => {
+                        Shows::Bullet(label::bullet_of(level, bullet.as_deref()))
+                    }
+                    ParagraphList::Number { format, .. } => {
+                        Shows::Number(label::format_of(level, *format))
+                    }
+                };
+                level_element(&mut x, level, &shows, u64::from(l.start), Some(l));
+            }
+            x.close("w:abstractNum");
+            continue;
+        }
         // The levels no paragraph is at show what the list's first level used does, by level.
         let bullets = num
             .levels
@@ -567,14 +659,23 @@ fn numbering(lists: &Lists) -> Vec<u8> {
                     (Shows::Number(label::format_of(level, None)), 1)
                 }
             });
-            level_element(&mut x, level, &shows, start);
+            level_element(&mut x, level, &shows, start, None);
         }
         x.close("w:abstractNum");
     }
-    for index in 0..lists.nums.len() {
+    for (index, num) in lists.nums.iter().enumerate() {
         let num_id = (index + 1).to_string();
         x.open("w:num", &[("w:numId", &num_id)]);
         x.empty("w:abstractNumId", &[("w:val", &index.to_string())]);
+        if let Some(def) = &num.definition {
+            for l in &def.levels {
+                if let Some(start) = l.start_override {
+                    x.open("w:lvlOverride", &[("w:ilvl", &l.list.level().to_string())]);
+                    x.empty("w:startOverride", &[("w:val", &start.to_string())]);
+                    x.close("w:lvlOverride");
+                }
+            }
+        }
         x.close("w:num");
     }
     x.close("w:numbering");
@@ -583,7 +684,13 @@ fn numbering(lists: &Lists) -> Vec<u8> {
 
 /// A list's level: what it shows, and where its paragraphs are, as DOCS-MODEL-003 has them
 /// (indented 36 points a level, the first line hanging 18).
-fn level_element(x: &mut xml::Writer, level: u8, shows: &Shows, start: u64) {
+fn level_element(
+    x: &mut xml::Writer,
+    level: u8,
+    shows: &Shows,
+    start: u64,
+    definition: Option<&crate::ListLevel>,
+) {
     x.open("w:lvl", &[("w:ilvl", &level.to_string())]);
     x.empty("w:start", &[("w:val", &start.to_string())]);
     let (format, text) = match shows {
@@ -599,17 +706,31 @@ fn level_element(x: &mut xml::Writer, level: u8, shows: &Shows, start: u64) {
                 F::LowerParen => ("lowerLetter", "", ")"),
                 F::LowerParens => ("lowerLetter", "(", ")"),
                 F::Upper => ("upperLetter", "", "."),
+                F::UpperParens => ("upperLetter", "(", ")"),
                 F::UpperParen => ("upperLetter", "", ")"),
                 F::LowerRoman => ("lowerRoman", "", "."),
+                F::LowerRomanParens => ("lowerRoman", "(", ")"),
                 F::LowerRomanParen => ("lowerRoman", "", ")"),
                 F::UpperRoman => ("upperRoman", "", "."),
+                F::UpperRomanParens => ("upperRoman", "(", ")"),
                 F::UpperRomanParen => ("upperRoman", "", ")"),
             };
             (kind, format!("{before}{n}{after}"))
         }
     };
     x.empty("w:numFmt", &[("w:val", format)]);
-    x.empty("w:lvlText", &[("w:val", &text)]);
+    if let Some(restart) = definition.and_then(|l| l.restart) {
+        x.empty("w:lvlRestart", &[("w:val", &restart.to_string())]);
+    }
+    if let Some(style) = definition.and_then(|l| l.style.as_deref()) {
+        x.empty("w:pStyle", &[("w:val", style)]);
+    }
+    let pattern = if matches!(shows, Shows::Bullet(_)) {
+        &text
+    } else {
+        definition.map_or(text.as_str(), |l| l.pattern.as_str())
+    };
+    x.empty("w:lvlText", &[("w:val", pattern)]);
     // Roman numerals end on the right, as Word's, so that their dots line up.
     let roman = matches!(
         shows,
@@ -625,7 +746,12 @@ fn level_element(x: &mut xml::Writer, level: u8, shows: &Shows, start: u64) {
         &[("w:val", if roman { "right" } else { "left" })],
     );
     x.open("w:pPr", &[]);
-    indent(x, Some(36.0 * f64::from(level + 1)), None, Some(-18.0));
+    indent(
+        x,
+        definition.map_or(Some(36.0 * f64::from(level + 1)), |l| l.indent_left),
+        None,
+        definition.map_or(Some(-18.0), |l| l.indent_first),
+    );
     x.close("w:pPr");
     x.close("w:lvl");
 }
@@ -645,16 +771,56 @@ fn document<'a>(doc: &'a Doc, stories: &mut Stories<'a>) -> Vec<u8> {
             DocBlock::Toc(t) => objects::toc(&mut x, t, &stories.anchors),
         }
     }
-    x.open("w:sectPr", &[]);
-    for (kind, name, tag, paragraphs) in [
-        ("header", "header1.xml", "w:headerReference", &doc.header),
-        ("footer", "footer1.xml", "w:footerReference", &doc.footer),
-    ] {
-        if !paragraphs.is_empty() {
-            let id = stories.rels.add(kind, name);
-            x.empty(tag, &[("w:type", "default"), ("r:id", &id)]);
+    write_section(&mut x, page, "", stories);
+    x.close("w:body");
+    x.close("w:document");
+    x.finish()
+}
+
+fn write_section(x: &mut xml::Writer, page: &crate::DocPage, key: &str, stories: &Stories) {
+    use crate::SectionStart;
+    let options = page.section.as_deref();
+    let even = options.and_then(|s| s.different_even);
+    let attrs = even
+        .map(|v| if v { "1" } else { "0" })
+        .or(stories.mixed_even.then_some("absent"))
+        .map(|v| [("uo:differentEven", v)]);
+    x.open("w:sectPr", attrs.as_slice().as_flattened());
+    for r in stories.section_refs.get(key).into_iter().flatten() {
+        let mut attrs = vec![("w:type", r.variant), ("r:id", r.rel.as_str())];
+        if let Some(original) = &r.original_even {
+            attrs.push(("uo:originalEven", original));
         }
+        x.empty(
+            if r.kind == "header" {
+                "w:headerReference"
+            } else {
+                "w:footerReference"
+            },
+            &attrs,
+        );
     }
+    if let Some(kind) = options.and_then(|s| s.start) {
+        x.empty(
+            "w:type",
+            &[(
+                "w:val",
+                match kind {
+                    SectionStart::NextPage => "nextPage",
+                    SectionStart::OddPage => "oddPage",
+                    SectionStart::EvenPage => "evenPage",
+                    SectionStart::Continuous => "continuous",
+                },
+            )],
+        );
+    }
+    section_layout(x, page);
+    x.close("w:sectPr");
+}
+
+fn section_layout(x: &mut xml::Writer, page: &DocPage) {
+    use crate::PageNumberFormat;
+    let options = page.section.as_deref();
     let mut size = vec![("w:w", twips(page.width)), ("w:h", twips(page.height))];
     if page.width > page.height {
         size.push(("w:orient", "landscape".to_owned()));
@@ -674,8 +840,55 @@ fn document<'a>(doc: &'a Doc, stories: &mut Stories<'a>) -> Vec<u8> {
     let margins: Vec<(&str, &str)> = margins.iter().map(|(k, v)| (*k, v.as_str())).collect();
     x.empty("w:pgMar", &margins);
     if let Some(border) = &page.border {
-        objects::page_border(&mut x, border);
+        objects::page_border(x, border);
     }
+    if let Some(numbers) = page.line_numbers {
+        let count = numbers.count_by.to_string();
+        let start = numbers.start.to_string();
+        let restart = match numbers.restart {
+            LineNumberRestart::Continuous => "continuous",
+            LineNumberRestart::NewPage => "newPage",
+            LineNumberRestart::NewSection => "newSection",
+        };
+        let mut attributes = vec![
+            ("w:countBy", count.as_str()),
+            ("w:start", start.as_str()),
+            ("w:restart", restart),
+        ];
+        let distance = numbers.distance.map(twips);
+        if let Some(distance) = &distance {
+            attributes.push(("w:distance", distance.as_str()));
+        }
+        x.empty("w:lnNumType", &attributes);
+    }
+    if let Some(s) = options {
+        let mut attrs = Vec::new();
+        let start = s.number_start.map(|n| n.to_string());
+        if let Some(start) = &start {
+            attrs.push(("w:start", start.as_str()));
+        }
+        if let Some(fmt) = s.number_format {
+            attrs.push((
+                "w:fmt",
+                match fmt {
+                    PageNumberFormat::Decimal => "decimal",
+                    PageNumberFormat::LowerRoman => "lowerRoman",
+                    PageNumberFormat::UpperRoman => "upperRoman",
+                    PageNumberFormat::LowerLetter => "lowerLetter",
+                    PageNumberFormat::UpperLetter => "upperLetter",
+                },
+            ));
+        }
+        if !attrs.is_empty() {
+            x.empty("w:pgNumType", &attrs);
+        }
+    }
+    write_columns(x, page);
+    toggle(x, "w:titlePg", options.and_then(|s| s.different_first));
+    x.empty("w:docGrid", &[("w:linePitch", "360")]);
+}
+
+fn write_columns(x: &mut xml::Writer, page: &crate::DocPage) {
     if let Some(cols) = &page.columns {
         let count = cols.count.to_string();
         let space = twips(cols.spacing);
@@ -715,23 +928,108 @@ fn document<'a>(doc: &'a Doc, stories: &mut Stories<'a>) -> Vec<u8> {
     } else {
         x.empty("w:cols", &[("w:space", "720")]);
     }
-    x.empty("w:docGrid", &[("w:linePitch", "360")]);
-    x.close("w:sectPr");
-    x.close("w:body");
-    x.close("w:document");
-    x.finish()
 }
 
 /// A paragraph: its style, list and settings (in the order Word's schema has them), then its
 /// runs.
+fn paragraph_decoration(x: &mut xml::Writer, p: &Paragraph) {
+    use crate::{DocBorderStyle as B, TabAlignment as A, TabLeader as L};
+    if let Some(b) = &p.borders {
+        x.open("w:pBdr", &[]);
+        for (tag, edge) in [
+            ("w:top", &b.top),
+            ("w:left", &b.left),
+            ("w:bottom", &b.bottom),
+            ("w:right", &b.right),
+            ("w:between", &b.between),
+        ] {
+            if let Some(e) = edge {
+                let style = match e.style {
+                    B::Single => "single",
+                    B::Double => "double",
+                    B::Dashed => "dashed",
+                    B::Dotted => "dotted",
+                };
+                x.empty(
+                    tag,
+                    &[
+                        ("w:val", style),
+                        ("w:sz", &units(e.width, 8.).to_string()),
+                        ("w:space", &units(e.offset, 1.).to_string()),
+                        ("w:color", color_value(&e.color)),
+                    ],
+                );
+            }
+        }
+        x.close("w:pBdr");
+    }
+    if let Some(color) = &p.shading {
+        x.empty(
+            "w:shd",
+            &[("w:val", "clear"), ("w:fill", color_value(color))],
+        );
+    }
+    if let Some(stops) = &p.tab_stops {
+        x.open("w:tabs", &[]);
+        if matches!(p.style.as_str(), "Header" | "Footer") {
+            for (_, pos) in MARGIN_TABS {
+                if !stops.iter().any(|s| units(s.position, TWIPS) == pos) {
+                    x.empty("w:tab", &[("w:val", "clear"), ("w:pos", &pos.to_string())]);
+                }
+            }
+        }
+        for s in stops {
+            let align = match s.alignment {
+                A::Left => "left",
+                A::Right => "right",
+                A::Center => "center",
+                A::Decimal => "decimal",
+                A::Bar => "bar",
+            };
+            let leader = match s.leader {
+                L::None => "none",
+                L::Dot => "dot",
+                L::Hyphen => "hyphen",
+                L::Underscore => "underscore",
+            };
+            x.empty(
+                "w:tab",
+                &[
+                    ("w:val", align),
+                    ("w:pos", &twips(s.position)),
+                    ("w:leader", leader),
+                ],
+            );
+        }
+        x.close("w:tabs");
+    }
+}
+
+fn has_paragraph_format(paragraph: &Paragraph) -> bool {
+    paragraph.page_break_before.is_some()
+        || paragraph.space_before.is_some()
+        || paragraph.space_after.is_some()
+        || paragraph.line_spacing.is_some()
+        || paragraph.indent_left.is_some()
+        || paragraph.indent_right.is_some()
+        || paragraph.indent_first.is_some()
+        || paragraph.align.is_some()
+        || paragraph.bidi.is_some()
+        || paragraph.keep_lines.is_some()
+        || paragraph.keep_next.is_some()
+        || paragraph.widow_control.is_some()
+        || paragraph.contextual_spacing.is_some()
+        || paragraph.borders.is_some()
+        || paragraph.shading.is_some()
+        || paragraph.tab_stops.is_some()
+}
+
 fn paragraph_element<'a>(
     x: &mut xml::Writer,
     paragraph: &'a Paragraph,
     stories: &mut Stories<'a>,
     note: Option<NoteKind>,
 ) {
-    let list = stories.lists.get(&paragraph.id).copied();
-    let inserted = stories.inserted_breaks.get(paragraph.id.as_str()).copied();
     // A suggestion on the first paragraph has no preceding Word paragraph mark.
     let first = paragraph
         .inserted
@@ -750,52 +1048,7 @@ fn paragraph_element<'a>(
         attrs.push(("uo:formatted", formatted.as_str()));
     }
     x.open("w:p", &attrs);
-    let style = style_id(&paragraph.style);
-    let sets = paragraph.formatted.is_some()
-        || inserted.is_some()
-        || paragraph.joined.is_some()
-        || style != "Normal"
-        || paragraph.page_break_before.is_some()
-        || list.is_some()
-        || paragraph.space_before.is_some()
-        || paragraph.space_after.is_some()
-        || paragraph.line_spacing.is_some()
-        || paragraph.indent_left.is_some()
-        || paragraph.indent_right.is_some()
-        || paragraph.indent_first.is_some()
-        || paragraph.align.is_some();
-    if sets {
-        x.open("w:pPr", &[]);
-        paragraph_properties(x, paragraph, list);
-        if inserted.is_some() || paragraph.joined.is_some() {
-            x.open("w:rPr", &[]);
-            if let Some(mark) = inserted {
-                stories.revision(x, "w:ins", mark, true);
-            }
-            if let Some(mark) = &paragraph.joined {
-                stories.revision(x, "w:del", mark, true);
-            }
-            x.close("w:rPr");
-        }
-        if let Some(revisions) = &paragraph.formatted
-            && let Some(last) = revisions.last()
-        {
-            stories.revision(x, "w:pPrChange", &last.mark, false);
-            let old = paragraph.original_properties();
-            x.open("w:pPr", &[]);
-            paragraph_properties(
-                x,
-                &old,
-                stories
-                    .lists
-                    .get(&format!("original/{}", paragraph.id))
-                    .copied(),
-            );
-            x.close("w:pPr");
-            x.close("w:pPrChange");
-        }
-        x.close("w:pPr");
-    }
+    paragraph_properties(x, paragraph, stories);
     if paragraph.column_break_before == Some(true) {
         x.open("w:r", &[]);
         x.empty("w:br", &[("w:type", "column")]);
@@ -824,29 +1077,115 @@ fn paragraph_element<'a>(
     stories
         .anchors
         .write(x, &paragraph.id, paragraph.runs.len());
+    if paragraph.page_break_after == Some(true) {
+        x.open("w:r", &[]);
+        x.empty("w:br", &[("w:type", "page")]);
+        x.close("w:r");
+    }
     if let Some(id) = &bookmark {
         x.empty("w:bookmarkEnd", &[("w:id", id)]);
     }
     x.close("w:p");
 }
 
-fn paragraph_properties(x: &mut xml::Writer, paragraph: &Paragraph, list: Option<(usize, u8)>) {
+fn paragraph_properties(x: &mut xml::Writer, paragraph: &Paragraph, stories: &mut Stories) {
+    let list = stories.lists.get(&paragraph.id).copied();
+    let inserted = stories.inserted_breaks.get(paragraph.id.as_str()).copied();
+    let style = style_id(&paragraph.style);
+    let margin_tabs = paragraph
+        .runs
+        .iter()
+        .any(|r| matches!(r.marks.object, Some(crate::DocObject::Tab)));
+    let sets = paragraph.formatted.is_some()
+        || margin_tabs
+        || paragraph.section_end.is_some()
+        || inserted.is_some()
+        || paragraph.joined.is_some()
+        || paragraph.mark.is_some()
+        || style != "Normal"
+        || list.is_some()
+        || paragraph.suppress_line_numbers.is_some()
+        || has_paragraph_format(paragraph);
+    if sets {
+        x.open("w:pPr", &[]);
+        paragraph_values(x, paragraph, list, margin_tabs);
+        if inserted.is_some() || paragraph.joined.is_some() || paragraph.mark.is_some() {
+            x.open("w:rPr", &[]);
+            if let Some(mark) = &paragraph.mark {
+                write_marks(x, mark);
+            }
+            if let Some(mark) = inserted {
+                stories.revision(x, "w:ins", mark, true);
+            }
+            if let Some(mark) = &paragraph.joined {
+                stories.revision(x, "w:del", mark, true);
+            }
+            x.close("w:rPr");
+        }
+        if let Some(page) = &paragraph.section_end {
+            write_section(x, page, &paragraph.id, stories);
+        }
+        if let Some(last) = paragraph.formatted.as_ref().and_then(|v| v.last()) {
+            stories.revision(x, "w:pPrChange", &last.mark, false);
+            let old = paragraph.original_properties();
+            let list = stories
+                .lists
+                .get(&format!("original/{}", paragraph.id))
+                .copied();
+            x.open("w:pPr", &[]);
+            paragraph_values(x, &old, list, false);
+            if let Some(mark) = &old.mark {
+                x.open("w:rPr", &[]);
+                write_marks(x, mark);
+                x.close("w:rPr");
+            }
+            if let Some(page) = &old.section_end {
+                write_section(x, page, &old.id, stories);
+            }
+            x.close("w:pPr");
+            x.close("w:pPrChange");
+        }
+        x.close("w:pPr");
+    }
+}
+
+fn paragraph_values(
+    x: &mut xml::Writer,
+    paragraph: &Paragraph,
+    list: Option<(usize, u8)>,
+    margin_tabs: bool,
+) {
     let style = style_id(&paragraph.style);
     if style != "Normal" {
         x.empty("w:pStyle", &[("w:val", style)]);
     }
+    toggle(x, "w:keepNext", paragraph.keep_next);
+    toggle(x, "w:keepLines", paragraph.keep_lines);
     toggle(x, "w:pageBreakBefore", paragraph.page_break_before);
+    toggle(x, "w:widowControl", paragraph.widow_control);
     if let Some((num, level)) = list {
         x.open("w:numPr", &[]);
         x.empty("w:ilvl", &[("w:val", &level.to_string())]);
         x.empty("w:numId", &[("w:val", &num.to_string())]);
         x.close("w:numPr");
     }
+    if let Some(suppressed) = paragraph.suppress_line_numbers {
+        x.empty(
+            "w:suppressLineNumbers",
+            &[("w:val", if suppressed { "1" } else { "0" })],
+        );
+    }
+    paragraph_decoration(x, paragraph);
+    if margin_tabs && paragraph.tab_stops.is_none() {
+        write_margin_tabs(x);
+    }
+    toggle(x, "w:bidi", paragraph.bidi);
     spacing(
         x,
         paragraph.space_before,
         paragraph.space_after,
         paragraph.line_spacing,
+        paragraph.line_rule,
     );
     indent(
         x,
@@ -854,9 +1193,23 @@ fn paragraph_properties(x: &mut xml::Writer, paragraph: &Paragraph, list: Option
         paragraph.indent_right,
         paragraph.indent_first,
     );
+    toggle(x, "w:contextualSpacing", paragraph.contextual_spacing);
     if let Some(align) = paragraph.align {
         x.empty("w:jc", &[("w:val", jc(align))]);
     }
+}
+
+const MARGIN_TABS: [(&str, i64); 2] = [("center", 4680), ("right", 9360)];
+
+fn write_margin_tabs(x: &mut xml::Writer) {
+    x.open("w:tabs", &[]);
+    for (alignment, pos) in MARGIN_TABS {
+        x.empty(
+            "w:tab",
+            &[("w:val", alignment), ("w:pos", &pos.to_string())],
+        );
+    }
+    x.close("w:tabs");
 }
 
 /// A toggle (bold, italic, strikethrough): on, or off where the style's is on.
@@ -891,6 +1244,10 @@ fn run_property_values(x: &mut xml::Writer, marks: &Marks, style: Option<&str>) 
     if let Some(style) = style {
         x.empty("w:rStyle", &[("w:val", style)]);
     }
+    write_marks(x, marks);
+}
+
+fn write_marks(x: &mut xml::Writer, marks: &Marks) {
     if let Some(font) = &marks.font {
         fonts(x, font);
     }

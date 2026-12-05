@@ -123,3 +123,56 @@ test('[DOCS-LAYOUT-004] a footnote in the second column reserves the foot of bot
   expect(layout.pieces.get('reference')?.[0]).toMatchObject({ page: 0, column: 1, columnTop: 40 });
   expect(layout.pieces.get('note')?.[0]).toMatchObject({ page: 0, noteTop: 92 });
 });
+
+const para = (id: string, n: number) => ({ id, before: 0, after: 0, lines: lines(n) });
+
+test('[DOCS-PARA-101] keeps a heading with the next paragraph and splits with two lines on each page', () => {
+  const laid = paginate(
+    [
+      para('first', 3),
+      { ...para('title', 1), keepNext: true },
+      { ...para('body', 4), widowControl: true },
+    ],
+    HEIGHT,
+    STRIDE,
+  );
+  expect(laid.pieces.get('title')?.[0]?.page).toBe(1);
+  const together = paginate(
+    [para('first', 3), { ...para('body', 3), keepLines: true }],
+    HEIGHT,
+    STRIDE,
+  );
+  expect(together.pieces.get('body')).toHaveLength(1);
+  expect(together.pieces.get('body')?.[0]?.page).toBe(1);
+  expect(
+    paginate([{ ...para('body', 6), widowControl: true }], HEIGHT, STRIDE)
+      .pieces.get('body')
+      ?.map((p) => p.line),
+  ).toEqual([0, 4]);
+});
+
+test('[DOCS-LAYOUT-008] section numbering follows visual lines and skips unnumbered rows', () => {
+  const drawing = paginate(
+    [
+      { id: 'first', before: 5, after: 0, lines: lines(2), numbered: true },
+      { id: 'table-row', before: 0, after: 0, lines: [20] },
+      { id: 'last', before: 0, after: 0, lines: lines(1), numbered: true, sectionBreakAfter: true },
+      { id: 'suppressed', before: 0, after: 0, lines: lines(1) },
+      { id: 'new-section', before: 0, after: 0, lines: lines(2), numbered: true },
+    ],
+    HEIGHT,
+    STRIDE,
+    1,
+    undefined,
+    { restart: 'newSection', start: 1, countBy: 1 },
+  );
+  expect(drawing.lineNumbers?.get(0)?.map(({ value, top }) => [value, top])).toEqual([
+    [1, 5],
+    [2, 25],
+    [3, 65],
+  ]);
+  expect(drawing.lineNumbers?.get(1)?.map(({ value, top }) => [value, top])).toEqual([
+    [1, 20],
+    [2, 40],
+  ]);
+});

@@ -11,7 +11,7 @@ export type FileInfo = {
   /** Milliseconds since the epoch. */
   createdAt: number;
   updatedAt: number;
-  /** "All changes saved", "Saving…" or "Not saved". */
+  /** "Saved to this device", "Saving…" or "Not saved". */
   status: string;
   /** Renames the file, as typing a name in the top bar does. */
   rename: (name: string) => void;

@@ -9,20 +9,7 @@ export async function pastedPictures(
   files: File[],
   limit: { width: number; height: number },
 ) {
-  const template = document.createElement('template');
-  template.innerHTML = html ?? '';
-  const images = [...template.content.querySelectorAll('img')];
-  const read = async (file: File, alt?: string) => {
-    const picture = await readPicture(file);
-    return { ...picture, ...fitPicture(picture, limit), ...(alt && { alt }) };
-  };
-  const inline = await Promise.all(
-    images.map(async (img, i) => {
-      const file = embeddedPicture(img.getAttribute('src') ?? '') ?? files[i];
-      return file && read(file, img.alt);
-    }),
-  );
-  const extra = await Promise.all(files.slice(images.length).map((file) => read(file)));
+  const { inline, extra, images } = await clipboardPictures(html, files, limit);
   let paragraphs = html ? htmlFragment(html, inline) : [];
   if (!paragraphs.some((p) => p.runs?.length)) paragraphs = textFragment(text ?? '');
   else if (
@@ -45,4 +32,26 @@ export async function pastedPictures(
     ];
   }
   return paragraphs;
+}
+
+export async function clipboardPictures(
+  html: string | undefined,
+  files: File[],
+  limit: { width: number; height: number },
+) {
+  const template = document.createElement('template');
+  template.innerHTML = html ?? '';
+  const images = [...template.content.querySelectorAll('img')];
+  const read = async (file: File, alt?: string) => {
+    const picture = await readPicture(file);
+    return { ...picture, ...fitPicture(picture, limit), ...(alt && { alt }) };
+  };
+  const inline = await Promise.all(
+    images.map(async (img, i) => {
+      const file = embeddedPicture(img.getAttribute('src') ?? '') ?? files[i];
+      return file && read(file, img.alt).catch(() => undefined);
+    }),
+  );
+  const extra = await Promise.all(files.slice(images.length).map((file) => read(file)));
+  return { inline, extra, images };
 }

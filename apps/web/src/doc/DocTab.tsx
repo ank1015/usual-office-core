@@ -8,11 +8,10 @@ import { useEditor } from '../editor/editor.tsx';
 import { copied, fragmentText } from './clipboard.ts';
 import { DocEditor } from './DocEditor.tsx';
 import { DocRibbon } from './DocRibbon.tsx';
-import { docView, setZoom, useDocView, zoomOf } from './docState.ts';
+import { docView, openPrintPreview, setDocView, setZoom, useDocView, zoomOf } from './docState.ts';
 import { DocStatus } from './DocStatus.tsx';
 import { FindPane } from './FindPane.tsx';
 import { openFindPane, useFind } from './findState.ts';
-import { printDocument } from './print.ts';
 import { openReplace } from './ReplaceDialog.tsx';
 import { selectionMarks, selectionParagraphs } from './edits.ts';
 import { collapsed, samePlace, stylesByName, textOf } from './model.ts';
@@ -36,6 +35,8 @@ const NO_ACTIONS: DocTextActions = {
   undo: nothing,
   redo: nothing,
   paste: nothing,
+  formatPainter: nothing,
+  changeCase: nothing,
   cut: nothing,
   copy: nothing,
   setFont: nothing,
@@ -93,6 +94,8 @@ export function DocTabRibbon() {
       canCopy: ready && !collapsed(at),
       font: marks?.font,
       size: marks?.size,
+      color: marks?.color,
+      painting: view.painting,
       bold: marks?.bold,
       italic: marks?.italic,
       underline: marks?.underline,
@@ -106,7 +109,7 @@ export function DocTabRibbon() {
       spaceAfter: paragraphs?.spaceAfter,
       styles: gallery,
     };
-  }, [editor.canUndo, editor.canRedo, index, selection, pending, styles, gallery]);
+  }, [editor.canUndo, editor.canRedo, index, selection, pending, styles, gallery, view.painting]);
   const actions: DocRibbonActions = useMemo(
     () => ({ ...(view.actions ?? NO_ACTIONS), find: openFindPane, replace: openReplace }),
     [view.actions],
@@ -123,10 +126,16 @@ function useDocKeys() {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || !(e.ctrlKey || e.metaKey) || e.altKey) return;
       const key = e.key.toLowerCase();
-      if (key === 'p' && !e.shiftKey) {
+      if (
+        (e.metaKey && !e.shiftKey && key === '8') ||
+        (e.ctrlKey && e.shiftKey && (e.code === 'Digit8' || key === '*' || key === '8'))
+      ) {
         e.preventDefault();
-        printDocument();
-      } else if (docView().reader) {
+        setDocView({ showMarks: !docView().showMarks });
+      } else if (key === 'p' && !e.shiftKey) {
+        e.preventDefault();
+        openPrintPreview('print');
+      } else if (docView().reader || docView().printMode) {
         return;
       } else if (key === 'f' && !e.shiftKey) {
         e.preventDefault();
@@ -177,6 +186,9 @@ export function DocTabStatus() {
       words={words}
       selectedWords={selected}
       zoom={zoomOf(view, documentId)}
+      separatePages={view.separatePages}
+      fitted={view.zoomFit === 'width'}
+      onFit={() => view.fit?.('width')}
       onZoom={(percent) => setZoom(documentId, percent)}
     />
   );

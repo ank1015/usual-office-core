@@ -104,6 +104,7 @@ for (const surface of ['Header', 'Footer', 'Footnote', 'Endnote', 'Table cell'])
     const change = page.getByRole('article', { name: 'Suggestion' });
     await expect(change).toContainText('Inserted: edited');
     await change.getByRole('button', { name: 'Accept' }).click();
+    await page.getByRole('tab', { name: 'Insert', exact: true }).click();
     await button(page, 'New Comment').click();
     const card = page.getByRole('dialog', { name: 'Comment', exact: true });
     await card.getByRole('textbox', { name: 'Comment' }).fill(surface + ' thread');
@@ -145,7 +146,7 @@ test('[DOCS-COMMENT-002] a card follows its word onto another page and survives 
 }) => {
   await newDocument(page);
   await page.keyboard.insertText('word');
-  await expect(page.getByRole('status').first()).toHaveText('All changes saved');
+  await expect(page.getByRole('status').first()).toHaveText('Saved to this device');
   await expect(paragraphs(page)).toHaveText(['word']);
   await text(page).press('End');
   await page.keyboard.press('ControlOrMeta+Alt+m');
@@ -212,6 +213,7 @@ test('[DOCS-SUGGEST-008/010] local author, grouped typing, word replacement and 
   await newDocument(page);
   await button(page, 'File').click();
   await page.getByRole('menuitem', { name: 'Options', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Your name', exact: true }).click();
   const options = page.getByRole('dialog', { name: 'Options' });
   await options.getByLabel('Your name').fill('Morgan Lee');
   await options.getByRole('button', { name: 'OK' }).click();
@@ -288,7 +290,8 @@ test('[DOCS-SUGGEST-009] table row insertion and deletion are reviewable at the 
   await page.keyboard.type('First');
   await page.keyboard.press('Control+Shift+e');
   await page.getByRole('tab', { name: 'Table Layout', exact: true }).click();
-  await button(page, 'Insert Below').click();
+  await button(page, 'Insert').click();
+  await page.getByRole('menuitem', { name: 'Insert Below', exact: true }).click();
   const table = text(page).getByRole('table', { name: 'Document table' });
   await expect(table.getByRole('row')).toHaveCount(3);
   await page.getByRole('tab', { name: 'Review', exact: true }).click();
@@ -330,4 +333,67 @@ test('[DOCS-SUGGEST-010] repeated Delete shares a revision and Accept All Change
   await expect(cards).toHaveCount(1);
   await expect(cards).toContainText('Formatted: Italic');
   await expect(paragraphs(page)).toHaveText(' Bravo');
+});
+
+test('[DOCS-SUGGEST-009] reject a selected row deletion and a nested row insertion', async ({
+  page,
+}) => {
+  await newDocument(page);
+  async function insert(size: string) {
+    await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+    await button(page, 'Table').click();
+    await page.getByRole('gridcell', { name: size + ' Table', exact: true }).click();
+  }
+  const outer = text(page).getByRole('table').first();
+  await insert('2 x 2');
+  await outer.hover();
+  await button(page, 'Select row 2').click();
+  await page.keyboard.press('Control+Shift+e');
+  await page.keyboard.press('Backspace');
+  await expect(outer.getByRole('row')).toHaveCount(1);
+  async function rejectAll() {
+    await page.getByRole('tab', { name: 'Review', exact: true }).click();
+    await button(page, 'Reject options').click();
+    await page.getByRole('menuitem', { name: 'Reject All Changes', exact: true }).click();
+  }
+  await rejectAll();
+  await expect(outer.getByRole('row')).toHaveCount(2);
+  await text(page).press('Control+Shift+e');
+  await outer.getByRole('cell').first().click();
+  await insert('2 x 1');
+  const inner = outer.getByRole('table');
+  await inner.getByRole('cell').first().click();
+  await page.keyboard.press('Control+Shift+e');
+  await page.getByRole('tab', { name: 'Table Layout', exact: true }).click();
+  await button(page, 'Insert').click();
+  await page.getByRole('menuitem', { name: 'Insert Below', exact: true }).click();
+  await expect(inner.getByRole('row')).toHaveCount(2);
+  await rejectAll();
+  await expect(inner.getByRole('row')).toHaveCount(1);
+});
+
+test('[DOCS-SUGGEST-008] reject a numbering restart and set value from the ribbon', async ({
+  page,
+}) => {
+  await newDocument(page);
+  await button(page, 'Multilevel List').click();
+  await page.getByRole('menuitem', { name: '1. / 1.1. / 1.1.1.' }).click();
+  await page.keyboard.type('First');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Second');
+  const second = paragraphs(page).nth(1);
+  await expect(second).toHaveAttribute('data-label', '2.');
+  await text(page).press('Control+Shift+e');
+  await second.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Restart at 1' }).click();
+  await expect(second).toHaveAttribute('data-label', '1.');
+  await button(page, 'Numbering options').click();
+  await page.getByRole('menuitem', { name: 'Set Numbering Value…' }).click();
+  await page.getByRole('spinbutton', { name: 'Set value to' }).fill('7');
+  await button(page, 'OK').click();
+  await expect(second).toHaveAttribute('data-label', '7.');
+  await page.getByRole('tab', { name: 'Review', exact: true }).click();
+  await button(page, 'Reject options').click();
+  await page.getByRole('menuitem', { name: 'Reject All Changes', exact: true }).click();
+  await expect(second).toHaveAttribute('data-label', '2.');
 });

@@ -1,6 +1,7 @@
 import {
   Document as LocalDocument,
   type Doc,
+  type DocTable,
   type Paragraph,
   type FormatRevision,
 } from '@usual-office/core';
@@ -13,6 +14,7 @@ export function previousFormat<T extends { formatted?: FormatRevision[] }>(value
   const previous = { ...value };
   for (const change of value.formatted.toReversed()) {
     for (const [key, earlier] of Object.entries(change.before)) {
+      if (key === 'finalSection') continue;
       if (earlier == null) Reflect.deleteProperty(previous, key);
       else Reflect.set(previous, key, earlier);
     }
@@ -33,8 +35,29 @@ export function originalView(model: LocalDocument, live: DocIndex) {
     return { ...props, ...(label && { label }), ...(next?.inserted && { joined: next.inserted }) };
   }
   const paragraphs = (list: Paragraph[]) => list.map((p, i) => paragraph(p, list[i + 1]));
+  function originalTable(table: DocTable): DocTable {
+    return {
+      ...table,
+      rows: table.rows.map((row) => ({
+        ...row,
+        cells: row.cells.map((cell) => ({
+          ...cell,
+          paragraphs: paragraphs(cell.paragraphs),
+          ...(cell.tablesBefore && {
+            tablesBefore: Object.fromEntries(
+              Object.entries(cell.tablesBefore).map(([id, tables]) => [
+                id,
+                tables.map(originalTable),
+              ]),
+            ),
+          }),
+        })),
+      })),
+    };
+  }
   const doc: Doc = {
     ...live.doc,
+    page: original.page,
     blocks: live.doc.blocks.flatMap((block, i): Doc['blocks'] => {
       if (block.kind === 'paragraph') {
         const next = live.doc.blocks[i + 1];
@@ -43,18 +66,8 @@ export function originalView(model: LocalDocument, live: DocIndex) {
         ];
       }
       if (block.kind !== 'table') return [block];
-      const table = original.blocks.find((b) => b.kind === 'table' && b.id === block.id);
-      return table?.kind === 'table'
-        ? [
-            {
-              ...table,
-              rows: table.rows.map((r) => ({
-                ...r,
-                cells: r.cells.map((c) => ({ ...c, paragraphs: paragraphs(c.paragraphs) })),
-              })),
-            },
-          ]
-        : [];
+      const table = prior.tables.get(block.id)?.table;
+      return table ? [{ ...originalTable(table), kind: 'table' }] : [];
     }),
     header: paragraphs(live.doc.header ?? []),
     footer: paragraphs(live.doc.footer ?? []),

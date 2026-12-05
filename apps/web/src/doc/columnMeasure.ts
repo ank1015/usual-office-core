@@ -17,8 +17,9 @@ export function columnMeasurements(
   place: (
     wrap?: (p: MeasuredParagraph, col: number, from: number) => ColumnMeasure | undefined,
   ) => Layout,
+  force = false,
 ): Layout {
-  if (!page.columns?.widths || page.columns.count < 2) return place();
+  if (!force && (!page.columns?.widths || page.columns.count < 2)) return place();
   const columns = textColumns(page);
   const holder = document.createElement('div');
   holder.setAttribute('aria-hidden', 'true');
@@ -48,6 +49,8 @@ export function columnMeasurements(
   root.append(holder);
   try {
     return place((source, col, from) => {
+      if (source.pageBreakAfter && source.lines.length === 1 && source.lines[0] === 0)
+        return { paragraph: source, start: () => 0 };
       const width = columns[col]?.width ?? 0;
       holder.style.width = width + 'pt';
       const spans = pieces.get(source.id);

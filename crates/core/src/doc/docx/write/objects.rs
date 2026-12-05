@@ -1,7 +1,9 @@
 //! Inline drawings, links, fields and section decoration.
 use super::{Run, Stories, color_value, note_name, run_properties, units, xml};
 use crate::doc::docx::names::{EMU, PIC};
-use crate::{DocBorder, DocBorderStyle, DocObject, Toc};
+use crate::{
+    DocBorder, DocBorderDisplay, DocBorderEffect, DocBorderSide, DocBorderStyle, DocObject, Toc,
+};
 
 pub(super) fn run<'a>(x: &mut xml::Writer, run: &'a Run, stories: &mut Stories<'a>) {
     let marks = &run.marks;
@@ -23,6 +25,7 @@ pub(super) fn run<'a>(x: &mut xml::Writer, run: &'a Run, stories: &mut Stories<'
     }
     let field = match marks.object {
         Some(DocObject::Page) => Some("PAGE"),
+        Some(DocObject::SectionPages) => Some("SECTIONPAGES"),
         Some(DocObject::Pages) => Some("NUMPAGES"),
         _ => None,
     };
@@ -114,8 +117,25 @@ fn content<'a>(x: &mut xml::Writer, run: &'a Run, stories: &mut Stories<'a>) {
                 );
             }
         }
-        Some(DocObject::Page | DocObject::Pages) => x.leaf(text, &[], "1"),
-        None => x.leaf(text, &[("xml:space", "preserve")], &run.text),
+        Some(DocObject::Tab) => x.empty("w:tab", &[]),
+        Some(DocObject::Page | DocObject::Pages | DocObject::SectionPages) => {
+            x.leaf(text, &[], "1");
+        }
+        None => {
+            for (i, part) in run.text.split('\t').enumerate() {
+                if i > 0 {
+                    x.empty("w:tab", &[]);
+                }
+                for (j, line) in part.split('\u{2028}').enumerate() {
+                    if j > 0 {
+                        x.empty("w:br", &[]);
+                    }
+                    if !line.is_empty() {
+                        x.leaf(text, &[("xml:space", "preserve")], line);
+                    }
+                }
+            }
+        }
     }
     x.close("w:r");
 }
@@ -206,17 +226,56 @@ pub(super) fn page_border(x: &mut xml::Writer, b: &DocBorder) {
         DocBorderStyle::Dotted => "dotted",
         DocBorderStyle::Dashed => "dashed",
     };
-    x.open("w:pgBorders", &[("w:offsetFrom", "page")]);
-    for tag in ["w:top", "w:left", "w:bottom", "w:right"] {
-        x.empty(
-            tag,
-            &[
-                ("w:val", style),
-                ("w:sz", &units(b.width, 8.).clamp(2, 96).to_string()),
-                ("w:color", color_value(&b.color)),
-                ("w:space", &units(b.offset, 1.).clamp(0, 31).to_string()),
-            ],
-        );
+    let style = if b.effect == Some(DocBorderEffect::ThreeD) {
+        "threeDEmboss"
+    } else {
+        style
+    };
+    let mut attributes = vec![(
+        "w:offsetFrom",
+        if b.from_text == Some(true) {
+            "text"
+        } else {
+            "page"
+        },
+    )];
+    if let Some(display) = b.display {
+        attributes.push((
+            "w:display",
+            match display {
+                DocBorderDisplay::FirstPage => "firstPage",
+                DocBorderDisplay::NotFirstPage => "notFirstPage",
+            },
+        ));
+    }
+    x.open("w:pgBorders", &attributes);
+    for (side, tag, distance) in [
+        (DocBorderSide::Top, "w:top", b.offsets.map(|m| m.top)),
+        (DocBorderSide::Left, "w:left", b.offsets.map(|m| m.left)),
+        (
+            DocBorderSide::Bottom,
+            "w:bottom",
+            b.offsets.map(|m| m.bottom),
+        ),
+        (DocBorderSide::Right, "w:right", b.offsets.map(|m| m.right)),
+    ] {
+        if b.sides.as_ref().is_some_and(|sides| !sides.contains(&side)) {
+            continue;
+        }
+        let width = units(b.width, 8.).clamp(2, 96).to_string();
+        let space = units(distance.unwrap_or(b.offset), 1.)
+            .clamp(0, 31)
+            .to_string();
+        let mut attributes = vec![
+            ("w:val", style),
+            ("w:sz", width.as_str()),
+            ("w:color", color_value(&b.color)),
+            ("w:space", space.as_str()),
+        ];
+        if b.effect == Some(DocBorderEffect::Shadow) {
+            attributes.push(("w:shadow", "1"));
+        }
+        x.empty(tag, &attributes);
     }
     x.close("w:pgBorders");
 }
