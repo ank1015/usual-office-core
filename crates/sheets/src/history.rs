@@ -1538,6 +1538,8 @@ impl Workbook {
                 (parts.merges.is_some(), "merged cells"),
                 (parts.rows.is_some(), "rows"),
                 (parts.columns.is_some(), "columns"),
+                (parts.view.is_some(), "the worksheet view"),
+                (parts.cached.is_some(), "saved formula results"),
                 (parts.page_layout.is_some(), "the page layout"),
                 (parts.outlines.is_some(), "the outline"),
                 (parts.links.is_some(), "links"),

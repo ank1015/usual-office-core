@@ -173,7 +173,9 @@ export function DocumentScreen(
                   titleRef={titleRef}
                 />
               )}
-              {props.file.importNote && <ImportNotice key={props.file.id} file={props.file} />}
+              {props.file.importNote && (
+                <ImportNotice key={'notice-' + props.file.id} file={props.file} />
+              )}
               {props.grids && (
                 <SheetSession
                   session={props.grids}
@@ -511,26 +513,22 @@ const DocumentSession = memo(function DocumentSession({
 
 function ImportNotice({ file }: { file: FileRecord }) {
   const [importNote, setImportNote] = useState(file.importNote);
+  if (!importNote) return null;
   return (
-    <>
-      {' '}
-      {importNote && (
-        <aside className="doc-import-bar" aria-label="Import information">
-          <span role="alert">{importNote}</span>
-          <button
-            aria-label="Dismiss import information"
-            onClick={() => {
-              void dismissImportNote(file.id).then(
-                () => setImportNote(undefined),
-                (error) => showToast(String(error)),
-              );
-            }}
-          >
-            ×
-          </button>
-        </aside>
-      )}
-    </>
+    <aside className="doc-import-bar" aria-label="Import information">
+      <span role="alert">{importNote}</span>
+      <button
+        aria-label="Dismiss import information"
+        onClick={() => {
+          void dismissImportNote(file.id).then(
+            () => setImportNote(undefined),
+            (error) => showToast(String(error)),
+          );
+        }}
+      >
+        ×
+      </button>
+    </aside>
   );
 }
 
