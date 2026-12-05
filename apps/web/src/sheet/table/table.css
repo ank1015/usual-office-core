@@ -43,14 +43,13 @@
     min-width: 18px;
     padding: 0 3px;
     border-radius: 2px;
-    color: rgb(255 255 255 / 85%);
+    color: inherit;
     font-size: 10px;
     font-weight: 500;
   }
 
   .table-column-button:hover {
-    background: rgb(255 255 255 / 18%);
-    color: white;
+    background: color-mix(in srgb, currentColor 18%, transparent);
   }
 
   .table-type-glyph::before {
@@ -373,7 +372,7 @@
     width: 100%;
     padding-inline-end: 30px;
   }
-  .table-design-reference button {
+  :scope .table-resize-dialog .table-design-reference button:not(.sheet-tool) {
     position: absolute;
     right: 1px;
     height: calc(100% - 2px);
@@ -381,8 +380,18 @@
     background: transparent;
     padding: 0 5px;
   }
-  .sheet-dialog.table-resize-dialog {
+  :scope .sheet-dialog.x-dialog.table-resize-dialog {
     width: min(480px, 95vw);
+  }
+  :scope .sheet-dialog.table-resize-dialog::backdrop {
+    background: rgb(255 255 255 / 36%);
+  }
+  :scope .table-resize-dialog .table-design-reference input {
+    min-height: 28px;
+    border-radius: 2px;
+  }
+  :scope .table-resize-dialog .sheet-dialog-buttons button {
+    min-width: 96px;
   }
   .table-total-menu {
     width: 190px;
