@@ -339,11 +339,11 @@ fn valid_values(selected: &[Value]) -> Result<(), Error> {
     Ok(())
 }
 
-struct Source {
-    sheet: usize,
-    range: Range,
-    header: bool,
-    fields: Vec<String>,
+pub(crate) struct Source {
+    pub(crate) sheet: usize,
+    pub(crate) range: Range,
+    pub(crate) header: bool,
+    pub(crate) fields: Vec<String>,
 }
 
 impl Source {
@@ -768,89 +768,98 @@ impl Workbook {
             }
             Err(error) => return Err(error),
         };
-        source.check_size()?;
-        if !fields_fit(pivot, source.fields.len()) {
-            return Err(invalid("a pivot field is outside the source"));
-        }
-        let slicer_filters = self
-            .sheets
-            .iter()
-            .flat_map(|sheet| &sheet.objects.insert.slicers)
-            .filter(|slicer| slicer.pivots.iter().any(|p| p == id))
-            .map(|slicer| (slicer.field, &slicer.selected));
-        let filters = pivot
-            .filters
-            .iter()
-            .map(|filter| (filter.field, &filter.selected))
-            .chain(slicer_filters)
-            .filter(|(_, values)| !values.is_empty())
-            .chain(
-                pivot
-                    .label_filters
-                    .iter()
-                    .map(|filter| (filter.field, &filter.selected)),
-            )
-            .map(|(field, values)| (field, values.iter().map(key).collect::<BTreeSet<_>>()))
-            .collect::<Vec<_>>();
-        let value_at = |row: u32| {
-            move |field: u32| {
-                self.calculated_value_at(
-                    source.sheet,
-                    CellRef {
-                        row,
-                        col: source.range.start_col + field,
-                    },
-                )
-            }
-        };
-        // The source rows the report filters keep.
-        let kept = (source.range.start_row + u32::from(source.header)..=source.range.end_row)
-            .filter(|&row| {
-                let value = value_at(row);
-                filters
-                    .iter()
-                    .all(|(field, choices)| choices.contains(&key(&value(*field))))
-            })
-            .collect::<Vec<_>>();
-        let build = |rows: &mut dyn Iterator<Item = u32>| {
-            let mut report = Report::default();
-            for row in rows {
-                report.push(pivot, value_at(row));
-                if report.size(pivot.measures.len()) > MAX_CELLS {
-                    return Err(Error::Bounds(
-                        "a pivot report can have up to 100,000 output values",
-                    ));
-                }
-            }
-            Ok(report)
-        };
-        let report = build(&mut kept.iter().copied())?;
-        if pivot.value_filters.is_empty() {
-            return Ok(report.finish(pivot, source.fields, kept));
-        }
-        // Value filters read the report: the items they leave out go, with their source rows,
-        // and the report is made again without them, its totals too.
-        let out = report.left_out(pivot);
-        let shown = kept
-            .into_iter()
-            .filter(|&row| {
-                let value = value_at(row);
-                let row_key = pivot
-                    .rows
-                    .iter()
-                    .map(|&f| key(&value(f)))
-                    .collect::<Vec<_>>();
-                let col_key = pivot
-                    .columns
-                    .iter()
-                    .map(|&f| key(&value(f)))
-                    .collect::<Vec<_>>();
-                !out.rows.iter().any(|item| row_key.starts_with(item))
-                    && !out.columns.iter().any(|item| col_key.starts_with(item))
-            })
-            .collect::<Vec<_>>();
-        Ok(build(&mut shown.iter().copied())?.finish(pivot, source.fields, shown))
+        let sheet_index = source.sheet;
+        report_data(&self.sheets, pivot, source, |at| {
+            self.calculated_value_at(sheet_index, at)
+        })
     }
+}
+
+pub(crate) fn report_data(
+    sheets: &[crate::sheet::Sheet],
+    pivot: &PivotTable,
+    source: Source,
+    value: impl Fn(CellRef) -> Value,
+) -> Result<PivotData, Error> {
+    source.check_size()?;
+    if !fields_fit(pivot, source.fields.len()) {
+        return Err(invalid("a pivot field is outside the source"));
+    }
+    let slicer_filters = sheets
+        .iter()
+        .flat_map(|sheet| &sheet.objects.insert.slicers)
+        .filter(|slicer| slicer.pivots.iter().any(|p| p == &pivot.id))
+        .map(|slicer| (slicer.field, &slicer.selected));
+    let filters = pivot
+        .filters
+        .iter()
+        .map(|filter| (filter.field, &filter.selected))
+        .chain(slicer_filters)
+        .filter(|(_, values)| !values.is_empty())
+        .chain(
+            pivot
+                .label_filters
+                .iter()
+                .map(|filter| (filter.field, &filter.selected)),
+        )
+        .map(|(field, values)| (field, values.iter().map(key).collect::<BTreeSet<_>>()))
+        .collect::<Vec<_>>();
+    let value_at = |row| {
+        let value = &value;
+        move |field| {
+            value(CellRef {
+                row,
+                col: source.range.start_col + field,
+            })
+        }
+    };
+    // The source rows the report filters keep.
+    let kept = (source.range.start_row + u32::from(source.header)..=source.range.end_row)
+        .filter(|&row| {
+            let value = value_at(row);
+            filters
+                .iter()
+                .all(|(field, choices)| choices.contains(&key(&value(*field))))
+        })
+        .collect::<Vec<_>>();
+    let build = |rows: &mut dyn Iterator<Item = u32>| {
+        let mut report = Report::default();
+        for row in rows {
+            report.push(pivot, value_at(row));
+            if report.size(pivot.measures.len()) > MAX_CELLS {
+                return Err(Error::Bounds(
+                    "a pivot report can have up to 100,000 output values",
+                ));
+            }
+        }
+        Ok(report)
+    };
+    let report = build(&mut kept.iter().copied())?;
+    if pivot.value_filters.is_empty() {
+        return Ok(report.finish(pivot, source.fields, kept));
+    }
+    // Value filters read the report: the items they leave out go, with their source rows,
+    // and the report is made again without them, its totals too.
+    let out = report.left_out(pivot);
+    let shown = kept
+        .into_iter()
+        .filter(|&row| {
+            let value = value_at(row);
+            let row_key = pivot
+                .rows
+                .iter()
+                .map(|&f| key(&value(f)))
+                .collect::<Vec<_>>();
+            let col_key = pivot
+                .columns
+                .iter()
+                .map(|&f| key(&value(f)))
+                .collect::<Vec<_>>();
+            !out.rows.iter().any(|item| row_key.starts_with(item))
+                && !out.columns.iter().any(|item| col_key.starts_with(item))
+        })
+        .collect::<Vec<_>>();
+    Ok(build(&mut shown.iter().copied())?.finish(pivot, source.fields, shown))
 }
 
 /// The row and column items value filters leave out: each the keys of its field and those

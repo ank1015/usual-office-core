@@ -148,7 +148,10 @@ impl Formula {
 
     /// Whether it names a table.
     fn names_tables(&self) -> bool {
-        self.nodes.iter().any(|node| matches!(node, Expr::Table(_)))
+        self.nodes.iter().any(|node| {
+            matches!(node, Expr::Table(_))
+                || matches!(node, Expr::Call(f,_) if f.name()==Some("GETPIVOTDATA"))
+        })
     }
 
     /// The functions the formula calls, in any branch.

@@ -623,3 +623,74 @@ fn cell_reads_the_result_of_a_dependent_formula() {
     set(&mut workbook, "C1", "5");
     assert_eq!(value(&workbook, "A1"), n(10.0));
 }
+
+// SHEETS-FORMULA-036
+#[test]
+fn pivot_reference_observes_report_and_source_changes() {
+    use usual_sheets::{
+        CellRef, Op, PivotAggregate, PivotMeasure, PivotShowAs, PivotSource, PivotTable, Range,
+    };
+    let mut wb = book(&[
+        ("A1", "District"),
+        ("B1", "Sales"),
+        ("A2", "West"),
+        ("B2", "10"),
+        ("A3", "East"),
+        ("B3", "=2*10"),
+    ]);
+    set(&mut wb, "Z1", r#"=GETPIVOTDATA("Sales",F1)"#);
+    assert_eq!(value(&wb, "Z1"), REF);
+    wb.apply(Op::SetPivotTable {
+        sheet: FIRST.into(),
+        pivot: PivotTable {
+            id: "report".into(),
+            anchor: CellRef::from_a1("F1").unwrap(),
+            source: PivotSource::Range {
+                sheet: FIRST.into(),
+                range: Range {
+                    start_row: 0,
+                    start_col: 0,
+                    end_row: 2,
+                    end_col: 1,
+                },
+            },
+            rows: vec![0],
+            columns: vec![],
+            filters: vec![],
+            label_filters: vec![],
+            value_filters: vec![],
+            sort: None,
+            measures: vec![PivotMeasure {
+                field: 1,
+                aggregate: PivotAggregate::Sum,
+                show_as: PivotShowAs::Normal,
+                base_field: None,
+                base_item: None,
+                name: None,
+            }],
+        },
+    })
+    .unwrap();
+    assert_eq!(value(&wb, "Z1"), n(30.0));
+    set(
+        &mut wb,
+        "Z2",
+        r#"=GETPIVOTDATA("Sum of Sales",G2,"District","East")"#,
+    );
+    assert_eq!(value(&wb, "Z2"), n(20.0));
+    set(&mut wb, "B3", "=3*10");
+    assert_eq!(value(&wb, "Z2"), n(30.0));
+    assert_eq!(value(&wb, "Z1"), n(40.0));
+    set(
+        &mut wb,
+        "Z3",
+        r#"=GETPIVOTDATA("Sales",F1,"District","North")"#,
+    );
+    assert_eq!(value(&wb, "Z3"), REF);
+    wb.apply(Op::RemovePivotTable {
+        sheet: FIRST.into(),
+        id: "report".into(),
+    })
+    .unwrap();
+    assert_eq!(value(&wb, "Z2"), REF);
+}

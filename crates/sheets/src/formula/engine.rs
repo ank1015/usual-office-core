@@ -11,6 +11,8 @@
 //!   right of it, when those are empty; otherwise it gives `#SPILL!`. A change to what an array
 //!   covers makes the formulas that read those cells be worked out again, in another pass.
 
+mod pivot;
+
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;

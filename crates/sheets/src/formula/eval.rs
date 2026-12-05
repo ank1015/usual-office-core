@@ -146,6 +146,7 @@ enum Task {
     Helper(functions::Helper, usize),
     Group(bool, usize),
     GroupResult(Box<grouping::Groups>),
+    PivotRead(Function, usize),
     Builtin(Function),
     Advance(Box<iteration::Iteration>),
     Enter(Node),
@@ -333,6 +334,13 @@ impl Evaluation {
                 }
                 Task::Unary(op) => self.unary(op, book),
                 Task::Binary(op) => self.binary_task(op, book),
+                Task::PivotRead(function, base) => {
+                    let slot = self.operands.len() - 1;
+                    if !self.demand(slot, Task::PivotRead(function, base)) {
+                        self.pop();
+                        self.finish_call(function, base, book);
+                    }
+                }
                 Task::Call(function, base) => self.call_task(function, base, book),
                 Task::If(node) => self.choose_if(formula, node, book),
                 Task::IfSelect(has_no) => self.if_select(has_no, book),
@@ -408,13 +416,34 @@ impl Evaluation {
 
     fn call_task(&mut self, function: Function, base: usize, book: &Book) {
         let pending = (base..self.operands.len()).find(|&slot| {
-            function.param(slot - base) != Param::Reference
-                && self.operands[slot].pending().is_some()
+            self.operands[slot].pending().is_some() && (
+                function.param(slot-base) != Param::Reference ||
+                (function.name()==Some("CELL") && slot == base+1
+                && matches!(self.resolve(self.operands[base].clone(), book), Value::Text(kind) if kind.eq_ignore_ascii_case("type") || kind.eq_ignore_ascii_case("contents")))
+            )
         });
         if let Some(slot) = pending {
             self.demand(slot, Task::Call(function, base));
             return;
         }
+        if function.name() == Some("GETPIVOTDATA")
+            && let Some(Operand::Ref(area) | Operand::Range(area)) = self.operands.get(base + 1)
+        {
+            let sources = book
+                .pivot_sources(Place {
+                    sheet: area.sheet,
+                    at: area.first,
+                })
+                .map(Operand::Ref)
+                .collect();
+            self.operands.push(Operand::Union(sources));
+            self.tasks.push(Task::PivotRead(function, base));
+        } else {
+            self.finish_call(function, base, book);
+        }
+    }
+
+    fn finish_call(&mut self, function: Function, base: usize, book: &Book) {
         let args: Vec<Operand> = self.operands.drain(base..).collect();
         let result = self.call(function, args, book);
         self.push_operand(result);
@@ -649,13 +678,11 @@ impl Evaluation {
             Expr::Invoke(callee, args) => {
                 self.tasks.push(Task::Invoke(self.operands.len()));
                 for &arg in args.iter().rev() {
-                    self.tasks.push(
-                        if matches!(formula.nodes[arg], Expr::Literal(Value::Empty)) {
-                            Task::Omitted
-                        } else {
-                            Task::Enter(arg)
-                        },
-                    );
+                    if matches!(formula.nodes[arg], Expr::Literal(Value::Empty)) {
+                        self.tasks.push(Task::Omitted);
+                    } else {
+                        self.enter_as_array(arg);
+                    }
                 }
                 self.tasks.push(Task::Enter(*callee));
             }
@@ -743,10 +770,10 @@ impl Evaluation {
                     })));
                 } else {
                     self.tasks.push(Task::Leave(self.bindings.len()));
-                    self.tasks.push(Task::Enter(*body));
+                    self.enter_as_array(*body);
                     for pair in bindings.chunks_exact(2).rev() {
                         self.tasks.push(Task::Bind(pair[0]));
-                        self.tasks.push(Task::Enter(pair[1]));
+                        self.enter_as_array(pair[1]);
                     }
                 }
             }
@@ -1412,7 +1439,7 @@ impl Evaluation {
         )));
         self.bindings
             .extend(closure.parameters.iter().copied().zip(args));
-        self.tasks.push(Task::Enter(closure.body));
+        self.enter_as_array(closure.body);
     }
 }
 

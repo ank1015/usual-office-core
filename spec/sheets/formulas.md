@@ -297,3 +297,9 @@ the same row must all match, and a record may match any criteria row. DGET requi
 exactly one matching record. DCOUNT and DCOUNTA distinguish numeric and nonempty
 fields. DSUM, DAVERAGE, DMIN, DMAX, DPRODUCT and the variance and standard-deviation
 functions aggregate the matching records.
+
+### SHEETS-FORMULA-036: PivotTable references
+
+GETPIVOTDATA reads the displayed measure of the PivotTable containing its reference.
+Field and item pairs select a row, column or subtotal. Missing fields, items and
+references outside a report give #REF!. Changes to the source or report update the result.

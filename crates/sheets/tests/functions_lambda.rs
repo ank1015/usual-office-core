@@ -67,3 +67,14 @@ fn named_recursion_stops_at_the_base_case_or_recursion_limit() {
     set(&mut wb, "B2", "=FactorialOf(1000)");
     assert_eq!(value(&wb, "B2"), NUM);
 }
+
+#[test]
+fn lambda_and_let_lift_arithmetic_over_referenced_cells() {
+    let mut wb = book(&[("A1", "2"), ("A2", "3")]);
+    set(&mut wb, "B1", "=LAMBDA(v,v*2)(A1:A2)");
+    set(&mut wb, "C1", "=LET(v,A1:A2*3,v+1)");
+    assert_eq!(value(&wb, "B1"), n(4.0));
+    assert_eq!(value(&wb, "B2"), n(6.0));
+    assert_eq!(value(&wb, "C1"), n(7.0));
+    assert_eq!(value(&wb, "C2"), n(10.0));
+}

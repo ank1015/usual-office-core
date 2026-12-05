@@ -15,6 +15,7 @@ mod logic;
 mod lookup;
 mod math;
 mod matrix;
+mod pivot;
 mod regex;
 mod regression;
 mod stats;
@@ -848,6 +849,7 @@ static SPECS: &[Spec] = &[
     spec(Lookup, "FORMULATEXT", 1, 1, "R", info::formulatext, "FORMULATEXT(reference)", "Returns the formula in a referenced cell as text."),
     lazy(Lookup, "GROUPBY", 3, 8, Lazy::Group(false), "GROUPBY(row_fields, values, function, [field_headers], [total_depth], [sort_order], [filter_array], [field_relationship])", "Groups values by row fields and applies an aggregation function."),
     lazy(Lookup, "PIVOTBY", 4, 11, Lazy::Group(true), "PIVOTBY(row_fields, col_fields, values, function, [field_headers], [row_total_depth], [row_sort_order], [col_total_depth], [col_sort_order], [filter_array], [relative_to])", "Groups values by row and column fields and applies an aggregation function."),
+    spec(Lookup, "GETPIVOTDATA", 2, 254, "sR|s", pivot::getpivotdata, "GETPIVOTDATA(data_field, pivot_table, [field, item, …])", "Extracts data stored in a PivotTable.").dynamic(),
     // Date
     spec(Date, "DATE", 3, 3, "sss", date::date, "DATE(year, month, day)", "Converts a provided year, month, and day into a date."),
     spec(Date, "TIME", 3, 3, "sss", date::time, "TIME(hour, minute, second)", "Converts a provided hour, minute, and second into a time."),
