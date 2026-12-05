@@ -127,6 +127,15 @@ pub fn paragraphs(file: &Value) -> Vec<Para> {
             _ => {}
         }
     }
+    let mut boxes = Vec::new();
+    for b in list(&doc["blocks"]) {
+        for r in list(&b["runs"]) {
+            for q in list(&r["object"]["story"]["paragraphs"]) {
+                boxes.extend(para(q, Place::Margin));
+            }
+        }
+    }
+    out.extend(boxes);
     for n in list(&doc["notes"]) {
         out.extend(
             list(&n["paragraphs"])
@@ -422,6 +431,12 @@ impl Edits {
                 json!({"type":"setBookmarks","bookmarks":bookmarks})
             }
             70..=72 => {
+                // A note in a text box is not reversed exactly, on the baseline too.
+                let p = if matches!(p.place, Place::Body | Place::Cell) {
+                    p
+                } else {
+                    self.rng.pick(&body).clone()
+                };
                 let id = self.id("n");
                 let kind = *self.rng.pick(&["foot", "end"]);
                 let at = self.offset(&p);
@@ -526,7 +541,9 @@ pub fn starts(base: &Value) -> Vec<Value> {
             {"id":"t0-b","paragraphs":[{"id":"t0-b-p","style":"Normal","runs":[{"text":"B1"}]}]}]}]},
         p("h2", "Heading 2", json!([{"text":"More"}])),
         p("p2", "Normal", json!([{"text":"Tail text "},{"text":"\u{fffc}","object":{"kind":"note","note":"n0"}},{"text":" end"}])),
-        p("ref", "Normal", json!([{"text":"See "},{"text":"\u{fffc}","object":{"kind":"reference","anchor":"bm0","display":"text","value":"world"}}]))
+        p("ref", "Normal", json!([{"text":"See "},{"text":"\u{fffc}","object":{"kind":"reference","anchor":"bm0","display":"text","value":"world"}}])),
+        p("host", "Normal", json!([{"text":"Box: "},{"text":"\u{fffc}","object":{"kind":"shape","preset":"rect","height":72,"width":144,
+            "story":{"id":"box","paragraphs":[{"id":"inside","style":"Normal","runs":[{"text":"Box text"}]}]}}},{"text":" after"}]))
     ]);
     let mut rich = base.clone();
     rich["doc"]["blocks"] = blocks;
@@ -539,7 +556,9 @@ pub fn starts(base: &Value) -> Vec<Value> {
             {"id":"c0","from":{"paragraph":"p1","at":0},"to":{"paragraph":"p1","at":5},"resolved":false,
              "messages":[{"id":"c0","author":"Ann","at":1,"text":"Look"}]},
             {"id":"c1","from":{"paragraph":"p1","at":11},"to":{"paragraph":"l2","at":3},"resolved":false,
-             "messages":[{"id":"c1","author":"Ben","at":1,"text":"Span"}]}
+             "messages":[{"id":"c1","author":"Ben","at":1,"text":"Span"}]},
+            {"id":"c2","from":{"paragraph":"inside","at":1},"to":{"paragraph":"inside","at":4},"resolved":false,
+             "messages":[{"id":"c2","author":"Ann","at":1,"text":"Boxed"}]}
     ]);
     rich["doc"]["blocks"][3]["list"] = json!({"kind":"number","level":0});
     rich["doc"]["blocks"][4]["list"] = json!({"kind":"number","level":0});
