@@ -4,6 +4,7 @@ import { describe, expect, test } from 'vitest';
 
 import {
   copied,
+  copyBoxStories,
   documentFragment,
   fragmentHtml,
   fragmentText,
@@ -141,4 +142,38 @@ test('an external bold run ends at its closing tag', () => {
   });
   for (const op of edit?.ops ?? []) model.apply(op);
   expect(bodyParagraphs(model.view().blocks)[0]?.runs).toEqual(runs);
+});
+
+test('[DOCS-REF-007] copying a text box gives its heading and internal link a new destination', () => {
+  const source: Paragraph = {
+    id: 'host',
+    style: 'Normal',
+    runs: [
+      {
+        text: '￼',
+        object: {
+          kind: 'shape',
+          width: 120,
+          height: 80,
+          preset: 'rect',
+          story: {
+            id: 'box',
+            paragraphs: [
+              { id: 'title', style: 'Heading 1', runs: [{ text: 'Inset' }] },
+              { id: 'jump', style: 'Normal', runs: [{ text: 'See inset', link: '#title' }] },
+            ],
+          },
+        },
+      },
+    ],
+  };
+  const duplicate = copyBoxStories(source);
+  using doc = book([source, { ...duplicate, id: 'other' }]);
+  const shape = duplicate.runs?.[0]?.object;
+  if (shape?.kind !== 'shape' || !shape.story) throw new Error('Expected a copied text box');
+  const id = shape.story.paragraphs[0]?.id;
+  expect(id).toBeDefined();
+  expect(id).not.toBe('title');
+  expect(shape.story.paragraphs[1]?.runs?.[0]?.link).toBe('#' + id);
+  expect(doc.resolveAnchor(id ?? '')?.text).toBe('Inset');
 });

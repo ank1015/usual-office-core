@@ -481,7 +481,30 @@ impl DocTable {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TocOptions {
+    pub leader: super::TabLeader,
+    pub page_numbers: bool,
+    pub right_align: bool,
+    pub hyperlinks: bool,
+}
+
+impl Default for TocOptions {
+    fn default() -> Self {
+        Self {
+            leader: super::TabLeader::Dot,
+            page_numbers: true,
+            right_align: true,
+            hyperlinks: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Toc {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub options: Option<TocOptions>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub entries: Option<Vec<TocEntry>>,
     pub id: String,
@@ -522,7 +545,6 @@ pub struct DocNote {
 }
 
 impl Doc {
-    /// The body paragraphs in reading order, excluding tables and tables of contents.
     pub(crate) fn table(&self, id: &str) -> Option<&DocTable> {
         self.blocks.iter().find_map(|b| match b {
             DocBlock::Table(table) => table.descendants().find(|t| t.id == id),
@@ -530,12 +552,13 @@ impl Doc {
         })
     }
 
-    pub fn paragraphs(&self) -> impl Iterator<Item = &Paragraph> {
+    /// The body paragraphs in reading order, excluding tables and tables of contents.
+    pub fn paragraphs(&self) -> impl DoubleEndedIterator<Item = &Paragraph> {
         self.blocks.iter().filter_map(DocBlock::paragraph)
     }
 
     pub(crate) fn ids(&self) -> Vec<&str> {
-        let mut ids = Vec::new();
+        let mut ids: Vec<_> = self.bookmarks.iter().map(|b| b.id.as_str()).collect();
         for b in &self.blocks {
             ids.push(b.id());
             if let DocBlock::Table(t) = b {
@@ -557,6 +580,28 @@ impl Doc {
     }
 
     pub(crate) fn lists(&self) -> impl Iterator<Item = (&str, &[Paragraph])> {
+        self.outer_lists().chain(self.box_lists())
+    }
+
+    pub(crate) fn box_paragraphs(&self) -> impl DoubleEndedIterator<Item = &Paragraph> {
+        self.box_lists()
+            .flat_map(|(_, ps)| ps)
+            .collect::<Vec<_>>()
+            .into_iter()
+    }
+
+    fn box_lists(&self) -> impl Iterator<Item = (&str, &[Paragraph])> {
+        self.paragraphs()
+            .chain(self.outer_lists().flat_map(|(_, ps)| ps))
+            .flat_map(|p| &p.runs)
+            .filter_map(|r| match &r.marks.object {
+                Some(super::DocObject::Shape(shape)) => shape.story.as_deref(),
+                _ => None,
+            })
+            .map(|s| (s.id.as_str(), s.paragraphs.as_slice()))
+    }
+
+    fn outer_lists(&self) -> impl Iterator<Item = (&str, &[Paragraph])> {
         [
             ("header", self.header.as_slice()),
             ("footer", self.footer.as_slice()),
@@ -595,7 +640,11 @@ impl Doc {
         )
     }
 
-    pub(crate) fn lists_mut(&mut self) -> impl Iterator<Item = (&str, &mut Vec<Paragraph>)> {
+    pub(crate) fn lists_mut(
+        &mut self,
+        boxes: bool,
+    ) -> impl Iterator<Item = (&str, &mut Vec<Paragraph>)> {
+        let mut direct = Vec::new();
         let mut lists = vec![("header", &mut self.header), ("footer", &mut self.footer)];
         lists.extend(
             self.notes
@@ -606,6 +655,9 @@ impl Doc {
             match b {
                 DocBlock::Table(t) => t.cell_lists_mut(&mut lists),
                 DocBlock::Paragraph(p) => {
+                    if boxes {
+                        direct.extend(boxes_in(&mut p.runs));
+                    }
                     if let Some(section) = p.section_end.as_mut().and_then(|p| p.section.as_mut()) {
                         lists.extend(
                             section
@@ -626,6 +678,14 @@ impl Doc {
                     .map(|s| (s.id.as_str(), &mut s.paragraphs)),
             );
         }
+        if boxes {
+            for (_, ps) in lists {
+                for p in ps {
+                    direct.extend(boxes_in(&mut p.runs));
+                }
+            }
+            return direct.into_iter();
+        }
         lists.into_iter()
     }
 
@@ -644,7 +704,8 @@ impl Doc {
             .flat_map(|r| &r.cells)
     }
     fn list_mut(&mut self, key: &str) -> Result<&mut Vec<Paragraph>, Error> {
-        self.lists_mut()
+        let is_box = self.box_lists().any(|(id, _)| id == key);
+        self.lists_mut(is_box)
             .find_map(|(name, list)| (name == key).then_some(list))
             .ok_or_else(|| Error::InvalidDoc(format!("no paragraph list {key:?}")))
     }
@@ -726,4 +787,13 @@ impl Doc {
         }
         Ok(())
     }
+}
+
+fn boxes_in(runs: &mut [super::Run]) -> impl Iterator<Item = (&str, &mut Vec<Paragraph>)> {
+    runs.iter_mut()
+        .filter_map(|r| match &mut r.marks.object {
+            Some(super::DocObject::Shape(shape)) => shape.story.as_deref_mut(),
+            _ => None,
+        })
+        .map(|s| (s.id.as_str(), &mut s.paragraphs))
 }

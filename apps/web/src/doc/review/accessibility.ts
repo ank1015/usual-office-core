@@ -77,23 +77,24 @@ function checkParagraph(index: DocIndex, p: Paragraph, styles: Styles, issues: F
   let link: { address: string; from: number; text: string; run: Run } | undefined;
   function finishLink() {
     if (!link) return;
-    const { from, text, run } = link;
+    const { address, from, text, run } = link;
     if (/^(?:click here|here|link|read more|more|learn more)[.!]?$/iu.test(text.trim())) {
       const to = from + text.length;
+      const bookmark = address.startsWith('#')
+        ? index.doc.bookmarks?.find((b) => b.id === address.slice(1) && !b.name.startsWith('_'))
+        : undefined;
+      const replace = (value: string): Op[] => [
+        { type: 'deleteText', paragraph: p.id, from, to },
+        { type: 'insertText', paragraph: p.id, at: from, text: value, marks: marksOf(run) },
+      ];
       issues.push({
         title: 'Unclear link text',
         severity: 'Warnings',
-        location: text,
+        location: bookmark ? text + ' → ' + bookmark.name : text,
         selection: range(p.id, from, to),
         actions: [
-          {
-            label: 'Apply',
-            field: 'Link text',
-            ops: (value) => [
-              { type: 'deleteText', paragraph: p.id, from, to },
-              { type: 'insertText', paragraph: p.id, at: from, text: value, marks: marksOf(run) },
-            ],
-          },
+          { label: 'Apply', field: 'Link text', ops: replace },
+          ...(bookmark ? [{ label: 'Use bookmark name', ops: () => replace(bookmark.name) }] : []),
         ],
       });
     }

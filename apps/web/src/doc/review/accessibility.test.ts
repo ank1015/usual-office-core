@@ -24,8 +24,8 @@ test('[DOCS-ACCESS-001] find seven issue types across body, cells and other stor
                     id: 'p',
                     style: 'Normal',
                     runs: [
-                      { text: 'click ', link: 'https://example.org' },
-                      { text: 'here', link: 'https://example.org', bold: true },
+                      { text: 'click ', link: '#chapter' },
+                      { text: 'here', link: '#chapter', bold: true },
                     ],
                   },
                 ],
@@ -41,6 +41,13 @@ test('[DOCS-ACCESS-001] find seven issue types across body, cells and other stor
         runs: [
           { text: '\uFFFC', object: { kind: 'shape', preset: 'rect', width: 10, height: 10 } },
         ],
+      },
+    ],
+    bookmarks: [
+      {
+        id: 'chapter',
+        name: 'Introduction',
+        range: { from: { paragraph: 'three', at: 0 }, to: { paragraph: 'three', at: 7 } },
       },
     ],
     footer: [
@@ -66,7 +73,14 @@ test('[DOCS-ACCESS-001] find seven issue types across body, cells and other stor
       'Low-contrast text',
     ].toSorted(),
   );
-  expect(issues.find((i) => i.title === 'Unclear link text')?.selection.focus.at).toBe(10);
+  const link = issues.find((i) => i.title === 'Unclear link text');
+  expect(link?.selection.focus.at).toBe(10);
+  expect(link?.location).toContain('Introduction');
+  expect(link?.actions.find((a) => a.label === 'Use bookmark name')?.ops('')[1]).toMatchObject({
+    type: 'insertText',
+    text: 'Introduction',
+    marks: { link: '#chapter' },
+  });
   expect(issues.find((i) => i.title === 'Missing alt text')?.actions[1]?.ops('')[0]).toMatchObject({
     type: 'formatText',
     marks: { drawing: { decorative: true } },

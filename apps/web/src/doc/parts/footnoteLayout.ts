@@ -71,10 +71,14 @@ export class FootnoteLayout {
 
   /** Page-local positions for drawing and printing, and gaps between editable pieces of
    * the same note. A single editing surface can span several physical pages. */
-  appendPieces(pieces: Map<string, Piece[]>, stride: number) {
+  appendPieces(
+    pieces: Map<string, Piece[]>,
+    stride: number,
+    bodyBottom?: ReadonlyMap<number, number>,
+  ) {
     const ends = new Map<string, number>();
     for (const [page, band] of this.#bands) {
-      let top = this.#height - band.height + NOTE_RULE;
+      let top = (bodyBottom ? (bodyBottom.get(page) ?? 0) : this.#height - band.height) + NOTE_RULE;
       for (const line of band.lines) {
         const mine = pieces.get(line.paragraph) ?? [];
         if (mine.at(-1)?.page !== page) {

@@ -542,7 +542,17 @@ fn word_text_box_is_an_independent_positioned_shape() {
             .unwrap()
     };
     let original = shape(&read.doc);
-    assert_eq!(original.paragraphs.as_deref().unwrap(), ["Datum plane"]);
+    let story = original.story.as_ref().unwrap();
+    assert_eq!(story.paragraphs.len(), 1);
+    assert_eq!(story.paragraphs[0].runs[0].text, "Datum plane");
+    let go_back = read
+        .doc
+        .bookmarks
+        .iter()
+        .find(|b| b.name == "_GoBack")
+        .unwrap();
+    assert_eq!(go_back.range.from.paragraph, story.paragraphs[0].id);
+    assert_eq!(go_back.range.from.at, 11);
     assert!(original.anchor.is_some());
     let book = Document::from_doc(read.doc, vec![]).unwrap();
     assert_eq!(shape(&round_trip(&book).0), original);

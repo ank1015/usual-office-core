@@ -75,6 +75,15 @@ pub enum DocObject {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         linear: Option<String>,
     },
+    Sequence {
+        label: CaptionLabel,
+        value: String,
+    },
+    Reference {
+        anchor: String,
+        display: ReferenceDisplay,
+        value: String,
+    },
     Picture {
         format: ImageFormat,
         #[serde(with = "crate::image::base64")]
@@ -105,6 +114,32 @@ pub enum DocObject {
     },
 }
 
+#[derive(Debug, Clone, Copy, Ord, PartialOrd, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+pub enum CaptionLabel {
+    Figure,
+    Table,
+    Equation,
+}
+impl CaptionLabel {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Figure => "Figure",
+            Self::Table => "Table",
+            Self::Equation => "Equation",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub enum ReferenceDisplay {
+    Text,
+    Page,
+    Position,
+}
+
 pub(super) fn check_object(text: &str, marks: &super::Marks) -> Result<(), Error> {
     let object = marks.object.as_ref();
     if marks.legacy_literal && object.is_none() && text == "\u{fffc}" {
@@ -125,6 +160,7 @@ pub(super) fn check_object(text: &str, marks: &super::Marks) -> Result<(), Error
                 height: s.height,
             })
             .valid()
+                || (s.story.is_some() && s.paragraphs.is_some())
                 || s.preset.is_empty()
                 || s.fill
                     .as_ref()
@@ -182,6 +218,7 @@ pub(super) fn check_object(text: &str, marks: &super::Marks) -> Result<(), Error
                 "a picture needs matching image bytes and positive dimensions".into(),
             ))
         }
+        Some(DocObject::Reference { anchor, .. }) => crate::validate::check_id(anchor),
         Some(DocObject::Note { note }) => crate::validate::check_id(note),
         _ => Ok(()),
     }

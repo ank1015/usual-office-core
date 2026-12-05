@@ -20,7 +20,7 @@ pub(crate) fn paragraph_length(paragraph: &Paragraph) -> u32 {
 
 /// The byte where the UTF-16 offset `at` of `text` is: `None` between the two halves of a
 /// character (a pair of code units), or past its end.
-fn byte_at(text: &str, at: u32) -> Option<usize> {
+pub(super) fn byte_at(text: &str, at: u32) -> Option<usize> {
     let mut units = 0_u32;
     for (byte, c) in text.char_indices() {
         if units == at {

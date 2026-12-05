@@ -4,6 +4,9 @@ import type { MenuEntry } from '../editor/ribbon/menu.tsx';
 import { docView } from './docState.ts';
 import { openFindPane, setFind } from './findState.ts';
 import { openDocLink } from './insert/LinkDialog.tsx';
+import { destination } from './insert/anchors.ts';
+import { updateFields } from './parts/ReferenceDialogs.tsx';
+import { hrefOf } from '../route.ts';
 import { externalAddress } from './insert/linkAddress.ts';
 import { changeLink, linkTarget } from './insert/linkEdits.ts';
 import { collapsed, textOf, type Place } from './model.ts';
@@ -38,11 +41,77 @@ export function contextEntries(
         .join(' ');
   const address = link.address;
   const href = address && externalAddress(address);
-  const internal = address?.startsWith('#') && docView().body?.has(address.slice(1));
+  const internal = address && destination(address);
+  function copy(url: string) {
+    if (navigator.clipboard) void navigator.clipboard.writeText(url).catch(clipboardError);
+    else clipboardError();
+  }
+  let offset = 0;
+  const field = paragraph?.runs?.find((run) => {
+    const start = offset;
+    offset += run.text.length;
+    return start === at?.at && run.object?.kind === 'reference';
+  });
   const entries = [...proofing];
   entries.push(
     { label: 'Cut', icon: 'cut', shortcut: 'mod+x', disabled: empty || readOnly, run: actions.cut },
     { label: 'Copy', icon: 'copy', shortcut: 'mod+c', disabled: empty, run: actions.copy },
+    ...(!address
+      ? [
+          {
+            label: 'Copy Link',
+            icon: 'insert:link',
+            run: () => {
+              const { body, documentId } = docView();
+              if (!body || !documentId) return;
+              const { start, end } = index.ordered(selection);
+              let anchor = start.paragraph;
+              if (!readOnly) {
+                const existing = body.doc.bookmarks?.find(
+                  (b) =>
+                    b.range.from.paragraph === start.paragraph &&
+                    b.range.from.at === start.at &&
+                    b.range.to.paragraph === end.paragraph &&
+                    b.range.to.at === end.at,
+                );
+                anchor = existing?.id ?? crypto.randomUUID();
+                if (
+                  !existing &&
+                  !finder?.perform({
+                    selection,
+                    ops: [
+                      {
+                        type: 'setBookmarks',
+                        bookmarks: [
+                          ...(body.doc.bookmarks ?? []),
+                          {
+                            id: anchor,
+                            name: '_Ref' + anchor.replaceAll('-', ''),
+                            range: { from: start, to: end },
+                          },
+                        ],
+                      },
+                    ],
+                  })
+                )
+                  return;
+              }
+              copy(
+                new URL(hrefOf({ page: 'doc', id: documentId, at: anchor }), location.href).href,
+              );
+            },
+          },
+        ]
+      : []),
+    ...(at && field
+      ? [
+          {
+            label: 'Update Field',
+            disabled: readOnly,
+            run: () => updateFields(at),
+          },
+        ]
+      : []),
     { type: 'heading', label: 'Paste Options' },
     {
       type: 'custom',
@@ -96,15 +165,13 @@ export function contextEntries(
                 disabled: !href && !internal,
                 run: () => {
                   if (href) window.open(href, '_blank', 'noopener,noreferrer');
-                  else if (internal) docView().parts?.go({ paragraph: address.slice(1), at: 0 });
+                  else if (internal) docView().parts?.go(internal.place);
                 },
               },
               {
                 label: 'Copy Link',
                 run: () => {
-                  if (navigator.clipboard)
-                    void navigator.clipboard.writeText(address).catch(clipboardError);
-                  else clipboardError();
+                  copy(internal ? internal.href : (href ?? address));
                 },
               },
               {

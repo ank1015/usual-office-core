@@ -37,10 +37,7 @@ pub(super) fn run<'a>(
         if let Some(anchor) = link.strip_prefix('#') {
             x.open(
                 "w:hyperlink",
-                &[(
-                    "w:anchor",
-                    &format!("Paragraph{}", stories.bookmarks[anchor]),
-                )],
+                &[("w:anchor", &stories.anchor_names[anchor])],
             );
         } else {
             x.open(
@@ -49,7 +46,26 @@ pub(super) fn run<'a>(
             );
         }
     }
-    let field = match marks.object {
+    let instruction;
+    let field = match &marks.object {
+        Some(DocObject::Sequence { label, .. }) => {
+            instruction = format!(r"SEQ {} \* ARABIC", label.name());
+            Some(instruction.as_str())
+        }
+        Some(DocObject::Reference {
+            anchor, display, ..
+        }) => {
+            let name = stories
+                .anchor_names
+                .get(anchor.as_str())
+                .map_or(anchor.as_str(), String::as_str);
+            instruction = match display {
+                crate::ReferenceDisplay::Text => format!(r"REF {name} \h"),
+                crate::ReferenceDisplay::Page => format!(r"PAGEREF {name} \h"),
+                crate::ReferenceDisplay::Position => format!(r"REF {name} \p \h"),
+            };
+            Some(instruction.as_str())
+        }
         Some(DocObject::Page) => Some("PAGE"),
         Some(DocObject::SectionPages) => Some("SECTIONPAGES"),
         Some(DocObject::Pages) => Some("NUMPAGES"),
@@ -157,6 +173,9 @@ fn content<'a>(x: &mut xml::Writer, run: &'a Run, stories: &mut Stories<'a>) {
             x.fragment(&stories.attachment(markup, parts));
         }
         Some(DocObject::Equation { .. }) => unreachable!("math is a paragraph child"),
+        Some(DocObject::Reference { value, .. } | DocObject::Sequence { value, .. }) => {
+            x.leaf(text, &[("xml:space", "preserve")], value);
+        }
         Some(DocObject::Tab) => x.empty("w:tab", &[]),
         Some(DocObject::Page | DocObject::Pages | DocObject::SectionPages) => {
             x.leaf(text, &[], "1");
@@ -263,7 +282,7 @@ fn drawing<'a>(x: &mut xml::Writer, id: &str, object: &'a DocObject, stories: &m
                 appearance.as_deref(),
             );
         }
-        DocObject::Shape(shape) => shape_graphic(x, shape, &extent),
+        DocObject::Shape(shape) => shape_graphic(x, shape, &extent, stories),
         _ => unreachable!(),
     }
     x.close("a:graphic");
@@ -365,13 +384,25 @@ fn drawing_frame(
     container
 }
 
-fn shape_graphic(x: &mut xml::Writer, shape: &crate::DrawingShape, extent: &[(&str, &str)]) {
+fn shape_graphic<'a>(
+    x: &mut xml::Writer,
+    shape: &'a crate::DrawingShape,
+    extent: &[(&str, &str)],
+    stories: &mut Stories<'a>,
+) {
     const WPS: &str = "http://schemas.microsoft.com/office/word/2010/wordprocessingShape";
     x.open("a:graphicData", &[("uri", WPS)]);
     x.open("wps:wsp", &[("xmlns:wps", WPS)]);
     x.empty(
         "wps:cNvSpPr",
-        &[("txBox", if shape.paragraphs.is_some() { "1" } else { "0" })],
+        &[(
+            "txBox",
+            if shape.paragraphs.is_some() || shape.story.is_some() {
+                "1"
+            } else {
+                "0"
+            },
+        )],
     );
     x.open("wps:spPr", &[]);
     x.open("a:xfrm", &[]);
@@ -392,7 +423,15 @@ fn shape_graphic(x: &mut xml::Writer, shape: &crate::DrawingShape, extent: &[(&s
     x.close("a:solidFill");
     x.close("a:ln");
     x.close("wps:spPr");
-    if let Some(ps) = &shape.paragraphs {
+    if let Some(story) = &shape.story {
+        x.open("wps:txbx", &[]);
+        x.open("w:txbxContent", &[("uo:story", &story.id)]);
+        for p in &story.paragraphs {
+            super::paragraph_element(x, p, stories, None);
+        }
+        x.close("w:txbxContent");
+        x.close("wps:txbx");
+    } else if let Some(ps) = &shape.paragraphs {
         x.open("wps:txbx", &[]);
         x.open("w:txbxContent", &[]);
         for p in ps {
@@ -504,27 +543,97 @@ fn field_marker(x: &mut xml::Writer, kind: &str) {
     x.close("w:r");
 }
 
-pub(super) fn toc(x: &mut xml::Writer, t: &Toc, anchors: &super::Anchors) {
-    x.open("w:p", &[]);
-    field_marker(x, "begin");
+pub(super) fn toc(x: &mut xml::Writer, t: &Toc, stories: &Stories, width: f64) {
+    let opts = t.options.clone().unwrap_or_default();
+    let saved = t
+        .options
+        .as_ref()
+        .map(|o| serde_json::to_string(o).expect("TOC options"));
+    let attrs: Vec<_> = saved
+        .as_deref()
+        .map(|s| ("uo:tocOptions", s))
+        .into_iter()
+        .collect();
+    let row = |x: &mut xml::Writer, attrs: &[(&str, &str)]| {
+        x.open("w:p", attrs);
+        if opts.right_align && opts.page_numbers {
+            let leader = match opts.leader {
+                crate::TabLeader::Dot => "dot",
+                crate::TabLeader::None => "none",
+                crate::TabLeader::Hyphen => "hyphen",
+                crate::TabLeader::Underscore => "underscore",
+            };
+            x.open("w:pPr", &[]);
+            x.open("w:tabs", &[]);
+            x.empty(
+                "w:tab",
+                &[
+                    ("w:val", "right"),
+                    ("w:pos", &super::twips(width)),
+                    ("w:leader", leader),
+                ],
+            );
+            x.close("w:tabs");
+            x.close("w:pPr");
+        }
+    };
+    row(x, &attrs);
+    let mut instruction = format!(r#" TOC \o "1-{}""#, t.levels);
+    if opts.hyperlinks {
+        instruction.push_str(r" \h");
+    }
+    instruction.push_str(r" \z \u");
+    if !opts.page_numbers {
+        instruction.push_str(r" \n");
+    }
+    if !opts.right_align {
+        instruction.push_str(r#" \p " ""#);
+    }
+    instruction.push(' ');
     x.open("w:r", &[]);
-    x.leaf(
-        "w:instrText",
-        &[("xml:space", "preserve")],
-        &format!(r#" TOC \o "1-{}" "#, t.levels),
+    x.empty(
+        "w:fldChar",
+        &[("w:fldCharType", "begin"), ("w:dirty", "true")],
     );
+    x.close("w:r");
+    x.open("w:r", &[]);
+    x.leaf("w:instrText", &[("xml:space", "preserve")], &instruction);
     x.close("w:r");
     field_marker(x, "separate");
     for (i, entry) in t.entries.iter().flatten().enumerate() {
         if i > 0 {
             x.close("w:p");
-            x.open("w:p", &[]);
+            row(x, &[]);
+        }
+        let name = &stories.anchor_names[entry.paragraph.as_str()];
+        if opts.hyperlinks {
+            x.open("w:hyperlink", &[("w:anchor", name)]);
         }
         x.open("w:r", &[]);
         x.leaf("w:t", &[("xml:space", "preserve")], &entry.text);
         x.close("w:r");
+        if opts.page_numbers {
+            x.open("w:r", &[]);
+            if opts.right_align {
+                x.empty("w:tab", &[]);
+            } else {
+                x.leaf("w:t", &[("xml:space", "preserve")], " ");
+            }
+            x.close("w:r");
+            x.open(
+                "w:fldSimple",
+                &[("w:instr", &format!("PAGEREF {name}")), ("w:dirty", "true")],
+            );
+            x.open("w:r", &[]);
+            x.leaf("w:t", &[], "1");
+            x.close("w:r");
+            x.close("w:fldSimple");
+        }
+        if opts.hyperlinks {
+            x.close("w:hyperlink");
+        }
     }
-    anchors.write(x, &t.id, 0);
+    stories.anchors.write(x, &t.id, 0);
     field_marker(x, "end");
     x.close("w:p");
 }

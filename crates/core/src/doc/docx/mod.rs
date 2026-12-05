@@ -54,7 +54,7 @@ const R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relations
 
 /// Each of the document's styles (DOCS-MODEL-003) as Word writes it: its ID, and its name in
 /// `styles.xml` (Word's own names for its built-in ones, in lower case where Word's are).
-const STYLE_IDS: [(&str, &str, &str); 14] = [
+const STYLE_IDS: [(&str, &str, &str); 20] = [
     ("Normal", "Normal", "Normal"),
     ("No Spacing", "NoSpacing", "No Spacing"),
     ("Heading 1", "Heading1", "heading 1"),
@@ -63,11 +63,17 @@ const STYLE_IDS: [(&str, &str, &str); 14] = [
     ("Heading 4", "Heading4", "heading 4"),
     ("Heading 5", "Heading5", "heading 5"),
     ("Heading 6", "Heading6", "heading 6"),
+    ("Heading 7", "Heading7", "heading 7"),
+    ("Heading 8", "Heading8", "heading 8"),
+    ("Heading 9", "Heading9", "heading 9"),
     ("Title", "Title", "Title"),
     ("Subtitle", "Subtitle", "Subtitle"),
     ("Quote", "Quote", "Quote"),
     ("Header", "Header", "header"),
     ("Footer", "Footer", "footer"),
+    ("Caption", "Caption", "caption"),
+    ("Footnote Text", "FootnoteText", "footnote text"),
+    ("Endnote Text", "EndnoteText", "endnote text"),
     ("Hyperlink", "Hyperlink", "Hyperlink"),
 ];
 
@@ -209,9 +215,11 @@ impl Document {
                 resolve_objects(p, &notes)?;
             }
         }
-        for (_, list) in doc.lists_mut() {
-            for p in list {
-                resolve_objects(p, &notes)?;
+        for boxes in [false, true] {
+            for (_, list) in doc.lists_mut(boxes) {
+                for p in list {
+                    resolve_objects(p, &notes)?;
+                }
             }
         }
         super::references::labels(&mut doc);

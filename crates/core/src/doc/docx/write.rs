@@ -171,13 +171,48 @@ fn settings(doc: &Doc) -> Vec<u8> {
         x.empty("w:evenAndOddHeaders", &[]);
     }
     x.empty("w:characterSpacingControl", &[("w:val", "doNotCompress")]);
-    for (kind, tag, fmt) in [
-        (NoteKind::Foot, "w:footnotePr", "decimal"),
-        (NoteKind::End, "w:endnotePr", "lowerRoman"),
+    for (kind, tag, fmt, options) in [
+        (
+            NoteKind::Foot,
+            "w:footnotePr",
+            "decimal",
+            doc.footnote_options,
+        ),
+        (
+            NoteKind::End,
+            "w:endnotePr",
+            "lowerRoman",
+            doc.endnote_options,
+        ),
     ] {
-        if doc.notes.iter().any(|n| n.kind == kind) {
+        if options.is_some() || doc.notes.iter().any(|n| n.kind == kind) {
             x.open(tag, &[]);
-            x.empty("w:numFmt", &[("w:val", fmt)]);
+            if let Some(o) = options {
+                use crate::{NoteFormat, NotePlacement, NoteRestart};
+                let pos = match o.placement {
+                    NotePlacement::PageBottom => "pageBottom",
+                    NotePlacement::BeneathText => "beneathText",
+                    NotePlacement::SectEnd => "sectEnd",
+                    NotePlacement::DocEnd => "docEnd",
+                };
+                let format = match o.format {
+                    NoteFormat::Decimal => "decimal",
+                    NoteFormat::LowerLetter => "lowerLetter",
+                    NoteFormat::LowerRoman => "lowerRoman",
+                    NoteFormat::Symbol => "chicago",
+                };
+                let restart = match o.restart {
+                    NoteRestart::Continuous => "continuous",
+                    NoteRestart::EachSect => "eachSect",
+                    NoteRestart::EachPage => "eachPage",
+                };
+                x.empty("w:pos", &[("w:val", pos)]);
+                x.empty("w:numFmt", &[("w:val", format)]);
+                x.empty("w:numStart", &[("w:val", &o.start.to_string())]);
+                x.empty("w:numRestart", &[("w:val", restart)]);
+            } else {
+                x.empty("w:numFmt", &[("w:val", fmt)]);
+            }
             for id in ["-1", "0"] {
                 x.empty(&format!("w:{}", note_name(kind)), &[("w:id", id)]);
             }
@@ -768,7 +803,12 @@ fn document<'a>(doc: &'a Doc, stories: &mut Stories<'a>) -> Vec<u8> {
         match block {
             DocBlock::Paragraph(p) => paragraph_element(&mut x, p, stories, None),
             DocBlock::Table(t) => table::write(&mut x, t, stories),
-            DocBlock::Toc(t) => objects::toc(&mut x, t, &stories.anchors),
+            DocBlock::Toc(t) => objects::toc(
+                &mut x,
+                t,
+                stories,
+                doc.page.width - doc.page.margins.left - doc.page.margins.right,
+            ),
         }
     }
     write_section(&mut x, page, "", stories);
@@ -1026,6 +1066,28 @@ fn has_paragraph_format(paragraph: &Paragraph) -> bool {
         || paragraph.tab_stops.is_some()
 }
 
+fn paragraph_bookmark(
+    x: &mut xml::Writer,
+    paragraph: &Paragraph,
+    stories: &Stories,
+) -> Option<String> {
+    let bookmark = stories
+        .bookmarks
+        .get(paragraph.id.as_str())
+        .map(ToString::to_string);
+    if let Some(id) = &bookmark {
+        x.empty(
+            "w:bookmarkStart",
+            &[
+                ("w:id", id),
+                ("w:name", &stories.anchor_names[paragraph.id.as_str()]),
+                ("uo:automatic", "1"),
+            ],
+        );
+    }
+    bookmark
+}
+
 fn paragraph_element<'a>(
     x: &mut xml::Writer,
     paragraph: &'a Paragraph,
@@ -1045,7 +1107,13 @@ fn paragraph_element<'a>(
     if let [run] = paragraph.runs.as_slice()
         && let Some((markup, parts)) = chunk(run)
     {
+        let bookmark = paragraph_bookmark(x, paragraph, stories);
+        stories.anchors.write(x, &paragraph.id, 0);
         x.fragment(&stories.attachment(markup, parts));
+        stories.anchors.write(x, &paragraph.id, 1);
+        if let Some(id) = bookmark {
+            x.empty("w:bookmarkEnd", &[("w:id", &id)]);
+        }
         return;
     }
     // A suggestion on the first paragraph has no preceding Word paragraph mark.
@@ -1080,16 +1148,7 @@ fn paragraph_element<'a>(
         x.empty("w:br", &[("w:type", "column")]);
         x.close("w:r");
     }
-    let bookmark = stories
-        .bookmarks
-        .get(paragraph.id.as_str())
-        .map(ToString::to_string);
-    if let Some(id) = &bookmark {
-        x.empty(
-            "w:bookmarkStart",
-            &[("w:id", id), ("w:name", &format!("Paragraph{id}"))],
-        );
-    }
+    let bookmark = paragraph_bookmark(x, paragraph, stories);
     if let Some(kind) = note {
         x.open("w:r", &[]);
         run_properties(x, &Marks::default(), Some(note_style(kind)), stories);
@@ -1563,11 +1622,17 @@ mod tests {
                 "Heading4",
                 "Heading5",
                 "Heading6",
+                "Heading7",
+                "Heading8",
+                "Heading9",
                 "Title",
                 "Subtitle",
                 "Quote",
                 "Header",
                 "Footer",
+                "Caption",
+                "FootnoteText",
+                "EndnoteText",
                 "Hyperlink",
                 "DefaultParagraphFont"
             ]

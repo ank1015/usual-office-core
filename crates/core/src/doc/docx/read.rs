@@ -6,6 +6,7 @@
 mod chart;
 mod comments;
 mod fields;
+mod toc_options;
 use super::review;
 mod parts;
 mod table;
@@ -1059,6 +1060,9 @@ struct Reader {
     note_ids: HashMap<(String, i32), String>,
     note_order: HashMap<String, usize>,
     bookmarks: HashMap<String, String>,
+    named_ranges: Vec<crate::Bookmark>,
+    open_bookmarks: HashMap<String, usize>,
+    pending_bookmarks: Vec<Element>,
     anchors: HashMap<String, u32>,
     next_paragraph: usize,
     next_block: usize,
@@ -1115,6 +1119,10 @@ impl Reader {
                     blocks.push(DocBlock::Toc(Toc {
                         id: self.id("toc"),
                         levels: toc.levels,
+                        options: toc_options::read(
+                            &children[at - toc.following - 1..at],
+                            toc.start,
+                        ),
                         entries: None,
                     }));
                     if let Some(after) = fields::beside(children[at - 1], toc.end, false) {
@@ -1159,6 +1167,8 @@ impl Reader {
                 self.body(e, blocks);
             } else if e.is(W, "del") || e.is(W, "moveFrom") {
                 self.left_out.tracked_changes += 1;
+            } else if e.is(W, "bookmarkStart") || e.is(W, "bookmarkEnd") {
+                self.block_bookmark(e);
             } else if e.is(W, "commentRangeStart") || e.is(W, "commentRangeEnd") {
                 self.block_comment_marker(e);
             } else if e.is(W, "sectPr") {
@@ -1182,15 +1192,10 @@ impl Reader {
     fn block_object(&mut self, e: &Element) {
         let object = self.inline_object(e);
         if let Some(object) = object {
-            let mut paragraph = Paragraph::new(self.paragraph_id(), "Normal".into());
-            paragraph.runs.push(Run {
-                text: "\u{fffc}".into(),
-                marks: Marks {
-                    object: Some(object),
-                    ..Marks::default()
-                },
-            });
-            self.paragraphs.push(paragraph);
+            let paragraph = Paragraph::new(self.paragraph_id(), "Normal".into());
+            let mut building = self.start_paragraph(&paragraph.id);
+            building.object(object, &Marks::default());
+            self.finish_paragraph(&paragraph, building);
         }
     }
     fn flat_table(&mut self, e: &Element) {
@@ -1211,10 +1216,15 @@ impl Reader {
                 }
                 continue;
             }
+            if e.ns == MATH && e.fragment.is_some() {
+                self.block_object(e);
+                continue;
+            }
             if e.ns != W {
                 continue;
             }
             match e.name.as_str() {
+                "bookmarkStart" | "bookmarkEnd" => self.block_bookmark(e),
                 "commentRangeStart" | "commentRangeEnd" => self.block_comment_marker(e),
                 "p" => self.paragraph(e),
                 "altChunk" => self.block_object(e),
@@ -1252,11 +1262,6 @@ impl Reader {
             }
             paragraph.joined = rpr.child(W, "del").and_then(review::suggestion);
         }
-        for e in descendants(p).filter(|e| e.is(W, "bookmarkStart")) {
-            if let Some(name) = e.attr(W, "name") {
-                self.bookmarks.insert(name.into(), paragraph.id.clone());
-            }
-        }
     }
 
     fn start_paragraph<'a>(&mut self, id: &str) -> Building<'a> {
@@ -1270,6 +1275,9 @@ impl Reader {
             preceding: Vec::new(),
             boundary: None,
         };
+        for marker in std::mem::take(&mut self.pending_bookmarks) {
+            self.bookmark_marker(&marker, &building.place);
+        }
         for id in self.pending_starts.drain(..) {
             self.comment_anchors
                 .entry(id)
@@ -1420,6 +1428,13 @@ impl Reader {
                     target.clone_from(&end.paragraph);
                 }
             }
+            for b in &mut self.named_ranges {
+                for place in [&mut b.range.from, &mut b.range.to] {
+                    if place.paragraph == building.place.paragraph {
+                        place.clone_from(&end);
+                    }
+                }
+            }
             building.place = end;
             building.runs = runs;
             building.boundary = boundary;
@@ -1486,6 +1501,7 @@ impl Reader {
             match e.name.as_str() {
                 "pPr" | "rPr" | "sdtPr" | "sdtEndPr" => {}
                 "r" => self.run(e, base, building),
+                "bookmarkStart" | "bookmarkEnd" => self.bookmark_marker(e, &building.place),
                 "commentRangeStart" | "commentRangeEnd" => self.comment_marker(e, building),
                 "ins" | "del" => {
                     if let Some(mark) = review::suggestion(e) {
@@ -1517,7 +1533,8 @@ impl Reader {
                     self.content(e, &linked, building);
                 }
                 "fldSimple" => {
-                    if let Some(object) = e.attr(W, "instr").and_then(fields::page) {
+                    if let Some(mut object) = e.attr(W, "instr").and_then(fields::page) {
+                        fields::cache_result(&mut object, e);
                         let marks = fields::cached_run(e, base)
                             .map_or_else(|| Some(base.clone()), |(r, marks)| self.marks(r, &marks));
                         if let Some(marks) = marks
@@ -1550,6 +1567,53 @@ impl Reader {
                 .entry(id.into())
                 .or_default()
                 .mark(&e.name, place.clone());
+        }
+    }
+
+    fn block_bookmark(&mut self, e: &Element) {
+        if e.name == "bookmarkStart"
+            || self.last_place.is_none()
+            || self
+                .pending_bookmarks
+                .iter()
+                .any(|b| b.attr(W, "id") == e.attr(W, "id"))
+        {
+            self.pending_bookmarks.push(e.clone());
+        } else if let Some(place) = self.last_place.clone() {
+            self.bookmark_marker(e, &place);
+        }
+    }
+
+    fn bookmark_marker(&mut self, e: &Element, place: &crate::DocPlace) {
+        let Some(key) = e.attr(W, "id") else {
+            return;
+        };
+        if e.name == "bookmarkEnd" {
+            if let Some(i) = self.open_bookmarks.remove(key) {
+                let range = &mut self.named_ranges[i].range;
+                range.to.clone_from(place);
+                range.deleted &= range.from == range.to;
+            }
+        } else if let Some(name) = e.attr(W, "name") {
+            if e.attr(review::UO, "automatic") == Some("1") {
+                self.bookmarks.insert(name.into(), place.paragraph.clone());
+                return;
+            }
+            let id = e
+                .attr(review::UO, "id")
+                .map_or_else(|| self.id("bookmark"), str::to_owned);
+            self.bookmarks.insert(name.into(), id.clone());
+            self.open_bookmarks
+                .insert(key.into(), self.named_ranges.len());
+            self.named_ranges.push(crate::Bookmark {
+                id,
+                name: name.into(),
+                range: crate::DocRange {
+                    from: place.clone(),
+                    to: place.clone(),
+                    deleted: e.attr(review::UO, "deleted") == Some("1"),
+                },
+            });
         }
     }
 
@@ -1643,6 +1707,47 @@ impl Reader {
         }
     }
 
+    fn drawing(&mut self, e: &Element) -> Option<DocObject> {
+        let mut object = self.links.picture(e)?;
+        if let DocObject::Shape(shape) = &mut object
+            && let Some(content) = text_boxes(e).into_iter().next()
+            && (content.attr(review::UO, "story").is_some()
+                || descendants(content).any(|n| {
+                    n.fragment.is_some()
+                        || n.is(W, "bookmarkStart")
+                        || n.is(W, "fldSimple")
+                        || n.is(W, "fldChar")
+                        || (n.is(W, "pStyle")
+                            && val(n).is_some_and(|style| {
+                                style == "Caption" || style.starts_with("Heading")
+                            }))
+                }))
+        {
+            let paragraphs = self.take_paragraphs();
+            let fields = std::mem::take(&mut self.fields);
+            let place = self.last_place.take();
+            let starts = std::mem::take(&mut self.pending_starts);
+            let pending = std::mem::take(&mut self.pending_bookmarks);
+            let bookmarks = std::mem::take(&mut self.open_bookmarks);
+            let ps = self.paragraph_list(content);
+            self.open_bookmarks = bookmarks;
+            self.pending_bookmarks = pending;
+            self.pending_starts = starts;
+            self.last_place = place;
+            self.fields = fields;
+            self.paragraphs = paragraphs;
+            shape.story = Some(Box::new(crate::TextBoxStory {
+                id: content
+                    .attr(review::UO, "story")
+                    .filter(|v| crate::validate::is_valid_object_id(v))
+                    .map_or_else(|| self.id("textBox"), str::to_owned),
+                paragraphs: ps,
+            }));
+            shape.paragraphs = None;
+        }
+        Some(object)
+    }
+
     fn run_content<'a>(
         &mut self,
         parent: &'a Element,
@@ -1668,7 +1773,7 @@ impl Reader {
             }
             if (e.is(W, "t") || e.is(W, "delText"))
                 && !shown
-                && let Some(object) = fields::cached_object(&mut self.fields)
+                && let Some(object) = fields::cached_object(&mut self.fields, e)
             {
                 building.flush(text, marks);
                 building.object(object, marks);
@@ -1705,7 +1810,7 @@ impl Reader {
                     }
                 }
                 "drawing" | "pict" if shown => {
-                    if let Some(object) = self.links.picture(e) {
+                    if let Some(object) = self.drawing(e) {
                         building.flush(text, marks);
                         building.object(object, marks);
                     } else {

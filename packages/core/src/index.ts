@@ -13,6 +13,10 @@ import init, {
   type DocxRead,
 } from '../wasm/usual_wasm.js';
 export type {
+  Bookmark,
+  ResolvedAnchor,
+  CaptionLabel,
+  ReferenceDisplay,
   BandRevision,
   FormatProperty,
   FormatRevision,
@@ -21,6 +25,7 @@ export type {
   DrawingAnchor,
   DrawingAxis,
   DrawingShape,
+  TextBoxStory,
   PictureBorder,
   PictureWrap,
   SectionOptions,
@@ -76,6 +81,7 @@ export type {
   SplitCellIds,
   Toc,
   TocEntry,
+  TocOptions,
   DocBlock,
   DocBorderStyle,
   DocBorderDisplay,
@@ -87,6 +93,10 @@ export type {
   DocPart,
   ImageFormat,
   NoteKind,
+  NoteOptions,
+  NoteFormat,
+  NoteRestart,
+  NotePlacement,
   Op,
   VerticalAlign,
 } from '../wasm/usual_wasm.js';
@@ -171,6 +181,9 @@ export class Document implements Disposable {
   }
   suggestEdits(ops: Op[], mark: Suggestion) {
     return call(() => this.#inner.suggestEdits(ops, mark));
+  }
+  resolveAnchor(id: string) {
+    return call(() => this.#inner.resolveAnchor(id));
   }
   rangeAfter(range: DocRange, ops: Op[]) {
     return call(() => this.#inner.rangeAfter(range, ops));

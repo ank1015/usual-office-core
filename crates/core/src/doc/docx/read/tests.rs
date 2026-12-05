@@ -586,6 +586,30 @@ fn docs_file_028_office_math_retains_structure_and_surrounding_runs() {
 }
 
 #[test]
+fn docs_file_028_word_text_box_keeps_its_equation_as_an_object() {
+    let main = format!(
+        r#"<w:document xmlns:w="{W}" xmlns:m="{MATH}" xmlns:v="urn:schemas-microsoft-com:vml"><w:body>
+        <w:p><w:r><w:pict><v:rect style="width:100pt;height:50pt"><v:textbox><w:txbxContent>
+        <w:p><m:oMath><m:r><m:t>x</m:t></m:r></m:oMath></w:p>
+        </w:txbxContent></v:textbox></v:rect></w:pict></w:r></w:p></w:body></w:document>"#
+    );
+    let opened = read(&docx(&[("word/document.xml", &main)])).unwrap();
+    let model = crate::Document::from_doc(opened.doc, vec![]).unwrap();
+    let again = read(&model.docx("Math in a text box").unwrap()).unwrap();
+    let Some(DocObject::Shape(shape)) = &again.doc.blocks[0].paragraph().unwrap().runs[0]
+        .marks
+        .object
+    else {
+        panic!("missing text box");
+    };
+    let story = shape.story.as_ref().expect("text box with Office Math");
+    assert!(matches!(
+        story.paragraphs[0].runs[0].marks.object,
+        Some(DocObject::Equation { .. })
+    ));
+}
+
+#[test]
 fn docs_file_028_embedded_worksheet_and_preview_survive_export() {
     let original = include_bytes!("../../../../tests/fixtures/embedded-worksheet.docx");
     let document = read(original).unwrap();
@@ -627,7 +651,7 @@ fn docs_file_028_embedded_worksheet_and_preview_survive_export() {
 #[test]
 fn docs_file_028_altchunk_stays_between_paragraphs_with_its_content_type() {
     let main = format!(
-        r#"<w:document xmlns:w="{W}" xmlns:r="{R}"><w:body><w:p/><w:altChunk r:id="chunk"/><w:p/></w:body></w:document>"#
+        r#"<w:document xmlns:w="{W}" xmlns:r="{R}"><w:body><w:p/><w:bookmarkStart w:id="1" w:name="Attachment"/><w:altChunk r:id="chunk"/><w:bookmarkEnd w:id="1"/><w:p/></w:body></w:document>"#
     );
     let rels = format!(
         r#"<Relationships xmlns="{PACKAGE_RELATIONSHIPS}"><Relationship Id="chunk" Type="{R}/aFChunk" Target="section.html"/></Relationships>"#
@@ -645,6 +669,11 @@ fn docs_file_028_altchunk_stays_between_paragraphs_with_its_content_type() {
     let output = model.docx("Chunk").unwrap();
     let again = read(&output).unwrap();
     assert_eq!(again.doc.blocks.len(), 3);
+    let p = again.doc.blocks[1].paragraph().unwrap();
+    let mark = &again.doc.bookmarks[0];
+    assert_eq!(mark.name, "Attachment");
+    assert_eq!((&mark.range.from.paragraph, mark.range.from.at), (&p.id, 0));
+    assert_eq!((&mark.range.to.paragraph, mark.range.to.at), (&p.id, 1));
     let Some(DocObject::Attachment { parts, .. }) = &again.doc.blocks[1].paragraph().unwrap().runs
         [0]
     .marks
@@ -654,4 +683,37 @@ fn docs_file_028_altchunk_stays_between_paragraphs_with_its_content_type() {
     };
     assert_eq!(parts[0].bytes, b"<p>Embedded HTML</p>");
     assert_eq!(parts[0].content_type, "text/html");
+}
+
+#[test]
+fn docs_ref_003_block_bookmarks_and_utf16_offsets() {
+    let xml = format!(
+        r#"<w:document xmlns:w="{W}"><w:body>
+    <w:bookmarkStart w:id="3" w:name="_TocExternal"/>
+    <w:p><w:r><w:t>🚲</w:t></w:r><w:bookmarkStart w:id="4" w:name="_RefExternal"/><w:r><w:t>road</w:t></w:r></w:p>
+    <w:p><w:r><w:t>trip</w:t></w:r><w:bookmarkEnd w:id="4"/></w:p><w:bookmarkEnd w:id="3"/>
+    </w:body></w:document>"#
+    );
+    let read = read(&docx(&[("word/document.xml", &xml)])).unwrap();
+    assert_eq!(read.doc.bookmarks.len(), 2);
+    let ids: Vec<_> = read.doc.bookmarks.iter().map(|b| b.id.clone()).collect();
+    let doc = crate::Document::from_doc(read.doc, vec![]).unwrap();
+    assert_eq!(doc.resolve_anchor(&ids[0]).unwrap().text, "🚲road\ntrip");
+    assert_eq!(doc.resolve_anchor(&ids[1]).unwrap().text, "road\ntrip");
+}
+
+#[test]
+fn docs_ref_004_word_toc_settings_come_from_switches_and_tabs() {
+    let xml = format!(
+        r#"<w:document xmlns:w="{W}"><w:body><w:p><w:pPr><w:tabs><w:tab w:val="right" w:leader="hyphen" w:pos="8000"/></w:tabs></w:pPr>
+    <w:fldSimple w:instr=' TOC \o "1-5" '/></w:p></w:body></w:document>"#
+    );
+    let read = read(&docx(&[("word/document.xml", &xml)])).unwrap();
+    let DocBlock::Toc(t) = &read.doc.blocks[0] else {
+        panic!("TOC")
+    };
+    let options = t.options.as_ref().unwrap();
+    assert_eq!(options.leader, crate::TabLeader::Hyphen);
+    assert!(!options.hyperlinks);
+    assert!(options.page_numbers);
 }
