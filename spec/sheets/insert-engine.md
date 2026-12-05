@@ -115,3 +115,12 @@ Chart Design changes the selected chart's data, type and elements. Chart Format 
 format controls. Shape Format and Picture Format share the selected object's size, rotation,
 layer order, grouping and accessibility controls. Shape styles change fill and outline.
 Picture styles, borders, shadows and cropping survive native save and supported XLSX interchange.
+
+### SHEETS-PIVOT-003: PivotTable Analyze, Design and timelines
+
+Selecting a report opens its contextual tools. Analyze names, refreshes, moves and changes the
+report source, opens source details for the selected value and controls its field list, headings
+and expand buttons. Design and PivotTable Settings share subtotal position, grand totals, compact,
+outline or tabular form, repeated labels, blank lines, style, header and banding options.
+A timeline filters a date field by an inclusive range at year, quarter, month or day granularity.
+Report settings and timelines persist in native workbooks and participate in normal undo.

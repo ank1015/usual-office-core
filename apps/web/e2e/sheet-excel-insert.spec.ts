@@ -699,6 +699,7 @@ test('Slicer works on the selected PivotTable', async ({ page }) => {
   const pane = page.getByRole('complementary', { name: 'PivotTable Fields' });
   await pane.getByRole('checkbox', { name: 'Rep' }).check();
   await pane.getByRole('checkbox', { name: 'Sales' }).check();
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
   await insert(page).getByRole('button', { name: 'Slicer' }).click();
   const slicers = dialog(page, 'Insert Slicers');
   await slicers.getByRole('checkbox', { name: 'Region' }).check();
@@ -953,4 +954,70 @@ test('[SHEETS-OBJECTS-004] Shape Format edits the selected object and follows se
   await cell(page, 'A1').click();
   await expect(tab).toHaveCount(0);
   await expect(pane).toHaveCount(0);
+});
+
+test('[SHEETS-PIVOT-003] analyze, style, move and filter a PivotTable by month', async ({
+  page,
+}, info) => {
+  const { pane } = await newPivot(page, [
+    ['Date', 'Sales'],
+    ['1/5/2024', '4'],
+    ['2/6/2024', '6'],
+  ]);
+  const analyze = page.getByRole('tab', { name: 'PivotTable Analyze', exact: true });
+  await expect(analyze).toHaveAttribute('aria-selected', 'true');
+  await pane.getByRole('checkbox', { name: 'Sales', exact: true }).check();
+  const name = page.getByRole('textbox', { name: 'PivotTable Name', exact: true });
+  await name.fill('MonthlySales');
+  await name.press('Enter');
+  const report = page.getByRole('region', { name: 'MonthlySales', exact: true });
+  await expect(report).toBeVisible();
+  await page.getByRole('button', { name: 'Insert Timeline', exact: true }).click();
+  const timelines = dialog(page, 'Insert Timelines');
+  await expect(timelines.getByRole('checkbox')).toHaveCount(1);
+  await timelines.getByRole('checkbox', { name: 'Date' }).check();
+  await timelines.getByRole('button', { name: 'OK' }).click();
+  const timeline = page.getByRole('region', { name: 'Timeline for Date' });
+  await timeline.getByRole('button', { name: 'Jan 2024' }).click();
+  await expect(report.getByRole('cell', { name: '4', exact: true })).toBeVisible();
+  await page.getByRole('tab', { name: 'PivotTable Design' }).click();
+  await page.getByRole('checkbox', { name: 'Banded Rows' }).check();
+  await page.getByRole('button', { name: 'PivotTable Styles', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Pivot Style Dark 21', exact: true }).click();
+  await page.screenshot({ path: info.outputPath('pivot-design.png') });
+  await analyze.click();
+  await page.getByRole('button', { name: 'Move PivotTable', exact: true }).click();
+  const move = dialog(page, 'Move PivotTable');
+  await move.getByLabel('Location:').fill('B12');
+  await move.getByRole('button', { name: 'OK', exact: true }).click();
+  await expect(move).toHaveCount(0);
+  await report.getByRole('cell', { name: '4', exact: true }).click();
+  await page.getByRole('button', { name: 'Show Details', exact: true }).click();
+  await expect(page.getByRole('tab', { name: 'Detail1', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+});
+
+test('[SHEETS-PIVOT-003] source and settings update the report and survive reopening', async ({
+  page,
+}) => {
+  const { pane, report } = await newPivot(page);
+  await pane.getByRole('checkbox', { name: 'Region', exact: true }).check();
+  await pane.getByRole('checkbox', { name: 'Sales', exact: true }).check();
+  const tools = page.getByRole('toolbar', { name: 'PivotTable Analyze tools' });
+  await tools.getByRole('button', { name: 'Change Data Source' }).click();
+  const source = dialog(page, 'Change PivotTable Data Source');
+  await source.getByLabel('Table/Range:').fill('Sheet1!A1:C3');
+  await source.getByRole('button', { name: 'OK' }).click();
+  await expect(report.getByRole('cell', { name: 'West', exact: true })).toHaveCount(0);
+  await expect(report.getByRole('cell', { name: 'Grand Total', exact: true })).toBeVisible();
+  await tools.getByRole('button', { name: 'Settings', exact: true }).click();
+  const settings = page.getByRole('complementary', { name: 'PivotTable Settings' });
+  await settings.getByLabel('Show grand totals for columns').uncheck();
+  await expect(report.getByRole('cell', { name: 'Grand Total', exact: true })).toHaveCount(0);
+  await reload(page);
+  await report.getByRole('cell', { name: 'East', exact: true }).click();
+  await expect(tools).toBeVisible();
+  await expect(report.getByRole('cell', { name: 'Grand Total', exact: true })).toHaveCount(0);
 });

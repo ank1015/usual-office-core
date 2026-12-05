@@ -6,12 +6,14 @@ import type { Op, PivotSource, PivotTable } from '@usual-office/core/sheets';
 import { useState } from 'react';
 
 import { type Editor, useEditor } from '../../../editor.tsx';
+import { single } from '../../../gridSelection.ts';
 import { dataRegion } from '../../../filter/sheetFilter.ts';
 import { tableAt } from '../../../table/tableModel.ts';
 import { sheetTables } from '../../../table/tableActions.ts';
 import { openDialog, RibbonDialog, RibbonField } from '../../controls.tsx';
 import { selectPivot } from '../objectStore.ts';
 import { absolute, parseReference } from '../reference.ts';
+import { pivotName } from './model.ts';
 import { openPivotFields } from './PivotFieldsPane.tsx';
 
 /** The data a new PivotTable starts with: the active cell's table, or the data around it. */
@@ -27,11 +29,24 @@ function startingSource(editor: Editor) {
 }
 
 /** A sheet name Excel would give the next new sheet: Sheet2, Sheet3… */
-function nextSheetName(editor: Editor) {
+export function nextSheetName(editor: Editor) {
   const taken = new Set(editor.sheets.map((s) => s.name.toLowerCase()));
   let n = editor.sheets.length + 1;
   while (taken.has(`sheet${n}`)) n++;
   return `Sheet${n}`;
+}
+
+export function parsePivotSource(editor: Editor, source: string): PivotSource | undefined {
+  const typed = source.trim().replace(/^=/, '');
+  for (const sheet of editor.sheets) {
+    const table = editor.workbook
+      .tables(sheet.id)
+      .find((t) => t.name.toLowerCase() === typed.toLowerCase());
+    if (table !== undefined) return { type: 'table', table: table.id };
+  }
+  const found = parseReference(editor, typed);
+  if (found === undefined) return undefined;
+  return { type: 'range', sheet: found.sheet, range: found.range };
 }
 
 export function openCreatePivot(editor: Editor) {
@@ -49,21 +64,8 @@ function CreatePivot({ close, initial }: { close: () => void; initial: string })
   const [location, setLocation] = useState('');
   const [message, setMessage] = useState<string>();
 
-  function sourceOf(): PivotSource | undefined {
-    const typed = source.trim().replace(/^=/, '');
-    for (const sheet of editor.sheets) {
-      const table = editor.workbook
-        .tables(sheet.id)
-        .find((t) => t.name.toLowerCase() === typed.toLowerCase());
-      if (table !== undefined) return { type: 'table', table: table.id };
-    }
-    const found = parseReference(editor, typed);
-    if (found === undefined) return undefined;
-    return { type: 'range', sheet: found.sheet, range: found.range };
-  }
-
   function submit() {
-    const from = sourceOf();
+    const from = parsePivotSource(editor, source);
     if (
       from === undefined ||
       (from.type === 'range' && from.range.startRow === from.range.endRow)
@@ -86,7 +88,16 @@ function CreatePivot({ close, initial }: { close: () => void; initial: string })
       sheet = at.sheet;
       anchor = { row: at.range.startRow, col: at.range.startCol };
     }
+    const names = new Set(
+      editor.sheets.flatMap((s) => {
+        const pivots = editor.workbook.pivotTables(s.id);
+        return pivots.map((p) => pivotName(pivots, p.id).toLowerCase());
+      }),
+    );
+    let serial = 1;
+    while (names.has('pivottable' + serial)) serial++;
     const pivot: PivotTable = {
+      name: 'PivotTable' + serial,
       id: crypto.randomUUID(),
       anchor,
       source: from,
@@ -98,7 +109,8 @@ function CreatePivot({ close, initial }: { close: () => void; initial: string })
     ops.push({ type: 'setPivotTable', sheet, pivot });
     if (!editor.apply(ops)) return;
     close();
-    if (sheet !== editor.sheet) editor.openSheet(sheet);
+    if (sheet !== editor.sheet) editor.openSheet(sheet, single(anchor));
+    else editor.setSelection(single(anchor));
     selectPivot(pivot.id);
     openPivotFields(pivot.id);
   }

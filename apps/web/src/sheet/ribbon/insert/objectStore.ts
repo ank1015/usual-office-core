@@ -3,7 +3,7 @@
 // being edited, and the PivotTable selected. The ribbon, the grid's object layer and the
 // PivotTable Fields pane all read and set it.
 
-import type { Drawing, DrawingPlacement } from '@usual-office/core/sheets';
+import type { Drawing, DrawingPlacement, Value } from '@usual-office/core/sheets';
 import { useSyncExternalStore } from 'react';
 
 /** What a drag on the grid draws next: a shape of the catalog, or a text box. */
@@ -19,6 +19,7 @@ type State = {
   editing: { id: string; typed: string } | undefined;
   /** The selected PivotTable's ID. */
   pivot: string | undefined;
+  detail?: { row: Value[]; column: Value[]; measure?: number } | undefined;
 };
 
 let state: State = {
@@ -100,10 +101,11 @@ export function stopEditingText() {
   if (state.editing !== undefined) set({ editing: undefined });
 }
 
-export function selectPivot(id: string | undefined) {
-  if (state.pivot === id) return;
+export function selectPivot(id: string | undefined, detail?: State['detail']) {
+  if (state.pivot === id && detail === state.detail) return;
   set({
     pivot: id,
+    detail,
     ...(id === undefined ? {} : { drawing: undefined, drawings: [], editing: undefined }),
   });
 }

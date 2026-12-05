@@ -5701,6 +5701,72 @@
         "variancePopulation"
       ]
     },
+    "PivotDesign": {
+      "type": "object",
+      "properties": {
+        "bandedColumns": {
+          "type": ["boolean", "null"]
+        },
+        "bandedRows": {
+          "type": ["boolean", "null"]
+        },
+        "blankRows": {
+          "type": ["boolean", "null"]
+        },
+        "columnHeaders": {
+          "type": ["boolean", "null"]
+        },
+        "expandButtons": {
+          "type": ["boolean", "null"]
+        },
+        "fieldHeaders": {
+          "type": ["boolean", "null"]
+        },
+        "grandColumns": {
+          "type": ["boolean", "null"]
+        },
+        "grandRows": {
+          "type": ["boolean", "null"]
+        },
+        "layout": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PivotLayout"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "repeatLabels": {
+          "type": ["boolean", "null"]
+        },
+        "rowHeaders": {
+          "type": ["boolean", "null"]
+        },
+        "style": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TableStylePreset"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "subtotals": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PivotSubtotals"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
     "PivotFilter": {
       "type": "object",
       "properties": {
@@ -5718,6 +5784,10 @@
       },
       "additionalProperties": false,
       "required": ["field", "selected"]
+    },
+    "PivotLayout": {
+      "type": "string",
+      "enum": ["compact", "outline", "tabular"]
     },
     "PivotMeasure": {
       "type": "object",
@@ -5841,6 +5911,10 @@
         }
       ]
     },
+    "PivotSubtotals": {
+      "type": "string",
+      "enum": ["top", "bottom", "none"]
+    },
     "PivotTable": {
       "type": "object",
       "properties": {
@@ -5854,6 +5928,16 @@
             "format": "uint32",
             "minimum": 0
           }
+        },
+        "design": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PivotDesign"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "filters": {
           "type": "array",
@@ -5875,6 +5959,9 @@
           "items": {
             "$ref": "#/$defs/PivotMeasure"
           }
+        },
+        "name": {
+          "type": ["string", "null"]
         },
         "rows": {
           "type": "array",
@@ -6592,6 +6679,16 @@
           "description": "The table whose rows it filters, as Excel's table slicer; then `field` is the table's\ncolumn, and `pivots` is empty.",
           "type": ["string", "null"]
         },
+        "timeline": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Timeline"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "width": {
           "type": "integer",
           "format": "uint32",
@@ -7008,6 +7105,29 @@
           "required": ["type", "formula"]
         }
       ]
+    },
+    "Timeline": {
+      "type": "object",
+      "properties": {
+        "days": {
+          "type": ["array", "null"],
+          "items": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "period": {
+          "$ref": "#/$defs/TimelinePeriod"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["period"]
+    },
+    "TimelinePeriod": {
+      "type": "string",
+      "enum": ["years", "quarters", "months", "days"]
     },
     "Trendline": {
       "description": "A series' trendline, fitted to its points as Sheets fits it.",

@@ -230,11 +230,106 @@ fn same(a: f64, b: f64) -> bool {
     (a - b).abs() <= f64::EPSILON * a.abs().max(b.abs()).max(1.0)
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum PivotLayout {
+    Compact,
+    Outline,
+    Tabular,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum PivotSubtotals {
+    Top,
+    Bottom,
+    None,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum TimelinePeriod {
+    Years,
+    Quarters,
+    Months,
+    Days,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Default)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PivotDesign {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub layout: Option<PivotLayout>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub subtotals: Option<PivotSubtotals>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub style: Option<crate::TableStylePreset>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub grand_rows: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub grand_columns: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub blank_rows: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub repeat_labels: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub field_headers: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub expand_buttons: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub row_headers: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub column_headers: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub banded_rows: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub banded_columns: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Timeline {
+    pub period: TimelinePeriod,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub days: Option<[i32; 2]>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct PivotTable {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub design: Option<PivotDesign>,
     pub id: String,
     pub anchor: CellRef,
     pub source: PivotSource,
@@ -286,6 +381,9 @@ pub struct PivotRowItem {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Slicer {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub timeline: Option<Timeline>,
     pub id: String,
     /// The pivot tables it filters; empty when it filters a table.
     pub pivots: Vec<String>,
@@ -423,6 +521,32 @@ impl Workbook {
                 i != index && s.objects.insert.pivots.iter().any(|p| p.id == pivot.id)
             }),
         )?;
+        if let Some(name) = &pivot.name {
+            if name.trim() != name || name.is_empty() || name.chars().count() > 255 {
+                return Err(invalid("a PivotTable name must have 1 to 255 characters"));
+            }
+            if self
+                .sheets
+                .iter()
+                .flat_map(|s| &s.objects.insert.pivots)
+                .any(|p| {
+                    p.id != pivot.id
+                        && p.name
+                            .as_ref()
+                            .is_some_and(|n| n.eq_ignore_ascii_case(name))
+                })
+            {
+                return Err(invalid("a PivotTable with that name already exists"));
+            }
+        }
+        if pivot
+            .design
+            .as_ref()
+            .and_then(|d| d.style)
+            .is_some_and(|s| !(1..=28).contains(&s.index))
+        {
+            return Err(invalid("a PivotTable style must be between 1 and 28"));
+        }
         let data = &self.sheets[index];
         if !data.bounds().has(pivot.anchor) {
             return Err(Error::Bounds("a pivot table's anchor must be on the sheet"));
@@ -540,6 +664,13 @@ impl Workbook {
             slicer.width,
             slicer.height,
         )?;
+        if let Some(t) = &slicer.timeline
+            && (slicer.table.is_some()
+                || !slicer.selected.is_empty()
+                || t.days.is_some_and(|[lo, hi]| lo > hi))
+        {
+            return Err(invalid("invalid timeline date range or source"));
+        }
         valid_values(&slicer.selected)?;
         slicer.pivots.sort();
         slicer.pivots.dedup();
@@ -772,12 +903,16 @@ impl Workbook {
         if !fields_fit(pivot, source.fields.len()) {
             return Err(invalid("a pivot field is outside the source"));
         }
-        let slicer_filters = self
+        let connected = self
             .sheets
             .iter()
             .flat_map(|sheet| &sheet.objects.insert.slicers)
-            .filter(|slicer| slicer.pivots.iter().any(|p| p == id))
-            .map(|slicer| (slicer.field, &slicer.selected));
+            .filter(|slicer| slicer.pivots.iter().any(|p| p == id));
+        let timelines: Vec<_> = connected
+            .clone()
+            .filter_map(|s| Some((s.field, s.timeline.as_ref()?.days?)))
+            .collect();
+        let slicer_filters = connected.map(|slicer| (slicer.field, &slicer.selected));
         let filters = pivot
             .filters
             .iter()
@@ -809,7 +944,7 @@ impl Workbook {
                 let value = value_at(row);
                 filters
                     .iter()
-                    .all(|(field, choices)| choices.contains(&key(&value(*field))))
+                    .all(|(field, choices)| choices.contains(&key(&value(*field)))) && timelines.iter().all(|(field,[lo,hi])|matches!(value(*field),Value::Number(n) if n.floor()>=f64::from(*lo) && n.floor()<=f64::from(*hi)))
             })
             .collect::<Vec<_>>();
         let build = |rows: &mut dyn Iterator<Item = u32>| {

@@ -6,8 +6,9 @@
 // filter's ⌄ chooses its values; the right-click menu sorts, shows the field list or deletes it.
 
 import { type PivotTable, type Value } from '@usual-office/core/sheets';
-import { type CSSProperties, type ReactNode, useMemo, useState } from 'react';
+import { type CSSProperties, type ReactNode, useMemo, useState, useEffect } from 'react';
 
+import { selectedChart } from '../../chart/chartStore.ts';
 import { useEditor } from '../../editor.tsx';
 import type { GridAxis } from '../../gridGeometry.ts';
 import { selectCell } from '../../gridSelection.ts';
@@ -18,8 +19,9 @@ import { Select } from '../Select.tsx';
 import { Dropdown, type MenuEntry, MenuEntries, useDropdown } from '../menu.tsx';
 import { OBJECT_UI } from './DrawingFrame.tsx';
 import { type Point } from './geometry.ts';
-import { selectPivot, useObjects } from './objectStore.ts';
+import { objects, selectPivot, useObjects } from './objectStore.ts';
 import { Apart, ObjectMenu, useObjectMenu } from './ObjectMenu.tsx';
+import { pivotStyle } from './pivot/styles.ts';
 import { readPivotData } from './pivot/data.ts';
 import { display } from '../../clipboard.ts';
 import { pivotOps, reportLayout } from './pivot/fit.ts';
@@ -64,14 +66,14 @@ export function PivotReport({
   const left = origin.x + cols.offset(pivot.anchor.col);
   const top = origin.y + rows.offset(pivot.anchor.row);
 
-  function select(row: number, col: number) {
-    selectPivot(pivot.id);
+  function select(row: number, col: number, detail?: ReportCell['detail']) {
+    selectPivot(pivot.id, detail);
     const at = {
       row: Math.min(pivot.anchor.row + row, rows.count - 1),
       col: Math.min(pivot.anchor.col + col, cols.count - 1),
     };
     editor.setSelection(selectCell(editor.view.merges, at));
-    openPivotFields(pivot.id);
+    if (!reportSelected || paneOpen) openPivotFields(pivot.id);
   }
 
   const update = (next: PivotTable) => editor.apply(pivotOps(workbook, sheet, next));
@@ -199,14 +201,13 @@ export function PivotReport({
           }))),
     ];
   };
-  const layout = reportLayout(pivot, data, (value, field) =>
-    fieldText(value, kinds(field) === 'date'),
-  );
   const isCollapsed = (path: Value[]) => collapsed.includes(JSON.stringify(path));
-  const visible = (row: ReportCell[]) => {
-    const path = row[0]?.detail?.row ?? [];
-    return !path.some((_, i) => i > 0 && isCollapsed(path.slice(0, i)));
-  };
+  const layout = reportLayout(
+    pivot,
+    data,
+    (value, field) => fieldText(value, kinds(field) === 'date'),
+    isCollapsed,
+  );
   const toggle = (path: Value[]) => {
     const key = JSON.stringify(path);
     setCollapsed((current) =>
@@ -269,7 +270,7 @@ export function PivotReport({
   const widths = Array.from({ length: layout.columns }, (_, c) => cols.size(pivot.anchor.col + c));
   return frame(
     <ReportRows
-      cells={layout.rows.filter(visible)}
+      cells={layout.rows}
       widths={widths}
       rowHeight={rowHeight}
       pivot={pivot}
@@ -316,15 +317,47 @@ function ReportRows({
   pivot: PivotTable;
   data: string[];
   update: (next: PivotTable) => boolean;
-  select: (row: number, col: number) => void;
+  select: (row: number, col: number, detail?: ReportCell['detail']) => void;
   entries: (axis: 'rows' | 'columns') => MenuEntry[];
   chooser?: (axis: 'rows' | 'columns') => HeaderChoices | undefined;
   collapsed?: (path: Value[]) => boolean;
   toggle?: (path: Value[]) => void;
   detail?: (place: NonNullable<ReportCell['detail']>) => void;
 }) {
+  const { selection } = useEditor();
+  const activeRow = selection.active.row - pivot.anchor.row;
+  const activeCol = selection.active.col - pivot.anchor.col;
+  const empty = pivot.rows.length + pivot.columns.length + pivot.measures.length === 0;
+  const inside =
+    activeRow >= 0 &&
+    activeCol >= 0 &&
+    activeRow < (empty ? cells.length + 18 : cells.length) &&
+    activeCol < (empty ? 3 : widths.length);
+  const activeCell = cells[activeRow]?.[activeCol];
+  const selectedDetail = activeCell?.number ? activeCell.detail : undefined;
+  // A keyboard move, a Name box jump and a click use the same report coordinates.
+  // Store a stable detail for this cell even as filtering changes the rows under it.
+  useEffect(() => {
+    if (objects().drawing || selectedChart()) return;
+    if (inside) {
+      if (
+        objects().pivot !== pivot.id ||
+        JSON.stringify(objects().detail) !== JSON.stringify(selectedDetail)
+      )
+        selectPivot(pivot.id, selectedDetail);
+    } else if (objects().pivot === pivot.id) selectPivot(undefined);
+  }, [pivot.id, inside, selectedDetail]);
   return (
-    <div className="insert-pivot-rows" role="table" aria-label="Report">
+    <div
+      className="insert-pivot-rows"
+      data-row-headers={pivot.design?.rowHeaders !== false}
+      data-column-headers={pivot.design?.columnHeaders !== false}
+      data-banded-rows={pivot.design?.bandedRows || undefined}
+      data-banded-columns={pivot.design?.bandedColumns || undefined}
+      style={pivotStyle(pivot.design?.style)}
+      role="table"
+      aria-label="Report"
+    >
       {cells.map((row, r) => (
         <div
           key={r}
@@ -348,13 +381,13 @@ function ReportRows({
                 onPointerDown={(e) => {
                   if (e.button !== 0) return;
                   e.stopPropagation();
-                  select(r, c);
+                  select(r, c, cell?.number ? cell.detail : undefined);
                 }}
                 onDoubleClick={() => {
                   if (cell?.detail && cell.number) detail?.(cell.detail);
                 }}
               >
-                {cell?.group ? (
+                {cell?.group && pivot.design?.expandButtons !== false ? (
                   <button
                     type="button"
                     className="pivot-expand-item"

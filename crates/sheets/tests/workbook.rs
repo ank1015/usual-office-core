@@ -267,6 +267,8 @@ fn refused_pivot_operations(sheet: &str) -> Vec<Op> {
     let pivot = |field, name: Option<String>, sort| Op::SetPivotTable {
         sheet: sheet.to_owned(),
         pivot: PivotTable {
+            name: None,
+            design: None,
             label_filters: vec![],
             id: "invalid".into(),
             source: PivotSource::Range {
@@ -322,6 +324,7 @@ fn refused_slicer_and_drawing_moves(sheet: &str) -> Vec<Op> {
     let slicer = |pivots: &[&str], table: Option<&str>| Op::SetSlicer {
         sheet: sheet.to_owned(),
         slicer: Slicer {
+            timeline: None,
             id: "slicer".into(),
             pivots: pivots.iter().map(|&id| id.to_owned()).collect(),
             table: table.map(str::to_owned),

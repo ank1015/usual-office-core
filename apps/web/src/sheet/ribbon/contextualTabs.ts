@@ -10,6 +10,7 @@ import { useObjects } from './insert/objectStore.ts';
 import { TableDesignRibbon } from './TableDesignRibbon.tsx';
 import { setRibbonTab } from './commands.ts';
 import { DrawingFormatRibbon } from './DrawingFormatRibbon.tsx';
+import { PivotAnalyzeRibbon, PivotDesignRibbon } from './PivotRibbon.tsx';
 import { ChartDesignRibbon, ChartFormatRibbon } from './ChartRibbon.tsx';
 import type { RibbonTabSpec } from './WorkbookRibbon.tsx';
 
@@ -24,12 +25,16 @@ function selectedDrawing(
 
 function useRibbonSelection() {
   const { workbook, sheet, version, selection } = useEditor();
-  const { drawing: drawingId, pivot } = useObjects();
+  const { drawing: drawingId, pivot: pivotId } = useObjects();
   const drawing = useMemo(
     () => selectedDrawing(workbook, sheet, drawingId, version),
     [workbook, sheet, drawingId, version],
   );
-  const chart = useSelectedChart();
+  const pivot =
+    pivotId && workbook.pivotTables(sheet).some((p) => p.id === pivotId) ? pivotId : undefined;
+  const chartId = useSelectedChart();
+  const chart =
+    chartId && workbook.charts(sheet).some((c) => c.id === chartId) ? chartId : undefined;
   const table = tableAt(useSheetTables(), selection.active.row, selection.active.col);
   return { chart, drawing, pivot, table: chart || drawing || pivot ? undefined : table };
 }
@@ -49,6 +54,8 @@ const contextual: (RibbonTabSpec & {
     Commands: DrawingFormatRibbon,
     when: ({ drawing }) => drawing?.content.type === 'picture',
   },
+  { name: 'PivotTable Analyze', Commands: PivotAnalyzeRibbon, when: ({ pivot }) => !!pivot },
+  { name: 'PivotTable Design', Commands: PivotDesignRibbon, when: ({ pivot }) => !!pivot },
   { name: 'Table Design', Commands: TableDesignRibbon, when: ({ table }) => table !== undefined },
 ];
 
@@ -58,7 +65,7 @@ export function useContextualTabs() {
   const object = selected.chart ?? selected.drawing?.id ?? selected.pivot;
   const first = object ? tabs[0]?.name : undefined;
   useLayoutEffect(() => {
-    if (first) setRibbonTab({ tab: first });
+    if (object && first) setRibbonTab({ tab: first });
   }, [object, first]);
   return tabs;
 }

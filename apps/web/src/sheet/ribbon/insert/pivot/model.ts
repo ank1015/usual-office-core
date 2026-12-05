@@ -252,12 +252,15 @@ export function readKinds(
 
 /** The name Excel gives a sheet's PivotTable: PivotTable1, PivotTable2… by its place. */
 export function pivotName(pivots: PivotTable[], id: string) {
-  return `PivotTable${
-    Math.max(
-      0,
-      pivots.findIndex((p) => p.id === id),
-    ) + 1
-  }`;
+  return (
+    pivots.find((p) => p.id === id)?.name ??
+    `PivotTable${
+      Math.max(
+        0,
+        pivots.findIndex((p) => p.id === id),
+      ) + 1
+    }`
+  );
 }
 
 export function fieldValues(

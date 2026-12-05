@@ -1412,6 +1412,8 @@ fn sales_pivot(
     sort: Option<usual_sheets::PivotSort>,
 ) -> usual_sheets::PivotTable {
     usual_sheets::PivotTable {
+        name: None,
+        design: None,
         label_filters: vec![],
         id: "p".into(),
         anchor: CellRef { row: 0, col: 8 },
@@ -1906,6 +1908,7 @@ fn a_value_field_keeps_its_custom_name_and_slicers_list_blank_last() {
         .apply(Op::SetSlicer {
             sheet: FIRST.into(),
             slicer: usual_sheets::Slicer {
+                timeline: None,
                 id: "s".into(),
                 pivots: vec!["p".into()],
                 table: None,
@@ -1935,6 +1938,7 @@ fn table_slicer(id: &str, field: u32, selected: Vec<usual_sheets::Value>) -> Op 
     Op::SetSlicer {
         sheet: FIRST.into(),
         slicer: usual_sheets::Slicer {
+            timeline: None,
             id: id.into(),
             pivots: vec![],
             table: Some("t".into()),
@@ -2099,4 +2103,40 @@ fn drawing_names_and_picture_crops_survive_a_native_round_trip() {
             })
             .is_err()
     );
+}
+
+/// SHEETS-PIVOT-003. Timelines include dates added inside the active interval on refresh.
+#[test]
+fn pivot_design_and_timeline_reopen_and_filter_new_source_values() {
+    use usual_sheets::{
+        PivotDesign, PivotLayout, PivotShowAs, PivotSubtotals, Timeline, TimelinePeriod,
+    };
+    let mut workbook = sales();
+    let mut pivot = sales_pivot(vec![0], vec![], PivotShowAs::Normal, None);
+    pivot.name = Some("SalesReport".into());
+    pivot.design = Some(PivotDesign {
+        layout: Some(PivotLayout::Tabular),
+        subtotals: Some(PivotSubtotals::Bottom),
+        grand_rows: Some(false),
+        banded_rows: Some(true),
+        ..Default::default()
+    });
+    pivot_on(&mut workbook, pivot.clone());
+    let mut slicer = table_slicer("timeline", 3, vec![]);
+    if let Op::SetSlicer { slicer, .. } = &mut slicer {
+        slicer.table = None;
+        slicer.pivots = vec![pivot.id.clone()];
+        slicer.timeline = Some(Timeline {
+            period: TimelinePeriod::Days,
+            days: Some([2020, 2020]),
+        });
+    }
+    workbook.apply(slicer).unwrap();
+    let mut reopened = file::from_json(&file::to_json(&workbook)).unwrap();
+    assert_eq!(reopened.pivot_tables(FIRST).unwrap()[0], pivot);
+    let data = reopened.pivot_data(FIRST, &pivot.id).unwrap();
+    assert!(!data.source_rows.contains(&5));
+    set(&mut reopened, "D6", "2020");
+    let updated = reopened.pivot_data(FIRST, &pivot.id).unwrap();
+    assert!(updated.source_rows.contains(&5));
 }
