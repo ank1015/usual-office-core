@@ -341,7 +341,14 @@ fn styles_part(doc: &Doc, table_styles: &[DocTableStyle], lists: &Lists) -> Vec<
         x.close("w:rPr");
         x.close("w:rPrDefault");
         x.open("w:pPrDefault", &[]);
-        named_paragraph(&mut x, &defaults.paragraph.given(), None, None, None);
+        named_paragraph(
+            &mut x,
+            &defaults.paragraph.given(),
+            None,
+            None,
+            None,
+            &defaults.cleared_tabs,
+        );
         x.close("w:pPrDefault");
     } else {
         x.open("w:rPrDefault", &[]);
@@ -462,6 +469,7 @@ fn named_paragraph(
     level: Option<u8>,
     number: Option<usize>,
     extra: Option<&xml::Element>,
+    cleared_tabs: &[f64],
 ) {
     x.open("w:pPr", &[]);
     toggle(x, "w:keepNext", p.keep_next);
@@ -476,7 +484,7 @@ fn named_paragraph(
         x.empty("w:numId", &[("w:val", &n.to_string())]);
         x.close("w:numPr");
     }
-    paragraph_decoration(x, p);
+    paragraph_decoration(x, p, cleared_tabs);
     toggle(x, "w:bidi", p.bidi);
     spacing(
         x,
@@ -569,8 +577,9 @@ fn write_named_style(x: &mut xml::Writer, key: &str, s: &crate::NamedStyle, numb
             x,
             &s.paragraph.given(),
             s.outline_level,
-            number,
+            number.or_else(|| matches!(s.paragraph.list, crate::Change::Clear).then_some(0)),
             extra.and_then(|e| e.child(W, "pPr")),
+            &s.cleared_tabs,
         );
     }
     x.open("w:rPr", &[]);
@@ -641,7 +650,7 @@ fn style_element(x: &mut xml::Writer, style: &DocStyle, num: Option<usize>) {
         let p = settings.given();
         toggle(x, "w:keepNext", p.keep_next);
         toggle(x, "w:keepLines", p.keep_lines);
-        paragraph_decoration(x, &p);
+        paragraph_decoration(x, &p, &[]);
     }
     if let Some(id) = num {
         x.open("w:numPr", &[]);
@@ -928,6 +937,9 @@ fn level_element(
             (kind, format!("{before}{n}{after}"))
         }
     };
+    let format = definition
+        .and_then(|l| l.word_format.as_deref())
+        .unwrap_or(format);
     x.empty("w:numFmt", &[("w:val", format)]);
     if let Some(restart) = definition.and_then(|l| l.restart) {
         x.empty("w:lvlRestart", &[("w:val", &restart.to_string())]);
@@ -935,11 +947,7 @@ fn level_element(
     if let Some(style) = definition.and_then(|l| l.style.as_deref()) {
         x.empty("w:pStyle", &[("w:val", style)]);
     }
-    let pattern = if matches!(shows, Shows::Bullet(_)) {
-        &text
-    } else {
-        definition.map_or(text.as_str(), |l| l.pattern.as_str())
-    };
+    let pattern = definition.map_or(text.as_str(), |l| l.pattern.as_str());
     x.empty("w:lvlText", &[("w:val", pattern)]);
     // Roman numerals end on the right, as Word's, so that their dots line up.
     let roman = matches!(
@@ -963,6 +971,11 @@ fn level_element(
         definition.map_or(Some(-18.0), |l| l.indent_first),
     );
     x.close("w:pPr");
+    if let Some(font) = definition.and_then(|l| l.font.as_deref()) {
+        x.open("w:rPr", &[]);
+        fonts(x, font);
+        x.close("w:rPr");
+    }
     x.close("w:lvl");
 }
 
@@ -1142,7 +1155,7 @@ fn write_columns(x: &mut xml::Writer, page: &crate::DocPage) {
 
 /// A paragraph: its style, list and settings (in the order Word's schema has them), then its
 /// runs.
-fn paragraph_decoration(x: &mut xml::Writer, p: &Paragraph) {
+fn paragraph_decoration(x: &mut xml::Writer, p: &Paragraph, cleared_tabs: &[f64]) {
     use crate::{DocBorderStyle as B, TabAlignment as A, TabLeader as L};
     if let Some(b) = &p.borders {
         x.open("w:pBdr", &[]);
@@ -1179,8 +1192,12 @@ fn paragraph_decoration(x: &mut xml::Writer, p: &Paragraph) {
             &[("w:val", "clear"), ("w:fill", color_value(color))],
         );
     }
-    if let Some(stops) = &p.tab_stops {
+    if p.tab_stops.is_some() || !cleared_tabs.is_empty() {
+        let stops = p.tab_stops.as_deref().unwrap_or_default();
         x.open("w:tabs", &[]);
+        for pos in cleared_tabs {
+            x.empty("w:tab", &[("w:val", "clear"), ("w:pos", &twips(*pos))]);
+        }
         if matches!(p.style.as_str(), "Header" | "Footer") {
             for (_, pos) in MARGIN_TABS {
                 if !stops.iter().any(|s| units(s.position, TWIPS) == pos) {
@@ -1339,7 +1356,7 @@ fn paragraph_properties<'a>(
                 &[("w:val", if suppressed { "1" } else { "0" })],
             );
         }
-        paragraph_decoration(x, paragraph);
+        paragraph_decoration(x, paragraph, &[]);
         if margin_tabs && paragraph.tab_stops.is_none() {
             write_margin_tabs(x);
         }

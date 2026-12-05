@@ -618,3 +618,70 @@ fn docs_style_003_numbering_belongs_to_the_style() {
         assert_eq!(p.label.as_deref(), Some("A."));
     }
 }
+
+#[test]
+fn docs_style_003_symbol_and_unnumbered_levels_survive_style_export() {
+    let mut book = Document::default();
+    let numbering = json!({"id":"chapters","levels":[
+        {"list":{"kind":"bullet","level":0,"bullet":"%"},"wordFormat":"none","pattern":"%1","start":1},
+        {"list":{"kind":"bullet","level":1,"bullet":"•"},"font":"Symbol","pattern":"","start":1}
+    ]});
+    apply(
+        &mut book,
+        json!({"type":"setStyle","key":"Chapters","definition":{"name":"Chapters","paragraph":{"list":{"kind":"bullet","level":0,"bullet":"%"},"numbering":numbering}}}),
+    );
+    apply(
+        &mut book,
+        json!({"type":"setParagraph","paragraph":"p1","style":"Chapters"}),
+    );
+    let again = Document::from_doc(
+        doc_from_docx(&book.docx("Chapters").unwrap()).unwrap().doc,
+        vec![],
+    )
+    .unwrap();
+    assert_eq!(
+        book.view().styles["Chapters"].paragraph.numbering,
+        again.view().styles["Chapters"].paragraph.numbering
+    );
+    assert_eq!(
+        again.view().paragraphs().next().unwrap().label.as_deref(),
+        Some("")
+    );
+}
+
+#[test]
+fn docs_style_003_child_style_adds_and_clears_individual_inherited_tabs() {
+    let mut book = Document::default();
+    apply(
+        &mut book,
+        json!({"type":"setStyle","key":"Stops","definition":{"name":"Stops","basedOn":"Normal","paragraph":{"tabStops":[{"position":36,"alignment":"left","leader":"none"},{"position":72,"alignment":"right","leader":"dot"}],"lineRule":"exact","lineSpacing":18}}}),
+    );
+    apply(
+        &mut book,
+        json!({"type":"setStyle","key":"Child","definition":{"name":"Child","basedOn":"Stops","clearedTabs":[36],"paragraph":{"lineSpacing":1.5,"tabStops":[{"position":108,"alignment":"right","leader":"none"}]}}}),
+    );
+    let again = Document::from_doc(
+        doc_from_docx(&book.docx("Tabs").unwrap()).unwrap().doc,
+        vec![],
+    )
+    .unwrap();
+    for model in [&book, &again] {
+        let look = model
+            .doc_styles()
+            .into_iter()
+            .find(|s| s.name == "Child")
+            .unwrap();
+        let settings = serde_json::to_value(look.settings.unwrap()).unwrap();
+        assert!(settings.get("lineRule").is_none());
+        assert_eq!(
+            settings["tabStops"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v["position"].as_f64().unwrap())
+                .collect::<Vec<_>>(),
+            vec![72., 108.]
+        );
+        assert_eq!(model.view().styles["Child"].cleared_tabs, vec![36.]);
+    }
+}

@@ -707,6 +707,11 @@ fn named_properties(run: &RunProps, para: &ParagraphProps) -> crate::NamedStyle 
     crate::NamedStyle {
         run: crate::MarkChanges::from_marks(run.clone().over(&Marks::default())),
         paragraph: crate::ParagraphChanges::between(&empty, &p),
+        cleared_tabs: para
+            .tabs
+            .iter()
+            .filter_map(|(pos, stop)| stop.is_none().then_some(*pos))
+            .collect(),
         ..Default::default()
     }
 }
@@ -909,6 +914,17 @@ impl Numbering {
                         let l = levels[usize::from(i)].as_ref()?;
                         Some(ListLevel {
                             list: list_of(i, Some(l)),
+                            font: l.font.clone(),
+                            word_format: (!matches!(
+                                l.format.as_str(),
+                                "bullet"
+                                    | "decimal"
+                                    | "lowerLetter"
+                                    | "upperLetter"
+                                    | "lowerRoman"
+                                    | "upperRoman"
+                            ))
+                            .then(|| l.format.clone()),
                             pattern: l.text.clone(),
                             start: l.start,
                             start_override: l.start_override,

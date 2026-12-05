@@ -537,6 +537,10 @@ pub struct NamedStyle {
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub word_properties: std::collections::BTreeMap<String, [String; 2]>,
+    /// Positions at which this style cancels an inherited tab stop.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub cleared_tabs: Vec<f64>,
     #[serde(default)]
     pub run: MarkChanges,
     #[serde(default)]

@@ -110,7 +110,21 @@ function StyleEditor({ styleKey, close }: { styleKey: string | undefined; close:
   const [original, setOriginal] = useState(s);
   const patch = (values: Partial<NamedStyle>) => set((prev) => ({ ...prev, ...values }));
   const para = (value: ParagraphChanges) =>
-    set((prev) => ({ ...prev, paragraph: { ...prev.paragraph, ...value } }));
+    set((prev) => {
+      const inherited = view.styles.find((candidate) => candidate.name === prev.basedOn)?.settings
+        ?.tabStops;
+      const stops = value.tabStops;
+      const cleared =
+        stops &&
+        [
+          ...new Set([...(prev.clearedTabs ?? []), ...(inherited ?? []).map((t) => t.position)]),
+        ].filter((pos) => !stops.some((t) => t.position === pos));
+      return {
+        ...prev,
+        ...(cleared && { clearedTabs: cleared }),
+        paragraph: { ...prev.paragraph, ...value },
+      };
+    });
   const run = (value: NamedStyle['run']) =>
     set((prev) => ({ ...prev, run: { ...prev.run, ...value } }));
   const base = view.styles.find((b) => b.name === s.basedOn);

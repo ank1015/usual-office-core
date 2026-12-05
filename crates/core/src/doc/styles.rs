@@ -372,7 +372,26 @@ pub(super) fn resolved(doc: &super::Doc) -> Vec<DocStyle> {
             .filter(|_| !character && inherited.is_none())
             .chain(chain.into_iter().rev())
         {
+            if !s.paragraph.line_spacing.is_keep() {
+                p.line_rule = None;
+            }
+            let inherited_tabs = p.tab_stops.take();
             s.paragraph.apply(&mut p);
+            if let Some(mut tabs) = inherited_tabs {
+                let own = p.tab_stops.take().unwrap_or_default();
+                let twips = |pos: f64| (pos * 20.).round() as i64;
+                tabs.retain(|t| {
+                    !own.iter()
+                        .any(|stop| twips(stop.position) == twips(t.position))
+                        && !s
+                            .cleared_tabs
+                            .iter()
+                            .any(|pos| twips(*pos) == twips(t.position))
+                });
+                tabs.extend(own);
+                tabs.sort_by(|a, b| a.position.total_cmp(&b.position));
+                p.tab_stops = Some(tabs);
+            }
             s.run.apply(&mut run);
             if s.letter_spacing.is_some() {
                 look.letter_spacing = s.letter_spacing;

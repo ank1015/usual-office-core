@@ -291,6 +291,7 @@ export function styledParagraph(style: DocStyle, paragraph: Paragraph): Paragrap
     ...Object.fromEntries(Object.entries(style.settings).filter(([, v]) => v != null)),
     ...paragraph,
   };
+  if (paragraph.lineSpacing !== undefined && !paragraph.lineRule) delete result.lineRule;
   if (paragraph.suppressStyleList && !paragraph.list) {
     delete result.list;
     delete result.numbering;

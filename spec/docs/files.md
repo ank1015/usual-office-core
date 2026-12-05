@@ -257,4 +257,5 @@ Show the import report above the opened document until dismissed. Dismissal appl
 
 When Word gives a supported property more detail than the editor exposes, retain that detail on
 export while the property is unchanged. For example, editing a style’s font size preserves the
-colour and pattern of its underline. Changing the underline itself writes the new choice.
+colour and pattern of its underline. Changing the underline itself writes the new choice. List styles retain the original level
+pattern, symbol font and Word numbering format, including levels with no visible number.
