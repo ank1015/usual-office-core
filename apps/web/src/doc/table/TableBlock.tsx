@@ -4,6 +4,7 @@ import { useContext, useRef } from 'react';
 import { CellSpelling } from '../proofing/useSpelling.ts';
 import { placeAtPoint } from '../dom.ts';
 import type { Place } from '../model.ts';
+import { ReviewAppearance } from '../review/appearance.ts';
 import type { DocTableStyle } from '@usual-office/core';
 
 import { columnStyle } from '../columns.ts';
@@ -51,6 +52,7 @@ export function TableBlock({
   print?: boolean;
 }) {
   const { table } = grid;
+  const { textMarkup } = useContext(ReviewAppearance);
   const { model, focusEditor } = useEditor();
   const menu = useObjectMenu();
   const spelling = useContext(CellSpelling);
@@ -251,6 +253,8 @@ export function TableBlock({
       );
     });
   }
+  if (table.revision?.deleted && textMarkup !== 'All Markup' && textMarkup !== 'Original')
+    return null;
   return (
     <div style={columnStyle(part)}>
       <table

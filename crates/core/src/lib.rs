@@ -12,15 +12,15 @@ mod validate;
 pub use border::{Border, BorderEdge, BorderLines, BorderStyle};
 pub use comments::{Comment, CommentThread};
 pub use doc::{
-    Doc, DocAfter, DocBlock, DocBody, DocBorder, DocBorderDisplay, DocBorderEffect, DocBorderSide,
-    DocBorderStyle, DocCell, DocCellChanges, DocColumns, DocLineNumbers, DocMargins, DocNote,
-    DocObject, DocPage, DocPageChanges, DocPart, DocPictureSize, DocPlace, DocRange, DocRow,
-    DocStyle, DocTable, DocTableChanges, DocTableStyle, DocxLeftOut, DocxRead, LETTER,
-    LineNumberRestart, LineRule, ListLevel, ListNumbering, MarginStory, MarginVariant, MarkChanges,
-    Marks, NoteKind, NumberingFormat, PageNumberFormat, Paragraph, ParagraphAlign,
-    ParagraphBorders, ParagraphChanges, ParagraphList, Run, SectionOptions, SectionStart,
-    SplitCellIds, Suggestion, TabAlignment, TabLeader, TabStop, TextScript, Toc, TocEntry,
-    doc_from_docx, doc_styles,
+    BandRevision, Doc, DocAfter, DocBlock, DocBody, DocBorder, DocBorderDisplay, DocBorderEffect,
+    DocBorderSide, DocBorderStyle, DocCell, DocCellChanges, DocColumns, DocLineNumbers, DocMargins,
+    DocNote, DocObject, DocPage, DocPageChanges, DocPart, DocPictureSize, DocPlace, DocRange,
+    DocRow, DocStyle, DocTable, DocTableChanges, DocTableStyle, DocxLeftOut, DocxRead,
+    FormatProperty, FormatRevision, LETTER, LineNumberRestart, LineRule, ListLevel, ListNumbering,
+    MarginStory, MarginVariant, MarkChanges, Marks, NoteKind, NumberingFormat, PageNumberFormat,
+    Paragraph, ParagraphAlign, ParagraphBorders, ParagraphChanges, ParagraphList, RevisionCategory,
+    Run, SectionOptions, SectionStart, SplitCellIds, Suggestion, TabAlignment, TabLeader, TabStop,
+    TableRevision, TextScript, Toc, TocEntry, doc_from_docx, doc_styles,
 };
 pub use document::Document;
 pub use error::Error;

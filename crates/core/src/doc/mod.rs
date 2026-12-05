@@ -7,12 +7,14 @@
 //! only that, whatever else changed in the document since.
 
 mod anchors;
+mod format_review;
+pub use format_review::{FormatProperty, FormatRevision};
 mod blocks;
 
 pub(crate) use blocks::read_blocks;
 pub use blocks::{
-    DocAfter, DocBlock, DocBody, DocCell, DocNote, DocPart, DocRow, DocTable, NoteKind,
-    TableCondition, Toc, TocEntry, WordTableStyle,
+    BandRevision, DocAfter, DocBlock, DocBody, DocCell, DocNote, DocPart, DocRow, DocTable,
+    NoteKind, TableCondition, TableRevision, Toc, TocEntry, WordTableStyle,
 };
 mod docx;
 pub(crate) mod grid;
@@ -22,6 +24,8 @@ mod page;
 mod references;
 pub(crate) mod review;
 mod suggest;
+mod table_bands;
+mod table_review;
 pub use page::{
     DocBorder, DocBorderDisplay, DocBorderEffect, DocBorderSide, DocBorderStyle, DocColumns,
     DocLineNumbers, DocObject, DocPageChanges, LineNumberRestart,
@@ -43,8 +47,8 @@ pub use docx::{DocxLeftOut, DocxRead, doc_from_docx};
 pub use model::{
     Doc, DocMargins, DocPage, DocPictureSize, DocPlace, DocRange, DocStyle, LETTER, MarginStory,
     MarginVariant, MarkChanges, Marks, NumberingFormat, PageNumberFormat, Paragraph,
-    ParagraphAlign, ParagraphChanges, ParagraphList, Run, SectionOptions, SectionStart, Suggestion,
-    TextScript,
+    ParagraphAlign, ParagraphChanges, ParagraphList, RevisionCategory, Run, SectionOptions,
+    SectionStart, Suggestion, TextScript,
 };
 
 /// The ID of a new document's one paragraph.
@@ -973,6 +977,7 @@ fn checked_paragraph_mark(mark: Marks) -> Result<Marks, Error> {
 /// Marks as they are kept: colours as `#RRGGBB`.
 fn checked_marks(mut marks: Marks) -> Result<Marks, Error> {
     let invalid = |why: &str| Err(Error::InvalidDoc(why.to_owned()));
+    format_review::validate(marks.formatted.as_ref(), true)?;
     review::check_suggestions([marks.inserted.as_deref(), marks.deleted.as_deref()])?;
     if let Some(link) = &marks.link {
         page::check_link(link)?;
@@ -1005,6 +1010,7 @@ fn checked_marks(mut marks: Marks) -> Result<Marks, Error> {
 
 /// Refuses what a paragraph cannot set apart from its style.
 fn check_settings(paragraph: &Paragraph) -> Result<(), Error> {
+    format_review::validate(paragraph.formatted.as_ref(), false)?;
     if paragraph
         .section_end
         .as_ref()

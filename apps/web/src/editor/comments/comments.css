@@ -70,10 +70,8 @@
 }
 
 .comment-author {
-  overflow: hidden;
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .comment-time {

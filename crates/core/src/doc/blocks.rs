@@ -155,6 +155,9 @@ impl DocBlock {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DocTable {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub revision: Option<Box<TableRevision>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub look: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
@@ -202,6 +205,95 @@ pub struct TableCondition {
     pub bold: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub borders: Option<crate::BorderLines>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TableRevision {
+    pub mark: super::Suggestion,
+    pub description: String,
+    pub deleted: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub original: Option<DocTable>,
+    /// Empty writing paragraphs created alongside an inserted table.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub accompanying: Vec<String>,
+    /// Further independently reviewable edits on the same set of rows or columns.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub bands: Vec<BandRevision>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+pub struct BandRevision {
+    pub mark: super::Suggestion,
+    pub description: String,
+    pub before: DocTable,
+}
+
+impl DocTable {
+    pub(crate) fn content_ids(&self) -> impl Iterator<Item = &String> {
+        fn collect<'a>(table: &'a DocTable, ids: &mut Vec<&'a String>) {
+            ids.push(&table.id);
+            for row in &table.rows {
+                ids.push(&row.id);
+                for cell in &row.cells {
+                    ids.push(&cell.id);
+                    for p in &cell.paragraphs {
+                        ids.push(&p.id);
+                        for nested in cell.tables_before.get(&p.id).into_iter().flatten() {
+                            collect(nested, ids);
+                        }
+                    }
+                }
+            }
+        }
+        let mut ids = Vec::new();
+        collect(self, &mut ids);
+        ids.into_iter()
+    }
+
+    pub(crate) fn rename_ids(&mut self, ids: &std::collections::HashMap<String, String>) {
+        let rename = |id: &mut String| {
+            if let Some(new) = ids.get(id) {
+                id.clone_from(new);
+            }
+        };
+        if let Some(revision) = &mut self.revision {
+            for snapshot in revision
+                .original
+                .iter_mut()
+                .chain(revision.bands.iter_mut().map(|b| &mut b.before))
+            {
+                snapshot.rename_ids(ids);
+            }
+            for id in &mut revision.accompanying {
+                rename(id);
+            }
+        }
+        rename(&mut self.id);
+        for row in &mut self.rows {
+            rename(&mut row.id);
+            for cell in &mut row.cells {
+                rename(&mut cell.id);
+                let mut tables = std::mem::take(&mut cell.tables_before);
+                for p in &mut cell.paragraphs {
+                    let nested = tables.remove(&p.id);
+                    rename(&mut p.id);
+                    if let Some(mut nested) = nested {
+                        for t in &mut nested {
+                            t.rename_ids(ids);
+                        }
+                        cell.tables_before.insert(p.id.clone(), nested);
+                    }
+                }
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -431,6 +523,13 @@ pub struct DocNote {
 
 impl Doc {
     /// The body paragraphs in reading order, excluding tables and tables of contents.
+    pub(crate) fn table(&self, id: &str) -> Option<&DocTable> {
+        self.blocks.iter().find_map(|b| match b {
+            DocBlock::Table(table) => table.descendants().find(|t| t.id == id),
+            _ => None,
+        })
+    }
+
     pub fn paragraphs(&self) -> impl Iterator<Item = &Paragraph> {
         self.blocks.iter().filter_map(DocBlock::paragraph)
     }

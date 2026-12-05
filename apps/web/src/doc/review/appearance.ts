@@ -11,6 +11,7 @@ export function person(name: string) {
 }
 export const ReviewAppearance = createContext({
   markup: 'All Markup' as DocView['markup'],
+  textMarkup: 'All Markup' as DocView['markup'],
   person,
 });
 export function revisionStyle(
@@ -29,5 +30,5 @@ export function revisionStyle(
         marks.deleted ? 'line-through' : 'underline',
       ]),
     ].join(' ');
-  } else if (marks.deleted) css.display = 'none';
+  } else if (markup === 'Original' ? marks.inserted : marks.deleted) css.display = 'none';
 }

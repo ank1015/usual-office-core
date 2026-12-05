@@ -96,3 +96,27 @@
   border-color: #7252a3;
   box-shadow: inset 3px 0 #7252a3;
 }
+.doc-review-summary,
+.doc-revision .doc-review-summary {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  text-align: left;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  font: inherit;
+  padding: 0;
+}
+.doc-review-summary[aria-expanded='false'] > span:last-child {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.doc-comment-resolved {
+  color: var(--x-text-3);
+  font-size: 12px;
+}
+.doc-review-card:has(.doc-comment-resolved) {
+  background: #f5f5f5;
+}

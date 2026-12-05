@@ -1135,7 +1135,8 @@ impl Reader {
                 }
             } else if e.is(W, "tbl") {
                 blocks.extend(self.take_paragraphs().into_iter().map(DocBlock::Paragraph));
-                if let Some(t) = table::read(self, e) {
+                if let Some((t, pair)) = table::reviewed(self, e, children.get(at).copied()) {
+                    at += usize::from(pair);
                     blocks.push(DocBlock::Table(t));
                 } else {
                     self.flat_table(e);
@@ -1247,14 +1248,9 @@ impl Reader {
         building
     }
 
-    fn paragraph(&mut self, p: &Element) {
-        let ppr = p.child(W, "pPr");
+    fn paragraph_properties(&mut self, ppr: Option<&Element>, id: String) -> (Paragraph, Marks) {
         let direct = ppr.map(paragraph_props).unwrap_or_default();
         let style_id = ppr.and_then(|ppr| ppr.child(W, "pStyle")).and_then(val);
-        if let Some(section) = ppr.and_then(|ppr| ppr.child(W, "sectPr")) {
-            self.section(section);
-        }
-        let id = self.paragraph_id();
         let (style_run, style_para) = self.styles.paragraph_style(style_id);
         let (name, kept) = self.styles.ours(style_id);
         if !kept {
@@ -1269,7 +1265,6 @@ impl Reader {
         let look = Look::from(&style_run, &style_para);
 
         let mut paragraph = Paragraph::new(id, name.to_owned());
-        self.paragraph_mark(p, ppr, &mut paragraph);
         let mut effective = style_para.clone();
         effective.under(&direct);
         paragraph.bidi = effective.bidi;
@@ -1348,6 +1343,31 @@ impl Reader {
             |rpr| run_props(rpr, &self.styles.theme).over(&base),
         );
         paragraph.mark = (mark != Marks::default()).then(|| Box::new(mark));
+        (paragraph, base)
+    }
+    fn paragraph(&mut self, p: &Element) {
+        let ppr = p.child(W, "pPr");
+        if let Some(section) = ppr.and_then(|ppr| ppr.child(W, "sectPr")) {
+            self.section(section);
+        }
+        let id = self.paragraph_id();
+        let (mut paragraph, base) = self.paragraph_properties(ppr, id);
+        self.paragraph_mark(p, ppr, &mut paragraph);
+        if let Some(change) = ppr.and_then(|pr| pr.child(W, "pPrChange"))
+            && let Some(mark) = review::suggestion(change)
+        {
+            let history = p
+                .attr(review::UO, "formatted")
+                .and_then(|v| serde_json::from_str(v).ok())
+                .unwrap_or_else(|| {
+                    let (old, _) =
+                        self.paragraph_properties(change.child(W, "pPr"), paragraph.id.clone());
+                    paragraph.revisions_from(&old, &mark)
+                });
+            if !history.is_empty() {
+                paragraph.formatted = Some(history);
+            }
+        }
         let mut building = self.start_paragraph(&paragraph.id);
         self.content(p, &base, &mut building);
         self.finish_paragraph(&paragraph, building);
@@ -1514,8 +1534,28 @@ impl Reader {
     }
 
     fn marks(&self, r: &Element, base: &Marks) -> Option<Marks> {
-        let mut props = RunProps::default();
         let rpr = r.child(W, "rPr");
+        let mut marks = self.run_marks(r, rpr, base)?;
+        if let Some(change) = rpr.and_then(|pr| pr.child(W, "rPrChange"))
+            && let Some(mark) = review::suggestion(change)
+        {
+            let history = r
+                .attr(review::UO, "formatted")
+                .and_then(|v| serde_json::from_str(v).ok())
+                .unwrap_or_else(|| {
+                    let old = self
+                        .run_marks(r, change.child(W, "rPr"), base)
+                        .unwrap_or_else(|| base.clone());
+                    marks.revisions_from(&old, &mark)
+                });
+            if !history.is_empty() {
+                marks.formatted = Some(history);
+            }
+        }
+        Some(marks)
+    }
+    fn run_marks(&self, r: &Element, rpr: Option<&Element>, base: &Marks) -> Option<Marks> {
+        let mut props = RunProps::default();
         if let Some(style) = rpr.and_then(|rpr| rpr.child(W, "rStyle")).and_then(val) {
             props = self.styles.character_style(style);
             if matches!(style, "FootnoteReference" | "EndnoteReference")

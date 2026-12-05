@@ -7,7 +7,59 @@ use crate::doc::docx::names::TABLE_STYLES;
 use crate::{BorderStyle, DocCell, DocTable, VerticalAlign};
 
 pub(super) fn write<'a>(x: &mut xml::Writer, t: &'a DocTable, stories: &mut Stories<'a>) {
-    x.open("w:tbl", &[]);
+    let Some(revision) = &t.revision else {
+        grid(x, t, stories, None);
+        return;
+    };
+    // Word can resolve a grid replacement using ordinary tracked table rows.
+    // The two legal grids may have different widths, spans, or numbers of columns.
+    if let Some(old) = &revision.original {
+        if !revision.deleted {
+            let anchors = std::mem::take(&mut stories.anchors);
+            grid(x, old, stories, Some((revision, "before")));
+            stories.anchors = anchors;
+        }
+    } else if revision.deleted {
+        return;
+    }
+    grid(
+        x,
+        t,
+        stories,
+        Some((
+            revision,
+            if revision.deleted {
+                "deleted"
+            } else {
+                "inserted"
+            },
+        )),
+    );
+}
+
+fn grid<'a>(
+    x: &mut xml::Writer,
+    t: &'a DocTable,
+    stories: &mut Stories<'a>,
+    change: Option<(&crate::TableRevision, &str)>,
+) {
+    if let Some((revision, side)) = change {
+        let keys = serde_json::to_string(&t.content_ids().collect::<Vec<_>>()).expect("table IDs");
+        let bands = (side == "before")
+            .then(|| super::super::bands::encode(&revision.bands))
+            .flatten();
+        let mut attrs = vec![
+            ("uo:side", side),
+            ("uo:keys", keys.as_str()),
+            ("uo:description", revision.description.as_str()),
+        ];
+        if let Some(bands) = &bands {
+            attrs.push(("uo:bands", bands));
+        }
+        x.open("w:tbl", &attrs);
+    } else {
+        x.open("w:tbl", &[]);
+    }
     properties(x, t);
     x.open("w:tblGrid", &[]);
     for w in &t.columns {
@@ -17,12 +69,20 @@ pub(super) fn write<'a>(x: &mut xml::Writer, t: &'a DocTable, stories: &mut Stor
     let mut active = vec![None::<(usize, &DocCell)>; t.columns.len()];
     for (i, row) in t.rows.iter().enumerate() {
         x.open("w:tr", &[]);
-        if row.height.is_some() || row.header.is_some() {
+        if change.is_some() || row.height.is_some() || row.header.is_some() {
             x.open("w:trPr", &[]);
             if let Some(h) = row.height {
                 x.empty("w:trHeight", &[("w:val", &twips(h))]);
             }
             toggle(x, "w:tblHeader", row.header);
+            if let Some((revision, side)) = change {
+                stories.revision(
+                    x,
+                    if side == "inserted" { "w:ins" } else { "w:del" },
+                    &revision.mark,
+                    true,
+                );
+            }
             x.close("w:trPr");
         }
         let mut cells = row.cells.iter();

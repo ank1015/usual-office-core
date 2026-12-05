@@ -5,7 +5,7 @@ use super::{
     zip,
 };
 use crate::doc::docx::names::{IMAGES, note_name};
-use crate::{DocTableStyle, NoteKind};
+use crate::{DocBlock, DocTableStyle, NoteKind};
 
 #[derive(Default)]
 pub(super) struct Relationships(Vec<(&'static str, String)>);
@@ -73,6 +73,17 @@ impl<'a> Stories<'a> {
         for link in doc
             .paragraphs()
             .chain(doc.lists().flat_map(|(_, ps)| ps))
+            .chain(
+                doc.blocks
+                    .iter()
+                    .filter_map(|b| match b {
+                        DocBlock::Table(t) => t.revision.as_ref()?.original.as_ref(),
+                        _ => None,
+                    })
+                    .flat_map(|t| &t.rows)
+                    .flat_map(|r| &r.cells)
+                    .flat_map(|c| &c.paragraphs),
+            )
             .flat_map(|p| &p.runs)
             .filter_map(|r| r.marks.link.as_deref()?.strip_prefix('#'))
         {

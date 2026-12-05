@@ -193,6 +193,7 @@ export function marksAt(paragraph: Paragraph, at: number): Marks {
     if (at === 0 ? end > 0 : at <= end) {
       const {
         object: _,
+        formatted: _format,
         inserted: _ins,
         deleted: _del,
         legacyLiteral: _legacy,

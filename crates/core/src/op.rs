@@ -184,11 +184,17 @@ pub enum Op {
     AcceptSuggestions {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         ids: Option<Vec<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        category: Option<crate::RevisionCategory>,
     },
     /// Discards the selected suggestions, or every suggestion when IDs are omitted.
     RejectSuggestions {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         ids: Option<Vec<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        category: Option<crate::RevisionCategory>,
     },
     /// Restores only the anchor of an existing thread after undo restores its text.
     SetCommentRange {

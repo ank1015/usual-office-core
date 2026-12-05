@@ -108,7 +108,7 @@ function PrintPages({
   }, [index, styles, layout, tableStyles]);
 
   const paper = (
-    <ReviewAppearance value={{ markup: 'No Markup', person }}>
+    <ReviewAppearance value={{ markup: 'No Markup', textMarkup: 'No Markup', person }}>
       <DocumentFields value={{ body: index, layout, pages: layout.pages }}>
         {pages.map((pieces, i) => {
           const sheet =

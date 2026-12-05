@@ -140,6 +140,7 @@ pub(crate) fn marks_at(paragraph: &Paragraph, at: u32) -> Marks {
         if at > start && at <= end {
             return Marks {
                 object: None,
+                formatted: None,
                 inserted: None,
                 deleted: None,
                 legacy_literal: false,
@@ -152,6 +153,7 @@ pub(crate) fn marks_at(paragraph: &Paragraph, at: u32) -> Marks {
         || paragraph.mark.as_deref().cloned().unwrap_or_default(),
         |run| Marks {
             object: None,
+            formatted: None,
             inserted: None,
             deleted: None,
             legacy_literal: false,
