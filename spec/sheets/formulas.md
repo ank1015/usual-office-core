@@ -276,3 +276,9 @@ ISPMT calculates periodic interest for an equal-principal loan.
 REGEXTEST checks for a match, REGEXEXTRACT returns matches or capture groups, and
 REGEXREPLACE substitutes matches by occurrence. Groups in a replacement are referenced
 with a dollar sign and group number. Invalid patterns produce #VALUE!.
+
+### SHEETS-FORMULA-033: International text
+
+ASC and DBCS convert character widths. The byte-position text functions follow
+their character-position equivalents for the workbook's single-byte default language.
+BAHTTEXT spells a currency amount in Thai with baht and satang units.

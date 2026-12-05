@@ -548,3 +548,137 @@ pub(super) fn arraytotext(c: &mut Call) -> Result<Operand> {
     }
     Ok(Operand::Value(Value::Text(out.value)))
 }
+
+const KANA: &str = "。「」、・ヲァィゥェォャュョッーアイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワン゛゜";
+const VOICED: &str = "ガギグゲゴザジズゼゾダヂヅデドバビブベボヴヷヺ";
+const VOICE_BASE: &str = "カキクケコサシスセソタチツテトハヒフヘホウワヲ";
+fn kana_index(chars: &str, ch: char) -> Option<usize> {
+    chars.chars().position(|c| c == ch)
+}
+fn kana_at(chars: &str, index: usize) -> char {
+    chars.chars().nth(index).expect("paired kana tables")
+}
+fn half_kana(ch: char) -> Option<char> {
+    char::from_u32(0xff61 + u32::try_from(kana_index(KANA, ch)?).ok()?)
+}
+pub(super) fn asc(c: &mut Call) -> Result<Operand> {
+    let mut out = String::new();
+    for ch in c.text(0)?.chars() {
+        match ch {
+            '！'..='～' => out.push(char::from_u32(u32::from(ch) - 0xfee0).unwrap()),
+            '　' => out.push(' '),
+            _ => {
+                if let Some(h) = half_kana(ch) {
+                    out.push(h);
+                } else if let Some(i) = kana_index(VOICED, ch) {
+                    out.push(half_kana(kana_at(VOICE_BASE, i)).unwrap());
+                    out.push('ﾞ');
+                } else if let Some(i) = kana_index("パピプペポ", ch) {
+                    out.push(half_kana(kana_at("ハヒフヘホ", i)).unwrap());
+                    out.push('ﾟ');
+                } else {
+                    out.push(ch);
+                }
+            }
+        }
+    }
+    txt(Ok(out))
+}
+pub(super) fn dbcs(c: &mut Call) -> Result<Operand> {
+    let text = c.text(0)?;
+    let mut chars = text.chars().peekable();
+    let mut out = String::new();
+    while let Some(ch) = chars.next() {
+        let full = match ch {
+            ' '..='~' => {
+                if ch == ' ' {
+                    '　'
+                } else {
+                    char::from_u32(u32::from(ch) + 0xfee0).unwrap()
+                }
+            }
+            '｡'..='ﾟ' => {
+                let base = kana_at(KANA, usize::try_from(u32::from(ch) - 0xff61).unwrap());
+                let voiced = match chars.peek() {
+                    Some('ﾞ') => kana_index(VOICE_BASE, base).map(|i| kana_at(VOICED, i)),
+                    Some('ﾟ') => kana_index("ハヒフヘホ", base).map(|i| kana_at("パピプペポ", i)),
+                    _ => None,
+                };
+                if let Some(v) = voiced {
+                    chars.next();
+                    v
+                } else {
+                    base
+                }
+            }
+            _ => ch,
+        };
+        out.push(full);
+    }
+    txt(Ok(out))
+}
+fn thai_integer(n: u64, leading: bool, out: &mut String) {
+    const DIGITS: [&str; 10] = [
+        "ศูนย์",
+        "หนึ่ง",
+        "สอง",
+        "สาม",
+        "สี่",
+        "ห้า",
+        "หก",
+        "เจ็ด",
+        "แปด",
+        "เก้า",
+    ];
+    if n >= 1_000_000 {
+        thai_integer(n / 1_000_000, leading, out);
+        out.push_str("ล้าน");
+    }
+    let value = n % 1_000_000;
+    for (power, unit) in [
+        (100_000, "แสน"),
+        (10_000, "หมื่น"),
+        (1000, "พัน"),
+        (100, "ร้อย"),
+        (10, "สิบ"),
+        (1, ""),
+    ] {
+        let digit = usize::try_from(value / power % 10).unwrap();
+        if digit == 0 {
+            continue;
+        }
+        match (power, digit) {
+            (10, 1) => {}
+            (10, 2) => out.push_str("ยี่"),
+            (1, 1) if n > 1 || !leading => out.push_str("เอ็ด"),
+            _ => out.push_str(DIGITS[digit]),
+        }
+        out.push_str(unit);
+    }
+}
+pub(super) fn bahttext(c: &mut Call) -> Result<Operand> {
+    let n = c.num(0)?;
+    let cents = super::math::round_decimal(n.abs() * 100.0, 0.0, super::math::Rounding::Half)?;
+    if cents > 9e18 {
+        return Err(Code::Number);
+    }
+    let cents = u64::try_from(cents as i64).map_err(|_| Code::Number)?;
+    let mut text = String::new();
+    if n < 0.0 && cents > 0 {
+        text.push_str("ลบ");
+    }
+    if cents == 0 {
+        text.push_str("ศูนย์");
+    }
+    if cents >= 100 || cents == 0 {
+        thai_integer(cents / 100, true, &mut text);
+        text.push_str("บาท");
+    }
+    if cents % 100 == 0 {
+        text.push_str("ถ้วน");
+    } else {
+        thai_integer(cents % 100, true, &mut text);
+        text.push_str("สตางค์");
+    }
+    txt(Ok(text))
+}

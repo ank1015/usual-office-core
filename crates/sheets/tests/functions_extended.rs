@@ -472,3 +472,30 @@ fn regular_expressions() {
         "REGEXREPLACE(\"a12b34\",\"([0-9]+)\",\"<$1>\",2)"
     );
 }
+
+// SHEETS-FORMULA-033
+#[test]
+fn international_text() {
+    close("=LENB(\"abc\")", &[], 3.0);
+    assert_eq!(calc("=LEFTB(\"abcd\",2)"), t("ab"), "LEFTB(\"abcd\",2)");
+    assert_eq!(calc("=RIGHTB(\"abcd\",2)"), t("cd"), "RIGHTB(\"abcd\",2)");
+    assert_eq!(calc("=MIDB(\"abcd\",2,2)"), t("bc"), "MIDB(\"abcd\",2,2)");
+    assert_eq!(
+        calc("=REPLACEB(\"abcd\",2,2,\"X\")"),
+        t("aXd"),
+        "REPLACEB(\"abcd\",2,2,\"X\")"
+    );
+    close("=FINDB(\"bc\",\"abcd\")", &[], 2.0);
+    close("=SEARCHB(\"bc\",\"abcd\")", &[], 2.0);
+    assert_eq!(
+        calc("=ASC(\"ＡＢＣ１２\")"),
+        t("ABC12"),
+        "ASC(\"ＡＢＣ１２\")"
+    );
+    assert_eq!(calc("=DBCS(\"ABC12\")"), t("ＡＢＣ１２"), "DBCS(\"ABC12\")");
+    assert_eq!(
+        calc("=BAHTTEXT(21.25)"),
+        t("ยี่สิบเอ็ดบาทยี่สิบห้าสตางค์"),
+        "BAHTTEXT(21.25)"
+    );
+}
