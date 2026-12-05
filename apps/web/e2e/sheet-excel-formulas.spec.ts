@@ -298,6 +298,10 @@ test('Name Manager defines, lists, edits and deletes names', async ({ page }) =>
     'Workbook',
     'Sheet1',
   ]);
+  await expect(form.getByRole('button', { name: 'OK' })).not.toHaveCSS(
+    'background-color',
+    'rgb(255, 255, 255)',
+  );
   await form.getByRole('button', { name: 'OK' }).click();
 
   const list = pane.getByRole('list', { name: 'Names' });
