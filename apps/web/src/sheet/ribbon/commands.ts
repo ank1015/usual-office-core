@@ -50,8 +50,9 @@ export function allCommands(): Command[] {
 }
 
 // The tab shown, and whether the ribbon is collapsed.
-type TabState = { tab: string; collapsed: boolean };
-let tabState: TabState = { tab: 'Home', collapsed: false };
+export type RibbonDisplay = 'always' | 'tabs' | 'auto';
+type TabState = { tab: string; collapsed: boolean; display: RibbonDisplay };
+let tabState: TabState = { tab: 'Home', collapsed: false, display: 'always' };
 const listeners = new Set<() => void>();
 
 function subscribe(listener: () => void) {
@@ -70,5 +71,5 @@ export function useRibbonTab(): TabState {
 
 /** Back to Home and shown: a new editor starts as Excel opens a workbook. */
 export function resetRibbonTab() {
-  tabState = { tab: 'Home', collapsed: false };
+  tabState = { tab: 'Home', collapsed: false, display: 'always' };
 }

@@ -13,11 +13,12 @@ import {
 } from 'react';
 
 import { useEditor } from '../editor.tsx';
-import { resetRibbonTab, setRibbonTab, useRibbonTab } from './commands.ts';
+import { resetRibbonTab, type RibbonDisplay, setRibbonTab, useRibbonTab } from './commands.ts';
 import { TabContext } from './controls.tsx';
 import { DataRibbon } from './DataRibbon.tsx';
 import { useFileMenu } from './FileMenu.tsx';
 import { FormulasRibbon } from './FormulasRibbon.tsx';
+import { HelpRibbon } from './HelpRibbon.tsx';
 import { HomeRibbon } from './HomeRibbon.tsx';
 import { Icon } from './Icon.tsx';
 import { InsertRibbon } from './InsertRibbon.tsx';
@@ -36,6 +37,7 @@ const SHEET_TABS: readonly RibbonTabSpec[] = [
   { name: 'Formulas', Commands: FormulasRibbon },
   { name: 'Data', Commands: DataRibbon },
   { name: 'Review', Commands: ReviewRibbon },
+  { name: 'Help', Commands: HelpRibbon },
 ];
 
 export function WorkbookRibbon() {
@@ -48,11 +50,12 @@ export function WorkbookRibbon() {
  */
 export function Ribbon({ tabs }: { tabs: readonly RibbonTabSpec[] }) {
   const editor = useEditor();
-  const { tab: chosen, collapsed } = useRibbonTab();
+  const { tab: chosen, collapsed, display } = useRibbonTab();
   const active = tabs.some((t) => t.name === chosen) ? chosen : tabs[0]?.name;
   const id = useId();
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
   const underline = useRef<HTMLSpanElement>(null);
+  const area = useRef<HTMLDivElement>(null);
   const [moved, setMoved] = useState(false);
   const file = useDropdown();
   const options = useDropdown();
@@ -63,6 +66,33 @@ export function Ribbon({ tabs }: { tabs: readonly RibbonTabSpec[] }) {
   );
 
   useEffect(() => resetRibbonTab, []);
+
+  useEffect(() => {
+    if (display === 'always') return;
+    const compact = window.matchMedia('(max-height: 650px)');
+    function onResize() {
+      if (display === 'auto') setRibbonTab({ collapsed: compact.matches });
+    }
+    function onOutside(event: PointerEvent) {
+      if (event.target instanceof Node && area.current?.contains(event.target)) return;
+      if (display === 'tabs' || compact.matches) setRibbonTab({ collapsed: true });
+    }
+    compact.addEventListener('change', onResize);
+    window.addEventListener('pointerdown', onOutside);
+    return () => {
+      compact.removeEventListener('change', onResize);
+      window.removeEventListener('pointerdown', onOutside);
+    };
+  }, [display]);
+
+  function changeDisplay(next: RibbonDisplay) {
+    setRibbonTab({
+      display: next,
+      collapsed:
+        next === 'tabs' || (next === 'auto' && window.matchMedia('(max-height: 650px)').matches),
+    });
+    editor.focusGrid();
+  }
 
   // The green underline, under the chosen tab's text; it slides when another is chosen.
   useLayoutEffect(() => {
@@ -101,7 +131,7 @@ export function Ribbon({ tabs }: { tabs: readonly RibbonTabSpec[] }) {
   }
 
   return (
-    <div className="x-ribbon-area">
+    <div ref={area} className="x-ribbon-area">
       <div className="x-tab-row">
         <button
           type="button"
@@ -182,13 +212,18 @@ export function Ribbon({ tabs }: { tabs: readonly RibbonTabSpec[] }) {
                   { type: 'heading', label: 'Show Ribbon' },
                   {
                     label: 'Always Show',
-                    checked: !collapsed,
-                    run: () => setRibbonTab({ collapsed: false }),
+                    checked: display === 'always',
+                    run: () => changeDisplay('always'),
                   },
                   {
-                    label: 'Collapse',
-                    checked: collapsed,
-                    run: () => setRibbonTab({ collapsed: true }),
+                    label: 'Show tabs only',
+                    checked: display === 'tabs',
+                    run: () => changeDisplay('tabs'),
+                  },
+                  {
+                    label: 'Automatically hide',
+                    checked: display === 'auto',
+                    run: () => changeDisplay('auto'),
                   },
                 ]}
               />
@@ -202,7 +237,10 @@ export function Ribbon({ tabs }: { tabs: readonly RibbonTabSpec[] }) {
           className="x-ribbon-expand"
           aria-label="Show the ribbon"
           onPointerDown={(e) => e.preventDefault()}
-          onClick={() => setRibbonTab({ collapsed: false })}
+          onClick={() => {
+            setRibbonTab({ collapsed: false });
+            editor.focusGrid();
+          }}
         >
           <Icon icon="chevron-down" size={16} />
         </button>
