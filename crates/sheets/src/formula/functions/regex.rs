@@ -3,13 +3,46 @@
 use super::super::eval::{MAX_ARRAY, TextOutput};
 use super::{Array, Call, Operand, Result, array};
 use crate::{FormulaError as Code, Value};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 #[derive(Clone)]
 enum SetItem {
     Range(char, char),
     Class(char),
+    Property(Property, bool),
+}
+#[derive(Clone, Copy)]
+enum Property {
+    Letter,
+    Upper,
+    Lower,
+    Number,
+    Ascii,
+    Space,
+}
+impl Property {
+    fn named(name: &str) -> Result<Self> {
+        match name {
+            "L" | "Letter" => Ok(Self::Letter),
+            "Lu" | "Uppercase_Letter" => Ok(Self::Upper),
+            "Ll" | "Lowercase_Letter" => Ok(Self::Lower),
+            "N" | "Number" => Ok(Self::Number),
+            "ASCII" => Ok(Self::Ascii),
+            "Xps" | "Xsp" => Ok(Self::Space),
+            _ => Err(Code::Value),
+        }
+    }
+    fn matches(self, ch: char) -> bool {
+        match self {
+            Self::Letter => ch.is_alphabetic(),
+            Self::Upper => ch.is_uppercase(),
+            Self::Lower => ch.is_lowercase(),
+            Self::Number => ch.is_numeric(),
+            Self::Ascii => ch.is_ascii(),
+            Self::Space => ch.is_whitespace(),
+        }
+    }
 }
 #[derive(Clone)]
 enum Atom {
@@ -33,6 +66,7 @@ struct Parser {
     chars: Vec<char>,
     i: usize,
     groups: usize,
+    names: HashMap<String, usize>,
 }
 impl Parser {
     fn peek(&self) -> Option<char> {
@@ -122,8 +156,38 @@ impl Parser {
     fn literal(c: char) -> Atom {
         Atom::Set(vec![SetItem::Range(c, c)], false)
     }
+    fn delimited(&mut self, end: char) -> Result<String> {
+        let start = self.i;
+        while self.peek().is_some_and(|ch| ch != end) {
+            self.i += 1;
+        }
+        if !self.take(end) || self.i == start + 1 {
+            return Err(Code::Value);
+        }
+        Ok(self.chars[start..self.i - 1].iter().collect())
+    }
     fn escape(&mut self) -> Result<SetItem> {
         let c = self.next()?;
+        if matches!(c, 'p' | 'P') {
+            let name = if self.take('{') {
+                self.delimited('}')?
+            } else {
+                self.next()?.to_string()
+            };
+            return Ok(SetItem::Property(Property::named(&name)?, c == 'P'));
+        }
+        if c == 'x' {
+            let hex = if self.take('{') {
+                self.delimited('}')?
+            } else {
+                [self.next()?, self.next()?].iter().collect()
+            };
+            let ch = u32::from_str_radix(&hex, 16)
+                .ok()
+                .and_then(char::from_u32)
+                .ok_or(Code::Value)?;
+            return Ok(SetItem::Range(ch, ch));
+        }
         if "dDsSwW".contains(c) {
             return Ok(SetItem::Class(c));
         }
@@ -146,42 +210,56 @@ impl Parser {
             Ok(SetItem::Range(c, c))
         }
     }
-    fn atom(&mut self, depth: usize) -> Result<Atom> {
-        Ok(match self.next()? {
-            '(' => {
-                let mut capture = true;
-                let mut assertion = None;
-                if self.take('?') {
-                    capture = false;
-                    if !self.take(':') {
-                        let behind = self.take('<');
-                        let positive = match self.next()? {
-                            '=' => true,
-                            '!' => false,
-                            _ => return Err(Code::Value),
-                        };
-                        assertion = Some((positive, behind));
-                    }
-                }
-                let index = if capture {
-                    self.groups += 1;
-                    if self.groups > 128 {
-                        return Err(Code::Value);
-                    }
-                    self.groups
+    fn group(&mut self, depth: usize) -> Result<Atom> {
+        let mut capture = true;
+        let mut assertion = None;
+        let mut name = None;
+        if self.take('?') {
+            capture = false;
+            if !self.take(':') {
+                let behind = self.take('<');
+                if behind && !matches!(self.peek(), Some('=' | '!')) {
+                    capture = true;
+                    name = Some(self.delimited('>')?);
                 } else {
-                    0
-                };
-                let body = self.alternatives(depth + 1)?;
-                if !self.take(')') {
-                    return Err(Code::Value);
-                }
-                if let Some((positive, behind)) = assertion {
-                    Atom::Assert(positive, behind, body)
-                } else {
-                    Atom::Group(index, body)
+                    let positive = match self.next()? {
+                        '=' => true,
+                        '!' => false,
+                        _ => return Err(Code::Value),
+                    };
+                    assertion = Some((positive, behind));
                 }
             }
+        }
+        let index = if capture {
+            self.groups += 1;
+            if self.groups > 128 {
+                return Err(Code::Value);
+            }
+            self.groups
+        } else {
+            0
+        };
+        if let Some(name) = name
+            && (name.chars().next().is_some_and(|c| c.is_ascii_digit())
+                || !name.chars().all(|c| c.is_alphanumeric() || c == '_')
+                || self.names.insert(name, index).is_some())
+        {
+            return Err(Code::Value);
+        }
+        let body = self.alternatives(depth + 1)?;
+        if !self.take(')') {
+            return Err(Code::Value);
+        }
+        if let Some((positive, behind)) = assertion {
+            Ok(Atom::Assert(positive, behind, body))
+        } else {
+            Ok(Atom::Group(index, body))
+        }
+    }
+    fn atom(&mut self, depth: usize) -> Result<Atom> {
+        Ok(match self.next()? {
+            '(' => self.group(depth)?,
             '[' => {
                 let negated = self.take('^');
                 let mut items = Vec::new();
@@ -214,6 +292,14 @@ impl Parser {
                 Some('z' | 'Z') => {
                     self.i += 1;
                     Atom::End
+                }
+                Some('k') => {
+                    self.i += 1;
+                    if !self.take('<') {
+                        return Err(Code::Value);
+                    }
+                    let name = self.delimited('>')?;
+                    Atom::Back(*self.names.get(&name).ok_or(Code::Value)?)
                 }
                 Some('1'..='9') => Atom::Back(self.integer()?),
                 _ => Atom::Set(vec![self.escape()?], false),
@@ -367,6 +453,7 @@ impl Program {
                                 && (c.to_lowercase().any(contains)
                                     || c.to_uppercase().any(contains))
                     }
+                    SetItem::Property(kind, negated) => kind.matches(c) != *negated,
                     SetItem::Class(kind) => {
                         let yes = match kind.to_ascii_lowercase() {
                             'd' => c.is_ascii_digit(),
@@ -551,6 +638,7 @@ fn regex(c: &Call, mode: Mode) -> Result<Operand> {
         return Err(Code::Value);
     }
     let mut parser = Parser {
+        names: HashMap::new(),
         chars: pattern.chars().collect(),
         i: 0,
         groups: 0,

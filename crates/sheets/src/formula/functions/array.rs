@@ -473,3 +473,70 @@ pub(super) fn randarray(c: &mut Call) -> Result<Operand> {
         })
     })
 }
+
+pub(super) fn trimrange(c: &mut Call) -> Result<Operand> {
+    let mode = |i| {
+        whole(optional_number(c, i, 3.0)?)
+            .filter(|n| *n <= 3)
+            .ok_or(Code::Value)
+    };
+    let (row_mode, col_mode) = (mode(1)?, mode(2)?);
+    if let Some(mut area) = c.written_area(0) {
+        if row_mode == 0 && col_mode == 0 {
+            return Ok(Operand::Range(area));
+        }
+        let cells = c.book.cells_in(area);
+        let (first, _) = cells.first().ok_or(Code::Reference)?;
+        let (mut min, mut max) = (*first, *first);
+        for (at, _) in cells.iter().skip(1) {
+            min.row = min.row.min(at.row);
+            min.col = min.col.min(at.col);
+            max.row = max.row.max(at.row);
+            max.col = max.col.max(at.col);
+        }
+        if row_mode & 1 != 0 {
+            area.first.row = min.row;
+        }
+        if row_mode & 2 != 0 {
+            area.last.row = max.row;
+        }
+        if col_mode & 1 != 0 {
+            area.first.col = min.col;
+        }
+        if col_mode & 2 != 0 {
+            area.last.col = max.col;
+        }
+        return Ok(Operand::Range(area));
+    }
+    let a = c.grid(0).to_array(c.book)?;
+    let mut top = a.rows;
+    let mut left = a.cols;
+    let mut bottom = 0;
+    let mut right = 0;
+    for (i, v) in a.values.iter().enumerate() {
+        if !matches!(v, Value::Empty) {
+            top = top.min(i / a.cols);
+            bottom = bottom.max(i / a.cols + 1);
+            left = left.min(i % a.cols);
+            right = right.max(i % a.cols + 1);
+        }
+    }
+    if row_mode & 1 == 0 {
+        top = 0;
+    }
+    if row_mode & 2 == 0 {
+        bottom = a.rows;
+    }
+    if col_mode & 1 == 0 {
+        left = 0;
+    }
+    if col_mode & 2 == 0 {
+        right = a.cols;
+    }
+    if top >= bottom || left >= right {
+        return Err(Code::Reference);
+    }
+    rectangle(bottom - top, right - left, |r, c| {
+        a.get(top + r, left + c).clone()
+    })
+}

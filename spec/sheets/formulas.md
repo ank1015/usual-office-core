@@ -181,6 +181,9 @@ default. TOROW and TOCOL support both scan orders and can skip blanks and errors
 TEXTSPLIT uses separate column and row delimiters. TEXTBEFORE and TEXTAFTER count
 delimiter occurrences from either end and accept an optional fallback.
 
+TRIMRANGE removes empty leading and trailing rows and columns independently.
+A trimmed reference retains its worksheet coordinates.
+
 ### SHEETS-FORMULA-018: Descriptive statistics and linear predictions
 
 Sample and population variance and standard deviation use the corresponding sample
@@ -288,7 +291,8 @@ BAHTTEXT spells a currency amount in Thai with baht and satang units.
 GROUPBY aggregates observations sharing row fields. PIVOTBY also splits each
 group by column fields. Both accept an aggregation function or a LAMBDA, support
 multiple value fields and allow a filter array. A total-depth argument of zero
-omits totals. PERCENTOF divides a subset sum by the overall sum.
+omits totals. PERCENTOF divides a subset sum by its comparison total. A two-argument
+PIVOTBY aggregation receives the column, row, grand or parent total selected by relative_to.
 
 ### SHEETS-FORMULA-035: Database fields and criteria
 

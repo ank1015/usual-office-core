@@ -8,6 +8,7 @@ use std::cmp::Ordering;
 
 #[derive(Debug)]
 struct Group {
+    prefix: usize,
     label: Vec<Value>,
     records: Vec<usize>,
 }
@@ -58,6 +59,7 @@ fn axis(
         label.push(Value::Text("Total".into()));
         label.resize(fields.cols, Value::Empty);
         Group {
+            prefix,
             label,
             records: rows.to_vec(),
         }
@@ -96,6 +98,7 @@ fn axis(
             }
         }
         groups.push(Group {
+            prefix: fields.cols,
             label: label.to_vec(),
             records: indices[start..end].to_vec(),
         });
@@ -121,8 +124,53 @@ fn axis(
     Ok(groups)
 }
 #[derive(Debug)]
+struct Relative {
+    mode: i32,
+    records: Vec<usize>,
+    rows: Vec<Group>,
+    columns: Vec<Group>,
+    row_fields: Rc<Array>,
+    column_fields: Option<Rc<Array>>,
+}
+impl Relative {
+    fn values(&self, index: usize, measure: usize, data: &Array) -> Operand {
+        let row = &self.rows[index / self.columns.len()];
+        let col = &self.columns[index % self.columns.len()];
+        let (records, parent) = match self.mode {
+            0 => (&col.records, None),
+            1 => (&row.records, None),
+            3 => (
+                &row.records,
+                self.column_fields.as_ref().map(|fields| (fields, col)),
+            ),
+            4 => (&col.records, Some((&self.row_fields, row))),
+            _ => (&self.records, None),
+        };
+        let values: Vec<_> = records
+            .iter()
+            .copied()
+            .filter(|&record| {
+                parent.is_none_or(|(fields, group)| {
+                    let n = group.prefix.saturating_sub(1);
+                    fields.row(record)[..n]
+                        .iter()
+                        .zip(&group.label)
+                        .all(|(a, b)| value_order(a, b).is_eq())
+                })
+            })
+            .map(|r| data.get(r, measure).clone())
+            .collect();
+        Operand::Array(Rc::new(Array {
+            rows: values.len(),
+            cols: 1,
+            values,
+        }))
+    }
+}
+#[derive(Debug)]
 pub(super) struct Groups {
     callback: Operand,
+    relative: Option<Relative>,
     measures: Rc<Array>,
     buckets: Vec<Vec<usize>>,
     cols: usize,
@@ -246,8 +294,9 @@ impl Groups {
             axis(cf, &source, a.int(7, 1)?, &a.sort(8, cf.cols)?, false)?
         } else {
             vec![Group {
+                prefix: 0,
                 label: vec![],
-                records: source,
+                records: source.clone(),
             }]
         };
         let label_cols = fields.cols;
@@ -289,22 +338,35 @@ impl Groups {
                 memberships[i].push(col);
             }
         }
-        let mut buckets = vec![Vec::new(); rows.len() * columns.len()];
-        let mut entries = 0;
-        for (row, group) in rows.iter().enumerate() {
-            let start = (row + header_rows) * cols;
-            output[start..start + fields.cols].clone_from_slice(&group.label);
-            for &src in &group.records {
-                for &column in &memberships[src] {
-                    entries += 1;
-                    if entries > 4 * MAX_ARRAY {
-                        return Err(Code::Number);
-                    }
-                    buckets[row * columns.len() + column].push(src);
-                }
-            }
+        let buckets = Self::buckets(
+            &rows,
+            columns.len(),
+            &memberships,
+            &mut output,
+            header_rows,
+            cols,
+        )?;
+        let relative_mode = if pivot { a.int(10, 0)? } else { 2 };
+        if !(0..=4).contains(&relative_mode) {
+            return Err(Code::Value);
         }
+        let two_args = match &callback {
+            Operand::Builtin(f) => f
+                .spec()
+                .is_some_and(|spec| !spec.accepts(1) && spec.accepts(2)),
+            Operand::Closure(f) => f.parameters.len() == 2,
+            _ => false,
+        };
+        let relative = two_args.then_some(Relative {
+            mode: relative_mode,
+            records: source,
+            rows,
+            columns,
+            row_fields: fields,
+            column_fields,
+        });
         Ok(Self {
+            relative,
             callback,
             measures,
             buckets,
@@ -314,6 +376,31 @@ impl Groups {
             output,
             next: 0,
         })
+    }
+    fn buckets(
+        rows: &[Group],
+        column_count: usize,
+        memberships: &[Vec<usize>],
+        output: &mut [Value],
+        header_rows: usize,
+        cols: usize,
+    ) -> Result<Vec<Vec<usize>>> {
+        let mut buckets = vec![Vec::new(); rows.len() * column_count];
+        let mut entries = 0;
+        for (row, group) in rows.iter().enumerate() {
+            let start = (row + header_rows) * cols;
+            output[start..start + group.label.len()].clone_from_slice(&group.label);
+            for &src in &group.records {
+                for &column in &memberships[src] {
+                    entries += 1;
+                    if entries > 4 * MAX_ARRAY {
+                        return Err(Code::Number);
+                    }
+                    buckets[row * column_count + column].push(src);
+                }
+            }
+        }
+        Ok(buckets)
     }
     fn slot(&self, index: usize) -> usize {
         let width = self.cols - self.label_cols;
@@ -367,11 +454,14 @@ impl Evaluation {
                 .iter()
                 .map(|&row| state.measures.get(row, col).clone())
                 .collect();
-            let args = vec![Operand::Array(Rc::new(Array {
+            let mut args = vec![Operand::Array(Rc::new(Array {
                 rows: bucket.len(),
                 cols: 1,
                 values,
             }))];
+            if let Some(relative) = &state.relative {
+                args.push(relative.values(index / state.measures.cols, col, &state.measures));
+            }
             let callback = state.callback.clone();
             self.tasks.push(Task::GroupResult(state));
             self.callback(&callback, args);
