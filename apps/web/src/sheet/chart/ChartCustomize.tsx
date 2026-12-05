@@ -21,7 +21,13 @@ import {
 import { useState } from 'react';
 
 import { useEditor } from '../editor.tsx';
-import { seriesColor } from './ChartSvg.tsx';
+import {
+  hasDataTable,
+  withDataTable,
+  titlePosition,
+  seriesColor,
+  type ChartTextStyle,
+} from './look.ts';
 import { Check, ColorButton, Field, Row, Section, Select } from './controls.tsx';
 
 const LEGENDS: [LegendPosition, string][] = [
@@ -201,6 +207,62 @@ function FormatPicker({
 
 type AxisKey = 'horizontalAxis' | 'verticalAxis' | 'rightVerticalAxis';
 
+const TICK_POSITIONS = [
+  ['none', 'None'],
+  ['inside', 'Inside'],
+  ['outside', 'Outside'],
+  ['cross', 'Cross'],
+] as const;
+
+type Appearance = NonNullable<ChartSpec['appearance']>;
+type AxisAppearance = NonNullable<AxisOptions['appearance']>;
+
+function TextFormatting({
+  label,
+  text,
+  set,
+  defaultSize,
+}: {
+  label: string;
+  text: ChartTextStyle | undefined;
+  set: (next: ChartTextStyle) => void;
+  defaultSize: number;
+}) {
+  return (
+    <>
+      <Row label="Font size">
+        <Field
+          label={`${label} font size`}
+          value={String(text?.size ?? defaultSize)}
+          onCommit={(value) => {
+            const size = Number(value);
+            if (Number.isInteger(size) && size >= 6 && size <= 72) set({ ...text, size });
+          }}
+        />
+      </Row>
+      <div className="chart-checks">
+        <Check
+          label={`${label} bold`}
+          checked={!!text?.bold}
+          onChange={(bold) => set({ ...text, bold })}
+        />
+        <Check
+          label={`${label} italic`}
+          checked={!!text?.italic}
+          onChange={(italic) => set({ ...text, italic })}
+        />
+      </div>
+      <Row label="Text color">
+        <ColorButton
+          label={`${label} text color`}
+          value={text?.color}
+          onPick={(color) => set(trimmed<ChartTextStyle>({ ...text, color: color ?? undefined }))}
+        />
+      </Row>
+    </>
+  );
+}
+
 export function ChartCustomize({
   editingTitle,
   spec,
@@ -247,6 +309,9 @@ export function ChartCustomize({
       ...spec,
       series: spec.series.map((s, i) => (i === at ? trimmed<ChartSeries>({ ...s, ...patch }) : s)),
     });
+  const appearance = spec.appearance ?? {};
+  const setAppearance = (patch: Partial<Appearance>) =>
+    set('appearance', { ...appearance, ...patch });
   const axisOf = (key: AxisKey): AxisOptions => spec[key] ?? {};
   const setAxis = (key: AxisKey, patch: Patch<AxisOptions>) => {
     const next = trimmed<AxisOptions>({ ...axisOf(key), ...patch });
@@ -265,6 +330,9 @@ export function ChartCustomize({
   /** The options of one axis, as its section shows them. */
   const axisControls = (key: AxisKey, name: string) => {
     const options = axisOf(key);
+    const axisAppearance = options.appearance;
+    const updateAxisAppearance = (patch: Patch<AxisAppearance>) =>
+      setAxis(key, { appearance: trimmed<AxisAppearance>({ ...axisAppearance, ...patch }) });
     const values = ofValues(key);
     const end = (which: 'min' | 'max') => (
       <Row label={which === 'min' ? 'Min' : 'Max'}>
@@ -277,6 +345,20 @@ export function ChartCustomize({
             if (n === null)
               setError({ operation: 'updateChart', message: `"${text}" is not a number.` });
             else setAxis(key, { [which]: n });
+          }}
+        />
+      </Row>
+    );
+    const unit = (which: 'majorUnit' | 'minorUnit' | 'crossesAt', label: string) => (
+      <Row label={label}>
+        <Field
+          label={`${name} ${label.toLowerCase()}`}
+          value={axisAppearance?.[which] === undefined ? '' : String(axisAppearance[which])}
+          placeholder="Auto"
+          onCommit={(text) => {
+            const n = numberOf(text);
+            if (n !== null && (n === undefined || which === 'crossesAt' || n > 0))
+              updateAxisAppearance({ [which]: n });
           }}
         />
       </Row>
@@ -306,6 +388,8 @@ export function ChartCustomize({
           <>
             {end('min')}
             {end('max')}
+            {unit('majorUnit', 'Major unit')}
+            {unit('minorUnit', 'Minor unit')}
             <FormatPicker
               label={`${name} number format`}
               value={options.format}
@@ -313,6 +397,33 @@ export function ChartCustomize({
             />
           </>
         ) : null}
+        {unit('crossesAt', 'Crosses at')}
+        <Row label="Major tick marks">
+          <Select
+            label={`${name} major tick marks`}
+            value={
+              axisAppearance?.majorTicks ?? (options.gridlines?.majorTicks ? 'outside' : 'none')
+            }
+            options={TICK_POSITIONS}
+            onChange={(majorTicks) => updateAxisAppearance({ majorTicks })}
+          />
+        </Row>
+        <Row label="Minor tick marks">
+          <Select
+            label={`${name} minor tick marks`}
+            value={
+              axisAppearance?.minorTicks ?? (options.gridlines?.minorTicks ? 'outside' : 'none')
+            }
+            options={TICK_POSITIONS}
+            onChange={(minorTicks) => updateAxisAppearance({ minorTicks })}
+          />
+        </Row>
+        <TextFormatting
+          label={name}
+          text={axisAppearance?.text}
+          defaultSize={11}
+          set={(text) => updateAxisAppearance({ text })}
+        />
       </>
     );
   };
@@ -338,7 +449,7 @@ export function ChartCustomize({
           <Select
             label="Font"
             value={spec.font ?? ''}
-            options={[['', 'Default (Inter)'], ...FONTS.map((f) => [f, f] as const)]}
+            options={[['', 'Default (Calibri)'], ...FONTS.map((f) => [f, f] as const)]}
             onChange={(font) => set('font', font === '' ? undefined : font)}
           />
         </Row>
@@ -350,6 +461,31 @@ export function ChartCustomize({
             onPick={(color) => set('border', color ?? undefined)}
           />
         </Row>
+        {!pie && (
+          <div className="chart-checks">
+            <Check
+              label="Data Table"
+              checked={hasDataTable(spec)}
+              onChange={(show) => update(withDataTable(spec, show))}
+            />
+          </div>
+        )}
+        {(spec.kind === 'column' || spec.kind === 'bar' || spec.kind === 'combo') && (
+          <Row label="Gap width (%)">
+            <Field
+              label="Gap width"
+              value={String(appearance.gapWidth ?? '')}
+              placeholder="Auto"
+              onCommit={(value) => {
+                const gap = numberOf(value);
+                if (gap === undefined)
+                  set('appearance', trimmed<Appearance>({ ...appearance, gapWidth: undefined }));
+                else if (gap !== null && Number.isInteger(gap) && gap >= 0 && gap <= 500)
+                  setAppearance({ gapWidth: gap });
+              }}
+            />
+          </Row>
+        )}
       </Section>
       {pie ? (
         <Section title="Pie chart">
@@ -382,6 +518,28 @@ export function ChartCustomize({
             onCommit={(input) => set(title, input.trim() === '' ? undefined : input)}
           />
         </Row>
+        {title === 'title' && (
+          <>
+            <Row label="Title position">
+              <Select
+                label="Chart title position"
+                value={titlePosition(spec)}
+                options={[
+                  ['none', 'None'],
+                  ['above', 'Above'],
+                  ['overlay', 'Overlay'],
+                ]}
+                onChange={(position) => setAppearance({ titlePosition: position })}
+              />
+            </Row>
+            <TextFormatting
+              label="Chart title"
+              text={appearance.titleText}
+              defaultSize={17}
+              set={(titleText) => setAppearance({ titleText })}
+            />
+          </>
+        )}
       </Section>
       {spec.series.length > 0 && current ? (
         <Section title="Series">
@@ -391,6 +549,21 @@ export function ChartCustomize({
             options={spec.series.map((_, i) => [String(i), nameOf(i)] as const)}
             onChange={(v) => setSeries(Number(v))}
           />
+          <Row label="Series name">
+            <Field
+              label="Series name"
+              value={current.name ?? ''}
+              placeholder={nameOf(at)}
+              onCommit={(value) => setSeriesField({ name: value.trim() || undefined })}
+            />
+          </Row>
+          <Row label="Series outline">
+            <ColorButton
+              label="Series outline"
+              value={current.outline}
+              onPick={(color) => setSeriesField({ outline: color ?? undefined })}
+            />
+          </Row>
           <Row label="Color">
             <ColorButton
               label="Series color"
@@ -481,13 +654,12 @@ export function ChartCustomize({
                 value={labels.format}
                 onChange={(format) => setLabels({ format })}
               />
-              <Row label="Text color">
-                <ColorButton
-                  label="Data label color"
-                  value={labels.color}
-                  onPick={(color) => setLabels({ color: color ?? undefined })}
-                />
-              </Row>
+              <TextFormatting
+                label="Data label"
+                text={labels.text ?? (labels.color ? { color: labels.color } : undefined)}
+                defaultSize={11}
+                set={(text) => setLabels({ text, color: undefined })}
+              />
             </>
           ) : null}
           <div className="chart-checks">
@@ -555,6 +727,12 @@ export function ChartCustomize({
             onChange={(legend) => update({ ...spec, legend })}
           />
         </Row>
+        <TextFormatting
+          label="Legend"
+          text={appearance.legendText}
+          defaultSize={12}
+          set={(legendText) => setAppearance({ legendText })}
+        />
       </Section>
       {pie ? null : (
         <>

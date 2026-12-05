@@ -5,34 +5,19 @@
 
   /* ─── Ribbon ────────────────────────────────────────────────────────────────────────────── */
 
-  /* The chart buttons: a row of bordered tiles, as Excel's gallery in the ribbon. */
   .insert-chart-buttons {
     display: flex;
     align-items: center;
-    gap: 4px;
+  }
+
+  .x-overflow-menu .insert-chart-buttons {
+    display: contents;
   }
 
   .x-ribbon-row .insert-chart-buttons > .x-btn {
-    width: 36px;
-    height: 30px;
-    padding: 0;
-    justify-content: center;
-    border: 1px solid var(--x-stroke);
-    border-radius: 4px;
-  }
-
-  .x-ribbon-row .insert-chart-buttons > .x-btn:last-of-type {
-    width: 24px;
-  }
-
-  .x-ribbon-row .insert-chart-buttons > .x-btn .x-icon {
-    width: 24px;
-    height: 24px;
-  }
-
-  .x-ribbon-row .insert-chart-buttons > .x-btn:last-of-type .x-icon {
-    width: 16px;
-    height: 16px;
+    flex: none;
+    gap: 3px;
+    padding-inline: 5px;
   }
 
   /* ─── Galleries ─────────────────────────────────────────────────────────────────────────── */

@@ -51,6 +51,7 @@
 
   .editor .x-insert-function.sheet-dialog {
     width: min(494px, calc(100vw - 32px));
+    box-sizing: border-box;
     padding: 20px 26px 30px;
   }
 
@@ -146,7 +147,7 @@
   }
 
   .x-function-about {
-    min-height: 96px;
+    min-height: 106px;
     padding-top: 26px;
   }
 
@@ -170,13 +171,14 @@
     text-decoration: underline;
   }
 
-  /* Next, then Insert with preview; ✕ cancels, as Excel's has no Cancel. */
-  .x-insert-function .ribbon-dialog-actions .primary {
-    order: -1;
+  .x-function-feedback {
+    margin-inline-end: auto;
+    align-self: center;
+    color: var(--x-green-text);
   }
 
-  .x-insert-function .ribbon-dialog-actions > button:last-child {
-    display: none;
+  .x-function-preview {
+    order: 1;
   }
 
   /* ─── Function Arguments ─────────────────────────────────────────────────────────────────── */
@@ -201,20 +203,20 @@
 
   .x-argument {
     display: grid;
-    grid-template-columns: 128px 1fr 150px;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
     align-items: center;
-    gap: 10px;
+    gap: 4px 10px;
   }
 
-  .x-argument > span {
+  .x-argument > label {
+    grid-column: 1 / -1;
     overflow: hidden;
-    text-align: right;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  .x-argument > span[data-required] {
-    font-weight: 600;
+  .x-argument > label[data-required]::after {
+    content: ' *';
   }
 
   .editor .x-argument input {
@@ -233,6 +235,47 @@
     border-bottom: 2px solid var(--x-green);
   }
 
+  .x-argument-entry {
+    position: relative;
+    min-width: 0;
+  }
+
+  .editor .x-argument-entry input {
+    box-sizing: border-box;
+    width: 100%;
+    padding-inline-end: 34px;
+  }
+
+  .x-argument-pick {
+    position: absolute;
+    inset-block: 2px;
+    inset-inline-end: 2px;
+    display: grid;
+    place-items: center;
+    width: 28px;
+    border: 0;
+    border-radius: 3px;
+    background: none;
+    color: var(--x-text);
+  }
+
+  .x-argument-pick:hover,
+  .x-argument-pick[aria-pressed='true'] {
+    background: var(--x-hover);
+  }
+
+  .x-argument-add {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-block-start: 8px;
+    padding: 2px;
+    border: 0;
+    background: transparent;
+    color: var(--x-green-text);
+    font: inherit;
+  }
+
   .x-argument output {
     overflow: hidden;
     color: var(--x-text-2);
@@ -242,6 +285,8 @@
 
   .x-arguments-description {
     margin: 16px 0 8px;
+    padding: 8px;
+    background: var(--x-hover);
     line-height: 20px;
   }
 
@@ -278,6 +323,9 @@
   .x-names {
     display: grid;
     gap: 8px;
+    min-height: 100%;
+    align-content: start;
+    grid-template-rows: auto auto 1fr auto;
   }
 
   .x-names-new {
@@ -287,11 +335,12 @@
     width: max-content;
     height: 32px;
     padding: 0 8px 0 6px;
-    border: 0;
+    border: 1px solid var(--x-stroke);
     border-radius: 4px;
-    background: transparent;
+    background: var(--x-surface);
     color: var(--x-text);
     font: inherit;
+    justify-self: end;
   }
 
   .x-names-new:hover {
@@ -304,6 +353,7 @@
 
   .x-names-list {
     display: grid;
+    align-content: start;
     gap: 8px;
     margin: 0;
     padding: 0;
@@ -311,7 +361,10 @@
   }
 
   .x-name-card {
-    padding: 8px 8px 10px 12px;
+    display: flex;
+    align-items: flex-start;
+    gap: 2px;
+    padding: 4px;
     border: 1px solid transparent;
     border-radius: 4px;
     background: var(--x-surface);
@@ -322,23 +375,42 @@
     border-color: var(--x-stroke);
   }
 
-  .x-name-head {
+  .x-name-select {
     display: flex;
-    align-items: center;
+    flex: 1;
+    align-items: flex-start;
     gap: 6px;
-    min-height: 32px;
+    min-width: 0;
+    padding: 6px;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: start;
   }
 
-  .x-name-head strong {
-    flex: 1;
+  .x-name-select span {
+    display: grid;
+    gap: 4px;
     min-width: 0;
+  }
+
+  .x-name-select :is(strong, small) {
     overflow: hidden;
-    font-weight: 600;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  .x-name-head .x-pane-button {
+  .x-name-select small {
+    width: fit-content;
+    max-width: 100%;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: var(--x-hover);
+    color: var(--x-text-2);
+  }
+
+  .x-name-card > .x-pane-button {
     opacity: 0;
   }
 
@@ -347,24 +419,44 @@
     opacity: 1;
   }
 
-  .x-name-card dl {
-    display: grid;
-    grid-template-columns: max-content 1fr;
-    gap: 2px 12px;
-    margin: 2px 0 0;
-    font-size: 12px;
-  }
-
-  .x-name-card dt {
-    color: var(--x-text-3);
-  }
-
-  .x-name-card dd {
-    min-width: 0;
+  .x-names-search {
     margin: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  }
+
+  .x-names-feedback {
+    align-self: end;
+    margin-block: 8px 0;
+  }
+
+  .x-name-box-empty {
+    width: 245px;
+    padding: 8px 12px;
+    white-space: normal;
+  }
+
+  .x-define-name {
+    min-height: 100%;
+    grid-template-rows: auto auto auto 1fr auto;
+  }
+
+  .x-name-error {
+    color: var(--x-red);
+  }
+
+  :scope .editor .x-define-name input[aria-invalid='true'] {
+    border-color: var(--x-red);
+  }
+
+  .x-name-scope {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    margin: 0;
+    color: var(--x-text-2);
+  }
+
+  .x-name-scope .x-icon {
+    flex: none;
   }
 
   .x-define-name textarea {
@@ -386,7 +478,7 @@
 
   .x-define-name-buttons {
     justify-content: flex-end;
-    margin-top: 6px;
+    margin-top: auto;
   }
 
   .x-define-name-buttons button {

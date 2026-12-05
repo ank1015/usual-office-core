@@ -442,6 +442,7 @@ export function Tiles<T>({
   render,
   onPick,
   className,
+  equalColumns = false,
 }: {
   label?: string | undefined;
   items: T[];
@@ -451,6 +452,7 @@ export function Tiles<T>({
   render: (item: T) => ReactNode;
   onPick: (item: T, draw: boolean) => void;
   className?: string | undefined;
+  equalColumns?: boolean;
 }) {
   const close = useContext(MenuCloseContextValue);
   return (
@@ -458,7 +460,9 @@ export function Tiles<T>({
       className={className === undefined ? 'x-tiles' : `x-tiles ${className}`}
       role="group"
       aria-label={label}
-      style={{ gridTemplateColumns: `repeat(${columns}, auto)` }}
+      style={{
+        gridTemplateColumns: `repeat(${columns}, ${equalColumns ? 'minmax(0, 1fr)' : 'auto'})`,
+      }}
     >
       {items.map((item) => (
         <button
@@ -860,6 +864,7 @@ export function RibbonDialog({
   className,
   buttons,
   modeless = false,
+  showCancel = true,
 }: {
   title: string;
   children: ReactNode;
@@ -875,6 +880,7 @@ export function RibbonDialog({
    * boxes take ranges picked on the grid.
    */
   modeless?: boolean | undefined;
+  showCancel?: boolean | undefined;
 }) {
   const { cellInput, focusGrid, error } = useEditor();
   const [previousError] = useState(error);
@@ -957,9 +963,11 @@ export function RibbonDialog({
               {action}
             </button>
           )}
-          <button type="button" onClick={dismiss}>
-            {submit === undefined ? 'Close' : 'Cancel'}
-          </button>
+          {showCancel ? (
+            <button type="button" onClick={dismiss}>
+              {submit === undefined ? 'Close' : 'Cancel'}
+            </button>
+          ) : null}
         </div>
       </form>
     </dialog>

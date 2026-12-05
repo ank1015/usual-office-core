@@ -17,6 +17,14 @@ import {
 } from 'react';
 
 import { useAutoScroll } from './autoScroll.ts';
+import {
+  applyBorderGesture,
+  type BorderDrawing,
+  type BorderSide,
+  stopBorderDrawing,
+  useBorderDrawing,
+} from './borders/drawing.ts';
+import { pasteChart } from './chart/chartClipboard.ts';
 import { clipboardEvents } from './clipboard.ts';
 import { useEditor } from './editor.tsx';
 import { dateInput, DateEntryPicker } from './formula/DateEntryPicker.tsx';
@@ -70,10 +78,12 @@ import { GridScrollbars } from './GridScrollbars.tsx';
 import { absoluteRef } from './ribbon/formulas/NameManager.tsx';
 import { resolveNameBox } from './ribbon/NameBoxReference.ts';
 import { runShortcut } from './shortcuts.ts';
+import { useViewOptions } from './viewOptions.ts';
 import { useGridViewport } from './useGridViewport.ts';
 import { useFillHandle } from './fill/useFillHandle.ts';
 import { FilterPopups } from './filter/FilterPopups.tsx';
 import { useSheetFilter } from './filter/sheetFilter.ts';
+import { visibleBands } from './filter/visibleRows.ts';
 
 const ORIGIN = { row: 0, col: 0 };
 /** The title of the message box for an insertion refused for the cells it would push off. */
@@ -108,13 +118,19 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
   const objectName =
     namedObject === undefined ? undefined : drawingName(namedObject, sheetDrawings);
   const { sheet, selection, setSelection } = editor;
+  const { headings, formulaBar } = useViewOptions();
+  const rowHeader = headings ? ROW_HEADER : 0;
+  const columnHeader = headings ? COLUMN_HEADER : 0;
   const rtl = editor.workbook.pageLayout(sheet).rightToLeft;
   const input = editor.cellInput;
   const { layout, cells, formats, merges } = editor.view;
   const { rowCount, columnCount } = layout;
-  const onClear = (ranges: Range[]) => editor.apply({ type: 'clearCells', sheet, ranges });
   const data = useMemo(() => indexCells(cells), [cells]);
   const { filtered } = useSheetFilter();
+  const onClear = (ranges: Range[]) => {
+    const visible = ranges.flatMap((range) => visibleBands(range, filtered));
+    if (visible.length) editor.apply({ type: 'clearCells', sheet, ranges: visible });
+  };
   const rows = useMemo(
     () =>
       new GridAxis(rowCount, DEFAULT_ROW_HEIGHT, rowRuns(layout, formats, cells, merges, filtered)),
@@ -156,6 +172,7 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
   const pendingAddress = useRef<{ sheet: string; cell: CellRef; top?: number; left?: number }>(
     undefined,
   );
+  const zoomOrigin = useRef<CellRef>(undefined);
   const [sizing, setSizing] = useState(false);
   const [datePicker, setDatePicker] = useState<{ today: Date; anchor: DOMRect }>();
   const [nameDraft, setNameDraft] = useState<string>();
@@ -238,7 +255,29 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
     openMessage(OFF_SHEET_TITLE, refusal.message);
   }, [refusal, editor]);
   useImperativeHandle(editor.goToCell, () => go);
+  useImperativeHandle(editor.zoomToSelection, () => () => {
+    const box = viewport.ref.current;
+    if (!box) return;
+    const { startRow, endRow, startCol, endCol } = selection.last;
+    const left = Math.max(0, cols.offset(startCol) - cols.offset(layout.frozenColumns));
+    const top = Math.max(0, rows.offset(startRow) - rows.offset(layout.frozenRows));
+    const width = cols.offset(endCol + 1) - left + rowHeader + SCROLL_BAR;
+    const height = rows.offset(endRow + 1) - top + columnHeader + SCROLL_BAR;
+    zoomOrigin.current = { row: startRow, col: startCol };
+    editor.setZoom(
+      Math.floor(Math.min(box.clientWidth / width, box.clientHeight / height) * 100) / 100,
+    );
+    editor.focusGrid();
+  });
   useLayoutEffect(() => {
+    const origin = zoomOrigin.current;
+    if (origin !== undefined) {
+      zoomOrigin.current = undefined;
+      viewport.scrollTo(
+        Math.max(0, cols.offset(origin.col) - cols.offset(layout.frozenColumns)),
+        Math.max(0, rows.offset(origin.row) - rows.offset(layout.frozenRows)),
+      );
+    }
     const target = pendingAddress.current;
     if (!target) return;
     pendingAddress.current = undefined;
@@ -255,10 +294,17 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
 
   /** The frozen rows and columns, as the view is now. */
   function frozenNow(view = viewport.read()) {
-    return frozenArea(rows, cols, layout.frozenRows, layout.frozenColumns, {
-      width: view.x.size,
-      height: view.y.size,
-    });
+    return frozenArea(
+      rows,
+      cols,
+      layout.frozenRows,
+      layout.frozenColumns,
+      {
+        width: view.x.size,
+        height: view.y.size,
+      },
+      headings,
+    );
   }
 
   /** Scrolls a cell into the view. A frozen row or column is always in view; any other is
@@ -291,7 +337,7 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
             at.col,
             startX + frozen.fullWidth,
             // Not under the scroll bar over the cells' edge.
-            Math.max(0, x.size - ROW_HEADER - frozen.fullWidth - SCROLL_BAR),
+            Math.max(0, x.size - rowHeader - frozen.fullWidth - SCROLL_BAR),
           ) - frozen.fullWidth;
     const start = top ?? y.logical;
     const down =
@@ -300,7 +346,7 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
         : rows.reveal(
             at.row,
             start + frozen.fullHeight,
-            Math.max(0, y.size - COLUMN_HEADER - frozen.fullHeight - SCROLL_BAR),
+            Math.max(0, y.size - columnHeader - frozen.fullHeight - SCROLL_BAR),
           ) - frozen.fullHeight;
     viewport.scrollTo(left, down);
   }
@@ -355,7 +401,7 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
     const along = horizontal ? cols : rows;
     const frozen = frozenNow(view);
     const extent = horizontal ? frozen.fullWidth : frozen.fullHeight;
-    const header = horizontal ? ROW_HEADER : COLUMN_HEADER;
+    const header = horizontal ? rowHeader : columnHeader;
     const { first, count } = along.wholeRows(
       scroll.logical + extent,
       Math.max(0, scroll.size - header - extent),
@@ -532,7 +578,7 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
       editor.apply({ type: 'toggleCheckboxes', sheet, ranges });
     } else if (e.key === 'F2') {
       e.preventDefault();
-      if (!ghost) setEditing(current?.input ?? '');
+      if (!ghost) setEditing(current?.input ?? '', 'cell', 'edit');
     } else if (e.key === 'Delete' || e.key === 'Backspace') {
       e.preventDefault();
       if (cells.some(({ row, col }) => ranges.some((range) => contains(range, row, col)))) {
@@ -619,6 +665,29 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
     else focusCells();
   }
 
+  const borderDrawing = useBorderDrawing(editor);
+  const borderDrag = useRef<
+    | {
+        pointer: number;
+        at: CellRef;
+        side: BorderSide;
+        tool: BorderDrawing;
+      }
+    | undefined
+  >(undefined);
+  useEffect(() => {
+    if (!borderDrawing) return;
+    function escape(e: globalThis.KeyboardEvent) {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      borderDrag.current = undefined;
+      stopBorderDrawing();
+    }
+    window.addEventListener('keydown', escape, true);
+    return () => window.removeEventListener('keydown', escape, true);
+  }, [borderDrawing]);
+
   function hit(clientX: number, clientY: number) {
     const grid = viewport.ref.current;
     if (!grid) return;
@@ -629,22 +698,20 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
     const left = ((rtl ? rect.right - clientX : clientX - rect.left) - grid.clientLeft) / zoom;
     const top = (clientY - rect.top - grid.clientTop) / zoom;
     if (left < 0 || top < 0 || left >= x.size || top >= y.size) return;
-    const inRowHeader = left < ROW_HEADER;
-    const inColHeader = top < COLUMN_HEADER;
+    const inRowHeader = left < rowHeader;
+    const inColHeader = top < columnHeader;
     if (inRowHeader && inColHeader) return;
     // The frozen rows and columns do not scroll.
     const frozen = frozenNow(view);
-    const inBodyX = left - ROW_HEADER;
-    const inBodyY = top - COLUMN_HEADER;
-    const col = inRowHeader
-      ? cols.nearestShown(0)
-      : cols.at(inBodyX < frozen.width ? inBodyX : x.logical + inBodyX);
-    const row = inColHeader
-      ? rows.nearestShown(0)
-      : rows.at(inBodyY < frozen.height ? inBodyY : y.logical + inBodyY);
+    const inBodyX = left - rowHeader;
+    const inBodyY = top - columnHeader;
+    const gridX = inBodyX < frozen.width ? inBodyX : x.logical + inBodyX;
+    const gridY = inBodyY < frozen.height ? inBodyY : y.logical + inBodyY;
+    const col = inRowHeader ? cols.nearestShown(0) : cols.at(gridX);
+    const row = inColHeader ? rows.nearestShown(0) : rows.at(gridY);
     if (row >= rowCount || col >= columnCount) return;
     const kind: SelectionKind = inRowHeader ? 'row' : inColHeader ? 'col' : 'cell';
-    return { at: { row, col }, kind };
+    return { at: { row, col }, kind, gridX, gridY };
   }
 
   /** Distance to the visible edge of the border, including either side of the ink. */
@@ -662,7 +729,7 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
     const near = (distance: number, index: number, trailing: boolean, axis: Dimension) => {
       const vertical = axis === 'row';
       const along = vertical ? rows : cols;
-      const header = vertical ? COLUMN_HEADER : ROW_HEADER;
+      const header = vertical ? columnHeader : rowHeader;
       const count = vertical ? frozen.rows : frozen.columns;
       const extent = vertical ? frozen.fullHeight : frozen.fullWidth;
       const scroll = vertical ? view.y.logical : view.x.logical;
@@ -759,6 +826,22 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
     tabStart.current = undefined;
     const target = hit(e.clientX, e.clientY);
     if (!target) return;
+    if (borderDrawing && target.kind === 'cell') {
+      const { at, gridX, gridY } = target;
+      const sides = [
+        ['left', gridX - cols.offset(at.col)],
+        ['right', cols.offset(at.col + 1) - gridX],
+        ['top', gridY - rows.offset(at.row)],
+        ['bottom', rows.offset(at.row + 1) - gridY],
+      ] satisfies [BorderSide, number][];
+      const side = sides.reduce((best, edge) => (edge[1] < best[1] ? edge : best))[0];
+      e.preventDefault();
+      commit();
+      focusCells();
+      e.currentTarget.setPointerCapture(e.pointerId);
+      borderDrag.current = { pointer: e.pointerId, at, side, tool: borderDrawing };
+      return;
+    }
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
     dragPointer.current = e.pointerId;
@@ -855,6 +938,14 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
   }
 
   function endDrag(e: PointerEvent<HTMLDivElement>) {
+    const border = borderDrag.current;
+    if (border?.pointer === e.pointerId) {
+      borderDrag.current = undefined;
+      const target = hit(e.clientX, e.clientY);
+      if (target?.kind === 'cell')
+        applyBorderGesture(editor, border.tool, border.at, target.at, border.side);
+      return;
+    }
     if (dragPointer.current === e.pointerId) {
       dragPointer.current = undefined;
       scroller.stop();
@@ -894,7 +985,7 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
     hit,
     rows,
     cols,
-    editing !== undefined,
+    editing !== undefined || borderDrawing !== undefined,
     () => viewport.ref.current,
   );
 
@@ -986,6 +1077,7 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
       <div
         className="formula x-formula-bar"
         data-expanded={barExpanded || undefined}
+        data-formula-hidden={formulaBar ? undefined : ''}
         style={barExpanded ? { flexBasis: barHeight(barLines) } : undefined}
       >
         <div className="name-box x-name-box">
@@ -1048,6 +1140,7 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
             readOnly={readOnly || ghost}
             ref={input}
             className="cell-input"
+            tabIndex={formulaBar ? undefined : -1}
             data-editing={editing !== undefined || undefined}
             data-spill-ghost={ghost || undefined}
             aria-label="Cell input"
@@ -1069,6 +1162,12 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
               onKey(e);
               // Never a new line from Enter: it is the cells' key.
               if (e.key === 'Enter' && !e.defaultPrevented) e.preventDefault();
+            }}
+            onPasteCapture={(event) => {
+              if (editing === undefined && pasteChart(editor, event.clipboardData)) {
+                event.preventDefault();
+                event.stopPropagation();
+              }
             }}
             {...clipboardEvents(editor, editing !== undefined)}
           />
@@ -1113,13 +1212,15 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
           <div
             ref={viewport.ref}
             className="grid"
+            data-no-headings={headings ? undefined : ''}
             data-direction={rtl ? 'rtl' : undefined}
+            data-border-drawing={borderDrawing?.mode}
             role="grid"
             aria-label="Sheet"
-            aria-rowcount={rowCount + 1}
-            aria-colcount={columnCount + 1}
+            aria-rowcount={rowCount + Number(headings)}
+            aria-colcount={columnCount + Number(headings)}
             style={{
-              scrollPadding: `${(COLUMN_HEADER + frozenTop) * zoom}px 0 0 ${(ROW_HEADER + frozenLeft) * zoom}px`,
+              scrollPadding: `${(columnHeader + frozenTop) * zoom}px 0 0 ${(rowHeader + frozenLeft) * zoom}px`,
             }}
             onScroll={() => {
               setDatePicker(undefined);
@@ -1131,6 +1232,7 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
             }}
             onPointerUp={endDrag}
             onLostPointerCapture={(e) => {
+              if (borderDrag.current?.pointer === e.pointerId) borderDrag.current = undefined;
               if (dragPointer.current === e.pointerId) cancelDrag();
             }}
             onPointerCancel={cancelDrag}
@@ -1175,12 +1277,13 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
               editor.setContextMenu({ x: e.clientX, y: e.clientY });
             }}
             onDoubleClick={(e) => {
+              if (borderDrawing) return;
               const target = hit(e.clientX, e.clientY);
               if (target?.kind !== 'cell' || editing !== undefined || ghost) return;
               // A merged cell is edited in its top-left; a dropdown's opens its picker.
               const at = topLeft(merges, target.at);
               if (openPickerAt(editor, at)) return;
-              setEditing(data.get(at.row, at.col)?.input ?? '');
+              setEditing(data.get(at.row, at.col)?.input ?? '', 'cell', 'edit');
             }}
           >
             <GridWindow
@@ -1188,11 +1291,13 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
               cols={cols}
               rtl={rtl}
               viewport={viewport}
+              headings={headings}
               selection={selection}
               cellAt={data.get}
               formatAt={formats.at.bind(formats)}
               nextInputColumn={data.nextInputColumn}
               editing={formula.cellEditing}
+              referenceHit={(x, y) => hit(x, y)?.at}
               spill={spill}
               merges={merges}
               borders={editor.view.borders}

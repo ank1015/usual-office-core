@@ -130,7 +130,10 @@ fn table_references_follow_the_table_as_it_changes() {
     assert_eq!(value(&workbook, "F1"), n(165.0));
     // Removed, the name is no table's.
     workbook
-        .apply(Op::RemoveTable { table: "t1".into() })
+        .apply(Op::RemoveTable {
+            table: "t1".into(),
+            convert_references: None,
+        })
         .unwrap();
     assert_eq!(value(&workbook, "F1"), NAME);
 }
@@ -254,4 +257,54 @@ fn filtered_subtotals_and_table_data_survive_reopen() {
     }
     set(&mut w, "A3", "east");
     assert_eq!(value(&w, "D2"), n(60.0));
+}
+
+#[test]
+fn typing_a_duplicate_header_gives_the_edited_column_a_unique_name() {
+    // SHEETS-HOME-002
+    let mut workbook = sales();
+    set(&mut workbook, "F1", "=SUM(Sales[Unit price])");
+    set(&mut workbook, "C1", "Units");
+    assert_eq!(input(&workbook, "C1"), "Units2");
+    assert_eq!(input(&workbook, "F1"), "=SUM(Sales[Units2])");
+    assert_eq!(value(&workbook, "F1"), n(9.0));
+}
+
+#[test]
+fn converting_a_table_rewrites_local_and_remote_references_and_undoes_the_filter() {
+    // SHEETS-HOME-002, SHEETS-FORMULA-015
+    let mut workbook = sales();
+    let area = range("A1:C4");
+    workbook
+        .apply(Op::SetFilter {
+            sheet: FIRST.into(),
+            range: Some(area),
+        })
+        .unwrap();
+    set(&mut workbook, "C2", "=[@Units]*2");
+    set(&mut workbook, "F1", "=SUM(Sales[Units])");
+    workbook
+        .apply(Op::AddSheet {
+            id: "other".into(),
+            name: "Other".into(),
+        })
+        .unwrap();
+    set_on(&mut workbook, "other", "A1", "=SUM(Sales[Units])");
+    let before = usual_sheets::file::to_json(&workbook);
+    let change = workbook
+        .apply_ops_with_reverse(vec![Op::RemoveTable {
+            table: "t1".into(),
+            convert_references: Some(true),
+        }])
+        .unwrap();
+    assert!(workbook.filter(FIRST).unwrap().is_none());
+    assert_eq!(input(&workbook, "C2"), "=B2*2");
+    assert_eq!(input(&workbook, "F1"), "=SUM($B$2:$B$4)");
+    assert_eq!(
+        workbook.cell("other", 0, 0).unwrap().unwrap().input,
+        "=SUM('Sheet1'!$B$2:$B$4)"
+    );
+    assert_eq!(value(&workbook, "F1"), n(60.0));
+    workbook.apply_ops_with_reverse(change.reverse).unwrap();
+    assert_eq!(usual_sheets::file::to_json(&workbook), before);
 }

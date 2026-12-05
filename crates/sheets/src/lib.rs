@@ -51,7 +51,8 @@ pub use layout::{
     AxisRun, AxisSpan, AxisState, ColumnLayout, RowLayout, SheetLayout, WorksheetView,
 };
 pub use objects::{
-    AxisOptions, CellLink, Chart, ChartAnchor, ChartData, ChartKind, ChartSeries, ChartSpec,
+    AxisOptions, CellLink, Chart, ChartAnchor, ChartAppearance, ChartAxisAppearance, ChartData,
+    ChartKind, ChartSeries, ChartSpec, ChartTextStyle, ChartTickPosition, ChartTitlePosition,
     ColorFilter, ColorTarget, ColumnFilter, ColumnType, Comment, CommentThread, Condition,
     DataLabels, DataRange, DataSortKey, DataSortOptions, DataSortOrder, DropdownOption, Filter,
     FilterCriteria, Gridlines, LabelPosition, LegendPosition, PieLabel, PointShape, RelativeDate,

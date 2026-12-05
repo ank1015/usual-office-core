@@ -55,7 +55,7 @@ test('New Sheet opens a grid and document and sheet switches preserve the workbo
   await write(page, '=Sheet1!A1*6');
   await expect(cell(page)).toHaveText('42');
   await select(page, 'Document 1');
-  await command(page, 'Sheet1', 'Rename');
+  await command(page, 'Sheet1', 'Rename…');
   const rename = page.getByRole('textbox', { name: 'Sheet name' });
   await rename.fill('Sales');
   await rename.press('Enter');
@@ -76,7 +76,10 @@ test('moving and grouping a sheet from a document keeps the stored grids and mix
   await newSheetWorkbook(page);
   await addGrid(page);
   await select(page, 'Document 1');
-  await command(page, 'Sheet2', 'Move Left');
+  await command(page, 'Sheet2', 'Reorder…');
+  const reorder = page.getByRole('dialog', { name: 'Reorder selected sheet' });
+  await reorder.getByRole('listbox', { name: 'Before sheet' }).selectOption({ label: 'Sheet1' });
+  await reorder.getByRole('button', { name: 'OK' }).click();
   await expect(page.getByRole('tablist', { name: 'Documents' }).getByRole('tab')).toHaveText([
     'Document 1',
     'Sheet2',
@@ -140,7 +143,7 @@ test('a second browser tab follows a sheet rename, cell edit and last sheet dele
   await expect(cell(reader)).toBeVisible();
   await write(page, 'shared');
   await expect(cell(reader)).toHaveText('shared');
-  await command(page, 'Sheet1', 'Rename');
+  await command(page, 'Sheet1', 'Rename…');
   const name = page.getByRole('textbox', { name: 'Sheet name' });
   await name.fill('Sales');
   await name.press('Enter');

@@ -85,14 +85,19 @@ test.describe('at 1512 × 806', () => {
     await expect(cell(page, 'A1')).toHaveCSS('font-family', /^Calibri/);
   });
 
-  test('every Home group fits, with only Delete and Clear in the overflow', async ({ page }) => {
+  test('SHEETS-HOME-UI-003 the single-line ribbon keeps Insert and Delete visible', async ({
+    page,
+  }) => {
     await newSpreadsheet(page);
     const toolbar = page.getByRole('toolbar', { name: 'Formatting' });
     for (const group of ['Clipboard', 'Font', 'Alignment', 'Number', 'Styles', 'Cells', 'Editing'])
       await expect(toolbar.getByRole('group', { name: group })).toBeVisible();
+    const cells = toolbar.getByRole('group', { name: 'Cells' });
+    await expect(cells.getByRole('button', { name: 'Insert', exact: true })).toBeVisible();
+    await expect(cells.getByRole('button', { name: 'Delete', exact: true })).toBeVisible();
     await toolbar.getByRole('button', { name: 'More options' }).click();
     const more = page.getByRole('menu', { name: 'More options' });
-    await expect(more.getByRole('menuitem')).toHaveText(['Delete', 'Clear']);
+    await expect(more.getByRole('menuitem')).toHaveText(['Clear', 'Fill']);
   });
 });
 
@@ -196,7 +201,7 @@ test('zoom steps and its menu, and the formula bar expands', async ({ page }) =>
   await zoom.getByRole('button', { name: 'Zoom in' }).click();
   await expect(zoom.getByRole('button', { name: 'Zoom', exact: true })).toHaveText('110%');
   await zoom.getByRole('button', { name: 'Zoom', exact: true }).click();
-  await page.getByRole('menuitemradio', { name: '75%' }).click();
+  await page.getByRole('menuitem', { name: '75%', exact: true }).click();
   await expect(zoom.getByRole('button', { name: 'Zoom', exact: true })).toHaveText('75%');
 
   const bar = page.getByRole('textbox', { name: 'Cell input' });

@@ -604,8 +604,13 @@ pub enum Op {
         name: String,
         has_header: bool,
     },
-    /// Turns a table back into a range, leaving its cells as they are.
-    RemoveTable { table: String },
+    /// Removes the table metadata. Convert to Range also resolves its formula references.
+    RemoveTable {
+        table: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        convert_references: Option<bool>,
+    },
     /// Renames a table.
     RenameTable { table: String, name: String },
     /// Gives a table another range on its sheet. Columns still in it keep their names and

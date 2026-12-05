@@ -99,11 +99,19 @@ fn chart_xml(book: &Workbook, c: &Chart) -> Result<Option<Vec<u8>>, Error> {
     let mut xml = Writer::new();
     xml.open("c:chartSpace", &[("xmlns:c", CHART), ("xmlns:a", DML)]);
     xml.open("c:chart", &[]);
-    if let Some(title) = &spec.title {
+    let position = spec.appearance.as_ref().and_then(|a| a.title_position);
+    if let Some(title) = spec
+        .title
+        .as_ref()
+        .filter(|_| position != Some(crate::ChartTitlePosition::None))
+    {
         chart_title(
             &mut xml,
             title,
-            spec.insert_options.as_ref().and_then(|o| o.overlay_title) == Some(true),
+            position.map_or_else(
+                || spec.insert_options.as_ref().and_then(|o| o.overlay_title) == Some(true),
+                |p| p == crate::ChartTitlePosition::Overlay,
+            ),
         );
     }
     xml.open("c:plotArea", &[]);
@@ -125,7 +133,9 @@ fn chart_xml(book: &Workbook, c: &Chart) -> Result<Option<Vec<u8>>, Error> {
             }
         }
     }
-    if spec.insert_options.as_ref().and_then(|o| o.data_table) == Some(true) {
+    if spec.appearance.as_ref().is_some_and(|a| a.data_table)
+        || spec.insert_options.as_ref().and_then(|o| o.data_table) == Some(true)
+    {
         xml.open("c:dTable", &[]);
         for k in ["c:showHorzBorder", "c:showVertBorder", "c:showOutline"] {
             xml.empty(k, &[("val", "1")]);

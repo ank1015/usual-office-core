@@ -6,14 +6,15 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 
 import { activeMark, snapshot, subscribe } from '../clipboard.ts';
 import { useEditor } from '../editor.tsx';
+import { useSheetFilter } from '../filter/sheetFilter.ts';
+import { filteredRowCount } from '../filter/visibleRows.ts';
 import { openDialog } from '../ribbon/controls.tsx';
 import { Icon } from '../ribbon/Icon.tsx';
 import { Dropdown, MenuEntries, useDropdown } from '../ribbon/menu.tsx';
 import { SelectionSummary } from './SelectionSummary.tsx';
 import { WorkbookStatistics } from './WorkbookStatistics.tsx';
 
-/** The zoom menu's choices. */
-const ZOOMS = [50, 75, 90, 100, 125, 150, 200];
+import { ZOOM_PRESETS } from './zoom.ts';
 
 function useFullScreen() {
   const [on, setOn] = useState(() => document.fullscreenElement !== null);
@@ -29,6 +30,27 @@ export function StatusBar() {
   const editor = useEditor();
   const { zoom, setZoom, focusGrid, workbook, sheet } = editor;
   const circular = workbook.circularReference(sheet);
+  const entry = useSyncExternalStore(editor.edit.subscribe, editor.edit.get);
+  const mode =
+    entry === undefined
+      ? 'Ready'
+      : entry.mode === 'edit'
+        ? 'Edit'
+        : entry.pointing
+          ? 'Point'
+          : 'Enter';
+  const { filter, filtered } = useSheetFilter();
+  const filterStatus =
+    filter?.criteria.length === 1
+      ? (() => {
+          const { startRow, endRow } = filter.range;
+          const total = endRow - startRow;
+          const count = filteredRowCount(filtered, startRow + 1, endRow);
+          return `${total - count} of ${total} records found`;
+        })()
+      : filter?.criteria.length || filtered.length
+        ? 'Filters applied'
+        : undefined;
   const copying = activeMark(useSyncExternalStore(subscribe, snapshot), editor) !== undefined;
   const zoomMenu = useDropdown();
   const fullScreen = useFullScreen();
@@ -40,6 +62,9 @@ export function StatusBar() {
 
   return (
     <>
+      <span className="x-status-mode" aria-label="Cell mode">
+        {mode}
+      </span>
       {!copying && (
         <button
           type="button"
@@ -53,6 +78,12 @@ export function StatusBar() {
       <span className="x-status-message" aria-live="polite" aria-atomic="true">
         {copying ? 'Select destination and press ENTER or choose Paste' : ''}
       </span>
+      {filterStatus && !copying ? (
+        <span className="x-status-message" aria-live="polite">
+          <Icon icon="filter" size={14} />
+          {filterStatus}
+        </span>
+      ) : null}
       {circular ? (
         <span role="status" className="x-status-circular">
           {circular.sheet === sheet
@@ -90,9 +121,8 @@ export function StatusBar() {
         <Dropdown state={zoomMenu} label="Zoom">
           {() => (
             <MenuEntries
-              entries={ZOOMS.map((z) => ({
+              entries={ZOOM_PRESETS.map((z) => ({
                 label: `${z}%`,
-                checked: z === percent,
                 run: () => changeZoom(z),
               }))}
             />

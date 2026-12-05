@@ -37,7 +37,7 @@
 
   .filter-search {
     position: relative;
-    margin: 8px 12px 6px;
+    margin: 8px 12px 6px 34px;
   }
 
   .filter-search .x-icon {
@@ -70,11 +70,9 @@
     display: flex;
     flex-direction: column;
     max-height: 196px;
-    margin: 0 12px;
+    margin: 0 12px 0 34px;
     padding: 4px 0;
     overflow-y: auto;
-    border: 1px solid var(--x-stroke);
-    border-radius: 4px;
   }
 
   .filter-values > label,
@@ -84,7 +82,7 @@
     align-items: center;
     gap: 8px;
     height: 28px;
-    padding: 0 8px;
+    padding: 0 4px;
     accent-color: var(--x-green);
   }
 
@@ -146,13 +144,13 @@
 
   .filter-buttons {
     display: flex;
-    justify-content: flex-end;
+    justify-content: flex-start;
     gap: 8px;
-    padding: 12px;
+    padding: 12px 12px 12px 34px;
   }
 
   .filter-buttons button {
-    min-width: 80px;
+    min-width: 94px;
     height: 32px;
     padding: 0 16px;
     border: 1px solid var(--x-stroke);
@@ -209,18 +207,51 @@
     outline-offset: 1px;
   }
 
-  /* Custom AutoFilter and Top 10 AutoFilter. */
-  .editor .sheet-dialog.filter-dialog {
+  /* Custom Filter and Top 10 Filter. */
+  :scope .sheet-dialog.x-dialog.filter-dialog {
     width: min(480px, calc(100vw - 32px));
+  }
+
+  :scope .sheet-dialog.x-dialog.filter-top-dialog {
+    width: min(370px, calc(100vw - 32px));
+    padding: 12px 14px 14px;
+  }
+
+  :scope .filter-top-dialog .x-dialog-header {
+    align-items: center;
+    margin-bottom: 6px;
+  }
+
+  :scope .filter-top-dialog .x-dialog-header h2 {
+    font-size: 14px;
+    line-height: 20px;
+  }
+
+  .filter-top-dialog .x-dialog-close {
+    width: 22px;
+    height: 22px;
+    margin: 0;
+  }
+
+  .filter-top-dialog .ribbon-dialog-fields {
+    gap: 6px;
+  }
+
+  :scope .sheet-dialog.filter-top-dialog .filter-dialog-lead {
+    margin: 0;
+  }
+
+  :scope .filter-top-dialog .ribbon-dialog-actions {
+    margin-top: 16px;
+  }
+
+  :scope .filter-top-dialog .sheet-dialog-buttons button {
+    min-width: 72px;
+    height: 24px;
   }
 
   .filter-dialog-lead {
     margin: 0 0 8px;
-  }
-
-  .filter-dialog-column {
-    margin: 0 0 8px;
-    font-weight: 600;
   }
 
   .filter-dialog-row {
@@ -255,8 +286,13 @@
     border-color: var(--x-red);
   }
 
+  .filter-top-dialog .filter-dialog-row :is(.x-select, input) {
+    min-height: 24px;
+    height: 24px;
+  }
+
   .filter-top-dialog .filter-dialog-row input {
-    flex: 0 0 88px;
+    flex: 0 0 96px;
   }
 
   .filter-dialog-join {
@@ -270,13 +306,6 @@
     display: flex;
     align-items: center;
     gap: 6px;
-  }
-
-  .filter-dialog-hint {
-    margin: 16px 0 0;
-    color: var(--x-text-3);
-    font-size: 13px;
-    line-height: 20px;
   }
 
   /* Advanced range sorting options. */

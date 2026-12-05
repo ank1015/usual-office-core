@@ -262,7 +262,9 @@ test('adding a sheet while leaving an invalid rename still shows the refusal', a
 
   await expect(tabs.getByRole('tab')).toHaveText(['Document 1', 'Sheet1', 'Sheet2']);
   await expect(tabs.getByRole('tab', { name: 'Sheet2' })).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByRole('alert')).toContainText('"a/b" is not a sheet name: it has one of');
+  await expect(page.getByRole('alert')).toContainText(
+    'A sheet name cannot contain any of the following characters',
+  );
 });
 
 test('adding a sheet keeps its selected tab and Add in view on a narrow screen', async ({

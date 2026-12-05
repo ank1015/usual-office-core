@@ -17,6 +17,7 @@ function viewOf(workbook: Workbook, sheet: string): SheetView {
   const merges = workbook.merges(sheet);
   return {
     layout: workbook.layout(sheet),
+    pageLayout: workbook.pageLayout(sheet),
     cells,
     formats: new CellFormats(regions),
     borders: new CellBorders(workbook.borderRegions(sheet)),

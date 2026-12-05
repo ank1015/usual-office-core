@@ -19,7 +19,8 @@ use std::collections::BTreeMap;
 use crate::{CellRef, ConditionalRule, Error, Value};
 
 pub use chart::{
-    AxisOptions, Chart, ChartAnchor, ChartData, ChartKind, ChartSeries, ChartSpec, DataLabels,
+    AxisOptions, Chart, ChartAnchor, ChartAppearance, ChartAxisAppearance, ChartData, ChartKind,
+    ChartSeries, ChartSpec, ChartTextStyle, ChartTickPosition, ChartTitlePosition, DataLabels,
     DataRange, Gridlines, LabelPosition, LegendPosition, PieLabel, PointShape, SeriesData,
     SeriesKind, Stacking, Trendline, TrendlineKind,
 };

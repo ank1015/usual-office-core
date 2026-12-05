@@ -4,6 +4,7 @@ import { editChart, useSelectedChart } from '../chart/chartStore.ts';
 import { cutOf, recut, specRange } from '../chart/data.ts';
 import { Button, Group, MenuButton, RibbonTab } from './controls.tsx';
 import { CHART_SECTIONS, presetNamed, chartChoices } from './insert/galleries.tsx';
+import { hasDataTable, withDataTable } from '../chart/look.ts';
 import { withChartPreset } from '../chart/insertChart.ts';
 import type { MenuEntry } from './menu.tsx';
 
@@ -72,7 +73,7 @@ function ChartTools({ format }: { format: boolean }) {
             update({
               ...spec,
               title: spec.title || 'Chart Title',
-              insertOptions: { ...spec.insertOptions, overlayTitle: true },
+              appearance: { ...spec.appearance, titlePosition: 'overlay' },
             }),
         },
         {
@@ -81,7 +82,7 @@ function ChartTools({ format }: { format: boolean }) {
             update({
               ...spec,
               title: spec.title || 'Chart Title',
-              insertOptions: { ...spec.insertOptions, overlayTitle: false },
+              appearance: { ...spec.appearance, titlePosition: 'above' },
             }),
         },
         { label: 'Edit Chart Title…', run: () => editChart(id, 'customize', true, true) },
@@ -136,8 +137,8 @@ function ChartTools({ format }: { format: boolean }) {
       menu: () =>
         [false, true].map((on) => ({
           label: on ? 'Show Data Table' : 'None',
-          checked: !!spec.insertOptions?.dataTable === on,
-          run: () => update({ ...spec, insertOptions: { ...spec.insertOptions, dataTable: on } }),
+          checked: hasDataTable(spec) === on,
+          run: () => update(withDataTable(spec, on)),
         })),
     },
     { label: 'Axes', icon: 'insert:chart-line', menu: () => axisMenu(false) },

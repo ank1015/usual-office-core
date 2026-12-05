@@ -3,8 +3,19 @@
 import type { Chart, ChartData, HierarchyNode, InsertChartData } from '@usual-office/core/sheets';
 import type { ReactNode } from 'react';
 
-const palette = ['#6952a2', '#4c8392', '#d09b55', '#a86680', '#588367', '#8c678d', '#556ba0'];
-const color = (index: number) => palette[index % palette.length] ?? '#6952a2';
+import {
+  FONT,
+  GRID,
+  SERIES_COLORS,
+  fit,
+  formatValue,
+  titlePosition,
+  svgText,
+  MUTED,
+} from './look.ts';
+import { niceScale } from './scale.ts';
+
+const color = (index: number) => SERIES_COLORS[index % SERIES_COLORS.length] ?? '#4472c4';
 const finite = (value: number | null | undefined): value is number =>
   value != null && Number.isFinite(value);
 
@@ -23,30 +34,60 @@ function scale(values: number[], top: number, height: number, zero = false) {
   return (value: number) => top + height * (1 - (value - minimum) / (maximum - minimum));
 }
 
-function bars(data: Bars[], plot: Plot, line?: readonly number[], gap = 0.2) {
+function bars(
+  data: Bars[],
+  plot: Plot,
+  line?: readonly number[],
+  waterfall = false,
+  gap = waterfall ? 0.23 : 0.1,
+) {
   const xs = plot.width / Math.max(1, data.length);
-  const y = scale(
-    data.flatMap(({ start, end }) => [start, end]),
-    plot.top,
-    plot.height,
-    true,
-  );
+  const ends = data.flatMap(({ start, end }) => [start, end]);
+  const values = niceScale(Math.min(0, ...ends), Math.max(0, ...ends), 5);
+  const y = waterfall
+    ? scale([values.min, values.max], plot.top, plot.height)
+    : scale(ends, plot.top, plot.height, true);
   return (
     <>
+      {waterfall &&
+        values.ticks.map((value) => (
+          <g key={value}>
+            <line
+              x1={plot.left}
+              x2={plot.left + plot.width}
+              y1={y(value)}
+              y2={y(value)}
+              stroke={GRID}
+            />
+            <text x={plot.left - 4} y={y(value) + 3} textAnchor="end" fontSize={10} fill={MUTED}>
+              {formatValue(value, undefined)}
+            </text>
+          </g>
+        ))}
       <line x1={plot.left} x2={plot.left + plot.width} y1={y(0)} y2={y(0)} stroke="#b5acbf" />
       {data.map(({ label, start, end, color: ink }, index) => (
         <g key={index}>
           <rect
-            x={plot.left + xs * (index + gap / 2)}
+            x={plot.left + xs * (index + gap)}
             y={Math.min(y(start), y(end))}
-            width={xs * (1 - gap)}
+            width={xs * (1 - 2 * gap)}
             height={Math.max(1, Math.abs(y(start) - y(end)))}
             fill={ink ?? color(0)}
           >
             <title>
-              {label}: {end}
+              {label}: {waterfall && ink !== color(2) ? end - start : end}
             </title>
           </rect>
+          {waterfall && index + 1 < data.length && (
+            <line
+              data-waterfall-connector=""
+              x1={plot.left + xs * (index + 1 - gap)}
+              x2={plot.left + xs * (index + 1 + gap)}
+              y1={y(end)}
+              y2={y(end)}
+              stroke="#999"
+            />
+          )}
           {data.length <= 18 ? (
             <text
               x={plot.left + xs * (index + 0.5)}
@@ -209,9 +250,14 @@ function hierarchy(nodes: HierarchyNode[], plot: Plot, radial: boolean) {
         })}
         {width > 40 ? (
           <text x={left + 4} y={plot.top + 13} fill="#fff" fontSize={10}>
-            {node.label.slice(0, Math.floor(width / 7))}
+            {fit(node.label, width - 8, 10)}
           </text>
         ) : null}
+        {width > 36 && (
+          <text x={left + 4} y={plot.top + 29} fill="#fff" fontSize={10}>
+            {fit(formatValue(node.value, undefined), width - 8, 10)}
+          </text>
+        )}
         <title>
           {node.label}: {node.value}
         </title>
@@ -220,67 +266,119 @@ function hierarchy(nodes: HierarchyNode[], plot: Plot, radial: boolean) {
   });
 }
 
-function radar(data: ChartData, plot: Plot, filled: boolean) {
+function radar(data: ChartData, plot: Plot, filled: boolean, markers: boolean) {
   const count = Math.min(200, data.labels.length);
-  const r = Math.min(plot.width, plot.height) / 2;
+  if (count === 0) return null;
+  const r = Math.max(8, Math.min(plot.width - 55, plot.height - 22) / 2);
+  const cx = plot.left + plot.width / 2;
+  const cy = plot.top + plot.height / 2;
   const point = (index: number, amount: number) => {
-    const angle = (index / Math.max(1, count)) * 2 * Math.PI - Math.PI / 2;
-    return [
-      plot.left + plot.width / 2 + r * amount * Math.cos(angle),
-      plot.top + plot.height / 2 + r * amount * Math.sin(angle),
-    ].join(',');
+    const angle = (index / count) * 2 * Math.PI - Math.PI / 2;
+    return [cx + r * amount * Math.cos(angle), cy + r * amount * Math.sin(angle)] as const;
   };
-  const max = data.series.reduce(
-    (all, series) =>
-      series.values.reduce<number>((value, n) => Math.max(value, finite(n) ? Math.abs(n) : 0), all),
-    1,
-  );
+  const shown = data.series.slice(0, 24);
+  const numbers = shown.flatMap((series) => series.values.slice(0, count).filter(finite));
+  const axis = niceScale(Math.min(0, ...numbers), Math.max(0, ...numbers), 4);
+  const radius = (value: number) => (value - axis.min) / (axis.max - axis.min);
   return (
     <>
-      {[0.25, 0.5, 0.75, 1].map((level) => (
-        <polygon
-          key={level}
-          points={Array.from({ length: count }, (_, i) => point(i, level)).join(' ')}
-          stroke="#ddd7e5"
-          fill="none"
-        />
-      ))}
-      {data.series.slice(0, 24).map((series, index) => (
-        <polygon
-          key={index}
-          points={Array.from({ length: count }, (_, i) =>
-            point(i, Math.abs(series.values[i] ?? 0) / max),
-          ).join(' ')}
-          stroke={color(index)}
-          strokeWidth={2}
-          fill={filled ? color(index) : 'none'}
-          fillOpacity={0.16}
-        />
-      ))}
+      {axis.ticks.map((value) => {
+        const level = radius(value);
+        return (
+          <g key={value}>
+            <polygon
+              points={Array.from({ length: count }, (_, i) => point(i, level)).join(' ')}
+              stroke={GRID}
+              fill="none"
+            />
+            <text x={cx + 3} y={cy - r * level + 3} fontSize={9} fill={MUTED}>
+              {formatValue(value, undefined)}
+            </text>
+          </g>
+        );
+      })}
+      {data.labels.slice(0, count).map((label, index) => {
+        const [outerX, outerY] = point(index, 1);
+        const [x, y] = point(index, 1.14);
+        return (
+          <g key={index}>
+            <line x1={cx} x2={outerX} y1={cy} y2={outerY} stroke={GRID} />
+            <text x={x} y={y + 3} textAnchor="middle" fontSize={10}>
+              {fit(label, 65, 10)}
+            </text>
+          </g>
+        );
+      })}
+      {shown.map((series, index) => {
+        const points = Array.from({ length: count }, (_, i) =>
+          point(i, radius(series.values[i] ?? 0)),
+        );
+        return (
+          <g key={index}>
+            <polygon
+              points={points.join(' ')}
+              stroke={color(index)}
+              strokeWidth={2}
+              fill={filled ? color(index) : 'none'}
+              fillOpacity={0.2}
+            />
+            {points.map(([x, y], i) => (
+              <circle
+                key={i}
+                cx={x}
+                cy={y}
+                r={markers ? 3 : 4}
+                fill={markers ? color(index) : 'transparent'}
+              >
+                <title>
+                  {data.labels[i]}: {series.values[i] ?? '–'}
+                </title>
+              </circle>
+            ))}
+          </g>
+        );
+      })}
     </>
   );
 }
 
 function funnel(data: ChartData, plot: Plot) {
-  const values = (data.series[0]?.values ?? []).filter(finite).slice(0, 200);
-  const max = values.reduce((a, b) => Math.max(a, b), 1);
+  const values = (data.series[0]?.values ?? [])
+    .flatMap((value, index) => (finite(value) ? [{ value, label: data.labels[index] ?? '' }] : []))
+    .slice(0, 200);
+  const max = values.reduce((a, point) => Math.max(a, point.value), 1);
   const step = plot.height / Math.max(values.length, 1);
-  return values.map((value, index) => {
-    const width = (plot.width * Math.max(0, value)) / max;
-    const next = (plot.width * Math.max(0, values[index + 1] ?? value * 0.6)) / max;
-    const x = plot.left + plot.width / 2,
-      y = plot.top + index * step,
-      bottom = y + step - 2;
+  const labelRoom = Math.min(96, plot.width / 4);
+  const width = plot.width - labelRoom;
+  const x = plot.left + labelRoom + width / 2;
+  return values.map(({ value, label }, index) => {
+    const size = (width * Math.max(0, value)) / max;
+    const y = plot.top + index * step;
+    const text = formatValue(value, undefined);
     return (
-      <polygon
-        key={index}
-        points={`${x - width / 2},${y} ${x + width / 2},${y} ${x + next / 2},${bottom} ${x - next / 2},${bottom}`}
-        fill={color(index)}
-      >
-        <title>
-          {data.labels[index]}: {value}
-        </title>
-      </polygon>
+      <g key={index}>
+        <rect x={x - size / 2} y={y} width={size} height={Math.max(1, step - 2)} fill={color(0)}>
+          <title>
+            {label}: {text}
+          </title>
+        </rect>
+        {step > 12 && (
+          <>
+            <text x={plot.left + labelRoom - 6} y={y + step / 2 + 3} textAnchor="end" fontSize={10}>
+              {fit(label, labelRoom - 8, 10)}
+            </text>
+            <text
+              x={x}
+              y={y + step / 2 + 3}
+              textAnchor="middle"
+              fill={size > 35 ? '#fff' : MUTED}
+              fontSize={10}
+            >
+              {text}
+            </text>
+          </>
+        )}
+      </g>
     );
   });
 }
@@ -298,6 +396,7 @@ function drawing(chart: Chart, data: InsertChartData, plot: Plot): ReactNode {
         })),
         plot,
         undefined,
+        false,
         0,
       );
     case 'pareto': {
@@ -319,12 +418,14 @@ function drawing(chart: Chart, data: InsertChartData, plot: Plot): ReactNode {
                   label: data.labels[index] ?? '',
                   start: point.start,
                   end: point.end,
-                  color: point.total ? color(0) : point.end >= point.start ? color(4) : color(3),
+                  color: point.total ? color(2) : point.end >= point.start ? color(0) : color(1),
                 },
               ]
             : [],
         ),
         plot,
+        undefined,
+        true,
       );
     case 'hierarchy':
       return hierarchy(data.nodes, plot, chart.spec.kind === 'sunburst');
@@ -364,7 +465,12 @@ function drawing(chart: Chart, data: InsertChartData, plot: Plot): ReactNode {
     }
     case 'standard':
       return chart.spec.kind === 'radar'
-        ? radar(data.data, plot, chart.spec.insertOptions?.filledRadar ?? false)
+        ? radar(
+            data.data,
+            plot,
+            chart.spec.insertOptions?.filledRadar ?? false,
+            chart.spec.insertOptions?.markers ?? false,
+          )
         : chart.spec.kind === 'funnel'
           ? funnel(data.data, plot)
           : null;
@@ -373,35 +479,82 @@ function drawing(chart: Chart, data: InsertChartData, plot: Plot): ReactNode {
 
 export function InsertChartSvg({ chart, data }: { chart: Chart; data: InsertChartData }) {
   const { width, height, spec } = chart;
-  const top = spec.title && !spec.insertOptions?.overlayTitle ? 40 : 20;
+  const position = titlePosition(spec);
+  const title = position === 'none' ? undefined : spec.title;
+  const titleStyle = svgText(spec.appearance?.titleText, 17, MUTED);
+  const legends =
+    data.type === 'waterfall'
+      ? ['Increase', 'Decrease', 'Total']
+      : data.type === 'standard' && spec.kind === 'radar'
+        ? data.data.series.map((series, index) => series.name || `Series ${index + 1}`)
+        : data.type === 'hierarchy'
+          ? data.nodes.map((node) => node.label)
+          : [];
+  const at =
+    !spec.legend || spec.legend === 'auto'
+      ? data.type === 'waterfall'
+        ? 'top'
+        : 'bottom'
+      : spec.legend;
+  const side = at === 'left' || at === 'right';
+  const sideW = Math.min(96, width / 4);
+  const legendStyle = svgText(spec.appearance?.legendText, 10, MUTED);
+  const rowHeight = Math.max(16, legendStyle.fontSize + 6);
+  const shown =
+    at === 'none'
+      ? []
+      : legends.slice(0, Math.max(1, Math.floor(side ? (height - 35) / rowHeight : width / 85)));
+  const atTop = at === 'top';
+  const top =
+    (title && position === 'above' ? titleStyle.fontSize + 20 : 20) +
+    (shown.length > 0 && atTop ? rowHeight + 6 : 0);
   const plot = {
-    left: 28,
+    left: 42 + (shown.length && at === 'left' ? sideW : 0),
     top,
-    width: Math.max(1, width - 52),
-    height: Math.max(1, height - top - 30),
+    width: Math.max(1, width - 58 - (shown.length && side ? sideW : 0)),
+    height: Math.max(1, height - top - (shown.length > 0 && at === 'bottom' ? rowHeight + 26 : 26)),
   };
+  const legendY = atTop ? top - 10 : at === 'inside' ? top + 15 : height - 12;
+  const legendW = side ? sideW : Math.min(86, (width - 24) / Math.max(1, shown.length));
   return (
     <svg
+      xmlns="http://www.w3.org/2000/svg"
       width={width}
       height={height}
       className="chart-svg"
-      role="img"
+      role="group"
       aria-label={spec.title || spec.kind}
-      fontFamily={spec.font || 'Inter, sans-serif'}
+      aria-description={spec.appearance?.altText}
+      fontFamily={spec.font || FONT}
       fill="#282434"
     >
       <rect width={width} height={height} fill={spec.background ?? '#fff'} stroke={spec.border} />
       {drawing(chart, data, plot)}
-      {spec.title ? (
-        <text
-          textAnchor={spec.insertOptions?.overlayTitle ? 'middle' : undefined}
-          x={spec.insertOptions?.overlayTitle ? width / 2 : 18}
-          y={24}
-          fontSize={16}
-        >
-          {spec.title}
+      {shown.length > 0 && (
+        <g role="list" aria-label="Legend">
+          {shown.map((label, index) => {
+            const x = side
+              ? at === 'left'
+                ? 12
+                : width - legendW
+              : (width - legendW * shown.length) / 2 + index * legendW;
+            const y = side ? top + 10 + index * rowHeight : legendY;
+            return (
+              <g key={index} role="listitem" aria-label={label}>
+                <rect x={x} y={y - 8} width={9} height={9} fill={color(index)} />
+                <text x={x + 13} y={y} {...legendStyle}>
+                  {fit(label, legendW - 13, legendStyle.fontSize)}
+                </text>
+              </g>
+            );
+          })}
+        </g>
+      )}
+      {title && (
+        <text x={width / 2} y={titleStyle.fontSize + 5} textAnchor="middle" {...titleStyle}>
+          {fit(title, width - 24, titleStyle.fontSize, titleStyle.fontWeight)}
         </text>
-      ) : null}
+      )}
     </svg>
   );
 }

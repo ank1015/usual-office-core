@@ -3,34 +3,49 @@
 // header row is put above the data (its cells pushed down), named Column 1, Column 2…, as
 // Excel does. The table takes Excel's default style, Medium 2.
 
-import { type Op, type Range, tableStyleCatalog } from '@usual-office/core/sheets';
+import { type Op, type Range, type TableStyle, tableStyleCatalog } from '@usual-office/core/sheets';
 import { useState } from 'react';
 
 import { cellKey, type Editor, useEditor } from '../../editor.tsx';
 import { convertOps, freeTableName } from '../../table/tableModel.ts';
 import { rangeToConvert } from '../../table/tableActions.ts';
-import { openDialog, RibbonDialog, RibbonField } from '../controls.tsx';
-import { absolute, parseReference } from './reference.ts';
+import { openDialog, RibbonDialog } from '../controls.tsx';
+import { parseReference } from './reference.ts';
+import { addressOf } from '../../formula/tokens.ts';
 
 /** Whether a range's first row looks like headers: all text, over something else. */
 function looksLikeHeaders(editor: Editor, range: Range) {
   if (range.startRow === range.endRow) return false;
   // The first row's cells, read from the sheet's: a whole row has 16,384.
-  let text = 0;
-  for (const cell of editor.view.cells) {
-    if (cell.row !== range.startRow || cell.col < range.startCol || cell.col > range.endCol)
-      continue;
-    if (cell.value.type === 'empty') continue;
-    if (cell.value.type !== 'text') return false;
-    text++;
-  }
-  return text > 0;
+  const rows = editor.view.cells.filter(
+    (cell) =>
+      cell.row >= range.startRow &&
+      cell.row <= range.endRow &&
+      cell.col >= range.startCol &&
+      cell.col <= range.endCol &&
+      cell.value.type !== 'empty',
+  );
+  const first = rows.filter((cell) => cell.row === range.startRow);
+  const next = rows.reduce(
+    (row, cell) => (cell.row > range.startRow ? Math.min(row, cell.row) : row),
+    Infinity,
+  );
+  return (
+    first.length > 0 &&
+    first.every((cell) => cell.value.type === 'text') &&
+    rows.some((cell) => cell.row === next && cell.value.type !== 'text')
+  );
 }
 
-export function openCreateTable(editor: Editor) {
+export function openCreateTable(editor: Editor, style?: TableStyle) {
   const range = rangeToConvert(editor);
   openDialog((close) => (
-    <CreateTable close={close} initial={range} headers={looksLikeHeaders(editor, range)} />
+    <CreateTable
+      close={close}
+      initial={range}
+      headers={looksLikeHeaders(editor, range)}
+      style={style}
+    />
   ));
 }
 
@@ -38,13 +53,15 @@ function CreateTable({
   close,
   initial,
   headers,
+  style,
 }: {
   close: () => void;
   initial: Range;
   headers: boolean;
+  style: TableStyle | undefined;
 }) {
   const editor = useEditor();
-  const [reference, setReference] = useState(`=${absolute(initial)}`);
+  const [reference, setReference] = useState(addressOf(initial, 'cell'));
   const [hasHeaders, setHasHeaders] = useState(headers);
   const [message, setMessage] = useState<string>();
 
@@ -85,12 +102,11 @@ function CreateTable({
           shift !== 0 && row === range.startRow
             ? undefined
             : byPlace.get(cellKey(row - shift, col)),
-        (row, col) => view.formats.at(row - shift, col),
-        (view.used?.row ?? -1) + shift,
       ),
     );
-    if (medium2 !== undefined)
-      ops.push({ type: 'setTableStyle', table: id, style: { preset: medium2, color: '#4472c4' } });
+    const appliedStyle = style ?? (medium2 && { preset: medium2, color: '#4472c4' });
+    if (appliedStyle !== undefined)
+      ops.push({ type: 'setTableStyle', table: id, style: appliedStyle });
     if (editor.apply(ops)) {
       close();
       editor.focusGrid();
@@ -98,17 +114,29 @@ function CreateTable({
   }
 
   return (
-    <RibbonDialog title="Create Table" close={close} action="OK" submit={submit}>
-      <RibbonField label="Where is the data for your table?">
-        <input
-          value={reference}
-          spellCheck={false}
-          onChange={(e) => {
-            setReference(e.target.value);
-            setMessage(undefined);
-          }}
-        />
-      </RibbonField>
+    <RibbonDialog
+      title={style ? 'Format As Table' : 'Create Table'}
+      className={style ? 'x-format-as-table-dialog' : 'create-table-dialog'}
+      close={close}
+      action="OK"
+      submit={submit}
+    >
+      {style ? (
+        <p>The data for your table is in the following range: {reference}</p>
+      ) : (
+        <label className="create-table-reference">
+          The data for your table is in the following range:
+          <input
+            aria-label="Where is the data for your table?"
+            value={reference}
+            spellCheck={false}
+            onChange={(e) => {
+              setReference(e.target.value);
+              setMessage(undefined);
+            }}
+          />
+        </label>
+      )}
       <label className="insert-check">
         <input
           type="checkbox"

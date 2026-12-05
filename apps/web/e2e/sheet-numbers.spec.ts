@@ -56,7 +56,7 @@ async function moreNumberFormats(page: Page) {
   )
     .getByRole('menuitem', { name: 'More Number Formats...' })
     .click();
-  return page.getByRole('complementary', { name: 'Format Cells' });
+  return page.getByRole('complementary', { name: 'All formatting options' });
 }
 
 test('typed numbers, dates and times are read as Sheets reads them', async ({ page }) => {
@@ -234,7 +234,7 @@ test('a custom number format, previewed then applied', async ({ page }) => {
   await typeDown(page, ['-1234.5']);
   await cell(page, 'A1').click();
   await page.keyboard.press('Control+1');
-  const pane = page.getByRole('complementary', { name: 'Format Cells' });
+  const pane = page.getByRole('complementary', { name: 'All formatting options' });
   await expect(pane).toBeVisible();
   await selectIn(pane.getByRole('combobox', { name: 'Choose Category' }), 'Custom');
   const pattern = pane.getByRole('textbox', { name: 'Custom number format' });
@@ -470,11 +470,12 @@ test('SHEETS-HOME-005: a General table column stays General when a row is typed'
   await typeDown(page, ['ID', '11', '12']);
   await cell(page, 'A2').click();
   await convertToTable(page);
-  await expect(page.getByRole('button', { name: 'ID column' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Filter column A', exact: true })).toBeVisible();
   await cell(page, 'A4').click();
   await typeDown(page, ['13']);
   await expect(cell(page, 'A4')).toHaveText('13');
   await cell(page, 'A4').click();
+  await expect(page.getByRole('tab', { name: 'Table Design', exact: true })).toBeVisible();
   await expect(page.getByRole('combobox', { name: 'Number Format' })).toHaveValue('General');
 });
 

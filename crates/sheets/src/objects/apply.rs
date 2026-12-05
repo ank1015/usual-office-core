@@ -101,8 +101,11 @@ impl Workbook {
                 name,
                 has_header,
             } => self.add_table(&sheet, id, range, name, has_header),
-            Op::RemoveTable { table } => {
-                self.remove_table(&table)?;
+            Op::RemoveTable {
+                table,
+                convert_references,
+            } => {
+                self.remove_table(&table, convert_references == Some(true))?;
                 self.refresh_pivot_sources();
                 Ok(())
             }
@@ -193,10 +196,27 @@ impl Workbook {
     ///
     /// [`Error::UnknownSheet`] when no sheet has the ID.
     pub fn links(&self, sheet: &str) -> Result<Vec<CellLink>, Error> {
+        self.cell_links(sheet, true)
+    }
+
+    /// Explicitly stored links, excluding links computed by formulas.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::UnknownSheet`] when no sheet has the ID.
+    pub fn stored_links(&self, sheet: &str) -> Result<Vec<CellLink>, Error> {
+        self.cell_links(sheet, false)
+    }
+
+    fn cell_links(&self, sheet: &str, include_formulas: bool) -> Result<Vec<CellLink>, Error> {
         let index = self.sheet_index(sheet)?;
         let set = &self.sheets[index].objects.links;
-        // A link set on a cell wins over one its formula makes (`HYPERLINK`).
-        let made = self.formulas.links(index);
+        // A stored link wins over a link returned by a formula at the same cell.
+        let made = if include_formulas {
+            self.formulas.links(index)
+        } else {
+            Vec::new()
+        };
         let mut links: Vec<CellLink> = set
             .iter()
             .map(|(&at, url)| (at, url.clone()))

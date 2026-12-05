@@ -418,8 +418,8 @@ fn contextual_picture_and_chart_options_round_trip() {
     );
     let mut charts: serde_json::Value =
         serde_json::from_str(include_str!("fixtures/objects.json")).unwrap();
-    charts["sheets"][0]["charts"][0]["spec"]["insertOptions"] =
-        serde_json::json!({"dataTable":true,"overlayTitle":true});
+    charts["sheets"][0]["charts"][0]["spec"]["appearance"] =
+        serde_json::json!({"dataTable":true,"titlePosition":"overlay"});
     charts["sheets"][0]["charts"][0]["spec"]["title"] = serde_json::json!("Sales");
     charts["sheets"][0]["charts"][0]["spec"]["horizontalAxis"] = serde_json::json!({"hidden":true});
     let after = exported_sheet(&charts.to_string());

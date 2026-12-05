@@ -191,6 +191,7 @@ export function frozenArea(
   frozenRows: number,
   frozenColumns: number,
   view: { width: number; height: number },
+  headings = true,
 ): FrozenArea {
   const r = Math.min(frozenRows, rows.count);
   const c = Math.min(frozenColumns, cols.count);
@@ -201,8 +202,8 @@ export function frozenArea(
     columns: c,
     fullHeight,
     fullWidth,
-    height: Math.min(fullHeight, Math.max(0, view.height - COLUMN_HEADER)),
-    width: Math.min(fullWidth, Math.max(0, view.width - ROW_HEADER)),
+    height: Math.min(fullHeight, Math.max(0, view.height - (headings ? COLUMN_HEADER : 0))),
+    width: Math.min(fullWidth, Math.max(0, view.width - (headings ? ROW_HEADER : 0))),
   };
 }
 

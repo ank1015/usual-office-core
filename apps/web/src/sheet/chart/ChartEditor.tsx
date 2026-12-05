@@ -45,6 +45,19 @@ const TYPES: { value: string; label: string; kind: ChartKind; stacking: Stacking
   { value: 'doughnut', label: 'Doughnut chart', kind: 'doughnut', stacking: 'none' },
   { value: 'scatter', label: 'Scatter chart', kind: 'scatter', stacking: 'none' },
   { value: 'combo', label: 'Combo chart', kind: 'combo', stacking: 'none' },
+  ...(
+    [
+      ['bubble', 'Bubble'],
+      ['histogram', 'Histogram'],
+      ['pareto', 'Pareto'],
+      ['boxAndWhisker', 'Box and Whisker'],
+      ['treemap', 'Treemap'],
+      ['sunburst', 'Sunburst'],
+      ['waterfall', 'Waterfall'],
+      ['radar', 'Radar'],
+      ['funnel', 'Funnel'],
+    ] as const
+  ).map(([kind, label]) => ({ value: kind, kind, label, stacking: 'none' as const })),
 ];
 
 const STACKABLE: ChartKind[] = ['column', 'bar', 'area', 'line'];
@@ -111,7 +124,11 @@ export function ChartEditor() {
           options={TYPES.map((t) => [t.value, t.label] as const)}
           onChange={(value) => {
             const type = TYPES.find((t) => t.value === value);
-            if (type) update({ ...spec, kind: type.kind, stacking: type.stacking });
+            if (type) {
+              const next = { ...spec, kind: type.kind, stacking: type.stacking };
+              if (type.kind !== spec.kind) delete next.insertOptions;
+              update(next);
+            }
           }}
         />
       </Row>

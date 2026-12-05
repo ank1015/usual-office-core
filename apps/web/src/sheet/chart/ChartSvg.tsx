@@ -10,6 +10,7 @@ import {
   type Box,
   type ChartFormats,
   fit,
+  GRID,
   FONT,
   formatValue,
   type Hover,
@@ -24,6 +25,10 @@ import {
   seriesColor,
   seriesName,
   textWidth,
+  hasDataTable,
+  titlePosition,
+  svgText,
+  type ChartTextStyle,
 } from './look.ts';
 import { Pie } from './pie.tsx';
 
@@ -36,6 +41,8 @@ export {
   seriesColor,
   seriesName,
   textWidth,
+  svgText,
+  type ChartTextStyle,
 } from './look.ts';
 
 type Props = {
@@ -60,12 +67,15 @@ function Legend({
   items,
   at,
   box,
+  style,
 }: {
+  style?: ChartTextStyle | undefined;
   items: LegendItem[];
   at: LegendPosition;
   box: { left: number; top: number; width: number; height: number };
 }) {
-  const size = 12;
+  const text = svgText(style, 12, INK);
+  const size = text.fontSize;
   if (at === 'left' || at === 'right') {
     const rows = Math.max(1, Math.floor(box.height / 20));
     const shown = items.slice(0, rows);
@@ -75,7 +85,7 @@ function Legend({
         {shown.map((item, i) => (
           <g key={i} role="listitem" aria-label={item.label}>
             <LegendKey item={item} x={box.left} y={startY + i * 20 + 10} />
-            <text x={box.left + 16} y={startY + i * 20 + 14} fontSize={size} fill={INK}>
+            <text x={box.left + 16} y={startY + i * 20 + 14} {...text}>
               {fit(item.label, box.width - 18, size)}
             </text>
           </g>
@@ -102,7 +112,7 @@ function Legend({
         return (
           <g key={i} role="listitem" aria-label={item.label}>
             <LegendKey item={item} x={at0} y={y} />
-            <text x={at0 + 16} y={y + 4} fontSize={size} fill={INK}>
+            <text x={at0 + 16} y={y + 4} {...text}>
               {fit(item.label, 160, size)}
             </text>
           </g>
@@ -136,22 +146,15 @@ export function ChartSvg({ chart, data, formats, hover, onHover }: Props) {
   const children: ReactNode[] = [];
   const box: Box = { left: 16, top: 12, right: width - 16, bottom: height - 12 };
 
-  if (spec.title) {
-    children.push(
-      <text
-        key="title"
-        textAnchor={spec.insertOptions?.overlayTitle ? 'middle' : undefined}
-        x={spec.insertOptions?.overlayTitle ? width / 2 : box.left}
-        y={box.top + 16}
-        fontSize={15}
-        fontWeight={500}
-        fill={INK}
-      >
-        {fit(spec.title, box.right - box.left, 15, 500)}
-      </text>,
-    );
-    if (!spec.insertOptions?.overlayTitle) box.top += 26;
-  }
+  const titleStyle = svgText(spec.appearance?.titleText, 17, MUTED);
+  const position = titlePosition(spec);
+  const title =
+    spec.title && position !== 'none' ? (
+      <text x={width / 2} y={box.top + titleStyle.fontSize} textAnchor="middle" {...titleStyle}>
+        {fit(spec.title, box.right - box.left, titleStyle.fontSize, titleStyle.fontWeight)}
+      </text>
+    ) : null;
+  if (title && position === 'above') box.top += titleStyle.fontSize + 11;
   if (spec.subtitle) {
     children.push(
       <text key="subtitle" x={box.left} y={box.top + 12} fontSize={12} fill={MUTED}>
@@ -160,7 +163,7 @@ export function ChartSvg({ chart, data, formats, hover, onHover }: Props) {
     );
     box.top += 20;
   }
-  if (spec.title || spec.subtitle) box.top += 4;
+  if (spec.subtitle) box.top += 4;
 
   const center = { x: width / 2, y: (box.top + box.bottom) / 2 };
   let body: ReactNode;
@@ -189,6 +192,7 @@ export function ChartSvg({ chart, data, formats, hover, onHover }: Props) {
       viewBox={`0 0 ${width} ${height}`}
       fontFamily={spec.font ? `'${spec.font.replaceAll("'", '')}', ${FONT}` : FONT}
       aria-label={name}
+      aria-description={spec.appearance?.altText}
       role="group"
       onPointerLeave={() => onHover?.(undefined)}
     >
@@ -203,8 +207,9 @@ export function ChartSvg({ chart, data, formats, hover, onHover }: Props) {
           stroke={spec.border}
         />
       ) : null}
-      {body}
       {children}
+      {body}
+      {title}
     </svg>
   );
 }
@@ -226,6 +231,12 @@ function Plot(props: Omit<PlotProps, 'labels'>) {
     return <Message text="No data" {...center} />;
   }
   const at = legendAt(spec, data);
+  const legendStyle = spec.appearance?.legendText;
+  const legendHeight = Math.max(20, (legendStyle?.size ?? 12) + 6);
+  const tableRows =
+    hasDataTable(spec) && !isPie(spec)
+      ? Math.min(data.series.length, Math.max(1, Math.floor((box.bottom - box.top) / 45)))
+      : 0;
   const items: LegendItem[] = isPie(spec)
     ? labels.map((label, i) => ({
         label,
@@ -237,19 +248,20 @@ function Plot(props: Omit<PlotProps, 'labels'>) {
         color: seriesColor(spec, i),
         line: ['line'].includes(kindOf(spec, data, i)),
       }));
-  const plot = { ...box };
+  const plot = { ...box, bottom: box.bottom - (tableRows ? (tableRows + 1) * 17 + 6 : 0) };
   let legend: ReactNode = null;
   if (at === 'top' || at === 'bottom') {
-    const top = at === 'top' ? plot.top : plot.bottom - 20;
+    const top = at === 'top' ? plot.top : plot.bottom - legendHeight;
     legend = (
       <Legend
         items={items}
+        style={legendStyle}
         at={at}
-        box={{ left: plot.left, top, width: plot.right - plot.left, height: 20 }}
+        box={{ left: plot.left, top, width: plot.right - plot.left, height: legendHeight }}
       />
     );
-    if (at === 'top') plot.top += 28;
-    else plot.bottom -= 28;
+    if (at === 'top') plot.top += legendHeight + 8;
+    else plot.bottom -= legendHeight + 8;
   } else if (at === 'left' || at === 'right') {
     const w = Math.min(
       (plot.right - plot.left) / 3,
@@ -259,6 +271,7 @@ function Plot(props: Omit<PlotProps, 'labels'>) {
     legend = (
       <Legend
         items={items}
+        style={legendStyle}
         at={at}
         box={{ left, top: plot.top, width: w, height: plot.bottom - plot.top }}
       />
@@ -278,13 +291,81 @@ function Plot(props: Omit<PlotProps, 'labels'>) {
         <Legend
           items={items}
           at="inside"
-          box={{ left: plot.left, top: plot.top, width: plot.right - plot.left - 8, height: 20 }}
+          style={legendStyle}
+          box={{
+            left: plot.left,
+            top: plot.top,
+            width: plot.right - plot.left - 8,
+            height: legendHeight,
+          }}
         />
       ) : (
         legend
       )}
+      {tableRows > 0 && (
+        <DataTable
+          data={data}
+          labels={labels}
+          formats={props.formats}
+          count={tableRows}
+          box={{ ...box, top: box.bottom - (tableRows + 1) * 17 }}
+        />
+      )}
       <Tooltip {...props} labels={labels} />
     </>
+  );
+}
+
+function DataTable({
+  data,
+  labels,
+  formats,
+  count,
+  box,
+}: {
+  data: ChartData;
+  labels: string[];
+  formats: ChartFormats;
+  count: number;
+  box: Box;
+}) {
+  const nameWidth = Math.min(100, (box.right - box.left) / 4);
+  const points = Math.min(
+    labels.length,
+    Math.max(1, Math.floor((box.right - box.left - nameWidth) / 36)),
+  );
+  const cellWidth = (box.right - box.left - nameWidth) / points;
+  const dataRows = [
+    ['', ...labels.slice(0, points)],
+    ...data.series
+      .slice(0, count)
+      .map((series, index) => [
+        seriesName(data, index),
+        ...series.values
+          .slice(0, points)
+          .map((value) => (isNumber(value) ? formatValue(value, formats.series[index]) : '')),
+      ]),
+  ];
+  return (
+    <g role="table" aria-label="Chart data table" fontSize={10}>
+      {dataRows.map((row, index) => (
+        <g role="row" key={index}>
+          {row.map((text, column) => {
+            const x = column === 0 ? box.left : box.left + nameWidth + (column - 1) * cellWidth;
+            const y = box.top + index * 17;
+            const width = column === 0 ? nameWidth : cellWidth;
+            return (
+              <g key={column} role={index === 0 ? 'columnheader' : 'cell'} aria-label={text}>
+                <rect x={x} y={y} width={width} height={17} fill="#fff" stroke={GRID} />
+                <text x={x + 4} y={y + 12} fill={INK}>
+                  {fit(text, width - 8, 10)}
+                </text>
+              </g>
+            );
+          })}
+        </g>
+      ))}
+    </g>
   );
 }
 

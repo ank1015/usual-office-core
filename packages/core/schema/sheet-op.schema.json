@@ -2086,9 +2086,12 @@
       "required": ["type", "sheet", "id", "range", "name", "hasHeader"]
     },
     {
-      "description": "Turns a table back into a range, leaving its cells as they are.",
+      "description": "Removes the table metadata. Convert to Range also resolves its formula references.",
       "type": "object",
       "properties": {
+        "convertReferences": {
+          "type": ["boolean", "null"]
+        },
         "table": {
           "type": "string"
         },
@@ -2369,6 +2372,16 @@
       "description": "The options of one axis, as Sheets' Customize tab has them for the horizontal and vertical\naxis and for their gridlines and ticks. The defaults draw it as Sheets does.",
       "type": "object",
       "properties": {
+        "appearance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChartAxisAppearance"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "format": {
           "description": "How its labels show their numbers; the data's format when absent.",
           "anyOf": [
@@ -2635,6 +2648,26 @@
         "checkbox": {
           "type": ["boolean", "null"]
         },
+        "diagonalDown": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Border"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "diagonalUp": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Border"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "doubleUnderline": {
           "type": ["boolean", "null"]
         },
@@ -2831,6 +2864,28 @@
             "type": {
               "type": "string",
               "const": "explanatoryText"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "followedHyperlink"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["type"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "hyperlink"
             }
           },
           "additionalProperties": false,
@@ -3117,6 +3172,102 @@
       "additionalProperties": false,
       "required": ["row", "col", "dx", "dy"]
     },
+    "ChartAppearance": {
+      "type": "object",
+      "properties": {
+        "altText": {
+          "type": ["string", "null"]
+        },
+        "dataTable": {
+          "type": "boolean"
+        },
+        "gapWidth": {
+          "type": ["integer", "null"],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "legendText": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChartTextStyle"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "titlePosition": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChartTitlePosition"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "titleText": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChartTextStyle"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "ChartAxisAppearance": {
+      "description": "Optional sizing, ticks and label formatting for one axis.",
+      "type": "object",
+      "properties": {
+        "crossesAt": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "majorTicks": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChartTickPosition"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "majorUnit": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "minorTicks": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChartTickPosition"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "minorUnit": {
+          "type": ["number", "null"],
+          "format": "double"
+        },
+        "text": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChartTextStyle"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
     "ChartKind": {
       "description": "Sheets' common chart types.",
       "oneOf": [
@@ -3245,6 +3396,12 @@
           "format": "uint32",
           "minimum": 0
         },
+        "name": {
+          "type": ["string", "null"]
+        },
+        "outline": {
+          "type": ["string", "null"]
+        },
         "pointShape": {
           "description": "Circles when absent.",
           "anyOf": [
@@ -3289,6 +3446,16 @@
       "description": "What a chart shows and how, as Sheets' chart editor sets it.",
       "type": "object",
       "properties": {
+        "appearance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChartAppearance"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "background": {
           "description": "The chart's background, `#rrggbb`; white when absent.",
           "type": ["string", "null"]
@@ -3389,6 +3556,34 @@
       },
       "additionalProperties": false,
       "required": ["kind", "series"]
+    },
+    "ChartTextStyle": {
+      "type": "object",
+      "properties": {
+        "bold": {
+          "type": "boolean"
+        },
+        "color": {
+          "type": ["string", "null"]
+        },
+        "italic": {
+          "type": "boolean"
+        },
+        "size": {
+          "type": ["integer", "null"],
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "ChartTickPosition": {
+      "type": "string",
+      "enum": ["none", "inside", "outside", "cross"]
+    },
+    "ChartTitlePosition": {
+      "type": "string",
+      "enum": ["none", "above", "overlay"]
     },
     "ClearMode": {
       "type": "string",
@@ -4392,6 +4587,16 @@
         "position": {
           "$ref": "#/$defs/LabelPosition",
           "default": "auto"
+        },
+        "text": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChartTextStyle"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false
@@ -4960,6 +5165,26 @@
         },
         "checkbox": {
           "type": ["boolean", "null"]
+        },
+        "diagonalDown": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Border"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "diagonalUp": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Border"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "doubleUnderline": {
           "type": ["boolean", "null"]
@@ -7580,7 +7805,7 @@
     "Wrap": {
       "description": "What to do with content wider than its cell.",
       "type": "string",
-      "enum": ["overflow", "wrap", "clip"]
+      "enum": ["overflow", "wrap", "clip", "shrink"]
     }
   }
 }

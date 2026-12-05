@@ -164,18 +164,15 @@ export const CHART_SECTIONS: { name: string; types: ChartType[] }[] = [
     ],
   },
   {
-    name: 'Hierarchy',
+    name: 'Hierarchical',
     types: [
       { preset: 'Treemap', name: 'Treemap', icon: 'chart-treemap' },
       { preset: 'Sunburst', name: 'Sunburst', icon: 'chart-sunburst' },
     ],
   },
   {
-    name: 'Waterfall and Funnel',
-    types: [
-      { preset: 'Waterfall', name: 'Waterfall', icon: 'chart-waterfall' },
-      { preset: 'Funnel', name: 'Funnel', icon: 'chart-funnel' },
-    ],
+    name: 'Waterfall',
+    types: [{ preset: 'Waterfall', name: 'Waterfall', icon: 'chart-waterfall' }],
   },
   {
     name: 'Radar',
@@ -184,6 +181,10 @@ export const CHART_SECTIONS: { name: string; types: ChartType[] }[] = [
       { preset: 'Radar with Markers', name: 'Radar with Markers', icon: 'chart-radar-markers' },
       { preset: 'Filled Radar', name: 'Filled Radar', icon: 'chart-filled-radar' },
     ],
+  },
+  {
+    name: 'Funnel',
+    types: [{ preset: 'Funnel', name: 'Funnel', icon: 'chart-funnel' }],
   },
 ];
 
@@ -199,10 +200,9 @@ export function insertChartType(editor: Editor, type: ChartType) {
 }
 
 /** The same chart tiles insert from Insert or apply a preset to the selected chart. */
-export function chartChoices(
+function chartTiles(
   section: (typeof CHART_SECTIONS)[number],
   onPick: (type: ChartType) => void,
-  large = false,
 ): MenuEntry[] {
   return [
     { type: 'heading', label: section.name },
@@ -213,7 +213,7 @@ export function chartChoices(
         <Tiles
           label={section.name}
           items={section.types}
-          columns={large ? 6 : 3}
+          columns={3}
           className="insert-chart-tiles"
           name={(type) => type.name}
           render={(type) => <Icon icon={'insert:' + type.icon} size={44} />}
@@ -224,11 +224,34 @@ export function chartChoices(
   ];
 }
 
+export function chartChoices(
+  section: (typeof CHART_SECTIONS)[number],
+  onPick: (type: ChartType) => void,
+): MenuEntry[] {
+  if (section.name === 'Scatter') {
+    return ['Scatter', 'Bubble'].flatMap((name) =>
+      chartTiles(
+        {
+          name,
+          types: section.types.filter((t) => (t.preset === 'Bubble') === (name === 'Bubble')),
+        },
+        onPick,
+      ),
+    );
+  }
+  if (section.name === 'Pie') {
+    return section.types.flatMap((type) =>
+      chartTiles({ name: type.name === 'Pie' ? '2-D Pie' : type.name, types: [type] }, onPick),
+    );
+  }
+  return chartTiles(section, onPick);
+}
+
 export function chartSectionEntries(editor: Editor, section: (typeof CHART_SECTIONS)[number]) {
   return chartChoices(section, (type) => insertChartType(editor, type));
 }
 export function chartGalleryEntries(editor: Editor) {
-  return CHART_SECTIONS.flatMap((section) =>
-    chartChoices(section, (type) => insertChartType(editor, type), true),
+  return CHART_SECTIONS.slice(7).flatMap((section) =>
+    chartChoices(section, (type) => insertChartType(editor, type)),
   );
 }

@@ -64,11 +64,11 @@
   flex: 1;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: start;
   gap: 16px;
   min-width: 0;
-  padding: 24px 24px 16px;
-  overflow: hidden;
+  padding: 16px 24px;
+  overflow: auto;
   background: #e4e4e4;
 }
 
@@ -305,6 +305,23 @@
 
 .x-print-menu {
   min-width: 262px;
+  background: #fff;
+  color: #202020;
+  border-color: #ddd;
+  box-shadow: 0 3px 12px #0003;
+}
+
+.x-print-menu .x-menu-item {
+  min-height: 32px;
+}
+
+.x-print-menu .x-menu-item[data-checked]::after {
+  margin-left: auto;
+  content: '✓';
+}
+
+.x-print-menu .x-menu-note {
+  white-space: pre-line;
 }
 
 .x-print-check {

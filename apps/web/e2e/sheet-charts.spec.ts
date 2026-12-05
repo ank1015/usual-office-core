@@ -76,7 +76,8 @@ function salesChart(sheet: string, spec: Partial<ChartSpec> = {}): Op {
   };
 }
 
-const chart = (page: Page, name = 'Chart') => page.getByRole('figure', { name, exact: true });
+const chart = (page: Page, name: string | RegExp = /^Chart(?: Title)?$/) =>
+  page.getByRole('figure', { name, exact: true });
 const marks = (page: Page, name?: string) => chart(page, name).getByRole('img');
 const sidebar = (page: Page) => page.getByRole('complementary', { name: 'Chart editor' });
 const nameBox = (page: Page) => page.getByRole('textbox', { name: 'Name box', exact: true });
@@ -384,7 +385,7 @@ test('a chart scrolls with its cells and is drawn at the zoom', async ({ page })
     .toBe(Math.round(before.y - 42));
 
   await page.getByRole('button', { name: 'Zoom', exact: true }).click();
-  await page.getByRole('menuitemradio', { name: '150%' }).click();
+  await page.getByRole('menuitem', { name: '150%' }).click();
   await expect.poll(async () => Math.round((await box(chart(page))).width)).toBe(750);
   // Dragged at 150%, it moves by the pointer's travel on the screen.
   const at = await box(chart(page));
@@ -417,15 +418,15 @@ test('Delete removes the selected chart; its menu deletes and downloads it', asy
 
   await chart(page, 'Sales').getByRole('button', { name: 'Chart menu' }).click();
   const png = page.waitForEvent('download');
-  await menu.getByRole('menuitem', { name: 'Download as PNG image' }).click();
+  await menu.getByRole('menuitem', { name: 'Download as PNG' }).click();
   expect((await png).suggestedFilename()).toBe('Sales.png');
 
   await chart(page, 'Sales').getByRole('button', { name: 'Chart menu' }).click();
-  await menu.getByRole('menuitem', { name: 'Edit chart' }).click();
+  await menu.getByRole('menuitem', { name: 'Format' }).click();
   await expect(sidebar(page)).toBeVisible();
 
   await chart(page, 'Sales').click({ button: 'right' });
-  await menu.getByRole('menuitem', { name: 'Delete chart' }).click();
+  await menu.getByRole('menuitem', { name: 'Delete' }).click();
   await expect(chart(page, 'Sales')).toHaveCount(0);
   await expect(sidebar(page)).toBeHidden();
   await saved(page);
@@ -564,4 +565,151 @@ test('a pie has a hole and its slices are labelled as chosen; points have shapes
   await page.reload();
   await expect(chart(page).locator('path[stroke-width="8"]')).toHaveCount(1);
   await expect(marks(page)).toHaveCount(6);
+});
+
+test('new charts use Office defaults and cascade next to their source', async ({ page }) => {
+  await open(page);
+  await selectRange(page, 'A1:C4');
+  await insertChart(page, 'A1');
+  const figures = page.getByRole('figure', { name: 'Chart Title', exact: true });
+  const first = figures.first();
+  await expect(first.locator('svg text').filter({ hasText: /^Chart Title$/ })).toBeVisible();
+  const mark = first.getByRole('img').first();
+  await expect(mark).toHaveAttribute('fill', '#4472c4');
+  const legend = await box(first.getByRole('list', { name: 'Legend' }));
+  expect(legend.y).toBeGreaterThan((await box(mark)).y);
+  await page.keyboard.press('Escape');
+  await selectRange(page, 'A1:C4');
+  await insertChart(page, 'A1');
+  await expect(figures).toHaveCount(2);
+  const second = await box(figures.last());
+  const initial = await box(first);
+  expect(second.x).toBeGreaterThan(initial.x);
+  expect(second.y).toBeGreaterThan(initial.y);
+});
+
+test('charted objects nudge without moving the selection and can move to another sheet', async ({
+  page,
+}) => {
+  await open(page, SALES, (sheet) => [salesChart(sheet, { title: 'Sales' })]);
+  const figure = chart(page, 'Sales');
+  const start = await box(figure);
+  await figure.click();
+  await expect(page.locator('.grid-stage')).toHaveAttribute('data-chart-selected', '');
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(async () => Math.round((await box(figure)).x)).toBe(Math.round(start.x) + 1);
+  await expect(nameBox(page)).toHaveValue('A1');
+
+  await figure.click({ button: 'right' });
+  const menu = page.getByRole('menu', { name: 'Chart actions' });
+  await menu.getByRole('menuitem', { name: 'Alt Text…', exact: true }).click();
+  const alt = page.getByRole('dialog', { name: 'Alt Text' });
+  await alt.getByRole('textbox', { name: 'Description' }).fill('Sales by month');
+  await alt.getByRole('button', { name: 'OK' }).click();
+  await expect(figure).toHaveAccessibleDescription('Sales by month');
+
+  await figure.click({ button: 'right' });
+  await menu.getByRole('menuitem', { name: 'Move Chart…', exact: true }).click();
+  const move = page.getByRole('dialog', { name: 'Move Chart' });
+  await move.getByRole('combobox', { name: 'To sheet' }).click();
+  await page.getByRole('option', { name: 'New sheet', exact: true }).click();
+  await move.getByRole('textbox', { name: 'Sheet name' }).fill('Sales chart');
+  await move.getByRole('button', { name: 'OK' }).click();
+  await expect(page.getByRole('tab', { name: 'Sales chart', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(figure).toHaveAccessibleDescription('Sales by month');
+  await expect(figure.getByRole('img')).toHaveCount(6);
+  await page.getByRole('tab', { name: 'Sheet1', exact: true }).click();
+  await expect(figure).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Sales chart', exact: true }).click();
+  await figure.click({ button: 'right' });
+  await menu.getByRole('menuitem', { name: 'Move Chart…', exact: true }).click();
+  await move.getByRole('combobox', { name: 'To sheet' }).click();
+  await page.getByRole('option', { name: 'Sheet1', exact: true }).click();
+  await move.getByRole('button', { name: 'OK' }).click();
+  await expect(page.getByRole('tab', { name: 'Sheet1', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(figure.getByRole('img')).toHaveCount(6);
+});
+
+test('chart Customize formats the title, data table, scale and series names', async ({ page }) => {
+  await open(page, SALES, (sheet) => [salesChart(sheet, { title: 'Sales' })]);
+  const figure = chart(page, 'Sales');
+  await figure.click({ button: 'right' });
+  await page
+    .getByRole('menu', { name: 'Chart actions' })
+    .getByRole('menuitem', { name: 'Format', exact: true })
+    .click();
+  const pane = sidebar(page);
+  await expect(pane.getByRole('tab', { name: 'Customize' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await pane.getByRole('button', { name: 'Chart style', exact: true }).click();
+  await pane.getByRole('checkbox', { name: 'Data Table' }).check();
+  await expect(figure.getByRole('table', { name: 'Chart data table' })).toBeVisible();
+  await pane.getByRole('button', { name: 'Chart & axis titles', exact: true }).click();
+  await pane.getByRole('combobox', { name: 'Chart title position' }).selectOption('overlay');
+  const fontSize = pane.getByRole('textbox', { name: 'Chart title font size' });
+  await fontSize.fill('24');
+  await fontSize.press('Enter');
+  await expect(
+    figure
+      .locator('svg text')
+      .filter({ hasText: /^Sales$/ })
+      .last(),
+  ).toHaveAttribute('font-size', '24');
+  await pane.getByRole('button', { name: 'Series', exact: true }).click();
+  const name = pane.getByRole('textbox', { name: 'Series name' });
+  await name.fill('Revenue');
+  await name.press('Enter');
+  await expect(figure.getByRole('listitem', { name: 'Revenue' })).toBeVisible();
+  await pane.getByRole('button', { name: 'Vertical axis', exact: true }).click();
+  const majorUnit = pane.getByRole('textbox', { name: 'Vertical axis major unit' });
+  await majorUnit.fill('7');
+  await majorUnit.press('Enter');
+  await expect(figure.locator('svg text').filter({ hasText: /^7$/ }).first()).toBeVisible();
+  await saved(page);
+  await page.reload();
+  await expect(figure.getByRole('table', { name: 'Chart data table' })).toBeVisible();
+  await expect(figure.getByRole('listitem', { name: 'Revenue' })).toBeVisible();
+});
+
+test('specialty charts draw their labels, legend or connectors', async ({ page }) => {
+  await open(page, SALES, (sheet) => [salesChart(sheet, { title: 'Sales' })]);
+  await chart(page, 'Sales').dblclick();
+  await sidebar(page).getByRole('combobox', { name: 'Chart type' }).selectOption('waterfall');
+  const figure = chart(page, 'Sales');
+  await expect(figure.getByRole('list', { name: 'Legend' }).getByRole('listitem')).toHaveText([
+    'Increase',
+    'Decrease',
+    'Total',
+  ]);
+  await expect(figure.locator('[data-waterfall-connector]')).toHaveCount(2);
+  await expect(figure.locator('svg text').filter({ hasText: /^Jan$/ })).toBeVisible();
+  const type = sidebar(page).getByRole('combobox', { name: 'Chart type' });
+  await type.selectOption('radar');
+  await expect(figure.getByRole('listitem', { name: 'Costs' })).toBeVisible();
+  await expect(figure.locator('svg text').filter({ hasText: /^Jan$/ })).toBeVisible();
+  await type.selectOption('funnel');
+  await expect(figure.locator('svg text').filter({ hasText: /^Jan$/ })).toBeVisible();
+  await expect(figure.locator('svg text').filter({ hasText: /^10$/ })).toBeVisible();
+  await type.selectOption('treemap');
+  await expect(figure.locator('svg text').filter({ hasText: /^Jan$/ }).first()).toBeVisible();
+});
+
+test('copying and pasting a chart keeps its source', async ({ page }) => {
+  await open(page, SALES, (sheet) => [salesChart(sheet, { title: 'Sales' })]);
+  const menu = page.getByRole('menu', { name: 'Chart actions' });
+  const figures = page.getByRole('figure', { name: 'Sales', exact: true });
+  await figures.first().click({ button: 'right' });
+  await menu.getByRole('menuitem', { name: 'Copy', exact: true }).click();
+  await figures.first().click({ button: 'right' });
+  await menu.getByRole('menuitem', { name: 'Paste', exact: true }).click();
+  await expect(figures).toHaveCount(2);
+  await expect(figures.last().getByRole('img')).toHaveCount(6);
 });

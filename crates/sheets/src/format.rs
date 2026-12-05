@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::{Error, Range};
+use crate::{Border, Error, Range};
 
 /// The three ways an operation can address an optional property.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -140,6 +140,8 @@ attributes! {
     vertical_align: VerticalAlign,
     wrap: Wrap,
     rotation: Rotation,
+    diagonal_up: Border,
+    diagonal_down: Border,
 }
 
 /// A cell with at least one format attribute.
@@ -196,7 +198,7 @@ choices! {
     /// Placement on the vertical axis.
     VerticalAlign { Top, Middle, Bottom }
     /// What to do with content wider than its cell.
-    Wrap { Overflow, Wrap, Clip }
+    Wrap { Overflow, Wrap, Clip, Shrink }
 }
 
 /// Either a rotation in degrees or stacked letters.
@@ -248,6 +250,11 @@ impl FormatPatch {
         for color in [&mut self.text_color, &mut self.fill_color] {
             if let Change::Set(color) = color {
                 normalize_color(color)?;
+            }
+        }
+        for diagonal in [&mut self.diagonal_up, &mut self.diagonal_down] {
+            if let Change::Set(border) = diagonal {
+                normalize_color(&mut border.color)?;
             }
         }
         Ok(())
