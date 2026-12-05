@@ -1,4 +1,5 @@
-import { SymbolDialog, rememberSymbol } from './SymbolDialog.tsx';
+import { lazy, Suspense } from 'react';
+import { rememberSymbol } from './recentSymbols.ts';
 import { openEquation } from './Equation.tsx';
 import {
   Button,
@@ -9,9 +10,15 @@ import {
   openDialog,
 } from '../../editor/ribbon/controls.tsx';
 import { typeText } from '../edits.ts';
-import { EmojiPicker, commonEmoji } from './EmojiPicker.tsx';
+import { commonEmoji } from './commonEmoji.ts';
 import { insertEdit, insertionMarks } from './insertEdit.ts';
 
+const SymbolDialog = lazy(() =>
+  import('./SymbolDialog.tsx').then((m) => ({ default: m.SymbolDialog })),
+);
+const EmojiPicker = lazy(() =>
+  import('./EmojiPicker.tsx').then((m) => ({ default: m.EmojiPicker })),
+);
 const SYMBOLS = [...'•€£¥©®™±≠≤≥÷×∞µαβπΩΣ°Δ☺♥₹'];
 
 function insertGlyph(glyph: string, font?: string) {
@@ -49,7 +56,12 @@ export function SymbolsGroup() {
             },
             {
               label: 'More Symbols',
-              run: () => openDialog((close) => <SymbolDialog close={close} pick={insertSymbol} />),
+              run: () =>
+                openDialog((close) => (
+                  <Suspense fallback={null}>
+                    <SymbolDialog close={close} pick={insertSymbol} />
+                  </Suspense>
+                )),
             },
           ]}
         />
@@ -77,12 +89,14 @@ export function SymbolsGroup() {
               run: () =>
                 openDialog((close) => (
                   <RibbonDialog title="More Emojis" close={close} closeLabel="Close">
-                    <EmojiPicker
-                      pick={(glyph) => {
-                        close();
-                        insertGlyph(glyph);
-                      }}
-                    />
+                    <Suspense fallback={null}>
+                      <EmojiPicker
+                        pick={(glyph) => {
+                          close();
+                          insertGlyph(glyph);
+                        }}
+                      />
+                    </Suspense>
                   </RibbonDialog>
                 )),
             },

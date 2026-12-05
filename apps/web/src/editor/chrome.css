@@ -1166,6 +1166,7 @@
 }
 
 .x-pane {
+  contain: layout style;
   display: flex;
   flex: 0 0 320px;
   flex-direction: column;

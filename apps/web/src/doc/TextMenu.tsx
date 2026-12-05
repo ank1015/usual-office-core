@@ -125,7 +125,7 @@ export function TextMenu({
     );
     root.addEventListener(
       'keydown',
-      (e) => {
+      async (e) => {
         const input = surface(e.target);
         const command = matchShortcut(e, 'document')?.command;
         if (!input || !(command === 'context' || command === 'spelling')) return;
@@ -134,7 +134,8 @@ export function TextMenu({
         if (!place) return;
         e.preventDefault();
         e.stopPropagation();
-        const issue = e.key === 'F7' ? spelling.next(place) : undefined;
+        const issue = e.key === 'F7' ? await spelling.next(place) : undefined;
+        if (!input.isConnected || finder !== docView().finder) return;
         if (e.key === 'F7' && !issue) return showToast('Spelling check complete.');
         const at = issue ?? place;
         const pieces = piecesById(input);
