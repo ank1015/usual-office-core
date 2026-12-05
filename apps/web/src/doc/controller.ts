@@ -23,6 +23,7 @@ import type { RefObject } from 'react';
 import type { EditorPosition } from '../editor/editorPosition.ts';
 import type { Editor, TravelPosition } from '../editor/editor.tsx';
 import { IS_MAC } from '../editor/ribbon/menu.tsx';
+import { googleFontsLoaded, requestGoogleFonts } from '../fonts/googleFonts.ts';
 import {
   type ClipboardContents,
   destinationFormatting,
@@ -721,7 +722,12 @@ export class DocController {
       changeCase: (how) => this.#changeCase(how),
       cut: () => this.#copy(true),
       copy: () => this.#copy(false),
-      setFont: (font) => marks((d, at, s, st) => setMark(d, st, at, pendingAt(at), 'font', font)),
+      setFont: (font) =>
+        this.#on((index, at, _documentId, styles) => {
+          if (docView().mode === 'Viewing') return;
+          this.#mark(setMark(index, styles, at, pendingAt(at), 'font', font), at);
+          requestGoogleFonts([font], true);
+        }),
       setSize: (size) => marks((d, at, s, st) => setMark(d, st, at, pendingAt(at), 'size', size)),
       stepSize: (direction) =>
         marks((d, at, s, st) => stepSize(d, st, at, pendingAt(at), direction)),
@@ -946,6 +952,7 @@ export class DocController {
       ],
       [canvas ?? content, 'mousedown', (e: MouseEvent) => this.#pageDown(e, content)],
       [document.fonts, 'loadingdone', this.#fontsLoaded],
+      [googleFontsLoaded, 'load', this.#fontsLoaded],
       [window.matchMedia('print'), 'change', this.#printMediaChanged],
     ];
     for (const [target, type, run] of listen) target.addEventListener(type, run as EventListener);

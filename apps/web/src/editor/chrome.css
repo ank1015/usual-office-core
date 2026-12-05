@@ -887,7 +887,9 @@
 }
 
 .x-font-menu {
-  width: 224px;
+  width: 290px;
+  max-height: min(420px, 68dvh);
+  overflow-anchor: none;
 }
 
 .x-font-menu .x-menu-item {
@@ -896,6 +898,64 @@
 
 .x-font-menu .x-menu-icon {
   display: none;
+}
+
+.x-google-fonts {
+  border-top: 1px solid var(--x-stroke-soft);
+}
+
+.x-font-categories {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 0 8px 6px;
+}
+
+.x-font-categories button {
+  padding: 2px 6px;
+  border: 1px solid var(--x-stroke-soft);
+  border-radius: 4px;
+  background: var(--x-surface);
+  color: var(--x-text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.x-font-categories button:hover,
+.x-font-categories button[aria-pressed='true'] {
+  background: var(--x-hover);
+}
+
+.x-font-categories button[aria-pressed='true'] {
+  border-color: var(--x-text-3);
+}
+
+.x-google-font-rows {
+  position: relative;
+}
+
+.x-google-font-rows > div {
+  position: absolute;
+  inset-inline: 0;
+}
+
+.x-font-menu .x-menu-icon:has(.x-icon) {
+  display: grid;
+  width: 16px;
+  color: var(--x-text-3);
+}
+
+.x-font-menu .x-menu-item:has(.x-menu-icon .x-icon) {
+  padding-left: 4px;
+}
+
+.x-font-menu .x-menu-note {
+  margin-left: 4px;
+}
+
+.x-google-font-message {
+  padding: 4px 12px 8px;
+  color: var(--x-text-3);
 }
 
 .x-tooltip {

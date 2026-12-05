@@ -130,14 +130,27 @@ links and paragraph settings.
 The Font Size box accepts half points and clamps numeric entries to 1–1,638 points. An invalid
 entry leaves the old size and shows “This is not a valid number.” The font dropdown lists Theme
 Fonts with Headings and Body labels, Most Recently Used fonts, and All Fonts. All Fonts includes
-the bundled families and common installed families detected in the browser. Each entry is
-shown in its own font. Typing filters the list and Enter accepts the typed name.
+the bundled families and common installed families detected in the browser. Available fonts are
+shown in their own face. Typing filters the list and Enter accepts the typed name.
 
 ### DOCS-FONT-007: Custom Colors
 
 Font Color and Highlight Color use square color swatches. More Colors opens the Custom Colors
 dialog with the selection's current font color, a color spectrum, a Hue slider, a preview, and
 editable Hex, Red, Green and Blue fields. The controls stay in sync and are keyboard operable.
+
+### DOCS-FONT-008: Google Fonts
+
+New documents use Calibri with bundled Carlito as its fallback. The font picker lists Google
+Fonts after the installed and bundled fonts. The font search includes the catalogue, and
+category filters narrow the Google Fonts section. The picker uses the interface font and a
+download indicator until a family is ready, and shows when a download is in progress or fails.
+
+Applying a catalogue family or opening a native or Word document that uses one loads it in the
+background when the font is unavailable locally. The editor keeps the family name and draws
+with a fallback while it waits. When the font is ready, the editor measures and paginates again.
+Downloaded fonts are available offline on the same browser. File > Options > Download Google
+Fonts when used is on by default and controls new downloads. Word export keeps the family name.
 
 ### DOCS-PARA-001: Lists
 
