@@ -186,7 +186,11 @@ function ChartFrame({
   useEffect(() => {
     if (!selected) return;
     const onPress = (e: globalThis.PointerEvent) => {
-      if (e.target instanceof Element && e.target.closest(`[${CHART_UI}]`)) return;
+      if (
+        e.target instanceof Element &&
+        e.target.closest(`[${CHART_UI}], .x-ribbon-area, [popover], dialog`)
+      )
+        return;
       leaveChart(panel);
     };
     window.addEventListener('pointerdown', onPress, true);
@@ -319,6 +323,9 @@ function ChartFrame({
     }
   }
 
+  const table =
+    chart.spec.insertOptions?.dataTable && !('error' in view.data) ? view.data : undefined;
+  const plotHeight = table ? Math.round(box.height * 0.72) : box.height;
   return (
     <div
       ref={frame}
@@ -350,17 +357,41 @@ function ChartFrame({
     >
       {view.insert ? (
         <InsertChartSvg
-          chart={{ ...chart, width: box.width, height: box.height }}
+          chart={{ ...chart, width: box.width, height: plotHeight }}
           data={view.insert}
         />
       ) : (
         <ChartSvg
-          chart={{ ...chart, width: box.width, height: box.height }}
+          chart={{ ...chart, width: box.width, height: plotHeight }}
           data={view.data}
           formats={view.formats}
           hover={preview === undefined ? hover : undefined}
           onHover={setHover}
         />
+      )}
+      {table && (
+        <div className="chart-data-table" style={{ height: box.height - plotHeight }}>
+          <table aria-label="Chart data table">
+            <thead>
+              <tr>
+                <th />
+                {table.labels.map((v, i) => (
+                  <th key={i}>{v}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {table.series.map((s, i) => (
+                <tr key={i}>
+                  <th>{s.name ?? 'Series ' + (i + 1)}</th>
+                  {s.values.map((v, j) => (
+                    <td key={j}>{v}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
       {selected ? (
         <>

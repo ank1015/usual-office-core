@@ -107,3 +107,11 @@ row items can be collapsed and expanded. Double-click a numeric report cell to o
 a Detail sheet of its contributing source rows. Show Values As includes totals,
 base-field and base-item comparisons, running totals, ranks, and Index. The Create
 PivotTable dialog highlights the source range.
+
+### SHEETS-OBJECTS-004: Contextual drawing and chart tools
+
+Selecting a floating chart, picture, shape or text box activates its contextual ribbon.
+Chart Design changes the selected chart's data, type and elements. Chart Format opens its
+format controls. Shape Format and Picture Format share the selected object's size, rotation,
+layer order, grouping and accessibility controls. Shape styles change fill and outline.
+Picture styles, borders, shadows and cropping survive native save and supported XLSX interchange.

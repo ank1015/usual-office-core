@@ -25,7 +25,7 @@ function drawShape(shape: string, draw: boolean) {
   else insertDrawing(request);
 }
 
-export function shapesEntries(): MenuEntry[] {
+export function shapesEntries(onPick = drawShape): MenuEntry[] {
   const catalog = shapeCatalog();
   const sections: [string, string[]][] = [['Shapes', COMMON_SHAPES]];
   for (const preset of catalog) {
@@ -46,7 +46,7 @@ export function shapesEntries(): MenuEntry[] {
           className="insert-shape-tiles"
           name={(shape) => shape}
           render={(shape) => <ShapeTile shape={shape} />}
-          onPick={drawShape}
+          onPick={onPick}
         />
       ),
     },
@@ -188,7 +188,7 @@ export const CHART_SECTIONS: { name: string; types: ChartType[] }[] = [
 ];
 
 let catalog: ChartPreset[] | undefined;
-const presetNamed = (name: string) => {
+export const presetNamed = (name: string) => {
   catalog ??= insertChartCatalog();
   return catalog.find((p) => p.label === name);
 };

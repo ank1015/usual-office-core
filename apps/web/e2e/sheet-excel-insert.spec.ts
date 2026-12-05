@@ -409,7 +409,7 @@ test('Pictures places a picture from this device over the cells, or in a cell', 
   const chooser = page.waitForEvent('filechooser');
   await menu(page, 'Place over Cells').getByRole('menuitem', { name: 'This Device...' }).click();
   await (await chooser).setFiles({ name: 'dot.png', mimeType: 'image/png', buffer: PNG });
-  const picture = page.getByRole('group', { name: 'Picture' });
+  const picture = page.getByRole('group', { name: 'Picture 1', exact: true });
   await expect(picture).toBeVisible();
   await expect(picture.getByRole('button', { name: 'Resize from the bottom right' })).toBeVisible();
   // Its aspect ratio is locked, as Excel's pictures are.
@@ -427,8 +427,8 @@ test('Pictures places a picture from this device over the cells, or in a cell', 
   await alt.getByRole('button', { name: 'OK' }).click();
   await expect(picture.getByRole('img', { name: 'A small dot' })).toBeVisible();
 
-  await picture.click({ button: 'right' });
-  await menu(page, 'Picture menu').getByRole('menuitem', { name: 'Crop', exact: true }).click();
+  await page.getByRole('tab', { name: 'Picture Format' }).click();
+  await page.getByRole('button', { name: 'Crop', exact: true }).click();
   const crop = dialog(page, 'Crop');
   await crop.getByRole('spinbutton', { name: 'Left (%)' }).fill('20');
   await crop.getByRole('button', { name: 'OK' }).click();
@@ -438,6 +438,7 @@ test('Pictures places a picture from this device over the cells, or in a cell', 
   await expect(picture.getByRole('img')).toHaveCSS('position', 'static');
 
   await cell(page, 'D6').click();
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
   await insert(page).getByRole('button', { name: 'Pictures' }).click();
   await menu(page, 'Pictures').getByRole('menuitem', { name: 'Place in Cell' }).click();
   const inCell = page.waitForEvent('filechooser');
@@ -519,6 +520,7 @@ test('shapes are brought forward and sent backward from their menu', async ({ pa
     ['Rectangle', 'B2'],
     ['Isosceles Triangle', 'C3'],
   ] as const) {
+    await page.getByRole('tab', { name: 'Insert', exact: true }).click();
     await insert(page).getByRole('button', { name: 'Shapes' }).click();
     await menu(page, 'Shapes')
       .getByRole('group', { name: 'Shapes', exact: true })
@@ -637,6 +639,18 @@ test('the chart buttons drop down their types, and More Charts has every section
   expect([Math.round(box?.width ?? 0), Math.round(box?.height ?? 0)]).toEqual([480, 288]);
   await expect(page.getByRole('complementary', { name: 'Chart editor' })).toHaveCount(0);
 
+  await expect(page.getByRole('tab', { name: 'Chart Design' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await page.getByRole('tab', { name: 'Chart Format' }).click();
+  await page.getByRole('button', { name: 'Format', exact: true }).click();
+  await expect(
+    page
+      .getByRole('complementary', { name: 'Chart', exact: true })
+      .getByRole('tab', { name: 'Format' }),
+  ).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
   await insert(page).getByRole('button', { name: 'More Charts' }).click();
   const all = menu(page, 'More Charts');
   for (const section of ['Column', 'Line', 'Scatter', 'Pie', 'Bar', 'Statistical', 'Combo'])
@@ -916,4 +930,27 @@ test('[SHEETS-INSERT-005] a histogram uses both columns of numeric observations'
   await insert(page).getByRole('button', { name: 'Statistical', exact: true }).click();
   await menu(page, 'Statistical').getByRole('menuitem', { name: 'Histogram', exact: true }).click();
   await expect(page.getByRole('figure').getByText('[1, 12]', { exact: true })).toBeVisible();
+});
+
+test('[SHEETS-OBJECTS-004] Shape Format edits the selected object and follows selection', async ({
+  page,
+}, info) => {
+  await newSpreadsheet(page);
+  await insert(page).getByRole('button', { name: 'Shapes' }).click();
+  await menu(page, 'Shapes')
+    .getByRole('group', { name: 'Shapes', exact: true })
+    .getByRole('menuitem', { name: 'Rectangle', exact: true })
+    .click();
+  const tab = page.getByRole('tab', { name: 'Shape Format' });
+  await expect(tab).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('button', { name: 'Format Pane', exact: true }).click();
+  const pane = page.getByRole('complementary', { name: 'Format Shape' });
+  await pane.getByLabel('Width').fill('180');
+  await pane.getByLabel('Width').press('Enter');
+  const shape = page.getByRole('group', { name: 'Rectangle 1', exact: true });
+  await expect.poll(async () => Math.round((await shape.boundingBox())?.width ?? 0)).toBe(180);
+  await page.screenshot({ path: info.outputPath('shape-format.png') });
+  await cell(page, 'A1').click();
+  await expect(tab).toHaveCount(0);
+  await expect(pane).toHaveCount(0);
 });

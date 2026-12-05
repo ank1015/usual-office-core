@@ -1,6 +1,6 @@
 // Like DocRibbon, append {name, Commands} descriptors for the current selection. Each
 // descriptor supplies its own predicate; several tabs can belong to the same object.
-import { useMemo } from 'react';
+import { useMemo, useLayoutEffect } from 'react';
 import type { Workbook } from '@usual-office/core/sheets';
 import { useSelectedChart } from '../chart/chartStore.ts';
 import { useEditor } from '../editor.tsx';
@@ -8,6 +8,9 @@ import { useSheetTables } from '../table/tableActions.ts';
 import { tableAt } from '../table/tableModel.ts';
 import { useObjects } from './insert/objectStore.ts';
 import { TableDesignRibbon } from './TableDesignRibbon.tsx';
+import { setRibbonTab } from './commands.ts';
+import { DrawingFormatRibbon } from './DrawingFormatRibbon.tsx';
+import { ChartDesignRibbon, ChartFormatRibbon } from './ChartRibbon.tsx';
 import type { RibbonTabSpec } from './WorkbookRibbon.tsx';
 
 function selectedDrawing(
@@ -34,10 +37,28 @@ function useRibbonSelection() {
 const contextual: (RibbonTabSpec & {
   when: (selection: ReturnType<typeof useRibbonSelection>) => boolean;
 })[] = [
+  { name: 'Chart Design', Commands: ChartDesignRibbon, when: ({ chart }) => !!chart },
+  { name: 'Chart Format', Commands: ChartFormatRibbon, when: ({ chart }) => !!chart },
+  {
+    name: 'Shape Format',
+    Commands: DrawingFormatRibbon,
+    when: ({ drawing }) => !!drawing && drawing.content.type !== 'picture',
+  },
+  {
+    name: 'Picture Format',
+    Commands: DrawingFormatRibbon,
+    when: ({ drawing }) => drawing?.content.type === 'picture',
+  },
   { name: 'Table Design', Commands: TableDesignRibbon, when: ({ table }) => table !== undefined },
 ];
 
 export function useContextualTabs() {
   const selected = useRibbonSelection();
-  return contextual.filter((tab) => tab.when(selected));
+  const tabs = contextual.filter((tab) => tab.when(selected));
+  const object = selected.chart ?? selected.drawing?.id ?? selected.pivot;
+  const first = object ? tabs[0]?.name : undefined;
+  useLayoutEffect(() => {
+    if (first) setRibbonTab({ tab: first });
+  }, [object, first]);
+  return tabs;
 }

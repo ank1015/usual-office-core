@@ -18,7 +18,6 @@ import {
 
 import { useEditor } from '../../editor.tsx';
 import type { GridAxis } from '../../gridGeometry.ts';
-import { openDialog } from '../hosts.tsx';
 import type { MenuEntry } from '../menu.tsx';
 import {
   anchorAt,
@@ -43,7 +42,7 @@ import {
   useObjects,
 } from './objectStore.ts';
 import { chooseDrawing, drawingKind, drawingName, newDrawingName } from './drawingActions.ts';
-import { DrawingAltText, DrawingCrop, DrawingRotation } from './DrawingDialogs.tsx';
+import { drawingCommands } from './drawingCommands.tsx';
 import { ObjectMenu, useObjectMenu } from './ObjectMenu.tsx';
 import { isLine } from './shapes.ts';
 import { SHAPE_TEXT, ShapeSvg } from './ShapeSvg.tsx';
@@ -71,8 +70,6 @@ type Gesture = {
 export function DrawingFrame({
   drawing,
   drawings,
-  index,
-  count,
   rows,
   cols,
   origin,
@@ -163,17 +160,6 @@ export function DrawingFrame({
     );
   }
 
-  function setGroup(group: string | undefined) {
-    apply(
-      chosen().map((item) => {
-        const details = { ...item.details };
-        if (group === undefined) delete details.group;
-        else details.group = group;
-        return { type: 'setDrawing', sheet, drawing: { ...item, details } };
-      }),
-    );
-  }
-
   function copy(cut: boolean) {
     copyDrawings(chosen());
     if (cut) {
@@ -225,10 +211,6 @@ export function DrawingFrame({
     if (apply(removed.map((item) => ({ type: 'removeDrawing', sheet, id: item.id }))))
       selectDrawing(undefined);
     editor.focusGrid();
-  }
-
-  function reorder(to: number) {
-    if (to !== index) apply({ type: 'reorderDrawing', sheet, id: drawing.id, to });
   }
 
   function placementOf(next: Box): DrawingPlacement {
@@ -440,133 +422,7 @@ export function DrawingFrame({
           { label: 'Edit Text', icon: 'insert:edit-text', run: () => editDrawingText(drawing.id) },
         ] satisfies MenuEntry[])
       : []),
-    {
-      label: 'Alt Text…',
-      icon: 'layout:info',
-      run: () => openDialog((close) => <DrawingAltText drawing={drawing} close={close} />),
-    },
-    ...(content.type === 'picture'
-      ? ([
-          {
-            label: 'Crop',
-            run: () =>
-              openDialog((close) => (
-                <DrawingCrop
-                  drawing={drawing}
-                  close={close}
-                  save={(crop) => set({ details: { ...drawing.details, crop } })}
-                />
-              )),
-          },
-          {
-            label: 'Reset Picture',
-            run: () => {
-              const details = { ...drawing.details };
-              delete details.crop;
-              set({ rotation: 0, flipHorizontal: false, flipVertical: false, details });
-            },
-          },
-        ] satisfies MenuEntry[])
-      : []),
-    ...(chosen().length > 1
-      ? ([
-          {
-            label: 'Group',
-            submenu: () => [
-              { label: 'Group', run: () => setGroup(crypto.randomUUID()) },
-              {
-                label: 'Ungroup',
-                disabled: !chosen().some((item) => item.details?.group !== undefined),
-                run: () => setGroup(undefined),
-              },
-            ],
-          },
-        ] satisfies MenuEntry[])
-      : []),
-    { type: 'divider' },
-    {
-      label: 'Bring to Front',
-      icon: 'insert:bring-to-front',
-      disabled: index === count - 1,
-      run: () => reorder(count - 1),
-      submenu: () => [
-        {
-          label: 'Bring to Front',
-          icon: 'insert:bring-to-front',
-          disabled: index === count - 1,
-          run: () => reorder(count - 1),
-        },
-        {
-          label: 'Bring Forward',
-          icon: 'insert:bring-forward',
-          disabled: index === count - 1,
-          run: () => reorder(index + 1),
-        },
-      ],
-    },
-    {
-      label: 'Send to Back',
-      icon: 'insert:send-to-back',
-      disabled: index === 0,
-      run: () => reorder(0),
-      submenu: () => [
-        {
-          label: 'Send to Back',
-          icon: 'insert:send-to-back',
-          disabled: index === 0,
-          run: () => reorder(0),
-        },
-        {
-          label: 'Send Backward',
-          icon: 'insert:send-backward',
-          disabled: index === 0,
-          run: () => reorder(index - 1),
-        },
-      ],
-    },
-    {
-      label: 'Rotate',
-      icon: 'insert:rotate',
-      submenu: () => [
-        {
-          label: 'Rotate Right 90°',
-          icon: 'insert:rotate-right',
-          run: () => set({ rotation: (placed.rotation + 90) % 360 }),
-        },
-        {
-          label: 'Rotate Left 90°',
-          icon: 'insert:rotate-left',
-          run: () => set({ rotation: (placed.rotation + 270) % 360 }),
-        },
-        {
-          label: 'Flip Vertical',
-          icon: 'insert:flip-vertical',
-          run: () => set({ flipVertical: !placed.flipV }),
-        },
-        {
-          label: 'Flip Horizontal',
-          icon: 'insert:flip-horizontal',
-          run: () => set({ flipHorizontal: !placed.flipH }),
-        },
-        {
-          label: 'More Rotation Options…',
-          run: () =>
-            openDialog((close) => (
-              <DrawingRotation
-                rotation={placed.rotation}
-                save={(rotation) => set({ rotation })}
-                close={close}
-              />
-            )),
-        },
-      ],
-    },
-    {
-      label: 'Lock Aspect Ratio',
-      icon: 'insert:lock-aspect',
-      checked: drawing.lockAspect === true,
-      run: () => set({ lockAspect: drawing.lockAspect !== true }),
-    },
+    ...drawingCommands(editor, drawing, drawings),
     { type: 'divider' },
     { label: 'Delete', icon: 'insert:delete', run: remove },
   ];
@@ -626,7 +482,15 @@ export function DrawingFrame({
       }}
       onKeyDown={onKey}
     >
-      <div className="insert-drawing-content" style={{ transform: flip }}>
+      <div
+        className="insert-drawing-content"
+        style={{
+          transform: flip,
+          outline: drawing.details?.border ? `2px solid ${drawing.details.border}` : undefined,
+          outlineOffset: -2,
+          filter: drawing.details?.shadow ? 'drop-shadow(3px 3px 3px #0006)' : undefined,
+        }}
+      >
         {content.type === 'picture' ? (
           <Picture content={content} crop={drawing.details?.crop} />
         ) : content.type === 'shape' ? (

@@ -4,11 +4,18 @@
 
 import type { ChartKind, ChartSpec, DataRange, Stacking } from '@usual-office/core/sheets';
 import { toA1 } from '@usual-office/core/sheets';
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef } from 'react';
 
 import { useEditor } from '../editor.tsx';
 import { closePanel } from '../panels.ts';
-import { CHART_UI, leaveChart, useSelectedChart } from './chartStore.ts';
+import {
+  CHART_UI,
+  leaveChart,
+  useSelectedChart,
+  useChartPage,
+  setChartPage,
+  useChartRibbonPane,
+} from './chartStore.ts';
 import { seriesColor, seriesName } from './ChartSvg.tsx';
 import { ChartCustomize } from './ChartCustomize.tsx';
 import { Check, Cross, Field, Row, Select } from './controls.tsx';
@@ -54,7 +61,9 @@ export function ChartEditor() {
   const editor = useEditor();
   const id = useSelectedChart();
   const view = useCharts().find((v) => v.chart.id === id);
-  const [tab, setTab] = useState<'setup' | 'customize'>('setup');
+  const tab = useChartPage();
+  const ribbon = useChartRibbonPane();
+  const title = ribbon ? 'Chart' : 'Chart editor';
   const aside = useRef<HTMLElement>(null);
   const tabs = useId();
 
@@ -238,9 +247,9 @@ export function ChartEditor() {
   );
 
   return (
-    <aside ref={aside} className="chart-editor" aria-label="Chart editor" {...{ [CHART_UI]: '' }}>
+    <aside ref={aside} className="chart-editor" aria-label={title} {...{ [CHART_UI]: '' }}>
       <header className="chart-editor-head">
-        <h2>Chart editor</h2>
+        <h2>{title}</h2>
         <button
           type="button"
           className="chart-icon-button"
@@ -253,7 +262,7 @@ export function ChartEditor() {
           <Cross />
         </button>
       </header>
-      <div className="chart-tabs" role="tablist" aria-label="Chart editor">
+      <div className="chart-tabs" role="tablist" aria-label={title}>
         {(['setup', 'customize'] as const).map((t) => (
           <button
             key={t}
@@ -262,9 +271,9 @@ export function ChartEditor() {
             id={`${tabs}-${t}`}
             aria-selected={tab === t}
             aria-controls={`${tabs}-panel`}
-            onClick={() => setTab(t)}
+            onClick={() => setChartPage(t)}
           >
-            {t === 'setup' ? 'Setup' : 'Customize'}
+            {t === 'setup' ? (ribbon ? 'Data' : 'Setup') : ribbon ? 'Format' : 'Customize'}
           </button>
         ))}
       </div>

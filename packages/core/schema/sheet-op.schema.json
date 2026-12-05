@@ -3167,6 +3167,9 @@
             }
           ]
         },
+        "dataTable": {
+          "type": ["boolean", "null"]
+        },
         "filledRadar": {
           "type": ["boolean", "null"]
         },
@@ -4750,6 +4753,9 @@
         "altTitle": {
           "type": "string"
         },
+        "border": {
+          "type": ["string", "null"]
+        },
         "crop": {
           "description": "Percentage trimmed at each edge, in top, right, bottom, left order.",
           "type": ["array", "null"],
@@ -4765,6 +4771,9 @@
         },
         "name": {
           "type": ["string", "null"]
+        },
+        "shadow": {
+          "type": "boolean"
         }
       },
       "additionalProperties": false

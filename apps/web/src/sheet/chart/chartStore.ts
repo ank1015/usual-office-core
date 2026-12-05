@@ -42,7 +42,22 @@ export function revealed(id: string) {
 }
 
 /** Opens the chart editor on a chart. */
-export function editChart(id: string) {
+export type ChartPage = 'setup' | 'customize';
+let page: ChartPage = 'setup';
+let ribbon = false;
+export function useChartRibbonPane() {
+  return useSyncExternalStore(subscribe, () => ribbon);
+}
+export function useChartPage() {
+  return useSyncExternalStore(subscribe, () => page);
+}
+export function setChartPage(next: ChartPage) {
+  page = next;
+  for (const listener of listeners) listener();
+}
+export function editChart(id: string, tab: ChartPage = 'setup', fromRibbon = false) {
+  ribbon = fromRibbon;
+  setChartPage(tab);
   selectChart(id);
   openPanel('chart');
 }

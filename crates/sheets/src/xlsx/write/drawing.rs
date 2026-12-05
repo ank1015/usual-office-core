@@ -136,6 +136,13 @@ fn chart_xml(book: &Workbook, c: &Chart) -> Result<Option<Vec<u8>>, Error> {
             }
         }
     }
+    if spec.insert_options.as_ref().and_then(|o| o.data_table) == Some(true) {
+        xml.open("c:dTable", &[]);
+        for k in ["c:showHorzBorder", "c:showVertBorder", "c:showOutline"] {
+            xml.empty(k, &[("val", "1")]);
+        }
+        xml.close("c:dTable");
+    }
     xml.close("c:plotArea");
     if spec.legend != LegendPosition::None {
         xml.open("c:legend", &[]);
@@ -424,7 +431,8 @@ fn pictures(
             "xdr:cNvPr",
             &[
                 ("id", &rels.0.len().to_string()),
-                ("name", &d.id),
+                ("name", d.details.name.as_ref().unwrap_or(&d.id)),
+                ("title", &d.details.alt_title),
                 ("descr", alt_text),
             ],
         );
@@ -434,6 +442,17 @@ fn pictures(
         drawing_xml.close("xdr:nvPicPr");
         drawing_xml.open("xdr:blipFill", &[]);
         drawing_xml.empty("a:blip", &[("r:embed", &rid)]);
+        if let Some([t, r, b, l]) = d.details.crop {
+            drawing_xml.empty(
+                "a:srcRect",
+                &[
+                    ("t", &(t * 1000.).round().to_string()),
+                    ("r", &(r * 1000.).round().to_string()),
+                    ("b", &(b * 1000.).round().to_string()),
+                    ("l", &(l * 1000.).round().to_string()),
+                ],
+            );
+        }
         drawing_xml.open("a:stretch", &[]);
         drawing_xml.empty("a:fillRect", &[]);
         drawing_xml.close("a:stretch");
@@ -459,6 +478,25 @@ fn pictures(
         drawing_xml.open("a:prstGeom", &[("prst", "rect")]);
         drawing_xml.empty("a:avLst", &[]);
         drawing_xml.close("a:prstGeom");
+        if let Some(color) = &d.details.border {
+            drawing_xml.open("a:ln", &[("w", "19050")]);
+            drawing_xml.open("a:solidFill", &[]);
+            drawing_xml.empty("a:srgbClr", &[("val", &color[1..])]);
+            drawing_xml.close("a:solidFill");
+            drawing_xml.close("a:ln");
+        }
+        if d.details.shadow {
+            drawing_xml.open("a:effectLst", &[]);
+            drawing_xml.open(
+                "a:outerShdw",
+                &[("blurRad", "38100"), ("dist", "38100"), ("dir", "2700000")],
+            );
+            drawing_xml.open("a:srgbClr", &[("val", "000000")]);
+            drawing_xml.empty("a:alpha", &[("val", "35000")]);
+            drawing_xml.close("a:srgbClr");
+            drawing_xml.close("a:outerShdw");
+            drawing_xml.close("a:effectLst");
+        }
         drawing_xml.close("xdr:spPr");
         drawing_xml.close("xdr:pic");
         end(drawing_xml);

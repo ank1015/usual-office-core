@@ -43,6 +43,12 @@ pub struct Drawing {
 pub struct DrawingDetails {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub border: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub shadow: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
     pub name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
@@ -454,6 +460,9 @@ fn short(text: &str) -> Result<(), Error> {
 
 impl Drawing {
     fn normalize(&mut self, bounds: Range) -> Result<(), Error> {
+        if let Some(border) = &mut self.details.border {
+            normalize_color(border)?;
+        }
         if let Some(name) = &mut self.details.name {
             *name = name.trim().into();
             if name.is_empty() {

@@ -167,7 +167,7 @@ fn spec(book: &Workbook, root: &Element) -> Option<ChartSpec> {
         "legend":legend,"stacking":stacking,"includeHidden":val(chart,"plotVisOnly")==Some("0"),
         "xAxisTitle":axis_title(&["b","t"]),"yAxisTitle":axis_title(&["l","r"]),
         "hole":val(first,"holeSize").and_then(|v| v.parse::<u32>().ok()),
-        "insertOptions":bubble_sizes.map(|range|json!({"bubbleSizes":range}))}),
+        "insertOptions":(bubble_sizes.is_some() || plot.child(CHART,"dTable").is_some()).then(||json!({"bubbleSizes":bubble_sizes,"dataTable":plot.child(CHART,"dTable").map(|_|true)}))}),
     )
     .ok()
 }
@@ -199,7 +199,37 @@ pub(super) fn read(
                 .and_then(|pic| pic.child(XDR, "spPr"))
                 .and_then(|p| p.child(DML, "xfrm"));
             let drawing = Drawing {
-                details: DrawingDetails::default(),
+                details: DrawingDetails {
+                    name: descendant(e, XDR, "cNvPr")
+                        .and_then(|p| p.a("name"))
+                        .filter(|s| !s.trim().is_empty())
+                        .map(str::to_owned),
+                    alt_title: descendant(e, XDR, "cNvPr")
+                        .and_then(|p| p.a("title"))
+                        .unwrap_or_default()
+                        .into(),
+                    border: descendant(e, DML, "ln")
+                        .and_then(|p| descendant(p, DML, "srgbClr"))
+                        .and_then(|p| p.a("val"))
+                        .filter(|v| v.len() == 6 && v.bytes().all(|c| c.is_ascii_hexdigit()))
+                        .map(|v| format!("#{v}")),
+                    shadow: descendant(e, DML, "outerShdw").is_some(),
+                    crop: descendant(e, DML, "srcRect")
+                        .map(|p| {
+                            ["t", "r", "b", "l"].map(|a| {
+                                p.a(a)
+                                    .and_then(|v| v.parse::<f64>().ok())
+                                    .unwrap_or_default()
+                                    / 1000.
+                            })
+                        })
+                        .filter(|[t, r, b, l]| {
+                            [t, r, b, l].iter().all(|v| (0.0..100.0).contains(*v))
+                                && t + b < 100.
+                                && l + r < 100.
+                        }),
+                    ..DrawingDetails::default()
+                },
                 id: format!(
                     "{id}-picture-{}",
                     book.sheet(id)?.objects.insert.drawings.len() + 1
