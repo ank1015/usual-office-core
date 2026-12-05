@@ -89,7 +89,7 @@ test('[DOCS-FONT-008] catalogue browsing stays local, downloads on use, and reop
   await expect.poll(() => registered(page)).toBe(true);
   await expect(option(page).first()).toHaveCSS('font-family', /Space Mono/);
   await page.keyboard.press('Escape');
-  await expect(page.getByText('All changes saved', { exact: true })).toBeVisible();
+  await expect(page.getByText('Saved to this device', { exact: true })).toBeVisible();
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
   await page.reload();
   await expect.poll(() => registered(page)).toBe(true);
