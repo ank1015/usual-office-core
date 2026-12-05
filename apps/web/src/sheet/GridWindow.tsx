@@ -60,6 +60,7 @@ import {
   ConditionMarks,
   effectiveCellFormat,
   useConditionalWindow,
+  withConditionalNumber,
 } from './ribbon/CellDecorations.tsx';
 import { GridObjects, Picture } from './ribbon/GridObjects.tsx';
 import type { CellBorders } from './sheetData.ts';
@@ -537,15 +538,18 @@ function GridPane({
             const key = cellKey(row, col);
             const condition = conditions.get(key);
             const format = effectiveCellFormat(formatAt(row, col), condition);
+            const renderedCell = withConditionalNumber(cell, condition);
             const text = shown
               ? editing
               : cell === undefined
                 ? undefined
                 : asFormula
                   ? input
-                  : format?.wrap === 'shrink'
-                    ? cell.display
-                    : fitNumber(cell, format, width);
+                  : condition?.hideValue
+                    ? undefined
+                    : format?.wrap === 'shrink'
+                      ? renderedCell?.display
+                      : fitNumber(renderedCell, format, width);
             const look = cellLook(format, value, text, shown ? undefined : width);
             const picture = pictures.get(key);
             const table = tableLook(row, col, cell, value, `${label}${row + 1}`);
@@ -624,7 +628,9 @@ function GridPane({
                       paddingInline: Math.min(4, (width - 1) / 2),
                       ...look.text,
                       // A number format's colour ([Red]) wins over the text colour, as in Sheets.
-                      ...(cell?.color === undefined || shown ? {} : { color: cell.color }),
+                      ...(asFormula || renderedCell?.color === undefined || shown
+                        ? {}
+                        : { color: renderedCell.color }),
                       maxWidth,
                       ...(filterHeader
                         ? {
@@ -639,8 +645,10 @@ function GridPane({
                         : {}),
                     }}
                   >
-                    {!asFormula && cell?.fill !== undefined && text === cell.display ? (
-                      <CellFill fill={cell.fill} />
+                    {!asFormula &&
+                    renderedCell?.fill !== undefined &&
+                    text === renderedCell.display ? (
+                      <CellFill fill={renderedCell.fill} />
                     ) : (
                       text
                     )}
@@ -668,9 +676,8 @@ function GridPane({
             own={own}
             fill={fill}
             cellAt={cellAt}
-            formatAt={(row, col) =>
-              effectiveCellFormat(formatAt(row, col), conditions.get(cellKey(row, col)))
-            }
+            formatAt={formatAt}
+            conditionAt={(row, col) => conditions.get(cellKey(row, col))}
           />
           {spill ? <SpillOutline spill={spill} at={placement} active={active} /> : null}
           <GridBorders {...placement} borders={borders} merges={shownMerges} />

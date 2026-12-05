@@ -205,7 +205,31 @@ Selecting a style in Format As Table opens a confirmation with the proposed rang
 option when creating a table. Inside an existing table, it changes the style directly. The merge warning
 asks before discarding other values.
 
-### SHEETS-RIBBON-009: Key Tips
+### SHEETS-RIBBON-009: Conditional Formatting
+
+The Styles group opens rules for comparisons, text, dates (including Next month), duplicates,
+unique values, blanks, nonblanks, errors and nonerrors. Top/Bottom includes the average with or
+without equality and takes a spin box and a choice of Items or Percent for ranked rules.
+Data Bars offers gradient and solid fills. Color Scale previews list the high color first and
+apply it to the highest value. Icon Sets shows filled icons in Directional, Shapes, Indicators
+and Ratings, using the same icons as the grid.
+
+The Conditional Formatting pane has a rule editor and a rules list. Edit the Applies to ranges
+directly or pick them on the sheet. Comparison operands and formula inputs can pick absolute
+references from the grid. Highlight presets show a live swatch and include Red Border. Custom
+format supports font style, font and fill colors, underline, strikethrough, border and number format.
+Done applies one undoable edit. Cancel discards the draft.
+
+Manage Rules can show rules that intersect the selection or all rules on this sheet. Each card
+shows the description, preview and Applies to ranges. Open a card to edit the same rule in place.
+Rules can be reordered and deleted from the list.
+
+### SHEETS-RIBBON-010: Table style gallery keyboard
+
+In Format As Table, Left and Right move one tile and Up and Down move one row. Enter applies the
+focused style in a table, or opens the table confirmation with that style for ordinary cells.
+
+### SHEETS-RIBBON-011: Key Tips
 
 Tapping Alt or Option opens the Key Tips on the available ribbon tabs and editor controls.
 Alt+Windows and Control+Option also start the sequence. Choosing a tab shows the tips for its

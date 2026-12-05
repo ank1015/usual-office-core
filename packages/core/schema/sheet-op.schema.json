@@ -303,7 +303,7 @@
       "required": ["type", "sheet", "range", "style"]
     },
     {
-      "description": "Adds or replaces a sheet's conditional rule, keeping its priority if replaced.",
+      "description": "Adds a rule at highest priority or replaces it in place.",
       "type": "object",
       "properties": {
         "rule": {
@@ -4429,7 +4429,7 @@
           "required": ["type", "below", "format"]
         },
         {
-          "description": "Bars from `min` to `max`, by default Excel's automatic ones: the lowest value or 0,\nand the highest value or 0. Negative values use `negativeColor`, or `color`.",
+          "description": "Bars from `min` to `max`, by default Excel's automatic ones: the lowest value or 0,\nand the highest value or 0. Negative values default to red.",
           "type": "object",
           "properties": {
             "barOnly": {
@@ -4438,6 +4438,9 @@
             },
             "color": {
               "type": "string"
+            },
+            "gradient": {
+              "type": "boolean"
             },
             "max": {
               "anyOf": [
@@ -4526,6 +4529,17 @@
           "anyOf": [
             {
               "$ref": "#/$defs/CellRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "border": {
+          "description": "An outline shown around each matching cell.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Border"
             },
             {
               "type": "null"

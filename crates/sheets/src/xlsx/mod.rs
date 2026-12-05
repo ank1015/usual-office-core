@@ -277,6 +277,9 @@ fn read_names(
 
 fn unsupported_worksheet_parts(root: &Element, omitted: &mut Omissions) {
     for el in root.elements() {
+        if el.is(NS, "extLst") && el.elements().all(rules::is_bar_extension) {
+            continue;
+        }
         if !matches!(
             el.name.as_str(),
             "sheetPr"

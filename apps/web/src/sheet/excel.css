@@ -1005,23 +1005,6 @@
     background: #fff;
   }
 
-  .x-bar-tile {
-    display: grid;
-    gap: 3px;
-    width: 36px;
-  }
-
-  .x-bar-tile > span {
-    display: block;
-    height: 7px;
-  }
-
-  .x-scale-tile {
-    display: block;
-    width: 30px;
-    height: 30px;
-  }
-
   /* The colour grid: round swatches. */
   .x-swatches {
     padding: 2px 12px 4px;

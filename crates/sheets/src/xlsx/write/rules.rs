@@ -1,12 +1,13 @@
 use super::{Catalog, Xml, bit, styles::argb};
 use crate::{
-    CellFormat, Condition, ConditionalEffect as E, FormatPatch, Threshold, ValidationAlertStyle,
-    ValidationBound, ValidationCriteria as V, ValidationList, ValidationMessage,
-    ValidationOperator, Workbook, range_a1,
+    Border, BorderPatch, CellFormat, Change, Condition, ConditionalEffect as E, FormatPatch,
+    Threshold, ValidationAlertStyle, ValidationBound, ValidationCriteria as V, ValidationList,
+    ValidationMessage, ValidationOperator, Workbook, range_a1,
     sheet::Sheet,
     xlsx::{
         Omissions,
-        rules::{ICONS, OPERATORS},
+        rules::{BAR_ID_EXT, CF_EXT, ICONS, OPERATORS, X14, XM},
+        styles::Style,
     },
 };
 use usual_ooxml::xml::Writer;
@@ -26,15 +27,18 @@ fn bound(b: &ValidationBound) -> String {
         ValidationBound::Formula { formula } => raw(formula).into(),
     }
 }
-fn point(w: &mut Writer, t: &Threshold) {
-    let (kind, val) = match t {
+fn point_value(t: &Threshold) -> (&'static str, Option<String>) {
+    match t {
         Threshold::Min => ("min", None),
         Threshold::Max => ("max", None),
         Threshold::Number { value } => ("num", Some(value.to_string())),
         Threshold::Percent { value } => ("percent", Some(value.to_string())),
         Threshold::Percentile { value } => ("percentile", Some(value.to_string())),
         Threshold::Formula { formula } => ("formula", Some(raw(formula).into())),
-    };
+    }
+}
+fn point(w: &mut Writer, t: &Threshold) {
+    let (kind, val) = point_value(t);
     let mut a = vec![("type", kind.into())];
     if let Some(v) = val {
         a.push(("val", v));
@@ -45,6 +49,7 @@ pub(super) fn write(
     w: &mut Writer,
     book: &Workbook,
     s: &Sheet,
+    sheet_index: usize,
     catalog: &mut Catalog,
     omitted: &mut Omissions,
 ) {
@@ -55,7 +60,7 @@ pub(super) fn write(
         ];
         let mapped = cell_comparison(&rule.effect);
         let effect = mapped.as_ref().unwrap_or(&rule.effect);
-        let Some(kind) = rule_type(effect, catalog, &mut a) else {
+        let Some(kind) = rule_type(effect, rule.border.as_ref(), catalog, &mut a) else {
             omitted.insert("conditional formatting rule".into());
             continue;
         };
@@ -74,12 +79,108 @@ pub(super) fn write(
             )],
         );
         w.open_attrs("cfRule", &a);
-        effect_body(w, effect, omitted);
+        effect_body(w, effect);
+        if matches!(effect, E::DataBar { .. }) {
+            w.open("extLst", &[]);
+            w.open("ext", &[("uri", BAR_ID_EXT), ("xmlns:x14", X14)]);
+            w.leaf("x14:id", &[], &bar_id(sheet_index, i));
+            w.close("ext");
+            w.close("extLst");
+        }
         w.close("cfRule");
         w.close("conditionalFormatting");
     }
     validations(w, book, s);
 }
+// Deterministic GUIDs pair the compatibility rule with its worksheet extension.
+fn bar_id(sheet: usize, rule: usize) -> String {
+    format!(
+        "{{A0100000-0000-4000-8000-{:012X}}}",
+        (sheet as u64) << 32 | rule as u64
+    )
+}
+
+fn extended_point(w: &mut Writer, threshold: Option<&Threshold>, automatic: &'static str) {
+    let (kind, value) = threshold.map_or((automatic, None), point_value);
+    if let Some(value) = value {
+        w.open("x14:cfvo", &[("type", kind)]);
+        w.leaf("xm:f", &[], &value);
+        w.close("x14:cfvo");
+    } else {
+        w.empty("x14:cfvo", &[("type", kind)]);
+    }
+}
+
+pub(super) fn bar_extensions(w: &mut Writer, sheet: &Sheet, sheet_index: usize) {
+    let bars = sheet
+        .objects
+        .conditional_rules
+        .iter()
+        .enumerate()
+        .filter(|(_, rule)| matches!(rule.effect, E::DataBar { .. }));
+    if bars.clone().next().is_none() {
+        return;
+    }
+    w.open("extLst", &[]);
+    w.open("ext", &[("uri", CF_EXT), ("xmlns:x14", X14)]);
+    w.open("x14:conditionalFormattings", &[("xmlns:xm", XM)]);
+    for (index, rule) in bars {
+        let E::DataBar {
+            color,
+            gradient,
+            negative_color,
+            min,
+            max,
+            bar_only,
+        } = &rule.effect
+        else {
+            continue;
+        };
+        w.open("x14:conditionalFormatting", &[]);
+        w.open(
+            "x14:cfRule",
+            &[("type", "dataBar"), ("id", &bar_id(sheet_index, index))],
+        );
+        w.open(
+            "x14:dataBar",
+            &[
+                ("minLength", "0"),
+                ("maxLength", "100"),
+                ("gradient", bit(*gradient)),
+                ("border", bit(*gradient)),
+                ("showValue", bit(!*bar_only)),
+            ],
+        );
+        extended_point(w, min.as_ref(), "autoMin");
+        extended_point(w, max.as_ref(), "autoMax");
+        w.empty("x14:fillColor", &[("rgb", &argb(color))]);
+        if *gradient {
+            w.empty("x14:borderColor", &[("rgb", &argb(color))]);
+        }
+        if let Some(negative) = negative_color {
+            w.empty("x14:negativeFillColor", &[("rgb", &argb(negative))]);
+        }
+        w.empty("x14:axisColor", &[("rgb", "FF000000")]);
+        w.close("x14:dataBar");
+        w.close("x14:cfRule");
+        w.leaf(
+            "xm:sqref",
+            &[],
+            &rule
+                .ranges
+                .iter()
+                .copied()
+                .map(range_a1)
+                .collect::<Vec<_>>()
+                .join(" "),
+        );
+        w.close("x14:conditionalFormatting");
+    }
+    w.close("x14:conditionalFormattings");
+    w.close("ext");
+    w.close("extLst");
+}
+
 fn validations(w: &mut Writer, book: &Workbook, s: &Sheet) {
     if s.validation.0.is_empty() {
         return;
@@ -206,10 +307,28 @@ fn cell_comparison(effect: &E) -> Option<E> {
     })
 }
 
-fn rule_type(effect: &E, catalog: &mut Catalog, a: &mut super::Attributes) -> Option<&'static str> {
+fn rule_type(
+    effect: &E,
+    border: Option<&Border>,
+    catalog: &mut Catalog,
+    a: &mut super::Attributes,
+) -> Option<&'static str> {
     let mut differential = |format: &FormatPatch| {
         let format = format.patched(&CellFormat::default()).unwrap_or_default();
-        a.push(("dxfId", catalog.differential(&format).to_string()));
+        let borders = border.map_or_else(BorderPatch::default, |border| {
+            let edge = Change::Set(border.clone());
+            BorderPatch {
+                top: edge.clone(),
+                bottom: edge.clone(),
+                left: edge.clone(),
+                right: edge,
+                ..BorderPatch::default()
+            }
+        });
+        a.push((
+            "dxfId",
+            catalog.differential(&Style { format, borders }).to_string(),
+        ));
     };
     Some(match effect {
         E::CellValue {
@@ -281,7 +400,7 @@ fn rule_type(effect: &E, catalog: &mut Catalog, a: &mut super::Attributes) -> Op
     })
 }
 
-fn effect_body(w: &mut Writer, effect: &E, omitted: &mut Omissions) {
+fn effect_body(w: &mut Writer, effect: &E) {
     match effect {
         E::CellValue { formulas, .. } => {
             for f in formulas {
@@ -297,16 +416,20 @@ fn effect_body(w: &mut Writer, effect: &E, omitted: &mut Omissions) {
             min,
             max,
             bar_only,
-            negative_color,
+            ..
         } => {
-            w.open("dataBar", &[("showValue", bit(!*bar_only))]);
+            w.open(
+                "dataBar",
+                &[
+                    ("showValue", bit(!*bar_only)),
+                    ("minLength", "10"),
+                    ("maxLength", "90"),
+                ],
+            );
             point(w, min.as_ref().unwrap_or(&Threshold::Min));
             point(w, max.as_ref().unwrap_or(&Threshold::Max));
             w.empty("color", &[("rgb", &argb(color))]);
             w.close("dataBar");
-            if negative_color.is_some() {
-                omitted.insert("negative data bar colour".into());
-            }
         }
         E::ColorScale { stops } => {
             w.open("colorScale", &[]);
