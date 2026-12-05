@@ -14,6 +14,7 @@ mod logic;
 mod lookup;
 mod math;
 mod matrix;
+mod regression;
 mod stats;
 mod text;
 
@@ -708,6 +709,10 @@ static SPECS: &[Spec] = &[
     spec(Statistical, "POISSON.DIST", 3, 3, "sss", distribution::poisson_dist, "POISSON.DIST(x, mean, cumulative)", "Returns the Poisson distribution."),
     spec(Statistical, "CONFIDENCE.NORM", 3, 3, "sss", distribution::confidence_norm, "CONFIDENCE.NORM(alpha, standard_dev, size)", "Returns the confidence interval half-width using a normal distribution."),
     spec(Statistical, "CONFIDENCE.T", 3, 3, "sss", distribution::confidence_t, "CONFIDENCE.T(alpha, standard_dev, size)", "Returns the confidence interval half-width using a Student's t-distribution."),
+    spec(Statistical, "LINEST", 1, 4, "rrss", regression::linest, "LINEST(known_y's, [known_x's], [const], [stats])", "Returns least-squares regression coefficients and optional statistics."),
+    spec(Statistical, "LOGEST", 1, 4, "rrss", regression::logest, "LOGEST(known_y's, [known_x's], [const], [stats])", "Returns the parameters of an exponential trend and optional statistics."),
+    spec(Statistical, "TREND", 1, 4, "rrrs", regression::trend, "TREND(known_y's, [known_x's], [new_x's], [const])", "Returns values along a linear trend."),
+    spec(Statistical, "GROWTH", 1, 4, "rrrs", regression::growth, "GROWTH(known_y's, [known_x's], [new_x's], [const])", "Returns values along an exponential trend."),
     // Logical
     lazy(Logical, "IF", 2, 3, Lazy::If, "IF(logical_test, value_if_true, [value_if_false])", "Returns one value when a test is true and another when it is false."),
     lazy(Logical, "IFS", 2, MANY, Lazy::Ifs, "IFS(logical_test1, value_if_true1, [logical_test2, value_if_true2, …])", "Evaluates multiple conditions and returns a value that corresponds to the first true condition."),

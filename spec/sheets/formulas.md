@@ -239,3 +239,10 @@ ISREF and AREAS inspect a reference including unions. FORMULATEXT reads the orig
 formula and ISFORMULA checks whether the referenced cell contains one. SHEET returns
 a one-based sheet index and SHEETS counts worksheets. CELL can report a reference's
 row, column, absolute address, contents or value type.
+
+### SHEETS-FORMULA-027: Regression arrays
+
+LINEST and LOGEST return coefficients in reverse predictor order, followed by the
+intercept. The stats option adds standard errors, fit statistics and sums of squares.
+TREND and GROWTH apply the fitted coefficients to new observations. Known y values
+may be arranged as a row or column. Multiple predictors use the other dimension.

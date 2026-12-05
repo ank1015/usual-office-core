@@ -351,3 +351,16 @@ fn reference_lookup() {
     close("=AREAS((A1:B2,D4))", &[], 2.0);
     assert_eq!(calc("=FORMULATEXT(A1)"), NA, "FORMULATEXT(A1)");
 }
+
+// SHEETS-FORMULA-027
+#[test]
+fn regression_arrays() {
+    close("=INDEX(LINEST({5;7;8;10},{1,0;2,0;1,1;2,1}),1,1)", &[], 3.0);
+    close("=INDEX(LOGEST({2;4;8},{1;2;3}),1,1)", &[], 2.0);
+    close(
+        "=INDEX(TREND({5;7;8;10},{1,0;2,0;1,1;2,1},{3,2}),1)",
+        &[],
+        15.0,
+    );
+    close("=GROWTH({2;4;8},{1;2;3},4)", &[], 16.0);
+}
