@@ -16,6 +16,7 @@ export type Pane = {
   /** Which pane: opening the one open again keeps it. */
   id: string;
   title: string;
+  back?: (() => void) | undefined;
   render: Render;
   /** The ⋯ menu at the pane's top right; without it, no ⋯. */
   menu?: (() => MenuEntry[]) | undefined;
@@ -96,6 +97,7 @@ export function TaskPaneHost() {
     <TaskPane
       key={pane.id}
       title={pane.title}
+      back={pane.back}
       menu={pane.menu}
       role={pane.role}
       still={pane.id === first}
@@ -112,6 +114,7 @@ export function TaskPaneHost() {
  */
 export function TaskPane({
   title,
+  back,
   menu,
   role,
   close,
@@ -119,6 +122,7 @@ export function TaskPane({
   children,
 }: {
   title: string;
+  back?: (() => void) | undefined;
   menu?: (() => MenuEntry[]) | undefined;
   role?: 'dialog' | undefined;
   close: () => void;
@@ -141,6 +145,11 @@ export function TaskPane({
       }}
     >
       <header className="x-pane-header">
+        {back === undefined ? null : (
+          <button type="button" className="x-pane-button" aria-label="Back" onClick={back}>
+            <Icon icon="chevron-left" size={16} />
+          </button>
+        )}
         <h2>{title}</h2>
         {menu === undefined ? null : (
           <>

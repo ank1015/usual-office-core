@@ -410,7 +410,7 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
       editor.apply({ type: 'toggleCheckboxes', sheet, ranges });
     } else if (e.key === 'F2') {
       e.preventDefault();
-      if (!ghost) setEditing(current?.input ?? '');
+      if (!ghost) setEditing(current?.input ?? '', 'cell', 'edit');
     } else if (e.key === 'Delete' || e.key === 'Backspace') {
       e.preventDefault();
       if (cells.some(({ row, col }) => ranges.some((range) => contains(range, row, col)))) {
@@ -830,7 +830,7 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
               // A merged cell is edited in its top-left; a dropdown's opens its picker.
               const at = topLeft(merges, target.at);
               if (openPickerAt(editor, at)) return;
-              setEditing(data.get(at.row, at.col)?.input ?? '');
+              setEditing(data.get(at.row, at.col)?.input ?? '', 'cell', 'edit');
             }}
           >
             <GridWindow
@@ -844,6 +844,7 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
               formatAt={formats.at.bind(formats)}
               nextInputColumn={data.nextInputColumn}
               editing={formula.cellEditing}
+              referenceHit={(x, y) => hit(x, y)?.at}
               spill={spill}
               merges={merges}
               borders={editor.view.borders}

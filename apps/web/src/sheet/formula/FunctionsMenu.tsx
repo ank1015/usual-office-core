@@ -34,7 +34,7 @@ export function proposedRange(cells: CellView[], at: CellRef): Area | undefined 
 }
 
 /** Starts editing the active cell with the function, or puts it in the formula being edited. */
-export function insertFunction(editor: Editor, name: string) {
+export function insertFunction(editor: Editor, name: string, proposeRange = true) {
   const { edit } = editor;
   const s = edit.get();
   if (s !== undefined && isFormula(s.text)) {
@@ -55,7 +55,8 @@ export function insertFunction(editor: Editor, name: string) {
   let text = `=${name}(`;
   let caret = text.length;
   let pointing: Pointing | undefined;
-  const range = COMMON.includes(name) ? proposedRange(editor.view.cells, active) : undefined;
+  const range =
+    proposeRange && COMMON.includes(name) ? proposedRange(editor.view.cells, active) : undefined;
   if (range !== undefined) {
     // The range proposed is pointed at: clicking or the arrow keys put another in its place.
     const ref = addressOf(range, 'cell');
@@ -73,6 +74,7 @@ export function insertFunction(editor: Editor, name: string) {
     text,
     origin: { sheet: editor.sheet, row: active.row, col: active.col },
     initial,
+    selection: editor.selection,
     caret,
     place: 'cell',
     pointing,

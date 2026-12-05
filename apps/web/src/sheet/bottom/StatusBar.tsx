@@ -28,6 +28,15 @@ export function StatusBar() {
   const editor = useEditor();
   const { zoom, setZoom, focusGrid, workbook, sheet } = editor;
   const circular = workbook.circularReference(sheet);
+  const entry = useSyncExternalStore(editor.edit.subscribe, editor.edit.get);
+  const mode =
+    entry === undefined
+      ? 'Ready'
+      : entry.mode === 'edit'
+        ? 'Edit'
+        : entry.pointing
+          ? 'Point'
+          : 'Enter';
   const copying = activeMark(useSyncExternalStore(subscribe, snapshot), editor) !== undefined;
   const zoomMenu = useDropdown();
   const fullScreen = useFullScreen();
@@ -39,6 +48,9 @@ export function StatusBar() {
 
   return (
     <>
+      <span className="x-status-mode" aria-label="Cell mode">
+        {mode}
+      </span>
       {!copying && (
         <button
           type="button"

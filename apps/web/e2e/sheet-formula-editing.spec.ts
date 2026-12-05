@@ -34,6 +34,123 @@ async function typeColumn(page: Page, from: string, inputs: string[]) {
 
 const BLUE = 'rgb(43, 98, 200)';
 
+test('Option+Enter inserts a newline and wraps the cell', async ({ page }) => {
+  await newSpreadsheet(page);
+  await page.keyboard.type('first');
+  await page.keyboard.press('Alt+Enter');
+  await page.keyboard.type('second');
+  await expect(bar(page)).toHaveValue('first\nsecond');
+  await expect(cell(page, 'A1')).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Enter');
+  await expect(cell(page, 'A1')).toHaveText('first second');
+  await expect(cell(page, 'A2')).toHaveAttribute('aria-selected', 'true');
+  expect((await cell(page, 'A1').boundingBox())?.height ?? 0).toBeGreaterThan(
+    (await cell(page, 'A2').boundingBox())?.height ?? 0,
+  );
+});
+
+test('F2 switches point and edit mode and the status bar follows', async ({ page }) => {
+  await newSpreadsheet(page);
+  const mode = page.getByLabel('Cell mode');
+  await expect(mode).toHaveText('Ready');
+  await cell(page, 'C2').click();
+  await page.keyboard.type('=A1+');
+  await expect(mode).toHaveText('Enter');
+  await page.keyboard.press('F2');
+  await expect(mode).toHaveText('Edit');
+  await page.keyboard.press('ArrowLeft');
+  await expect(bar(page)).toHaveValue('=A1+');
+  await page.keyboard.press('End');
+  await page.keyboard.press('F2');
+  await page.keyboard.press('ArrowLeft');
+  await expect(mode).toHaveText('Point');
+  await expect(bar(page)).toHaveValue('=A1+B2');
+  await page.keyboard.press('F2');
+  await expect(mode).toHaveText('Edit');
+  await page.keyboard.press('F2');
+  await expect(mode).toHaveText('Point');
+  await page.keyboard.press('F2');
+  await page.keyboard.press('ArrowLeft');
+  await expect(mode).toHaveText('Edit');
+  await expect(bar(page)).toHaveValue('=A1+B2');
+  await page.keyboard.press('Escape');
+  await expect(mode).toHaveText('Ready');
+});
+
+test('Ctrl+Enter fills a selection with translated formulas as one change', async ({ page }) => {
+  await newSpreadsheet(page);
+  await typeColumn(page, 'A1', ['10', '20', '30']);
+  await cell(page, 'B1').click();
+  await page.keyboard.press('Shift+ArrowDown');
+  await page.keyboard.press('Shift+ArrowDown');
+  await page.keyboard.type('=A1+$A$1');
+  await page.keyboard.press('Control+Enter');
+  for (const [address, value] of [
+    ['B1', '20'],
+    ['B2', '30'],
+    ['B3', '40'],
+  ] as const) {
+    await expect(cell(page, address)).toHaveText(value);
+    await expect(cell(page, address)).toHaveAttribute('aria-selected', 'true');
+  }
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(cell(page, 'B3')).toBeEmpty();
+  await expect(cell(page, 'B1')).toBeEmpty();
+});
+
+test('text AutoComplete uses a unique prefix from the same column above or below', async ({
+  page,
+}) => {
+  await newSpreadsheet(page);
+  await typeColumn(page, 'A1', ['Apple']);
+  await typeColumn(page, 'A4', ['Pearl']);
+  await typeColumn(page, 'A5', ['Peach']);
+  await cell(page, 'A2').click();
+  await page.keyboard.type('a');
+  await expect(bar(page)).toHaveValue('Apple');
+  await expect
+    .poll(() => bar(page).evaluate((el: HTMLTextAreaElement) => el.selectionStart))
+    .toBe(1);
+  await page.keyboard.press('Enter');
+  await expect(cell(page, 'A2')).toHaveText('Apple');
+  await page.keyboard.type('pe');
+  await expect(bar(page)).toHaveValue('pe');
+  await page.keyboard.type('ar');
+  await expect(bar(page)).toHaveValue('Pearl');
+  await page.keyboard.press('Escape');
+  await cell(page, 'B2').click();
+  await page.keyboard.type('A');
+  await expect(bar(page)).toHaveValue('A');
+});
+
+test('reference corners resize and borders move the range while keeping its absolute markers', async ({
+  page,
+}) => {
+  await newSpreadsheet(page);
+  await cell(page, 'F2').click();
+  await page.keyboard.type('=SUM($B$2:C3)');
+  const outline = page.getByRole('img', { name: 'Reference $B$2:C3' });
+  const corner = await outline.locator('[data-corner=se]').boundingBox();
+  const target = await cell(page, 'D4').boundingBox();
+  if (!corner || !target) throw new Error('Reference handle is missing');
+  await page.mouse.move(corner.x + corner.width / 2, corner.y + corner.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 4 });
+  await page.mouse.up();
+  await expect(bar(page)).toHaveValue('=SUM($B$2:D4)');
+  const resized = page.getByRole('img', { name: 'Reference $B$2:D4' });
+  const edge = await resized.locator('.formula-range-edge.w').boundingBox();
+  if (!edge) throw new Error('Reference border is missing');
+  const x = edge.x + edge.width / 2;
+  const y = edge.y + edge.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + target.width, y + target.height, { steps: 4 });
+  await page.mouse.up();
+  await expect(bar(page)).toHaveValue('=SUM($C$3:E5)');
+  await expect(page.getByRole('img', { name: 'Reference $C$3:E5' })).toBeVisible();
+});
+
 test('a formula’s references are coloured, and their cells outlined in the same colour', async ({
   page,
 }) => {
@@ -75,9 +192,12 @@ test('typing a function’s name suggests functions; Tab or Enter puts the chose
   page,
 }) => {
   await newSpreadsheet(page);
-  await page.keyboard.type('=sum');
+  await page.keyboard.type('=su');
   const list = suggestions(page);
   await expect(list).toBeVisible();
+  await expect(list.getByRole('option').first()).toHaveAccessibleName('SUBSTITUTE');
+  await expect(list.getByRole('option').first().locator('svg')).toBeVisible();
+  await page.keyboard.type('m');
   await expect(list.getByRole('option').first()).toHaveAccessibleName('SUM');
   await expect(list.getByRole('option', { name: 'SUM', exact: true })).toHaveAttribute(
     'aria-selected',
@@ -113,6 +233,8 @@ test('inside a function’s parentheses, its help shows the argument being typed
   const help = page.getByRole('tooltip', { name: 'SUM help' });
   await expect(help).toBeVisible();
   await expect(help.locator('b')).toHaveText('number1');
+  await expect(help.getByRole('link', { name: 'SUM', exact: true })).toHaveAttribute('href', /SUM/);
+  await expect(help).toContainText('=SUM(A1:A3)');
   await expect(help).toContainText('Adds all the numbers in a range of cells.');
 
   await page.keyboard.type('1,');
@@ -127,7 +249,7 @@ test('inside a function’s parentheses, its help shows the argument being typed
   await expect(round).toBeVisible();
   await expect(round.locator('p')).toHaveCount(0);
   await round.getByRole('button', { name: 'Expand function help' }).click();
-  await expect(round.locator('p')).toBeVisible();
+  await expect(round.getByText('Description')).toBeVisible();
 
   // Outside any call, there is no help.
   await page.keyboard.type('2.5)');
@@ -266,7 +388,7 @@ test('AutoSum’s menu starts a formula, proposing the numbers above', async ({ 
   await expect(bar(page)).toHaveValue('=MAX(D7)');
   await page.keyboard.press('Escape');
 
-  // A category, on Formulas, lists its functions; choosing one asks for its arguments.
+  // A category, on Formulas, lists its functions; choosing one starts it in the cell.
   await cell(page, 'F1').click();
   await page.getByRole('tab', { name: 'Formulas' }).click();
   await page.getByRole('button', { name: 'Math & Trig', exact: true }).click();
@@ -274,10 +396,11 @@ test('AutoSum’s menu starts a formula, proposing the numbers above', async ({ 
     .getByRole('menu', { name: 'Math & Trig' })
     .getByRole('menuitem', { name: 'ABS', exact: true })
     .click();
-  const args = page.getByRole('dialog', { name: 'Function Arguments' });
-  await args.getByRole('textbox', { name: 'Number' }).fill('-3');
-  await args.getByRole('button', { name: 'OK' }).click();
+  await expect(bar(page)).toHaveValue('=ABS(');
+  await expect(page.getByRole('tooltip', { name: 'ABS help' })).toBeVisible();
+  await page.keyboard.type('-3)\n');
   await expect(cell(page, 'F1')).toHaveText('3');
+  await cell(page, 'F1').click();
   await expect(bar(page)).toHaveValue('=ABS(-3)');
 });
 
@@ -310,26 +433,23 @@ test('Ctrl+` shows formulas in their cells, and again their values', async ({ pa
   await expect(cell(page, 'A2')).toHaveText('42');
 });
 
-test('suggestions put the commonest functions first', async ({ page }) => {
+test('suggestions sort alphabetically and scroll to the keyboard selection', async ({ page }) => {
   await newSpreadsheet(page);
   const list = suggestions(page);
-  for (const [typed, first] of [
-    ['=SU', ['SUM', 'SUMIF', 'SUMIFS']],
-    ['=CO', ['COUNT', 'COUNTA', 'COUNTIF']],
-    ['=AV', ['AVERAGE']],
-    ['=IF', ['IF', 'IFERROR']],
-    ['=VL', ['VLOOKUP']],
-  ] as const) {
-    await page.keyboard.type(typed);
-    const options = list.getByRole('option');
-    for (const [i, name] of first.entries())
-      await expect(options.nth(i)).toHaveAccessibleName(name);
-    await page.keyboard.press('Escape');
-  }
-  // Tab puts in the first: SUM, not SUBSTITUTE.
+  await page.keyboard.type('=S');
+  const options = list.getByRole('option');
+  const names = await options.evaluateAll((items) =>
+    items.map((item) => item.getAttribute('aria-label') ?? ''),
+  );
+  expect(names.length).toBeGreaterThan(7);
+  expect(names).toEqual(names.toSorted((a, b) => a.localeCompare(b)));
+  await page.keyboard.press('ArrowUp');
+  await expect(options.last()).toHaveAttribute('aria-selected', 'true');
+  await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await page.keyboard.press('Escape');
   await page.keyboard.type('=SU');
   await page.keyboard.press('Tab');
-  await expect(bar(page)).toHaveValue('=SUM(');
+  await expect(bar(page)).toHaveValue('=SUBSTITUTE(');
 });
 
 test('table references are coloured and outline the part of the table they name; its columns are suggested', async ({

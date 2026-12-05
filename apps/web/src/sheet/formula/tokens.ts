@@ -443,6 +443,36 @@ function stateOf(part: Part): number {
   }
 }
 
+/** Writes new endpoints while retaining each endpoint's absolute markers. */
+export function resizeReference(ref: Reference, from: Area, to: Area): string {
+  const [first, last] = ref.parts;
+  if (first === undefined) return ref.text;
+  const edge = (axis: 'row' | 'col', firstAt: number, other: boolean) => {
+    const min = axis === 'row' ? 'startRow' : 'startCol';
+    const max = axis === 'row' ? 'endRow' : 'endCol';
+    return to[(firstAt === from[min]) !== other ? min : max];
+  };
+  const endpoint = (part: Part, other: boolean) =>
+    writePart(
+      {
+        ...part,
+        ...(part.kind !== 'col' && first.kind !== 'col'
+          ? { row: edge('row', first.row, other) }
+          : {}),
+        ...(part.kind !== 'row' && first.kind !== 'row'
+          ? { col: edge('col', first.col, other) }
+          : {}),
+      },
+      stateOf(part),
+    );
+  const one = last === undefined && to.startRow === to.endRow && to.startCol === to.endCol;
+  return (
+    ref.text.slice(0, ref.addressStart - ref.start) +
+    endpoint(first, false) +
+    (one ? '' : ':' + endpoint(last ?? first, true))
+  );
+}
+
 /**
  * F4: the reference at the caret with its `$` marks cycled (A1 → $A$1 → A$1 → $A1 → A1), both
  * ends of a range alike. Returns the new text and where the reference now ends.

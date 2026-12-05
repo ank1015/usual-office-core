@@ -3,6 +3,7 @@
 // point at its cells), and so that the Functions menu can start one.
 
 import type { CellRef } from '@usual-office/core/sheets';
+import type { Selection } from '../gridSelection.ts';
 
 /** A reference being put into the formula by pointing at cells (clicking, dragging, arrows). */
 export type Pointing = {
@@ -21,17 +22,27 @@ export type EditSession = {
   origin: { sheet: string; row: number; col: number };
   /** The cell's input when the edit began: committing the same changes nothing. */
   initial: string;
+  selection?: Selection | undefined;
   /** Where the caret is in the text. */
   caret: number;
   /** In the cell (typing, F2, double-click) or in the formula bar (clicked). */
   place: 'cell' | 'bar';
+  mode?: 'edit' | undefined;
+  completion?: number | undefined;
+  wrap?: boolean | undefined;
+  hiddenHelp?: string | undefined;
   pointing?: Pointing | undefined;
   /** The caret is to be put at `caret` in the input: the text was changed by the editor. */
   placeCaret?: boolean | undefined;
 };
 
 /** Where to go once the sheet the edit went into is open again (Enter on another sheet). */
-export type ReturnTo = { at: CellRef; axis: 'row' | 'col'; delta: number };
+export type ReturnTo = {
+  at: CellRef;
+  axis: 'row' | 'col';
+  delta: number;
+  selection?: Selection | undefined;
+};
 
 export class EditStore {
   #session: EditSession | undefined;

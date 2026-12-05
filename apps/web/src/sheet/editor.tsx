@@ -224,13 +224,13 @@ export function useEditorState(
   function exportExcel() {
     const ops: Op[] = sheets.flatMap(({ id }) => {
       const imported = book.layout(id).view ?? { zoom: 100, gridlines: true };
-      const zoom = Math.round(
+      const level = Math.round(
         (zooms[id] ?? readSheetZoom(handlers.workbookId, id, imported.zoom / 100)) * 100,
       );
       const { gridlines } = readViewOptions(handlers.workbookId, id, imported.gridlines);
-      return zoom === imported.zoom && gridlines === imported.gridlines
+      return level === imported.zoom && gridlines === imported.gridlines
         ? []
-        : [{ type: 'setWorksheetView', sheet: id, view: { zoom, gridlines } }];
+        : [{ type: 'setWorksheetView', sheet: id, view: { zoom: level, gridlines } }];
     });
     if (!ops.length) return book.toXlsx();
     using copy = Workbook.fromJson(book.toJson());

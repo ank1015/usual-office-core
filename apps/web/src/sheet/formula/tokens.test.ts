@@ -113,9 +113,9 @@ test('defined names are suggested with the functions, as in Excel', () => {
 
 const first = (typed: string) => suggestionsFor(typed).map((f) => f.name);
 
-test('suggestions put the commonest functions first, as Sheets', () => {
-  expect(first('SU').slice(0, 2)).toEqual(['SUM', 'SUMIF']);
-  expect(first('CO').slice(0, 3)).toEqual(['COUNT', 'COUNTA', 'COUNTIF']);
+test('function suggestions are alphabetical', () => {
+  expect(first('SU').slice(0, 2)).toEqual(['SUBSTITUTE', 'SUM']);
+  expect(first('CO')).toEqual(first('CO').toSorted((a, b) => a.localeCompare(b)));
   expect(first('IF')[0]).toBe('IF');
   expect(first('av')[0]).toBe('AVERAGE');
 });

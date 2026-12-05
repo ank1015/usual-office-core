@@ -2,6 +2,7 @@ import { useSelectedChart } from './chart/chartStore.ts';
 import { PageBreakGuides } from './print/PageBreakGuides.tsx';
 import {
   type CellFormat,
+  type CellRef,
   type CellView,
   type DrawingContent,
   type Workbook,
@@ -94,6 +95,7 @@ type Props = {
   formatAt: (row: number, col: number) => CellFormat | undefined;
   nextInputColumn: (row: number, col: number) => number | undefined;
   editing: string | undefined;
+  referenceHit: (x: number, y: number) => CellRef | undefined;
   spill: SpillRange | undefined;
   merges: Range[];
   borders: CellBorders;
@@ -156,6 +158,7 @@ export function GridWindow({
   formatAt,
   nextInputColumn,
   editing,
+  referenceHit,
   spill,
   merges,
   borders,
@@ -386,7 +389,14 @@ export function GridWindow({
       <CopyMark rows={rows} cols={cols} view={viewport.view} />
       <PasteOptions rows={rows} cols={cols} view={viewport.view} />
       <TableTabs rows={rows} cols={cols} view={viewport.view} frozen={frozen} />
-      <FormulaRanges rows={rows} cols={cols} view={viewport.view} />
+      <FormulaRanges
+        rows={rows}
+        cols={cols}
+        view={viewport.view}
+        hit={referenceHit}
+        headingWidth={rowHeader}
+        headingHeight={columnHeader}
+      />
     </div>
   );
 }
