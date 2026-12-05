@@ -470,11 +470,12 @@ test('SHEETS-HOME-005: a General table column stays General when a row is typed'
   await typeDown(page, ['ID', '11', '12']);
   await cell(page, 'A2').click();
   await convertToTable(page);
-  await expect(page.getByRole('button', { name: 'ID column' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Filter column A', exact: true })).toBeVisible();
   await cell(page, 'A4').click();
   await typeDown(page, ['13']);
   await expect(cell(page, 'A4')).toHaveText('13');
   await cell(page, 'A4').click();
+  await expect(page.getByRole('tab', { name: 'Table Design', exact: true })).toBeVisible();
   await expect(page.getByRole('combobox', { name: 'Number Format' })).toHaveValue('General');
 });
 
