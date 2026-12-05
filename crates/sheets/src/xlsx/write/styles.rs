@@ -15,7 +15,7 @@ pub(super) fn argb(color: &str) -> String {
 pub(super) struct Catalog {
     indexes: HashMap<String, usize>,
     styles: Vec<Style>,
-    pub differential: Vec<CellFormat>,
+    pub differential: Vec<Style>,
 }
 impl Catalog {
     pub fn index(&mut self, f: Style) -> usize {
@@ -26,7 +26,7 @@ impl Catalog {
             next
         })
     }
-    pub fn differential(&mut self, f: &CellFormat) -> usize {
+    pub fn differential(&mut self, f: &Style) -> usize {
         if let Some(i) = self.differential.iter().position(|d| d == f) {
             i
         } else {
@@ -101,7 +101,8 @@ impl Catalog {
         );
         w.close("cellStyles");
         w.open("dxfs", &[("count", &self.differential.len().to_string())]);
-        for f in &self.differential {
+        for style in &self.differential {
+            let f = &style.format;
             w.open("dxf", &[]);
             if has_font(f) {
                 font(&mut w, f, true);
@@ -111,6 +112,9 @@ impl Catalog {
             }
             if let Some(c) = &f.fill_color {
                 fill(&mut w, Some(c), "solid");
+            }
+            if style.borders != BorderPatch::default() {
+                border(&mut w, &style.borders);
             }
             w.close("dxf");
         }

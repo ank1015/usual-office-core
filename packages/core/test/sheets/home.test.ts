@@ -138,12 +138,12 @@ test('conditional visuals use full-range statistics and resolve priority per att
       icon: { set: 'threeFlags', index: 0 },
     })),
   ]);
-  book.apply({ type: 'moveConditionalRule', sheet, id: 'icons', to: 0 });
+  book.apply({ type: 'moveConditionalRule', sheet, id: 'ranking', to: 0 });
   expect(book.conditionalRules(sheet).map((rule) => rule.id)).toEqual([
-    'icons',
     'ranking',
-    'bar',
+    'icons',
     'scale',
+    'bar',
   ]);
 });
 

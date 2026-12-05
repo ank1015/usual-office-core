@@ -15,7 +15,7 @@ pub(super) struct Style {
 #[derive(Default)]
 pub(super) struct Styles {
     pub cells: Vec<Style>,
-    pub differential: Vec<CellFormat>,
+    pub differential: Vec<Style>,
 }
 
 fn font(el: &Element) -> CellFormat {
@@ -270,7 +270,12 @@ pub(super) fn read(root: &Element, omitted: &mut Omissions) -> Styles {
                 .child_s("numFmt")
                 .and_then(|n| n.a("formatCode"))
                 .map(number);
-            format
+            Style {
+                format,
+                borders: dxf
+                    .child_s("border")
+                    .map_or_else(BorderPatch::default, borders),
+            }
         })
         .collect();
     Styles {

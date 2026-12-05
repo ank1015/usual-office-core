@@ -102,32 +102,37 @@
     font-size: 11px;
   }
 
-  .cell-data-bar {
+  .cell-data-bar-track {
     position: absolute;
-    top: 2px;
-    height: calc(100% - 4px);
-    opacity: 0.45;
+    inset: 2px 3px;
     pointer-events: none;
     z-index: -1;
   }
-  .grid-cell:has(.cell-data-bar) {
+  .cell-data-bar,
+  .cell-data-bar-axis {
+    position: absolute;
+    inset-block: 0;
+  }
+  .cell-data-bar {
+    box-sizing: border-box;
+    min-width: 1px;
+  }
+  .cell-data-bar-axis {
+    border-left: 1px dashed #555;
+  }
+  .grid-cell:has(.cell-data-bar-track) {
     isolation: isolate;
   }
   .grid-cell .cell-condition-icon {
     position: absolute;
-    inset: 2px auto auto 3px;
-    color: #ac4b47;
+    inset: 50% auto auto 3px;
+    transform: translateY(-50%);
     pointer-events: none;
-    padding: 0;
-    line-height: 1;
   }
-  .grid-cell .cell-condition-icon[data-index='1'] {
-    color: #a57516;
-  }
-  .grid-cell .cell-condition-icon[data-index='2'],
-  .grid-cell .cell-condition-icon[data-index='3'],
-  .grid-cell .cell-condition-icon[data-index='4'] {
-    color: #367454;
+  .cell-condition-border {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
   }
   .grid-standalone-checkbox {
     display: grid;

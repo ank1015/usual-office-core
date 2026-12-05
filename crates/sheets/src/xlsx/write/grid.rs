@@ -53,13 +53,14 @@ pub(super) fn sheet(
         }
         xml.close("mergeCells");
     }
-    rules::write(&mut xml, book, sheet, catalog, omitted);
+    rules::write(&mut xml, book, sheet, index, catalog, omitted);
     objects::links(&mut xml, sheet, rels);
     print::write(&mut xml, sheet);
     drawing::write(&mut xml, book, index, package, rels, omitted)?;
     super::comments::threads(sheet, index, package, rels);
     objects::notes(&mut xml, sheet, index, package, rels);
     objects::tables(&mut xml, book, sheet, package, rels, omitted)?;
+    rules::bar_extensions(&mut xml, sheet, index);
     xml.close("worksheet");
     Ok(xml.finish())
 }

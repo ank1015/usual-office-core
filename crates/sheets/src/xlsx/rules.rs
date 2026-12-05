@@ -1,11 +1,21 @@
-use super::{Omissions, SpreadsheetElement, grid::rgb, styles::Styles};
+use super::{
+    Omissions, SpreadsheetElement,
+    grid::rgb,
+    styles::{Style, Styles},
+};
 use crate::{
-    CellFormat, ColorStop, Condition, ConditionalEffect as Effect, ConditionalRule, DataValidation,
+    ColorStop, Condition, ConditionalEffect as Effect, ConditionalRule, DataValidation,
     FormatPatch, IconSet, Op, Threshold, ValidationAlert, ValidationAlertStyle, ValidationBound,
     ValidationComparison, ValidationCriteria, ValidationList, ValidationMessage,
     ValidationOperator, Workbook, parse_range,
 };
+use std::collections::BTreeMap;
 use usual_ooxml::xml::Element;
+
+pub(super) use super::table_totals::X14;
+pub(super) const XM: &str = "http://schemas.microsoft.com/office/excel/2006/main";
+pub(super) const CF_EXT: &str = "{78C0D931-6437-407D-A8EE-F0AAD7539E65}";
+pub(super) const BAR_ID_EXT: &str = "{B025F937-C7B1-47D3-B67F-A62EFF666E3E}";
 
 pub(super) const OPERATORS: &[(&str, ValidationOperator)] = &[
     ("between", ValidationOperator::Between),
@@ -116,26 +126,122 @@ fn validation(e: &Element) -> Option<DataValidation> {
 }
 
 fn threshold(e: &Element) -> Option<Threshold> {
-    let number = || e.a("val")?.parse().ok();
-    Some(match e.a("type")? {
+    read_point(e.a("type")?, e.a("val"))
+}
+
+fn read_point(kind: &str, value: Option<&str>) -> Option<Threshold> {
+    let number = || value?.parse().ok();
+    Some(match kind {
         "min" => Threshold::Min,
         "max" => Threshold::Max,
         "num" => Threshold::Number { value: number()? },
         "percent" => Threshold::Percent { value: number()? },
         "percentile" => Threshold::Percentile { value: number()? },
         "formula" => Threshold::Formula {
-            formula: format!("={}", e.a("val")?),
+            formula: format!("={}", value?.trim_start_matches('=')),
         },
         _ => return None,
     })
 }
-fn effect(e: &Element, styles: &Styles) -> Option<Effect> {
-    let format: FormatPatch = e
-        .a("dxfId")
+
+fn extension<'a>(element: &'a Element, uri: &str) -> Option<&'a Element> {
+    element.child_s("extLst")?.children_s("ext").find(|ext| {
+        ext.a("uri")
+            .is_some_and(|value| value.eq_ignore_ascii_case(uri))
+    })
+}
+
+pub(super) fn is_bar_extension(extension: &Element) -> bool {
+    extension
+        .a("uri")
+        .is_some_and(|uri| uri.eq_ignore_ascii_case(CF_EXT))
+        && extension
+            .child(X14, "conditionalFormattings")
+            .is_some_and(|groups| {
+                groups.elements().all(|group| {
+                    group.is(X14, "conditionalFormatting")
+                        && group.elements().all(|rule| {
+                            rule.is(XM, "sqref")
+                                || rule.is(X14, "cfRule")
+                                    && rule.a("priority").is_none()
+                                    && rule.a("id").is_some()
+                                    && rule.child(X14, "dataBar").is_some()
+                        })
+                })
+            })
+}
+
+fn linked_bars(root: &Element) -> BTreeMap<String, &Element> {
+    extension(root, CF_EXT)
+        .and_then(|ext| ext.child(X14, "conditionalFormattings"))
+        .into_iter()
+        .flat_map(Element::elements)
+        .filter(|group| group.is(X14, "conditionalFormatting"))
+        .flat_map(Element::elements)
+        .filter(|rule| rule.is(X14, "cfRule") && rule.a("priority").is_none())
+        .filter_map(|rule| {
+            Some((
+                rule.a("id")?.to_ascii_uppercase(),
+                rule.child(X14, "dataBar")?,
+            ))
+        })
+        .collect()
+}
+
+fn data_bar(e: &Element, bars: &BTreeMap<String, &Element>) -> Option<Effect> {
+    let bar = e.child_s("dataBar")?;
+    let extended = extension(e, BAR_ID_EXT)
+        .and_then(|ext| ext.child(X14, "id"))
+        .and_then(|id| bars.get(&id.text().trim().to_ascii_uppercase()))
+        .copied();
+    let color = extended
+        .and_then(|x| x.child(X14, "fillColor"))
+        .and_then(rgb)
+        .or_else(|| bar.child_s("color").and_then(rgb))?;
+    let point = |i, automatic| {
+        if let Some(ext) = extended.and_then(|x| x.elements().filter(|p| p.is(X14, "cfvo")).nth(i))
+        {
+            let kind = ext.a("type")?;
+            if kind == automatic {
+                return None;
+            }
+            let formula = ext.child(XM, "f").map(Element::text);
+            if let Some(point) = read_point(kind, formula.as_deref()) {
+                return Some(point);
+            }
+        }
+        bar.children_s("cfvo").nth(i).and_then(threshold)
+    };
+    let negative_color = extended.and_then(|x| {
+        if x.flag("negativeBarColorSameAsPositive") {
+            Some(color.clone())
+        } else {
+            x.child(X14, "negativeFillColor").and_then(rgb)
+        }
+    });
+    let show_value = extended
+        .and_then(|x| x.a("showValue"))
+        .or_else(|| bar.a("showValue"));
+    Some(Effect::DataBar {
+        color,
+        negative_color,
+        gradient: !extended.is_some_and(|x| matches!(x.a("gradient"), Some("0" | "false"))),
+        min: point(0, "autoMin"),
+        max: point(1, "autoMax"),
+        bar_only: matches!(show_value, Some("0" | "false")),
+    })
+}
+
+fn differential<'a>(e: &Element, styles: &'a Styles) -> Option<&'a Style> {
+    e.a("dxfId")
         .and_then(|s| s.parse::<usize>().ok())
         .and_then(|i| styles.differential.get(i))
-        .cloned()
-        .unwrap_or_else(CellFormat::default)
+}
+
+fn effect(e: &Element, style: Option<&Style>, bars: &BTreeMap<String, &Element>) -> Option<Effect> {
+    let format: FormatPatch = style
+        .map(|style| style.format.clone())
+        .unwrap_or_default()
         .into();
     let formulas = || {
         e.children_s("formula")
@@ -174,17 +280,7 @@ fn effect(e: &Element, styles: &Styles) -> Option<Effect> {
             std_dev: e.a("stdDev").and_then(|n| n.parse().ok()).unwrap_or(0),
             format,
         },
-        "dataBar" => {
-            let bar = e.child_s("dataBar")?;
-            let mut points = bar.children_s("cfvo").map(threshold);
-            Effect::DataBar {
-                color: rgb(bar.child_s("color")?)?,
-                negative_color: None,
-                min: points.next()?,
-                max: points.next()?,
-                bar_only: bar.a("showValue") == Some("0"),
-            }
-        }
+        "dataBar" => data_bar(e, bars)?,
         "colorScale" => {
             let scale = e.child_s("colorScale")?;
             let stops = scale
@@ -247,6 +343,7 @@ pub(super) fn read(
         }
     }
     let mut rules = Vec::new();
+    let bars = linked_bars(root);
     for group in root.children_s("conditionalFormatting") {
         let ranges = group
             .a("sqref")
@@ -255,7 +352,16 @@ pub(super) fn read(
             .map(parse_range)
             .collect::<Result<Vec<_>, _>>();
         for e in group.children_s("cfRule") {
-            if let (Ok(ranges), Some(effect)) = (&ranges, effect(e, styles)) {
+            let style = differential(e, styles);
+            if let (Ok(ranges), Some(effect)) = (&ranges, effect(e, style, &bars)) {
+                let border = style.and_then(|style| {
+                    let b = &style.borders;
+                    let crate::Change::Set(border) = &b.top else {
+                        return None;
+                    };
+                    (b.top == b.left && b.top == b.bottom && b.top == b.right)
+                        .then(|| border.clone())
+                });
                 rules.push((
                     e.a("priority")
                         .and_then(|p| p.parse::<u32>().ok())
@@ -265,6 +371,7 @@ pub(super) fn read(
                         ranges: ranges.clone(),
                         anchor: None,
                         stop_if_true: e.flag("stopIfTrue"),
+                        border,
                         effect,
                     },
                 ));
@@ -277,9 +384,9 @@ pub(super) fn read(
         }
     }
     rules.sort_by_key(|(p, _)| *p);
-    let mut count = 0;
-    for (_, mut rule) in rules {
-        rule.id = format!("{id}-rule-{}", count + 1);
+    // The engine inserts new rules at the front.
+    for (index, (_, mut rule)) in rules.into_iter().enumerate().rev() {
+        rule.id = format!("{id}-rule-{}", index + 1);
         if book
             .apply_op(Op::SetConditionalRule {
                 sheet: id.into(),
@@ -288,8 +395,6 @@ pub(super) fn read(
             .is_err()
         {
             omitted.insert("conditional formatting rule".into());
-        } else {
-            count += 1;
         }
     }
 }

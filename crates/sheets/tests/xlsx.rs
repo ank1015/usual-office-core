@@ -429,3 +429,81 @@ fn reads_excel_sheet_restrictions_and_legacy_edit_range() {
         .unwrap();
     assert!(book.editable_range(&sheet.id, range).unwrap());
 }
+
+// SHEETS-XLSX-003, SHEETS-XLSX-004
+#[test]
+fn conditional_data_bar_extensions_and_rule_priority_round_trip() {
+    let xml = r#"<sheetData><row r="1"><c r="A1"><v>-10</v></c></row><row r="2"><c r="A2"><v>20</v></c></row></sheetData>
+      <conditionalFormatting sqref="A1:A2"><cfRule type="top10" rank="1" priority="3"/></conditionalFormatting>
+      <conditionalFormatting sqref="A1:A2"><cfRule type="dataBar" priority="2"><dataBar showValue="0"><cfvo type="min"/><cfvo type="max"/><color rgb="FF0044CC"/></dataBar></cfRule></conditionalFormatting>
+      <conditionalFormatting sqref="A1:A2"><cfRule type="dataBar" priority="1"><dataBar><cfvo type="min"/><cfvo type="max"/><color rgb="FF0066DD"/></dataBar>
+        <extLst><ext uri="{B025F937-C7B1-47D3-B67F-A62EFF666E3E}"><x14:id xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main">{A0100000-0000-0000-0000-000000000001}</x14:id></ext></extLst>
+      </cfRule></conditionalFormatting>
+      <extLst><ext uri="{78C0D931-6437-407D-A8EE-F0AAD7539E65}"><x14:conditionalFormattings xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main" xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main">
+        <x14:conditionalFormatting><x14:cfRule type="dataBar" id="{A0100000-0000-0000-0000-000000000001}"><x14:dataBar gradient="0"><x14:cfvo type="autoMin"/><x14:cfvo type="autoMax"/><x14:negativeFillColor rgb="FFC02030"/></x14:dataBar></x14:cfRule><xm:sqref>A1:A2</xm:sqref></x14:conditionalFormatting>
+      </x14:conditionalFormattings></ext></extLst>"#;
+    let (book, omissions) = xlsx::read(&fixture(xml, &[], "")).unwrap();
+    assert!(omissions.is_empty(), "{omissions:?}");
+    let (bytes, omissions) = xlsx::write(&book).unwrap();
+    assert!(omissions.is_empty(), "{omissions:?}");
+    let (reopened, omissions) = xlsx::read(&bytes).unwrap();
+    assert!(omissions.is_empty(), "{omissions:?}");
+    for workbook in [&book, &reopened] {
+        let sheet = &workbook.sheets()[0].id;
+        let rules = workbook.conditional_rules(sheet).unwrap();
+        assert!(
+            matches!(&rules[0].effect, usual_sheets::ConditionalEffect::DataBar {
+            gradient: false, min: None, max: None, negative_color: Some(color), ..
+        } if color == "#c02030")
+        );
+        assert!(matches!(
+            &rules[1].effect,
+            usual_sheets::ConditionalEffect::DataBar {
+                gradient: true,
+                bar_only: true,
+                ..
+            }
+        ));
+        assert!(matches!(
+            &rules[2].effect,
+            usual_sheets::ConditionalEffect::Rank { .. }
+        ));
+    }
+}
+
+// SHEETS-XLSX-003, SHEETS-XLSX-004
+#[test]
+fn conditional_cell_outline_round_trips_as_differential_format() {
+    use usual_sheets::{
+        Border, BorderStyle, ConditionalEffect, ConditionalRule, FormatPatch, Op,
+        ValidationOperator,
+    };
+    let (mut book, _) = xlsx::read(&fixture("<sheetData/>", &[], "")).unwrap();
+    let border = Border {
+        style: BorderStyle::Dashed,
+        color: "#9c0006".into(),
+    };
+    book.apply(Op::SetConditionalRule {
+        sheet: book.sheets()[0].id.clone(),
+        rule: ConditionalRule {
+            id: "outline".into(),
+            ranges: vec![usual_sheets::parse_range("A1:A3").unwrap()],
+            anchor: None,
+            stop_if_true: true,
+            border: Some(border.clone()),
+            effect: ConditionalEffect::CellValue {
+                operator: ValidationOperator::Greater,
+                formulas: vec!["=0".into()],
+                format: FormatPatch::default(),
+            },
+        },
+    })
+    .unwrap();
+    let (bytes, omissions) = xlsx::write(&book).unwrap();
+    assert!(omissions.is_empty());
+    let (again, omissions) = xlsx::read(&bytes).unwrap();
+    assert!(omissions.is_empty());
+    let rules = again.conditional_rules(&again.sheets()[0].id).unwrap();
+    assert_eq!(rules[0].border.as_ref(), Some(&border));
+    assert!(rules[0].stop_if_true);
+}
