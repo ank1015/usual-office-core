@@ -65,3 +65,10 @@ Pareto with cumulative fractions, quartiles/whiskers and outliers for box plots,
 start/end points for waterfall, and multilevel hierarchy totals for treemap and sunburst.
 Radar and funnel can use the standard chart label and series data. All chart inputs are
 local sheet ranges. Rendering the new chart kinds is a later editor change.
+
+### SHEETS-INSERT-005: Histogram and scatter values
+
+A histogram bins numeric observations from the selected value series, ignoring text categories.
+Automatic bin widths follow Scott’s rule and interval labels show both bounds.
+A scatter chart uses the numeric category values for X when provided, and uses the source positions
+1 through N with text categories.
