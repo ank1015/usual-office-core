@@ -36,6 +36,7 @@ export class SheetBook {
     this.id = record.id;
     this.base = record.content;
     this.model = Workbook.fromJson(record.content);
+    this.ids = new Set(this.model.sheets().map((s) => s.id));
     this.versions = record.versions ?? [];
     this.history = record.history ?? [];
   }
@@ -46,6 +47,12 @@ export class SheetBook {
     };
   };
   version = () => this.stamp;
+  private ids: Set<string>;
+  currentSheetIds = () => this.ids;
+  private refreshView() {
+    this.ids = new Set(this.model.sheets().map((s) => s.id));
+    this.revision++;
+  }
   private notify() {
     this.stamp++;
     for (const fn of this.listeners) fn();
@@ -56,11 +63,12 @@ export class SheetBook {
     this.base = record.content;
     this.versions = record.versions ?? [];
     this.history = record.history ?? [];
-    this.revision++;
+    this.refreshView();
     this.notify();
   }
   edit = (ops: Op[], summary: Summary, structure: boolean, positions?: TabPosition[]) => {
     if (positions) this.positions = positions;
+    if (structure) this.refreshView();
     this.structure ||= structure;
     this.pending.push(...ops);
     const entries = summary.items.map((item) => ({
@@ -111,7 +119,7 @@ export class SheetBook {
       await this.writing;
       return this.flush();
     }
-    if (!this.pending.length) return;
+    if (!this.pending.length && !this.positions) return;
     const ops = this.pending.splice(0);
     const content = this.model.toJson();
     const structure = this.structure;
@@ -138,7 +146,7 @@ export class SheetBook {
           if (record.content !== content) {
             this.model.apply({ type: 'replaceWorkbook', file: record.content });
             if (this.pending.length) this.model.apply(this.pending);
-            this.revision++;
+            this.refreshView();
           }
           this.status = this.pending.length ? 'Saving…' : 'Saved to this device';
         },
@@ -155,7 +163,7 @@ export class SheetBook {
         this.notify();
       });
     await this.writing;
-    if (this.pending.length) await this.flush();
+    if (this.pending.length || this.positions) await this.flush();
   };
   checkpoint = () => {
     void this.flush().catch(() => undefined);

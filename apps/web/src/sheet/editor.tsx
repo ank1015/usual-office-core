@@ -315,16 +315,7 @@ export function useEditorState(
     const from = direction === 'undo' ? undos : redos;
     const entry = from.at(-1);
     if (entry === undefined) return;
-    const ops = entry.ops.length
-      ? entry.ops
-      : [
-          {
-            type: 'moveSheet' as const,
-            sheet: firstShown(book.sheets()),
-            to: book.sheets().findIndex((s) => s.id === firstShown(book.sheets())),
-          },
-        ];
-    const result = commit(ops, direction === 'undo', entry.tabs?.before);
+    const result = commit(entry.ops, direction === 'undo', entry.tabs?.before);
     if ('refused' in result) {
       // What undo would put back no longer fits the workbook: the history is of no more use.
       record({ undos: [], redos: [] });
@@ -338,7 +329,7 @@ export function useEditorState(
     }
     const back = {
       ops: result.applied.reverse,
-      sheet,
+      sheet: entry.tabs ? sheet : entry.sheet,
       ...(entry.tabs && { tabs: { before: entry.tabs.after, after: entry.tabs.before } }),
     };
     record(

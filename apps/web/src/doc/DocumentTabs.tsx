@@ -1,3 +1,4 @@
+import { colorEntries } from '../editor/ribbon/home/colors.tsx';
 import { Document } from '@usual-office/core';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useFileInfo } from '../editor/fileInfo.ts';
@@ -249,28 +250,14 @@ export function DocumentTabs() {
               label: 'Tab Color',
               icon: 'page:sheet',
               submenu: () =>
-                (
-                  [
-                    ['No Color', null],
-                    ['Red', '#ff0000'],
-                    ['Orange', '#ffc000'],
-                    ['Yellow', '#ffff00'],
-                    ['Green', '#00b050'],
-                    ['Blue', '#0070c0'],
-                    ['Purple', '#7030a0'],
-                  ] as const
-                ).map(([name, color]): MenuEntry => ({
-                  label: name,
-                  icon: color ? (
-                    <span style={{ background: color, width: 16, height: 16 }} />
-                  ) : undefined,
-                  run: () =>
-                    void setSheetAppearance(book, {
-                      type: 'setSheetColor',
-                      sheet,
-                      color: color ?? null,
-                    }).catch(report),
-                })),
+                colorEntries({
+                  value: d.color ?? undefined,
+                  none: 'No Color',
+                  onPick: (color) =>
+                    void setSheetAppearance(book, { type: 'setSheetColor', sheet, color }).catch(
+                      report,
+                    ),
+                }),
             },
             {
               label: 'Hide',

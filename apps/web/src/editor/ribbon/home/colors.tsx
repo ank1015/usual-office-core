@@ -150,7 +150,7 @@ export function colorEntries({
 }: {
   value: string | undefined;
   onPick: (color: string | null) => void;
-  none: 'No Fill' | 'Automatic' | undefined;
+  none: 'No Fill' | 'No Color' | 'Automatic' | undefined;
   /** Fill Color's "Highlight when…", which opens conditional formatting. */
   highlight?: () => void;
 }): MenuEntry[] {

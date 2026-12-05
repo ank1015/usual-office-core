@@ -119,7 +119,9 @@ test('Tab Color colours the tab and No Color clears it', async ({ page }) => {
   ] as const) {
     await openMenu(page, 'Sheet1');
     await item(page, 'Sheet1', 'Tab Color').click();
-    await page.getByRole('menuitem', { name, exact: true }).click();
+    await page
+      .getByRole(name === 'No Color' ? 'menuitem' : 'menuitemradio', { name, exact: true })
+      .click();
     await expect
       .poll(() => tab(page, 'Sheet1').evaluate((el) => el.style.borderBottomColor))
       .toBe(color);

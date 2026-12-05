@@ -15,6 +15,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useSyncExternalStore,
   useState,
   useRef,
 } from 'react';
@@ -101,6 +102,7 @@ function SessionContexts({
   );
 }
 const noFocus = () => undefined;
+const emptySubscription = () => noFocus;
 
 export function DocumentScreen(
   props: Omit<SessionProps, 'model'> & {
@@ -110,12 +112,22 @@ export function DocumentScreen(
 ) {
   const [docFrame, publish] = useState<FrameValues>();
   const [publishedSheet, publishSheet] = useState<SheetFrame>();
+  // A tab command can remove a grid before its replacement view is published.
+  // Keep the chrome mounted during that handoff; only draw views of live sheets.
+  const ids = useSyncExternalStore(
+    props.grids?.subscribe ?? emptySubscription,
+    props.grids?.currentSheetIds ?? noFocus,
+  );
   const sheetFrame =
-    publishedSheet?.editor.workbook === props.grids?.model ? publishedSheet : undefined;
+    publishedSheet &&
+    props.grids?.model === publishedSheet.editor.workbook &&
+    publishedSheet.editor.sheets.every((s) => ids?.has(s.id))
+      ? publishedSheet
+      : undefined;
   const titleRef = useRef<HTMLInputElement>(null);
   const focus = useFocusView();
   const sheet = !!props.file.sheet;
-  const frame = sheet ? (sheetFrame ?? docFrame) : docFrame;
+  const frame = sheet ? (publishedSheet ?? docFrame) : (docFrame ?? publishedSheet);
   const info = frame?.info;
   return (
     <SessionContexts session={sheet && sheetFrame ? undefined : docFrame}>
@@ -151,7 +163,7 @@ export function DocumentScreen(
                       ? (sheetFrame?.editor.focusGrid ?? noFocus)
                       : (docFrame?.editor.focusEditor ?? noFocus)
                   }
-                  sheet={sheet && !!sheetFrame}
+                  search={sheet ? sheetFrame && <SheetSearch /> : docFrame && <SearchBox />}
                   titleRef={titleRef}
                 />
               )}
@@ -190,7 +202,7 @@ export function DocumentScreen(
                     aria-label={sheet ? 'Workbook status' : 'Document status'}
                   >
                     <DocumentTabs />
-                    {sheet ? sheetFrame && <SheetStatus /> : <DocTabStatus />}
+                    {sheet ? sheetFrame && <SheetStatus /> : docFrame && <DocTabStatus />}
                   </div>
                 </div>
               )}
@@ -501,14 +513,14 @@ function WorkbookHeader({
   nameFailed,
   focus,
   titleRef,
-  sheet,
+  search,
 }: {
   info: FileInfo;
   requestedName: RefObject<string>;
   state: Status;
   nameFailed: boolean;
   focus: () => void;
-  sheet: boolean;
+  search: ReactNode;
   titleRef: RefObject<HTMLInputElement | null>;
 }) {
   const cancelRename = useRef(false);
@@ -566,7 +578,7 @@ function WorkbookHeader({
         {state === 'failed' ? <Icon icon="file:not-saved" size={16} /> : null}
         {info.status}
       </span>
-      {sheet ? <SheetSearch /> : <SearchBox />}
+      {search}
     </header>
   );
 }
