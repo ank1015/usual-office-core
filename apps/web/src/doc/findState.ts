@@ -56,7 +56,8 @@ export function useFind(): FindState {
 
 /** As a model opens: nothing found, nothing open. */
 export function resetFind() {
-  state = CLOSED;
+  if (state === CLOSED) return;
+  setFind(CLOSED);
 }
 
 /** Opening it: what is selected in one paragraph is what is searched for, as in Word. */

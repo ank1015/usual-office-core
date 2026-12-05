@@ -52,6 +52,13 @@ The status bar is 32 px tall. At its left, in order:
 At its right, as before workbooks: "Page N of M" and the word count (DOCS-TAB-003), then the zoom
 and Focus.
 
+Switching tabs keeps the title bar, ribbon and status bar mounted. The current pages stay visible
+until the new document is ready. Ribbon tab and collapse state, editing mode, markup and its
+filters, zoom and fit, ruler, formatting marks, separate pages, Immersive Reader, Focus and the
+open task pane belong to the workbook. The pane shows the newly selected document. Selection,
+Find, active comments and revisions, and drafts start fresh. Opening a workbook from Home or
+switching to another workbook starts with the default view.
+
 ### DOCS-BOOK-005: Renaming, moving and removing a document
 
 Double-clicking a tab edits its name in place: Enter keeps it, Escape or leaving an empty name

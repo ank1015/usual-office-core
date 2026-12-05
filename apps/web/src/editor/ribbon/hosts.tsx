@@ -17,6 +17,8 @@ export type Pane = {
   id: string;
   title: string;
   render: Render;
+  /** A pane editing a document-specific target opens fresh when the document changes. */
+  renderOnSwitch?: Render;
   /** The ⋯ menu at the pane's top right; without it, no ⋯. */
   menu?: (() => MenuEntry[]) | undefined;
   /** `dialog` for a pane that is a non-modal dialog (Name Manager); else complementary. */
@@ -61,6 +63,14 @@ export function openPane(pane: Pane) {
 
 export function closePane() {
   if (state.pane !== undefined) set({ ...state, pane: undefined });
+}
+
+export function resetDocumentHosts(sameWorkbook: boolean) {
+  const pane = sameWorkbook ? state.pane : undefined;
+  set({
+    dialog: undefined,
+    pane: pane?.renderOnSwitch ? { ...pane, render: pane.renderOnSwitch } : pane,
+  });
 }
 
 /** The open pane's ID, if any. */

@@ -1000,9 +1000,6 @@ export class DocController {
       activeThread: undefined,
       activeRevision: undefined,
       draft: undefined,
-      markup: 'All Markup',
-      ruler: false,
-      reader: false,
     });
     this.#typing = undefined;
     this.#consecutive = undefined;

@@ -1,6 +1,6 @@
 import type { PointerEvent } from 'react';
 import { useRef } from 'react';
-import { docView, zoomOf } from '../docState.ts';
+import { docView } from '../docState.ts';
 import { pixels } from '../pages.ts';
 import { runTable } from './actions.ts';
 import { cellCaret, selectBand, insertBand } from './commands.ts';
@@ -84,7 +84,7 @@ function SizeHandle({ grid, row }: { grid: TableGrid; row?: number }) {
     const body = el.closest('[role=textbox]');
     const box = el.closest('table')?.getBoundingClientRect();
     if (!body || !box) return;
-    const scale = pixels(zoomOf(docView(), docView().documentId ?? '') / 100);
+    const scale = pixels(docView().zoom / 100);
     const heights = new Map<string, number>();
     for (const tr of body.querySelectorAll<HTMLElement>('tr[data-doc-row]')) {
       const id = tr.dataset['docRow'];

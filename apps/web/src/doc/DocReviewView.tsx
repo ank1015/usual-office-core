@@ -5,7 +5,7 @@ import { useEditorCommands } from '../editor/editor.tsx';
 import { Button, ComboBox, Group, RibbonDialog, RibbonTab } from '../editor/ribbon/controls.tsx';
 import { openDialog } from '../editor/ribbon/hosts.tsx';
 import { Icon } from '../editor/ribbon/Icon.tsx';
-import { docView, setDocView, setZoom, useDocView, zoomOf } from './docState.ts';
+import { docView, setDocView, setZoom, useDocView } from './docState.ts';
 import { toggleNavigation, useFind } from './findState.ts';
 import { openChanges } from './changes/ChangesPane.tsx';
 import { openAccessibility } from './review/AccessibilityPane.tsx';
@@ -14,13 +14,13 @@ import { documentCount } from './words.ts';
 import { MAX_ZOOM, MIN_ZOOM, ZOOM_CHOICES as ZOOMS } from './zoom.ts';
 
 export function DocViewRibbon() {
-  const { documentId, focusEditor } = useEditorCommands();
+  const { focusEditor } = useEditorCommands();
   const separatePages = useDocView((v) => v.separatePages);
   const ruler = useDocView((v) => v.ruler);
   const zoomFit = useDocView((v) => v.zoomFit);
   const fit = useDocView((v) => v.fit);
   const find = useFind();
-  const zoom = useDocView((v) => zoomOf(v, documentId));
+  const zoom = useDocView((v) => v.zoom);
   const options = ZOOMS.includes(zoom) ? ZOOMS : [...ZOOMS, zoom].toSorted((a, b) => a - b);
   return (
     <RibbonTab label="Document view">
@@ -54,13 +54,13 @@ export function DocViewRibbon() {
           onCommit={(text) => {
             if (!/^\d+(?:\.\d+)?\s*%?$/.test(text)) return;
             const percent = Math.round(Number(text.replace('%', '').trim()));
-            setZoom(documentId, Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, percent)));
+            setZoom(Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, percent)));
           }}
           menu={() => [
             ...options.map((percent) => ({
               label: `${percent}%`,
               checked: percent === zoom && zoomFit !== 'width',
-              run: () => setZoom(documentId, percent),
+              run: () => setZoom(percent),
             })),
             { label: 'Fit', checked: zoomFit === 'width', run: () => fit?.('width') },
             { type: 'divider' },
@@ -69,7 +69,7 @@ export function DocViewRibbon() {
             { label: 'Page Width', run: () => fit?.('width') },
           ]}
         />
-        <Button label="100%" icon="doc:actual-size" text onClick={() => setZoom(documentId, 100)} />
+        <Button label="100%" icon="doc:actual-size" text onClick={() => setZoom(100)} />
         <Button label="One Page" icon="doc:one-page" text onClick={() => fit?.('height')} />
         <Button label="Page Width" icon="doc:page-width" text onClick={() => fit?.('width')} />
       </Group>

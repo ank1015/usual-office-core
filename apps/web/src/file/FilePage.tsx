@@ -1,5 +1,10 @@
 import { Document as LocalDocument } from '@usual-office/core';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
+import { flushSync } from 'react-dom';
+import { resetDocView } from '../doc/docState.ts';
+import { resetFind } from '../doc/findState.ts';
+import { setFocusView } from '../doc/focusView.ts';
+import { resetDocumentHosts } from '../editor/ribbon/hosts.tsx';
 import {
   openFile,
   listFiles,
@@ -14,20 +19,43 @@ import { navigate } from '../route.ts';
 import { DocumentScreen } from '../editor/DocumentScreen.tsx';
 
 type Address = { book: string; id?: string | undefined };
-export function FilePage(address: Address) {
+type OpenDocument = { file: StoredDocument; model: LocalDocument };
+
+export function FilePage({ book, id }: Address) {
   const [undo] = useState<WorkbookUndo>(() => new Map());
-  return <DocumentPage key={address.id ?? ''} {...address} undo={undo} />;
-}
-function DocumentPage({ book, id, undo }: Address & { undo: WorkbookUndo }) {
-  const [opened, setOpened] = useState<
-    { file: StoredDocument; model: LocalDocument } | { error: string }
-  >();
+  const [opened, setOpened] = useState<OpenDocument | { error: string }>();
+  const active = useRef<OpenDocument | undefined>(undefined);
+  const flushBeforeOpenRef = useRef<(() => void) | undefined>(undefined);
+  // The workbook owns the models. Session layout cleanups flush and capture undo before disposal.
+  useEffect(
+    () => () => {
+      active.current?.model.free();
+      active.current = undefined;
+    },
+    [],
+  );
   const [docs, setDocs] = useState<FileRecord[]>([]);
   useEffect(() => {
     let live = true;
-    let model: LocalDocument | undefined;
+    flushBeforeOpenRef.current?.();
+    function present(next: OpenDocument | { error: string }) {
+      const previous = active.current;
+      // Session cleanup saves the outgoing edits and undo stack. The frame must also finish
+      // rebinding its controls before either side can give up the outgoing wasm model.
+      flushSync(() => {
+        if ('model' in next) {
+          resetDocView(!!previous);
+          resetFind();
+          resetDocumentHosts(!!previous);
+          if (!previous) setFocusView(false);
+          active.current = next;
+        } else active.current = undefined;
+        setOpened(next);
+      });
+      previous?.model.free();
+    }
     function fail(error: unknown) {
-      if (live) setOpened({ error: String(error) });
+      if (live) present({ error: String(error) });
     }
     async function reload(initial: boolean) {
       const files = workbookDocuments(await listFiles(), book);
@@ -42,8 +70,8 @@ function DocumentPage({ book, id, undo }: Address & { undo: WorkbookUndo }) {
         const file = await openFile(book, id);
         if (!live) return;
         if (!file) return navigate({ page: 'workspace' });
-        model = LocalDocument.openEditor(file.content);
-        setOpened({ file, model });
+        if (active.current?.file.id !== id)
+          present({ file, model: LocalDocument.openEditor(file.content) });
       }
     }
     void reload(true).catch(fail);
@@ -53,7 +81,6 @@ function DocumentPage({ book, id, undo }: Address & { undo: WorkbookUndo }) {
     return () => {
       live = false;
       stop();
-      model?.free();
     };
   }, [book, id]);
   if (!opened) return null;
@@ -64,5 +91,7 @@ function DocumentPage({ book, id, undo }: Address & { undo: WorkbookUndo }) {
         <a href="#/">Back to the workspace</a>
       </main>
     );
-  return <DocumentScreen {...opened} docs={docs} undo={undo} />;
+  return (
+    <DocumentScreen {...opened} docs={docs} undo={undo} flushBeforeOpenRef={flushBeforeOpenRef} />
+  );
 }

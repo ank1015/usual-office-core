@@ -11,7 +11,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useFileInfo } from '../editor/fileInfo.ts';
 import { useEditor } from '../editor/editor.tsx';
 import { DocController, readDoc } from './controller.ts';
-import { docView, setDocView, setZoom, useDocView, zoomOf, type ZoomFit } from './docState.ts';
+import { docView, setDocView, setZoom, useDocView, type ZoomFit } from './docState.ts';
 import { ReviewLayer } from './review/ReviewLayer.tsx';
 import { ReviewAppearance, person } from './review/appearance.ts';
 import { originalView } from './review/original.ts';
@@ -73,7 +73,7 @@ export function DocEditor() {
     () => ({ markup: view.markup, textMarkup, person }),
     [view.markup, textMarkup],
   );
-  const zoom = zoomOf(view, documentId);
+  const zoom = view.zoom;
   const scale = zoom / 100;
   const canvas = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -189,7 +189,7 @@ export function DocEditor() {
       const width = fitZoom(viewport.clientWidth - 2 - FIT_MARGIN * 2, pageWidth);
       const target = mode === 'multiple' ? pageHeight * 2 + pageGap : pageHeight;
       const byHeight = fitZoom(height - inset - 2, target);
-      setZoom(documentId, mode === 'width' ? width : Math.min(byHeight, width), mode);
+      setZoom(mode === 'width' ? width : Math.min(byHeight, width), mode);
     }
     function refit() {
       const mode = docView().zoomFit;
@@ -200,19 +200,19 @@ export function DocEditor() {
     observer.observe(viewport);
     refit();
     return () => observer.disconnect();
-  }, [paperWidth, paperHeight, documentId, pageGap, rulerVisible]);
+  }, [paperWidth, paperHeight, pageGap, rulerVisible]);
   useEffect(() => {
     const viewport = canvas.current;
     if (!viewport || !hasPage) return;
     function wheel(event: WheelEvent) {
       if (!event.ctrlKey || event.deltaY === 0) return;
       event.preventDefault();
-      const current = zoomOf(docView(), documentId);
-      setZoom(documentId, stepZoom(current, event.deltaY < 0 ? 1 : -1));
+      const current = docView().zoom;
+      setZoom(stepZoom(current, event.deltaY < 0 ? 1 : -1));
     }
     viewport.addEventListener('wheel', wheel, { passive: false });
     return () => viewport.removeEventListener('wheel', wheel);
-  }, [documentId, hasPage]);
+  }, [hasPage]);
   useEffect(() => onTravel(control.travelled), [control, onTravel]);
 
   // The pages laid out after each drawing (DOCS-PAGE-002), until they settle.

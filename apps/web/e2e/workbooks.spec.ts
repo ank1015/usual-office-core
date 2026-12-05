@@ -204,6 +204,98 @@ test('[DOCS-BOOK-004] the list button hides the tabs, and All Documents shows th
   await expect(button(page, 'Add Document')).toBeVisible();
 });
 
+test('[DOCS-BOOK-004] switching keeps the frame, zoom and Styles pane', async ({ page }) => {
+  await newDocument(page);
+  await newTab(page);
+  await button(page, 'Styles list').click();
+  await item(page, 'See More Styles').click();
+  const styles = page.getByRole('complementary', { name: 'Styles' });
+  const heading = styles.getByRole('button', { name: 'Heading 1', exact: true });
+  await heading.click();
+  await expect(heading).toHaveAttribute('aria-pressed', 'true');
+  await button(page, 'Zoom In').click();
+  const insert = page.getByRole('tab', { name: 'Insert', exact: true });
+  await insert.click();
+  const monitor = await page.evaluateHandle(() => {
+    for (const element of document.querySelectorAll('.editor-header, .x-ribbon, .doc-status'))
+      Object.assign(element, { stayedMounted: true });
+    const frames = { count: 0, blank: false, request: 0 };
+    function sample() {
+      frames.count++;
+      if (!document.querySelector('.editor .doc-body [contenteditable=true]')) frames.blank = true;
+      frames.request = requestAnimationFrame(sample);
+    }
+    frames.request = requestAnimationFrame(sample);
+    return () => {
+      cancelAnimationFrame(frames.request);
+      return frames;
+    };
+  });
+  await selectTab(page, 'Document 1');
+  const frames = await monitor.evaluate((stop) => stop());
+  await monitor.dispose();
+  expect(frames.count).toBeGreaterThan(0);
+  expect(frames.blank).toBe(false);
+  expect(
+    await page
+      .locator('.editor-header, .x-ribbon, .doc-status')
+      .evaluateAll((nodes) => nodes.map((node) => 'stayedMounted' in node)),
+  ).toEqual([true, true, true]);
+  await expect(insert).toHaveAttribute('aria-selected', 'true');
+  await expect(button(page, 'Zoom')).toHaveText('110%');
+  await expect(styles.getByRole('button', { name: 'Normal', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+
+  await home(page);
+  await page.getByRole('link', { name: 'Untitled workbook' }).click();
+  await expect(page.getByRole('tab', { name: 'Home', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(button(page, 'Zoom')).toHaveText('100%');
+  await expect(styles).toHaveCount(0);
+});
+
+test('[DOCS-BOOK-004] switching clears the selection and Find query', async ({ page }) => {
+  await newDocument(page);
+  await page.keyboard.insertText('First document');
+  await newTab(page);
+  await page.keyboard.insertText('Second document');
+  await text(page).press('ControlOrMeta+a');
+  await expect(page.getByText('2 of 2 words', { exact: true })).toBeVisible();
+  await text(page).press('ControlOrMeta+f');
+  const search = page.getByRole('searchbox', { name: 'Search document' });
+  await expect(search).toHaveValue('Second document');
+  await selectTab(page, 'Document 1');
+  await expect(search).toHaveCount(0);
+  await expect(page.getByText('2 words', { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => getSelection()?.isCollapsed)).toBe(true);
+  await text(page).press('ControlOrMeta+f');
+  await expect(search).toHaveValue('');
+});
+
+test('[DOCS-BOOK-003] immediate switches keep the last keystroke in each document', async ({
+  page,
+}) => {
+  await newDocument(page);
+  await newTab(page);
+  await selectTab(page, 'Document 1');
+  for (const [value, next] of [
+    ['First draft', 'Document 2'],
+    ['Second draft', 'Document 1'],
+  ] as const) {
+    await text(page).pressSequentially(value);
+    // Keyboard activation switches immediately, without the tab's double-click rename delay.
+    await tab(page, next).press('Enter');
+    await expect(tab(page, next)).toHaveAttribute('aria-selected', 'true');
+  }
+  await expect(paragraphs(page)).toHaveText('First draft');
+  await selectTab(page, 'Document 2');
+  await expect(paragraphs(page)).toHaveText('Second draft');
+});
+
 test('[DOCS-BOOK-005] rename, duplicate, move, drag and confirm deletion', async ({ page }) => {
   await newDocument(page);
   await tab(page, 'Document 1').click({ button: 'right' });
