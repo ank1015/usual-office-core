@@ -129,6 +129,7 @@ impl Links {
                 height,
                 anchor,
                 paragraphs: box_paragraphs(shape),
+                story: None,
                 fill: descendants(shape)
                     .find(|n| n.is(A, "solidFill"))
                     .and_then(|n| n.child(A, "srgbClr"))
@@ -270,6 +271,7 @@ impl Links {
             }
             .into(),
             paragraphs: box_paragraphs(shape),
+            story: None,
             fill: shape
                 .attr("", "fillcolor")
                 .and_then(|c| hex(c.trim_start_matches('#'))),
@@ -430,6 +432,9 @@ fn open_reader(
         note_ids: HashMap::new(),
         note_order: HashMap::new(),
         bookmarks: HashMap::new(),
+        named_ranges: Vec::new(),
+        open_bookmarks: HashMap::new(),
+        pending_bookmarks: Vec::new(),
         anchors: HashMap::new(),
         next_paragraph: 0,
         next_block: 0,
@@ -476,8 +481,12 @@ pub(super) fn document(archive: &Archive) -> Result<DocxRead, Error> {
             note_parts.push((kind, path.to_owned(), xml));
         }
     }
-    let mut doc = Doc::default();
-    doc.blocks.clear();
+    let mut doc = Doc {
+        footnote_options: note_options(settings.as_ref(), body.child(W, "sectPr"), NoteKind::Foot),
+        endnote_options: note_options(settings.as_ref(), body.child(W, "sectPr"), NoteKind::End),
+        blocks: Vec::new(),
+        ..Doc::default()
+    };
     reader.body(body, &mut doc.blocks);
     doc.blocks.extend(
         reader
@@ -511,6 +520,7 @@ pub(super) fn document(archive: &Archive) -> Result<DocxRead, Error> {
     }
     doc.notes
         .sort_by_key(|n| reader.note_order.get(&n.id).copied().unwrap_or(usize::MAX));
+    reader.finish_bookmarks(&mut doc);
     reader.resolve_anchors(&mut doc);
     let comments = super::comments::threads(
         &doc,
@@ -523,6 +533,60 @@ pub(super) fn document(archive: &Archive) -> Result<DocxRead, Error> {
         comments,
         doc,
         left_out: reader.left_out,
+    })
+}
+
+fn note_options(
+    settings: Option<&Element>,
+    section: Option<&Element>,
+    kind: NoteKind,
+) -> Option<crate::NoteOptions> {
+    use crate::{NoteFormat, NoteOptions, NotePlacement, NoteRestart};
+    let foot = kind == NoteKind::Foot;
+    let tag = if foot { "footnotePr" } else { "endnotePr" };
+    let val = |name| {
+        [section, settings]
+            .into_iter()
+            .flatten()
+            .find_map(|e| e.child(W, tag)?.child(W, name)?.attr(W, "val"))
+    };
+    let format = match val("numFmt") {
+        Some("decimal") => NoteFormat::Decimal,
+        Some("lowerLetter") => NoteFormat::LowerLetter,
+        Some("chicago" | "symbol") => NoteFormat::Symbol,
+        Some("lowerRoman") => NoteFormat::LowerRoman,
+        _ if foot => NoteFormat::Decimal,
+        _ => NoteFormat::LowerRoman,
+    };
+    if val("pos").is_none()
+        && val("numStart").is_none()
+        && val("numRestart").is_none()
+        && format
+            == if foot {
+                NoteFormat::Decimal
+            } else {
+                NoteFormat::LowerRoman
+            }
+    {
+        return None;
+    }
+    Some(NoteOptions {
+        format,
+        start: val("numStart")
+            .and_then(|s| s.parse().ok())
+            .filter(|n| *n > 0)
+            .unwrap_or(1),
+        restart: match val("numRestart") {
+            Some("eachSect") => NoteRestart::EachSect,
+            Some("eachPage") => NoteRestart::EachPage,
+            _ => NoteRestart::Continuous,
+        },
+        placement: match (foot, val("pos")) {
+            (true, Some("beneathText")) => NotePlacement::BeneathText,
+            (true, _) => NotePlacement::PageBottom,
+            (false, Some("sectEnd")) => NotePlacement::SectEnd,
+            _ => NotePlacement::DocEnd,
+        },
     })
 }
 
@@ -678,9 +742,34 @@ impl Reader {
     fn story(&mut self, root: &Element) -> Vec<Paragraph> {
         self.last_place = None;
         self.pending_starts.clear();
+        self.pending_bookmarks.clear();
+        self.open_bookmarks.clear();
         self.paragraph_list(root)
     }
 
+    fn finish_bookmarks(&mut self, doc: &mut Doc) {
+        // Stories can share a Word part. Retain its first valid destination and avoid
+        // collisions between extension IDs and local paragraph IDs assigned during import.
+        let mut used: std::collections::HashSet<_> =
+            doc.ids().into_iter().map(str::to_owned).collect();
+        let mut names = std::collections::HashSet::new();
+        for mut bookmark in std::mem::take(&mut self.named_ranges) {
+            if bookmark.name.trim().is_empty()
+                || crate::doc::review::check_range(doc, &bookmark.range).is_err()
+                || !names.insert(bookmark.name.to_lowercase())
+            {
+                continue;
+            }
+            while !crate::validate::is_valid_object_id(&bookmark.id)
+                || !used.insert(bookmark.id.clone())
+            {
+                bookmark.id = self.id("bookmark");
+            }
+            self.bookmarks
+                .insert(bookmark.name.clone(), bookmark.id.clone());
+            doc.bookmarks.push(bookmark);
+        }
+    }
     fn resolve_anchors(&mut self, doc: &mut Doc) {
         for (name, count) in &self.anchors {
             if !self.bookmarks.contains_key(name) {
@@ -699,6 +788,11 @@ impl Reader {
                 p.inserted = Some(mark);
             }
             for r in &mut p.runs {
+                if let Some(DocObject::Reference { anchor, .. }) = &mut r.marks.object
+                    && let Some(id) = self.bookmarks.get(anchor)
+                {
+                    anchor.clone_from(id);
+                }
                 if let Some(name) = r.marks.link.as_deref().and_then(|l| l.strip_prefix('#')) {
                     r.marks.link = self.bookmarks.get(name).map(|id| format!("#{id}"));
                 }
@@ -710,9 +804,11 @@ impl Reader {
                 resolve(p);
             }
         }
-        for (_, ps) in doc.lists_mut() {
-            for p in ps {
-                resolve(p);
+        for boxes in [false, true] {
+            for (_, ps) in doc.lists_mut(boxes) {
+                for p in ps {
+                    resolve(p);
+                }
             }
         }
     }

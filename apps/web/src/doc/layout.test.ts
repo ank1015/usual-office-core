@@ -176,3 +176,21 @@ test('[DOCS-LAYOUT-008] section numbering follows visual lines and skips unnumbe
     [2, 40],
   ]);
 });
+
+test('[DOCS-REF-005] continued footnotes reserve their lines and separator on each page', () => {
+  const note = { id: 'n', paragraphs: [para('note', 8)] };
+  const body = [
+    { ...para('ref', 1), footnotes: new Map([[0, [note]]]) },
+    { ...para('next', 1), pageBreakBefore: true },
+  ];
+  const layout = paginate(body, 100, 120);
+  const pieces = layout.pieces.get('note');
+  expect(pieces?.map((p) => [p.page, p.line])).toEqual([
+    [0, 0],
+    [1, 3],
+    [2, 7],
+  ]);
+  expect(layout.pieces.get('next')?.[0]?.page).toBe(2);
+  const below = paginate(body, 100, 120, 1, undefined, undefined, undefined, undefined, true);
+  expect(below.pieces.get('note')?.at(-1)?.noteTop).toBe(32);
+});

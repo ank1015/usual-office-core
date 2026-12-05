@@ -48,6 +48,15 @@ pub struct PictureBorder {
     pub style: super::DocBorderStyle,
 }
 
+/// Editable drawing text, using the same paragraph identities and offsets as other Word stories.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TextBoxStory {
+    pub id: String,
+    pub paragraphs: Vec<super::Paragraph>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -60,6 +69,8 @@ pub struct DrawingShape {
     /// Each entry is a separate Word text-box paragraph; None is a shape without text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paragraphs: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub story: Option<Box<TextBoxStory>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fill: Option<String>,
 }

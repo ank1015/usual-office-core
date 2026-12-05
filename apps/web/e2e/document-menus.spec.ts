@@ -88,6 +88,9 @@ test('[DOCS-MENU-002] preview menus jump by typing and modal dialogs drag and cy
   await page.getByRole('button', { name: 'Margins', exact: true }).click();
   const menu = page.getByRole('menu', { name: 'Margins', exact: true });
   const preset = menu.getByRole('menuitemradio', { name: 'Normal', exact: true });
+  await menu.evaluate(async (el) => {
+    await Promise.all(el.getAnimations().map((animation) => animation.finished));
+  });
   const [top, bottom, left, right] = await Promise.all(
     ['Top: 1″', 'Bottom: 1″', 'Left: 1″', 'Right: 1″'].map((label) =>
       boundsOf(preset.getByText(label, { exact: true })),

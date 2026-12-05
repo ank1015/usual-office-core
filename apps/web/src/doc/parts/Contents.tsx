@@ -18,6 +18,7 @@ export function Contents({
   commands?: PartCommands | undefined;
   printPage?: number;
 }) {
+  const options = toc.options;
   return (
     <nav
       aria-label="Table of Contents"
@@ -69,18 +70,37 @@ export function Contents({
         return (
           <a
             key={key}
-            href={'#' + entry.paragraph}
-            aria-label={entry.text + ' ' + page}
+            href={options?.hyperlinks === false ? undefined : '#' + entry.paragraph}
+            aria-label={options?.pageNumbers === false ? entry.text : entry.text + ' ' + page}
             data-toc-row={key}
             style={{ ...style, paddingLeft: (entry.level - 1) * 16 }}
             onClick={(e) => {
               e.preventDefault();
-              if (e.ctrlKey || e.metaKey || e.detail === 0) commands?.go(place);
+              if (options?.hyperlinks !== false && (e.ctrlKey || e.metaKey || e.detail === 0))
+                commands?.go(place);
             }}
           >
             <span>{entry.text}</span>
-            <span className="doc-dots" />
-            <span>{page}</span>
+            {options?.pageNumbers !== false && (
+              <>
+                {options?.rightAlign !== false && (
+                  <span
+                    className="doc-dots"
+                    style={{
+                      borderBottomStyle: (
+                        {
+                          none: 'none',
+                          dot: 'dotted',
+                          hyphen: 'dashed',
+                          underscore: 'solid',
+                        } as const
+                      )[options?.leader ?? 'dot'],
+                    }}
+                  />
+                )}
+                <span>{page}</span>
+              </>
+            )}
           </a>
         );
       })}

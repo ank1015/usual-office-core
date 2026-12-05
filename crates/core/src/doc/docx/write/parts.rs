@@ -64,6 +64,7 @@ pub(super) struct Stories<'a> {
     pub(super) first_insertions: BTreeSet<&'a str>,
     pub(super) notes: BTreeMap<&'a str, (NoteKind, usize)>,
     pub(super) bookmarks: BTreeMap<&'a str, usize>,
+    pub(super) anchor_names: BTreeMap<&'a str, String>,
     pub(super) lists: BTreeMap<String, (usize, u8)>,
     pub(super) media: Vec<(String, &'a [u8])>,
     pub(super) image_types: BTreeSet<(&'static str, &'static str)>,
@@ -71,25 +72,55 @@ pub(super) struct Stories<'a> {
 impl<'a> Stories<'a> {
     fn new(doc: &'a Doc, lists: BTreeMap<String, (usize, u8)>, anchors: super::Anchors) -> Self {
         let mut bookmarks = BTreeMap::new();
-        for link in doc
-            .paragraphs()
-            .chain(doc.lists().flat_map(|(_, ps)| ps))
-            .chain(
-                doc.blocks
-                    .iter()
-                    .filter_map(|b| match b {
-                        DocBlock::Table(t) => t.revision.as_ref()?.original.as_ref(),
+        let mut anchor_names: BTreeMap<_, _> = doc
+            .bookmarks
+            .iter()
+            .map(|b| (b.id.as_str(), b.name.clone()))
+            .collect();
+        let mut used: BTreeSet<_> = anchor_names.values().map(|s| s.to_lowercase()).collect();
+        let mut n = doc.bookmarks.len();
+        let paragraphs = || {
+            doc.paragraphs()
+                .chain(doc.lists().flat_map(|(_, ps)| ps))
+                .chain(
+                    doc.blocks
+                        .iter()
+                        .filter_map(|b| match b {
+                            DocBlock::Table(t) => t.revision.as_ref()?.original.as_ref(),
+                            _ => None,
+                        })
+                        .flat_map(|t| &t.rows)
+                        .flat_map(|r| &r.cells)
+                        .flat_map(|c| &c.paragraphs),
+                )
+        };
+        for link in paragraphs()
+            .filter(|p| p.style.starts_with("Heading "))
+            .map(|p| p.id.as_str())
+            .chain(paragraphs().flat_map(|p| &p.runs).flat_map(|r| {
+                r.marks
+                    .link
+                    .as_deref()
+                    .and_then(|l| l.strip_prefix('#'))
+                    .into_iter()
+                    .chain(match &r.marks.object {
+                        Some(crate::DocObject::Reference { anchor, .. }) => Some(anchor.as_str()),
                         _ => None,
                     })
-                    .flat_map(|t| &t.rows)
-                    .flat_map(|r| &r.cells)
-                    .flat_map(|c| &c.paragraphs),
-            )
-            .flat_map(|p| &p.runs)
-            .filter_map(|r| r.marks.link.as_deref()?.strip_prefix('#'))
+            }))
         {
-            let n = bookmarks.len() + 1;
-            bookmarks.entry(link).or_insert(n);
+            if anchor_names.contains_key(link) {
+                continue;
+            }
+            loop {
+                n += 1;
+                let name = format!("_Toc{n}");
+                if used.insert(name.to_lowercase()) {
+                    anchor_names.insert(link, name);
+                    bookmarks.insert(link, n);
+                    break;
+                }
+            }
         }
         let mut first_insertions: BTreeSet<_> = doc
             .all_paragraphs()
@@ -116,6 +147,7 @@ impl<'a> Stories<'a> {
             media: Vec::new(),
             image_types: BTreeSet::new(),
             bookmarks,
+            anchor_names,
             notes: [NoteKind::Foot, NoteKind::End]
                 .into_iter()
                 .flat_map(|kind| {

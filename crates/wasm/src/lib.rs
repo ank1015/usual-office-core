@@ -79,6 +79,14 @@ impl Document {
         to_js(&self.inner.view())
     }
 
+    /// Resolves an anchor in the open file to its current text and range.
+    /// # Errors
+    /// When the result cannot be serialized.
+    #[wasm_bindgen(js_name=resolveAnchor, unchecked_return_type="ResolvedAnchor | null")]
+    pub fn resolve_anchor(&self, id: &str) -> Result<JsValue, JsError> {
+        to_js(&self.inner.resolve_anchor(id))
+    }
+
     /// Converts ordinary document edits to suggestions on their common starting document.
     ///
     /// # Errors

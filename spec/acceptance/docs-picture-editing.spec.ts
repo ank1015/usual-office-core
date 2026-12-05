@@ -533,3 +533,25 @@ test('[DOCS-PIC-107] mixed section paper, margins and columns place and wrap pic
     }
   }
 });
+
+// DOCS-REF-007
+test('a bookmarked figure keeps its picture selection and numbered caption', async ({ page }) => {
+  await insert(page);
+  await image(page).click();
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  const bookmark = page.getByRole('button', { name: 'Bookmark', exact: true });
+  await bookmark.click();
+  await page.getByRole('textbox', { name: 'Bookmark name' }).fill('Illustration');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByRole('tab', { name: 'References', exact: true }).click();
+  await page.getByRole('button', { name: 'Insert Caption', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Caption text' }).fill('Plate');
+  await page.getByRole('button', { name: 'OK', exact: true }).click();
+  await expect(paragraphs(page).nth(1)).toHaveText('Figure 1 Plate');
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  await bookmark.click();
+  await page.getByRole('combobox', { name: 'Bookmarks', exact: true }).click();
+  await page.getByRole('option', { name: 'Illustration', exact: true }).click();
+  await page.getByRole('button', { name: 'Go to', exact: true }).click();
+  await expect(handles(page).first()).toBeVisible();
+});

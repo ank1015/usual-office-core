@@ -88,7 +88,12 @@ export function TextMenu({
           e.target.closest('table,.doc-picture,button')
         )
           return;
-        const at = placeAtPoint(input, e.clientX, e.clientY);
+        const object = e.target.closest<HTMLElement>('[data-doc-object="reference"]');
+        const paragraph = object?.closest<HTMLElement>('p[data-p]')?.dataset['p'];
+        const at =
+          object && paragraph
+            ? { paragraph, at: Number(object.dataset['at']) }
+            : placeAtPoint(input, e.clientX, e.clientY);
         const { finder, index } = docView();
         if (!at || !index?.has(at.paragraph)) return;
         e.preventDefault();

@@ -100,6 +100,13 @@ export function dragEdit(
   const blocks = clipped(index, source);
   const inserted = blocks
     ? pasteBlocks(after, dest, blocks)
-    : paste(after, documentId, dest, { paragraphs: copied(index, source), exact: true });
+    : paste(
+        after,
+        documentId,
+        dest,
+        { paragraphs: copied(index, source), exact: true },
+        false,
+        !copy,
+      );
   return inserted && { ops: [...removed, ...inserted.ops], selection: inserted.selection };
 }

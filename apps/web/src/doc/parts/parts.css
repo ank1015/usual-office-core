@@ -148,3 +148,16 @@
   pointer-events: auto;
   cursor: default;
 }
+
+.doc-note-rule[data-continued] {
+  width: auto;
+  max-width: none;
+  right: var(--doc-margin-right);
+}
+.doc-endnote-rule::before {
+  content: '';
+  display: block;
+  width: 2in;
+  max-width: 40%;
+  border-top: 1px solid currentColor;
+}

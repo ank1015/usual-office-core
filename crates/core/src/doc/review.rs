@@ -29,6 +29,7 @@ impl Doc {
                     .flat_map(|section| &section.stories)
                     .flat_map(|s| &s.paragraphs),
             )
+            .chain(self.box_paragraphs())
             .chain(&self.header)
             .chain(&self.footer)
             .chain(self.notes.iter().flat_map(|n| &n.paragraphs))

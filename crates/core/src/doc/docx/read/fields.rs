@@ -16,16 +16,57 @@ pub(super) fn cached_run<'a>(e: &'a Element, base: &Marks) -> Option<(&'a Elemen
 }
 
 pub(super) fn page(code: &str) -> Option<DocObject> {
-    match code
-        .split_whitespace()
-        .next()?
-        .to_ascii_uppercase()
-        .as_str()
-    {
+    let mut words = code.split_whitespace();
+    match words.next()?.to_ascii_uppercase().as_str() {
+        "REF" | "PAGEREF" => {
+            let anchor = words.next()?.trim_matches('"').to_owned();
+            let display = if words.any(|w| w.eq_ignore_ascii_case(r"\p")) {
+                crate::ReferenceDisplay::Position
+            } else if code
+                .trim_start()
+                .to_ascii_uppercase()
+                .starts_with("PAGEREF")
+            {
+                crate::ReferenceDisplay::Page
+            } else {
+                crate::ReferenceDisplay::Text
+            };
+            Some(DocObject::Reference {
+                anchor,
+                display,
+                value: String::new(),
+            })
+        }
+        "SEQ" => {
+            let label = match words
+                .next()?
+                .trim_matches('"')
+                .to_ascii_lowercase()
+                .as_str()
+            {
+                "figure" => crate::CaptionLabel::Figure,
+                "table" => crate::CaptionLabel::Table,
+                "equation" => crate::CaptionLabel::Equation,
+                _ => return None,
+            };
+            Some(DocObject::Sequence {
+                label,
+                value: String::new(),
+            })
+        }
         "PAGE" => Some(DocObject::Page),
         "SECTIONPAGES" => Some(DocObject::SectionPages),
         "NUMPAGES" => Some(DocObject::Pages),
         _ => None,
+    }
+}
+pub(super) fn cache_result(object: &mut DocObject, e: &Element) {
+    if let DocObject::Reference { value, .. } | DocObject::Sequence { value, .. } = object {
+        value.extend(
+            descendants(e)
+                .filter(|n| n.is(W, "t") || n.is(W, "delText"))
+                .flat_map(text_of),
+        );
     }
 }
 fn levels(code: &str) -> Option<u8> {
@@ -174,22 +215,26 @@ pub(super) fn beside(p: &Element, marker: &Element, before: bool) -> Option<Elem
         None
     }
     let result = slice(p, marker, before)?;
-    let has_content = descendants(&result).any(|e| {
-        e.ns == W
-            && matches!(
-                e.name.as_str(),
-                "t" | "delText"
-                    | "tab"
-                    | "br"
-                    | "drawing"
-                    | "pict"
-                    | "sym"
-                    | "fldSimple"
-                    | "fldChar"
-                    | "footnoteReference"
-                    | "endnoteReference"
-            )
-    });
+    let has_content = result
+        .elements()
+        .filter(|e| !e.is(W, "pPr"))
+        .flat_map(descendants)
+        .any(|e| {
+            e.ns == W
+                && matches!(
+                    e.name.as_str(),
+                    "t" | "delText"
+                        | "tab"
+                        | "br"
+                        | "drawing"
+                        | "pict"
+                        | "sym"
+                        | "fldSimple"
+                        | "fldChar"
+                        | "footnoteReference"
+                        | "endnoteReference"
+                )
+        });
     has_content.then_some(result)
 }
 
@@ -198,6 +243,7 @@ pub(super) struct Field {
     code: String,
     result: bool,
     emitted: bool,
+    cached: String,
 }
 impl Field {
     pub(super) fn shown(&self) -> bool {
@@ -213,12 +259,24 @@ impl Field {
             return None;
         }
         self.emitted = true;
-        page(&self.code)
+        let mut object = page(&self.code)?;
+        if let DocObject::Reference { value, .. } | DocObject::Sequence { value, .. } = &mut object
+        {
+            *value = std::mem::take(&mut self.cached);
+        }
+        Some(object)
     }
 }
-pub(super) fn cached_object(fields: &mut [Field]) -> Option<DocObject> {
+pub(super) fn cached_object(fields: &mut [Field], text: &Element) -> Option<DocObject> {
     let (last, parents) = fields.split_last_mut()?;
     if last.result && parents.iter().all(Field::shown) {
+        if matches!(
+            page(&last.code),
+            Some(DocObject::Reference { .. } | DocObject::Sequence { .. })
+        ) {
+            last.cached.extend(text_of(text));
+            return None;
+        }
         last.object()
     } else {
         None

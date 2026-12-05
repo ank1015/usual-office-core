@@ -152,3 +152,45 @@ text, at the bottom of the reference's page under a short line; "Insert Endnote"
 the same, after the document's last paragraph. References are superscript numbers, footnotes
 1, 2, 3 and endnotes i, ii, iii, in their order. "Show Footnotes" and "Show Endnotes" move to
 them. A double click on a note's number goes to its reference and back.
+
+### DOCS-REF-003: Named ranges and links to places
+
+A bookmark has a document-wide ID, an editable Word bookmark name and an ordered pair of
+paragraph IDs and UTF-16 offsets. The ID survives naming and text changes. Both endpoints
+move through edits with the same boundary bias and deletion rules as comment ranges.
+A heading's paragraph ID identifies its whole current text. Resolving a file ID and anchor
+ID gives the current range and its text. Open the file and call `Document.resolveAnchor(id)`.
+Paragraph boundaries contribute a newline and inline objects occupy one U+FFFC position. Native files and Word interchange retain named
+ranges, including hidden names beginning with an underscore.
+
+Insert › Bookmark adds the current selection, deletes a bookmark or goes to it. The list
+sorts by name or location and can include hidden bookmarks. Insert Link › This document
+offers headings and bookmarks. Ctrl/⌘+click follows the link. Copy link on its card copies
+a local document URL which opens at the destination.
+
+### DOCS-REF-004: Custom table of contents
+
+Custom Table of Contents selects the last included heading level (1–9), tab leader, page
+number visibility and alignment, and heading links. Word export writes a TOC field with
+the corresponding switches and hyperlinks to stable heading anchors.
+
+### DOCS-REF-005: Note options and continuation
+
+Footnote and Endnote options choose number format, starting number, numbering restart
+and placement and convert between note kinds. Footnote Text uses 10 points and reference
+marks are superscript. A short separator precedes the first note and a full-width
+continuation separator precedes a continued footnote. The body and its break indicators
+stay outside the space reserved for notes. Word files retain options and separators.
+
+### DOCS-REF-006: Captions and cross-references
+
+Insert Caption numbers Figure, Table and Equation captions independently with SEQ fields
+in the Caption style. Cross-reference inserts text, page number or relative position for
+a heading, bookmark, footnote or caption. Update Field refreshes the result. Word files
+retain REF and PAGEREF instructions.
+
+**DOCS-REF-007.** Copy Link on selected text creates a hidden bookmark for that range.
+Text box paragraphs can own bookmark ranges and numbered captions. Opening a link to a
+bookmark inside a text box moves the caret into that box. In Reviewing mode, bookmarks
+follow their text through review decisions. An inserted caption or cross-reference can
+be accepted or rejected with its text.

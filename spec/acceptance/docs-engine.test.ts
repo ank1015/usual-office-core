@@ -141,11 +141,17 @@ describe('[DOCS-MODEL-003] its styles', () => {
       'Heading 4',
       'Heading 5',
       'Heading 6',
+      'Heading 7',
+      'Heading 8',
+      'Heading 9',
       'Title',
       'Subtitle',
       'Quote',
       'Header',
       'Footer',
+      'Caption',
+      'Footnote Text',
+      'Endnote Text',
       'Hyperlink',
     ]);
     expect(styles[0]).toEqual({

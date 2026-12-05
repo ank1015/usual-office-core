@@ -105,7 +105,13 @@ export function DocEditor() {
   const margin = part && 'margin' in part ? part.margin : undefined;
   const marginPage = Math.min(view.marginPage, layout.pages) - 1;
   const activeSurface =
-    part && 'note' in part ? part.note.id : margin ? marginName(margin, marginPage) : undefined;
+    part && 'box' in part
+      ? part.box
+      : part && 'note' in part
+        ? part.note.kind + ':' + part.note.id
+        : margin
+          ? marginName(margin, marginPage)
+          : undefined;
   const editingIndex = surface?.index ?? index;
   useLayoutEffect(() => {
     control.update({
@@ -193,10 +199,22 @@ export function DocEditor() {
         layout,
         layoutRefresh,
         markup: textMarkup,
+        showMarks: view.showMarks,
         redrawn,
         flowRoot: flow.current,
       }),
-    [control, display, styles, scale, layout, layoutRefresh, redrawn, textMarkup, pageGap],
+    [
+      control,
+      display,
+      styles,
+      scale,
+      layout,
+      layoutRefresh,
+      redrawn,
+      textMarkup,
+      view.showMarks,
+      pageGap,
+    ],
   );
   useLayoutEffect(
     () => control.afterDrawing(selected, layout, index),

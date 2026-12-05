@@ -555,3 +555,36 @@ fn docs_table_109_cell_breaks_and_invoice_style() {
         "First\u{2028}Second"
     );
 }
+
+#[test]
+fn docs_ref_003_block_bookmarks_and_utf16_offsets() {
+    let xml = format!(
+        r#"<w:document xmlns:w="{W}"><w:body>
+    <w:bookmarkStart w:id="3" w:name="_TocExternal"/>
+    <w:p><w:r><w:t>🚲</w:t></w:r><w:bookmarkStart w:id="4" w:name="_RefExternal"/><w:r><w:t>road</w:t></w:r></w:p>
+    <w:p><w:r><w:t>trip</w:t></w:r><w:bookmarkEnd w:id="4"/></w:p><w:bookmarkEnd w:id="3"/>
+    </w:body></w:document>"#
+    );
+    let read = read(&docx(&[("word/document.xml", &xml)])).unwrap();
+    assert_eq!(read.doc.bookmarks.len(), 2);
+    let ids: Vec<_> = read.doc.bookmarks.iter().map(|b| b.id.clone()).collect();
+    let doc = crate::Document::from_doc(read.doc, vec![]).unwrap();
+    assert_eq!(doc.resolve_anchor(&ids[0]).unwrap().text, "🚲road\ntrip");
+    assert_eq!(doc.resolve_anchor(&ids[1]).unwrap().text, "road\ntrip");
+}
+
+#[test]
+fn docs_ref_004_word_toc_settings_come_from_switches_and_tabs() {
+    let xml = format!(
+        r#"<w:document xmlns:w="{W}"><w:body><w:p><w:pPr><w:tabs><w:tab w:val="right" w:leader="hyphen" w:pos="8000"/></w:tabs></w:pPr>
+    <w:fldSimple w:instr=' TOC \o "1-5" '/></w:p></w:body></w:document>"#
+    );
+    let read = read(&docx(&[("word/document.xml", &xml)])).unwrap();
+    let DocBlock::Toc(t) = &read.doc.blocks[0] else {
+        panic!("TOC")
+    };
+    let options = t.options.as_ref().unwrap();
+    assert_eq!(options.leader, crate::TabLeader::Hyphen);
+    assert!(!options.hyperlinks);
+    assert!(options.page_numbers);
+}
