@@ -78,7 +78,12 @@ fn content<'a>(x: &mut xml::Writer, run: &'a Run, stories: &mut Stories<'a>) {
     } else {
         "w:t"
     };
-    x.open("w:r", &[]);
+    if let Some(history) = &marks.formatted {
+        let data = serde_json::to_string(history).expect("checked format revisions");
+        x.open("w:r", &[("uo:formatted", &data)]);
+    } else {
+        x.open("w:r", &[]);
+    }
     let style = if marks.link.is_some() {
         Some("Hyperlink")
     } else if let Some(DocObject::Note { note }) = &marks.object {
@@ -89,7 +94,7 @@ fn content<'a>(x: &mut xml::Writer, run: &'a Run, stories: &mut Stories<'a>) {
     } else {
         None
     };
-    run_properties(x, marks, style);
+    run_properties(x, marks, style, stories);
     match &marks.object {
         Some(DocObject::Picture {
             format,

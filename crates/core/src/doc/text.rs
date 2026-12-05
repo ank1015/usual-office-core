@@ -143,6 +143,7 @@ pub(crate) fn marks_at(paragraph: &Paragraph, at: u32) -> Marks {
         if at > start && at <= end {
             return Marks {
                 object: None,
+                formatted: None,
                 inserted: None,
                 deleted: None,
                 legacy_literal: false,
@@ -156,6 +157,7 @@ pub(crate) fn marks_at(paragraph: &Paragraph, at: u32) -> Marks {
         .first()
         .map(|run| Marks {
             object: None,
+            formatted: None,
             inserted: None,
             deleted: None,
             legacy_literal: false,

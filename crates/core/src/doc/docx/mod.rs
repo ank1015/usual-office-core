@@ -2,6 +2,7 @@
 //! into one (`spec/docs/files.md`). What both sides share is here: Word's names for the styles,
 //! its highlight colours, and its units.
 
+mod bands;
 mod names;
 mod read;
 mod review;

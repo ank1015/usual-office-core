@@ -53,15 +53,24 @@ pub(crate) fn check_range(doc: &Doc, range: &DocRange) -> Result<(), Error> {
 }
 
 pub(crate) fn decision(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
-    let (ids, accept) = match op {
-        Op::AcceptSuggestions { ids } => (ids, true),
-        Op::RejectSuggestions { ids } => (ids, false),
+    let (ids, category, accept) = match op {
+        Op::AcceptSuggestions { ids, category } => (ids, category, true),
+        Op::RejectSuggestions { ids, category } => (ids, category, false),
         _ => return None,
     };
     let selected = |mark: &Option<Box<Suggestion>>| {
-        mark.as_ref()
-            .is_some_and(|m| ids.as_ref().is_none_or(|ids| ids.contains(&m.id)))
+        *category != Some(crate::RevisionCategory::Formatting)
+            && mark
+                .as_ref()
+                .is_some_and(|m| ids.as_ref().is_none_or(|ids| ids.contains(&m.id)))
     };
+    let tables = if *category == Some(crate::RevisionCategory::Formatting) {
+        Vec::new()
+    } else {
+        super::table_review::decision(doc, ids.as_ref(), accept)
+    };
+    let projected = projected_tables(doc, &tables);
+    let doc = projected.as_ref().unwrap_or(doc);
     let mut ops = Vec::new();
     // Resolve nested content before a reference to it can disappear.
     for p in doc.all_paragraphs().rev() {
@@ -76,31 +85,53 @@ pub(crate) fn decision(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
                     from,
                     to,
                 });
-            } else if inserted || deleted {
-                ops.push(Op::FormatText {
-                    paragraph: p.id.clone(),
-                    from,
-                    to,
-                    marks: MarkChanges {
-                        inserted: cleared(inserted),
-                        deleted: cleared(deleted),
-                        ..Default::default()
-                    },
-                });
+            } else {
+                let mut marks = MarkChanges {
+                    inserted: cleared(inserted),
+                    deleted: cleared(deleted),
+                    ..Default::default()
+                };
+                if *category != Some(crate::RevisionCategory::Content) {
+                    marks.formatted = super::format_review::resolve(
+                        run.marks.formatted.as_deref().unwrap_or_default(),
+                        ids.as_ref(),
+                        accept,
+                        |v| marks.restore(v),
+                    );
+                }
+                if marks != MarkChanges::default() {
+                    ops.push(Op::FormatText {
+                        paragraph: p.id.clone(),
+                        from,
+                        to,
+                        marks,
+                    });
+                }
             }
             to = from;
         }
         let inserted = selected(&p.inserted);
         let joined = selected(&p.joined);
-        if inserted || joined {
-            ops.push(settings(
-                &p.id,
-                ParagraphChanges {
-                    inserted: cleared(inserted),
-                    joined: cleared(joined),
-                    ..Default::default()
-                },
-            ));
+        let mut changes = ParagraphChanges {
+            inserted: cleared(inserted),
+            joined: cleared(joined),
+            ..Default::default()
+        };
+        let mut style = None;
+        if *category != Some(crate::RevisionCategory::Content) {
+            changes.formatted = super::format_review::resolve(
+                p.formatted.as_deref().unwrap_or_default(),
+                ids.as_ref(),
+                accept,
+                |v| changes.restore(v, &mut style),
+            );
+        }
+        if !changes.is_empty() || style.is_some() {
+            ops.push(Op::SetParagraph {
+                paragraph: p.id.clone(),
+                style,
+                settings: Some(changes),
+            });
         }
         if let Some(next) = doc.following(&p.id)
             && ((accept && joined) || (!accept && selected(&next.inserted)))
@@ -110,6 +141,26 @@ pub(crate) fn decision(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
             });
         }
     }
+    Some(
+        tables
+            .into_iter()
+            .chain(surviving_note_edits(doc, ops))
+            .collect(),
+    )
+}
+
+fn projected_tables(doc: &Doc, ops: &[Op]) -> Option<Doc> {
+    if ops.is_empty() {
+        return None;
+    }
+    let mut next = doc.clone();
+    for op in ops {
+        super::edit(&mut next, op.clone()).ok()?;
+    }
+    Some(next)
+}
+
+fn surviving_note_edits(doc: &Doc, ops: Vec<Op>) -> Vec<Op> {
     if !doc.notes.is_empty() && ops.iter().any(|op| super::deletes_note_text(doc, op)) {
         // Notes may themselves contain references. A removed body takes its suggestions
         // with it regardless of the order the file stores the notes in.
@@ -125,26 +176,18 @@ pub(crate) fn decision(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
             };
             if cursor.paragraph(paragraph).is_some() {
                 if super::edit(&mut cursor, op.clone()).is_err() {
-                    return Some(ops);
+                    return ops;
                 }
                 kept.push(op.clone());
             }
         }
-        return Some(kept);
+        return kept;
     }
-    Some(ops)
+    ops
 }
 
 fn cleared<T>(clear: bool) -> Change<T> {
     if clear { Change::Clear } else { Change::Keep }
-}
-
-fn settings(paragraph: &str, changes: ParagraphChanges) -> Op {
-    Op::SetParagraph {
-        paragraph: paragraph.into(),
-        style: None,
-        settings: Some(changes),
-    }
 }
 
 /// Move anchors through each constituent edit, so accepting several disjoint deletions

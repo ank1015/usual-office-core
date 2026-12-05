@@ -739,3 +739,240 @@ fn column_changes_validate_the_result_and_undo_only_the_columns() {
     assert_eq!(page.columns, before);
     assert_eq!(page.color.as_deref(), Some("#123456"));
 }
+
+// DOCS-SUGGEST-008 and DOCS-SUGGEST-009
+#[test]
+fn rejecting_formatting_and_table_changes_restores_the_original_document() {
+    let mut book = hello();
+    let before = book.clone();
+    let mark = usual_core::Suggestion {
+        id: "rev".into(),
+        author: "You".into(),
+        time: 1.0,
+    };
+    for change in [
+        json!({"type":"formatText","paragraph":"p1","from":0,"to":11,"marks":{"bold":true,"color":"#FF0000"}}),
+        json!({"type":"setParagraph","paragraph":"p1","style":"Heading 1","settings":{"list":{"kind":"bullet","level":0}}}),
+        json!({"type":"insertTable","after":"p1","table":{"id":"t","columns":[60],"rows":[{"id":"r","cells":[{"id":"c","paragraphs":[{"id":"inner","style":"Normal"}]}]}]}}),
+    ] {
+        let edits = book.suggest_edits(&[op(change)], &mark).unwrap();
+        book.apply(edits).unwrap();
+        let pending = book.clone();
+        let reverse = book
+            .apply(vec![op(json!({"type":"rejectSuggestions"}))])
+            .unwrap();
+        assert_eq!(book, before);
+        book.apply(reverse).unwrap();
+        assert_eq!(book, pending);
+        book = before.clone();
+    }
+}
+
+// DOCS-SUGGEST-008. Reopening a Word copy must not flatten pending formatting.
+#[test]
+fn reviewed_word_copy_keeps_formatting_decisions() {
+    let mut book = hello();
+    let before = book.clone();
+    for (id, change) in [
+        (
+            "bold",
+            json!({"type":"formatText","paragraph":"p1","from":0,"to":11,"marks":{"bold":true}}),
+        ),
+        (
+            "para",
+            json!({"type":"setParagraph","paragraph":"p1","style":"Heading 2","settings":{"align":"right","indentLeft":18,"list":{"kind":"bullet","level":0}}}),
+        ),
+    ] {
+        let mark = usual_core::Suggestion {
+            id: id.into(),
+            author: "Morgan Lee".into(),
+            time: 13.0,
+        };
+        let edits = book.suggest_edits(&[op(change)], &mark).unwrap();
+        book.apply(edits).unwrap();
+    }
+    let word = usual_core::doc_from_docx(&book.docx("Review").unwrap()).unwrap();
+    let mut reopened = Document::from_doc(word.doc, word.comments).unwrap();
+    apply(
+        &mut reopened,
+        json!({"type":"rejectSuggestions","ids":["bold"]}),
+    );
+    assert_eq!(
+        reopened.view().paragraphs().next().unwrap().style,
+        "Heading 2"
+    );
+    apply(&mut reopened, json!({"type":"rejectSuggestions"}));
+    assert_eq!(reopened, before);
+}
+
+// DOCS-SUGGEST-009. Exercise every grid command through the public suggestion path.
+#[test]
+fn each_table_command_can_be_accepted_rejected_and_undone() {
+    let mut base = hello();
+    let cell = |id: &str| json!({"id":id,"paragraphs":[{"id":format!("p-{id}"),"style":"Normal","runs":[{"text":id}]}]});
+    let row = |id: &str, a: &str, b: &str| json!({"id":id,"cells":[cell(a),cell(b)]});
+    apply(
+        &mut base,
+        json!({"type":"insertTable","after":"p1","table":{"id":"t","columns":[90,65],"rows":[row("one","a","b"),row("two","c","d")]}}),
+    );
+    let merge = json!({"type":"mergeTableCells","table":"t","from":"a","to":"b"});
+    for action in [
+        json!({"type":"insertTableRows","table":"t","at":1,"rows":[row("three","e","f")]}),
+        json!({"type":"removeTableRows","table":"t","rows":["one"]}),
+        json!({"type":"insertTableColumns","table":"t","at":1,"widths":[80],"cells":[[cell("e")],[cell("f")]]}),
+        json!({"type":"removeTableColumns","table":"t","at":0,"count":1}),
+        merge.clone(),
+        json!({"type":"splitTableCell","cell":"a","ids":[{"cell":"split","paragraph":"split-p"}]}),
+        json!({"type":"removeParagraphs","paragraphs":["t"]}),
+    ] {
+        let mut original = base.clone();
+        if action["type"] == "splitTableCell" {
+            apply(&mut original, merge.clone());
+        }
+        let mut expected = original.clone();
+        apply(&mut expected, action.clone());
+        let mark = usual_core::Suggestion {
+            id: "structure".into(),
+            author: "You".into(),
+            time: 1.0,
+        };
+        let mut book = original.clone();
+        let ops = book.suggest_edits(&[op(action)], &mark).unwrap();
+        book.apply(ops).unwrap();
+        let saved = book.to_json();
+        for (decision, expected) in [
+            ("acceptSuggestions", &expected),
+            ("rejectSuggestions", &original),
+        ] {
+            let word = usual_core::doc_from_docx(&book.docx("grid review").unwrap()).unwrap();
+            let mut imported = Document::from_doc(word.doc, word.comments).unwrap();
+            apply(&mut imported, json!({"type":decision}));
+            let plain_word =
+                usual_core::doc_from_docx(&expected.docx("grid review").unwrap()).unwrap();
+            // Word assigns fresh IDs when reading either grid.
+            let grid_text = |doc: &Doc| {
+                doc.blocks
+                    .iter()
+                    .filter_map(|b| match b {
+                        usual_core::DocBlock::Table(t) => Some((
+                            t.columns.clone(),
+                            t.rows
+                                .iter()
+                                .map(|r| {
+                                    r.cells
+                                        .iter()
+                                        .map(|c| {
+                                            (
+                                                c.span,
+                                                c.paragraphs
+                                                    .iter()
+                                                    .flat_map(|p| &p.runs)
+                                                    .map(|r| r.text.as_str())
+                                                    .collect::<String>(),
+                                            )
+                                        })
+                                        .collect::<Vec<_>>()
+                                })
+                                .collect::<Vec<_>>(),
+                        )),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(grid_text(&imported.view()), grid_text(&plain_word.doc));
+            let mut reopened = Document::from_json(&saved).unwrap();
+            let undo = reopened
+                .apply(vec![op(json!({"type":decision,"ids":["structure"]}))])
+                .unwrap();
+            assert_eq!(&reopened, expected);
+            reopened.apply(undo).unwrap();
+            assert_eq!(reopened, book);
+        }
+    }
+}
+
+#[test]
+fn disjoint_row_changes_can_be_decided_out_of_order() {
+    let mut book = hello();
+    let row = |id: &str| json!({"id":id,"cells":[{"id":format!("c{id}"),"paragraphs":[{"id":format!("p{id}"),"style":"Normal"}]}]});
+    apply(
+        &mut book,
+        json!({"type":"insertTable","after":"p1","table":{"id":"t","columns":[60],"rows":[row("base")]}}),
+    );
+    for (index, id) in ["first", "second"].into_iter().enumerate() {
+        let mark = usual_core::Suggestion {
+            id: id.into(),
+            author: "You".into(),
+            time: 1.0,
+        };
+        let edits = book
+            .suggest_edits(
+                &[op(
+                    json!({"type":"insertTableRows","table":"t","at":index,"rows":[row(id)]}),
+                )],
+                &mark,
+            )
+            .unwrap();
+        book.apply(edits).unwrap();
+    }
+    let word = usual_core::doc_from_docx(&book.docx("Pending rows").unwrap()).unwrap();
+    let mut reopened = Document::from_doc(word.doc, word.comments).unwrap();
+    apply(
+        &mut reopened,
+        json!({"type":"acceptSuggestions","ids":["second"]}),
+    );
+    apply(&mut reopened, json!({"type":"rejectSuggestions"}));
+    let imported = reopened.view();
+    let usual_core::DocBlock::Table(t) = &imported.blocks[1] else {
+        panic!("expected table")
+    };
+    assert_eq!(t.rows.len(), 2);
+    apply(
+        &mut book,
+        json!({"type":"acceptSuggestions","ids":["second"]}),
+    );
+    let rows = |book: &Document| {
+        serde_json::to_value(book.view()).unwrap()["blocks"][1]["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["id"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(rows(&book), ["first", "second", "base"]);
+    apply(&mut book, json!({"type":"rejectSuggestions"}));
+    assert_eq!(rows(&book), ["second", "base"]);
+}
+
+// DOCS-SUGGEST-009. A later column keeps its own width and text after accepting it first.
+#[test]
+fn disjoint_columns_remain_separate_in_a_word_copy() {
+    let mut book = hello();
+    let cell = |id: &str| json!({"id":id,"paragraphs":[{"id":format!("p{id}"),"style":"Normal","runs":[{"text":id}]}]});
+    apply(
+        &mut book,
+        json!({"type":"insertTable","after":"p1","table":{"id":"t","columns":[60],"rows":[{"id":"r","cells":[cell("base")]}]}}),
+    );
+    for (at, id) in ["first", "second"].into_iter().enumerate() {
+        let mark = usual_core::Suggestion {
+            id: id.into(),
+            time: 1.0,
+            author: "You".into(),
+        };
+        let edits = book.suggest_edits(&[op(json!({"type":"insertTableColumns","table":"t","at":at,"widths":[80],"cells":[[cell(id)]]}))], &mark).unwrap();
+        book.apply(edits).unwrap();
+    }
+    let word = usual_core::doc_from_docx(&book.docx("Columns").unwrap()).unwrap();
+    let mut reopened = Document::from_doc(word.doc, word.comments).unwrap();
+    apply(
+        &mut reopened,
+        json!({"type":"acceptSuggestions","ids":["second"]}),
+    );
+    apply(&mut reopened, json!({"type":"rejectSuggestions"}));
+    let doc = reopened.view();
+    let usual_core::DocBlock::Table(t) = &doc.blocks[1] else {
+        panic!("expected table")
+    };
+    assert_eq!(t.columns, [80., 60.]);
+    assert_eq!(t.rows[0].cells[0].paragraphs[0].runs[0].text, "second");
+}

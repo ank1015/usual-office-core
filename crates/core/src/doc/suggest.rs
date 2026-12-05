@@ -3,7 +3,7 @@
 //! of each ordinary paragraph in the review copy as the edit progresses.
 use std::collections::BTreeMap;
 
-use super::{Doc, MarkChanges, ParagraphChanges, Suggestion, text};
+use super::{Doc, DocBlock, MarkChanges, ParagraphChanges, Suggestion, text};
 use crate::{Change, Document, Error, Op};
 
 #[derive(Clone)]
@@ -109,12 +109,7 @@ impl Suggesting<'_> {
                 let mut kept = left;
                 if let Op::FormatText { marks, .. } = op {
                     for s in middle.iter().filter(|s| s.len() > 0) {
-                        self.emit(Op::FormatText {
-                            paragraph: s.paragraph.clone(),
-                            from: s.from,
-                            to: s.to,
-                            marks: marks.clone(),
-                        })?;
+                        self.format(s, marks)?;
                     }
                     self.spans.insert(paragraph.clone(), spans);
                 } else {
@@ -166,11 +161,127 @@ impl Suggesting<'_> {
             {
                 self.remove_paragraphs(ordinary, paragraphs)
             }
-            Op::SetParagraph { .. } => self.emit(op.clone()),
-            _ => Err(Error::InvalidDoc(
-                "suggestEdits expects text, paragraph breaks, a paragraph deletion or formatting"
-                    .into(),
-            )),
+            Op::SetParagraph {
+                paragraph,
+                style,
+                settings,
+            } => {
+                let p = super::paragraph_of(&self.doc, paragraph)?;
+                let mut changes = settings.clone().unwrap_or_default();
+                changes.track(p, style.as_ref(), self.mark);
+                self.emit(Op::SetParagraph {
+                    paragraph: paragraph.clone(),
+                    style: style.clone(),
+                    settings: Some(changes),
+                })
+            }
+            _ => self.structure(ordinary, op),
+        }
+    }
+
+    fn format(&mut self, s: &Span, marks: &MarkChanges) -> Result<(), Error> {
+        let p = super::paragraph_of(&self.doc, &s.paragraph)?;
+        for (from, run) in text::pieces(p, s.from, s.to).expect("mapped span") {
+            let mut changes = marks.clone();
+            changes.track(&run.marks, self.mark);
+            self.emit(Op::FormatText {
+                paragraph: s.paragraph.clone(),
+                from,
+                to: from + text::length(&run.text),
+                marks: changes,
+            })?;
+        }
+        Ok(())
+    }
+
+    fn structure(&mut self, ordinary: &Doc, op: &Op) -> Result<(), Error> {
+        match op {
+            Op::InsertTable { after, table } => {
+                let mut table = table.clone();
+                super::table_review::inserted(&mut table, self.mark, &[]);
+                self.emit(Op::InsertTable {
+                    after: after.clone(),
+                    table,
+                })
+            }
+            Op::InsertParagraphs {
+                after,
+                container,
+                paragraphs,
+            } => {
+                let mut paragraphs = paragraphs.clone();
+                let empty: Vec<_> = paragraphs
+                    .iter()
+                    .filter_map(DocBlock::paragraph)
+                    .filter(|p| p.runs.is_empty())
+                    .map(|p| p.id.clone())
+                    .collect();
+                for b in &mut paragraphs {
+                    if let DocBlock::Table(table) = b {
+                        super::table_review::inserted(table, self.mark, &empty);
+                    }
+                }
+                self.emit(Op::InsertParagraphs {
+                    after: after.clone(),
+                    container: container.clone(),
+                    paragraphs,
+                })
+            }
+            Op::RemoveParagraphs { paragraphs } => {
+                for id in paragraphs {
+                    if let Some(DocBlock::Table(before)) =
+                        self.doc.blocks.iter().find(|b| b.id() == id)
+                    {
+                        let mut next = before.clone();
+                        super::table_review::changed(
+                            before,
+                            &mut next,
+                            self.mark,
+                            "Deleted table",
+                            true,
+                        );
+                        self.emit(Op::RestoreDocTable { table: next })?;
+                    } else if ordinary.paragraph(id).is_some() {
+                        self.remove_paragraphs(ordinary, std::slice::from_ref(id))?;
+                    } else {
+                        self.emit(Op::RemoveParagraphs {
+                            paragraphs: vec![id.clone()],
+                        })?;
+                    }
+                }
+                Ok(())
+            }
+            Op::InsertTableRows { .. }
+            | Op::RemoveTableRows { .. }
+            | Op::InsertTableColumns { .. }
+            | Op::RemoveTableColumns { .. }
+            | Op::MergeTableCells { .. }
+            | Op::SplitTableCell { .. } => {
+                let before = super::table::table_of(&self.doc, op)
+                    .expect("validated table edit")
+                    .clone();
+                let mut proposed = self.doc.clone();
+                super::table::edit(&mut proposed, op.clone())?;
+                let mut next = proposed
+                    .blocks
+                    .iter()
+                    .find_map(|b| match b {
+                        DocBlock::Table(t) if t.id == before.id => Some(t.clone()),
+                        _ => None,
+                    })
+                    .expect("a grid edit retains its table");
+                let description = match op {
+                    Op::InsertTableRows { .. } => "Inserted row",
+                    Op::RemoveTableRows { .. } => "Deleted row",
+                    Op::InsertTableColumns { .. } => "Inserted column",
+                    Op::RemoveTableColumns { .. } => "Deleted column",
+                    Op::MergeTableCells { .. } => "Merged cells",
+                    _ => "Split cell",
+                };
+                super::table_review::changed(&before, &mut next, self.mark, description, false);
+                self.emit(Op::RestoreDocTable { table: next })
+            }
+            _ => self.emit(op.clone()),
         }
     }
 

@@ -284,6 +284,15 @@ macro_rules! marks {
     };
 }
 
+/// A Show Markup category for decisions limited to the changes shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub enum RevisionCategory {
+    Content,
+    Formatting,
+}
+
 /// A tracked change, identified and dated by its authoring envelope.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
@@ -314,6 +323,7 @@ pub struct DocRange {
 }
 
 marks! {
+    formatted: Vec<super::FormatRevision>,
     inserted: Box<Suggestion>,
     deleted: Box<Suggestion>,
     bold: bool,
@@ -432,6 +442,7 @@ macro_rules! paragraph {
 }
 
 paragraph! {
+    formatted: Vec<super::FormatRevision>,
     inserted: Box<Suggestion>,
     joined: Box<Suggestion>,
     align: ParagraphAlign,

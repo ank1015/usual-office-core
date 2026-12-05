@@ -40,7 +40,7 @@ are those after the preceding ordinary edits. Typing keeps its formatting and ma
 Deleting keeps the text marked as a deletion, except that deleting the same author's suggested
 insertion takes that text out. Splitting marks the start of the new paragraph as inserted.
 Joining marks the first paragraph's end as joined. A deletion across paragraphs suggests the
-text and every break it would take out. Formatting is applied as given.
+text and every break it would take out. Formatting is tracked as in DOCS-SUGGEST-008.
 
 ## The app
 
@@ -54,8 +54,8 @@ same.
 
 ### DOCS-SUGGEST-004: Editing, Suggesting and Viewing
 
-The ribbon's right has "Editing" with a menu of "Editing", "Suggesting" and "Viewing", as Word's
-(Review's "Track Changes" is the same choice). In Suggesting, typing is an insertion and deleting
+The ribbon's right has "Editing" with a menu of "Editing", "Reviewing" and "Viewing", as Word's
+(see DOCS-SUGGEST-010 for tracking options). In Suggesting, typing is an insertion and deleting
 a deletion (DOCS-SUGGEST-001): insertions underlined and deletions struck through, in their
 author's colour, with a bar in the margin by their lines. In Viewing nothing can be changed.
 
@@ -66,3 +66,19 @@ Review's Tracking group: "Accept" (and its menu: Accept This Change, Accept All 
 select it); "Markup view": "All Markup", "Simple Markup" (the text as if accepted, a bar in the
 margin) and "No Markup". Each suggestion has a card at the page's right: who, when, what
 ("Inserted: …", "Deleted: …"), with Accept and Reject.
+
+### DOCS-SUGGEST-008: Reviewing formatting
+
+A formatting revision records the previous and proposed value of each affected run or paragraph property. The margin describes the change, for example “Formatted: Bold”. Accept keeps the proposed formatting. Reject restores each affected run's or paragraph's prior formatting, including its style and list.
+
+### DOCS-SUGGEST-009: Reviewing tables
+
+In Reviewing mode insert and delete table, row and column commands, merge and split work in the document. The margin identifies pending table structure beside the affected cells. Separate insertions or deletions on the same axis of an unmerged table can be decided independently. Overlapping edits, or a change of axis, share the decision for the grid. Accept keeps the resulting grid. Reject restores the original grid and retains edits in surviving cells.
+
+### DOCS-SUGGEST-010: Consecutive edits and review commands
+
+Consecutive typing or deletion by one author at the same editing position shares a suggestion, including spaces. Replacing a double-clicked word only deletes the selected word. Editing, Reviewing and Viewing are the available modes. Ctrl/Cmd+Shift+E toggles tracking. Track Changes offers Off and Just Mine. Accept and Reject each support the current change, moving to the next change, all changes shown, all changes, or all changes and stopping tracking. Original shows the earlier content. Show Markup controls insertions and deletions, formatting and comments. Inactive margin cards collapse beside their anchor.
+
+### DOCS-COMMENT-003: Local comment threads
+
+File > Options stores Your name locally, initially You. Comments and revisions show the full display name, initials and local date and time. Resolving a thread collapses it and keeps Reopen available. The Comments pane filters All, Active or Resolved. Delete offers the current thread, all threads or all resolved threads. Posting a reply retains focus in the reply box. Cutting an entire commented passage and pasting it elsewhere in the document moves the thread to its text, with cut and paste independently undoable. Mentions have no account directory in the local editor.

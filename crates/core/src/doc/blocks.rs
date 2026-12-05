@@ -154,6 +154,9 @@ impl DocBlock {
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DocTable {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub revision: Option<Box<TableRevision>>,
     pub id: String,
     pub columns: Vec<f64>,
     pub rows: Vec<DocRow>,
@@ -163,6 +166,54 @@ pub struct DocTable {
     pub align: Option<super::ParagraphAlign>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub indent: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TableRevision {
+    pub mark: super::Suggestion,
+    pub description: String,
+    pub deleted: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub original: Option<DocTable>,
+    /// Empty writing paragraphs created alongside an inserted table.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub accompanying: Vec<String>,
+    /// Further independently reviewable edits on the same set of rows or columns.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub bands: Vec<BandRevision>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+pub struct BandRevision {
+    pub mark: super::Suggestion,
+    pub description: String,
+    pub before: DocTable,
+}
+
+impl DocTable {
+    pub(crate) fn content_ids(&self) -> impl Iterator<Item = &String> {
+        std::iter::once(&self.id).chain(self.rows.iter().flat_map(|r| {
+            std::iter::once(&r.id).chain(
+                r.cells
+                    .iter()
+                    .flat_map(|c| std::iter::once(&c.id).chain(c.paragraphs.iter().map(|p| &p.id))),
+            )
+        }))
+    }
+
+    pub(crate) fn content_ids_mut(&mut self) -> impl Iterator<Item = &mut String> {
+        std::iter::once(&mut self.id).chain(self.rows.iter_mut().flat_map(|r| {
+            std::iter::once(&mut r.id).chain(r.cells.iter_mut().flat_map(|c| {
+                std::iter::once(&mut c.id).chain(c.paragraphs.iter_mut().map(|p| &mut p.id))
+            }))
+        }))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

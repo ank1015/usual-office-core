@@ -105,7 +105,22 @@ pub(super) fn insert(doc: &mut Doc, p: String, at: u32, note: DocNote) -> Result
 }
 
 pub(super) fn referenced(doc: &Doc) -> BTreeSet<String> {
-    references(doc).map(str::to_owned).collect()
+    let retained = doc
+        .blocks
+        .iter()
+        .filter_map(|b| match b {
+            DocBlock::Table(t) => t.revision.as_ref()?.original.as_ref(),
+            _ => None,
+        })
+        .flat_map(|t| &t.rows)
+        .flat_map(|r| &r.cells)
+        .flat_map(|c| &c.paragraphs)
+        .flat_map(|p| &p.runs)
+        .filter_map(|r| match &r.marks.object {
+            Some(DocObject::Note { note }) => Some(note.as_str()),
+            _ => None,
+        });
+    references(doc).chain(retained).map(str::to_owned).collect()
 }
 
 /// Dropping a note can also remove the last reference to a note inside it.

@@ -1,0 +1,220 @@
+//! Each property has its own history, so deciding a font change leaves colour intact.
+use serde::{Deserialize, Serialize};
+
+use super::{
+    MarkChanges, Marks, Paragraph, ParagraphAlign, ParagraphChanges, ParagraphList, Suggestion,
+    TextScript,
+};
+use crate::Change;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+pub struct FormatRevision {
+    pub mark: Suggestion,
+    pub before: FormatProperty,
+    pub after: FormatProperty,
+}
+
+macro_rules! properties {
+    ($($run:ident: $rfield:ident: $rtype:ty),+ ; $($para:ident: $pfield:ident: $ptype:ty),+) => {
+        #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+        #[cfg_attr(feature="tsify", derive(tsify::Tsify))]
+        #[serde(rename_all="camelCase")]
+        pub enum FormatProperty {
+            $($run(Option<$rtype>),)+
+            $($para(Option<$ptype>),)+
+            Style(String),
+        }
+
+        impl FormatProperty {
+            fn is_run(&self)->bool {matches!(self,$(Self::$run(_))|+)}
+        }
+        impl Marks {
+            pub(crate) fn revisions_from(&self, old: &Self, mark: &Suggestion) -> Vec<FormatRevision> {
+                let mut result = Vec::new();
+                $(if self.$rfield != old.$rfield {
+                    record(&mut result, mark, FormatProperty::$run(old.$rfield.clone()), FormatProperty::$run(self.$rfield.clone()));
+                })+
+                result
+            }
+        }
+        impl Paragraph {
+            pub(crate) fn revisions_from(&self, old: &Self, mark: &Suggestion) -> Vec<FormatRevision> {
+                let mut result = Vec::new();
+                $(if self.$pfield != old.$pfield {
+                    record(&mut result, mark, FormatProperty::$para(old.$pfield.clone()), FormatProperty::$para(self.$pfield.clone()));
+                })+
+                record(&mut result,mark, FormatProperty::Style(old.style.clone()),FormatProperty::Style(self.style.clone()));
+                result
+            }
+        }
+        impl MarkChanges {
+            pub(super) fn track(&mut self, old: &Marks, mark: &Suggestion) {
+                let mut history = old.formatted.clone().unwrap_or_default();
+                let start = history.len();
+                $(if !self.$rfield.is_keep() {
+                    let mut next = old.$rfield.clone();
+                    self.$rfield.apply_to(&mut next);
+                    record(&mut history, mark, FormatProperty::$run(old.$rfield.clone()),FormatProperty::$run(next));
+                })+
+                if history.len() != start { self.formatted = Change::Set(history); }
+            }
+
+            pub(super) fn restore(&mut self, property: FormatProperty) {
+                match property {
+                    $(FormatProperty::$run(value) => self.$rfield = value.map_or(Change::Clear,Change::Set),)+
+                    _ => (),
+                }
+            }
+        }
+
+        impl ParagraphChanges {
+            pub(super) fn track(&mut self, old: &Paragraph, style: Option<&String>, mark: &Suggestion) {
+                let mut history = old.formatted.clone().unwrap_or_default();
+                let start = history.len();
+                $(if !self.$pfield.is_keep() {
+                    let mut next = old.$pfield.clone();
+                    self.$pfield.apply_to(&mut next);
+                    record(&mut history, mark, FormatProperty::$para(old.$pfield.clone()),FormatProperty::$para(next));
+                })+
+                if let Some(style) = style { record(&mut history, mark, FormatProperty::Style(old.style.clone()),FormatProperty::Style(style.clone())); }
+                if history.len() != start { self.formatted = Change::Set(history); }
+            }
+
+            pub(super) fn restore(&mut self, property: FormatProperty, style: &mut Option<String>) {
+                match property {
+                    $(FormatProperty::$para(value) => self.$pfield = value.map_or(Change::Clear,Change::Set),)+
+                    FormatProperty::Style(value) => *style = Some(value),
+                    _ => (),
+                }
+            }
+        }
+    };
+}
+properties!(
+    Bold:bold:bool, Italic:italic:bool, Underline:underline:bool, Strike:strike:bool,
+    Script:script:TextScript, Font:font:String, Size:size:f64, Color:color:String,
+    Highlight:highlight:String, Link:link:String;
+    Align:align:ParagraphAlign, IndentLeft:indent_left:f64, IndentRight:indent_right:f64,
+    IndentFirst:indent_first:f64, SpaceBefore:space_before:f64, SpaceAfter:space_after:f64,
+    LineSpacing:line_spacing:f64, List:list:ParagraphList, PageBreakBefore:page_break_before:bool,
+    ColumnBreakBefore:column_break_before:bool
+);
+
+fn record(
+    history: &mut Vec<FormatRevision>,
+    mark: &Suggestion,
+    before: FormatProperty,
+    after: FormatProperty,
+) {
+    if before != after {
+        history.push(FormatRevision {
+            mark: mark.clone(),
+            before,
+            after,
+        });
+    }
+}
+
+pub(super) fn resolve(
+    history: &[FormatRevision],
+    ids: Option<&Vec<String>>,
+    accept: bool,
+    mut restore: impl FnMut(FormatProperty),
+) -> Change<Vec<FormatRevision>> {
+    let mut kept = history.to_vec();
+    let mut changed = false;
+    for index in (0..history.len()).rev() {
+        let Some(entry) = kept.get(index) else {
+            continue;
+        };
+        if ids.is_some_and(|ids| !ids.contains(&entry.mark.id)) {
+            continue;
+        }
+        changed = true;
+        let entry = kept.remove(index);
+        let same = |other: &FormatRevision| {
+            std::mem::discriminant(&entry.before) == std::mem::discriminant(&other.before)
+        };
+        if accept {
+            // An accepted later value is now the baseline for earlier changes to this property.
+            for earlier in kept[..index].iter_mut().filter(|r| same(r)) {
+                earlier.before.clone_from(&entry.after);
+                earlier.after.clone_from(&entry.after);
+            }
+        } else if let Some(later) = kept[index..].iter_mut().find(|r| same(r)) {
+            later.before = entry.before;
+        } else {
+            restore(entry.before);
+        }
+    }
+    if !changed {
+        return Change::Keep;
+    }
+    kept.retain(|r| r.before != r.after);
+    if kept.is_empty() {
+        Change::Clear
+    } else {
+        Change::Set(kept)
+    }
+}
+
+impl Marks {
+    pub(crate) fn original(&self) -> Self {
+        let mut original = self.clone();
+        let mut changes = MarkChanges::default();
+        for r in original.formatted.take().into_iter().flatten().rev() {
+            changes.restore(r.before);
+        }
+        changes.apply(&mut original);
+        original
+    }
+}
+
+impl Paragraph {
+    pub(crate) fn original_properties(&self) -> Self {
+        let mut original = Paragraph::new(self.id.clone(), self.style.clone()).setting_as(self);
+        let mut changes = ParagraphChanges::default();
+        let mut style = None;
+        for r in original.formatted.take().into_iter().flatten().rev() {
+            changes.restore(r.before, &mut style);
+        }
+        if let Some(style) = style {
+            original.style = style;
+        }
+        changes.apply(&mut original);
+        original
+    }
+}
+
+pub(super) fn validate(
+    history: Option<&Vec<FormatRevision>>,
+    run: bool,
+) -> Result<(), crate::Error> {
+    for rev in history.into_iter().flatten() {
+        super::review::check_suggestions([Some(&rev.mark), None])?;
+        if rev.before.is_run() != run
+            || std::mem::discriminant(&rev.before) != std::mem::discriminant(&rev.after)
+        {
+            return Err(crate::Error::InvalidDoc(
+                "a formatting revision must describe the same property before and after".into(),
+            ));
+        }
+        for value in [&rev.before, &rev.after] {
+            if run {
+                let mut changes = MarkChanges::default();
+                changes.restore(value.clone());
+                super::checked_marks(changes.given())?;
+            } else {
+                let mut changes = ParagraphChanges::default();
+                let mut style = None;
+                changes.restore(value.clone(), &mut style);
+                if let Some(s) = style {
+                    super::check_style(&s)?;
+                }
+                super::check_settings(&changes.given())?;
+            }
+        }
+    }
+    Ok(())
+}
