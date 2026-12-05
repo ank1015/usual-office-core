@@ -59,3 +59,11 @@ test('[DOCS-FILE-010] the download toast is a dark note above the status bar', a
   await expect(toast).toHaveCSS('position', 'fixed');
   await expect(toast).toHaveCSS('background-color', 'rgb(41, 41, 41)');
 });
+
+test('[DOCS-TAB-005] the save status is not shown while saving works', async ({ page }) => {
+  await newDocument(page);
+  await text(page).pressSequentially('Quiet');
+  const status = page.getByRole('status').first();
+  await expect(status).toHaveText('Saved to this device');
+  expect((await status.boundingBox())?.width).toBeLessThanOrEqual(1);
+});

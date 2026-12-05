@@ -116,10 +116,13 @@
   border-color: var(--x-stroke);
   background: var(--x-surface);
 }
+/* Saving is quiet, as in Word: the status is for screen readers until a save fails. */
 .x-saved {
   flex: none;
-  margin-inline-start: 8px;
-  color: var(--x-text-2);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
   white-space: nowrap;
 }
 
