@@ -9,6 +9,15 @@ export function clearFontMetrics() {
   heights.clear();
 }
 
+function facesReady(font: string) {
+  try {
+    return document.fonts?.check(font) ?? true;
+  } catch {
+    // A family name the font parser refuses: measure it again next time rather than fail.
+    return false;
+  }
+}
+
 /** Include the chosen face's ascent, descent and line gap. A large em avoids CSS pixel rounding. */
 export function singleLineRatio(family: string) {
   const known = heights.get(family);
@@ -28,6 +37,8 @@ export function singleLineRatio(family: string) {
   document.body.append(sample);
   const height = sample.offsetHeight / 1000 || 1.22;
   sample.remove();
-  heights.set(family, height);
+  // A face still loading measures as its fallback: keep that height only for now, since a face
+  // loaded later does not always clear these (the controller skips faces no layout asked for).
+  if (facesReady('1000px ' + fontStack(family))) heights.set(family, height);
   return height;
 }

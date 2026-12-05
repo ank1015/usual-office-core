@@ -20,10 +20,28 @@ export function useRibbonReview() {
   return (view = docView()) => reviewOf(editor, view, editor.model.editorView().comments);
 }
 
+/** The changes and threads of a body, read once for every group that shows them. */
+const scanned = new WeakMap<
+  object,
+  {
+    all: CommentThread[];
+    index: ReturnType<typeof allParagraphs>;
+    changes: ReturnType<typeof revisions>;
+    threads: ReturnType<typeof docThreads>;
+  }
+>();
+function scan(body: DocView['body'], all: CommentThread[]) {
+  const key = body ?? NO_DOC;
+  const known = scanned.get(key);
+  if (known?.all === all) return known;
+  const index = allParagraphs(key);
+  const result = { all, index, changes: revisions(index), threads: docThreads(all, index) };
+  scanned.set(key, result);
+  return result;
+}
+
 function reviewOf(editor: EditorCommands, view: DocView, all: CommentThread[]) {
-  const index = allParagraphs(view.body ?? NO_DOC);
-  const changes = revisions(index);
-  const threads = docThreads(all, index);
+  const { index, changes, threads } = scan(view.body, all);
   const shown = changes.flatMap((change) => {
     const pieces = change.pieces.filter(
       (piece) =>
