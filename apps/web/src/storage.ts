@@ -11,7 +11,12 @@ export type FileRecord = {
 export type HistoryEntry = { at: number; action: string };
 export type StoredDocument = FileRecord & { history?: HistoryEntry[] };
 const DB_NAME = 'usual-office-documents';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
+// During page teardown a second read callback may never run. A committed checkpoint
+// contains only content fields, leaving concurrent renames and file deletion intact.
+const PENDING = 'pendingSaves';
+type PendingSave = Pick<FileRecord, 'id' | 'content' | 'updatedAt'> & { history: HistoryEntry[] };
+let connected: IDBDatabase | undefined;
 const FILES = 'documents';
 let opening: Promise<IDBDatabase> | undefined;
 let upgradeBlocked = false;
@@ -34,6 +39,7 @@ function setUpgradeBlocked(blocked: boolean) {
 
 function upgrade(db: IDBDatabase, from: number) {
   if (from === 0) db.createObjectStore(FILES, { keyPath: 'id' });
+  if (from < 2) db.createObjectStore(PENDING, { keyPath: 'id' });
 }
 function open(): Promise<IDBDatabase> {
   opening ??= new Promise((resolve, reject) => {
@@ -45,9 +51,11 @@ function open(): Promise<IDBDatabase> {
       const db = request.result;
       db.addEventListener('versionchange', () => {
         db.close();
+        connected = undefined;
         opening = undefined;
       });
       setUpgradeBlocked(false);
+      connected = db;
       resolve(db);
     });
     request.addEventListener('error', () => {
@@ -59,18 +67,38 @@ function open(): Promise<IDBDatabase> {
   return opening;
 }
 
-async function run<T>(
-  mode: IDBTransactionMode,
-  fn: (tx: IDBTransaction) => () => T,
-  stores = [FILES],
-) {
-  const db = await open();
-  return new Promise<T>((resolve, reject) => {
-    const tx = db.transaction(stores, mode);
-    const result = fn(tx);
-    tx.addEventListener('complete', () => resolve(result()));
-    tx.addEventListener('abort', () => reject(tx.error ?? new Error('File transaction aborted')));
-  });
+function run<T>(mode: IDBTransactionMode, fn: (tx: IDBTransaction) => () => T, stores = [FILES]) {
+  const start = (db: IDBDatabase) =>
+    new Promise<T>((resolve, reject) => {
+      const tx = db.transaction(stores, mode);
+      const result = fn(tx);
+      tx.addEventListener('complete', () => resolve(result()));
+      tx.addEventListener('abort', () => reject(tx.error ?? new Error('File transaction aborted')));
+    });
+  return connected ? start(connected) : open().then(start);
+}
+
+function recovered(file: StoredDocument | undefined, pending: PendingSave | undefined) {
+  if (file && pending)
+    Object.assign(file, {
+      content: pending.content,
+      history: pending.history,
+      updatedAt: Math.max(file.updatedAt, pending.updatedAt),
+    });
+  return file;
+}
+
+/** Queue all requests and commit before returning from visibilitychange/pagehide. */
+export function checkpointSave(id: string, content: string, history: HistoryEntry[]) {
+  if (!connected) return false;
+  const tx = connected.transaction(PENDING, 'readwrite', { durability: 'strict' });
+  const updatedAt = Date.now();
+  tx.objectStore(PENDING).put({ id, content, history, updatedAt } satisfies PendingSave);
+  tx.commit();
+  // A closing page might never receive the completion callback. Subsequent readers
+  // queue behind this transaction and can already recover its committed contents.
+  announce(id, updatedAt);
+  return true;
 }
 
 export function lastOpened(file: FileRecord): number {
@@ -78,10 +106,19 @@ export function lastOpened(file: FileRecord): number {
 }
 
 export function listFiles(): Promise<FileRecord[]> {
-  return run('readonly', (tx) => {
-    const request = tx.objectStore(FILES).getAll();
-    return () => request.result;
-  });
+  return run(
+    'readonly',
+    (tx) => {
+      const request: IDBRequest<StoredDocument[]> = tx.objectStore(FILES).getAll();
+      const staged: IDBRequest<PendingSave[]> = tx.objectStore(PENDING).getAll();
+      return () => {
+        const records = new Map(request.result.map((f) => [f.id, f]));
+        for (const snapshot of staged.result) recovered(records.get(snapshot.id), snapshot);
+        return request.result;
+      };
+    },
+    [FILES, PENDING],
+  );
 }
 
 type SaveNotice = { file: string; updatedAt: number };
@@ -117,30 +154,35 @@ function found<T>(file: T | undefined): T {
 }
 
 /** Read and update the selected fields in one IndexedDB transaction. */
-function changeFile<T>(
-  id: string,
-  change: (file: FileRecord, tx: IDBTransaction) => T,
-  stores?: string[],
-) {
+function changeFile<T>(id: string, change: (file: FileRecord, tx: IDBTransaction) => T) {
   return run(
     'readwrite',
     (tx) => {
       let result: T | undefined;
       const request: IDBRequest<FileRecord | undefined> = tx.objectStore(FILES).get(id);
-      request.addEventListener('success', () => {
-        if (request.result !== undefined) result = change(request.result, tx);
+      const journal = tx.objectStore(PENDING);
+      const staged: IDBRequest<PendingSave | undefined> = journal.get(id);
+      staged.addEventListener('success', () => {
+        const file = recovered(request.result, staged.result);
+        if (file) result = change(file, tx);
+        if (staged.result) journal.delete(id);
       });
       return () => result;
     },
-    stores,
+    [FILES, PENDING],
   );
 }
 
 export function readFile(id: string): Promise<StoredDocument | undefined> {
-  return run('readonly', (tx) => {
-    const req = tx.objectStore(FILES).get(id);
-    return () => req.result;
-  });
+  return run(
+    'readonly',
+    (tx) => {
+      const req = tx.objectStore(FILES).get(id);
+      const staged: IDBRequest<PendingSave | undefined> = tx.objectStore(PENDING).get(id);
+      return () => recovered(req.result, staged.result);
+    },
+    [FILES, PENDING],
+  );
 }
 export async function openFile(id: string) {
   return changeFile(id, (file, tx) => {
@@ -196,9 +238,14 @@ export function dismissImportNote(id: string) {
   });
 }
 export async function deleteFile(id: string) {
-  await run('readwrite', (tx) => {
-    tx.objectStore(FILES).delete(id);
-    return () => undefined;
-  });
+  await run(
+    'readwrite',
+    (tx) => {
+      tx.objectStore(FILES).delete(id);
+      tx.objectStore(PENDING).delete(id);
+      return () => undefined;
+    },
+    [FILES, PENDING],
+  );
   announce(id, Date.now());
 }

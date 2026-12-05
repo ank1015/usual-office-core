@@ -1,11 +1,12 @@
 import { type Document as LocalDocument } from '@usual-office/core';
-import { useEffect, useState, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useState, useRef } from 'react';
 import { DocTabBody, DocTabRibbon, DocTabStatus } from '../doc/DocTab.tsx';
 import { selectBand } from '../doc/table/commands.ts';
 import { resetDocView, useDocView } from '../doc/docState.ts';
 import { resetFind } from '../doc/findState.ts';
 import { hrefOf, navigate, useRoute } from '../route.ts';
 import {
+  checkpointSave,
   deleteFile,
   dismissImportNote,
   saveDocument,
@@ -26,6 +27,10 @@ import './ribbon/ribbon.css';
 import './chrome.css';
 type Status = 'saved' | 'saving' | 'failed';
 type SaveField = 'name' | 'content';
+type ContentWrite = { content: string; history: HistoryEntry[]; checkpointed: boolean };
+function checkpoint(id: string, write: ContentWrite) {
+  if (!write.checkpointed) write.checkpointed = checkpointSave(id, write.content, write.history);
+}
 
 /** What the visible "Not saved" note's tooltip says, as Excel explains a problem. */
 const NOT_SAVED_TIP =
@@ -44,7 +49,34 @@ export function DocumentScreen({ file, model }: { file: StoredDocument; model: L
   const commentsOpen = usePaneId() === 'comments';
   const cancelRename = useRef(false);
   const title = useRef<HTMLInputElement>(null);
-  const saves = useRef(Promise.resolve());
+  const unsaved = useRef<ContentWrite | undefined>(undefined);
+  const pending = useRef<((closing?: boolean) => void) | undefined>(undefined);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const flush = useCallback(
+    (closing = false) => {
+      clearTimeout(timer.current);
+      timer.current = undefined;
+      const write = pending.current;
+      pending.current = undefined;
+      if (write) write(closing);
+      else if (closing && unsaved.current) checkpoint(file.id, unsaved.current);
+    },
+    [file.id],
+  );
+  useLayoutEffect(() => {
+    const visibility = () => {
+      if (document.visibilityState === 'hidden') flush(true);
+    };
+    const leave = () => flush(true);
+    document.addEventListener('visibilitychange', visibility);
+    window.addEventListener('pagehide', leave);
+    return () => {
+      document.removeEventListener('visibilitychange', visibility);
+      window.removeEventListener('pagehide', leave);
+      leave();
+    };
+  }, [flush]);
+
   const latest = useRef<Partial<Record<SaveField, Promise<void>>>>({});
   const statuses = Object.values(fields);
   const message = statuses.includes('failed')
@@ -53,7 +85,7 @@ export function DocumentScreen({ file, model }: { file: StoredDocument; model: L
       ? 'Saving…'
       : 'Saved to this device';
 
-  /** Saves, one save after another, so that changes are kept in the order they were made. */
+  // IndexedDB orders transactions on the documents store by the order they start.
   function save(field: SaveField, write: () => Promise<void>, onSaved?: () => void) {
     const setField = (status: Status) => setFields((old) => ({ ...old, [field]: status }));
     setField('saving');
@@ -65,25 +97,39 @@ export function DocumentScreen({ file, model }: { file: StoredDocument; model: L
       // A newer save can supersede this one, but only for the same field.
       if (latest.current[field] === saving) setField(result);
     };
-    const saving = saves.current.then(write).then(
+    const saving = write().then(
       () => finish('saved'),
       () => finish('failed'),
     );
-    saves.current = saving;
     latest.current[field] = saving;
   }
 
   const [entries, setEntries] = useState<HistoryEntry[]>(file.history ?? []);
   const history = useRef(entries);
-  const changing = useEditorState(model, file.id, (action) => {
-    const content = model.toJson();
-    const next = [...history.current, { at: Date.now(), action }].slice(-100);
+  const changing = useEditorState(model, file.id, (action, at) => {
+    const next = [...history.current, { at, action }].slice(-100);
     history.current = next;
     setEntries(next);
-    save('content', async () => {
-      await saveDocument(file.id, content, next);
-    });
+    if (!pending.current) {
+      delete latest.current.content;
+      setFields((old) => (old.content === 'saving' ? old : { ...old, content: 'saving' }));
+      pending.current = (closing) => writeContent(closing);
+      timer.current = setTimeout(flush, 250);
+    }
   });
+  function writeContent(closing = false, onSaved?: () => void) {
+    save(
+      'content',
+      async () => {
+        const snapshot = { content: model.toJson(), history: history.current, checkpointed: false };
+        unsaved.current = snapshot;
+        if (closing) checkpoint(file.id, snapshot);
+        await saveDocument(file.id, snapshot.content, snapshot.history);
+        if (unsaved.current === snapshot) unsaved.current = undefined;
+      },
+      onSaved,
+    );
+  }
   const view = useDocView();
   const route = useRoute();
   const at = route.page === 'doc' && route.id === file.id ? route.at : undefined;
@@ -156,23 +202,18 @@ export function DocumentScreen({ file, model }: { file: StoredDocument; model: L
           rename,
           editName: () => title.current?.focus(),
           remove: async () => {
-            await saves.current;
+            flush();
+            await Promise.all(Object.values(latest.current));
             await deleteFile(file.id);
+            unsaved.current = undefined;
             navigate({ page: 'workspace' });
           },
           current: () => model.toJson(),
           saveNow: () => {
             if (view.mode === 'Viewing') return;
             title.current?.blur();
-            const content = model.toJson(),
-              changes = history.current;
-            save(
-              'content',
-              async () => {
-                await saveDocument(file.id, content, changes);
-              },
-              () => showToast('Saved'),
-            );
+            pending.current = () => writeContent(false, () => showToast('Saved'));
+            flush();
           },
         }}
       >
