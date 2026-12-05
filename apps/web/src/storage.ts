@@ -584,7 +584,7 @@ export function showSheets(book: string, ids: string[]) {
         tab.sheet ? [{ type: 'showSheet' as const, sheet: tab.sheet }] : [],
       ),
     );
-    for (const tab of toShow) put(tab, { hidden: false });
+    for (const tab of toShow) put({ ...tab, hidden: false });
   });
 }
 

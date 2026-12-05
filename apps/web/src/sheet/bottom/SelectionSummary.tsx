@@ -8,7 +8,7 @@ import {
   type NumberFormat,
   type Range,
 } from '@usual-office/core/sheets';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { useEditor } from '../editor.tsx';
 import { contains } from '../gridSelection.ts';
@@ -135,6 +135,19 @@ export function SelectionSummary() {
     }
   }
   const menu = useDropdown();
+  const { show } = menu;
+  useEffect(() => {
+    const button = anchor.current;
+    const bar = button?.closest('.doc-status');
+    if (!button || !bar) return;
+    const openMenu = (event: Event) => {
+      if (event.target instanceof Element && event.target.closest('.doc-tabs, .x-menu')) return;
+      event.preventDefault();
+      show(button);
+    };
+    bar.addEventListener('contextmenu', openMenu);
+    return () => bar.removeEventListener('contextmenu', openMenu);
+  }, [show]);
   const totals = useMemo(
     () => summarize(view.cells, [...selection.prior, selection.last], view.formats),
     [view.cells, view.formats, selection],
@@ -164,13 +177,7 @@ export function SelectionSummary() {
 
   return (
     <>
-      <div
-        className="x-summary-controls"
-        onContextMenu={(event) => {
-          event.preventDefault();
-          if (anchor.current) menu.show(anchor.current);
-        }}
-      >
+      <div className="x-summary-controls">
         {label && (
           <button
             type="button"

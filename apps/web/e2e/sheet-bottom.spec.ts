@@ -301,6 +301,23 @@ test('the selection summary: Average, Count and Sum, as Excel; Customize Status 
   );
 });
 
+test('zoom is remembered independently for each sheet after reload', async ({ page }) => {
+  await newSpreadsheet(page);
+  const zoom = page.getByRole('button', { name: 'Zoom', exact: true });
+  await zoom.click();
+  await page.getByRole('menuitem', { name: '175%', exact: true }).click();
+  await sheets(page, 2);
+  await expect(zoom).toHaveText('100%');
+  await zoom.click();
+  await page.getByRole('menuitem', { name: '25%', exact: true }).click();
+  await tab(page, 'Sheet1').click();
+  await expect(zoom).toHaveText('175%');
+  await page.reload();
+  await expect(zoom).toHaveText('175%');
+  await tab(page, 'Sheet2').click();
+  await expect(zoom).toHaveText('25%');
+});
+
 test('Alt+↓ / Alt+↑ and Ctrl+Shift+PageDown / PageUp go to the next and previous sheet', async ({
   page,
 }) => {
