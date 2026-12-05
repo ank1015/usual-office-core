@@ -71,3 +71,23 @@ fn styles_on_an_empty_cell() {
     assert_eq!(f.number_format.unwrap().pattern.as_deref(), Some("0.000"));
     assert_eq!(book.borders("sheet-1").unwrap().horizontal[0].row, 3);
 }
+
+// SHEETS-XLSX-003
+#[test]
+fn worksheet_objects_and_print_settings() {
+    let xml = r#"<sheetData/><autoFilter ref="A1:C9"/><conditionalFormatting sqref="B2:B9"><cfRule type="colorScale" priority="1"><colorScale><cfvo type="min"/><cfvo type="max"/><color rgb="FFFF0000"/><color rgb="FF00CC00"/></colorScale></cfRule></conditionalFormatting><dataValidations><dataValidation type="list" sqref="A2:A9"><formula1>"Yes,No"</formula1></dataValidation></dataValidations><hyperlinks><hyperlink ref="D1" location="'Sales &amp; Tax'!A1"/></hyperlinks><pageSetup paperSize="9" orientation="landscape"/><headerFooter><oddHeader>&amp;LTax&amp;R&amp;P</oddHeader></headerFooter>"#;
+    let (book, omitted) = xlsx::read(&fixture(xml, &[], "")).unwrap();
+    assert!(omitted.is_empty(), "{omitted:?}");
+    let native = usual_sheets::file::to_json(&book);
+    for name in [
+        "colorScale",
+        "validation",
+        "filter",
+        "landscape",
+        "Tax",
+        "links",
+    ] {
+        assert!(native.contains(name), "{name}");
+    }
+    usual_sheets::file::from_json(&native).unwrap();
+}

@@ -1,0 +1,186 @@
+use super::{
+    Omissions, SpreadsheetElement,
+    package::{Relationships, part},
+    rich_text,
+};
+use crate::{
+    CellRef, Error, Op, TableStyle, TableStyleFamily, TableStylePreset, Workbook, parse_range,
+};
+use usual_ooxml::{
+    xml::{Element, REL},
+    zip::Archive,
+};
+
+pub(super) fn read(
+    book: &mut Workbook,
+    id: &str,
+    root: &Element,
+    zip: &Archive<'_>,
+    rels: &Relationships,
+    omitted: &mut Omissions,
+) -> Result<(), Error> {
+    let mut apply = |op, what: &str| {
+        if book.apply_op(op).is_err() {
+            omitted.insert(what.into());
+        }
+    };
+    for el in root
+        .child_s("hyperlinks")
+        .into_iter()
+        .flat_map(|h| h.children_s("hyperlink"))
+    {
+        let Some(at) = el.a("ref").and_then(|s| CellRef::from_a1(s).ok()) else {
+            continue;
+        };
+        let mut target = el
+            .attr(REL, "id")
+            .and_then(|r| rels.get(r))
+            .filter(|r| r.external && r.kind == "hyperlink")
+            .map(|r| r.target.clone())
+            .unwrap_or_default();
+        if let Some(loc) = el.a("location") {
+            target.push('#');
+            target.push_str(loc);
+        }
+        apply(
+            Op::SetLink {
+                sheet: id.into(),
+                row: at.row,
+                col: at.col,
+                url: Some(target),
+                text: None,
+            },
+            "hyperlink",
+        );
+    }
+    if let Some(f) = root.child_s("autoFilter")
+        && let Some(range) = f.a("ref").and_then(|s| parse_range(s).ok())
+    {
+        apply(
+            Op::SetFilter {
+                sheet: id.into(),
+                range: Some(range),
+            },
+            "filter",
+        );
+    }
+    if root
+        .child_s("autoFilter")
+        .is_some_and(|f| f.elements().next().is_some())
+    {
+        omitted.insert("filter criteria".into());
+    }
+    for (rid, r) in rels {
+        if r.external {
+            continue;
+        }
+        match r.kind.as_str() {
+            "table" => {
+                let t = part(zip, &r.target)?;
+                let Some(range) = t.a("ref").and_then(|s| parse_range(s).ok()) else {
+                    omitted.insert("invalid table range".into());
+                    continue;
+                };
+                let table = format!("{id}-table-{rid}");
+                let name = t.a("displayName").or(t.a("name")).unwrap_or("");
+                if book
+                    .apply_op(Op::AddTable {
+                        sheet: id.into(),
+                        id: table.clone(),
+                        range,
+                        name: name.into(),
+                        has_header: t.a("headerRowCount") != Some("0"),
+                    })
+                    .is_err()
+                {
+                    omitted.insert(format!("table {name}"));
+                    continue;
+                }
+                for (index, col) in t
+                    .child_s("tableColumns")
+                    .into_iter()
+                    .flat_map(|e| e.children_s("tableColumn"))
+                    .enumerate()
+                {
+                    if let Some(name) = col.a("name") {
+                        let _ = book.apply_op(Op::SetTableColumn {
+                            table: table.clone(),
+                            column: index as u32,
+                            name: Some(name.into()),
+                            column_type: None,
+                        });
+                    }
+                }
+                if let Some(el) = t.child_s("tableStyleInfo") {
+                    if let Some(preset) = el.a("name").and_then(preset) {
+                        book.apply_op(Op::SetTableStyle {
+                            table,
+                            style: TableStyle {
+                                preset: Some(preset),
+                                color: None,
+                            },
+                        })?;
+                    }
+                    if el.flag("showFirstColumn")
+                        || el.flag("showLastColumn")
+                        || el.flag("showColumnStripes")
+                        || el.a("showRowStripes") == Some("0")
+                    {
+                        omitted.insert("table banding options".into());
+                    }
+                }
+                if t.a("totalsRowCount") == Some("1") {
+                    omitted.insert("table totals row settings".into());
+                }
+            }
+            "comments" => {
+                let notes = part(zip, &r.target)?;
+                for note in notes
+                    .child_s("commentList")
+                    .into_iter()
+                    .flat_map(|l| l.children_s("comment"))
+                {
+                    if let (Some(at), Some(text)) = (
+                        note.a("ref").and_then(|s| CellRef::from_a1(s).ok()),
+                        note.child_s("text"),
+                    ) {
+                        let text = rich_text(text, omitted);
+                        if book
+                            .apply_op(Op::SetNote {
+                                sheet: id.into(),
+                                row: at.row,
+                                col: at.col,
+                                text: Some(text),
+                            })
+                            .is_err()
+                        {
+                            omitted.insert("cell note".into());
+                        }
+                    }
+                }
+            }
+            "drawing" | "vmlDrawing" | "hyperlink" => (),
+            kind => {
+                omitted.insert(kind.to_owned());
+            }
+        }
+    }
+    Ok(())
+}
+fn preset(name: &str) -> Option<TableStylePreset> {
+    for (prefix, family) in [
+        ("TableStyleLight", TableStyleFamily::Light),
+        ("TableStyleMedium", TableStyleFamily::Medium),
+        ("TableStyleDark", TableStyleFamily::Dark),
+    ] {
+        if let Some(n) = name.strip_prefix(prefix) {
+            let p = TableStylePreset {
+                family,
+                index: n.parse().ok()?,
+            };
+            p.check().ok()?;
+            return Some(p);
+        }
+    }
+    None
+}

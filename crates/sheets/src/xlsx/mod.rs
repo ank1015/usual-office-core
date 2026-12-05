@@ -1,6 +1,10 @@
 //! Excel workbook interchange through the shared Office Open XML package reader.
+mod drawings;
 mod grid;
+mod objects;
 mod package;
+mod print;
+mod rules;
 mod styles;
 
 use crate::{CalculationMode, DefinedName, Error, Op, Workbook};
@@ -87,6 +91,7 @@ pub fn read(bytes: &[u8]) -> Result<(Workbook, Vec<String>), Error> {
         .map(|path| part(&zip, path).map(|el| styles::read(&el, &mut omitted)))
         .transpose()?
         .unwrap_or_default();
+    let mut drawings = Vec::new();
     let mut sheets = BTreeMap::new();
     for (index, s) in workbook
         .child_s("sheets")
@@ -111,7 +116,17 @@ pub fn read(bytes: &[u8]) -> Result<(Workbook, Vec<String>), Error> {
         }
         let root = part(&zip, &r.target)?;
         grid::read(sheet, &root, &strings, &styles, &mut omitted)?;
+        let sheet_rels = relationships(&zip, &r.target)?;
+        if let Some(path) = related(&sheet_rels, "drawing") {
+            drawings.push((id.clone(), path.to_owned()));
+        }
+        objects::read(&mut book, &id, &root, &zip, &sheet_rels, &mut omitted)?;
+        print::read(&mut book, &id, &root, &mut omitted);
+        rules::read(&mut book, &id, &root, &styles, &mut omitted);
         sheets.insert(index, id);
+    }
+    for (id, path) in drawings {
+        drawings::read(&mut book, &id, &zip, &path, &mut omitted)?;
     }
     if book.sheets.is_empty() {
         return Err(Error::InvalidFile("no worksheets".into()));
@@ -132,6 +147,9 @@ pub fn read(bytes: &[u8]) -> Result<(Workbook, Vec<String>), Error> {
             .and_then(|i: usize| sheets.get(&i))
             .cloned();
         let sheet = scope.as_ref().unwrap_or(&book.sheets[0].id).clone();
+        if print::name(&mut book, &sheet, name, &mut omitted) {
+            continue;
+        }
         let definition = DefinedName {
             id: format!("name-{}", i + 1),
             name: name.a("name").unwrap_or("").into(),
