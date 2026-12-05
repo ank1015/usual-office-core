@@ -25,7 +25,7 @@ File provides Open, Export and Print.
 
 ### DOCS-TAB-003: Its status bar
 
-At the bottom, after the document tabs of DOCS-BOOK-004: "Page N of M" (the page the caret is on, of all of them),
+At the bottom right, with the document tabs of DOCS-BOOK-004 at the left: "Page N of M" (the page the caret is on, of all of them),
 "N words" ("X of N words" while text is selected; a word is what is between spaces), and the
 zoom: "Zoom Out", the percentage, "Zoom In" and "Fit". Zoom Out and Zoom In go 10% at a time from
 10% to 500%, 100% as a document opens. The percentage opens a menu of View's zoom choices. Zoom

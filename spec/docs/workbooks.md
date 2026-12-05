@@ -43,7 +43,8 @@ The status bar is 32 px tall. At its left, in order:
   fit scroll sideways; All Documents reaches every document.
 - **New Document** (+): adds a document after the last tab and shows it.
 
-Then "Page N of M" and the word count (DOCS-TAB-003), and at the right the zoom and Focus.
+At its right, as before workbooks: "Page N of M" and the word count (DOCS-TAB-003), then the zoom
+and Focus.
 
 ### DOCS-BOOK-005: Renaming, moving and removing a document
 

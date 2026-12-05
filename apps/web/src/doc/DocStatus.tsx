@@ -42,9 +42,9 @@ export const DocStatus = memo(function DocStatus({
   return (
     <div className="model-status x-status-bar doc-status" role="group" aria-label="Document status">
       <DocumentTabs />
+      <span className="status-spacer" />
       {separatePages && <span className="x-status-text">{pageStatus(page, pages)}</span>}
       <span className="x-status-text">{wordStatus(words, selectedWords)}</span>
-      <span className="status-spacer" />
       <div className="x-zoom doc-zoom" role="group" aria-label="Zoom">
         <button
           type="button"
