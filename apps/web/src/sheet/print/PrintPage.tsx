@@ -10,6 +10,7 @@ import {
 } from '@usual-office/core/sheets';
 import type { CSSProperties, ReactNode } from 'react';
 
+import { CellDiagonals } from '../GridBorders.tsx';
 import { cellLook } from '../cellStyle.ts';
 import { columnWidth, mergeAt, type Page, placeKey, rowHeight } from './pages.ts';
 
@@ -120,7 +121,8 @@ export function PrintPage({
       const left = x.at.get(col);
       if (left === undefined) continue;
       const cell = cells.get(placeKey(row, col));
-      const look = cellLook(formats.at(row, col), cell?.value);
+      const format = formats.at(row, col);
+      const look = cellLook(format, cell?.value, cell?.display, left.size);
       // Text runs on into the empty cells to its right, as in the grid.
       let overflow: number | undefined;
       if (cell?.value.type === 'text' && look.wrap === 'overflow' && look.align === 'left') {
@@ -152,6 +154,7 @@ export function PrintPage({
             height: top.size,
           }}
         >
+          <CellDiagonals format={format} />
           <Content cell={cell} look={look} width={overflow} />
         </div>,
       );
@@ -166,13 +169,15 @@ export function PrintPage({
     const bottom = (y.at.get(last.row)?.start ?? 0) + rowHeight(layout, last.row);
     const right = (x.at.get(last.col)?.start ?? 0) + columnWidth(layout, last.col);
     const cell = cells.get(placeKey(m.startRow, m.startCol));
-    const look = cellLook(formats.at(m.startRow, m.startCol), cell?.value);
+    const format = formats.at(m.startRow, m.startCol);
+    const look = cellLook(format, cell?.value, cell?.display, right - left);
     drawn.push(
       <div
         key={`merge ${m.startRow}:${m.startCol}`}
         className={`print-cell${lines}`}
         style={{ ...look.box, left, top, width: right - left, height: bottom - top }}
       >
+        <CellDiagonals format={format} />
         <Content cell={cell} look={look} width={undefined} />
       </div>,
     );

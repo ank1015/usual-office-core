@@ -59,7 +59,7 @@ async function expectFilter(page: Page, on: boolean) {
   await expect(
     page
       .getByRole('menu', { name: 'Sort & Filter' })
-      .getByRole('menuitemradio', { name: 'Filter' }),
+      .getByRole('menuitemradio', { name: on ? 'Filter' : 'Create Filter', exact: true }),
   ).toHaveAttribute('aria-checked', String(on));
   await page.keyboard.press('Escape');
 }
@@ -591,7 +591,8 @@ test('Date Filters: the periods follow today while the sheet is open; Before... 
   await cell(page, 'B1').click();
   await choose(page, 'Format', 'Column Width...');
   const width = page.getByRole('dialog', { name: 'Column Width' });
-  await width.getByRole('textbox', { name: 'Column width in pixels' }).fill('100');
+  await width.getByRole('radio', { name: 'Pixels' }).check();
+  await width.getByRole('textbox', { name: 'Value' }).fill('100');
   await width.getByRole('button', { name: 'OK' }).click();
   await expect(cell(page, 'B1')).toHaveText('11/28/2026');
   await cell(page, 'A2').click();
@@ -677,13 +678,13 @@ test('Ctrl+Shift+L puts a filter on and takes it off, as Excel; it does not alig
   await page.keyboard.press('ControlOrMeta+Shift+L');
   await expect(filterButton(page, 'A')).toHaveCount(0);
 
-  // The search shows it as Filter's keys.
+  // The search shows the shortcut for creating a filter.
   await page.keyboard.press('Alt+KeyQ');
   await page.getByRole('combobox', { name: 'Search for tools, help, and more' }).fill('filter');
   await expect(
     page
       .getByRole('listbox', { name: 'Search results' })
-      .getByRole('option', { name: 'Filter', exact: true })
+      .getByRole('option', { name: 'Create Filter', exact: true })
       .first(),
   ).toContainText(/(Ctrl\+Shift\+L|Shift\+⌘\+L)/);
 });

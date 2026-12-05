@@ -3,7 +3,8 @@ import type { Editor } from '../editor.tsx';
 import { Tiles } from '../ribbon/controls.tsx';
 import type { MenuEntry } from '../ribbon/menu.tsx';
 import { tableAt } from './tableModel.ts';
-import { convertToTable, sheetTables } from './tableActions.ts';
+import { openCreateTable } from '../ribbon/insert/CreateTable.tsx';
+import { sheetTables } from './tableActions.ts';
 import { presetColor, presetName, presetTooltip, tablePalette } from './tableStyles.ts';
 
 export function TableTile({
@@ -67,7 +68,7 @@ export function formatTableEntries(editor: Editor, clear?: () => void): MenuEntr
         style: { ...inTable.style, preset, color, cleared: false },
       });
     } else {
-      convertToTable(editor, { preset, color });
+      openCreateTable(editor, { preset, color });
     }
     editor.focusGrid();
   };

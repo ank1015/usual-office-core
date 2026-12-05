@@ -7,12 +7,13 @@ import {
   type BorderStyle,
   type ClearMode,
   type HomeNumberFormat,
-  homeNumberFormat,
   type Op,
+  homeNumberFormat,
   type Range,
 } from '@usual-office/core/sheets';
 import { useState } from 'react';
 
+import { BORDER_TOOLS, chooseBorderTool } from '../../borders/drawing.ts';
 import { canPaste, pasteFromMenu, snapshot } from '../../clipboard.ts';
 import { type Editor, useEditor } from '../../editor.tsx';
 import { sheetFilter, toggleFilter } from '../../filter/sheetFilter.ts';
@@ -22,7 +23,7 @@ import { fitOps } from '../../gridFit.ts';
 import { pasteCommand, pasteSpecialCommands } from '../../pasteCommands.ts';
 import { columnAt, rowAt } from '../../sheetData.ts';
 import { DEFAULT_COLUMN_WIDTH, DEFAULT_ROW_HEIGHT } from '../../gridGeometry.ts';
-import { parseSelection } from '../../gridSelection.ts';
+import { contains, parseSelection } from '../../gridSelection.ts';
 import { clearedLinks } from '../../links/links.ts';
 import { deleteLines, insertLines } from '../../menu/rowColumnItems.ts';
 import { openPanel } from '../../panels.ts';
@@ -113,11 +114,11 @@ export function moreFontEntries(editor: Editor): MenuEntry[] {
 
 /** The Borders grid, in Excel's order and with its names. */
 export const BORDER_PRESETS: { preset: BorderPreset; name: string; icon: string }[] = [
+  { preset: 'none', name: 'No Border', icon: 'border-none' },
   { preset: 'bottom', name: 'Bottom Border', icon: 'border-bottom' },
   { preset: 'top', name: 'Top Border', icon: 'border-top' },
   { preset: 'left', name: 'Left Border', icon: 'border-left' },
   { preset: 'right', name: 'Right Border', icon: 'border-right' },
-  { preset: 'none', name: 'No Border', icon: 'border-none' },
   { preset: 'all', name: 'All Borders', icon: 'border-all' },
   { preset: 'outside', name: 'Outside Borders', icon: 'border-outside' },
   { preset: 'thickOutside', name: 'Thick Box Border', icon: 'border-thick-box' },
@@ -139,12 +140,31 @@ export const BORDER_PRESETS: { preset: BorderPreset; name: string; icon: string 
   { preset: 'inside', name: 'Inside Borders', icon: 'border-inside' },
 ];
 
-const LINE_STYLES: { label: string; style: BorderStyle }[] = [
+export function applyBorders(editor: Editor, preset: BorderPreset, pen: Border) {
+  const { sheet, ranges } = editor;
+  return editor.apply(
+    ranges.flatMap((range): Op[] => [
+      { type: 'applyBorderPreset', sheet, range, preset, pen },
+      ...(preset === 'none'
+        ? [
+            {
+              type: 'setFormat' as const,
+              sheet,
+              range,
+              format: { diagonalUp: null, diagonalDown: null },
+            },
+          ]
+        : []),
+    ]),
+  );
+}
+
+export const LINE_STYLES: { label: string; style: BorderStyle }[] = [
   { label: 'Thin', style: 'solid' },
-  { label: 'Medium', style: 'solidMedium' },
-  { label: 'Thick', style: 'solidThick' },
   { label: 'Dashed', style: 'dashed' },
   { label: 'Dotted', style: 'dotted' },
+  { label: 'Medium', style: 'solidMedium' },
+  { label: 'Thick', style: 'solidThick' },
   { label: 'Double', style: 'double' },
 ];
 
@@ -212,9 +232,11 @@ export function bordersEntries(
       render: (close) => <BorderGrid apply={apply} close={close} />,
     },
     { type: 'divider' },
-    { label: 'Draw Border', icon: 'draw-border', disabled: true },
-    { label: 'Draw Border Grid', icon: 'draw-border-grid', disabled: true },
-    { label: 'Erase Border', icon: 'erase-border', disabled: true },
+    ...BORDER_TOOLS.map(({ mode, name, icon }) => ({
+      label: name,
+      icon,
+      run: () => chooseBorderTool(editor, mode, pen),
+    })),
     {
       label: 'Border Color',
       icon: 'border-color',
@@ -480,8 +502,12 @@ export function deleteEntries(editor: Editor): MenuEntry[] {
   const { last } = editor.selection;
   const visible = editor.sheets.filter((s) => !s.hidden);
   return [
-    { label: 'Delete Rows', icon: 'delete-rows', run: () => deleteLines(editor, 'row') },
-    { label: 'Delete Columns', icon: 'delete-columns', run: () => deleteLines(editor, 'col') },
+    { label: 'Delete Sheet Rows', icon: 'delete-rows', run: () => deleteLines(editor, 'row') },
+    {
+      label: 'Delete Sheet Columns',
+      icon: 'delete-columns',
+      run: () => deleteLines(editor, 'col'),
+    },
     { type: 'divider' },
     {
       label: 'Delete Table Rows',
@@ -542,13 +568,27 @@ function SizeDialog({ axis, close }: { axis: 'row' | 'col'; close: () => void })
     axis === 'row'
       ? (rowAt(layout, start)?.height ?? DEFAULT_ROW_HEIGHT)
       : (columnAt(layout, start)?.width ?? DEFAULT_COLUMN_WIDTH);
-  const [text, setText] = useState(String(current));
-  const size = Number(text);
-  const valid = Number.isInteger(size) && size >= 2 && size <= 2000;
+  const [pixels, setPixels] = useState(false);
+  const display = (size: number, asPixels: boolean) => {
+    if (asPixels) return String(size);
+    const units = axis === 'row' ? (size * 3) / 4 : size < 12 ? size / 12 : (size - 5) / 7;
+    return String(Number(units.toFixed(2)));
+  };
+  const [text, setText] = useState(() => display(current, false));
+  const value = Number(text);
+  const size = pixels
+    ? value
+    : Math.round(axis === 'row' ? (value * 4) / 3 : value < 1 ? value * 12 : value * 7 + 5);
+  const valid = text !== '' && Number.isInteger(size) && size >= 2 && size <= 2000;
+  const changeUnits = (next: boolean) => {
+    setText(display(valid ? size : current, next));
+    setPixels(next);
+  };
   const sheet = editor.sheet;
   return (
     <RibbonDialog
       title={axis === 'row' ? 'Row Height' : 'Column Width'}
+      className="x-size-dialog"
       action="OK"
       close={close}
       disabled={!valid}
@@ -565,14 +605,40 @@ function SizeDialog({ axis, close }: { axis: 'row' | 'col'; close: () => void })
         }
       }}
     >
-      <RibbonField label={axis === 'row' ? 'Row height in pixels' : 'Column width in pixels'}>
+      <RibbonField label="Value">
         <input
-          inputMode="numeric"
+          inputMode={pixels ? 'numeric' : 'decimal'}
           autoFocus
           value={text}
           onChange={(e) => setText(e.currentTarget.value.trim())}
         />
       </RibbonField>
+      <div className="x-size-units" role="radiogroup" aria-label="Units">
+        <label>
+          <input
+            type="radio"
+            name="size-units"
+            checked={!pixels}
+            onChange={() => changeUnits(false)}
+          />
+          Default units
+          <span
+            title={axis === 'row' ? 'Row height in points' : 'Column width in characters'}
+            aria-label={axis === 'row' ? 'Row height in points' : 'Column width in characters'}
+          >
+            ⓘ
+          </span>
+        </label>
+        <label>
+          <input
+            type="radio"
+            name="size-units"
+            checked={pixels}
+            onChange={() => changeUnits(true)}
+          />
+          Pixels
+        </label>
+      </div>
     </RibbonDialog>
   );
 }
@@ -851,6 +917,7 @@ export function sortFilterEntries(editor: Editor): MenuEntry[] {
   const { filter } = sheetFilter(editor);
   const { sheet } = editor;
   return [
+    { type: 'heading', label: 'Sort & Filter' },
     {
       label: 'Sort Ascending',
       icon: 'sort-ascending',
@@ -868,7 +935,7 @@ export function sortFilterEntries(editor: Editor): MenuEntry[] {
     },
     { type: 'divider' },
     {
-      label: 'Filter',
+      label: filter === null ? 'Create Filter' : 'Filter',
       icon: 'filter',
       shortcut: 'mod+shift+l',
       checked: filter !== null,
@@ -936,22 +1003,36 @@ export function findEntries(_editor: Editor): MenuEntry[] {
 
 export function clearEntries(editor: Editor): MenuEntry[] {
   const { sheet, ranges } = editor;
-  const clear =
-    (...modes: ClearMode[]) =>
-    () => {
-      editor.apply(modes.map((mode) => ({ type: 'clearSelection', sheet, ranges, mode })));
-      editor.focusGrid();
-    };
+  const clear = (mode: ClearMode) => () => {
+    editor.apply({ type: 'clearSelection', sheet, ranges, mode });
+    editor.focusGrid();
+  };
+  const includes = ({ row, col }: { row: number; col: number }) =>
+    ranges.some((range) => contains(range, row, col));
+  const hyperlinks = clearedLinks(editor, ranges, true);
   return [
     { label: 'Clear All', icon: 'clear-all', run: clear('all') },
     { label: 'Clear Formats', icon: 'clear-formats', run: clear('formats') },
     { label: 'Clear Contents', icon: 'clear-contents', run: clear('contents') },
-    { label: 'Clear Comments and Notes', icon: 'clear-comments', run: clear('comments', 'notes') },
     {
-      label: 'Clear Hyperlinks',
+      label: 'Clear Comments',
+      icon: 'clear-comments',
+      disabled: !editor.workbook.comments(sheet).some(includes),
+      run: clear('comments'),
+    },
+    {
+      label: 'Clear Notes',
+      icon: 'clear-comments',
+      disabled: !editor.workbook.notes(sheet).some(includes),
+      run: clear('notes'),
+    },
+    { type: 'divider' },
+    {
+      label: 'Remove Hyperlinks',
       icon: 'clear-hyperlinks',
+      disabled: hyperlinks.length === 0,
       run: () => {
-        editor.apply(clearedLinks(editor, ranges));
+        editor.apply(hyperlinks);
         editor.focusGrid();
       },
     },

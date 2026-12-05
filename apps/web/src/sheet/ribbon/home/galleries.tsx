@@ -51,6 +51,13 @@ function styleTile(style: CellStyle): { name: string; look: CSSProperties } {
       };
     case 'explanatoryText':
       return { name: 'Explanatory Text', look: { color: '#7f7f7f', fontStyle: 'italic' } };
+    case 'followedHyperlink':
+      return {
+        name: 'Followed Hyperlink',
+        look: { color: '#954f72', textDecoration: 'underline' },
+      };
+    case 'hyperlink':
+      return { name: 'Hyperlink', look: { color: '#0563c1', textDecoration: 'underline' } };
     case 'input':
       return {
         name: 'Input',
@@ -151,6 +158,8 @@ const SECTIONS: [string, CellStyle['type'][], number][] = [
       'calculation',
       'checkCell',
       'explanatoryText',
+      'followedHyperlink',
+      'hyperlink',
       'input',
       'linkedCell',
       'note',
@@ -176,6 +185,7 @@ export function cellStylesEntries(editor: Editor): MenuEntry[] {
         <Tiles
           label={title}
           className="x-style-tiles"
+          equalColumns
           items={catalog.filter((s) => types.includes(s.type))}
           columns={columns}
           name={(s) => styleTile(s).name}
