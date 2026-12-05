@@ -62,7 +62,7 @@ test('[DOCS-INSERT-004] a file is inserted at the caret and can be resized, desc
   await dialog.getByRole('button', { name: 'Apply', exact: true }).click();
   const described = doc(page).getByRole('img', { name: 'Blue bar' });
   await expect(described).toBeVisible();
-  await expect(page.getByText('All changes saved', { exact: true })).toBeVisible();
+  await expect(page.getByText('Saved to this device', { exact: true })).toBeVisible();
   await page.reload();
   await expect(page.getByRole('textbox', { name: 'Document' })).toBeVisible();
   await expect(described).toBeVisible();
@@ -123,7 +123,7 @@ test('[DOCS-INSERT-004] dropping a picture uses the drop point and is one undoab
   page,
 }) => {
   await newDocument(page);
-  await page.keyboard.insertText('first');
+  await page.keyboard.insertText('First');
   await page.keyboard.press('Enter');
   await page.keyboard.insertText('second');
   await doc(page)
@@ -151,7 +151,7 @@ test('[DOCS-INSERT-004] dropping a picture uses the drop point and is one undoab
   ).toBeVisible();
   await page.keyboard.press('ControlOrMeta+z');
   await expect(doc(page).getByRole('img')).toHaveCount(0);
-  await expect(doc(page).getByRole('paragraph')).toHaveText(['first', 'second']);
+  await expect(doc(page).getByRole('paragraph')).toHaveText(['First', 'second']);
 });
 
 test('[DOCS-INSERT-004] a paste keeps PNG, JPEG and WebP pictures in their original formats', async ({

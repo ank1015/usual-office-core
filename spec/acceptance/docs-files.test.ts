@@ -362,7 +362,7 @@ describe('[DOCS-FILE-008] what is left out, counted', () => {
       headersAndFooters: 0,
       links: 0,
       trackedChanges: 0,
-      breaks: 1,
+      breaks: 0,
       styles: 1,
     });
   });
@@ -833,4 +833,23 @@ test('[DOCS-FILE-025] unequal gutters keep the space following each Word column'
   source.apply({ type: 'setDocPage', columns });
   const bytes = source.docx('Memo');
   expect(docFromDocx(bytes).doc.page.columns).toEqual(columns);
+});
+
+test('[DOCS-TABLE-109] invoice table retains its conditional Word style and cell line breaks', () => {
+  const source = readFileSync(
+    new URL('../../crates/core/tests/fixtures/4-invoice.docx', import.meta.url),
+  );
+  const imported = docFromDocx(source);
+  const table = imported.doc.blocks.find(
+    (b) => b.kind === 'table' && b.style === 'Light Grid Accent 1',
+  );
+  if (table?.kind !== 'table') throw new Error('Missing invoice table');
+  expect(table.wordStyle?.conditions['band1Horz']?.fill).toBe('#D3DFEE');
+  using model = LocalDocument.fromDoc(imported.doc);
+  const exported = model.docx('Invoice');
+  expect(parts(exported).get('word/document.xml')).toContain('<w:br/>');
+  const reopened = docFromDocx(exported).doc.blocks.find(
+    (b) => b.kind === 'table' && b.style === table.style,
+  );
+  expect(reopened).toMatchObject({ look: table.look, wordStyle: table.wordStyle });
 });

@@ -1,12 +1,11 @@
-import { Document as LocalDocument } from '@usual-office/core';
+import { Document as LocalDocument, type Op } from '@usual-office/core';
 import { copied, paste } from './clipboard.ts';
 import type { Edit } from './edits.ts';
-import { caretAt, DocIndex, type DocSelection, type Place } from './model.ts';
+import { caretAt, DocIndex, lengthOf, type DocSelection, type Place } from './model.ts';
 import { surfaceAt } from './parts/indexes.ts';
 import { moveSelection } from './places.ts';
 import { clipped, cutSelection, pasteBlocks } from './table/clipboard.ts';
-import { insertBlocks, tableEndOp } from './table/blocks.ts';
-import { removeTable } from './table/blocks.ts';
+import { insertBlocks, removeTable, tableEndOp } from './table/blocks.ts';
 import { cellCaret } from './table/commands.ts';
 
 /** Plan both halves against the same revision, then commit them as one undoable edit. */
@@ -36,9 +35,28 @@ export function dragEdit(
   if (draft) {
     const trailing = tableEndOp(index.doc);
     if (trailing) draft.apply(trailing);
-    for (const op of removed) draft.apply(op);
+    draft.apply(removed);
     const body = new DocIndex(draft.view());
     after = surfaceAt(body, dest.focus.paragraph)?.index ?? body;
+    const emptied = after.paragraph(start.paragraph);
+    const hadText = index.paragraph(start.paragraph)?.runs?.some((run) => !run.object);
+    const cell = after.cells.get(start.paragraph)?.position.cell;
+    const siblings = cell?.paragraphs ?? (after.container ? after.paragraphs : after.doc.blocks);
+    if (
+      !tableId &&
+      !source.cells &&
+      hadText &&
+      emptied &&
+      lengthOf(emptied) === 0 &&
+      dest.focus.paragraph !== emptied.id &&
+      siblings.some((sibling) => sibling.id !== emptied.id && after.has(sibling.id))
+    ) {
+      const remove: Op = { type: 'removeParagraphs', paragraphs: [emptied.id] };
+      draft.apply(remove);
+      removed.push(remove);
+      const updated = new DocIndex(draft.view());
+      after = surfaceAt(updated, dest.focus.paragraph)?.index ?? updated;
+    }
   }
   const table = tableId && index.tables.get(tableId)?.table;
   if (table && !copy) {

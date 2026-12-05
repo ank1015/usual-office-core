@@ -64,6 +64,17 @@ export function tableKey(
   }
   const { grid, position } = here;
   if (key !== 'Tab') {
+    const paragraph = index.paragraph(at.focus.paragraph);
+    const neighbor = besideBlock(index, at.focus.paragraph, back);
+    if (
+      neighbor &&
+      index.cells.get(neighbor.paragraph)?.grid !== grid &&
+      paragraph &&
+      (vertical
+        ? onEdgeLine(root, at.focus, back)
+        : at.focus.at === (back ? 0 : lengthOf(paragraph)))
+    )
+      return neighbor;
     const edge = cellCaret(position.cell, !back).focus;
     if (at.focus.paragraph !== edge.paragraph) return;
     if (vertical ? !onEdgeLine(root, at.focus, back) : at.focus.at !== edge.at) return;

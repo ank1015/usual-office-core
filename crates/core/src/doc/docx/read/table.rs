@@ -103,15 +103,52 @@ fn grid(tbl: &Element) -> Option<(Vec<f64>, Vec<Row<'_>>)> {
 pub(super) fn read(reader: &mut Reader, tbl: &Element) -> Option<DocTable> {
     let (columns, grid) = grid(tbl)?;
     let pr = tbl.child(W, "tblPr");
-    let id = prop(pr, "tblStyle").and_then(val);
-    let style = id.and_then(|id| {
-        let name = reader.styles.table_names.get(id).map_or(id, String::as_str);
-        TABLE_STYLES
-            .iter()
-            .find(|(n, word)| id.eq_ignore_ascii_case(word) || name.eq_ignore_ascii_case(n))
-            .map(|(name, _)| (*name).to_owned())
+    let (style, word_style) = table_style(reader, prop(pr, "tblStyle").and_then(val));
+    let look = prop(pr, "tblLook").map(|el| {
+        let mut flags = val(el)
+            .and_then(|s| u16::from_str_radix(s, 16).ok())
+            .unwrap_or(0);
+        for (name, bit) in [
+            ("firstRow", 32),
+            ("lastRow", 64),
+            ("firstColumn", 128),
+            ("lastColumn", 256),
+            ("noHBand", 512),
+            ("noVBand", 1024),
+        ] {
+            if let Some(value) = el.attr(W, name) {
+                if matches!(value, "1" | "true" | "on") {
+                    flags |= bit;
+                } else {
+                    flags &= !bit;
+                }
+            }
+        }
+        flags
     });
     let mut t = DocTable {
+        word_style,
+        look,
+        title: prop(pr, "tblCaption").and_then(val).map(str::to_owned),
+        description: prop(pr, "tblDescription").and_then(val).map(str::to_owned),
+        margins: prop(pr, "tblCellMar").map(|m| {
+            let side = |name, default| {
+                prop(Some(m), name)
+                    .and_then(|el| number(el, "w"))
+                    .map_or(default, |n| from_units(n, TWIPS))
+            };
+            crate::DocMargins {
+                top: side("top", 0.),
+                bottom: side("bottom", 0.),
+                left: side("left", 5.4),
+                right: side("right", 5.4),
+            }
+        }),
+        auto_fit: prop(pr, "tblLayout")
+            .and_then(|el| el.attr(W, "type"))
+            .filter(|s| *s == "autofit")
+            .map(|_| true),
+
         id: reader.id("table"),
         columns,
         rows: vec![],
@@ -138,27 +175,120 @@ pub(super) fn read(reader: &mut Reader, tbl: &Element) -> Option<DocTable> {
             cells: vec![],
         };
         for cell in row.cells {
-            let pr = cell.xml.child(W, "tcPr");
-            r.cells.push(DocCell {
-                id: reader.id("cell"),
-                paragraphs: reader.paragraph_list(cell.xml),
-                span: prop(pr, "gridSpan").map(|_| cell.span),
-                row_span: (cell.rows > 1).then_some(cell.rows),
-                shading: prop(pr, "shd")
-                    .and_then(|s| s.attr(W, "fill"))
-                    .and_then(hex),
-                borders: prop(pr, "tcBorders").map(borders),
-                v_align: prop(pr, "vAlign").and_then(val).and_then(|v| match v {
-                    "top" => Some(VerticalAlign::Top),
-                    "center" => Some(VerticalAlign::Middle),
-                    "bottom" => Some(VerticalAlign::Bottom),
-                    _ => None,
-                }),
-            });
+            r.cells.push(read_cell(reader, &cell));
         }
         t.rows.push(r);
     }
     Some(t)
+}
+
+fn table_style(
+    reader: &Reader,
+    id: Option<&str>,
+) -> (Option<String>, Option<crate::doc::WordTableStyle>) {
+    let style = id.and_then(|id| {
+        let name = reader.styles.table_names.get(id).map_or(id, String::as_str);
+        TABLE_STYLES
+            .iter()
+            .find(|(n, word)| id.eq_ignore_ascii_case(word) || name.eq_ignore_ascii_case(n))
+            .map(|(name, _)| (*name).to_owned())
+    });
+    let word_style = id.and_then(|id| {
+        let mut result = reader.styles.table_formats.get(id)?.clone();
+        let mut seen = std::collections::BTreeSet::from([id]);
+        let mut next = id;
+        while let Some(base) = reader.styles.table_parents.get(next).map(String::as_str) {
+            if !seen.insert(base) {
+                break;
+            }
+            let Some(parent) = reader.styles.table_formats.get(base) else {
+                break;
+            };
+            result
+                .definitions
+                .extend(parent.definitions.iter().cloned());
+            for (key, properties) in &parent.conditions {
+                result
+                    .conditions
+                    .entry(key.clone())
+                    .or_insert_with(|| properties.clone());
+            }
+            next = base;
+        }
+        Some(result)
+    });
+    let word_style = word_style.or_else(|| {
+        id.filter(|_| style.is_none())
+            .map(|id| crate::doc::WordTableStyle {
+                id: id.to_owned(),
+                ..crate::doc::WordTableStyle::default()
+            })
+    });
+    let style = style.or_else(|| {
+        id.filter(|_| word_style.is_some()).map(|id| {
+            reader
+                .styles
+                .table_names
+                .get(id)
+                .cloned()
+                .unwrap_or_else(|| id.to_owned())
+        })
+    });
+    (style, word_style)
+}
+
+fn read_cell(reader: &mut Reader, cell: &Cell<'_>) -> DocCell {
+    let pr = cell.xml.child(W, "tcPr");
+    reader.fields.clear();
+    let mut blocks = Vec::new();
+    let previous = std::mem::replace(&mut reader.in_cell, true);
+    reader.body(cell.xml, &mut blocks);
+    reader.in_cell = previous;
+    blocks.extend(
+        reader
+            .take_paragraphs()
+            .into_iter()
+            .map(super::DocBlock::Paragraph),
+    );
+    if !matches!(blocks.last(), Some(super::DocBlock::Paragraph(_))) {
+        blocks.push(super::DocBlock::Paragraph(super::Paragraph::new(
+            reader.paragraph_id(),
+            "Normal".into(),
+        )));
+    }
+    let mut paragraphs = Vec::new();
+    let mut tables_before = std::collections::BTreeMap::new();
+    let mut pending = Vec::new();
+    for block in blocks {
+        match block {
+            super::DocBlock::Table(table) => pending.push(table),
+            super::DocBlock::Paragraph(p) => {
+                if !pending.is_empty() {
+                    tables_before.insert(p.id.clone(), std::mem::take(&mut pending));
+                }
+                paragraphs.push(p);
+            }
+            super::DocBlock::Toc(_) => (),
+        }
+    }
+    DocCell {
+        id: reader.id("cell"),
+        paragraphs,
+        tables_before,
+        text_format: None,
+        span: prop(pr, "gridSpan").map(|_| cell.span),
+        row_span: (cell.rows > 1).then_some(cell.rows),
+        shading: prop(pr, "shd")
+            .and_then(|s| s.attr(W, "fill"))
+            .and_then(hex),
+        borders: prop(pr, "tcBorders").map(borders),
+        v_align: prop(pr, "vAlign").and_then(val).and_then(|v| match v {
+            "top" => Some(VerticalAlign::Top),
+            "center" => Some(VerticalAlign::Middle),
+            "bottom" => Some(VerticalAlign::Bottom),
+            _ => None,
+        }),
+    }
 }
 
 fn borders(pr: &Element) -> BorderLines {
@@ -179,6 +309,7 @@ fn borders(pr: &Element) -> BorderLines {
             _ => continue,
         };
         let border = Border {
+            weight: e.attr(W, "sz").and_then(|s| s.parse().ok()),
             style,
             color: e
                 .attr(W, "color")
@@ -200,4 +331,34 @@ fn borders(pr: &Element) -> BorderLines {
         }
     }
     lines
+}
+
+pub(super) fn style(el: &Element, id: &str) -> crate::doc::WordTableStyle {
+    let mut conditions = std::collections::BTreeMap::new();
+    for (key, properties) in std::iter::once(("wholeTable", el))
+        .chain(children(el, "tblStylePr").filter_map(|p| p.attr(W, "type").map(|key| (key, p))))
+    {
+        let tc = properties.child(W, "tcPr");
+        let run = properties.child(W, "rPr");
+        let condition = crate::doc::TableCondition {
+            fill: prop(tc, "shd")
+                .and_then(|s| s.attr(W, "fill"))
+                .and_then(hex),
+            color: prop(run, "color").and_then(val).and_then(hex),
+            bold: prop(run, "b").map(on),
+            borders: prop(tc, "tcBorders")
+                .or_else(|| prop(properties.child(W, "tblPr"), "tblBorders"))
+                .map(borders),
+        };
+        if condition != crate::doc::TableCondition::default() {
+            conditions.insert(key.to_owned(), condition);
+        }
+    }
+    let mut out = super::xml::Writer::new();
+    super::super::write_style_element(&mut out, el, true);
+    crate::doc::WordTableStyle {
+        definitions: vec![String::from_utf8(out.finish()).expect("XML writer emits UTF-8")],
+        id: id.to_owned(),
+        conditions,
+    }
 }

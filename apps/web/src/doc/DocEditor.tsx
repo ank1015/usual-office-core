@@ -8,14 +8,17 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
+import { useFileInfo } from '../editor/fileInfo.ts';
 import { useEditor } from '../editor/editor.tsx';
 import { DocController, readDoc } from './controller.ts';
-import { setDocView, setZoom, useDocView, zoomOf } from './docState.ts';
+import { docView, setDocView, setZoom, useDocView, zoomOf, type ZoomFit } from './docState.ts';
 import { ReviewLayer } from './review/ReviewLayer.tsx';
 import { ReviewAppearance, person } from './review/appearance.ts';
 import { reviewAuthor } from './review/author.ts';
 import { FormattingMarks } from './Piece.tsx';
+import { PasteOptions } from './PasteOptions.tsx';
 import { TextMenu } from './TextMenu.tsx';
+import { sectionsOf, sectionOf } from './sections.ts';
 import { DocPages } from './DocPages.tsx';
 import { textColumns } from './columns.ts';
 import { DocRuler } from './DocRuler.tsx';
@@ -26,17 +29,19 @@ import { DocIndex, shownParagraph, styleOf, stylesByName } from './model.ts';
 import { FindMarks } from './FindMarks.tsx';
 import { PAGE_GAP, pixels } from './pages.ts';
 import { PictureEditing } from './picture/Picture.tsx';
-import { fitZoom } from './zoom.ts';
+import { fitZoom, stepZoom } from './zoom.ts';
 import { type PageLayout } from './Piece.tsx';
 import { surfaceAt } from './parts/indexes.ts';
 import { DocumentText } from './parts/DocumentText.tsx';
 import { marginName } from './parts/Surfaces.tsx';
+import { useDocumentFonts } from './useDocumentFonts.ts';
 import './parts/parts.css';
 
 const NOT_LAID_OUT: PageLayout = { pieces: new Map(), pages: 1, splitParagraphs: new Map() };
 
 export function DocEditor() {
   const editor = useEditor();
+  const name = useFileInfo()?.name ?? 'Document';
   const { model, documentId, version, position, onTravel, keyboard } = editor;
   const view = useDocView();
   const appearance = useMemo(() => ({ markup: view.markup, person }), [view.markup]);
@@ -74,6 +79,11 @@ export function DocEditor() {
   const styleList = useMemo(() => model.docStyles(), [model]);
   const tableStyles = useMemo(() => model.docTableStyles(), [model]);
   const styles = useMemo(() => stylesByName(styleList), [styleList]);
+  useDocumentFonts(
+    liveIndex,
+    styles,
+    view.documentId === documentId ? (view.pending?.marks.font ?? undefined) : undefined,
+  );
 
   const selected = view.documentId === documentId ? view.selection : undefined;
   const surface = surfaceAt(index, selected?.focus.paragraph);
@@ -113,21 +123,48 @@ export function DocEditor() {
       styles: styleList,
     });
   }, [control, index, editingIndex, styleList]);
+  const hasPage = doc !== undefined;
+  const pageGap = view.separatePages ? PAGE_GAP : 0;
+  const { ruler: rulerVisible } = view;
   const paperWidth = doc?.page.width;
   const paperHeight = doc?.page.height;
   useLayoutEffect(() => {
-    setDocView({
-      fit: (axis) => {
-        const viewport = canvas.current;
-        if (viewport === null || paperWidth === undefined || paperHeight === undefined) return;
-        const ruler = viewport.querySelector('.doc-ruler-bar');
-        const height = viewport.clientHeight - (ruler?.getBoundingClientRect().height ?? 0);
-        const width = fitZoom(viewport.clientWidth - 2, pixels(paperWidth));
-        const onePage = fitZoom(height - PAGE_GAP * 2 - 2, pixels(paperHeight));
-        setZoom(documentId, axis === 'width' ? width : Math.min(onePage, width));
-      },
-    });
-  }, [paperWidth, paperHeight, documentId]);
+    const viewport = canvas.current;
+    if (!viewport || paperWidth === undefined || paperHeight === undefined) return;
+    const pageWidth = pixels(paperWidth);
+    const pageHeight = pixels(paperHeight);
+    function fit(mode: ZoomFit) {
+      if (!viewport) return;
+      const ruler = rulerVisible ? viewport.querySelector('.doc-ruler-bar') : null;
+      const height = viewport.clientHeight - (ruler?.getBoundingClientRect().height ?? 0);
+      const inset = pageGap * 2;
+      const width = fitZoom(viewport.clientWidth - 2, pageWidth);
+      const target = mode === 'multiple' ? pageHeight * 2 + pageGap : pageHeight;
+      const byHeight = fitZoom(height - inset - 2, target);
+      setZoom(documentId, mode === 'width' ? width : Math.min(byHeight, width), mode);
+    }
+    function refit() {
+      const mode = docView().zoomFit;
+      if (mode) fit(mode);
+    }
+    setDocView({ fit });
+    const observer = new ResizeObserver(refit);
+    observer.observe(viewport);
+    refit();
+    return () => observer.disconnect();
+  }, [paperWidth, paperHeight, documentId, pageGap, rulerVisible]);
+  useEffect(() => {
+    const viewport = canvas.current;
+    if (!viewport || !hasPage) return;
+    function wheel(event: WheelEvent) {
+      if (!event.ctrlKey || event.deltaY === 0) return;
+      event.preventDefault();
+      const current = zoomOf(docView(), documentId);
+      setZoom(documentId, stepZoom(current, event.deltaY < 0 ? 1 : -1));
+    }
+    viewport.addEventListener('wheel', wheel, { passive: false });
+    return () => viewport.removeEventListener('wheel', wheel);
+  }, [documentId, hasPage]);
   useEffect(() => onTravel(control.travelled), [control, onTravel]);
 
   // The pages laid out after each drawing (DOCS-PAGE-002), until they settle.
@@ -137,13 +174,14 @@ export function DocEditor() {
         index,
         styles,
         scale,
+        pageGap,
         layout,
         layoutRefresh,
         markup: view.markup,
         redrawn,
         flowRoot: flow.current,
       }),
-    [control, index, styles, scale, layout, layoutRefresh, redrawn, view.markup],
+    [control, index, styles, scale, layout, layoutRefresh, redrawn, view.markup, pageGap],
   );
   useLayoutEffect(
     () => control.afterDrawing(selected, layout, index),
@@ -178,31 +216,41 @@ export function DocEditor() {
     redrawn,
     active: part,
     marginPage,
+    marginSection: view.marginSection,
+    pageGap,
   };
   const active = editingIndex?.paragraph(selected?.focus.paragraph ?? '');
   const caret = selected?.focus;
   const at =
     caret && layout.pieces.get(caret.paragraph)?.findLast((piece) => piece.from <= caret.at);
-  const col = at?.column === undefined ? undefined : textColumns(doc.page)[at.column];
+  const currentPage =
+    sectionsOf(doc)[
+      margin
+        ? (layout.sections?.sheets[marginPage]?.section ?? 0)
+        : sectionOf(doc, caret?.paragraph)
+    ]?.page ?? doc.page;
+  const col = at?.column === undefined ? undefined : textColumns(currentPage)[at.column];
   const rulerPage = col
     ? {
-        ...doc.page,
+        ...currentPage,
         margins: {
-          ...doc.page.margins,
-          left: doc.page.margins.left + col.left,
-          right: doc.page.width - doc.page.margins.left - col.left - col.width,
+          ...currentPage.margins,
+          left: currentPage.margins.left + col.left,
+          right: currentPage.width - currentPage.margins.left - col.left - col.width,
         },
       }
-    : doc.page;
+    : currentPage;
   const indents =
     active === undefined ? undefined : shownParagraph(styleOf(styles, active), active);
   return (
     <ReviewAppearance value={appearance}>
       <DocPages
+        sections={sectionsOf(doc)}
         layout={layout}
         pages={layout.pages}
         zoom={zoom}
         page={doc.page}
+        separatePages={view.separatePages}
         contentRef={content}
         canvasRef={canvas}
         ruler={
@@ -233,9 +281,18 @@ export function DocEditor() {
         </PictureEditing>
         <ReviewLayer content={content} index={index} scale={scale} />
         <FindMarks root={content} index={index} layout={layout} />
+        {view.pasteOptions && (
+          <PasteOptions paste={view.pasteOptions} content={content} scale={scale} />
+        )}
       </DocPages>
       <TextMenu content={content} actions={control.actions} />
       <DocPrintPages
+        mode={view.printMode}
+        name={name}
+        close={() => {
+          setDocView({ printMode: undefined });
+          control.focusText();
+        }}
         tableStyles={tableStyles}
         index={index}
         styles={styles}

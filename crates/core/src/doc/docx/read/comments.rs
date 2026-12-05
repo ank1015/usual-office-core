@@ -13,6 +13,21 @@ pub(super) struct Anchor {
     other_story_end: Option<DocPlace>,
 }
 impl Anchor {
+    pub(super) fn move_end(&mut self, removed: &str, end: &DocPlace) {
+        for place in [
+            &mut self.start,
+            &mut self.end,
+            &mut self.reference,
+            &mut self.other_story_end,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if place.paragraph == removed {
+                place.clone_from(end);
+            }
+        }
+    }
     pub(super) fn mark(&mut self, name: &str, place: DocPlace) {
         match name {
             "commentRangeStart" => self.start = Some(place),

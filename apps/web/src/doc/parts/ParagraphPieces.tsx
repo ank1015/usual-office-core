@@ -1,4 +1,5 @@
 import type { Paragraph } from '@usual-office/core';
+import { breakNames, sectionsOf } from '../sections.ts';
 import { columnStyle } from '../columns.ts';
 import { useContext } from 'react';
 
@@ -42,7 +43,6 @@ export function ParagraphPieces({
           paragraph={paragraph}
           style={styleOf(styles, paragraph)}
           json={json}
-
           cellCaret={
             selected?.focus.paragraph === paragraph.id && collapsed(selected)
               ? selected.focus.at
@@ -59,9 +59,14 @@ export function ParagraphPieces({
       ? 'Column Break'
       : undefined;
   if (!showMarks || printPage !== undefined) return lines;
-  // A section property belongs to its ending paragraph mark.
-  const sectionEnd = 'sectionEnd' in paragraph && paragraph.sectionEnd;
-  if (!label && !sectionEnd) return lines;
+  const section = paragraph.sectionEnd || paragraph.sectionBreakAfter;
+  const after = section || paragraph.pageBreakAfter;
+  if (!label && !after) return lines;
+  const sections = paragraph.sectionEnd && fields ? sectionsOf(fields.body.doc) : [];
+  const next = sections[sections.findIndex((s) => s.end === paragraph.id) + 1];
+  const start = paragraph.sectionEnd ? (next?.page.section?.start ?? 'nextPage') : 'continuous';
+  const sectionLabel = section ? 'Section Break (' + breakNames[start] + ')' : 'Page Break';
+  const last = pieces.at(-1);
   const first = pieces[0];
   return (
     <>
@@ -79,12 +84,28 @@ export function ParagraphPieces({
         />
       )}
       {lines}
-      {sectionEnd ? (
+      {after ? (
         <span
-          className="doc-break-marker doc-section-mark"
           role="separator"
-          aria-label="Section Break"
+          tabIndex={0}
+          aria-label={sectionLabel}
+          className="doc-break-marker doc-section-break"
           contentEditable={false}
+          style={
+            last?.column === undefined
+              ? undefined
+              : columnStyle({ ...last, columnTop: last.endTop ?? last.columnTop })
+          }
+          onKeyDown={(e) => {
+            if (e.key === 'Delete' || e.key === 'Backspace') {
+              e.preventDefault();
+              e.stopPropagation();
+              fields?.commands?.deleteBreak(
+                paragraph.id,
+                section ? 'sectionEnd' : 'pageBreakAfter',
+              );
+            }
+          }}
         />
       ) : null}
     </>

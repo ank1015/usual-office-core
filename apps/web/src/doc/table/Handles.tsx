@@ -3,7 +3,7 @@ import { useRef } from 'react';
 import { docView, zoomOf } from '../docState.ts';
 import { pixels } from '../pages.ts';
 import { runTable } from './actions.ts';
-import { cellSelection } from './commands.ts';
+import { cellCaret, selectBand, insertBand } from './commands.ts';
 import type { TableGrid, CellPosition } from './grid.ts';
 import { ColumnBorder } from './ColumnBorder.tsx';
 
@@ -19,14 +19,7 @@ export function Handles({
   const { table } = grid;
   const lastRow = table.rows.length - 1;
   const lastCol = table.columns.length - 1;
-  function selector(
-    label: string,
-    cls: string,
-    top: number,
-    left: number,
-    bottom: number,
-    right: number,
-  ) {
+  function selector(label: string, cls: string, band: 'Table' | 'Row' | 'Column') {
     return (
       <button
         type="button"
@@ -37,9 +30,7 @@ export function Handles({
         tabIndex={-1}
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => {
-          docView().finder?.select(
-            cellSelection(grid.at(top, left)?.cell, grid.at(bottom, right)?.cell),
-          );
+          docView().finder?.select(selectBand(grid, p, band));
           focus();
         }}
       />
@@ -47,13 +38,33 @@ export function Handles({
   }
   return (
     <>
-      {p.row === 0 &&
-        p.col === 0 &&
-        selector('Select table', 'doc-table-corner', 0, 0, lastRow, lastCol)}
-      {p.col === 0 &&
-        selector('Select row ' + (p.row + 1), 'doc-row-selector', p.row, 0, p.row, lastCol)}
-      {p.row === 0 &&
-        selector('Select column ' + (p.col + 1), 'doc-column-selector', 0, p.col, lastRow, p.col)}
+      {p.row === 0 && p.col === 0 && selector('Select table', 'doc-table-corner', 'Table')}
+      {p.col === 0 && selector('Select row ' + (p.row + 1), 'doc-row-selector', 'Row')}
+      {p.row === 0 && selector('Select column ' + (p.col + 1), 'doc-column-selector', 'Column')}
+      {((p.col === 0 && p.bottom <= lastRow) || (p.row === 0 && p.right <= lastCol)) &&
+        (['row', 'column'] as const).map((axis) => {
+          if (axis === 'row' ? p.col !== 0 || p.bottom > lastRow : p.row !== 0 || p.right > lastCol)
+            return null;
+          return (
+            <button
+              key={axis}
+              className={'doc-table-plus ' + axis}
+              type="button"
+              aria-label={
+                axis === 'row' ? 'Insert row after ' + p.bottom : 'Insert column after ' + p.right
+              }
+              tabIndex={-1}
+              contentEditable={false}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                runTable((index, _selection, doc) =>
+                  insertBand(axis === 'row' ? 'Below' : 'Right')(index, cellCaret(p.cell), doc),
+                );
+                focus();
+              }}
+            />
+          );
+        })}
       <ColumnBorder table={table} column={p.right - 1} />
       <SizeHandle grid={grid} row={p.bottom - 1} />
       {p.right === lastCol + 1 && p.bottom === lastRow + 1 && <SizeHandle grid={grid} />}

@@ -1,126 +1,74 @@
-// The Font box's list, as Excel's (34): "Most Recently Used", with the theme's fonts tagged
-// Headings and Body, then "Office Fonts"; each section can be folded, each font is drawn in
-// itself.
+import { fontKey, googleFontStatus } from '../../../fonts/googleFonts.ts';
+import { DEFAULT_FONT, fontStack, installedFonts } from '../../fonts.ts';
+import type { MenuEntry } from '../menu.tsx';
+import { GoogleFontList, googleFontPreview } from './GoogleFontList.tsx';
 
-import { useState } from 'react';
-
-import { DEFAULT_FONT, fontStack } from '../../fonts.ts';
-import { Icon } from '../Icon.tsx';
-import { type MenuEntry, MenuItemView } from '../menu.tsx';
-
-/** The theme's fonts: the body font is the cells' default. */
 export const BODY_FONT = DEFAULT_FONT;
 export const HEADINGS_FONT = 'Calibri Light';
 
-export const OFFICE_FONTS = [
-  'Arial',
-  'Arial Black',
-  'Calibri',
-  'Calibri Light',
-  'Cambria',
-  'Candara',
-  'Century Gothic',
-  'Comic Sans MS',
-  'Consolas',
-  'Constantia',
-  'Corbel',
-  'Courier New',
-  'Georgia',
-  'Inter',
-  'Segoe UI',
-  'Tahoma',
-  'Times New Roman',
-  'Trebuchet MS',
-  'Verdana',
-];
+let recent: string[] = [];
 
-/** What the Font box shows: the body font as "Calibri (Body)" when none is set. */
-export function fontDisplayName(family: string | undefined) {
-  return family === undefined ? `${BODY_FONT} (Body)` : family;
+export function rememberFont(font: string) {
+  recent = [font, ...recent.filter((name) => name !== font)].slice(0, 6);
 }
 
-// Which sections are folded, kept while the editor is open.
-const folded = { recent: false, office: true };
-
-function Section({
-  title,
-  open,
-  onToggle,
-}: {
-  title: string;
-  open: boolean;
-  onToggle: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      className="x-font-section"
-      aria-expanded={open}
-      data-focusable
-      tabIndex={-1}
-      onPointerDown={(e) => e.preventDefault()}
-      onClick={onToggle}
-    >
-      <span>{title}</span>
-      <Icon icon={open ? 'chevron-up' : 'chevron-down'} size={12} />
-    </button>
-  );
-}
-
-/**
- * The list: `isCurrent` says which font is chosen (`null` is the theme's body font, the cells'
- * default), and `onPick` is given the one chosen.
- */
-function FontList({
-  isCurrent,
-  onPick,
-}: {
-  isCurrent: (family: string | null) => boolean;
-  onPick: (family: string | null) => void;
-}) {
-  const [state, setState] = useState(folded);
-  const fold = (key: keyof typeof folded) => {
-    folded[key] = !folded[key];
-    setState({ ...folded });
-  };
-  const item = (name: string, family: string | null, note?: string) => (
-    <MenuItemView
-      key={`${name}${note ?? ''}`}
-      entry={{
-        label: name,
-        ariaLabel: name,
-        note,
-        checked: isCurrent(family),
-        style: { fontFamily: fontStack(name) },
-        run: () => onPick(family),
-      }}
-    />
-  );
-  return (
-    <>
-      <Section title="Most Recently Used" open={!state.recent} onToggle={() => fold('recent')} />
-      {state.recent ? null : (
-        <>
-          {item(HEADINGS_FONT, HEADINGS_FONT, 'Headings')}
-          {item(BODY_FONT, null, 'Body')}
-        </>
-      )}
-      <Section title="Office Fonts" open={!state.office} onToggle={() => fold('office')} />
-      {state.office ? null : OFFICE_FONTS.map((name) => item(name, name))}
-    </>
-  );
-}
-
-/** The Font box's list for any editor: a document's (`doc/DocHome.tsx`) as a documentId's. */
 export function fontListEntries(
-  isCurrent: (family: string | null) => boolean,
-  onPick: (family: string | null) => void,
+  isCurrent: (family: string) => boolean,
+  onPick: (family: string) => void,
+  query = '',
 ): MenuEntry[] {
+  const search = fontKey(query);
+  const local = new Set(installedFonts().map(fontKey));
+  function section(title: string, fonts: readonly (readonly [string, string?])[]): MenuEntry[] {
+    const items = fonts.filter(([name, note]) =>
+      [name, note].some((value) => value?.toLowerCase().includes(search)),
+    );
+    if (items.length === 0) return [];
+    return [
+      { type: 'heading', label: title },
+      ...items.map(([name, note]) => {
+        const status = googleFontStatus(name);
+        return {
+          label: name,
+          ariaLabel: note ? `${name} (${note})` : name,
+          note,
+          checked: isCurrent(name),
+          ...(status === 'unloaded'
+            ? { style: { fontFamily: fontStack(name) } }
+            : googleFontPreview(name, status)),
+          run: () => onPick(name),
+        };
+      }),
+    ];
+  }
+  const entries = [
+    ...section('Theme Fonts', [
+      [HEADINGS_FONT, 'Headings'],
+      [BODY_FONT, 'Body'],
+    ]),
+    ...section(
+      'Most Recently Used',
+      recent.map((name) => [name]),
+    ),
+    ...section(
+      'All Fonts',
+      installedFonts().map((name) => [name]),
+    ),
+  ];
   return [
+    ...entries,
     {
       type: 'custom',
-      label: 'Fonts',
-      render: () => <FontList isCurrent={isCurrent} onPick={onPick} />,
+      label: 'Google Fonts',
+      render: () => (
+        <GoogleFontList
+          query={search}
+          local={local}
+          hasLocalMatches={entries.length !== 0}
+          isCurrent={isCurrent}
+          onPick={onPick}
+        />
+      ),
     },
   ];
 }

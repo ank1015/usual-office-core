@@ -17,6 +17,7 @@ import {
   textOf,
   type Place,
   runsIn,
+  shownMarks,
   shownParagraph,
   paragraphEdges,
 } from './model.ts';
@@ -95,6 +96,7 @@ export const Piece = memo(
     column,
     columnTop,
     page,
+    ...position
   }: PieceProps) {
     const { markup, person } = useContext(ReviewAppearance);
     const shown = shownParagraph(style, paragraph);
@@ -105,7 +107,7 @@ export const Piece = memo(
     useLayoutEffect(() => {
       const p = el.current;
       if (!p || !p.querySelector('[data-tab]')) return;
-      const measure = () => layoutTabs(p, paragraph.tabStops ?? [], interval);
+      const measure = () => layoutTabs(p, paragraph.tabStops, interval);
       measure();
       const observer = new ResizeObserver(measure);
       observer.observe(p);
@@ -122,7 +124,7 @@ export const Piece = memo(
       px(edge.width) + ' ' + (edge.style === 'single' ? 'solid' : edge.style) + ' ' + edge.color;
     const bars = paragraph.tabStops?.filter((s) => s.alignment === 'bar') ?? [];
     const css: CSSProperties = {
-      ...columnStyle({ column, columnTop, page }),
+      ...columnStyle({ ...position, column, columnTop, page }),
       marginTop: column !== undefined || margin === 0 ? undefined : margin,
       backgroundColor: paragraph.shading,
       borderTop: first ? border(edges.top) : undefined,
@@ -164,6 +166,17 @@ export const Piece = memo(
       ['--doc-hang' as string]: `${Math.max(0, -pixels(shown.indentFirst))}px`,
     };
     const runs = runsIn(paragraph, from, to);
+    if (first && paragraph.label !== undefined) {
+      const mark = shownMarks(style, paragraph.mark ?? {});
+      Object.assign(css, {
+        '--doc-label-font': fontFamily(mark.font),
+        '--doc-label-size': `${mark.size}pt`,
+        '--doc-label-weight': mark.bold ? 700 : 400,
+        '--doc-label-style': mark.italic ? 'italic' : 'normal',
+        '--doc-label-color': mark.color,
+      });
+    }
+    if (runs.length === 0 && paragraph.mark) Object.assign(css, runStyle(style, paragraph.mark));
     const breakEnd =
       last && (runs.at(-1)?.text.endsWith(LINE_SEPARATOR) || (from > 0 && from === to));
     const emptyLine = markup !== 'All Markup' && runs.every((run) => run.marks.deleted);
@@ -195,6 +208,7 @@ export const Piece = memo(
               <InlineObject
                 key={run.from}
                 object={run.marks.object}
+                showMarks={showMarks}
                 place={{ paragraph: paragraph.id, at: run.from }}
                 style={look}
               />
@@ -244,6 +258,10 @@ export const Piece = memo(
     a.last === b.last &&
     a.margin === b.margin &&
     a.column === b.column &&
+    a.left === b.left &&
+    a.width === b.width &&
+    a.originX === b.originX &&
+    a.originY === b.originY &&
     a.columnTop === b.columnTop &&
     a.page === b.page &&
     a.cellCaret === b.cellCaret,
@@ -254,11 +272,14 @@ export type PieceAt = ColumnPosition & {
   from: number;
   margin: number;
   page: number;
+  endTop?: number;
   repeat?: boolean;
   noteTop?: number;
 };
 export type Pieces = ReadonlyMap<string, readonly PieceAt[]>;
 export type PageLayout = {
+  sections?: import('./sections.ts').SectionLayout;
+  lineNumbers?: import('./layout.ts').PageLineNumbers;
   pieces: Pieces;
   pages: number;
   splitParagraphs: ReadonlyMap<string, string>;

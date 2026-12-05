@@ -735,3 +735,89 @@ fn column_changes_validate_the_result_and_undo_only_the_columns() {
     assert_eq!(page.columns, before);
     assert_eq!(page.color.as_deref(), Some("#123456"));
 }
+
+// DOCS-MODEL-009
+#[test]
+fn paragraph_mark_formatting_is_independent_and_reversible() {
+    let mut book = hello();
+    let before = book.clone();
+    let reverse = book
+        .apply(vec![op(json!({
+            "type": "setParagraph", "paragraph": "p1",
+            "settings": { "mark": { "size": 24.5, "bold": true, "color": "#12ab56" } }
+        }))])
+        .unwrap();
+    assert_eq!(
+        paragraphs(&book)[0]["mark"],
+        json!({
+            "size": 24.5, "bold": true, "color": "#12AB56"
+        })
+    );
+    assert_eq!(paragraphs(&book)[0]["runs"], paragraphs(&before)[0]["runs"]);
+    let dressed = book.clone();
+    let redo = book.apply(reverse).unwrap();
+    assert_eq!(book, before);
+    book.apply(redo).unwrap();
+    assert_eq!(book, dressed);
+    assert_eq!(Document::from_json(&book.to_json()).unwrap(), book);
+
+    refused(
+        &mut book,
+        json!({
+            "type": "setParagraph", "paragraph": "p1",
+            "settings": { "mark": { "size": 2000 } }
+        }),
+    );
+}
+
+// DOCS-LAYOUT-008: Existing version 1 files gain optional numbering, with exact undo.
+#[test]
+fn numbering_and_suppression_are_atomic_and_reversible() {
+    let mut book = hello();
+    let unnumbered = book.clone();
+    let back = book.apply(vec![
+        op(json!({"type":"setDocPage","lineNumbers":{"restart":"continuous","start":1,"countBy":5}})),
+        op(json!({"type":"setParagraph","paragraph":"p1","settings":{"suppressLineNumbers":true}})),
+    ]).unwrap();
+    let numbered = book.clone();
+    let reopened = Document::from_json(&book.to_json()).unwrap();
+    assert_eq!(reopened, numbered);
+    assert!(matches!(
+        refused(
+            &mut book,
+            json!({"type":"setDocPage","lineNumbers":{
+                "restart":"newPage","start":1,"countBy":0
+            }})
+        ),
+        Error::InvalidDoc(_)
+    ));
+    let redo = book.apply(back).unwrap();
+    assert_eq!(book, unnumbered);
+    book.apply(redo).unwrap();
+    assert_eq!(book, numbered);
+}
+
+// DOCS-LAYOUT-008: Splitting keeps a section boundary after the same text.
+#[test]
+fn section_boundaries_follow_paragraph_splits_and_undo() {
+    let mut book = written(&json!([
+        {"id":"a","style":"Normal","sectionBreakAfter":true,"runs":[{"text":"First"}]},
+        {"id":"b","style":"Normal","runs":[{"text":"Second"}]}
+    ]));
+    let original = book.clone();
+    let back = book
+        .apply(vec![op(
+            json!({"type":"splitParagraph","paragraph":"a","at":3,"id":"c"}),
+        )])
+        .unwrap();
+    assert_eq!(paragraphs(&book)[0]["sectionBreakAfter"], Json::Null);
+    assert_eq!(paragraphs(&book)[1]["sectionBreakAfter"], true);
+    book.apply(back).unwrap();
+    assert_eq!(book, original);
+    let restore = book
+        .apply(vec![op(json!({"type":"joinParagraphs","paragraph":"a"}))])
+        .unwrap();
+    assert_eq!(paragraphs(&book)[0]["sectionBreakAfter"], Json::Null);
+    book.apply(restore).unwrap();
+    assert_eq!(book, original);
+}

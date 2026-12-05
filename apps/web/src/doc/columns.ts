@@ -20,13 +20,32 @@ export function textColumns(page: DocPage, setup = page.columns ?? oneColumn) {
 }
 
 export type ColumnPosition = {
+  left?: number;
+  width?: number;
+  originY?: number;
+  originX?: number;
   page?: number | undefined;
   column?: number | undefined;
   columnTop?: number | undefined;
 };
 
 /** The print page supplies its own origin. The editor stacks pages a stride apart. */
-export function columnStyle({ page, column, columnTop }: ColumnPosition): CSSProperties {
+export function columnStyle({
+  page,
+  column,
+  columnTop,
+  left,
+  width,
+  originX,
+  originY,
+}: ColumnPosition): CSSProperties {
+  if (width !== undefined)
+    return {
+      position: 'absolute',
+      width,
+      left: 'calc(' + (left ?? 0) + 'px + var(--doc-screen, 1) * ' + (originX ?? 0) + 'px)',
+      top: 'calc(' + (columnTop ?? 0) + 'px + var(--doc-screen, 1) * ' + (originY ?? 0) + 'px)',
+    };
   if (column === undefined) return {};
   return {
     position: 'absolute',

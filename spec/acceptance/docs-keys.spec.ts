@@ -267,8 +267,8 @@ test('[DOCS-KEY-005] paragraph and line chords move or extend from the original 
   await seed(page, ['First', 'Middle text', 'Last']);
   for (const modifier of ['Meta', 'Alt', 'Control']) {
     for (const [direction, first, second] of [
-      ['Up', [1, 0], [0, 0]],
-      ['Down', modifier === 'Control' ? [2, 0] : [1, 11], [2, 4]],
+      ['Up', modifier === 'Meta' ? [0, 0] : [1, 0], [0, 0]],
+      ['Down', modifier === 'Alt' ? [1, 11] : [2, 0], [2, 4]],
     ] as const) {
       await at(page, 0, 0);
       await key(page, 'ArrowDown');

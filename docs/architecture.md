@@ -15,3 +15,12 @@ Word import decodes the zipped Office Open XML parts into the document model and
 ## Running offline
 
 Vite builds the app and bundles the WebAssembly engine. The production service worker precaches the shell, editor, fonts, icons and engine. Edits and saves use local memory and IndexedDB.
+
+Calibri uses bundled Carlito where Calibri is unavailable. The Google Fonts catalogue is a
+separate chunk that the editor imports when the picker opens or a document uses an unbundled
+family. The Google Fonts module is the app's only third-party network integration. It requests
+CSS from `fonts.googleapis.com` and WOFF2 files from `fonts.gstatic.com` without credentials,
+a referrer, or document content. It saves both in a versioned Cache Storage cache and registers
+the faces with the browser. Registration invalidates the editor's cached line measurements.
+File › Options controls new requests, and cached families work with downloads turned off.
+Word export carries the family names and lets Word substitute when a family is unavailable.

@@ -60,6 +60,8 @@ pub enum DocObject {
     },
     Page,
     Pages,
+    SectionPages,
+    Tab,
     Note {
         note: String,
     },
@@ -145,9 +147,87 @@ pub struct DocBorder {
     pub width: f64,
     pub color: String,
     pub offset: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offsets: Option<DocMargins>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sides: Option<Vec<DocBorderSide>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_text: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effect: Option<DocBorderEffect>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display: Option<DocBorderDisplay>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub enum DocBorderEffect {
+    Shadow,
+    ThreeD,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub enum DocBorderDisplay {
+    FirstPage,
+    NotFirstPage,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub enum DocBorderSide {
+    Top,
+    Left,
+    Bottom,
+    Right,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase")]
+pub enum LineNumberRestart {
+    Continuous,
+    NewPage,
+    NewSection,
+}
+
+/// Line numbering for the body, with the first displayed number in start.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DocLineNumbers {
+    pub restart: LineNumberRestart,
+    pub start: u32,
+    pub count_by: u32,
+    /// Points from the text's left edge. None uses automatic distance.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub distance: Option<f64>,
+}
+
+impl DocLineNumbers {
+    fn valid(self) -> bool {
+        (1..=32767).contains(&self.start)
+            && (1..=32767).contains(&self.count_by)
+            && self
+                .distance
+                .is_none_or(|v| v.is_finite() && (0.0..=1584.0).contains(&v))
+    }
 }
 
 pub(super) fn valid_decoration(p: &DocPage) -> bool {
+    if let Some(section) = &p.section
+        && (section.stories.len() > 6
+            || section.stories.iter().enumerate().any(|(i, s)| {
+                section.stories[..i]
+                    .iter()
+                    .any(|prev| prev.part == s.part && prev.variant == s.variant)
+            }))
+    {
+        return false;
+    }
     p.default_tab_stop.is_none_or(|v| v.is_finite() && v > 0.0)
         && [p.header_distance, p.footer_distance]
             .iter()
@@ -158,11 +238,17 @@ pub(super) fn valid_decoration(p: &DocPage) -> bool {
         && p.color
             .as_ref()
             .is_none_or(|s| crate::format::valid_color(s))
+        && p.line_numbers.is_none_or(DocLineNumbers::valid)
         && p.border.as_ref().is_none_or(|b| {
             b.width.is_finite()
                 && b.width > 0.0
                 && b.offset.is_finite()
                 && b.offset >= 0.0
+                && b.offsets.is_none_or(|m| {
+                    [m.top, m.right, m.bottom, m.left]
+                        .into_iter()
+                        .all(|v| v.is_finite() && v >= 0.0)
+                })
                 && crate::format::valid_color(&b.color)
         })
 }
@@ -171,6 +257,8 @@ pub(super) fn valid_decoration(p: &DocPage) -> bool {
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DocPageChanges {
+    #[serde(default, skip_serializing_if = "Change::is_keep")]
+    pub section: Change<Box<super::SectionOptions>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub width: Option<f64>,
@@ -198,6 +286,9 @@ pub struct DocPageChanges {
     #[serde(default, skip_serializing_if = "Change::is_keep")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub default_tab_stop: Change<f64>,
+    #[serde(default, skip_serializing_if = "Change::is_keep")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub line_numbers: Change<DocLineNumbers>,
 }
 
 impl DocPageChanges {
@@ -219,6 +310,8 @@ impl DocPageChanges {
             p.footer_distance = value;
         }
         self.default_tab_stop.apply_to(&mut p.default_tab_stop);
+        self.section.apply_to(&mut p.section);
+        self.line_numbers.apply_to(&mut p.line_numbers);
         self.columns.apply_to(&mut p.columns);
         self.color.apply_to(&mut p.color);
         self.border.apply_to(&mut p.border);
@@ -244,6 +337,11 @@ impl DocPageChanges {
     }
     pub(super) fn undoing(&self, p: &DocPage) -> Self {
         Self {
+            section: if self.section.is_keep() {
+                Change::Keep
+            } else {
+                p.section.clone().map_or(Change::Clear, Change::Set)
+            },
             width: self.width.map(|_| p.width),
             height: self.height.map(|_| p.height),
             margins: self.margins.map(|_| p.margins),
@@ -263,6 +361,11 @@ impl DocPageChanges {
                 Change::Keep
             } else {
                 p.columns.clone().map_or(Change::Clear, Change::Set)
+            },
+            line_numbers: if self.line_numbers.is_keep() {
+                Change::Keep
+            } else {
+                p.line_numbers.map_or(Change::Clear, Change::Set)
             },
             border: if self.border.is_keep() {
                 Change::Keep

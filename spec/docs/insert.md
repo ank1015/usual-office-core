@@ -15,7 +15,8 @@ Indent and Spacing fields.
 
 Insert's "Page Break" (and Ctrl/⌘+Enter) ends the paragraph at the caret and starts the rest on a
 new page (`pageBreakBefore`). The page break is shown at the end of the page before it as Word
-shows one with formatting marks hidden: the page simply ends.
+shows one with formatting marks hidden: the page simply ends. Page Break and its
+shortcut are unavailable in table cells, headers, footers and notes.
 
 ### DOCS-INSERT-002: Tables
 
@@ -49,7 +50,8 @@ Delete and Backspace take it out as a character.
 "Link" (and Ctrl/⌘+K) opens "Insert Link": "Text to display" (the selection's text) and
 "Address", and "Insert". With the caret in a link it is "Edit Link", with "Remove Link". A link
 is drawn in the Hyperlink style; Ctrl/⌘+click opens it in a new tab, a click puts the caret in it.
-Typing a URL and a space makes it a link.
+A bare e-mail address in the dialog gets a mailto destination. Typing a URL or e-mail
+address followed by Space or Enter makes it a link.
 
 ### DOCS-INSERT-006: Header and footer
 
@@ -89,8 +91,8 @@ reads "Indent Left", "Indent Right", "Spacing Before" or "Spacing After". Every 
 
 ### DOCS-LAYOUT-003: Page background
 
-"Page Color" (Word's colour menu and "No Color") and "Page Borders" (a dialog: None or Box; style,
-colour and width) set the page's colour and border, on every page.
+"Page Color" (Word's colour menu and "No Color") and "Page Borders" (DOCS-LAYOUT-007) set the
+page's colour and border.
 
 ### DOCS-LAYOUT-004: Columns
 
@@ -100,6 +102,38 @@ a line between columns. Body text, pictures and table rows fill each column in t
 then the next page, on screen and in print. “Breaks” → “Column” splits at the caret
 and starts the following text in the next column. Headers, footers and footnotes span
 the page; contents entries give the physical page number.
+
+### DOCS-LAYOUT-005: More Paper Sizes
+
+Size › “More Paper Sizes…” opens Paper Size with Width and Height. The measurements accept units
+as in DOCS-LAYOUT-006. Both dimensions must be between 1 and 22 inches and leave at least an inch
+inside the existing margins. OK applies the dimensions in one undoable change.
+
+### DOCS-LAYOUT-006: Measurement units and limits
+
+Layout’s Indent and Spacing fields accept decimal numbers, optionally followed by inches
+(`"`, `″`, `in`), `cm`, `mm`, `pt` or `pc`. Unsuffixed values use the field’s displayed unit.
+Indent accepts −22 to 22 inches and spacing 0 to 1584 points. Steppers stop at those limits.
+A typed measurement outside the range restores the previous value and displays Word’s range
+message.
+
+### DOCS-LAYOUT-007: Page Borders
+
+Page Borders offers None, Box, Shadow, 3-D and Custom. Choose the line style, color and width,
+and in Custom select the edges. Apply to offers the whole document, its first page only or all
+pages except the first. Options sets the four distances in points, measured from paper edges
+or text margins. The editor and print use the same border. The native file and Word file retain
+the supported border settings.
+
+### DOCS-LAYOUT-008: Line Numbers
+
+Line Numbers offers None, Continuous, Restart Each Page, Restart Each Section, Suppress for
+Current Paragraph and Line Numbering Options. Options sets the starting number, distance from
+text and count interval. Numbering counts body text lines in reading order, including wraps, and
+draws the numbers to the left of the text in the editor and on paper. Tables, notes, contents
+and suppressed paragraphs are skipped. Imported section boundaries can restart numbering.
+The native document preserves the settings and Word interchange uses `w:lnNumType` and
+`w:suppressLineNumbers`. Undo restores the previous settings.
 
 ## References
 

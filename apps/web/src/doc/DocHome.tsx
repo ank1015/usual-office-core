@@ -1,4 +1,10 @@
-import { createContext, type CSSProperties, useContext, useState } from 'react';
+import {
+  createContext,
+  type CSSProperties,
+  useContext,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 
 import {
   Button,
@@ -6,10 +12,14 @@ import {
   Group,
   Joined,
   MenuButton,
+  openDialog,
+  RibbonDialog,
   RibbonTab,
   SplitButton,
 } from '../editor/ribbon/controls.tsx';
-import { BODY_FONT, fontListEntries } from '../editor/ribbon/home/fonts.tsx';
+import { fontListEntries, rememberFont } from '../editor/ribbon/home/fonts.tsx';
+import { fontKey, googleFontsRevision, subscribeGoogleFonts } from '../fonts/googleFonts.ts';
+import { CASE_OPTIONS } from './changeCase.ts';
 import { DOC_SIZES, fontBoxText, parseDocSize } from './fontSize.ts';
 import {
   bulletEntries,
@@ -45,6 +55,7 @@ const ALIGNMENTS: { label: string; icon: string; value: Align; shortcut: string 
 
 export function DocHome() {
   const { state, actions } = useDocRibbon();
+  useSyncExternalStore(subscribeGoogleFonts, googleFontsRevision);
   // What the main parts of Text Highlight Color and Font Color apply: the last chosen, as Word's.
   const [highlight, setHighlight] = useState('#ffff00');
   const [fontColor, setFontColor] = useState('#ff0000');
@@ -52,6 +63,12 @@ export function DocHome() {
   const list = state.list;
   const view = useDocView();
   const active = view.selection && view.index?.paragraph(view.selection.focus.paragraph);
+  const applyFont = (font: string) => {
+    rememberFont(font);
+    actions.setFont(font);
+  };
+  const fonts = (query?: string) =>
+    fontListEntries((font) => fontKey(font) === fontKey(state.font ?? ''), applyFont, query);
 
   return (
     <RibbonTab label="Document formatting">
@@ -107,32 +124,21 @@ export function DocHome() {
           icon="paste"
           shortcut="mod+v"
           onClick={() => actions.paste('keep')}
-          menu={() => pasteEntries(actions)}
+          menu={() => pasteEntries(actions.paste)}
         />
 
-        {actions.formatPainter === undefined ? null : (
-          <Button
-            label="Format Painter"
-            icon="format-painter"
-            pressed={state.painting === true}
-            onClick={actions.formatPainter}
-          />
-        )}
+        <Button
+          label="Format Painter"
+          icon="format-painter"
+          pressed={state.painting === true}
+          onClick={() => actions.formatPainter()}
+          onDoubleClick={() => actions.formatPainter(true)}
+        />
       </Group>
       <Group
         name="Font"
         more={
           <>
-            <Button
-              label="Increase Font Size"
-              icon="grow-font"
-              onClick={() => actions.stepSize(1)}
-            />
-            <Button
-              label="Decrease Font Size"
-              icon="shrink-font"
-              onClick={() => actions.stepSize(-1)}
-            />
             <Button
               label="Clear All Formatting"
               icon="clear-formats"
@@ -162,13 +168,9 @@ export function DocHome() {
             value={fontBoxText(state.font)}
             width={120}
             menuClassName="x-font-menu"
-            menu={() =>
-              fontListEntries(
-                (family) => (family ?? BODY_FONT) === state.font,
-                (family) => actions.setFont(family ?? BODY_FONT),
-              )
-            }
-            onCommit={actions.setFont}
+            menu={fonts}
+            filterMenu={fonts}
+            onCommit={applyFont}
           />
           <ComboBox
             label="Font Size"
@@ -184,9 +186,27 @@ export function DocHome() {
             onCommit={(text) => {
               const typed = parseDocSize(text);
               if (typed !== undefined) actions.setSize(typed);
+              else
+                openDialog((close) => (
+                  <RibbonDialog title="Font Size" close={close} closeLabel="OK">
+                    <p>This is not a valid number.</p>
+                  </RibbonDialog>
+                ));
             }}
           />
         </Joined>
+        <Button
+          label="Increase Font Size"
+          icon="grow-font"
+          shortcut="mod+shift+>"
+          onClick={() => actions.stepSize(1)}
+        />
+        <Button
+          label="Decrease Font Size"
+          icon="shrink-font"
+          shortcut="mod+shift+<"
+          onClick={() => actions.stepSize(-1)}
+        />
 
         <Button
           label="Bold"
@@ -216,8 +236,15 @@ export function DocHome() {
           pressed={state.strike === true}
           onClick={() => actions.toggleMark('strike')}
         />
+        <MenuButton
+          label="Change Case"
+          icon="doc:change-case"
+          menu={() =>
+            CASE_OPTIONS.map(([how, label]) => ({ label, run: () => actions.changeCase(how) }))
+          }
+        />
         <SplitButton
-          label="Text Highlight Color"
+          label="Highlight Color"
           icon="doc:highlight"
           style={{ '--swatch': highlight } as CSSProperties}
           onClick={() => actions.setHighlight(highlight)}
@@ -241,7 +268,7 @@ export function DocHome() {
             fontColorEntries((color) => {
               if (color !== null) setFontColor(color);
               actions.setColor(color);
-            })
+            }, state.color)
           }
         />
       </Group>

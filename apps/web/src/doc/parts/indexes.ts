@@ -1,6 +1,8 @@
 import type { DocNote, DocPart } from '@usual-office/core';
 import { DocIndex, type Place } from '../model.ts';
 
+import { sectionsOf } from '../sections.ts';
+
 export type Part = { margin: DocPart } | { note: DocNote };
 export type Surface = { part: Part; index: DocIndex };
 
@@ -12,6 +14,12 @@ function collect(body: DocIndex) {
     const index = new DocIndex(body.doc, body.doc[part] ?? [], part);
     for (const p of index.paragraphs) byParagraph.set(p.id, { part: { margin: part }, index });
   }
+  for (const { page } of sectionsOf(body.doc))
+    for (const story of page.section?.stories ?? []) {
+      const index = new DocIndex(body.doc, story.paragraphs, story.id);
+      for (const p of story.paragraphs)
+        byParagraph.set(p.id, { part: { margin: story.part }, index });
+    }
   for (const note of notes.values()) {
     const index = new DocIndex(body.doc, note.paragraphs, note.id);
     for (const p of index.paragraphs) byParagraph.set(p.id, { part: { note }, index });
@@ -50,6 +58,9 @@ export function noteName(note: DocNote) {
 /** Undo can return the caret to a different part than the one currently open. */
 export function allParagraphs(body: DocIndex) {
   const other = [
+    ...sectionsOf(body.doc).flatMap(
+      (s) => s.page.section?.stories?.flatMap((story) => story.paragraphs) ?? [],
+    ),
     ...(body.doc.header ?? []),
     ...(body.doc.footer ?? []),
     ...(body.doc.notes ?? []).flatMap((note) => note.paragraphs),

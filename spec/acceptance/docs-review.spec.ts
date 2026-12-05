@@ -87,6 +87,7 @@ for (const surface of ['Header', 'Footer', 'Footnote', 'Endnote', 'Table cell'])
     const change = page.getByRole('article', { name: 'Suggestion' });
     await expect(change).toContainText('Inserted: edited');
     await change.getByRole('button', { name: 'Accept' }).click();
+    await page.getByRole('tab', { name: 'Insert', exact: true }).click();
     await button(page, 'New Comment').click();
     const card = page.getByRole('dialog', { name: 'Comment', exact: true });
     await card.getByRole('textbox', { name: 'Comment' }).fill(surface + ' thread');
@@ -128,7 +129,7 @@ test('[DOCS-COMMENT-002] a card follows its word onto another page and survives 
 }) => {
   await newDocument(page);
   await page.keyboard.insertText('word');
-  await expect(page.getByRole('status').first()).toHaveText('All changes saved');
+  await expect(page.getByRole('status').first()).toHaveText('Saved to this device');
   await expect(paragraphs(page)).toHaveText(['word']);
   await text(page).press('End');
   await page.keyboard.press('ControlOrMeta+Alt+m');

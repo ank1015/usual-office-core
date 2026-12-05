@@ -46,7 +46,16 @@ impl Relationships {
     }
 }
 
+pub(super) struct MarginReference {
+    pub kind: &'static str,
+    pub variant: &'static str,
+    pub rel: String,
+    pub original_even: Option<String>,
+}
+
 pub(super) struct Stories<'a> {
+    pub(super) mixed_even: bool,
+    pub(super) section_refs: BTreeMap<&'a str, Vec<MarginReference>>,
     pub(super) rels: Relationships,
     pub(super) anchors: super::Anchors,
     pub(super) next_revision: usize,
@@ -83,6 +92,8 @@ impl<'a> Stories<'a> {
             })
             .collect();
         Self {
+            mixed_even: false,
+            section_refs: BTreeMap::new(),
             anchors,
             next_revision: 0,
             inserted_breaks,
@@ -122,6 +133,34 @@ impl<'a> Stories<'a> {
     }
 }
 
+/// Older native documents recorded a continuous boundary for restarting line numbers.
+fn expand_line_number_sections(doc: &Doc) -> Option<Doc> {
+    if !doc
+        .paragraphs()
+        .any(|p| p.section_end.is_none() && p.section_break_after == Some(true))
+    {
+        return None;
+    }
+    let mut doc = doc.clone();
+    let mut following = &mut doc.page;
+    for block in doc.blocks.iter_mut().rev() {
+        let crate::DocBlock::Paragraph(p) = block else {
+            continue;
+        };
+        if p.section_end.is_none() && p.section_break_after == Some(true) {
+            p.section_end = Some(Box::new(following.clone()));
+            let options = following.section.get_or_insert_with(Default::default);
+            options.start = Some(crate::SectionStart::Continuous);
+            options.number_start = None;
+            options.stories.clear();
+        }
+        if let Some(end) = p.section_end.as_deref_mut() {
+            following = end;
+        }
+    }
+    Some(doc)
+}
+
 pub(crate) fn write(
     doc: &Doc,
     title: &str,
@@ -129,6 +168,8 @@ pub(crate) fn write(
     threads: &[crate::CommentThread],
     anchors: super::Anchors,
 ) -> Vec<u8> {
+    let expanded = expand_line_number_sections(doc);
+    let doc = expanded.as_ref().unwrap_or(doc);
     let (lists, by_id) = Lists::document(doc);
     let mut stories = Stories::new(doc, by_id, anchors);
     for (kind, name) in [
@@ -145,31 +186,8 @@ pub(crate) fn write(
     let mut extra = Vec::new();
     let mut overrides = Vec::new();
     add_comments(threads, &mut stories.rels, &mut extra, &mut overrides);
-    for (kind, name, root, ps) in [
-        ("header", "header1.xml", "w:hdr", &doc.header),
-        ("footer", "footer1.xml", "w:ftr", &doc.footer),
-    ] {
-        if ps.is_empty() {
-            continue;
-        }
-        stories.rels.add(kind, name);
-        let document_rels = std::mem::take(&mut stories.rels);
-        let mut x = xml::Writer::new();
-        open_story(&mut x, root);
-        for p in ps {
-            paragraph_element(&mut x, p, &mut stories, None);
-        }
-        x.close(root);
-        finish_story(
-            &mut extra,
-            &mut overrides,
-            kind,
-            name,
-            x,
-            &mut stories,
-            document_rels,
-        );
-    }
+    margin_parts(doc, &mut stories, &mut extra, &mut overrides);
+    even_margins(doc, &mut stories, &mut extra, &mut overrides);
     for kind in [NoteKind::Foot, NoteKind::End] {
         if !doc.notes.iter().any(|n| n.kind == kind) {
             continue;
@@ -215,6 +233,157 @@ pub(crate) fn write(
         out.add(&name, data);
     }
     out.finish()
+}
+
+fn margin_parts<'a>(
+    doc: &'a Doc,
+    stories: &mut Stories<'a>,
+    extra: &mut Vec<(String, Vec<u8>)>,
+    overrides: &mut Vec<(String, String)>,
+) {
+    let mut counts = [0; 2];
+    let sections = doc
+        .paragraphs()
+        .filter_map(|p| Some((p.id.as_str(), p.section_end.as_deref()?)))
+        .chain(std::iter::once(("", &doc.page)));
+    for (i, (key, page)) in sections.enumerate() {
+        let base = [
+            (crate::DocPart::Header, &doc.header),
+            (crate::DocPart::Footer, &doc.footer),
+        ]
+        .into_iter()
+        .filter(|(part, ps)| {
+            i == 0
+                && !ps.is_empty()
+                && !page
+                    .section
+                    .iter()
+                    .flat_map(|s| &s.stories)
+                    .any(|s| s.part == *part && s.variant == crate::MarginVariant::Default)
+        })
+        .map(|(p, ps)| (p, crate::MarginVariant::Default, ps));
+        let local = page
+            .section
+            .iter()
+            .flat_map(|s| &s.stories)
+            .map(|s| (s.part, s.variant, &s.paragraphs));
+        for (part, variant, ps) in base.chain(local) {
+            let (kind, root, index) = match part {
+                crate::DocPart::Header => ("header", "w:hdr", 0),
+                crate::DocPart::Footer => ("footer", "w:ftr", 1),
+            };
+            counts[index] += 1;
+            let name = format!("{kind}{}.xml", counts[index]);
+            let rel = stories.rels.add(kind, &name);
+            let variant = match variant {
+                crate::MarginVariant::Default => "default",
+                crate::MarginVariant::First => "first",
+                crate::MarginVariant::Even => "even",
+            };
+            stories
+                .section_refs
+                .entry(key)
+                .or_default()
+                .push(MarginReference {
+                    kind,
+                    variant,
+                    rel,
+                    original_even: None,
+                });
+            let document_rels = std::mem::take(&mut stories.rels);
+            let mut x = xml::Writer::new();
+            open_story(&mut x, root);
+            for p in ps {
+                paragraph_element(&mut x, p, stories, None);
+            }
+            x.close(root);
+            finish_story(extra, overrides, kind, &name, x, stories, document_rels);
+        }
+    }
+}
+
+/// Word selects odd/even margins for the entire document. Supply an effective even
+/// reference where neighbouring sections use different policies, retaining the native link.
+fn even_margins<'a>(
+    doc: &'a Doc,
+    stories: &mut Stories<'a>,
+    extra: &mut Vec<(String, Vec<u8>)>,
+    overrides: &mut Vec<(String, String)>,
+) {
+    let sections: Vec<_> = doc
+        .paragraphs()
+        .filter_map(|p| {
+            Some((
+                p.id.as_str(),
+                p.section_end
+                    .as_ref()?
+                    .section
+                    .as_ref()
+                    .and_then(|s| s.different_even)
+                    == Some(true),
+            ))
+        })
+        .chain(std::iter::once((
+            "",
+            doc.page.section.as_ref().and_then(|s| s.different_even) == Some(true),
+        )))
+        .collect();
+    if !sections.iter().any(|(_, on)| *on) || sections.iter().all(|(_, on)| *on) {
+        return;
+    }
+    stories.mixed_even = true;
+    for (kind, root) in [("header", "w:hdr"), ("footer", "w:ftr")] {
+        let (mut default, mut even, mut written) = (None, None, None);
+        let mut blank = None;
+        for &(key, enabled) in &sections {
+            let refs = stories.section_refs.entry(key).or_default();
+            if let Some(r) = refs
+                .iter()
+                .find(|r| r.kind == kind && r.variant == "default")
+            {
+                default = Some(r.rel.clone());
+            }
+            let own = refs
+                .iter()
+                .position(|r| r.kind == kind && r.variant == "even");
+            let original = own.map(|at| refs[at].rel.clone());
+            if original.is_some() {
+                even.clone_from(&original);
+            }
+            let effective = if enabled { &even } else { &default };
+            if effective == &original && original.is_some() {
+                written.clone_from(effective);
+                continue;
+            }
+            if original.is_none() && &written == effective {
+                continue;
+            }
+            let rel = effective.clone().unwrap_or_else(|| {
+                blank
+                    .get_or_insert_with(|| {
+                        let name = format!("{kind}Empty.xml");
+                        let mut x = xml::Writer::new();
+                        open_story(&mut x, root);
+                        x.empty("w:p", &[]);
+                        x.close(root);
+                        extra.push((format!("word/{name}"), x.finish()));
+                        overrides.push((format!("/word/{name}"), format!("{MAIN}.{kind}+xml")));
+                        stories.rels.add(kind, &name)
+                    })
+                    .clone()
+            });
+            if let Some(at) = own {
+                refs.remove(at);
+            }
+            refs.push(MarginReference {
+                kind,
+                variant: "even",
+                rel,
+                original_even: Some(original.unwrap_or_default()),
+            });
+            written.clone_from(effective);
+        }
+    }
 }
 
 fn add_comments(

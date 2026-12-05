@@ -19,18 +19,36 @@ function fieldWidth(tab: HTMLElement, decimal: boolean) {
   }
   return width;
 }
-export function layoutTabs(p: HTMLElement, stops: TabStop[], interval: number) {
+export function layoutTabs(p: HTMLElement, stops: TabStop[] | undefined, interval: number) {
   const tabs = p.querySelectorAll<HTMLElement>('[data-tab]');
   if (!tabs.length) return;
   const box = p.getBoundingClientRect();
   if (!p.offsetWidth || !box.width) return;
   const scale = p.currentCSSZoom || 1;
+  // Header and Footer inherit center and right stops within the section's text width.
+  const widthPt = (box.width / scale) * 0.75;
+  const effective =
+    stops ??
+    (p.closest('.doc-margin')
+      ? [
+          {
+            position: Math.min(234, widthPt / 2),
+            alignment: 'center' as const,
+            leader: 'none' as const,
+          },
+          {
+            position: Math.min(468, widthPt),
+            alignment: 'right' as const,
+            leader: 'none' as const,
+          },
+        ]
+      : []);
   const rtl = p.dir === 'rtl';
   for (const tab of tabs) {
     tab.style.width = '0px';
     const rect = tab.getBoundingClientRect();
     const x = (rtl ? box.right - rect.right : rect.left - box.left) / scale;
-    const stop = stops.find((s) => s.alignment !== 'bar' && pixels(s.position) > x + 0.5);
+    const stop = effective.find((s) => s.alignment !== 'bar' && pixels(s.position) > x + 0.5);
     const grid = pixels(interval),
       target = stop ? pixels(stop.position) : (Math.floor((x + 0.5) / grid) + 1) * grid;
     const align = stop?.alignment;

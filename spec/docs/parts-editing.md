@@ -63,3 +63,26 @@ returns the keyboard to the selected match in its part.
 
 Clicking a footnote or endnote reference takes the caret to the note. Clicking its return
 number takes it back just before the reference. The existing double-click gestures also work.
+
+### DOCS-SECTION-001: Word breaks and sections
+
+Manual line breaks stay inside their paragraph. Manual page breaks and page-break-before
+start a new page. Layout › Breaks inserts a Next Page, Continuous, Even Page or Odd Page
+section at the selection. Show/Hide ¶ displays one marker with its section break type. The marker can be deleted, and undo restores the break. Print and Print Preview omit these marks. Sections
+keep their page size, margins, orientation and columns in the editor and Word files.
+
+### DOCS-SECTION-002: Section headers, footers and page numbers
+
+Header & Footer opens the active page's margin. Its contextual tab switches margins or
+sections, links a margin to the preceding section, selects different first or odd/even
+pages, removes the active header or footer and closes margin editing. Each variant
+inherits its own preceding story until unlinked. The default center and right tab stops
+are 3.25 and 6.5 inches from the left text margin on Letter with normal margins.
+
+Format Page Numbers selects decimal, upper/lower Roman or upper/lower letter numbering
+and a start value or continuation. PAGE follows that numbering, NUMPAGES counts physical
+document pages and SECTIONPAGES counts the section's pages. Word interchange retains the
+section properties and story relationships. Version 1 documents without section data
+keep their original page setup, header and footer. A paragraph’s optional `sectionEnd` stores
+the setup for the section ending at its paragraph mark. The document page stores the final
+section. A missing margin variant inherits independently from the preceding section.

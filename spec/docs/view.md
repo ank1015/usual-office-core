@@ -12,9 +12,10 @@ File, Home, Insert, Layout, References, Review and View appear in order. The com
 
 ### DOCS-VIEW-002: Zoom
 
-View's Zoom group: "Zoom" (a menu of 50%, 75%, 100%, 150%, 200%, and the zoom as it is), "100%",
-"One Page" (a whole page fits the window's height) and "Page Width" (a page fits its width). Each
-sets the zoom the status bar shows (DOCS-TAB-003).
+View's Zoom group offers 50%, 75%, 90%, 100%, 120%, 150%, 175%, 200%, Fit, and the
+current percentage when it differs. Entering a percentage sets it. 100% restores actual size.
+One Page fits the height and width, Multiple Pages fits two stacked pages, and Page Width and
+the status bar's Fit fit the viewport width. Ctrl+scroll steps document zoom while over the pages.
 
 ### DOCS-VIEW-003: Ruler
 
@@ -32,10 +33,17 @@ document does.
 
 ### DOCS-VIEW-005: Immersive Reader
 
-"Immersive Reader" shows the document by itself across the window, its text larger and its lines
-apart, with "Text Size" (larger and smaller), "Line Focus" (one, three or five lines shown, the
-rest shaded, moved with the arrow keys) and "Exit Immersive Reader" (and Escape), back to the
-document where it was. It changes nothing.
+“Immersive Reader” shows the document in a full-window reader. Text Size, Increase Spacing,
+Font (Calibri, Sitka, Comic Sans) and Themes change only the reader. Line Focus shows one, three
+or five lines with the rest shaded, moved with the arrow keys. Read Aloud offers Play and Pause,
+reading speed and installed local browser voices. Exit Immersive Reader and Escape stop speech
+and return to the document at the same selection.
+
+### DOCS-VIEW-006: Separate Pages
+
+Separate Pages switches between individual sheets and a continuous surface with no gaps between
+sheets. Physical pages retain their contents and print breaks. The page count is hidden in the
+continuous view.
 
 ## Review
 
@@ -54,11 +62,12 @@ Show Changes lists recent local edits and undo and redo actions with their times
 
 ### DOCS-PRINT-001: Print
 
-File's "Print" (and Ctrl/⌘+P while a document is open) prints the document's pages as they are
-shown: each page a sheet of paper of its size, its margins, without the editor's grey, ribbon,
-carets, selections or others' marks.
+File's “Print” and Cmd/Ctrl+P open an in-app Print Preview of the document. Each page uses its
+paper size and margins and hides editor chrome, carets, selections and review marks. “Print” in
+the preview opens the browser print dialog. “Close” and Escape return to editing.
 
 ### DOCS-PRINT-002: A PDF
 
-File › Export has "Download as PDF (.pdf)" on a document's tab: it opens the browser's print of the
-pages (DOCS-PRINT-001), named after the document, to save as a PDF.
+File › Export › “Download as PDF (.pdf)” opens the same preview and explains that the browser’s
+print destination “Save as PDF” writes the file. The browser receives the file name as the
+suggested PDF title. “Download as Word Document (.docx)” still downloads a Word copy.

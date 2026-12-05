@@ -127,3 +127,12 @@
   font-weight: 700;
   font-display: swap;
 }
+
+/* Ellipsis comes from the bundled Inter face across UI font weights. */
+@font-face {
+  font-family: 'UI Ellipsis';
+  src: url('/fonts/inter.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+  unicode-range: U+2026;
+}

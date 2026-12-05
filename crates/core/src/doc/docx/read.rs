@@ -10,7 +10,7 @@ mod parts;
 mod table;
 use super::R;
 use super::names::{A, EMU, IMAGES, PIC, TABLE_STYLES, WP, note_name};
-use crate::{DocBlock, DocNote, DocObject, NoteKind, Toc};
+use crate::{DocBlock, DocLineNumbers, DocNote, DocObject, LineNumberRestart, NoteKind, Toc};
 use parts::Links;
 use std::collections::HashMap;
 
@@ -94,6 +94,7 @@ fn page_of(section: &Element) -> Option<DocPage> {
         header_distance: length(margins, "header", LETTER.header_distance),
         footer_distance: length(margins, "footer", LETTER.footer_distance),
         border: parts::border(section),
+        line_numbers: section.child(W, "lnNumType").map(line_numbers),
         ..LETTER
     };
     if let Some(cols) = section.child(W, "cols") {
@@ -141,6 +142,23 @@ fn page_of(section: &Element) -> Option<DocPage> {
     is_page(&page).then_some(page)
 }
 
+fn line_numbers(e: &Element) -> DocLineNumbers {
+    let start = integer(e, "start").unwrap_or(1).clamp(1, 32767);
+    let count_by = integer(e, "countBy").unwrap_or(1).clamp(1, 32767);
+    DocLineNumbers {
+        start,
+        count_by,
+        distance: number(e, "distance")
+            .filter(|v| *v >= 0.0)
+            .map(|v| from_units(v, TWIPS).min(1584.0)),
+        restart: match e.attr(W, "restart") {
+            Some("continuous") => LineNumberRestart::Continuous,
+            Some("newSection") => LineNumberRestart::NewSection,
+            _ => LineNumberRestart::NewPage,
+        },
+    }
+}
+
 /// Run properties, each as a file sets it (or not). A script and a highlight can also be set to
 /// none, over a style's.
 #[derive(Debug, Clone, Default)]
@@ -171,6 +189,20 @@ impl RunProps {
         take!(
             bold, italic, underline, strike, script, font, size, color, highlight, hidden
         );
+    }
+    fn over(self, base: &Marks) -> Marks {
+        Marks {
+            bold: self.bold.or(base.bold),
+            italic: self.italic.or(base.italic),
+            underline: self.underline.or(base.underline),
+            strike: self.strike.or(base.strike),
+            script: self.script.unwrap_or(base.script),
+            font: self.font.or_else(|| base.font.clone()),
+            size: self.size.or(base.size),
+            color: self.color.or_else(|| base.color.clone()),
+            highlight: self.highlight.unwrap_or_else(|| base.highlight.clone()),
+            ..base.clone()
+        }
     }
 }
 
@@ -454,6 +486,8 @@ struct StyleDef {
 #[derive(Debug, Default)]
 struct Styles {
     by_id: HashMap<String, StyleDef>,
+    table_parents: HashMap<String, String>,
+    table_formats: HashMap<String, crate::doc::WordTableStyle>,
     table_names: HashMap<String, String>,
     default_paragraph: Option<String>,
     run_defaults: RunProps,
@@ -492,7 +526,13 @@ impl Styles {
             if kind == "table"
                 && let Some(name) = style.child(W, "name").and_then(val)
             {
+                if let Some(base) = style.child(W, "basedOn").and_then(val) {
+                    styles.table_parents.insert(id.into(), base.into());
+                }
                 styles.table_names.insert(id.into(), name.into());
+                styles
+                    .table_formats
+                    .insert(id.into(), table::style(style, id));
             }
             if kind != "paragraph" && kind != "character" {
                 continue;
@@ -910,15 +950,6 @@ fn bullet_char(c: char, font: Option<&str>) -> char {
         .map_or('•', |(_, _, shown)| *shown)
 }
 
-fn symbol(e: &Element) -> Option<char> {
-    let c = e
-        .attr(W, "char")
-        .and_then(|h| u32::from_str_radix(h, 16).ok())
-        .and_then(char::from_u32)
-        .map(|c| bullet_char(c, e.attr(W, "font")));
-    c.filter(|c| !c.is_control())
-}
-
 /// How one of the document's styles looks, every part of it a value: to compare a file's
 /// style with.
 #[derive(Debug, Clone, PartialEq)]
@@ -999,8 +1030,19 @@ fn unless_length(value: f64, ours: f64, unit: f64) -> Option<f64> {
     (!same(value, ours, unit)).then_some(value)
 }
 
+fn symbol(e: &Element) -> Option<char> {
+    e.attr(W, "char")
+        .and_then(|h| u32::from_str_radix(h, 16).ok())
+        .and_then(char::from_u32)
+        .map(|c| bullet_char(c, e.attr(W, "font")))
+        .filter(|c| !c.is_control())
+}
+
 struct Reader {
     default_tab_stop: Option<f64>,
+    in_margin: bool,
+    sections: Vec<(String, Element)>,
+    in_cell: bool,
     comment_anchors: HashMap<String, comments::Anchor>,
     pending_starts: Vec<String>,
     last_place: Option<crate::DocPlace>,
@@ -1026,8 +1068,14 @@ struct Building<'a> {
     place: crate::DocPlace,
     runs: Vec<Run>,
     boxes: Vec<&'a Element>,
-    preceding: Vec<(String, Vec<Run>, bool)>,
-    column_break: bool,
+    preceding: Vec<(String, Vec<Run>, Option<Break>)>,
+    boundary: Option<Break>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Break {
+    Column,
+    Page,
 }
 
 impl Reader {
@@ -1073,6 +1121,17 @@ impl Reader {
                     }
                 } else {
                     self.paragraph(e);
+                }
+                if let Some(section) = children[at - 1]
+                    .child(W, "pPr")
+                    .and_then(|pr| pr.child(W, "sectPr"))
+                {
+                    if self.paragraphs.is_empty() {
+                        let id = self.paragraph_id();
+                        self.paragraphs.push(Paragraph::new(id, "Normal".into()));
+                    }
+                    let id = self.paragraphs.last().unwrap().id.clone();
+                    self.sections.push((id, section.clone()));
                 }
             } else if e.is(W, "tbl") {
                 blocks.extend(self.take_paragraphs().into_iter().map(DocBlock::Paragraph));
@@ -1177,7 +1236,7 @@ impl Reader {
             runs: Vec::new(),
             boxes: Vec::new(),
             preceding: Vec::new(),
-            column_break: false,
+            boundary: None,
         };
         for id in self.pending_starts.drain(..) {
             self.comment_anchors
@@ -1193,7 +1252,6 @@ impl Reader {
         let direct = ppr.map(paragraph_props).unwrap_or_default();
         let style_id = ppr.and_then(|ppr| ppr.child(W, "pStyle")).and_then(val);
         if let Some(section) = ppr.and_then(|ppr| ppr.child(W, "sectPr")) {
-            self.left_out.breaks += 1;
             self.section(section);
         }
         let id = self.paragraph_id();
@@ -1222,8 +1280,11 @@ impl Reader {
         paragraph.shading = effective.shading;
         paragraph.borders = effective.borders.map(Box::new);
         paragraph.line_rule = effective.line_rule;
-        let stops: Vec<_> = effective.tabs.into_iter().filter_map(|(_, s)| s).collect();
-        paragraph.tab_stops = (!stops.is_empty()).then_some(stops);
+        if !effective.tabs.is_empty() || ppr.is_some_and(|pr| pr.child(W, "tabs").is_some()) {
+            paragraph.tab_stops = Some(effective.tabs.into_iter().filter_map(|(_, s)| s).collect());
+        }
+        paragraph.suppress_line_numbers =
+            ppr.and_then(|p| p.child(W, "suppressLineNumbers")).map(on);
         paragraph.page_break_before = direct.page_break.or(style_para.page_break);
         // Its list: its own, or its style's.
         let (level, level_para) =
@@ -1243,6 +1304,10 @@ impl Reader {
                 .line
                 .or_else(|| unless_length(look.line, our_look.line, LINES))
         };
+        if self.in_cell && style_id.is_none() {
+            paragraph.space_after = direct.after;
+            paragraph.line_spacing = direct.line;
+        }
         paragraph.indent_right = direct
             .right
             .or(level_para.right)
@@ -1278,12 +1343,36 @@ impl Reader {
             highlight: style_run.highlight.clone().flatten(),
             ..Marks::default()
         };
+        let mark = ppr.and_then(|p| p.child(W, "rPr")).map_or_else(
+            || base.clone(),
+            |rpr| run_props(rpr, &self.styles.theme).over(&base),
+        );
+        paragraph.mark = (mark != Marks::default()).then(|| Box::new(mark));
         let mut building = self.start_paragraph(&paragraph.id);
         self.content(p, &base, &mut building);
         self.finish_paragraph(&paragraph, building);
     }
 
     fn finish_paragraph(&mut self, paragraph: &Paragraph, mut building: Building<'_>) {
+        let trailing_page = building.boundary == Some(Break::Page)
+            && building.runs.is_empty()
+            && !building.preceding.is_empty();
+        if trailing_page {
+            let (id, runs, boundary) = building.preceding.pop().unwrap();
+            let at = runs.iter().map(|r| text::length(&r.text)).sum();
+            let end = crate::DocPlace { paragraph: id, at };
+            for anchor in self.comment_anchors.values_mut() {
+                anchor.move_end(&building.place.paragraph, &end);
+            }
+            for target in self.bookmarks.values_mut() {
+                if target == &building.place.paragraph {
+                    target.clone_from(&end.paragraph);
+                }
+            }
+            building.place = end;
+            building.runs = runs;
+            building.boundary = boundary;
+        }
         self.last_place = Some(building.place.clone());
         // Word stores a tracked paragraph mark at the end of the entire paragraph.
         if building.place.paragraph != paragraph.id
@@ -1293,12 +1382,10 @@ impl Reader {
                 .insert(building.place.paragraph.clone(), mark);
         }
         let last = building.place.paragraph.clone();
-        building.preceding.push((
-            building.place.paragraph,
-            building.runs,
-            building.column_break,
-        ));
-        for (id, mut runs, column_break) in building.preceding {
+        building
+            .preceding
+            .push((building.place.paragraph, building.runs, building.boundary));
+        for (id, mut runs, boundary) in building.preceding {
             let mut part = paragraph.clone();
             if id != paragraph.id {
                 part.page_break_before = None;
@@ -1306,9 +1393,14 @@ impl Reader {
             }
             if id != last {
                 part.joined = None;
+            } else if trailing_page {
+                part.page_break_after = Some(true);
             }
             part.id = id;
-            part.column_break_before = column_break.then_some(true);
+            part.column_break_before = (boundary == Some(Break::Column)).then_some(true);
+            if boundary == Some(Break::Page) {
+                part.page_break_before = Some(true);
+            }
             text::normalize(&mut runs);
             part.runs = runs;
             crate::doc::blocks::upgrade_literal_runs(&mut part);
@@ -1448,18 +1540,7 @@ impl Reader {
         if props.hidden == Some(true) {
             return None;
         }
-        Some(Marks {
-            bold: props.bold.or(base.bold),
-            italic: props.italic.or(base.italic),
-            underline: props.underline.or(base.underline),
-            strike: props.strike.or(base.strike),
-            script: props.script.unwrap_or(base.script),
-            font: props.font.or_else(|| base.font.clone()),
-            size: props.size.or(base.size),
-            color: props.color.or_else(|| base.color.clone()),
-            highlight: props.highlight.unwrap_or_else(|| base.highlight.clone()),
-            ..base.clone()
-        })
+        Some(props.over(base))
     }
     fn run<'a>(&mut self, r: &'a Element, base: &Marks, building: &mut Building<'a>) {
         let Some(marks) = self.marks(r, base) else {
@@ -1468,6 +1549,29 @@ impl Reader {
         let mut text = String::new();
         self.run_content(r, &mut text, &marks, building);
         building.flush(&mut text, &marks);
+    }
+
+    fn run_break(
+        &mut self,
+        e: &Element,
+        text: &mut String,
+        marks: &Marks,
+        building: &mut Building,
+    ) {
+        match e.attr(W, "type") {
+            Some(kind @ ("column" | "page")) => {
+                building.flush(text, marks);
+                building.break_before(
+                    if kind == "page" {
+                        Break::Page
+                    } else {
+                        Break::Column
+                    },
+                    || self.paragraph_id(),
+                );
+            }
+            _ => text.push('\u{2028}'),
+        }
     }
 
     fn run_content<'a>(
@@ -1506,22 +1610,15 @@ impl Reader {
                         }
                     }
                 }
+                "tab" | "ptab" if shown && self.in_margin => {
+                    building.flush(text, marks);
+                    building.object(DocObject::Tab, marks);
+                }
                 "tab" | "ptab" if shown => text.push('\t'),
                 "cr" if shown => text.push('\u{2028}'),
-                "br" if shown => match e.attr(W, "type") {
-                    Some("column") => {
-                        building.flush(text, marks);
-                        building.break_column(|| self.paragraph_id());
-                    }
-                    Some("page") => self.left_out.breaks += 1,
-                    _ => text.push('\u{2028}'),
-                },
+                "br" if shown => self.run_break(e, text, marks, building),
                 "noBreakHyphen" if shown => text.push('-'),
-                "sym" if shown => {
-                    if let Some(c) = symbol(e) {
-                        text.push(c);
-                    }
-                }
+                "sym" if shown => text.extend(symbol(e)),
                 "instrText" | "delInstrText" => {
                     if let Some(f) = self.fields.last_mut() {
                         f.instruction(e);
@@ -1577,14 +1674,14 @@ impl Reader {
 }
 
 impl Building<'_> {
-    fn break_column(&mut self, next_id: impl FnOnce() -> String) {
-        if self.place.at > 0 || self.column_break {
+    fn break_before(&mut self, boundary: Break, next_id: impl FnOnce() -> String) {
+        if self.place.at > 0 || self.boundary.is_some() || boundary == Break::Page {
             let id = std::mem::replace(&mut self.place.paragraph, next_id());
             self.preceding
-                .push((id, std::mem::take(&mut self.runs), self.column_break));
+                .push((id, std::mem::take(&mut self.runs), self.boundary));
             self.place.at = 0;
         }
-        self.column_break = true;
+        self.boundary = Some(boundary);
     }
 
     fn flush(&mut self, text: &mut String, marks: &Marks) {

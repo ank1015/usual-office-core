@@ -6,10 +6,16 @@ import {
   type Paragraph,
 } from '@usual-office/core';
 
-export function readingOrder(blocks: readonly (DocBlock | Paragraph)[]) {
+export function cellBlocks(cell: DocCell): DocBlock[] {
+  return cell.paragraphs.flatMap((p): DocBlock[] => [
+    ...(cell.tablesBefore?.[p.id] ?? []).map((t) => ({ ...t, kind: 'table' as const })),
+    { ...p, kind: 'paragraph' },
+  ]);
+}
+export function readingOrder(blocks: readonly (DocBlock | Paragraph)[]): Paragraph[] {
   return blocks.flatMap((block) =>
     'kind' in block && block.kind === 'table'
-      ? block.rows.flatMap((row) => row.cells.flatMap((cell) => cell.paragraphs))
+      ? block.rows.flatMap((row) => row.cells.flatMap((cell) => readingOrder(cellBlocks(cell))))
       : bodyParagraphs([block]),
   );
 }
@@ -63,7 +69,12 @@ export function rectangle(first: CellPosition, last: CellPosition) {
   };
 }
 export function cellsBetween(grid: TableGrid, first: CellPosition, last: CellPosition) {
-  const { top, left, bottom, right } = rectangle(first, last);
+  return cellsInBounds(grid, rectangle(first, last));
+}
+export function cellsInBounds(
+  grid: TableGrid,
+  { top, left, bottom, right }: ReturnType<typeof rectangle>,
+) {
   return grid.cells.filter(
     (p) => p.row < bottom && p.bottom > top && p.col < right && p.right > left,
   );
