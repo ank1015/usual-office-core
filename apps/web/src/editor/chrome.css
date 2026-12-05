@@ -1273,6 +1273,30 @@
   height: 20px;
 }
 
+/* The document's own status bar sits inside the editor's and fills it, so zoom stays at the right. */
+.x-status-bar > .x-status-bar {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  border-top: 0;
+  gap: 12px;
+}
+
+.x-status-bar .x-status-text {
+  white-space: nowrap;
+}
+
+.x-status-bar .x-bar-button.x-status-label,
+.x-status-bar .x-bar-button.doc-fit {
+  width: auto;
+  padding: 0 6px;
+  white-space: nowrap;
+  font-size: 12px;
+  color: inherit;
+}
+
 .x-zoom {
   display: flex;
   align-items: center;
@@ -1351,4 +1375,50 @@
 }
 .x-menu-item[data-checked] .x-menu-icon:empty::after {
   content: '✓';
+}
+
+/* Word's toasts: dark, at the bottom left, over the pages and clear of the status bar. */
+.x-toast {
+  position: fixed;
+  left: 16px;
+  bottom: 40px;
+  z-index: 60;
+  max-width: min(480px, calc(100vw - 32px));
+  padding: 10px 16px;
+  border-radius: 4px;
+  background: #292929;
+  box-shadow: var(--x-shadow-menu);
+  color: #fff;
+  font-size: 14px;
+  animation: x-toast-in var(--x-slow) var(--x-ease);
+  pointer-events: none;
+}
+
+@keyframes x-toast-in {
+  from {
+    opacity: 0;
+    translate: 0 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .x-toast {
+    animation: none;
+  }
+}
+
+/* The File menu: 260px wide under the File tab. */
+.x-menu.x-file-menu {
+  width: 260px;
+  padding-top: 4px;
+}
+
+.x-dialog-note {
+  margin: 8px 0 0;
+  color: var(--x-text-2);
+  font-size: 13px;
+}
+
+.insert-apart {
+  display: contents;
 }

@@ -19,7 +19,7 @@ export function AccessibilityStatus() {
   return (
     <button
       type="button"
-      className="x-bar-button"
+      className="x-bar-button x-status-label"
       onPointerDown={(e) => e.preventDefault()}
       onClick={openAccessibility}
     >

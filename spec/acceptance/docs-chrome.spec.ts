@@ -1,0 +1,61 @@
+// The app's own chrome is styled: Home, the status bar and toasts. These broke silently when a
+// stylesheet import was lost in a merge, so the tests look at computed styles, not only roles.
+
+import { expect, test } from '@playwright/test';
+
+import { newDocument, text } from './doc-fixtures.ts';
+
+test('[DOCS-TAB-001] Home is styled: New document is a filled button beside Import', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const create = page.getByRole('button', { name: 'New document', exact: true });
+  await expect(create).toBeVisible();
+  await expect(create).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  const created = await create.boundingBox();
+  const imported = await page.getByRole('button', { name: 'Import', exact: true }).boundingBox();
+  expect(created && imported && Math.abs(created.y - imported.y)).toBeLessThan(4);
+  expect(created?.height).toBeLessThan(48);
+});
+
+test('[DOCS-TAB-003] the status bar spans the window with the zoom at its right, on one line', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await newDocument(page);
+  const status = page.getByRole('group', { name: 'Document status' });
+  const bar = await status.boundingBox();
+  expect(bar?.height).toBeLessThanOrEqual(24);
+  const zoom = await status.getByRole('group', { name: 'Zoom' }).boundingBox();
+  expect(zoom && zoom.x + zoom.width).toBeGreaterThan(1280 - 24);
+  expect(zoom && zoom.x + zoom.width).toBeLessThanOrEqual(1280);
+  const fit = await status.getByRole('button', { name: /Fit/ }).boundingBox();
+  expect(fit && fit.x + fit.width).toBeLessThanOrEqual(1280);
+  const accessibility = await status.getByRole('button', { name: /^Accessibility:/ }).boundingBox();
+  expect(accessibility && zoom && accessibility.x + accessibility.width).toBeLessThan(zoom?.x ?? 0);
+  expect(accessibility?.height).toBeLessThanOrEqual(22);
+});
+
+test('[DOCS-TAB-002] the Styles box shows the whole name of Normal', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await newDocument(page);
+  const name = page.getByRole('button', { name: 'Styles', exact: true }).locator('.doc-style-name');
+  await expect(name).toHaveText('Normal');
+  expect(await name.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+});
+
+test('[DOCS-FILE-010] the download toast is a dark note above the status bar', async ({ page }) => {
+  await newDocument(page);
+  await text(page).pressSequentially('Toast');
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Export', exact: true }).click();
+  const download = page.waitForEvent('download');
+  await page
+    .getByRole('menuitem', { name: 'Download as Word Document (.docx)', exact: true })
+    .click();
+  await download;
+  const toast = page.locator('.x-toast');
+  await expect(toast).toBeVisible();
+  await expect(toast).toHaveCSS('position', 'fixed');
+  await expect(toast).toHaveCSS('background-color', 'rgb(41, 41, 41)');
+});

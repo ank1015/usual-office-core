@@ -1,4 +1,4 @@
-// Excel's toasts: a short note at the bottom of the window that something is under way or done
+// Word's toasts: a short note at the bottom of the window that something is under way or done
 // ("Downloading…"), gone after a few seconds. One at a time; kept outside React, as `panels.ts`
 // is, so that menus and commands can show one.
 

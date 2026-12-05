@@ -16,6 +16,7 @@ import { Artwork } from './Artwork.tsx';
 import { FileList, type DocumentRow } from './FileList.tsx';
 import { DeleteDialog } from '../file/DeleteDialog.tsx';
 import { readWordFile } from '../file/readWordFile.ts';
+import './workspace.css';
 async function create(source?: File, progress?: (stage: string) => void) {
   let content: string;
   let name = 'Untitled document';
