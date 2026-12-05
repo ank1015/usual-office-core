@@ -16,7 +16,8 @@ export function linkItem(editor: Editor): MenuEntry {
   const edit = () => openInsertLink(editor);
   if (url === undefined)
     return {
-      label: 'Insert link', disabled,
+      label: 'Insert link',
+      disabled,
       icon: 'insert:link',
       shortcut: shortcutText('mod+k'),
       run: edit,
@@ -28,7 +29,8 @@ export function linkItem(editor: Editor): MenuEntry {
       { label: 'Edit link', disabled, run: edit },
       { label: 'Open link', run: () => followLink(editor, url) },
       {
-        label: 'Remove link', disabled,
+        label: 'Remove link',
+        disabled,
         run: () => editor.apply({ type: 'setLink', sheet: editor.sheet, ...active, url: null }),
       },
       {

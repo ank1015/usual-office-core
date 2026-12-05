@@ -16,6 +16,7 @@ function viewOf(workbook: Workbook, sheet: string): SheetView {
   const regions = workbook.formatRegions(sheet);
   const merges = workbook.merges(sheet);
   return {
+    unlockedAreas: workbook.unlockedAreas(sheet),
     layout: workbook.layout(sheet),
     cells,
     formats: new CellFormats(regions),

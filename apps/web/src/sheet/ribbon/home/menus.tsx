@@ -50,7 +50,11 @@ export { cellStylesEntries, formatTableEntries };
 
 export function pasteEntries(editor: Editor): MenuEntry[] {
   return [
-    { ...pasteCommand, disabled: !selectionEditable(editor), run: () => void pasteFromMenu(editor, 'all') },
+    {
+      ...pasteCommand,
+      disabled: !selectionEditable(editor),
+      run: () => void pasteFromMenu(editor, 'all'),
+    },
     { type: 'divider' },
     { type: 'heading', label: 'Paste Special' },
     ...pasteSpecialCommands.map(({ mode, ...command }) => ({
@@ -512,9 +516,15 @@ export function deleteEntries(editor: Editor): MenuEntry[] {
   const { last } = editor.selection;
   const visible = editor.sheets.filter((s) => !s.hidden);
   return [
-    { label: 'Delete Sheet Rows', disabled: !mayDeleteLines(editor, 'row'), icon: 'delete-rows', run: () => deleteLines(editor, 'row') },
     {
-      label: 'Delete Sheet Columns', disabled: !mayDeleteLines(editor, 'col'),
+      label: 'Delete Sheet Rows',
+      disabled: !mayDeleteLines(editor, 'row'),
+      icon: 'delete-rows',
+      run: () => deleteLines(editor, 'row'),
+    },
+    {
+      label: 'Delete Sheet Columns',
+      disabled: !mayDeleteLines(editor, 'col'),
       icon: 'delete-columns',
       run: () => deleteLines(editor, 'col'),
     },
@@ -1054,19 +1064,35 @@ export function clearEntries(editor: Editor): MenuEntry[] {
     ranges.some((range) => contains(range, row, col));
   const hyperlinks = clearedLinks(editor, ranges, true);
   return [
-    { label: 'Clear All', disabled: !may(editor,'editObjects') || !may(editor,'formatCells') || !selectionEditable(editor), icon: 'clear-all', run: clear('all') },
-    { label: 'Clear Formats', disabled: !may(editor,'formatCells'), icon: 'clear-formats', run: clear('formats') },
-    { label: 'Clear Contents', disabled: !selectionEditable(editor), icon: 'clear-contents', run: clear('contents') },
+    {
+      label: 'Clear All',
+      disabled:
+        !may(editor, 'editObjects') || !may(editor, 'formatCells') || !selectionEditable(editor),
+      icon: 'clear-all',
+      run: clear('all'),
+    },
+    {
+      label: 'Clear Formats',
+      disabled: !may(editor, 'formatCells'),
+      icon: 'clear-formats',
+      run: clear('formats'),
+    },
+    {
+      label: 'Clear Contents',
+      disabled: !selectionEditable(editor),
+      icon: 'clear-contents',
+      run: clear('contents'),
+    },
     {
       label: 'Clear Comments',
       icon: 'clear-comments',
-      disabled: !may(editor,'editObjects') || !editor.workbook.comments(sheet).some(includes),
+      disabled: !may(editor, 'editObjects') || !editor.workbook.comments(sheet).some(includes),
       run: clear('comments'),
     },
     {
       label: 'Clear Notes',
       icon: 'clear-comments',
-      disabled: !may(editor,'editObjects') || !editor.workbook.notes(sheet).some(includes),
+      disabled: !may(editor, 'editObjects') || !editor.workbook.notes(sheet).some(includes),
       run: clear('notes'),
     },
     { type: 'divider' },

@@ -10,7 +10,8 @@ import type { MenuEntry } from './entries.ts';
 
 export function clearContents(editor: Editor): MenuEntry {
   return {
-    label: 'Clear Contents', disabled: !selectionEditable(editor),
+    label: 'Clear Contents',
+    disabled: !selectionEditable(editor),
     icon: 'clear-contents',
     shortcut: 'Delete',
     run: () => editor.apply({ type: 'clearCells', sheet: editor.sheet, ranges: editor.ranges }),
@@ -32,7 +33,11 @@ export function filterItem(editor: Editor): MenuEntry {
   const { filter } = sheetFilter(editor);
   const range = filter?.range ?? newFilterRange(editor);
   const inside =
-    (!protectedSheet(editor) || (filter !== null && may(editor, 'useAutoFilter'))) && row > range.startRow && row <= range.endRow && col >= range.startCol && col <= range.endCol;
+    (!protectedSheet(editor) || (filter !== null && may(editor, 'useAutoFilter'))) &&
+    row > range.startRow &&
+    row <= range.endRow &&
+    col >= range.startCol &&
+    col <= range.endCol;
   const cell = view.cells.find((candidate) => candidate.row === row && candidate.col === col);
   const text = cell?.display ?? '';
   const format = view.formats.at(row, col);

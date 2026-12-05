@@ -10,15 +10,16 @@ import { useState } from 'react';
 import { type Editor, useEditor } from '../editor.tsx';
 import { parseSelection } from '../gridSelection.ts';
 import { Button, Group, SplitButton, RibbonDialog, RibbonField } from '../ribbon/controls.tsx';
-import { openDialog, openPane } from '../ribbon/hosts.tsx';
-import { showToast } from '../toast.tsx';
-import { ACTIONS, sheetPolicy, LOCKED_MESSAGE } from './policy.ts';
+import { closePane, openDialog, openPane } from '../ribbon/hosts.tsx';
+import { showProtectionToast } from '../toast.tsx';
+import { ACTIONS, sheetPolicy } from './policy.ts';
 import './protection.css';
 
 export function openProtection(ranges = false) {
   openPane({
     id: 'manage-protection',
     title: 'Manage Protection',
+    menu: () => [{ label: 'Close', run: closePane }],
     render: () => <ManageProtection ranges={ranges} />,
   });
 }
@@ -70,9 +71,9 @@ function PasswordPrompt({
   );
 }
 
-function pause(editor: Editor, after = () => {}) {
+function pause(editor: Editor, after = () => {}, title = 'Pause Protection') {
   const verify = (p: string) => editor.accessProtection(undefined, p);
-  if (sheetPolicy(editor).password) passwordPrompt('Pause Protection', verify, after);
+  if (sheetPolicy(editor).password) passwordPrompt(title, verify, after);
   else {
     verify('');
     after();
@@ -87,7 +88,7 @@ export function requestCellEdit(editor: Editor, range: Range, unlocked: () => vo
       sheetPolicy(editor).allowed.includes('selectUnlockedCells')
     )
       return true;
-    showToast(LOCKED_MESSAGE);
+    showProtectionToast();
     return false;
   }
   const entry = sheetPolicy(editor).ranges?.find(
@@ -107,7 +108,7 @@ export function requestCellEdit(editor: Editor, range: Range, unlocked: () => vo
         unlocked();
       },
     );
-  else showToast(LOCKED_MESSAGE);
+  else showProtectionToast();
   return false;
 }
 
@@ -121,7 +122,8 @@ function updatePolicy(editor: Editor, next: Protection) {
   const paused = editor.workbook.protectionPaused(editor.sheet);
   const apply = () =>
     editor.apply({ type: 'setSheetProtection', sheet: editor.sheet, protection: next });
-  if (current.enabled && current.password && !paused) pause(editor, apply);
+  if (current.enabled && current.password && !paused)
+    pause(editor, apply, next.enabled ? 'Manage Protection' : 'Unprotect Sheet');
   else apply();
 }
 
@@ -149,7 +151,16 @@ export function ProtectGroup() {
           {
             label: 'Protect Workbook',
             checked: structure,
-            run: () => e.apply({ type: 'protectWorkbook', enabled: !structure }),
+            run: () => {
+              const toggle = () => e.apply({ type: 'protectWorkbook', enabled: !structure });
+              if (e.workbook.structurePasswordRequired())
+                passwordPrompt(
+                  'Unprotect Workbook',
+                  (p) => e.workbook.authorizeStructure(p),
+                  toggle,
+                );
+              else toggle();
+            },
           },
           { label: 'Allow Edit Ranges', run: () => openProtection(true) },
         ]}
@@ -174,29 +185,30 @@ function PolicyForm({ editor: e, showRanges }: { editor: Editor; showRanges: boo
   const policy = sheetPolicy(e);
   const [password, setPassword] = useState(''),
     [confirm, setConfirm] = useState('');
-  const [editingPassword, setEditingPassword] = useState(false);
+
   const [error, setError] = useState('');
-  const paused = e.workbook.protectionPaused(e.sheet);
   const entries = policy.ranges ?? [];
   const save = (next: Protection) => updatePolicy(e, next);
   return (
     <div className="sheet-protection-pane">
+      <strong>Protect sheet</strong>
       <label className="protect-toggle">
         <input
           role="switch"
+          aria-label="Protect sheet"
           type="checkbox"
           checked={policy.enabled}
           onChange={(ev) => save({ ...policy, enabled: ev.target.checked })}
         />
-        Protect sheet
+        {policy.enabled ? 'On' : 'Off'}
       </label>
-      {policy.enabled && (
-        <button onClick={() => togglePause(e)}>
-          {paused ? 'Resume Protection' : 'Pause Protection'}
-        </button>
-      )}
-      <details open={showRanges || undefined}>
+      <p>
+        Protect this sheet to prevent unwanted changes. You can unlock specific ranges for editing
+        while it's on.
+      </p>
+      <details open key={showRanges ? 'ranges' : 'manage'}>
         <summary>Unlocked ranges</summary>
+        <p>Add ranges that can be edited while protection is on.</p>
         <ul>
           {entries.map((entry) => (
             <li key={entry.name}>
@@ -245,61 +257,55 @@ function PolicyForm({ editor: e, showRanges }: { editor: Editor; showRanges: boo
       </details>
       <details>
         <summary>Sheet protection password</summary>
-        {editingPassword ? (
-          <>
-            <label>
-              Password
-              <input
-                type="password"
-                autoComplete="new-password"
-                value={password}
-                onChange={(ev) => setPassword(ev.target.value)}
-              />
-            </label>
-            <label>
-              Confirm password
-              <input
-                type="password"
-                autoComplete="new-password"
-                value={confirm}
-                onChange={(ev) => setConfirm(ev.target.value)}
-              />
-            </label>
-            {error && <p role="alert">{error}</p>}
-            <button
-              onClick={() => {
-                if (password !== confirm) {
-                  setError('The passwords do not match.');
-                  return;
-                }
-                const { password: _oldPassword, ...rest } = policy;
-                save(password ? { ...rest, password: protectionHash(password) } : rest);
-                setPassword('');
-                setConfirm('');
-                setEditingPassword(false);
-                setError('');
-              }}
-            >
-              Save
-            </button>
-            <button
-              onClick={() => {
-                setPassword('');
-                setConfirm('');
-                setEditingPassword(false);
-                setError('');
-              }}
-            >
-              Cancel
-            </button>
-          </>
-        ) : (
-          <button onClick={() => setEditingPassword(true)}>
-            {policy.password ? 'Change password' : 'Set password'}
+        <fieldset disabled={!policy.enabled}>
+          <label>
+            Password (optional)
+            <input
+              type="password"
+              autoComplete="new-password"
+              value={password}
+              onChange={(ev) => setPassword(ev.target.value)}
+            />
+          </label>
+          <label>
+            Confirm password
+            <input
+              type="password"
+              autoComplete="new-password"
+              value={confirm}
+              onChange={(ev) => setConfirm(ev.target.value)}
+            />
+          </label>
+          {error && <p role="alert">{error}</p>}
+          <button
+            disabled={!password && !confirm && !policy.password}
+            onClick={() => {
+              if (password !== confirm) {
+                setError('The passwords do not match.');
+                return;
+              }
+              const { password: _oldPassword, ...rest } = policy;
+              save(password ? { ...rest, password: protectionHash(password) } : rest);
+              setPassword('');
+              setConfirm('');
+              setError('');
+            }}
+          >
+            Save
           </button>
-        )}
+          <button
+            disabled={!password && !confirm}
+            onClick={() => {
+              setPassword('');
+              setConfirm('');
+              setError('');
+            }}
+          >
+            Cancel
+          </button>
+        </fieldset>
       </details>
-      <details open>
+      <details>
         <summary>Options</summary>
         <fieldset>
           <legend>Allow users of this sheet to:</legend>
@@ -322,6 +328,14 @@ function PolicyForm({ editor: e, showRanges }: { editor: Editor; showRanges: boo
           ))}
         </fieldset>
       </details>
+      <p>Sheet protection helps prevent accidental edits.</p>
+      <a
+        href="https://support.microsoft.com/office/3179efdb-1285-4d49-a9c3-f4ca36276de6"
+        target="_blank"
+        rel="noreferrer"
+      >
+        Learn more
+      </a>
     </div>
   );
 }

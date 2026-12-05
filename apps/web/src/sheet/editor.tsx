@@ -1,4 +1,5 @@
-import { intersects, firstSelectable } from './protection/policy.ts';
+import { showProtectionToast } from './toast.tsx';
+import { intersects, firstSelectable, resolvedPolicy } from './protection/policy.ts';
 import type { TabPosition } from '../storage.ts';
 import {
   type Applied,
@@ -189,7 +190,7 @@ export function useEditorState(
   const [selection, setSelectionState] = useState(() => single({ row: 0, col: 0 }));
   // The selection as last set, for others' changes that come between renders.
 
-  const policy = sheets.find((s) => s.id === sheet)?.protection;
+  const policy = resolvedPolicy(sheets.find((s) => s.id === sheet)?.protection);
   const guarded = policy?.enabled && !book.protectionPaused(sheet);
   const view = useSheetView(book, sheet, version);
   const { unlockedAreas } = view;
@@ -353,6 +354,11 @@ export function useEditorState(
     const result = commit(options?.replaceGroup && last ? [...last.ops, ...ops] : ops);
     if ('refused' in result) {
       const e = result.refused;
+      if (e instanceof CoreError && e.code === 'sheet_protected') {
+        setError(undefined);
+        showProtectionToast();
+        return false;
+      }
       // The engine says which operation it refused only by its message: the first is named.
       setError({
         operation: ops[0]?.type ?? 'setCell',

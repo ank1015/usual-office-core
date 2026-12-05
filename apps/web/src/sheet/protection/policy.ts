@@ -1,4 +1,5 @@
 import type { AllowedAction, Protection, Range, CellRef } from '@usual-office/core/sheets';
+import { SHEET_ROWS, SHEET_COLUMNS } from '../sheetData.ts';
 import type { Editor } from '../editor.tsx';
 
 export const ACTIONS: Record<AllowedAction, string> = {
@@ -14,18 +15,19 @@ export const ACTIONS: Record<AllowedAction, string> = {
   deleteRows: 'Delete rows',
   sort: 'Sort',
   useAutoFilter: 'Use AutoFilter',
-  usePivotTable: 'Use PivotTable',
-  editObjects: 'Edit objects',
-  editScenarios: 'Edit scenarios',
+  usePivotTable: 'Use PivotTable and PivotChart',
+  editObjects: 'Edit objects (like charts and shapes)',
+  editScenarios: 'Edit scenarios (What-If Analysis)',
 };
-export const DEFAULT_POLICY: Protection = {
+export const DEFAULT_POLICY = {
   enabled: false,
   allowed: ['selectLockedCells', 'selectUnlockedCells'],
-};
-export const LOCKED_MESSAGE =
-  "This sheet is protected. Some parts may be view-only and can't be changed.";
+} satisfies Protection;
+export function resolvedPolicy(policy?: Protection) {
+  return { ...DEFAULT_POLICY, ...policy, allowed: policy?.allowed ?? DEFAULT_POLICY.allowed };
+}
 export function sheetPolicy(editor: Editor) {
-  return editor.sheets.find((s) => s.id === editor.sheet)?.protection ?? DEFAULT_POLICY;
+  return resolvedPolicy(editor.sheets.find((s) => s.id === editor.sheet)?.protection);
 }
 export function protectedSheet(editor: Editor) {
   return sheetPolicy(editor).enabled && !editor.workbook.protectionPaused(editor.sheet);
@@ -83,14 +85,15 @@ export function selectionEditable(editor: Editor) {
 }
 export function mayDeleteLines(editor: Editor, axis: 'row' | 'col') {
   if (!protectedSheet(editor)) return true;
-  const r = editor.selection.last;
   return (
     may(editor, axis === 'row' ? 'deleteRows' : 'deleteColumns') &&
-    editor.workbook.editableRange(
-      editor.sheet,
-      axis === 'row'
-        ? { ...r, startCol: 0, endCol: editor.view.layout.columnCount - 1 }
-        : { ...r, startRow: 0, endRow: editor.view.layout.rowCount - 1 },
+    editor.ranges.every((range) =>
+      editor.workbook.editableRange(
+        editor.sheet,
+        axis === 'row'
+          ? { ...range, startCol: 0, endCol: SHEET_COLUMNS - 1 }
+          : { ...range, startRow: 0, endRow: SHEET_ROWS - 1 },
+      ),
     )
   );
 }
@@ -113,9 +116,9 @@ export function firstSelectable(
     // Coverage can shrink only on the first row after an unlocked rectangle.
     const rows = new Set([0, ...areas.map((r) => r.endRow + 1)]);
     for (const row of [...rows].toSorted((a, b) => a - b)) {
-      if (row >= 1048576) break;
+      if (row >= SHEET_ROWS) break;
       const col = selectableLine(areas, row, 0, 'col', 1, false);
-      if (col !== undefined && col < 16384) return { row, col };
+      if (col !== undefined && col < SHEET_COLUMNS) return { row, col };
     }
   }
 }

@@ -1,3 +1,4 @@
+import { resolvedPolicy, may, selectionEditable } from './protection/policy.ts';
 // Copy, cut and paste of cells, Paste Special, and Format Painter.
 //
 // Copying puts the cells on the system clipboard twice: as tab-separated text and as an HTML
@@ -921,7 +922,7 @@ function pasteOps(editor: Editor, c: Copied, mode: Mode) {
     }
   }
   ops.push(...sizeForPaste(editor, needRows, needCols));
-  const policy = editor.workbook.sheets().find((s) => s.id === sheet)?.protection;
+  const policy = resolvedPolicy(editor.workbook.sheets().find((s) => s.id === sheet)?.protection);
   if (policy?.enabled && !editor.workbook.protectionPaused(sheet) && mode !== 'format') {
     // Normal paste into editable cells keeps the destination protection and validation.
     // Paste Special's explicit formatting command still goes through normal permission checks.
@@ -1027,6 +1028,7 @@ function pasteCopy(editor: Editor, c: Copied, mode: Mode, move: boolean, showOpt
 
 /** Whether this mode has the local source it needs. */
 export function canPaste(editor: Editor, mode: PasteMode, copied = state.copied) {
+  if (mode === 'format' ? !may(editor, 'formatCells') : !selectionEditable(editor)) return false;
   if (mode === 'format' && copied?.id === '') return copied.formats.length > 0;
   if (mode === 'formulas' || mode === 'link' || mode === 'widths')
     return copied !== undefined && copied.id !== '' && copied.origin === editor.cellInput;

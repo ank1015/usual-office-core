@@ -168,7 +168,11 @@ function Submenu({
 }
 
 function enabled(entry: MenuEntry): boolean {
-  return entry !== 'divider' && !entry.disabled && (entry.run !== undefined || entry.submenu?.some(enabled) === true);
+  return (
+    entry !== 'divider' &&
+    !entry.disabled &&
+    (entry.run !== undefined || entry.submenu?.some(enabled) === true)
+  );
 }
 
 function menuItems(menu: HTMLElement) {

@@ -1,3 +1,4 @@
+import { may } from '../protection/policy.ts';
 import { COMMENT_KEYS, insertComment, openThreadAt, threadsOf } from '../comments/threads.ts';
 import type { Editor } from '../editor.tsx';
 import { showChanges } from '../history/request.ts';
@@ -13,6 +14,7 @@ import { rangeText } from '../ribbon/data/region.ts';
 import type { MenuEntry } from './entries.ts';
 
 export function reviewItems(editor: Editor): MenuEntry[] {
+  const disabled = !may(editor, 'editObjects');
   const { active } = editor.selection;
   const thread = openThreadAt(threadsOf(editor), active.row, active.col);
   const note = noteAt(notesOf(editor), active.row, active.col);
@@ -24,12 +26,14 @@ export function reviewItems(editor: Editor): MenuEntry[] {
         submenu: [
           {
             label: 'Delete Comment',
+            disabled,
             icon: 'review:delete-comment',
             run: () => editor.apply({ type: 'deleteComment', id: thread.id }),
           },
-          { label: 'New Reply', run: () => insertComment(editor) },
+          { label: 'New Reply', disabled, run: () => insertComment(editor) },
           {
             label: 'Resolve Thread',
+            disabled,
             run: () => editor.apply({ type: 'resolveThread', thread: thread.id, resolved: true }),
           },
         ],
@@ -42,10 +46,15 @@ export function reviewItems(editor: Editor): MenuEntry[] {
         label: 'Notes',
         icon: 'review:new-note',
         submenu: [
-          { label: 'Edit Note', run: () => editNote(editor) },
-          { label: 'Delete Note', icon: 'review:delete-note', run: () => deleteNotes(editor) },
+          { label: 'Edit Note', disabled, run: () => editNote(editor) },
+          {
+            label: 'Delete Note',
+            disabled,
+            icon: 'review:delete-note',
+            run: () => deleteNotes(editor),
+          },
           { label: 'Show/Hide Note', run: () => toggleNote(editor) },
-          { label: 'Convert Note', run: () => convertNotes(editor, 'selection') },
+          { label: 'Convert Note', disabled, run: () => convertNotes(editor, 'selection') },
         ],
       },
     ];
@@ -53,12 +62,14 @@ export function reviewItems(editor: Editor): MenuEntry[] {
   return [
     {
       label: 'New Comment',
+      disabled,
       icon: 'review:comment',
       shortcut: COMMENT_KEYS,
       run: () => insertComment(editor),
     },
     {
       label: 'New Note',
+      disabled,
       icon: 'review:new-note',
       run: () => editNote(editor),
     },

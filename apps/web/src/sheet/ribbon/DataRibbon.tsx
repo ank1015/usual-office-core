@@ -101,7 +101,8 @@ export function DataRibbon() {
       </Group>
       <Group name="Filter">
         <Button
-          label={filterLabel} disabled={protectedSheet(editor)}
+          label={filterLabel}
+          disabled={protectedSheet(editor)}
           icon="filter"
           text
           shortcut="mod+shift+l"
@@ -154,7 +155,8 @@ export function DataRibbon() {
           onClick={() => openRemoveDuplicates(editor)}
         />
         <Button
-          label="Data Validation" disabled={protectedSheet(editor)}
+          label="Data Validation"
+          disabled={protectedSheet(editor)}
           icon="data:data-validation"
           text
           onClick={() => openDataValidation(editor)}
@@ -162,7 +164,8 @@ export function DataRibbon() {
       </Group>
       <Group name="Outline">
         <MenuButton
-          label="Group" disabled={protectedSheet(editor)}
+          label="Group"
+          disabled={protectedSheet(editor)}
           icon="data:group"
           text
           menu={() => [

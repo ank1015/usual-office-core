@@ -160,7 +160,13 @@ export function HomeRibbon() {
           onClick={() => void pasteFromMenu(editor, 'all')}
           menu={() => pasteEntries(editor)}
         />
-        <Button label="Cut" icon="cut" shortcut="mod+x" onClick={() => copyCells(true)} />
+        <Button
+          label="Cut"
+          disabled={!selectionEditable(editor)}
+          icon="cut"
+          shortcut="mod+x"
+          onClick={() => copyCells(true)}
+        />
         <Button label="Copy" icon="copy" shortcut="mod+c" onClick={() => copyCells(false)} />
         <Button
           label="Format Painter"
@@ -365,6 +371,7 @@ export function HomeRibbon() {
         />
         <Gallery
           label="Cell Styles"
+          disabled={!may(editor, 'formatCells')}
           icon="cell-styles"
           menuClassName="x-cell-styles"
           menu={() => cellStylesEntries(editor)}

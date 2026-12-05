@@ -31,7 +31,8 @@ export function clipboardItems(editor: Editor, allowInsert = true): MenuEntry[] 
   const insert = !protectedSheet(editor) && canInsertCopy(editor);
   return [
     {
-      label: 'Cut', disabled: !selectionEditable(editor),
+      label: 'Cut',
+      disabled: !selectionEditable(editor),
       icon: 'cut',
       shortcut: shortcutText('mod+x'),
       run: () => copyFromMenu(editor, true),
@@ -43,7 +44,8 @@ export function clipboardItems(editor: Editor, allowInsert = true): MenuEntry[] 
       run: () => copyFromMenu(editor, false),
     },
     {
-      label: 'Paste', disabled: !selectionEditable(editor),
+      label: 'Paste',
+      disabled: !selectionEditable(editor),
       icon: 'paste',
       shortcut: shortcutText('mod+v'),
       run: () => void pasteFromMenu(editor, 'all'),

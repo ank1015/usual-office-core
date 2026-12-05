@@ -10,7 +10,10 @@ import type { MenuEntry } from './entries.ts';
 export function sortItems(editor: Editor): MenuEntry[] {
   const { active, last } = editor.selection;
   const range = currentRegion(editor);
-  const hasRange = range.startRow < range.endRow && may(editor,'sort') && editor.workbook.editableRange(editor.sheet,range);
+  const hasRange =
+    range.startRow < range.endRow &&
+    may(editor, 'sort') &&
+    editor.workbook.editableRange(editor.sheet, range);
   const explicit = last.startRow !== last.endRow || last.startCol !== last.endCol;
   const sort = (order: DataSortOrder) => () =>
     editor.apply({

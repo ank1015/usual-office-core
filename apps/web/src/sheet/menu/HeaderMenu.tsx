@@ -42,7 +42,8 @@ export function HeaderMenu({
   });
   const visibility: MenuEntry[] = [
     {
-      disabled, label: `Hide ${contextLineName(editor, axis)}`,
+      disabled,
+      label: `Hide ${contextLineName(editor, axis)}`,
       run: () =>
         editor.apply(
           lines.map(([start, end]) => ({
@@ -57,7 +58,8 @@ export function HeaderMenu({
       ? []
       : [
           {
-            disabled, label: row ? 'Unhide Rows' : 'Unhide Columns',
+            disabled,
+            label: row ? 'Unhide Rows' : 'Unhide Columns',
             run: () =>
               editor.apply(
                 hidden.map(([start, end]) => ({
@@ -74,7 +76,8 @@ export function HeaderMenu({
       icon: row ? 'row-height' : 'column-width',
       submenu: [
         {
-          label: 'AutoFit', disabled,
+          label: 'AutoFit',
+          disabled,
           icon: row ? 'autofit-row' : 'autofit-column',
           run: () =>
             editor.apply(
@@ -87,7 +90,8 @@ export function HeaderMenu({
             ),
         },
         {
-          label: 'Custom', disabled,
+          label: 'Custom',
+          disabled,
           run: () => openDialog((close) => <SizeDialog axis={axis} close={close} />),
         },
       ],
