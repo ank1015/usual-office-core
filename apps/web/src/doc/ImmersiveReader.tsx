@@ -241,7 +241,7 @@ export function ImmersiveReader({
           data-spacing={spacing || undefined}
           style={{ zoom: scale }}
         >
-          <ReviewAppearance value={{ markup: 'No Markup', person }}>
+          <ReviewAppearance value={{ markup: 'No Markup', textMarkup: 'No Markup', person }}>
             {text.trim() ||
             index.paragraphs.some((paragraph) => paragraph.runs?.some((run) => run.object)) ? (
               index.paragraphs.map((paragraph) => (

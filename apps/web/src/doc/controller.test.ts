@@ -272,7 +272,7 @@ test('a paragraph reintroduced after deletion is measured again', () => {
 
 test('forward deletion keeps moving across text and breaks already suggested for deletion', () => {
   const doc = open(['ab', 'cd']);
-  setDocView({ mode: 'Suggesting' });
+  setDocView({ mode: 'Reviewing' });
   for (let key = 0; key < 4; key++) doc.event('beforeinput', { inputType: 'deleteContentForward' });
   doc.model.apply({ type: 'acceptSuggestions' });
   expect(doc.text()).toEqual(['d']);
@@ -281,7 +281,7 @@ test('forward deletion keeps moving across text and breaks already suggested for
 test('a four-line paste replacing a selection can be rejected as one change', () => {
   const doc = open(['original']);
   doc.select(range(0, 8));
-  setDocView({ mode: 'Suggesting' });
+  setDocView({ mode: 'Reviewing' });
   doc.event('paste', { clipboardData: transfer({ 'text/plain': 'one\ntwo\nthree\nfour' }) });
   expect(doc.apply).toHaveBeenCalledTimes(1);
   const marked = doc.model.toJson();

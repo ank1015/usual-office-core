@@ -12,6 +12,11 @@ import init, {
   type DocxRead,
 } from '../wasm/usual_wasm.js';
 export type {
+  BandRevision,
+  FormatProperty,
+  FormatRevision,
+  RevisionCategory,
+  TableRevision,
   SectionOptions,
   SectionStart,
   MarginStory,

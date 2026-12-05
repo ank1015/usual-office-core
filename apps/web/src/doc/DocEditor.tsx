@@ -14,6 +14,7 @@ import { DocController, readDoc } from './controller.ts';
 import { docView, setDocView, setZoom, useDocView, zoomOf, type ZoomFit } from './docState.ts';
 import { ReviewLayer } from './review/ReviewLayer.tsx';
 import { ReviewAppearance, person } from './review/appearance.ts';
+import { originalView } from './review/original.ts';
 import { reviewAuthor } from './review/author.ts';
 import { FormattingMarks } from './Piece.tsx';
 import { PasteOptions } from './PasteOptions.tsx';
@@ -44,7 +45,14 @@ export function DocEditor() {
   const name = useFileInfo()?.name ?? 'Document';
   const { model, documentId, version, position, onTravel, keyboard } = editor;
   const view = useDocView();
-  const appearance = useMemo(() => ({ markup: view.markup, person }), [view.markup]);
+  const textMarkup =
+    view.markup === 'All Markup' && view.hiddenMarkup.includes('Insertions and Deletions')
+      ? 'No Markup'
+      : view.markup;
+  const appearance = useMemo(
+    () => ({ markup: view.markup, textMarkup, person }),
+    [view.markup, textMarkup],
+  );
   const zoom = zoomOf(view, documentId);
   const scale = zoom / 100;
   const canvas = useRef<HTMLDivElement>(null);
@@ -74,7 +82,11 @@ export function DocEditor() {
   }, [model, documentId, version]);
   // Keep the composing text in the DOM until the input method commits it.
   const index = frozen ?? liveIndex;
-  const doc = index?.doc;
+  const display = useMemo(
+    () => (view.markup === 'Original' && index ? originalView(model, index) : index),
+    [view.markup, model, index],
+  );
+  const doc = display?.doc;
 
   const styleList = useMemo(() => model.docStyles(), [model]);
   const tableStyles = useMemo(() => model.docTableStyles(), [model]);
@@ -171,17 +183,17 @@ export function DocEditor() {
   useLayoutEffect(
     () =>
       control.layOut({
-        index,
+        index: display,
         styles,
         scale,
         pageGap,
         layout,
         layoutRefresh,
-        markup: view.markup,
+        markup: textMarkup,
         redrawn,
         flowRoot: flow.current,
       }),
-    [control, index, styles, scale, layout, layoutRefresh, redrawn, view.markup, pageGap],
+    [control, display, styles, scale, layout, layoutRefresh, redrawn, textMarkup, pageGap],
   );
   useLayoutEffect(
     () => control.afterDrawing(selected, layout, index),
@@ -204,9 +216,9 @@ export function DocEditor() {
     };
   }, [position]);
 
-  if (doc === undefined || index === undefined) return null;
+  if (doc === undefined || index === undefined || !display) return null;
   const drawing = {
-    body: index,
+    body: display,
     tableStyles,
 
     selected,

@@ -21,6 +21,7 @@ import {
   shownParagraph,
   paragraphEdges,
 } from './model.ts';
+import { previousFormat } from './review/original.ts';
 import { ReviewAppearance, revisionStyle } from './review/appearance.ts';
 import { InlineObject } from './InlineObject.tsx';
 
@@ -98,7 +99,7 @@ export const Piece = memo(
     page,
     ...position
   }: PieceProps) {
-    const { markup, person } = useContext(ReviewAppearance);
+    const { textMarkup: markup, person } = useContext(ReviewAppearance);
     const shown = shownParagraph(style, paragraph);
     const fields = useContext(DocumentFields);
     const showMarks = useContext(FormattingMarks);
@@ -179,7 +180,9 @@ export const Piece = memo(
     if (runs.length === 0 && paragraph.mark) Object.assign(css, runStyle(style, paragraph.mark));
     const breakEnd =
       last && (runs.at(-1)?.text.endsWith(LINE_SEPARATOR) || (from > 0 && from === to));
-    const emptyLine = markup !== 'All Markup' && runs.every((run) => run.marks.deleted);
+    const emptyLine =
+      markup !== 'All Markup' &&
+      runs.every((run) => (markup === 'Original' ? run.marks.inserted : run.marks.deleted));
     return (
       <p
         ref={el}
@@ -197,7 +200,10 @@ export const Piece = memo(
       >
         {!breakEnd && (runs.length === 0 || emptyLine) && <br />}
         {runs.map((run) => {
-          const look = runStyle(style, run.marks);
+          const look = runStyle(
+            style,
+            markup === 'Original' ? previousFormat(run.marks) : run.marks,
+          );
           if (paragraph.lineRule === 'atLeast')
             look.lineHeight = px(
               Math.max(shown.lineSpacing, (run.marks.size ?? style.size) * LINE),

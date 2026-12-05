@@ -108,7 +108,7 @@ export function Thread({
           focus={focusReply}
           onCancel={onCancel}
           onSubmit={(text) => {
-            const applied = editor.apply({
+            editor.apply({
               type: 'replyComment',
               thread: thread.id,
               id: crypto.randomUUID(),
@@ -116,7 +116,6 @@ export function Thread({
               text,
               at: Date.now(),
             });
-            if (applied) onDone();
           }}
         />
       </div>
@@ -150,7 +149,7 @@ function avatarColor(name: string) {
   return AVATAR_COLORS[hash % AVATAR_COLORS.length];
 }
 
-function Byline({ author, children }: { author: string; children?: ReactNode }) {
+export function Byline({ author, children }: { author: string; children?: ReactNode }) {
   return (
     <div className="comment-byline">
       <span
@@ -346,6 +345,7 @@ function Composer({
     if (empty) return;
     onSubmit(text.trim());
     setText('');
+    if (collapsed) box.current?.focus();
   }
 
   return (
