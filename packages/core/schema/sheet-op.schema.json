@@ -532,6 +532,42 @@
       "required": ["type", "sheet", "at", "source", "mode"]
     },
     {
+      "description": "Packs ordered source row bands at the destination, with references following the cells.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "$ref": "#/$defs/CellRef"
+        },
+        "insert": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/InsertShift"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sheet": {
+          "type": "string"
+        },
+        "sourceSheet": {
+          "type": "string"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Range"
+          }
+        },
+        "type": {
+          "type": "string",
+          "const": "moveRange"
+        }
+      },
+      "required": ["type", "sourceSheet", "sources", "sheet", "at"]
+    },
+    {
       "description": "Inserts a copied range and pastes into the gap as one change.",
       "type": "object",
       "properties": {
@@ -579,32 +615,6 @@
         }
       },
       "required": ["type", "sheet", "at", "source", "validations"]
-    },
-    {
-      "description": "Finishes a cut-paste after the cell inputs and formats have been placed.\nSource ranges are row bands of one cut, packed at the destination in order.",
-      "type": "object",
-      "properties": {
-        "at": {
-          "$ref": "#/$defs/CellRef"
-        },
-        "sheet": {
-          "type": "string"
-        },
-        "sourceSheet": {
-          "type": "string"
-        },
-        "sources": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/Range"
-          }
-        },
-        "type": {
-          "type": "string",
-          "const": "retargetCut"
-        }
-      },
-      "required": ["type", "sourceSheet", "sources", "sheet", "at"]
     },
     {
       "description": "Adds a sheet from a sheet clipboard snapshot.",
@@ -5623,7 +5633,7 @@
     },
     "PasteMode": {
       "type": "string",
-      "enum": ["formulas", "withSourceWidths", "linkToSource"]
+      "enum": ["all", "formulas", "withSourceWidths", "linkToSource"]
     },
     "PieLabel": {
       "description": "What a pie's slices are labelled with, as Sheets' \"Slice label\".",

@@ -26,6 +26,8 @@ export type EditSession = {
   /** In the cell (typing, F2, double-click) or in the formula bar (clicked). */
   place: 'cell' | 'bar';
   pointing?: Pointing | undefined;
+  /** The inserted SUM call offers related functions until the edit changes. */
+  autoSum?: true | undefined;
   /** The caret is to be put at `caret` in the input: the text was changed by the editor. */
   placeCaret?: boolean | undefined;
 };

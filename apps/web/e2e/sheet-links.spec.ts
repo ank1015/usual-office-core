@@ -168,14 +168,14 @@ test('a link to a place in the spreadsheet goes there', async ({ page }) => {
   await shownAsLink(page, 'B2');
   await chip(page).getByRole('button', { name: 'Totals!C3:D5' }).click();
   await expect(page.getByRole('tab', { name: 'Totals' })).toHaveAttribute('aria-selected', 'true');
-  await expect(nameBox(page)).toHaveValue('C3:D5');
+  await expect(nameBox(page)).toHaveAttribute('title', 'C3:D5');
 
   // Ctrl/⌘+click follows it too.
   await page.getByRole('tab', { name: 'Sheet1' }).click();
   await expect(nameBox(page)).toHaveValue('A1');
   await cell(page, 'B2').click({ modifiers: ['ControlOrMeta'] });
   await expect(page.getByRole('tab', { name: 'Totals' })).toHaveAttribute('aria-selected', 'true');
-  await expect(nameBox(page)).toHaveValue('C3:D5');
+  await expect(nameBox(page)).toHaveAttribute('title', 'C3:D5');
 
   await reload(page);
   await page.getByRole('tab', { name: 'Sheet1' }).click();

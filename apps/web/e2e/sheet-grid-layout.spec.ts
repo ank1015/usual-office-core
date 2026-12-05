@@ -208,7 +208,7 @@ test.describe('resizing', () => {
     await newSpreadsheet(page);
     await columnHeader(page, 'B').click();
     await columnHeader(page, 'D').click({ modifiers: ['Shift'] });
-    await expect(nameBox(page)).toHaveValue('B1:D1048576');
+    await expect(nameBox(page)).toHaveAttribute('title', 'B:D');
     await dragBy(page, separator(page, 'Resize column C'), -40, 0);
     for (const column of ['B', 'C', 'D']) {
       await expect.poll(() => width(page, column)).toBeCloseTo(24, 0);
@@ -316,7 +316,7 @@ test.describe('hidden rows and columns', () => {
     ],
   };
 
-  test('take no space, and arrows on the headers beside them show them again', async ({ page }) => {
+  test('take no space, and double-clicking their boundary shows them again', async ({ page }) => {
     await openLayout(page, layout, [{ row: 0, col: 1, input: 'in B' }]);
     await expect(columnHeader(page, 'B')).toHaveCount(0);
     await expect(cell(page, 'B1')).toHaveCount(0);
@@ -329,13 +329,13 @@ test.describe('hidden rows and columns', () => {
 
     const showB = page.getByRole('button', { name: 'Show column B', exact: true });
     const showRows = page.getByRole('button', { name: 'Show rows 3 to 4', exact: true });
-    // The arrows straddle the boundary, on both neighbouring headers.
-    const arrows = await box(showB);
-    expect(arrows.x).toBeLessThan(a.x + a.width);
-    expect(arrows.x + arrows.width).toBeGreaterThan(a.x + a.width);
+    // The double lines straddle the boundary, on both neighbouring headers.
+    const boundary = await box(showB);
+    expect(boundary.x).toBeLessThan(a.x + a.width);
+    expect(boundary.x + boundary.width).toBeGreaterThan(a.x + a.width);
     await expect(showRows).toBeVisible();
 
-    await showB.click();
+    await showB.dblclick();
     await expect(cell(page, 'B1')).toHaveText('in B');
     expect(await width(page, 'B')).toBeCloseTo(64, 0);
     await expect(showB).toHaveCount(0);
@@ -346,7 +346,7 @@ test.describe('hidden rows and columns', () => {
     await page.keyboard.press('ControlOrMeta+y');
     await expect(columnHeader(page, 'B')).toBeVisible();
 
-    await showRows.click();
+    await showRows.dblclick();
     await expect(rowHeader(page, '3')).toBeVisible();
     await expect(rowHeader(page, '4')).toBeVisible();
     await reload(page);
@@ -355,7 +355,7 @@ test.describe('hidden rows and columns', () => {
     await expect(page.getByRole('button', { name: /^Show / })).toHaveCount(0);
   });
 
-  test('hidden column runs have arrows on the adjacent visible columns', async ({ page }) => {
+  test('hidden column runs have double lines on the adjacent visible columns', async ({ page }) => {
     await openLayout(page, {
       columns: [
         { col: 0, hidden: true },
@@ -364,9 +364,9 @@ test.describe('hidden rows and columns', () => {
       ],
     });
     await expect(nameBox(page)).toHaveValue('A1');
-    await page.getByRole('button', { name: 'Show column A', exact: true }).click();
+    await page.getByRole('button', { name: 'Show column A', exact: true }).dblclick();
     await expect(columnHeader(page, 'A')).toBeVisible();
-    await page.getByRole('button', { name: 'Show columns E to F', exact: true }).first().click();
+    await page.getByRole('button', { name: 'Show columns E to F', exact: true }).first().dblclick();
     await expect(columnHeader(page, 'F')).toBeVisible();
   });
 
@@ -389,7 +389,10 @@ test.describe('hidden rows and columns', () => {
     await page.keyboard.press('ArrowUp');
     await expect(nameBox(page)).toHaveValue('A2');
     await page.keyboard.press('Enter');
+    await expect(nameBox(page)).toHaveValue('A5');
     await page.keyboard.press('Enter');
+    await expect(nameBox(page)).toHaveValue('A6');
+    await page.keyboard.press('Shift+Enter');
     await expect(nameBox(page)).toHaveValue('A5');
     await page.keyboard.press('Tab');
     await expect(nameBox(page)).toHaveValue('C5');
@@ -397,9 +400,9 @@ test.describe('hidden rows and columns', () => {
     await expect(nameBox(page)).toHaveValue('A5');
     // Shift+arrows extend past them too.
     await page.keyboard.press('Shift+ArrowUp');
-    await expect(nameBox(page)).toHaveValue('A2:A5');
+    await expect(nameBox(page)).toHaveAttribute('title', 'A2:A5');
     await page.keyboard.press('Shift+ArrowRight');
-    await expect(nameBox(page)).toHaveValue('A2:C5');
+    await expect(nameBox(page)).toHaveAttribute('title', 'A2:C5');
     // At the edge with only hidden ones past it, a move stays put.
     await page.keyboard.press('ControlOrMeta+ArrowRight');
     await expect(nameBox(page)).toHaveValue('XFC5');
@@ -415,7 +418,7 @@ test.describe('hidden rows and columns', () => {
     await page.mouse.down();
     await page.mouse.move(c5.x + 10, c5.y + 10, { steps: 4 });
     await page.mouse.up();
-    await expect(nameBox(page)).toHaveValue('A1:C5');
+    await expect(nameBox(page)).toHaveAttribute('title', 'A1:C5');
   });
 });
 
@@ -503,7 +506,7 @@ test.describe('frozen rows and columns', () => {
     await page.mouse.down();
     await page.mouse.move(c14.x + 10, c14.y + 10, { steps: 4 });
     await page.mouse.up();
-    await expect(nameBox(page)).toHaveValue('A1:C14');
+    await expect(nameBox(page)).toHaveAttribute('title', 'A1:C14');
   });
 
   test('dragging the divider from the headers freezes more or fewer; undo and reload', async ({

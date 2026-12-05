@@ -168,6 +168,16 @@ pub enum Op {
         source: ClipboardRange,
         mode: PasteMode,
     },
+    /// Packs ordered source row bands at the destination, with references following the cells.
+    MoveRange {
+        source_sheet: String,
+        sources: Vec<Range>,
+        sheet: String,
+        at: CellRef,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        insert: Option<InsertShift>,
+    },
     /// Inserts a copied range and pastes into the gap as one change.
     InsertCopiedCells {
         sheet: String,
@@ -182,14 +192,6 @@ pub enum Op {
         at: CellRef,
         source: Range,
         validations: Vec<crate::ClipboardValidation>,
-    },
-    /// Finishes a cut-paste after the cell inputs and formats have been placed.
-    /// Source ranges are row bands of one cut, packed at the destination in order.
-    RetargetCut {
-        source_sheet: String,
-        sources: Vec<Range>,
-        sheet: String,
-        at: CellRef,
     },
     /// Adds a sheet from a sheet clipboard snapshot.
     PasteSheet { id: String, snapshot: String },

@@ -658,19 +658,34 @@ impl Workbook {
         name: &str,
         change: Move,
     ) -> Result<Vec<NameChange>, Error> {
+        self.names_after_reference_move(
+            id,
+            |definition| {
+                moved_input(&definition.refers_to, change, |qualified| {
+                    qualified.map_or(definition.sheet == id, |s| s == name)
+                })
+            },
+            |at| change.cell(at),
+        )
+    }
+
+    pub(crate) fn names_after_reference_move(
+        &self,
+        id: &str,
+        rewrite: impl Fn(&DefinedName) -> Option<String>,
+        place: impl Fn(CellRef) -> Option<CellRef>,
+    ) -> Result<Vec<NameChange>, Error> {
         self.formulas
             .names
             .values()
             .map(|definition| {
-                let input = moved_input(&definition.refers_to, change, |qualified| {
-                    qualified.map_or(definition.sheet == id, |s| s == name)
-                })
-                .map(|input| checked_length(&input).map(|()| input))
-                .transpose()?;
+                let input = rewrite(definition)
+                    .map(|input| checked_length(&input).map(|()| input))
+                    .transpose()?;
                 let anchor = definition
                     .anchor
                     .filter(|_| definition.sheet == id)
-                    .and_then(|at| change.cell(at))
+                    .and_then(&place)
                     .filter(|&at| Some(at) != definition.anchor);
                 Ok((input, anchor))
             })

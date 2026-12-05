@@ -763,7 +763,7 @@ impl Workbook {
                     formatted(sheet, area),
                 ]
             }
-            Op::RetargetCut {
+            Op::MoveRange {
                 sheet,
                 at: to,
                 sources,

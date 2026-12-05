@@ -458,7 +458,7 @@
     inset: 3px 8px 2px 8px;
   }
 
-  /* The arrows on the headers beside hidden rows or columns. */
+  /* Double lines in the headers mark the boundary of a hidden run. */
   .grid-unhide {
     position: absolute;
     z-index: 2;
@@ -466,31 +466,43 @@
     place-items: center;
     padding: 0;
     border: 0;
-    border-radius: 2px;
     background: transparent;
-    color: #5f6368;
-    cursor: pointer;
+    color: #747775;
   }
 
-  .grid-unhide svg {
-    fill: currentColor;
+  .grid-unhide::after {
+    content: '';
+    pointer-events: none;
   }
 
   .grid-unhide:hover {
-    background: #dadce0;
-    color: #202124;
+    color: var(--accent);
   }
 
   .grid-unhide-col {
-    top: 5px;
-    width: 22px;
-    height: 11px;
+    top: 0;
+    width: 8px;
+    height: 100%;
+    cursor: col-resize;
+  }
+
+  .grid-unhide-col::after {
+    width: 4px;
+    height: 100%;
+    border-inline: 1px solid currentColor;
   }
 
   .grid-unhide-row {
-    right: 4px;
-    width: 11px;
-    height: 22px;
+    right: 0;
+    width: 100%;
+    height: 8px;
+    cursor: row-resize;
+  }
+
+  .grid-unhide-row::after {
+    width: 100%;
+    height: 4px;
+    border-block: 1px solid currentColor;
   }
 
   .grid-guides {
@@ -1294,5 +1306,119 @@
 
   .grid-cell.grid-merged.editing {
     z-index: 5;
+  }
+}
+
+@scope (body:has(.sheet-active)) {
+  .grid[data-border-cursor='move'] .grid-cell {
+    cursor: move;
+  }
+
+  .grid[data-border-cursor='copy'] .grid-cell {
+    cursor: copy;
+  }
+
+  .grid-drop-outline {
+    position: absolute;
+    z-index: 4;
+    border: 2px dashed var(--accent);
+    pointer-events: none;
+  }
+}
+
+@scope (body:has(.sheet-active)) {
+  .grid-date-picker {
+    position: fixed;
+    z-index: 21;
+    width: 230px;
+    padding: 8px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--x-surface, white);
+    box-shadow: 0 4px 16px rgb(0 0 0 / 15%);
+    font-size: 12px;
+  }
+
+  .grid-date-picker button {
+    min-height: 26px;
+    padding: 2px;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+  }
+
+  .grid-date-picker button:enabled:hover {
+    background: var(--hover);
+  }
+
+  .grid-date-picker-header {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0 2px 4px;
+  }
+
+  .grid-date-picker-header strong {
+    flex: 1;
+    font-size: 14px;
+  }
+
+  .grid-date-picker-header button {
+    display: grid;
+    width: 24px;
+    place-items: center;
+  }
+
+  .grid-date-picker-days {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 2px;
+    text-align: center;
+  }
+
+  .grid-date-picker-days span {
+    padding: 4px 0;
+    color: var(--muted);
+  }
+
+  .grid-date-picker-days [data-other-month] {
+    color: var(--muted);
+  }
+
+  .grid-date-picker-days [aria-current='date'] {
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 700;
+  }
+
+  .grid-date-picker .grid-date-picker-today {
+    display: block;
+    margin-block-start: 4px;
+    margin-inline-start: auto;
+    padding-inline: 6px;
+    color: var(--accent);
+  }
+
+  .grid-date-picker .grid-date-picker-today:disabled {
+    color: var(--muted);
+    cursor: default;
+    opacity: 0.6;
+  }
+}
+
+@scope (body:has(.sheet-active)) {
+  .grid-menu[data-keyboard] {
+    max-height: calc(100dvh - 8px);
+  }
+
+  .grid-menu[data-keyboard] [role='menuitem']:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+
+  .grid-menu [role='menuitem'] > .x-icon {
+    flex: none;
   }
 }

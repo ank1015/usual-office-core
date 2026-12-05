@@ -30,7 +30,7 @@ use functions::Function;
 pub use functions::{FunctionCategory, FunctionInfo, function_catalog};
 pub use names::{CalculationMode, DefinedName};
 pub(crate) use names::{key_of as name_key, renamed_qualifiers};
-pub(crate) use rewrite::{moved_input, removed_sheet, retarget_cut_input, translate_sorted};
+pub(crate) use rewrite::{moved_input, removed_sheet, retarget_moved_input, translate_sorted};
 pub use rewrite::{translate_formula, transpose_formula};
 pub(crate) use structured::Rename;
 use structured::TableRef;

@@ -39,12 +39,12 @@ fn every_kind_of_operation_is_in_the_schema() {
     let kinds = usual_sheets::schema::op_kinds();
     for kind in [
         "setCell",
+        "moveRange",
         "restore",
         "setWorksheetView",
         "replaceWorkbook",
         "removeChart",
         "calculateWorkbook",
-        "retargetCut",
     ] {
         assert!(kinds.iter().any(|k| k == kind), "{kind} in {kinds:?}");
     }

@@ -482,7 +482,13 @@ test('[SHEETS-FORMULA-010] outlines blocked and successful spills and shows the 
   await expect(bar(page)).toHaveCSS('color', 'rgb(117, 117, 117)');
   await expect(bar(page)).not.toBeEditable();
   await bar(page).click();
+  await page.keyboard.press('Control+;');
+  await expect(page.getByRole('dialog', { name: 'Date picker' })).toHaveCount(0);
   await expect(bar(page)).toHaveValue('=SEQUENCE(3)');
+  await page.keyboard.press('Enter');
+  await expect(cell(page, 'E4')).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Tab');
+  await expect(cell(page, 'F4')).toHaveAttribute('aria-selected', 'true');
   await cell(page, 'F3').click();
   await expect(page.getByRole('img', { name: 'Spill range E2:E4' })).toHaveCount(0);
 });

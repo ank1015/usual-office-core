@@ -1667,6 +1667,10 @@
     resize: none;
   }
 
+  :scope .x-formula-bar .cell-input:not([data-editing]) {
+    caret-color: transparent;
+  }
+
   :scope .x-formula-bar .cell-input-mirror {
     inset: 0 6px;
   }
@@ -1756,7 +1760,7 @@
     border-bottom-color: var(--x-stroke-soft);
     background: var(--x-page);
     color: var(--x-text-3);
-    font-family: var(--x-font);
+    font-family: var(--x-cell-font);
   }
 
   :scope .grid-header {

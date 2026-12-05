@@ -112,7 +112,7 @@ export const textShortcuts: Shortcut[] = [
   ...onSelectionOrEditedCell(['mod+u'], (e, editing) => toggle(e, 'underline', editing)),
   // Alt+Shift+5 gives `%` (or `5`, on some layouts); a Mac's is ⌘+Shift+X.
   ...onSelectionOrEditedCell(
-    ['alt+shift+%', 'alt+shift+5', ...(IS_MAC ? ['mod+shift+x'] : [])],
+    ['mod+5', 'alt+shift+%', 'alt+shift+5', ...(IS_MAC ? ['mod+shift+x'] : [])],
     (e, editing) => toggle(e, 'strikethrough', editing),
   ),
   // With Shift, `.` and `,` are `>` and `<` on most layouts.

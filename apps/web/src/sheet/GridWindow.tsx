@@ -20,7 +20,7 @@ import { ChartLayers } from './chart/ChartLayer.tsx';
 import { CopyMark } from './CopyMark.tsx';
 import { PasteOptions } from './PasteOptions.tsx';
 import { GridBorders } from './GridBorders.tsx';
-import { FillHandleMark, FillMarks } from './fill/FillMarks.tsx';
+import { FillHandleMark, FillMarks, paneRect } from './fill/FillMarks.tsx';
 import { FILTER_BUTTON_ROOM, FilterMarks } from './filter/FilterMarks.tsx';
 import { useSheetFilter } from './filter/sheetFilter.ts';
 import type { FillHandle } from './fill/useFillHandle.ts';
@@ -106,6 +106,7 @@ type Props = {
   /** Freezes that many rows or columns, from dragging the frozen divider. */
   onFreeze: (axis: Dimension, count: number) => void;
   fill: FillHandle;
+  drop: Range | undefined;
 };
 
 const columnLabel = (index: number) => toA1(0, index).slice(0, -1);
@@ -163,6 +164,7 @@ export function GridWindow({
   onShow,
   onFreeze,
   fill,
+  drop,
 }: Props) {
   const { workbook, sheet, version } = useEditor();
   const pictures = useMemo(
@@ -226,6 +228,7 @@ export function GridWindow({
     merges,
     borders,
     fill,
+    drop,
   };
   const headers = { ranges, resize, onFit, onShow };
   const charts = {
@@ -381,6 +384,7 @@ type PaneProps = {
   merges: Range[];
   borders: CellBorders;
   fill: FillHandle;
+  drop: Range | undefined;
 };
 
 /** Where the pane's rows and columns are, for what is drawn over them. */
@@ -427,8 +431,10 @@ function GridPane({
   merges,
   borders,
   fill,
+  drop,
 }: PaneProps) {
   const placement = placementOf(rows, cols, renderedRows, renderedCols);
+  const dropRect = drop && paneRect(drop, renderedRows, renderedCols);
   const shownMerges = placement ? mergesIn(merges, placement.window) : [];
   const editor = useEditor();
   const { showFormulas } = editor;
@@ -613,6 +619,7 @@ function GridPane({
           <ValidationMarks {...placement} active={active} own={own} />
         </>
       ) : null}
+      {dropRect ? <div className="grid-drop-outline" style={dropRect} aria-hidden="true" /> : null}
       <FillMarks fill={fill} rowItems={renderedRows} colItems={renderedCols} />
       <CommentMarks cols={cols} rowItems={renderedRows} colItems={renderedCols} />
       <NoteMarks cols={cols} rowItems={renderedRows} colItems={renderedCols} />

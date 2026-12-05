@@ -4,7 +4,6 @@ import type { Editor } from '../editor.tsx';
 import { columnValues } from '../filter/filterValues.ts';
 import { newFilterRange, sheetFilter } from '../filter/sheetFilter.ts';
 import { openFormatCells } from '../ribbon/home/FormatCellsPane.tsx';
-import type { Shortcut } from '../shortcuts.ts';
 import { shortcutText } from '../ribbon/menu.tsx';
 import type { MenuEntry } from './entries.ts';
 
@@ -16,11 +15,6 @@ export function clearContents(editor: Editor): MenuEntry {
     run: () => editor.apply({ type: 'clearCells', sheet: editor.sheet, ranges: editor.ranges }),
   };
 }
-
-export const formatCellsShortcut: Shortcut = {
-  keys: 'mod+1',
-  run: () => openFormatCells(),
-};
 
 export function formatItem(): MenuEntry {
   return {

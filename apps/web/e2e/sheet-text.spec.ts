@@ -355,7 +355,7 @@ test('the shortcuts work while a cell is edited, on that cell, and the edit goes
   await page.keyboard.type('below\n');
   await cell(page, 'A1').click();
   await cell(page, 'A2').click({ modifiers: ['Shift'] });
-  await page.keyboard.press('Enter');
+  await page.keyboard.press('F2');
   await page.keyboard.type('Ti');
   await page.keyboard.press('ControlOrMeta+B');
   await page.keyboard.press(strikeKeys);
