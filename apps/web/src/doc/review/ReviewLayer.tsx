@@ -43,12 +43,26 @@ export function ReviewLayer({
   const activeChange = !view.activeThread && !draft ? current : undefined;
   const activeThread =
     !view.activeRevision && !draft && (view.activeThread || !activeChange) ? thread : undefined;
+  // One drawing after the commits of an edit, and when a card or the text changes size.
+  const drawing = useRef<() => void>(() => undefined);
+  const queued = useRef(false);
+  const observed = useRef<{ observer: ResizeObserver; targets: Set<Element> }>(undefined);
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(() => drawing.current());
+    observed.current = { observer, targets: new Set() };
+    return () => {
+      observer.disconnect();
+      observed.current = undefined;
+      drawing.current = () => undefined;
+    };
+  }, []);
   useLayoutEffect(() => {
     const root = content.current,
       layer = marks.current,
       side = rail.current;
     if (!root || !layer || !side) return;
     if (!draft && !threads.length && !changes.length) {
+      drawing.current = () => undefined;
       layer.replaceChildren();
       return;
     }
@@ -159,11 +173,30 @@ export function ReviewLayer({
         bottom = y + (heights.get(card) ?? 0) + 8;
       }
     }
-    draw();
-    const observer = new ResizeObserver(draw);
-    for (const child of side.children) observer.observe(child);
-    observer.observe(root);
-    return () => observer.disconnect();
+    drawing.current = draw;
+    // An edit commits up to three times before it is painted. The pages and cards are drawn
+    // once, after the last of them and before the paint.
+    if (!queued.current) {
+      queued.current = true;
+      queueMicrotask(() => {
+        queued.current = false;
+        drawing.current();
+      });
+    }
+    // Watched once each: observing again would report each size again, and draw again.
+    const watch = observed.current;
+    if (!watch) return;
+    const now = new Set<Element>([root, ...side.children]);
+    for (const target of watch.targets)
+      if (!now.has(target)) {
+        watch.observer.unobserve(target);
+        watch.targets.delete(target);
+      }
+    for (const target of now)
+      if (!watch.targets.has(target)) {
+        watch.observer.observe(target);
+        watch.targets.add(target);
+      }
   });
 
   return (
