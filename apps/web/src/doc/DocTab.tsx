@@ -17,7 +17,7 @@ import { cycleFocus, RibbonKeyTips } from './ShortcutFocus.tsx';
 import { openWordCount } from './DocReviewView.tsx';
 import { DocEditor } from './DocEditor.tsx';
 import { DocRibbon } from './DocRibbon.tsx';
-import { docView, openPrintPreview, setDocView, setZoom, useDocView, zoomOf } from './docState.ts';
+import { docView, openPrintPreview, setDocView, setZoom, useDocView } from './docState.ts';
 import { DocStatus } from './DocStatus.tsx';
 import { FindPane } from './FindPane.tsx';
 import { setFocusView, useFocusView } from './focusView.ts';
@@ -126,9 +126,8 @@ function useDocKeys() {
       if (event.defaultPrevented || event.isComposing) return;
       const entry = matchShortcut(event, 'global');
       if (!entry) return;
-      const view = docView(),
-        id = view.documentId;
-      if (!id) return;
+      const view = docView();
+      if (!view.documentId) return;
       if (entry.command === 'save') {
         event.preventDefault();
         file?.saveNow();
@@ -155,10 +154,10 @@ function useDocKeys() {
           break;
         case 'zoomIn':
         case 'zoomOut':
-          setZoom(id, stepZoom(zoomOf(view, id), entry.command === 'zoomIn' ? 1 : -1));
+          setZoom(stepZoom(view.zoom, entry.command === 'zoomIn' ? 1 : -1));
           break;
         case 'actualSize':
-          setZoom(id, 100);
+          setZoom(100);
           break;
         case 'fit':
           view.fit?.('width');
@@ -192,14 +191,12 @@ export function DocTabBody() {
   const { pane } = useFind();
   const focus = useFocusView();
   useDocKeys();
-  // Leaving the document leaves Focus too.
-  useEffect(() => () => setFocusView(false), []);
   return (
     <div className="doc-body">
       <RibbonKeyTips />
       {pane && !focus ? <FindPane /> : null}
 
-      <DocEditor key={`${editor.documentId}`} />
+      <DocEditor />
       {focus ? (
         <button
           type="button"
@@ -222,10 +219,8 @@ export function DocTabBody() {
 }
 
 export function DocTabStatus() {
-  const { documentId } = useEditor();
   const view = useDocView();
   const onFit = useCallback(() => docView().fit?.('width'), []);
-  const onZoom = useCallback((percent: number) => setZoom(documentId, percent), [documentId]);
   const { index, selection } = view;
   // The body as drawn: `parts.body()` reads the engine again between an edit and its drawing.
   const body = view.body ?? index;
@@ -245,11 +240,11 @@ export function DocTabStatus() {
       pages={view.pages}
       words={words}
       selectedWords={selected}
-      zoom={zoomOf(view, documentId)}
+      zoom={view.zoom}
       separatePages={view.separatePages}
       fitted={view.zoomFit === 'width'}
       onFit={onFit}
-      onZoom={onZoom}
+      onZoom={setZoom}
     />
   );
 }

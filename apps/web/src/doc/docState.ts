@@ -63,8 +63,8 @@ export type DocView = {
   separatePages: boolean;
   zoomFit: ZoomFit | undefined;
   fit: ((mode: ZoomFit) => void) | undefined;
-  /** Each document's zoom, in percent: 100 as the file opens (DOCS-TAB-003). */
-  zooms: ReadonlyMap<string, number>;
+  /** Workbook zoom, in percent (DOCS-TAB-003). */
+  zoom: number;
   /** What the ribbon's controls do, while a document is drawn. */
   actions: DocTextActions | undefined;
   /** What finding and replacing does, while a document is drawn. */
@@ -114,7 +114,7 @@ const DEFAULTS: DocView = {
   separatePages: true,
   zoomFit: undefined,
   fit: undefined,
-  zooms: new Map(),
+  zoom: DEFAULT_ZOOM,
   actions: undefined,
   finder: undefined,
   cropping: false,
@@ -183,13 +183,8 @@ export function useDocView<T>(select?: (view: DocView) => T, equal?: (a: T, b: T
   return useSyncExternalStore<DocView | T>(subscribe, snapshot);
 }
 
-export function zoomOf(of: DocView, documentId: string): number {
-  return of.zooms.get(documentId) ?? DEFAULT_ZOOM;
-}
-
-export function setZoom(documentId: string, zoom: number, zoomFit?: ZoomFit) {
-  if (zoomOf(view, documentId) === zoom && view.zoomFit === zoomFit) return;
-  setDocView({ zooms: new Map(view.zooms).set(documentId, zoom), zoomFit });
+export function setZoom(zoom: number, zoomFit?: ZoomFit) {
+  setDocView({ zoom, zoomFit });
 }
 
 export function openPrintPreview(mode: PrintMode) {
@@ -198,9 +193,25 @@ export function openPrintPreview(mode: PrintMode) {
   setDocView({ printMode: mode });
 }
 
-/** As a model opens. */
-export function resetDocView() {
-  view = DEFAULTS;
+/** Mode, markup and filters, zoom and fit, ruler, marks, page separation and reader belong to the workbook. */
+export function resetDocView(sameWorkbook = false) {
+  const { mode, markup, hiddenMarkup, zoom, zoomFit, ruler, showMarks, separatePages, reader } =
+    view;
+  view = sameWorkbook
+    ? {
+        ...DEFAULTS,
+        mode,
+        markup,
+        hiddenMarkup,
+        zoom,
+        zoomFit,
+        ruler,
+        showMarks,
+        separatePages,
+        reader,
+      }
+    : DEFAULTS;
+  for (const listener of listeners) listener();
 }
 
 /** An empty document's index, for what is drawn before the first. */

@@ -25,6 +25,25 @@ export function MathPreview({
 const EquationPane = lazy(() => import('./EquationPane.tsx'));
 let opened = 0;
 
+function BlankEquation() {
+  return (
+    <Suspense fallback={null}>
+      <EquationPane
+        initial=""
+        existing={false}
+        save={(linear, omml) => {
+          const object: Equation = { kind: 'equation', linear, omml };
+          const done = insertEdit((index, _id, at) =>
+            typeText(index, at, '\uFFFC', { ...insertionMarks(index, at), object }),
+          );
+          if (done) rememberEquation(linear);
+          return done;
+        }}
+      />
+    </Suspense>
+  );
+}
+
 /**
  * Opens Equation Tools: for a new equation at the caret, or for the one given (double-clicked
  * on the page), at its place.
@@ -42,37 +61,33 @@ export function openEquation(existing?: Equation, place?: Place) {
   openPane({
     id: 'equation',
     title: 'Equation Tools',
-    render: () => (
-      <Suspense fallback={null}>
-        <EquationPane
-          key={key}
-          initial={initial}
-          existing={existing !== undefined}
-          save={(linear, omml) => {
-            const object: Equation = {
-              kind: 'equation',
-              linear,
-              omml: existing && linear === initial ? existing.omml : omml,
-            };
-            if (!existing) {
-              const done = insertEdit((index, _id, at) =>
-                typeText(index, at, '\uFFFC', { ...insertionMarks(index, at), object }),
-              );
-              if (done) rememberEquation(linear);
-              return done;
-            }
-            const edit = typeText(target.index, selection, '\uFFFC', {
-              ...insertionMarks(target.index, selection),
-              object,
-            });
-            if (!edit || !target.finder.perform(edit)) return false;
-            rememberEquation(linear);
-            // The equation changed, the pane goes on for new ones.
-            openEquation();
-            return true;
-          }}
-        />
-      </Suspense>
-    ),
+    renderOnSwitch: BlankEquation,
+    render: !existing
+      ? () => <BlankEquation key={key} />
+      : () => (
+          <Suspense fallback={null}>
+            <EquationPane
+              key={key}
+              initial={initial}
+              existing
+              save={(linear, omml) => {
+                const object: Equation = {
+                  kind: 'equation',
+                  linear,
+                  omml: linear === initial ? existing.omml : omml,
+                };
+                const edit = typeText(target.index, selection, '\uFFFC', {
+                  ...insertionMarks(target.index, selection),
+                  object,
+                });
+                if (!edit || !target.finder.perform(edit)) return false;
+                rememberEquation(linear);
+                // The equation changed, the pane goes on for new ones.
+                openEquation();
+                return true;
+              }}
+            />
+          </Suspense>
+        ),
   });
 }
