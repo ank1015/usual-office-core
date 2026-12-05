@@ -131,12 +131,12 @@ pub(super) fn threads(
         if let Some(entry) = entry(e, &ex)
             && ids.insert(entry.message.id.clone())
         {
-            let range = anchor.and_then(|a| a.range(entry.deleted)).or_else(|| {
-                if !no_paragraphs || !entry.deleted {
-                    return None;
-                }
+            let former = e
+                .attr(UO, "lastParagraph")
+                .filter(|_| no_paragraphs && entry.deleted);
+            let range = if let Some(paragraph) = former {
                 let place = DocPlace {
-                    paragraph: e.attr(UO, "lastParagraph")?.into(),
+                    paragraph: paragraph.into(),
                     at: 0,
                 };
                 Some(DocRange {
@@ -144,7 +144,9 @@ pub(super) fn threads(
                     to: place,
                     deleted: true,
                 })
-            });
+            } else {
+                anchor.and_then(|a| a.range(entry.deleted))
+            };
             if let Some(range) = range
                 && crate::doc::review::check_range(doc, &range).is_ok()
             {
