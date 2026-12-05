@@ -1,4 +1,4 @@
-//! SpreadsheetML flags name restrictions, while the editor lists allowed actions.
+//! `SpreadsheetML` flags name restrictions, while the editor lists allowed actions.
 use super::{
     SpreadsheetElement,
     write::{Attributes, Xml, bit},

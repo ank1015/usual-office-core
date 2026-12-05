@@ -90,7 +90,7 @@ impl Workbook {
             formulas: Formulas::default(),
             structure_protected: false,
             structure_password: None,
-            grants: Default::default(),
+            grants: crate::protection::Grants::default(),
         }
     }
 
@@ -100,7 +100,7 @@ impl Workbook {
             formulas: Formulas::default(),
             structure_protected: false,
             structure_password: None,
-            grants: Default::default(),
+            grants: crate::protection::Grants::default(),
         }
     }
 
@@ -157,18 +157,10 @@ impl Workbook {
     fn apply_edit(&mut self, op: Op) -> Result<(), Error> {
         match op {
             Op::SetSheetProtection { sheet, protection } => {
-                protection.check()?;
-                self.sheet_mut(&sheet)?.protection = protection;
-                self.grants.forget(&sheet);
-                Ok(())
+                self.set_sheet_protection(&sheet, protection)
             }
             Op::ProtectWorkbook { enabled } => {
-                if !enabled {
-                    self.structure_password = None;
-                }
-                self.grants.structure_access = false;
-                self.structure_protected = enabled;
-                self.grants.clear_inverses();
+                self.set_structure_protection(enabled);
                 Ok(())
             }
             Op::SetCell {

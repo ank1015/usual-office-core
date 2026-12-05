@@ -1,4 +1,4 @@
-//! SHA-512 (FIPS 180-4) for the SpreadsheetML password verifier.
+//! SHA-512 (FIPS 180-4) for the `SpreadsheetML` password verifier.
 //! Each spin hashes one 68-byte block; keep that path allocation-free.
 
 const INITIAL: [u64; 8] = [

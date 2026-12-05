@@ -242,7 +242,8 @@ export function DocumentTabs({
         i.kind === 'group' && i.group.id !== d.group?.id,
     );
     const rename: MenuEntry = {
-      label: sheet ? 'Rename…' : 'Rename', disabled: fixed,
+      label: sheet ? 'Rename…' : 'Rename',
+      disabled: fixed,
       icon: sheet ? undefined : 'layout:rename',
       run: () =>
         d.group
@@ -258,7 +259,8 @@ export function DocumentTabs({
           : beginRename(d.id),
     };
     const duplicate: MenuEntry = {
-      label: 'Duplicate', disabled: fixed,
+      label: 'Duplicate',
+      disabled: fixed,
       icon: sheet ? undefined : 'copy',
       run: () =>
         void duplicateDocument(book, d.id)
@@ -335,7 +337,8 @@ export function DocumentTabs({
     }
     return [
       {
-        label: 'Insert', disabled: fixed,
+        label: 'Insert',
+        disabled: fixed,
         icon: 'add',
         run: () =>
           void addSheet(book, undefined, d.id)
@@ -378,12 +381,14 @@ export function DocumentTabs({
       { type: 'divider' },
       rename,
       {
-        label: 'Reorder…', disabled: fixed,
+        label: 'Reorder…',
+        disabled: fixed,
         run: () =>
           openDialog((close) => <ReorderSheetDialog docs={docs} sheet={d} close={close} />),
       },
       {
-        label: 'Tab Color', disabled: fixed,
+        label: 'Tab Color',
+        disabled: fixed,
         submenu: () =>
           colorEntries({
             value: d.color ?? undefined,
@@ -393,6 +398,14 @@ export function DocumentTabs({
           }),
       },
       { type: 'divider' },
+      {
+        label: 'Manage Protection',
+        icon: 'page:sheet',
+        run: () => {
+          manageProtection(sheet);
+          open(d.id);
+        },
+      },
       ...groups,
     ];
   }

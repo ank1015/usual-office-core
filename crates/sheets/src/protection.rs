@@ -20,7 +20,7 @@ pub struct PasswordHash {
 }
 
 impl PasswordHash {
-    /// Creates a SpreadsheetML verifier with a salt supplied by the caller.
+    /// Creates a `SpreadsheetML` verifier with a salt supplied by the caller.
     /// # Errors
     /// The salt or spin count exceeds the supported bounds.
     pub fn new(password: &str, salt: &[u8], spins: u32) -> Result<Self, Error> {
@@ -56,7 +56,7 @@ impl PasswordHash {
         if self.algorithm_name != "SHA-512"
             || self.spin_count > 10_000_000
             || !base64::decode(&self.salt_value).is_some_and(|b| (1..=256).contains(&b.len()))
-            || !base64::decode(&self.hash_value).is_some_and(|b| b.len() == 64)
+            || base64::decode(&self.hash_value).is_none_or(|b| b.len() != 64)
         {
             return Err(Error::InvalidData("Invalid protection password hash."));
         }
@@ -257,6 +257,25 @@ impl Grants {
 }
 
 impl Workbook {
+    pub(crate) fn set_sheet_protection(
+        &mut self,
+        sheet: &str,
+        protection: Protection,
+    ) -> Result<(), Error> {
+        protection.check()?;
+        self.sheet_mut(sheet)?.protection = protection;
+        self.grants.forget(sheet);
+        Ok(())
+    }
+
+    pub(crate) fn set_structure_protection(&mut self, enabled: bool) {
+        if !enabled {
+            self.structure_password = None;
+        }
+        self.grants.structure_access = false;
+        self.structure_protected = enabled;
+        self.grants.clear_inverses();
+    }
     pub fn structure_protected(&self) -> bool {
         self.structure_protected
     }

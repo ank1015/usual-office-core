@@ -636,7 +636,7 @@ impl Workbook {
     pub(crate) fn restore(&mut self, restore: Restore) -> Result<(), Error> {
         self.check_restore(&restore)?;
         if let Some(locked) = restore.structure_protected {
-            self.structure_password = restore.structure_password.clone();
+            self.structure_password = restore.structure_password;
             self.grants.structure_access = false;
             self.structure_protected = locked;
             self.grants.clear_inverses();

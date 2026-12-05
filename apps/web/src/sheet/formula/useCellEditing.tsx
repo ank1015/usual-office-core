@@ -170,16 +170,17 @@ export function useCellEditing(
     if (text === undefined) return store.set(undefined);
     if (store.get() !== undefined)
       return store.update({ text, caret: text.length, pointing: undefined });
-    const start = (value: string) => store.set({
-      text: value,
-      origin: { sheet: editor.sheet, row: active.row, col: active.col },
-      initial: currentInput,
-      selection: editor.selection,
-      caret: value.length,
-      place,
-      mode,
-      placeCaret: place === 'cell',
-    });
+    const start = (value: string) =>
+      store.set({
+        text: value,
+        origin: { sheet: editor.sheet, row: active.row, col: active.col },
+        initial: currentInput,
+        selection: editor.selection,
+        caret: value.length,
+        place,
+        mode,
+        placeCaret: place === 'cell',
+      });
     if (requestCellEdit(editor, single(active).last, () => start(afterUnlock ?? text))) start(text);
   }
 

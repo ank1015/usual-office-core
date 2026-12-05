@@ -223,7 +223,13 @@ test('Format Cells opens directly to Number with tabs for other formatting optio
   await menu(page, 'Format').getByRole('menuitem', { name: 'Format Cells' }).click();
   const pane = page.getByRole('complementary', { name: 'All formatting options' });
   const tabs = pane.getByRole('tablist', { name: 'Formatting options' });
-  await expect(tabs.getByRole('tab')).toHaveText(['Number', 'Alignment', 'Font', 'Border', 'Protection']);
+  await expect(tabs.getByRole('tab')).toHaveText([
+    'Number',
+    'Alignment',
+    'Font',
+    'Border',
+    'Protection',
+  ]);
   await expect(tabs.getByRole('tab', { name: 'Number' })).toHaveAttribute('aria-selected', 'true');
   await pane.getByRole('combobox', { name: 'Choose Category' }).click();
   await page.getByRole('option', { name: 'Custom', exact: true }).click();

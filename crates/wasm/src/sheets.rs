@@ -6,7 +6,7 @@ use usual_sheets::{
 };
 use wasm_bindgen::prelude::*;
 
-/// SpreadsheetML SHA-512 verifier with a caller-supplied random salt.
+/// `SpreadsheetML` SHA-512 verifier with a caller-supplied random salt.
 #[wasm_bindgen(js_name=protectionHash, unchecked_return_type="SheetPasswordHash")]
 pub fn protection_hash(password: &str, salt: &[u8]) -> Result<JsValue, JsError> {
     to_js(&usual_sheets::PasswordHash::new(password, salt, 100_000).map_err(error)?)
@@ -111,6 +111,10 @@ impl Workbook {
             .map_err(error)
     }
 
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "wasm-bindgen takes optional strings by value"
+    )]
     #[wasm_bindgen(js_name=accessProtection)]
     pub fn access_protection(
         &mut self,

@@ -20,9 +20,10 @@ fn rect(r: u32, c: u32, end_r: u32, end_c: u32) -> Value {
     json!({"startRow":r,"startCol":c,"endRow":end_r,"endCol":end_c})
 }
 fn policy(book: &mut Workbook, config: Value) {
-    book.apply_with_reverse(op(
-        json!({"type":"setSheetProtection","sheet":S,"protection":config}),
-    ))
+    book.apply_with_reverse(Op::SetSheetProtection {
+        sheet: S.to_owned(),
+        protection: serde_json::from_value(config).unwrap(),
+    })
     .unwrap();
 }
 fn edit(col: u32, input: &str) -> Op {
@@ -235,7 +236,7 @@ fn allowed_actions_are_independent_and_cover_existing_objects_and_line_spans() {
     for (allowed, _) in &ops {
         policy(
             &mut book,
-            json!({"enabled":true,"allowed":[allowed],"ranges":[{"name":"Input","range":rect(0,0,1048575,16383)}]}),
+            json!({"enabled":true,"allowed":[allowed],"ranges":[{"name":"Input","range":rect(0,0,1_048_575,16_383)}]}),
         );
         for (required, value) in &ops {
             assert_eq!(

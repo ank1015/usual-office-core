@@ -576,7 +576,9 @@ impl Workbook {
         if self.structure_protected != before.structure_protected
             || self.structure_password != before.structure_password
         {
-            restore.structure_password = before.structure_password.clone();
+            restore
+                .structure_password
+                .clone_from(&before.structure_password);
             restore.structure_protected = Some(before.structure_protected);
             changed.workbook = true;
         }
