@@ -223,6 +223,17 @@ impl Document {
                 .iter()
                 .position(|b| b.paragraph().is_some_and(|p| p.id == *paragraph));
         }
+        if let [op] = ops.as_slice()
+            && edits_in_place(op)
+            && let Some(reverse) = self.doc_inverse(op)
+        {
+            // These edits check everything before they change anything, so a refused one
+            // leaves the document as it was without a copy to throw away.
+            let op = ops.pop().expect("one edit");
+            let changed = self.edit_doc(op)?;
+            self.typing_block = typing_block;
+            return Ok(if changed { reverse } else { Vec::new() });
+        }
         let mut next = self.clone();
         next.typing_block = None;
         let mut inverse = Vec::new();
@@ -298,6 +309,27 @@ impl Document {
             vec![Op::RestoreComments { comments: before }]
         })
     }
+}
+
+/// Edits to the document (not to comment threads, nor review decisions, which expand to many)
+/// that change nothing when refused: `edit_doc` checks them whole first, or makes them on a
+/// copy of what they change. Other single edits are made on a copy of the document.
+fn edits_in_place(op: &Op) -> bool {
+    matches!(
+        op,
+        Op::InsertText { .. }
+            | Op::DeleteText { .. }
+            | Op::FormatText { .. }
+            | Op::SplitParagraph { .. }
+            | Op::JoinParagraphs { .. }
+            | Op::SetParagraph { .. }
+            | Op::InsertParagraphs { .. }
+            | Op::RemoveParagraphs { .. }
+            | Op::SetStyle { .. }
+            | Op::InsertTable { .. }
+            | Op::InsertTableRows { .. }
+            | Op::InsertTableColumns { .. }
+    )
 }
 
 /// Earlier version-one picture imports stored cover paragraphs in the default margin.
