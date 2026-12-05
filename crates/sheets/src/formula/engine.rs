@@ -382,12 +382,13 @@ pub(super) struct Book<'a> {
 
 impl Book<'_> {
     pub(super) fn subtotal_includes(&self, place: Place, ignore_hidden: bool) -> bool {
-        !self.subtotals.contains(&place)
-            && !self
-                .filtered
-                .get(place.sheet)
-                .is_some_and(|rows| rows.binary_search(&place.at.row).is_ok())
-            && !(ignore_hidden && self.sheets[place.sheet].rows.is_hidden(place.at.row))
+        let filtered = self
+            .filtered
+            .get(place.sheet)
+            .is_some_and(|rows| rows.binary_search(&place.at.row).is_ok());
+        !(self.subtotals.contains(&place)
+            || filtered
+            || ignore_hidden && self.sheets[place.sheet].rows.is_hidden(place.at.row))
     }
 
     fn busy(&self, place: Place) -> bool {

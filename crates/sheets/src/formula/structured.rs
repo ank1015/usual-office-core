@@ -11,6 +11,10 @@ use super::Area;
 
 /// Which rows of a table a reference takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "Structured references may combine row specifiers such as [#Headers],[#Data]"
+)]
 pub(crate) struct Rows {
     totals: bool,
     headers: bool,
