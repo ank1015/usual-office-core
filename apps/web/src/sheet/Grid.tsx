@@ -57,6 +57,7 @@ import { ValidationListPopup } from './validation/ValidationListPopup.tsx';
 import { rowRuns } from './rowFit.ts';
 import { GridScrollbars } from './GridScrollbars.tsx';
 import { runShortcut } from './shortcuts.ts';
+import { useViewOptions } from './viewOptions.ts';
 import { useGridViewport } from './useGridViewport.ts';
 import { useFillHandle } from './fill/useFillHandle.ts';
 import { FilterPopups } from './filter/FilterPopups.tsx';
@@ -92,6 +93,9 @@ function address(range: Range, merges: Range[]) {
 export function Grid({ readOnly = false }: { readOnly?: boolean }) {
   const editor = useEditor();
   const { sheet, selection, setSelection } = editor;
+  const { headings, formulaBar } = useViewOptions();
+  const rowHeader = headings ? ROW_HEADER : 0;
+  const columnHeader = headings ? COLUMN_HEADER : 0;
   const rtl = editor.workbook.pageLayout(sheet).rightToLeft;
   const input = editor.cellInput;
   const { layout, cells, formats, merges } = editor.view;
@@ -180,6 +184,17 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
     openMessage(OFF_SHEET_TITLE, refusal.message);
   }, [refusal, editor]);
   useImperativeHandle(editor.goToCell, () => go);
+  useImperativeHandle(editor.zoomToSelection, () => () => {
+    const box = viewport.ref.current;
+    if (!box) return;
+    const { startRow, endRow, startCol, endCol } = selection.last;
+    const width = cols.offset(endCol + 1) - cols.offset(startCol) + rowHeader + SCROLL_BAR;
+    const height = rows.offset(endRow + 1) - rows.offset(startRow) + columnHeader + SCROLL_BAR;
+    editor.setZoom(
+      Math.floor(Math.min(box.clientWidth / width, box.clientHeight / height) * 100) / 100,
+    );
+    editor.focusGrid();
+  });
   useLayoutEffect(() => {
     const target = pendingAddress.current;
     if (!target) return;
@@ -197,10 +212,17 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
 
   /** The frozen rows and columns, as the view is now. */
   function frozenNow(view = viewport.read()) {
-    return frozenArea(rows, cols, layout.frozenRows, layout.frozenColumns, {
-      width: view.x.size,
-      height: view.y.size,
-    });
+    return frozenArea(
+      rows,
+      cols,
+      layout.frozenRows,
+      layout.frozenColumns,
+      {
+        width: view.x.size,
+        height: view.y.size,
+      },
+      headings,
+    );
   }
 
   /** Scrolls a cell into the view. A frozen row or column is always in view; any other is
@@ -227,7 +249,7 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
             at.col,
             x.logical + frozen.fullWidth,
             // Not under the scroll bar over the cells' edge.
-            Math.max(0, x.size - ROW_HEADER - frozen.fullWidth - SCROLL_BAR),
+            Math.max(0, x.size - rowHeader - frozen.fullWidth - SCROLL_BAR),
           ) - frozen.fullWidth;
     const start = top ?? y.logical;
     const down =
@@ -236,7 +258,7 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
         : rows.reveal(
             at.row,
             start + frozen.fullHeight,
-            Math.max(0, y.size - COLUMN_HEADER - frozen.fullHeight - SCROLL_BAR),
+            Math.max(0, y.size - columnHeader - frozen.fullHeight - SCROLL_BAR),
           ) - frozen.fullHeight;
     viewport.scrollTo(left, down);
   }
@@ -291,7 +313,7 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
     const frozen = frozenNow(view).fullHeight;
     const { first, count } = rows.wholeRows(
       y.logical + frozen,
-      Math.max(0, y.size - COLUMN_HEADER - frozen),
+      Math.max(0, y.size - columnHeader - frozen),
     );
     const next = step(active, 'row', delta * count);
     const top =
@@ -411,13 +433,13 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
     const left = ((rtl ? rect.right - clientX : clientX - rect.left) - grid.clientLeft) / zoom;
     const top = (clientY - rect.top - grid.clientTop) / zoom;
     if (left < 0 || top < 0 || left >= x.size || top >= y.size) return;
-    const inRowHeader = left < ROW_HEADER;
-    const inColHeader = top < COLUMN_HEADER;
+    const inRowHeader = left < rowHeader;
+    const inColHeader = top < columnHeader;
     if (inRowHeader && inColHeader) return;
     // The frozen rows and columns do not scroll.
     const frozen = frozenNow(view);
-    const inBodyX = left - ROW_HEADER;
-    const inBodyY = top - COLUMN_HEADER;
+    const inBodyX = left - rowHeader;
+    const inBodyY = top - columnHeader;
     const col = inRowHeader
       ? cols.nearestShown(0)
       : cols.at(inBodyX < frozen.width ? inBodyX : x.logical + inBodyX);
@@ -614,6 +636,7 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
       <div
         className="formula x-formula-bar"
         data-expanded={barExpanded || undefined}
+        data-formula-hidden={formulaBar ? undefined : ''}
         style={barExpanded ? { flexBasis: barHeight(barLines) } : undefined}
       >
         <div className="name-box x-name-box">
@@ -675,6 +698,7 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
             readOnly={readOnly}
             ref={input}
             className="cell-input"
+            tabIndex={formulaBar ? undefined : -1}
             aria-label="Cell input"
             rows={1}
             wrap={barExpanded ? 'soft' : 'off'}
@@ -716,13 +740,14 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
           <div
             ref={viewport.ref}
             className="grid"
+            data-no-headings={headings ? undefined : ''}
             data-direction={rtl ? 'rtl' : undefined}
             role="grid"
             aria-label="Sheet"
-            aria-rowcount={rowCount + 1}
-            aria-colcount={columnCount + 1}
+            aria-rowcount={rowCount + Number(headings)}
+            aria-colcount={columnCount + Number(headings)}
             style={{
-              scrollPadding: `${(COLUMN_HEADER + frozenTop) * zoom}px 0 0 ${(ROW_HEADER + frozenLeft) * zoom}px`,
+              scrollPadding: `${(columnHeader + frozenTop) * zoom}px 0 0 ${(rowHeader + frozenLeft) * zoom}px`,
             }}
             onScroll={viewport.sync}
             onPointerDown={startDrag}
@@ -782,6 +807,7 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
               cols={cols}
               rtl={rtl}
               viewport={viewport}
+              headings={headings}
               selection={selection}
               cellAt={data.get}
               formatAt={formats.at.bind(formats)}

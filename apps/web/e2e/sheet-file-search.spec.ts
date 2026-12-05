@@ -107,8 +107,9 @@ test.describe('the search box', () => {
     await cell(page, 'B2').click();
     await search(page, 'freeze');
     await expect(actions(page).first()).toHaveAccessibleName('Freeze Panes');
-    await expect(actions(page).first()).toContainText('View › Freeze Panes');
-    await expect(actions(page).nth(1)).toHaveAccessibleName('Freeze Top Row');
+    await expect(actions(page).first()).toContainText('View');
+    await searchBox(page).fill('freeze top row');
+    await expect(actions(page).first()).toHaveAccessibleName('Top Row');
 
     // By another word for it.
     await searchBox(page).fill('lock rows');
@@ -148,7 +149,9 @@ test.describe('the search box', () => {
 
     await search(page, 'zoom 150');
     await page.keyboard.press('Enter');
-    await expect(page.getByRole('group', { name: 'Zoom' })).toContainText('150%');
+    await expect(
+      page.getByRole('group', { name: 'Workbook status' }).getByRole('group', { name: 'Zoom' }),
+    ).toContainText('150%');
 
     // On the Formulas tab, which is not shown: it opens its pane, as its button does.
     await search(page, 'name manager');

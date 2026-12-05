@@ -1,3 +1,4 @@
+import { PageBreakGuides } from './print/PageBreakGuides.tsx';
 import {
   type CellFormat,
   type CellView,
@@ -80,6 +81,7 @@ export type PaneColumn = {
 };
 
 type Props = {
+  headings?: boolean;
   rows: GridAxis;
   cols: GridAxis;
   rtl: boolean;
@@ -144,6 +146,7 @@ export function GridWindow({
   cols,
   rtl,
   viewport,
+  headings = true,
   selection,
   cellAt,
   formatAt,
@@ -168,13 +171,22 @@ export function GridWindow({
   const { active, prior, last } = selection;
   const ranges = [...prior, last];
   const { x, y } = viewport.view;
+  const rowHeader = headings ? ROW_HEADER : 0;
+  const columnHeader = headings ? COLUMN_HEADER : 0;
   const resize = useGridResize(onResize, viewport.zoom, rtl);
-  const frozen = frozenArea(rows, cols, frozenRows, frozenColumns, {
-    width: x.size,
-    height: y.size,
-  });
-  const bodyHeight = Math.max(0, y.size - COLUMN_HEADER);
-  const bodyWidth = Math.max(0, x.size - ROW_HEADER);
+  const frozen = frozenArea(
+    rows,
+    cols,
+    frozenRows,
+    frozenColumns,
+    {
+      width: x.size,
+      height: y.size,
+    },
+    headings,
+  );
+  const bodyHeight = Math.max(0, y.size - columnHeader);
+  const bodyWidth = Math.max(0, x.size - rowHeader);
 
   // Pane positions. The main pane and the top pane are placed in the scroll extent, so that
   // they scroll natively between renders; the others are pinned with `position: sticky`.
@@ -188,9 +200,9 @@ export function GridWindow({
   const scrollingRows: PaneRow[] = rows
     .window(y.logical + frozen.fullHeight, Math.max(0, bodyHeight - frozen.fullHeight))
     .filter(({ index, size }) => index >= frozen.rows && size > 0)
-    .map((item) => ({ ...item, top: COLUMN_HEADER + item.offset + y.native - y.logical }));
+    .map((item) => ({ ...item, top: columnHeader + item.offset + y.native - y.logical }));
   // In the strip under the frozen rows, which starts below them.
-  const sideTop = COLUMN_HEADER + frozen.height;
+  const sideTop = columnHeader + frozen.height;
   const sideRows = scrollingRows.map((item) => ({ ...item, top: item.top - sideTop }));
   const frozenColumnsShown: PaneColumn[] =
     frozen.columns === 0
@@ -204,7 +216,7 @@ export function GridWindow({
     .filter(({ index, size }) => index >= frozen.columns && size > 0)
     .map((item) => ({
       ...item,
-      left: ROW_HEADER + item.offset + x.native - x.logical,
+      left: rowHeader + item.offset + x.native - x.logical,
       label: columnLabel(item.index),
     }));
 
@@ -252,37 +264,48 @@ export function GridWindow({
         grid={viewport.ref}
         resizing={resize.resizing}
         zoom={viewport.zoom}
+        headings={headings}
         rtl={rtl}
         onFreeze={onFreeze}
       />
+      <PageBreakGuides
+        rows={rows}
+        cols={cols}
+        view={viewport.view}
+        frozen={frozen}
+        rowHeader={rowHeader}
+        columnHeader={columnHeader}
+      />
       <ChartLayers part="frozen" {...charts} />
-      <div
-        className="grid-column-headers"
-        role="row"
-        aria-rowindex={1}
-        style={{ height: COLUMN_HEADER }}
-      >
-        <button
-          type="button"
-          className="grid-corner"
-          aria-label="Select all"
-          style={{ width: ROW_HEADER }}
-          onPointerDown={(e) => e.preventDefault()}
-          onClick={onSelectAll}
-        />
-        {frozen.columns > 0 ? (
-          <div className="grid-frozen-headers" style={{ width: frozen.width }}>
-            <ColumnHeaders
-              {...headers}
-              axis={cols}
-              items={frozenColumnsShown}
-              origin={ROW_HEADER}
-              end={frozen.width}
-            />
-          </div>
-        ) : null}
-        <ColumnHeaders {...headers} axis={cols} items={scrollingColumns} origin={-x.native} />
-      </div>
+      {headings && (
+        <div
+          className="grid-column-headers"
+          role="row"
+          aria-rowindex={1}
+          style={{ height: columnHeader }}
+        >
+          <button
+            type="button"
+            className="grid-corner"
+            aria-label="Select all"
+            style={{ width: rowHeader }}
+            onPointerDown={(e) => e.preventDefault()}
+            onClick={onSelectAll}
+          />
+          {frozen.columns > 0 ? (
+            <div className="grid-frozen-headers" style={{ width: frozen.width }}>
+              <ColumnHeaders
+                {...headers}
+                axis={cols}
+                items={frozenColumnsShown}
+                origin={rowHeader}
+                end={frozen.width}
+              />
+            </div>
+          ) : null}
+          <ColumnHeaders {...headers} axis={cols} items={scrollingColumns} origin={-x.native} />
+        </div>
+      )}
       {frozen.rows > 0 ? (
         <div className="grid-band" style={{ height: frozen.height }}>
           <GridPane
@@ -293,13 +316,15 @@ export function GridWindow({
             rowItems={frozenRowsShown}
             colItems={scrollingColumns}
           />
-          <RowHeaders
-            {...headers}
-            axis={rows}
-            items={frozenRowsShown}
-            origin={COLUMN_HEADER}
-            end={frozen.height}
-          />
+          {headings && (
+            <RowHeaders
+              {...headers}
+              axis={rows}
+              items={frozenRowsShown}
+              origin={columnHeader}
+              end={frozen.height}
+            />
+          )}
           {frozen.columns > 0 ? (
             <GridPane
               {...pane}
@@ -314,7 +339,9 @@ export function GridWindow({
         </div>
       ) : null}
       <div className="grid-side" style={{ height: Math.max(0, viewport.stageHeight - sideTop) }}>
-        <RowHeaders {...headers} axis={rows} items={sideRows} origin={sideTop - y.native} />
+        {headings && (
+          <RowHeaders {...headers} axis={rows} items={sideRows} origin={sideTop - y.native} />
+        )}
         {frozen.columns > 0 ? (
           <GridPane
             {...pane}

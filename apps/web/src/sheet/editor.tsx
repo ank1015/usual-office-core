@@ -7,6 +7,7 @@ import {
   type CellView,
   type Changed,
   type Op,
+  type PageLayout,
   type Range,
   type SheetInfo,
   type SheetLayout,
@@ -55,6 +56,7 @@ export type ChangeHandlers = {
 /** What the open sheet holds, read once per change. */
 export type SheetView = {
   layout: SheetLayout;
+  pageLayout: PageLayout;
   cells: CellView[];
   /** The cells' set format attributes, by cell or as the engine's rectangles. */
   formats: CellFormats;
@@ -101,6 +103,7 @@ export type Editor = {
   /** The scale the grid is drawn at (1 is 100%): this person's, not the file's. */
   zoom: number;
   setZoom: (zoom: number) => void;
+  zoomToSelection: RefObject<(() => void) | null>;
   /** The formula bar's input, which holds the keyboard while the cells have it. */
   cellInput: RefObject<HTMLTextAreaElement | null>;
   /** Selects a cell of the open sheet and scrolls it into view. Set by the grid. */
@@ -136,6 +139,7 @@ function readView(workbook: Workbook, sheet: string, _version: number): SheetVie
   const merges = workbook.merges(sheet);
   return {
     layout: workbook.layout(sheet),
+    pageLayout: workbook.pageLayout(sheet),
     cells,
     formats: new CellFormats(regions),
     borders: new CellBorders(workbook.borderRegions(sheet)),
@@ -166,6 +170,7 @@ export function useEditorState(
   // Read in handlers: two changes in one event each see the one before.
   const steps = useRef(history);
   const cellInput = useRef<HTMLTextAreaElement>(null);
+  const zoomToSelection = useRef<(() => void) | null>(null);
   const goToCell = useRef<(at: CellRef) => void>(null);
   const keyboard = useRef<(() => void) | null>(null);
 
@@ -389,6 +394,7 @@ export function useEditorState(
     keyboard,
     zoom,
     setZoom,
+    zoomToSelection,
     cellInput,
     goToCell,
     opening,

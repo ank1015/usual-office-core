@@ -17,7 +17,8 @@ import type { Resizing } from './useGridResize.ts';
 /** The engine freezes at most 100 rows and 100 columns. */
 const MAX_FROZEN = 100;
 /** The divider's thickness, in pixels. */
-const DIVIDER = 4;
+const DIVIDER = 2;
+const HANDLE = 4;
 
 type View = { x: { logical: number; size: number }; y: { logical: number; size: number } };
 
@@ -30,6 +31,7 @@ type Props = {
   resizing: Resizing | undefined;
   /** The scale the grid is drawn at: the pointer moves in window pixels. */
   zoom: number;
+  headings: boolean;
   rtl: boolean;
   onFreeze: (axis: Dimension, count: number) => void;
 };
@@ -42,12 +44,15 @@ export function GridGuides({
   grid,
   resizing,
   zoom,
+  headings,
   rtl,
   onFreeze,
 }: Props) {
   // Where a divider being dragged is, along its axis, in view pixels.
   const [moving, setMoving] = useState<{ axis: Dimension; at: number }>();
   const { x, y } = view;
+  const rowHeader = headings ? ROW_HEADER : 0;
+  const columnHeader = headings ? COLUMN_HEADER : 0;
 
   function startFreeze(e: PointerEvent, axis: Dimension) {
     if (e.button !== 0 || !e.isPrimary) return;
@@ -56,7 +61,7 @@ export function GridGuides({
     const element = grid.current;
     if (!element) return;
     const pointer = e.pointerId;
-    const header = axis === 'col' ? ROW_HEADER : COLUMN_HEADER;
+    const header = axis === 'col' ? rowHeader : columnHeader;
     const size = axis === 'col' ? x.size : y.size;
     const place = (ev: { clientX: number; clientY: number }) => {
       const rect = element.getBoundingClientRect();
@@ -100,10 +105,9 @@ export function GridGuides({
   }
 
   // With nothing frozen, each divider is a short bar on the edge of the corner, as in Sheets.
-  const colLine =
-    frozen.columns > 0 ? ROW_HEADER + frozen.width - DIVIDER / 2 : ROW_HEADER - DIVIDER;
+  const colLine = frozen.columns > 0 ? rowHeader + frozen.width - DIVIDER / 2 : rowHeader - DIVIDER;
   const rowLine =
-    frozen.rows > 0 ? COLUMN_HEADER + frozen.height - DIVIDER / 2 : COLUMN_HEADER - DIVIDER;
+    frozen.rows > 0 ? columnHeader + frozen.height - DIVIDER / 2 : columnHeader - DIVIDER;
 
   return (
     <div className="grid-guides">
@@ -119,24 +123,28 @@ export function GridGuides({
           style={{ top: rowLine, height: DIVIDER, width: x.size }}
         />
       ) : null}
-      <div
-        role="separator"
-        aria-orientation="vertical"
-        aria-label="Frozen columns"
-        className="grid-freeze-handle grid-freeze-col"
-        data-dragging={moving?.axis === 'col'}
-        style={{ left: colLine, width: DIVIDER, height: COLUMN_HEADER }}
-        onPointerDown={(e) => startFreeze(e, 'col')}
-      />
-      <div
-        role="separator"
-        aria-orientation="horizontal"
-        aria-label="Frozen rows"
-        className="grid-freeze-handle grid-freeze-row"
-        data-dragging={moving?.axis === 'row'}
-        style={{ top: rowLine, height: DIVIDER, width: ROW_HEADER }}
-        onPointerDown={(e) => startFreeze(e, 'row')}
-      />
+      {headings && (
+        <>
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Frozen columns"
+            className="grid-freeze-handle grid-freeze-col"
+            data-dragging={moving?.axis === 'col'}
+            style={{ left: colLine - 1, width: HANDLE, height: columnHeader }}
+            onPointerDown={(e) => startFreeze(e, 'col')}
+          />
+          <div
+            role="separator"
+            aria-orientation="horizontal"
+            aria-label="Frozen rows"
+            className="grid-freeze-handle grid-freeze-row"
+            data-dragging={moving?.axis === 'row'}
+            style={{ top: rowLine - 1, height: HANDLE, width: rowHeader }}
+            onPointerDown={(e) => startFreeze(e, 'row')}
+          />
+        </>
+      )}
       {moving?.axis === 'col' ? (
         <div
           className="grid-divider grid-divider-moving"

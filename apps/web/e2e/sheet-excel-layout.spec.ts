@@ -157,6 +157,7 @@ test.describe('Page Layout', () => {
     await select(page, 'A5');
     await tools.getByRole('button', { name: 'Breaks' }).click();
     await breaks('Insert Page Break').click();
+    await expect(page.locator('.sheet-page-break-row')).toHaveCSS('border-top-style', 'solid');
     let view = await openPrintView(page);
     await expect(pageCount(view)).toContainText('of 2');
     await expect(view.getByLabel('Page 1 of 2')).toContainText('top');
@@ -332,8 +333,26 @@ test.describe('the print view', () => {
     // Twelve columns: wider than Letter's portrait page between normal margins.
     await typeAt(page, 'L1', 'wide');
     await typeAt(page, 'A120', 'long');
+    await expect(page.locator('.sheet-page-break-row')).toHaveCount(0);
+    await expect(page.locator('.sheet-page-break-column')).toHaveCount(0);
     const view = await openPrintView(page);
     await expect(pageCount(view)).toContainText('of 6');
+    await view.getByRole('combobox', { name: 'Paper size' }).click();
+    const paper = view.getByRole('menu', { name: 'Paper size' });
+    await expect(paper).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+    await expect(paper.getByRole('menuitemradio', { name: /Letter/ })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await expect(paper.getByRole('menuitemradio', { name: /B4/ })).toHaveText('B4 (10.12"x14.33")');
+    await expect(paper.getByRole('menuitemradio', { name: /B5/ })).toHaveText('B5 (7.17"x10.12")');
+    await page.keyboard.press('Escape');
+    await closePrintView(page);
+    await expect(page.locator('.sheet-page-break-column')).toHaveCSS(
+      'border-inline-start-style',
+      'dashed',
+    );
+    await openPrintView(page);
 
     await choose(view, 'Orientation', 'Landscape');
     const shown = view.getByLabel(/^Page 1 of/);
@@ -349,6 +368,7 @@ test.describe('the print view', () => {
     await expect(pageCount(view)).toContainText('of 6');
 
     await view.getByRole('combobox', { name: 'Page margins' }).click();
+    await expect(view.getByRole('menuitemradio', { name: 'Narrow' })).toContainText('Left: 0.25″');
     await view.getByRole('menuitemradio', { name: 'Custom margins…' }).click();
     const margins = page.getByRole('dialog', { name: 'Custom Margins' });
     await margins.getByRole('spinbutton', { name: 'Left (inches)' }).fill('0.2');
