@@ -4,6 +4,7 @@
 import { type BorderStyle, type CellFormat, type FormatPatch } from '@usual-office/core/sheets';
 import { useState } from 'react';
 
+import { BORDER_TOOLS, chooseBorderTool, useBorderDrawing } from '../../borders/drawing.ts';
 import { DEFAULT_FONT_SIZE } from '../../cellStyle.ts';
 import { type Editor, useEditor } from '../../editor.tsx';
 import { Button, ComboBox, MenuButton, openPane } from '../controls.tsx';
@@ -44,6 +45,8 @@ export function openFormatCells(page?: FormatPage) {
   openPane({
     id: 'format-cells',
     title: 'Format Cells',
+    heading: 'All formatting options',
+    back: page === undefined ? undefined : () => openFormatCells(),
     render: () => <FormatCells key={key} initial={page} />,
   });
 }
@@ -57,7 +60,7 @@ function patch(editor: Editor, format: FormatPatch) {
 
 function FormatCells({ initial }: { initial: FormatPage | undefined }) {
   const [page, setPage] = useState(initial);
-  if (page === undefined)
+  if (initial === undefined)
     return (
       <div className="x-pane-cards">
         <p className="x-pane-caption">Formatting Options</p>
@@ -67,7 +70,7 @@ function FormatCells({ initial }: { initial: FormatPage | undefined }) {
             type="button"
             className="x-pane-card"
             aria-label={card.title}
-            onClick={() => setPage(card.page)}
+            onClick={() => openFormatCells(card.page)}
           >
             <Icon icon={card.icon} />
             <span>
@@ -79,17 +82,46 @@ function FormatCells({ initial }: { initial: FormatPage | undefined }) {
         ))}
       </div>
     );
-  const title = CARDS.find((c) => c.page === page)?.title ?? '';
   return (
     <div className="x-pane-page">
-      <button type="button" className="x-pane-back" onClick={() => setPage(undefined)}>
-        <Icon icon="chevron-left" size={16} />
-        {title}
-      </button>
-      {page === 'number' ? <NumberPage /> : null}
-      {page === 'alignment' ? <AlignmentPage /> : null}
-      {page === 'font' ? <FontPage /> : null}
-      {page === 'border' ? <BorderPage /> : null}
+      <div className="x-format-tabs" role="tablist" aria-label="Formatting sections">
+        {CARDS.map((card, i) => (
+          <button
+            key={card.page}
+            id={`format-tab-${card.page}`}
+            type="button"
+            role="tab"
+            aria-selected={page === card.page}
+            aria-controls="format-section"
+            tabIndex={page === card.page ? 0 : -1}
+            onClick={() => setPage(card.page)}
+            onKeyDown={(e) => {
+              const offset = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+              if (!offset) return;
+              e.preventDefault();
+              const next = CARDS[(i + offset + CARDS.length) % CARDS.length];
+              if (!next) return;
+              setPage(next.page);
+              e.currentTarget.parentElement
+                ?.querySelector<HTMLElement>(`#format-tab-${next.page}`)
+                ?.focus();
+            }}
+          >
+            {card.title}
+          </button>
+        ))}
+      </div>
+      <div
+        className="x-pane-page"
+        role="tabpanel"
+        id="format-section"
+        aria-labelledby={`format-tab-${page}`}
+      >
+        {page === 'number' ? <NumberPage /> : null}
+        {page === 'alignment' ? <AlignmentPage /> : null}
+        {page === 'font' ? <FontPage /> : null}
+        {page === 'border' ? <BorderPage /> : null}
+      </div>
     </div>
   );
 }
@@ -101,101 +133,104 @@ function AlignmentPage() {
   const [angle, setAngle] = useState<string>();
   return (
     <>
-      <label className="x-pane-field">
-        Horizontal
-        <Select
-          aria-label="Horizontal"
-          value={format.horizontalAlign ?? 'general'}
-          onChange={(e) => {
-            const v = e.currentTarget.value;
-            patch(editor, {
-              horizontalAlign:
-                v === 'general' ? null : (v as CellFormat['horizontalAlign'] & string),
-            });
-          }}
-        >
-          <option value="general">General</option>
-          <option value="left">Left</option>
-          <option value="center">Center</option>
-          <option value="right">Right</option>
-        </Select>
-      </label>
-      <label className="x-pane-field">
-        Vertical
-        <Select
-          aria-label="Vertical"
-          value={format.verticalAlign ?? 'bottom'}
-          onChange={(e) =>
-            patch(editor, {
-              verticalAlign: e.currentTarget.value as NonNullable<CellFormat['verticalAlign']>,
-            })
-          }
-        >
-          <option value="top">Top</option>
-          <option value="middle">Middle</option>
-          <option value="bottom">Bottom</option>
-        </Select>
-      </label>
-      <label className="x-pane-field">
-        Indent
-        <input
-          aria-label="Indent"
-          type="number"
-          min={0}
-          max={15}
-          value={format.indent ?? 0}
-          onChange={(e) => {
-            const n = Math.max(0, Math.min(15, Math.round(Number(e.currentTarget.value))));
-            patch(editor, { indent: n === 0 ? null : n });
-          }}
-        />
-      </label>
+      <div className="x-format-columns">
+        <label className="x-pane-field">
+          Horizontal Alignment
+          <Select
+            aria-label="Horizontal Alignment"
+            value={format.horizontalAlign ?? 'general'}
+            onChange={(e) => {
+              const v = e.currentTarget.value;
+              patch(editor, {
+                horizontalAlign:
+                  v === 'general' ? null : (v as CellFormat['horizontalAlign'] & string),
+              });
+            }}
+          >
+            <option value="general">General</option>
+            <option value="left">Left</option>
+            <option value="center">Center</option>
+            <option value="right">Right</option>
+          </Select>
+        </label>
+        <label className="x-pane-field">
+          Indent
+          <input
+            aria-label="Indent"
+            type="number"
+            min={0}
+            max={15}
+            value={format.indent ?? 0}
+            onChange={(e) => {
+              const n = Math.max(0, Math.min(15, Math.round(Number(e.currentTarget.value))));
+              patch(editor, { indent: n === 0 ? null : n });
+            }}
+          />
+        </label>
+        <label className="x-pane-field">
+          Vertical Alignment
+          <Select
+            aria-label="Vertical Alignment"
+            value={format.verticalAlign ?? 'bottom'}
+            onChange={(e) =>
+              patch(editor, {
+                verticalAlign: e.currentTarget.value as NonNullable<CellFormat['verticalAlign']>,
+              })
+            }
+          >
+            <option value="top">Top</option>
+            <option value="middle">Middle</option>
+            <option value="bottom">Bottom</option>
+          </Select>
+        </label>
+      </div>
       <fieldset className="x-pane-field">
         <legend>Text control</legend>
-        <div className="x-pane-buttons">
+        <div className="x-pane-buttons x-format-text-controls">
           <Button
-            label="Wrap Text"
+            label="Wrap"
             text
             icon="wrap-text"
             pressed={format.wrap === 'wrap'}
             onClick={() => patch(editor, { wrap: format.wrap === 'wrap' ? null : 'wrap' })}
           />
+          <MenuButton label="Merge" text icon="merge-center" menu={() => mergeEntries(editor)} />
           <Button
             label="Shrink to Fit"
             text
             pressed={format.wrap === 'shrink'}
             onClick={() => patch(editor, { wrap: format.wrap === 'shrink' ? null : 'shrink' })}
           />
-          <MenuButton label="Merge" text icon="merge-center" menu={() => mergeEntries(editor)} />
         </div>
       </fieldset>
-      <label className="x-pane-field x-pane-check">
-        <input
-          type="checkbox"
-          checked={rotation === 'vertical'}
-          onChange={(e) => patch(editor, { rotation: e.currentTarget.checked ? 'vertical' : null })}
+      <div className="x-format-columns x-orientation-controls">
+        <label className="x-pane-field">
+          Orientation (degrees)
+          <input
+            aria-label="Orientation (degrees)"
+            type="number"
+            min={-90}
+            max={90}
+            step={1}
+            value={angle ?? String(typeof rotation === 'number' ? rotation : 0)}
+            onChange={(e) => {
+              const text = e.currentTarget.value;
+              setAngle(text);
+              const degrees = e.currentTarget.valueAsNumber;
+              if (Number.isInteger(degrees) && degrees >= -90 && degrees <= 90)
+                patch(editor, { rotation: degrees === 0 ? null : degrees });
+            }}
+            onBlur={() => setAngle(undefined)}
+          />
+        </label>
+        <Button
+          label="Vertical by Letter"
+          icon="orient-vertical"
+          text
+          pressed={rotation === 'vertical'}
+          onClick={() => patch(editor, { rotation: rotation === 'vertical' ? null : 'vertical' })}
         />
-        Vertical text
-      </label>
-      <label className="x-pane-field">
-        Orientation (degrees)
-        <input
-          aria-label="Orientation (degrees)"
-          type="number"
-          min={-90}
-          max={90}
-          step={1}
-          value={angle ?? String(typeof rotation === 'number' ? rotation : 0)}
-          onChange={(e) => {
-            const text = e.currentTarget.value;
-            setAngle(text);
-            const degrees = e.currentTarget.valueAsNumber;
-            if (Number.isInteger(degrees) && degrees >= -90 && degrees <= 90)
-              patch(editor, { rotation: degrees === 0 ? null : degrees });
-          }}
-          onBlur={() => setAngle(undefined)}
-        />
-      </label>
+      </div>
     </>
   );
 }
@@ -207,9 +242,9 @@ function FontPage() {
   return (
     <>
       <label className="x-pane-field">
-        Font
+        Choose Font
         <Select
-          aria-label="Font"
+          aria-label="Choose Font"
           value={format.fontFamily ?? ''}
           onChange={(e) => patch(editor, { fontFamily: e.currentTarget.value || null })}
         >
@@ -221,55 +256,59 @@ function FontPage() {
           ))}
         </Select>
       </label>
-      <fieldset className="x-pane-field">
-        <legend>Size</legend>
-        <div className="x-pane-buttons">
-          <ComboBox
-            label="Font Size"
-            value={String(size)}
-            width={70}
-            menuClassName="x-font-size-menu"
+      <div className="x-format-font-options">
+        <fieldset className="x-pane-field">
+          <legend>Size</legend>
+          <div className="x-pane-buttons">
+            <ComboBox
+              label="Font Size"
+              value={String(size)}
+              width={70}
+              menuClassName="x-font-size-menu"
+              menu={() =>
+                SIZES.map((n) => ({
+                  label: String(n),
+                  checked: n === size,
+                  run: () => patch(editor, { fontSize: n }),
+                }))
+              }
+              onCommit={(text) => {
+                const typed = parseSize(text);
+                if (typed !== undefined) patch(editor, { fontSize: typed });
+              }}
+            />
+            <Button
+              label="Grow Font"
+              icon="grow-font"
+              onClick={() => patch(editor, { fontSize: stepSize(size, 1) })}
+            />
+            <Button
+              label="Shrink Font"
+              icon="shrink-font"
+              onClick={() => patch(editor, { fontSize: stepSize(size, -1) })}
+            />
+          </div>
+        </fieldset>
+        <fieldset className="x-pane-field">
+          <legend>Color</legend>
+          <MenuButton
+            label="Font Color"
+            icon="font-color"
+            menuRole="dialog"
+            menuClassName="x-color-menu"
             menu={() =>
-              SIZES.map((n) => ({
-                label: String(n),
-                checked: n === size,
-                run: () => patch(editor, { fontSize: n }),
-              }))
+              colorEntries({
+                value: format.textColor,
+                none: 'Automatic',
+                onPick: (color) => patch(editor, { textColor: color }),
+              })
             }
-            onCommit={(text) => {
-              const typed = parseSize(text);
-              if (typed !== undefined) patch(editor, { fontSize: typed });
-            }}
           />
-          <Button
-            label="Grow Font"
-            icon="grow-font"
-            onClick={() => patch(editor, { fontSize: stepSize(size, 1) })}
-          />
-          <Button
-            label="Shrink Font"
-            icon="shrink-font"
-            onClick={() => patch(editor, { fontSize: stepSize(size, -1) })}
-          />
-        </div>
-      </fieldset>
-      <MenuButton
-        label="Font Color"
-        text
-        icon="font-color"
-        menuRole="dialog"
-        menuClassName="x-color-menu"
-        menu={() =>
-          colorEntries({
-            value: format.textColor,
-            none: 'Automatic',
-            onPick: (color) => patch(editor, { textColor: color }),
-          })
-        }
-      />
+        </fieldset>
+      </div>
       <fieldset className="x-pane-field">
         <legend>Effects</legend>
-        <div className="x-pane-buttons">
+        <div className="x-font-effects">
           <Button
             label="Bold"
             icon="bold"
@@ -304,37 +343,29 @@ function FontPage() {
               })
             }
           />
+          <Button
+            label="Strikethrough"
+            icon="strikethrough"
+            pressed={format.strikethrough === true}
+            onClick={() => patch(editor, { strikethrough: format.strikethrough ? null : true })}
+          />
+          <Button
+            label="Superscript"
+            icon="superscript"
+            pressed={format.baseline === 'superscript'}
+            onClick={() =>
+              patch(editor, { baseline: format.baseline === 'superscript' ? null : 'superscript' })
+            }
+          />
+          <Button
+            label="Subscript"
+            icon="subscript"
+            pressed={format.baseline === 'subscript'}
+            onClick={() =>
+              patch(editor, { baseline: format.baseline === 'subscript' ? null : 'subscript' })
+            }
+          />
         </div>
-        <label className="x-pane-check">
-          <input
-            type="checkbox"
-            checked={format.strikethrough === true}
-            onChange={(e) =>
-              patch(editor, { strikethrough: e.currentTarget.checked ? true : null })
-            }
-          />
-          Strikethrough
-        </label>
-        <label className="x-pane-check">
-          <input
-            type="checkbox"
-            checked={format.baseline === 'superscript'}
-            onChange={(e) =>
-              patch(editor, { baseline: e.currentTarget.checked ? 'superscript' : null })
-            }
-          />
-          Superscript
-        </label>
-        <label className="x-pane-check">
-          <input
-            type="checkbox"
-            checked={format.baseline === 'subscript'}
-            onChange={(e) =>
-              patch(editor, { baseline: e.currentTarget.checked ? 'subscript' : null })
-            }
-          />
-          Subscript
-        </label>
       </fieldset>
     </>
   );
@@ -345,57 +376,70 @@ function BorderPage() {
   const format = activeFormat(editor);
   const [style, setStyle] = useState<BorderStyle>('solid');
   const [color, setColor] = useState('#000000');
+  const drawing = useBorderDrawing(editor);
   return (
     <>
+      <div className="x-pane-border-grid" role="group" aria-label="Presets">
+        {BORDER_PRESETS.map(({ preset: value, name, icon }) => (
+          <Button
+            key={value}
+            label={name}
+            icon={icon}
+            onClick={() => applyBorders(editor, value, { style, color })}
+          />
+        ))}
+        {(
+          [
+            ['diagonalUp', 'Diagonal Up', 'border-diagonal-up'],
+            ['diagonalDown', 'Diagonal Down', 'border-diagonal-down'],
+          ] as const
+        ).map(([side, name, icon]) => (
+          <Button
+            key={side}
+            label={name}
+            icon={icon}
+            pressed={format[side] !== undefined}
+            onClick={() => patch(editor, { [side]: format[side] ? null : { style, color } })}
+          />
+        ))}
+      </div>
       <fieldset className="x-pane-field">
-        <legend>Presets</legend>
-        <div className="x-border-grid">
-          {BORDER_PRESETS.map(({ preset: value, name, icon }) => (
+        <legend>Border options</legend>
+        <div className="x-format-border-tools">
+          {BORDER_TOOLS.map(({ mode, name, icon }) => (
             <Button
-              key={value}
+              key={mode}
               label={name}
               icon={icon}
-              onClick={() => applyBorders(editor, value, { style, color })}
+              text
+              pressed={drawing?.mode === mode}
+              onClick={() => chooseBorderTool(editor, mode, { style, color })}
             />
           ))}
-          {(
-            [
-              ['diagonalUp', 'Diagonal Up', 'rotate-up'],
-              ['diagonalDown', 'Diagonal Down', 'rotate-down'],
-            ] as const
-          ).map(([side, name, icon]) => (
-            <Button
-              key={side}
-              label={name}
-              icon={icon}
-              pressed={format[side] !== undefined}
-              onClick={() => patch(editor, { [side]: format[side] ? null : { style, color } })}
-            />
-          ))}
+          <MenuButton
+            label="Border Color"
+            text
+            icon="border-color"
+            menuRole="dialog"
+            menuClassName="x-color-menu"
+            menu={() =>
+              colorEntries({
+                value: color,
+                none: 'Automatic',
+                onPick: (next) => setColor(next ?? '#000000'),
+              })
+            }
+          />
         </div>
       </fieldset>
-      <MenuButton
-        label="Border Color"
-        text
-        icon="border-color"
-        menuRole="dialog"
-        menuClassName="x-color-menu"
-        menu={() =>
-          colorEntries({
-            value: color,
-            none: 'Automatic',
-            onPick: (next) => setColor(next ?? '#000000'),
-          })
-        }
-      />
       <fieldset className="x-pane-field">
         <legend>Border Style</legend>
-        <div className="x-pane-buttons x-pane-border-styles">
+        <div className="x-pane-border-styles">
           {LINE_STYLES.map(({ style: value, label }) => (
             <Button
               key={value}
               label={label}
-              icon={<LineSample style={value} width={48} />}
+              icon={<LineSample style={value} width={110} />}
               pressed={value === style}
               onClick={() => setStyle(value)}
             />

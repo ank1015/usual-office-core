@@ -124,7 +124,7 @@ function MoreColors({
   onPick: (color: string) => void;
   close: () => void;
 }) {
-  const initial = value ?? '#000000';
+  const initial = value ?? '#ffffff';
   const [hsv, setHsv] = useState(() => toHsv(initial));
   const color = fromHsv(hsv);
   const [hex, setHex] = useState(initial);
@@ -174,8 +174,9 @@ function MoreColors({
       >
         <span style={{ left: `${hsv.saturation * 100}%`, top: `${(1 - hsv.brightness) * 100}%` }} />
       </div>
-      <RibbonField label="Hue">
+      <div className="x-color-adjustment">
         <input
+          aria-label="Hue"
           className="x-color-hue"
           type="range"
           min={0}
@@ -183,10 +184,12 @@ function MoreColors({
           value={Math.round(hsv.hue)}
           onChange={(e) => setPicker({ ...hsv, hue: e.currentTarget.valueAsNumber })}
         />
-      </RibbonField>
-      <div className="x-color-preview" role="img" aria-label="Color preview">
-        <span style={{ background: initial }} />
-        <span style={{ background: color }} />
+        <span
+          className="x-color-preview"
+          role="img"
+          aria-label="Color preview"
+          style={{ background: color }}
+        />
       </div>
       <div className="x-color-channels">
         <RibbonField label="Hex">

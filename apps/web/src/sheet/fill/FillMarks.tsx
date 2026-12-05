@@ -5,6 +5,8 @@
 import type { Range } from '@usual-office/core/sheets';
 
 import type { PaneColumn, PaneRow } from '../GridWindow.tsx';
+import { useEditor } from '../editor.tsx';
+import { flashFill } from '../ribbon/data/duplicates.tsx';
 import { MenuButton } from '../ribbon/controls.tsx';
 import type { FillHandle, FillOption } from './useFillHandle.ts';
 import './fill.css';
@@ -38,6 +40,7 @@ export function FillMarks({
   rowItems: PaneRow[];
   colItems: PaneColumn[];
 }) {
+  const editor = useEditor();
   const { target, cleared } = fill;
   const outline = target && paneRect(target, rowItems, colItems);
   const shade = cleared && paneRect(cleared, rowItems, colItems);
@@ -48,16 +51,18 @@ export function FillMarks({
       {fill.options && row && col ? (
         <div
           className="fill-options"
-          style={{ top: row.top + row.size + 4, left: col.left + col.size - 20 }}
+          style={{
+            top: row === rowItems.at(-1) ? row.top - 30 : row.top + row.size + 4,
+            left: col === colItems.at(-1) ? col.left + col.size - 40 : col.left + col.size + 2,
+          }}
           onPointerDown={(e) => e.stopPropagation()}
           onDoubleClick={(e) => e.stopPropagation()}
         >
           <MenuButton
             label="Auto Fill Options"
             icon="data:arrow-down"
-            chevron={false}
-            menu={() =>
-              (
+            menu={() => [
+              ...(
                 [
                   ['Copy Cells', 'copy'],
                   ['Fill Series', 'series'],
@@ -67,8 +72,10 @@ export function FillMarks({
               ).map(([label, option]) => ({
                 label,
                 run: () => fill.options?.(option),
-              }))
-            }
+              })),
+              { type: 'divider' },
+              { label: 'Flash Fill', icon: 'data:flash-fill', run: () => flashFill(editor) },
+            ]}
           />
         </div>
       ) : null}

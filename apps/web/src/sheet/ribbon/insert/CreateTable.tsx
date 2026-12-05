@@ -106,17 +106,27 @@ function CreateTable({
   }
 
   return (
-    <RibbonDialog title="Create Table" close={close} action="OK" submit={submit}>
-      <RibbonField label="Where is the data for your table?">
-        <input
-          value={reference}
-          spellCheck={false}
-          onChange={(e) => {
-            setReference(e.target.value);
-            setMessage(undefined);
-          }}
-        />
-      </RibbonField>
+    <RibbonDialog
+      title={style ? 'Format As Table' : 'Create Table'}
+      close={close}
+      action="OK"
+      className={style ? 'x-format-as-table-dialog' : undefined}
+      submit={submit}
+    >
+      {style ? (
+        <p>The data for your table is in the following range: {reference.replace(/[=$]/g, '')}</p>
+      ) : (
+        <RibbonField label="Where is the data for your table?">
+          <input
+            value={reference}
+            spellCheck={false}
+            onChange={(e) => {
+              setReference(e.target.value);
+              setMessage(undefined);
+            }}
+          />
+        </RibbonField>
+      )}
       <label className="insert-check">
         <input
           type="checkbox"

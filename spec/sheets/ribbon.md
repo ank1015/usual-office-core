@@ -74,8 +74,8 @@ Format box (General, Number, Currency, Accounting, Short Date, Long Date, Time, 
 Percentage, Fraction, Scientific, Text; More Number Formats…) · Accounting Number Format ⌄
 (dollar, pound, euro, yuan, franc) · Decrease Decimal · Increase Decimal | Conditional
 Formatting ⌄ (Highlight Cell Rules ›, Top/Bottom Rules ›, Data Bars ›, Color Scales ›, Icon
-Sets ›, New Rule, Clear Rules ›, Manage Rules in a pane) · Cell Styles (a gallery, each style
-drawn in itself) · Format As Table (a gallery of Light, Medium and Dark styles) | Insert ⌄
+Sets ›, New Rule, Clear Rules ›, Manage Rules in a pane) · Format As Table (a gallery of Light,
+Medium and Dark styles) · Cell Styles (a gallery, each style drawn in itself) | Insert ⌄
 (Insert Copied Cells…, rows, columns, table rows and columns, cells shifting right or down,
 Insert Sheet) · Format ⌄ (Row Height…, Auto Fit Row Height, Column Width…, Auto Fit Column
 Width; Hide & Unhide ›; Rename Sheet…, Reorder Sheet…, Copy Sheet, Paste Sheet, Tab Color ›;
@@ -161,7 +161,7 @@ respectively. Ctrl+D and Ctrl+R invoke downward and rightward copies from the gr
 Series fills across rows or down columns and accepts a linear, growth, or date rule, a step,
 and an optional stop value. Date steps can use days, weekdays, months, or years. After an
 outward fill-handle drag, Auto Fill Options can copy cells, continue a series, copy formatting
-alone, or fill values and formulas while retaining the destination formatting. Undo reverses
+alone, or fill values and formulas while retaining the destination formatting, and also offers Flash Fill. Undo reverses
 the drag and its selected options in a single step.
 
 ### SHEETS-HOME-UI-002: Clear
@@ -184,7 +184,9 @@ Followed Hyperlink and displays their full names.
 
 Format Cells provides direct font effect and size controls, wrap and shrink-to-fit buttons,
 merge choices, numeric indent and orientation controls, and a border palette with both diagonals.
-Border and font changes, including named styles, apply through the normal undo path. Selecting
-a style in Format As Table opens Create Table with the proposed range and headers option when
-creating a table. Inside an existing table, it changes the style directly. The merge warning
+The formatting sections share a tab strip. Draw Border applies an edge or outlines a dragged area.
+Draw Border Grid draws all edges of the dragged area, and Erase Border clears the edges under
+the pointer or in the dragged area. Each stroke is one undoable edit.
+Selecting a style in Format As Table opens a confirmation with the proposed range and headers
+option when creating a table. Inside an existing table, it changes the style directly. The merge warning
 asks before discarding other values.

@@ -13,6 +13,7 @@ import {
 } from '@usual-office/core/sheets';
 import { useState } from 'react';
 
+import { BORDER_TOOLS, chooseBorderTool } from '../../borders/drawing.ts';
 import { canPaste, pasteFromMenu, snapshot } from '../../clipboard.ts';
 import { type Editor, useEditor } from '../../editor.tsx';
 import { sheetFilter, toggleFilter } from '../../filter/sheetFilter.ts';
@@ -112,11 +113,11 @@ export function moreFontEntries(editor: Editor): MenuEntry[] {
 
 /** The Borders grid, in Excel's order and with its names. */
 export const BORDER_PRESETS: { preset: BorderPreset; name: string; icon: string }[] = [
+  { preset: 'none', name: 'No Border', icon: 'border-none' },
   { preset: 'bottom', name: 'Bottom Border', icon: 'border-bottom' },
   { preset: 'top', name: 'Top Border', icon: 'border-top' },
   { preset: 'left', name: 'Left Border', icon: 'border-left' },
   { preset: 'right', name: 'Right Border', icon: 'border-right' },
-  { preset: 'none', name: 'No Border', icon: 'border-none' },
   { preset: 'all', name: 'All Borders', icon: 'border-all' },
   { preset: 'outside', name: 'Outside Borders', icon: 'border-outside' },
   { preset: 'thickOutside', name: 'Thick Box Border', icon: 'border-thick-box' },
@@ -230,9 +231,11 @@ export function bordersEntries(
       render: (close) => <BorderGrid apply={apply} close={close} />,
     },
     { type: 'divider' },
-    { label: 'Draw Border', icon: 'draw-border', disabled: true },
-    { label: 'Draw Border Grid', icon: 'draw-border-grid', disabled: true },
-    { label: 'Erase Border', icon: 'erase-border', disabled: true },
+    ...BORDER_TOOLS.map(({ mode, name, icon }) => ({
+      label: name,
+      icon,
+      run: () => chooseBorderTool(editor, mode, pen),
+    })),
     {
       label: 'Border Color',
       icon: 'border-color',
@@ -618,13 +621,13 @@ function SizeDialog({ axis, close }: { axis: 'row' | 'col'; close: () => void })
             onChange={() => changeUnits(false)}
           />
           Default units
+          <span
+            title={axis === 'row' ? 'Row height in points' : 'Column width in characters'}
+            aria-label={axis === 'row' ? 'Row height in points' : 'Column width in characters'}
+          >
+            ⓘ
+          </span>
         </label>
-        <span
-          title={axis === 'row' ? 'Row height in points' : 'Column width in characters'}
-          aria-label={axis === 'row' ? 'Row height in points' : 'Column width in characters'}
-        >
-          ⓘ
-        </span>
         <label>
           <input
             type="radio"
@@ -1028,6 +1031,7 @@ export function clearEntries(editor: Editor): MenuEntry[] {
       disabled: !editor.workbook.notes(sheet).some(includes),
       run: clear('notes'),
     },
+    { type: 'divider' },
     {
       label: 'Remove Hyperlinks',
       icon: 'clear-hyperlinks',

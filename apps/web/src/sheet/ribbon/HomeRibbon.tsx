@@ -169,7 +169,7 @@ export function HomeRibbon() {
           <ComboBox
             label="Font"
             value={fontDisplayName(format.fontFamily)}
-            width={108}
+            width={127}
             menuClassName="x-font-menu"
             menu={() => fontEntries(editor, format.fontFamily)}
             onCommit={(name) => formatSelection(editor, { fontFamily: name })}
@@ -328,16 +328,16 @@ export function HomeRibbon() {
           menu={() => conditionalEntries(editor)}
         />
         <Gallery
-          label="Cell Styles"
-          icon="cell-styles"
-          menuClassName="x-cell-styles"
-          menu={() => cellStylesEntries(editor)}
-        />
-        <Gallery
           label="Format As Table"
           icon="format-as-table"
           menuClassName="x-table-styles"
           menu={() => formatTableEntries(editor)}
+        />
+        <Gallery
+          label="Cell Styles"
+          icon="cell-styles"
+          menuClassName="x-cell-styles"
+          menu={() => cellStylesEntries(editor)}
         />
       </Group>
       <Group name="Cells">
@@ -352,7 +352,12 @@ export function HomeRibbon() {
       </Group>
       <Group
         name="Editing"
-        more={<MenuButton label="Clear" icon="clear" menu={() => clearEntries(editor)} />}
+        more={
+          <>
+            <MenuButton label="Clear" icon="clear" menu={() => clearEntries(editor)} />
+            <MenuButton label="Fill" icon="data:arrow-down" menu={() => fillEntries(editor)} />
+          </>
+        }
       >
         <SplitButton
           label="AutoSum"
@@ -361,7 +366,6 @@ export function HomeRibbon() {
           onClick={() => autoSum(editor, 'SUM')}
           menu={() => autoSumEntries(editor)}
         />
-        <MenuButton label="Fill" icon="data:arrow-down" menu={() => fillEntries(editor)} />
         <MenuButton
           label="Sort & Filter"
           icon="sort-filter"

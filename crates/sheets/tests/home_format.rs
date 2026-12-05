@@ -63,6 +63,7 @@ fn remove_hyperlinks_can_distinguish_the_links_a_formula_computes() {
             row: 0,
             col: 0,
             url: Some("https://example.com".into()),
+            text: None,
         })
         .unwrap();
     assert_eq!(workbook.links(FIRST).unwrap().len(), 2);

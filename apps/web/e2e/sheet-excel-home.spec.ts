@@ -163,10 +163,8 @@ test('Format As Table makes a table of the data', async ({ page }) => {
   await cell(page, 'A1').click();
   await page.getByRole('button', { name: 'Format As Table' }).click();
   await page.getByRole('menuitem', { name: 'Medium 2', exact: true }).click();
-  const create = page.getByRole('dialog', { name: 'Create Table' });
-  await expect(
-    create.getByRole('textbox', { name: 'Where is the data for your table?' }),
-  ).toHaveValue('=$A$1:$B$2');
+  const create = page.getByRole('dialog', { name: 'Format As Table' });
+  await expect(create).toContainText('The data for your table is in the following range: A1:B2');
   await expect(create.getByRole('checkbox', { name: 'My table has headers' })).toBeChecked();
   await expect(page.getByRole('button', { name: 'Table1' })).toHaveCount(0);
   await create.getByRole('button', { name: 'OK' }).click();
@@ -235,9 +233,8 @@ test('Format Cells opens a pane of cards, each a page that formats at once', asy
   await pane.getByRole('textbox', { name: 'Custom number format' }).fill('0.0');
   await pane.getByRole('button', { name: 'Apply' }).click();
   await expect(cell(page, 'A1')).toHaveText('1234.5');
-  await pane.getByRole('button', { name: 'Number', exact: true }).click();
-  await pane.getByRole('button', { name: 'Font' }).click();
-  await pane.getByRole('checkbox', { name: 'Strikethrough' }).check();
+  await pane.getByRole('tab', { name: 'Font' }).click();
+  await pane.getByRole('button', { name: 'Strikethrough' }).click();
   await expect(cell(page, 'A1').locator('span').first()).toHaveCSS(
     'text-decoration-line',
     /line-through/,

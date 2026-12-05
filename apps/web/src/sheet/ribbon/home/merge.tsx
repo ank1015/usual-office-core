@@ -106,7 +106,12 @@ function merge(editor: Editor, how: How) {
     >
       <div className="x-merge-message">
         <Icon icon="layout:info" />
-        <p>{LOSS[how]}</p>
+        <div>
+          <p>{LOSS[how]}</p>
+          <a href="https://feedbackportal.microsoft.com/" target="_blank" rel="noopener noreferrer">
+            Give Feedback to Microsoft
+          </a>
+        </div>
       </div>
     </RibbonDialog>
   ));

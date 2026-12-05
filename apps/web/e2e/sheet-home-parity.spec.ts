@@ -29,7 +29,8 @@ test('SHEETS-HOME-UI-001 Fill copies from the chosen edge and makes a bounded se
 }) => {
   await page.keyboard.type('2\n');
   await select(page, 'A1:A5');
-  await button(page, 'Fill').click();
+  await button(page, 'More options').click();
+  await item(page, 'Fill').click();
   await menu(page, 'Fill').getByRole('menuitem', { name: 'Series...' }).click();
   const dialog = page.getByRole('dialog', { name: 'Series' });
   await dialog.getByRole('radio', { name: 'Growth' }).check();
@@ -42,7 +43,8 @@ test('SHEETS-HOME-UI-001 Fill copies from the chosen edge and makes a bounded se
   await page.keyboard.press('Control+r');
   await expect(cell(page, 'C3')).toHaveText('18');
   await select(page, 'C1:C3');
-  await button(page, 'Fill').click();
+  await button(page, 'More options').click();
+  await item(page, 'Fill').click();
   await menu(page, 'Fill').getByRole('menuitem', { name: 'Up', exact: true }).click();
   await expect(cell(page, 'C1')).toHaveText('18');
 });
@@ -176,16 +178,14 @@ test('SHEETS-HOME-UI-003 Format Cells changes font, fit, merges, and diagonals',
   const text = cell(page, 'A1').locator('span').first();
   await expect(text).toHaveCSS('font-weight', '600');
   await expect(text).toHaveCSS('font-style', 'italic');
-  await pane.getByRole('button', { name: 'Font', exact: true }).click();
-  await pane.getByRole('button', { name: 'Alignment', exact: true }).click();
+  await pane.getByRole('tab', { name: 'Alignment', exact: true }).click();
   await expect(pane.getByRole('spinbutton', { name: 'Indent' })).toBeVisible();
   await pane.getByRole('button', { name: 'Shrink to Fit' }).click();
   await expect
     .poll(async () => parseFloat(await text.evaluate((el) => getComputedStyle(el).fontSize)))
     .toBeLessThan(16);
   await expect(pane.getByRole('button', { name: 'Merge', exact: true })).toBeVisible();
-  await pane.getByRole('button', { name: 'Alignment', exact: true }).click();
-  await pane.getByRole('button', { name: 'Border', exact: true }).click();
+  await pane.getByRole('tab', { name: 'Border', exact: true }).click();
   await pane.getByRole('button', { name: 'Dashed', exact: true }).click();
   await pane.getByRole('button', { name: 'Diagonal Up', exact: true }).click();
   await expect(cell(page, 'A1').locator('.grid-cell-diagonals path')).toHaveAttribute(
@@ -194,4 +194,21 @@ test('SHEETS-HOME-UI-003 Format Cells changes font, fit, merges, and diagonals',
   );
   await button(page, 'Undo').click();
   await expect(cell(page, 'A1').locator('.grid-cell-diagonals')).toHaveCount(0);
+});
+
+test('SHEETS-HOME-UI-003 the Border tools draw and erase a cell edge', async ({ page }) => {
+  await button(page, 'Borders options').click();
+  await item(page, 'More Border Styles').click();
+  const pane = page.getByRole('complementary', { name: 'Format Cells' });
+  await pane.getByRole('button', { name: 'Draw Border', exact: true }).click();
+  await cell(page, 'A2').click({ position: { x: 30, y: 2 } });
+  const borders = page.locator('.grid-borders');
+  await expect(borders.first()).toBeAttached();
+  await pane.getByRole('button', { name: 'Erase Border', exact: true }).click();
+  await cell(page, 'A2').click({ position: { x: 30, y: 2 } });
+  await expect(borders).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('grid', { name: 'Sheet' })).not.toHaveAttribute(
+    'data-border-drawing',
+  );
 });

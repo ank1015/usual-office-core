@@ -439,7 +439,7 @@
   .x-ribbon-row[aria-label='Formatting']
     .x-group:is([aria-label='Cells'], [aria-label='Editing'])
     .x-menu-button {
-    padding-inline: 4px 1px;
+    padding-inline: 2px 0;
   }
 
   .x-group[hidden] {
@@ -948,8 +948,8 @@
 
   .x-border-grid {
     display: grid;
-    grid-template-columns: repeat(5, 34px);
-    gap: 0 0;
+    grid-template-columns: repeat(5, 36px);
+    gap: 4px 6px;
     padding: 4px 8px;
   }
 
@@ -966,7 +966,7 @@
 
   .x-style-tile {
     display: block;
-    width: clamp(100px, 12vw, 148px);
+    width: 100%;
     min-height: 24px;
     padding: 0 3px;
     color: var(--x-text);
@@ -977,15 +977,30 @@
     white-space: normal;
   }
 
-  .x-cell-styles {
-    width: max-content;
+  .x-cell-styles.x-menu {
+    width: min(600px, calc(100vw - 24px));
+    max-width: none;
+  }
+
+  .x-style-tiles .x-tile {
+    min-width: 0;
+    align-items: stretch;
+    justify-items: stretch;
+  }
+
+  .x-cell-styles .x-menu-heading {
+    color: var(--x-text-2);
+  }
+
+  .x-table-styles.x-menu {
+    width: min(490px, calc(100vw - 24px));
   }
 
   .x-table-tile {
     display: grid;
     grid-template-rows: repeat(5, 1fr);
     width: 46px;
-    height: 34px;
+    height: 46px;
     border: 1px solid;
     background: #fff;
   }
@@ -1041,7 +1056,7 @@
   }
 
   .x-font-menu {
-    width: 204px;
+    width: 260px;
   }
 
   .x-font-section {
@@ -2153,21 +2168,39 @@
   }
 }
 
-@scope (body:has(.sheet-active)) {
-  .x-size-dialog {
+@scope (.sheet-surface) {
+  :scope .x-dialog.x-size-dialog {
     width: min(290px, calc(100% - 32px));
   }
 
-  .x-size-dialog::backdrop {
-    background: transparent;
+  .x-size-units {
+    display: grid;
+    gap: 6px;
   }
 
-  .x-size-units,
   .x-size-units label,
   .x-merge-message {
     display: flex;
     align-items: center;
     gap: 6px;
+  }
+
+  :scope .x-dialog.x-merge-warning,
+  :scope .x-dialog.x-format-as-table-dialog {
+    width: min(478px, calc(100% - 32px));
+  }
+
+  .x-merge-message {
+    align-items: flex-start;
+  }
+
+  .x-merge-message p,
+  .x-format-as-table-dialog p {
+    margin: 0;
+  }
+
+  .x-merge-message a {
+    color: var(--x-green);
   }
 
   .x-merge-message > svg {
@@ -2183,14 +2216,15 @@
     background: #000;
   }
 
-  .x-custom-colors {
-    width: min(370px, calc(100% - 32px));
+  :scope .x-dialog.x-custom-colors {
+    width: min(354px, calc(100% - 32px));
   }
 
   .x-color-gradient {
     position: relative;
-    height: 150px;
-    border-radius: 4px;
+    aspect-ratio: 1.22;
+    border: 1px solid var(--x-stroke);
+    border-radius: 2px;
     background:
       linear-gradient(to top, black, transparent), linear-gradient(to right, white, transparent),
       hsl(var(--hue) 100% 50%);
@@ -2237,14 +2271,16 @@
     min-width: 0;
   }
 
-  .x-color-preview {
-    display: flex;
-    height: 24px;
-    border: 1px solid var(--x-stroke);
+  .x-color-adjustment {
+    display: grid;
+    grid-template-columns: 1fr 44px;
+    align-items: start;
+    gap: 12px;
   }
 
-  .x-color-preview > span {
-    flex: 1;
+  .x-color-preview {
+    height: 42px;
+    border: 1px solid var(--x-stroke);
   }
 
   .x-menu-icon:has(.line-sample) {
@@ -2260,8 +2296,33 @@
     padding-left: 12px;
   }
 
-  .x-font-menu .x-menu-icon:has(.x-icon) {
+  .x-font-menu .x-menu-icon:has(.x-font-chevron) {
     display: grid;
+    order: 1;
+    width: 18px;
+  }
+
+  .x-font-chevron {
+    display: block;
+    width: 7px;
+    height: 7px;
+    border-top: 1px solid currentColor;
+    border-right: 1px solid currentColor;
+    transform: rotate(45deg);
+  }
+
+  .x-font-chevron[data-direction='up'] {
+    transform: rotate(-45deg);
+  }
+
+  .x-font-chevron[data-direction='down'] {
+    transform: rotate(135deg);
+  }
+
+  .x-font-menu .x-menu-note {
+    padding-inline-end: 8px;
+    margin-inline-start: 0;
+    border-inline-end: 1px solid var(--x-stroke);
   }
 
   .x-font-size-menu {
@@ -2275,6 +2336,130 @@
 
   .x-font-size-menu .x-menu-icon {
     display: none;
+  }
+
+  .x-format-tabs {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-block-end: 6px;
+  }
+
+  .x-format-tabs button {
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    color: var(--x-text);
+    font: inherit;
+    padding: 4px;
+  }
+
+  .x-format-tabs [aria-selected='true'] {
+    border-color: var(--x-green);
+    font-weight: 600;
+  }
+
+  .x-pane-header:has(.x-pane-back-button) {
+    padding-inline-start: 8px;
+  }
+
+  .x-format-columns,
+  .x-format-border-tools {
+    display: grid;
+    gap: 14px 12px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .x-format-columns input {
+    min-width: 0;
+  }
+
+  .x-orientation-controls {
+    align-items: end;
+  }
+
+  .x-orientation-controls .x-btn,
+  .x-format-text-controls .x-btn {
+    padding-inline: 3px;
+    background: transparent;
+    border: 0;
+    font-weight: 400;
+  }
+
+  .x-format-text-controls {
+    gap: 4px;
+  }
+
+  .x-format-columns input[type='number']::-webkit-inner-spin-button {
+    opacity: 1;
+  }
+
+  .x-format-font-options {
+    display: flex;
+    gap: 8px;
+  }
+
+  .x-format-font-options .x-pane-buttons {
+    gap: 4px;
+  }
+
+  .x-format-font-options .x-btn,
+  .x-font-effects .x-btn {
+    min-width: 32px;
+    padding-inline: 4px;
+    border: 0;
+  }
+
+  .x-font-effects {
+    display: flex;
+    align-items: center;
+    justify-content: space-evenly;
+    background: var(--x-surface);
+  }
+
+  .x-font-effects .x-btn:nth-child(5) {
+    border-inline-start: 1px solid var(--x-stroke);
+  }
+
+  .x-pane-border-grid {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    row-gap: 6px;
+  }
+
+  .x-format-border-tools {
+    gap: 2px;
+    justify-items: start;
+  }
+
+  .x-format-border-tools .x-btn {
+    font-size: 13px;
+    padding-inline: 2px;
+  }
+
+  .x-pane-border-styles {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 4px;
+    background: var(--x-surface);
+    border: 1px solid var(--x-stroke);
+  }
+
+  .x-pane-border-styles .x-btn {
+    width: 100%;
+    border: 0;
+  }
+
+  .x-pane-border-styles .x-btn[aria-pressed='true'] {
+    box-shadow: inset 0 0 0 2px var(--x-stroke);
+  }
+
+  .x-pane-border-styles .line-sample {
+    width: 100%;
+  }
+
+  .grid[data-border-drawing] .grid-cell {
+    cursor: crosshair;
   }
 
   .x-font-size-menu [aria-checked='true'] {

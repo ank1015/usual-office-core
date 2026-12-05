@@ -158,7 +158,7 @@ function styleTile(style: CellStyle): { name: string; look: CSSProperties } {
 }
 
 const SECTIONS: [string, CellStyle['type'][], number][] = [
-  ['Good, Bad and Neutral', ['normal', 'bad', 'good', 'neutral'], 4],
+  ['Good, Bad and Neutral', ['normal', 'bad', 'good', 'neutral'], 6],
   [
     'Data and Model',
     [
@@ -173,11 +173,11 @@ const SECTIONS: [string, CellStyle['type'][], number][] = [
       'output',
       'warningText',
     ],
-    4,
+    6,
   ],
-  ['Titles and Headings', ['heading1', 'heading2', 'heading3', 'heading4', 'title', 'total'], 4],
-  ['Themed Cell Styles', ['accent'], 4],
-  ['Number Format', ['comma', 'commaZero', 'currency', 'currencyZero', 'percent'], 4],
+  ['Titles and Headings', ['heading1', 'heading2', 'heading3', 'heading4', 'title', 'total'], 6],
+  ['Themed Cell Styles', ['accent'], 6],
+  ['Number Format', ['comma', 'commaZero', 'currency', 'currencyZero', 'percent'], 6],
 ];
 
 export function cellStylesEntries(editor: Editor): MenuEntry[] {
@@ -192,6 +192,7 @@ export function cellStylesEntries(editor: Editor): MenuEntry[] {
         <Tiles
           label={title}
           className="x-style-tiles"
+          equalColumns
           items={catalog.filter((s) => types.includes(s.type))}
           columns={columns}
           name={(s) => styleTile(s).name}
@@ -268,6 +269,7 @@ export function formatTableEntries(editor: Editor): MenuEntry[] {
             label={title}
             items={catalog.filter((p) => p.family === family)}
             columns={7}
+            equalColumns
             name={presetName}
             onPick={pick}
             render={(preset) => <TableTile preset={preset} />}
