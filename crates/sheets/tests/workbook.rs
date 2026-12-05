@@ -190,7 +190,7 @@ fn refused_home_operations(sheet: &str) -> Vec<Op> {
                     family: usual_sheets::TableStyleFamily::Dark,
                     index: 12,
                 }),
-                color: None,
+                ..Default::default()
             },
         },
         Op::ClearFilterCriteria {

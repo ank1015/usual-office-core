@@ -108,11 +108,11 @@ pub enum Value {
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum FormulaError {
-    #[serde(rename = "#ERROR!")]
-    Parse,
+    #[serde(rename = "#NULL!")]
+    Null,
     #[serde(rename = "#DIV/0!")]
     DivideByZero,
-    #[serde(rename = "#VALUE!")]
+    #[serde(rename = "#VALUE!", alias = "#ERROR!")]
     Value,
     #[serde(rename = "#REF!")]
     Reference,
@@ -122,6 +122,10 @@ pub enum FormulaError {
     NotAvailable,
     #[serde(rename = "#NUM!")]
     Number,
+    #[serde(rename = "#SPILL!")]
+    Spill,
+    #[serde(rename = "#CALC!")]
+    Calc,
 }
 
 impl Value {

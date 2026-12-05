@@ -738,3 +738,18 @@ test('New Comment opens the comment card on the cell', async ({ page }) => {
   const card = page.getByRole('dialog', { name: 'Comment', exact: true });
   await expect(card.getByRole('textbox', { name: 'Comment' })).toBeFocused();
 });
+
+test('[SHEETS-INSERT-005] a histogram uses both columns of numeric observations', async ({
+  page,
+}) => {
+  await newSpreadsheet(page);
+  await typeRows(page, [
+    ['Orders', 'Units'],
+    ['1', '11'],
+    ['2', '12'],
+  ]);
+  await cell(page, 'A1').click();
+  await insert(page).getByRole('button', { name: 'Statistical', exact: true }).click();
+  await menu(page, 'Statistical').getByRole('menuitem', { name: 'Histogram', exact: true }).click();
+  await expect(page.getByRole('figure').getByText('[1, 12]', { exact: true })).toBeVisible();
+});

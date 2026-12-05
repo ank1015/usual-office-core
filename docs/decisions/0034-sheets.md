@@ -15,3 +15,5 @@ same wasm module. The requirements are in `spec/sheets/`.
 - **Browser storage comes next.** Plan one hidden record per workbook for the sheets engine
   JSON and one tab record per sheet with kind `sheet` and the engine sheet ID. The tab records
   supply the visible order alongside document tabs.
+- **Excel interchange belongs to the sheets engine.** SpreadsheetML and WordprocessingML share
+  the local ZIP, DEFLATE and XML implementation. Workbook downloads include the sheet tabs.

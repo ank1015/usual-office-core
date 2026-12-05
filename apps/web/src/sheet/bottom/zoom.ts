@@ -2,15 +2,15 @@ export const ZOOM_PRESETS = [25, 50, 75, 100, 125, 150, 175, 200];
 
 export const clampZoom = (zoom: number) => Math.min(4, Math.max(0.1, zoom));
 
-export function readSheetZoom(book: string | undefined, sheet: string): number {
-  if (!book) return 1;
+export function readSheetZoom(book: string | undefined, sheet: string, fallback = 1): number {
+  if (!book) return fallback;
   try {
     const value = localStorage.getItem(zoomKey(book, sheet));
     if (value !== null && Number.isFinite(Number(value))) return clampZoom(Number(value));
   } catch {
     // Storage can be disabled in the browser.
   }
-  return 1;
+  return fallback;
 }
 
 export function saveSheetZoom(book: string | undefined, sheet: string, zoom: number) {

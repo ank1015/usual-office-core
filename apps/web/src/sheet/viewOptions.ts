@@ -16,6 +16,8 @@ const DEFAULTS: ViewOptions = {
   pageBreaks: false,
 };
 
+const HIDDEN_GRIDLINES = { ...DEFAULTS, gridlines: false };
+
 const views = new Map<string, ViewOptions>();
 const listeners = new Set<() => void>();
 
@@ -28,7 +30,7 @@ function key(book: string | undefined, sheet: string) {
   return `usual-office:sheet-view:${book ?? ''}:${sheet}`;
 }
 
-function read(id: string): ViewOptions {
+function read(id: string, gridlines = true): ViewOptions {
   const current = views.get(id);
   if (current) return current;
   try {
@@ -46,16 +48,17 @@ function read(id: string): ViewOptions {
   } catch {
     // Preferences still work during this session.
   }
-  return DEFAULTS;
+  return gridlines ? DEFAULTS : HIDDEN_GRIDLINES;
 }
 
 export function setViewOptions(
   book: string | undefined,
   sheet: string,
   next: Partial<ViewOptions>,
+  gridlines = true,
 ) {
   const id = key(book, sheet);
-  const options = { ...read(id), ...next };
+  const options = { ...read(id, gridlines), ...next };
   views.set(id, options);
   try {
     localStorage.setItem(id, JSON.stringify(options));
@@ -65,7 +68,13 @@ export function setViewOptions(
   for (const listener of listeners) listener();
 }
 
+export function readViewOptions(book: string | undefined, sheet: string, gridlines = true) {
+  return read(key(book, sheet), gridlines);
+}
+
 export function useViewOptions(): ViewOptions {
-  const { workbookId, sheet } = useEditor();
-  return useSyncExternalStore(subscribe, () => read(key(workbookId, sheet)));
+  const { workbookId, sheet, view } = useEditor();
+  return useSyncExternalStore(subscribe, () =>
+    readViewOptions(workbookId, sheet, view.layout.view?.gridlines),
+  );
 }

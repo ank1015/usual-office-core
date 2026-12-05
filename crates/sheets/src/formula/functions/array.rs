@@ -7,13 +7,24 @@ use std::rc::Rc;
 
 use crate::{FormulaError as Code, Value};
 
-use super::super::eval::{Array, MAX_ARRAY, Operand, Result, truth};
+use super::super::eval::{Array, MAX_ARRAY, Operand, Result, finite, truth};
 use super::{Call, Grid, array, whole};
+
+/// A default for omitted arguments in Excel's dynamic array functions.
+fn optional_number(c: &Call, i: usize, default: f64) -> Result<f64> {
+    match c.args.get(i) {
+        None | Some(Operand::Value(Value::Empty)) => Ok(default),
+        _ => c.num(i),
+    }
+}
 
 /// A positive whole-number size argument.
 fn size(c: &Call, i: usize, default: f64) -> Result<usize> {
-    let n = c.num_or(i, default)?.trunc();
-    if n < 1.0 {
+    let n = optional_number(c, i, default)?.trunc();
+    if n == 0.0 {
+        return Err(Code::Calc);
+    }
+    if n < 0.0 {
         return Err(Code::Value);
     }
     whole(n).ok_or(Code::Number)
@@ -22,15 +33,15 @@ fn size(c: &Call, i: usize, default: f64) -> Result<usize> {
 pub(super) fn sequence(c: &mut Call) -> Result<Operand> {
     let rows = size(c, 0, 1.0)?;
     let cols = size(c, 1, 1.0)?;
-    let start = c.num_or(2, 1.0)?;
-    let step = c.num_or(3, 1.0)?;
+    let start = optional_number(c, 2, 1.0)?;
+    let step = optional_number(c, 3, 1.0)?;
     if rows.saturating_mul(cols) > MAX_ARRAY {
         return Err(Code::Number);
     }
     let mut values = Vec::with_capacity(rows * cols);
     let mut n = 0.0;
     for _ in 0..rows * cols {
-        values.push(Value::Number(start + n * step));
+        values.push(finite(start + n * step).unwrap_or_else(Value::Error));
         n += 1.0;
     }
     Ok(array(Array::new(rows, cols, values)?))
@@ -122,80 +133,47 @@ fn sort_order(a: &Value, b: &Value, ascending: bool) -> Ordering {
 
 pub(super) fn sort(c: &mut Call) -> Result<Operand> {
     let source = c.grid(0).to_array(c.book)?;
-    let mut keys: Vec<(Vec<Value>, bool)> = Vec::new();
-    let mut i = 1;
-    while i < c.len() {
-        let ascending = c.truth_or(i + 1, true)?;
-        let column = match c.grid(i) {
-            Grid::Value(value) | Grid::Cell(value) => {
-                let n = super::super::eval::number(&value)?;
-                let col = whole(n)
-                    .filter(|&n| n >= 1 && n <= source.cols)
-                    .ok_or(Code::Value)?;
-                (0..source.rows)
-                    .map(|r| source.get(r, col - 1).clone())
-                    .collect()
-            }
-            grid => {
-                let values = grid.to_array(c.book)?;
-                if values.cols != 1 || values.rows != source.rows {
-                    return Err(Code::Value);
-                }
-                values.values.clone()
-            }
-        };
-        keys.push((column, ascending));
-        i += 2;
-    }
-    if keys.is_empty() {
-        keys.push((
-            (0..source.rows).map(|r| source.get(r, 0).clone()).collect(),
-            true,
-        ));
-    }
+    let by_col = c.truth_or(3, false)?;
+    let source = if by_col {
+        Rc::new(source.transposed())
+    } else {
+        source
+    };
+    let key = whole(optional_number(c, 1, 1.0)?)
+        .filter(|&n| (1..=source.cols).contains(&n))
+        .ok_or(Code::Value)?
+        - 1;
+    let ascending = match optional_number(c, 2, 1.0)? {
+        1.0 => true,
+        -1.0 => false,
+        _ => return Err(Code::Value),
+    };
     let mut order: Vec<usize> = (0..source.rows).collect();
-    order.sort_by(|&a, &b| {
-        keys.iter()
-            .map(|(column, ascending)| sort_order(&column[a], &column[b], *ascending))
-            .find(|o| o.is_ne())
-            .unwrap_or(Ordering::Equal)
-    });
+    order.sort_by(|&a, &b| sort_order(source.get(a, key), source.get(b, key), ascending));
     let mut values = Vec::with_capacity(source.values.len());
-    for r in order {
-        values.extend_from_slice(source.row(r));
+    for row in order {
+        values.extend_from_slice(source.row(row));
     }
-    Ok(array(Array::new(source.rows, source.cols, values)?))
+    let sorted = Array::new(source.rows, source.cols, values)?;
+    Ok(array(if by_col { sorted.transposed() } else { sorted }))
 }
 
 pub(super) fn filter(c: &mut Call) -> Result<Operand> {
     let source = c.grid(0).to_array(c.book)?;
-    let conditions = (1..c.len())
-        .map(|i| c.grid(i).to_array(c.book))
-        .collect::<Result<Vec<_>>>()?;
-    let by_rows = conditions
-        .iter()
-        .all(|cond| cond.cols == 1 && cond.rows == source.rows);
-    let by_cols = conditions
-        .iter()
-        .all(|cond| cond.rows == 1 && cond.cols == source.cols);
+    let include = c.grid(1).to_array(c.book)?;
+    let by_rows = include.cols == 1 && include.rows == source.rows;
+    let by_cols = include.rows == 1 && include.cols == source.cols;
     if !by_rows && !by_cols {
         return Err(Code::Value);
     }
-    let len = if by_rows { source.rows } else { source.cols };
-    let mut keep = vec![true; len];
-    for cond in &conditions {
-        for (k, keep) in keep.iter_mut().enumerate() {
-            let value = &cond.values[k];
-            *keep &= match value {
-                Value::Error(code) => return Err(*code),
-                Value::Text(_) => false,
-                value => truth(value)?,
-            };
+    let mut kept = Vec::new();
+    for (index, value) in include.values.iter().enumerate() {
+        if truth(value)? {
+            kept.push(index);
         }
     }
-    let kept: Vec<usize> = (0..len).filter(|&k| keep[k]).collect();
     if kept.is_empty() {
-        return Err(Code::NotAvailable);
+        return c.args.get(2).cloned().ok_or(Code::Calc);
     }
     let (rows, cols, values) = if by_rows {
         let values = kept

@@ -1,6 +1,7 @@
 // A grid's status bar, as Excel's: Workbook Statistics on the left; the selection's statistics,
 // the zoom and full screen on the right.
 
+import { toA1 } from '@usual-office/core/sheets';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 
 import { activeMark, snapshot, subscribe } from '../clipboard.ts';
@@ -25,7 +26,8 @@ function useFullScreen() {
 
 export function StatusBar() {
   const editor = useEditor();
-  const { zoom, setZoom, focusGrid } = editor;
+  const { zoom, setZoom, focusGrid, workbook, sheet } = editor;
+  const circular = workbook.circularReference(sheet);
   const copying = activeMark(useSyncExternalStore(subscribe, snapshot), editor) !== undefined;
   const zoomMenu = useDropdown();
   const fullScreen = useFullScreen();
@@ -50,6 +52,13 @@ export function StatusBar() {
       <span className="x-status-message" aria-live="polite" aria-atomic="true">
         {copying ? 'Select destination and press ENTER or choose Paste' : ''}
       </span>
+      {circular ? (
+        <span role="status" className="x-status-circular">
+          {circular.sheet === sheet
+            ? `Circular References: ${toA1(circular.cell.row, circular.cell.col)}`
+            : 'Circular References'}
+        </span>
+      ) : null}
       <span className="status-spacer" />
       <SelectionSummary />
       <div className="status-zoom x-zoom" role="group" aria-label="Zoom">

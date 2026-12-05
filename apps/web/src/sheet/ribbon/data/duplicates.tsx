@@ -51,7 +51,7 @@ function RemoveDuplicatesDialog({ range, close }: { range: Range; close: () => v
       'Remove Duplicates',
       found === 0
         ? 'No duplicate values found.'
-        : `${found} duplicate ${found === 1 ? 'value' : 'values'} found and removed; ${rows - found} unique ${rows - found === 1 ? 'value remains' : 'values remain'}.`,
+        : `${found} duplicate values found and removed; ${rows - found} unique values remain.`,
     );
   }
 
@@ -59,7 +59,7 @@ function RemoveDuplicatesDialog({ range, close }: { range: Range; close: () => v
     <RibbonDialog
       title="Remove Duplicates"
       close={close}
-      action="OK"
+      action="Apply"
       submit={remove}
       disabled={chosen.size === 0}
       className="x-duplicates-dialog"
@@ -68,12 +68,17 @@ function RemoveDuplicatesDialog({ range, close }: { range: Range; close: () => v
         To delete duplicate values, select one or more columns that contain duplicates.
       </p>
       <div className="x-duplicates-tools">
-        <button type="button" className="x-tool" onClick={() => setChosen(new Set(columns))}>
-          Select All
-        </button>
-        <button type="button" className="x-tool" onClick={() => setChosen(new Set())}>
-          Unselect All
-        </button>
+        <label className="x-check">
+          <input
+            type="checkbox"
+            ref={(input) => {
+              if (input) input.indeterminate = chosen.size > 0 && chosen.size < columns.length;
+            }}
+            checked={chosen.size === columns.length}
+            onChange={(event) => setChosen(new Set(event.currentTarget.checked ? columns : []))}
+          />
+          Select all columns
+        </label>
         <label className="x-check x-push-right">
           <input
             type="checkbox"

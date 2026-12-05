@@ -114,8 +114,8 @@ export function PrintView() {
   }, []);
 
   useLayoutEffect(() => {
-    setViewOptions(workbookId, sheet, { pageBreaks: true });
-  }, [workbookId, sheet]);
+    setViewOptions(workbookId, sheet, { pageBreaks: true }, editor.view.layout.view?.gridlines);
+  }, [workbookId, sheet, editor.view.layout.view?.gridlines]);
 
   useLayoutEffect(() => {
     const box = preview.current;

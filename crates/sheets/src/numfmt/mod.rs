@@ -16,7 +16,7 @@ use std::rc::Rc;
 
 use serde::{Deserialize, Serialize};
 
-pub(crate) use date::{date_of, months_after};
+pub(crate) use date::{date_of, months_after, serial};
 pub use input::{Typed, read as read_typed};
 use pattern::{DatePart, Pattern, Token, Unit};
 
@@ -188,13 +188,15 @@ pub fn format_number(n: f64, format: Option<&NumberFormat>) -> Shown {
 
 fn error_code(error: FormulaError) -> &'static str {
     match error {
-        FormulaError::Parse => "#ERROR!",
+        FormulaError::Null => "#NULL!",
         FormulaError::DivideByZero => "#DIV/0!",
         FormulaError::Value => "#VALUE!",
         FormulaError::Reference => "#REF!",
         FormulaError::Name => "#NAME?",
         FormulaError::NotAvailable => "#N/A",
         FormulaError::Number => "#NUM!",
+        FormulaError::Spill => "#SPILL!",
+        FormulaError::Calc => "#CALC!",
     }
 }
 

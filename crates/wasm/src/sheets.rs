@@ -32,6 +32,39 @@ impl Workbook {
             inner: usual_sheets::file::from_json(json).map_err(error)?,
         })
     }
+    /// Decode Excel on the importing worker.
+    #[wasm_bindgen(js_name=readXlsx,unchecked_return_type="[string, string[]]")]
+    pub fn read_xlsx(bytes: &[u8], prefix: &str) -> Result<JsValue, JsError> {
+        let (book, omitted) = usual_sheets::xlsx::read_with_prefix(bytes, prefix).map_err(error)?;
+        to_js(&(usual_sheets::file::to_json(&book), omitted))
+    }
+
+    /// Prepare a single replaceWorkbook edit containing all the new sheets.
+    #[wasm_bindgen(js_name=appendImported)]
+    pub fn append_imported(
+        existing: &str,
+        source: &str,
+        names: Vec<String>,
+    ) -> Result<String, JsError> {
+        let dest = usual_sheets::file::from_json(existing).map_err(error)?;
+        let source = usual_sheets::file::from_json(source).map_err(error)?;
+        let combined = usual_sheets::xlsx::append(dest, source, names).map_err(error)?;
+        Ok(usual_sheets::file::to_json(&combined))
+    }
+
+    #[wasm_bindgen(js_name=toXlsx,unchecked_return_type="[Uint8Array<ArrayBuffer>, string[]]")]
+    pub fn to_xlsx(&self) -> Result<JsValue, JsError> {
+        struct Bytes(Vec<u8>);
+        impl serde::Serialize for Bytes {
+            fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+                s.serialize_bytes(&self.0)
+            }
+        }
+        let (bytes, omitted) = usual_sheets::xlsx::write(&self.inner).map_err(error)?;
+        serde_wasm_bindgen::to_value(&(Bytes(bytes), omitted))
+            .map_err(|e| JsError::new(&e.to_string()))
+    }
+
     /// The workbook's file, at the current version.
     #[wasm_bindgen(js_name = toJson)]
     pub fn to_json(&self) -> String {
@@ -170,6 +203,33 @@ impl Workbook {
     #[wasm_bindgen(unchecked_return_type = "SheetCellView[]")]
     pub fn cells(&self, sheet: &str) -> Result<JsValue, JsError> {
         to_js(&self.inner.cells(sheet).map_err(error)?)
+    }
+
+    /// The selected cell's spill range and anchor formula.
+    ///
+    /// # Errors
+    ///
+    /// When the cell or sheet is unknown.
+    #[wasm_bindgen(js_name = spillRange, unchecked_return_type = "SheetSpillRange | undefined")]
+    pub fn spill_range(
+        &self,
+        sheet: &str,
+        #[wasm_bindgen(unchecked_param_type = "SheetCellRef")] at: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let at = from_js(at)?;
+        let range = self.inner.spill_range(sheet, at).map_err(error)?;
+        Ok(range.map_or(Ok(JsValue::UNDEFINED), |range| to_js(&range))?)
+    }
+
+    /// The first circular reference, preferring the current sheet.
+    ///
+    /// # Errors
+    ///
+    /// When no sheet has the ID.
+    #[wasm_bindgen(js_name = circularReference, unchecked_return_type = "SheetCircularReference | undefined")]
+    pub fn circular_reference(&self, sheet: &str) -> Result<JsValue, JsError> {
+        let reference = self.inner.circular_reference(sheet).map_err(error)?;
+        reference.map_or(Ok(JsValue::UNDEFINED), |reference| to_js(&reference))
     }
 
     /// One cell's format.
@@ -860,7 +920,7 @@ pub fn insert_chart_catalog() -> Result<JsValue, JsError> {
     to_js(&usual_sheets::insert_chart_catalog())
 }
 
-/// The version of the workbook file this build writes.
+/// The highest native workbook version this build supports.
 #[wasm_bindgen(js_name = fileVersion)]
 pub fn file_version() -> u32 {
     usual_sheets::file::VERSION

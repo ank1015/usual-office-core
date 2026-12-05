@@ -59,6 +59,8 @@ fn table_references_name_parts_of_a_table() {
         ("=COLUMNS(Sales)", n(3.0)),
         ("=ROWS(Sales[#All])", n(4.0)),
         ("=ROWS(Sales[#Data])", n(3.0)),
+        ("=Sales[#Totals]", REF),
+        ("=SUM(Sales[[#Totals],[Units]])", REF),
         ("=INDEX(Sales[#Headers], 1, 2)", t("Units")),
         (
             "=INDEX(Sales[[#Headers],[Unit price]], 1, 1)",

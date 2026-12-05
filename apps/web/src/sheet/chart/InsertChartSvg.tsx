@@ -25,14 +25,19 @@ function scale(values: number[], top: number, height: number, zero = false) {
   return (value: number) => top + height * (1 - (value - minimum) / (maximum - minimum));
 }
 
-function bars(data: Bars[], plot: Plot, line?: readonly number[], waterfall = false) {
+function bars(
+  data: Bars[],
+  plot: Plot,
+  line?: readonly number[],
+  waterfall = false,
+  gap = waterfall ? 0.23 : 0.1,
+) {
   const xs = plot.width / Math.max(1, data.length);
   const ends = data.flatMap(({ start, end }) => [start, end]);
   const values = niceScale(Math.min(0, ...ends), Math.max(0, ...ends), 5);
   const y = waterfall
     ? scale([values.min, values.max], plot.top, plot.height)
     : scale(ends, plot.top, plot.height, true);
-  const gap = waterfall ? 0.23 : 0.1;
   return (
     <>
       {waterfall &&
@@ -375,12 +380,15 @@ function drawing(chart: Chart, data: InsertChartData, plot: Plot): ReactNode {
       return bubble(data.data, data.sizes, plot);
     case 'histogram':
       return bars(
-        data.bins.slice(0, 500).map((bin) => ({
-          label: `${Number(bin.start.toPrecision(3))}`,
+        data.bins.map((bin, index) => ({
+          label: `${index === 0 ? '[' : '('}${Number(bin.start.toPrecision(6))}, ${Number(bin.end.toPrecision(6))}]`,
           start: 0,
           end: bin.count,
         })),
         plot,
+        undefined,
+        false,
+        0,
       );
     case 'pareto': {
       const points = data.points.slice(0, 500);

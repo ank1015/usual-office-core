@@ -135,3 +135,20 @@ Accounting offer a symbol. Date, Time, and Special offer a type list and a local
 variable and fixed denominator types. Custom shows a sample of the entered code and a list of
 built-in and saved codes. A user can apply a code, cancel a draft, or delete a saved code from
 the list. Increase and Decrease Decimal on a General value do not add a thousands separator.
+
+### SHEETS-DATA-UI-001: Data controls
+
+Create Filter and Remove Filter share a toggle. Clear and Reapply are direct commands.
+Filtered header text stops before the dropdown button. Group and Ungroup offer explicit
+row and column commands. Queries & Connections shows the workbook's connection status.
+
+### SHEETS-DATA-UI-002: Sort and validation inputs
+
+Custom Sort selects its source range while configuring the sort. Added levels start without a
+column or row. Validation provides reference pickers for list sources and comparison bounds.
+An invalid input uses the rule's custom alert, or the standard validation message.
+
+### SHEETS-DATA-UI-003: Data cleanup
+
+Split Text to Columns detects a delimiter from the source and allows changing it before applying.
+Remove Duplicates shows a Select all columns checkbox and reports the duplicate and unique values.

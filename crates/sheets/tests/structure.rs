@@ -436,7 +436,7 @@ fn ref_literals_parse_and_give_ref() {
     assert_eq!(value(&workbook, S, "A2"), error(FormulaError::Reference));
     assert_eq!(value(&workbook, S, "A3"), error(FormulaError::NotAvailable));
     assert_eq!(value(&workbook, S, "A4"), error(FormulaError::DivideByZero));
-    assert_eq!(value(&workbook, S, "A5"), error(FormulaError::Parse));
+    assert_eq!(value(&workbook, S, "A5"), error(FormulaError::Value));
 }
 
 #[test]

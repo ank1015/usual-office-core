@@ -126,7 +126,12 @@ export function ViewRibbon() {
             pressed={options[key]}
             keywords={[`${options[key] ? 'hide' : 'show'} ${name.toLowerCase()}`]}
             onClick={() => {
-              setViewOptions(editor.workbookId, editor.sheet, { [key]: !options[key] });
+              setViewOptions(
+                editor.workbookId,
+                editor.sheet,
+                { [key]: !options[key] },
+                editor.view.layout.view?.gridlines,
+              );
               editor.focusGrid();
             }}
           />

@@ -155,7 +155,7 @@ test('narrowing the window moves groups into the overflow menu, from the right',
 test('the ribbon collapses and shows again', async ({ page }) => {
   await newSpreadsheet(page);
   await page.getByRole('button', { name: 'Ribbon Display Options' }).click();
-  await page.getByRole('menuitemradio', { name: 'Collapse' }).click();
+  await page.getByRole('menuitemradio', { name: 'Show tabs only' }).click();
   await expect(page.getByRole('toolbar', { name: 'Formatting' })).toBeHidden();
   await page.getByRole('tab', { name: 'Insert' }).click();
   await expect(page.getByRole('toolbar', { name: 'Insert tools' })).toBeVisible();

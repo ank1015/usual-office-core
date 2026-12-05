@@ -82,10 +82,7 @@ fn match_and_index() {
             ("=INDEX({1,2;3,4}, 2, 1)", n(3.0)),
             ("=INDEX(A1:B4, MATCH(\"thirty\", B1:B4, 0), 1)", n(30.0)),
             // A range ending in a function is not read yet.
-            (
-                "=SUM(A1:INDEX(A1:A4, 2))",
-                err(usual_sheets::FormulaError::Parse),
-            ),
+            ("=SUM(A1:INDEX(A1:A4, 2))", VALUE),
         ],
     );
 }
@@ -128,8 +125,8 @@ fn positions_and_sizes() {
         ("=ROW()", n(1000.0)),
         ("=COLUMN()", n(26.0)),
         ("=ROW(C5)", n(5.0)),
-        ("=ROW(C5:D9)", n(5.0)),
-        ("=COLUMN(C5:D9)", n(3.0)),
+        ("=SUM(ROW(C5:D9))", n(35.0)),
+        ("=SUM(COLUMN(C5:D9))", n(7.0)),
         ("=ROWS(C5:D9)", n(5.0)),
         ("=COLUMNS(C5:D9)", n(2.0)),
         ("=ROWS({1,2;3,4;5,6})", n(3.0)),
@@ -197,7 +194,8 @@ fn indirect_follows_text_and_recalculates() {
     assert_eq!(value(&workbook, "D4"), REF);
     // INDIRECT reaching its own cell is a loop.
     set(&mut workbook, "D5", "=INDIRECT(\"D5\")");
-    assert_eq!(value(&workbook, "D5"), REF);
+    assert_eq!(value(&workbook, "D5"), n(0.0));
+    assert!(workbook.circular_reference(FIRST).unwrap().is_some());
 }
 
 #[test]

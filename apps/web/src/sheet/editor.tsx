@@ -12,7 +12,7 @@ import {
   type SheetInfo,
   type SheetLayout,
   CoreError,
-  type Workbook,
+  Workbook,
 } from '@usual-office/core/sheets';
 import {
   createContext,
@@ -26,6 +26,7 @@ import {
 
 import { widenNumberEntry } from './numberDisplay.ts';
 import { EditStore } from './formula/editStore.ts';
+import { readViewOptions } from './viewOptions.ts';
 import { type Selection, single } from './gridSelection.ts';
 import { CellBorders, CellFormats, usedEnd } from './sheetData.ts';
 import { growTables } from './table/tableActions.ts';
@@ -104,6 +105,7 @@ export type Editor = {
   zoom: number;
   setZoom: (zoom: number) => void;
   zoomToSelection: RefObject<(() => void) | null>;
+  exportExcel: () => ReturnType<Workbook['toXlsx']>;
   /** The formula bar's input, which holds the keyboard while the cells have it. */
   cellInput: RefObject<HTMLTextAreaElement | null>;
   /** Selects a cell of the open sheet and scrolls it into view. Set by the grid. */
@@ -196,13 +198,6 @@ export function useEditorState(
   }
   const [error, setError] = useState<Refusal>();
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number }>();
-  const [zooms, setZooms] = useState<Record<string, number>>({});
-  const zoom = zooms[sheet] ?? readSheetZoom(handlers.workbookId, sheet);
-  function setZoom(value: number) {
-    const next = clampZoom(value);
-    setZooms((previous) => ({ ...previous, [sheet]: next }));
-    saveSheetZoom(handlers.workbookId, sheet, next);
-  }
   const [edit] = useState(() => new EditStore());
   const [showFormulas, setShowFormulas] = useState(false);
 
@@ -216,6 +211,32 @@ export function useEditorState(
   }, [book]);
 
   const view = useMemo(() => readView(book, sheet, version), [book, sheet, version]);
+
+  const [zooms, setZooms] = useState<Record<string, number>>({});
+  const zoom =
+    zooms[sheet] ??
+    readSheetZoom(handlers.workbookId, sheet, (view.layout.view?.zoom ?? 100) / 100);
+  function setZoom(value: number) {
+    const next = clampZoom(value);
+    setZooms((previous) => ({ ...previous, [sheet]: next }));
+    saveSheetZoom(handlers.workbookId, sheet, next);
+  }
+  function exportExcel() {
+    const ops: Op[] = sheets.flatMap(({ id }) => {
+      const imported = book.layout(id).view ?? { zoom: 100, gridlines: true };
+      const zoom = Math.round(
+        (zooms[id] ?? readSheetZoom(handlers.workbookId, id, imported.zoom / 100)) * 100,
+      );
+      const { gridlines } = readViewOptions(handlers.workbookId, id, imported.gridlines);
+      return zoom === imported.zoom && gridlines === imported.gridlines
+        ? []
+        : [{ type: 'setWorksheetView', sheet: id, view: { zoom, gridlines } }];
+    });
+    if (!ops.length) return book.toXlsx();
+    using copy = Workbook.fromJson(book.toJson());
+    copy.apply(ops);
+    return copy.toXlsx();
+  }
 
   function focusGrid() {
     if (keyboard.current !== null) keyboard.current();
@@ -395,6 +416,7 @@ export function useEditorState(
     zoom,
     setZoom,
     zoomToSelection,
+    exportExcel,
     cellInput,
     goToCell,
     opening,

@@ -37,6 +37,10 @@ pub(super) fn read_sheet(
             color: data.color,
         })
         .map_err(invalid)?;
+    if let Some(view) = data.layout.view {
+        view.check().map_err(invalid)?;
+        workbook.sheet_mut(&id)?.view = view;
+    }
     let rows = data.layout.row_count;
     let columns = data.layout.column_count;
     if (rows, columns) != (crate::MAX_ROWS, crate::MAX_COLS) {

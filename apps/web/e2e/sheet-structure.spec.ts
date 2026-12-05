@@ -27,10 +27,14 @@ async function typeColumn(page: Page, inputs: string[]) {
   for (const input of inputs) await page.keyboard.type(`${input}\n`);
 }
 
-async function cellMenu(page: Page, address: string, item: string) {
+async function cellMenu(page: Page, address: string, group: string, item: string) {
   await cell(page, address).click({ button: 'right' });
   await page
     .getByRole('menu', { name: 'Cell actions' })
+    .getByRole('menuitem', { name: group, exact: true })
+    .click();
+  await page
+    .getByRole('menu', { name: group, exact: true })
     .getByRole('menuitem', { name: item, exact: true })
     .click();
 }
@@ -40,7 +44,7 @@ test('the cell menu inserts rows above, and undo takes them out', async ({ page 
   await typeColumn(page, ['1', '2', '=A1+A2']);
   await expect(cell(page, 'A3')).toHaveText('3');
 
-  await cellMenu(page, 'A2', 'Insert 1 row above');
+  await cellMenu(page, 'A2', 'Insert', '1 Row Above');
   await expect(cell(page, 'A2')).toHaveText('');
   await expect(cell(page, 'A3')).toHaveText('2');
   await expect(cell(page, 'A4')).toHaveText('3');
@@ -59,26 +63,31 @@ test('the cell menu names as many rows and columns as are selected', async ({ pa
   await cell(page, 'C4').click({ modifiers: ['Shift'] });
   await cell(page, 'C3').click({ button: 'right' });
   const menu = page.getByRole('menu', { name: 'Cell actions' });
-  for (const name of [
-    'Insert 3 rows above',
-    'Insert 3 rows below',
-    'Insert 2 columns left',
-    'Insert 2 columns right',
-    'Insert cells and shift down',
-    'Insert cells and shift right',
-    'Delete rows 2 - 4',
-    'Delete columns B - C',
-    'Delete cells and shift up',
-    'Delete cells and shift left',
-  ]) {
-    await expect(menu.getByRole('menuitem', { name, exact: true })).toBeEnabled();
+  for (const [group, items] of [
+    [
+      'Insert',
+      [
+        '3 Rows Above',
+        '3 Rows Below',
+        '2 Columns Left',
+        '2 Columns Right',
+        'Shift Cells Down',
+        'Shift Cells Right',
+      ],
+    ],
+    ['Delete', ['Rows 2 - 4', 'Columns B - C', 'Shift Cells Up', 'Shift Cells Left']],
+  ] as const) {
+    await menu.getByRole('menuitem', { name: group, exact: true }).click();
+    const submenu = page.getByRole('menu', { name: group, exact: true });
+    for (const name of items)
+      await expect(submenu.getByRole('menuitem', { name, exact: true })).toBeEnabled();
   }
 });
 
 test('deleting a row makes references to it #REF!, and undo brings it back', async ({ page }) => {
   await newSpreadsheet(page);
   await typeColumn(page, ['5', '6', '=A1*2', '=A2*2']);
-  await cellMenu(page, 'A1', 'Delete row');
+  await cellMenu(page, 'A1', 'Delete', 'Row 1');
   await expect(cell(page, 'A1')).toHaveText('6');
   await expect(cell(page, 'A2')).toHaveText('#REF!');
   await expect(cell(page, 'A3')).toHaveText('12');
@@ -94,20 +103,20 @@ test('cells are deleted and inserted with the others shifting', async ({ page })
   await cell(page, 'B1').click();
   await page.keyboard.type('x\n');
 
-  await cellMenu(page, 'A1', 'Delete cells and shift up');
+  await cellMenu(page, 'A1', 'Delete', 'Shift Cells Up');
   await expect(cell(page, 'A1')).toHaveText('b');
   await expect(cell(page, 'A2')).toHaveText('c');
   await expect(cell(page, 'B1')).toHaveText('x');
 
-  await cellMenu(page, 'A1', 'Delete cells and shift left');
+  await cellMenu(page, 'A1', 'Delete', 'Shift Cells Left');
   await expect(cell(page, 'A1')).toHaveText('x');
   await expect(cell(page, 'A2')).toHaveText('c');
 
-  await cellMenu(page, 'A1', 'Insert cells and shift right');
+  await cellMenu(page, 'A1', 'Insert', 'Shift Cells Right');
   await expect(cell(page, 'A1')).toHaveText('');
   await expect(cell(page, 'B1')).toHaveText('x');
 
-  await cellMenu(page, 'A2', 'Insert cells and shift down');
+  await cellMenu(page, 'A2', 'Insert', 'Shift Cells Down');
   await expect(cell(page, 'A2')).toHaveText('');
   await expect(cell(page, 'A3')).toHaveText('c');
 });
@@ -122,13 +131,13 @@ test('a column header menu selects its column, then inserts and deletes', async 
   await columnHeader(page, 'B').click({ button: 'right' });
   await expect(cell(page, 'B5')).toHaveAttribute('aria-selected', 'true');
   const menu = page.getByRole('menu', { name: 'Column actions' });
-  await menu.getByRole('menuitem', { name: 'Insert 1 column left' }).click();
+  await menu.getByRole('menuitem', { name: 'Insert 1 Column Left' }).click();
   await expect(cell(page, 'B1')).toHaveText('');
   await expect(cell(page, 'C1')).toHaveText('b');
   await expect(menu).toBeHidden();
 
   await columnHeader(page, 'C').click({ button: 'right' });
-  await menu.getByRole('menuitem', { name: 'Delete column' }).click();
+  await menu.getByRole('menuitem', { name: 'Delete Column C' }).click();
   await expect(cell(page, 'C1')).toHaveText('c');
 
   await page.keyboard.press('ControlOrMeta+z');
@@ -145,29 +154,31 @@ test('a row header menu clears and inserts below the selected rows', async ({ pa
   // Right-clicking a selected row keeps the selection.
   await rowHeader(page, '2').click({ button: 'right' });
   const menu = page.getByRole('menu', { name: 'Row actions' });
-  await expect(menu.getByRole('menuitem', { name: 'Clear rows 1 - 2' })).toBeVisible();
-  await expect(menu.getByRole('menuitem', { name: 'Hide rows 1 - 2' })).toBeVisible();
-  await menu.getByRole('menuitem', { name: 'Insert 2 rows below' }).click();
+  await expect(menu.getByRole('menuitem', { name: 'Clear Contents' })).toBeVisible();
+  await expect(menu.getByRole('menuitem', { name: 'Hide Rows 1 - 2' })).toBeVisible();
+  await menu.getByRole('menuitem', { name: 'Insert 2 Rows Below' }).click();
   await expect(cell(page, 'A3')).toHaveText('');
   await expect(cell(page, 'A5')).toHaveText('3');
 
   await rowHeader(page, '5').click({ button: 'right' });
-  await menu.getByRole('menuitem', { name: 'Clear row' }).click();
+  await menu.getByRole('menuitem', { name: 'Clear Contents' }).click();
   await expect(cell(page, 'A5')).toHaveText('');
   await expect(cell(page, 'A1')).toHaveText('1');
 });
 
-test('Resize column sets a width in pixels, or fits the data', async ({ page }) => {
+test('Column Width has Custom and AutoFit', async ({ page }) => {
   await newSpreadsheet(page);
   await columnHeader(page, 'B').click({ button: 'right' });
   await page
     .getByRole('menu', { name: 'Column actions' })
-    .getByRole('menuitem', { name: 'Resize column' })
+    .getByRole('menuitem', { name: 'Column Width' })
     .click();
-  const dialog = page.getByRole('dialog', { name: 'Resize column' });
-  const width = dialog.getByRole('textbox', { name: 'Column width in pixels' });
-  await expect(width).toHaveValue('64');
-  await width.fill('180');
+  const widths = page.getByRole('menu', { name: 'Column Width', exact: true });
+  await widths.getByRole('menuitem', { name: 'Custom' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Column Width' });
+  const width = dialog.getByRole('textbox', { name: 'Column width in characters' });
+  await expect(width).toHaveValue('8.43');
+  await width.fill('25');
   await dialog.getByRole('button', { name: 'OK' }).click();
   await expect(dialog).toBeHidden();
   await expect.poll(async () => (await columnHeader(page, 'B').boundingBox())?.width).toBe(180);
@@ -175,30 +186,34 @@ test('Resize column sets a width in pixels, or fits the data', async ({ page }) 
   await cell(page, 'C1').click();
   await page.keyboard.type('A rather long label for this column\n');
   await columnHeader(page, 'C').click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Resize column' }).click();
-  await page.getByRole('radio', { name: 'Fit to data' }).check();
-  await page.getByRole('button', { name: 'OK', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Column Width' }).click();
+  await widths.getByRole('menuitem', { name: 'AutoFit' }).click();
   await expect
     .poll(async () => (await columnHeader(page, 'C').boundingBox())?.width ?? 0)
     .toBeGreaterThan(150);
 
   // Cancel changes nothing.
   await columnHeader(page, 'B').click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Resize column' }).click();
-  await page.getByRole('textbox', { name: 'Column width in pixels' }).fill('40');
+  await page.getByRole('menuitem', { name: 'Column Width' }).click();
+  await widths.getByRole('menuitem', { name: 'Custom' }).click();
+  await width.fill('40');
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(page.getByRole('dialog')).toBeHidden();
   expect((await columnHeader(page, 'B').boundingBox())?.width).toBe(180);
 });
 
-test('Resize rows sets the height of every selected row', async ({ page }) => {
+test('Custom Row Height sets every selected row', async ({ page }) => {
   await newSpreadsheet(page);
   await rowHeader(page, '2').click();
   await rowHeader(page, '3').click({ modifiers: ['Shift'] });
   await rowHeader(page, '3').click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Resize rows 2 - 3' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Resize rows 2 - 3' });
-  await dialog.getByRole('textbox', { name: 'Row height in pixels' }).fill('42');
+  await page.getByRole('menuitem', { name: 'Row Height' }).click();
+  await page
+    .getByRole('menu', { name: 'Row Height' })
+    .getByRole('menuitem', { name: 'Custom' })
+    .click();
+  const dialog = page.getByRole('dialog', { name: 'Row Height' });
+  await dialog.getByRole('textbox', { name: 'Row height in points' }).fill('31.5');
   await page.keyboard.press('Enter');
   await expect(dialog).toBeHidden();
   await expect.poll(async () => (await rowHeader(page, '2').boundingBox())?.height).toBe(42);
