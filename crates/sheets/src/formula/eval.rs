@@ -138,6 +138,7 @@ pub(super) enum Answer {
 #[derive(Debug)]
 enum Task {
     Bind(Node),
+    Restore(Vec<(Node, Operand)>),
     Leave(usize),
     Invoke(usize),
     Omitted,
@@ -189,6 +190,7 @@ pub(super) struct Evaluation {
     /// Cells found to be in a loop with this one: they read as zero.
     cyclic: Vec<Place>,
     bindings: Vec<(Node, Operand)>,
+    call_depth: usize,
     /// Every reference whose cells were worked out, for formulas whose references are computed.
     read: Option<Vec<Area>>,
     array_mode: bool,
@@ -214,6 +216,7 @@ impl Evaluation {
             operands: Vec::new(),
             cyclic: Vec::new(),
             bindings: Vec::new(),
+            call_depth: 0,
             read: formula.computes_references().then(Vec::new),
             array_mode: false,
             random: Random::new(seed, place),
@@ -272,6 +275,10 @@ impl Evaluation {
     pub(super) fn run(&mut self, formula: &Formula, book: &Book) -> Step {
         while let Some(task) = self.tasks.pop() {
             match task {
+                Task::Restore(bindings) => {
+                    self.bindings = bindings;
+                    self.call_depth -= 1;
+                }
                 Task::Bind(node) => {
                     let value = self.pop();
                     self.bindings.push((node, value));
@@ -622,14 +629,14 @@ impl Evaluation {
 
     fn enter(&mut self, formula: &Formula, node: Node, book: &Book) {
         match &formula.nodes[node] {
+            Expr::NamedLambda(target) => self.tasks.push(Task::Enter(*target)),
             Expr::Local(_) => {
                 let value = self
                     .bindings
                     .iter()
                     .rev()
                     .find(|(binding, _)| formula.nodes[*binding] == formula.nodes[node])
-                    .map(|(_, v)| v.clone())
-                    .unwrap_or(Operand::Value(Value::Error(Code::Name)));
+                    .map_or(Operand::Value(Value::Error(Code::Name)), |(_, v)| v.clone());
                 self.operands.push(value);
             }
             Expr::Invoke(callee, args) => {
@@ -1375,8 +1382,14 @@ impl Evaluation {
         if closure.parameters.len() != args.len() {
             return self.push(Err(Code::Value));
         }
-        self.tasks.push(Task::Leave(self.bindings.len()));
-        self.bindings.extend(closure.captured.iter().cloned());
+        if self.call_depth >= 253 {
+            return self.push(Err(Code::Number));
+        }
+        self.call_depth += 1;
+        self.tasks.push(Task::Restore(std::mem::replace(
+            &mut self.bindings,
+            closure.captured.clone(),
+        )));
         self.bindings
             .extend(closure.parameters.iter().copied().zip(args));
         self.tasks.push(Task::Enter(closure.body));

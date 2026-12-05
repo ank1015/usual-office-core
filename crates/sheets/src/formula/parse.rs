@@ -396,39 +396,40 @@ impl<F: Fn(&str) -> Option<usize>> Parser<'_, F> {
             .is_some_and(|token| token.kind == kind)
     }
 
+    fn close_group(&mut self, mut closed: Level) -> Option<Node> {
+        Some(match closed.group {
+            Group::Root | Group::Array => return None,
+            Group::Parentheses => closed.expression(&mut self.formula)?,
+            Group::Call(_) | Group::Invoke(_) => {
+                if !closed.needs_term {
+                    let arg = closed.finish(&mut self.formula)?;
+                    closed.args.push(arg);
+                } else if !closed.operators.is_empty() {
+                    return None;
+                } else if !closed.args.is_empty() {
+                    // An argument left out after a comma (`IF(A1,,1)`) is empty.
+                    let empty = self.formula.push(Expr::Literal(Value::Empty));
+                    closed.args.push(empty);
+                }
+                match closed.group {
+                    Group::Call(function) => {
+                        self.formula.bind_locals(function, &closed.args);
+                        self.formula.push(Expr::Call(function, closed.args))
+                    }
+                    Group::Invoke(callee) => self.formula.push(Expr::Invoke(callee, closed.args)),
+                    _ => unreachable!(),
+                }
+            }
+        })
+    }
+
     fn parse(mut self) -> Option<Formula> {
         let mut levels = vec![Level::new(Group::Root)];
         while let Some(token) = self.tokens.next() {
             let level = levels.last_mut()?;
             match token.kind {
                 Kind::Close => {
-                    let mut closed = levels.pop()?;
-                    let node = match closed.group {
-                        Group::Root | Group::Array => return None,
-                        Group::Parentheses => closed.expression(&mut self.formula)?,
-                        Group::Call(_) | Group::Invoke(_) => {
-                            if !closed.needs_term {
-                                let arg = closed.finish(&mut self.formula)?;
-                                closed.args.push(arg);
-                            } else if !closed.operators.is_empty() {
-                                return None;
-                            } else if !closed.args.is_empty() {
-                                // An argument left out after a comma (`IF(A1,,1)`) is empty.
-                                let empty = self.formula.push(Expr::Literal(Value::Empty));
-                                closed.args.push(empty);
-                            }
-                            match closed.group {
-                                Group::Call(function) => {
-                                    self.formula.bind_locals(function, &closed.args);
-                                    self.formula.push(Expr::Call(function, closed.args))
-                                }
-                                Group::Invoke(callee) => {
-                                    self.formula.push(Expr::Invoke(callee, closed.args))
-                                }
-                                _ => unreachable!(),
-                            }
-                        }
-                    };
+                    let node = self.close_group(levels.pop()?)?;
                     levels.last_mut()?.push(node);
                 }
                 Kind::CloseBrace => {

@@ -46,3 +46,24 @@ fn lambda_array_helpers() {
         ("=INDEX(MAKEARRAY(3,2,LAMBDA(i,j,i*j)),3,2)", n(6.0)),
     ]);
 }
+
+#[test]
+fn named_recursion_stops_at_the_base_case_or_recursion_limit() {
+    let mut wb = book(&[]);
+    wb.apply(Op::SetDefinedName {
+        definition: DefinedName {
+            id: "fact".into(),
+            name: "FactorialOf".into(),
+            sheet: FIRST.into(),
+            refers_to: "=LAMBDA(n,IF(n<2,1,n*FactorialOf(n-1)))".into(),
+            anchor: None,
+            scope: None,
+            comment: None,
+        },
+    })
+    .unwrap();
+    set(&mut wb, "B2", "=FactorialOf(6)");
+    assert_eq!(value(&wb, "B2"), n(720.0));
+    set(&mut wb, "B2", "=FactorialOf(1000)");
+    assert_eq!(value(&wb, "B2"), NUM);
+}

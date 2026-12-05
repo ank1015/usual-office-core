@@ -205,7 +205,27 @@ impl<'a> Expansion<'a> {
             None => definition.refers_to.clone(),
         };
         let formula = Formula::parse(&input, sheet, |name| find_sheet(self.sheets, name));
+        // A named LAMBDA may invoke itself. Reserve a node before walking
+        // its body so recursive calls can refer to it without eager expansion.
+        let recursive =
+            matches!(formula.nodes[formula.root],Expr::Call(f,_) if f.name()==Some("LAMBDA"));
+        let placeholder = if recursive {
+            if self.nodes.len() >= MAX_EXPANDED_NODES {
+                return 0;
+            }
+            let slot = self.nodes.len();
+            self.nodes
+                .push(Expr::Literal(Value::Error(FormulaError::Reference)));
+            self.costs.push(1);
+            self.seen.insert(key, Some(slot));
+            Some(slot)
+        } else {
+            None
+        };
         let node = self.nodes(formula.nodes, formula.root, depth + 1, sheet);
+        if let Some(slot) = placeholder {
+            self.nodes[slot] = Expr::NamedLambda(node);
+        }
         self.seen.insert(key, Some(node));
         node
     }
