@@ -322,6 +322,7 @@ export function SearchBox() {
         type="search"
         role="combobox"
         aria-label="Search for tools, help, and more"
+        data-sheet-key-tip="Q"
         aria-expanded={shown}
         aria-controls={`${id}-results`}
         aria-autocomplete="list"

@@ -204,3 +204,13 @@ the pointer or in the dragged area. Each stroke is one undoable edit.
 Selecting a style in Format As Table opens a confirmation with the proposed range and headers
 option when creating a table. Inside an existing table, it changes the style directly. The merge warning
 asks before discarding other values.
+
+### SHEETS-RIBBON-009: Key Tips
+
+Tapping Alt or Option opens the Key Tips on the available ribbon tabs and editor controls.
+Alt+Windows and Control+Option also start the sequence. Choosing a tab shows the tips for its
+commands, including the single-line ribbon's More options menu. Choosing a dropdown, submenu,
+or gallery shows the next set of tips. Choosing a command runs the same action as clicking it.
+Escape goes back one level. A pointer press or moving focus away dismisses the tips. Existing
+shortcuts that use Alt continue to work. Contextual tabs participate while their selection
+makes them available.
