@@ -1043,7 +1043,11 @@ fn paragraph_element<'a>(
     if let Some(id) = &bookmark {
         x.empty(
             "w:bookmarkStart",
-            &[("w:id", id), ("w:name", &format!("Paragraph{id}"))],
+            &[
+                ("w:id", id),
+                ("w:name", &stories.anchor_names[paragraph.id.as_str()]),
+                ("uo:automatic", "1"),
+            ],
         );
     }
     if let Some(kind) = note {

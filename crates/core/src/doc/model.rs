@@ -11,6 +11,9 @@ use crate::format::Change;
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Doc {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub bookmarks: Vec<Bookmark>,
     pub page: DocPage,
     /// At least one.
     #[serde(alias = "paragraphs", deserialize_with = "super::blocks::read_blocks")]
@@ -317,6 +320,15 @@ pub struct DocPlace {
     pub paragraph: String,
     #[serde(deserialize_with = "crate::op::whole_number")]
     pub at: u32,
+}
+
+/// A named text range. Links address its stable ID independently of its Word name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
+pub struct Bookmark {
+    pub id: String,
+    pub name: String,
+    pub range: DocRange,
 }
 
 /// A comment's two ends. A deleted range is collapsed at the former text.

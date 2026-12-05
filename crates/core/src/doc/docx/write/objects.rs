@@ -11,10 +11,7 @@ pub(super) fn run<'a>(x: &mut xml::Writer, run: &'a Run, stories: &mut Stories<'
         if let Some(anchor) = link.strip_prefix('#') {
             x.open(
                 "w:hyperlink",
-                &[(
-                    "w:anchor",
-                    &format!("Paragraph{}", stories.bookmarks[anchor]),
-                )],
+                &[("w:anchor", &stories.anchor_names[anchor])],
             );
         } else {
             x.open(

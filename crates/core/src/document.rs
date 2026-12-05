@@ -27,6 +27,7 @@ impl Document {
             return Err(Error::InvalidDoc("invalid page dimensions".into()));
         }
         doc::normalize_doc(&mut doc)?;
+        doc::check_bookmarks(&doc, &doc.bookmarks)?;
         let mut document = Self {
             doc,
             comments: vec![],

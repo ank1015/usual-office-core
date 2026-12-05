@@ -153,6 +153,9 @@ pub enum Op {
     RestoreDocTable {
         table: crate::DocTable,
     },
+    SetBookmarks {
+        bookmarks: Vec<crate::Bookmark>,
+    },
     /// Selects the heading levels in a table of contents.
     SetToc {
         toc: String,

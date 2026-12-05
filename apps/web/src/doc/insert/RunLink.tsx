@@ -9,6 +9,21 @@ import { openDocLink } from './LinkDialog.tsx';
 import { externalAddress } from './linkAddress.ts';
 import { changeLink, linkTarget } from './linkEdits.ts';
 
+import { resolveAnchor } from './anchors.ts';
+import { hrefOf } from '../../route.ts';
+
+function destination(address: string) {
+  const { body, documentId } = docView();
+  if (!body || !documentId || !address.startsWith('#')) return;
+  const at = address.slice(1);
+  const anchor = resolveAnchor(body, at);
+  if (anchor)
+    return {
+      place: anchor.range.from,
+      href: new URL(hrefOf({ page: 'doc', id: documentId, at }), location.href).href,
+    };
+}
+
 export function RunLink({
   address,
   mark,
@@ -58,7 +73,7 @@ export function RunLink({
         data-at={at}
         data-mark={mark}
         role="link"
-        href={href}
+        href={href ?? destination(address)?.href}
         target="_blank"
         rel="noopener noreferrer"
         tabIndex={-1}
@@ -71,9 +86,11 @@ export function RunLink({
         onAuxClick={(e) => e.preventDefault()}
         onClick={(e) => {
           e.preventDefault();
-          if (e.ctrlKey || e.metaKey) {
+          if (e.ctrlKey || e.metaKey || docView().mode === 'Viewing') {
             setAnchor(null);
-            if (href !== undefined) window.open(href, '_blank', 'noopener,noreferrer');
+            const target = destination(address);
+            if (target) docView().parts?.go(target.place);
+            else if (href !== undefined) window.open(href, '_blank', 'noopener,noreferrer');
           } else show(e.currentTarget);
         }}
       >
@@ -126,11 +143,7 @@ function LinkActions({
   const { focusEditor } = useEditor();
   const href = externalAddress(address);
   const view = docView();
-  const bookmark = address.startsWith('#') ? address.slice(1) : undefined;
-  const internal =
-    bookmark && view.body && (view.body.has(bookmark) || surfaceAt(view.body, bookmark))
-      ? bookmark
-      : undefined;
+  const internal = destination(address);
   const paragraph = anchor.closest<HTMLElement>('p[data-p]')?.dataset['p'];
   const run = anchor.closest<HTMLElement>('[data-at]');
   const editable = !!paragraph && !!run && view.mode !== 'Viewing';
@@ -155,12 +168,12 @@ function LinkActions({
       <span className="doc-link-address">{address}</span>
       <div>
         <a
-          href={href ?? (internal && address)}
+          href={href ?? internal?.href}
           onClick={(e) => {
             if (internal) {
               e.preventDefault();
               close();
-              view.parts?.go({ paragraph: internal, at: 0 });
+              view.parts?.go(internal.place);
             }
           }}
           role="link"
@@ -170,6 +183,16 @@ function LinkActions({
         >
           Open
         </a>
+        <button
+          type="button"
+          disabled={!href && !internal}
+          onClick={() => {
+            const url = internal?.href ?? href;
+            if (url) void navigator.clipboard.writeText(url);
+          }}
+        >
+          Copy link
+        </button>
         <button type="button" disabled={!editable} onClick={() => change(false)}>
           Edit
         </button>

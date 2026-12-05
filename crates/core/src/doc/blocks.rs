@@ -436,7 +436,7 @@ impl Doc {
     }
 
     pub(crate) fn ids(&self) -> Vec<&str> {
-        let mut ids = Vec::new();
+        let mut ids: Vec<_> = self.bookmarks.iter().map(|b| b.id.as_str()).collect();
         for b in &self.blocks {
             ids.push(b.id());
             if let DocBlock::Table(t) = b {

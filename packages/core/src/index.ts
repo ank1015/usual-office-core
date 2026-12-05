@@ -12,6 +12,7 @@ import init, {
   type DocxRead,
 } from '../wasm/usual_wasm.js';
 export type {
+  Bookmark,
   SectionOptions,
   SectionStart,
   MarginStory,

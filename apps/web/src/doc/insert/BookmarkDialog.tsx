@@ -1,0 +1,100 @@
+import { useState } from 'react';
+import type { Bookmark } from '@usual-office/core';
+import { RibbonDialog, RibbonField } from '../../editor/ribbon/controls.tsx';
+import { useDocView } from '../docState.ts';
+import { allParagraphs } from '../parts/indexes.ts';
+import { insertTarget } from './insertEdit.ts';
+
+export function BookmarkDialog({ close }: { close: () => void }) {
+  const { body, finder } = useDocView();
+  const [name, setName] = useState('');
+  const [location, setLocation] = useState(false);
+  const [hidden, setHidden] = useState(false);
+  const bookmarks = body?.doc.bookmarks ?? [];
+  const selected = bookmarks.find((b) => b.name.toLowerCase() === name.toLowerCase());
+  const index = body && allParagraphs(body);
+  const shown = bookmarks
+    .filter((b) => hidden || !b.name.startsWith('_'))
+    .sort((a, b) =>
+      location && index ? index.compare(a.range.from, b.range.from) : a.name.localeCompare(b.name),
+    );
+  function update(list: Bookmark[]) {
+    const target = insertTarget();
+    if (
+      target?.finder.perform({
+        ops: [{ type: 'setBookmarks', bookmarks: list }],
+        selection: target.selection,
+      })
+    )
+      close();
+  }
+  return (
+    <RibbonDialog
+      title="Bookmark"
+      close={close}
+      action="Add"
+      disabled={!/^[\p{L}][\p{L}\p{N}_]{0,39}$/u.test(name)}
+      submit={() => {
+        const target = insertTarget();
+        if (!target) return;
+        const { start, end } = target.index.ordered(target.selection);
+        update([
+          ...bookmarks.filter((b) => b !== selected),
+          { id: selected?.id ?? crypto.randomUUID(), name, range: { from: start, to: end } },
+        ]);
+      }}
+      buttons={
+        <>
+          <button
+            type="button"
+            disabled={!selected}
+            onClick={() => update(bookmarks.filter((b) => b !== selected))}
+          >
+            Delete
+          </button>
+          <button
+            type="button"
+            disabled={!selected}
+            onClick={() => {
+              if (selected) {
+                close();
+                finder?.select({ anchor: selected.range.from, focus: selected.range.to });
+              }
+            }}
+          >
+            Go to
+          </button>
+        </>
+      }
+    >
+      <RibbonField label="Bookmark name">
+        <input value={name} onChange={(e) => setName(e.target.value)} />
+      </RibbonField>
+      <select
+        aria-label="Bookmarks"
+        size={6}
+        value={selected?.id ?? ''}
+        onChange={(e) => setName(bookmarks.find((b) => b.id === e.target.value)?.name ?? '')}
+      >
+        {shown.map((b) => (
+          <option key={b.id} value={b.id}>
+            {b.name}
+          </option>
+        ))}
+      </select>
+      <RibbonField label="Sort by">
+        <select
+          value={location ? 'location' : 'name'}
+          onChange={(e) => setLocation(e.target.value === 'location')}
+        >
+          <option value="name">Name</option>
+          <option value="location">Location</option>
+        </select>
+      </RibbonField>
+      <label>
+        <input type="checkbox" checked={hidden} onChange={(e) => setHidden(e.target.checked)} />
+        Hidden bookmarks
+      </label>
+    </RibbonDialog>
+  );
+}

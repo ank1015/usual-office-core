@@ -20,6 +20,7 @@ pub(crate) mod table;
 pub use table::{DocCellChanges, DocTableChanges, DocTableStyle, SplitCellIds};
 mod page;
 mod references;
+pub(crate) use references::check_bookmarks;
 pub(crate) mod review;
 mod suggest;
 pub use page::{
@@ -41,8 +42,8 @@ use crate::{Document, Error, Op};
 
 pub use docx::{DocxLeftOut, DocxRead, doc_from_docx};
 pub use model::{
-    Doc, DocMargins, DocPage, DocPictureSize, DocPlace, DocRange, DocStyle, LETTER, MarginStory,
-    MarginVariant, MarkChanges, Marks, NumberingFormat, PageNumberFormat, Paragraph,
+    Bookmark, Doc, DocMargins, DocPage, DocPictureSize, DocPlace, DocRange, DocStyle, LETTER,
+    MarginStory, MarginVariant, MarkChanges, Marks, NumberingFormat, PageNumberFormat, Paragraph,
     ParagraphAlign, ParagraphChanges, ParagraphList, Run, SectionOptions, SectionStart, Suggestion,
     TextScript,
 };
@@ -57,6 +58,7 @@ impl Default for Doc {
     /// A new document: one empty paragraph of the `Normal` style, on Letter with 1 inch margins.
     fn default() -> Self {
         Self {
+            bookmarks: Vec::new(),
             page: LETTER,
             header: Vec::new(),
             footer: Vec::new(),
@@ -172,6 +174,11 @@ impl Document {
                     .filter_map(|(t, _)| restore(t)),
             );
         }
+        if !doc.bookmarks.is_empty() && !matches!(op, Op::SetBookmarks { .. }) {
+            back.push(Op::SetBookmarks {
+                bookmarks: doc.bookmarks.clone(),
+            });
+        }
         Some(back)
     }
 }
@@ -188,6 +195,22 @@ pub(crate) fn edit(doc: &mut Doc, op: Op) -> Result<bool, Error> {
         *doc = next;
         return Ok(changed);
     }
+    if !doc.bookmarks.is_empty() && !matches!(op, Op::SetBookmarks { .. }) {
+        let before = doc.clone();
+        let changed = edit_unanchored(doc, op.clone())?;
+        if changed {
+            let mut ranges: Vec<_> = before.bookmarks.iter().map(|b| b.range.clone()).collect();
+            anchors::move_ranges(&before, doc, &op, &mut ranges);
+            for (bookmark, range) in doc.bookmarks.iter_mut().zip(ranges) {
+                bookmark.range = range;
+            }
+        }
+        return Ok(changed);
+    }
+    edit_unanchored(doc, op)
+}
+
+fn edit_unanchored(doc: &mut Doc, op: Op) -> Result<bool, Error> {
     if doc.notes.is_empty() || !deletes_note_text(doc, &op) {
         return edit_inner(doc, op);
     }
@@ -448,6 +471,10 @@ fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
             d.blocks = paragraphs.into_blocks();
             Ok(())
         }),
+        Op::SetBookmarks { bookmarks } => {
+            references::check_bookmarks(doc, &bookmarks)?;
+            Ok(std::mem::replace(&mut doc.bookmarks, bookmarks) != doc.bookmarks)
+        }
         Op::SetToc { toc, levels, .. } => {
             if !(1..=9).contains(&levels) {
                 return Err(Error::InvalidDoc(
@@ -716,6 +743,9 @@ fn inverse(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
             paragraphs: DocBody::Blocks {
                 blocks: doc.blocks.clone(),
             },
+        }],
+        Op::SetBookmarks { .. } => vec![Op::SetBookmarks {
+            bookmarks: doc.bookmarks.clone(),
         }],
         Op::SetToc { toc, .. } => vec![Op::SetToc {
             toc: toc.clone(),

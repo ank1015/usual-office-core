@@ -1058,6 +1058,8 @@ struct Reader {
     note_ids: HashMap<(String, i32), String>,
     note_order: HashMap<String, usize>,
     bookmarks: HashMap<String, String>,
+    named_ranges: Vec<crate::Bookmark>,
+    open_bookmarks: HashMap<String, usize>,
     anchors: HashMap<String, u32>,
     next_paragraph: usize,
     next_block: usize,
@@ -1220,11 +1222,6 @@ impl Reader {
             }
             paragraph.joined = rpr.child(W, "del").and_then(review::suggestion);
         }
-        for e in descendants(p).filter(|e| e.is(W, "bookmarkStart")) {
-            if let Some(name) = e.attr(W, "name") {
-                self.bookmarks.insert(name.into(), paragraph.id.clone());
-            }
-        }
     }
 
     fn start_paragraph<'a>(&mut self, id: &str) -> Building<'a> {
@@ -1369,6 +1366,13 @@ impl Reader {
                     target.clone_from(&end.paragraph);
                 }
             }
+            for b in &mut self.named_ranges {
+                for place in [&mut b.range.from, &mut b.range.to] {
+                    if place.paragraph == building.place.paragraph {
+                        place.clone_from(&end);
+                    }
+                }
+            }
             building.place = end;
             building.runs = runs;
             building.boundary = boundary;
@@ -1437,6 +1441,7 @@ impl Reader {
             match e.name.as_str() {
                 "pPr" | "rPr" | "sdtPr" | "sdtEndPr" => {}
                 "r" => self.run(e, base, building),
+                "bookmarkStart" | "bookmarkEnd" => self.bookmark_marker(e, &building.place),
                 "commentRangeStart" | "commentRangeEnd" => self.comment_marker(e, building),
                 "ins" | "del" => {
                     if let Some(mark) = review::suggestion(e) {
@@ -1501,6 +1506,37 @@ impl Reader {
                 .entry(id.into())
                 .or_default()
                 .mark(&e.name, place.clone());
+        }
+    }
+
+    fn bookmark_marker(&mut self, e: &Element, place: &crate::DocPlace) {
+        let Some(key) = e.attr(W, "id") else {
+            return;
+        };
+        if e.name == "bookmarkEnd" {
+            if let Some(i) = self.open_bookmarks.remove(key) {
+                self.named_ranges[i].range.to.clone_from(place);
+            }
+        } else if let Some(name) = e.attr(W, "name") {
+            if e.attr(review::UO, "automatic") == Some("1") {
+                self.bookmarks.insert(name.into(), place.paragraph.clone());
+                return;
+            }
+            let id = e
+                .attr(review::UO, "id")
+                .map_or_else(|| self.id("bookmark"), str::to_owned);
+            self.bookmarks.insert(name.into(), id.clone());
+            self.open_bookmarks
+                .insert(key.into(), self.named_ranges.len());
+            self.named_ranges.push(crate::Bookmark {
+                id,
+                name: name.into(),
+                range: crate::DocRange {
+                    from: place.clone(),
+                    to: place.clone(),
+                    deleted: false,
+                },
+            });
         }
     }
 

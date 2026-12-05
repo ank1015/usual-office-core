@@ -821,3 +821,33 @@ fn section_boundaries_follow_paragraph_splits_and_undo() {
     book.apply(restore).unwrap();
     assert_eq!(book, original);
 }
+
+// DOCS-REF-003
+#[test]
+fn bookmark_range_moves_and_round_trips_with_its_identity() {
+    let mut doc = hello();
+    let range = json!({"from":{"paragraph":"p1","at":2},"to":{"paragraph":"p1","at":8}});
+    apply(
+        &mut doc,
+        json!({"type":"setBookmarks","bookmarks":[{"id":"anchor1","name":"_RefExample","range":range}]}),
+    );
+    let before = doc.clone();
+    let undo = doc
+        .apply(vec![op(
+            json!({"type":"splitParagraph","paragraph":"p1","at":5,"id":"next"}),
+        )])
+        .unwrap();
+    let view = serde_json::to_value(doc.view()).unwrap();
+    assert_eq!(
+        view["bookmarks"][0]["range"]["to"],
+        json!({"paragraph":"next","at":3})
+    );
+    let imported = usual_core::doc_from_docx(&doc.docx("Ranges").unwrap()).unwrap();
+    let bookmark = serde_json::to_value(imported.doc).unwrap()["bookmarks"][0].clone();
+    assert_eq!(bookmark["id"], "anchor1");
+    assert_eq!(bookmark["name"], "_RefExample");
+    assert_eq!(bookmark["range"]["from"]["at"], 2);
+    assert_eq!(bookmark["range"]["to"]["at"], 3);
+    doc.apply(undo).unwrap();
+    assert_eq!(doc, before);
+}

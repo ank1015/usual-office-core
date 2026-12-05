@@ -2,8 +2,8 @@ import { useState } from 'react';
 
 import { useEditor } from '../../editor/editor.tsx';
 import { openDialog, RibbonDialog, RibbonField } from '../../editor/ribbon/controls.tsx';
-import { caretAt } from '../model.ts';
-import type { DocFinder } from '../docState.ts';
+import { caretAt, textOf } from '../model.ts';
+import { useDocView, type DocFinder } from '../docState.ts';
 import { insertTarget } from './insertEdit.ts';
 import { linkAddress } from './linkAddress.ts';
 import { changeLink, linkTarget } from './linkEdits.ts';
@@ -29,7 +29,15 @@ function LinkDialog({
   const [input, setInput] = useState(initial.address ?? '');
   const [changed, setChanged] = useState(false);
   const existing = initial.address !== undefined;
-  const address = linkAddress(input);
+  const { body } = useDocView();
+  const [internal, setInternal] = useState(input.startsWith('#'));
+  const [anchor, setAnchor] = useState(input.startsWith('#') ? input.slice(1) : '');
+  const headings = body?.paragraphs.filter((p) => p.style.startsWith('Heading ')) ?? [];
+  const bookmarks = body?.doc.bookmarks ?? [];
+  const label =
+    bookmarks.find((b) => b.id === anchor)?.name ??
+    headings.filter((p) => p.id === anchor).map(textOf)[0];
+  const address = internal ? (anchor ? '#' + anchor : undefined) : linkAddress(input);
 
   function save(url: string | null) {
     const current = insertTarget();
@@ -44,7 +52,7 @@ function LinkDialog({
       const edit = changeLink(
         current.index,
         target,
-        display.trim() === '' ? (url ?? '') : display,
+        display.trim() === '' ? (internal && label) || url || '' : display,
         url,
       );
       if (edit === undefined || !editor.perform(edit)) return;
@@ -78,9 +86,44 @@ function LinkDialog({
           <input value={text} onChange={(e) => setText(e.currentTarget.value)} />
         )}
       </RibbonField>
-      <RibbonField label="Address">
-        <input spellCheck={false} value={input} onChange={(e) => setInput(e.currentTarget.value)} />
+      <RibbonField label="Link to">
+        <select
+          value={internal ? 'internal' : 'external'}
+          onChange={(e) => setInternal(e.target.value === 'internal')}
+        >
+          <option value="external">Web or email address</option>
+          <option value="internal">This document</option>
+        </select>
       </RibbonField>
+      {internal ? (
+        <RibbonField label="Headings and bookmarks">
+          <select value={anchor} onChange={(e) => setAnchor(e.target.value)}>
+            <option value="">Select a place</option>
+            <optgroup label="Headings">
+              {headings.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {textOf(p)}
+                </option>
+              ))}
+            </optgroup>
+            <optgroup label="Bookmarks">
+              {bookmarks.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </optgroup>
+          </select>
+        </RibbonField>
+      ) : (
+        <RibbonField label="Address">
+          <input
+            spellCheck={false}
+            value={input}
+            onChange={(e) => setInput(e.currentTarget.value)}
+          />
+        </RibbonField>
+      )}
       {changed ? (
         <p className="ribbon-error" role="alert">
           The link has changed. Reopen the dialog to edit it.

@@ -146,3 +146,23 @@ pub(super) fn restore(at: usize, n: &DocNote) -> Op {
         note: Some(n.clone()),
     }
 }
+
+pub(crate) fn check_bookmarks(doc: &Doc, bookmarks: &[crate::Bookmark]) -> Result<(), Error> {
+    let old: BTreeSet<_> = doc.bookmarks.iter().map(|b| b.id.as_str()).collect();
+    let mut ids: BTreeSet<_> = doc
+        .ids()
+        .into_iter()
+        .filter(|id| !old.contains(id))
+        .collect();
+    let mut names = BTreeSet::new();
+    for b in bookmarks {
+        crate::validate::check_id(&b.id)?;
+        if !ids.insert(&b.id) || b.name.trim().is_empty() || !names.insert(b.name.to_lowercase()) {
+            return Err(Error::InvalidDoc(
+                "duplicate bookmark ID or invalid bookmark name".into(),
+            ));
+        }
+        super::review::check_range(doc, &b.range)?;
+    }
+    Ok(())
+}

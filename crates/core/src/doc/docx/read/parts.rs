@@ -175,6 +175,8 @@ fn open_reader(
         note_ids: HashMap::new(),
         note_order: HashMap::new(),
         bookmarks: HashMap::new(),
+        named_ranges: Vec::new(),
+        open_bookmarks: HashMap::new(),
         anchors: HashMap::new(),
         next_paragraph: 0,
         next_block: 0,
@@ -257,6 +259,7 @@ pub(super) fn document(archive: &Archive) -> Result<DocxRead, Error> {
     doc.notes
         .sort_by_key(|n| reader.note_order.get(&n.id).copied().unwrap_or(usize::MAX));
     reader.resolve_anchors(&mut doc);
+    doc.bookmarks = reader.named_ranges;
     let comments = super::comments::threads(
         &doc,
         comments.as_ref(),
