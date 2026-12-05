@@ -17,6 +17,8 @@ import {
   textOf,
   type Place,
   runsIn,
+  effectiveMarks,
+  styledParagraph,
   shownMarks,
   shownParagraph,
   paragraphEdges,
@@ -25,6 +27,7 @@ import { ReviewAppearance, revisionStyle } from './review/appearance.ts';
 import { InlineObject } from './InlineObject.tsx';
 
 import { RunLink } from './insert/RunLink.tsx';
+import { singleLineRatio } from './lineMetrics.ts';
 import { fontStack, wordFontWeight } from '../editor/fonts.ts';
 import { columnStyle, type ColumnPosition } from './columns.ts';
 import { pixels } from './pages.ts';
@@ -33,9 +36,6 @@ import { DocumentFields } from './parts/Fields.tsx';
 import { surfaceAt } from './parts/indexes.ts';
 import { layoutTabs } from './tabLayout.ts';
 export const FormattingMarks = createContext(false);
-
-/** A line's height in Calibri, of its size: Word's single line spacing. */
-const LINE = 1.22;
 
 /** A font as CSS names it, with what has its metrics where it is not installed. */
 export const fontFamily = fontStack;
@@ -97,6 +97,7 @@ export const Piece = memo(
     ...position
   }: PieceProps) {
     const { markup, person } = useContext(ReviewAppearance);
+    paragraph = styledParagraph(style, paragraph);
     const shown = shownParagraph(style, paragraph);
     const fields = useContext(DocumentFields);
     const showMarks = useContext(FormattingMarks);
@@ -116,11 +117,12 @@ export const Piece = memo(
       };
     }, [paragraph, interval, from, to, showMarks, style]);
     const story = fields && (surfaceAt(fields.body, paragraph.id)?.index ?? fields.body);
-    const edges = paragraphEdges(paragraph, shown, story);
+    const edges = paragraphEdges(paragraph, shown, story, fields?.styles);
     const border = (edge: NonNullable<Paragraph['borders']>['bottom']) =>
       edge &&
       px(edge.width) + ' ' + (edge.style === 'single' ? 'solid' : edge.style) + ' ' + edge.color;
     const bars = paragraph.tabStops?.filter((s) => s.alignment === 'bar') ?? [];
+    const lineRatio = singleLineRatio(style.font);
     const css: CSSProperties = {
       ...columnStyle({ ...position, column, columnTop, page }),
       marginTop: column !== undefined || margin === 0 ? undefined : margin,
@@ -160,8 +162,8 @@ export const Piece = memo(
         paragraph.lineRule === 'exact'
           ? px(shown.lineSpacing)
           : paragraph.lineRule === 'atLeast'
-            ? px(Math.max(style.size * LINE, shown.lineSpacing))
-            : LINE * shown.lineSpacing,
+            ? px(Math.max(style.size * lineRatio, shown.lineSpacing))
+            : lineRatio * shown.lineSpacing,
       ['--doc-hang' as string]: `${Math.max(0, -pixels(shown.indentFirst))}px`,
     };
     const runs = runsIn(paragraph, from, to);
@@ -175,7 +177,8 @@ export const Piece = memo(
         '--doc-label-color': mark.color,
       });
     }
-    if (runs.length === 0 && paragraph.mark) Object.assign(css, runStyle(style, paragraph.mark));
+    if (runs.length === 0 && paragraph.mark)
+      Object.assign(css, runStyle(style, effectiveMarks(style, paragraph.mark)));
     const breakEnd =
       last && (runs.at(-1)?.text.endsWith(LINE_SEPARATOR) || (from > 0 && from === to));
     const emptyLine = markup !== 'All Markup' && runs.every((run) => run.marks.deleted);
@@ -196,11 +199,17 @@ export const Piece = memo(
       >
         {!breakEnd && (runs.length === 0 || emptyLine) && <br />}
         {runs.map((run) => {
-          const look = runStyle(style, run.marks);
+          const marks = effectiveMarks(style, run.marks);
+          const look = runStyle(style, marks);
           if (paragraph.lineRule === 'atLeast')
             look.lineHeight = px(
-              Math.max(shown.lineSpacing, (run.marks.size ?? style.size) * LINE),
+              Math.max(
+                shown.lineSpacing,
+                (marks.size ?? style.size) * singleLineRatio(marks.font ?? style.font),
+              ),
             );
+          if (!paragraph.lineRule && marks.font && marks.font !== style.font)
+            look.lineHeight = singleLineRatio(marks.font) * shown.lineSpacing;
           revisionStyle(look, run.marks, markup, person);
           if (run.marks.object !== undefined) {
             return (

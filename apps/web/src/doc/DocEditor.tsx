@@ -36,7 +36,20 @@ import { DocumentText } from './parts/DocumentText.tsx';
 import { marginName } from './parts/Surfaces.tsx';
 import { useDocumentFonts } from './useDocumentFonts.ts';
 import './parts/parts.css';
+import { StylePreview } from './parts/ParagraphPieces.tsx';
+import { previewParagraphs } from './styleSelection.ts';
 
+const styleCache = new WeakMap<
+  import('@usual-office/core').Document,
+  { key: string; styles: ReturnType<import('@usual-office/core').Document['docStyles']> }
+>();
+function readStyleList(model: import('@usual-office/core').Document, key: string) {
+  const cached = styleCache.get(model);
+  if (cached?.key === key) return cached.styles;
+  const styles = model.docStyles();
+  styleCache.set(model, { key, styles });
+  return styles;
+}
 const NOT_LAID_OUT: PageLayout = { pieces: new Map(), pages: 1, splitParagraphs: new Map() };
 
 export function DocEditor() {
@@ -76,7 +89,11 @@ export function DocEditor() {
   const index = frozen ?? liveIndex;
   const doc = index?.doc;
 
-  const styleList = useMemo(() => model.docStyles(), [model]);
+  const styleKey = useMemo(
+    () => JSON.stringify([doc?.styles, doc?.styleDefaults]),
+    [doc?.styles, doc?.styleDefaults],
+  );
+  const styleList = readStyleList(model, styleKey);
   const tableStyles = useMemo(() => model.docTableStyles(), [model]);
   const styles = useMemo(() => stylesByName(styleList), [styleList]);
   useDocumentFonts(
@@ -87,6 +104,10 @@ export function DocEditor() {
 
   const selected = view.documentId === documentId ? view.selection : undefined;
   const surface = surfaceAt(index, selected?.focus.paragraph);
+  const preview = useMemo(
+    () => previewParagraphs(surface?.index ?? index, selected, styles, view.previewStyle),
+    [index, surface?.index, selected, styles, view.previewStyle],
+  );
   const part = surface?.part;
   const margin = part && 'margin' in part ? part.margin : undefined;
   const marginPage = Math.min(view.marginPage, layout.pages) - 1;
@@ -276,7 +297,9 @@ export function DocEditor() {
       >
         <PictureEditing value={control.pictureEditing}>
           <FormattingMarks value={view.showMarks}>
-            <DocumentText drawing={drawing} part={part} bodyRef={root} flowRef={flow} />
+            <StylePreview value={preview}>
+              <DocumentText drawing={drawing} part={part} bodyRef={root} flowRef={flow} />
+            </StylePreview>
           </FormattingMarks>
         </PictureEditing>
         <ReviewLayer content={content} index={index} scale={scale} />

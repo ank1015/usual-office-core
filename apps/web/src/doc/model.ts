@@ -241,13 +241,24 @@ const NORMAL: DocStyle = {
 };
 
 /** The styles by name. */
-export type Styles = ReadonlyMap<string, DocStyle>;
+type ResolvedStyle = DocStyle & { characters?: ReadonlyMap<string, Marks> };
+export type Styles = ReadonlyMap<string, ResolvedStyle>;
 
 export function stylesByName(styles: readonly DocStyle[]): Styles {
-  return new Map(styles.map((style) => [style.name, style]));
+  const characters = new Map<string, Marks>();
+  for (const s of styles.filter((candidate) => candidate.character)) {
+    const marks = s.run ?? {
+      ...(s.bold !== undefined && { bold: s.bold }),
+      ...(s.italic !== undefined && { italic: s.italic }),
+      ...(s.underline !== undefined && { underline: s.underline }),
+      ...(s.color !== '#000000' && { color: s.color }),
+    };
+    characters.set(s.name, marks);
+  }
+  return new Map(styles.map((style) => [style.name, { ...style, characters }]));
 }
 
-export function styleOf(styles: Styles, paragraph: Paragraph): DocStyle {
+export function styleOf(styles: Styles, paragraph: Paragraph): ResolvedStyle {
   return styles.get(paragraph.style) ?? styles.get('Normal') ?? NORMAL;
 }
 
@@ -266,7 +277,29 @@ export type ShownMarks = {
 
 export const HYPERLINK_COLOR = '#0563C1';
 
-export function shownMarks(style: DocStyle, marks: Marks): ShownMarks {
+export function effectiveMarks(style: ResolvedStyle, marks: Marks): Marks {
+  return {
+    ...style.run,
+    ...(marks.characterStyle && style.characters?.get(marks.characterStyle)),
+    ...marks,
+  };
+}
+
+export function styledParagraph(style: DocStyle, paragraph: Paragraph): Paragraph {
+  if (!style.settings) return paragraph;
+  const result: Paragraph = {
+    ...Object.fromEntries(Object.entries(style.settings).filter(([, v]) => v != null)),
+    ...paragraph,
+  };
+  if (paragraph.suppressStyleList && !paragraph.list) {
+    delete result.list;
+    delete result.numbering;
+  }
+  return result;
+}
+
+export function shownMarks(style: DocStyle, direct: Marks): ShownMarks {
+  const marks = effectiveMarks(style, direct);
   return {
     bold: marks.bold ?? style.bold ?? false,
     italic: marks.italic ?? style.italic ?? false,
@@ -302,6 +335,7 @@ export const LIST_INDENT = 36;
 export const LIST_HANG = 18;
 
 export function shownParagraph(style: DocStyle, paragraph: Paragraph): ShownParagraph {
+  paragraph = styledParagraph(style, paragraph);
   const { list } = paragraph;
   const level = paragraph.numbering?.levels.find((l) => l.list.level === list?.level);
   const listLeft =
@@ -320,10 +354,16 @@ export function shownParagraph(style: DocStyle, paragraph: Paragraph): ShownPara
 }
 
 // Word groups consecutive paragraphs with matching borders and uses the between edge inside a group.
-export function paragraphEdges(p: Paragraph, shown: ShownParagraph, story?: DocIndex | null) {
+export function paragraphEdges(
+  p: Paragraph,
+  shown: ShownParagraph,
+  story?: DocIndex | null,
+  styles?: Styles,
+) {
   const at = story?.indexOf(p.id) ?? -1;
   const neighbor = (delta: number) => {
-    const adjacent = at < 0 ? undefined : story?.paragraphs[at + delta];
+    const source = at < 0 ? undefined : story?.paragraphs[at + delta];
+    const adjacent = source && styles ? styledParagraph(styleOf(styles, source), source) : source;
     return adjacent && story?.cells.get(p.id)?.position === story?.cells.get(adjacent.id)?.position
       ? adjacent
       : undefined;
@@ -332,13 +372,23 @@ export function paragraphEdges(p: Paragraph, shown: ShownParagraph, story?: DocI
     next = neighbor(1);
   const sameBorders = (other?: Paragraph) =>
     p.borders && other?.borders && JSON.stringify(p.borders) === JSON.stringify(other.borders);
+  const previousAfter =
+    !prev ||
+    prev.sectionEnd ||
+    prev.pageBreakAfter ||
+    p.pageBreakBefore ||
+    (prev.contextualSpacing && prev.style === p.style)
+      ? 0
+      : (prev.spaceAfter ?? styles?.get(prev.style)?.spaceAfter ?? 0);
   const top = sameBorders(prev) ? undefined : p.borders?.top;
   const bottom = sameBorders(next) ? p.borders?.between : p.borders?.bottom;
   return {
     top,
     bottom,
     before:
-      (p.contextualSpacing && prev?.style === p.style ? 0 : shown.spaceBefore) + (top?.offset ?? 0),
+      (p.contextualSpacing && prev?.style === p.style
+        ? 0
+        : Math.max(0, shown.spaceBefore - previousAfter)) + (top?.offset ?? 0),
     after:
       (p.contextualSpacing && next?.style === p.style ? 0 : shown.spaceAfter) +
       (bottom?.offset ?? 0),

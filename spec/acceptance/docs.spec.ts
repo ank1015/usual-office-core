@@ -432,6 +432,12 @@ test('[DOCS-STYLE-001] styles: the gallery and the shortcuts', async ({ page }) 
     'Title',
     'Subtitle',
     'Quote',
+    'Intense Quote',
+    'Emphasis',
+    'Strong',
+    'Subtle Emphasis',
+    'Intense Emphasis',
+    'Book Title',
   ]);
   await gallery.getByRole('menuitemradio', { name: 'Title', exact: true }).click();
   await expect(button(page, 'Styles')).toContainText('Title');

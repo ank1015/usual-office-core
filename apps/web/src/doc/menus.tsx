@@ -2,6 +2,8 @@
 // 15 colours), Font Color (`spec/reference/word/14-font-color.jpg`), the Bullet Library (`11`),
 // the Numbering Library (`12`), Line and Paragraph Spacing (`13`) and the Styles gallery (`10`).
 
+import { showStylePreview } from './styleSelection.ts';
+import { openStyleEditor, openStyles, updateStyle } from './StylePane.tsx';
 import { DefineBullet, numberCommands, openParagraph } from './ParagraphDialogs.tsx';
 import type { CSSProperties } from 'react';
 
@@ -247,10 +249,21 @@ function listSize(points: number) {
 }
 
 export function styleEntries(state: DocRibbonState, actions: DocRibbonActions): MenuEntry[] {
-  return state.styles.map((look) => ({
-    label: look.name,
-    checked: state.style === look.name,
-    style: lookStyle(look, listSize(look.size)),
-    run: () => actions.setStyle(look.name),
-  }));
+  return [
+    ...state.styles.map((look) => ({
+      label: look.displayName ?? look.name,
+      preview: (on: boolean) => showStylePreview(look.name, on),
+      checked: state.style === look.name,
+      style: lookStyle(look, listSize(look.size)),
+      run: () => actions.setStyle(look.name),
+    })),
+    { type: 'divider' },
+    { label: 'Styles Pane', run: openStyles },
+    { label: 'Create a Style', run: () => openStyleEditor(undefined) },
+    { label: 'Modify Style…', run: () => openStyleEditor(state.style ?? 'Normal') },
+    {
+      label: 'Update ' + (state.style ?? 'Normal') + ' to Match Selection',
+      run: () => updateStyle(state.style ?? 'Normal'),
+    },
+  ];
 }

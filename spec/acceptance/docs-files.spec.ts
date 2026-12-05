@@ -10,7 +10,7 @@ import { newDocument } from './doc-fixtures.ts';
 
 const WORD = readFileSync(new URL('../../crates/core/tests/fixtures/word.docx', import.meta.url));
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-const LEFT_OUT = /^Kept as text: 1 text box, 1 paragraph style\.$/;
+const LEFT_OUT = /^Kept as text: 1 text box\.$/;
 
 const paragraphs = (page: Page) =>
   page.getByRole('textbox', { name: 'Document' }).getByRole('paragraph');
@@ -44,6 +44,7 @@ test('[DOCS-FILE-011] a Word import opens its document, saying what was left out
   await page.reload();
   await expect(page.getByRole('alert')).toHaveText(LEFT_OUT);
   await page.getByRole('button', { name: 'Dismiss import information' }).click();
+  await expect(page.getByRole('alert')).toHaveCount(0);
   await page.reload();
   await expectReport(page, 'Report');
   await expect(page.getByRole('alert')).toHaveCount(0);

@@ -140,16 +140,17 @@ test('[DOCS-LAYOUT-002] paragraph spin boxes show mixed values and apply to the 
     await field(name).fill(typed);
     await field(name).press('Enter');
     await expect(lines.first()).toHaveCSS(property, pixels);
-    await expect(lines.last()).toHaveCSS(property, pixels);
+    // The second paragraph adds only the space before that exceeds the first paragraph’s space after.
+    await expect(lines.last()).toHaveCSS(property, name === 'Before' ? /^5\.33/ : pixels);
     await expect(field(name)).toHaveValue(typed);
   }
   await field('Before').press('ArrowUp');
   await expect(field('Before')).toHaveValue('18');
   await expect(lines.first()).toHaveCSS('padding-top', '24px');
-  await expect(lines.last()).toHaveCSS('padding-top', '24px');
+  await expect(lines.last()).toHaveCSS('padding-top', '0px');
   await group.getByRole('button', { name: 'Decrease before', exact: true }).click();
   await expect(field('Before')).toHaveValue('12');
-  await expect(lines.last()).toHaveCSS('padding-top', '16px');
+  await expect(lines.last()).toHaveCSS('padding-top', '0px');
 });
 
 test('[DOCS-LAYOUT-003] every page takes the chosen color and borders, and can clear them', async ({

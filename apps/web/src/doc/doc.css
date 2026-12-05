@@ -3,7 +3,7 @@
    what a document has of its own. */
 
 .doc-style-name {
-  width: 62px;
+  width: 42px;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -863,6 +863,24 @@
   }
 }
 
+.x-ribbon-row[aria-label='Document formatting'] .x-group[aria-label='Styles'] {
+  padding-inline: 2px;
+  gap: 0;
+}
+.x-ribbon-row[aria-label='Document formatting']
+  .x-group[aria-label='Styles']
+  > button[aria-label='Styles'] {
+  padding-inline: 2px;
+  gap: 1px;
+}
+.x-ribbon-row[aria-label='Document formatting']
+  .x-group[aria-label='Styles']
+  > button[aria-label='Styles Pane'] {
+  min-width: 16px;
+  width: 16px;
+  padding: 0;
+}
+
 .doc-line-numbers {
   position: absolute;
   inset: 0;
@@ -877,4 +895,37 @@
 .doc-line-numbers > span {
   position: absolute;
   translate: -100% 0;
+}
+
+.doc-styles-pane {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  overflow-y: auto;
+}
+.doc-style-options {
+  display: grid;
+  flex-basis: 100%;
+  padding-inline-start: 12px;
+}
+.doc-style-row {
+  display: flex;
+  flex-wrap: wrap;
+  border-bottom: 1px solid #ddd;
+}
+.doc-style-row button {
+  border: 0;
+  padding: 8px;
+  background: white;
+}
+.doc-style-row button:first-child {
+  flex: 1;
+  text-align: left;
+}
+.doc-style-row button:is(:hover, [aria-pressed='true']) {
+  background: #eaf2f8;
+}
+.doc-style-toggles {
+  display: flex;
+  gap: 12px;
 }

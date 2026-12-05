@@ -1,3 +1,4 @@
+import { listedStyles } from './styleSelection.ts';
 import './doc.css';
 
 import type { ParagraphList } from '@usual-office/core';
@@ -17,18 +18,6 @@ import { selectionMarks, selectionParagraphs } from './edits.ts';
 import { collapsed, samePlace, stylesByName, textOf } from './model.ts';
 import type { DocRibbonActions, DocRibbonState, DocTextActions, ListState } from './ribbonState.ts';
 import { countWords } from './words.ts';
-
-/** The styles the gallery shows, in its order (DOCS-STYLE-001). */
-const GALLERY = [
-  'Normal',
-  'No Spacing',
-  'Heading 1',
-  'Heading 2',
-  'Heading 3',
-  'Title',
-  'Subtitle',
-  'Quote',
-];
 
 const nothing = () => undefined;
 const NO_ACTIONS: DocTextActions = {
@@ -71,8 +60,8 @@ export function DocTabRibbon() {
   const { index, selection, pending } = view;
   const styles = useMemo(() => stylesByName(view.styles), [view.styles]);
   const gallery = useMemo(
-    () => GALLERY.flatMap((name) => view.styles.filter((s) => s.name === name)),
-    [view.styles],
+    () => listedStyles(view.styles, view.body, 'Recommended'),
+    [view.styles, view.body],
   );
   const state: DocRibbonState = useMemo(() => {
     const at = selection;
