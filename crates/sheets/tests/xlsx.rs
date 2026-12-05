@@ -64,6 +64,15 @@ fn styles_on_an_empty_cell() {
         &format!(r#"<Relationship Id="style" Type="{REL}/styles" Target="styles.xml"/>"#),
     );
     let (book, _) = xlsx::read(&bytes).unwrap();
+    let (again, _) = xlsx::read(&xlsx::write(&book).unwrap().0).unwrap();
+    assert_eq!(
+        book.formats("sheet-1").unwrap(),
+        again.formats("sheet-1").unwrap()
+    );
+    assert_eq!(
+        book.borders("sheet-1").unwrap(),
+        again.borders("sheet-1").unwrap()
+    );
     let f = book.format("sheet-1", 2, 1).unwrap();
     assert_eq!(f.fill_color.as_deref(), Some("#33ccaa"));
     assert_eq!(f.bold, Some(true));
@@ -78,7 +87,12 @@ fn worksheet_objects_and_print_settings() {
     let xml = r#"<sheetData/><autoFilter ref="A1:C9"/><conditionalFormatting sqref="B2:B9"><cfRule type="colorScale" priority="1"><colorScale><cfvo type="min"/><cfvo type="max"/><color rgb="FFFF0000"/><color rgb="FF00CC00"/></colorScale></cfRule></conditionalFormatting><dataValidations><dataValidation type="list" sqref="A2:A9"><formula1>"Yes,No"</formula1></dataValidation></dataValidations><hyperlinks><hyperlink ref="D1" location="'Sales &amp; Tax'!A1"/></hyperlinks><pageSetup paperSize="9" orientation="landscape"/><headerFooter><oddHeader>&amp;LTax&amp;R&amp;P</oddHeader></headerFooter>"#;
     let (book, omitted) = xlsx::read(&fixture(xml, &[], "")).unwrap();
     assert!(omitted.is_empty(), "{omitted:?}");
+    let (bytes, skipped) = xlsx::write(&book).unwrap();
+    assert!(skipped.is_empty(), "{skipped:?}");
+    let (again, skipped) = xlsx::read(&bytes).unwrap();
+    assert!(skipped.is_empty(), "{skipped:?}");
     let native = usual_sheets::file::to_json(&book);
+    assert_eq!(native, usual_sheets::file::to_json(&again));
     for name in [
         "colorScale",
         "validation",
@@ -90,4 +104,37 @@ fn worksheet_objects_and_print_settings() {
         assert!(native.contains(name), "{name}");
     }
     usual_sheets::file::from_json(&native).unwrap();
+}
+
+// SHEETS-XLSX-004
+#[test]
+fn caches_are_excel_values_and_spill_children_reopen() {
+    let book = usual_sheets::file::from_json(include_str!("fixtures/calculation.json"));
+    let mut book = book.unwrap();
+    let id = book.sheets()[0].id.clone();
+    for (col, input) in [
+        (3, "=2+4"),
+        (4, "=TRUE"),
+        (5, "=\"007\""),
+        (6, "=SEQUENCE(2,1)"),
+    ] {
+        book.apply(usual_sheets::Op::SetCell {
+            sheet: id.clone(),
+            row: 0,
+            col,
+            input: input.into(),
+        })
+        .unwrap();
+    }
+    let (bytes, _) = xlsx::write(&book).unwrap();
+    let zip = usual_ooxml::zip::Archive::new(&bytes).unwrap();
+    let xml = String::from_utf8(zip.read("xl/worksheets/sheet1.xml").unwrap().unwrap()).unwrap();
+    for tag in ["<f>2+4</f><v>6</v>", "<v>007</v>", "t=\"array\""] {
+        assert!(xml.contains(tag), "{tag}: {xml}");
+    }
+    let (again, _) = xlsx::read(&bytes).unwrap();
+    assert_eq!(
+        again.cell("sheet-1", 1, 6).unwrap().unwrap().value,
+        Value::Number(2.)
+    );
 }

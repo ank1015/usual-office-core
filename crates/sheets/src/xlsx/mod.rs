@@ -6,6 +6,8 @@ mod package;
 mod print;
 mod rules;
 mod styles;
+mod write;
+pub use write::write;
 
 use crate::{CalculationMode, DefinedName, Error, Op, Workbook};
 use package::{Relationships, part, relationships};

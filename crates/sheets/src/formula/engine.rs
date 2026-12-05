@@ -1085,6 +1085,14 @@ impl Formulas {
         spill_at(&self.cells, &self.anchors, place).map(|(_, value)| value)
     }
 
+    pub(crate) fn spill_last(&self, place: Place) -> Option<CellRef> {
+        let cell = self.cells.get(&place)?;
+        cell.spilled
+            .then(|| cell.footprint(place))
+            .flatten()
+            .map(|area| area.last)
+    }
+
     /// The cells of a sheet that show a spilled value, not empty, in row and column order.
     pub(crate) fn spill_end(&self, sheet: usize) -> Option<(u32, u32)> {
         self.anchors
