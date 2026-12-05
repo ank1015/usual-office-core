@@ -26,6 +26,7 @@ import {
   useNotes,
   workbookHasNotes,
 } from '../notes/notes.ts';
+import { openSpelling } from '../proofing/SpellingPane.tsx';
 import { Button, Group, MenuButton, type MenuEntry, RibbonTab } from './controls.tsx';
 import { closePane, openDialog, usePaneId } from './hosts.tsx';
 import './review.css';
@@ -145,6 +146,13 @@ export function ReviewRibbon() {
         />
       </Group>
       <Group name="Proofing">
+        <Button
+          label="Spelling"
+          icon="review:spelling-statistics"
+          shortcut="f7"
+          text
+          onClick={() => openSpelling(editor)}
+        />
         <Button
           label="Workbook Statistics"
           icon="review:workbook-statistics"
