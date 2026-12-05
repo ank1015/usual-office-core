@@ -44,8 +44,8 @@ export const noteKey = (sheet: string, row: number, col: number) => `${sheet}!${
 export type NotePlace = { sheet: string; row: number; col: number };
 
 type State = {
-  /** Notes kept shown by Show/Hide Note, by `noteKey`. */
-  shown: ReadonlySet<string>;
+  /** Per-note visibility exceptions to Show All Notes, by `noteKey`. */
+  toggled: ReadonlySet<string>;
   /** Show All Notes. */
   all: boolean;
   /** The note being written; `n` counts requests, so that asking again gives it the keyboard. */
@@ -57,7 +57,7 @@ type State = {
   peek: (NotePlace & { from: Selection }) | undefined;
 };
 
-let state: State = { shown: new Set(), all: false, editing: undefined, peek: undefined };
+let state: State = { toggled: new Set(), all: false, editing: undefined, peek: undefined };
 let requests = 0;
 const listeners = new Set<() => void>();
 
@@ -129,16 +129,16 @@ export function stepNote(editor: Editor, delta: 1 | -1) {
 export function toggleNote(editor: Editor) {
   const { row, col } = editor.selection.active;
   const key = noteKey(editor.sheet, row, col);
-  const shown = new Set(state.shown);
-  if (shown.has(key)) shown.delete(key);
-  else shown.add(key);
-  set({ shown, peek: undefined });
+  const toggled = new Set(state.toggled);
+  if (toggled.has(key)) toggled.delete(key);
+  else toggled.add(key);
+  set({ toggled, peek: undefined });
   editor.focusGrid();
 }
 
 /** Show All Notes: shows every note; again, hides every one, those kept shown too (as Excel). */
 export function toggleAllNotes(editor: Editor) {
-  set(state.all ? { all: false, shown: new Set() } : { all: true });
+  set({ all: !state.all, toggled: new Set(), peek: undefined });
   editor.focusGrid();
 }
 

@@ -27,9 +27,14 @@ export function threadsOf(editor: Editor): CommentThread[] {
   return cached.threads;
 }
 
-/** A cell's open thread: a cell has at most one, the resolved ones aside. */
+/** A cell's first open thread in reading order. */
 export function openThreadAt(threads: CommentThread[], row: number, col: number) {
   return threads.find((t) => !t.resolved && t.row === row && t.col === col);
+}
+
+/** Prefer the open thread for a cell's preview, otherwise show a resolved one. */
+export function threadAt(threads: CommentThread[], row: number, col: number) {
+  return openThreadAt(threads, row, col) ?? threads.find((t) => t.row === row && t.col === col);
 }
 
 /**
