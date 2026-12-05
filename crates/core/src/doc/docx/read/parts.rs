@@ -194,8 +194,16 @@ impl Links {
             .then(|| Box::new(drawing_anchor(frame)));
         let data = frame.child(A, "graphic")?.child(A, "graphicData")?;
         let props = frame.child(WP, "docPr");
+        let decorative = props
+            .and_then(|p| {
+                descendants(p).find(|e| e.name == "decorative" && e.attr("", "val") == Some("1"))
+            })
+            .map(|_| true);
+        let alt = props.and_then(|p| p.attr("", "descr")).map(str::to_owned);
         if let Some(shape) = data.elements().find(|n| n.name == "wsp") {
             return Some(DocObject::Shape(crate::DrawingShape {
+                alt,
+                decorative,
                 preset: descendants(shape)
                     .find(|n| n.is(A, "prstGeom"))
                     .and_then(|n| n.attr("", "prst"))
@@ -259,13 +267,8 @@ impl Links {
             height,
             anchor,
             border,
-            decorative: props
-                .and_then(|p| {
-                    descendants(p)
-                        .find(|e| e.name == "decorative" && e.attr("", "val") == Some("1"))
-                })
-                .map(|_| true),
-            alt: props.and_then(|p| p.attr("", "descr")).map(str::to_owned),
+            decorative,
+            alt,
         })
     }
 
@@ -338,6 +341,8 @@ impl Links {
             width,
             height,
             anchor,
+            alt: shape.attr("", "alt").map(str::to_owned),
+            decorative: None,
             preset: match shape.name.as_str() {
                 "oval" => "ellipse",
                 "line" => "line",

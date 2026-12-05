@@ -160,7 +160,13 @@ fn drawing<'a>(x: &mut xml::Writer, id: &str, object: &'a DocObject, stories: &m
             alt.as_deref(),
             *decorative == Some(true),
         ),
-        DocObject::Shape(shape) => (shape.width, shape.height, &shape.anchor, None, false),
+        DocObject::Shape(shape) => (
+            shape.width,
+            shape.height,
+            &shape.anchor,
+            shape.alt.as_deref(),
+            shape.decorative == Some(true),
+        ),
         _ => return,
     };
     let (cx, cy) = (

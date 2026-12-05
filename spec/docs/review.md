@@ -82,3 +82,12 @@ Consecutive typing or deletion by one author at the same editing position shares
 ### DOCS-COMMENT-003: Local comment threads
 
 File > Options stores Your name locally, initially You. Comments and revisions show the full display name, initials and local date and time. Resolving a thread collapses it and keeps Reopen available. The Comments pane filters All, Active or Resolved. Delete offers the current thread, all threads or all resolved threads. Posting a reply retains focus in the reply box. Cutting an entire commented passage and pasting it elsewhere in the document moves the thread to its text, with cut and paste independently undoable. Mentions have no account directory in the local editor.
+
+### DOCS-ACCESS-001: Check Accessibility
+
+Review › Check Accessibility and the accessibility status button open a pane listing errors and
+warnings. Each result selects its location and offers recommended actions. Check pictures and
+shapes for missing alt text, tables for missing header rows and merged cells, headings for skipped
+levels and empty text, link labels for unclear text, and visible text for insufficient contrast.
+A decorative drawing needs no description. The status reads “Accessibility: Good to go” when the
+list is empty and “Accessibility: Investigate” otherwise. Fixes update the document and support Undo.
