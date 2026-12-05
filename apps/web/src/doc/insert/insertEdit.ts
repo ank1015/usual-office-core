@@ -25,7 +25,7 @@ export function insertEdit(
   if (target === undefined) return false;
   const { finder, index, documentId, selection } = target;
   const edit = make(index, documentId, selection);
-  return edit !== undefined && finder.perform(edit);
+  return edit !== undefined && finder.perform(edit, () => insertEdit(make));
 }
 
 /** Formatting at the insertion point, including marks chosen for the next typed character. */

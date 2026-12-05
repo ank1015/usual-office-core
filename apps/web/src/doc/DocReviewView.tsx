@@ -1,3 +1,6 @@
+import { useState } from 'react';
+import { collapsed } from './model.ts';
+import { piecesById, measureLines } from './dom.ts';
 import { useFileInfo } from '../editor/fileInfo.ts';
 import { useEditor } from '../editor/editor.tsx';
 import { Button, ComboBox, Group, RibbonDialog, RibbonTab } from '../editor/ribbon/controls.tsx';
@@ -91,15 +94,72 @@ export function DocViewRibbon() {
   );
 }
 
+export function openWordCount() {
+  docView().finder?.selection();
+  openDialog((close) => <WordCount close={close} />);
+}
 function WordCount({ close }: { close: () => void }) {
   const view = useDocView();
-  const count = documentCount(view.index, view.selection, view.pages, view.pieces);
+  const [include, setInclude] = useState(true);
+  const selected = view.selection && !collapsed(view.selection);
+  const {
+    counts: count,
+    fragments,
+    boxes,
+  } = documentCount(
+    selected ? view.index : view.body,
+    view.selection,
+    view.pages,
+    view.pieces,
+    include,
+  );
+  const root = document.querySelector<HTMLElement>('.doc-text'),
+    pieces = root && piecesById(root);
+  let lines = 0;
+  for (const box of boxes) {
+    const element =
+      pieces
+        ?.get(box.paragraph)
+        ?.flatMap((piece) =>
+          Array.from(
+            piece.querySelectorAll<HTMLElement>(
+              '[data-at="' + box.at + '"] .doc-box-content > span',
+            ),
+          ),
+        ) ?? [];
+    if (!element.length) {
+      lines += box.text.length;
+      continue;
+    }
+    for (const paragraph of element) {
+      const range = new Range();
+      range.selectNodeContents(paragraph);
+      lines += Math.max(1, new Set(Array.from(range.getClientRects(), (r) => r.top)).size);
+    }
+  }
+  for (const { paragraph, from, to } of fragments) {
+    const elements = pieces?.get(paragraph.id);
+    const el = elements?.[0];
+    if (!el || !elements) {
+      lines++;
+      continue;
+    }
+    const measured = measureLines(
+      elements,
+      el.offsetWidth ? el.getBoundingClientRect().width / el.offsetWidth : 1,
+    );
+    lines += measured.heights.filter(
+      (_, i) =>
+        ((measured.start(i) ?? 0) < to && (measured.start(i + 1) ?? Infinity) > from) || !to,
+    ).length;
+  }
   const rows = [
     ['Pages', count.pages],
     ['Words', count.words],
     ['Characters (no spaces)', count.characters - count.spaces],
     ['Characters (with spaces)', count.characters],
     ['Paragraphs', count.paragraphs],
+    ['Lines', lines],
   ] as const;
   return (
     <RibbonDialog title="Word Count" className="doc-word-count" close={close} closeLabel="OK">
@@ -111,6 +171,10 @@ function WordCount({ close }: { close: () => void }) {
           </div>
         ))}
       </dl>
+      <label>
+        <input type="checkbox" checked={include} onChange={(e) => setInclude(e.target.checked)} />
+        Include textboxes, footnotes and endnotes
+      </label>
     </RibbonDialog>
   );
 }
@@ -139,15 +203,7 @@ export function DocReview() {
   return (
     <RibbonTab label="Document review">
       <Group name="Proofing">
-        <Button
-          label="Word Count"
-          icon="doc:word-count"
-          text
-          onClick={() => {
-            docView().finder?.selection();
-            openDialog((close) => <WordCount close={close} />);
-          }}
-        />
+        <Button label="Word Count" icon="doc:word-count" text onClick={openWordCount} />
       </Group>
       <CommentGroup />
       <TrackingGroup />

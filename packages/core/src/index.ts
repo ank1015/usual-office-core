@@ -47,6 +47,7 @@ export type {
   Comment,
   DocStyle,
   TextScript,
+  UnderlineStyle,
   DocColumns,
   DocBody,
   DocPictureSize,

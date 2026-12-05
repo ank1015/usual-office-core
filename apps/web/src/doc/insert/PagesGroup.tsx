@@ -13,7 +13,6 @@ export function PagesGroup() {
         icon="doc:page-break"
         text
         disabled={mode === 'Viewing' || !canInsertBreak(index, selection)}
-        shortcut="mod+enter"
         onClick={() => insertPageBreak(editor)}
       />
     </Group>

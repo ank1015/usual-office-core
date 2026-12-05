@@ -1,3 +1,4 @@
+import { matchShortcut } from '../editor/shortcuts.ts';
 import { Select } from '../editor/ribbon/Select.tsx';
 import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { ObjectMenu, useObjectMenu } from '../editor/ribbon/insert/ObjectMenu.tsx';
@@ -106,11 +107,8 @@ export function TextMenu({
       'keydown',
       (e) => {
         const input = surface(e.target);
-        if (
-          !input ||
-          !(e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10') || e.key === 'F7')
-        )
-          return;
+        const command = matchShortcut(e, 'document')?.command;
+        if (!input || !(command === 'context' || command === 'spelling')) return;
         const { finder } = docView();
         const place = finder?.selection()?.focus;
         if (!place) return;

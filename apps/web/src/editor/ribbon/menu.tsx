@@ -8,6 +8,7 @@
 // Enter or Space chooses, Escape closes one level, Tab closes them all. Pressing an item does
 // not take the focus from the cells' input; closing a menu gives the keyboard back to the cells.
 
+import { displayChord } from '../shortcuts.ts';
 import {
   createContext,
   type CSSProperties,
@@ -75,6 +76,7 @@ export const IS_MAC = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? '
  * elsewhere; `alt+=` is "Option+=" or "Alt+=".
  */
 export function shortcutText(keys: string): string {
+  if (/^(Meta|Ctrl|Alt|Shift|F[0-9])/.test(keys)) return displayChord(keys);
   const parts = keys.split('+').filter((p, i, all) => p !== '' || i === all.length - 1);
   // `mod++` splits into an empty last part: the key is `+`.
   const key = keys.endsWith('++') ? '+' : (parts.pop() ?? '');

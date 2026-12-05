@@ -33,7 +33,6 @@ function NewCommentButton() {
       label="New Comment"
       text
       icon="review:new-comment"
-      shortcut="mod+alt+m"
       disabled={mode === 'Viewing'}
       onClick={newComment}
     />

@@ -416,7 +416,7 @@ export class PartCommands {
         [{ kind: 'toc', id: newId(), levels: 3 }],
         'after',
       );
-      if (edit) this.#finder.perform(edit);
+      if (edit) this.#finder.perform(edit, () => this.contents(false));
     }
     this.#focus();
   }
@@ -427,17 +427,20 @@ export class PartCommands {
     const at = this.#finder.selection()?.focus;
     if (!body || !documentId || !at || !body.has(at.paragraph)) return;
     const paragraph: Paragraph = { id: newId(), style: 'Normal' };
-    this.#finder.perform({
-      ops: [
-        {
-          type: 'insertNote',
-          paragraph: at.paragraph,
-          at: at.at,
-          note: { id: newId(), kind, paragraphs: [paragraph] },
-        },
-      ],
-      selection: caretAt({ paragraph: paragraph.id, at: 0 }),
-    });
+    this.#finder.perform(
+      {
+        ops: [
+          {
+            type: 'insertNote',
+            paragraph: at.paragraph,
+            at: at.at,
+            note: { id: newId(), kind, paragraphs: [paragraph] },
+          },
+        ],
+        selection: caretAt({ paragraph: paragraph.id, at: 0 }),
+      },
+      () => this.insertNote(kind),
+    );
     this.#focus();
   }
 

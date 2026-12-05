@@ -4,7 +4,7 @@ import { useEditor } from '../../editor/editor.tsx';
 import { openDialog, RibbonDialog, RibbonField } from '../../editor/ribbon/controls.tsx';
 import { caretAt } from '../model.ts';
 import type { DocFinder } from '../docState.ts';
-import { insertTarget } from './insertEdit.ts';
+import { insertEdit, insertTarget } from './insertEdit.ts';
 import { linkAddress } from './linkAddress.ts';
 import { changeLink, linkTarget } from './linkEdits.ts';
 
@@ -47,7 +47,17 @@ function LinkDialog({
         display.trim() === '' ? (url ?? '') : display,
         url,
       );
-      if (edit === undefined || !editor.perform(edit)) return;
+      const repeat = () =>
+        insertEdit((index, _id, at) => {
+          const next = linkTarget(index, at);
+          return changeLink(
+            index,
+            next,
+            text === initial.text && next.text ? next.text : display || url || '',
+            url,
+          );
+        });
+      if (edit === undefined || !editor.perform(edit, repeat)) return;
     } else editor.select(caretAt(current.index.ordered(target.selection).end));
     close();
     queueMicrotask(focusEditor);

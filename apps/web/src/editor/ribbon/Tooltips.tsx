@@ -4,6 +4,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 
+import { displayChord, shortcutForLabel } from '../shortcuts.ts';
+
 const DELAY = 500;
 
 type Shown = { text: string; key: string | undefined; x: number; y: number; above: boolean };
@@ -30,9 +32,10 @@ export function Tooltips() {
         if (!el.isConnected) return;
         const box = el.getBoundingClientRect();
         const above = box.bottom + 40 > innerHeight;
+        const shortcut = shortcutForLabel(el.getAttribute('aria-label') ?? el.dataset['tip'] ?? '');
         setShown({
           text: el.dataset['tip'] ?? '',
-          key: el.dataset['tipKey'],
+          key: shortcut ? displayChord(shortcut) : el.dataset['tipKey'],
           x: box.left + box.width / 2,
           y: above ? box.top - 6 : box.bottom + 6,
           above,
