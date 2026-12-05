@@ -386,7 +386,7 @@ fn edit_inner(doc: &mut Doc, op: Op) -> Result<bool, Error> {
         } => {
             let (list, index) = doc.location(&paragraph)?;
             crate::validate::check_id(&id)?;
-            if doc.ids().contains(&id.as_str()) {
+            if doc.has_id(&id) {
                 return Err(Error::DuplicateId {
                     kind: "paragraph",
                     id,

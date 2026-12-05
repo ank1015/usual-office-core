@@ -28,8 +28,22 @@ struct Bias {
 }
 
 fn changed_blocks(old: &Doc, new: &Doc) -> Vec<Step> {
+    // `Doc::paragraph` scans the document. Look each one up in a sorted list of the same
+    // paragraphs instead (IDs are unique), so a table edit is not quadratic in its size.
+    let mut found: Vec<_> = new
+        .paragraphs()
+        .chain(new.lists().flat_map(|(_, ps)| ps))
+        .map(|p| (p.id.as_str(), p))
+        .collect();
+    found.sort_unstable_by_key(|(id, _)| *id);
+    let find = |id: &str| {
+        found
+            .binary_search_by_key(&id, |(id, _)| id)
+            .ok()
+            .map(|i| found[i].1)
+    };
     old.all_paragraphs()
-        .flat_map(|p| match new.paragraph(&p.id) {
+        .flat_map(|p| match find(&p.id) {
             None => vec![Step::Gone { p: p.id.clone() }],
             Some(q) if p.runs != q.runs => rewritten(p, q),
             _ => Vec::new(),

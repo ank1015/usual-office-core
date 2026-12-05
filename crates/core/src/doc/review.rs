@@ -94,6 +94,7 @@ fn selected_mark(mark: Option<&Suggestion>, ids: Option<&[String]>) -> bool {
     mark.is_some_and(|m| ids.is_none_or(|ids| ids.contains(&m.id)))
 }
 
+#[allow(clippy::too_many_lines)] // One pass over the runs and breaks of every paragraph.
 pub(crate) fn decision(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
     let (ids, category, accept) = match op {
         Op::AcceptSuggestions { ids, category } => (ids, category, true),
@@ -114,6 +115,9 @@ pub(crate) fn decision(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
         *category != Some(crate::RevisionCategory::Formatting)
             && selected_mark(mark.as_deref(), ids.as_deref())
     };
+    // The paragraph after `p` in reading order. `Doc::following` is either that one or none,
+    // so a join is looked up only when it could be one: `following` scans the document.
+    let mut later: Option<&Paragraph> = None;
     for p in doc.all_paragraphs().rev() {
         let mut to = text::paragraph_length(p);
         for run in p.runs.iter().rev() {
@@ -179,13 +183,20 @@ pub(crate) fn decision(doc: &Doc, op: &Op) -> Option<Vec<Op>> {
                 settings: Some(changes),
             });
         }
-        if let Some(next) = doc.following(&p.id)
+        let may_join = if accept {
+            joined
+        } else {
+            later.is_some_and(|next| selected(&next.inserted))
+        };
+        if may_join
+            && let Some(next) = doc.following(&p.id)
             && ((accept && joined) || (!accept && selected(&next.inserted)))
         {
             ops.push(Op::JoinParagraphs {
                 paragraph: p.id.clone(),
             });
         }
+        later = Some(p);
     }
     if !page.section.is_keep() {
         ops.push(Op::SetDocPage { settings: page });

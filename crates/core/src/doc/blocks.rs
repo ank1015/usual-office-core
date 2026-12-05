@@ -613,18 +613,31 @@ impl Doc {
         ids
     }
 
+    /// Whether `ids` has this one, without listing them all.
+    pub(crate) fn has_id(&self, id: &str) -> bool {
+        self.bookmarks.iter().any(|b| b.id == id)
+            || self.blocks.iter().any(|b| {
+                b.id() == id
+                    || matches!(b, DocBlock::Table(t) if t.descendants().any(|table| {
+                        (!std::ptr::eq(t, table) && table.id == id)
+                            || table.rows.iter().any(|r| r.id == id)
+                    }))
+            })
+            || self
+                .lists()
+                .enumerate()
+                .any(|(i, (key, ps))| (i >= 2 && key == id) || ps.iter().any(|p| p.id == id))
+    }
+
     pub(crate) fn lists(&self) -> impl Iterator<Item = (&str, &[Paragraph])> {
         self.outer_lists().chain(self.box_lists())
     }
 
     pub(crate) fn box_paragraphs(&self) -> impl DoubleEndedIterator<Item = &Paragraph> {
-        self.box_lists()
-            .flat_map(|(_, ps)| ps)
-            .collect::<Vec<_>>()
-            .into_iter()
+        self.box_lists().flat_map(|(_, ps)| ps)
     }
 
-    fn box_lists(&self) -> impl Iterator<Item = (&str, &[Paragraph])> {
+    fn box_lists(&self) -> impl DoubleEndedIterator<Item = (&str, &[Paragraph])> {
         self.paragraphs()
             .chain(self.outer_lists().flat_map(|(_, ps)| ps))
             .flat_map(|p| &p.runs)
@@ -635,7 +648,7 @@ impl Doc {
             .map(|s| (s.id.as_str(), s.paragraphs.as_slice()))
     }
 
-    fn outer_lists(&self) -> impl Iterator<Item = (&str, &[Paragraph])> {
+    fn outer_lists(&self) -> impl DoubleEndedIterator<Item = (&str, &[Paragraph])> {
         [
             ("header", self.header.as_slice()),
             ("footer", self.footer.as_slice()),
