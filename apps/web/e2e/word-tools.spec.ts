@@ -25,10 +25,7 @@ test('[DOCS-FILE-027] import shows progress and recovers from an invalid Word fi
 }) => {
   await page.goto('/');
   const progressShown = page.getByRole('progressbar', { name: 'Import progress' });
-  let release = () => {};
-  const paused = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const { promise: paused, resolve: release } = Promise.withResolvers<void>();
   await page.route('**/import.worker-*.js', async (route) => {
     await paused;
     await route.continue();
