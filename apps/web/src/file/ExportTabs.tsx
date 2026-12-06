@@ -18,10 +18,11 @@ import { DOCX_TYPE } from './docx.ts';
 import { startPdf } from './exportPdf.tsx';
 import { chosenSheetsXlsx, sheetViewOps, valuesSaved } from './exportSheets.ts';
 import { documentMarkdown, documentText } from './exportText.ts';
+import { downloadWorkbook } from './workbookFile.ts';
 import { writeWordFile } from './writeWordFile.ts';
 import './export.css';
 
-export type ExportFormat = 'xlsx' | 'docx' | 'pdf' | 'csv' | 'md' | 'txt';
+export type ExportFormat = 'xlsx' | 'docx' | 'pdf' | 'csv' | 'md' | 'txt' | 'uoffice';
 
 const LABELS: Record<ExportFormat, string> = {
   xlsx: 'Excel Workbook (.xlsx)',
@@ -30,6 +31,7 @@ const LABELS: Record<ExportFormat, string> = {
   csv: 'CSV UTF-8 (.csv)',
   md: 'Markdown (.md)',
   txt: 'Plain Text (.txt)',
+  uoffice: 'Usual Office Workbook (.uoffice)',
 };
 
 /** The formats that hold every one of these tabs in one file, the first chosen at first. */
@@ -37,9 +39,9 @@ export function formatsFor(tabs: readonly FileRecord[]): ExportFormat[] {
   const sheets = tabs.filter((t) => t.sheet).length;
   const docs = tabs.length - sheets;
   if (tabs.length === 0) return [];
-  if (sheets && docs) return ['pdf'];
-  if (sheets) return sheets === 1 ? ['xlsx', 'pdf', 'csv'] : ['xlsx', 'pdf'];
-  return docs === 1 ? ['docx', 'pdf', 'md', 'txt'] : ['pdf', 'md', 'txt'];
+  if (sheets && docs) return ['pdf', 'uoffice'];
+  if (sheets) return sheets === 1 ? ['xlsx', 'pdf', 'csv', 'uoffice'] : ['xlsx', 'pdf', 'uoffice'];
+  return docs === 1 ? ['docx', 'pdf', 'md', 'txt', 'uoffice'] : ['pdf', 'md', 'txt', 'uoffice'];
 }
 
 const report = (cause: unknown) =>
@@ -78,6 +80,9 @@ export async function exportTabs(
   if (!first) return;
   const name = tabs.length === 1 ? first.name : file.bookName;
   switch (format) {
+    case 'uoffice':
+      await downloadWorkbook(file.book, file.flush, { ids: new Set(tabs.map((t) => t.id)), name });
+      return;
     case 'pdf':
       await file.flush();
       startPdf(file.book, name, file.id, tabs);
@@ -180,8 +185,9 @@ export function ExportTabsDialog({
   const [picked, setPicked] = useState<ExportFormat>();
   const format = picked && formats.includes(picked) ? picked : formats[0];
   const [json, setJson] = useState<string>();
+  const keepsSheets = ticked.some((t) => t.sheet);
   useEffect(() => {
-    if (format !== 'xlsx' || json !== undefined) return;
+    if ((format !== 'xlsx' && format !== 'uoffice') || !keepsSheets || json !== undefined) return;
     let live = true;
     void grids(file).then((content) => {
       if (live) setJson(content);
@@ -189,9 +195,12 @@ export function ExportTabsDialog({
     return () => {
       live = false;
     };
-  }, [format, json, file]);
+  }, [format, json, file, keepsSheets]);
   const keep = ticked.flatMap((t) => (t.sheet ? [t.sheet] : [])).join('\n');
-  const saved = format === 'xlsx' && json ? valuesSaved(json, new Set(keep.split('\n'))) : 0;
+  const saved =
+    (format === 'xlsx' || format === 'uoffice') && keepsSheets && json
+      ? valuesSaved(json, new Set(keep.split('\n')))
+      : 0;
   const tick = (ids: readonly string[], on: boolean) => {
     const next = new Set(chosen);
     for (const id of ids) {

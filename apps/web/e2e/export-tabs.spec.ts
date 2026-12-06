@@ -78,6 +78,7 @@ test('[DOCS-BOOK-007] File › New adds a document or a sheet to this workbook',
     'Download as Excel Workbook (.xlsx)',
     'Download as CSV UTF-8 (.csv)',
     'Download as PDF (.pdf)',
+    'Download as Usual Office Workbook (.uoffice)',
   ]);
 });
 
@@ -101,12 +102,18 @@ test('[DOCS-BOOK-009] the formats offered hold every ticked tab; documents as on
     'PDF (.pdf)',
     'Markdown (.md)',
     'Plain Text (.txt)',
+    'Usual Office Workbook (.uoffice)',
   ]);
   await box(page, 'Sheet1').check();
-  expect(await formats(page)).toEqual(['PDF (.pdf)']);
+  expect(await formats(page)).toEqual(['PDF (.pdf)', 'Usual Office Workbook (.uoffice)']);
   await box(page, 'Sheet1').uncheck();
   await box(page, 'Document 1').check();
-  expect(await formats(page)).toEqual(['PDF (.pdf)', 'Markdown (.md)', 'Plain Text (.txt)']);
+  expect(await formats(page)).toEqual([
+    'PDF (.pdf)',
+    'Markdown (.md)',
+    'Plain Text (.txt)',
+    'Usual Office Workbook (.uoffice)',
+  ]);
   await saveAs(page).click();
   await page.getByRole('option', { name: 'Markdown (.md)' }).click();
   const downloading = page.waitForEvent('download');
@@ -136,7 +143,12 @@ test('[DOCS-BOOK-009] Excel of the ticked sheets saves formulas reading sheets l
   await fileMenu(page, 'Export', 'Choose Tabs…');
   await expect(box(page, 'Sheet2')).toBeChecked();
   await expect(saveAs(page)).toHaveText('Excel Workbook (.xlsx)');
-  expect(await formats(page)).toEqual(['Excel Workbook (.xlsx)', 'PDF (.pdf)', 'CSV UTF-8 (.csv)']);
+  expect(await formats(page)).toEqual([
+    'Excel Workbook (.xlsx)',
+    'PDF (.pdf)',
+    'CSV UTF-8 (.csv)',
+    'Usual Office Workbook (.uoffice)',
+  ]);
   await expect(exportDialog(page)).toContainText(
     '1 cell uses sheets left out and is saved as its value.',
   );
@@ -301,4 +313,53 @@ test('[DOCS-BOOK-010] links between tabs keep working in the opened workbook', a
   await links.getByRole('button', { name: 'Close', exact: true }).last().click();
   await expect(text(page)).toContainText('Changed words');
   expect(sheet?.sheet).toBeTruthy();
+});
+
+test('[DOCS-BOOK-010] some tabs as a workbook file: chosen in Export, or the tab showing', async ({
+  page,
+}) => {
+  await newDocument(page);
+  await text(page).pressSequentially('Kept words');
+  await newTab(page);
+  await text(page).pressSequentially('Left out');
+  await newSheet(page, 'Sheet1');
+  await fill(page, { A1: '5' });
+  await newSheet(page, 'Sheet2');
+  await fill(page, { A1: '=Sheet1!A1*2', A2: '=A1+1' });
+  await fileMenu(page, 'Export', 'Choose Tabs…');
+  await box(page, 'Document 1').check();
+  await saveAs(page).click();
+  await page.getByRole('option', { name: 'Usual Office Workbook (.uoffice)' }).click();
+  await expect(exportDialog(page)).toContainText(
+    '1 cell uses sheets left out and is saved as its value.',
+  );
+  let downloading = page.waitForEvent('download');
+  await exportDialog(page).getByRole('button', { name: 'Export', exact: true }).click();
+  const some = await downloading;
+  expect(some.suggestedFilename()).toBe('Untitled workbook.uoffice');
+  // The tab showing alone, from Export › This Sheet.
+  downloading = page.waitForEvent('download');
+  await fileMenu(page, 'Export', 'This Sheet', 'Download as Usual Office Workbook (.uoffice)');
+  const one = await downloading;
+  expect(one.suggestedFilename()).toBe('Sheet2.uoffice');
+  const single = JSON.parse(readFileSync(await one.path(), 'utf8')) as {
+    name: string;
+    tabs: { name: string }[];
+  };
+  expect(single.name).toBe('Sheet2');
+  expect(single.tabs.map((t) => t.name)).toEqual(['Sheet2']);
+
+  await page.getByRole('link', { name: 'Back to the workspace' }).click();
+  await page.getByLabel('Import Word document or Excel workbook').setInputFiles({
+    name: 'Untitled workbook.uoffice',
+    mimeType: 'application/json',
+    buffer: readFileSync(await some.path()),
+  });
+  await expect(tabs(page).getByRole('tab')).toHaveText(['Document 1', 'Sheet2']);
+  await expect(text(page)).toContainText('Kept words');
+  await tab(page, 'Sheet2').click();
+  await cell(page, 'A1').click();
+  await expect(page.getByRole('textbox', { name: 'Cell input' })).toHaveValue('10');
+  await cell(page, 'A2').click();
+  await expect(page.getByRole('textbox', { name: 'Cell input' })).toHaveValue('=A1+1');
 });

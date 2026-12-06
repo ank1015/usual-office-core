@@ -1,16 +1,33 @@
 // The workbook file (DOCS-BOOK-010): Download a copy writes the whole workbook as one `.uoffice`
-// file, and opening one makes a new workbook with the same tabs.
+// file, Export some of its tabs, and opening one makes a new workbook with the same tabs.
 
 import { fileName, saveBlob } from '../editor/ribbon/download.ts';
 import { openWorkbookFile, type WorkbookFile, workbookFile } from '../storage.ts';
+import { chosenSheetsJson } from './exportSheets.ts';
 
 export const WORKBOOK_EXTENSION = 'uoffice';
 const REFUSED = "This file isn't a Usual Office workbook.";
 
-/** Downloads the whole workbook, its open edits saved first. */
-export async function downloadWorkbook(book: string, flush?: () => Promise<void>) {
+/** Only these tabs of a workbook file, under this name; their sheets keep what they read. */
+function chosen(file: WorkbookFile, ids: ReadonlySet<string>, name: string): WorkbookFile {
+  const tabs = file.tabs.filter((t) => ids.has(t.id));
+  const keep = new Set(tabs.flatMap((t) => (t.sheet ? [t.sheet] : [])));
+  const sheets = keep.size && file.sheets !== null ? chosenSheetsJson(file.sheets, keep) : null;
+  return { ...file, name, tabs, sheets };
+}
+
+/**
+ * Downloads the workbook, its open edits saved first: every tab, or only the tabs chosen, the
+ * file then named as given (DOCS-BOOK-010).
+ */
+export async function downloadWorkbook(
+  book: string,
+  flush?: () => Promise<void>,
+  only?: { ids: ReadonlySet<string>; name: string },
+) {
   await flush?.();
-  const file = await workbookFile(book);
+  const whole = await workbookFile(book);
+  const file = only ? chosen(whole, only.ids, only.name) : whole;
   saveBlob(
     new Blob([JSON.stringify(file)], { type: 'application/json' }),
     fileName(file.name, WORKBOOK_EXTENSION),

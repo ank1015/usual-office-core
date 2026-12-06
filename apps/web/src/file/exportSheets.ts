@@ -126,15 +126,29 @@ export function valuesSaved(json: string, keep: ReadonlySet<string>): number {
  * The kept sheets as an Excel file. `view` gives the operations that carry each sheet's zoom
  * and gridlines as shown here (the editor's exportExcel adds the same).
  */
-export function chosenSheetsXlsx(json: string, keep: ReadonlySet<string>, view: Op[] = []) {
-  using book = Workbook.fromJson(json);
-  if (view.length) book.apply(view);
+/** Leaves only the kept sheets, a formula reading one left out saved as its value first. */
+function keepOnly(book: Workbook, keep: ReadonlySet<string>) {
   const frozen = readsLeftOut(book, keep);
   if (frozen.length) book.apply(freeze(frozen));
   showOne(book, keep);
   const removed = book.sheets().filter((s) => !keep.has(s.id));
   if (removed.length) book.apply(removed.map((s): Op => ({ type: 'removeSheet', sheet: s.id })));
-  return { ...book.toXlsx(), valuesSaved: frozen.length };
+  return frozen.length;
+}
+
+export function chosenSheetsXlsx(json: string, keep: ReadonlySet<string>, view: Op[] = []) {
+  using book = Workbook.fromJson(json);
+  if (view.length) book.apply(view);
+  const saved = keepOnly(book, keep);
+  return { ...book.toXlsx(), valuesSaved: saved };
+}
+
+/** The kept sheets as native grids JSON, for a workbook file of chosen tabs (DOCS-BOOK-010). */
+export function chosenSheetsJson(json: string, keep: ReadonlySet<string>) {
+  using book = Workbook.fromJson(json);
+  if (book.sheets().every((s) => keep.has(s.id))) return json;
+  keepOnly(book, keep);
+  return book.toJson();
 }
 
 /** The operations that write each sheet's zoom and gridlines as this browser shows them. */
