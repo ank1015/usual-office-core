@@ -1,26 +1,51 @@
 import { call } from './errors.ts';
 export { CoreError } from './errors.ts';
+import { instrument, measure } from './boundaryPerf.ts';
 import {
-  cellStyleCatalog as wasmCellStyleCatalog,
-  changeDecimals as wasmChangeDecimals,
+  cellStyleCatalog as rawCellStyleCatalog,
+  changeDecimals as rawChangeDecimals,
   fileVersion,
-  protectionHash as wasmProtectionHash,
-  formatNumber as wasmFormatNumber,
-  formattedEntryDisplay as wasmFormattedEntryDisplay,
-  fromA1 as wasmFromA1,
-  functionCatalog as wasmFunctionCatalog,
-  homeNumberFormat as wasmHomeNumberFormat,
-  insertChartCatalog as wasmInsertChartCatalog,
-  isValidNumberFormat as wasmIsValidNumberFormat,
-  numberFormatPattern as wasmNumberFormatPattern,
-  shapeCatalog as wasmShapeCatalog,
-  tableStyleCatalog as wasmTableStyleCatalog,
-  themeColors as wasmThemeColors,
-  toA1 as wasmToA1,
-  translateFormula as wasmTranslateFormula,
-  transposeFormula as wasmTransposeFormula,
+  protectionHash as rawProtectionHash,
+  formatNumber as rawFormatNumber,
+  formattedEntryDisplay as rawFormattedEntryDisplay,
+  fromA1 as rawFromA1,
+  functionCatalog as rawFunctionCatalog,
+  homeNumberFormat as rawHomeNumberFormat,
+  insertChartCatalog as rawInsertChartCatalog,
+  isValidNumberFormat as rawIsValidNumberFormat,
+  numberFormatPattern as rawNumberFormatPattern,
+  shapeCatalog as rawShapeCatalog,
+  tableStyleCatalog as rawTableStyleCatalog,
+  themeColors as rawThemeColors,
+  toA1 as rawToA1,
+  translateFormula as rawTranslateFormula,
+  transposeFormula as rawTransposeFormula,
   Workbook as WasmWorkbook,
 } from '../wasm/usual_wasm.js';
+
+// The opt-in boundary profiler (`boundaryPerf.ts`): Vite folds this away in ordinary builds.
+declare const UOC_BOUNDARY_PERF: boolean;
+const perf = typeof UOC_BOUNDARY_PERF !== 'undefined' && UOC_BOUNDARY_PERF;
+if (perf) instrument(WasmWorkbook);
+const timed = <T extends unknown[], R>(name: string, fn: (...args: T) => R) =>
+  perf ? measure(name, fn) : fn;
+const wasmCellStyleCatalog = timed('cellStyleCatalog', rawCellStyleCatalog);
+const wasmChangeDecimals = timed('changeDecimals', rawChangeDecimals);
+const wasmProtectionHash = timed('protectionHash', rawProtectionHash);
+const wasmFormatNumber = timed('formatNumber', rawFormatNumber);
+const wasmFormattedEntryDisplay = timed('formattedEntryDisplay', rawFormattedEntryDisplay);
+const wasmFromA1 = timed('fromA1', rawFromA1);
+const wasmFunctionCatalog = timed('functionCatalog', rawFunctionCatalog);
+const wasmHomeNumberFormat = timed('homeNumberFormat', rawHomeNumberFormat);
+const wasmInsertChartCatalog = timed('insertChartCatalog', rawInsertChartCatalog);
+const wasmIsValidNumberFormat = timed('isValidNumberFormat', rawIsValidNumberFormat);
+const wasmNumberFormatPattern = timed('numberFormatPattern', rawNumberFormatPattern);
+const wasmShapeCatalog = timed('shapeCatalog', rawShapeCatalog);
+const wasmTableStyleCatalog = timed('tableStyleCatalog', rawTableStyleCatalog);
+const wasmThemeColors = timed('themeColors', rawThemeColors);
+const wasmToA1 = timed('toA1', rawToA1);
+const wasmTranslateFormula = timed('translateFormula', rawTranslateFormula);
+const wasmTransposeFormula = timed('transposeFormula', rawTransposeFormula);
 import type {
   SheetBorderLines as BorderLines,
   SheetBorderRegions as BorderRegions,
