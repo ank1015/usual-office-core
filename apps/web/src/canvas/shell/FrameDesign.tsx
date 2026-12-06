@@ -79,10 +79,9 @@ export function FrameDesign({ session }: { session: CanvasSession }) {
             session.apply({ type: 'updateFrame', frame: one.id, name });
         }}
       />
-      <FieldGrid>
-        {FIELDS.slice(0, 4).map(field)}
-        {field(FIELDS[4] as (typeof FIELDS)[number])}
-      </FieldGrid>
+      <FieldGrid>{FIELDS.slice(0, 4).map(field)}</FieldGrid>
+      {/* spec: rotation has no partner here (frames have no corner radius), so it takes the row. */}
+      {field(FIELDS[4] as (typeof FIELDS)[number])}
     </Section>
   );
 }

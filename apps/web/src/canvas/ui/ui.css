@@ -78,7 +78,7 @@
   --cv-ui-columns: 4;
 }
 
-/* Icon buttons: 24 px in panels, 32 px in the toolbar. */
+/* Icon buttons: 24 px in panels, 28 px in the menubar, 36 px in the toolbar. */
 .cv-ui-icon-button {
   display: inline-grid;
   flex: none;
@@ -92,9 +92,21 @@
   color: var(--cv-ui-text);
 }
 
+.cv-ui-icon-button[data-size='28'] {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+}
+
 .cv-ui-icon-button[data-size='32'] {
   width: 32px;
   height: 32px;
+  border-radius: 8px;
+}
+
+.cv-ui-icon-button[data-size='36'] {
+  width: 36px;
+  height: 36px;
   border-radius: 8px;
 }
 

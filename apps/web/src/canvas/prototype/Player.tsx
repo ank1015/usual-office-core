@@ -243,9 +243,10 @@ export function Player({ session, start, onClose, windowed = false }: PlayerProp
     if (move?.ready) controller.play(move);
   }, [controller, move]);
 
-  // The top screen takes the focus.
+  // The top screen takes the focus, in the same commit that shows it: a key pressed once a
+  // closed overlay is gone reaches the screen under it.
   const topKey = controller.topScreen.key;
-  useEffect(() => controller.focusScreen(topKey), [controller, topKey]);
+  useLayoutEffect(() => controller.focusScreen(topKey), [controller, topKey]);
 
   const viewport = state.viewport;
   const top = state.stack.at(-1) as Entry;

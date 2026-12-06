@@ -242,3 +242,69 @@ test('CANVAS-STAGE-009 three clicks and Finish Path make a path; Escape makes no
   await expect(page.getByRole('toolbar', { name: 'Pen' })).toBeHidden();
   await expect(layer(page, 'Vector')).toHaveCount(1);
 });
+
+test('CANVAS-STAGE-027 More Colors… shows its colour on the stage until OK, and Cancel puts it back', async ({
+  page,
+}) => {
+  const stage = await newCanvas(page);
+  const background = () => stage.evaluate((el) => getComputedStyle(el).backgroundColor);
+  const before = await background();
+  await page.getByRole('button', { name: 'Background color' }).click();
+  await page.getByRole('menuitem', { name: /^More Colors/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Custom Colors' });
+  const hex = dialog.getByRole('textbox', { name: 'Hex' });
+  await hex.fill('FF0000');
+  await expect.poll(background).toBe('rgb(255, 0, 0)');
+  await expect(page.getByRole('textbox', { name: 'Background hex' })).toHaveValue('');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect.poll(background).toBe(before);
+  await page.getByRole('button', { name: 'Background color' }).click();
+  await page.getByRole('menuitem', { name: /^More Colors/ }).click();
+  await hex.fill('00FF00');
+  await dialog.getByRole('button', { name: 'OK' }).click();
+  await expect(page.getByRole('textbox', { name: 'Background hex' })).toHaveValue('00FF00');
+  await expect.poll(background).toBe('rgb(0, 255, 0)');
+});
+
+test.describe('narrow and touch', () => {
+  test.use({ viewport: { width: 1000, height: 700 }, hasTouch: true });
+
+  test('CANVAS-STAGE-001 below 1100 px the sidebar opens over the stage for a frame, and Escape closes it', async ({
+    page,
+  }) => {
+    const stage = await newCanvas(page);
+    await expect(page.getByRole('tab', { name: 'Design' })).toBeHidden();
+    await tool(page, 'Frame').click();
+    await drag(page, stage, [100, 100], [300, 250]);
+    const sidebar = page.getByRole('complementary', { name: 'Right sidebar' });
+    await expect(sidebar.getByRole('textbox', { name: 'Width' })).toHaveValue('200');
+    await stage.press('Escape');
+    await expect(sidebar).toBeHidden();
+    await expect(page.getByRole('tab', { name: 'Design' })).toBeHidden();
+    await expect(layer(page, 'Frame 1')).toHaveAttribute('aria-selected', 'true');
+  });
+
+  test('CANVAS-STAGE-005 two fingers spread zoom about their midpoint', async ({ page }) => {
+    const stage = await newCanvas(page);
+    const box = await stage.boundingBox();
+    if (!box) throw new Error('The stage is not shown');
+    const cx = box.x + box.width / 2,
+      cy = box.y + box.height / 2;
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', spread: number) =>
+      cdp.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints:
+          type === 'touchEnd'
+            ? []
+            : [
+                { x: cx - spread, y: cy, id: 1 },
+                { x: cx + spread, y: cy, id: 2 },
+              ],
+      });
+    await touch('touchStart', 50);
+    for (const spread of [60, 75, 90, 100]) await touch('touchMove', spread);
+    await touch('touchEnd', 100);
+    await expect(zoom(page)).toHaveValue('200%');
+  });
+});

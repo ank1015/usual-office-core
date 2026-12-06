@@ -1,0 +1,15 @@
+// Element editing's part of the editor: its commands, the stage overlay, the layers panel's
+// element rows and the HTML tab (CANVAS-EDIT).
+import { actions } from '../actions.ts';
+import { HtmlPane } from '../design/HtmlPane.tsx';
+import { registerSlot } from '../slots.tsx';
+import { elementActions } from './actions.ts';
+import { LayerRows } from './LayerRows.tsx';
+import { EditOverlay } from './Overlay.tsx';
+
+export function register(): void {
+  actions.register(...elementActions());
+  registerSlot('stage.overlay', EditOverlay);
+  registerSlot('layers.elements', LayerRows);
+  registerSlot('right.html', HtmlPane);
+}

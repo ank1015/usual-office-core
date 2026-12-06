@@ -74,7 +74,7 @@
   gap: 1px;
   height: 32px;
   padding: 0 6px;
-  border-bottom: 1px solid var(--x-stroke-soft);
+  border-bottom: 1px solid var(--cv-ui-line);
   background: var(--x-surface);
 }
 
@@ -98,18 +98,7 @@
 }
 
 .cv-present {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
   margin-right: 2px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-}
-
-.cv-present:hover {
-  background: var(--x-hover);
 }
 
 .cv-menu {
@@ -409,7 +398,7 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 4px;
+  padding: 6px;
   border: 1px solid rgb(0 0 0 / 8%);
   border-radius: 12px;
   background: #fff;
@@ -429,7 +418,7 @@
   display: grid;
   place-items: center;
   width: 14px;
-  height: 32px;
+  height: 36px;
   padding: 0;
   border: 0;
   border-radius: 4px;
@@ -450,7 +439,7 @@
 
 .cv-toolbar-divider {
   width: 1px;
-  height: 20px;
+  height: 24px;
   margin: 0 4px;
   background: #e6e6e6;
 }
@@ -1047,7 +1036,7 @@
 /* A tool's hint bar at the stage's foot (the pen's Finish Path, CANVAS-STAGE-009). */
 .cv-hint-bar {
   position: absolute;
-  bottom: 62px;
+  bottom: 70px;
   left: 50%;
   z-index: 3;
   display: flex;

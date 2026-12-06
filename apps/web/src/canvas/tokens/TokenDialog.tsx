@@ -50,15 +50,25 @@ function ValueControl({
   value,
   families,
   onChange,
+  onPreview,
 }: {
   kind: TokenKind;
   value: string;
   families: readonly string[];
   onChange: (value: string) => void;
+  /** More Colors…' colour while it is picked, then `undefined`. */
+  onPreview: (value: string | undefined) => void;
 }) {
   const aliased = /^\s*var\(/.test(value) || /calc\(|color-mix\(/.test(value);
   if (!aliased && kind === 'color' && parseHex(value))
-    return <ColorField title="Value" color={parseHex(value)} onPick={(c) => c && onChange(c)} />;
+    return (
+      <ColorField
+        title="Value"
+        color={parseHex(value)}
+        onPick={(c) => c && onChange(c)}
+        onPreview={onPreview}
+      />
+    );
   if (!aliased && kind === 'fontWeight' && WEIGHTS.includes(value.trim()))
     return (
       <Select
@@ -140,6 +150,7 @@ function TokenDialog({
     };
   });
   const [theme, setTheme] = useState(DEFAULT_THEME);
+  const [preview, setPreview] = useState<string>();
   const own = draft.values[theme];
   const value = own ?? draft.values[DEFAULT_THEME] ?? '';
   const setValue = (next: string) =>
@@ -232,9 +243,10 @@ function TokenDialog({
             <ValueControl
               key={`${theme}:${aliasValue}`}
               kind={kind}
-              value={value}
+              value={preview ?? value}
               families={families}
               onChange={setValue}
+              onPreview={setPreview}
             />
           </div>
           {theme !== DEFAULT_THEME && own !== undefined ? (

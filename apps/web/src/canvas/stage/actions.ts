@@ -301,6 +301,7 @@ export function register(): void {
       order: 500,
       group: 'Edit',
       keys: ['Mod+a'],
+      enabled: frameOnly,
       run: ({ session }) => selectAll(session),
     },
     {
@@ -322,6 +323,7 @@ export function register(): void {
       order: 520,
       group: 'Edit',
       keys: ['Mod+Shift+a'],
+      enabled: frameOnly,
       run: ({ session }) => selectInverse(session),
     },
 
@@ -482,6 +484,7 @@ export function register(): void {
       label: 'Next Layer',
       keys: ['Tab'],
       hidden: () => true,
+      enabled: frameOnly,
       run: ({ session }) => stepLayer(session, 1),
     },
     {
@@ -489,6 +492,7 @@ export function register(): void {
       label: 'Previous Layer',
       keys: ['Shift+Tab'],
       hidden: () => true,
+      enabled: frameOnly,
       run: ({ session }) => stepLayer(session, -1),
     },
     {
@@ -702,7 +706,7 @@ export function register(): void {
       keys: ['Mod+Shift+h'],
       keywords: ['hide or show', 'show'],
       edits: true,
-      enabled: some,
+      enabled: (cx) => frameOnly(cx) && some(cx),
       run: ({ session }) => toggleHidden(session),
     },
     {
@@ -713,7 +717,7 @@ export function register(): void {
       order: 410,
       group: 'Arrange',
       edits: true,
-      enabled: some,
+      enabled: (cx) => frameOnly(cx) && some(cx),
       run: ({ session }) => hideOthers(session),
     },
     {
@@ -730,7 +734,7 @@ export function register(): void {
       keys: ['Mod+Shift+l'],
       keywords: ['lock or unlock', 'unlock'],
       edits: true,
-      enabled: some,
+      enabled: (cx) => frameOnly(cx) && some(cx),
       run: ({ session }) => toggleLocked(session),
     },
     {

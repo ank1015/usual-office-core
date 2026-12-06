@@ -10,6 +10,7 @@ import {
   MAX_ZOOM,
   MIN_ZOOM,
   parseZoom,
+  pinchCamera,
   toDesign,
   toScreen,
   turnedBox,
@@ -57,6 +58,37 @@ describe('[CANVAS-STAGE-005] the wheel', () => {
     expect(wheelFactor(100)).toBe(wheelFactor(40));
     expect(wheelFactor(40)).toBeCloseTo(Math.exp(-0.4));
     expect(wheelFactor(-10)).toBeCloseTo(Math.exp(0.1));
+  });
+});
+
+describe('[CANVAS-STAGE-005] two fingers', () => {
+  test('spreading doubles the zoom about the midpoint; moving together pans', () => {
+    const camera = { x: 0, y: 0, zoom: 1 };
+    const pinched = pinchCamera(
+      camera,
+      [
+        { x: 90, y: 100 },
+        { x: 110, y: 100 },
+      ],
+      [
+        { x: 80, y: 100 },
+        { x: 120, y: 100 },
+      ],
+    );
+    expect(pinched.zoom).toBe(2);
+    expect(toScreen(pinched, { x: 100, y: 100 })).toEqual({ x: 100, y: 100 });
+    const panned = pinchCamera(
+      camera,
+      [
+        { x: 0, y: 0 },
+        { x: 10, y: 0 },
+      ],
+      [
+        { x: 30, y: 40 },
+        { x: 40, y: 40 },
+      ],
+    );
+    expect(panned).toEqual({ x: 30, y: 40, zoom: 1 });
   });
 });
 

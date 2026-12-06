@@ -73,10 +73,11 @@ box and the Keyboard Shortcuts dialog list what is registered; `actions.run(id, 
 
 `registerSlot(name, Component)`; the component gets `{ session, frame? }`. Until one is
 registered the shell shows an empty pane. Slots: `left.assets`, `left.tokens`,
-`layers.elements` (element rows under an open frame row; gets `frame`), `right.design` (shown
+`layers.elements` (element rows under an open frame row; gets `frame` and the search `query`), `right.design` (shown
 while elements are picked; with only frames selected the shell shows their name, X, Y, W, H
 and rotation, and with nothing selected the page's Background), `right.prototype`, `right.html`, `right.comments` (Comment mode), and
-`stage.overlay` (drawn over the stage in its own coordinates; read the camera from the view).
+`stage.overlay` (drawn over the stage in its own coordinates; read the camera from the view;
+several parts register here, and their components stack in the order registered).
 
 ## The frame host (`frames/`)
 
@@ -136,8 +137,9 @@ no border until hover or focus, 16 px icons, an 8 px grid, hover fills.
 - `Section({ title?, actions?, label?, children })`: a header row and a body on the 8 px grid;
   `actions` are `IconButton`s at the right. `SectionHeader({ title, children })` is the row alone.
   `FieldGrid({ columns = 2 })` sets fields side by side.
-- `IconButton({ icon, label, shortcut?, size = 24 | 32, pressed?, tone? })`: `label` is its
-  accessible name and tooltip; `tone: 'accent'` fills it with the accent while pressed.
+- `IconButton({ icon, label, shortcut?, size?, pressed?, tone? })`: `size` is 24 (the default,
+  in panels), 28 (the menubar) or 36 (the toolbar, a 20 px icon); `label` is its accessible name
+  and tooltip; `tone: 'accent'` fills it with the accent while pressed.
 - `Field({ label?, title?, unit?, value, mixed?, placeholder?, disabled?, onCommit(text) })`: a
   text field; Enter, Tab or leaving commits, Escape restores. `mixed` shows "Mixed".
 - `NumberField`: `label`, `title?`, `unit?`, `value` (a number, `'mixed'` or `undefined`),
@@ -147,8 +149,9 @@ no border until hover or focus, 16 px icons, an 8 px grid, hover fills.
   release calls `onCommit`. ↑ and ↓ step. `parseNumber(text, unit?)` and
   `formatNumber(n, precision?)` are its parsing and display.
 - `ColorField`: `title`, `color` (`#rrggbb`, `undefined` for none, or `'mixed'`), `none?`,
-  `opacity?`, `visible?`, `onPick(color | null)`, `onOpacity?`, `onVisible?`. Swatch (opening
-  the palette), hex, opacity % and eye in one field; leave `opacity` or `visible` out to hide
-  them.
+  `opacity?`, `visible?`, `onPick(color | null)`, `onOpacity?`, `onVisible?`, `onPreview?`.
+  Swatch (opening the palette), hex, opacity % and eye in one field; leave `opacity` or
+  `visible` out to hide them (opaque colours, such as a page's, leave out `opacity`).
+  `onPreview` gets More Colors…' colour while it is picked, then `undefined`.
 - `Tabs({ label, tabs: [{ id, label }], chosen, choose })`: a sidebar header's text tabs, the
   chosen one in a grey pill; ← and → move between them.
