@@ -389,7 +389,11 @@ export function useEditorState(
         ? continuingFormulas(book, typed.sheet, typed.row, typed.col, table)
         : [];
     if (typed && (!guarded || policy.allowed.includes('formatColumns'))) {
-      const width = widenNumberEntry(book, typed, ops);
+      const width = widenNumberEntry(
+        typed.sheet === sheet ? view : readView(book, typed.sheet, version),
+        typed,
+        ops,
+      );
       if (width) ops.push(width);
       ops.push(...continuation);
     }

@@ -419,8 +419,11 @@ export function DocumentTabs({
       },
       {
         label: 'Show Changes',
-        icon: 'review:changes',
-        run: () => showChanges({ scope: 'sheet', sheet }),
+        icon: 'review:show-changes',
+        run: () => {
+          open(d.id);
+          showChanges({ scope: 'sheet', sheet });
+        },
       },
     ];
   }

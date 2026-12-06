@@ -120,10 +120,12 @@ test('[SHEETS-DATA-UI-002] Custom Sort sorts by levels, with Add, Copy, Delete a
   await sort.getByRole('checkbox', { name: 'My data has headers' }).check();
   const levels = sort.getByRole('listitem');
   await expect(levels).toHaveCount(1);
+  const top = (await sort.boundingBox())?.y;
   await expect(levels.first().getByRole('combobox', { name: 'Column' })).toHaveText('Team');
   await expect(levels.first().getByRole('combobox', { name: 'Sort On' })).toHaveText('Cell Values');
   await sort.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(levels).toHaveCount(2);
+  expect((await sort.boundingBox())?.y).toBe(top);
   await expect(levels.nth(1)).toHaveAccessibleName('Then by');
   await expect(levels.nth(1).getByRole('combobox', { name: 'Column' })).toHaveText('');
   await expect(sort.getByRole('button', { name: 'OK', exact: true })).toBeDisabled();

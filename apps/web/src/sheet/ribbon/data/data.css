@@ -171,6 +171,7 @@
   /* ─── Custom Sort ───────────────────────────────────────────────────────────────────────── */
 
   .editor .x-dialog.sheet-dialog.x-sort-dialog {
+    transform-origin: top left;
     inset-block: clamp(8px, 16dvh, 150px) auto;
     margin-block: 0;
     max-height: calc(100dvh - clamp(8px, 16dvh, 150px) - 8px);
@@ -582,7 +583,8 @@
   }
   .x-delimiter-buttons button[aria-pressed='true'] {
     border-color: var(--x-green);
-    background: var(--x-green-soft);
+    background: var(--x-green);
+    color: white;
   }
   .x-delimiter-buttons label,
   .x-split-pane .x-field {
@@ -613,13 +615,25 @@
     overflow: auto;
   }
   .x-split-apply {
-    justify-self: start;
-    min-width: 80px;
+    justify-self: end;
+    min-width: 124px;
     background: var(--x-green);
     color: white;
   }
   .x-split-apply:disabled {
     background: var(--x-hover);
     color: var(--x-disabled);
+  }
+  .x-delimiter-buttons .x-split-custom {
+    margin: 0;
+    width: 110px;
+  }
+  .x-split-pane .x-split-preview table {
+    height: 132px;
+  }
+  .x-split-preview th[scope='row'] {
+    min-width: 20px;
+    padding-inline: 4px;
+    font-weight: 400;
   }
 }

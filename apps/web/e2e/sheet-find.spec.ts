@@ -128,7 +128,11 @@ test('SHEETS-FIND-002: Search can change order, direction and the content it loo
   await expect(nameBox(page)).toHaveValue('B1');
 
   await dialog.getByText('Search options', { exact: true }).click();
-  await selectIn(dialog.getByRole('combobox', { name: 'Search by' }), 'By Columns');
+  const order = dialog.getByRole('combobox', { name: 'Search by' });
+  await order.click();
+  const choices = page.getByRole('listbox', { name: 'Search by' });
+  await expect(choices).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await choices.getByRole('option', { name: 'By Columns' }).click();
   await cell(page, 'A1').click();
   await dialog.getByRole('button', { name: 'Find next' }).click();
   await expect(nameBox(page)).toHaveValue('A2');

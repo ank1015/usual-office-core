@@ -12,7 +12,9 @@ test('View shows and remembers each grid setting independently per sheet', async
   const headings = bar.getByRole('button', { name: 'Headings' });
   const formulaBar = bar.getByRole('button', { name: 'Formula Bar' });
   await expect(headings).toHaveAttribute('aria-pressed', 'true');
+  const width = (await headings.boundingBox())?.width;
   await headings.click();
+  expect((await headings.boundingBox())?.width).toEqual(width);
   await formulaBar.click();
   await expect(page.getByRole('columnheader')).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: 'Name box' })).toBeHidden();
@@ -37,6 +39,7 @@ test('View freezes with a thin divider and finds its controls through search', a
   await page.getByRole('menuitemradio', { name: /Top Row/ }).click();
   await expect(page.locator('.grid-divider-row')).toHaveCSS('height', '2px');
   await view(page).getByRole('button', { name: 'Freeze Panes' }).click();
+  await expect(page.getByRole('menuitemradio', { name: 'Top Row', exact: true })).toBeChecked();
   await page.getByRole('menuitem', { name: 'Unfreeze Panes' }).click();
   await expect(page.locator('.grid-divider-row')).toHaveCount(0);
   const search = page.getByRole('combobox', { name: /Search for tools/ });

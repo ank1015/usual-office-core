@@ -142,7 +142,7 @@ The selected object determines which contextual tabs follow the standard ribbon 
 makes Table Design available. Leaving the table while that tab is active returns to Home.
 Table Design edits the selected table's name, range and alt text, opens Remove Duplicates
 for its data, and converts it to a range. Its options control Header Row, Total Row, Banded
-Rows, Banded Columns, First Column, Last Column and Filter Button. The gallery offers the
+Rows, Banded Columns, First Column, Last Column and Filter Button. Row stripes alternate across the visible rows after filtering or manually hiding rows. The gallery offers the
 built-in Light, Medium and Dark table styles and Clear without altering cell formats.
 
 Total Row adds a final row with Total at the left and a sum in the last column. Each total

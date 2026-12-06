@@ -1024,7 +1024,7 @@ function pasteOps(editor: Editor, c: Copied, mode: Mode) {
     const formats = body.filter((op) => op.type === 'setFormat');
     for (const entry of body) {
       if (entry.type !== 'setCell' || !/^\d{4}-\d{2}-\d{2}(?:$|[T ])/.test(entry.input)) continue;
-      const next = widenNumberEntry(editor.workbook, entry, formats);
+      const next = widenNumberEntry(editor.view, entry, formats);
       if (
         next?.type === 'setColumnWidth' &&
         next.width !== undefined &&

@@ -17,7 +17,7 @@ function freeze(editor: Editor, rows: number, columns: number) {
 function freezeEntries(editor: Editor): MenuEntry[] {
   const { frozenRows, frozenColumns } = editor.view.layout;
   const { row, col } = editor.selection.active;
-  return [
+  const choices: MenuEntry[] = [
     {
       label: 'Freeze at selection',
       icon: 'file:freeze-panes',
@@ -62,6 +62,9 @@ function freezeEntries(editor: Editor): MenuEntry[] {
         ]
       : []),
   ];
+  return choices.map((entry) =>
+    'checked' in entry && entry.checked ? { ...entry, icon: 'checkmark' } : entry,
+  );
 }
 
 const OPTIONS = [

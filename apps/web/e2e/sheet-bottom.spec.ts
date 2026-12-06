@@ -51,8 +51,10 @@ test('a sheet tab opens its workbook commands by right-clicking', async ({ page 
     'Rename…',
     'Reorder…',
     'Tab Color',
-    'Manage Protection',
     'Move to Group',
+    'Manage Protection',
+    'Copy Link To This Sheet',
+    'Show Changes',
   ]);
   await page.keyboard.press('Escape');
   await expect(menuOf(page, 'Sheet1')).toBeHidden();
@@ -304,6 +306,10 @@ test('the selection summary: Average, Count and Sum, as Excel; Customize Status 
 
 test('zoom is remembered independently for each sheet after reload', async ({ page }) => {
   await newSpreadsheet(page);
+  const field = page.getByRole('textbox', { name: 'Zoom percentage' });
+  await field.fill('133');
+  await field.press('Enter');
+  await expect(field).toHaveValue('133%');
   const zoom = page.getByRole('button', { name: 'Zoom', exact: true });
   await zoom.click();
   await page.getByRole('menuitem', { name: '175%', exact: true }).click();
@@ -362,4 +368,21 @@ test('opening another sheet moves no tab: each is as wide active as not', async 
     expect(after[i]?.x).toBeCloseTo(box.x, 1);
     expect(after[i]?.width).toBeCloseTo(box.width, 1);
   }
+});
+
+test('[TABS-02] sheet link and Show Changes refer to the context sheet', async ({ page }) => {
+  await newSpreadsheet(page);
+  const firstSheet = page.url();
+  await sheets(page, 2);
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = async (link) => {
+      document.body.dataset.copiedSheet = link;
+    };
+  });
+  await choose(page, 'Sheet1', 'Copy Link To This Sheet');
+  await expect(page.locator('body')).toHaveAttribute('data-copied-sheet', firstSheet);
+  await choose(page, 'Sheet1', 'Show Changes');
+  await expect(
+    page.getByRole('complementary', { name: 'Changes' }).getByText('Sheet1', { exact: true }),
+  ).toBeVisible();
 });

@@ -62,9 +62,11 @@
 
   dialog.sheet-dialog.find-dialog {
     position: fixed;
+    transform-origin: top left;
     z-index: 40;
     inset: clamp(8px, 12dvh, 120px) 0 auto;
-    width: min(480px, calc(100vw - 32px));
+    width: min(540px, calc(100vw - 32px));
+    box-sizing: border-box;
     height: fit-content;
     max-height: calc(100dvh - clamp(8px, 12dvh, 120px) - 8px);
     margin: 0 auto;
@@ -105,6 +107,7 @@
 
   .find-body {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 16px;
   }
 
@@ -240,6 +243,10 @@
     margin: 0 0 8px;
     font: inherit;
     font-weight: 600;
+  }
+
+  .find-results {
+    min-width: 0;
   }
 
   .find-result-scroll {

@@ -786,3 +786,27 @@ test('[SHEETS-CLIP-004] Link to source follows edits on another sheet', async ({
   await page.getByRole('tab', { name: "Sam's Sheet" }).click();
   await expect(cell(page, 'B1')).toHaveText('11');
 });
+
+test('[NUM-02] pasted ISO dates fit their column and show numeric selection statistics', async ({
+  page,
+}) => {
+  await open(page);
+  const data = '2024-01-02\n2024-01-03';
+  const grid = cell(page, 'A1');
+  await grid.click();
+  const width = (await grid.boundingBox())?.width ?? 0;
+  await page.evaluate((text) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', text);
+    document.activeElement?.dispatchEvent(
+      new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }),
+    );
+  }, data);
+  await expect(grid).toHaveText('2024-01-02');
+  await expect(page.getByRole('textbox', { name: 'Cell input' })).toBeFocused();
+  expect((await grid.boundingBox())?.width).toBeGreaterThan(width);
+  await expect(page.getByRole('button', { name: /Average:.*Sum:/ })).toContainText('Sum: 90,587');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(grid).toHaveText('');
+  expect((await grid.boundingBox())?.width).toBe(width);
+});

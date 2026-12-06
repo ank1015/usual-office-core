@@ -258,6 +258,11 @@ test('SHEETS-GRID-009: format, date, time and sheet insertion shortcuts', async 
   await page.keyboard.press('Enter');
   await expect(cell(page, 'A3')).toHaveText('1:07 PM');
 
+  await select(page, 'A4');
+  await page.keyboard.press('Control+;');
+  await page.keyboard.press('Control+Shift+;');
+  await expect(input(page)).toHaveValue('12/5/2026 1:07 PM');
+  await page.keyboard.press('Enter');
   await select(page, 'A2:A3');
   await select(page, 'Dates');
   await page.keyboard.press('Shift+F11');
@@ -265,6 +270,11 @@ test('SHEETS-GRID-009: format, date, time and sheet insertion shortcuts', async 
     .getByRole('tablist', { name: 'Documents' })
     .getByRole('tab', { selected: true });
   await expect(selected).toHaveAccessibleName(/Sheet2/);
+  await expect(page.getByRole('tablist', { name: 'Documents' }).getByRole('tab')).toHaveText([
+    'Document 1',
+    'Sheet2',
+    'Sheet1',
+  ]);
   await select(page, 'Dates');
   await expect(selected).toHaveAccessibleName(/Sheet1/);
   await expect(nameBox(page)).toHaveValue('A2');

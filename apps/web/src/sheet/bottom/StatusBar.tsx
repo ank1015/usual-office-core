@@ -113,9 +113,10 @@ export function StatusBar() {
             value={zoomDraft ?? `${percent}%`}
             onFocus={(e) => e.currentTarget.select()}
             onChange={(e) => setZoomDraft(e.currentTarget.value)}
-            onBlur={() => {
-              if (zoomDraft !== undefined && /^\d+(?:\.\d+)?%?$/.test(zoomDraft.trim())) {
-                setZoom(Math.min(400, Math.max(10, parseFloat(zoomDraft))) / 100);
+            onBlur={(e) => {
+              const value = e.currentTarget.value.trim();
+              if (zoomDraft !== undefined && /^\d+(?:\.\d+)?%?$/.test(value)) {
+                setZoom(Math.min(400, Math.max(10, parseFloat(value))) / 100);
               }
               setZoomDraft(undefined);
             }}

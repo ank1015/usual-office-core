@@ -43,7 +43,8 @@ export function filterItem(editor: Editor): MenuEntry {
     row <= filter.range.endRow &&
     col >= filter.range.startCol &&
     col <= filter.range.endCol;
-  const range = (inFilter ? filter.range : newFilterRange(editor)) ?? editor.selection.last;
+  const source = inFilter ? filter.range : newFilterRange(editor);
+  const range = source ?? editor.selection.last;
   const inside =
     (!protectedSheet(editor) || (inFilter && may(editor, 'useAutoFilter'))) &&
     row >= range.startRow &&
@@ -54,7 +55,7 @@ export function filterItem(editor: Editor): MenuEntry {
   const text = cell?.display ?? '';
   const format = view.formats.at(row, col);
   const by = (criteria: FilterCriteria) => {
-    if (range.startRow === range.endRow) {
+    if (!source) {
       openMessage('Filter', 'Select a cell in the range you want to filter.');
       return;
     }

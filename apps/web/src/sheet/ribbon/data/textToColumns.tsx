@@ -1,8 +1,5 @@
-// Split Text to Columns, as Excel's Convert Text to Columns: the data delimited (Tab,
-// Semicolon, Comma, Space, Other; consecutive delimiters as one; a text qualifier) or in fixed
-// widths (where each column ends); where the result goes; and each column's format (General,
-// Text, Date in an order, or not imported), chosen by clicking the column in the preview.
-// Excel asks before replacing data already there.
+// Split the selected column in a task pane, with a live preview of the engine’s writes.
+// Advanced options retain fixed widths, per-column formats and alternate destinations.
 
 import {
   type DateOrder,
@@ -197,10 +194,10 @@ function TextToColumns({
     if (applied) {
       const writes = result?.value?.writes ?? [];
       const last = writes.reduce(
-        (area, { at }) => ({
+        (area, { at: cell }) => ({
           ...area,
-          endRow: Math.max(area.endRow, at.row),
-          endCol: Math.max(area.endCol, at.col),
+          endRow: Math.max(area.endRow, cell.row),
+          endCol: Math.max(area.endCol, cell.col),
         }),
         { startRow: origin.row, endRow: origin.row, startCol: origin.col, endCol: origin.col },
       );
@@ -245,9 +242,10 @@ function TextToColumns({
               {label}
             </button>
           ))}
-          <label>
-            Custom Value
+          <label className="x-split-custom">
             <input
+              aria-label="Custom Value"
+              placeholder="Custom Value"
               value={other}
               onChange={(e) => {
                 setOther(e.currentTarget.value);
@@ -270,7 +268,7 @@ function TextToColumns({
                   {Array.from({ length: columns }, (_, i) => (
                     <th
                       key={i}
-                      aria-selected={i === column}
+                      aria-selected={advanced ? i === column : undefined}
                       onClick={() => setColumn(i)}
                       data-skip={formatAt(i).type === 'skip' || undefined}
                     >
@@ -287,7 +285,7 @@ function TextToColumns({
                   {Array.from({ length: columns }, (_, i) => (
                     <td
                       key={i}
-                      aria-selected={i === column}
+                      aria-selected={advanced ? i === column : undefined}
                       data-skip={formatAt(i).type === 'skip' || undefined}
                       onClick={() => setColumn(i)}
                     >
