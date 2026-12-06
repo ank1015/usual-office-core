@@ -1,7 +1,7 @@
 // The canvas editor (CANVAS-STAGE-001): the menubar where the other tabs have their tab row and
 // ribbon, then the left sidebar, the tool rail, the stage and the right sidebar side by side.
 // Keys go to the command registry; right-clicks open the stage's menus.
-import { memo, useEffect, useRef, type RefObject } from 'react';
+import { memo, useEffect, useRef, useState, type RefObject } from 'react';
 
 import { setFocusView, useFocusView } from '../../doc/focusView.ts';
 import { FocusExit } from '../../editor/FocusExit.tsx';
@@ -95,6 +95,9 @@ export function contextEntries(ids: readonly string[], cx: ActionContext): AppEn
   return out;
 }
 
+/** Where the right sidebar opens over the stage (canvas.css's breakpoint). */
+const NARROW = '(width < 1100px)';
+
 function typing(target: EventTarget | null): boolean {
   return (
     target instanceof HTMLElement &&
@@ -170,6 +173,31 @@ export const CanvasEditor = memo(function CanvasEditor({
     };
   }, [session]);
 
+  // Below 1100 px the right sidebar opens over the stage when a frame is selected or elements
+  // are picked, and Escape closes it before anything else (CANVAS-STAGE-001).
+  const chosen = view.picked
+    ? `${view.picked.frame}:${view.picked.elements.join(',')}`
+    : view.selection.join(',');
+  const [inspect, setInspect] = useState(false);
+  const [seen, setSeen] = useState(chosen);
+  if (chosen !== seen) {
+    setSeen(chosen);
+    setInspect(chosen !== '');
+  }
+  useEffect(() => {
+    if (!inspect) return;
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.isComposing || typing(e.target)) return;
+      if (!matchMedia(NARROW).matches || document.querySelector('dialog[open], :popover-open'))
+        return;
+      e.preventDefault();
+      e.stopPropagation();
+      setInspect(false);
+    };
+    window.addEventListener('keydown', escape, true);
+    return () => window.removeEventListener('keydown', escape, true);
+  }, [inspect]);
+
   // Escape with nothing else to cancel leaves Full Screen (CANVAS-STAGE-029).
   useEffect(() => {
     if (!focus) return;
@@ -215,6 +243,7 @@ export const CanvasEditor = memo(function CanvasEditor({
       ref={root}
       className="cv-editor"
       data-viewing={viewing || undefined}
+      data-inspect={inspect || undefined}
       inert={pending || undefined}
       aria-busy={pending || undefined}
     >

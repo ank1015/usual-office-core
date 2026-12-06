@@ -98,7 +98,7 @@ export function Toolbar({ session, focus }: { session: CanvasSession; focus: () 
       icon={`canvas:${id}`}
       label={NAMES[id].label}
       shortcut={NAMES[id].key}
-      size={32}
+      size={36}
       tone="accent"
       pressed={chosen}
       disabled={off(id)}
@@ -137,7 +137,7 @@ export function Toolbar({ session, focus }: { session: CanvasSession; focus: () 
           icon="canvas:comment"
           label="Comment"
           shortcut="C"
-          size={32}
+          size={36}
           tone="accent"
           pressed={commenting}
           onPointerDown={(e) => e.preventDefault()}

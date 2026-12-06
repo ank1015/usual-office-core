@@ -35,6 +35,27 @@ export function zoomAbout(camera: Camera, zoom: number, about: Point): Camera {
   return { zoom: z, x: about.x - design.x * z, y: about.y - design.y * z };
 }
 
+/**
+ * Two fingers' camera (CANVAS-STAGE-005): the design point under their first midpoint stays
+ * under their midpoint now, and the zoom follows their spread.
+ */
+export function pinchCamera(
+  camera: Camera,
+  from: readonly [Point, Point],
+  to: readonly [Point, Point],
+): Camera {
+  const spread = (p: readonly [Point, Point]) => Math.hypot(p[1].x - p[0].x, p[1].y - p[0].y);
+  const mid = (p: readonly [Point, Point]) => ({
+    x: (p[0].x + p[1].x) / 2,
+    y: (p[0].y + p[1].y) / 2,
+  });
+  const before = spread(from);
+  const zoom = clampZoom(before > 0 ? (camera.zoom * spread(to)) / before : camera.zoom);
+  const design = toDesign(camera, mid(from));
+  const now = mid(to);
+  return { zoom, x: now.x - design.x * zoom, y: now.y - design.y * zoom };
+}
+
 /** A wheel's zoom factor (CANVAS-STAGE-005): each event's delta clamped to ±40. */
 export function wheelFactor(delta: number): number {
   return Math.exp(-Math.max(-40, Math.min(40, delta)) * 0.01);

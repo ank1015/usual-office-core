@@ -1,4 +1,5 @@
 // A sidebar header's tabs: text, the chosen one in a light grey pill; ← and → move between them.
+// spec: "The look" (a grey pill) is taken over the accent list's "chosen sidebar tab", as Figma.
 import './ui.css';
 
 export function Tabs<T extends string>({

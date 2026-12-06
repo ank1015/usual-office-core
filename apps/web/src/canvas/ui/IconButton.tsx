@@ -1,4 +1,4 @@
-// An icon button: 24 px in panels, 32 px in the toolbar, a hover fill and no outline; its name is
+// An icon button: 24 px in panels, 28 px in the menubar, 36 px with a 20 px icon in the toolbar, a hover fill and no outline; its name is
 // its tooltip (with `shortcut` beside it) and its accessible name.
 import { forwardRef, type ButtonHTMLAttributes } from 'react';
 
@@ -10,7 +10,7 @@ export type IconButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'chi
   label: string;
   /** Shown in the tooltip after the name: "⌘D", "F". */
   shortcut?: string | undefined;
-  size?: 24 | 32;
+  size?: 24 | 28 | 32 | 36;
   /** A toggle's state; a chosen tool is filled with the accent. */
   pressed?: boolean | undefined;
   /** `accent`: filled with the accent while pressed (the toolbar's chosen tool). */
@@ -37,7 +37,7 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(functio
       data-shortcut-label=""
       {...rest}
     >
-      <Icon icon={icon} size={16} />
+      <Icon icon={icon} size={size === 36 ? 20 : 16} />
     </button>
   );
 });

@@ -28,6 +28,7 @@ import {
   pressSelect,
   resizeFrame,
   rotateFrame,
+  watchTouches,
   zoomTool,
 } from './gestures.ts';
 import { layoutZoomFor, worldTransform } from './layoutZoom.ts';
@@ -73,6 +74,9 @@ export const Stage = memo(function Stage({
     stage.enterOnce();
     return detach;
   }, [stage]);
+
+  // Two fingers pinch and pan (CANVAS-STAGE-005).
+  useEffect(() => (ref.current ? watchTouches(stage, ref.current) : undefined), [stage]);
 
   // The wheel (CANVAS-STAGE-005): pans, or zooms about the pointer; once per animation frame.
   useEffect(() => {
@@ -200,7 +204,7 @@ export const Stage = memo(function Stage({
               : 'crosshair';
   const grid = pixelGrid ? pixelGridStrength(camera.zoom) : 0;
   const style: CSSProperties = {
-    background: page?.background ?? '#f5f5f5',
+    background: overlay.background ?? page?.background ?? '#f5f5f5',
     cursor,
   };
 

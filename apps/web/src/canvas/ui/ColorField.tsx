@@ -32,6 +32,7 @@ export function ColorField({
   onPick,
   onOpacity,
   onVisible,
+  onPreview,
 }: {
   /** The accessible name: "Background", "Fill". */
   title: string;
@@ -46,6 +47,8 @@ export function ColorField({
   onPick: (color: string | null) => void;
   onOpacity?: ((percent: number) => void) | undefined;
   onVisible?: ((visible: boolean) => void) | undefined;
+  /** More Colors…' colour while it is being picked, then `undefined` (shown, not applied). */
+  onPreview?: ((color: string | undefined) => void) | undefined;
 }) {
   const menu = useDropdown();
   const [hexDraft, setHexDraft] = useState<string>();
@@ -98,6 +101,7 @@ export function ColorField({
               value: mixed ? undefined : color,
               none,
               onPick,
+              ...(onPreview && { preview: onPreview }),
             })}
           />
         )}
