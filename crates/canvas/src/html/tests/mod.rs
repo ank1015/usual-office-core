@@ -9,6 +9,7 @@
     clippy::cloned_ref_to_slice_refs
 )]
 
+mod components;
 mod ops;
 mod parity;
 mod reads;
