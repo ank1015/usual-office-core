@@ -51,7 +51,10 @@ export function fitScale(size: { width: number; height: number }, wanted: number
     Math.round(height * scale) <= MAX_SIDE &&
     Math.round(width * scale) * Math.round(height * scale) <= MAX_PIXELS;
   if (fits(wanted)) return { scale: wanted, lowered: false };
-  const largest = Math.min(MAX_SIDE / Math.max(width, height), Math.sqrt(MAX_PIXELS / (width * height)));
+  const largest = Math.min(
+    MAX_SIDE / Math.max(width, height),
+    Math.sqrt(MAX_PIXELS / (width * height)),
+  );
   let scale = Math.floor(Math.min(wanted, largest) * 100) / 100;
   // Rounding each side may still pass a limit at the boundary: step down a hundredth.
   while (scale >= MIN_SCALE && !fits(scale)) scale = Math.round((scale - 0.01) * 100) / 100;

@@ -81,8 +81,10 @@ export async function exportFrames(request: ExportRequest): Promise<ExportResult
     }
   } else if (request.oneImage && entries.length > 1) {
     // Stack order: the page's frames as the engine lists them, bottom first.
-    const order = new Map(source.canvas.frames({ page: entries[0]!.page }).map((f, i) => [f.id, i]));
-    const stacked = [...entries].sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
+    const order = new Map(
+      source.canvas.frames({ page: entries[0]?.page ?? '' }).map((f, i) => [f.id, i]),
+    );
+    const stacked = entries.toSorted((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
     let scale = 1;
     if (raster) {
       const fitted = fitScale(unionBounds(stacked), request.scale);
@@ -156,8 +158,10 @@ export async function exportElement(request: {
   let blob: Blob;
   let scale = 1;
   if (format === 'svg') {
-    const svg = inlined.svg
-      .replace(/ width="[^"]*" height="[^"]*" viewBox="[^"]*"/, ` width="${clip.width}" height="${clip.height}" viewBox="${clip.x} ${clip.y} ${clip.width} ${clip.height}"`);
+    const svg = inlined.svg.replace(
+      / width="[^"]*" height="[^"]*" viewBox="[^"]*"/,
+      ` width="${clip.width}" height="${clip.height}" viewBox="${clip.x} ${clip.y} ${clip.width} ${clip.height}"`,
+    );
     blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
   } else {
     const fitted = fitScale(clip, request.scale);
@@ -172,19 +176,24 @@ export async function exportElement(request: {
     fonts: inlined.unread.fonts.length,
   });
   if (said) notes.push(said);
-  return { files: [{ name: exportFileName(base, format, scale), blob }], notes, unread: inlined.unread };
+  return {
+    files: [{ name: exportFileName(base, format, scale), blob }],
+    notes,
+    unread: inlined.unread,
+  };
 }
 
 /** The files as one download: a file as itself, several as "<tab> - <page>.zip". */
 export async function downloadFiles(files: readonly ExportedFile[], tab: string, page: string) {
-  if (files.length === 1) {
-    saveBlob(files[0]!.blob, files[0]!.name);
-    return files[0]!.name;
+  const [only] = files;
+  if (only && files.length === 1) {
+    saveBlob(only.blob, only.name);
+    return only.name;
   }
   const names = uniqueNames(files.map((f) => f.name));
   const entries = await Promise.all(
     files.map(async (file, i) => ({
-      name: names[i]!,
+      name: names[i] ?? file.name,
       bytes: new Uint8Array(await file.blob.arrayBuffer()),
     })),
   );

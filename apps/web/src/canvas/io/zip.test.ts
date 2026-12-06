@@ -12,13 +12,12 @@ test('crc32 matches the standard check value', () => {
 });
 
 test('a stored zip reads back, and unzip agrees', () => {
-  const entries = [
-    { name: 'A@2x.png', bytes: new Uint8Array([1, 2, 3]) },
-    { name: 'Café.svg', bytes: new TextEncoder().encode('<svg/>') },
-  ];
+  const png = { name: 'A@2x.png', bytes: new Uint8Array([1, 2, 3]) };
+  const svg = new TextEncoder().encode('<svg/>');
+  const entries = [png, { name: 'Café.svg', bytes: svg }];
   expect(readStoredZip(zipFiles(entries))).toEqual(entries);
   // Info-ZIP on macOS lists UTF-8 names in its own code page: check the layout with ASCII.
-  const zip = zipFiles([entries[0]!, { name: 'B.svg', bytes: entries[1]!.bytes }]);
+  const zip = zipFiles([png, { name: 'B.svg', bytes: svg }]);
   const dir = mkdtempSync(join(tmpdir(), 'uo-zip-'));
   try {
     writeFileSync(join(dir, 'x.zip'), zip);

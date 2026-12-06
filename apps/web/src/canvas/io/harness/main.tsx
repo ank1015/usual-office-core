@@ -9,7 +9,10 @@ import { type ExportRequest, exportElement, exportFrames } from '../exportFrames
 
 await loadCore();
 
-const context = () => ({ author: { kind: 'person' as const, id: 'me', name: 'You' }, at: Date.now() });
+const context = () => ({
+  author: { kind: 'person' as const, id: 'me', name: 'You' },
+  at: Date.now(),
+});
 
 let canvas = Canvas.create();
 
@@ -23,7 +26,8 @@ async function describe(blob: Blob, name: string) {
     height = bitmap.height;
     bitmap.close();
   }
-  const text = type.startsWith('image/svg') || type.startsWith('text/') ? await blob.text() : undefined;
+  const text =
+    type.startsWith('image/svg') || type.startsWith('text/') ? await blob.text() : undefined;
   return { name, type, size: blob.size, width, height, text };
 }
 
@@ -31,7 +35,8 @@ async function describe(blob: Blob, name: string) {
 async function pixel(blob: Blob, x: number, y: number) {
   const bitmap = await createImageBitmap(blob);
   const c = new OffscreenCanvas(bitmap.width, bitmap.height);
-  const ctx = c.getContext('2d')!;
+  const ctx = c.getContext('2d');
+  if (!ctx) throw new Error('no 2d context');
   ctx.drawImage(bitmap, 0, 0);
   return Array.from(ctx.getImageData(x, y, 1, 1).data);
 }
@@ -71,7 +76,9 @@ const harness = {
     };
   },
   pixel(file: number, x: number, y: number) {
-    return pixel(lastFiles[file]!, x, y);
+    const blob = lastFiles[file];
+    if (!blob) throw new Error('no such file');
+    return pixel(blob, x, y);
   },
 };
 

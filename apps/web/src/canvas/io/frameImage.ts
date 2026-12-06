@@ -21,14 +21,15 @@ export const noneUnread = (): Unread => ({ pictures: [], stylesheets: [], fonts:
 
 const RESOURCE_MS = 15_000;
 const SNAPSHOT_MS = 15_000;
-const TRANSPARENT_GIF = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+const TRANSPARENT_GIF =
+  'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 const ASSET_REF = /asset:([A-Za-z0-9_-]{1,64})/g;
 
 function blobDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = () => resolve(reader.result as string);
-    reader.onerror = () => reject(reader.error ?? new Error('could not read'));
+    reader.addEventListener('load', () => resolve(reader.result as string));
+    reader.addEventListener('error', () => reject(reader.error ?? new Error('could not read')));
     reader.readAsDataURL(blob);
   });
 }
@@ -82,7 +83,8 @@ export async function snapshotFrame(
   iframe.setAttribute('sandbox', 'allow-scripts');
   iframe.setAttribute('aria-hidden', 'true');
   iframe.tabIndex = -1;
-  iframe.style.cssText = `position:fixed;left:-200000px;top:0;border:0;width:${entry.width}px;height:${entry.height}px;pointer-events:none`;
+  // In the viewport, unseen: Chromium gives a frame out of view no animation frames.
+  iframe.style.cssText = `position:fixed;left:0;top:0;border:0;width:${entry.width}px;height:${entry.height}px;opacity:0;pointer-events:none;z-index:-2147483647`;
   const signal = options.signal;
   try {
     const result = await new Promise<{ html: string | null; rect: Snapshot['rect'] }>(
@@ -100,7 +102,7 @@ export async function snapshotFrame(
           removeEventListener('message', onReady);
           channel.port1.close();
         };
-        channel.port1.onmessage = (event) => {
+        channel.port1.addEventListener('message', (event) => {
           const data = event.data as { type?: string; html?: unknown; rect?: unknown };
           if (data?.type !== 'uo:snapshot-result') return;
           done();
@@ -108,7 +110,8 @@ export async function snapshotFrame(
             html: typeof data.html === 'string' ? data.html : null,
             rect: validRect(data.rect),
           });
-        };
+        });
+        channel.port1.start();
         let sent = false;
         const onReady = (event: MessageEvent) => {
           if (sent || event.source !== iframe.contentWindow) return;
@@ -133,14 +136,15 @@ export async function snapshotFrame(
   }
 }
 
+const finite = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+
 function validRect(value: unknown): Snapshot['rect'] {
   if (typeof value !== 'object' || value === null) return null;
   const r = value as Record<string, unknown>;
-  const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-  const x = n(r['x']);
-  const y = n(r['y']);
-  const width = n(r['width']);
-  const height = n(r['height']);
+  const x = finite(r['x']);
+  const y = finite(r['y']);
+  const width = finite(r['width']);
+  const height = finite(r['height']);
   if (x === null || y === null || width === null || height === null) return null;
   return { x, y, width, height };
 }
@@ -227,7 +231,9 @@ async function inlineCss(
           return;
         }
         const blob = await resources.blob(url, kind);
-        const text = blob ? await inlineCss(await blob.text(), url, resources, new Set(chain).add(url)) : '';
+        const text = blob
+          ? await inlineCss(await blob.text(), url, resources, new Set(chain).add(url))
+          : '';
         replacements.set(ref, `data:text/css;base64,${btoa(unescape(encodeURIComponent(text)))}`);
         return;
       }
@@ -335,10 +341,7 @@ function clean(root: Document | DocumentFragment) {
   for (const el of root.querySelectorAll('*')) {
     for (const attr of Array.from(el.attributes)) {
       const name = attr.name.toLowerCase();
-      if (
-        name.startsWith('on') ||
-        (attr.namespaceURI === null && !XML_ATTR_NAME.test(attr.name))
-      ) {
+      if (name.startsWith('on') || (attr.namespaceURI === null && !XML_ATTR_NAME.test(attr.name))) {
         el.removeAttributeNode(attr);
       }
     }
@@ -455,16 +458,24 @@ export async function inlineDocument(
   } finally {
     viewport.dispose();
   }
-  const body = new XMLSerializer().serializeToString(doc.documentElement);
+  // The canvas's background (the root's, else the body's) fills the frame, as on the stage.
+  const root = doc.documentElement;
+  const canvasGround = root.getAttribute('data-uo-export-ground');
+  root.removeAttribute('data-uo-export-ground');
+  const body = new XMLSerializer().serializeToString(root);
   const { width, height } = size;
-  const ground = options.background
-    ? `<rect width="${width}" height="${height}" fill="${options.background}"/>`
-    : '';
+  const fills = [options.background, canvasGround].filter((fill): fill is string => !!fill);
+  const ground = fills
+    .map((fill) => `<rect width="${width}" height="${height}" fill="${escapeAttr(fill)}"/>`)
+    .join('');
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">` +
     `${ground}<foreignObject x="0" y="0" width="${width}" height="${height}">${body}</foreignObject></svg>`;
   return { svg, unread: resources.unread };
 }
+
+const escapeAttr = (text: string) =>
+  text.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
 
 // --- Drawing -------------------------------------------------------------------------------
 
@@ -475,14 +486,14 @@ function loadImage(url: string, signal?: AbortSignal): Promise<HTMLImageElement>
     const image = new Image();
     const abort = () => reject(signal?.reason ?? new DOMException('Stopped', 'AbortError'));
     signal?.addEventListener('abort', abort, { once: true });
-    image.onload = () => {
+    image.addEventListener('load', () => {
       signal?.removeEventListener('abort', abort);
       resolve(image);
-    };
-    image.onerror = () => {
+    });
+    image.addEventListener('error', () => {
       signal?.removeEventListener('abort', abort);
       reject(new Error('The frame could not be drawn.'));
-    };
+    });
     image.src = url;
   });
 }

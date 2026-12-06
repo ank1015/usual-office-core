@@ -9,6 +9,8 @@
 // to anything outside itself: no imports, no module names, only its own locals and the frame's
 // built-ins.
 
+// oxlint-disable unicorn/consistent-function-scoping -- the function runs in the frame as its own
+// text, so it holds its helpers.
 function exportRuntime() {
   const post = MessagePort.prototype.postMessage;
   const call = Reflect.apply;
@@ -76,7 +78,7 @@ function exportRuntime() {
     const pair = (selector: string) => {
       const a = live.querySelectorAll(selector);
       const b = root.querySelectorAll(selector);
-      return Array.from(a, (el, i) => [el, b[i]!] as const);
+      return Array.from(a, (el, i) => [el, b[i] ?? (el.cloneNode() as Element)] as const);
     };
     for (const [img, clone] of pair('img')) {
       const image = img as HTMLImageElement;
@@ -162,6 +164,12 @@ function exportRuntime() {
         }
       }
     }
+    // The canvas's background: the root's, else the body's (CSS background propagation).
+    const transparent = (color: string) => color === 'transparent' || color === 'rgba(0, 0, 0, 0)';
+    let ground = getComputedStyle(live).backgroundColor;
+    if (transparent(ground) && document.body)
+      ground = getComputedStyle(document.body).backgroundColor;
+    if (!transparent(ground)) root.setAttribute('data-uo-export-ground', ground);
     return '<!doctype html>\n' + root.outerHTML;
   }
 
@@ -183,7 +191,7 @@ function exportRuntime() {
     event.stopImmediatePropagation();
     port = event.ports[0];
     if (Array.isArray(data.unmarked)) mark(data.unmarked as Unmarked[]);
-    port.onmessage = (message) => {
+    port.addEventListener('message', (message) => {
       const request = message.data as { type?: unknown; reqId?: unknown; element?: unknown };
       if (request?.type !== 'uo:snapshot') return;
       void settled().then(() => {
@@ -196,14 +204,16 @@ function exportRuntime() {
         }
         send({ type: 'uo:snapshot-result', reqId: request.reqId, html, rect });
       });
-    };
+    });
+    port.start();
   }
 
   addEventListener('message', onPort, true);
   const ready = () => {
     parent.postMessage({ type: 'uo:ready' }, '*');
   };
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready, { once: true });
+  if (document.readyState === 'loading')
+    document.addEventListener('DOMContentLoaded', ready, { once: true });
   else ready();
 }
 

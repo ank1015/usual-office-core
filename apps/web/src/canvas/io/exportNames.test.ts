@@ -63,10 +63,12 @@ test('CANVAS-IO-004: One Image spans the frames as they lie', () => {
 });
 
 test('CANVAS-IO-008: an element is cut to its frame, rounded outward', () => {
-  expect(clipToFrame({ x: 10.5, y: -4, width: 20, height: 30.2 }, { width: 100, height: 100 })).toEqual(
-    { x: 10, y: 0, width: 21, height: 27 },
-  );
-  expect(clipToFrame({ x: 120, y: 0, width: 20, height: 20 }, { width: 100, height: 100 })).toBeNull();
+  expect(
+    clipToFrame({ x: 10.5, y: -4, width: 20, height: 30.2 }, { width: 100, height: 100 }),
+  ).toEqual({ x: 10, y: 0, width: 21, height: 27 });
+  expect(
+    clipToFrame({ x: 120, y: 0, width: 20, height: 20 }, { width: 100, height: 100 }),
+  ).toBeNull();
 });
 
 test('CANVAS-IO-006: a PDF page fits 19,200 px', () => {
