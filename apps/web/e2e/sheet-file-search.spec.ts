@@ -116,7 +116,9 @@ test.describe('the search box', () => {
     await searchBox(page).fill('lock rows');
     await expect(actions(page).first()).toHaveAccessibleName('Freeze Panes');
     await searchBox(page).fill('new sheet');
-    await expect(actions(page).first()).toHaveAccessibleName('Insert Sheet');
+    // File › New › New Sheet by its own name, then Home's Insert Sheet by another word for it.
+    await expect(actions(page).first()).toHaveAccessibleName('New Sheet');
+    await expect(actions(page).filter({ hasText: /^Insert Sheet/ })).toHaveCount(1);
 
     // Home's Sort & Filter and the Data tab both have it: shown once.
     await searchBox(page).fill('sort ascending');

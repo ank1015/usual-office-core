@@ -324,13 +324,13 @@ export function fileMenu(
       submenu: () => [
         {
           label: file?.sheetExport ? 'This Sheet' : 'This Document',
-          icon: file?.sheetExport ? 'page:sheet' : 'layout:docx',
+          icon: file?.sheetExport ? 'layout:active-sheet' : 'layout:docx',
           submenu: () =>
             file?.sheetExport
               ? [
                   {
                     label: 'Download as Excel Workbook (.xlsx)',
-                    icon: 'page:sheet',
+                    icon: 'layout:workbook',
                     run: file.sheetExport.excel,
                   },
                   {
