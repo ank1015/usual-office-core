@@ -235,3 +235,30 @@ test('[CANVAS-PROTO-009] [CANVAS-PROTO-011] flow starts and the prototype read',
   const element = prototype.interactions[0]?.element ?? '';
   expect(canvas.interactions('f1', element)).toHaveLength(1);
 });
+
+test('[CANVAS-IO-018] setStorybookSource adds or replaces a source, reverses exactly and round-trips', () => {
+  using canvas = Canvas.create();
+  const record = {
+    type: 'setStorybookSource',
+    id: 'sb1',
+    folder: 'storybook-static',
+    importedAt: 1000,
+    components: [{ title: 'Example/Button', story: 'example-button--primary', component: 'button', hash: 'h1' }],
+    tokens: [],
+  } satisfies Op;
+  const before = canvas.toJson();
+  const added = canvas.apply(record, at(1));
+  expect(added.changes.some((c) => c.kind === 'canvas.changed' && c.id === 'sb1')).toBe(true);
+  const file = canvas.toJson();
+  expect(JSON.parse(file).storybook.sources).toHaveLength(1);
+  using reopened = Canvas.fromJson(file);
+  expect(JSON.parse(reopened.toJson()).storybook).toEqual(JSON.parse(file).storybook);
+  const replaced = canvas.apply({ ...record, importedAt: 2000, components: [] }, at(2));
+  expect(JSON.parse(canvas.toJson()).storybook.sources).toHaveLength(1);
+  canvas.apply(replaced.reverse, at(3));
+  expect(JSON.parse(canvas.toJson()).storybook).toEqual(JSON.parse(file).storybook);
+  canvas.apply(added.reverse, at(4));
+  expect(JSON.parse(canvas.toJson()).storybook).toEqual(JSON.parse(before).storybook);
+  canvas.apply({ type: 'addPage', id: 'pg' }, at(5));
+  expect(refusal(() => canvas.apply({ ...record, id: 'pg' }, at(6))).code).toBe('duplicate_id');
+});

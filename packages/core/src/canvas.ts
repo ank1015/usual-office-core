@@ -48,6 +48,10 @@ import type {
   CanvasPrototype as Prototype,
   CanvasPublication as Publication,
   CanvasPublishEntry as PublishEntry,
+  CanvasUsageRead as UsageRead,
+  CanvasPreviewValue as PreviewValue,
+  CanvasCandidate as Candidate,
+  CanvasCandidateOptions as CandidateOptions,
   CanvasReadHtml as ReadHtml,
   CanvasReadHtmlOptions as ReadHtmlOptions,
   CanvasReadingOrderOptions as ReadingOrderOptions,
@@ -141,6 +145,10 @@ export type {
   CanvasPrototype as Prototype,
   CanvasPublication as Publication,
   CanvasPublishEntry as PublishEntry,
+  CanvasUsageRead as UsageRead,
+  CanvasPreviewValue as PreviewValue,
+  CanvasCandidate as Candidate,
+  CanvasCandidateOptions as CandidateOptions,
   CanvasReadingOrderOptions as ReadingOrderOptions,
   CanvasRevisionEntry as RevisionEntry,
   CanvasSlot as Slot,
@@ -592,6 +600,22 @@ export class Canvas implements Disposable {
 
   componentRevisions(id: string, options: { full?: boolean } = {}): RevisionEntry[] {
     return read(() => this.#inner.componentRevisions(id, options.full ?? false));
+  }
+
+  componentUsages(id: string): UsageRead[] {
+    return read(() => this.#inner.componentUsages(id));
+  }
+
+  instances(frame: string): UsageRead[] {
+    return read(() => this.#inner.instances(frame));
+  }
+
+  componentPreview(id: string, options: { props?: Record<string, PreviewValue> } = {}): string {
+    return call(() => this.#inner.componentPreview(id, toJson(options)));
+  }
+
+  componentCandidates(options: Partial<CandidateOptions> = {}): Candidate[] {
+    return read(() => this.#inner.componentCandidates(toJson(options)));
   }
 
   publication(): Publication | null {

@@ -964,6 +964,68 @@ impl Canvas {
             .map_err(refusal)?)
     }
 
+    /// `CanvasUsageRead[]` as JSON: a component's instances in every frame.
+    ///
+    /// # Errors
+    ///
+    /// `not_found` for an unknown component.
+    #[wasm_bindgen(js_name = componentUsages)]
+    pub fn component_usages(&self, component: &str) -> Result<String, JsError> {
+        out(&self
+            .inner
+            .state()
+            .component_usages(component)
+            .map_err(refusal)?)
+    }
+
+    /// `CanvasUsageRead[]` as JSON: every instance of a frame.
+    ///
+    /// # Errors
+    ///
+    /// `not_found` for an unknown frame.
+    pub fn instances(&self, frame: &str) -> Result<String, JsError> {
+        out(&self.inner.state().instances_read(frame).map_err(refusal)?)
+    }
+
+    /// `{ props?: Record<string, CanvasPreviewValue> }` in, the preview sheet's document out.
+    ///
+    /// # Errors
+    ///
+    /// `not_found`, `invalid_value` or `too_large`.
+    #[wasm_bindgen(js_name = componentPreview)]
+    pub fn component_preview(
+        &self,
+        component: &str,
+        options_json: Option<String>,
+    ) -> Result<String, JsError> {
+        #[derive(serde::Deserialize, Default)]
+        #[serde(default, deny_unknown_fields)]
+        struct PreviewOptions {
+            props: std::collections::BTreeMap<String, usual_canvas::components::PreviewValue>,
+        }
+        let options: PreviewOptions = options(options_json.as_deref())?;
+        self.inner
+            .state()
+            .component_preview(component, &options.props)
+            .map_err(refusal)
+    }
+
+    /// `CanvasCandidateOptions` in, `CanvasCandidate[]` out, as JSON.
+    ///
+    /// # Errors
+    ///
+    /// When the options are not read.
+    #[wasm_bindgen(js_name = componentCandidates)]
+    pub fn component_candidates(&self, options_json: Option<String>) -> Result<String, JsError> {
+        let options: usual_canvas::components::CandidateOptions =
+            options(options_json.as_deref())?;
+        out(&self
+            .inner
+            .state()
+            .component_candidates(options)
+            .map_err(refusal)?)
+    }
+
     /// `CanvasPublication | null` as JSON.
     ///
     /// # Errors
