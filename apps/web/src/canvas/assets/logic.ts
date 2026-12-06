@@ -176,3 +176,105 @@ export function unpublishedCount(canvas: Canvas): number {
     return 0;
   }
 }
+
+// --- The design panel's component section (CANVAS-COMP-035) --------------------------------
+
+/** What the picked element is part of: an instance (the nearest wins), else a main. */
+export type ComponentContext =
+  | {
+      kind: 'instance';
+      frame: string;
+      /** The instance's root element. */
+      root: string;
+      component: string;
+      /** The picked element, and its part key when the template gave it one. */
+      element: string;
+      part: string | undefined;
+      props: Record<string, string>;
+      overrides: Record<string, unknown>;
+    }
+  | { kind: 'main'; frame: string; root: string; component: string; element: string };
+
+function attributesOf(canvas: Canvas, frame: string, element: string) {
+  try {
+    return canvas.element(frame, element).attributes;
+  } catch {
+    return [];
+  }
+}
+
+const readJson = (text: string | undefined): Record<string, never> => {
+  if (!text) return {};
+  try {
+    const value: unknown = JSON.parse(text);
+    return value && typeof value === 'object' && !Array.isArray(value)
+      ? (value as Record<string, never>)
+      : {};
+  } catch {
+    return {};
+  }
+};
+
+/** The component the picked element is in, walking up from it: an instance over a main. */
+export function componentContext(
+  canvas: Canvas,
+  frame: string,
+  element: string,
+): ComponentContext | undefined {
+  let chain: string[];
+  try {
+    const ancestors = canvas.ancestors(frame, element).map((a) => a.id);
+    // Nearest first, whichever order the read gives.
+    chain = [
+      element,
+      ...(ancestors[0] === canvas.element(frame, element).parent
+        ? ancestors
+        : ancestors.toReversed()),
+    ];
+  } catch {
+    return undefined;
+  }
+  const part = attributesOf(canvas, frame, element).find((a) => a.name === 'data-uo-part')?.value;
+  let main: ComponentContext | undefined;
+  for (const id of chain) {
+    const attrs = attributesOf(canvas, frame, id);
+    const get = (name: string) => attrs.find((a) => a.name === name)?.value;
+    const instance = get('data-uo-instance');
+    if (instance)
+      return {
+        kind: 'instance',
+        frame,
+        root: id,
+        component: instance,
+        element,
+        part,
+        props: readJson(get('data-uo-props')),
+        overrides: readJson(get('data-uo-overrides')),
+      };
+    const component = get('data-uo-component');
+    if (component && !main) main = { kind: 'main', frame, root: id, component, element };
+  }
+  return main;
+}
+
+/** A label as a prop name (CANVAS-COMP-004 `toPropName`). */
+export function toPropName(label: string): string {
+  const name = label
+    .toLocaleLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^[^a-z]+/, '')
+    .slice(0, 40)
+    .replace(/-+$/, '');
+  return name || 'value';
+}
+
+const RESERVED = new Set(['component', 'id', 'class', 'style', 'overrides', 'slot']);
+
+/** Make a Prop's or Make a Slot's name for an element: free of the reserved ones. */
+export function bindingName(element: {
+  tag: string;
+  attributes: { name: string; value: string }[];
+}): string {
+  const name = toPropName(propStem(element));
+  return RESERVED.has(name) || name.startsWith('data-uo-') ? `${name}-value` : name;
+}

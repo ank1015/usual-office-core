@@ -159,3 +159,64 @@
   border-color: var(--cv-accent, #7719aa);
   background: var(--cv-accent, #7719aa);
 }
+
+/* The design panel's component section (CANVAS-COMP-035). */
+.as-name {
+  margin: 0 0 4px;
+  font-weight: 600;
+}
+
+.as-note {
+  margin: 0 0 8px;
+  color: #8a8a8a;
+}
+
+.as-props {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.as-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.as-button {
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 5px;
+  background: #f5f5f5;
+  color: #1e1e1e;
+  font: inherit;
+  text-align: left;
+}
+
+.as-button:hover:not(:disabled) {
+  background: #ececec;
+}
+
+.as-button:disabled {
+  color: #bdbdbd;
+}
+
+.as-prop-list {
+  display: grid;
+  gap: 2px;
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.as-prop-list li {
+  display: flex;
+  justify-content: space-between;
+  height: 24px;
+  align-items: center;
+}
+
+.as-kind {
+  color: #8a8a8a;
+}

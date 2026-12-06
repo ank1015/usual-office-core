@@ -4,13 +4,16 @@ import { describe, expect, it } from 'vitest';
 import { Canvas, type Context } from '../../../../../packages/core/src/canvas.ts';
 import {
   adoptAndPlaceOps,
+  bindingName,
   clickTarget,
+  componentContext,
   componentName,
   elementStem,
   lockedTarget,
   matching,
   placeOps,
   propStem,
+  toPropName,
 } from './logic.ts';
 
 const ana = { id: 'u1', kind: 'person', name: 'Ana' } as const;
@@ -116,5 +119,36 @@ describe('names', () => {
     ];
     expect(matching(cards, 'prim').map((c) => c.name)).toEqual(['Button']);
     expect(matching(cards, ' ')).toHaveLength(2);
+  });
+});
+
+describe('the component section', () => {
+  it('finds the main around an element, and an instance over it', () => {
+    const { c, card } = withCard();
+    const title = c.select('f1', '.price-card h3').elements[0] ?? '';
+    expect(componentContext(c, 'f1', title)).toMatchObject({
+      kind: 'main',
+      root: card,
+      component: 'c1',
+    });
+    c.apply({ type: 'insertInstance', frame: 'f2', component: 'c1' }, at(3));
+    const inner = c.select('f2', 'h3').elements[0] ?? '';
+    const found = componentContext(c, 'f2', inner);
+    expect(found).toMatchObject({ kind: 'instance', component: 'c1', element: inner });
+    expect(found?.kind === 'instance' && found.part).toBeTruthy();
+    const plain = c.select('f1', '.after').elements[0] ?? '';
+    expect(componentContext(c, 'f1', plain)).toBeUndefined();
+  });
+
+  it('names props as toPropName does, away from the reserved names', () => {
+    expect(toPropName('Price Card!')).toBe('price-card');
+    expect(toPropName('42 Title')).toBe('title');
+    expect(toPropName('***')).toBe('value');
+    expect(bindingName({ tag: 'h3', attributes: [{ name: 'class', value: 'card title' }] })).toBe(
+      'title',
+    );
+    expect(bindingName({ tag: 'p', attributes: [{ name: 'class', value: 'style' }] })).toBe(
+      'style-value',
+    );
   });
 });

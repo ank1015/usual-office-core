@@ -28,6 +28,7 @@ import { PresentWindow, present } from '../../prototype/present.tsx';
 import { PrototypePane } from '../../prototype/PrototypePane.tsx';
 import { ProtoOverlay } from '../../prototype/ProtoOverlay.tsx';
 import { AssetsTab } from '../../assets/AssetsTab.tsx';
+import { ComponentSection } from '../../assets/ComponentSection.tsx';
 import { TokensTab } from '../../tokens/TokensTab.tsx';
 import './harness.css';
 
@@ -49,6 +50,7 @@ const parts = new Map<string, ComponentType<{ session: CanvasSession }>>([
   ['stage-overlay', ProtoOverlay],
   ['assets', AssetsTab],
   ['tokens', TokensTab],
+  ['component-section', ComponentSection],
 ]);
 let shown: string | undefined;
 let version = 0;
