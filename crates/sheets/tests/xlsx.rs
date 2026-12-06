@@ -917,3 +917,308 @@ fn lambda_parameters_and_new_function_names_survive_excel_interchange() {
         String::from_utf8(archive.read("xl/worksheets/sheet1.xml").unwrap().unwrap()).unwrap();
     assert!(xml.contains(expression), "{xml}");
 }
+
+fn styled(styles: &str, sheet: &str) -> Vec<u8> {
+    let styles = format!(r#"<styleSheet xmlns="{NS}">{styles}</styleSheet>"#);
+    fixture(
+        sheet,
+        &[("xl/styles.xml", &styles)],
+        &format!(r#"<Relationship Id="style" Type="{REL}/styles" Target="styles.xml"/>"#),
+    )
+}
+
+// SHEETS-XLSX-006
+#[test]
+fn pattern_and_gradient_fills_reopen() {
+    use usual_sheets::{GradientKind, PatternStyle};
+    let fills = r#"<fills count="6"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="darkTrellis"><fgColor rgb="FF4472C4"/><bgColor rgb="FFFFFFFF"/></patternFill></fill><fill><patternFill patternType="gray0625"><fgColor rgb="FFC00000"/></patternFill></fill><fill><gradientFill degree="90"><stop position="0"><color rgb="FFFFC000"/></stop><stop position="1"><color rgb="FFC00000"/></stop></gradientFill></fill><fill><gradientFill type="path" left="0.5" right="0.5" top="0.5" bottom="0.5"><stop position="0"><color rgb="FFFFFFFF"/></stop><stop position="1"><color rgb="FF4472C4"/></stop></gradientFill></fill></fills>"#;
+    let xfs = r#"<cellXfs><xf/><xf fillId="1"/><xf fillId="2"/><xf fillId="3"/><xf fillId="4"/><xf fillId="5"/></cellXfs>"#;
+    let bytes = styled(
+        &format!("<fonts><font/></fonts>{fills}<borders><border/></borders>{xfs}"),
+        r#"<sheetData><row r="1"><c r="A1" s="1"/><c r="B1" s="2"/><c r="C1" s="3"/><c r="D1" s="4"/><c r="E1" s="5"/></row></sheetData>"#,
+    );
+    let (book, omitted) = xlsx::read(&bytes).unwrap();
+    assert!(omitted.is_empty(), "{omitted:?}");
+    let (again, omitted) = xlsx::read(&xlsx::write(&book).unwrap().0).unwrap();
+    assert!(omitted.is_empty(), "{omitted:?}");
+    for book in [&book, &again] {
+        let at = |col| book.format("sheet-1", 0, col).unwrap();
+        // The reserved gray125 that a cell refers to shows no fill.
+        assert!(at(0).fill_pattern.is_none() && at(0).fill_color.is_none());
+        let trellis = at(1);
+        let pattern = trellis.fill_pattern.unwrap();
+        assert_eq!(pattern.style, PatternStyle::DarkTrellis);
+        assert_eq!(pattern.color, "#4472c4");
+        assert_eq!(trellis.fill_color.as_deref(), Some("#ffffff"));
+        assert_eq!(at(2).fill_pattern.unwrap().style, PatternStyle::Gray0625);
+        let linear = at(3).fill_gradient.unwrap();
+        assert_eq!(linear.kind, GradientKind::Linear);
+        assert!((linear.degree - 90.0).abs() < f64::EPSILON);
+        assert_eq!(linear.stops[0].color, "#ffc000");
+        assert!((linear.stops[1].position - 1.0).abs() < f64::EPSILON);
+        let path = at(4).fill_gradient.unwrap();
+        assert_eq!(path.kind, GradientKind::Path);
+        assert!((path.left - 0.5).abs() < f64::EPSILON && (path.bottom - 0.5).abs() < f64::EPSILON);
+    }
+    assert_eq!(
+        usual_sheets::file::to_json(&book),
+        usual_sheets::file::to_json(&again)
+    );
+}
+
+// SHEETS-XLSX-006
+#[test]
+fn a_fill_colour_alone_replaces_a_pattern() {
+    use usual_sheets::{FillPattern, FormatPatch, Op, PatternStyle, Range, Workbook};
+    let mut book = Workbook::new();
+    let range = Range {
+        start_row: 0,
+        end_row: 0,
+        start_col: 0,
+        end_col: 0,
+    };
+    let set = |format: FormatPatch| Op::SetFormat {
+        sheet: "sheet-1".into(),
+        range,
+        format,
+    };
+    book.apply(set(FormatPatch {
+        fill_pattern: usual_sheets::Change::Set(FillPattern {
+            style: PatternStyle::LightGrid,
+            color: "#FF0000".into(),
+        }),
+        ..FormatPatch::default()
+    }))
+    .unwrap();
+    assert_eq!(
+        book.format("sheet-1", 0, 0)
+            .unwrap()
+            .fill_pattern
+            .unwrap()
+            .color,
+        "#ff0000"
+    );
+    book.apply(set(FormatPatch {
+        fill_color: usual_sheets::Change::Set("#00ff00".into()),
+        ..FormatPatch::default()
+    }))
+    .unwrap();
+    let format = book.format("sheet-1", 0, 0).unwrap();
+    assert!(format.fill_pattern.is_none());
+    assert_eq!(format.fill_color.as_deref(), Some("#00ff00"));
+}
+
+// SHEETS-XLSX-006
+#[test]
+fn every_border_style_and_the_diagonals_reopen() {
+    use usual_sheets::BorderStyle;
+    let names = [
+        ("hair", BorderStyle::Hairline),
+        ("dotted", BorderStyle::Dotted),
+        ("dashDotDot", BorderStyle::DashDotDot),
+        ("dashDot", BorderStyle::DashDot),
+        ("dashed", BorderStyle::Dashed),
+        ("thin", BorderStyle::Solid),
+        ("mediumDashDotDot", BorderStyle::MediumDashDotDot),
+        ("slantDashDot", BorderStyle::SlantDashDot),
+        ("mediumDashDot", BorderStyle::MediumDashDot),
+        ("mediumDashed", BorderStyle::MediumDashed),
+        ("medium", BorderStyle::SolidMedium),
+        ("thick", BorderStyle::SolidThick),
+        ("double", BorderStyle::Double),
+    ];
+    let mut borders = String::from("<border/>");
+    let mut xfs = String::from("<xf/>");
+    let mut cells = String::new();
+    for (i, (name, _)) in names.iter().enumerate() {
+        write!(
+            borders,
+            r#"<border><bottom style="{name}"><color rgb="FFC00000"/></bottom></border>"#
+        )
+        .unwrap();
+        write!(xfs, r#"<xf borderId="{}"/>"#, i + 1).unwrap();
+        write!(
+            cells,
+            r#"<c r="{}1" s="{}"/>"#,
+            char::from(b'A' + u8::try_from(i).unwrap()),
+            i + 1
+        )
+        .unwrap();
+    }
+    borders.push_str(r#"<border diagonalUp="1" diagonalDown="1"><left/><right/><top/><bottom/><diagonal style="mediumDashed"><color rgb="FF0070C0"/></diagonal></border>"#);
+    write!(xfs, r#"<xf borderId="{}"/>"#, names.len() + 1).unwrap();
+    write!(cells, r#"<c r="Z1" s="{}"/>"#, names.len() + 1).unwrap();
+    let bytes = styled(
+        &format!(
+            "<fonts><font/></fonts><fills><fill/><fill/></fills><borders>{borders}</borders><cellXfs>{xfs}</cellXfs>"
+        ),
+        &format!(r#"<sheetData><row r="1">{cells}</row></sheetData>"#),
+    );
+    let (book, omitted) = xlsx::read(&bytes).unwrap();
+    assert!(omitted.is_empty(), "{omitted:?}");
+    let (again, _) = xlsx::read(&xlsx::write(&book).unwrap().0).unwrap();
+    for book in [&book, &again] {
+        let lines = book.borders("sheet-1").unwrap().horizontal;
+        for (i, (name, style)) in names.iter().enumerate() {
+            let line = lines
+                .iter()
+                .find(|edge| edge.row == 1 && edge.col == u32::try_from(i).unwrap())
+                .unwrap_or_else(|| panic!("{name}"));
+            assert_eq!(line.border.style, *style, "{name}");
+            assert_eq!(line.border.color, "#c00000");
+        }
+        let format = book.format("sheet-1", 0, 25).unwrap();
+        for diagonal in [format.diagonal_up, format.diagonal_down] {
+            let diagonal = diagonal.unwrap();
+            assert_eq!(diagonal.style, BorderStyle::MediumDashed);
+            assert_eq!(diagonal.color, "#0070c0");
+        }
+    }
+}
+
+// SHEETS-XLSX-006: of two lines on the edge two cells share, the heavier one is drawn.
+#[test]
+fn adjacent_borders_keep_the_heavier_line() {
+    let borders = r#"<borders><border/><border><right style="thick"/></border><border><left style="thin"><color rgb="FFFF0000"/></left></border><border><bottom style="hair"/></border><border><top style="double"><color rgb="FF00FF00"/></top></border></borders>"#;
+    let bytes = styled(
+        &format!(
+            r#"<fonts><font/></fonts><fills><fill/><fill/></fills>{borders}<cellXfs><xf/><xf borderId="1"/><xf borderId="2"/><xf borderId="3"/><xf borderId="4"/></cellXfs>"#
+        ),
+        r#"<sheetData><row r="1"><c r="F1" s="1"/><c r="G1" s="2"/></row><row r="3"><c r="A3" s="3"/></row><row r="4"><c r="A4" s="4"/></row></sheetData>"#,
+    );
+    let (book, _) = xlsx::read(&bytes).unwrap();
+    let lines = book.borders("sheet-1").unwrap();
+    let between = lines
+        .vertical
+        .iter()
+        .find(|edge| edge.row == 0 && edge.col == 6)
+        .unwrap();
+    assert_eq!(between.border.style, usual_sheets::BorderStyle::SolidThick);
+    assert_eq!(between.border.color, "#000000");
+    let under = lines
+        .horizontal
+        .iter()
+        .find(|edge| edge.row == 3 && edge.col == 0)
+        .unwrap();
+    assert_eq!(under.border.style, usual_sheets::BorderStyle::Double);
+}
+
+// SHEETS-XLSX-006
+#[test]
+fn alignment_underlines_and_theme_reopen() {
+    use usual_sheets::{HorizontalAlign, VerticalAlign, Wrap};
+    let theme = r#"<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Office"><a:themeElements><a:clrScheme name="Office"><a:dk1><a:sysClr val="windowText" lastClr="000000"/></a:dk1><a:lt1><a:sysClr val="window" lastClr="FFFFFF"/></a:lt1><a:dk2><a:srgbClr val="1F497D"/></a:dk2><a:lt2><a:srgbClr val="EEECE1"/></a:lt2><a:accent1><a:srgbClr val="4F81BD"/></a:accent1><a:accent2><a:srgbClr val="C0504D"/></a:accent2><a:accent3><a:srgbClr val="9BBB59"/></a:accent3><a:accent4><a:srgbClr val="8064A2"/></a:accent4><a:accent5><a:srgbClr val="4BACC6"/></a:accent5><a:accent6><a:srgbClr val="F79646"/></a:accent6><a:hlink><a:srgbClr val="0000FF"/></a:hlink><a:folHlink><a:srgbClr val="800080"/></a:folHlink></a:clrScheme></a:themeElements></a:theme>"#;
+    let styles = format!(
+        r#"<styleSheet xmlns="{NS}"><fonts><font/><font><u val="singleAccounting"/></font><font><u val="doubleAccounting"/></font></fonts><fills><fill/><fill/></fills><borders><border/></borders><cellXfs><xf/><xf><alignment horizontal="fill"/></xf><xf><alignment horizontal="distributed" vertical="justify"/></xf><xf><alignment vertical="distributed" shrinkToFit="1"/></xf><xf fontId="1"/><xf fontId="2"/></cellXfs></styleSheet>"#
+    );
+    let bytes = fixture(
+        r#"<sheetData><row r="1"><c r="A1" s="1"/><c r="B1" s="2"/><c r="C1" s="3"/><c r="D1" s="4"/><c r="E1" s="5"/></row></sheetData>"#,
+        &[("xl/styles.xml", &styles), ("xl/theme/theme1.xml", theme)],
+        &format!(
+            r#"<Relationship Id="style" Type="{REL}/styles" Target="styles.xml"/><Relationship Id="th" Type="{REL}/theme" Target="theme/theme1.xml"/>"#
+        ),
+    );
+    let (book, omitted) = xlsx::read(&bytes).unwrap();
+    assert!(omitted.is_empty(), "{omitted:?}");
+    let theme = book.theme().unwrap();
+    assert_eq!(theme.len(), 12);
+    assert_eq!(theme[4], "#4f81bd");
+    assert_eq!(theme[9], "#f79646");
+    let native = usual_sheets::file::to_json(&book);
+    assert_eq!(
+        usual_sheets::file::from_json(&native).unwrap().theme(),
+        Some(theme)
+    );
+    let (again, _) = xlsx::read(&xlsx::write(&book).unwrap().0).unwrap();
+    for book in [&book, &again] {
+        let at = |col| book.format("sheet-1", 0, col).unwrap();
+        assert_eq!(at(0).horizontal_align, Some(HorizontalAlign::Fill));
+        assert_eq!(at(1).horizontal_align, Some(HorizontalAlign::Distributed));
+        assert_eq!(at(1).vertical_align, Some(VerticalAlign::Justify));
+        assert_eq!(at(2).vertical_align, Some(VerticalAlign::Distributed));
+        assert_eq!(at(2).wrap, Some(Wrap::Shrink));
+        assert_eq!(
+            (at(3).underline, at(3).accounting_underline),
+            (Some(true), Some(true))
+        );
+        assert_eq!(
+            (at(4).double_underline, at(4).accounting_underline),
+            (Some(true), Some(true))
+        );
+    }
+}
+
+// SHEETS-XLSX-006: a data bar without Excel 2010's settings is Excel 2007's.
+#[test]
+fn a_data_bar_without_extensions_runs_from_the_lowest_value() {
+    let mut cells = String::new();
+    for (row, n) in [-12, -1, 3, 66].iter().enumerate() {
+        write!(
+            cells,
+            r#"<row r="{}"><c r="A{}"><v>{n}</v></c></row>"#,
+            row + 1,
+            row + 1
+        )
+        .unwrap();
+    }
+    let xml = format!(
+        r#"<sheetData>{cells}</sheetData><conditionalFormatting sqref="A1:A4"><cfRule type="dataBar" priority="1"><dataBar><cfvo type="min"/><cfvo type="max"/><color rgb="FF63C384"/></dataBar></cfRule></conditionalFormatting>"#
+    );
+    let (book, _) = xlsx::read(&fixture(&xml, &[], "")).unwrap();
+    let (again, _) = xlsx::read(&xlsx::write(&book).unwrap().0).unwrap();
+    for book in [&book, &again] {
+        let bars = book
+            .conditional_formats(
+                "sheet-1",
+                usual_sheets::Range {
+                    start_row: 0,
+                    end_row: 3,
+                    start_col: 0,
+                    end_col: 0,
+                },
+            )
+            .unwrap();
+        let bar = |i: usize| bars[i].data_bar.clone().unwrap();
+        // No axis and no red: the lowest value has the shortest bar, a tenth of the cell.
+        assert!(bars.iter().all(|f| {
+            let bar = f.data_bar.as_ref().unwrap();
+            bar.axis == 0.0 && bar.color == "#63c384" && bar.legacy
+        }));
+        assert!((bar(0).fraction - 0.1).abs() < 1e-9);
+        assert!((bar(3).fraction - 0.9).abs() < 1e-9);
+        assert!((bar(1).fraction - (0.1 + 0.8 * 11.0 / 78.0)).abs() < 1e-9);
+    }
+}
+
+// SHEETS-XLSX-006: the Normal style's black is not the cell's own colour, so a dark table
+// style's white text shows on cells that use it.
+#[test]
+fn the_default_fonts_black_is_no_cell_colour() {
+    let styles = r#"<fonts><font><sz val="11"/><color theme="1"/><name val="Calibri"/></font></fonts><fills><fill/><fill/></fills><borders><border/></borders><numFmts><numFmt numFmtId="164" formatCode="&quot;$&quot;#,##0.00"/></numFmts><cellXfs><xf/><xf numFmtId="164" applyNumberFormat="1"/></cellXfs>"#;
+    let (book, _) = xlsx::read(&styled(
+        styles,
+        r#"<sheetData><row r="1"><c r="A1" s="1"><v>1.5</v></c></row></sheetData>"#,
+    ))
+    .unwrap();
+    let format = book.format("sheet-1", 0, 0).unwrap();
+    assert!(format.number_format.is_some());
+    assert_eq!(format.text_color, None);
+}
+
+// SHEETS-XLSX-006. Column widths count digits of the Normal style's font.
+#[test]
+fn column_widths_count_digits_of_the_normal_font() {
+    let styles = r#"<fonts><font><sz val="10"/><name val="Courier New"/></font></fonts><fills><fill/><fill/></fills><borders><border/></borders><cellXfs><xf/></cellXfs>"#;
+    let (book, _) = xlsx::read(&styled(
+        styles,
+        r#"<cols><col min="1" max="1" width="14.25" customWidth="1"/></cols><sheetData/>"#,
+    ))
+    .unwrap();
+    let layout = book.layout("sheet-1").unwrap();
+    // 14.25 digits of 8 pixels; the other columns are eight digits and padding, rounded up.
+    assert_eq!(layout.columns[0].width, Some(114));
+    assert_eq!(layout.columns.last().unwrap().width, Some(72));
+    // Written again with a Calibri Normal style, the column keeps its pixels.
+    let (again, _) = xlsx::read(&xlsx::write(&book).unwrap().0).unwrap();
+    assert_eq!(again.layout("sheet-1").unwrap().columns[0].width, Some(114));
+}

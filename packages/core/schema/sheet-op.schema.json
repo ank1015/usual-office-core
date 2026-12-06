@@ -28,13 +28,7 @@
           "const": "setCell"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "row",
-        "col",
-        "input"
-      ]
+      "required": ["type", "sheet", "row", "col", "input"]
     },
     {
       "description": "Adds a sheet after the last.",
@@ -51,11 +45,7 @@
           "const": "addSheet"
         }
       },
-      "required": [
-        "type",
-        "id",
-        "name"
-      ]
+      "required": ["type", "id", "name"]
     },
     {
       "description": "Renames a sheet.",
@@ -72,11 +62,7 @@
           "const": "renameSheet"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "name"
-      ]
+      "required": ["type", "sheet", "name"]
     },
     {
       "description": "Removes a sheet and its contents, unless it is the only visible sheet.",
@@ -90,10 +76,7 @@
           "const": "removeSheet"
         }
       },
-      "required": [
-        "type",
-        "sheet"
-      ]
+      "required": ["type", "sheet"]
     },
     {
       "description": "Empties the inputs in all of the ranges as one change, leaving their layout and formats.",
@@ -113,11 +96,7 @@
           "const": "clearCells"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "ranges"
-      ]
+      "required": ["type", "sheet", "ranges"]
     },
     {
       "description": "Sets or unsets the given format attributes and leaves the rest alone.",
@@ -137,12 +116,7 @@
           "const": "setFormat"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "range",
-        "format"
-      ]
+      "required": ["type", "sheet", "range", "format"]
     },
     {
       "description": "Unsets every format attribute in the range.",
@@ -159,11 +133,7 @@
           "const": "clearFormat"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "range"
-      ]
+      "required": ["type", "sheet", "range"]
     },
     {
       "description": "Sets or clears the given borders and leaves the other lines alone.",
@@ -183,12 +153,7 @@
           "const": "setBorders"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "range",
-        "borders"
-      ]
+      "required": ["type", "sheet", "range", "borders"]
     },
     {
       "description": "Makes merged cells, keeping only their top-left inputs.",
@@ -208,12 +173,7 @@
           "const": "merge"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "range",
-        "how"
-      ]
+      "required": ["type", "sheet", "range", "how"]
     },
     {
       "description": "Undoes every merge touching the range.",
@@ -230,11 +190,7 @@
           "const": "unmerge"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "range"
-      ]
+      "required": ["type", "sheet", "range"]
     },
     {
       "description": "Clears the requested kinds of cell data in all ranges.",
@@ -257,12 +213,7 @@
           "const": "clearSelection"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "ranges",
-        "mode"
-      ]
+      "required": ["type", "sheet", "ranges", "mode"]
     },
     {
       "description": "Sets a note, or removes it when text is null.",
@@ -282,22 +233,14 @@
           "type": "string"
         },
         "text": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "type": {
           "type": "string",
           "const": "setNote"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "row",
-        "col"
-      ]
+      "required": ["type", "sheet", "row", "col"]
     },
     {
       "description": "Merges cells and centers the retained input.",
@@ -314,11 +257,7 @@
           "const": "mergeAndCenter"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "range"
-      ]
+      "required": ["type", "sheet", "range"]
     },
     {
       "description": "Applies a named arrangement of strokes using the pen's color.",
@@ -341,13 +280,7 @@
           "const": "applyBorderPreset"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "range",
-        "preset",
-        "pen"
-      ]
+      "required": ["type", "sheet", "range", "preset", "pen"]
     },
     {
       "description": "Applies a named cell style's direct format.",
@@ -367,12 +300,7 @@
           "const": "applyCellStyle"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "range",
-        "style"
-      ]
+      "required": ["type", "sheet", "range", "style"]
     },
     {
       "description": "Adds a rule at highest priority or replaces it in place.",
@@ -389,11 +317,7 @@
           "const": "setConditionalRule"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "rule"
-      ]
+      "required": ["type", "sheet", "rule"]
     },
     {
       "description": "Removes a sheet's conditional rule.",
@@ -410,11 +334,7 @@
           "const": "removeConditionalRule"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "id"
-      ]
+      "required": ["type", "sheet", "id"]
     },
     {
       "description": "Moves a sheet's conditional rule to a zero-based priority.",
@@ -436,22 +356,14 @@
           "const": "moveConditionalRule"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "id",
-        "to"
-      ]
+      "required": ["type", "sheet", "id", "to"]
     },
     {
       "description": "Clears conditional rules from these ranges, or from the whole sheet when omitted.",
       "type": "object",
       "properties": {
         "ranges": {
-          "type": [
-            "array",
-            "null"
-          ],
+          "type": ["array", "null"],
           "default": null,
           "items": {
             "$ref": "#/$defs/Range"
@@ -465,10 +377,7 @@
           "const": "clearConditionalRules"
         }
       },
-      "required": [
-        "type",
-        "sheet"
-      ]
+      "required": ["type", "sheet"]
     },
     {
       "description": "Removes all criteria, keeping the sheet's filter and remembered sort.",
@@ -482,10 +391,7 @@
           "const": "clearFilterCriteria"
         }
       },
-      "required": [
-        "type",
-        "sheet"
-      ]
+      "required": ["type", "sheet"]
     },
     {
       "description": "Remembers a filter's sort without rearranging its current rows.",
@@ -509,10 +415,7 @@
           "const": "setFilterSort"
         }
       },
-      "required": [
-        "type",
-        "sheet"
-      ]
+      "required": ["type", "sheet"]
     },
     {
       "description": "Reapplies the filter's most recent sort, if any.",
@@ -526,10 +429,7 @@
           "const": "reapplyFilter"
         }
       },
-      "required": [
-        "type",
-        "sheet"
-      ]
+      "required": ["type", "sheet"]
     },
     {
       "description": "Adds a table with the selected style in the same operation.",
@@ -558,15 +458,7 @@
           "const": "addStyledTable"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "id",
-        "range",
-        "name",
-        "hasHeader",
-        "style"
-      ]
+      "required": ["type", "sheet", "id", "range", "name", "hasHeader", "style"]
     },
     {
       "description": "Deletes a span of table data rows, specified by absolute sheet row indices.",
@@ -590,12 +482,7 @@
           "const": "deleteTableRows"
         }
       },
-      "required": [
-        "type",
-        "table",
-        "start",
-        "end"
-      ]
+      "required": ["type", "table", "start", "end"]
     },
     {
       "description": "Deletes a span of table columns, specified by absolute sheet column indices.",
@@ -619,12 +506,7 @@
           "const": "deleteTableColumns"
         }
       },
-      "required": [
-        "type",
-        "table",
-        "start",
-        "end"
-      ]
+      "required": ["type", "table", "start", "end"]
     },
     {
       "description": "Pastes a range snapshot at the destination.",
@@ -647,13 +529,7 @@
           "const": "pasteRange"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "at",
-        "source",
-        "mode"
-      ]
+      "required": ["type", "sheet", "at", "source", "mode"]
     },
     {
       "description": "Packs ordered source row bands at the destination, with references following the cells.",
@@ -689,13 +565,7 @@
           "const": "moveRange"
         }
       },
-      "required": [
-        "type",
-        "sourceSheet",
-        "sources",
-        "sheet",
-        "at"
-      ]
+      "required": ["type", "sourceSheet", "sources", "sheet", "at"]
     },
     {
       "description": "Inserts a copied range and pastes into the gap as one change.",
@@ -718,13 +588,7 @@
           "const": "insertCopiedCells"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "at",
-        "source",
-        "shift"
-      ]
+      "required": ["type", "sheet", "at", "source", "shift"]
     },
     {
       "description": "Pastes copied cells' validation (`ClipboardRange.validations`, copied from `source`)\nwith its top left at `at`, in place of the rules there: what a full paste does.",
@@ -750,13 +614,7 @@
           }
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "at",
-        "source",
-        "validations"
-      ]
+      "required": ["type", "sheet", "at", "source", "validations"]
     },
     {
       "description": "Adds a sheet from a sheet clipboard snapshot.",
@@ -773,11 +631,7 @@
           "const": "pasteSheet"
         }
       },
-      "required": [
-        "type",
-        "id",
-        "snapshot"
-      ]
+      "required": ["type", "id", "snapshot"]
     },
     {
       "description": "Adds checkbox formatting, or clears it while keeping the cells' inputs.",
@@ -800,12 +654,7 @@
           "const": "setCheckboxes"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "ranges",
-        "enabled"
-      ]
+      "required": ["type", "sheet", "ranges", "enabled"]
     },
     {
       "description": "Toggles the explicit boolean values of standalone checkboxes in the selection.",
@@ -825,11 +674,7 @@
           "const": "toggleCheckboxes"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "ranges"
-      ]
+      "required": ["type", "sheet", "ranges"]
     },
     {
       "description": "Adds or updates a picture, shape or text box in the sheet.",
@@ -846,11 +691,7 @@
           "const": "setDrawing"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "drawing"
-      ]
+      "required": ["type", "sheet", "drawing"]
     },
     {
       "description": "Moves or resizes a drawing, or puts a picture in a cell or over cells, keeping its\ncontent.",
@@ -870,12 +711,7 @@
           "const": "moveDrawing"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "id",
-        "placement"
-      ]
+      "required": ["type", "sheet", "id", "placement"]
     },
     {
       "description": "Moves a drawing to a zero-based place in the sheet's stacking order (the last on top),\nas Bring Forward and Send Backward do.",
@@ -897,12 +733,7 @@
           "const": "reorderDrawing"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "id",
-        "to"
-      ]
+      "required": ["type", "sheet", "id", "to"]
     },
     {
       "description": "Moves a chart or drawing to a zero-based place in the sheet's one stack of floating\nobjects (the last on top; see `Workbook::object_order`), as Bring Forward, Send\nBackward, Bring to Front and Send to Back do.",
@@ -924,12 +755,7 @@
           "const": "reorderObject"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "object",
-        "to"
-      ]
+      "required": ["type", "sheet", "object", "to"]
     },
     {
       "description": "Removes a drawing from the sheet.",
@@ -946,11 +772,7 @@
           "const": "removeDrawing"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "id"
-      ]
+      "required": ["type", "sheet", "id"]
     },
     {
       "description": "Adds or updates a pivot table definition.",
@@ -967,11 +789,7 @@
           "const": "setPivotTable"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "pivot"
-      ]
+      "required": ["type", "sheet", "pivot"]
     },
     {
       "description": "Removes a pivot table and disconnects its slicers.",
@@ -988,11 +806,7 @@
           "const": "removePivotTable"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "id"
-      ]
+      "required": ["type", "sheet", "id"]
     },
     {
       "description": "Adds or updates a slicer.",
@@ -1009,11 +823,7 @@
           "const": "setSlicer"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "slicer"
-      ]
+      "required": ["type", "sheet", "slicer"]
     },
     {
       "description": "Removes a slicer and its filtering effect.",
@@ -1030,11 +840,7 @@
           "const": "removeSlicer"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "id"
-      ]
+      "required": ["type", "sheet", "id"]
     },
     {
       "description": "Saves page setup for a worksheet.",
@@ -1051,11 +857,7 @@
           "const": "setPageSetup"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "setup"
-      ]
+      "required": ["type", "sheet", "setup"]
     },
     {
       "description": "Changes the direction in which a sheet is read and printed.",
@@ -1072,11 +874,7 @@
           "const": "setSheetRightToLeft"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "enabled"
-      ]
+      "required": ["type", "sheet", "enabled"]
     },
     {
       "description": "Replaces the print areas of a worksheet. An empty list clears them.",
@@ -1096,11 +894,7 @@
           "const": "setPrintAreas"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "areas"
-      ]
+      "required": ["type", "sheet", "areas"]
     },
     {
       "description": "Adds a rectangle to the worksheet's print areas.",
@@ -1117,21 +911,14 @@
           "const": "addPrintArea"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "area"
-      ]
+      "required": ["type", "sheet", "area"]
     },
     {
       "description": "Adds or removes a break before either of the specified lines.",
       "type": "object",
       "properties": {
         "column": {
-          "type": [
-            "integer",
-            "null"
-          ],
+          "type": ["integer", "null"],
           "format": "uint32",
           "minimum": 0
         },
@@ -1139,10 +926,7 @@
           "type": "boolean"
         },
         "row": {
-          "type": [
-            "integer",
-            "null"
-          ],
+          "type": ["integer", "null"],
           "format": "uint32",
           "minimum": 0
         },
@@ -1154,11 +938,7 @@
           "const": "setPageBreak"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "enabled"
-      ]
+      "required": ["type", "sheet", "enabled"]
     },
     {
       "description": "Removes all manually set page breaks from the sheet.",
@@ -1172,10 +952,7 @@
           "const": "resetPageBreaks"
         }
       },
-      "required": [
-        "type",
-        "sheet"
-      ]
+      "required": ["type", "sheet"]
     },
     {
       "description": "Sets Excel's Print Titles: the rows repeated at the top of each printed page and the\ncolumns at its left; `None` repeats none.",
@@ -1209,10 +986,7 @@
           "const": "setPrintTitles"
         }
       },
-      "required": [
-        "type",
-        "sheet"
-      ]
+      "required": ["type", "sheet"]
     },
     {
       "description": "Sets the sheet's printed header and footer.",
@@ -1229,11 +1003,7 @@
           "const": "setHeaderFooter"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "headerFooter"
-      ]
+      "required": ["type", "sheet", "headerFooter"]
     },
     {
       "description": "Creates or updates a workbook name identified by a stable ID.",
@@ -1247,10 +1017,7 @@
           "const": "setDefinedName"
         }
       },
-      "required": [
-        "type",
-        "definition"
-      ]
+      "required": ["type", "definition"]
     },
     {
       "description": "Removes a defined name.",
@@ -1264,10 +1031,7 @@
           "const": "removeDefinedName"
         }
       },
-      "required": [
-        "type",
-        "id"
-      ]
+      "required": ["type", "id"]
     },
     {
       "description": "Changes when the workbook recalculates formulas.",
@@ -1281,10 +1045,7 @@
           "const": "setCalculationMode"
         }
       },
-      "required": [
-        "type",
-        "mode"
-      ]
+      "required": ["type", "mode"]
     },
     {
       "description": "Recalculates all formulas.",
@@ -1295,9 +1056,7 @@
           "const": "calculateWorkbook"
         }
       },
-      "required": [
-        "type"
-      ]
+      "required": ["type"]
     },
     {
       "description": "Recalculates only the target sheet.",
@@ -1311,10 +1070,7 @@
           "const": "calculateSheet"
         }
       },
-      "required": [
-        "type",
-        "sheet"
-      ]
+      "required": ["type", "sheet"]
     },
     {
       "description": "Sorts cells with row or column orientation and value or appearance keys.",
@@ -1334,12 +1090,7 @@
           "const": "sortData"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "range",
-        "options"
-      ]
+      "required": ["type", "sheet", "range", "options"]
     },
     {
       "description": "Removes duplicate rows within a rectangle.",
@@ -1367,13 +1118,7 @@
           "const": "removeDuplicates"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "range",
-        "columns",
-        "hasHeader"
-      ]
+      "required": ["type", "sheet", "range", "columns", "hasHeader"]
     },
     {
       "description": "Sets or clears an input rule for a rectangle.",
@@ -1400,11 +1145,7 @@
           "const": "setDataValidation"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "range"
-      ]
+      "required": ["type", "sheet", "range"]
     },
     {
       "description": "Splits values in one column at delimiters.",
@@ -1438,13 +1179,7 @@
           "const": "splitTextToColumns"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "range",
-        "delimiters",
-        "overwrite"
-      ]
+      "required": ["type", "sheet", "range", "delimiters", "overwrite"]
     },
     {
       "description": "Fills empty destination cells using examples and adjacent source text.",
@@ -1466,12 +1201,7 @@
           "const": "flashFill"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "source",
-        "outputColumn"
-      ]
+      "required": ["type", "sheet", "source", "outputColumn"]
     },
     {
       "description": "Adds a worksheet row or column group.",
@@ -1488,11 +1218,7 @@
           "const": "addOutlineGroup"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "group"
-      ]
+      "required": ["type", "sheet", "group"]
     },
     {
       "description": "Removes one outline group.",
@@ -1509,11 +1235,7 @@
           "const": "removeOutlineGroup"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "id"
-      ]
+      "required": ["type", "sheet", "id"]
     },
     {
       "description": "Collapses or expands one outline group.",
@@ -1533,12 +1255,7 @@
           "const": "setOutlineCollapsed"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "id",
-        "collapsed"
-      ]
+      "required": ["type", "sheet", "id", "collapsed"]
     },
     {
       "description": "Excel's Group: one more outline level on these rows or columns (up to eight). The\noutline's groups are then each level's runs of lines: groups side by side at a level\njoin. A group that keeps or takes in an old one keeps its ID; new ones are `id`,\n`id-2`, `id-3`…",
@@ -1568,14 +1285,7 @@
           "const": "groupLines"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "axis",
-        "start",
-        "end",
-        "id"
-      ]
+      "required": ["type", "sheet", "axis", "start", "end", "id"]
     },
     {
       "description": "Excel's Ungroup: one outline level less on these rows or columns. Ungrouping part of a\ngroup splits it; new groups are named from `id` as for `GroupLines`.",
@@ -1605,14 +1315,7 @@
           "const": "ungroupLines"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "axis",
-        "start",
-        "end",
-        "id"
-      ]
+      "required": ["type", "sheet", "axis", "start", "end", "id"]
     },
     {
       "description": "Excel's Clear Outline: removes the groups of an axis, or of both, showing their lines.",
@@ -1636,10 +1339,7 @@
           "const": "clearOutline"
         }
       },
-      "required": [
-        "type",
-        "sheet"
-      ]
+      "required": ["type", "sheet"]
     },
     {
       "description": "Excel's Auto Outline: groups the rows (columns) that summary formulas below (right of)\nthem add up, in the range or the whole sheet, in place of the outline of those axes.\nGroups are named from `id` as for `GroupLines`.",
@@ -1666,11 +1366,7 @@
           "const": "autoOutline"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "id"
-      ]
+      "required": ["type", "sheet", "id"]
     },
     {
       "description": "Sets the visible nested outline level for an axis.",
@@ -1693,12 +1389,7 @@
           "const": "setOutlineLevel"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "axis",
-        "level"
-      ]
+      "required": ["type", "sheet", "axis", "level"]
     },
     {
       "description": "Sets the width of the given columns in pixels.",
@@ -1706,10 +1397,7 @@
       "properties": {
         "automatic": {
           "description": "A minimum width for a column that has never been manually resized.",
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "end": {
           "type": "integer",
@@ -1734,13 +1422,7 @@
           "minimum": 0
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "start",
-        "end",
-        "width"
-      ]
+      "required": ["type", "sheet", "start", "end", "width"]
     },
     {
       "description": "Sets the height of the given rows in pixels.",
@@ -1769,13 +1451,7 @@
           "const": "setRowHeight"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "start",
-        "end",
-        "height"
-      ]
+      "required": ["type", "sheet", "start", "end", "height"]
     },
     {
       "description": "Hides the given columns.",
@@ -1799,12 +1475,7 @@
           "const": "hideColumns"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "start",
-        "end"
-      ]
+      "required": ["type", "sheet", "start", "end"]
     },
     {
       "description": "Shows the given columns.",
@@ -1828,12 +1499,7 @@
           "const": "showColumns"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "start",
-        "end"
-      ]
+      "required": ["type", "sheet", "start", "end"]
     },
     {
       "description": "Hides the given rows.",
@@ -1857,12 +1523,7 @@
           "const": "hideRows"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "start",
-        "end"
-      ]
+      "required": ["type", "sheet", "start", "end"]
     },
     {
       "description": "Shows the given rows.",
@@ -1886,12 +1547,7 @@
           "const": "showRows"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "start",
-        "end"
-      ]
+      "required": ["type", "sheet", "start", "end"]
     },
     {
       "description": "Sets worksheet zoom and gridline visibility together.",
@@ -1908,11 +1564,7 @@
           "$ref": "#/$defs/WorksheetView"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "view"
-      ]
+      "required": ["type", "sheet", "view"]
     },
     {
       "description": "Sets the number of rows and columns frozen at the top and left.",
@@ -1936,12 +1588,7 @@
           "const": "freeze"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "rows",
-        "columns"
-      ]
+      "required": ["type", "sheet", "rows", "columns"]
     },
     {
       "description": "Resizes a sheet, clipping anything outside the new boundaries.",
@@ -1965,22 +1612,14 @@
           "const": "setSheetSize"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "rows",
-        "columns"
-      ]
+      "required": ["type", "sheet", "rows", "columns"]
     },
     {
       "description": "Sets the sheet's tab colour, or clears it with null.",
       "type": "object",
       "properties": {
         "color": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "sheet": {
           "type": "string"
@@ -1990,10 +1629,7 @@
           "const": "setSheetColor"
         }
       },
-      "required": [
-        "type",
-        "sheet"
-      ]
+      "required": ["type", "sheet"]
     },
     {
       "description": "Hides a sheet, unless it is the only visible one.",
@@ -2007,10 +1643,7 @@
           "const": "hideSheet"
         }
       },
-      "required": [
-        "type",
-        "sheet"
-      ]
+      "required": ["type", "sheet"]
     },
     {
       "description": "Shows a sheet.",
@@ -2024,10 +1657,7 @@
           "const": "showSheet"
         }
       },
-      "required": [
-        "type",
-        "sheet"
-      ]
+      "required": ["type", "sheet"]
     },
     {
       "description": "Moves a sheet to a zero-based position in the workbook.",
@@ -2046,11 +1676,7 @@
           "const": "moveSheet"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "to"
-      ]
+      "required": ["type", "sheet", "to"]
     },
     {
       "description": "Makes a visible copy of a sheet directly after it.",
@@ -2067,11 +1693,7 @@
           "const": "duplicateSheet"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "id"
-      ]
+      "required": ["type", "sheet", "id"]
     },
     {
       "description": "Inserts `count` empty rows before row `at` (`at` may be the row count: after the last).\nEverything below moves down, and formulas in every sheet are rewritten to follow.",
@@ -2095,12 +1717,7 @@
           "const": "insertRows"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "at",
-        "count"
-      ]
+      "required": ["type", "sheet", "at", "count"]
     },
     {
       "description": "Inserts `count` empty columns before column `at`, as `InsertRows` does rows.",
@@ -2124,12 +1741,7 @@
           "const": "insertColumns"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "at",
-        "count"
-      ]
+      "required": ["type", "sheet", "at", "count"]
     },
     {
       "description": "Deletes the rows from `start` to `end` with all they hold; the rows below move up. A\nreference to a deleted cell becomes `#REF!`. A sheet keeps at least one row.",
@@ -2153,12 +1765,7 @@
           "const": "deleteRows"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "start",
-        "end"
-      ]
+      "required": ["type", "sheet", "start", "end"]
     },
     {
       "description": "Deletes the columns from `start` to `end`, as `DeleteRows` does rows.",
@@ -2182,12 +1789,7 @@
           "const": "deleteColumns"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "start",
-        "end"
-      ]
+      "required": ["type", "sheet", "start", "end"]
     },
     {
       "description": "Inserts empty cells in the range, pushing the cells there and below it (or right of it)\ndown (or right). The sheet grows to keep what is pushed.",
@@ -2207,12 +1809,7 @@
           "const": "insertCells"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "range",
-        "shift"
-      ]
+      "required": ["type", "sheet", "range", "shift"]
     },
     {
       "description": "Deletes the cells in the range, pulling the cells below it (or right of it) up (or left).",
@@ -2232,12 +1829,7 @@
           "const": "deleteCells"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "range",
-        "shift"
-      ]
+      "required": ["type", "sheet", "range", "shift"]
     },
     {
       "description": "Makes the whole cell a link to `url`, or, with `url` null, takes its link off. With\n`text`, the cell's input becomes that text too, as Sheets' Insert link does. A link\ngoes when its cell is emptied or cleared, and moves with it.",
@@ -2257,10 +1849,7 @@
           "type": "string"
         },
         "text": {
-          "type": [
-            "string",
-            "null"
-          ],
+          "type": ["string", "null"],
           "default": null
         },
         "type": {
@@ -2268,18 +1857,10 @@
           "const": "setLink"
         },
         "url": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "row",
-        "col"
-      ]
+      "required": ["type", "sheet", "row", "col"]
     },
     {
       "description": "Starts a comment thread at a cell, `id` its first message's\nand the thread's.",
@@ -2317,16 +1898,7 @@
           "const": "addComment"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "row",
-        "col",
-        "id",
-        "author",
-        "text",
-        "at"
-      ]
+      "required": ["type", "sheet", "row", "col", "id", "author", "text", "at"]
     },
     {
       "description": "Adds a reply to a thread. A resolved thread is reopened.",
@@ -2354,14 +1926,7 @@
           "const": "replyComment"
         }
       },
-      "required": [
-        "type",
-        "thread",
-        "id",
-        "author",
-        "text",
-        "at"
-      ]
+      "required": ["type", "thread", "id", "author", "text", "at"]
     },
     {
       "description": "Changes a comment's text, noting when (`at`, milliseconds since 1970).",
@@ -2382,12 +1947,7 @@
           "const": "editComment"
         }
       },
-      "required": [
-        "type",
-        "id",
-        "text",
-        "at"
-      ]
+      "required": ["type", "id", "text", "at"]
     },
     {
       "description": "Deletes a reply, or, given a thread's ID (its first message's), the whole thread.",
@@ -2401,10 +1961,7 @@
           "const": "deleteComment"
         }
       },
-      "required": [
-        "type",
-        "id"
-      ]
+      "required": ["type", "id"]
     },
     {
       "description": "Resolves a thread, or reopens it.",
@@ -2421,11 +1978,7 @@
           "const": "resolveThread"
         }
       },
-      "required": [
-        "type",
-        "thread",
-        "resolved"
-      ]
+      "required": ["type", "thread", "resolved"]
     },
     {
       "description": "Puts a filter on the sheet's range (its first row the header), replacing the sheet's\nfilter but keeping the criteria of the columns still in it; null takes the filter off.",
@@ -2449,10 +2002,7 @@
           "const": "setFilter"
         }
       },
-      "required": [
-        "type",
-        "sheet"
-      ]
+      "required": ["type", "sheet"]
     },
     {
       "description": "Sets the criteria of one column of the sheet's filter (a column of the sheet, in the\nfilter's range), or clears them with null.",
@@ -2481,11 +2031,7 @@
           "const": "setFilterCriteria"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "column"
-      ]
+      "required": ["type", "sheet", "column"]
     },
     {
       "description": "Sorts the rows of a range by the keys, as one change: each row's inputs, formats, side\nborders, links and comments move with it, and a moved formula's relative references\nmove as if it were copied there. With `hasHeader`, the first row stays.",
@@ -2511,13 +2057,7 @@
           "const": "sortRange"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "range",
-        "keys",
-        "hasHeader"
-      ]
+      "required": ["type", "sheet", "range", "keys", "hasHeader"]
     },
     {
       "description": "Sorts the sheet's filter range below its header by one column.",
@@ -2539,12 +2079,7 @@
           "const": "sortFilter"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "column",
-        "ascending"
-      ]
+      "required": ["type", "sheet", "column", "ascending"]
     },
     {
       "description": "Makes a range a table. Its name is unique among the workbook's tables, without case.\nWith `hasHeader`, the first row's cells name the columns.",
@@ -2570,24 +2105,14 @@
           "const": "addTable"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "id",
-        "range",
-        "name",
-        "hasHeader"
-      ]
+      "required": ["type", "sheet", "id", "range", "name", "hasHeader"]
     },
     {
       "description": "Removes the table metadata. Convert to Range also resolves its formula references.",
       "type": "object",
       "properties": {
         "convertReferences": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "table": {
           "type": "string"
@@ -2597,10 +2122,7 @@
           "const": "removeTable"
         }
       },
-      "required": [
-        "type",
-        "table"
-      ]
+      "required": ["type", "table"]
     },
     {
       "description": "Renames a table.",
@@ -2617,11 +2139,7 @@
           "const": "renameTable"
         }
       },
-      "required": [
-        "type",
-        "table",
-        "name"
-      ]
+      "required": ["type", "table", "name"]
     },
     {
       "description": "Gives a table another range on its sheet. Columns still in it keep their names and\ntypes; new ones have none.",
@@ -2638,11 +2156,7 @@
           "const": "resizeTable"
         }
       },
-      "required": [
-        "type",
-        "table",
-        "range"
-      ]
+      "required": ["type", "table", "range"]
     },
     {
       "description": "Sets a table column's name, or type, or both (`column` is its place in the table, from\n0). With a header, the name is typed into the column's header cell.",
@@ -2665,10 +2179,7 @@
           "default": null
         },
         "name": {
-          "type": [
-            "string",
-            "null"
-          ],
+          "type": ["string", "null"],
           "default": null
         },
         "table": {
@@ -2679,11 +2190,7 @@
           "const": "setTableColumn"
         }
       },
-      "required": [
-        "type",
-        "table",
-        "column"
-      ]
+      "required": ["type", "table", "column"]
     },
     {
       "description": "Sets how a table looks.",
@@ -2700,11 +2207,7 @@
           "const": "setTableStyle"
         }
       },
-      "required": [
-        "type",
-        "table",
-        "style"
-      ]
+      "required": ["type", "table", "style"]
     },
     {
       "description": "Shows or hides the table header, keeping its column types and identity.",
@@ -2721,11 +2224,7 @@
           "const": "setTableHeader"
         }
       },
-      "required": [
-        "type",
-        "table",
-        "hasHeader"
-      ]
+      "required": ["type", "table", "hasHeader"]
     },
     {
       "description": "Puts a chart over the sheet, on top of the others.",
@@ -2758,15 +2257,7 @@
           "minimum": 0
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "id",
-        "spec",
-        "anchor",
-        "width",
-        "height"
-      ]
+      "required": ["type", "sheet", "id", "spec", "anchor", "width", "height"]
     },
     {
       "description": "Replaces a chart's spec.",
@@ -2783,11 +2274,7 @@
           "const": "updateChart"
         }
       },
-      "required": [
-        "type",
-        "chart",
-        "spec"
-      ]
+      "required": ["type", "chart", "spec"]
     },
     {
       "description": "Moves and resizes a chart on its sheet.",
@@ -2814,13 +2301,7 @@
           "minimum": 0
         }
       },
-      "required": [
-        "type",
-        "chart",
-        "anchor",
-        "width",
-        "height"
-      ]
+      "required": ["type", "chart", "anchor", "width", "height"]
     },
     {
       "description": "Removes a chart.",
@@ -2834,10 +2315,7 @@
           "const": "removeChart"
         }
       },
-      "required": [
-        "type",
-        "chart"
-      ]
+      "required": ["type", "chart"]
     },
     {
       "description": "Puts back what a change took away, exactly as it was (see [`crate::Restore`]): what\napplying a change gives back to undo it, not an edit a person makes.",
@@ -2862,20 +2340,14 @@
         },
         "names": {
           "description": "The workbook's defined names, all of them.",
-          "type": [
-            "array",
-            "null"
-          ],
+          "type": ["array", "null"],
           "items": {
             "$ref": "#/$defs/DefinedName"
           }
         },
         "order": {
           "description": "The sheets' IDs, in order.",
-          "type": [
-            "array",
-            "null"
-          ],
+          "type": ["array", "null"],
           "items": {
             "type": "string"
           }
@@ -2905,10 +2377,7 @@
           ]
         },
         "structureProtected": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "type": {
           "type": "string",
@@ -2927,9 +2396,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "type"
-      ]
+      "required": ["type"]
     },
     {
       "description": "Makes a workbook file (of any version this engine reads) the workbook, as restoring an\nearlier version does.",
@@ -2943,10 +2410,7 @@
           "const": "replaceWorkbook"
         }
       },
-      "required": [
-        "type",
-        "file"
-      ]
+      "required": ["type", "file"]
     },
     {
       "description": "Replaces the protection settings of one sheet.",
@@ -2963,11 +2427,7 @@
           "const": "setSheetProtection"
         }
       },
-      "required": [
-        "type",
-        "sheet",
-        "protection"
-      ]
+      "required": ["type", "sheet", "protection"]
     },
     {
       "description": "Locks or unlocks the workbook's sheet structure.",
@@ -2981,10 +2441,7 @@
           "const": "protectWorkbook"
         }
       },
-      "required": [
-        "type",
-        "enabled"
-      ]
+      "required": ["type", "enabled"]
     }
   ],
   "$defs": {
@@ -3050,18 +2507,12 @@
         },
         "max": {
           "description": "For an axis of values: where it ends.",
-          "type": [
-            "number",
-            "null"
-          ],
+          "type": ["number", "null"],
           "format": "double"
         },
         "min": {
           "description": "For an axis of values: where it starts, instead of a round number below the data.",
-          "type": [
-            "number",
-            "null"
-          ],
+          "type": ["number", "null"],
           "format": "double"
         },
         "reverse": {
@@ -3076,10 +2527,7 @@
       "type": "object",
       "properties": {
         "automatic": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "end": {
           "type": "integer",
@@ -3090,10 +2538,7 @@
           "type": "boolean"
         },
         "pixels": {
-          "type": [
-            "integer",
-            "null"
-          ],
+          "type": ["integer", "null"],
           "format": "uint32",
           "minimum": 0
         },
@@ -3104,11 +2549,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "start",
-        "end",
-        "hidden"
-      ]
+      "required": ["start", "end", "hidden"]
     },
     "AxisSpan": {
       "description": "Lines `start` to `end`.",
@@ -3126,10 +2567,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "start",
-        "end"
-      ]
+      "required": ["start", "end"]
     },
     "AxisState": {
       "description": "A sheet's rows (or columns) as it keeps them, exactly: what undo puts back.",
@@ -3156,19 +2594,12 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "frozen",
-        "runs",
-        "outlineHidden"
-      ]
+      "required": ["frozen", "runs", "outlineHidden"]
     },
     "Baseline": {
       "description": "Placement of a glyph above or below its usual baseline.",
       "type": "string",
-      "enum": [
-        "superscript",
-        "subscript"
-      ]
+      "enum": ["superscript", "subscript"]
     },
     "Border": {
       "description": "A stroke on an edge of a cell.",
@@ -3182,10 +2613,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "style",
-        "color"
-      ]
+      "required": ["style", "color"]
     },
     "BorderPatch": {
       "description": "Changes to the sides or inside lines of a range.",
@@ -3276,7 +2704,7 @@
       ]
     },
     "BorderStyle": {
-      "description": "The stroke styles supported on a cell edge.",
+      "description": "The stroke styles supported on a cell edge: Excel's thirteen.",
       "type": "string",
       "enum": [
         "hairline",
@@ -3285,7 +2713,13 @@
         "solidThick",
         "dashed",
         "dotted",
-        "double"
+        "double",
+        "mediumDashed",
+        "dashDot",
+        "mediumDashDot",
+        "dashDotDot",
+        "mediumDashDotDot",
+        "slantDashDot"
       ]
     },
     "CachedCell": {
@@ -3299,23 +2733,19 @@
           "$ref": "#/$defs/Value"
         }
       },
-      "required": [
-        "at",
-        "value"
-      ]
+      "required": ["at", "value"]
     },
     "CalculationMode": {
       "type": "string",
-      "enum": [
-        "automatic",
-        "automaticExceptForDataTables",
-        "manual"
-      ]
+      "enum": ["automatic", "automaticExceptForDataTables", "manual"]
     },
     "CellFormat": {
       "description": "The attributes of a cell, omitting those not set.",
       "type": "object",
       "properties": {
+        "accountingUnderline": {
+          "type": ["boolean", "null"]
+        },
         "baseline": {
           "anyOf": [
             {
@@ -3327,16 +2757,10 @@
           ]
         },
         "bold": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "checkbox": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "diagonalDown": {
           "anyOf": [
@@ -3359,56 +2783,52 @@
           ]
         },
         "doubleUnderline": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "fillColor": {
-          "type": [
-            "string",
-            "null"
+          "type": ["string", "null"]
+        },
+        "fillGradient": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GradientFill"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fillPattern": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FillPattern"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "fontFamily": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "fontFamilyClass": {
-          "type": [
-            "integer",
-            "null"
-          ],
+          "type": ["integer", "null"],
           "format": "uint8",
           "maximum": 255,
           "minimum": 0
         },
         "fontOutline": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "fontShadow": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "fontSize": {
-          "type": [
-            "number",
-            "null"
-          ],
+          "type": ["number", "null"],
           "format": "double"
         },
         "hidden": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "horizontalAlign": {
           "anyOf": [
@@ -3421,25 +2841,16 @@
           ]
         },
         "indent": {
-          "type": [
-            "integer",
-            "null"
-          ],
+          "type": ["integer", "null"],
           "format": "uint16",
           "maximum": 65535,
           "minimum": 0
         },
         "italic": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "locked": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "numberFormat": {
           "anyOf": [
@@ -3462,22 +2873,13 @@
           ]
         },
         "strikethrough": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "textColor": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "underline": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "verticalAlign": {
           "anyOf": [
@@ -3512,10 +2914,7 @@
           "minimum": 0
         },
         "input": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "row": {
           "type": "integer",
@@ -3524,10 +2923,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "row",
-        "col"
-      ]
+      "required": ["row", "col"]
     },
     "CellRef": {
       "description": "Where a cell is: its row and column, both from 0. `A1` is row 0, column 0.",
@@ -3544,10 +2940,7 @@
           "minimum": 0
         }
       },
-      "required": [
-        "row",
-        "col"
-      ]
+      "required": ["row", "col"]
     },
     "CellStyle": {
       "oneOf": [
@@ -3560,9 +2953,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "type": "object",
@@ -3573,9 +2964,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "type": "object",
@@ -3586,9 +2975,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "type": "object",
@@ -3599,9 +2986,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "type": "object",
@@ -3612,9 +2997,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "type": "object",
@@ -3625,9 +3008,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "type": "object",
@@ -3638,9 +3019,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "type": "object",
@@ -3651,9 +3030,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "type": "object",
@@ -3664,9 +3041,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "type": "object",
@@ -3677,9 +3052,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "type": "object",
@@ -3690,9 +3063,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "type": "object",
@@ -3703,9 +3074,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "type": "object",
@@ -3716,9 +3085,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "type": "object",
@@ -3729,9 +3096,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "type": "object",
@@ -3742,9 +3107,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "type": "object",
@@ -3755,9 +3118,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "type": "object",
@@ -3768,9 +3129,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "type": "object",
@@ -3781,9 +3140,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "type": "object",
@@ -3794,9 +3151,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "type": "object",
@@ -3807,9 +3162,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "type": "object",
@@ -3832,11 +3185,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "accent",
-            "tint"
-          ]
+          "required": ["type", "accent", "tint"]
         },
         {
           "type": "object",
@@ -3847,9 +3196,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "type": "object",
@@ -3860,9 +3207,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "type": "object",
@@ -3873,9 +3218,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "type": "object",
@@ -3886,9 +3229,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "type": "object",
@@ -3899,9 +3240,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         }
       ]
     },
@@ -3910,10 +3249,7 @@
       "type": "object",
       "properties": {
         "author": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "col": {
           "type": "integer",
@@ -3926,17 +3262,11 @@
           "minimum": 0
         },
         "text": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         }
       },
       "additionalProperties": false,
-      "required": [
-        "row",
-        "col"
-      ]
+      "required": ["row", "col"]
     },
     "Chart": {
       "description": "A chart on a sheet.",
@@ -3973,13 +3303,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "id",
-        "spec",
-        "anchor",
-        "width",
-        "height"
-      ]
+      "required": ["id", "spec", "anchor", "width", "height"]
     },
     "ChartAnchor": {
       "description": "Where a chart's top-left corner is: `dx` and `dy` pixels right of and below the top-left\ncorner of the cell at `row`, `col`. It moves with that cell when rows and columns are\ninserted or deleted; when the cell is deleted, it goes to the first row (or column) after\nthe deleted ones.",
@@ -4007,30 +3331,19 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "row",
-        "col",
-        "dx",
-        "dy"
-      ]
+      "required": ["row", "col", "dx", "dy"]
     },
     "ChartAppearance": {
       "type": "object",
       "properties": {
         "altText": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "dataTable": {
           "type": "boolean"
         },
         "gapWidth": {
-          "type": [
-            "integer",
-            "null"
-          ],
+          "type": ["integer", "null"],
           "format": "uint32",
           "minimum": 0
         },
@@ -4072,10 +3385,7 @@
       "type": "object",
       "properties": {
         "crossesAt": {
-          "type": [
-            "number",
-            "null"
-          ],
+          "type": ["number", "null"],
           "format": "double"
         },
         "majorTicks": {
@@ -4089,10 +3399,7 @@
           ]
         },
         "majorUnit": {
-          "type": [
-            "number",
-            "null"
-          ],
+          "type": ["number", "null"],
           "format": "double"
         },
         "minorTicks": {
@@ -4106,10 +3413,7 @@
           ]
         },
         "minorUnit": {
-          "type": [
-            "number",
-            "null"
-          ],
+          "type": ["number", "null"],
           "format": "double"
         },
         "text": {
@@ -4158,20 +3462,13 @@
     },
     "ChartLine": {
       "type": "string",
-      "enum": [
-        "none",
-        "straight",
-        "smooth"
-      ]
+      "enum": ["none", "straight", "smooth"]
     },
     "ChartOptions": {
       "type": "object",
       "properties": {
         "bins": {
-          "type": [
-            "integer",
-            "null"
-          ],
+          "type": ["integer", "null"],
           "format": "uint32",
           "minimum": 0
         },
@@ -4186,16 +3483,10 @@
           ]
         },
         "dataTable": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "filledRadar": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "hierarchy": {
           "type": "array",
@@ -4214,16 +3505,10 @@
           ]
         },
         "markers": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "overlayTitle": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "totalPoints": {
           "type": "array",
@@ -4242,10 +3527,7 @@
       "properties": {
         "color": {
           "description": "`#rrggbb`; the app's palette when absent.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "dataLabels": {
           "description": "Its values written by its marks; none when absent.",
@@ -4271,24 +3553,15 @@
         },
         "lineWidth": {
           "description": "A line's (or an area's outline) thickness in pixels, 0 to 32; 2 when absent.",
-          "type": [
-            "integer",
-            "null"
-          ],
+          "type": ["integer", "null"],
           "format": "uint32",
           "minimum": 0
         },
         "name": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "outline": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "pointShape": {
           "description": "Circles when absent.",
@@ -4303,10 +3576,7 @@
         },
         "pointSize": {
           "description": "The size of its points in pixels, 0 to 64; absent, a scatter chart's are 7 and a\nline's are not drawn.",
-          "type": [
-            "integer",
-            "null"
-          ],
+          "type": ["integer", "null"],
           "format": "uint32",
           "minimum": 0
         },
@@ -4331,9 +3601,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "range"
-      ]
+      "required": ["range"]
     },
     "ChartSpec": {
       "description": "What a chart shows and how, as Sheets' chart editor sets it.",
@@ -4351,24 +3619,15 @@
         },
         "background": {
           "description": "The chart's background, `#rrggbb`; white when absent.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "border": {
           "description": "The colour of the chart's border, `#rrggbb`; none when absent.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "font": {
           "description": "The font of all the chart's text; the app's when absent.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "header": {
           "description": "Sheets' \"Use row 1 as headers\": the first cell of each range is a header, not data;\na series' header is its name.",
@@ -4377,10 +3636,7 @@
         },
         "hole": {
           "description": "The hole of a pie, as a percentage of its radius: 0 for none. Absent, a doughnut's is\n50 and a pie's 0.",
-          "type": [
-            "integer",
-            "null"
-          ],
+          "type": ["integer", "null"],
           "format": "uint32",
           "minimum": 0
         },
@@ -4442,16 +3698,10 @@
           "default": "none"
         },
         "subtitle": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "title": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "verticalAxis": {
           "description": "The axis on the left: the values' (a bar chart's labels).",
@@ -4459,23 +3709,14 @@
         },
         "xAxisTitle": {
           "description": "The horizontal axis's title (for a bar chart, the axis of the labels is vertical).",
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "yAxisTitle": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         }
       },
       "additionalProperties": false,
-      "required": [
-        "kind",
-        "series"
-      ]
+      "required": ["kind", "series"]
     },
     "ChartTextStyle": {
       "type": "object",
@@ -4484,19 +3725,13 @@
           "type": "boolean"
         },
         "color": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "italic": {
           "type": "boolean"
         },
         "size": {
-          "type": [
-            "integer",
-            "null"
-          ],
+          "type": ["integer", "null"],
           "format": "uint32",
           "minimum": 0
         }
@@ -4505,30 +3740,15 @@
     },
     "ChartTickPosition": {
       "type": "string",
-      "enum": [
-        "none",
-        "inside",
-        "outside",
-        "cross"
-      ]
+      "enum": ["none", "inside", "outside", "cross"]
     },
     "ChartTitlePosition": {
       "type": "string",
-      "enum": [
-        "none",
-        "above",
-        "overlay"
-      ]
+      "enum": ["none", "above", "overlay"]
     },
     "ClearMode": {
       "type": "string",
-      "enum": [
-        "contents",
-        "formats",
-        "comments",
-        "notes",
-        "all"
-      ]
+      "enum": ["contents", "formats", "comments", "notes", "all"]
     },
     "ClipboardBorder": {
       "type": "object",
@@ -4545,11 +3765,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "range",
-        "vertical",
-        "border"
-      ]
+      "required": ["range", "vertical", "border"]
     },
     "ClipboardCell": {
       "type": "object",
@@ -4563,10 +3779,7 @@
           "type": "string"
         },
         "link": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "row": {
           "type": "integer",
@@ -4575,11 +3788,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "row",
-        "col",
-        "input"
-      ]
+      "required": ["row", "col", "input"]
     },
     "ClipboardFormat": {
       "type": "object",
@@ -4592,10 +3801,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "range",
-        "format"
-      ]
+      "required": ["range", "format"]
     },
     "ClipboardRange": {
       "type": "object",
@@ -4641,14 +3847,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "sheet",
-        "range",
-        "cells",
-        "formats",
-        "borders",
-        "widths"
-      ]
+      "required": ["sheet", "range", "cells", "formats", "borders", "widths"]
     },
     "ClipboardValidation": {
       "type": "object",
@@ -4661,10 +3860,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "range",
-        "rule"
-      ]
+      "required": ["range", "rule"]
     },
     "ColorFilter": {
       "description": "Filter by colour: rows whose cell has this fill (or text) colour are shown.",
@@ -4679,10 +3875,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "target",
-        "color"
-      ]
+      "required": ["target", "color"]
     },
     "ColorStop": {
       "type": "object",
@@ -4695,18 +3888,12 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "at",
-        "color"
-      ]
+      "required": ["at", "color"]
     },
     "ColorTarget": {
       "description": "Which of a cell's colours a colour filter looks at.",
       "type": "string",
-      "enum": [
-        "fill",
-        "text"
-      ]
+      "enum": ["fill", "text"]
     },
     "ColumnFilter": {
       "description": "One column's criteria in a filter.",
@@ -4723,10 +3910,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "column",
-        "criteria"
-      ]
+      "required": ["column", "criteria"]
     },
     "ColumnType": {
       "description": "What a table's column holds, as Sheets' column types: what the app shows, formats and\noffers for its cells. `auto` is Sheets' \"None\": no type.",
@@ -4740,9 +3924,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "type": "object",
@@ -4753,9 +3935,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "type": "object",
@@ -4766,9 +3946,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "type": "object",
@@ -4779,9 +3957,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "type": "object",
@@ -4792,9 +3968,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "type": "object",
@@ -4805,9 +3979,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "type": "object",
@@ -4818,9 +3990,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "type": "object",
@@ -4831,9 +4001,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "type": "object",
@@ -4844,9 +4012,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "description": "TRUE and FALSE, shown as checkboxes.",
@@ -4858,9 +4024,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "description": "One of the options, picked from a list.",
@@ -4878,10 +4042,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "options"
-          ]
+          "required": ["type", "options"]
         },
         {
           "description": "A number of stars, 0 to 5.",
@@ -4893,9 +4054,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         }
       ]
     },
@@ -4914,10 +4073,7 @@
         },
         "editedAt": {
           "description": "When its text was last edited, if it was.",
-          "type": [
-            "number",
-            "null"
-          ],
+          "type": ["number", "null"],
           "format": "double"
         },
         "id": {
@@ -4929,12 +4085,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "id",
-        "author",
-        "text",
-        "at"
-      ]
+      "required": ["id", "author", "text", "at"]
     },
     "CommentThread": {
       "description": "A comment thread at a cell. Its ID is its first message's.",
@@ -4965,13 +4116,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "id",
-        "row",
-        "col",
-        "resolved",
-        "messages"
-      ]
+      "required": ["id", "row", "col", "resolved", "messages"]
     },
     "Condition": {
       "description": "Sheets' filter conditions. Text conditions compare the text the cell shows (by its number\nformat), without case, except\n`textIsExactly`, which keeps it. Number conditions show only numbers (`notEqualTo` shows\nevery value but the number). Dates are day numbers, as cells hold them (1 is 31 December\n1899, as in Sheets): `dateIs` compares the day, ignoring the time. The relative date\nconditions (`dateIsRelative`…) compare with a day counted from today, by the clock the app\ngives the engine. `between` includes both ends, in either order.",
@@ -4985,9 +4130,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "type": "object",
@@ -4998,9 +4141,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "type": "object",
@@ -5014,10 +4155,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "value"
-          ]
+          "required": ["type", "value"]
         },
         {
           "type": "object",
@@ -5031,10 +4169,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "value"
-          ]
+          "required": ["type", "value"]
         },
         {
           "type": "object",
@@ -5048,10 +4183,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "value"
-          ]
+          "required": ["type", "value"]
         },
         {
           "type": "object",
@@ -5065,10 +4197,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "value"
-          ]
+          "required": ["type", "value"]
         },
         {
           "type": "object",
@@ -5082,10 +4211,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "value"
-          ]
+          "required": ["type", "value"]
         },
         {
           "type": "object",
@@ -5100,10 +4226,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "date"
-          ]
+          "required": ["type", "date"]
         },
         {
           "type": "object",
@@ -5118,10 +4241,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "date"
-          ]
+          "required": ["type", "date"]
         },
         {
           "type": "object",
@@ -5136,10 +4256,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "date"
-          ]
+          "required": ["type", "date"]
         },
         {
           "description": "The day is today, tomorrow or yesterday, or in the past week, month or year (from that\nlong before today to today, both included).",
@@ -5154,10 +4271,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "date"
-          ]
+          "required": ["type", "date"]
         },
         {
           "description": "The day is before today, tomorrow, yesterday, or one week, month or year before today.",
@@ -5172,10 +4286,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "date"
-          ]
+          "required": ["type", "date"]
         },
         {
           "description": "The day is after today, tomorrow, yesterday, or one week, month or year before today.",
@@ -5190,10 +4301,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "date"
-          ]
+          "required": ["type", "date"]
         },
         {
           "type": "object",
@@ -5208,10 +4316,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "value"
-          ]
+          "required": ["type", "value"]
         },
         {
           "type": "object",
@@ -5226,10 +4331,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "value"
-          ]
+          "required": ["type", "value"]
         },
         {
           "type": "object",
@@ -5244,10 +4346,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "value"
-          ]
+          "required": ["type", "value"]
         },
         {
           "type": "object",
@@ -5262,10 +4361,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "value"
-          ]
+          "required": ["type", "value"]
         },
         {
           "type": "object",
@@ -5280,10 +4376,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "value"
-          ]
+          "required": ["type", "value"]
         },
         {
           "type": "object",
@@ -5298,10 +4391,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "value"
-          ]
+          "required": ["type", "value"]
         },
         {
           "type": "object",
@@ -5320,11 +4410,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "low",
-            "high"
-          ]
+          "required": ["type", "low", "high"]
         },
         {
           "type": "object",
@@ -5343,11 +4429,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "low",
-            "high"
-          ]
+          "required": ["type", "low", "high"]
         },
         {
           "description": "A formula (`=...`) written for the first row below the header: for each row its\nrelative references move down with it, as when copied. The row is shown when it is\nTRUE or a nonzero number.",
@@ -5362,10 +4444,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "formula"
-          ]
+          "required": ["type", "formula"]
         }
       ]
     },
@@ -5387,11 +4466,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "condition",
-            "format"
-          ]
+          "required": ["type", "condition", "format"]
         },
         {
           "description": "Excel's \"Cell Value\": the value compared with one operand, or two for between and\noutside (Excel's not between). Operands are formulas (`=10`, `=\"Done\"`, `=$B$1`),\nwritten for the rule's anchor. An empty cell compares as 0 with a number and as empty\ntext with text, as in Excel.",
@@ -5415,12 +4490,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "operator",
-            "formulas",
-            "format"
-          ]
+          "required": ["type", "operator", "formulas", "format"]
         },
         {
           "description": "Excel's \"A Date Occurring\", by the workbook's clock. Weeks run Sunday to Saturday.",
@@ -5438,11 +4508,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "period",
-            "format"
-          ]
+          "required": ["type", "period", "format"]
         },
         {
           "description": "Cells with an error value, or with `errors` false, those without one.",
@@ -5460,11 +4526,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "errors",
-            "format"
-          ]
+          "required": ["type", "errors", "format"]
         },
         {
           "type": "object",
@@ -5481,11 +4543,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "unique",
-            "format"
-          ]
+          "required": ["type", "unique", "format"]
         },
         {
           "description": "Top or bottom items (1 to 1,000) or percent (1 to 100). Ties at the cutoff all match.",
@@ -5511,13 +4569,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "bottom",
-            "percent",
-            "count",
-            "format"
-          ]
+          "required": ["type", "bottom", "percent", "count", "format"]
         },
         {
           "description": "Above or below the mean of the rule's numbers; with `equal`, the mean itself too; with\n`stdDev` (1 to 3), at least that many population standard deviations away from it.",
@@ -5544,11 +4596,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "below",
-            "format"
-          ]
+          "required": ["type", "below", "format"]
         },
         {
           "description": "Bars from `min` to `max`, by default Excel's automatic ones: the lowest value or 0,\nand the highest value or 0. Negative values default to red.",
@@ -5562,6 +4610,10 @@
               "type": "string"
             },
             "gradient": {
+              "type": "boolean"
+            },
+            "legacy": {
+              "description": "Excel 2007's bars, from a workbook without Excel 2010's settings for them: from the\nlowest value to the highest, 10% to 90% of the cell, with no axis and one colour.",
               "type": "boolean"
             },
             "max": {
@@ -5585,10 +4637,7 @@
               ]
             },
             "negativeColor": {
-              "type": [
-                "string",
-                "null"
-              ]
+              "type": ["string", "null"]
             },
             "type": {
               "type": "string",
@@ -5596,10 +4645,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "color"
-          ]
+          "required": ["type", "color"]
         },
         {
           "type": "object",
@@ -5616,10 +4662,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "stops"
-          ]
+          "required": ["type", "stops"]
         },
         {
           "description": "A value at or above a threshold gets the next icon up.",
@@ -5647,12 +4690,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "set",
-            "thresholds",
-            "reverse"
-          ]
+          "required": ["type", "set", "thresholds", "reverse"]
         }
       ]
     },
@@ -5700,18 +4738,11 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "id",
-        "ranges",
-        "effect"
-      ]
+      "required": ["id", "ranges", "effect"]
     },
     "DataAxis": {
       "type": "string",
-      "enum": [
-        "rows",
-        "columns"
-      ]
+      "enum": ["rows", "columns"]
     },
     "DataLabels": {
       "description": "A series' data labels: each value written by its mark.",
@@ -5719,10 +4750,7 @@
       "properties": {
         "color": {
           "description": "`#rrggbb`; the chart's text colour when absent.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "format": {
           "description": "How the values are written; the data's format when absent.",
@@ -5765,10 +4793,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "sheet",
-        "range"
-      ]
+      "required": ["sheet", "range"]
     },
     "DataSortKey": {
       "type": "object",
@@ -5784,10 +4809,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "index",
-        "order"
-      ]
+      "required": ["index", "order"]
     },
     "DataSortOptions": {
       "type": "object",
@@ -5811,10 +4833,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "axis",
-        "keys"
-      ]
+      "required": ["axis", "keys"]
     },
     "DataSortOrder": {
       "oneOf": [
@@ -5830,19 +4849,13 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "ascending"
-          ]
+          "required": ["type", "ascending"]
         },
         {
           "type": "object",
           "properties": {
             "color": {
-              "type": [
-                "string",
-                "null"
-              ]
+              "type": ["string", "null"]
             },
             "first": {
               "type": "boolean"
@@ -5853,19 +4866,13 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "first"
-          ]
+          "required": ["type", "first"]
         },
         {
           "type": "object",
           "properties": {
             "color": {
-              "type": [
-                "string",
-                "null"
-              ]
+              "type": ["string", "null"]
             },
             "first": {
               "type": "boolean"
@@ -5876,10 +4883,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "first"
-          ]
+          "required": ["type", "first"]
         },
         {
           "type": "object",
@@ -5903,10 +4907,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "first"
-          ]
+          "required": ["type", "first"]
         },
         {
           "description": "Excel's Custom List order: values matching an entry (without case, by their value or\nas the cell shows it) in the list's order, reversed when not `ascending`; then the\nothers A to Z; blanks last.",
@@ -5927,11 +4928,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "list",
-            "ascending"
-          ]
+          "required": ["type", "list", "ascending"]
         }
       ]
     },
@@ -5970,22 +4967,12 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "criteria",
-        "ignoreBlank"
-      ]
+      "required": ["criteria", "ignoreBlank"]
     },
     "DateOrder": {
       "description": "The order of a date's day, month and year, as Excel's Date column format names them.",
       "type": "string",
-      "enum": [
-        "dmy",
-        "mdy",
-        "ymd",
-        "myd",
-        "dym",
-        "ydm"
-      ]
+      "enum": ["dmy", "mdy", "ymd", "myd", "dym", "ydm"]
     },
     "DatePeriod": {
       "description": "Excel's \"A Date Occurring\" choices.",
@@ -6019,10 +5006,7 @@
           ]
         },
         "comment": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "id": {
           "type": "string"
@@ -6036,10 +5020,7 @@
         },
         "scope": {
           "description": "Excel's Scope: the sheet (by ID) whose formulas see this name, before a workbook name\nof the same name; other sheets reach it as `Sheet!Name`. Without one, the workbook's.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "sheet": {
           "description": "The sheet unqualified references in `refersTo` are on.",
@@ -6047,20 +5028,12 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "id",
-        "name",
-        "sheet",
-        "refersTo"
-      ]
+      "required": ["id", "name", "sheet", "refersTo"]
     },
     "DeleteShift": {
       "description": "Which way the cells after deleted ones move.",
       "type": "string",
-      "enum": [
-        "up",
-        "left"
-      ]
+      "enum": ["up", "left"]
     },
     "Drawing": {
       "type": "object",
@@ -6102,11 +5075,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "id",
-        "placement",
-        "content"
-      ]
+      "required": ["id", "placement", "content"]
     },
     "DrawingContent": {
       "oneOf": [
@@ -6142,13 +5111,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "tool",
-            "color",
-            "width",
-            "points"
-          ]
+          "required": ["type", "tool", "color", "width", "points"]
         },
         {
           "type": "object",
@@ -6169,11 +5132,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "format",
-            "bytes"
-          ]
+          "required": ["type", "format", "bytes"]
         },
         {
           "type": "object",
@@ -6193,10 +5152,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "shape"
-          ]
+          "required": ["type", "shape"]
         },
         {
           "type": "object",
@@ -6213,10 +5169,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "text"
-          ]
+          "required": ["type", "text"]
         }
       ]
     },
@@ -6231,17 +5184,11 @@
           "type": "string"
         },
         "border": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "crop": {
           "description": "Percentage trimmed at each edge, in top, right, bottom, left order.",
-          "type": [
-            "array",
-            "null"
-          ],
+          "type": ["array", "null"],
           "items": {
             "type": "number",
             "format": "double"
@@ -6250,16 +5197,10 @@
           "minItems": 4
         },
         "group": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "name": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "shadow": {
           "type": "boolean"
@@ -6281,10 +5222,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "cell"
-          ]
+          "required": ["type", "cell"]
         },
         {
           "type": "object",
@@ -6308,12 +5246,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "anchor",
-            "width",
-            "height"
-          ]
+          "required": ["type", "anchor", "width", "height"]
         }
       ]
     },
@@ -6324,22 +5257,13 @@
           "type": "boolean"
         },
         "fill": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "font": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "fontSize": {
-          "type": [
-            "number",
-            "null"
-          ],
+          "type": ["number", "null"],
           "format": "double"
         },
         "italic": {
@@ -6349,16 +5273,10 @@
           "type": "boolean"
         },
         "stroke": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "textColor": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "underline": {
           "type": "boolean"
@@ -6372,19 +5290,14 @@
       "properties": {
         "color": {
           "description": "The chip's colour, `#rrggbb`.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "value": {
           "type": "string"
         }
       },
       "additionalProperties": false,
-      "required": [
-        "value"
-      ]
+      "required": ["value"]
     },
     "EditRange": {
       "type": "object",
@@ -6407,10 +5320,21 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "name",
-        "range"
-      ]
+      "required": ["name", "range"]
+    },
+    "FillPattern": {
+      "description": "A patterned fill: lines or dots of `color` over the cell's fill colour (white without one).",
+      "type": "object",
+      "properties": {
+        "color": {
+          "type": "string"
+        },
+        "style": {
+          "$ref": "#/$defs/PatternStyle"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["style", "color"]
     },
     "Filter": {
       "description": "A sheet's filter.",
@@ -6440,10 +5364,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "range",
-        "criteria"
-      ]
+      "required": ["range", "criteria"]
     },
     "FilterCriteria": {
       "description": "What a row's cell in one column must be for the row to be shown. Each part given must\nhold: a row is shown when its cell's value is not among `hiddenValues`, it meets\n`condition`, and it has `color`. A row is shown when it meets every column's criteria.",
@@ -6485,6 +5406,9 @@
       "description": "Changes to the attributes of cells in a range.",
       "type": "object",
       "properties": {
+        "accountingUnderline": {
+          "type": ["boolean", "null"]
+        },
         "baseline": {
           "anyOf": [
             {
@@ -6496,16 +5420,10 @@
           ]
         },
         "bold": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "checkbox": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "diagonalDown": {
           "anyOf": [
@@ -6528,56 +5446,52 @@
           ]
         },
         "doubleUnderline": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "fillColor": {
-          "type": [
-            "string",
-            "null"
+          "type": ["string", "null"]
+        },
+        "fillGradient": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GradientFill"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fillPattern": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FillPattern"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "fontFamily": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "fontFamilyClass": {
-          "type": [
-            "integer",
-            "null"
-          ],
+          "type": ["integer", "null"],
           "format": "uint8",
           "maximum": 255,
           "minimum": 0
         },
         "fontOutline": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "fontShadow": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "fontSize": {
-          "type": [
-            "number",
-            "null"
-          ],
+          "type": ["number", "null"],
           "format": "double"
         },
         "hidden": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "horizontalAlign": {
           "anyOf": [
@@ -6590,25 +5504,16 @@
           ]
         },
         "indent": {
-          "type": [
-            "integer",
-            "null"
-          ],
+          "type": ["integer", "null"],
           "format": "uint16",
           "maximum": 65535,
           "minimum": 0
         },
         "italic": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "locked": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "numberFormat": {
           "anyOf": [
@@ -6631,22 +5536,13 @@
           ]
         },
         "strikethrough": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "textColor": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "underline": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "verticalAlign": {
           "anyOf": [
@@ -6686,23 +5582,75 @@
         "#CALC!"
       ]
     },
+    "GradientFill": {
+      "description": "A gradient fill, as Excel keeps it. A linear one runs at `degree` (0 from left to right, 90\nfrom top to bottom); a path one runs from the rectangle `left`, `right`, `top` and `bottom`\n(fractions of the cell) out to the cell's edges.",
+      "type": "object",
+      "properties": {
+        "bottom": {
+          "type": "number",
+          "format": "double"
+        },
+        "degree": {
+          "type": "number",
+          "format": "double"
+        },
+        "kind": {
+          "$ref": "#/$defs/GradientKind"
+        },
+        "left": {
+          "type": "number",
+          "format": "double"
+        },
+        "right": {
+          "type": "number",
+          "format": "double"
+        },
+        "stops": {
+          "description": "At least two, in order of `position` (from 0 to 1).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GradientStop"
+          }
+        },
+        "top": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["kind", "stops"]
+    },
+    "GradientKind": {
+      "description": "How a gradient fill runs: along a line at an angle, or out from a rectangle.",
+      "type": "string",
+      "enum": ["linear", "path"]
+    },
+    "GradientStop": {
+      "description": "A colour of a gradient and where it is, from 0 to 1.",
+      "type": "object",
+      "properties": {
+        "color": {
+          "type": "string"
+        },
+        "position": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["position", "color"]
+    },
     "Gridlines": {
       "description": "An axis's gridlines and tick marks, as Sheets' \"Gridlines and ticks\".",
       "type": "object",
       "properties": {
         "major": {
           "description": "The major gridlines: absent, an axis of values has them and an axis of labels not.",
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "majorColor": {
           "description": "`#rrggbb`; a light grey when absent.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "majorTicks": {
           "description": "Tick marks at the major gridlines, outside the plot.",
@@ -6714,17 +5662,11 @@
         },
         "minorColor": {
           "description": "`#rrggbb`; a lighter grey when absent.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "minorCount": {
           "description": "How many minor gridlines between two major ones, 1 to 10; 1 when absent.",
-          "type": [
-            "integer",
-            "null"
-          ],
+          "type": ["integer", "null"],
           "format": "uint32",
           "minimum": 0
         },
@@ -6756,13 +5698,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "header",
-        "footer",
-        "differentFirst",
-        "firstHeader",
-        "firstFooter"
-      ]
+      "required": ["header", "footer", "differentFirst", "firstHeader", "firstFooter"]
     },
     "HeaderFooterText": {
       "description": "A header's or footer's left, centre and right sections, with Excel's codes: `&P` the page\nnumber, `&N` the number of pages, `&D` the date, `&T` the time, `&F` the file's name, `&A`\nthe sheet's, `&&` an ampersand, and the formatting codes (`header_codes.rs`).",
@@ -6779,20 +5715,12 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "left",
-        "center",
-        "right"
-      ]
+      "required": ["left", "center", "right"]
     },
     "HorizontalAlign": {
-      "description": "Placement on the horizontal axis.",
+      "description": "Placement on the horizontal axis; `fill` repeats the text, `justify` spreads it.",
       "type": "string",
-      "enum": [
-        "left",
-        "center",
-        "right"
-      ]
+      "enum": ["left", "center", "right", "fill", "justify", "distributed"]
     },
     "IconSet": {
       "description": "The icon treatment and bin count. Each set orders its icons from lowest to highest.",
@@ -6822,48 +5750,29 @@
     },
     "ImageFormat": {
       "type": "string",
-      "enum": [
-        "png",
-        "jpeg",
-        "gif",
-        "webp",
-        "bmp",
-        "tiff",
-        "ico"
-      ]
+      "enum": ["png", "jpeg", "gif", "webp", "bmp", "tiff", "ico"]
     },
     "ImportedTableHeader": {
       "type": "object",
       "properties": {
         "input": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "name": {
           "type": "string"
         }
       },
       "additionalProperties": false,
-      "required": [
-        "name"
-      ]
+      "required": ["name"]
     },
     "InkTool": {
       "type": "string",
-      "enum": [
-        "pen",
-        "highlighter"
-      ]
+      "enum": ["pen", "highlighter"]
     },
     "InsertShift": {
       "description": "Which way inserted cells push the others.",
       "type": "string",
-      "enum": [
-        "down",
-        "right"
-      ]
+      "enum": ["down", "right"]
     },
     "LabelPosition": {
       "description": "Where a data label is, by its mark: the first five for columns and bars, Auto, Center and\nthe last four for points.",
@@ -6883,15 +5792,7 @@
     "LegendPosition": {
       "description": "Where the legend is.",
       "type": "string",
-      "enum": [
-        "auto",
-        "top",
-        "bottom",
-        "left",
-        "right",
-        "inside",
-        "none"
-      ]
+      "enum": ["auto", "top", "bottom", "left", "right", "inside", "none"]
     },
     "LineSpan": {
       "description": "A run of rows or columns, both ends included.",
@@ -6909,10 +5810,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "start",
-        "end"
-      ]
+      "required": ["start", "end"]
     },
     "ListRestore": {
       "description": "Objects with IDs (tables, charts…), put back: `order` is every ID as it was, in order, and\n`items` the objects the change altered or removed, as they were. Others stay as they are;\nany not in `order` (the change added them) go.",
@@ -6932,10 +5830,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "order",
-        "items"
-      ]
+      "required": ["order", "items"]
     },
     "ListRestore2": {
       "description": "Objects with IDs (tables, charts…), put back: `order` is every ID as it was, in order, and\n`items` the objects the change altered or removed, as they were. Others stay as they are;\nany not in `order` (the change added them) go.",
@@ -6955,10 +5850,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "order",
-        "items"
-      ]
+      "required": ["order", "items"]
     },
     "ListRestore3": {
       "description": "Objects with IDs (tables, charts…), put back: `order` is every ID as it was, in order, and\n`items` the objects the change altered or removed, as they were. Others stay as they are;\nany not in `order` (the change added them) go.",
@@ -6978,10 +5870,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "order",
-        "items"
-      ]
+      "required": ["order", "items"]
     },
     "ListRestore4": {
       "description": "Objects with IDs (tables, charts…), put back: `order` is every ID as it was, in order, and\n`items` the objects the change altered or removed, as they were. Others stay as they are;\nany not in `order` (the change added them) go.",
@@ -7001,10 +5890,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "order",
-        "items"
-      ]
+      "required": ["order", "items"]
     },
     "ListRestore5": {
       "description": "Objects with IDs (tables, charts…), put back: `order` is every ID as it was, in order, and\n`items` the objects the change altered or removed, as they were. Others stay as they are;\nany not in `order` (the change added them) go.",
@@ -7024,10 +5910,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "order",
-        "items"
-      ]
+      "required": ["order", "items"]
     },
     "ListRestore6": {
       "description": "Objects with IDs (tables, charts…), put back: `order` is every ID as it was, in order, and\n`items` the objects the change altered or removed, as they were. Others stay as they are;\nany not in `order` (the change added them) go.",
@@ -7047,10 +5930,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "order",
-        "items"
-      ]
+      "required": ["order", "items"]
     },
     "ListRestore7": {
       "description": "Objects with IDs (tables, charts…), put back: `order` is every ID as it was, in order, and\n`items` the objects the change altered or removed, as they were. Others stay as they are;\nany not in `order` (the change added them) go.",
@@ -7070,19 +5950,12 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "order",
-        "items"
-      ]
+      "required": ["order", "items"]
     },
     "MergeHow": {
       "description": "The shape of the merges to make in a range.",
       "type": "string",
-      "enum": [
-        "all",
-        "horizontally",
-        "vertically"
-      ]
+      "enum": ["all", "horizontally", "vertically"]
     },
     "NumberFormat": {
       "description": "A number display kind and its optional Sheets pattern.",
@@ -7092,16 +5965,11 @@
           "$ref": "#/$defs/NumberFormatKind"
         },
         "pattern": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         }
       },
       "additionalProperties": false,
-      "required": [
-        "kind"
-      ]
+      "required": ["kind"]
     },
     "NumberFormatKind": {
       "description": "How the value is displayed.",
@@ -7128,9 +5996,7 @@
       "oneOf": [
         {
           "type": "string",
-          "enum": [
-            "chart"
-          ]
+          "enum": ["chart"]
         },
         {
           "description": "A shape, text box, picture or ink stroke.",
@@ -7151,10 +6017,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "kind",
-        "id"
-      ]
+      "required": ["kind", "id"]
     },
     "OutlineGroup": {
       "type": "object",
@@ -7180,13 +6043,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "id",
-        "axis",
-        "start",
-        "end",
-        "collapsed"
-      ]
+      "required": ["id", "axis", "start", "end", "collapsed"]
     },
     "PageCentering": {
       "description": "Content alignment within the sheet's print margins.",
@@ -7200,10 +6057,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "horizontal",
-        "vertical"
-      ]
+      "required": ["horizontal", "vertical"]
     },
     "PageLayout": {
       "description": "Sheet direction, print rectangles and page breaks. A break is before the given line.",
@@ -7245,24 +6099,14 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "setup",
-        "rightToLeft",
-        "printAreas",
-        "rowBreaks",
-        "columnBreaks"
-      ]
+      "required": ["setup", "rightToLeft", "printAreas", "rowBreaks", "columnBreaks"]
     },
     "PageMargins": {
       "description": "Excel's margins: its three presets, or custom ones in inches.",
       "oneOf": [
         {
           "type": "string",
-          "enum": [
-            "normal",
-            "wide",
-            "narrow"
-          ]
+          "enum": ["normal", "wide", "narrow"]
         },
         {
           "type": "object",
@@ -7287,35 +6131,22 @@
                   "format": "double"
                 }
               },
-              "required": [
-                "top",
-                "bottom",
-                "left",
-                "right"
-              ]
+              "required": ["top", "bottom", "left", "right"]
             }
           },
           "additionalProperties": false,
-          "required": [
-            "custom"
-          ]
+          "required": ["custom"]
         }
       ]
     },
     "PageOrder": {
       "description": "Excel's page order: down the rows of pages then over, or over then down.",
       "type": "string",
-      "enum": [
-        "downThenOver",
-        "overThenDown"
-      ]
+      "enum": ["downThenOver", "overThenDown"]
     },
     "PageOrientation": {
       "type": "string",
-      "enum": [
-        "portrait",
-        "landscape"
-      ]
+      "enum": ["portrait", "landscape"]
     },
     "PageScale": {
       "description": "Excel's scaling. A fitted scale is never below Excel's 10 percent.",
@@ -7329,9 +6160,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "type": "object",
@@ -7342,9 +6171,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "type": "object",
@@ -7355,9 +6182,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "type": "object",
@@ -7368,9 +6193,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "type": "object",
@@ -7386,10 +6209,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "percent"
-          ]
+          "required": ["type", "percent"]
         },
         {
           "description": "Fit to so many pages wide by so many tall; 0 leaves that direction automatic.",
@@ -7411,11 +6231,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "width",
-            "height"
-          ]
+          "required": ["type", "width", "height"]
         }
       ]
     },
@@ -7470,18 +6286,7 @@
     },
     "PaperSize": {
       "type": "string",
-      "enum": [
-        "letter",
-        "legal",
-        "statement",
-        "executive",
-        "a3",
-        "a4",
-        "a5",
-        "b4",
-        "b5",
-        "tabloid"
-      ]
+      "enum": ["letter", "legal", "statement", "executive", "a3", "a4", "a5", "b4", "b5", "tabloid"]
     },
     "PasswordHash": {
       "type": "object",
@@ -7502,20 +6307,33 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "algorithmName",
-        "saltValue",
-        "spinCount",
-        "hashValue"
-      ]
+      "required": ["algorithmName", "saltValue", "spinCount", "hashValue"]
     },
     "PasteMode": {
       "type": "string",
+      "enum": ["all", "formulas", "withSourceWidths", "linkToSource"]
+    },
+    "PatternStyle": {
+      "description": "Excel's fill patterns other than solid: dots or lines over the fill colour.",
+      "type": "string",
       "enum": [
-        "all",
-        "formulas",
-        "withSourceWidths",
-        "linkToSource"
+        "darkGray",
+        "mediumGray",
+        "lightGray",
+        "gray125",
+        "gray0625",
+        "darkHorizontal",
+        "darkVertical",
+        "darkDown",
+        "darkUp",
+        "darkGrid",
+        "darkTrellis",
+        "lightHorizontal",
+        "lightVertical",
+        "lightDown",
+        "lightUp",
+        "lightGrid",
+        "lightTrellis"
       ]
     },
     "PieLabel": {
@@ -7523,9 +6341,7 @@
       "oneOf": [
         {
           "type": "string",
-          "enum": [
-            "none"
-          ]
+          "enum": ["none"]
         },
         {
           "description": "Its share of the whole, as Sheets labels a new pie.",
@@ -7564,58 +6380,31 @@
       "type": "object",
       "properties": {
         "bandedColumns": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "bandedRows": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "blankRows": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "columnHeaders": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "expandButtons": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "fieldHeaders": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "grandColumns": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "grandRows": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "indent": {
-          "type": [
-            "integer",
-            "null"
-          ],
+          "type": ["integer", "null"],
           "format": "uint8",
           "maximum": 255,
           "minimum": 0
@@ -7631,16 +6420,10 @@
           ]
         },
         "repeatLabels": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "rowHeaders": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "style": {
           "anyOf": [
@@ -7681,18 +6464,11 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "field",
-        "selected"
-      ]
+      "required": ["field", "selected"]
     },
     "PivotLayout": {
       "type": "string",
-      "enum": [
-        "compact",
-        "outline",
-        "tabular"
-      ]
+      "enum": ["compact", "outline", "tabular"]
     },
     "PivotMeasure": {
       "type": "object",
@@ -7701,18 +6477,12 @@
           "$ref": "#/$defs/PivotAggregate"
         },
         "baseField": {
-          "type": [
-            "integer",
-            "null"
-          ],
+          "type": ["integer", "null"],
           "format": "uint32",
           "minimum": 0
         },
         "baseItem": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "field": {
           "type": "integer",
@@ -7721,20 +6491,14 @@
         },
         "name": {
           "description": "Value Field Settings' Custom Name; without it, Excel's \"Sum of Sales\".",
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "showAs": {
           "$ref": "#/$defs/PivotShowAs"
         }
       },
       "additionalProperties": false,
-      "required": [
-        "field",
-        "aggregate"
-      ]
+      "required": ["field", "aggregate"]
     },
     "PivotShowAs": {
       "description": "Excel's Show Values As: a measure's numbers as they are, or as a fraction of a total.",
@@ -7774,18 +6538,13 @@
         },
         "measure": {
           "description": "By this measure's totals (an index into the measures); without it, by the labels.",
-          "type": [
-            "integer",
-            "null"
-          ],
+          "type": ["integer", "null"],
           "format": "uint32",
           "minimum": 0
         }
       },
       "additionalProperties": false,
-      "required": [
-        "descending"
-      ]
+      "required": ["descending"]
     },
     "PivotSource": {
       "oneOf": [
@@ -7804,11 +6563,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "sheet",
-            "range"
-          ]
+          "required": ["type", "sheet", "range"]
         },
         {
           "type": "object",
@@ -7822,10 +6577,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "table"
-          ]
+          "required": ["type", "table"]
         },
         {
           "type": "object",
@@ -7836,19 +6588,13 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         }
       ]
     },
     "PivotSubtotals": {
       "type": "string",
-      "enum": [
-        "top",
-        "bottom",
-        "none"
-      ]
+      "enum": ["top", "bottom", "none"]
     },
     "PivotTable": {
       "type": "object",
@@ -7896,10 +6642,7 @@
           }
         },
         "name": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "rows": {
           "type": "array",
@@ -7932,24 +6675,12 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "id",
-        "anchor",
-        "source",
-        "rows",
-        "columns",
-        "measures",
-        "filters"
-      ]
+      "required": ["id", "anchor", "source", "rows", "columns", "measures", "filters"]
     },
     "PivotTopBy": {
       "description": "Excel's Top 10 counts items, a percent of the total, or items up to a sum.",
       "type": "string",
-      "enum": [
-        "items",
-        "percent",
-        "sum"
-      ]
+      "enum": ["items", "percent", "sum"]
     },
     "PivotValueCondition": {
       "description": "What a value filter keeps: the items whose value of its value field passes.",
@@ -7967,10 +6698,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "value"
-          ]
+          "required": ["type", "value"]
         },
         {
           "type": "object",
@@ -7985,10 +6713,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "value"
-          ]
+          "required": ["type", "value"]
         },
         {
           "type": "object",
@@ -8003,10 +6728,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "value"
-          ]
+          "required": ["type", "value"]
         },
         {
           "type": "object",
@@ -8021,10 +6743,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "value"
-          ]
+          "required": ["type", "value"]
         },
         {
           "type": "object",
@@ -8039,10 +6758,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "value"
-          ]
+          "required": ["type", "value"]
         },
         {
           "type": "object",
@@ -8057,10 +6773,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "value"
-          ]
+          "required": ["type", "value"]
         },
         {
           "description": "From `from` to `to`, both kept, in either order.",
@@ -8080,11 +6793,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "from",
-            "to"
-          ]
+          "required": ["type", "from", "to"]
         },
         {
           "type": "object",
@@ -8103,11 +6812,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "from",
-            "to"
-          ]
+          "required": ["type", "from", "to"]
         },
         {
           "description": "Excel's Top 10: the `count` largest items (or smallest, with `bottom`), the largest items\nmaking up `count` percent of their total, or up to a sum of `count`.",
@@ -8129,12 +6834,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "count",
-            "by",
-            "bottom"
-          ]
+          "required": ["type", "count", "by", "bottom"]
         }
       ]
     },
@@ -8159,31 +6859,17 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "field",
-        "measure",
-        "condition"
-      ]
+      "required": ["field", "measure", "condition"]
     },
     "PointShape": {
       "description": "The shape of a series' points.",
       "type": "string",
-      "enum": [
-        "circle",
-        "triangle",
-        "square",
-        "diamond",
-        "star",
-        "polygon"
-      ]
+      "enum": ["circle", "triangle", "square", "diamond", "star", "polygon"]
     },
     "PrintColor": {
       "description": "Whether pages use the workbook's colors.",
       "type": "string",
-      "enum": [
-        "color",
-        "blackAndWhite"
-      ]
+      "enum": ["color", "blackAndWhite"]
     },
     "PrintTitles": {
       "description": "Excel's Print Titles: rows repeated at the top of every page, columns at its left.",
@@ -8217,10 +6903,7 @@
       "properties": {
         "allowed": {
           "type": "array",
-          "default": [
-            "selectLockedCells",
-            "selectUnlockedCells"
-          ],
+          "default": ["selectLockedCells", "selectUnlockedCells"],
           "items": {
             "$ref": "#/$defs/AllowedAction"
           }
@@ -8246,9 +6929,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "enabled"
-      ]
+      "required": ["enabled"]
     },
     "Range": {
       "description": "A rectangle of cells. Both ends are included.",
@@ -8276,12 +6957,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "startRow",
-        "startCol",
-        "endRow",
-        "endCol"
-      ]
+      "required": ["startRow", "startCol", "endRow", "endCol"]
     },
     "Region": {
       "description": "A rectangle of cells (or of the lines between them) with one value, as a sheet keeps its\nformats, borders and validation rules.",
@@ -8295,10 +6971,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "range",
-        "value"
-      ]
+      "required": ["range", "value"]
     },
     "Region2": {
       "description": "A rectangle of cells (or of the lines between them) with one value, as a sheet keeps its\nformats, borders and validation rules.",
@@ -8312,10 +6985,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "range",
-        "value"
-      ]
+      "required": ["range", "value"]
     },
     "Region3": {
       "description": "A rectangle of cells (or of the lines between them) with one value, as a sheet keeps its\nformats, borders and validation rules.",
@@ -8329,10 +6999,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "range",
-        "value"
-      ]
+      "required": ["range", "value"]
     },
     "RegionsRestore": {
       "description": "Rectangles of a sheet's formats, borders or rules, put back: the ones the change made go,\nand the ones it took away come back.",
@@ -8354,10 +7021,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "removed",
-        "added"
-      ]
+      "required": ["removed", "added"]
     },
     "RegionsRestore2": {
       "description": "Rectangles of a sheet's formats, borders or rules, put back: the ones the change made go,\nand the ones it took away come back.",
@@ -8379,10 +7043,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "removed",
-        "added"
-      ]
+      "required": ["removed", "added"]
     },
     "RegionsRestore3": {
       "description": "Rectangles of a sheet's formats, borders or rules, put back: the ones the change made go,\nand the ones it took away come back.",
@@ -8404,22 +7065,12 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "removed",
-        "added"
-      ]
+      "required": ["removed", "added"]
     },
     "RelativeDate": {
       "description": "A day counted from today, as Sheets' date conditions offer them.",
       "type": "string",
-      "enum": [
-        "today",
-        "tomorrow",
-        "yesterday",
-        "pastWeek",
-        "pastMonth",
-        "pastYear"
-      ]
+      "enum": ["today", "tomorrow", "yesterday", "pastWeek", "pastMonth", "pastYear"]
     },
     "Rotation": {
       "description": "Either a rotation in degrees or stacked letters.",
@@ -8445,39 +7096,26 @@
           "$ref": "#/$defs/IconSet"
         }
       },
-      "required": [
-        "set",
-        "index"
-      ]
+      "required": ["set", "index"]
     },
     "SeriesKind": {
       "description": "How a combo chart draws one series.",
       "type": "string",
-      "enum": [
-        "column",
-        "line",
-        "area"
-      ]
+      "enum": ["column", "line", "area"]
     },
     "SheetParts": {
       "description": "The parts of a sheet a change altered, as they were. A part not given is left as it is.",
       "type": "object",
       "properties": {
         "cached": {
-          "type": [
-            "array",
-            "null"
-          ],
+          "type": ["array", "null"],
           "items": {
             "$ref": "#/$defs/CachedCell"
           }
         },
         "cells": {
           "description": "Cells' inputs, `null` for an empty cell.",
-          "type": [
-            "array",
-            "null"
-          ],
+          "type": ["array", "null"],
           "items": {
             "$ref": "#/$defs/CellInput"
           }
@@ -8494,10 +7132,7 @@
         },
         "color": {
           "description": "The tab's colour, `null` for none.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "columns": {
           "anyOf": [
@@ -8561,10 +7196,7 @@
           ]
         },
         "hidden": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "horizontal": {
           "description": "The lines between rows.",
@@ -8579,46 +7211,31 @@
         },
         "links": {
           "description": "Cells' links, `null` for none.",
-          "type": [
-            "array",
-            "null"
-          ],
+          "type": ["array", "null"],
           "items": {
             "$ref": "#/$defs/CellText"
           }
         },
         "merges": {
           "description": "All of the sheet's merges.",
-          "type": [
-            "array",
-            "null"
-          ],
+          "type": ["array", "null"],
           "items": {
             "$ref": "#/$defs/Range"
           }
         },
         "name": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "notes": {
           "description": "Cells' notes, `null` for none.",
-          "type": [
-            "array",
-            "null"
-          ],
+          "type": ["array", "null"],
           "items": {
             "$ref": "#/$defs/CellText"
           }
         },
         "outlines": {
           "description": "All of the sheet's outline groups.",
-          "type": [
-            "array",
-            "null"
-          ],
+          "type": ["array", "null"],
           "items": {
             "$ref": "#/$defs/OutlineGroup"
           }
@@ -8734,11 +7351,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "id",
-        "at",
-        "parts"
-      ]
+      "required": ["id", "at", "parts"]
     },
     "SheetRestore": {
       "description": "Parts of a sheet, as they were.",
@@ -8752,10 +7365,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "sheet",
-        "parts"
-      ]
+      "required": ["sheet", "parts"]
     },
     "Slicer": {
       "type": "object",
@@ -8791,10 +7401,7 @@
         },
         "table": {
           "description": "The table whose rows it filters, as Excel's table slicer; then `field` is the table's\ncolumn, and `pivots` is empty.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "timeline": {
           "anyOf": [
@@ -8813,15 +7420,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "id",
-        "pivots",
-        "field",
-        "selected",
-        "anchor",
-        "width",
-        "height"
-      ]
+      "required": ["id", "pivots", "field", "selected", "anchor", "width", "height"]
     },
     "SortKey": {
       "description": "One column to sort by. Later keys decide between rows the earlier ones find equal.",
@@ -8839,10 +7438,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "column",
-        "ascending"
-      ]
+      "required": ["column", "ascending"]
     },
     "SplitColumnFormat": {
       "description": "Excel's Column data format, for a column of the result.",
@@ -8857,9 +7453,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "description": "Written as it is.",
@@ -8871,9 +7465,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "description": "A date read in this order; written as text when it is not one.",
@@ -8888,10 +7480,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "order"
-          ]
+          "required": ["type", "order"]
         },
         {
           "description": "Do not import column: not written, and the next columns move left.",
@@ -8903,9 +7492,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         }
       ]
     },
@@ -8920,9 +7507,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "type": "object",
@@ -8933,9 +7518,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "type": "object",
@@ -8946,9 +7529,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "type": "object",
@@ -8959,9 +7540,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "type": "object",
@@ -8975,10 +7554,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "text"
-          ]
+          "required": ["type", "text"]
         }
       ]
     },
@@ -9011,10 +7587,7 @@
         },
         "fixedWidths": {
           "description": "Fixed width: where each field ends, in characters from the start, ascending. The\ndelimiters are then not used.",
-          "type": [
-            "array",
-            "null"
-          ],
+          "type": ["array", "null"],
           "items": {
             "type": "integer",
             "format": "uint32",
@@ -9031,28 +7604,19 @@
     "SplitQualifier": {
       "description": "Excel's Text qualifier: the character that quotes a field, whose delimiters are then part\nof it.",
       "type": "string",
-      "enum": [
-        "doubleQuote",
-        "singleQuote",
-        "none"
-      ]
+      "enum": ["doubleQuote", "singleQuote", "none"]
     },
     "StackedRotation": {
       "description": "The stacked rotation, called `vertical` on the wire.",
       "type": "string",
-      "enum": [
-        "vertical"
-      ]
+      "enum": ["vertical"]
     },
     "Stacking": {
       "description": "How a chart's series stack.",
       "oneOf": [
         {
           "type": "string",
-          "enum": [
-            "none",
-            "stacked"
-          ]
+          "enum": ["none", "stacked"]
         },
         {
           "description": "Stacked, each label's total drawn as 100%.",
@@ -9089,14 +7653,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "id",
-        "name",
-        "range",
-        "hasHeader",
-        "columns",
-        "style"
-      ]
+      "required": ["id", "name", "range", "hasHeader", "columns", "style"]
     },
     "TableColumn": {
       "description": "A table's column as it is kept.",
@@ -9118,51 +7675,31 @@
         },
         "name": {
           "description": "The name, kept only for a table without a header: with one, the header cell names it.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         }
       },
       "additionalProperties": false,
-      "required": [
-        "columnType"
-      ]
+      "required": ["columnType"]
     },
     "TableStyle": {
       "description": "How a table looks.",
       "type": "object",
       "properties": {
         "altText": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "altTitle": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "cleared": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "color": {
           "description": "The table's colour, `#rrggbb`, from which the app draws its header and bands; the\napp's default colour when absent.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "filterButton": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "preset": {
           "anyOf": [
@@ -9175,54 +7712,32 @@
           ]
         },
         "savedTotals": {
-          "type": [
-            "array",
-            "null"
-          ],
+          "type": ["array", "null"],
           "items": {
             "type": "string"
           }
         },
         "showColumnStripes": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "showFirstColumn": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "showLastColumn": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "showRowStripes": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         },
         "totalRow": {
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": ["boolean", "null"]
         }
       },
       "additionalProperties": false
     },
     "TableStyleFamily": {
       "type": "string",
-      "enum": [
-        "light",
-        "medium",
-        "dark"
-      ]
+      "enum": ["light", "medium", "dark"]
     },
     "TableStylePreset": {
       "type": "object",
@@ -9238,10 +7753,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "family",
-        "index"
-      ]
+      "required": ["family", "index"]
     },
     "Threshold": {
       "description": "A point of a color scale, data bar or icon set, as Excel's rule editor chooses one.\nPercent and percentile are 0 to 100; a formula (`=...`) is worked out at the rule's anchor.",
@@ -9255,9 +7767,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "type": "object",
@@ -9268,9 +7778,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "type": "object",
@@ -9285,10 +7793,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "value"
-          ]
+          "required": ["type", "value"]
         },
         {
           "type": "object",
@@ -9303,10 +7808,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "value"
-          ]
+          "required": ["type", "value"]
         },
         {
           "type": "object",
@@ -9321,10 +7823,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "value"
-          ]
+          "required": ["type", "value"]
         },
         {
           "type": "object",
@@ -9338,10 +7837,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "formula"
-          ]
+          "required": ["type", "formula"]
         }
       ]
     },
@@ -9349,10 +7845,7 @@
       "type": "object",
       "properties": {
         "days": {
-          "type": [
-            "array",
-            "null"
-          ],
+          "type": ["array", "null"],
           "items": {
             "type": "integer",
             "format": "int32"
@@ -9365,18 +7858,11 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "period"
-      ]
+      "required": ["period"]
     },
     "TimelinePeriod": {
       "type": "string",
-      "enum": [
-        "years",
-        "quarters",
-        "months",
-        "days"
-      ]
+      "enum": ["years", "quarters", "months", "days"]
     },
     "Trendline": {
       "description": "A series' trendline, fitted to its points as Sheets fits it.",
@@ -9384,17 +7870,11 @@
       "properties": {
         "color": {
           "description": "`#rrggbb`; the series' when absent.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "degree": {
           "description": "For a polynomial: its degree, 2 to 10; 2 when absent.",
-          "type": [
-            "integer",
-            "null"
-          ],
+          "type": ["integer", "null"],
           "format": "uint32",
           "minimum": 0
         },
@@ -9403,39 +7883,24 @@
         },
         "period": {
           "description": "For a moving average: how many points it averages, 2 to 10; 2 when absent.",
-          "type": [
-            "integer",
-            "null"
-          ],
+          "type": ["integer", "null"],
           "format": "uint32",
           "minimum": 0
         },
         "width": {
           "description": "In pixels, 1 to 32; 2 when absent.",
-          "type": [
-            "integer",
-            "null"
-          ],
+          "type": ["integer", "null"],
           "format": "uint32",
           "minimum": 0
         }
       },
       "additionalProperties": false,
-      "required": [
-        "kind"
-      ]
+      "required": ["kind"]
     },
     "TrendlineKind": {
       "description": "The curve a trendline fits to a series.",
       "type": "string",
-      "enum": [
-        "linear",
-        "exponential",
-        "polynomial",
-        "logarithmic",
-        "power",
-        "movingAverage"
-      ]
+      "enum": ["linear", "exponential", "polynomial", "logarithmic", "power", "movingAverage"]
     },
     "ValidationAlert": {
       "type": "object",
@@ -9455,9 +7920,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "style"
-      ]
+      "required": ["style"]
     },
     "ValidationAlertStyle": {
       "oneOf": [
@@ -9493,10 +7956,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "value"
-          ]
+          "required": ["type", "value"]
         },
         {
           "type": "object",
@@ -9510,10 +7970,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "formula"
-          ]
+          "required": ["type", "formula"]
         }
       ]
     },
@@ -9538,10 +7995,7 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "operator",
-        "first"
-      ]
+      "required": ["operator", "first"]
     },
     "ValidationCriteria": {
       "oneOf": [
@@ -9555,9 +8009,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "type": "object",
@@ -9571,10 +8023,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "comparison"
-          ]
+          "required": ["type", "comparison"]
         },
         {
           "type": "object",
@@ -9588,10 +8037,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "comparison"
-          ]
+          "required": ["type", "comparison"]
         },
         {
           "type": "object",
@@ -9605,10 +8051,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "comparison"
-          ]
+          "required": ["type", "comparison"]
         },
         {
           "type": "object",
@@ -9622,10 +8065,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "comparison"
-          ]
+          "required": ["type", "comparison"]
         },
         {
           "type": "object",
@@ -9639,10 +8079,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "comparison"
-          ]
+          "required": ["type", "comparison"]
         },
         {
           "type": "object",
@@ -9656,10 +8093,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "source"
-          ]
+          "required": ["type", "source"]
         },
         {
           "type": "object",
@@ -9673,10 +8107,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "formula"
-          ]
+          "required": ["type", "formula"]
         }
       ]
     },
@@ -9697,10 +8128,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "values"
-          ]
+          "required": ["type", "values"]
         },
         {
           "type": "object",
@@ -9714,10 +8142,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "source"
-          ]
+          "required": ["type", "source"]
         },
         {
           "description": "Excel's Source written as a formula (`=Fruits`, `=$A$1:$A$9`, `=INDIRECT(B1)`),\nfor the rule's first cell: its values, row by row, are the choices.",
@@ -9732,10 +8157,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "formula"
-          ]
+          "required": ["type", "formula"]
         },
         {
           "description": "A list source removed by a structural edit.",
@@ -9747,9 +8169,7 @@
             }
           },
           "additionalProperties": false,
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         }
       ]
     },
@@ -9757,16 +8177,10 @@
       "type": "object",
       "properties": {
         "text": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "title": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         }
       },
       "additionalProperties": false
@@ -9794,10 +8208,7 @@
           "type": "string"
         }
       },
-      "required": [
-        "sheet",
-        "range"
-      ]
+      "required": ["sheet", "range"]
     },
     "Value": {
       "description": "What a cell's input stands for.",
@@ -9814,10 +8225,7 @@
               "format": "double"
             }
           },
-          "required": [
-            "type",
-            "value"
-          ]
+          "required": ["type", "value"]
         },
         {
           "type": "object",
@@ -9830,10 +8238,7 @@
               "type": "string"
             }
           },
-          "required": [
-            "type",
-            "value"
-          ]
+          "required": ["type", "value"]
         },
         {
           "type": "object",
@@ -9846,10 +8251,7 @@
               "type": "boolean"
             }
           },
-          "required": [
-            "type",
-            "value"
-          ]
+          "required": ["type", "value"]
         },
         {
           "type": "object",
@@ -9859,9 +8261,7 @@
               "const": "empty"
             }
           },
-          "required": [
-            "type"
-          ]
+          "required": ["type"]
         },
         {
           "type": "object",
@@ -9874,21 +8274,14 @@
               "$ref": "#/$defs/FormulaError"
             }
           },
-          "required": [
-            "type",
-            "value"
-          ]
+          "required": ["type", "value"]
         }
       ]
     },
     "VerticalAlign": {
-      "description": "Placement on the vertical axis.",
+      "description": "Placement on the vertical axis; `justify` and `distributed` spread wrapped lines.",
       "type": "string",
-      "enum": [
-        "top",
-        "middle",
-        "bottom"
-      ]
+      "enum": ["top", "middle", "bottom", "justify", "distributed"]
     },
     "WorksheetView": {
       "description": "View saved with a worksheet by Excel.",
@@ -9905,20 +8298,12 @@
         }
       },
       "additionalProperties": false,
-      "required": [
-        "gridlines",
-        "zoom"
-      ]
+      "required": ["gridlines", "zoom"]
     },
     "Wrap": {
       "description": "What to do with content wider than its cell.",
       "type": "string",
-      "enum": [
-        "overflow",
-        "wrap",
-        "clip",
-        "shrink"
-      ]
+      "enum": ["overflow", "wrap", "clip", "shrink"]
     }
   }
 }

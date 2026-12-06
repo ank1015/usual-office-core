@@ -303,7 +303,7 @@ fn full_axis_default(
     (end == count).then_some(size).flatten()
 }
 
-fn worksheet_dimensions(xml: &mut Writer, layout: &mut SheetLayout) -> Option<u32> {
+fn worksheet_dimensions(xml: &mut Writer, layout: &mut SheetLayout, digit: f64) -> Option<u32> {
     let row = full_axis_default(
         layout
             .rows
@@ -322,8 +322,13 @@ fn worksheet_dimensions(xml: &mut Writer, layout: &mut SheetLayout) -> Option<u3
         "defaultRowHeight",
         (f64::from(row.unwrap_or(20)) * 0.75).to_string(),
     )];
+    // Widths count digits of the Normal style's font; without a default width, Excel's own
+    // depends on that font too, so it is written unless the font is Calibri's.
+    if col.is_none() && (digit - 7.).abs() > f64::EPSILON {
+        attrs.push(("defaultColWidth", (64. / digit).to_string()));
+    }
     if let Some(width) = col {
-        attrs.push(("defaultColWidth", (f64::from(width) / 7.).to_string()));
+        attrs.push(("defaultColWidth", (f64::from(width) / digit).to_string()));
         for c in &mut layout.columns {
             if c.width == col {
                 c.width = None;
@@ -357,7 +362,8 @@ fn sheet_data(
 ) {
     let sheet = &book.sheets[index];
     let mut layout = sheet.layout();
-    let default_height = worksheet_dimensions(xml, &mut layout);
+    let digit = crate::xlsx::styles::digit_width(book.xlsx_default_font.as_ref());
+    let default_height = worksheet_dimensions(xml, &mut layout, digit);
     let mut cells: BTreeSet<_> = sheet.cells.keys().copied().collect();
     cells.extend(
         book.formulas
@@ -428,7 +434,7 @@ fn sheet_data(
             include(&mut cells, r, omitted);
         }
     }
-    write_columns(xml, sheet, columns);
+    write_columns(xml, sheet, columns, digit);
     rows(
         xml,
         book,
@@ -442,7 +448,7 @@ fn sheet_data(
 
 type Columns = BTreeMap<u32, (Option<u32>, bool, Option<usize>)>;
 
-fn write_columns(xml: &mut Writer, sheet: &Sheet, columns: Columns) {
+fn write_columns(xml: &mut Writer, sheet: &Sheet, columns: Columns, digit: f64) {
     if !columns.is_empty() {
         xml.open("cols", &[]);
         for (col, (width, hidden, style)) in columns {
@@ -456,7 +462,7 @@ fn write_columns(xml: &mut Writer, sheet: &Sheet, columns: Columns) {
                 a.push(("hidden", "1".into()));
             }
             if let Some(v) = width {
-                a.push(("width", (f64::from(v) / 7.).to_string()));
+                a.push(("width", (f64::from(v) / digit).to_string()));
                 a.push(("customWidth", "1".into()));
             }
             if let Some(v) = style {

@@ -166,6 +166,19 @@ Formulas and defined names referring to a moved cell or a range wholly inside th
 including references from another sheet and references written with dollar signs. The move and
 its reference changes undo together.
 
+### SHEETS-GRID-012: Cell formatting as Excel draws it
+
+Text sits at the bottom of its cell unless aligned otherwise, and top, centre, bottom, justify
+and distributed vertical alignment are honoured. Fill alignment repeats the text across the
+cell, distributed spreads its words, and shrink to fit makes it smaller to fit the cell. Text
+that does not fit is clipped at the cell's edge without an ellipsis. A filled cell hides the
+gridlines around it. Pattern fills draw Excel's dots and lines in their two colours, gradient
+fills run at their angle or out from their centre, and every border style is drawn with its
+own dashes, dots and weight, as are diagonal lines. Accounting underlines span the cell. A row
+without a set height grows to its largest font. A sheet opens at 100% whatever zoom its file
+keeps. Table styles take the workbook theme's colours. A data bar of Excel 2007 fades from its
+colour to white without a border, and icon sets are drawn as Excel's.
+
 ### SHEETS-CLIP-004: Clipboard commands
 
 Copy and cut show a moving dashed border and a status message. Enter pastes the active copy into

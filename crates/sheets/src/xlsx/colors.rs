@@ -46,6 +46,23 @@ impl Palette {
             );
         Self { theme, indexed }
     }
+    /// The theme's colours as `#rrggbb`, in the order cells' colours index them.
+    pub fn theme_colors(&self) -> Vec<String> {
+        self.theme
+            .iter()
+            .map(|raw| {
+                let raw = raw
+                    .strip_prefix("FF")
+                    .filter(|s| s.len() == 6)
+                    .unwrap_or(raw);
+                if raw.len() == 6 && raw.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    format!("#{}", raw.to_ascii_lowercase())
+                } else {
+                    "#000000".into()
+                }
+            })
+            .collect()
+    }
     pub fn resolve(&self, e: &mut Element, omitted: &mut Omissions) {
         if e.a("rgb").is_none()
             && matches!(

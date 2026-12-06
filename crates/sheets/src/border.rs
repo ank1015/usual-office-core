@@ -15,7 +15,7 @@ pub struct Border {
     pub color: String,
 }
 
-/// The stroke styles supported on a cell edge.
+/// The stroke styles supported on a cell edge: Excel's thirteen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -28,6 +28,33 @@ pub enum BorderStyle {
     Dashed,
     Dotted,
     Double,
+    MediumDashed,
+    DashDot,
+    MediumDashDot,
+    DashDotDot,
+    MediumDashDotDot,
+    SlantDashDot,
+}
+
+impl BorderStyle {
+    /// Which of two lines on the same edge Excel draws: the heavier one, then by its style.
+    pub(crate) fn weight(self) -> u8 {
+        match self {
+            Self::Hairline => 0,
+            Self::Dotted => 1,
+            Self::DashDotDot => 2,
+            Self::DashDot => 3,
+            Self::Dashed => 4,
+            Self::Solid => 5,
+            Self::MediumDashDotDot => 6,
+            Self::SlantDashDot => 7,
+            Self::MediumDashDot => 8,
+            Self::MediumDashed => 9,
+            Self::SolidMedium => 10,
+            Self::SolidThick => 11,
+            Self::Double => 12,
+        }
+    }
 }
 
 /// Changes to the sides or inside lines of a range.

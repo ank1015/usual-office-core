@@ -229,6 +229,7 @@ fn data_bar(e: &Element, bars: &BTreeMap<String, &Element>) -> Option<Effect> {
         min: point(0, "autoMin"),
         max: point(1, "autoMax"),
         bar_only: matches!(show_value, Some("0" | "false")),
+        legacy: extended.is_none(),
     })
 }
 

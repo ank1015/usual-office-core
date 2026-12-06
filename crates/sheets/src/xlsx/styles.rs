@@ -1,7 +1,8 @@
 use super::{Omissions, SpreadsheetElement, grid::rgb};
 use crate::{
-    Baseline, Border, BorderPatch, BorderStyle, CellFormat, Change, HorizontalAlign, NumberFormat,
-    NumberFormatKind, Rotation, StackedRotation, VerticalAlign, Wrap,
+    Baseline, Border, BorderPatch, BorderStyle, CellFormat, Change, FillPattern, GradientFill,
+    GradientKind, GradientStop, HorizontalAlign, NumberFormat, NumberFormatKind, PatternStyle,
+    Rotation, StackedRotation, VerticalAlign, Wrap,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use usual_ooxml::xml::Element;
@@ -18,6 +19,35 @@ pub(super) struct Styles {
     pub differential: Vec<Style>,
     pub default_font: CellFormat,
     pub using_default_font: BTreeSet<usize>,
+}
+
+impl Styles {
+    /// The width of a digit in the Normal style's font, in pixels.
+    pub fn digit_width(&self) -> f64 {
+        digit_width(Some(&self.default_font))
+    }
+}
+
+/// The width of a digit in a workbook's Normal style font (Calibri 11 when it has none), in
+/// pixels: Excel counts column widths in these. Calibri 11 and Arial 10 have 7; Courier New 10
+/// has 8.
+pub(crate) fn digit_width(font: Option<&CellFormat>) -> f64 {
+    let family = font
+        .and_then(|f| f.font_family.as_deref())
+        .unwrap_or("Calibri");
+    let size = font.and_then(|f| f.font_size).unwrap_or(11.);
+    // Each family's digit advance, as a fraction of its size.
+    let em = match family.to_ascii_lowercase().as_str() {
+        "calibri" | "carlito" => 0.507,
+        "courier new" | "courier" | "liberation mono" | "cousine" | "lucida console" => 0.6,
+        "consolas" => 0.55,
+        "times new roman" | "times" | "liberation serif" | "tinos" => 0.5,
+        "verdana" | "dejavu sans" => 0.636,
+        "tahoma" => 0.546,
+        "georgia" => 0.614,
+        _ => 0.556,
+    };
+    (size * 4. / 3. * em).round().clamp(1., 100.)
 }
 
 fn font(el: &Element) -> CellFormat {
@@ -40,12 +70,14 @@ fn font(el: &Element) -> CellFormat {
         bold: on("b"),
         italic: on("i"),
         strikethrough: on("strike"),
-        underline: if val("u") == Some("double") {
+        underline: if matches!(val("u"), Some("double" | "doubleAccounting")) {
             None
         } else {
             on("u")
         },
-        double_underline: (val("u") == Some("double")).then_some(true),
+        double_underline: matches!(val("u"), Some("double" | "doubleAccounting")).then_some(true),
+        accounting_underline: matches!(val("u"), Some("singleAccounting" | "doubleAccounting"))
+            .then_some(true),
         baseline: match val("vertAlign") {
             Some("superscript") => Some(Baseline::Superscript),
             Some("subscript") => Some(Baseline::Subscript),
@@ -55,38 +87,178 @@ fn font(el: &Element) -> CellFormat {
     }
 }
 
-fn fill(el: &Element) -> Option<String> {
-    let p = el.child_s("patternFill")?;
-    if p.a("patternType") == Some("none") {
-        return None;
+/// The OOXML names of the patterns, as `PatternStyle` lists them.
+pub(super) const PATTERNS: [(&str, PatternStyle); 17] = [
+    ("darkGray", PatternStyle::DarkGray),
+    ("mediumGray", PatternStyle::MediumGray),
+    ("lightGray", PatternStyle::LightGray),
+    ("gray125", PatternStyle::Gray125),
+    ("gray0625", PatternStyle::Gray0625),
+    ("darkHorizontal", PatternStyle::DarkHorizontal),
+    ("darkVertical", PatternStyle::DarkVertical),
+    ("darkDown", PatternStyle::DarkDown),
+    ("darkUp", PatternStyle::DarkUp),
+    ("darkGrid", PatternStyle::DarkGrid),
+    ("darkTrellis", PatternStyle::DarkTrellis),
+    ("lightHorizontal", PatternStyle::LightHorizontal),
+    ("lightVertical", PatternStyle::LightVertical),
+    ("lightDown", PatternStyle::LightDown),
+    ("lightUp", PatternStyle::LightUp),
+    ("lightGrid", PatternStyle::LightGrid),
+    ("lightTrellis", PatternStyle::LightTrellis),
+];
+
+/// A fill's colour, pattern and gradient, as a cell's format keeps them.
+#[derive(Default)]
+pub(super) struct Fill {
+    pub color: Option<String>,
+    pub pattern: Option<FillPattern>,
+    pub gradient: Option<GradientFill>,
+}
+
+impl Fill {
+    fn apply(self, format: &mut CellFormat) {
+        format.fill_color = self.color;
+        format.fill_pattern = self.pattern;
+        format.fill_gradient = self.gradient;
     }
-    p.child_s("fgColor")
-        .or_else(|| p.child_s("bgColor"))
-        .and_then(rgb)
+}
+
+fn fill(el: &Element, differential: bool) -> Fill {
+    if let Some(gradient) = el.child_s("gradientFill") {
+        return Fill {
+            gradient: gradient_fill(gradient),
+            ..Fill::default()
+        };
+    }
+    let Some(p) = el.child_s("patternFill") else {
+        return Fill::default();
+    };
+    let fg = p.child_s("fgColor").and_then(rgb);
+    let bg = p.child_s("bgColor").and_then(rgb);
+    match p.a("patternType") {
+        Some("none") => Fill::default(),
+        // A differential fill's solid colour is its background (Excel writes both).
+        None if differential => Fill {
+            color: bg.or(fg),
+            ..Fill::default()
+        },
+        None | Some("solid") => Fill {
+            color: fg.or(bg),
+            ..Fill::default()
+        },
+        Some(name) => PATTERNS.iter().find(|(key, _)| *key == name).map_or_else(
+            Fill::default,
+            |&(_, style)| Fill {
+                color: bg,
+                pattern: Some(FillPattern {
+                    style,
+                    color: fg.unwrap_or_else(|| "#000000".into()),
+                }),
+                gradient: None,
+            },
+        ),
+    }
+}
+
+/// The second fill is the reserved gray125 without colours, which a cell referring to it
+/// shows as no fill, as it did before patterns were drawn.
+fn reserved_gray(index: usize, el: &Element) -> bool {
+    index == 1
+        && el.child_s("patternFill").is_some_and(|p| {
+            p.a("patternType") == Some("gray125") && p.child_s("fgColor").is_none()
+        })
+}
+
+fn fraction(el: &Element, name: &str) -> f64 {
+    el.a(name)
+        .and_then(|v| v.parse::<f64>().ok())
+        .filter(|v| (0.0..=1.0).contains(v))
+        .unwrap_or(0.0)
+}
+
+fn gradient_fill(el: &Element) -> Option<GradientFill> {
+    let mut stops: Vec<GradientStop> = el
+        .children_s("stop")
+        .filter_map(|stop| {
+            Some(GradientStop {
+                position: stop
+                    .a("position")
+                    .and_then(|v| v.parse::<f64>().ok())
+                    .filter(|v| v.is_finite())?
+                    .clamp(0.0, 1.0),
+                color: stop.child_s("color").and_then(rgb)?,
+            })
+        })
+        .collect();
+    stops.sort_by(|a, b| a.position.total_cmp(&b.position));
+    (stops.len() >= 2).then(|| GradientFill {
+        kind: if el.a("type") == Some("path") {
+            GradientKind::Path
+        } else {
+            GradientKind::Linear
+        },
+        degree: el
+            .a("degree")
+            .and_then(|v| v.parse::<f64>().ok())
+            .filter(|v| v.is_finite())
+            .unwrap_or(0.0),
+        left: fraction(el, "left"),
+        right: fraction(el, "right"),
+        top: fraction(el, "top"),
+        bottom: fraction(el, "bottom"),
+        stops,
+    })
+}
+
+/// The OOXML names of the border styles.
+pub(super) const BORDER_STYLES: [(&str, BorderStyle); 13] = [
+    ("hair", BorderStyle::Hairline),
+    ("thin", BorderStyle::Solid),
+    ("medium", BorderStyle::SolidMedium),
+    ("thick", BorderStyle::SolidThick),
+    ("dashed", BorderStyle::Dashed),
+    ("dotted", BorderStyle::Dotted),
+    ("double", BorderStyle::Double),
+    ("mediumDashed", BorderStyle::MediumDashed),
+    ("dashDot", BorderStyle::DashDot),
+    ("mediumDashDot", BorderStyle::MediumDashDot),
+    ("dashDotDot", BorderStyle::DashDotDot),
+    ("mediumDashDotDot", BorderStyle::MediumDashDotDot),
+    ("slantDashDot", BorderStyle::SlantDashDot),
+];
+
+fn line(side: &Element) -> Option<Border> {
+    let name = side.a("style")?;
+    let style = BORDER_STYLES
+        .iter()
+        .find(|(key, _)| *key == name)
+        .map(|&(_, style)| style)?;
+    Some(Border {
+        style,
+        color: side
+            .child_s("color")
+            .and_then(rgb)
+            .unwrap_or_else(|| "#000000".into()),
+    })
+}
+
+/// The cell's diagonal lines, up (from bottom left) and down (from top left).
+fn diagonals(el: &Element) -> (Option<Border>, Option<Border>) {
+    let Some(diagonal) = el.child_s("diagonal").and_then(line) else {
+        return (None, None);
+    };
+    (
+        el.flag("diagonalUp").then(|| diagonal.clone()),
+        el.flag("diagonalDown").then_some(diagonal),
+    )
 }
 
 fn borders(el: &Element) -> BorderPatch {
     let edge = |name| {
-        let Some(side) = el.child_s(name) else {
-            return Change::Keep;
-        };
-        let style = match side.a("style") {
-            None | Some("none") => return Change::Keep,
-            Some("medium") => BorderStyle::SolidMedium,
-            Some("thick") => BorderStyle::SolidThick,
-            Some("dotted") => BorderStyle::Dotted,
-            Some("hair") => BorderStyle::Hairline,
-            Some("double") => BorderStyle::Double,
-            Some("thin") => BorderStyle::Solid,
-            _ => BorderStyle::Dashed,
-        };
-        Change::Set(Border {
-            style,
-            color: side
-                .child_s("color")
-                .and_then(rgb)
-                .unwrap_or_else(|| "#000000".into()),
-        })
+        el.child_s(name)
+            .and_then(line)
+            .map_or(Change::Keep, Change::Set)
     };
     BorderPatch {
         left: edge("left"),
@@ -102,21 +274,28 @@ fn alignment(f: &mut CellFormat, el: &Element) {
         Some("left") => Some(HorizontalAlign::Left),
         Some("center" | "centerContinuous") => Some(HorizontalAlign::Center),
         Some("right") => Some(HorizontalAlign::Right),
+        Some("fill") => Some(HorizontalAlign::Fill),
+        Some("justify") => Some(HorizontalAlign::Justify),
+        Some("distributed") => Some(HorizontalAlign::Distributed),
         _ => None,
     };
     f.vertical_align = match el.a("vertical") {
         Some("top") => Some(VerticalAlign::Top),
         Some("center") => Some(VerticalAlign::Middle),
         Some("bottom") => Some(VerticalAlign::Bottom),
+        Some("justify") => Some(VerticalAlign::Justify),
+        Some("distributed") => Some(VerticalAlign::Distributed),
         _ => None,
     };
-    f.wrap = el.a("wrapText").map(|_| {
-        if el.flag("wrapText") {
-            Wrap::Wrap
-        } else {
-            Wrap::Overflow
-        }
-    });
+    f.wrap = if el.flag("wrapText") {
+        Some(Wrap::Wrap)
+    } else if el.flag("shrinkToFit") {
+        Some(Wrap::Shrink)
+    } else {
+        el.a("wrapText")
+            .or_else(|| el.a("shrinkToFit"))
+            .map(|_| Wrap::Overflow)
+    };
     f.indent = el
         .a("indent")
         .and_then(|n| n.parse().ok())
@@ -192,7 +371,12 @@ pub(super) fn number(code: &str) -> NumberFormat {
 }
 
 fn workbook_font(el: Option<&Element>) -> CellFormat {
-    let format = el.map_or_else(CellFormat::default, font);
+    let mut format = el.map_or_else(CellFormat::default, font);
+    // The Normal style's automatic or Text 1 colour is no colour of the cell's own: a table
+    // style's text colour shows over it.
+    if format.text_color.as_deref() == Some("#000000") {
+        format.text_color = None;
+    }
     let native = CellFormat {
         font_family: Some("Calibri".into()),
         font_size: Some(11.),
@@ -237,7 +421,9 @@ fn cell_alignment(format: &mut CellFormat, xf: &Element, base: &[&Element]) {
 
 fn differential_style(dxf: &Element) -> Style {
     let mut format = dxf.child_s("font").map_or_else(CellFormat::default, font);
-    format.fill_color = dxf.child_s("fill").and_then(fill);
+    if let Some(el) = dxf.child_s("fill") {
+        fill(el, true).apply(&mut format);
+    }
     format.number_format = dxf
         .child_s("numFmt")
         .and_then(|n| n.a("formatCode"))
@@ -261,22 +447,6 @@ pub(super) fn read(root: &Element, omitted: &mut Omissions) -> Styles {
     let default_font = workbook_font(fonts.first().copied());
     let fills = list("fills");
     let lines = list("borders");
-    for value in &fills {
-        if value.child_s("gradientFill").is_some()
-            || value
-                .child_s("patternFill")
-                .and_then(|p| p.a("patternType"))
-                .is_some_and(|p| !matches!(p, "none" | "solid" | "gray125"))
-        {
-            omitted.insert("gradient or patterned fills".into());
-        }
-    }
-    if lines
-        .iter()
-        .any(|e| e.flag("diagonalUp") || e.flag("diagonalDown"))
-    {
-        omitted.insert("diagonal borders".into());
-    }
     let mut numbers: BTreeMap<u32, &str> = BUILTINS.iter().copied().collect();
     for n in list("numFmts") {
         if let (Some(id), Some(code)) = (
@@ -307,7 +477,11 @@ pub(super) fn read(root: &Element, omitted: &mut Omissions) -> Styles {
                     .get(index("fontId"))
                     .map_or_else(CellFormat::default, |f| font(f))
             };
-            format.fill_color = fills.get(index("fillId")).and_then(|e| fill(e));
+            if let Some(el) = fills.get(index("fillId"))
+                && !reserved_gray(index("fillId"), el)
+            {
+                fill(el, false).apply(&mut format);
+            }
             let id = xf
                 .a("numFmtId")
                 .and_then(|s| s.parse::<u32>().ok())
@@ -329,6 +503,9 @@ pub(super) fn read(root: &Element, omitted: &mut Omissions) -> Styles {
                 format.hidden = p.a("hidden").map(|_| p.flag("hidden"));
             }
             cell_alignment(&mut format, xf, &base);
+            if let Some(el) = lines.get(index("borderId")) {
+                (format.diagonal_up, format.diagonal_down) = diagonals(el);
+            }
             Style {
                 format,
                 borders: lines

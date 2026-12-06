@@ -107,6 +107,7 @@ impl Sheet {
     pub(crate) fn set_format(&mut self, range: Range, mut patch: FormatPatch) -> Result<(), Error> {
         range.check()?;
         patch.normalize()?;
+        patch.solid_fill_replaces();
         if patch.is_empty() {
             return Ok(());
         }

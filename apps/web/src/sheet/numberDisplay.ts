@@ -17,6 +17,7 @@ function numberLook(format: CellFormat | undefined) {
   return {
     font: f.baseline ? { ...f, fontSize: (f.fontSize ?? DEFAULT_FONT_SIZE) * 0.72 } : f,
     inset: 2 * TEXT_PADDING + 1 + indent,
+    indent,
   };
 }
 
@@ -28,7 +29,7 @@ export function fitNumber(
 ): string | undefined {
   if (cell?.value.type !== 'number' || !cell.display) return cell?.display;
   if (format?.rotation === 'vertical') return cell.display;
-  const { font, inset } = numberLook(format);
+  const { font, inset, indent } = numberLook(format);
   const turn = ((Math.abs(format?.rotation ?? 0) % 180) * Math.PI) / 180;
   const room = (width - inset) / Math.max(0.0001, Math.abs(Math.cos(turn)));
   const fits = (text: string) => textWidth(text, font) <= room;
@@ -54,8 +55,10 @@ export function fitNumber(
       if (fits(text)) return text;
     }
   }
+  // Excel fills the cell with signs up to a couple of pixels from its edges.
   const hash = textWidth('#', font);
-  return '#'.repeat(Math.max(1, Math.min(2000, Math.floor(room / hash))));
+  const hashRoom = (width - indent - 3) / Math.max(0.0001, Math.abs(Math.cos(turn)));
+  return '#'.repeat(Math.max(1, Math.min(2000, Math.floor(hashRoom / hash))));
 }
 
 /** A typed formatted number can grow an untouched column in the same undo step as the entry. */

@@ -108,6 +108,10 @@
     pointer-events: none;
     z-index: -1;
   }
+  /* Excel 2007's bars sit a pixel from the cell's left and bottom, two from its top. */
+  .cell-data-bar-track[data-legacy] {
+    inset: 2px 1px 1px 1px;
+  }
   .cell-data-bar,
   .cell-data-bar-axis {
     position: absolute;
@@ -123,9 +127,12 @@
   .grid-cell:has(.cell-data-bar-track) {
     isolation: isolate;
   }
+  /* Excel draws its icons 16 pixels square at 100%. */
   .grid-cell .cell-condition-icon {
     position: absolute;
-    inset: 50% auto auto 3px;
+    inset: 50% auto auto 2px;
+    width: 16px;
+    height: 16px;
     transform: translateY(-50%);
     pointer-events: none;
   }

@@ -89,7 +89,11 @@ export function ConditionMarks({ condition }: { condition: ConditionalFormat | u
         />
       ) : null}
       {dataBar ? (
-        <span className="cell-data-bar-track" aria-hidden="true">
+        <span
+          className="cell-data-bar-track"
+          data-legacy={dataBar.legacy ? '' : undefined}
+          aria-hidden="true"
+        >
           {dataBar.fraction !== 0 ? (
             <span
               className="cell-data-bar"
@@ -97,7 +101,9 @@ export function ConditionMarks({ condition }: { condition: ConditionalFormat | u
                 left: `${(dataBar.axis + Math.min(0, dataBar.fraction)) * 100}%`,
                 width: `${Math.abs(dataBar.fraction) * 100}%`,
                 background: barFill(dataBar.color, dataBar.gradient === true, dataBar.fraction < 0),
-                border: dataBar.gradient ? `1px solid ${dataBar.color}` : undefined,
+                // Excel 2007's bars fade out with no border.
+                border:
+                  dataBar.gradient && !dataBar.legacy ? `1px solid ${dataBar.color}` : undefined,
               }}
             />
           ) : null}

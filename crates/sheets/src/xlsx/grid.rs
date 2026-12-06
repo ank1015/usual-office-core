@@ -318,15 +318,31 @@ fn read_layout(
             }
         }
     }
-    if let Some(format) = root.child_s("sheetFormatPr") {
-        for (axis, attr, scale, native) in [
-            (&mut sheet.rows, "defaultRowHeight", 4. / 3., 20),
-            (&mut sheet.columns, "defaultColWidth", 7., 64),
-        ] {
-            if let Some(size) = pixels(format, attr, scale).filter(|&size| size != native) {
-                axis.edit(0, axis.count - 1, axis.count, AxisEdit::Resize(size))?;
-            }
-        }
+    // Column widths count digits of the Normal style's font.
+    let digit = styles.digit_width();
+    let format = root.child_s("sheetFormatPr");
+    if let Some(size) = format
+        .and_then(|f| pixels(f, "defaultRowHeight", 4. / 3.))
+        .filter(|&size| size != 20)
+    {
+        let rows = &mut sheet.rows;
+        rows.edit(0, rows.count - 1, rows.count, AxisEdit::Resize(size))?;
+    }
+    // Without its own default width, a column is eight digits and its padding wide, rounded up
+    // to a multiple of eight pixels.
+    let base = format
+        .and_then(|f| f.a("baseColWidth"))
+        .and_then(|v| v.parse::<f64>().ok())
+        .filter(|n| n.is_finite() && (0. ..=255.).contains(n))
+        .unwrap_or(8.);
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let base = ((base * digit + 5.) / 8.).ceil() as u32 * 8;
+    let width = format
+        .and_then(|f| pixels(f, "defaultColWidth", digit))
+        .unwrap_or(base);
+    if width != 64 {
+        let columns = &mut sheet.columns;
+        columns.edit(0, columns.count - 1, columns.count, AxisEdit::Resize(width))?;
     }
     for col in root
         .child_s("cols")
@@ -354,7 +370,7 @@ fn read_layout(
                     style.format.clone().into(),
                 )?;
             }
-            dimension(&mut sheet.columns, start, end, col, "width", 7.)?;
+            dimension(&mut sheet.columns, start, end, col, "width", digit)?;
         }
     }
     Ok(())
@@ -366,6 +382,8 @@ struct CellStyles {
     horizontal: Option<(Range, usize)>,
     vertical: BTreeMap<(u32, u32, usize), Range>,
     finished: Vec<(Range, usize)>,
+    /// The weight of the line each cell put on an edge (horizontal or not, row, column).
+    edges: std::collections::HashMap<(bool, u32, u32), u8>,
 }
 
 impl CellStyles {
@@ -395,9 +413,27 @@ impl CellStyles {
                 self.finish_run();
                 self.horizontal = Some((range, index));
             }
-            // Border edges can be shared by cells with different styles.
+            // Border edges can be shared by cells with different styles: Excel draws the
+            // heavier of the two lines, or the later cell's when they weigh the same.
             if style.borders != crate::BorderPatch::default() {
-                sheet.set_borders(range, style.borders.clone())?;
+                let mut borders = style.borders.clone();
+                for (side, key) in [
+                    (&mut borders.top, (true, at.row, at.col)),
+                    (&mut borders.bottom, (true, at.row + 1, at.col)),
+                    (&mut borders.left, (false, at.row, at.col)),
+                    (&mut borders.right, (false, at.row, at.col + 1)),
+                ] {
+                    if let crate::Change::Set(line) = side {
+                        let weight = line.style.weight();
+                        match self.edges.get(&key) {
+                            Some(&drawn) if drawn > weight => *side = crate::Change::Keep,
+                            _ => {
+                                self.edges.insert(key, weight);
+                            }
+                        }
+                    }
+                }
+                sheet.set_borders(range, borders)?;
             }
         }
         Ok(())

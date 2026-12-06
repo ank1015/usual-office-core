@@ -135,6 +135,9 @@ pub fn read_with_prefix(bytes: &[u8], prefix: &str) -> Result<(Workbook, Vec<Str
         .transpose()?;
     let theme = related(&rels, "theme").map(|p| part(&zip, p)).transpose()?;
     let palette = colors::Palette::new(theme.as_ref(), style_part.as_ref());
+    if theme.is_some() {
+        book.theme = Some(palette.theme_colors());
+    }
     let styles = style_part
         .as_mut()
         .map(|el| {

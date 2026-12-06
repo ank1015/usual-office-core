@@ -35,10 +35,11 @@ export function chipColor(i: number): string {
 
 export const MAX_RATING = 5;
 
-export function tableColor(table: TableView) {
+/** The table's colour: its own, or its style's accent of the theme's `accents`. */
+export function tableColor(table: TableView, accents?: readonly string[]) {
   return (
     table.style.color ??
-    (table.style.preset ? presetColor(table.style.preset) : undefined) ??
+    (table.style.preset ? presetColor(table.style.preset, accents) : undefined) ??
     '#5b6b7a'
   );
 }
