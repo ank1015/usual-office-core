@@ -48,8 +48,10 @@
     touch-action: none;
   }
 
-  .grid-stage[data-chart-selected] .active-cell::after,
-  .grid-stage[data-chart-selected] .fill-handle {
+  /* With a chart, picture, shape, text box or ink selected the cell cursor is hidden, as in
+   Excel. */
+  .grid-stage:is([data-chart-selected], :has(.insert-drawing[data-selected])) .active-cell::after,
+  .grid-stage:is([data-chart-selected], :has(.insert-drawing[data-selected])) .fill-handle {
     display: none;
   }
 
@@ -379,4 +381,251 @@
   border: 2px solid;
   border-radius: 3px;
   font-size: 9px;
+}
+
+.grid-stage[data-chart-picking] .chart-frame {
+  pointer-events: none;
+}
+
+.chart-editor[data-ribbon] {
+  bottom: var(--sheet-footer-height, 58px);
+  background: var(--x-pane-bg, #f5f5f5);
+}
+
+.chart-editor[data-ribbon] .chart-editor-body {
+  padding: 6px 12px 16px;
+}
+
+.chart-section-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.chart-section-heading .chart-section-head {
+  justify-content: flex-start;
+  gap: 7px;
+}
+
+.chart-editor[data-ribbon] .chart-section-head {
+  min-height: 30px;
+  padding: 5px 4px;
+}
+
+.chart-editor[data-ribbon] .chart-section-head:disabled {
+  color: var(--x-text-disabled, #a19f9d);
+}
+
+.chart-editor[data-ribbon] .chart-section-head:not(:disabled):hover,
+.chart-editor[data-ribbon] .chart-section-head[aria-expanded='true'] {
+  background: var(--x-hover);
+}
+
+.chart-section-toggle {
+  flex: none;
+  display: flex;
+  align-items: center;
+  width: 36px;
+  height: 18px;
+  padding: 2px;
+  border: 1px solid var(--x-stroke);
+  border-radius: 12px;
+  background: white;
+}
+
+.chart-section-toggle span {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--x-text);
+}
+
+.chart-section-toggle[aria-checked='true'] {
+  justify-content: flex-end;
+  border-color: var(--x-green);
+  background: var(--x-green);
+}
+
+.chart-section-toggle[aria-checked='true'] span {
+  background: white;
+}
+
+.chart-excel-data h3 {
+  margin: 0;
+  font-size: inherit;
+  font-weight: 600;
+}
+
+.chart-editor[data-ribbon] .chart-section-body {
+  gap: 9px;
+  padding: 8px;
+}
+
+.chart-excel-format .chart-row {
+  grid-template-columns: minmax(78px, 1fr) minmax(0, 1fr);
+  align-items: center;
+}
+
+.chart-excel-format :is(.chart-field, .chart-select, .chart-color),
+.chart-excel-data .chart-field {
+  min-width: 0;
+  height: 26px;
+}
+
+.chart-excel-format .chart-row:has(input[type='range']) {
+  grid-template-columns: 1fr;
+}
+
+.chart-axis-value {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.chart-axis-value input[type='range'] {
+  flex: 1;
+  accent-color: var(--x-green);
+}
+
+.chart-axis-value input[type='range'] + .chart-field {
+  width: 50px;
+}
+
+.chart-format-colors,
+.chart-menu-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.editor .x-menu.x-menu-with-toolbar {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+}
+
+.chart-menu-toolbar,
+.x-object-menu-items {
+  padding: 4px;
+  border: 1px solid var(--x-stroke-soft);
+  border-radius: 6px;
+  background: white;
+  box-shadow: 0 3px 9px rgb(0 0 0 / 14%);
+}
+
+.chart-menu-toolbar {
+  width: max-content;
+  margin-bottom: 8px;
+}
+
+.x-menu-with-toolbar .x-object-menu-items {
+  max-height: min(560px, 72vh);
+  overflow: auto;
+}
+
+.chart-color-tool {
+  gap: 4px;
+  height: 26px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+}
+
+.chart-color-tool:hover {
+  background: var(--x-hover);
+}
+
+.chart-data-list {
+  padding: 0;
+  margin: 0;
+  border: 1px solid var(--x-stroke-soft);
+  background: #fff;
+  list-style: none;
+}
+
+.chart-data-list > li + li {
+  border-top: 1px solid var(--x-stroke-soft);
+}
+
+.chart-data-item-head,
+.chart-data-reference {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.chart-data-item-name {
+  flex: 1;
+  padding: 4px 8px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: start;
+}
+
+.chart-data-reference input {
+  flex: 1;
+  min-width: 0;
+}
+
+.chart-data-item .chart-icon-button,
+.chart-data-reference .chart-icon-button {
+  width: 24px;
+  height: 24px;
+}
+
+.chart-data-item .chart-icon-button:disabled,
+.chart-section-body .chart-icon-button:disabled {
+  opacity: 0.35;
+}
+
+.chart-data-detail {
+  display: grid;
+  gap: 6px;
+  padding: 6px;
+  border-top: 1px solid var(--x-stroke-soft);
+}
+
+.chart-excel-data .chart-add {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  min-height: 30px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--x-green);
+}
+
+.chart-excel-data .chart-add:disabled {
+  color: var(--x-text-disabled, #a19f9d);
+}
+
+/* A range box with its picker inside it, at the end, as Excel's Source box. */
+.chart-excel-data .chart-data-reference {
+  border: 1px solid var(--x-stroke);
+  border-radius: 2px;
+  background: #fff;
+}
+
+.chart-excel-data .chart-data-reference .chart-field {
+  border: 0;
+}
+
+.chart-data-item .chart-icon-button:not(:disabled) {
+  color: var(--x-green);
+}
+
+.chart-excel-data .chart-add:not(:disabled):hover,
+.chart-data-item-name:hover {
+  background: var(--x-hover);
+}
+
+.chart-pick-range {
+  z-index: 12;
 }

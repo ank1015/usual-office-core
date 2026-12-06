@@ -736,6 +736,28 @@
       "required": ["type", "sheet", "id", "to"]
     },
     {
+      "description": "Moves a chart or drawing to a zero-based place in the sheet's one stack of floating\nobjects (the last on top; see `Workbook::object_order`), as Bring Forward, Send\nBackward, Bring to Front and Send to Back do.",
+      "type": "object",
+      "properties": {
+        "object": {
+          "$ref": "#/$defs/ObjectRef"
+        },
+        "sheet": {
+          "type": "string"
+        },
+        "to": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "type": {
+          "type": "string",
+          "const": "reorderObject"
+        }
+      },
+      "required": ["type", "sheet", "object", "to"]
+    },
+    {
       "description": "Removes a drawing from the sheet.",
       "type": "object",
       "properties": {
@@ -3272,6 +3294,12 @@
           "type": "integer",
           "format": "uint32",
           "minimum": 0
+        },
+        "z": {
+          "description": "Its place in the sheet's one stack of charts and drawings (see\n[`Workbook::object_order`]): higher is in front. Set by the workbook.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
         }
       },
       "additionalProperties": false,
@@ -5038,6 +5066,12 @@
           "description": "Clockwise, in degrees: from 0 up to 360. Only a floating drawing turns.",
           "type": "number",
           "format": "double"
+        },
+        "z": {
+          "description": "Its place in the sheet's one stack of charts and drawings (see\n[`Workbook::object_order`]): higher is in front. Set by the workbook, not by `setDrawing`.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
         }
       },
       "additionalProperties": false,
@@ -5956,6 +5990,34 @@
         "text",
         "custom"
       ]
+    },
+    "ObjectKind": {
+      "description": "The kinds of object in a sheet's stack.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": ["chart"]
+        },
+        {
+          "description": "A shape, text box, picture or ink stroke.",
+          "type": "string",
+          "const": "drawing"
+        }
+      ]
+    },
+    "ObjectRef": {
+      "description": "An object in a sheet's stack.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/ObjectKind"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["kind", "id"]
     },
     "OutlineGroup": {
       "type": "object",

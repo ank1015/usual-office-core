@@ -73,6 +73,7 @@ test('Ctrl+K opens the Insert Link dialog on a cell: shown as a link, undone, ke
 
   const dialog = box(page);
   await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('textbox', { name: 'URL' })).toBeFocused();
   await expect(dialog.getByRole('textbox', { name: 'Display Text' })).toHaveValue('Docs');
   await dialog.getByRole('textbox', { name: 'URL' }).fill('example.com');
   await dialog.getByRole('button', { name: 'OK' }).click();

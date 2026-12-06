@@ -72,6 +72,20 @@ A histogram bins numeric observations from the selected value series, ignoring t
 Automatic bin widths follow Scott’s rule and interval labels show both bounds.
 A scatter chart uses the numeric category values for X when provided, and uses the source positions
 1 through N with text categories.
+The first interval is closed, as "[100, 141]", and each later one open at its start, as
+"(141, 182]". Bars stand apart by Excel's default gap and a frequency axis shows the counts.
+A selection whose first text-only column holds labels uses it as the categories, and other
+text-only columns make no series.
+
+### SHEETS-INSERT-006: The Chart pane
+
+The Chart pane's Data tab lists the series with up and down arrows to reorder them, a name,
+and a values range typed or picked on the sheet. Add Field adds a series or the categories,
+and each entry can be removed. Its Format tab sets the gap width of bars and columns, each
+value axis's bounds and major and minor units, and switches the chart title, legend, a
+series's data labels and the data table on and off. Data labels take Excel's positions for
+the chart's kind. A series can be renamed and given an outline. Right-clicking a chart shows
+a mini toolbar with Fill and Outline above its menu. All of these persist in native files.
 
 ### SHEETS-OBJECTS-001: Drawing names and selection
 
@@ -80,6 +94,12 @@ arms the crosshair for drawing a custom size. The Name box shows the selected dr
 and accepts a replacement. Shift or Command-click selects multiple drawings. A group moves
 and is deleted as one selection. Drawing names, groups, text formatting, alternative text
 and picture crops persist in native workbook files.
+
+A new shape, text box or chart that would land where another object already starts moves
+down and right by Excel's cascade step. A new chart is placed clear of its source range. The
+Name box names a selected chart "Chart N", a report by its PivotTable name and a group of
+drawings "Group N", which shows one selection frame. The cell cursor is hidden while an
+object is selected.
 
 ### SHEETS-OBJECTS-002: Picture and text commands
 
@@ -107,6 +127,10 @@ row items can be collapsed and expanded. Double-click a numeric report cell to o
 a Detail sheet of its contributing source rows. Show Values As includes totals,
 base-field and base-item comparisons, running totals, ranks, and Index. The Create
 PivotTable dialog highlights the source range.
+A label and column combination without source rows is blank, not zero. Month names in a label
+field sort in calendar order. The Detail sheet starts with Excel's title row naming the value
+and its labels. The PivotTable Fields pane closes on a sheet without the report. Value Field
+Settings shows the source name, the custom name beside its box, and two tabs.
 
 ### SHEETS-OBJECTS-004: Contextual drawing and chart tools
 
@@ -115,6 +139,16 @@ Chart Design changes the selected chart's data, type and elements. Chart Format 
 format controls. Shape Format and Picture Format share the selected object's size, rotation,
 layer order, grouping and accessibility controls. Shape styles change fill and outline.
 Picture styles, borders, shadows and cropping survive native save and supported XLSX interchange.
+
+### SHEETS-OBJECTS-005: One stacking order for every floating object
+
+A sheet's charts, shapes, text boxes, pictures and ink strokes share one stacking order, as
+Excel's: a new object goes on top, and Bring Forward, Send Backward, Bring to Front and Send
+to Back, from the ribbon's Arrange group or an object's menu, move it among all the others,
+whatever their kinds, each as one undoable change. Objects are drawn and take the pointer in
+that order. The order survives native save and reload, and XLSX interchange, where the drawing
+part lists its anchors bottom first. A workbook saved before the shared order keeps its charts
+under its drawings.
 
 ### SHEETS-PIVOT-003: PivotTable Analyze, Design and timelines
 

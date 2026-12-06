@@ -69,6 +69,8 @@ test('pictures are kept offline, follow their row and are taken out by Clear Con
       id: 'image',
       placement: { type: 'inCell', cell: { row: 1, col: 0 } },
       content: { type: 'picture', format: 'gif', bytes, altText: 'One pixel' },
+      // Its place in the sheet's one stacking order (SHEETS-OBJECTS-005).
+      z: 1,
     },
   ]);
   reopened.apply({ type: 'clearSelection', sheet, ranges: [range(1, 0, 1, 0)], mode: 'contents' });

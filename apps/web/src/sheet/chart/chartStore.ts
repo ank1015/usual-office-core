@@ -27,6 +27,15 @@ export function useSelectedChart(): string | undefined {
   return useSyncExternalStore(subscribe, () => selected);
 }
 
+let rangePicking = false;
+export const chartRangePicking = () => rangePicking;
+export const useChartRangePicking = () => useSyncExternalStore(subscribe, chartRangePicking);
+export function setChartRangePicking(picking: boolean) {
+  if (rangePicking === picking) return;
+  rangePicking = picking;
+  for (const listener of listeners) listener();
+}
+
 // The chart to scroll into view once it is drawn: the one just inserted.
 let toReveal: string | undefined;
 

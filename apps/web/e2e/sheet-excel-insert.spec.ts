@@ -80,12 +80,6 @@ async function center(locator: Locator): Promise<[number, number]> {
   return [box.x + box.width / 2, box.y + box.height / 2];
 }
 
-/** A 1 × 1 PNG. */
-const PNG = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==',
-  'base64',
-);
-
 test('Insert has Excel’s controls, in its order', async ({ page }) => {
   await newSpreadsheet(page);
   const names = await insert(page)
@@ -288,7 +282,7 @@ test('Value Filters leave out a row field’s items by their values, Top 10 too'
 
 test('PivotTable › From Table/Range makes a report on a new sheet, built in the Fields pane', async ({
   page,
-}) => {
+}, info) => {
   await newSpreadsheet(page);
   await typeRows(page, SALES);
   await cell(page, 'B2').click();
@@ -309,6 +303,7 @@ test('PivotTable › From Table/Range makes a report on a new sheet, built in th
   );
   const pane = page.getByRole('complementary', { name: 'PivotTable Fields' });
   await expect(pane.getByRole('checkbox')).toHaveCount(3);
+  await expect(page.getByRole('textbox', { name: 'Name box' })).toHaveValue('PivotTable1');
 
   // A text field goes to Rows, a number field to Values as a Sum.
   await pane.getByRole('checkbox', { name: 'Region' }).check();
@@ -354,12 +349,28 @@ test('PivotTable › From Table/Range makes a report on a new sheet, built in th
     .click();
   const settings = dialog(page, 'Value Field Settings');
   await expect(settings).toContainText('Source Name: Sales');
-  await settings.getByRole('option', { name: 'Average' }).click();
+  const summarize = settings.getByRole('tab', { name: 'Summarize Value By' });
+  await expect(summarize).toHaveAttribute('aria-selected', 'true');
+  // As Excel's: Custom Name beside its box, the chosen tab in green.
+  const customName = await settings.getByRole('textbox', { name: 'Custom Name:' }).boundingBox();
+  const customLabel = await settings.getByText('Custom Name:', { exact: true }).boundingBox();
+  expect(Math.abs((customName?.y ?? 0) - (customLabel?.y ?? 99))).toBeLessThan(8);
+  await expect(summarize).toHaveCSS('color', 'rgb(15, 124, 65)');
+  await page.screenshot({
+    path: info.outputPath('value-field-settings.png'),
+    animations: 'disabled',
+  });
+  await settings.getByRole('listbox', { name: 'Summarize value field by' }).selectOption('average');
   await expect(settings.getByRole('textbox', { name: 'Custom Name:' })).toHaveValue(
     'Average of Sales',
   );
-  await settings.getByRole('tab', { name: 'Show Value As' }).click();
-  await selectIn(settings.getByRole('combobox', { name: 'Show values as' }), '% of Grand Total');
+  await summarize.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(settings.getByRole('tab', { name: 'Show Value As' })).toBeFocused();
+  await expect(settings.getByRole('listbox', { name: 'Base field' })).toBeDisabled();
+  await settings
+    .getByRole('combobox', { name: 'Show value as' })
+    .selectOption('percentOfGrandTotal');
   await settings.getByRole('button', { name: 'OK' }).click();
   await expect(report.getByRole('columnheader', { name: 'Average of Sales' })).toBeVisible();
   await expect(rows.last()).toHaveText('Grand Total100.00%');
@@ -444,17 +455,34 @@ test('without headers, Create Table puts a header row above the data', async ({ 
 
 test('Pictures places a picture from this device over the cells, or in a cell', async ({
   page,
-}) => {
+}, info) => {
   await newSpreadsheet(page);
   await cell(page, 'B2').click();
   await insert(page).getByRole('button', { name: 'Pictures' }).click();
   await menu(page, 'Pictures').getByRole('menuitem', { name: 'Place over Cells' }).click();
   const chooser = page.waitForEvent('filechooser');
   await menu(page, 'Place over Cells').getByRole('menuitem', { name: 'This Device...' }).click();
-  await (await chooser).setFiles({ name: 'dot.png', mimeType: 'image/png', buffer: PNG });
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 32;
+    canvas.height = 24;
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('Canvas is unavailable');
+    context.fillStyle = '#29654b';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/png').split(',')[1] ?? '';
+  });
+  const pictureFile = {
+    name: 'sample.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(png, 'base64'),
+  };
+  await (await chooser).element().setInputFiles(pictureFile);
   const picture = page.getByRole('group', { name: 'Picture 1', exact: true });
   await expect(picture).toBeVisible();
   await expect(picture.getByRole('button', { name: 'Resize from the bottom right' })).toBeVisible();
+  // While it is selected the cell cursor is hidden, as in Excel.
+  await expect(page.locator('.grid-stage .fill-handle')).toBeHidden();
   // Its aspect ratio is locked, as Excel's pictures are.
   await picture.click({ button: 'right' });
   await expect(
@@ -471,6 +499,7 @@ test('Pictures places a picture from this device over the cells, or in a cell', 
   await expect(picture.getByRole('img', { name: 'A small dot' })).toBeVisible();
 
   await page.getByRole('tab', { name: 'Picture Format' }).click();
+  await page.screenshot({ path: info.outputPath('picture-format.png'), animations: 'disabled' });
   await page.getByRole('button', { name: 'Crop', exact: true }).click();
   const crop = dialog(page, 'Crop');
   await crop.getByRole('spinbutton', { name: 'Left (%)' }).fill('20');
@@ -486,7 +515,7 @@ test('Pictures places a picture from this device over the cells, or in a cell', 
   await menu(page, 'Pictures').getByRole('menuitem', { name: 'Place in Cell' }).click();
   const inCell = page.waitForEvent('filechooser');
   await menu(page, 'Place in Cell').getByRole('menuitem', { name: 'This Device...' }).click();
-  await (await inCell).setFiles({ name: 'dot.png', mimeType: 'image/png', buffer: PNG });
+  await (await inCell).element().setInputFiles(pictureFile);
   await expect(cell(page, 'D6').locator('img')).toBeAttached();
 });
 
@@ -697,10 +726,9 @@ test('the chart buttons open galleries for their chart types', async ({ page }, 
       .getByRole('tab', { name: 'Format' }),
   ).toHaveAttribute('aria-selected', 'true');
   const formatPane = page.getByRole('complementary', { name: 'Chart', exact: true });
-  await formatPane.getByRole('button', { name: 'Chart style', exact: true }).click();
-  const dataTable = formatPane.getByRole('checkbox', { name: 'Data Table' });
-  await expect(dataTable).toBeChecked();
-  await dataTable.uncheck();
+  const dataTable = formatPane.getByRole('switch', { name: 'Data Table' });
+  await expect(dataTable).toHaveAttribute('aria-checked', 'true');
+  await dataTable.click();
   await expect(chart.getByRole('table', { name: 'Chart data table' })).toHaveCount(0);
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
   await insert(page).getByRole('button', { name: 'Scatter', exact: true }).click();
@@ -851,6 +879,9 @@ test('[SHEETS-OBJECTS-002] selected text uses Home Bold and a grouped selection 
   const beforeText = await text.boundingBox();
   const beforeRectangle = await rectangle.boundingBox();
   await rectangle.click();
+  await expect(page.getByRole('textbox', { name: 'Name box' })).toHaveValue('Group 1');
+  await expect(page.getByRole('group', { name: 'Group 1', exact: true })).toBeVisible();
+  await expect(page.locator('.insert-selection')).toHaveCount(1);
   await page.keyboard.press('ArrowRight');
   expect((await text.boundingBox())?.x).toBe((beforeText?.x ?? 0) + 4);
   expect((await rectangle.boundingBox())?.x).toBe((beforeRectangle?.x ?? 0) + 4);
@@ -972,11 +1003,15 @@ test('[SHEETS-PIVOT-002] a date field stays in Rows, expands and opens source de
     'aria-selected',
     'true',
   );
+  // Excel's details sheet: a bold caption in A1, then the source rows as a table from A3.
   await expect(cell(page, 'A1')).toHaveText(
     'Details for Sum of Sales - Region: East, Date: 1/5/2024',
   );
+  await expect(cell(page, 'A3')).toHaveText('Region');
   await expect(cell(page, 'C4')).toHaveText('4');
   await expect(cell(page, 'C5')).toBeEmpty();
+  // A sheet without a PivotTable has no PivotTable Fields pane.
+  await expect(pane).toBeHidden();
 });
 
 test('[SHEETS-INSERT-005] a histogram uses both columns of numeric observations', async ({
@@ -991,7 +1026,10 @@ test('[SHEETS-INSERT-005] a histogram uses both columns of numeric observations'
   await cell(page, 'A1').click();
   await insert(page).getByRole('button', { name: 'Statistical', exact: true }).click();
   await menu(page, 'Statistical').getByRole('menuitem', { name: 'Histogram', exact: true }).click();
-  await expect(page.getByRole('figure').getByText('[1, 12]', { exact: true })).toBeVisible();
+  const chart = page.getByRole('figure');
+  await expect(chart.getByText('[1, 14]', { exact: true })).toBeVisible();
+  await expect(chart.getByRole('group', { name: 'Frequency axis' })).toContainText('4');
+  await expect(chart.locator('[data-histogram-bin] title')).toHaveText(['[1, 14]: 4']);
 });
 
 test('[SHEETS-OBJECTS-004] Shape Format edits the selected object and follows selection', async ({
@@ -1084,4 +1122,191 @@ test('[SHEETS-PIVOT-003] source and settings update the report and survive reope
   await report.getByRole('cell', { name: 'East', exact: true }).click();
   await expect(tools).toBeVisible();
   await expect(report.getByRole('cell', { name: 'Grand Total', exact: true })).toHaveCount(0);
+});
+
+test('Select Data picks worksheet ranges, names and orders chart series', async ({
+  page,
+}, info) => {
+  await newSpreadsheet(page);
+  await typeRows(page, [
+    ['Month', 'Sales', 'Region', 'Costs'],
+    ['Jan', '100', 'East', '45'],
+    ['Feb', '110', 'North', '30'],
+    ['Mar', '140', 'East', '35'],
+    ['Apr', '160', 'South', '65'],
+  ]);
+  await cell(page, 'A1').click();
+  await insert(page).getByRole('button', { name: 'Column', exact: true }).click();
+  await menu(page, 'Column')
+    .getByRole('menuitem', { name: 'Clustered Column', exact: true })
+    .click();
+  const figure = page.getByRole('figure');
+  await expect(page.getByRole('textbox', { name: 'Name box' })).toHaveValue('Chart 1');
+  const legend = figure.getByRole('list', { name: 'Legend' }).getByRole('listitem');
+  await expect(legend).toHaveText(['Sales', 'Costs']);
+  await page.getByRole('button', { name: 'Select Data', exact: true }).click();
+  const pane = page.getByRole('complementary', { name: 'Chart', exact: true });
+  await expect(pane.getByRole('tab', { name: 'Data' })).toHaveAttribute('aria-selected', 'true');
+  await expect(pane.getByRole('textbox', { name: 'Source range' })).toHaveValue('=A1:D5');
+  await expect(pane.getByRole('list', { name: 'Horizontal Axis Labels' })).toContainText('=A2:A5');
+  await page.screenshot({ path: info.outputPath('select-data.png'), animations: 'disabled' });
+  const values = pane.getByRole('list', { name: 'Column Values' });
+  await values.getByRole('button', { name: 'Move Costs up' }).click();
+  await expect(legend).toHaveText(['Costs', 'Sales']);
+  await values.getByRole('button', { name: 'Edit Sales' }).click();
+  const name = values.getByRole('textbox', { name: 'Series Name' });
+  await name.fill('Revenue');
+  await name.press('Enter');
+  await expect(legend).toHaveText(['Costs', 'Revenue']);
+  await expect(values.getByRole('textbox', { name: 'Series values' })).toHaveValue('=B2:B5');
+  await values.getByRole('button', { name: 'Pick series values' }).click();
+  await drag(page, await center(cell(page, 'B2')), await center(cell(page, 'B4')));
+  const pick = pane.getByRole('dialog', { name: 'Series values' });
+  await expect(pick).toContainText('=B2:B4');
+  await pick.getByRole('button', { name: 'Use selected range' }).click();
+  await values.getByRole('button', { name: 'Edit Revenue' }).click();
+  await expect(values.getByRole('textbox', { name: 'Series values' })).toHaveValue('=B2:B4');
+  await values.getByRole('button', { name: 'Add Field' }).click();
+  const add = values.getByRole('textbox', { name: 'New series values' });
+  await add.fill('=B4:B5');
+  await add.press('Enter');
+  await expect(legend).toHaveText(['Costs', 'Revenue', 'Series 3']);
+  await values.getByRole('button', { name: 'Remove Series 3' }).click();
+  await expect(legend).toHaveText(['Costs', 'Revenue']);
+});
+
+test('a histogram renders separated count bars on equal Scott intervals', async ({
+  page,
+}, info) => {
+  await newSpreadsheet(page);
+  await typeRows(page, [['Sales'], ['100'], ['110'], ['120'], ['130'], ['140'], ['150']]);
+  await cell(page, 'A1').click();
+  await insert(page).getByRole('button', { name: 'Statistical', exact: true }).click();
+  await menu(page, 'Statistical').getByRole('menuitem', { name: 'Histogram', exact: true }).click();
+  const chart = page.getByRole('figure');
+  await expect(chart.locator('[data-histogram-bin] title')).toHaveText([
+    '[100, 136]: 4',
+    '(136, 172]: 2',
+  ]);
+  await expect(chart.getByRole('group', { name: 'Frequency axis' })).toContainText('4');
+  const bars = await chart.locator('[data-histogram-bin]').evaluateAll((rects) =>
+    rects.map((rect) => ({
+      x: Number(rect.getAttribute('x')),
+      width: Number(rect.getAttribute('width')),
+    })),
+  );
+  expect(bars[1]?.x).toBeGreaterThan((bars[0]?.x ?? 0) + (bars[0]?.width ?? 0));
+  await page.screenshot({ path: info.outputPath('histogram.png'), animations: 'disabled' });
+});
+
+test('new shapes, text boxes and charts cascade and charts clear the source', async ({ page }) => {
+  await newSpreadsheet(page);
+  await typeRows(page, [
+    ['Item', 'Count'],
+    ['A', '10'],
+    ['B', '15'],
+  ]);
+  const insertShape = async (name: string) => {
+    await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+    await insert(page).getByRole('button', { name: 'Shapes' }).click();
+    await menu(page, 'Shapes')
+      .getByRole('group', { name: 'Shapes', exact: true })
+      .getByRole('menuitem', { name, exact: true })
+      .click();
+    await page.keyboard.press('Escape');
+  };
+  await insertShape('Rectangle');
+  await insertShape('Text Box');
+  const rectangle = await center(page.getByRole('group', { name: 'Rectangle 1' }));
+  const text = await center(page.getByRole('group', { name: 'TextBox 2' }));
+  expect(text[0] - rectangle[0]).toBeCloseTo(18);
+  expect(text[1] - rectangle[1]).toBeCloseTo(18);
+
+  const insertChart = async () => {
+    await cell(page, 'A1').click();
+    await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+    await insert(page).getByRole('button', { name: 'Column', exact: true }).click();
+    await menu(page, 'Column')
+      .getByRole('menuitem', { name: 'Clustered Column', exact: true })
+      .click();
+  };
+  await insertChart();
+  const first = await page.getByRole('figure').first().boundingBox();
+  const source = await cell(page, 'B3').boundingBox();
+  expect(
+    first && source && (first.x >= source.x + source.width || first.y >= source.y + source.height),
+  ).toBe(true);
+  await insertChart();
+  await expect(page.getByRole('textbox', { name: 'Name box' })).toHaveValue('Chart 2');
+  const second = await page.getByRole('figure').last().boundingBox();
+  expect(second?.x).toBeGreaterThan(first?.x ?? Infinity);
+  expect(second?.y).toBeGreaterThan(first?.y ?? Infinity);
+});
+
+test('Chart Format controls gap width, axis units, labels and visibility', async ({
+  page,
+}, info) => {
+  await newSpreadsheet(page);
+  await typeRows(page, [
+    ['Month', 'Sales'],
+    ['Jan', '15'],
+    ['Feb', '20'],
+    ['Mar', '25'],
+  ]);
+  await cell(page, 'A1').click();
+  await insert(page).getByRole('button', { name: 'Column', exact: true }).click();
+  await menu(page, 'Column')
+    .getByRole('menuitem', { name: 'Clustered Column', exact: true })
+    .click();
+  const figure = page.getByRole('figure');
+  await figure.click({ button: 'right' });
+  const toolbar = menu(page, 'Chart actions').getByRole('toolbar', { name: 'Chart formatting' });
+  await page.screenshot({
+    path: info.outputPath('chart-mini-toolbar.png'),
+    animations: 'disabled',
+  });
+  await expect(toolbar.getByRole('button', { name: 'Fill', exact: true })).toBeVisible();
+  await toolbar.getByRole('button', { name: 'Outline', exact: true }).click();
+  await dialog(page, 'Outline').getByRole('button', { name: '#ff0000', exact: true }).click();
+  await expect(figure.locator('svg > rect[fill="none"]').first()).toHaveAttribute(
+    'stroke',
+    '#ff0000',
+  );
+  await page.getByRole('tab', { name: 'Chart Format' }).click();
+  await page.getByRole('button', { name: 'Format', exact: true }).click();
+  const pane = page.getByRole('complementary', { name: 'Chart', exact: true });
+  await pane.getByRole('switch', { name: 'Chart Title' }).click();
+  await expect(figure.locator('svg text').filter({ hasText: /^Chart Title$/ })).toHaveCount(0);
+  await pane.getByRole('switch', { name: 'Chart Title' }).click();
+  await expect(figure.locator('svg text').filter({ hasText: /^Chart Title$/ })).toBeVisible();
+  await pane.getByRole('switch', { name: 'Legend' }).click();
+  await expect(figure.getByRole('list', { name: 'Legend' })).toHaveCount(0);
+  await pane.getByRole('switch', { name: 'Legend' }).click();
+  await expect(figure.getByRole('list', { name: 'Legend' })).toBeVisible();
+  await pane.getByRole('button', { name: 'Horizontal Axis', exact: true }).click();
+  const gap = pane.getByRole('textbox', { name: 'Gap width', exact: true });
+  await gap.fill('60');
+  await gap.press('Enter');
+  await expect(pane.getByRole('slider', { name: 'Adjust gap width' })).toHaveValue('60');
+  await page.screenshot({ path: info.outputPath('chart-gap-width.png'), animations: 'disabled' });
+  await pane.getByRole('button', { name: 'Vertical Axis', exact: true }).click();
+  for (const [name, value] of [
+    ['Vertical axis major units', '7'],
+    ['Vertical axis minor units', '2'],
+  ] as const) {
+    const input = pane.getByRole('textbox', { name });
+    await input.fill(value);
+    await input.press('Enter');
+    await expect(input).toHaveValue(value);
+  }
+  await expect(figure.locator('svg text').filter({ hasText: /^7$/ })).toBeVisible();
+  await pane.getByRole('button', { name: 'Series "Sales"', exact: true }).click();
+  await pane.getByRole('button', { name: 'Outline', exact: true }).click();
+  await dialog(page, 'Outline').getByRole('button', { name: '#ff0000', exact: true }).click();
+  await expect(figure.locator('rect[role="img"]').first()).toHaveAttribute('stroke', '#ff0000');
+  await pane.getByRole('switch', { name: 'Data Labels' }).click();
+  await pane.getByRole('button', { name: 'Data Labels', exact: true }).click();
+  const positions = pane.getByRole('combobox', { name: 'Data label position' });
+  await positions.selectOption('insideEnd');
+  await expect(positions).toHaveValue('insideEnd');
 });

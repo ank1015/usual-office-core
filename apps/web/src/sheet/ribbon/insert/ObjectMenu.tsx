@@ -51,16 +51,33 @@ export function ObjectMenu({
   menu,
   label,
   entries,
+  toolbar,
 }: {
   menu: ReturnType<typeof useObjectMenu>;
   label: string;
   entries: () => MenuEntry[];
+  toolbar?: ReactNode;
 }) {
   return (
     <Apart>
       {createPortal(<span ref={menu.anchor} className="insert-menu-anchor" />, document.body)}
-      <Dropdown state={menu.state} label={label}>
-        {() => <MenuEntries entries={entries()} />}
+      <Dropdown
+        state={menu.state}
+        label={label}
+        className={toolbar ? 'x-menu-with-toolbar' : undefined}
+      >
+        {() =>
+          toolbar ? (
+            <>
+              {toolbar}
+              <div className="x-object-menu-items">
+                <MenuEntries entries={entries()} />
+              </div>
+            </>
+          ) : (
+            <MenuEntries entries={entries()} />
+          )
+        }
       </Dropdown>
     </Apart>
   );

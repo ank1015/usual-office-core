@@ -233,6 +233,61 @@
     overflow: auto;
   }
 
+  .editor .insert-value-field-dialog .x-dialog-header {
+    margin-bottom: 7px;
+  }
+
+  .editor .insert-value-field-dialog .x-dialog-header h2 {
+    color: var(--x-text);
+    font-size: 15px;
+    font-weight: 500;
+  }
+
+  .editor .insert-value-field-dialog .ribbon-field {
+    margin-bottom: 8px;
+  }
+
+  .insert-value-field-dialog .insert-tabs {
+    justify-content: space-around;
+  }
+
+  .insert-value-field-dialog .insert-tabs button {
+    text-transform: uppercase;
+    font-size: 11px;
+    cursor: pointer;
+  }
+
+  /* Excel's: the chosen tab in green, its name not bold; Custom Name on one line. */
+  .insert-value-field-dialog .insert-tabs button[aria-selected='true'] {
+    color: var(--x-green);
+    font-weight: 400;
+  }
+
+  .editor .insert-value-field-dialog .insert-dialog-line + .ribbon-field {
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .editor .insert-value-field-dialog .insert-dialog-line + .ribbon-field input {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .pivot-value-instructions {
+    margin: 0 0 4px;
+  }
+
+  .pivot-value-instructions:first-child {
+    text-decoration: underline;
+  }
+
+  .editor .insert-value-field-dialog select.pivot-value-list {
+    width: 100%;
+    min-height: 99px;
+    border-radius: 0;
+    font: inherit;
+  }
+
   /* Tabs in a dialog: Value Field Settings, Insert Link. */
   .insert-tabs {
     display: flex;
@@ -519,6 +574,15 @@
     pointer-events: none;
   }
 
+  /* Charts and drawings, each with its place in the sheet's one stacking order as its z-index
+   (`objectOrder.ts`): stacked among themselves, under the selection of a group and slicers. */
+  .sheet-object-stack {
+    position: absolute;
+    inset: 0;
+    isolation: isolate;
+    pointer-events: none;
+  }
+
   .sheet-object-picture {
     display: block;
     width: 100%;
@@ -596,6 +660,12 @@
   }
 
   /* Selected: Excel's frame and its white round handles, the rotation handle above. */
+  .insert-group-selection {
+    position: absolute;
+    z-index: 1;
+    pointer-events: none;
+  }
+
   .insert-selection {
     position: absolute;
     inset: -1px;

@@ -37,8 +37,8 @@ function textWidth(text: string, bold: boolean) {
 
 /** A measure's numbers as the report shows them. */
 export function pivotNumber(pivot: PivotTable) {
-  return (n: number | undefined, measure: number) => {
-    if (n === undefined) return '';
+  return (n: number | null | undefined, measure: number) => {
+    if (n == null) return '';
     const showAs = pivot.measures[measure]?.showAs ?? 'normal';
     return formatNumber(n, showAs.startsWith('percent') ? PERCENT : undefined).text.trim();
   };

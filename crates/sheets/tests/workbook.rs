@@ -221,6 +221,7 @@ fn refused_insert_operations(sheet: &str) -> Vec<Op> {
             flip_horizontal: false,
             flip_vertical: false,
             lock_aspect: false,
+            z: 0,
         },
     };
     let png = || DrawingContent::Picture {

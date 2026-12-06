@@ -36,6 +36,30 @@ export function newDrawingName(content: DrawingContent, drawings: Drawing[]) {
   return numberedName(content, serial);
 }
 
+export function drawingGroupName(group: string, drawings: Drawing[]) {
+  if (/^Group [1-9][0-9]*$/.test(group)) return group;
+  const groups = [...new Set(drawings.flatMap((item) => item.details?.group ?? []))];
+  const explicit = new Set(groups.filter((id) => /^Group [1-9][0-9]*$/.test(id)));
+  let index = 1;
+  for (const id of groups) {
+    if (explicit.has(id)) continue;
+    while (explicit.has(`Group ${index}`)) index++;
+    if (id === group) return `Group ${index}`;
+    index++;
+  }
+  return `Group ${index}`;
+}
+
+export function newDrawingGroup(drawings: Drawing[], reserved: Iterable<string> = []) {
+  const names = new Set(reserved);
+  for (const { details } of drawings) {
+    if (details?.group !== undefined) names.add(drawingGroupName(details.group, drawings));
+  }
+  let index = 1;
+  while (names.has(`Group ${index}`)) index++;
+  return `Group ${index}`;
+}
+
 export function selectedDrawing(editor: Editor, id = objects().drawing) {
   return id === undefined
     ? undefined

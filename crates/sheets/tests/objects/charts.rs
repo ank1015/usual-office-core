@@ -751,3 +751,233 @@ fn histogram_bins_the_numeric_values_from_the_selected_series() {
     assert!((bins[0].start - 1.0).abs() < f64::EPSILON);
     assert!((bins[1].end - 5.0).abs() < f64::EPSILON);
 }
+
+#[test]
+fn automatic_histogram_keeps_scott_bins_equal_width_past_the_largest_value() {
+    let mut workbook = filled(&[
+        &["Month", "Sales", "Costs"],
+        &["Jan", "100", "130"],
+        &["Feb", "110", "140"],
+        &["Mar", "120", "150"],
+    ]);
+    apply(&mut workbook, add("histogram", spec(ChartKind::Histogram)));
+    let usual_sheets::InsertChartData::Histogram { bins } =
+        workbook.insert_chart_data(SHEET, "histogram").unwrap()
+    else {
+        panic!("expected histogram bins");
+    };
+    let width = 3.5 * 350_f64.sqrt() / 6_f64.cbrt();
+    assert_eq!(bins.iter().map(|bin| bin.count).collect::<Vec<_>>(), [4, 2]);
+    assert!((bins[0].end - (100.0 + width)).abs() < 1e-10);
+    assert!((bins[1].end - (100.0 + width * 2.0)).abs() < 1e-10);
+}
+
+fn shape(id: &str, z: u32) -> usual_sheets::Drawing {
+    serde_json::from_value(serde_json::json!({
+        "id": id,
+        "placement": {"type": "overCells", "anchor": {"row": 1, "col": 4, "dx": 20, "dy": 20},
+            "width": 120, "height": 80},
+        "content": {"type": "shape", "shape": "Rectangle"},
+        "z": z,
+    }))
+    .unwrap()
+}
+
+fn picture(id: &str) -> usual_sheets::Drawing {
+    let mut drawing = shape(id, 0);
+    let mut bytes = b"\x89PNG\r\n\x1a\n".to_vec();
+    bytes.extend_from_slice(&[0; 8]);
+    drawing.content = usual_sheets::DrawingContent::Picture {
+        format: usual_sheets::ImageFormat::Png,
+        bytes,
+        alt_text: String::new(),
+    };
+    drawing
+}
+
+fn ink(id: &str) -> usual_sheets::Drawing {
+    let mut drawing = shape(id, 0);
+    drawing.content = serde_json::from_value(serde_json::json!({"type": "ink", "tool": "pen",
+        "color": "#000000", "width": 2, "points": [[0.1, 0.1], [0.9, 0.9]]}))
+    .unwrap();
+    drawing
+}
+
+fn stack(workbook: &Workbook) -> Vec<String> {
+    workbook
+        .object_order(SHEET)
+        .unwrap()
+        .into_iter()
+        .map(|o| o.id)
+        .collect()
+}
+
+fn reorder(kind: usual_sheets::ObjectKind, id: &str, to: u32) -> Op {
+    Op::ReorderObject {
+        sheet: SHEET.into(),
+        object: usual_sheets::ObjectRef {
+            kind,
+            id: id.into(),
+        },
+        to,
+    }
+}
+
+/// [SHEETS-OBJECTS-005] Charts and drawings share one stack: a new object goes on top, and
+/// each of Bring Forward, Send Backward, Bring to Front and Send to Back moves a chart past a
+/// shape and a shape past a chart, each undone as one change.
+#[test]
+fn charts_and_drawings_share_one_stacking_order() {
+    use usual_sheets::ObjectKind::{Chart, Drawing};
+
+    let mut workbook = sales();
+    apply(
+        &mut workbook,
+        Op::SetDrawing {
+            sheet: SHEET.into(),
+            drawing: shape("s1", 0),
+        },
+    );
+    // The shape drawn after the chart is over it.
+    assert_eq!(stack(&workbook), ["c1", "s1"]);
+    let moves = [
+        (reorder(Chart, "c1", 1), ["s1", "c1"]), // Bring Forward (the chart)
+        (reorder(Chart, "c1", 0), ["c1", "s1"]), // Send Backward
+        (reorder(Drawing, "s1", 0), ["s1", "c1"]), // Send to Back (the shape)
+        (reorder(Drawing, "s1", 1), ["c1", "s1"]), // Bring to Front
+        (reorder(Drawing, "s1", 0), ["s1", "c1"]), // Send Backward
+        (reorder(Chart, "c1", 0), ["c1", "s1"]), // Send to Back (the chart)
+        (reorder(Chart, "c1", 1), ["s1", "c1"]), // Bring to Front
+    ];
+    for (op, order) in moves {
+        let before = stack(&workbook);
+        let file = usual_sheets::file::to_json(&workbook);
+        let applied = workbook.apply_ops_with_reverse(vec![op]).unwrap();
+        assert_eq!(stack(&workbook), order);
+        let mut undone = workbook.clone();
+        undone.apply_ops_with_reverse(applied.reverse).unwrap();
+        assert_eq!(stack(&undone), before);
+        assert_eq!(usual_sheets::file::to_json(&undone), file);
+        round_trips(&workbook);
+    }
+    // A new chart goes on top of the shape.
+    let mut next = workbook.clone();
+    apply(&mut next, Op::RemoveChart { chart: "c1".into() });
+    apply(&mut next, add("c2", spec(ChartKind::Column)));
+    assert_eq!(stack(&next), ["s1", "c2"]);
+    refused(&mut workbook, reorder(Chart, "c1", 2), "out_of_bounds");
+    refused(&mut workbook, reorder(Chart, "none", 0), "unknown_object");
+}
+
+/// A picture and an ink stroke are reordered between each other, and their order is kept
+/// when the file is read again.
+#[test]
+fn pictures_and_ink_reorder_and_reopen_in_their_order() {
+    use usual_sheets::ObjectKind::Drawing;
+
+    let mut workbook = sales();
+    for drawing in [picture("p1"), ink("i1")] {
+        apply(
+            &mut workbook,
+            Op::SetDrawing {
+                sheet: SHEET.into(),
+                drawing,
+            },
+        );
+    }
+    assert_eq!(stack(&workbook), ["c1", "p1", "i1"]);
+    apply(&mut workbook, reorder(Drawing, "i1", 0));
+    assert_eq!(stack(&workbook), ["i1", "c1", "p1"]);
+    // `drawings` lists them bottom to top too.
+    let drawings: Vec<_> = workbook
+        .drawings(SHEET)
+        .unwrap()
+        .into_iter()
+        .map(|d| d.id)
+        .collect();
+    assert_eq!(drawings, ["i1", "p1"]);
+    // Changing a drawing keeps its place, whatever `z` it is sent with.
+    let mut moved = picture("p1");
+    moved.z = 0;
+    apply(
+        &mut workbook,
+        Op::SetDrawing {
+            sheet: SHEET.into(),
+            drawing: moved,
+        },
+    );
+    assert_eq!(stack(&workbook), ["i1", "c1", "p1"]);
+    round_trips(&workbook);
+    let reopened = usual_sheets::file::from_json(&usual_sheets::file::to_json(&workbook)).unwrap();
+    assert_eq!(stack(&reopened), ["i1", "c1", "p1"]);
+}
+
+/// Takes every `z` out of a file, as one from before the shared stacking order.
+fn strip_z(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::Object(map) => {
+            map.remove("z");
+            map.values_mut().for_each(strip_z);
+        }
+        serde_json::Value::Array(items) => items.iter_mut().for_each(strip_z),
+        _ => {}
+    }
+}
+
+/// A workbook from before the shared order (no `z` anywhere) keeps how it was drawn: its
+/// charts under its drawings.
+#[test]
+fn a_file_without_stacking_order_keeps_charts_under_drawings() {
+    let mut workbook = sales();
+    apply(
+        &mut workbook,
+        Op::SetDrawing {
+            sheet: SHEET.into(),
+            drawing: shape("s1", 0),
+        },
+    );
+    apply(&mut workbook, add("c2", spec(ChartKind::Line)));
+    let mut file: serde_json::Value =
+        serde_json::from_str(&usual_sheets::file::to_json(&workbook)).unwrap();
+    strip_z(&mut file);
+    let old = usual_sheets::file::from_json(&file.to_string()).unwrap();
+    assert_eq!(stack(&old), ["c1", "c2", "s1"]);
+    round_trips(&old);
+}
+
+/// In an xlsx file the drawing part lists its anchors bottom first, so a picture over a chart
+/// (or under it) comes back so.
+#[test]
+fn the_stacking_order_survives_an_xlsx_round_trip() {
+    use usual_sheets::ObjectKind::{Chart, Drawing};
+    use usual_sheets::xlsx;
+
+    let mut workbook = sales();
+    apply(
+        &mut workbook,
+        Op::SetDrawing {
+            sheet: SHEET.into(),
+            drawing: picture("p1"),
+        },
+    );
+    apply(&mut workbook, add("c2", spec(ChartKind::Line)));
+    apply(&mut workbook, reorder(Chart, "c2", 0));
+    let kinds = |book: &Workbook| -> Vec<usual_sheets::ObjectKind> {
+        let sheet = book.sheets()[0].id.clone();
+        book.object_order(&sheet)
+            .unwrap()
+            .into_iter()
+            .map(|o| o.kind)
+            .collect()
+    };
+    assert_eq!(kinds(&workbook), [Chart, Chart, Drawing]);
+    let (book, _) = xlsx::read(&xlsx::write(&workbook).unwrap().0).unwrap();
+    assert_eq!(kinds(&book), [Chart, Chart, Drawing]);
+    apply(&mut workbook, reorder(Drawing, "p1", 0));
+    let (book, _) = xlsx::read(&xlsx::write(&workbook).unwrap().0).unwrap();
+    assert_eq!(kinds(&book), [Drawing, Chart, Chart]);
+    apply(&mut workbook, reorder(Chart, "c1", 0));
+    apply(&mut workbook, reorder(Drawing, "p1", 1));
+    let (book, _) = xlsx::read(&xlsx::write(&workbook).unwrap().0).unwrap();
+    assert_eq!(kinds(&book), [Chart, Drawing, Chart]);
+}

@@ -3,6 +3,7 @@
 
 import { type ReactNode, useId, useRef, useState } from 'react';
 
+import { Icon } from '../ribbon/Icon.tsx';
 import { ColorPicker } from '../toolbar/ColorPicker.tsx';
 
 type FieldProps = {
@@ -76,12 +77,14 @@ export function ColorButton({
   value,
   onPick,
   resetLabel,
+  icon,
 }: {
   label: string;
   value: string | undefined;
   onPick: (color: string | null) => void;
   /** The picker's first item, which sets no colour. */
   resetLabel?: string;
+  icon?: string;
 }) {
   const id = useId();
   const popup = useRef<HTMLDivElement>(null);
@@ -89,7 +92,7 @@ export function ColorButton({
     <>
       <button
         type="button"
-        className="chart-color"
+        className={icon ? 'chart-color chart-color-tool' : 'chart-color'}
         aria-label={label}
         aria-haspopup="dialog"
         onClick={(e) => {
@@ -99,8 +102,17 @@ export function ColorButton({
           else el.showPopover({ source: e.currentTarget });
         }}
       >
-        <span className="chart-swatch" style={{ background: value ?? '#ffffff' }} />
-        <span>{value ?? 'Default'}</span>
+        {icon ? (
+          <>
+            <Icon icon={icon} size={16} />
+            <Icon icon="chevron-down" size={12} />
+          </>
+        ) : (
+          <>
+            <span className="chart-swatch" style={{ background: value ?? '#ffffff' }} />
+            <span>{value ?? 'Default'}</span>
+          </>
+        )}
       </button>
       <div
         id={id}
@@ -136,33 +148,45 @@ export function Section({
   title,
   children,
   initiallyOpen = false,
+  toggle,
 }: {
   title: string;
-  children: ReactNode;
+  /** Without any, the section is only its title (and toggle). */
+  children?: ReactNode;
   initiallyOpen?: boolean;
+  toggle?: { checked: boolean; onChange: (checked: boolean) => void };
 }) {
   const [open, setOpen] = useState(initiallyOpen);
   const id = useId();
+  const empty = children === undefined || children === null || children === false;
   return (
     <section className="chart-section">
-      <button
-        type="button"
-        className="chart-section-head"
-        aria-expanded={open}
-        aria-controls={id}
-        onClick={() => setOpen(!open)}
-      >
-        {title}
-        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
-          <path
-            d={open ? 'M3 7.5 6 4.5 9 7.5' : 'M3 4.5 6 7.5 9 4.5'}
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.5"
-          />
-        </svg>
-      </button>
-      {open ? (
+      <div className="chart-section-heading">
+        <button
+          type="button"
+          className="chart-section-head"
+          disabled={empty}
+          aria-expanded={empty ? undefined : open}
+          aria-controls={empty ? undefined : id}
+          onClick={() => setOpen(!open)}
+        >
+          <Icon icon={open ? 'chevron-down' : 'chevron-right'} size={12} />
+          {title}
+        </button>
+        {toggle ? (
+          <button
+            type="button"
+            role="switch"
+            aria-label={title}
+            aria-checked={toggle.checked}
+            className="chart-section-toggle"
+            onClick={() => toggle.onChange(!toggle.checked)}
+          >
+            <span />
+          </button>
+        ) : null}
+      </div>
+      {open && !empty ? (
         <div id={id} className="chart-section-body">
           {children}
         </div>
