@@ -4,7 +4,7 @@
 import type { Op } from '@usual-office/core/canvas';
 
 import { showToast } from '../../editor/toast.tsx';
-import type { ActionContext, CanvasAction } from '../actions.ts';
+import { actions, type ActionContext, type CanvasAction } from '../actions.ts';
 import type { FormatCommand, StyleTarget } from '../runtime/protocol.ts';
 import type { CanvasSession } from '../session.ts';
 import { idRules, predictRenames, stylesOf } from './carry.ts';
@@ -235,6 +235,29 @@ async function styleEach(
     if (s) targets.push({ element: id, styles: s });
   }
   await editOf(cx.session).style(targets, join);
+}
+
+type Dropper = new () => { open: () => Promise<{ sRGBHex: string }> };
+const dropper = (): Dropper | undefined =>
+  (globalThis as unknown as { EyeDropper?: Dropper }).EyeDropper;
+
+/** Pick colour (CANVAS-EDIT-040): the EyeDropper's colour to the clipboard and the pick. */
+async function pickColor(cx: ActionContext): Promise<void> {
+  const p = pickedOf(cx);
+  const Picker = dropper();
+  if (!p || !Picker) return;
+  let hex: string;
+  try {
+    hex = (await new Picker().open()).sRGBHex;
+  } catch {
+    return;
+  }
+  void navigator.clipboard?.writeText(hex).catch(() => undefined);
+  const ids = unlocked(cx.session, p);
+  const infos =
+    (await editOf(cx.session).bus(p.frame).request('uo:inspect', { elements: ids })) ?? [];
+  const text = new Set(infos.filter((i) => i.hasText).map((i) => i.id));
+  await styleEach(cx, (id) => (text.has(id) ? { color: hex } : { 'background-color': hex }));
 }
 
 function styleJoin(p: Picked, properties: string): string {
@@ -666,6 +689,7 @@ export const LOCKED_OK = new Set([
   'edit.copy',
   'element.copyAs',
   'element.copyAs.html',
+  'element.copyAs.png',
   'element.copyAs.properties',
   'element.hide',
   'element.lock',
@@ -915,6 +939,19 @@ export function elementActions(): CanvasAction[] {
       group: 'Arrange',
       keys: ['Mod+Shift+h'],
       run: (cx) => setFlag(cx, 'hidden'),
+    }),
+    edits('element.pickColor', {
+      label: 'Pick Color',
+      group: 'Object',
+      keys: ['mac:Ctrl+KeyC'],
+      enabled: () => dropper() !== undefined,
+      run: (cx) => pickColor(cx),
+    }),
+    reads('element.copyAs.png', {
+      label: 'Copy as PNG',
+      submenu: 'Copy/Paste as',
+      hidden: () => actions.get('edit.copyPng') === undefined,
+      run: (cx) => void actions.run('edit.copyPng', cx),
     }),
     edits('element.link', {
       label: 'Link…',
