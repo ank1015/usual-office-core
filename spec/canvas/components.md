@@ -454,8 +454,9 @@ step undoes the change and its propagation. Other canvas tabs follow only by pul
 
 - Changing a main's text changes every instance on every page in the same `apply`, and applying
   `reverse` restores every frame byte for byte.
-- A CSS-only change returns `component.changed` and no `frame.html` record, and leaves every
-  source byte for byte.
+- A CSS-only change returns `component.changed` and leaves every instance's frame source byte
+  for byte. Only the main's frame changes, because its source stylesheet holds `rawCss`, and
+  that change has one `frame.html` record.
 - An instance in a locked frame follows a change of its main.
 
 ## Operations
