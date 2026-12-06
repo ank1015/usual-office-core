@@ -116,7 +116,6 @@ pub struct FunctionInfo {
 pub fn function_catalog() -> Vec<FunctionInfo> {
     SPECS
         .iter()
-        .filter(|spec| !matches!(spec.name, "ARRAYFORMULA" | "SPLIT"))
         .map(|spec| FunctionInfo {
             name: spec.name.to_owned(),
             category: spec.category,
@@ -140,7 +139,7 @@ pub(super) struct Spec {
     pub(super) volatile: bool,
     /// Its references are computed, so what it reads is known only by evaluating it.
     pub(super) dynamic: bool,
-    /// Its arguments are evaluated as arrays, as inside `ARRAYFORMULA`.
+    /// Its arguments are evaluated as arrays.
     pub(super) arrays: bool,
 }
 
@@ -786,7 +785,6 @@ static SPECS: &[Spec] = &[
     spec(Text, "TEXT", 2, 2, "ss", text::text, "TEXT(value, format_text)", "Converts a number into text according to a specified format."),
     spec(Text, "CHAR", 1, 1, "s", text::char, "CHAR(number)", "Converts a number into a character according to the current Unicode table."),
     spec(Text, "CODE", 1, 1, "s", text::code, "CODE(text)", "Returns the numeric Unicode map value of the first character in the string provided."),
-    spec(Text, "SPLIT", 2, 4, "ssss", text::split, "SPLIT(text, delimiter, [split_by_each], [remove_empty_text])", "Divides text around a specified character or string, and puts each fragment into a separate cell in the row."),
     spec(Text, "T", 1, 1, "s", info::t, "T(value)", "Returns string arguments as text."),
     spec(Text, "TEXTBEFORE", 2, 6, "ssssse", text::textbefore, "TEXTBEFORE(text, delimiter, [instance_num], [match_mode], [match_end], [if_not_found])", "Returns text that's before delimiting characters."),
     spec(Text, "TEXTAFTER", 2, 6, "ssssse", text::textafter, "TEXTAFTER(text, delimiter, [instance_num], [match_mode], [match_end], [if_not_found])", "Returns text that's after delimiting characters."),
@@ -832,7 +830,6 @@ static SPECS: &[Spec] = &[
     spec(Lookup, "SORT", 1, 4, "rsss", array::sort, "SORT(array, [sort_index], [sort_order], [by_col])", "Sorts a range or array by row or column.").arrays(),
     spec(Lookup, "FILTER", 2, 3, "|r", array::filter, "FILTER(array, include, [if_empty])", "Returns the rows or columns that meet the given criteria.").arrays(),
     spec(Lookup, "TRANSPOSE", 1, 1, "r", array::transpose, "TRANSPOSE(array)", "Transposes the rows and columns of an array or range of cells.").arrays(),
-    spec(Lookup, "ARRAYFORMULA", 1, 1, "r", array::arrayformula, "ARRAYFORMULA(array_formula)", "Enables the display of values returned from an array formula into multiple rows and/or columns and the use of non-array functions with arrays.").arrays(),
     spec(Lookup, "TAKE", 2, 3, "rss", array::take, "TAKE(array, rows, [columns])", "Returns rows or columns from array start or end."),
     spec(Lookup, "DROP", 2, 3, "rss", array::drop, "DROP(array, rows, [columns])", "Drops rows or columns from array start or end."),
     spec(Lookup, "CHOOSECOLS", 2, 254, "|r", array::choosecols, "CHOOSECOLS(array, col_num1, [col_num2], …)", "Returns columns from an array or reference."),

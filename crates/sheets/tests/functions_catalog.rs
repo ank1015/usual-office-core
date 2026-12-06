@@ -131,8 +131,12 @@ fn excel_catalog_uses_excel_arguments_and_hides_legacy_functions() {
             .iter()
             .any(|f| matches!(f.name.as_str(), "SPLIT" | "ARRAYFORMULA"))
     );
+    let name = err(usual_sheets::FormulaError::Name);
     each(&[
-        ("=ARRAYFORMULA(1+2)", n(3.0)),
-        ("=INDEX(SPLIT(\"a,b\",\",\"),1,2)", t("b")),
+        ("=ARRAYFORMULA(1+2)", name.clone()),
+        ("=SPLIT(\"a,b\",\",\")", name.clone()),
+        ("=JOIN(\",\",A1:A3)", name.clone()),
+        ("=QUERY(A1:A3,\"select *\")", name.clone()),
+        ("=IMPORTRANGE(\"other\",\"A1\")", name),
     ]);
 }

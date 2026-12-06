@@ -135,7 +135,7 @@ fn positions_and_sizes() {
         ("=COLUMNS(1:1)", n(16_384.0)),
         ("=ROW(5)", VALUE),
         ("=ROW(Nowhere!A1)", REF),
-        ("=SUM(ARRAYFORMULA(ROW(A1:A3)))", n(6.0)),
+        ("=SUM(ROW(A1:A3))", n(6.0)),
     ]);
     // ROW and ROWS do not read the cells they name: no loop with their own cell.
     let workbook = book(&[("A1", "=ROW(A1)+ROWS(A1:A3)")]);

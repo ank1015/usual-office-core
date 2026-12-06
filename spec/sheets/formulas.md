@@ -156,7 +156,8 @@ TYPE returns 64 for an array, including a single-element array literal.
 ### SHEETS-FORMULA-014: Function catalog
 
 The function catalog uses Excel's argument names and describes each function's behavior.
-Legacy inputs using SPLIT or ARRAYFORMULA still calculate. Excel's function lists omit both.
+SPLIT, ARRAYFORMULA and other functions Excel does not have (JOIN, QUERY, IMPORTRANGE) give
+`#NAME?`, as in Excel, and no function list shows them.
 
 ### SHEETS-FORMULA-015: SUBTOTAL
 
@@ -167,9 +168,11 @@ exclude manually hidden rows. Totals and their dependents follow visibility chan
 
 ### SHEETS-FORMULA-016: Local names and functions
 
-LET evaluates each binding once. LAMBDA captures local names and accepts arguments when
-called inline, from a LET binding or through a workbook name. ISOMITTED distinguishes
-an omitted argument from zero. MAP, BYROW, BYCOL and MAKEARRAY apply the function at
+LET evaluates each binding once, in order, and any number of name/value pairs can refer to
+the names before them and to cells. LAMBDA captures local names and accepts arguments when
+called inline, from a LET binding or through a workbook name. Local names can be any valid
+name, R and C included. A parameter in brackets (`LAMBDA(x,[y],…)`) may be left out of a
+call, and ISOMITTED distinguishes an omitted argument from zero. MAP, BYROW, BYCOL and MAKEARRAY apply the function at
 each position. REDUCE returns the final accumulator and SCAN returns each intermediate value.
 
 ### SHEETS-FORMULA-017: Dynamic array layout and text delimiters
@@ -307,3 +310,11 @@ functions aggregate the matching records.
 GETPIVOTDATA reads the displayed measure of the PivotTable containing its reference.
 Field and item pairs select a row, column or subtotal. Missing fields, items and
 references outside a report give #REF!. Changes to the source or report update the result.
+
+### SHEETS-FORMULA-037: Function help while typing and in Function Arguments
+
+The suggestions under a formula show the chosen function's description on one line, ending in
+an ellipsis when it is longer than the row. The help of the function being typed lists every
+argument with what it is, the one being typed highlighted. Function Arguments has a box for
+every argument; when the window is too short for them all, they scroll between the dialog's
+header and its buttons.

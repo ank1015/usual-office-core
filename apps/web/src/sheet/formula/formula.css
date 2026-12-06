@@ -103,8 +103,9 @@
     right: -3px;
   }
 
+  /* Greyed as Excel's: the formula belongs to the array's first cell and cannot be edited here. */
   .x-formula-bar .cell-input[data-spill-ghost] {
-    color: #757575;
+    color: var(--x-disabled, #bdbdbd);
   }
 
   .spill-outline {
@@ -232,8 +233,9 @@
   }
 
   .formula-feedback {
-    display: inline-block;
-    margin: 6px 12px;
+    display: block;
+    width: fit-content;
+    margin: 6px 12px 6px auto;
   }
 
   .formula-help-links {
@@ -261,7 +263,9 @@
     flex: none;
   }
 
+  /* One line, as Excel's: a description longer than the row ends in an ellipsis. */
   .formula-suggestion-about {
+    flex: 1;
     min-width: 0;
     overflow: hidden;
     color: var(--muted, #5f6368);
