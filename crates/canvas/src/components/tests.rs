@@ -3238,3 +3238,37 @@ fn canvas_comp_014_style_text_escaped_in_any_case() {
         "{blocks}"
     );
 }
+
+#[test]
+fn canvas_comp_013_imported_templates_are_keyed() {
+    assert_eq!(
+        key_template(
+            r#"<div class="a"><b data-uo-part="k4">x</b><img src="i.png"/><uo-use component="b"></uo-use></div>"#
+        ),
+        r#"<div class="a" data-uo-part="k5"><b data-uo-part="k4">x</b><img src="i.png" data-uo-part="k6"/><uo-use component="b" data-uo-part="k7"></uo-use></div>"#
+    );
+    // Keyed already: unchanged. Text that looks like a tag is not keyed.
+    let keyed = r#"<p data-uo-part="k1" title="<i>">a &lt;b&gt;</p>"#;
+    assert_eq!(key_template(keyed), keyed);
+    // Used from a library: the linked definition's template is keyed.
+    let mut library = published();
+    library.publication.components[0].template = "<span class=\"btn\"><b>Go</b></span>".into();
+    let mut tab = Components::default();
+    let tokens = Tokens::default();
+    let s = stamp();
+    let id = library.publication.components[0].id.clone();
+    apply(
+        &mut tab,
+        &op(
+            serde_json::json!({ "type": "useLibraryComponent", "library": "lib", "component": id }),
+        ),
+        &ctx(&tokens, std::slice::from_ref(&library), &s),
+    )
+    .expect("adopts");
+    let def = tab.get(&id).unwrap();
+    assert_eq!(
+        def.template,
+        r#"<span class="btn" data-uo-part="k1"><b data-uo-part="k2">Go</b></span>"#
+    );
+    assert_eq!(def.next_part, 3);
+}
