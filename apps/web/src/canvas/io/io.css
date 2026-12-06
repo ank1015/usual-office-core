@@ -1,18 +1,19 @@
 /* The canvas's file features: the Export dialog and the print preview (CANVAS-IO-003, -006). */
 
 .canvas-export-dialog {
-  width: min(480px, calc(100vw - 32px));
-  font-size: 12px;
+  width: min(440px, calc(100vw - 32px));
+  font-size: 11px;
+  accent-color: var(--cv-accent, #7719aa);
 }
 
 .canvas-export-dialog .ribbon-dialog-fields {
   display: grid;
-  gap: 12px;
+  gap: 16px;
 }
 
 .canvas-export-frames {
   display: grid;
-  gap: 6px;
+  gap: 8px;
   margin: 0;
   padding: 0;
   border: 0;
@@ -21,17 +22,23 @@
 
 .canvas-export-frames legend,
 .canvas-export-row > span:first-child {
-  padding: 0;
-  color: var(--x-text-3);
+  padding: 0 0 8px;
+  color: #8a8a8a;
   font-size: 12px;
+  font-weight: 500;
+}
+
+.canvas-export-row > span:first-child {
+  padding: 0;
 }
 
 .canvas-export-list {
   display: grid;
   max-height: 200px;
   overflow: auto;
-  border: 1px solid var(--x-stroke);
-  border-radius: 4px;
+  padding: 4px;
+  border-radius: 6px;
+  background: #f5f5f5;
 }
 
 .canvas-export-list label {
@@ -41,10 +48,17 @@
   gap: 8px;
   min-height: 28px;
   padding: 0 8px;
+  border-radius: 5px;
+  color: #1e1e1e;
 }
 
 .canvas-export-list label:hover {
-  background: var(--x-hover);
+  background: #ececec;
+}
+
+.canvas-export-list input {
+  margin: 0;
+  accent-color: var(--cv-accent, #7719aa);
 }
 
 .canvas-export-name {
@@ -54,28 +68,45 @@
 }
 
 .canvas-export-size {
-  color: var(--x-text-3);
+  color: #8a8a8a;
   font-variant-numeric: tabular-nums;
 }
 
 .canvas-export-all {
   display: flex;
-  gap: 6px;
+  gap: 4px;
+}
+
+.canvas-export-all .x-btn {
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--cv-accent, #7719aa);
+  font: inherit;
+  font-weight: 500;
+}
+
+.canvas-export-all .x-btn:hover {
+  background: #f3eaf7;
 }
 
 .canvas-export-row {
   display: grid;
-  grid-template-columns: 64px 1fr;
+  grid-template-columns: 56px 1fr;
   align-items: center;
   gap: 8px;
 }
 
+/* A grey switch with the chosen option in a white pill, as Figma's segmented controls. */
 .canvas-segments {
   display: inline-flex;
   justify-self: start;
-  border: 1px solid var(--x-stroke);
-  border-radius: 4px;
-  overflow: hidden;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 6px;
+  background: #f5f5f5;
 }
 
 .canvas-segments label {
@@ -90,30 +121,30 @@
 }
 
 .canvas-segments span {
-  display: block;
-  padding: 5px 12px;
-  border-inline-start: 1px solid var(--x-stroke);
+  display: grid;
+  place-items: center;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 5px;
+  color: #8a8a8a;
+  font-weight: 500;
   cursor: default;
 }
 
-.canvas-segments label:first-child span {
-  border-inline-start: 0;
-}
-
 .canvas-segments input:checked + span {
-  background: var(--x-green-soft, #ebebeb);
-  color: var(--x-green-text, inherit);
-  font-weight: 600;
+  background: #fff;
+  box-shadow: 0 0 0 1px #e6e6e6;
+  color: #1e1e1e;
 }
 
 .canvas-segments input:focus-visible + span {
-  outline: 2px solid var(--x-green);
+  outline: 2px solid var(--cv-accent, #7719aa);
   outline-offset: -2px;
 }
 
 .canvas-export-scale {
   display: flex;
-  gap: 6px;
+  gap: 8px;
   align-items: center;
 }
 
@@ -121,22 +152,33 @@
   width: 96px;
 }
 
+.canvas-export-dialog .canvas-export-scale .x-select,
+.canvas-export-scale input {
+  min-height: 28px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: #f5f5f5;
+}
+
 .canvas-export-scale input {
   width: 80px;
-  min-height: 28px;
-  padding: 2px 6px;
-  border: 1px solid var(--x-stroke);
-  border-radius: 4px;
+  padding: 2px 8px;
   font: inherit;
+  outline: none;
+}
+
+.canvas-export-scale input:focus {
+  border-color: var(--cv-accent, #7719aa);
+  background: #fff;
 }
 
 .canvas-export-scale input[aria-invalid='true'] {
-  border-color: var(--x-red);
+  border-color: #c42b1c;
 }
 
 .canvas-export-note {
   margin: 0;
-  color: var(--x-text-2);
+  color: #616161;
 }
 
 .canvas-export-unread p {
@@ -149,7 +191,12 @@
   max-height: 96px;
   overflow: auto;
   overflow-wrap: anywhere;
-  color: var(--x-text-3);
+  color: #8a8a8a;
+}
+
+.canvas-export-dialog .editor-dialog-buttons .primary:not(:disabled) {
+  border-color: var(--cv-accent, #7719aa);
+  background: var(--cv-accent, #7719aa);
 }
 
 /* The print preview */
