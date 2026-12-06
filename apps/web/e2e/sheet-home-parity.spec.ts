@@ -189,9 +189,10 @@ test('SHEETS-HOME-UI-003 Format Cells changes font, fit, merges, and diagonals',
   await pane.getByRole('tab', { name: 'Border', exact: true }).click();
   await pane.getByRole('button', { name: 'Dashed', exact: true }).click();
   await pane.getByRole('button', { name: 'Diagonal Up', exact: true }).click();
+  // Excel's dashes: three pixels on, one off (SHEETS-GRID-012).
   await expect(cell(page, 'A1').locator('.grid-cell-diagonals path')).toHaveAttribute(
     'stroke-dasharray',
-    '4 3',
+    '3 1',
   );
   await button(page, 'Undo').click();
   await expect(cell(page, 'A1').locator('.grid-cell-diagonals')).toHaveCount(0);
