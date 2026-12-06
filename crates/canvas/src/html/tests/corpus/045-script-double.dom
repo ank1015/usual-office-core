@@ -1,0 +1,6 @@
+| <html>
+|   <head>
+|     <script>
+|       "<!--<script>a</script>b"
+|   <body>
+|     "c"

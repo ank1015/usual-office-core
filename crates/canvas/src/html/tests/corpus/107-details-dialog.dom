@@ -1,0 +1,15 @@
+| <html>
+|   <head>
+|   <body>
+|     <details>
+|       <summary>
+|         "s"
+|       <p>
+|         "a"
+|     <dialog>
+|       open=""
+|       <p>
+|         "d"
+|     <search>
+|       <p>
+|         "q"

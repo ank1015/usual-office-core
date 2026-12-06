@@ -1,0 +1,30 @@
+| <html>
+|   <head>
+|     <style>
+|       "body{margin:0}"
+|     "
+"
+|   <body>
+|     <div>
+|       class="app"
+|       "
+  "
+|       <aside>
+|         class="sidebar"
+|         <h3>
+|           "Inbox"
+|       "
+  "
+|       <main>
+|         <h1>
+|           data-uo-name="Title"
+|           "Dashboard"
+|         <p>
+|           "Welcome back, "
+|           <b>
+|             "Ana"
+|           "."
+|       "
+"
+|     "
+"

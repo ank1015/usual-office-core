@@ -1,0 +1,662 @@
+//! Text-level rules of agent writes: inline-data refusal (CANVAS-AGENT-021, adapted from doop
+//! `server/inlineData.ts`), escaped-HTML repair (CANVAS-AGENT-023, doop
+//! `server/escapedHtml.ts`), the stream's display text (CANVAS-AGENT-017, doop
+//! `healPartialHtml`) and edit size (CANVAS-AGENT-005).
+
+use serde::{Deserialize, Serialize};
+
+use super::error::HtmlError;
+
+/// One piece of base64 data a write added.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+pub struct InlineItem {
+    /// `font`, `svg`, `image`, `media`, `embedded` or `other`.
+    pub kind: String,
+    pub mime: String,
+    pub bytes: u64,
+}
+
+const EMBEDDED: &str = "embedded/base64";
+const EMBEDDED_MIN: usize = 4096;
+const WRAPPED_LINE_MIN: usize = 32;
+const HELD_PIECE_MIN: usize = 256;
+const HELD_PIECES_MAX: usize = 8;
+
+/// The text a write may carry over without adding it: the frame's forms before the write.
+pub trait Held {
+    fn holds(&self, text: &str) -> bool;
+}
+
+impl Held for str {
+    fn holds(&self, text: &str) -> bool {
+        self.contains(text)
+    }
+}
+
+impl Held for [&str] {
+    fn holds(&self, text: &str) -> bool {
+        self.iter().any(|h| h.contains(text))
+    }
+}
+
+fn type_char(c: u8) -> bool {
+    c.is_ascii_alphanumeric() || matches!(c, b'.' | b'+' | b'-')
+}
+
+fn name_char(c: u8) -> bool {
+    c.is_ascii_alphanumeric() || c == b'-'
+}
+
+fn payload_char(c: u8) -> bool {
+    c.is_ascii_alphanumeric() || matches!(c, b'+' | b'/' | b'=' | b'_' | b'-')
+}
+
+fn base64_char(c: u8) -> bool {
+    c.is_ascii_alphanumeric() || matches!(c, b'+' | b'/' | b'-' | b'_')
+}
+
+fn js_space(c: u8) -> bool {
+    matches!(c, b' ' | b'\t' | b'\n' | b'\r' | 0x0B | 0x0C)
+}
+
+/// A data URI at `at` (which starts `data:`, any case): its end, mime and payload range.
+fn data_uri_at(s: &[u8], at: usize) -> Option<(usize, Option<String>, usize)> {
+    let mut i = at + 5;
+    // [type "/" subtype]?
+    let mut mime = None;
+    let t0 = i;
+    while i < s.len() && type_char(s[i]) {
+        i += 1;
+    }
+    if i > t0 && i < s.len() && s[i] == b'/' {
+        let sub0 = i + 1;
+        let mut j = sub0;
+        while j < s.len() && type_char(s[j]) {
+            j += 1;
+        }
+        if j > sub0 {
+            mime = Some(String::from_utf8_lossy(&s[t0..j]).to_ascii_lowercase());
+            i = j;
+        } else {
+            i = t0;
+        }
+    } else {
+        i = t0;
+    }
+    // (";" name "=" value)* ";base64,"
+    loop {
+        if i >= s.len() || s[i] != b';' {
+            return None;
+        }
+        if s.len() - i >= 8 && s[i + 1..i + 8].eq_ignore_ascii_case(b"base64,") {
+            let p0 = i + 8;
+            let mut p = p0;
+            while p < s.len() && payload_char(s[p]) {
+                p += 1;
+            }
+            return Some((p, mime, p0));
+        }
+        let n0 = i + 1;
+        let mut j = n0;
+        while j < s.len() && name_char(s[j]) {
+            j += 1;
+        }
+        if j == n0 || j >= s.len() || s[j] != b'=' {
+            return None;
+        }
+        j += 1;
+        while j < s.len()
+            && !matches!(s[j], b';' | b',' | b'"' | b'\'' | b'(' | b')')
+            && !js_space(s[j])
+        {
+            j += 1;
+        }
+        i = j;
+    }
+}
+
+/// Every maximal base64 run of at least 4,096 characters, joins left out of the count:
+/// `(start, end, chars)` in bytes.
+fn base64_runs(s: &[u8]) -> Vec<(usize, usize, usize)> {
+    let mut runs = Vec::new();
+    let mut at = 0;
+    while at < s.len() {
+        if !base64_char(s[at]) {
+            at += 1;
+            continue;
+        }
+        let start = at;
+        let mut chars = 0;
+        let mut end;
+        loop {
+            let line = at;
+            while at < s.len() && base64_char(s[at]) {
+                at += 1;
+            }
+            chars += at - line;
+            end = at;
+            if at - line < WRAPPED_LINE_MIN {
+                break;
+            }
+            let next = join_end(s, at);
+            if next == at || next >= s.len() || !base64_char(s[next]) {
+                break;
+            }
+            at = next;
+        }
+        if chars >= EMBEDDED_MIN {
+            runs.push((start, end, chars));
+        }
+    }
+    runs
+}
+
+/// `(?:\\\r?\n|["'`]\s*\+\s*["'`]|\s)+` matched at `at`: where it ends (`at` when it does not).
+fn join_end(s: &[u8], mut at: usize) -> usize {
+    loop {
+        if at < s.len() && s[at] == b'\\' {
+            if s.get(at + 1) == Some(&b'\n') {
+                at += 2;
+                continue;
+            }
+            if s.get(at + 1) == Some(&b'\r') && s.get(at + 2) == Some(&b'\n') {
+                at += 3;
+                continue;
+            }
+            return at;
+        }
+        if at < s.len() && matches!(s[at], b'"' | b'\'' | b'`') {
+            let mut j = at + 1;
+            while j < s.len() && js_space(s[j]) {
+                j += 1;
+            }
+            if j < s.len() && s[j] == b'+' {
+                j += 1;
+                while j < s.len() && js_space(s[j]) {
+                    j += 1;
+                }
+                if j < s.len() && matches!(s[j], b'"' | b'\'' | b'`') {
+                    at = j + 1;
+                    continue;
+                }
+            }
+            return at;
+        }
+        if at < s.len() && js_space(s[at]) {
+            at += 1;
+            continue;
+        }
+        return at;
+    }
+}
+
+fn held_prefix(run: &str, at: usize, held: &(impl Held + ?Sized)) -> usize {
+    let mut low = HELD_PIECE_MIN;
+    if run.len() - at < low || !held.holds(&run[at..at + low]) {
+        return 0;
+    }
+    let mut high = run.len() - at;
+    while low < high {
+        let middle = (low + high).div_ceil(2);
+        if held.holds(&run[at..at + middle]) {
+            low = middle;
+        } else {
+            high = middle - 1;
+        }
+    }
+    low
+}
+
+fn added_to(run: &str, held: &(impl Held + ?Sized), chars: usize) -> usize {
+    if held.holds(run) {
+        return 0;
+    }
+    let mut added = 0;
+    let mut pieces = 0;
+    let mut at = 0;
+    while at < run.len() {
+        let h = if pieces < HELD_PIECES_MAX {
+            held_prefix(run, at, held)
+        } else {
+            0
+        };
+        if h > 0 {
+            pieces += 1;
+            at += h;
+            continue;
+        }
+        added += HELD_PIECE_MIN.min(run.len() - at);
+        at += HELD_PIECE_MIN;
+        if added >= EMBEDDED_MIN && pieces == 0 {
+            return chars;
+        }
+    }
+    added
+}
+
+fn utf16_len(s: &str) -> usize {
+    s.chars().map(char::len_utf16).sum()
+}
+
+/// The base64 data `submitted` adds to what `held` holds (CANVAS-AGENT-021).
+pub fn added_inline_data(submitted: &str, held: &(impl Held + ?Sized)) -> Vec<InlineItem> {
+    let s = submitted.as_bytes();
+    let mut found = Vec::new();
+    let mut payloads: Vec<(usize, usize)> = Vec::new();
+    let mut at = 0;
+    while at + 5 <= s.len() {
+        if !s[at..at + 5].eq_ignore_ascii_case(b"data:") {
+            at += 1;
+            continue;
+        }
+        match data_uri_at(s, at) {
+            Some((end, mime, payload)) => {
+                payloads.push((payload, end));
+                if !held.holds(&submitted[at..end]) {
+                    let mime = mime.unwrap_or_else(|| "application/octet-stream".into());
+                    found.push(item(mime, (end - payload) as u64 * 3 / 4));
+                }
+                at = end.max(at + 1);
+            }
+            None => at += 1,
+        }
+    }
+    if utf16_len(submitted) < EMBEDDED_MIN {
+        return found;
+    }
+    for (start, end, chars) in base64_runs(s) {
+        if payloads.iter().any(|&(p, e)| p == start && e >= end) {
+            continue;
+        }
+        let added = added_to(&submitted[start..end], held, chars);
+        if added < EMBEDDED_MIN {
+            continue;
+        }
+        found.push(item(EMBEDDED.into(), added as u64 * 3 / 4));
+    }
+    found
+}
+
+fn item(mime: String, bytes: u64) -> InlineItem {
+    InlineItem {
+        kind: kind_of(&mime).into(),
+        mime,
+        bytes,
+    }
+}
+
+fn kind_of(mime: &str) -> &'static str {
+    if mime == EMBEDDED {
+        "embedded"
+    } else if mime.starts_with("font/")
+        || ["font", "fontobject", "opentype", "truetype", "woff"]
+            .iter()
+            .any(|k| mime.contains(k))
+    {
+        "font"
+    } else if mime == "image/svg+xml" {
+        "svg"
+    } else if mime.starts_with("image/") {
+        "image"
+    } else if mime.starts_with("video/") || mime.starts_with("audio/") {
+        "media"
+    } else {
+        "other"
+    }
+}
+
+/// Refuses a write that adds base64 data (CANVAS-AGENT-021).
+///
+/// # Errors
+///
+/// `inline_data`, with `details.items`, when anything is added.
+pub fn check_inline_data(submitted: &str, held: &(impl Held + ?Sized)) -> Result<(), HtmlError> {
+    let items = added_inline_data(submitted, held);
+    if items.is_empty() {
+        return Ok(());
+    }
+    let mut advice: Vec<&str> = Vec::new();
+    for i in &items {
+        let a = match i.kind.as_str() {
+            "font" => "a font: add the file as a font asset and name its family in CSS",
+            "svg" => {
+                "an SVG: write the <svg> element into the markup, or URL-encode it as data:image/svg+xml,… (no base64)"
+            }
+            "image" => "a picture: add it as an asset and refer to it as asset:<id>",
+            "media" => {
+                "video or audio: add it as an asset and refer to it as asset:<id>, or show a poster image"
+            }
+            "embedded" => {
+                "a block of base64 text: load code by URL, write data as a few representative rows, and add files as assets (asset:<id>)"
+            }
+            _ => "a file: add it as an asset and refer to it as asset:<id>",
+        };
+        if !advice.contains(&a) {
+            advice.push(a);
+        }
+    }
+    let message = format!(
+        "this HTML adds {} piece(s) of base64 data; files go in as assets, never inline. For each: {}",
+        items.len(),
+        advice.join("; ")
+    );
+    Err(HtmlError::new("inline_data", message).with_details(serde_json::json!({ "items": items })))
+}
+
+/// `&lt;`, `&#60;`, `&#x3c;` (any leading zeros, either case) at `at`: its length.
+fn escaped_entity(s: &[u8], at: usize, name: &[u8], dec: u32, hex: u32) -> Option<usize> {
+    if s.get(at) != Some(&b'&') {
+        return None;
+    }
+    let rest = &s[at + 1..];
+    if rest.len() > name.len() && &rest[..name.len()] == name && rest[name.len()] == b';' {
+        return Some(name.len() + 2);
+    }
+    if rest.first() != Some(&b'#') {
+        return None;
+    }
+    let (digits_at, radix) = if matches!(rest.get(1), Some(b'x' | b'X')) {
+        (2, 16)
+    } else {
+        (1, 10)
+    };
+    let mut j = digits_at;
+    while j < rest.len() && rest[j] == b'0' {
+        j += 1;
+    }
+    let d0 = j;
+    while j < rest.len() && (rest[j] as char).is_digit(radix) {
+        j += 1;
+    }
+    if j == d0 || rest.get(j) != Some(&b';') {
+        return None;
+    }
+    let digits = std::str::from_utf8(&rest[d0..j]).ok()?;
+    let v = u32::from_str_radix(digits, radix).ok()?;
+    let want = if radix == 16 { hex } else { dec };
+    (v == want && j - d0 <= 2).then_some(j + 2)
+}
+
+/// Is the payload wholly escaped markup (CANVAS-AGENT-023)?
+pub fn looks_escaped(html: &str) -> bool {
+    if html.contains('<') {
+        return false;
+    }
+    let s = html.as_bytes();
+    (0..s.len()).any(|i| {
+        escaped_entity(s, i, b"lt", 60, 0x3c).is_some_and(|n| {
+            s.get(i + n)
+                .is_some_and(|&c| c == b'/' || c == b'!' || c.is_ascii_alphabetic())
+        })
+    })
+}
+
+fn decode_one(html: &str, name: &[u8], dec: u32, hex: u32, to: char) -> String {
+    let s = html.as_bytes();
+    let mut out = String::with_capacity(html.len());
+    let mut from = 0;
+    let mut i = 0;
+    while i < s.len() {
+        if let Some(n) = escaped_entity(s, i, name, dec, hex) {
+            out.push_str(&html[from..i]);
+            out.push(to);
+            i += n;
+            from = i;
+        } else {
+            i += 1;
+        }
+    }
+    out.push_str(&html[from..]);
+    out
+}
+
+/// One level of HTML escaping removed: `<`, `>`, `"`, `'`, then `&`.
+pub fn decode_escaped(html: &str) -> String {
+    let a = decode_one(html, b"lt", 60, 0x3c, '<');
+    let b = decode_one(&a, b"gt", 62, 0x3e, '>');
+    let c = decode_one(&b, b"quot", 34, 0x22, '"');
+    let d = decode_one(&c, b"apos", 39, 0x27, '\'');
+    decode_one(&d, b"amp", 38, 0x26, '&')
+}
+
+/// The payload repaired when it is wholly escaped: `(text, repaired)`.
+pub fn repair_escaped(html: &str) -> (String, bool) {
+    if looks_escaped(html) {
+        (decode_escaped(html), true)
+    } else {
+        (html.to_string(), false)
+    }
+}
+
+fn find_ascii_ci(hay: &[u8], needle: &[u8], from: usize) -> Option<usize> {
+    if needle.len() > hay.len() {
+        return None;
+    }
+    (from..=hay.len() - needle.len())
+        .find(|&i| hay[i..i + needle.len()].eq_ignore_ascii_case(needle))
+}
+
+fn rfind_ascii_ci(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.len() > hay.len() {
+        return None;
+    }
+    (0..=hay.len() - needle.len())
+        .rev()
+        .find(|&i| hay[i..i + needle.len()].eq_ignore_ascii_case(needle))
+}
+
+/// The stream's display text (CANVAS-AGENT-017).
+pub fn display_text(source: &str) -> String {
+    let mut text = source.to_string();
+    // 1. A half-written tag.
+    if let Some(lt) = text.rfind('<')
+        && text.rfind('>').is_none_or(|gt| lt > gt)
+    {
+        text.truncate(lt);
+    }
+    // 2. A script with no end.
+    {
+        let b = text.as_bytes();
+        if let Some(open) = rfind_ascii_ci(b, b"<script")
+            && find_ascii_ci(b, b"</script", open).is_none()
+        {
+            text.truncate(open);
+        }
+    }
+    // 3. A style with no end.
+    {
+        let b = text.as_bytes();
+        if let Some(open) = rfind_ascii_ci(b, b"<style")
+            && find_ascii_ci(b, b"</style", open).is_none()
+        {
+            text.push_str("</style>");
+        }
+    }
+    // 4. A comment with no end.
+    if let Some(open) = text.rfind("<!--")
+        && !text[open..].contains("-->")
+    {
+        text.truncate(open);
+    }
+    text
+}
+
+/// Edit size (CANVAS-AGENT-005), in UTF-16 code units.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+pub struct EditSize {
+    pub before: usize,
+    pub after: usize,
+    pub prefix: usize,
+    pub suffix: usize,
+    /// `tweak` or `rewrite`.
+    pub kind: EditKind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+#[serde(rename_all = "camelCase")]
+pub enum EditKind {
+    Tweak,
+    Rewrite,
+}
+
+/// Classifies an edit of `before` into `after`.
+pub fn edit_size(before: &str, after: &str) -> EditSize {
+    let a: Vec<u16> = before.encode_utf16().collect();
+    let b: Vec<u16> = after.encode_utf16().collect();
+    let prefix = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+    let suffix = a[prefix..]
+        .iter()
+        .rev()
+        .zip(b[prefix..].iter().rev())
+        .take_while(|(x, y)| x == y)
+        .count();
+    let kept = 2 * (prefix + suffix);
+    let kind = if kept >= b.len() && kept >= a.len() {
+        EditKind::Tweak
+    } else {
+        EditKind::Rewrite
+    };
+    EditSize {
+        before: a.len(),
+        after: b.len(),
+        prefix,
+        suffix,
+        kind,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn canvas_agent_021_data_uri_refused_with_kind() {
+        let html = r#"<img src="data:image/png;base64,iVBORw0KGgo=">"#;
+        let err = check_inline_data(html, "").unwrap_err();
+        assert_eq!(err.code(), "inline_data");
+        let items = &err.details.as_ref().unwrap()["items"];
+        assert_eq!(items[0]["kind"], "image");
+        assert_eq!(items[0]["mime"], "image/png");
+        assert_eq!(items[0]["bytes"], 9);
+        // Held: not refused.
+        assert!(check_inline_data(html, html).is_ok());
+        // URL-encoded SVG: not refused.
+        assert!(check_inline_data("url(data:image/svg+xml,%3Csvg%3E)", "").is_ok());
+        // With parameters and no type.
+        let items = added_inline_data("x data:;charset=utf-8;base64,QUJD y", "");
+        assert_eq!(items[0].mime, "application/octet-stream");
+        let items = added_inline_data("DATA:font/woff2;BASE64,d09GMg", "");
+        assert_eq!(items[0].kind, "font");
+    }
+
+    fn b64(n: usize) -> String {
+        let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        // A deterministic, non-repeating-looking sequence.
+        let mut x: u32 = 12345;
+        (0..n)
+            .map(|_| {
+                x = x.wrapping_mul(1_103_515_245).wrapping_add(12345);
+                alphabet[((x >> 16) % 64) as usize] as char
+            })
+            .collect()
+    }
+
+    #[test]
+    fn canvas_agent_021_base64_blocks() {
+        // 5,000 characters in 80-column lines joined by `" +\n "`: refused as embedded.
+        let data = b64(5000);
+        let lines: Vec<&str> = data
+            .as_bytes()
+            .chunks(80)
+            .map(|c| std::str::from_utf8(c).unwrap())
+            .collect();
+        let script = format!("<script>var a = \"{}\";</script>", lines.join("\" +\n \""));
+        let items = added_inline_data(&script, "");
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].kind, "embedded");
+        // 3,000 characters: not refused.
+        let small = b64(3000);
+        let lines: Vec<&str> = small
+            .as_bytes()
+            .chunks(80)
+            .map(|c| std::str::from_utf8(c).unwrap())
+            .collect();
+        let script = format!(
+            "<script>var a = \"{}\";</script>{}",
+            lines.join("\" +\n \""),
+            " ".repeat(5000)
+        );
+        assert!(added_inline_data(&script, "").is_empty());
+        // An integrity hash of 88 characters is never refused.
+        let hash = format!(
+            "<script integrity=\"sha512-{}\"></script>{}",
+            b64(88),
+            " ".repeat(5000)
+        );
+        assert!(added_inline_data(&hash, "").is_empty());
+        // A held block, cut in two pieces and carried over: not refused.
+        let block = b64(9000);
+        let held = format!("<script>{block}</script>");
+        let carried = format!("<script>{}{}</script>", &block[..3000], &block[5000..]);
+        assert!(added_inline_data(&carried, held.as_str()).is_empty());
+        // A data URI's payload is counted once, as the URI.
+        let font = format!(
+            "@font-face{{src:url(data:font/woff2;base64,{})}}",
+            b64(6000)
+        );
+        let items = added_inline_data(&font, "");
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].kind, "font");
+    }
+
+    #[test]
+    fn canvas_agent_023_escaped_repair() {
+        let (out, repaired) = repair_escaped("&lt;!doctype html&gt;&lt;p&gt;Hi&lt;/p&gt;");
+        assert!(repaired);
+        assert_eq!(out, "<!doctype html><p>Hi</p>");
+        let (_, repaired) = repair_escaped("widths under &lt; 600px");
+        assert!(!repaired);
+        let (_, repaired) = repair_escaped("<p>code: &lt;div&gt;</p>");
+        assert!(!repaired);
+        assert_eq!(
+            decode_escaped("&#060;b&#X3E;&amp;lt;&#x22;&apos;"),
+            "<b>&lt;\"'"
+        );
+    }
+
+    #[test]
+    fn canvas_agent_017_display_text() {
+        assert_eq!(display_text("<p>a</p><div cla"), "<p>a</p>");
+        assert_eq!(display_text("<p>a</p><script>let a ="), "<p>a</p>");
+        assert_eq!(
+            display_text("<style>.a{color:red"),
+            "<style>.a{color:red</style>"
+        );
+        assert_eq!(display_text("<p>a</p><!-- note"), "<p>a</p>");
+        assert_eq!(
+            display_text("<script>a</script><p>"),
+            "<script>a</script><p>"
+        );
+    }
+
+    #[test]
+    fn canvas_agent_005_edit_size() {
+        let before = format!("<p style=\"color: #2743EE\">{}</p>", "x".repeat(10_000));
+        let after = before.replace("#2743EE", "#e8432e");
+        let size = edit_size(&before, &after);
+        assert_eq!(size.kind, EditKind::Tweak);
+        assert_eq!(size.prefix + size.suffix, size.before - "2743EE".len());
+        let doc: String = "a".repeat(100);
+        let grown = format!("{doc}{}", "b".repeat(1000));
+        let size = edit_size(&doc, &grown);
+        assert_eq!(
+            (size.prefix, size.suffix, size.kind),
+            (100, 0, EditKind::Rewrite)
+        );
+        let size = edit_size(&"q".repeat(500), &"z".repeat(520));
+        assert_eq!(size.kind, EditKind::Rewrite);
+    }
+}

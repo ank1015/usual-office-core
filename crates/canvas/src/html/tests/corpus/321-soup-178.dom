@@ -1,0 +1,11 @@
+| <html>
+|   <head>
+|   <body>
+|     <select>
+|       <mtext>
+|         "é"
+|         <br>
+|           id=""
+|         " "
+|         <mark>
+|           "&"

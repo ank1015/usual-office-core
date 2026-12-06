@@ -1,0 +1,25 @@
+| <!DOCTYPE html>
+| <html>
+|   <head>
+|   <body>
+|     <blockquote>
+|       " "
+|       <mtext>
+|         viewbox="text/html"
+|         " hello world"
+|         <table>
+|           hidden=""
+|           color="a<b"
+|           <tbody>
+|             <tr>
+|               <td>
+|                 "&"
+|                 <br>
+|                 <map>
+|                   data-x=""
+|                   <param>
+|                   "hello world"
+|                   <dir>
+|                     <map>
+|                       "
+  "

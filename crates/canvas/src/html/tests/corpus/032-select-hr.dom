@@ -1,0 +1,9 @@
+| <html>
+|   <head>
+|   <body>
+|     <select>
+|       <option>
+|         "a"
+|       <hr>
+|       <option>
+|         "b"

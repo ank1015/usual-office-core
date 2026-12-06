@@ -1,0 +1,7 @@
+| <html>
+|   <head>
+|     <script>
+|       "<!--<script>x</script>y-->"
+|   <body>
+|     <p>
+|       "z"

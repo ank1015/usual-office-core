@@ -1,0 +1,38 @@
+| <html>
+|   <head>
+|   <body>
+|     <div>
+|       class="page"
+|       <header>
+|         <h1>
+|           "Brand"
+|           <p>
+|             "tagline"
+|           <nav>
+|             <a>
+|               href="#a"
+|               "A"
+|             <a>
+|               href="#b"
+|               "B"
+|       <section>
+|         <h2>
+|           <a>
+|             href="#b"
+|             "Features"
+|             <ul>
+|               <li>
+|                 "Fast"
+|               <li>
+|                 "Small"
+|               <li>
+|                 "Safe"
+|             <p>
+|               "Text with "
+|               <em>
+|                 "emphasis"
+|                 <strong>
+|                   "and strong"
+|               <strong>
+|                 " mixed"
+|               " up."

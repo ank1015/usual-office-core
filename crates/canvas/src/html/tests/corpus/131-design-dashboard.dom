@@ -1,0 +1,146 @@
+| <!DOCTYPE html>
+| <html>
+|   <head>
+|     <title>
+|       "Dash"
+|     <link>
+|       rel="preconnect"
+|       href="https://fonts.googleapis.com"
+|   <body>
+|     style="margin:0;background:#0b0d12;color:#fff"
+|     "
+"
+|     <div>
+|       class="layout"
+|       style="display:flex;min-height:100vh"
+|       "
+"
+|       <nav>
+|         style="width:240px"
+|         data-uo-drawing="group"
+|         <a>
+|           href="#"
+|           class="active"
+|           "Overview"
+|         <a>
+|           href="#"
+|           "Reports"
+|       "
+"
+|       <main>
+|         style="flex:1;padding:32px"
+|         "
+"
+|         <h1>
+|           style="font: 600 28px/1.2 'Brand Sans', sans-serif"
+|           "Overview"
+|         "
+"
+|         <div>
+|           class="kpis"
+|           style="display:grid;grid-template-columns:repeat(4,1fr);gap:16px"
+|           "
+"
+|           <div>
+|             class="kpi"
+|             <span>
+|               "Revenue"
+|             <strong>
+|               "$48.2k"
+|           "
+"
+|           <div>
+|             class="kpi"
+|             <span>
+|               "Users"
+|             <strong>
+|               "12,040"
+|           "
+"
+|           <div>
+|             class="kpi"
+|             <span>
+|               "Churn"
+|             <strong>
+|               "2.1%"
+|           "
+"
+|           <div>
+|             class="kpi"
+|             <span>
+|               "NPS"
+|             <strong>
+|               "61"
+|           "
+"
+|         "
+"
+|         <svg svg>
+|           viewBox="0 0 400 120"
+|           width="100%"
+|           <svg defs>
+|             <svg linearGradient>
+|               id="g"
+|               x1="0"
+|               x2="0"
+|               y1="0"
+|               y2="1"
+|               <svg stop>
+|                 offset="0%"
+|                 stop-color="#4f7cff"
+|               <svg stop>
+|                 offset="100%"
+|                 stop-color="#4f7cff"
+|                 stop-opacity="0"
+|           <svg path>
+|             d="M0 100 L50 80 L100 90 L150 40 L200 60 L250 20 L300 30 L350 10 L400 25"
+|             fill="none"
+|             stroke="#4f7cff"
+|           <svg path>
+|             d="M0 100 L50 80 L400 25 V120 H0Z"
+|             fill="url(#g)"
+|           <svg text>
+|             x="10"
+|             y="20"
+|             font-size="12"
+|             "MRR"
+|         "
+"
+|         <table>
+|           class="data"
+|           <tbody>
+|             <tr>
+|               <th>
+|                 "Name"
+|               <th>
+|                 "Plan"
+|               <th>
+|                 "MRR"
+|             <tr>
+|               <td>
+|                 "Acme"
+|               <td>
+|                 "Pro"
+|               <td>
+|                 "$120"
+|             <tr>
+|               <td>
+|                 "Globex"
+|               <td>
+|                 "Team"
+|               <td>
+|                 "$490"
+|         "
+"
+|     "
+"
+|     <template>
+|       id="row-tpl"
+|       content
+|         <tr>
+|           <td>
+|             class="name"
+|           <td>
+|             class="plan"
+|     "
+"

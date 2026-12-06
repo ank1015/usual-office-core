@@ -1,0 +1,25 @@
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|       <svg area>
+|     <u>
+|       <svg svg>
+|         "a&b"
+|       <h1>
+|         title="a<b"
+|         <figcaption>
+|           "a&b"
+|           <!-- [CDATA[z]] -->
+|           "é"
+|           <applet>
+|             <font>
+|               xlink:href="1/"
+|               "hello world"
+|               <!-- x -->
+|               <strike>
+|                 src="1"
+|                 <input>
+|                 <code>
+|                   <s>
+|                     data-uo-name="x&y"

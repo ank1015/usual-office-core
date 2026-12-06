@@ -1,0 +1,9 @@
+| <html>
+|   <head>
+|     <style>
+|       "p{color:red}"
+|     <script>
+|       "if (a<b) { x = "</p>" }"
+|   <body>
+|     <p>
+|       "x"

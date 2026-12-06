@@ -1,0 +1,7 @@
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|       "a<b>c"
+|     <p>
+|       <!-- [CDATA[x]] -->
