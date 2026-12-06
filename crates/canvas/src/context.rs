@@ -51,7 +51,7 @@ pub struct ContextInput {
     pub author: Author,
     pub at: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "tsify", tsify(optional))]
+    #[cfg_attr(feature = "tsify", tsify(optional, type = "Record<string, number>"))]
     pub if_revision: Option<BTreeMap<String, f64>>,
 }
 

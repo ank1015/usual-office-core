@@ -190,7 +190,9 @@ pub enum CanvasOp {
     DuplicatePage {
         page: String,
         id: String,
+        #[cfg_attr(feature = "tsify", tsify(type = "Record<string, string>"))]
         frames: BTreeMap<String, String>,
+        #[cfg_attr(feature = "tsify", tsify(type = "Record<string, string>"))]
         guides: BTreeMap<String, String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "tsify", tsify(optional))]

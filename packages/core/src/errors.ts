@@ -4,11 +4,14 @@
  */
 export class CoreError extends Error {
   readonly code: string;
+  /** What more the engine says about some refusals, such as the frames a canvas `conflict` names. */
+  readonly details?: unknown;
 
-  constructor(code: string, message: string) {
+  constructor(code: string, message: string, details?: unknown) {
     super(message.replace(/^[a-z]/, (letter) => letter.toUpperCase()));
     this.name = 'CoreError';
     this.code = code;
+    if (details !== undefined) this.details = details;
   }
 }
 

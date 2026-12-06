@@ -1,12 +1,13 @@
 {
   "name": "@usual-office/core",
-  "description": "The local document and spreadsheet engines, with typed wasm interfaces and browser and Node loaders.",
+  "description": "The local document, spreadsheet and canvas engines, with typed wasm interfaces and browser and Node loaders.",
   "private": true,
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
     "./node": "./src/node.ts",
     "./sheets": "./src/sheets.ts",
+    "./canvas": "./src/canvas.ts",
     "./sheets/op.schema.json": "./schema/sheet-op.schema.json"
   }
 }
