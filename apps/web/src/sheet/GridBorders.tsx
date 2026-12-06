@@ -11,26 +11,62 @@ import './cellFormat.css';
 
 /** How thick each style is drawn, in pixels. */
 const WIDTH: Record<Border['style'], number> = {
-  hairline: 0.5,
+  hairline: 1,
   solid: 1,
   solidMedium: 2,
   solidThick: 3,
   dashed: 1,
   dotted: 1,
+  dashDot: 1,
+  dashDotDot: 1,
+  mediumDashed: 2,
+  mediumDashDot: 2,
+  mediumDashDotDot: 2,
+  slantDashDot: 2,
   double: 3,
 };
 
+/** Each dashed style's run of dashes and gaps along its line, in pixels, as Excel draws them. */
+export const DASHES: Partial<Record<Border['style'], number[]>> = {
+  hairline: [1, 1],
+  dotted: [1, 1],
+  dashed: [3, 1],
+  mediumDashed: [5, 1],
+  dashDot: [5, 1, 2, 1],
+  mediumDashDot: [5, 1, 2, 1],
+  dashDotDot: [5, 1, 2, 1, 2, 1],
+  mediumDashDotDot: [5, 1, 2, 1, 2, 1],
+};
+
+/** A repeating gradient that draws `dashes` (on, off, on, off…) along a line. */
+function dashed(color: string, along: string, dashes: number[]) {
+  const stops: string[] = [];
+  let at = 0;
+  dashes.forEach((length, i) => {
+    stops.push(`${i % 2 === 0 ? color : 'transparent'} ${at}px ${at + length}px`);
+    at += length;
+  });
+  return `repeating-linear-gradient(${along}, ${stops.join(', ')})`;
+}
+
 function stroke({ style, color }: Border, horizontal: boolean): CSSProperties {
   const along = horizontal ? 'to right' : 'to bottom';
+  const dashes = DASHES[style];
+  if (dashes !== undefined) {
+    // Excel's hair line is a fine dotted line: lighter than its dotted one.
+    return { background: dashed(color, along, dashes), opacity: style === 'hairline' ? 0.6 : 1 };
+  }
   switch (style) {
-    case 'dashed':
+    case 'slantDashDot': {
+      // Two rows offset to slant the dashes: a long dash over a short one.
+      const half = horizontal ? '100% 1px' : '1px 100%';
       return {
-        background: `repeating-linear-gradient(${along}, ${color} 0 4px, transparent 4px 7px)`,
+        backgroundImage: `${dashed(color, along, [7, 1])}, ${dashed(color, along, [3, 1])}`,
+        backgroundSize: `${half}, ${half}`,
+        backgroundPosition: horizontal ? 'top, bottom' : 'left, right',
+        backgroundRepeat: 'no-repeat',
       };
-    case 'dotted':
-      return {
-        background: `repeating-linear-gradient(${along}, ${color} 0 1px, transparent 1px 2px)`,
-      };
+    }
     case 'double':
       return horizontal
         ? { borderBlock: `1px solid ${color}`, background: 'white' }
@@ -140,8 +176,7 @@ export function CellDiagonals({ format }: { format: CellFormat | undefined }) {
         if (border === undefined) return null;
         const ascending = side === 0;
         const double = border.style === 'double';
-        const dash =
-          border.style === 'dotted' ? '1 1' : border.style === 'dashed' ? '4 3' : undefined;
+        const dash = DASHES[border.style]?.join(' ');
         const y1 = ascending ? 100 : 0;
         const dy = ascending ? -100 : 100;
         return (

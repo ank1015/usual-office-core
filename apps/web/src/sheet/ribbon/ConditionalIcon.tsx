@@ -8,8 +8,25 @@ const GRAY = '#838383';
 const DARK = '#222';
 const STAR = '8 0.5 10.3 5.2 15.5 6 11.7 9.7 12.6 15 8 12.5 3.4 15 4.3 9.7 .5 6 5.7 5.2';
 
+/** Excel's arrows: a pale fill in a darker outline, by the colour of the arrow. */
+const ARROW_TONES: Record<string, [fill: string, stroke: string]> = {
+  [RED]: ['#ff9198', '#d42313'],
+  [YELLOW]: ['#f8db8f', '#df6c00'],
+  [GREEN]: ['#a2ddaa', '#309048'],
+  [GRAY]: ['#d9d9d9', '#808080'],
+};
+
 function arrow(rotation: number, color: string) {
-  return <path fill={color} d="M1 5h7V1l7 7-7 7v-4H1z" transform={`rotate(${rotation} 8 8)`} />;
+  const [fill, stroke] = ARROW_TONES[color] ?? [color, color];
+  return (
+    <polygon
+      points="1 6.5 9.5 6.5 6.5 3.5 8.5 1.5 15 8 8.5 14.5 6.5 12.5 9.5 9.5 1 9.5"
+      fill={fill}
+      stroke={stroke}
+      strokeLinejoin="round"
+      transform={`rotate(${rotation} 8 8)`}
+    />
+  );
 }
 
 function symbol(index: number, color: string) {

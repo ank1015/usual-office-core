@@ -2,16 +2,26 @@
   /* Tables: the header band and row colours, the cells of typed columns, the name tab, and the
    tables' menus and dialogs. */
 
+  /* A table's fill hides the gridlines around its cells, as a cell's own fill does: only the
+   style's own lines are drawn. */
   .grid-cell.table-cell {
+    border-right-color: transparent;
+    border-bottom-color: transparent;
     background: var(--table-fill);
+    box-shadow: -1px -1px 0 0 var(--table-fill);
   }
 
   .grid-cell.table-cell[aria-selected='true'] {
     background: color-mix(in srgb, var(--table-fill), var(--accent) 10%);
   }
 
+  /* The active cell keeps its fill, as in Excel: its text stays readable on it. */
+  .grid-cell.table-cell.active-cell:not(.editing) {
+    background: var(--table-fill);
+  }
+
   .grid-cell.table-header {
-    border-right-color: color-mix(in srgb, var(--table-fill), white 20%);
+    border-right-color: transparent;
     border-bottom-color: var(--table-fill);
     color: white;
     font-weight: 600;

@@ -101,17 +101,6 @@
   font-size: 11px;
 }
 
-.cell-data-bar {
-  position: absolute;
-  top: 2px;
-  height: calc(100% - 4px);
-  opacity: 0.45;
-  pointer-events: none;
-  z-index: -1;
-}
-.grid-cell:has(.cell-data-bar) {
-  isolation: isolate;
-}
 .grid-cell .cell-condition-icon {
   position: absolute;
   inset: 2px auto auto 3px;
