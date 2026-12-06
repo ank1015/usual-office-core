@@ -2311,7 +2311,7 @@ impl FrameDoc {
         let new_text = format!("{}{}{}", &text[..start], replace, &text[end..]);
         let before_runs = self.element_id_runs();
         let old_source = self.source.clone();
-        let mut applied = self.write_document(
+        let mut applied = self.write_document_sized(
             frame,
             &new_text,
             None,
@@ -2321,6 +2321,7 @@ impl FrameDoc {
                 check_locks: true,
                 inline: InlineCheck::Whole,
             },
+            false,
         )?;
         applied.issues.retain(|i| i.code != "supplied_block");
         if applied.changed {

@@ -343,7 +343,21 @@ impl FrameDoc {
         env: &mut Env,
         opts: &WriteOptions,
     ) -> Result<Applied, HtmlError> {
-        if html.len() > limits::OP_HTML_BYTES {
+        self.write_document_sized(frame, html, ids, env, opts, true)
+    }
+
+    /// [`write_document`](Self::write_document); `check_size` off for a text that is a form
+    /// of the frame (find and replace), whose stored result the source limit checks.
+    pub(crate) fn write_document_sized(
+        &mut self,
+        frame: &str,
+        html: &str,
+        ids: Option<&[String]>,
+        env: &mut Env,
+        opts: &WriteOptions,
+        check_size: bool,
+    ) -> Result<Applied, HtmlError> {
+        if check_size && html.len() > limits::OP_HTML_BYTES {
             return Err(HtmlError::too_large(
                 "the HTML is over 3,000,000 bytes; write it in smaller steps",
             ));

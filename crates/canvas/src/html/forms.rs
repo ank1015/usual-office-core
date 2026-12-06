@@ -120,43 +120,59 @@ impl FormText {
         out
     }
 
-    /// The form offset of source offset `o`, past the edits before it (and, with `after`, the
-    /// insertions at it).
-    pub fn to_form(&self, o: usize, after: bool) -> usize {
+    /// The form offsets of non-decreasing source offsets, past the edits before each (inside a
+    /// replacement, its start), in one sweep over the edits.
+    pub fn to_form_sweep(&self, offsets: &[usize]) -> Vec<usize> {
+        let mut out = Vec::with_capacity(offsets.len());
         let mut shift: isize = 0;
-        for e in &self.edits {
-            if e.at > o || (e.at == o && !after && e.del == 0) {
-                break;
+        let mut i = 0;
+        for &o in offsets {
+            let mut inside = None;
+            while let Some(e) = self.edits.get(i) {
+                if e.at > o || (e.at == o && e.del == 0) {
+                    break;
+                }
+                if e.del > 0 && o < e.at + e.del && o > e.at {
+                    inside = Some(e.at.wrapping_add_signed(shift));
+                    break;
+                }
+                #[allow(clippy::cast_possible_wrap)]
+                {
+                    shift += e.ins.len() as isize - e.del as isize;
+                }
+                i += 1;
             }
-            if e.del > 0 && o < e.at + e.del && o > e.at {
-                // Inside a replacement: its start.
-                return e.at.wrapping_add_signed(shift);
-            }
-            #[allow(clippy::cast_possible_wrap)]
-            {
-                shift += e.ins.len() as isize - e.del as isize;
-            }
+            out.push(inside.unwrap_or_else(|| o.wrapping_add_signed(shift)));
         }
-        o.wrapping_add_signed(shift)
+        out
     }
 
-    /// The source offset a form offset comes from: inside an insertion, where it was inserted.
-    pub fn to_source(&self, f: usize) -> usize {
+    /// The source offsets non-decreasing form offsets come from (inside an insertion, where it
+    /// was inserted), in one sweep.
+    pub fn to_source_sweep(&self, offsets: &[usize]) -> Vec<usize> {
+        let mut out = Vec::with_capacity(offsets.len());
         let mut shift: isize = 0;
-        for e in &self.edits {
-            let start = e.at.wrapping_add_signed(shift);
-            if f < start {
-                break;
+        let mut i = 0;
+        for &f in offsets {
+            let mut inside = None;
+            while let Some(e) = self.edits.get(i) {
+                let start = e.at.wrapping_add_signed(shift);
+                if f < start {
+                    break;
+                }
+                if f < start + e.ins.len() {
+                    inside = Some(e.at);
+                    break;
+                }
+                #[allow(clippy::cast_possible_wrap)]
+                {
+                    shift += e.ins.len() as isize - e.del as isize;
+                }
+                i += 1;
             }
-            if f < start + e.ins.len() {
-                return e.at;
-            }
-            #[allow(clippy::cast_possible_wrap)]
-            {
-                shift += e.ins.len() as isize - e.del as isize;
-            }
+            out.push(inside.unwrap_or_else(|| f.wrapping_add_signed(-shift)));
         }
-        f.wrapping_add_signed(-shift)
+        out
     }
 }
 
