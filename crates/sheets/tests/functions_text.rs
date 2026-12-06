@@ -3,7 +3,6 @@
 mod common;
 
 use common::*;
-use usual_sheets::Value;
 
 #[test]
 fn joining() {
@@ -164,27 +163,5 @@ fn text_formats_dates_and_times() {
         ("=TEXT(1.25, \"[h]:mm\")", t("30:00")),
         ("=TEXT(0.0000115740740740741, \"ss.00\")", t("01.00")),
         ("=TEXT(-1, \"yyyy-mm-dd\")", t("1899-12-29")),
-    ]);
-}
-
-#[test]
-fn split_divides_text() {
-    let mut workbook = book(&[("A1", "=SPLIT(\"a,b,,3\", \",\")")]);
-    assert_eq!(value(&workbook, "A1"), t("a"));
-    assert_eq!(value(&workbook, "B1"), t("b"));
-    // Empty parts are dropped, and a part that reads as a number is one.
-    assert_eq!(value(&workbook, "C1"), n(3.0));
-    assert_eq!(value(&workbook, "D1"), Value::Empty);
-    set(&mut workbook, "A2", "=SPLIT(\"a,b;c\", \",;\")");
-    assert_eq!(value(&workbook, "C2"), t("c"));
-    set(&mut workbook, "A3", "=SPLIT(\"a,;b\", \",;\", FALSE)");
-    assert_eq!(value(&workbook, "A3"), t("a"));
-    assert_eq!(value(&workbook, "B3"), t("b"));
-    set(&mut workbook, "A4", "=SPLIT(\"a,,b\", \",\", TRUE, FALSE)");
-    assert_eq!(value(&workbook, "B4"), Value::Empty);
-    assert_eq!(value(&workbook, "C4"), t("b"));
-    each(&[
-        ("=SPLIT(\"abc\", \"\")", VALUE),
-        ("=COLUMNS(SPLIT(\"a b c\", \" \"))", n(3.0)),
     ]);
 }

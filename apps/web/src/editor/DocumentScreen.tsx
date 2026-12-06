@@ -161,7 +161,7 @@ export function DocumentScreen(
           <FileInfoContext value={info}>
             <div
               className={'editor' + (sheet ? ' sheet-active' : '')}
-              data-focus={(!sheet && focus) || undefined}
+              data-focus={focus || undefined}
             >
               {frame && (
                 <WorkbookHeader

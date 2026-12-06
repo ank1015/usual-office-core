@@ -259,34 +259,6 @@ pub(super) fn hyperlink(c: &mut Call) -> Result<Operand> {
     txt(Ok(url))
 }
 
-pub(super) fn split(c: &mut Call) -> Result<Operand> {
-    let text = c.text(0)?;
-    let delimiter = c.text(1)?;
-    let by_each = c.truth_or(2, true)?;
-    let remove_empty = c.truth_or(3, true)?;
-    if delimiter.is_empty() {
-        return Err(Code::Value);
-    }
-    let parts: Vec<&str> = if by_each {
-        text.split(|ch| delimiter.contains(ch)).collect()
-    } else {
-        text.split(delimiter.as_str()).collect()
-    };
-    let values: Vec<Value> = parts
-        .into_iter()
-        .filter(|part| !(remove_empty && part.is_empty()))
-        .map(|part| match Value::parse(part) {
-            Some(value @ (Value::Number(_) | Value::Bool(_))) => value,
-            Some(_) => Value::Text(part.to_owned()),
-            None => Value::Empty,
-        })
-        .collect();
-    if values.is_empty() {
-        return Err(Code::Value);
-    }
-    Ok(array(Array::new(1, values.len(), values)?))
-}
-
 fn delimiter_length(input: &str, delimiter: &str, fold: bool) -> Option<usize> {
     if !fold {
         return input.starts_with(delimiter).then_some(delimiter.len());

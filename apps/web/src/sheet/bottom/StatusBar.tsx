@@ -1,12 +1,12 @@
-// A grid's status bar, as Excel's: Workbook Statistics on the left; the selection's statistics,
-// the zoom and full screen on the right.
+// A grid's status bar: the paste and filter messages on the left; the selection's statistics,
+// Workbook Statistics, the zoom and Full Screen on the right. Excel's cell mode ("Ready"),
+// circular references and Customize Status Bar are left out (the user's decision).
 
-import { toA1 } from '@usual-office/core/sheets';
-import { memo, useEffect, useState, useSyncExternalStore } from 'react';
+import { memo, useState, useSyncExternalStore } from 'react';
 
+import { setFocusView } from '../../doc/focusView.ts';
 import { activeMark, snapshot, subscribe } from '../clipboard.ts';
 import { useEditor } from '../editor.tsx';
-import type { EditSession } from '../formula/editStore.ts';
 import { useSheetFilter } from '../filter/sheetFilter.ts';
 import { filteredRowCount } from '../filter/visibleRows.ts';
 import { openDialog } from '../ribbon/controls.tsx';
@@ -17,33 +17,10 @@ import { WorkbookStatistics } from './WorkbookStatistics.tsx';
 
 import { ZOOM_PRESETS } from './zoom.ts';
 
-function useFullScreen() {
-  const [on, setOn] = useState(() => document.fullscreenElement !== null);
-  useEffect(() => {
-    const sync = () => setOn(document.fullscreenElement !== null);
-    document.addEventListener('fullscreenchange', sync);
-    return () => document.removeEventListener('fullscreenchange', sync);
-  }, []);
-  return on;
-}
-
-function modeOf(entry: EditSession | undefined) {
-  return entry === undefined
-    ? 'Ready'
-    : entry.mode === 'edit'
-      ? 'Edit'
-      : entry.pointing
-        ? 'Point'
-        : 'Enter';
-}
-
 /** Kept when the screen around it is drawn again: it draws again for the editor's changes. */
 export const StatusBar = memo(function StatusBar() {
   const editor = useEditor();
-  const { zoom, setZoom, focusGrid, workbook, sheet } = editor;
-  const circular = workbook.circularReference(sheet);
-  // The mode only: typing in a cell changes the edit, not the mode, and draws nothing here.
-  const mode = useSyncExternalStore(editor.edit.subscribe, () => modeOf(editor.edit.get()));
+  const { zoom, setZoom, focusGrid } = editor;
   const { filter, filtered } = useSheetFilter();
   const filterStatus =
     filter?.criteria.length === 1
@@ -58,7 +35,6 @@ export const StatusBar = memo(function StatusBar() {
         : undefined;
   const copying = activeMark(useSyncExternalStore(subscribe, snapshot), editor) !== undefined;
   const zoomMenu = useDropdown();
-  const fullScreen = useFullScreen();
   const percent = Math.round(zoom * 100);
   const [zoomDraft, setZoomDraft] = useState<string>();
   function changeZoom(next: number) {
@@ -68,19 +44,6 @@ export const StatusBar = memo(function StatusBar() {
 
   return (
     <>
-      <span className="x-status-mode" aria-label="Cell mode">
-        {mode}
-      </span>
-      {!copying && (
-        <button
-          type="button"
-          className="x-status-button"
-          onPointerDown={(e) => e.preventDefault()}
-          onClick={() => openDialog((close) => <WorkbookStatistics close={close} />)}
-        >
-          Workbook Statistics
-        </button>
-      )}
       <span className="x-status-message" aria-live="polite" aria-atomic="true">
         {copying ? 'Select destination and press ENTER or choose Paste' : ''}
       </span>
@@ -90,15 +53,16 @@ export const StatusBar = memo(function StatusBar() {
           {filterStatus}
         </span>
       ) : null}
-      {circular ? (
-        <span role="status" className="x-status-circular">
-          {circular.sheet === sheet
-            ? `Circular References: ${toA1(circular.cell.row, circular.cell.col)}`
-            : 'Circular References'}
-        </span>
-      ) : null}
       <span className="status-spacer" />
       <SelectionSummary />
+      <button
+        type="button"
+        className="x-status-button"
+        onPointerDown={(e) => e.preventDefault()}
+        onClick={() => openDialog((close) => <WorkbookStatistics close={close} />)}
+      >
+        Workbook Statistics
+      </button>
       <div className="status-zoom x-zoom" role="group" aria-label="Zoom">
         <button
           type="button"
@@ -177,16 +141,12 @@ export const StatusBar = memo(function StatusBar() {
       <button
         type="button"
         className="x-bar-button"
-        aria-label={fullScreen ? 'Exit Full Screen' : 'Full Screen'}
-        aria-pressed={fullScreen}
-        data-tip={fullScreen ? 'Exit Full Screen' : 'Full Screen'}
+        aria-label="Full Screen"
+        data-tip="Full Screen"
         onPointerDown={(e) => e.preventDefault()}
-        onClick={() => {
-          if (document.fullscreenElement !== null) void document.exitFullscreen();
-          else void document.documentElement.requestFullscreen?.().catch(() => undefined);
-        }}
+        onClick={() => setFocusView(true)}
       >
-        <Icon icon={fullScreen ? 'full-screen-exit' : 'full-screen'} size={16} />
+        <Icon icon="full-screen" size={16} />
       </button>
     </>
   );

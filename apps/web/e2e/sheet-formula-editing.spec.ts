@@ -49,32 +49,29 @@ test('Option+Enter inserts a newline and wraps the cell', async ({ page }) => {
   );
 });
 
-test('F2 switches point and edit mode and the status bar follows', async ({ page }) => {
+test('F2 switches point and edit mode', async ({ page }) => {
   await newSpreadsheet(page);
-  const mode = page.getByLabel('Cell mode');
-  await expect(mode).toHaveText('Ready');
+  // The status bar shows no cell mode (the user's decision): the arrows show which it is.
+  await expect(page.getByLabel('Cell mode')).toHaveCount(0);
+  await expect(page.getByText('Ready', { exact: true })).toHaveCount(0);
   await cell(page, 'C2').click();
   await page.keyboard.type('=A1+');
-  await expect(mode).toHaveText('Enter');
+  // Edit: the arrow moves the caret.
   await page.keyboard.press('F2');
-  await expect(mode).toHaveText('Edit');
   await page.keyboard.press('ArrowLeft');
   await expect(bar(page)).toHaveValue('=A1+');
   await page.keyboard.press('End');
+  // Point: the arrow picks a cell.
   await page.keyboard.press('F2');
   await page.keyboard.press('ArrowLeft');
-  await expect(mode).toHaveText('Point');
   await expect(bar(page)).toHaveValue('=A1+B2');
   await page.keyboard.press('F2');
-  await expect(mode).toHaveText('Edit');
   await page.keyboard.press('F2');
-  await expect(mode).toHaveText('Point');
   await page.keyboard.press('F2');
   await page.keyboard.press('ArrowLeft');
-  await expect(mode).toHaveText('Edit');
   await expect(bar(page)).toHaveValue('=A1+B2');
   await page.keyboard.press('Escape');
-  await expect(mode).toHaveText('Ready');
+  await expect(cell(page, 'C2')).toBeEmpty();
 });
 
 test('Ctrl+Enter fills a selection with translated formulas as one change', async ({ page }) => {
@@ -540,16 +537,15 @@ test('typed in the cell, the caret shows in the cell where it is; typed in the b
   await expect(cell(page, 'B2').locator('.grid-editor-caret')).toHaveCount(0);
 });
 
-test('[SHEETS-FORMULA-009] reports an active circular reference and clears it when repaired', async ({
+test('[SHEETS-FORMULA-009] an active circular reference gives 0, unreported, until repaired', async ({
   page,
 }) => {
   await newSpreadsheet(page);
   await typeColumn(page, 'D4', ['=D4+1']);
   await expect(cell(page, 'D4')).toHaveText('0');
-  const warning = page.getByText('Circular References: D4', { exact: true });
-  await expect(warning).toHaveRole('status');
-  await expect(warning).toBeVisible();
-  // SHEETS-CLIP-004: the paste hint and circular warning can share the status bar.
+  // The status bar does not report it (the user's decision).
+  const warning = page.getByText(/^Circular References/);
+  await expect(warning).toHaveCount(0);
   await cell(page, 'D4').click();
   await bar(page).evaluate((input) =>
     input.dispatchEvent(
@@ -563,7 +559,7 @@ test('[SHEETS-FORMULA-009] reports an active circular reference and clears it wh
   await expect(
     page.getByText('Select destination and press ENTER or choose Paste', { exact: true }),
   ).toBeVisible();
-  await expect(warning).toBeVisible();
+  await expect(warning).toHaveCount(0);
   await page.keyboard.press('Escape');
   await typeColumn(page, 'D4', ['7']);
   await expect(cell(page, 'D4')).toHaveText('7');
@@ -600,7 +596,8 @@ test('[SHEETS-FORMULA-010] outlines blocked and successful spills and shows the 
     'solid',
   );
   await expect(bar(page)).toHaveValue('=SEQUENCE(3)');
-  await expect(bar(page)).toHaveCSS('color', 'rgb(117, 117, 117)');
+  // Greyed, as Excel's (formula-entry 063).
+  await expect(bar(page)).toHaveCSS('color', 'rgb(189, 189, 189)');
   await expect(bar(page)).not.toBeEditable();
   await bar(page).click();
   await page.keyboard.press('Control+;');
@@ -624,4 +621,61 @@ test('autocomplete inserts a LAMBDA helper from the function catalog', async ({ 
   await expect(bar(page)).toHaveValue('=MAKEARRAY(');
   await page.keyboard.type('2,2,LAMBDA(i,j,i*j))\n');
   await expect(cell(page, 'B2')).toHaveText('4');
+});
+
+test('autocomplete keeps a long description to one line, ending in an ellipsis', async ({
+  page,
+}) => {
+  await newSpreadsheet(page);
+  await cell(page, 'A1').click();
+  await page.keyboard.type('=TEXT');
+  const selected = suggestions(page).getByRole('option', { name: 'TEXT', exact: true });
+  await expect(selected).toHaveAttribute('aria-selected', 'true');
+  const about = 'Converts a number into text according to a specified format.';
+  const description = selected.getByText(about);
+  await expect(description).toBeVisible();
+  // Cut, as Excel's is, with "…" from a font that has it, and in full on hover.
+  await expect(description).toHaveAttribute('title', about);
+  const shown = await description.evaluate((el) => {
+    const style = getComputedStyle(el);
+    return {
+      cut: el.scrollWidth > el.clientWidth,
+      overflow: style.textOverflow,
+      wrap: style.whiteSpace,
+      font: style.fontFamily.split(',')[0],
+      height: el.getBoundingClientRect().height,
+    };
+  });
+  expect(shown).toMatchObject({ cut: true, overflow: 'ellipsis', wrap: 'nowrap' });
+  expect(shown.font).toContain('UI Ellipsis');
+  expect(shown.height).toBeLessThan(20);
+});
+
+test('[SHEETS-FORMULA-037] the help lists every argument and highlights the one being typed', async ({
+  page,
+}) => {
+  await newSpreadsheet(page);
+  await cell(page, 'A1').click();
+  await page.keyboard.type('=TEXTSPLIT(B1,');
+  const help = page.getByRole('tooltip', { name: 'TEXTSPLIT help' });
+  const rows = help.locator('.formula-help-arguments > div');
+  await expect(rows.locator('dt')).toHaveText([
+    'text',
+    'col_delimiter',
+    '[row_delimiter]',
+    '[ignore_empty]',
+    '[match_mode]',
+    '[pad_with]',
+  ]);
+  const current = help.locator('.formula-help-arguments [data-current]');
+  await expect(current).toHaveCount(1);
+  await expect(current).toContainText('col_delimiter');
+  await expect(current).toContainText('where the text splits into columns');
+
+  await page.keyboard.type('"x",');
+  await expect(current).toContainText('row_delimiter');
+  await expect(current).toContainText('where the text splits into rows');
+  await page.keyboard.type('";",TRUE,1,');
+  await expect(current).toContainText('pad_with');
+  await expect(current).toContainText('#N/A');
 });

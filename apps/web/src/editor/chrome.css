@@ -1522,6 +1522,17 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* The icon and the name centred on one line, spaced alike in every tab: a document's, a
+   sheet's and a group's. */
+.doc-tabs > button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.doc-tabs > button > .workbook-tab-name {
+  min-width: 0;
+  overflow: hidden;
+}
 .editor .doc-status {
   background: transparent;
 }
@@ -1645,12 +1656,12 @@
   .editor.sheet-active > .x-status-bar > .doc-status {
     gap: 2px;
   }
-  .sheet-active .doc-status .x-status-button:not(.x-summary) {
+  .sheet-active .doc-status .x-status-button {
     width: 28px;
     overflow: hidden;
     font-size: 0;
   }
-  .sheet-active .doc-status .x-status-button:not(.x-summary)::before {
+  .sheet-active .doc-status .x-status-button::before {
     content: 'Σ';
     font-size: 16px;
   }
@@ -1676,10 +1687,6 @@
   .editor.sheet-active > .x-status-bar > .doc-status > :is(.x-bar-button, .x-btn) {
     width: 26px;
     min-width: 26px;
-  }
-
-  .sheet-active .doc-status .x-status-mode {
-    padding-inline: 2px;
   }
 
   .sheet-active .doc-tabs > button {
@@ -1787,19 +1794,15 @@
   padding: 5px 10px;
 }
 
-.sheet-active .doc-status .x-summary-controls {
+.sheet-active .doc-status .x-summary {
   display: flex;
   flex: 0 1 auto;
   align-items: center;
+  gap: 12px;
   min-width: 0;
-}
-
-.sheet-active .doc-status .x-summary {
+  padding: 0 6px;
   overflow: hidden;
-}
-
-.sheet-active .doc-status .x-summary-controls > .x-bar-button {
-  flex: none;
+  white-space: nowrap;
 }
 
 .sheet-active .doc-status .x-zoom-box {
@@ -1822,4 +1825,56 @@
 }
 .sheet-active .doc-status .x-zoom-box .x-bar-button {
   width: 18px;
+}
+
+/* Focus (DOCS-TAB-008) and a sheet's Full Screen (SHEETS-CHROME-010): the content alone. The
+   header, ribbon, import bar, formula bar, task panes and status bar are hidden; the ✕ at the
+   top right (FocusExit) brings them back. */
+.editor[data-focus] > :is(.editor-header, .x-ribbon-slot, .doc-import-bar, .x-status-bar),
+.editor[data-focus] > .sheet-surface > .x-ribbon-slot,
+.editor[data-focus] .sheet-surface .x-main > .x-pane,
+.editor[data-focus] .sheet-surface .x-formula-bar :is(button, .name-box, .x-formula-actions) {
+  display: none;
+}
+
+/* The formula bar's input stays, unseen: the cells' keys go to it, as with View › Formula Bar off. */
+.editor[data-focus] .sheet-surface .x-formula-bar {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  pointer-events: none;
+}
+
+.editor[data-focus] > .sheet-surface {
+  position: relative;
+}
+
+/* The headers from the window's top: no gap left for the formula bar. */
+.editor[data-focus] .sheet-surface :is(.grid, .grid-scrollbars) {
+  margin-top: 0;
+}
+
+.focus-exit {
+  position: absolute;
+  top: 12px;
+  right: 20px;
+  z-index: 5;
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--x-stroke-soft);
+  border-radius: 4px;
+  background: var(--x-surface, #fff);
+  box-shadow: var(--x-shadow-card);
+  color: var(--x-icon);
+}
+
+.focus-exit:hover {
+  background: var(--x-hover);
 }

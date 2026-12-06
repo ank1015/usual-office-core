@@ -1,3 +1,5 @@
+import { ARGUMENTS, FUNCTION_ARGUMENTS } from './argumentDescriptions.ts';
+
 export const FORMULA_FEEDBACK = 'https://github.com/ank1015/usual-office-core/issues/new';
 
 export function helpLink(name: string) {
@@ -13,6 +15,7 @@ const EXAMPLES: Record<string, string> = {
   MIN: '=MIN(A1:A3)',
   ROUND: '=ROUND(A1,2)',
   SUMIF: '=SUMIF(A1:A3,">0",B1:B3)',
+  TEXTSPLIT: '=TEXTSPLIT(A1,",",";")',
   XLOOKUP: '=XLOOKUP(D1,A1:A3,B1:B3)',
 };
 
@@ -20,26 +23,13 @@ export function functionExample(name: string) {
   return EXAMPLES[name];
 }
 
-const ARGUMENTS: Record<string, string> = {
-  array: 'The array or range of cells to use.',
-  criteria: 'The condition a cell must meet.',
-  criteria_range: 'The range to check against the condition.',
-  criterion: 'The condition a cell must meet.',
-  logical_test: 'The condition to test. It evaluates to TRUE or FALSE.',
-  lookup_array: 'The range or array to search.',
-  lookup_value: 'The value to look for.',
-  num_digits: 'The number of digits to round to.',
-  range: 'The range of cells to evaluate.',
-  return_array: 'The range or array containing the results.',
-  sum_range: 'The cells to add.',
-  text: 'The text or cell reference to use.',
-  value_if_false: 'The value to return when the condition is FALSE.',
-  value_if_true: 'The value to return when the condition is TRUE.',
-};
-
-export function argumentHelp(functionName: string, argument: string) {
-  const key = argument.replaceAll('[', '').replaceAll(']', '').replace(/\d+$/, '');
-  if (key === 'number' && functionName === 'SUM') return 'The number or range of cells to add.';
-  if (key === 'number') return 'The number or cell reference to use.';
-  return ARGUMENTS[key];
+/**
+ * What an argument of a function is: `[row_delimiter]`, `number2` or `deg_freedom1` as the
+ * syntax writes it, by its own name or else without its number.
+ */
+export function argumentHelp(functionName: string, argument: string): string | undefined {
+  const name = argument.replaceAll('[', '').replaceAll(']', '').trim().toLowerCase();
+  const base = name.replace(/\d+$/, '');
+  const own = FUNCTION_ARGUMENTS[functionName.toUpperCase()];
+  return own?.[name] ?? own?.[base] ?? ARGUMENTS[name] ?? ARGUMENTS[base];
 }
