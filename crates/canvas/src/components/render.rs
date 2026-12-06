@@ -203,7 +203,7 @@ impl Ids {
 
     /// Gives an output element its id: its own `data-uo-id` when it has one no other element
     /// took, else the id its path had, else none.
-    fn assign(&mut self, out: &mut Fragment, el: usize, path: &str) {
+    pub(crate) fn assign(&mut self, out: &mut Fragment, el: usize, path: &str) {
         if let Some(own) = out.attr(el, attr::ID).map(str::to_owned) {
             if self.used.insert(own) {
                 return;
@@ -662,7 +662,7 @@ impl<'a> Renderer<'a> {
 
     /// Renders a `<uo-use>` at the end of `parent`'s children.
     #[allow(clippy::too_many_arguments)]
-    fn render_use(
+    pub(crate) fn render_use(
         &mut self,
         out: &mut Fragment,
         parent: usize,

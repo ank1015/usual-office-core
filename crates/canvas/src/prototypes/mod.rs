@@ -14,6 +14,9 @@ mod model;
 mod ops;
 #[cfg(test)]
 mod tests;
+mod tree;
+#[cfg(test)]
+mod tree_tests;
 
 pub use flow::{
     FlowFrame, FlowPage, FlowStart, Prototype, PrototypeLink, PrototypePage, ScannedElement,
@@ -29,4 +32,8 @@ pub use model::{
 pub use ops::{
     At, AttributeWrite, Change, Code, Error, FlowStartWrite, InteractionInput, OverlayInput,
     ProtoOp, apply_to_element, interaction_from_input, set_flow_start,
+};
+pub use tree::{
+    WiredElement, apply_interaction_op, element_interactions, element_label, remap_frame_targets,
+    wired_elements,
 };
