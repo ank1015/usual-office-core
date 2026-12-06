@@ -14,6 +14,11 @@ export type ExportSource = {
   canvas: Canvas;
   /** `@font-face` rules for families the browser draws (Google Fonts), for `renderFrame`. */
   fontFaces?: string | undefined;
+  /**
+   * The frame's snapshot from its live document on the stage, or null when it is not mounted
+   * (or did not answer): then it is drawn off-screen.
+   */
+  live?: ((frame: string, element?: string) => Promise<Snapshot | null>) | undefined;
 };
 
 export type Unread = { pictures: string[]; stylesheets: string[]; fonts: string[] };
@@ -80,6 +85,10 @@ export async function snapshotFrame(
   options: { element?: string | undefined; signal?: AbortSignal | undefined } = {},
 ): Promise<Snapshot> {
   const entry = source.canvas.frame(frame);
+  if (source.live) {
+    const live = await source.live(frame, options.element);
+    if (live) return { ...live, width: entry.width, height: entry.height };
+  }
   const rendered = await renderWithData(source, frame, EXPORT_RUNTIME);
   const iframe = document.createElement('iframe');
   iframe.setAttribute('sandbox', 'allow-scripts');

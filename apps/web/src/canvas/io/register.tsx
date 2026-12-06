@@ -3,7 +3,6 @@
 import { openDialog } from '../../editor/ribbon/hosts.tsx';
 import { showToast } from '../../editor/toast.tsx';
 import { actions } from '../actions.ts';
-import { copyCommand, pasteCommand } from './clipboard.ts';
 import type { CanvasSession } from '../session.ts';
 import { exportSource } from './context.ts';
 import { ExportDialog } from './ExportDialog.tsx';
@@ -70,9 +69,6 @@ export function copyAsPng(session: CanvasSession): Promise<void> {
     });
 }
 
-const somethingChosen = ({ session }: { session: CanvasSession }) =>
-  session.view.selection.length > 0 || (session.view.picked?.elements.length ?? 0) > 0;
-
 export function register() {
   actions.register({
     id: 'file.export',
@@ -92,68 +88,8 @@ export function register() {
     enabled: ({ session }) => session.canvas.frames({ page: session.view.page }).length > 0,
     run: ({ session }) => printPage(session),
   });
-  actions.register(
-    {
-      id: 'edit.cut',
-      label: 'Cut',
-      menu: 'edit',
-      section: 'clipboard',
-      order: 200,
-      group: 'Edit',
-      keys: ['Mod+x'],
-      edits: true,
-      enabled: somethingChosen,
-      run: (cx) => copyCommand(cx, 'cut'),
-    },
-    {
-      id: 'edit.copy',
-      label: 'Copy',
-      menu: 'edit',
-      section: 'clipboard',
-      order: 210,
-      group: 'Edit',
-      keys: ['Mod+c'],
-      enabled: somethingChosen,
-      run: (cx) => copyCommand(cx, 'copy'),
-    },
-    {
-      id: 'edit.paste',
-      label: 'Paste',
-      menu: 'edit',
-      section: 'clipboard',
-      order: 220,
-      group: 'Edit',
-      keys: ['Mod+v'],
-      edits: true,
-      run: (cx) => pasteCommand(cx, 'paste'),
-    },
-    {
-      id: 'edit.pasteOver',
-      label: 'Paste Over',
-      menu: 'edit',
-      section: 'clipboard',
-      order: 230,
-      group: 'Edit',
-      keys: ['Mod+Shift+v'],
-      edits: true,
-      enabled: ({ session }) => session.view.selection.length > 0,
-      run: (cx) => pasteCommand(cx, 'over'),
-    },
-    {
-      id: 'edit.pasteReplace',
-      label: 'Paste to Replace',
-      menu: 'edit',
-      section: 'clipboard',
-      order: 240,
-      group: 'Edit',
-      keys: ['Mod+Shift+r'],
-      edits: true,
-      enabled: ({ session }) => session.view.selection.length > 0,
-      run: (cx) => pasteCommand(cx, 'replace'),
-    },
-  );
   actions.register({
-    id: 'edit.copyAsPng',
+    id: 'edit.copyPng',
     label: 'Copy as PNG',
     menu: 'edit',
     section: 'clipboard',

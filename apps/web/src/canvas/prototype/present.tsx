@@ -1,0 +1,38 @@
+// Present (CANVAS-STAGE-030, CANVAS-PROTO-019): the player full screen over the editor, which
+// the shell's Present opens through `setPresenter`, and the present window the shell shows for
+// an address with `present`.
+
+import { openDialog } from '../../editor/ribbon/hosts.tsx';
+import type { CanvasSession } from '../session.ts';
+import { Player } from './Player.tsx';
+import { presentStart } from './player.ts';
+
+/** Opens the player over the editor; false when there is no frame to present. */
+export function present(session: CanvasSession, frame?: string): boolean {
+  const start = frame ?? presentStart(session.canvas, session.view.page, session.view.selection);
+  if (!start) return false;
+  openDialog((close) => <Player session={session} start={start} onClose={close} />);
+  return true;
+}
+
+/**
+ * The present window (`…?present&frame=<frame>` or `?present&page=<page>`): only the player,
+ * live with the tab's edits. Shows nothing when neither names a frame to start on.
+ */
+export function PresentWindow({
+  session,
+  frame,
+  page,
+}: {
+  session: CanvasSession;
+  frame?: string | undefined;
+  page?: string | undefined;
+}) {
+  const { canvas } = session;
+  const start =
+    frame && canvas.frames().some((f) => f.id === frame)
+      ? frame
+      : canvas.flowStart(page ?? canvas.pages()[0]?.id ?? '')?.frame;
+  if (!start) return null;
+  return <Player session={session} start={start} windowed />;
+}

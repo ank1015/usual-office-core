@@ -201,7 +201,7 @@ test('CANVAS-IO-017: Cut with a locked frame selected leaves it', async ({ page 
   expect(out.selection).toEqual(['fb']);
 });
 
-test('CANVAS-IO-017: the stage paste event pastes copied frames; Paste Over centres them over the selection', async ({
+test('CANVAS-IO-017: a paste of copied frames from the system clipboard pastes them; Paste Over centres them over the selection', async ({
   page,
 }) => {
   await openHarness(page);
@@ -227,24 +227,4 @@ test('CANVAS-IO-017: the stage paste event pastes copied frames; Paste Over cent
     return [frame?.name, frame?.x, frame?.y];
   }, copied.html);
   expect(last).toEqual(['C', 235, 45]);
-});
-
-test('CANVAS-IO-017: Edit › Copy and Paste go through the system clipboard', async ({
-  page,
-  context,
-}) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-  await openHarness(page);
-  await threeFrames(page);
-  await page.evaluate(() => window.harness.session.select(['fa']));
-  await page.evaluate(() => window.harness.run('edit.copy'));
-  await expect
-    .poll(() =>
-      page.evaluate(async () => (await navigator.clipboard.readText()).includes('asset:pic')),
-    )
-    .toBe(true);
-  await page.evaluate(() => window.harness.run('edit.paste'));
-  await expect
-    .poll(() => page.evaluate(() => window.harness.canvas.frames().map((f) => f.name)))
-    .toEqual(['A', 'B', 'C', 'A']);
 });

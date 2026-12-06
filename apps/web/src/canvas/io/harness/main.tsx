@@ -20,9 +20,11 @@ import { CanvasSession, localAuthor } from '../../session.ts';
 import { setIoContext } from '../context.ts';
 import { type ExportRequest, exportElement, exportFrames } from '../exportFrames.ts';
 import { type Incoming, importFiles } from '../importFiles.ts';
-import { handleClipboardEvent } from '../clipboard.ts';
+import { copyFramesTo, pasteData } from '../clipboard.ts';
 import { type PasteHow, copyFrames, cutFrames, pasteFrames } from '../frameClipboard.ts';
 import { importPasted } from '../importCommands.ts';
+import { parseInteractions } from '../../prototype/interactions.ts';
+import { PresentWindow, present } from '../../prototype/present.tsx';
 import './harness.css';
 
 await loadCore();
@@ -185,6 +187,21 @@ const harness = {
     ctx.drawImage(bitmap, 0, 0);
     return Array.from(ctx.getImageData(0, 0, bitmap.width, bitmap.height).data);
   },
+  /** Present over the editor (CANVAS-PROTO-019); false with nothing to present. */
+  present(frame?: string) {
+    return present(session, frame);
+  },
+  /** Shows the present window's player on the page, as the shell does for `?present`. */
+  presentWindow(frame?: string, page?: string) {
+    parts.set('present-window', ({ session: open }) => (
+      <PresentWindow session={open} frame={frame} page={page} />
+    ));
+    harness.show('present-window');
+  },
+  /** The TypeScript parser's reading of an element's attributes, beside the engine's. */
+  parseInteractions(attributes: Record<string, string>) {
+    return parseInteractions((name) => attributes[name]);
+  },
   /** Opens another canvas tab: `canvas` and `session` are the new tab's from now on. */
   newTab(name = 'Second') {
     canvas = Canvas.create();
@@ -201,12 +218,14 @@ const harness = {
   pasteFrames(html: string, how?: PasteHow) {
     return pasteFrames(session, html, how);
   },
-  /** Sends the stage a copy, cut or paste event; gives whether it was taken and the data. */
+  /** A copy, cut or paste as the Edit commands make them; gives whether it was taken and the data. */
   clipboardEvent(type: 'copy' | 'cut' | 'paste', data: Record<string, string> = {}) {
     const clipboardData = new DataTransfer();
     for (const [key, value] of Object.entries(data)) clipboardData.setData(key, value);
-    const event = new ClipboardEvent(type, { clipboardData, cancelable: true });
-    const took = handleClipboardEvent(session, event);
+    const took =
+      type === 'paste'
+        ? pasteData(session, clipboardData)
+        : copyFramesTo(session, clipboardData, type === 'cut');
     return {
       took,
       html: clipboardData.getData('text/html'),

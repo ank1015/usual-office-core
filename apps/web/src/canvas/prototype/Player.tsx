@@ -1,0 +1,337 @@
+// The prototype player (CANVAS-PROTO-013 to -019): screens are live iframes of their frames'
+// render forms, each running the player's frame runtime (`PROTO_RUNTIME`), which reports
+// triggers as `uo:proto-action`. `PlayerController` keeps the history stack, the overlays and
+// the transitions; this draws them.
+//
+// Over the editor (`onClose` set), Escape with nothing else to close exits. In the present
+// window (`windowed`), each screen is a browser history entry.
+
+import {
+  type CSSProperties,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+import { createPortal } from 'react-dom';
+
+import type { CanvasSession } from '../session.ts';
+import { presentAddress } from '../io/context.ts';
+import { type Entry, PlayerController, frameInfo, renderScreen } from './controller.ts';
+import { Glyph } from './glyphs.tsx';
+import {
+  SCALINGS,
+  SCALING_LABELS,
+  type Scaling,
+  type ScreenLayout,
+  jumpTargets,
+  pagerPlace,
+  screenBox,
+  transitionFrames,
+} from './player.ts';
+import './player.css';
+
+type ScreenProps = {
+  controller: PlayerController;
+  entry: Entry;
+  layout: ScreenLayout;
+  style: CSSProperties;
+};
+
+/** One screen: its iframe, drawn at its layout's scale. */
+function Screen({ controller, entry, layout, style }: ScreenProps) {
+  const [html, setHtml] = useState<string>();
+  const { session } = controller;
+  useEffect(() => {
+    let alive = true;
+    void renderScreen(session, entry.frame).then(
+      (rendered) => alive && setHtml(rendered),
+      () => undefined,
+    );
+    return () => {
+      alive = false;
+    };
+  }, [session, entry.frame]);
+
+  // A slow screen holds a navigation for 2 s at most.
+  useEffect(() => {
+    const timer = setTimeout(() => controller.readyAnyway(entry.key), 2000);
+    return () => clearTimeout(timer);
+  }, [controller, entry.key]);
+
+  return (
+    <div
+      className="proto-screen"
+      ref={(el) => controller.setWrapper(entry.key, el)}
+      style={{ ...style, width: layout.width * layout.scale, height: layout.height * layout.scale }}
+      data-frame={entry.frame}
+    >
+      {html ? (
+        <iframe
+          ref={(el) => controller.setFrame(entry.key, el)}
+          title={frameInfo(session, entry.frame)?.name ?? 'Screen'}
+          sandbox="allow-scripts"
+          srcDoc={html}
+          onLoad={() => controller.loaded(entry.key)}
+          style={{
+            width: layout.width,
+            height: layout.height,
+            transform: layout.scale === 1 ? undefined : `scale(${layout.scale})`,
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function Toolbar({ controller }: { controller: PlayerController }) {
+  const state = useSyncExternalStore(controller.subscribe, controller.getState);
+  const { session, windowed, onClose } = controller;
+  const current = (state.stack.at(-1) as Entry).frame;
+  const pager = pagerPlace(session.canvas, current);
+  const groups = jumpTargets(session.canvas);
+  const listed = groups.some((g) => g.frames.some((f) => f.id === current));
+  return (
+    <div className="proto-toolbar" role="toolbar" aria-label="Player">
+      <div className="proto-group">
+        <button
+          type="button"
+          className="proto-button"
+          aria-label="Back"
+          title="Back"
+          disabled={state.stack.length < 2 && !state.overlays.length}
+          onClick={() => controller.playerBack()}
+        >
+          <Glyph name="arrowLeft" />
+        </button>
+        <button
+          type="button"
+          className="proto-button"
+          aria-label="Restart"
+          title="Restart"
+          onClick={() => controller.restart()}
+        >
+          <Glyph name="restart" />
+        </button>
+      </div>
+      <div className="proto-group proto-pager">
+        {pager ? (
+          <>
+            <button
+              type="button"
+              className="proto-button"
+              aria-label="Previous Frame"
+              disabled={!pager.prev}
+              onClick={() => pager.prev && controller.navigate(pager.prev)}
+            >
+              <Glyph name="back" />
+            </button>
+            <span className="proto-count" aria-label="Frame of page">
+              {pager.index} / {pager.total}
+            </span>
+            <button
+              type="button"
+              className="proto-button"
+              aria-label="Next Frame"
+              disabled={!pager.next}
+              onClick={() => pager.next && controller.navigate(pager.next)}
+            >
+              <Glyph name="forward" />
+            </button>
+          </>
+        ) : null}
+        <select
+          className="proto-select"
+          aria-label="Go to Frame"
+          value={current}
+          onChange={(event) => controller.navigate(event.target.value)}
+        >
+          {listed ? null : (
+            <option value={current}>{frameInfo(session, current)?.name ?? current}</option>
+          )}
+          {groups.map((group) => (
+            <optgroup key={group.page.id} label={group.page.name}>
+              {group.frames.map((frame) => (
+                <option key={frame.id} value={frame.id}>
+                  {frame.name}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
+      </div>
+      <div className="proto-group">
+        <button
+          type="button"
+          className="proto-button"
+          aria-label="Hotspots"
+          title="Hotspots"
+          onClick={() => controller.flash()}
+        >
+          <Glyph name="hotspots" />
+        </button>
+        <select
+          className="proto-select"
+          aria-label="Scaling"
+          value={state.scaling}
+          onChange={(event) => controller.setScaling(event.target.value as Scaling)}
+        >
+          {SCALINGS.map((s) => (
+            <option key={s} value={s}>
+              {SCALING_LABELS[s]}
+            </option>
+          ))}
+        </select>
+        {windowed ? null : (
+          <button
+            type="button"
+            className="proto-button"
+            aria-label="Open in New Window"
+            title="Open in New Window"
+            onClick={() => window.open(presentAddress(current), '_blank', 'noopener')}
+          >
+            <Glyph name="window" />
+          </button>
+        )}
+        {onClose ? (
+          <button
+            type="button"
+            className="proto-button"
+            aria-label="Exit"
+            title="Exit"
+            onClick={onClose}
+          >
+            <Glyph name="close" />
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+export type PlayerProps = {
+  session: CanvasSession;
+  start: string;
+  /** Presenting over the editor: Escape with nothing else to close calls it. */
+  onClose?: (() => void) | undefined;
+  /** The present window: screens are browser history entries. */
+  windowed?: boolean | undefined;
+};
+
+export function Player({ session, start, onClose, windowed = false }: PlayerProps) {
+  const [controller] = useState(() => new PlayerController(session, start, { windowed, onClose }));
+  const state = useSyncExternalStore(controller.subscribe, controller.getState);
+  const stageRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => controller.setOnClose(onClose), [controller, onClose]);
+  useEffect(() => controller.attach(), [controller]);
+
+  useLayoutEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    const measure = () => controller.setViewport({ w: stage.clientWidth, h: stage.clientHeight });
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(stage);
+    return () => observer.disconnect();
+  }, [controller]);
+
+  // Plays a ready navigation.
+  const { move } = state;
+  useLayoutEffect(() => {
+    if (move?.ready) controller.play(move);
+  }, [controller, move]);
+
+  // The top screen takes the focus.
+  const topKey = controller.topScreen.key;
+  useEffect(() => controller.focusScreen(topKey), [controller, topKey]);
+
+  const viewport = state.viewport;
+  const top = state.stack.at(-1) as Entry;
+  const screens: { entry: Entry; z: number }[] = [];
+  if (move) {
+    const frames = transitionFrames(move.transition, move.back);
+    screens.push(
+      { entry: move.from, z: frames.outgoingOnTop ? 2 : 1 },
+      { entry: move.to, z: frames.outgoingOnTop ? 1 : 2 },
+    );
+  } else screens.push({ entry: top, z: 1 });
+  const base = controller.base(state);
+  const scrolls = state.scaling === 'fit-width' || state.scaling === 'actual';
+
+  const player = (
+    <div
+      className="proto-player"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Prototype"
+      data-stack={state.stack.length}
+      data-overlays={state.overlays.length}
+    >
+      <Toolbar controller={controller} />
+      <div className="proto-stage" ref={stageRef}>
+        <div
+          className="proto-screens"
+          data-scrolls={scrolls || undefined}
+          onScroll={(event) =>
+            controller.setScroll({
+              x: event.currentTarget.scrollLeft,
+              y: event.currentTarget.scrollTop,
+            })
+          }
+        >
+          {viewport ? (
+            <div
+              className="proto-scroll"
+              style={{
+                width: Math.max(viewport.w, base.box.left + base.box.width),
+                height: Math.max(viewport.h, base.box.top + base.box.height),
+              }}
+            >
+              {screens.map(({ entry, z }) => {
+                const layout = controller.layoutOf(entry.frame, state);
+                const box = screenBox(layout, viewport, state.scaling);
+                return (
+                  <Screen
+                    key={entry.key}
+                    controller={controller}
+                    entry={entry}
+                    layout={layout}
+                    style={{ left: box.left, top: box.top, zIndex: z }}
+                  />
+                );
+              })}
+            </div>
+          ) : null}
+        </div>
+        {viewport
+          ? state.overlays.map((entry, i) => {
+              const placed = controller.overlayLayout(entry, state);
+              const isTop = i === state.overlays.length - 1;
+              return (
+                <div key={entry.key} className="proto-overlay" style={{ zIndex: 10 + i }}>
+                  <div
+                    className="proto-layer"
+                    data-backdrop={entry.overlay?.backdrop || undefined}
+                    aria-hidden="true"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      if (isTop && entry.overlay?.closeOutside) controller.closeOverlay();
+                    }}
+                  />
+                  <Screen
+                    controller={controller}
+                    entry={entry}
+                    layout={placed.layout}
+                    style={{ left: placed.at.left, top: placed.at.top }}
+                  />
+                </div>
+              );
+            })
+          : null}
+      </div>
+    </div>
+  );
+  return windowed ? player : createPortal(player, document.body);
+}

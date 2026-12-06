@@ -2,7 +2,9 @@
 // hold: the tab's name (zip and PDF names, CANVAS-IO-003, -006) and the `@font-face` rules of
 // the Google Fonts it uses (CANVAS-IO-007). The shell sets them when it opens a session.
 
+import { frameHost } from '../frames/host.ts';
 import type { CanvasSession } from '../session.ts';
+import { canvasAddress } from '../shell/address.ts';
 import type { ExportSource } from './frameImage.ts';
 
 export type IoContext = {
@@ -24,8 +26,30 @@ export function tabName(session: CanvasSession): string {
   return contexts.get(session)?.tabName() ?? 'Canvas';
 }
 
+/**
+ * What exports draw from: a frame live on the stage answers `uo:snapshot` through its bus
+ * (CANVAS-IO-004 step 2); others are drawn in an off-screen frame.
+ */
 export function exportSource(session: CanvasSession): ExportSource {
-  return { canvas: session.canvas, fontFaces: contexts.get(session)?.fontFaces?.() };
+  const host = frameHost(session);
+  return {
+    canvas: session.canvas,
+    fontFaces: contexts.get(session)?.fontFaces?.(),
+    live: async (frame, element) => {
+      if (!host.mounted().includes(frame)) return null;
+      const reply = await host
+        .bus(frame)
+        .request('uo:snapshot', element === undefined ? {} : { element });
+      if (!reply) return null;
+      return {
+        html: reply.html,
+        width: reply.width,
+        height: reply.height,
+        rect: reply.rect ?? null,
+        contentHeight: null,
+      };
+    },
+  };
 }
 
 /** The stage's centre in design px; without the shell's answer, the window's centre. */
@@ -36,4 +60,10 @@ export function stageCenter(session: CanvasSession): { x: number; y: number } {
   const width = globalThis.innerWidth ?? 1280;
   const height = globalThis.innerHeight ?? 800;
   return { x: (width / 2 - x) / zoom, y: (height / 2 - y) / zoom };
+}
+
+/** The present window's address on a frame (CANVAS-PROTO-019): the tab's with `present`. */
+export function presentAddress(frame: string) {
+  const href = canvasAddress({ frame });
+  return `${href}${href.includes('?') ? '&' : '?'}present`;
 }
