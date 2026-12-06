@@ -73,15 +73,24 @@ fn out<T: serde::Serialize>(value: &T) -> Result<String, JsError> {
     serde_json::to_string(value).map_err(invalid)
 }
 
+/// A value sent as JSON, as the engine's error.
+fn parse<T: serde::de::DeserializeOwned>(json: &str) -> Result<T, usual_canvas::Error> {
+    serde_json::from_str(json).map_err(|e| {
+        let message = e.to_string();
+        let place = format!(" at line {} column {}", e.line(), e.column());
+        usual_canvas::Error::invalid(message.strip_suffix(&place).unwrap_or(&message))
+    })
+}
+
 /// Byte strings sent one after another, cut at the given lengths.
-fn split(data: &[u8], lengths: &[u32]) -> Result<Vec<Vec<u8>>, JsError> {
+fn split(data: &[u8], lengths: &[u32]) -> Result<Vec<Vec<u8>>, usual_canvas::Error> {
     let mut parts = Vec::with_capacity(lengths.len());
     let mut at = 0usize;
     for &len in lengths {
-        let end = at + len as usize;
-        let part = data
-            .get(at..end)
-            .ok_or_else(|| invalid("the bytes are shorter than their lengths"))?;
+        let end = at.saturating_add(len as usize);
+        let part = data.get(at..end).ok_or_else(|| {
+            usual_canvas::Error::invalid("the bytes are shorter than their lengths")
+        })?;
         parts.push(part.to_vec());
         at = end;
     }
@@ -89,8 +98,8 @@ fn split(data: &[u8], lengths: &[u32]) -> Result<Vec<Vec<u8>>, JsError> {
 }
 
 /// Operations sent as JSON, with each `Uint8Array` replaced by `{ "$bytes": index }`.
-fn read_ops(ops_json: &str, data: &[u8], lengths: &[u32]) -> Result<Vec<Op>, JsError> {
-    let items = match read::<serde_json::Value>(ops_json)? {
+fn parse_ops(ops_json: &str, data: &[u8], lengths: &[u32]) -> Result<Vec<Op>, usual_canvas::Error> {
+    let items = match parse::<serde_json::Value>(ops_json)? {
         serde_json::Value::Array(items) => items,
         one => vec![one],
     };
@@ -98,21 +107,79 @@ fn read_ops(ops_json: &str, data: &[u8], lengths: &[u32]) -> Result<Vec<Op>, JsE
     items
         .into_iter()
         .map(|item| {
-            let mut op = Op::route(item).map_err(refusal)?;
-            op.take_bytes(&mut side).map_err(refusal)?;
+            let mut op = Op::route(item)?;
+            op.take_bytes(&mut side)?;
             Ok(op)
         })
         .collect()
 }
 
+fn read_ops(ops_json: &str, data: &[u8], lengths: &[u32]) -> Result<Vec<Op>, JsError> {
+    parse_ops(ops_json, data, lengths).map_err(refusal)
+}
+
+fn parse_context(json: &str) -> Result<Context, usual_canvas::Error> {
+    let input: ContextInput = parse(json)?;
+    Context::from_input(input)
+}
+
 fn context(json: &str) -> Result<Context, JsError> {
-    let input: ContextInput = read(json)?;
-    Context::from_input(input).map_err(refusal)
+    parse_context(json).map_err(refusal)
 }
 
 #[allow(clippy::cast_precision_loss)]
 fn number(n: u64) -> f64 {
     n as f64
+}
+
+/// A batch's result: `CanvasApplied` as JSON, each asset's bytes in its reverses crossing
+/// beside it (named in the JSON as `{ "$bytes": index }`), as `apply` takes them.
+#[wasm_bindgen]
+#[derive(Debug)]
+pub struct CanvasBatchResult {
+    json: String,
+    data: Vec<u8>,
+    lengths: Vec<u32>,
+}
+
+#[wasm_bindgen]
+impl CanvasBatchResult {
+    #[wasm_bindgen(getter)]
+    pub fn json(&self) -> String {
+        self.json.clone()
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn data(&self) -> Vec<u8> {
+        self.data.clone()
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn lengths(&self) -> Vec<u32> {
+        self.lengths.clone()
+    }
+}
+
+fn batch_result(mut applied: usual_canvas::Applied) -> Result<CanvasBatchResult, JsError> {
+    let mut side = Vec::new();
+    for op in applied
+        .reverse
+        .iter_mut()
+        .chain(applied.stream_reverse.iter_mut().flatten())
+    {
+        op.put_bytes(&mut side);
+    }
+    let mut data = Vec::new();
+    let mut lengths = Vec::with_capacity(side.len());
+    for bytes in &side {
+        data.extend_from_slice(bytes);
+        lengths.push(u32::try_from(bytes.len()).map_err(invalid)?);
+    }
+    Ok(CanvasBatchResult {
+        json: out(&applied)?,
+        data,
+        lengths,
+    })
 }
 
 /// One canvas tab, held in the module's memory. Call `free()` when done with it.
@@ -186,10 +253,10 @@ impl Canvas {
         data: &[u8],
         lengths: Vec<u32>,
         context_json: &str,
-    ) -> Result<String, JsError> {
+    ) -> Result<CanvasBatchResult, JsError> {
         let ops = read_ops(ops_json, data, &lengths)?;
         let cx = context(context_json)?;
-        out(&self.inner.apply(ops, &cx).map_err(refusal)?)
+        batch_result(self.inner.apply(ops, &cx).map_err(refusal)?)
     }
 
     /// Runs a batch as `apply` would and undoes it (CANVAS-AGENT-007). Returns `CanvasChecked`
@@ -205,9 +272,18 @@ impl Canvas {
         lengths: Vec<u32>,
         context_json: &str,
     ) -> Result<String, JsError> {
-        let ops = read_ops(ops_json, data, &lengths)?;
-        let cx = context(context_json)?;
-        out(&self.inner.check(ops, &cx))
+        // An operation or context that is not read is a refusal like any other (`ok: false`).
+        let read = parse_ops(ops_json, data, &lengths)
+            .and_then(|ops| parse_context(context_json).map(|cx| (ops, cx)));
+        match read {
+            Ok((ops, cx)) => out(&self.inner.check(ops, &cx)),
+            Err(e) => out(&usual_canvas::Checked::Refused {
+                ok: false,
+                code: e.code().to_owned(),
+                message: e.message().to_owned(),
+                details: e.details().cloned(),
+            }),
+        }
     }
 
     /// Starts an atomic unit (CANVAS-AGENT-006).
@@ -222,8 +298,8 @@ impl Canvas {
     ///
     /// `invalid_value` when no unit is open.
     #[wasm_bindgen(js_name = commitUnit)]
-    pub fn commit_unit(&mut self) -> Result<String, JsError> {
-        out(&self.inner.commit_unit().map_err(refusal)?)
+    pub fn commit_unit(&mut self) -> Result<CanvasBatchResult, JsError> {
+        batch_result(self.inner.commit_unit().map_err(refusal)?)
     }
 
     /// Undoes the innermost unit's batches, returning the `CanvasChange[]` undoing made, as JSON.
@@ -528,6 +604,17 @@ impl Canvas {
             .state()
             .element_link(frame, element)
             .map_err(refusal)
+    }
+
+    /// The value an anchor gives (CANVAS-LINK-007), as JSON: `text`, `table`, or `picture`
+    /// naming its asset.
+    ///
+    /// # Errors
+    ///
+    /// `not_found` for an unknown anchor; `missingAddress` when its element is gone.
+    #[wasm_bindgen(js_name = linkValue)]
+    pub fn link_value(&self, anchor: &str) -> Result<String, JsError> {
+        out(&self.inner.state().link_value(anchor).map_err(refusal)?)
     }
 
     /// `CanvasGuide[]` as JSON.

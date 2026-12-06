@@ -75,6 +75,46 @@ pub struct LinkUse {
     pub element: String,
 }
 
+/// A reference's shape (LINK-REF-001): `{ file, part?, at, shown }`, `at` either `{ anchor }` or
+/// `{ range }`.
+///
+/// # Errors
+///
+/// `invalid_value` naming what is wrong.
+pub fn check_reference(reference: &serde_json::Value) -> Result<()> {
+    use serde_json::Value;
+    let bad = |what: &str| Err(Error::invalid(format!("a link's reference: {what}")));
+    let Value::Object(map) = reference else {
+        return bad("it is { file, part?, at, shown }");
+    };
+    if let Some(key) = map
+        .keys()
+        .find(|k| !["file", "part", "at", "shown"].contains(&k.as_str()))
+    {
+        return bad(&format!("{key:?} is not one of its fields"));
+    }
+    match map.get("file") {
+        Some(Value::String(f)) if !f.is_empty() => {}
+        _ => return bad("file is the workbook's id"),
+    }
+    match map.get("part") {
+        None | Some(Value::String(_)) => {}
+        _ => return bad("part is the id of a document or sheet"),
+    }
+    match map.get("shown") {
+        Some(Value::String(_)) => {}
+        _ => return bad("shown is its text form"),
+    }
+    let Some(Value::Object(at)) = map.get("at") else {
+        return bad("at is { anchor } or { range }");
+    };
+    let one = |key: &str| matches!(at.get(key), Some(Value::String(v)) if !v.is_empty());
+    if at.len() != 1 || !(one("anchor") || one("range")) {
+        return bad("at is { anchor } or { range }");
+    }
+    Ok(())
+}
+
 impl State {
     /// `canvas.links({ frame? })` (CANVAS-LINK-005): with `frame`, the links used there, each
     /// with its uses there.
@@ -130,6 +170,7 @@ impl Tx<'_> {
 
     pub fn set_link(&mut self, link: &str, reference: serde_json::Value) -> Result<()> {
         let index = self.link_index(link)?;
+        check_reference(&reference)?;
         let old = self.s.links[index].clone();
         if old.reference == reference {
             return Ok(());
@@ -156,8 +197,12 @@ impl Tx<'_> {
         checked: u64,
         error: Option<serde_json::Value>,
         shown: Option<String>,
+        bytes: Option<&crate::op::Bytes>,
     ) -> Result<()> {
         let index = self.link_index(link)?;
+        if let Some(bytes) = bytes {
+            self.picture_asset(cached.as_ref(), bytes)?;
+        }
         let old = self.s.links[index].clone();
         let mut new = old.clone();
         new.cached = cached;
@@ -198,12 +243,46 @@ impl Tx<'_> {
         Ok(())
     }
 
+    /// A new picture's asset (CANVAS-LINK-009), under the id the caller gives in `cached`; an
+    /// asset of that id with the same bytes is the one already there.
+    fn picture_asset(
+        &mut self,
+        cached: Option<&serde_json::Value>,
+        bytes: &crate::op::Bytes,
+    ) -> Result<()> {
+        let picture =
+            cached.filter(|c| c.get("type").and_then(serde_json::Value::as_str) == Some("picture"));
+        let Some(picture) = picture else {
+            return Err(Error::invalid("bytes come with a picture value"));
+        };
+        let field = |name: &str| picture.get(name).and_then(serde_json::Value::as_str);
+        let asset = field("asset").ok_or_else(|| {
+            Error::invalid("a picture value names its asset: the id to add it as")
+        })?;
+        if let Some(existing) = self.s.asset(asset)
+            && existing.bytes.as_slice() == bytes.data()
+        {
+            return Ok(());
+        }
+        let format = field("format").unwrap_or("png").to_ascii_lowercase();
+        let mime = match format.as_str() {
+            "svg" => "image/svg+xml".to_owned(),
+            "jpg" => "image/jpeg".to_owned(),
+            other => format!("image/{other}"),
+        };
+        let name = format!("{asset}.{format}");
+        self.add_asset(asset, &name, &mime, bytes, None, None)
+    }
+
     pub fn restore_link(
         &mut self,
         link: &str,
         state: Option<crate::links::Link>,
         index: Option<usize>,
     ) -> Result<()> {
+        if let Some(state) = &state {
+            check_reference(&state.reference)?;
+        }
         let current = self.s.links.iter().position(|l| l.id == link);
         match (current, state) {
             (None, None) => Ok(()),
@@ -349,6 +428,7 @@ impl Tx<'_> {
     pub fn remove_anchor(&mut self, anchor: &str) -> Result<()> {
         let index = self.anchor_index(anchor)?;
         let old = self.s.anchors.remove(index);
+        self.s.removed_anchors.insert(old.id.clone());
         let change = self.anchor_change(ChangeKind::AnchorDeleted, &old);
         self.record(change);
         self.undo(CanvasOp::RestoreAnchor { anchor: old, index });
@@ -357,7 +437,8 @@ impl Tx<'_> {
 
     pub fn restore_anchor(&mut self, anchor: crate::links::Anchor, index: usize) -> Result<()> {
         check_id(&anchor.id)?;
-        if self.s.id_in_use(&anchor.id) {
+        // Only a removed anchor comes back under its id.
+        if !self.s.removed_anchors.remove(&anchor.id) || self.s.id_in_use(&anchor.id) {
             return Err(Error::duplicate_id(&anchor.id));
         }
         let name = self.anchor_name(&anchor.name, None)?;

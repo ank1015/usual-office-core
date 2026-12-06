@@ -62,6 +62,10 @@ struct CanvasFile {
     links: Vec<Link>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     anchors: Vec<Anchor>,
+    /// spec: not in CANVAS-MODEL-002. The ids of removed anchors, never given again
+    /// (CANVAS-LINK-006).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    removed_anchors: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     storybook: Option<Storybook>,
 }
@@ -93,6 +97,7 @@ pub fn to_json(state: &State, asset_data: bool) -> String {
         comments: state.comments.iter().map(|t| (**t).clone()).collect(),
         links: state.links.clone(),
         anchors: state.anchors.clone(),
+        removed_anchors: state.removed_anchors.clone(),
         storybook: (!state.storybook.is_empty()).then(|| Storybook {
             sources: state.storybook.clone(),
         }),
@@ -163,7 +168,23 @@ pub fn check_frame_record(r: &FrameRecord) -> Result<()> {
         )));
     }
     let mut ids = BTreeSet::new();
+    let mut total = 0usize;
     for v in &r.versions {
+        total = total.saturating_add(v.html.len());
+        if v.html.len() > MAX_SOURCE_BYTES || total > crate::model::MAX_VERSION_BYTES {
+            return Err(Error::too_large(format!(
+                "frame {:?}: its versions are over {} bytes of source together",
+                r.id,
+                crate::model::MAX_VERSION_BYTES
+            )));
+        }
+        let fits = (1.0..=30_000.0).contains(&v.width) && (1.0..=100_000.0).contains(&v.height);
+        if !fits {
+            return Err(Error::invalid(format!(
+                "frame {:?}: version {:?}'s size is out of its range",
+                r.id, v.id
+            )));
+        }
         let n =
             v.id.strip_prefix('v')
                 .filter(|d| !d.starts_with('0'))
@@ -195,15 +216,108 @@ pub fn from_json(json: &str, asset_data: Option<&BTreeMap<String, Vec<u8>>>) -> 
             "this is not a {FORMAT} file of version {VERSION}"
         )));
     }
-    let file: CanvasFile =
-        serde_json::from_value(value).map_err(|e| bad(format!("the file is not a canvas: {e}")))?;
-    read(file, asset_data).map_err(|e| {
+    let file: CanvasFile = serde_json::from_value(value.clone())
+        .map_err(|e| bad(format!("the file is not a canvas: {e}")))?;
+    let state = read(file, asset_data).map_err(|e| {
         if e.code() == "invalid_file" {
             e
         } else {
             e.in_file()
         }
-    })
+    })?;
+    // A file is taken as it is or not at all: one that would not be written back the same is
+    // refused, never fixed on the way in.
+    let back: serde_json::Value =
+        serde_json::from_str(&to_json(&state, true)).expect("a canvas serializes");
+    if let Some(path) = first_difference(&comparable(value), &comparable(back), "") {
+        return Err(bad(format!(
+            "{path} is not as this engine writes it; the file is not taken"
+        )));
+    }
+    Ok(state)
+}
+
+/// A file's JSON for comparing with how the engine writes it: asset bytes left out (they may
+/// come beside the file), every number as a float, and fields at their defaults (absent, `null`,
+/// `false`, `0`, empty) left out, as CANVAS-MODEL-002 reads them.
+fn comparable(mut value: serde_json::Value) -> serde_json::Value {
+    fn is_default(v: &serde_json::Value) -> bool {
+        match v {
+            serde_json::Value::Null | serde_json::Value::Bool(false) => true,
+            serde_json::Value::Number(n) => n.as_f64() == Some(0.0),
+            serde_json::Value::String(s) => s.is_empty(),
+            serde_json::Value::Array(a) => a.is_empty(),
+            serde_json::Value::Object(o) => o.is_empty(),
+            serde_json::Value::Bool(true) => false,
+        }
+    }
+    fn numbers(v: &mut serde_json::Value) {
+        match v {
+            serde_json::Value::Number(n) => {
+                if let Some(f) = n.as_f64().and_then(serde_json::Number::from_f64) {
+                    *n = f;
+                }
+            }
+            serde_json::Value::Array(items) => items.iter_mut().for_each(numbers),
+            serde_json::Value::Object(map) => {
+                map.values_mut().for_each(numbers);
+                map.retain(|_, v| !is_default(v));
+            }
+            _ => {}
+        }
+    }
+    if let Some(assets) = value
+        .get_mut("assets")
+        .and_then(serde_json::Value::as_array_mut)
+    {
+        for asset in assets {
+            if let Some(asset) = asset.as_object_mut() {
+                asset.remove("data");
+            }
+        }
+    }
+    numbers(&mut value);
+    value
+}
+
+/// The path of the first place two JSON values differ.
+fn first_difference(
+    given: &serde_json::Value,
+    written: &serde_json::Value,
+    at: &str,
+) -> Option<String> {
+    use serde_json::Value;
+    match (given, written) {
+        (Value::Object(left), Value::Object(right)) => {
+            for (key, value) in left {
+                let here = format!("{at}.{key}");
+                match right.get(key) {
+                    Some(other) => {
+                        if let Some(path) = first_difference(value, other, &here) {
+                            return Some(path);
+                        }
+                    }
+                    None => return Some(here),
+                }
+            }
+            right
+                .keys()
+                .find(|key| !left.contains_key(*key))
+                .map(|key| format!("{at}.{key}"))
+        }
+        (Value::Array(left), Value::Array(right)) => {
+            if left.len() != right.len() {
+                return Some(at.to_owned());
+            }
+            left.iter()
+                .zip(right)
+                .enumerate()
+                .find_map(|(i, (value, other))| {
+                    first_difference(value, other, &format!("{at}[{i}]"))
+                })
+        }
+        _ => (given != written).then(|| at.to_owned()),
+    }
 }
 
 fn read(file: CanvasFile, asset_data: Option<&BTreeMap<String, Vec<u8>>>) -> Result<State> {
@@ -339,7 +453,9 @@ fn read(file: CanvasFile, asset_data: Option<&BTreeMap<String, Vec<u8>>>) -> Res
         for message in &thread.messages {
             claim(&message.id, "comment")?;
             message.author.check().map_err(Error::in_file)?;
+            crate::comments::check_text(&message.text).map_err(Error::in_file)?;
         }
+        crate::comments::check_stored_anchor(&thread.anchor).map_err(Error::in_file)?;
         let missing = match &thread.anchor {
             CommentAnchor::Page { page, .. } => state.page(page).is_none(),
             anchor => anchor.frame_id().is_some_and(|f| state.frame(f).is_none()),
@@ -356,6 +472,9 @@ fn read(file: CanvasFile, asset_data: Option<&BTreeMap<String, Vec<u8>>>) -> Res
     }
     for anchor in &file.anchors {
         claim(&anchor.id, "anchor")?;
+    }
+    for id in &file.removed_anchors {
+        claim(id, "removed anchor")?;
     }
     for def in &file.components {
         claim(&def.id, "component")?;
@@ -384,6 +503,7 @@ fn read(file: CanvasFile, asset_data: Option<&BTreeMap<String, Vec<u8>>>) -> Res
     state.comments = file.comments.into_iter().map(Arc::new).collect();
     state.links = file.links;
     state.anchors = file.anchors;
+    state.removed_anchors = file.removed_anchors;
     state.storybook = file.storybook.map(|s| s.sources).unwrap_or_default();
     Ok(state)
 }

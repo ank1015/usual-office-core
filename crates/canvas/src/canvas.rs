@@ -164,10 +164,9 @@ impl Canvas {
             stream_reverse.extend(applied.stream_reverse.iter().flatten().cloned());
         }
         combined.stream_reverse = (!stream_reverse.is_empty()).then_some(stream_reverse);
-        if let Some(outer) = self.units.last_mut()
-            && let Some((_, cx)) = unit.batches.last()
-        {
-            outer.batches.push((combined.clone(), cx.clone()));
+        // The outer unit keeps each batch with its own context.
+        if let Some(outer) = self.units.last_mut() {
+            outer.batches.extend(unit.batches);
         }
         Ok(combined)
     }
@@ -185,16 +184,38 @@ impl Canvas {
             if applied.reverse.is_empty() {
                 continue;
             }
-            let (next, undone) = run(&state, applied.reverse.clone(), cx)?;
+            // A reverse is not a new edit against what its batch read: no `ifRevision`.
+            let cx = Context {
+                if_revision: std::collections::BTreeMap::new(),
+                ..cx.clone()
+            };
+            let (next, undone) = run(&state, applied.reverse.clone(), &cx)?;
             state = next;
             changes.extend(undone.changes);
         }
-        let unit = self.units.pop().expect("checked above");
-        state.streams = unit
-            .streams
-            .into_iter()
-            .filter(|(frame, _)| state.frames.contains_key(frame))
-            .collect();
+        let unit = self
+            .units
+            .pop()
+            .ok_or_else(|| Error::invalid("no unit is open"))?;
+        // The streams open when the unit began are open again, each frame's document streaming
+        // from where the rollback left it; one whose frame is gone, or does not read, is dropped.
+        let mut streams = std::collections::BTreeMap::new();
+        for (frame, mut stream) in unit.streams {
+            let mut meter = state.meter();
+            let Some(f) = state.frames.get(&frame) else {
+                continue;
+            };
+            if !f.doc.is_streaming() {
+                let Ok(doc) = f.doc.get(&mut meter.budget).cloned() else {
+                    continue;
+                };
+                let f = state.frame_mut(&frame).expect("found above");
+                f.doc = crate::doc::FrameDoc::streaming(doc);
+            }
+            stream.len16 = state.frames[&frame].doc.source().encode_utf16().count();
+            streams.insert(frame, stream);
+        }
+        state.streams = streams;
         self.state = state;
         Ok(changes)
     }

@@ -379,6 +379,8 @@ pub struct State {
     pub comments: Vec<Arc<Thread>>,
     pub links: Vec<Link>,
     pub anchors: Vec<Anchor>,
+    /// The ids of removed anchors: never given again (CANVAS-LINK-006).
+    pub removed_anchors: std::collections::BTreeSet<String>,
     pub storybook: Vec<StorybookSource>,
     pub streams: BTreeMap<String, Stream>,
     /// The bytes of frame HTML tokenized since the handle was made (CANVAS-EL-035), shared by
@@ -411,6 +413,7 @@ impl Default for State {
             comments: Vec::new(),
             links: Vec::new(),
             anchors: Vec::new(),
+            removed_anchors: std::collections::BTreeSet::new(),
             storybook: Vec::new(),
             streams: BTreeMap::new(),
             parsed: Arc::default(),
@@ -471,6 +474,7 @@ impl State {
                 .any(|t| t.messages.iter().any(|m| m.id == id))
             || self.links.iter().any(|l| l.id == id)
             || self.anchors.iter().any(|a| a.id == id)
+            || self.removed_anchors.contains(id)
             || self.components.components.iter().any(|c| c.id == id)
             || self.tokens.tokens.iter().any(|t| t.id == id)
             || self.tokens.themes.iter().any(|t| t.id == id)

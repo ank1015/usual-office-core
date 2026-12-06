@@ -169,6 +169,24 @@ export type Snapshot = Omit<CanvasSnapshot, 'code'> & { code?: CodeLink | null }
 export type LibraryAsset = CanvasLibraryAsset & { bytes: Uint8Array };
 /** A read with the frame revision it was made at, for `ifRevision`. */
 export type Revised<T> = T & { revision: number };
+/** A value (LINK-VALUE-001), or a canvas picture (CANVAS-LINK-009) with its asset's bytes. */
+export type LinkValue =
+  | { type: 'text'; paragraphs: { text: string; style?: string }[] }
+  | {
+      type: 'table';
+      header: boolean;
+      columns: { name: string }[];
+      rows: { text: string; value?: unknown }[][];
+    }
+  | {
+      type: 'picture';
+      format: string;
+      width: number;
+      height: number;
+      alt?: string;
+      asset: string;
+      bytes: Uint8Array;
+    };
 /** `renderFrame`'s options (CANVAS-EL-009): asset ids to the URLs the render form uses. */
 export type RenderOptions = Omit<CanvasRenderOptions, 'assetUrls'> & {
   assetUrls?: Record<string, string>;
@@ -206,21 +224,28 @@ function read<T>(fn: () => string): T {
 /** An optional argument, sent as JSON. */
 const optional = (value: object | undefined) => (value === undefined ? undefined : toJson(value));
 
-/** A batch the engine returns, with each asset's bytes (JSON numbers) as a `Uint8Array`. */
-function withBytes(ops: Op[]): Op[] {
-  for (const op of ops) {
-    if (op.type === 'addAsset' && Array.isArray(op.bytes)) {
-      op.bytes = Uint8Array.from(op.bytes as number[]);
-    }
+/** A batch the engine returns: its JSON, with each asset's bytes beside it as a `Uint8Array`. */
+function applied(result: { json: string; data: Uint8Array; lengths: Uint32Array }): Applied {
+  const parts: Uint8Array[] = [];
+  let at = 0;
+  for (const length of result.lengths) {
+    parts.push(result.data.slice(at, at + length));
+    at += length;
   }
-  return ops;
-}
-
-function applied(json: string): Applied {
-  const result = JSON.parse(json) as Applied;
-  withBytes(result.reverse);
-  if (result.streamReverse !== undefined) withBytes(result.streamReverse);
-  return result;
+  const withBytes = (ops: Op[]) => {
+    for (const op of ops) {
+      if (op.type !== 'addAsset' && op.type !== 'refreshLink') continue;
+      const bytes: unknown = op.bytes;
+      if (typeof bytes === 'object' && bytes !== null && '$bytes' in bytes) {
+        const part = parts[(bytes as { $bytes: number }).$bytes];
+        if (part !== undefined) op.bytes = part;
+      }
+    }
+  };
+  const batch = JSON.parse(result.json) as Applied;
+  withBytes(batch.reverse);
+  if (batch.streamReverse !== undefined) withBytes(batch.streamReverse);
+  return batch;
 }
 
 /** Byte strings one after another, with where each ends. */
@@ -235,14 +260,13 @@ function packed(parts: Uint8Array[]): { data: Uint8Array; lengths: Uint32Array }
   return { data, lengths };
 }
 
-// Operations cross as JSON, read by the reader the file needs. A property set to `undefined`
-// reads as `null`, a lone surrogate as U+FFFD, and each `Uint8Array` crosses beside the JSON,
-// named in it as `{ "$bytes": index }`.
+// Operations cross as JSON, read by the reader the file needs. A property set to `undefined` is
+// left out (as if not given: it never clears a field), a lone surrogate reads as U+FFFD, and each
+// `Uint8Array` crosses beside the JSON, named in it as `{ "$bytes": index }`.
 const loneSurrogate = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 function opsJson(input: Op | Op[]) {
   const binaries: Uint8Array[] = [];
   const json = JSON.stringify(input, (_key, value: unknown) => {
-    if (value === undefined) return null;
     if (value instanceof Uint8Array) {
       binaries.push(value);
       return { $bytes: binaries.length - 1 };
@@ -419,6 +443,16 @@ export class Canvas implements Disposable {
   /** The id of the data link an element names, or `null` (CANVAS-LINK-005). */
   elementLink(frame: string, element: string): string | null {
     return call(() => this.#inner.elementLink(frame, element)) ?? null;
+  }
+
+  /**
+   * The value an anchor gives (CANVAS-LINK-007): `text`, `table`, or `picture` with its asset's
+   * bytes. Throws `missingAddress` when the anchor's element is gone.
+   */
+  linkValue(anchor: string): LinkValue {
+    const value = read<LinkValue>(() => this.#inner.linkValue(anchor));
+    if (value.type === 'picture') value.bytes = this.assetBytes(value.asset);
+    return value;
   }
 
   guides(page?: string): Guide[] {

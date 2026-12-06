@@ -746,8 +746,19 @@ impl Tx<'_> {
         self.frames_limit(1)?;
         crate::file::check_frame_record(&record)?;
         self.written(&record.html)?;
+        // A reverse is a write like any other: the inline-data rule (CANVAS-AGENT-021), the
+        // applying author as the last editor, and an approval dropped as a source write drops
+        // it (CANVAS-AGENT-025).
+        crate::html::check_inline_data(&record.html, &[] as &[&str])?;
         let mut frame = Frame::from_record(record);
         frame.revision += 1;
+        frame.updated_by = self.cx.author.clone();
+        frame.updated_at = self.cx.at;
+        if let Some(approval) = frame.approval.as_mut()
+            && approval.status == crate::model::ApprovalStatus::ReadyForDev
+        {
+            approval.status = crate::model::ApprovalStatus::NeedsReview;
+        }
         let (id, page, locked) = (frame.id.clone(), frame.page.clone(), frame.locked);
         self.s.frames.insert(id.clone(), Arc::new(frame));
         self.s
