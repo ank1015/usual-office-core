@@ -30,6 +30,8 @@ export type SlotProps = {
   session: CanvasSession;
   /** For `layers.elements`: the frame whose rows to show. */
   frame?: string | undefined;
+  /** For `layers.elements`: the Layers search text as typed ("" when none). */
+  query?: string | undefined;
 };
 
 const slots = new Map<SlotName, ComponentType<SlotProps>>();

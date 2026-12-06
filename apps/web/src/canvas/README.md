@@ -73,7 +73,7 @@ box and the Keyboard Shortcuts dialog list what is registered; `actions.run(id, 
 
 `registerSlot(name, Component)`; the component gets `{ session, frame? }`. Until one is
 registered the shell shows an empty pane. Slots: `left.assets`, `left.tokens`,
-`layers.elements` (element rows under an open frame row; gets `frame`), `right.design` (shown
+`layers.elements` (element rows under an open frame row; gets `frame` and the search `query`), `right.design` (shown
 while elements are picked; with only frames selected the shell shows their name, X, Y, W, H
 and rotation, and with nothing selected the page's Background), `right.prototype`, `right.html`, `right.comments` (Comment mode), and
 `stage.overlay` (drawn over the stage in its own coordinates; read the camera from the view).

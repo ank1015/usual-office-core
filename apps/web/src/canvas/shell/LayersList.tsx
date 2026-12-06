@@ -293,7 +293,7 @@ export function LayersList({
               </div>
               {isOpen && !f.standalone ? (
                 <div role="group" className="cv-layer-elements">
-                  <Slot name="layers.elements" session={session} frame={f.id} />
+                  <Slot name="layers.elements" session={session} frame={f.id} query={query} />
                 </div>
               ) : null}
             </div>
