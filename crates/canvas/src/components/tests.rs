@@ -2755,3 +2755,193 @@ fn canvas_comp_013_rewrite_carries_bindings() {
     let (_, issues) = rewrite(CARD, "<div><h2>x</h2><p>y</p></div>", &[]);
     assert!(issues.is_empty());
 }
+
+// ----- CANVAS-COMP-027: reads -----
+
+#[test]
+fn canvas_comp_027_catalog_counts_and_use() {
+    let mut state = card_tab();
+    state.components.push({
+        let mut d = def("old", "Old", BUTTON, &[]);
+        d.status = Status::Deleted;
+        d
+    });
+    let (one, _) = expanded(&state, &r#"<uo-use component="Card"></uo-use>"#.repeat(2));
+    let (two, _) = expanded(
+        &state,
+        r#"<uo-use component="Card"></uo-use><uo-use component="Button"></uo-use>"#,
+    );
+    let counts = [
+        instance_counts(&one.source()),
+        instance_counts(&two.source()),
+    ];
+    assert_eq!(counts[0].get("card"), Some(&2));
+    let mut r = Renderer::new(&state, &Parser);
+    let all = catalog(&mut r, None, None, &counts);
+    let names: Vec<&str> = all.iter().map(|e| e.name.as_str()).collect();
+    assert_eq!(names, ["Card", "Button"]);
+    assert_eq!(
+        all[0].usage,
+        Usage {
+            instances: 3,
+            frames: 2
+        }
+    );
+    assert_eq!(
+        all[1].usage,
+        Usage {
+            instances: 1,
+            frames: 1
+        }
+    );
+    assert_eq!(
+        all[0].use_,
+        r#"<uo-use component="Card" title="Title" text="Body"></uo-use>"#
+    );
+    assert_eq!(
+        all[1].use_,
+        r#"<uo-use component="Button" label="Go" tone="primary"></uo-use>"#
+    );
+    let json = serde_json::to_value(&all[0]).expect("serializes");
+    assert!(json.get("use").is_some() && json["usage"]["frames"] == 2);
+    assert_eq!(catalog(&mut r, Some("butt"), None, &counts).len(), 1);
+    let deleted = catalog(&mut r, None, Some(Status::Deleted), &counts);
+    assert_eq!(deleted[0].id, "old");
+}
+
+#[test]
+fn canvas_comp_027_definition_usages_and_revisions() {
+    let mut state = card_tab();
+    let panel = r#"<section data-uo-part="k1"><h3 data-uo-part="k2" data-uo-if="tone=ghost" data-uo-prop="title">H</h3><div data-uo-part="k3" data-uo-slot="body"></div></section>"#;
+    state
+        .components
+        .push(def("panel", "Panel", panel, &[tone()]));
+    let mut r = Renderer::new(&state, &Parser);
+    let read = component_read(&mut r, state.get("panel").expect("panel"));
+    assert_eq!(read.parts.len(), 3);
+    assert_eq!(read.parts[1].bindings, ["title"]);
+    assert_eq!(read.parts[1].condition.as_deref(), Some("tone=ghost"));
+    assert_eq!(read.parts[2].slot.as_deref(), Some("body"));
+    let json = serde_json::to_value(&read).expect("serializes");
+    assert_eq!(json["id"], "panel");
+    assert!(json["parts"].is_array());
+    // Usages.
+    let (mut tree, _) = expanded(
+        &state,
+        r#"<uo-use component="Card" title="A"></uo-use><uo-use component="Panel"><uo-use component="Button"></uo-use></uo-use>"#,
+    );
+    let h2 = tree.find(attr::PART, "k2");
+    tree.set_attribute(&h2, "style", Some("color: red"));
+    let card = tree.find(attr::INSTANCE, "card");
+    rerender(&mut tree, &mut Renderer::new(&state, &Parser), &card);
+    let all = usages(&tree, &state, "f1", "p1", None);
+    let summary: Vec<(&str, bool)> = all
+        .iter()
+        .map(|u| (u.component.as_str(), u.nested))
+        .collect();
+    assert_eq!(
+        summary,
+        [("card", false), ("panel", false), ("button", true)]
+    );
+    assert_eq!(all[0].overridden_parts, ["k2"]);
+    assert_eq!(all[0].props["title"], "A");
+    assert_eq!(usages(&tree, &state, "f1", "p1", Some("button")).len(), 1);
+    // Revisions, newest first.
+    set_template(&mut state, "card", &CARD.replace("Body", "B2"));
+    set_template(&mut state, "card", &CARD.replace("Body", "B3"));
+    let card = state.get("card").expect("card");
+    let list = card.revision_list(false);
+    assert_eq!(list.iter().map(|r| r.rev).collect::<Vec<_>>(), [2, 1]);
+    assert!(list[0].template.is_none());
+    assert!(
+        card.revision_list(true)[0]
+            .template
+            .as_deref()
+            .is_some_and(|t| t.contains("B2"))
+    );
+}
+
+#[test]
+fn canvas_comp_027_preview_cells_and_document() {
+    let state = card_tab();
+    let button = state.get("button").expect("button");
+    let cells = preview_cells(
+        button,
+        &BTreeMap::from([(
+            "tone".to_owned(),
+            PreviewValue::Many(vec!["primary".into(), "ghost".into()]),
+        )]),
+    )
+    .expect("cells");
+    assert_eq!(cells.len(), 2);
+    let mut r = Renderer::new(&state, &Parser);
+    let doc = preview_document(&mut r, button, &cells, "<style data-uo-tokens></style>");
+    assert_eq!(doc.matches("data-uo-cell=").count(), 2);
+    assert!(doc.contains("data-tone=\"ghost\"") && doc.contains("uo:preview-size"));
+    assert!(doc.contains("width:720px") && doc.contains("min-height:170px"));
+    assert_eq!(
+        preview_cells(button, &BTreeMap::new()).expect("one").len(),
+        1
+    );
+    let refused = preview_cells(
+        button,
+        &BTreeMap::from([("tone".to_owned(), PreviewValue::One("pink".into()))]),
+    );
+    assert_eq!(refused.unwrap_err().code(), "invalid_value");
+    let many: Vec<String> = (0..13).map(|n| n.to_string()).collect();
+    let refused = preview_cells(
+        button,
+        &BTreeMap::from([("label".to_owned(), PreviewValue::Many(many))]),
+    );
+    assert_eq!(refused.unwrap_err().code(), "too_large");
+}
+
+#[test]
+fn canvas_comp_027_candidates() {
+    let card = r#"<div class="pricing-card p-4"><h3>Basic</h3><p>$9</p><button>Buy</button></div>"#;
+    let one = page(&format!("<main>{card}<p>alone</p></main>"));
+    let two = page(&format!(
+        "<section>{}</section>",
+        card.replace("Basic", "Pro")
+    ));
+    let body = |t: &Tree| {
+        let html = t.children(None);
+        let TreeChild::Element(html) = &html[0] else {
+            panic!()
+        };
+        let TreeChild::Element(b) = &t.children(Some(html))[1] else {
+            panic!()
+        };
+        read_fragment(t, b)
+    };
+    let (f1, f2) = (body(&one), body(&two));
+    let found = candidates(
+        &[("f1".into(), &f1), ("f2".into(), &f2)],
+        CandidateOptions::default(),
+    );
+    assert_eq!(found.len(), 1, "{found:?}");
+    let c = &found[0];
+    assert_eq!((c.occurrences, c.frames, c.elements_each), (2, 2, 4));
+    assert_eq!(c.suggested_name, "Pricing Card");
+    assert_eq!(c.sample_text, "Basic $9 Buy");
+    assert_eq!(c.shape, "div.p-4.pricing-card(h3,p,button)");
+    assert_eq!(c.example.frame, "f1");
+    assert_eq!(
+        c.example.element,
+        one.find_all("class", "pricing-card p-4")[0]
+    );
+    // Fewer frames than asked, and a limit.
+    let opts = CandidateOptions {
+        min_frames: 3,
+        ..CandidateOptions::default()
+    };
+    assert!(candidates(&[("f1".into(), &f1), ("f2".into(), &f2)], opts).is_empty());
+    let opts = CandidateOptions {
+        limit: 0,
+        ..CandidateOptions::default()
+    };
+    assert!(candidates(&[("f1".into(), &f1)], opts).is_empty());
+    let opts: CandidateOptions =
+        serde_json::from_value(serde_json::json!({ "minOccurrences": 1 })).expect("reads");
+    assert_eq!(opts.limit, 12);
+}

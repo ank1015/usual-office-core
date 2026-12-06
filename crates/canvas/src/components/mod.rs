@@ -17,6 +17,7 @@ mod markup;
 mod merge;
 mod model;
 mod ops;
+mod reads;
 mod render;
 mod scope;
 #[cfg(test)]
@@ -44,6 +45,11 @@ pub use model::{
 pub use ops::{
     Applied, Change, ComponentOp, Context, CopySource, MainPlace, WriteMain, apply, declared_props,
     max_part_key,
+};
+pub use reads::{
+    Candidate, CandidateExample, CandidateOptions, CatalogEntry, ComponentRead, MAX_PREVIEW_CELLS,
+    PartRead, PreviewValue, RevisionRead, Usage, UsageRead, candidates, catalog, component_read,
+    default_props, instance_counts, preview_cells, preview_document, usages, use_tag,
 };
 pub use render::{
     Ids, InstanceState, Marker, ParseHtml, PartOverride, Renderer, child_path, is_tag_name,

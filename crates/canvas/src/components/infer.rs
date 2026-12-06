@@ -90,7 +90,7 @@ const UTILITY_STEMS: [&str; 64] = [
     "container",
 ];
 
-fn is_utility(class: &str) -> bool {
+pub(crate) fn is_utility(class: &str) -> bool {
     class.contains([':', '[', ']', '/', '.'])
         || class.starts_with('-')
         || UTILITY_STEMS.iter().any(|stem| {
@@ -100,7 +100,7 @@ fn is_utility(class: &str) -> bool {
 
 /// An element's own name: `data-name`, else its last class that is no utility class, shorter
 /// than 30 characters; as a prop name.
-fn own_name(f: &Fragment, el: usize) -> Option<String> {
+pub(crate) fn own_name(f: &Fragment, el: usize) -> Option<String> {
     if let Some(name) = f.attr(el, "data-name")
         && !name.trim().is_empty()
     {
