@@ -152,7 +152,7 @@ agent mark.
 
 ### CANVAS-COMMENT-008: Comment mode
 
-Comment mode (the mode menu, CANVAS-STAGE-001, or C; Escape returns to the previous mode and its
+Comment mode (the tool rail's Comment tool, CANVAS-STAGE-001, or C; Escape returns to the previous mode and its
 selection) makes the cursor a small pin in the author's colour. A click opens a composer at the spot, anchored to what is
 under it: an element (by the frame runtime's hit test, CANVAS-EDIT), the frame's background, or
 the bare page. Its placeholder says which: "Comment on this element…", "Comment on this frame…",
@@ -186,9 +186,9 @@ line, Escape or a click outside discards an empty composer.
 
 ### CANVAS-COMMENT-010: The Comments pane
 
-The Comments pane, opened by Comments on the tab row (CANVAS-STAGE-001), lists the current page's
+The Comments pane, shown in the right sidebar in Comment mode (CANVAS-STAGE-001), lists the current page's
 threads, newest activity first, filtered All, Active or Resolved (DOCS-COMMENT-003), with the
-active count as that button's badge. A row shows the
+active count as the badge of the rail's Comment tool. A row shows the
 author, time, text, where it is (the frame's name, or "Page"; "Element removed" and the snippet
 for a detached thread), the reply count, a reply box, Resolve or Reopen, and "Resolved by
 <name>". Clicking a row flies the stage to the pin and opens the thread. Delete offers the current

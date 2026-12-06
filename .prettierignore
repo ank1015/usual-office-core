@@ -4,3 +4,4 @@ target/
 dist/
 .notes/
 spec/acceptance/fixtures/canvas-parse/
+spec/acceptance/fixtures/html5lib/
