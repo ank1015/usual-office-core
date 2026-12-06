@@ -109,17 +109,46 @@ fn inline_helpers_spill_the_whole_result() {
     }
 }
 
+// The earlier tests named their locals x, y, row, col, i and j, never R or C, and LET had at
+// most two pairs; R and C were refused as local names, so the shapes Excel's own examples use
+// (`LAMBDA(r,c,r*c)`, `LET(a,…,b,…,c,…,…)`) gave #VALUE!.
 #[test]
 fn let_binds_three_or_more_names_in_order() {
-    each(&[
-        ("=LET(a,1,b,a+1,d,a+b,a+b+d)", n(6.)),
-        (
-            "=LET(first,1,second,first+1,third,first+second,fourth,second+third,first+fourth)",
-            n(6.),
-        ),
-        ("=LET(a,1,b,a+1,d,a+b,e,b+d,f,d+e,g,e+f,g)", n(13.)),
-        ("=LET(a,1,b,2,c,3,a+b+c)", VALUE),
-    ]);
+    each_with(
+        &[("A1", "10"), ("A2", "4"), ("B1", "2")],
+        &[
+            ("=LET(a,2,b,3,c,a*b,c+A1)", n(16.)),
+            ("=LET(a,1,b,2,c,3,a+b+c)", n(6.)),
+            ("=LET(a,1,b,a+1,d,a+b,a+b+d)", n(6.)),
+            ("=LET(r,A1,c,A2,r*c)", n(40.)),
+            ("=LET(a,A1,b,a*B1,c,b-A2,d,c/B1,a+b+c+d)", n(54.)),
+            (
+                "=LET(first,A1,second,first+A2,third,first+second,fourth,second+third,fourth-B1)",
+                n(36.),
+            ),
+            ("=LET(a,1,b,a+1,c,a+b,d,b+c,e,c+d,e)", n(8.)),
+            ("=LET(a,A1:A2,b,B1,c,SUM(a)*b,c)", n(28.)),
+            // A LET's name is the cell's own column letter only as a reference: C1 stays a cell.
+            ("=LET(c,5,C1+c)", n(5.)),
+        ],
+    );
+}
+
+#[test]
+fn inline_lambda_arguments_name_their_parameters_r_and_c() {
+    each_with(
+        &[("A1", "1"), ("B1", "2"), ("A2", "3"), ("B2", "4")],
+        &[
+            ("=INDEX(BYROW(A1:B2,LAMBDA(r,SUM(r))),2)", n(7.)),
+            ("=INDEX(BYCOL(A1:B2,LAMBDA(c,MAX(c))),1,2)", n(4.)),
+            ("=INDEX(MAKEARRAY(2,3,LAMBDA(r,c,r*10+c)),2,3)", n(23.)),
+            ("=SUM(MAP(A1:B2,LAMBDA(c,c*2)))", n(20.)),
+            ("=REDUCE(0,A1:B2,LAMBDA(r,c,r+c))", n(10.)),
+            ("=LET(f,LAMBDA(r,c,r+c),f(A1,B2))", n(5.)),
+            ("=LET(n,2,INDEX(BYROW(A1:B2,LAMBDA(r,SUM(r)*n)),1))", n(6.)),
+            ("=LAMBDA(r,c,r-c)(A2,B1)", n(1.)),
+        ],
+    );
 }
 
 #[test]

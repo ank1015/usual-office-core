@@ -740,11 +740,9 @@ impl Formula {
                 } if stride == 1 => (name.clone(), true),
                 _ => continue,
             };
-            // Excel reserves R and C for worksheet names and LET, but its LAMBDA helper
-            // examples use them as local parameters, where bare letters are unambiguous.
-            if stride == 2 && matches!(name.as_str(), "r" | "c")
-                || stride == 1 && name.contains('.')
-            {
+            // R and C cannot name a range in the Name Manager, but a formula's own names can be
+            // either (`LAMBDA(r,c,r*c)`, `LET(r,ROWS(A1:A9),…)`): bare, they are no reference.
+            if stride == 1 && name.contains('.') {
                 continue;
             }
             self.nodes[declaration] = Expr::Local {
