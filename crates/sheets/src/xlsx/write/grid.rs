@@ -80,11 +80,17 @@ fn include(cells: &mut BTreeSet<CellRef>, r: Range, omitted: &mut Omissions) {
         }
     }
 }
-fn cell(xml: &mut Writer, book: &Workbook, index: usize, at: CellRef, catalog: &mut Catalog) {
+fn cell(
+    xml: &mut Writer,
+    book: &Workbook,
+    index: usize,
+    at: CellRef,
+    input: Option<&str>,
+    catalog: &mut Catalog,
+) {
     let sheet = &book.sheets[index];
     let id = catalog.index(style(sheet, at));
     let place = Place { sheet: index, at };
-    let input = sheet.cells.get(&at);
     let value = input.map_or_else(
         || book.formulas.spilled(place).unwrap_or(Value::Empty),
         |v| book.formulas.value(place, v),
@@ -97,23 +103,25 @@ fn cell(xml: &mut Writer, book: &Workbook, index: usize, at: CellRef, catalog: &
         Value::Text(_) => "inlineStr",
         _ => "n",
     };
-    let mut attrs = vec![
-        ("r", at.to_a1()),
-        ("s", id.to_string()),
-        ("t", kind.to_owned()),
+    let reference = at.to_a1();
+    let style = id.to_string();
+    // Only a formula's cell can spill.
+    let spill = formula.and_then(|_| book.formulas.spill_last(place));
+    let attrs = [
+        ("r", reference.as_str()),
+        ("s", &style),
+        ("t", kind),
+        ("cm", "1"),
     ];
-    if book.formulas.spill_last(place).is_some() {
-        attrs.push(("cm", "1".into()));
-    }
-    xml.open_attrs("c", &attrs);
+    xml.open("c", if spill.is_some() { &attrs } else { &attrs[..3] });
     if let Some(f) = formula {
         let f = crate::xlsx::grid::excel_formula(f);
-        if let Some(end) = book.formulas.spill_last(place) {
+        if let Some(end) = spill {
             xml.leaf(
                 "f",
                 &[
                     ("t", "array"),
-                    ("ref", &format!("{}:{}", at.to_a1(), end.to_a1())),
+                    ("ref", &format!("{reference}:{}", end.to_a1())),
                 ],
                 &f,
             );
@@ -205,6 +213,8 @@ fn rows(
     }
     xml.open("sheetData", &[]);
     let mut cells = cells.into_iter().peekable();
+    // Every input's cell is among `cells`, both in order: walk the inputs alongside them.
+    let mut inputs = sheet.cells.iter().peekable();
     for row in rows {
         let mut a = vec![("r", (row + 1).to_string())];
         let level = crate::xlsx::outline::level(sheet, crate::DataAxis::Rows, row);
@@ -232,7 +242,16 @@ fn rows(
         }
         xml.open_attrs("row", &a);
         while let Some(at) = cells.next_if(|at| at.row == row) {
-            cell(xml, book, index, at, catalog);
+            while inputs.next_if(|(input_at, _)| **input_at < at).is_some() {}
+            let input = inputs.next_if(|(input_at, _)| **input_at == at);
+            cell(
+                xml,
+                book,
+                index,
+                at,
+                input.map(|(_, input)| input.as_str()),
+                catalog,
+            );
         }
         xml.close("row");
     }

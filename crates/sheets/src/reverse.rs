@@ -155,6 +155,29 @@ fn widened(range: Range) -> Range {
     }
 }
 
+/// Consecutive cells in a fill share most of their widened undo scope. Combine rectangles
+/// only when their union is rectangular, keeping precisely the same covered cells.
+fn undo_areas(ranges: &[Range]) -> Vec<Range> {
+    let mut areas: Vec<Range> = Vec::new();
+    for r in ranges.iter().copied().map(widened) {
+        if let Some(last) = areas.last_mut()
+            && ((last.start_col == r.start_col
+                && last.end_col == r.end_col
+                && last.start_row <= r.end_row.saturating_add(1)
+                && r.start_row <= last.end_row.saturating_add(1))
+                || (last.start_row == r.start_row
+                    && last.end_row == r.end_row
+                    && last.start_col <= r.end_col.saturating_add(1)
+                    && r.start_col <= last.end_col.saturating_add(1)))
+        {
+            *last = around(*last, r);
+        } else {
+            areas.push(r);
+        }
+    }
+    areas
+}
+
 fn single(row: u32, col: u32) -> Range {
     Range {
         start_row: row,
@@ -496,7 +519,7 @@ impl Workbook {
                 let mut sheets = Vec::new();
                 let mut kept = Vec::new();
                 for (index, ranges) in areas {
-                    let area: Vec<Range> = ranges.iter().copied().map(widened).collect();
+                    let area = undo_areas(ranges);
                     sheets.push(partial(&self.sheets[*index], &area));
                     kept.push(area);
                 }
@@ -808,7 +831,8 @@ fn cells_diff<T: Clone + PartialEq>(
         None => map_diff(was.iter(), now.iter()),
         Some(area) => {
             let current = within(now, area);
-            map_diff(within(was, area).iter(), current.iter())
+            // The before-image was already clipped to this exact area by partial().
+            map_diff(was.iter(), current.iter())
         }
     }
 }

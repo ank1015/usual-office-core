@@ -111,9 +111,9 @@ struct ColRangeKey {
 
 #[derive(Debug, Default, Clone, PartialEq)]
 struct RangeIndex {
-    /// Single-column ranges keyed by column, then `(last_row, first_row)`.
+    /// Narrow ranges keyed by column, then `(last_row, first_row)`.
     by_col: BTreeMap<u32, BTreeMap<ColRangeKey, BTreeSet<Place>>>,
-    /// Multi-column ranges on the sheet.
+    /// Wider ranges on the sheet.
     multi: BTreeMap<Area, BTreeSet<Place>>,
 }
 
@@ -123,37 +123,43 @@ impl RangeIndex {
     }
 
     fn insert(&mut self, area: Area, place: Place) {
-        if area.first.col == area.last.col {
+        if area.cols() <= 4 {
             let key = ColRangeKey {
                 last_row: area.last.row,
                 first_row: area.first.row,
             };
-            self.by_col
-                .entry(area.first.col)
-                .or_default()
-                .entry(key)
-                .or_default()
-                .insert(place);
+            // Narrow horizontal ranges are common in row totals. Index each of their
+            // columns so that an edit elsewhere need not visit every such formula.
+            for col in area.first.col..=area.last.col {
+                self.by_col
+                    .entry(col)
+                    .or_default()
+                    .entry(key)
+                    .or_default()
+                    .insert(place);
+            }
         } else {
             self.multi.entry(area).or_default().insert(place);
         }
     }
 
     fn remove(&mut self, area: Area, place: Place) {
-        if area.first.col == area.last.col {
+        if area.cols() <= 4 {
             let key = ColRangeKey {
                 last_row: area.last.row,
                 first_row: area.first.row,
             };
-            if let Some(col_map) = self.by_col.get_mut(&area.first.col) {
-                if let Some(dependents) = col_map.get_mut(&key) {
-                    dependents.remove(&place);
-                    if dependents.is_empty() {
-                        col_map.remove(&key);
+            for col in area.first.col..=area.last.col {
+                if let Some(col_map) = self.by_col.get_mut(&col) {
+                    if let Some(dependents) = col_map.get_mut(&key) {
+                        dependents.remove(&place);
+                        if dependents.is_empty() {
+                            col_map.remove(&key);
+                        }
                     }
-                }
-                if col_map.is_empty() {
-                    self.by_col.remove(&area.first.col);
+                    if col_map.is_empty() {
+                        self.by_col.remove(&col);
+                    }
                 }
             }
         } else if let Some(dependents) = self.multi.get_mut(&area) {

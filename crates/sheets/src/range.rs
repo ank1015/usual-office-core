@@ -21,6 +21,18 @@ pub struct Range {
 }
 
 impl Range {
+    /// The row-major map interval between the corners of a checked rectangle.
+    /// Entries between its first and last rows still need a column check.
+    pub(crate) fn cell_bounds(self) -> std::ops::RangeInclusive<CellRef> {
+        CellRef {
+            row: self.start_row,
+            col: self.start_col,
+        }..=CellRef {
+            row: self.end_row,
+            col: self.end_col,
+        }
+    }
+
     pub(crate) fn check(self) -> Result<(), Error> {
         CellRef::new(self.end_row, self.end_col)?;
         if self.start_row > self.end_row || self.start_col > self.end_col {

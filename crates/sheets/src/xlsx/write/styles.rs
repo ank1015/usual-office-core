@@ -21,10 +21,22 @@ pub(super) struct Catalog {
 }
 impl Catalog {
     pub fn index(&mut self, f: Style) -> usize {
-        if let Some(last) = self.last
-            && self.styles[last] == f
-        {
-            return last;
+        // Worksheets commonly reuse just a few styles across millions of cells: the last style
+        // used, and for a small catalog a direct comparison, avoid serializing and hashing every
+        // cell. Styles with a rotation or a zero font size are left to the key: 0.0 equals -0.0,
+        // but the two are written, and so kept, apart.
+        if f.format.rotation.is_none() && f.format.font_size.is_none_or(|size| size != 0.0) {
+            if let Some(last) = self.last
+                && self.styles[last] == f
+            {
+                return last;
+            }
+            if self.styles.len() <= 8
+                && let Some(index) = self.styles.iter().position(|style| style == &f)
+            {
+                self.last = Some(index);
+                return index;
+            }
         }
         let key = serde_json::to_string(&(&f.format, &f.borders)).expect("serializable style");
         let next = self.styles.len();

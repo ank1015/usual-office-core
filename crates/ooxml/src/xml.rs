@@ -102,6 +102,15 @@ pub enum Node {
 }
 
 impl Element {
+    fn push_child(&mut self, child: Node) {
+        // Most cells have a single value element, itself containing just one text node.
+        // Start these lists with one slot; rows and other wider elements grow normally.
+        if self.children.capacity() == 0 {
+            self.children.reserve_exact(1);
+        }
+        self.children.push(child);
+    }
+
     /// Whether it is this element.
     pub fn is(&self, ns: &str, name: &str) -> bool {
         self.name == name && self.ns == ns
@@ -149,19 +158,25 @@ pub fn escape(text: &str) -> String {
 }
 
 fn push_escaped(out: &mut String, text: &str) {
-    for c in text.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\t' => out.push_str("&#9;"),
-            '\n' => out.push_str("&#10;"),
-            '\r' => out.push_str("&#13;"),
-            c if is_char(c) => out.push(c),
-            _ => {}
-        }
+    // Text is mostly kept as it is: copy each run of it at once, up to what is escaped or left out.
+    let mut kept = 0;
+    for (at, c) in text.char_indices() {
+        let escaped = match c {
+            '&' => "&amp;",
+            '<' => "&lt;",
+            '>' => "&gt;",
+            '"' => "&quot;",
+            '\t' => "&#9;",
+            '\n' => "&#10;",
+            '\r' => "&#13;",
+            c if is_char(c) => continue,
+            _ => "",
+        };
+        out.push_str(&text[kept..at]);
+        out.push_str(escaped);
+        kept = at + c.len_utf8();
     }
+    out.push_str(&text[kept..]);
 }
 
 /// Whether XML 1.0 can hold a character.
@@ -331,7 +346,7 @@ impl<'a> Parser<'a> {
                 let end = self.skip_past("]]>", "a CDATA section")?;
                 let text = self.text[start..end].to_owned();
                 let open = stack.last_mut().ok_or("text is outside the root element")?;
-                open.element.children.push(Node::Text(text));
+                open.element.push_child(Node::Text(text));
             } else if rest.starts_with("<!") {
                 return Err("a part has a document type, which Office's parts never have".into());
             } else if rest.starts_with("</") {
@@ -346,7 +361,7 @@ impl<'a> Parser<'a> {
                 self.capture_fragment(&mut open);
                 self.scopes.truncate(self.scopes.len() - open.declared);
                 match stack.last_mut() {
-                    Some(parent) => parent.element.children.push(Node::Element(open.element)),
+                    Some(parent) => parent.element.push_child(Node::Element(open.element)),
                     None => root = Some(open.element),
                 }
             } else if rest.starts_with('<') {
@@ -358,7 +373,7 @@ impl<'a> Parser<'a> {
                     self.capture_fragment(&mut open);
                     self.scopes.truncate(self.scopes.len() - open.declared);
                     match stack.last_mut() {
-                        Some(parent) => parent.element.children.push(Node::Element(open.element)),
+                        Some(parent) => parent.element.push_child(Node::Element(open.element)),
                         None => root = Some(open.element),
                     }
                 } else {
@@ -372,7 +387,7 @@ impl<'a> Parser<'a> {
                 let raw = &rest[..end];
                 self.at += end;
                 match stack.last_mut() {
-                    Some(open) => open.element.children.push(Node::Text(unescape(raw)?)),
+                    Some(open) => open.element.push_child(Node::Text(unescape(raw)?)),
                     None if raw.trim().is_empty() => {}
                     None => return Err("text is outside the root element".into()),
                 }
@@ -645,6 +660,13 @@ mod tests {
         let kept = "a < b && c > \"d\" 'e'   é😀";
         assert_eq!(root.attr(W, "val"), Some(kept));
         assert_eq!(root.child(W, "t").unwrap().text(), kept);
+    }
+
+    #[test]
+    fn text_is_escaped_in_place_and_what_xml_cannot_hold_is_left_out() {
+        let mut out = String::from("<");
+        push_escaped(&mut out, "a&b\t\u{1}é<\"\r\n>😀\u{FFFE}z");
+        assert_eq!(out, "<a&amp;b&#9;é&lt;&quot;&#13;&#10;&gt;😀z");
     }
 
     #[test]
