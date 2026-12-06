@@ -117,7 +117,7 @@ test('[SHEETS-MENU-002] hyperlink options can remove a link', async ({ page }) =
   await expect(page.getByRole('group', { name: 'Link', exact: true })).toBeHidden();
 });
 
-test('[SHEETS-MENU-002] Copy Link to Range restores the selected cells', async ({
+test('[SHEETS-MENU-002, LINK-SHEET-001] Copy Link to Range restores the selected cells', async ({
   page,
   context,
 }) => {
@@ -133,8 +133,10 @@ test('[SHEETS-MENU-002] Copy Link to Range restores the selected cells', async (
     .getByRole('menu', { name: 'Copy Link', exact: true })
     .getByRole('menuitem', { name: 'To Range' })
     .click();
+  // The cells' anchor, a hidden name made now (LINK-SHEET-001).
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('?at=');
   const link = await page.evaluate(() => navigator.clipboard.readText());
-  expect(new URL(link).hash).toContain('at=sheet%3AB2%3AC3');
+  expect(new URL(link).hash).not.toContain('sheet%3A');
   await cell('A1').click();
   await page.goto(link);
   await expect(cell('B2')).toHaveAttribute('aria-selected', 'true');

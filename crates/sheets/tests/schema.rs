@@ -49,8 +49,10 @@ fn every_kind_of_operation_is_in_the_schema() {
         "removeChart",
         "calculateWorkbook",
         "reorderObject",
+        "setDataLink",
+        "removeDataLink",
     ] {
         assert!(kinds.iter().any(|k| k == kind), "{kind} in {kinds:?}");
     }
-    assert_eq!(kinds.len(), 112);
+    assert_eq!(kinds.len(), 114);
 }

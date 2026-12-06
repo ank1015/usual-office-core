@@ -295,6 +295,8 @@ impl Workbook {
             | Op::CalculateWorkbook
             | Op::SetDefinedName { .. }
             | Op::RemoveDefinedName { .. }
+            | Op::SetDataLink { .. }
+            | Op::RemoveDataLink { .. }
             | Op::SetWorksheetView { .. }
             | Op::Freeze { .. }
             | Op::SetPageSetup { .. }

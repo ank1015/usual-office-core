@@ -9,6 +9,7 @@ import { autoOutline, clearOutline, groupLines, ungroupLines } from './data/outl
 import { openCustomSort, quickSort } from './data/sort.tsx';
 import { openTextToColumns } from './data/textToColumns.tsx';
 import { openDataValidation } from './data/validation.tsx';
+import { openEditLinks } from '../links/EditLinks.tsx';
 import './data/data.css';
 
 // Below this window width the first groups' labels go, as Excel's simplified ribbon drops labels
@@ -43,7 +44,9 @@ export function DataRibbon() {
     <RibbonTab label="Data tools">
       <Group
         name="Data"
-        more={<Button label="Workbook Links" icon="data:workbook-links" disabled />}
+        more={
+          <Button label="Edit Links" icon="data:workbook-links" onClick={() => openEditLinks()} />
+        }
       >
         <Button label="Refresh All" icon="data:refresh-all" text={wide} disabled />
         <Button

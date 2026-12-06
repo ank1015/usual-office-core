@@ -6,13 +6,16 @@ import {
   type LinkValue,
   type LinkTarget,
   type LinkError,
+  type Run,
 } from '@usual-office/core';
 import { DocIndex, lengthOf, samePlace } from '../doc/model.ts';
 import { allParagraphs } from '../doc/parts/indexes.ts';
 import { documentHeadings } from '../doc/headings.ts';
-import { readFile } from '../storage.ts';
+import { Workbook } from '@usual-office/core/sheets';
+import { readFile, sheetsId } from '../storage.ts';
+import { resolveSheet, sheetPlaces, type SheetTab } from './sheetSources.ts';
 
-export type Place = { id: string; name: string; kind: 'Heading' | 'Bookmark' | 'Table' };
+export type Place = { id: string; name: string; kind: 'Heading' | 'Bookmark' | 'Table' | 'Name' };
 export type Entry = { target: LinkTarget; state: LinkState };
 export type Resolution = { value?: LinkValue; error?: LinkError; shown?: string };
 export type Query = { book: string; ref: LinkReference; consumer?: string | undefined };
@@ -25,18 +28,25 @@ export function parseShown(address: string) {
   if (match?.[3])
     return { name: match[1]?.replaceAll("''", "'") ?? match[2] ?? '', place: match[3] };
 }
+/** The document's links, in its order: the body's, then those in tables, notes and the rest. */
 export function entries(body: DocIndex): Entry[] {
   const result: Entry[] = [];
-  for (const b of body.doc.blocks)
-    if (b.kind === 'linked') result.push({ target: { block: b.id }, state: b });
-  for (const p of allParagraphs(body).paragraphs) {
+  const inline = (p: { id: string; runs?: readonly Run[] | undefined }) => {
     let at = 0;
     for (const r of p.runs ?? []) {
       if (r.object?.kind === 'link')
         result.push({ target: { object: { paragraph: p.id, at } }, state: r.object });
       at += r.text.length;
     }
-  }
+  };
+  const top = new Set<string>();
+  for (const b of body.doc.blocks)
+    if (b.kind === 'linked') result.push({ target: { block: b.id }, state: b });
+    else if (b.kind === 'paragraph') {
+      top.add(b.id);
+      inline(b);
+    }
+  for (const p of allParagraphs(body).paragraphs) if (!top.has(p.id)) inline(p);
   return result;
 }
 export function places(body: DocIndex): Place[] {
@@ -94,9 +104,28 @@ function source(file: NonNullable<Awaited<ReturnType<typeof readFile>>>) {
   }
   return { model, locations, dependencies, name: file.name, book: file.book };
 }
+/** A sheet tab's record as the tab, with the workbook's sheets read from storage. */
+async function storedSheet(
+  record: NonNullable<Awaited<ReturnType<typeof readFile>>>,
+  read = readFile,
+) {
+  const sheets = record.sheet ? await read(sheetsId(record.book)) : undefined;
+  if (!sheets || !record.sheet) return undefined;
+  const tab: SheetTab = { id: record.id, name: record.name, sheet: record.sheet };
+  return { tab, workbook: Workbook.fromJson(sheets.content) };
+}
 export async function listPlaces(book: string, file: string) {
   const record = await readFile(file);
-  if (record?.book !== book || record.kind === 'sheet' || record.kind === 'sheets') return [];
+  if (record?.book !== book || record.kind === 'sheets') return [];
+  if (record.kind === 'sheet') {
+    const sheet = await storedSheet(record);
+    if (!sheet) return [];
+    try {
+      return sheetPlaces(sheet.workbook, sheet.tab);
+    } finally {
+      sheet.workbook.free();
+    }
+  }
   const s = source(record);
   try {
     return s.locations;
@@ -107,10 +136,29 @@ export async function listPlaces(book: string, file: string) {
 /** One IndexedDB read and one engine handle per source for the whole batch. */
 export async function resolveBatch(queries: Query[], read = readFile): Promise<Resolution[]> {
   const cache = new Map<string, Promise<ReturnType<typeof source> | undefined>>();
+  // A sheet tab's record and the workbook's sheets, read once per workbook for the batch.
+  const records = new Map<string, ReturnType<typeof read>>();
+  const books = new Map<string, Promise<Workbook | undefined>>();
+  function record(file: string) {
+    let p = records.get(file);
+    if (!p) {
+      p = read(file);
+      records.set(file, p);
+    }
+    return p;
+  }
+  function sheets(book: string) {
+    let p = books.get(book);
+    if (!p) {
+      p = read(sheetsId(book)).then((f) => (f ? Workbook.fromJson(f.content) : undefined));
+      books.set(book, p);
+    }
+    return p;
+  }
   function load(file: string) {
     let p = cache.get(file);
     if (!p) {
-      p = read(file).then((f) => (f && (!f.kind || f.kind === 'doc') ? source(f) : undefined));
+      p = record(file).then((f) => (f && (!f.kind || f.kind === 'doc') ? source(f) : undefined));
       cache.set(file, p);
     }
     return p;
@@ -140,6 +188,13 @@ export async function resolveBatch(queries: Query[], read = readFile): Promise<R
     return await Promise.all(
       queries.map(async ({ ref, consumer, book }): Promise<Resolution> => {
         if (ref.file !== book || !ref.part) return { error: 'missingFile' };
+        const stored = await record(ref.part);
+        if (stored?.kind === 'sheet' && stored.sheet && stored.book === book) {
+          const workbook = await sheets(book);
+          if (!workbook) return { error: 'missingFile' };
+          const tab = { id: stored.id, name: stored.name, sheet: stored.sheet };
+          return resolveSheet(workbook, tab, ref);
+        }
         const s = await load(ref.part);
         if (s?.book !== book) return { error: 'missingFile' };
         if (!('anchor' in ref.at)) return { error: 'missingAddress' };
@@ -158,6 +213,7 @@ export async function resolveBatch(queries: Query[], read = readFile): Promise<R
     );
   } finally {
     for (const p of cache.values()) (await p)?.model.free();
+    for (const p of books.values()) (await p)?.free();
   }
 }
 function sameRange(a: DocRange, b: DocRange) {

@@ -5,6 +5,7 @@ mod detached;
 mod engine;
 mod eval;
 mod functions;
+mod links;
 mod names;
 mod parse;
 mod rewrite;
@@ -28,6 +29,7 @@ pub use engine::Clock;
 pub(crate) use engine::Formulas;
 use functions::Function;
 pub use functions::{FunctionCategory, FunctionInfo, function_catalog};
+pub(crate) use links::{LinkKey, shown_input, shown_names, stored_input, written_links};
 pub use names::{CalculationMode, DefinedName};
 pub(crate) use names::{key_of as name_key, renamed_qualifiers};
 pub(crate) use rewrite::{moved_input, removed_sheet, retarget_moved_input, translate_sorted};
@@ -99,6 +101,8 @@ enum Expr {
     NamedLambda(Node),
     /// A table reference (`Table1[Column]`), found by the table's name when worked out.
     Table(Box<TableRef>),
+    /// A document's anchor, by the IDs of both: its value is the workbook's cached one.
+    Link(Box<LinkKey>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

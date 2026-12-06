@@ -15,6 +15,7 @@ import { type CSSProperties, memo, useMemo } from 'react';
 
 import { CellEditor } from './CellEditor.tsx';
 import { FormulaErrorMark } from './FormulaErrorMark.tsx';
+import { LinkErrorMark, mayLink } from './links/LinkErrorMark.tsx';
 import { fitNumber } from './numberDisplay.ts';
 import { CellFill } from './CellFill.tsx';
 import { cellLook } from './cellStyle.ts';
@@ -882,7 +883,13 @@ const GridRow = memo(
                   )}
                 </span>
               ) : null}
-              {isActive && !shown && value?.type === 'error' && text ? (
+              {isActive && !shown && !asFormula && mayLink(input) ? (
+                <LinkErrorMark
+                  row={row}
+                  col={col}
+                  fallback={value?.type === 'error' ? text : undefined}
+                />
+              ) : isActive && !shown && value?.type === 'error' && text ? (
                 <FormulaErrorMark message={text} />
               ) : null}
               {table?.extra}

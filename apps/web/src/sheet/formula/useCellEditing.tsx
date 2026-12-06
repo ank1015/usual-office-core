@@ -26,6 +26,9 @@ import {
 
 import type { Editor } from '../editor.tsx';
 import { withTypedLink } from '../links/linkUrl.ts';
+import { typedLinks } from '../links/dataLinks.ts';
+import { liveTabOf } from '../../dataLinks/live.ts';
+import { listFiles, workbookDocuments } from '../../storage.ts';
 import { topLeft, type Dimension, type Selection, type SelectionKind } from '../gridSelection.ts';
 import { columnData, tableAt } from '../table/tableModel.ts';
 import { functionNamed, suggestionsFor, type Suggestion } from './catalog.ts';
@@ -224,8 +227,8 @@ export function useCellEditing(
       fill && selection !== undefined
         ? [...selection.prior, selection.last]
         : [{ startRow: at.row, endRow: at.row, startCol: at.col, endCol: at.col }];
-    const proceed = () => {
-      const ops: Op[] = [];
+    const proceed = (links: Op[] = []) => {
+      const ops: Op[] = [...links];
       const written = new Set<string>();
       const merges = editor.sheet === sheet ? editor.view.merges : editor.workbook.merges(sheet);
       for (const range of ranges) {
@@ -246,6 +249,25 @@ export function useCellEditing(
       }
       editor.apply(ops, { typedEntry: true });
     };
+    // A document's anchor named by names the workbook has no link for yet: resolved first, and
+    // added with the formula as one change (LINK-SHEET-002); refused, the edit stays open.
+    if (isFormula(text) && text.includes('#') && editor.workbook.unknownLinks(text).length) {
+      const typed = text;
+      const book = editor.workbookId ?? '';
+      void listFiles()
+        .then((files) =>
+          typedLinks(editor, typed, workbookDocuments(files, book), liveTabOf(book, sheet)?.id),
+        )
+        .then(proceed, (e: unknown) => {
+          editor.setError({
+            operation: 'setCell',
+            message: e instanceof Error ? e.message : String(e),
+          });
+          if (editor.sheet === sheet) grid.go(at);
+          store.set({ ...s, text: typed, caret: typed.length, placeCaret: true });
+        });
+      return;
+    }
     const rule = text.trim() ? editor.workbook.dataValidation(sheet, at) : undefined;
     if (rule?.errorAlert !== undefined) {
       let result;

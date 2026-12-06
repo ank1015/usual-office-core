@@ -48,8 +48,9 @@ Parentheses group. Text used as a number is a number when it reads as one (`="2"
 - A formula whose answer is a range of more than one cell (`=A1:A2`, not inside a function that
   takes a range) gives `#VALUE!`; spilling it into the cells below, as Google Sheets does, is a
   later change. A one-cell range (`=A1:A1`) gives that cell's value.
-- An empty cell is nothing: `=A9` (A9 empty) gives `{ type: 'empty' }`; used as a number it is 0
-  (`=A9+1` is 1), as text it is `""` (`=A9&"x"` is `x`).
+- An empty cell is nothing: used as a number it is 0 (`=A9+1` is 1), as text it is `""`
+  (`=A9&"x"` is `x`). A formula whose answer is an empty cell (`=A9`, A9 empty) gives 0, as in
+  Excel, so that Paste Link's `=Summary!B4` of an empty cell shows 0 (LINK-SHEET-004).
 - A reference past the last row or column, or to a sheet there is no such, gives `#REF!`.
 
 ### SHEETS-FORMULA-004: Recalculation
@@ -107,9 +108,9 @@ A number joined into text is written as it reads: `=CONCATENATE("x", 2.5)` is `x
 
 ### SHEETS-FORMULA-007: In the grid
 
-A cell with a formula shows its value, as any cell shows its value; an empty value shows
-nothing, and an error its code (`#DIV/0!`). Errors are centered by default and marked with
-a green triangle in the upper leading corner. Selecting the cell shows the formula, as it was
+A cell with a formula shows its value, as any cell shows its value; a formula naming an empty
+cell shows 0, as in Excel (SHEETS-FORMULA-003), and an error its code (`#DIV/0!`). Errors are
+centered by default and marked with a green triangle in the upper leading corner. Selecting the cell shows the formula, as it was
 typed, in the formula bar.
 
 ### SHEETS-FORMULA-008: Kept, and fast

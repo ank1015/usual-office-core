@@ -33,6 +33,10 @@ import { widenNumberEntry } from './numberDisplay.ts';
 import { filteredRowCount, pasteRows } from './filter/visibleRows.ts';
 import { clearedLinks } from './links/links.ts';
 import { withTypedLink } from './links/linkUrl.ts';
+import { cellsReference, documentLinkOps } from './links/dataLinks.ts';
+import { clipboardLinkOf } from '../dataLinks/clipboard.ts';
+import type { LinkState } from '@usual-office/core';
+import { liveTabOf } from '../dataLinks/live.ts';
 import {
   CellBorders,
   CellFormats,
@@ -84,6 +88,8 @@ export type Copied = {
   /** Tab-separated, as on the clipboard. */
   text: string;
   cut: boolean;
+  /** Pasted from elsewhere: a document's link (its Copy Link) the clipboard held too. */
+  documentLink?: LinkState;
 };
 
 /** The dashed border around what was copied; shown while the workbook is at `version`. */
@@ -318,7 +324,7 @@ const line = (side: string, b: Border | undefined) =>
   b === undefined ? [] : [`border-${side}:${CSS_BORDER[b.style]} ${b.color}`];
 
 /** The copy as an HTML table, with each cell's format, for other apps. */
-function toHtml(c: Copied): string {
+function toHtml(c: Copied, reference = ''): string {
   const cells = new Map(c.cells.map((cell) => [`${cell.row}:${cell.col}`, cell]));
   const formats = new CellFormats(c.formats);
   const borders = new CellBorders(c.borders);
@@ -344,7 +350,7 @@ function toHtml(c: Copied): string {
     rows += '</tr>';
   }
   return (
-    `<meta charset="utf-8"><table data-usual-office-copy="${c.id}" ` +
+    `<meta charset="utf-8"><table data-usual-office-copy="${c.id}"${reference} ` +
     `style="border-collapse:collapse"><colgroup>${cols}</colgroup><tbody>${rows}</tbody></table>`
   );
 }
@@ -594,6 +600,11 @@ export function copyOf(editor: Editor, range: Range, cut: boolean): Copied {
 }
 
 /** Copies (or cuts) the selection: kept here, marked, and its text and HTML returned. */
+/** Copy of the selection kept here, as the clipboard's text and HTML: for Copy Link. */
+export function copyCells(editor: Editor) {
+  return copySelection(editor, false);
+}
+
 function copySelection(editor: Editor, cut: boolean) {
   // Sheets copies one range; of several selected, the last.
   const copied = copyOf(editor, editor.selection.last, cut);
@@ -607,7 +618,12 @@ function copySelection(editor: Editor, cut: boolean) {
       version: editor.version,
     },
   });
-  return { text: copied.text, html: toHtml(copied) };
+  // The cells' reference, for Paste Link in a document (LINK-SHEET-001).
+  const sheet = editor.workbookId ? liveTabOf(editor.workbookId, editor.sheet) : undefined;
+  return {
+    text: copied.text,
+    html: toHtml(copied, cellsReference(editor.workbookId, sheet, copied.range)),
+  };
 }
 
 // ─── Pasting ─────────────────────────────────────────────────────────────────────────────────
@@ -898,6 +914,14 @@ function cutOps(editor: Editor, c: Copied, sourceMerges: Range[]) {
 
 /** Ops to paste a copy into every selected range, and the area each one filled. */
 function pasteOps(editor: Editor, c: Copied, mode: Mode) {
+  if (mode === 'link' && c.documentLink) {
+    // A document's link: a link formula in the active cell (LINK-SHEET-004).
+    const { row, col } = editor.selection.active;
+    return {
+      ops: documentLinkOps(editor, c.documentLink),
+      areas: [{ startRow: row, endRow: row, startCol: col, endCol: col }],
+    };
+  }
   const { sheet } = editor;
   const transposed = isTranspose(mode);
   const rows = transposed ? c.cols : c.rows;
@@ -1123,7 +1147,8 @@ function pasteCopy(editor: Editor, c: Copied, mode: Mode, move: boolean, showOpt
         area,
         copied: c,
         replace: (next, option) => {
-          const nextMode = c.id === '' ? externalMode(option) : option;
+          const nextMode =
+            c.id === '' && !(option === 'link' && c.documentLink) ? externalMode(option) : option;
           if (!nextMode || chosen === nextMode) return;
           const nextMark = activeMark(state, next);
           apply(next, nextMode, move && option === 'all', true);
@@ -1142,6 +1167,8 @@ function pasteCopy(editor: Editor, c: Copied, mode: Mode, move: boolean, showOpt
 export function canPaste(editor: Editor, mode: PasteMode, copied = state.copied) {
   if (mode === 'format' ? !may(editor, 'formatCells') : !selectionEditable(editor)) return false;
   if (mode === 'format' && copied?.id === '') return copied.formats.length > 0;
+  // Paste Link also pastes a document's link: with no copy here, the clipboard is read for one.
+  if (mode === 'link' && (copied === undefined || copied.documentLink)) return true;
   if (mode === 'formulas' || mode === 'link' || mode === 'widths')
     return copied !== undefined && copied.id !== '' && copied.origin === editor.cellInput;
   return true;
@@ -1190,12 +1217,19 @@ function externalMode(mode: PasteMode): Mode | undefined {
 export function paste(editor: Editor, content: Content, mode: PasteMode) {
   const own = ours(content);
   if (own !== undefined) return pasteInternal(editor, own, mode);
+  const documentLink = editor.workbookId
+    ? clipboardLinkOf(content.html, editor.workbookId)
+    : undefined;
+  if (mode === 'link' && documentLink) {
+    if (canPaste(editor, mode)) editor.apply(documentLinkOps(editor, documentLink));
+    return;
+  }
   const external = externalMode(mode);
   if (!external || (content.html === '' && content.text === '')) return;
   const parsed = content.html === '' ? undefined : fromHtml(content.html);
   if (mode === 'format' && !parsed?.formats.length) return;
   const copy = externalCopy(editor, parsed?.grid ?? fromTsv(content.text), parsed?.formats ?? []);
-  pasteCopy(editor, copy, external, false);
+  pasteCopy(editor, documentLink ? { ...copy, documentLink } : copy, external, false);
 }
 
 // ─── Clipboard events, menus and shortcuts ───────────────────────────────────────────────────
@@ -1276,9 +1310,11 @@ export function copyFromMenu(editor: Editor, cut: boolean) {
 
 /** Paste from a menu: reads the async clipboard, or (refused) pastes the copy kept here. */
 export async function pasteFromMenu(editor: Editor, mode: PasteMode) {
-  if (!canPaste(editor, mode)) return;
   const { copied } = state;
-  if (copied && activeMark(state, editor)) return pasteInternal(editor, copied, mode);
+  const marked = copied && activeMark(state, editor);
+  // Paste Link with no copy here to link to reads the clipboard for a document's link.
+  if (!canPaste(editor, mode, marked || mode !== 'link' ? copied : undefined)) return;
+  if (copied && marked) return pasteInternal(editor, copied, mode);
   let content: Content | undefined;
   try {
     const items = await navigator.clipboard.read();

@@ -1034,6 +1034,37 @@
       "required": ["type", "id"]
     },
     {
+      "description": "Keeps a document's anchor that formulas name, with its last value: a new one, or a new\nvalue of one kept (LINK-SHEET-002, LINK-SHEET-003). The formulas that name it are worked\nout again.",
+      "type": "object",
+      "properties": {
+        "link": {
+          "$ref": "#/$defs/DataLink"
+        },
+        "type": {
+          "type": "string",
+          "const": "setDataLink"
+        }
+      },
+      "required": ["type", "link"]
+    },
+    {
+      "description": "Forgets a kept link: formulas that still name it give `#N/A`.",
+      "type": "object",
+      "properties": {
+        "anchor": {
+          "type": "string"
+        },
+        "part": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "removeDataLink"
+        }
+      },
+      "required": ["type", "part", "anchor"]
+    },
+    {
       "description": "Changes when the workbook recalculates formulas.",
       "type": "object",
       "properties": {
@@ -2338,6 +2369,13 @@
             "type": "string"
           }
         },
+        "links": {
+          "description": "Links the workbook kept, as they were (LINK-SHEET-002).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DataLink"
+          }
+        },
         "names": {
           "description": "The workbook's defined names, all of them.",
           "type": ["array", "null"],
@@ -2382,6 +2420,13 @@
         "type": {
           "type": "string",
           "const": "restore"
+        },
+        "unlinks": {
+          "description": "Links the change added, which go.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LinkPlace"
+          }
         },
         "xlsxDefaultFont": {
           "description": "The imported workbook font, null when built-in defaults are used.",
@@ -4780,6 +4825,42 @@
       },
       "additionalProperties": false
     },
+    "DataLink": {
+      "description": "A link the workbook's formulas name, with its last value: one for every place, however many\nformulas name it, as Excel keeps an external link's cache (LINK-SHEET-002).",
+      "type": "object",
+      "properties": {
+        "cached": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LinkValue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "checked": {
+          "description": "When it was last resolved, in milliseconds since 1970; 0 when never.",
+          "type": "number",
+          "format": "double"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LinkError"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "link": {
+          "$ref": "#/$defs/LinkReference"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["link", "checked"]
+    },
     "DataRange": {
       "description": "Cells of a sheet in the workbook (not necessarily the chart's).",
       "type": "object",
@@ -5811,6 +5892,191 @@
       },
       "additionalProperties": false,
       "required": ["start", "end"]
+    },
+    "LinkAddress": {
+      "description": "An anchor's ID, or an address in the part's own form (`B4:D20`).",
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "anchor": {
+              "type": "string"
+            }
+          },
+          "required": ["anchor"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "range": {
+              "type": "string"
+            }
+          },
+          "required": ["range"]
+        }
+      ]
+    },
+    "LinkCell": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LinkScalar"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["text"]
+    },
+    "LinkColumn": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": ["name"]
+    },
+    "LinkError": {
+      "description": "Why a link could not be resolved (LINK-ERROR-001).",
+      "type": "string",
+      "enum": ["missingFile", "missingAddress", "noAccess", "wrongKind", "cycle"]
+    },
+    "LinkParagraph": {
+      "type": "object",
+      "properties": {
+        "style": {
+          "type": ["string", "null"]
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": ["text"]
+    },
+    "LinkPlace": {
+      "description": "A link's place: the document and the anchor, by ID.",
+      "type": "object",
+      "properties": {
+        "anchor": {
+          "type": "string"
+        },
+        "part": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["part", "anchor"]
+    },
+    "LinkReference": {
+      "description": "Where a link points: `file` the workbook, `part` the document or sheet, and `at` the anchor\nor address in it. `shown` is the text form as last displayed (LINK-REF-001).",
+      "type": "object",
+      "properties": {
+        "at": {
+          "$ref": "#/$defs/LinkAddress"
+        },
+        "file": {
+          "type": "string"
+        },
+        "part": {
+          "type": ["string", "null"]
+        },
+        "shown": {
+          "type": "string"
+        }
+      },
+      "required": ["file", "at", "shown"]
+    },
+    "LinkScalar": {
+      "description": "One number, string or boolean.",
+      "anyOf": [
+        {
+          "type": "number",
+          "format": "double"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "boolean"
+        }
+      ]
+    },
+    "LinkValue": {
+      "description": "What resolving a reference gives (LINK-VALUE-001).",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "paragraphs": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/LinkParagraph"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "text"
+            }
+          },
+          "required": ["type", "paragraphs"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "format": {
+              "type": ["string", "null"]
+            },
+            "text": {
+              "type": ["string", "null"]
+            },
+            "type": {
+              "type": "string",
+              "const": "value"
+            },
+            "value": {
+              "$ref": "#/$defs/LinkScalar"
+            }
+          },
+          "required": ["type", "value"]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "columns": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/LinkColumn"
+              }
+            },
+            "header": {
+              "description": "Whether `columns` are the source's own header row (a Sheet Table's, or a document\ntable's repeated header row) rather than names made up for it (`Column 1`, …), which\nare not shown. Values cached before it was kept have none: see `LinkValue::header`.",
+              "type": ["boolean", "null"]
+            },
+            "rows": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/LinkCell"
+                }
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "table"
+            }
+          },
+          "required": ["type", "columns", "rows"]
+        }
+      ]
     },
     "ListRestore": {
       "description": "Objects with IDs (tables, charts…), put back: `order` is every ID as it was, in order, and\n`items` the objects the change altered or removed, as they were. Others stay as they are;\nany not in `order` (the change added them) go.",

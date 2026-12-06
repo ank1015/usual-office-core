@@ -25,6 +25,7 @@ import {
 } from './commands.ts';
 import { openEditLinks } from './dialogs.tsx';
 import { condition } from '../doc/table/borders.ts';
+import { hasHeader } from './tableValue.ts';
 import './links.css';
 
 export function LinkedContent({
@@ -90,6 +91,8 @@ export function LinkedContent({
   const inline = 'object' in target,
     Tag = inline ? 'span' : 'div';
   const value = state.cached,
+    // Names made up for a table without a header row are not drawn (LINK-DOC-002).
+    header = value?.type === 'table' && hasHeader(value),
     warning = state.error && (
       <span className="link-warning" aria-label={errorMessage(state)}>
         ⚠
@@ -107,7 +110,7 @@ export function LinkedContent({
     const format = condition(
       {
         columns: value.columns,
-        rows: { length: value.rows.length + 1 },
+        rows: { length: value.rows.length + (header ? 1 : 0) },
         ...(flags !== undefined && { look: flags }),
       },
       row,
@@ -165,20 +168,22 @@ export function LinkedContent({
       >
         {!inline && value?.type === 'table' ? (
           <table aria-label="Linked table" style={{ borderColor: tableStyle?.borderColor }}>
-            <thead>
-              <tr>
-                {value.columns.map((c, i) => (
-                  <th key={i} style={cellStyle(0, i)}>
-                    {c.name}
-                  </th>
-                ))}
-              </tr>
-            </thead>
+            {header && (
+              <thead>
+                <tr>
+                  {value.columns.map((c, i) => (
+                    <th key={i} style={cellStyle(0, i)}>
+                      {c.name}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+            )}
             <tbody>
               {value.rows.map((r, i) => (
                 <tr key={i}>
                   {r.map((c, j) => (
-                    <td key={j} style={cellStyle(i + 1, j)}>
+                    <td key={j} style={cellStyle(i + (header ? 1 : 0), j)}>
                       {c.text}
                     </td>
                   ))}

@@ -55,7 +55,10 @@ const range = (startRow: number, startCol: number, endRow: number, endCol: numbe
 });
 
 /** A chart of the sales data, made by operation. */
-function salesChart(sheet: string, spec: Partial<ChartSpec> = {}): Op {
+function salesChart(
+  sheet: string,
+  spec: Partial<ChartSpec> = {},
+): Extract<Op, { type: 'addChart' }> {
   return {
     type: 'addChart',
     sheet,

@@ -35,7 +35,6 @@ const num = (n: number) => ({ type: 'number', value: n });
 const txt = (t: string) => ({ type: 'text', value: t });
 const bool = (b: boolean) => ({ type: 'bool', value: b });
 const err = (code: string) => ({ type: 'error', value: code });
-const EMPTY = { type: 'empty' };
 
 /** What a formula in Z100 gives, away from the input cells in these examples. */
 function gives(formula: string, inputs: Record<string, string> = {}) {
@@ -128,7 +127,7 @@ describe('[SHEETS-FORMULA-003] references', () => {
 
   test('a one-cell range gives the value of that cell', () => {
     expect(gives('=A1:A1', { A1: '2' })).toEqual(num(2));
-    expect(gives('=A1:A1')).toEqual(EMPTY);
+    expect(gives('=A1:A1')).toEqual(num(0));
   });
 
   test("another sheet's cells, by name, quoted when it needs to be", () => {
@@ -148,8 +147,8 @@ describe('[SHEETS-FORMULA-003] references', () => {
     expect(value(workbook, 'A3')).toEqual(num(8));
   });
 
-  test('an empty cell is nothing, 0 as a number and "" as text', () => {
-    expect(gives('=A9')).toEqual(EMPTY);
+  test('an empty cell is 0 as a number and "" as text, and 0 as what a formula gives', () => {
+    expect(gives('=A9')).toEqual(num(0));
     expect(gives('=A9+1')).toEqual(num(1));
     expect(gives('=A9&"x"')).toEqual(txt('x'));
   });

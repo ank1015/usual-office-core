@@ -283,6 +283,8 @@ pub(crate) struct Formulas {
     cells: BTreeMap<Place, Computed>,
     pub(crate) names: Names,
     pub(crate) mode: CalculationMode,
+    /// The documents' anchors formulas name, with their last values (LINK-SHEET-002).
+    pub(crate) links: crate::data_links::Links,
     points: BTreeMap<Place, BTreeSet<Place>>,
     ranges: BTreeMap<usize, RangeIndex>,
     volatile: BTreeSet<Place>,
@@ -306,6 +308,7 @@ impl PartialEq for Formulas {
     fn eq(&self, other: &Self) -> bool {
         self.cells == other.cells
             && self.names == other.names
+            && self.links == other.links
             && self.mode == other.mode
             && self.points == other.points
             && self.ranges == other.ranges
@@ -397,6 +400,7 @@ pub(super) struct Book<'a> {
     pending: &'a BTreeSet<Place>,
     open: &'a BTreeMap<Place, usize>,
     reads: &'a Reads,
+    links: &'a BTreeMap<super::LinkKey, crate::data_links::DataLink>,
     /// The date and time as a serial number (days since 1899-12-30), local time.
     pub(super) now: f64,
 }
@@ -412,6 +416,11 @@ impl Book<'_> {
     }
     pub(super) fn sheet_count(&self) -> usize {
         self.sheets.len()
+    }
+
+    /// What a document's anchor named in a formula gives: its cached value.
+    pub(super) fn link(&self, key: &super::LinkKey) -> crate::data_links::LinkAnswer {
+        crate::data_links::link_answer(self.links.get(key))
     }
 
     pub(super) fn subtotal_includes(&self, place: Place, ignore_hidden: bool) -> bool {
@@ -1137,7 +1146,97 @@ impl Formulas {
     /// date).
     pub(crate) fn inherited_format(&self, sheets: &[Sheet], place: Place) -> Option<NumberFormat> {
         let computed = self.cells.get(&place)?;
-        super::auto_format::inherited(&computed.formula, sheets)
+        super::auto_format::inherited(&computed.formula, sheets, &self.links)
+    }
+
+    /// The formula cells that name documents' anchors, with the anchors each names.
+    pub(crate) fn link_uses(&self) -> impl Iterator<Item = (Place, Vec<&super::LinkKey>)> + '_ {
+        self.cells.iter().filter_map(|(place, computed)| {
+            let keys: Vec<&super::LinkKey> = computed
+                .formula
+                .nodes
+                .iter()
+                .filter_map(|node| match node {
+                    Expr::Link(key) => Some(&**key),
+                    _ => None,
+                })
+                .collect();
+            (!keys.is_empty()).then_some((*place, keys))
+        })
+    }
+
+    /// The links the formulas of one sheet name, each once, in the order first named.
+    pub(crate) fn sheet_link_keys(&self, sheet: usize) -> Vec<&super::LinkKey> {
+        let first = Place {
+            sheet,
+            at: CellRef { row: 0, col: 0 },
+        };
+        let last = Place {
+            sheet,
+            at: CellRef {
+                row: u32::MAX,
+                col: u32::MAX,
+            },
+        };
+        let mut keys: Vec<&super::LinkKey> = Vec::new();
+        for computed in self.cells.range(first..=last).map(|(_, c)| c) {
+            for node in &computed.formula.nodes {
+                if let Expr::Link(key) = node
+                    && !keys.contains(&&**key)
+                {
+                    keys.push(key);
+                }
+            }
+        }
+        keys
+    }
+
+    /// The links one cell's formula names, each once.
+    pub(crate) fn cell_link_keys(&self, place: Place) -> Vec<&super::LinkKey> {
+        let mut keys: Vec<&super::LinkKey> = Vec::new();
+        if let Some(computed) = self.cells.get(&place) {
+            for node in &computed.formula.nodes {
+                if let Expr::Link(key) = node
+                    && !keys.contains(&&**key)
+                {
+                    keys.push(key);
+                }
+            }
+        }
+        keys
+    }
+
+    /// Whether a cell's formula names a document's anchor.
+    pub(crate) fn names_links(&self, place: Place) -> bool {
+        self.cells.get(&place).is_some_and(|computed| {
+            computed
+                .formula
+                .nodes
+                .iter()
+                .any(|node| matches!(node, Expr::Link(_)))
+        })
+    }
+
+    /// After the cached values of these links changed: the formulas that name them, and what
+    /// depends on those, are worked out again (in Manual mode, only the formulas themselves).
+    pub(crate) fn links_changed(&mut self, sheets: &[Sheet], keys: &[super::LinkKey]) {
+        if self.defer_recalc {
+            return;
+        }
+        let seeds: Vec<Place> = self
+            .link_uses()
+            .filter(|(_, named)| named.iter().any(|key| keys.contains(key)))
+            .map(|(place, _)| place)
+            .collect();
+        if seeds.is_empty() {
+            return;
+        }
+        if self.mode == CalculationMode::Manual {
+            self.pass(sheets, seeds.into_iter().collect());
+            return;
+        }
+        let dirty = self.affected(&seeds, &[]);
+        self.recalculate(sheets, dirty);
     }
 
     /// The cells of a sheet whose formulas link somewhere (`HYPERLINK`), with the address.
@@ -1301,6 +1400,7 @@ impl Formulas {
     pub(crate) fn shadow(&self) -> Self {
         Self {
             names: self.names.clone(),
+            links: self.links.clone(),
             mode: self.mode,
             clock: self.clock,
             defer_recalc: true,
@@ -1488,6 +1588,7 @@ impl Formulas {
             generation: self.generation + 1,
             mode: self.mode,
             names: std::mem::take(&mut self.names),
+            links: std::mem::take(&mut self.links),
             filtered: std::mem::take(&mut self.filtered),
             ..Self::default()
         };
@@ -1871,6 +1972,7 @@ impl Formulas {
             pending: &pending,
             open: &open,
             reads: &reads,
+            links: &self.links,
             now: self.now(),
         };
         super::eval::set_this_year(self.this_year());
@@ -1913,6 +2015,7 @@ impl Formulas {
                     pending: &dirty,
                     open,
                     reads: &reads,
+                    links: &self.links,
                     now,
                 };
                 match frame.eval.run(&self.cells[&frame.place].formula, &book) {
