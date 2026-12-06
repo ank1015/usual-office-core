@@ -2,8 +2,20 @@
 // once on `uo:ready`, then every message either way over it. Requests carry a `reqId` and
 // their replies, `<type>-result`, echo it.
 
-/** A message to or from the frame runtime: `{ type, … }`. CANVAS-EDIT-003 lists them. */
+import type {
+  Commands,
+  EventOf,
+  EventType,
+  Reply,
+  RequestType,
+  Send,
+} from '../runtime/protocol.ts';
+
+/** A message to or from the frame runtime: `{ type, … }`. `runtime/protocol.ts` types them. */
 export type FrameMessage = { type: string; [field: string]: unknown };
+
+/** A message with no reply, as the protocol types it. */
+export type CommandMessage = { [K in keyof Commands]: { type: K } & Commands[K] }[keyof Commands];
 
 /** How long a reply is waited for (CANVAS-EDIT-002); after it the reply is `null`. */
 export const REPLY_MS = 2000;
@@ -57,7 +69,7 @@ export class FrameBus {
   }
 
   /** Sends a message without a reply. Before the port is connected it waits in a queue. */
-  send(message: FrameMessage): void {
+  send(message: CommandMessage | FrameMessage): void {
     if (this.#port) this.#port.postMessage(message, []);
     else this.#queue.push(message);
   }
@@ -67,11 +79,17 @@ export class FrameBus {
    * time (or the frame went away). Requests made before the port is connected wait for it, and
    * their time starts when they are made.
    */
+  request<K extends RequestType>(
+    type: K,
+    fields: Send<K>,
+    timeout?: number,
+  ): Promise<Reply<K> | null>;
   request<T = unknown>(
     type: string,
-    fields: Record<string, unknown> = {},
+    fields?: Record<string, unknown>,
     timeout?: number,
-  ): Promise<T | null> {
+  ): Promise<T | null>;
+  request<T = unknown>(type: string, fields: object = {}, timeout?: number): Promise<T | null> {
     const reqId = this.#nextId++;
     const ms = timeout ?? (type === 'uo:snapshot' ? SNAPSHOT_MS : REPLY_MS);
     return new Promise<T | null>((resolve) => {
@@ -85,11 +103,14 @@ export class FrameBus {
   }
 
   /** Calls `handler` for each message of a type from the runtime. Returns the unsubscribe. */
-  on(type: string, handler: (message: FrameMessage) => void): () => void {
+  on<K extends EventType>(type: K, handler: (message: EventOf<K>) => void): () => void;
+  on(type: string, handler: (message: FrameMessage) => void): () => void;
+  on(type: string, handler: (message: never) => void): () => void {
     let set = this.#handlers.get(type);
     if (!set) this.#handlers.set(type, (set = new Set()));
-    set.add(handler);
-    return () => set.delete(handler);
+    const added = handler as (message: FrameMessage) => void;
+    set.add(added);
+    return () => set.delete(added);
   }
 
   /** Calls `listener` each time the port connects (the first load and every reload). */

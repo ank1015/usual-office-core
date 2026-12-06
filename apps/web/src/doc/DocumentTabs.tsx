@@ -27,6 +27,7 @@ import { showToast } from '../editor/toast.tsx';
 import { DeleteDialog } from '../file/DeleteDialog.tsx';
 import { showChanges } from '../sheet/history/request.ts';
 import { hrefOf, navigate, parseRoute, useRoute } from '../route.ts';
+import { addBlankCanvas } from '../canvas/shell/newCanvas.ts';
 import {
   type DocGroup,
   type FileRecord,
@@ -49,6 +50,9 @@ import {
 } from '../storage.ts';
 
 const report = (e: unknown) => showToast(e instanceof Error ? e.message : String(e));
+/** A tab's icon in the tab list and its menus. */
+const tabIcon = (d: FileRecord) =>
+  d.sheet ? 'page:sheet' : d.kind === 'canvas' ? 'canvas:canvas' : 'layout:docx';
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** Whether the document tabs are folded away, for every workbook in this browser tab. */
@@ -205,13 +209,21 @@ export function DocumentTabs({
           .then((d) => open(d.id))
           .catch(report),
     },
+    {
+      label: 'New Canvas',
+      icon: 'canvas:canvas',
+      run: () =>
+        void addBlankCanvas(book)
+          .then((d) => open(d.id))
+          .catch(report),
+    },
     { label: 'Upload From Device…', icon: 'layout:upload', run: () => openFromDevice(book) },
     { label: 'New Group…', icon: 'tabs:group', run: () => newGroup() },
   ];
   const docItem = (d: FileRecord): MenuEntry => ({
     label: d.name,
     checked: d.id === showing,
-    icon: d.sheet ? 'page:sheet' : 'layout:docx',
+    icon: tabIcon(d),
     run: () => open(d.id),
   });
   const move = (docId: string, to: number) => void moveDocument(book, docId, to).catch(report);
@@ -645,7 +657,7 @@ export function DocumentTabs({
               onDrop={(e) => drop(e, d)}
               onDragEnd={dragEnd}
             >
-              <Icon icon={d.sheet ? 'page:sheet' : 'layout:docx'} size={14} />
+              <Icon icon={tabIcon(d)} size={14} />
               {d.sheet && protectedSheets.includes(d.sheet) && (
                 <svg width="13" height="13" role="img" aria-label="Protected sheet">
                   <use href="/sheet/ribbon-protection.svg#lock" />
@@ -781,7 +793,7 @@ function NewGroupDialog({
                   setChosen(next);
                 }}
               />
-              <Icon icon={d.sheet ? 'page:sheet' : 'layout:docx'} size={16} />
+              <Icon icon={tabIcon(d)} size={16} />
               <span className="doc-group-doc">{d.name}</span>
               {d.group && (
                 <span className="doc-group-of">

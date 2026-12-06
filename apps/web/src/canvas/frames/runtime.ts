@@ -3,10 +3,10 @@
 // connects and renders is used.
 
 /**
- * The stub: posts `uo:ready`, adopts the first port, and on `uo:render` replaces the document's
+ * The stub, as the render form's runtime slot holds it (a `<script>` element): posts `uo:ready`, adopts the first port, and on `uo:render` replaces the document's
  * head and body (without running scripts again). Every other request is answered `null`.
  */
-const STUB = `(() => {
+const STUB = `<script data-uo-runtime>(() => {
   let port;
   addEventListener('message', (event) => {
     if (port || event.source !== parent || !event.data || event.data.type !== 'uo:port') return;
@@ -28,7 +28,7 @@ const STUB = `(() => {
   const ready = () => parent.postMessage({ type: 'uo:ready' }, '*');
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready, { once: true });
   else ready();
-})();`;
+})();</script>`;
 
 let runtime = STUB;
 const listeners = new Set<() => void>();
