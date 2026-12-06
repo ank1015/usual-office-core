@@ -5,6 +5,7 @@ import { useRef, type ReactNode } from 'react';
 
 import { useCanvasSession, type CanvasSession } from '../session.ts';
 import { Slot } from '../slots.tsx';
+import { stageOf } from '../stage/controller.ts';
 import { ColorField, Section, Tabs } from '../ui/index.ts';
 import { FrameDesign } from './FrameDesign.tsx';
 import { LayersList } from './LayersList.tsx';
@@ -137,9 +138,10 @@ const hiddenBackgrounds = new WeakMap<CanvasSession, Map<string, string>>();
 
 /**
  * With nothing selected, the Design pane shows the page's Background (CANVAS-STAGE-027) as
- * Figma's Page row: a swatch, the hex, the opacity and an eye.
- * spec: a page background is `#rrggbb` (CANVAS-MODEL-005), so the opacity reads 100 % and cannot
- * change; the eye sets no colour, and shows the hidden colour again while the session lasts.
+ * Figma's Page row: a swatch, the hex and an eye. A page background is opaque `#rrggbb`
+ * (CANVAS-MODEL-005), so there is no opacity. More Colors… shows its colour on the stage while
+ * it is picked; Cancel puts the page's back.
+ * spec: the eye sets no colour, and shows the hidden colour again while the session lasts.
  */
 function PageDesign({ session }: { session: CanvasSession }) {
   const view = useCanvasSession(session);
@@ -155,10 +157,10 @@ function PageDesign({ session }: { session: CanvasSession }) {
       <ColorField
         title="Background"
         color={background ?? hidden}
-        opacity={background || hidden ? 100 : undefined}
         visible={background !== undefined || hidden === undefined}
         disabled={session.viewing}
         onPick={pick}
+        onPreview={(color) => stageOf(session).setOverlay({ background: color })}
         onVisible={
           background || hidden
             ? (show) => {

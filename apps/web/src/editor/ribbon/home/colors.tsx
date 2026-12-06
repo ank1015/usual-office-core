@@ -137,8 +137,14 @@ export function Swatches({
 }
 
 /** Opens More Colors…, which asks for any colour. */
-export function openMoreColors(value: string | undefined, onPick: (color: string) => void) {
-  openDialog((close) => <CustomColors value={value} onPick={onPick} close={close} />);
+export function openMoreColors(
+  value: string | undefined,
+  onPick: (color: string) => void,
+  onPreview?: (color: string | undefined) => void,
+) {
+  openDialog((close) => (
+    <CustomColors value={value} onPick={onPick} onPreview={onPreview} close={close} />
+  ));
 }
 
 /** A colour dropdown's entries. `none` names its reset: "No Fill" or "Automatic". */
@@ -147,12 +153,15 @@ export function colorEntries({
   onPick,
   none,
   highlight,
+  preview,
 }: {
   value: string | undefined;
   onPick: (color: string | null) => void;
   none: 'No Fill' | 'No Color' | 'Automatic' | undefined;
   /** Fill Color's "Highlight when…", which opens conditional formatting. */
   highlight?: () => void;
+  /** More Colors…' colour while it is being picked, then `undefined`. */
+  preview?: (color: string | undefined) => void;
 }): MenuEntry[] {
   return [
     { type: 'heading', label: 'Theme Colors' },
@@ -196,7 +205,7 @@ export function colorEntries({
     {
       label: 'More Colors...',
       icon: 'more-colors',
-      run: () => openMoreColors(value, onPick),
+      run: () => openMoreColors(value, onPick, preview),
     },
     { type: 'divider' },
     { label: 'Eyedropper', icon: 'eyedropper', disabled: true },

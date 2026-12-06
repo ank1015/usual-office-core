@@ -4,8 +4,8 @@
 import type { FrameEntry, Op } from '@usual-office/core/canvas';
 
 import type { FramePreview } from '../frames/FrameLayer.tsx';
-import type { CanvasSession } from '../session.ts';
-import { fit, toDesign, type Box, type Point } from './camera.ts';
+import type { Camera, CanvasSession } from '../session.ts';
+import { fit, pinchCamera, toDesign, type Box, type Point } from './camera.ts';
 import type { StageController } from './controller.ts';
 import { newId, pageFrames } from './frames.ts';
 import {
@@ -126,6 +126,53 @@ export function pan(stage: StageController, e: PointerEvent): void {
     up: () => stage.setOverlay({ panning: false }),
     cancel: () => stage.setOverlay({ panning: false }),
   });
+}
+
+// Two fingers (CANVAS-STAGE-005).
+
+/**
+ * Watches the touches on the stage: a second finger cancels what the first began and pinches
+ * about the two fingers' midpoint, panning as it moves, until either lifts. Returns the detach.
+ */
+export function watchTouches(stage: StageController, element: HTMLElement): () => void {
+  const touches = new Map<number, Point>();
+  let pinch: { ids: [number, number]; from: [Point, Point]; camera: Camera } | undefined;
+  const at = (e: PointerEvent) => stage.toStage(e);
+  const down = (e: PointerEvent) => {
+    if (e.pointerType !== 'touch') return;
+    touches.set(e.pointerId, at(e));
+    if (touches.size !== 2 || pinch) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const [[first, a], [second, b]] = [...touches] as [[number, Point], [number, Point]];
+    // The first finger's gesture (a pan, a marquee, a move) ends as if cancelled.
+    window.dispatchEvent(new PointerEvent('pointercancel', { pointerId: first }));
+    stage.land();
+    pinch = { ids: [first, second], from: [a, b], camera: stage.session.view.camera };
+  };
+  const move = (e: PointerEvent) => {
+    if (!touches.has(e.pointerId)) return;
+    touches.set(e.pointerId, at(e));
+    if (!pinch) return;
+    const a = touches.get(pinch.ids[0]),
+      b = touches.get(pinch.ids[1]);
+    if (a && b) stage.session.setCamera(pinchCamera(pinch.camera, pinch.from, [a, b]));
+  };
+  const up = (e: PointerEvent) => {
+    // The cancel sent to the first finger's gesture leaves the finger down.
+    if (!e.isTrusted || !touches.delete(e.pointerId)) return;
+    if (pinch?.ids.includes(e.pointerId)) pinch = undefined;
+  };
+  element.addEventListener('pointerdown', down, true);
+  window.addEventListener('pointermove', move, true);
+  window.addEventListener('pointerup', up, true);
+  window.addEventListener('pointercancel', up, true);
+  return () => {
+    element.removeEventListener('pointerdown', down, true);
+    window.removeEventListener('pointermove', move, true);
+    window.removeEventListener('pointerup', up, true);
+    window.removeEventListener('pointercancel', up, true);
+  };
 }
 
 // The Zoom tool (Z held, CANVAS-STAGE-005).

@@ -55,6 +55,8 @@ export type Overlay = {
   text?: { box: Box } | undefined;
   /** A frame whose label is being renamed (the frame menu's Rename). */
   rename?: string | undefined;
+  /** The page's background being picked, shown and not applied (CANVAS-STAGE-027). */
+  background?: string | undefined;
   /** The pen's draft path (CANVAS-STAGE-009). */
   pen?: { anchors: readonly Anchor[]; cursor?: Point | undefined } | undefined;
 };
@@ -64,8 +66,8 @@ export const FIT_MAX = 1.25;
 export const SELECTION_MAX = 16;
 const FLY_MS = 700;
 
-/** The stage's foot the toolbar takes: 12 px below it, 42 px of bar, 8 px above. */
-export const TOOLBAR_CLEARANCE = 62;
+/** The stage's foot the toolbar takes: 12 px below it, 50 px of bar, 8 px above. */
+export const TOOLBAR_CLEARANCE = 70;
 
 const controllers = new WeakMap<CanvasSession, StageController>();
 

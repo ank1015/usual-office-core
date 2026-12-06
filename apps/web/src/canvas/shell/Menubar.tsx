@@ -12,7 +12,6 @@ import {
 } from 'react';
 
 import { useFileMenu } from '../../editor/ribbon/FileMenu.tsx';
-import { Icon } from '../../editor/ribbon/Icon.tsx';
 import {
   Dropdown,
   MenuEntries,
@@ -28,6 +27,7 @@ import {
   type MenuId,
 } from '../actions.ts';
 import type { CanvasSession } from '../session.ts';
+import { IconButton } from '../ui/index.ts';
 
 /** The registry's entries as the app's menus draw them. */
 export function appEntries(list: readonly MenuEntry[], cx: ActionContext): AppEntry[] {
@@ -251,17 +251,15 @@ export function Menubar({ session, present }: { session: CanvasSession; present:
         />
       ))}
       <span className="cv-menubar-end" />
-      <button
-        type="button"
+      <IconButton
         className="cv-present"
-        aria-label="Present"
-        data-tip="Present"
-        data-tip-key={presentAction && shortcutOf(presentAction)}
+        icon="canvas:present"
+        label="Present"
+        shortcut={presentAction && shortcutOf(presentAction)}
+        size={28}
         onPointerDown={(e) => e.preventDefault()}
         onClick={present}
-      >
-        <Icon icon="canvas:present" size={16} />
-      </button>
+      />
     </div>
   );
 }

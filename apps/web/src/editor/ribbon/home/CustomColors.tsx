@@ -1,4 +1,4 @@
-import { type CSSProperties, type PointerEvent, useState } from 'react';
+import { type CSSProperties, type PointerEvent, useEffect, useState } from 'react';
 
 import { RibbonDialog, RibbonField } from '../controls.tsx';
 
@@ -49,10 +49,13 @@ function validHex(text: string): string | undefined {
 export function CustomColors({
   value,
   onPick,
+  onPreview,
   close,
 }: {
   value: string | undefined;
   onPick: (color: string) => void;
+  /** Each colour while it is being picked, then `undefined` when the dialog closes. */
+  onPreview?: ((color: string | undefined) => void) | undefined;
   close: () => void;
 }) {
   const original = validHex(value ?? '') ?? '#000000';
@@ -60,6 +63,10 @@ export function CustomColors({
   const [draft, setDraft] = useState<{ field: string; text: string }>();
   const rgb = asRgb(color);
   const hex = asHex(rgb);
+  useEffect(() => {
+    onPreview?.(hex);
+  }, [hex, onPreview]);
+  useEffect(() => () => onPreview?.(undefined), [onPreview]);
   const invalid =
     draft !== undefined &&
     (draft.field === 'Hex' ? !validHex(draft.text) : !/^\d{1,3}$/.test(draft.text));
