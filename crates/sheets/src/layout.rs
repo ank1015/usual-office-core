@@ -434,6 +434,23 @@ impl Axis {
         Some(f64::from(self.get(index).pixels.unwrap_or(default)))
     }
 
+    /// Visible distance between the leading edges of two grid lines.
+    pub(crate) fn visible_span(&self, start: u32, end: u32, default: u32) -> u32 {
+        let end = end.min(self.count);
+        let start = start.min(end);
+        let runs = self.described(true);
+        let first = runs.partition_point(|r| r.end < start);
+        let mut pixels = (end - start) * default;
+        for r in runs[first..].iter().take_while(|r| r.start < end) {
+            let lines = (r.end + 1).min(end) - r.start.max(start);
+            pixels -= lines * default;
+            if !r.dim.hidden {
+                pixels += lines * r.dim.pixels.unwrap_or(default);
+            }
+        }
+        pixels
+    }
+
     pub(crate) fn rows(&self, outline: bool) -> Vec<RowLayout> {
         self.described(outline)
             .iter()

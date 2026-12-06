@@ -33,6 +33,21 @@ pub struct TableColumn {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) name: Option<String>,
     pub(crate) column_type: ColumnType,
+    /// A structured name from XLSX that differs from the header cell's actual input.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub(crate) imported_header: Option<ImportedTableHeader>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ImportedTableHeader {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub input: Option<String>,
 }
 
 /// A table, as `tables(sheet)` lists it.
@@ -288,6 +303,7 @@ impl Table {
                     .expect("a free column name")
             }),
             column_type: ColumnType::Auto,
+            imported_header: None,
         }
     }
 
@@ -595,6 +611,49 @@ impl Workbook {
         Ok(())
     }
 
+    pub(crate) fn import_table_header(
+        &mut self,
+        id: &str,
+        column: u32,
+        name: String,
+    ) -> Result<(), Error> {
+        let found = self.find_table(id)?;
+        let range = self.table(found).range;
+        let at = CellRef {
+            row: range.start_row,
+            col: range.start_col + column,
+        };
+        let input = self.sheets[found.sheet].cells.get(&at).cloned();
+        let text = input.as_deref().unwrap_or_default();
+        if text.strip_prefix('\'').unwrap_or(text).trim() != name {
+            self.restore_imported_table_header(id, column, ImportedTableHeader { name, input })?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn restore_imported_table_header(
+        &mut self,
+        id: &str,
+        column: u32,
+        header: ImportedTableHeader,
+    ) -> Result<(), Error> {
+        check_column_name(&header.name)?;
+        if let Some(input) = &header.input {
+            crate::cell::check_input_length(input)?;
+        }
+        let found = self.find_table(id)?;
+        let table = self.table_mut(found);
+        if !table.has_header {
+            return Err(Error::InvalidTable("the table has no header"));
+        }
+        let target = table
+            .columns
+            .get_mut(column as usize)
+            .ok_or(Error::InvalidTable("the table has no such column"))?;
+        target.imported_header = Some(header);
+        Ok(())
+    }
+
     pub(super) fn set_table_header(&mut self, id: &str, has_header: bool) -> Result<(), Error> {
         let found = self.find_table(id)?;
         let table = self.table(found);
@@ -606,6 +665,7 @@ impl Workbook {
         table.has_header = has_header;
         for (column, name) in table.columns.iter_mut().zip(names) {
             column.name = (!has_header).then_some(name);
+            column.imported_header = None;
         }
         Ok(())
     }
@@ -623,7 +683,7 @@ impl Workbook {
 
     /// The names of a table's columns, as listed.
     fn column_names(&self, sheet: usize, table: &Table) -> Vec<String> {
-        column_names(table, |at| self.value_at(sheet, at))
+        column_names(table, &self.sheets[sheet], |at| self.value_at(sheet, at))
     }
 
     /// The names of the columns of the tables whose header row has the cell `at`.
@@ -676,7 +736,11 @@ impl Workbook {
 }
 
 /// The names of a table's columns, as listed, its header cells read by `header`.
-pub(crate) fn column_names(table: &Table, header: impl Fn(CellRef) -> Value) -> Vec<String> {
+pub(crate) fn column_names(
+    table: &Table,
+    sheet: &crate::sheet::Sheet,
+    header: impl Fn(CellRef) -> Value,
+) -> Vec<String> {
     {
         let mut names: Vec<String> = Vec::with_capacity(table.columns.len());
         for (i, column) in table.columns.iter().enumerate() {
@@ -686,7 +750,11 @@ pub(crate) fn column_names(table: &Table, header: impl Fn(CellRef) -> Value) -> 
                     col: table.range.start_col + i as u32,
                 };
                 let text = value_text(&header(at)).trim().to_owned();
-                let base = if text.is_empty() {
+                let base = if let Some(imported) = &column.imported_header
+                    && sheet.cells.get(&at) == imported.input.as_ref()
+                {
+                    imported.name.clone()
+                } else if text.is_empty() {
                     format!("Column {}", i + 1)
                 } else {
                     text

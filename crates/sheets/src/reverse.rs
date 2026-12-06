@@ -629,7 +629,7 @@ fn note(changed: &mut Changed, sheet: &str, parts: &SheetParts) {
 }
 
 /// The entries of a map of cells within the area, in order.
-fn within(map: &BTreeMap<CellRef, String>, area: &[Range]) -> BTreeMap<CellRef, String> {
+fn within<T: Clone>(map: &BTreeMap<CellRef, T>, area: &[Range]) -> BTreeMap<CellRef, T> {
     let mut found = BTreeMap::new();
     for range in area {
         let first = CellRef {
@@ -692,10 +692,10 @@ fn partial(sheet: &Sheet, area: &[Range]) -> Sheet {
 }
 
 /// How two maps of cells differ: each cell whose entry changed, with what it was.
-fn map_diff<'a>(
-    was: impl Iterator<Item = (&'a CellRef, &'a String)>,
-    now: impl Iterator<Item = (&'a CellRef, &'a String)>,
-) -> Vec<(CellRef, Option<String>)> {
+fn map_diff<'a, T: Clone + PartialEq + 'a>(
+    was: impl Iterator<Item = (&'a CellRef, &'a T)>,
+    now: impl Iterator<Item = (&'a CellRef, &'a T)>,
+) -> Vec<(CellRef, Option<T>)> {
     let mut changes = Vec::new();
     let mut was = was.peekable();
     let mut now = now.peekable();
@@ -732,11 +732,11 @@ fn map_diff<'a>(
     changes
 }
 
-fn cells_diff(
-    was: &BTreeMap<CellRef, String>,
-    now: &BTreeMap<CellRef, String>,
+fn cells_diff<T: Clone + PartialEq>(
+    was: &BTreeMap<CellRef, T>,
+    now: &BTreeMap<CellRef, T>,
     area: Option<&[Range]>,
-) -> Vec<(CellRef, Option<String>)> {
+) -> Vec<(CellRef, Option<T>)> {
     match area {
         None => map_diff(was.iter(), now.iter()),
         Some(area) => {
@@ -829,6 +829,25 @@ fn texts(changes: Vec<(CellRef, Option<String>)>) -> Option<Vec<CellText>> {
                 row: at.row,
                 col: at.col,
                 text,
+                author: None,
+            })
+            .collect()
+    })
+}
+
+fn notes(changes: Vec<(CellRef, Option<crate::home::NoteContent>)>) -> Option<Vec<CellText>> {
+    (!changes.is_empty()).then(|| {
+        changes
+            .into_iter()
+            .map(|(at, note)| {
+                let (text, author) =
+                    note.map_or((None, None), |note| (Some(note.text), note.author));
+                CellText {
+                    row: at.row,
+                    col: at.col,
+                    text,
+                    author,
+                }
             })
             .collect()
     })
@@ -864,7 +883,7 @@ fn sheet_diff(was: &Sheet, now: &Sheet, area: Option<&[Range]>) -> SheetParts {
         page_layout: (was.page_layout != now.page_layout).then(|| was.page_layout.clone()),
         outlines: (was.outlines != now.outlines).then(|| was.outlines.clone()),
         links: texts(cells_diff(&a.links, &b.links, area)),
-        notes: texts(cells_diff(&a.notes, &b.notes, area)),
+        notes: notes(cells_diff(&a.notes, &b.notes, area)),
         comments: list_diff(&a.comments, &b.comments),
         conditional_rules: list_diff(&a.conditional_rules, &b.conditional_rules),
         filter: (a.filter != b.filter).then(|| a.filter.clone()),

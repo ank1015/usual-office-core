@@ -35,6 +35,8 @@ struct NoteRefSer<'a> {
     row: u32,
     col: u32,
     text: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    author: Option<&'a str>,
 }
 
 struct CellsRef<'a>(&'a Sheet);
@@ -62,7 +64,7 @@ impl Serialize for LinksRef<'_> {
     }
 }
 
-struct NotesRef<'a>(&'a BTreeMap<CellRef, String>);
+struct NotesRef<'a>(&'a BTreeMap<CellRef, crate::home::NoteContent>);
 
 impl NotesRef<'_> {
     fn is_empty(&self) -> bool {
@@ -72,10 +74,11 @@ impl NotesRef<'_> {
 
 impl Serialize for NotesRef<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_seq(self.0.iter().map(|(at, text)| NoteRefSer {
+        serializer.collect_seq(self.0.iter().map(|(at, note)| NoteRefSer {
             row: at.row,
             col: at.col,
-            text,
+            text: &note.text,
+            author: note.author.as_deref(),
         }))
     }
 }
@@ -468,9 +471,19 @@ fn read_objects(workbook: &mut Workbook, id: &str, objects: SheetObjects) -> Res
         read_thread(&mut ops, id, thread)?;
     }
     let mut notes = std::collections::BTreeSet::new();
+    let mut authors = Vec::new();
     for note in objects.notes {
         if !notes.insert((note.row, note.col)) {
             return Err(invalid("there is more than one note in a cell"));
+        }
+        if let Some(author) = note.author {
+            authors.push((
+                CellRef {
+                    row: note.row,
+                    col: note.col,
+                },
+                author,
+            ));
         }
         ops.push(Op::SetNote {
             sheet: sheet(),
@@ -511,7 +524,13 @@ fn read_objects(workbook: &mut Workbook, id: &str, objects: SheetObjects) -> Res
             });
         }
     }
+    let mut imported_headers = Vec::new();
     for table in objects.tables {
+        for (column, data) in (0..).zip(&table.columns) {
+            if let Some(header) = &data.imported_header {
+                imported_headers.push((table.id.clone(), column, header.clone()));
+            }
+        }
         read_table(&mut ops, id, table)?;
     }
     for chart in objects.charts {
@@ -526,6 +545,16 @@ fn read_objects(workbook: &mut Workbook, id: &str, objects: SheetObjects) -> Res
     }
     for op in ops {
         workbook.apply(op).map_err(invalid)?;
+    }
+    for (at, author) in authors {
+        workbook
+            .restore_note_author(id, at, author)
+            .map_err(invalid)?;
+    }
+    for (table, column, header) in imported_headers {
+        workbook
+            .restore_imported_table_header(&table, column, header)
+            .map_err(invalid)?;
     }
     Ok(())
 }

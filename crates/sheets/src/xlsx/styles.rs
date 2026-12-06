@@ -3,7 +3,7 @@ use crate::{
     Baseline, Border, BorderPatch, BorderStyle, CellFormat, Change, HorizontalAlign, NumberFormat,
     NumberFormatKind, Rotation, StackedRotation, VerticalAlign, Wrap,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use usual_ooxml::xml::Element;
 
 #[derive(Clone, Default, PartialEq)]
@@ -16,6 +16,8 @@ pub(super) struct Style {
 pub(super) struct Styles {
     pub cells: Vec<Style>,
     pub differential: Vec<Style>,
+    pub default_font: crate::FormatPatch,
+    pub using_default_font: BTreeSet<usize>,
 }
 
 fn font(el: &Element) -> CellFormat {
@@ -183,6 +185,35 @@ pub(super) fn number(code: &str) -> NumberFormat {
     }
 }
 
+fn workbook_font(el: Option<&Element>) -> CellFormat {
+    let format = el.map_or_else(CellFormat::default, font);
+    let native = CellFormat {
+        font_family: Some("Calibri".into()),
+        font_size: Some(11.),
+        ..CellFormat::default()
+    };
+    if format == native {
+        CellFormat::default()
+    } else {
+        format
+    }
+}
+
+fn differential_style(dxf: &Element) -> Style {
+    let mut format = dxf.child_s("font").map_or_else(CellFormat::default, font);
+    format.fill_color = dxf.child_s("fill").and_then(fill);
+    format.number_format = dxf
+        .child_s("numFmt")
+        .and_then(|n| n.a("formatCode"))
+        .map(number);
+    Style {
+        format,
+        borders: dxf
+            .child_s("border")
+            .map_or_else(BorderPatch::default, borders),
+    }
+}
+
 pub(super) fn read(root: &Element, omitted: &mut Omissions) -> Styles {
     let list = |tag| {
         root.child_s(tag)
@@ -191,6 +222,7 @@ pub(super) fn read(root: &Element, omitted: &mut Omissions) -> Styles {
             .collect::<Vec<_>>()
     };
     let fonts = list("fonts");
+    let default_font = workbook_font(fonts.first().copied());
     let fills = list("fills");
     let lines = list("borders");
     for value in &fills {
@@ -218,15 +250,20 @@ pub(super) fn read(root: &Element, omitted: &mut Omissions) -> Styles {
             numbers.insert(id, code);
         }
     }
+    let mut using_default_font = BTreeSet::new();
     let cells = list("cellXfs")
         .into_iter()
-        .map(|xf| {
+        .enumerate()
+        .map(|(style, xf)| {
             let index = |name| {
                 xf.a(name)
                     .and_then(|s| s.parse::<usize>().ok())
                     .unwrap_or(0)
             };
             let mut format = if index("fontId") == 0 {
+                if !default_font.is_empty() {
+                    using_default_font.insert(style);
+                }
                 CellFormat::default()
             } else {
                 fonts
@@ -239,12 +276,18 @@ pub(super) fn read(root: &Element, omitted: &mut Omissions) -> Styles {
                 .and_then(|s| s.parse::<u32>().ok())
                 .unwrap_or(0);
             if id != 0 {
-                format.number_format = numbers.get(&id).map(|code| number(code));
-                if format.number_format.is_none() {
+                if let Some(code) = numbers.get(&id) {
+                    // Calc assigns its own format ID to General, which needs no override.
+                    if !code.eq_ignore_ascii_case("General") {
+                        format.number_format = Some(number(code));
+                    }
+                } else {
                     omitted.insert(format!("built-in number format {id}"));
                 }
             }
-            if let Some(a) = xf.child_s("alignment") {
+            if let Some(a) = xf.child_s("alignment")
+                && !matches!(xf.a("applyAlignment"), Some("0" | "false"))
+            {
                 alignment(&mut format, a);
             }
             Style {
@@ -255,25 +298,11 @@ pub(super) fn read(root: &Element, omitted: &mut Omissions) -> Styles {
             }
         })
         .collect();
-    let differential = list("dxfs")
-        .into_iter()
-        .map(|dxf| {
-            let mut format = dxf.child_s("font").map_or_else(CellFormat::default, font);
-            format.fill_color = dxf.child_s("fill").and_then(fill);
-            format.number_format = dxf
-                .child_s("numFmt")
-                .and_then(|n| n.a("formatCode"))
-                .map(number);
-            Style {
-                format,
-                borders: dxf
-                    .child_s("border")
-                    .map_or_else(BorderPatch::default, borders),
-            }
-        })
-        .collect();
+    let differential = list("dxfs").into_iter().map(differential_style).collect();
     Styles {
         cells,
         differential,
+        default_font: default_font.into(),
+        using_default_font,
     }
 }

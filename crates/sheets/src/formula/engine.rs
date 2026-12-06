@@ -1005,7 +1005,9 @@ impl Book<'_> {
                 })
                 .ok_or(FormulaError::Name)?
         };
-        let names = column_names(table, |at| self.value(Place { sheet, at }));
+        let names = column_names(table, &self.sheets[sheet], |at| {
+            self.value(Place { sheet, at })
+        });
         let area = reference.area(sheet, table, &names, place.at)?;
         let range = table.range;
         let whole = Area {

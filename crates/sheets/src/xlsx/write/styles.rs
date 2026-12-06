@@ -15,16 +15,24 @@ pub(super) fn argb(color: &str) -> String {
 pub(super) struct Catalog {
     indexes: HashMap<String, usize>,
     styles: Vec<Style>,
+    last: Option<usize>,
     pub differential: Vec<Style>,
 }
 impl Catalog {
     pub fn index(&mut self, f: Style) -> usize {
+        if let Some(last) = self.last
+            && self.styles[last] == f
+        {
+            return last;
+        }
         let key = serde_json::to_string(&(&f.format, &f.borders)).expect("serializable style");
         let next = self.styles.len();
-        *self.indexes.entry(key).or_insert_with(|| {
+        let index = *self.indexes.entry(key).or_insert_with(|| {
             self.styles.push(f);
             next
-        })
+        });
+        self.last = Some(index);
+        index
     }
     pub fn differential(&mut self, f: &Style) -> usize {
         if let Some(i) = self.differential.iter().position(|d| d == f) {

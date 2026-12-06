@@ -215,6 +215,9 @@ pub struct CellText {
     pub col: u32,
     #[cfg_attr(feature = "tsify", tsify(type = "string | null"))]
     pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub author: Option<String>,
 }
 
 /// Rectangles of a sheet's formats, borders or rules, put back: the ones the change made go,
@@ -360,6 +363,22 @@ impl SheetParts {
                 return Err(invalid("a link or note to put back is empty: give null"));
             }
         }
+        for cell in self.notes.iter().flatten() {
+            if let Some(author) = &cell.author {
+                crate::cell::check_input_length(author)?;
+                if cell.text.is_none() {
+                    return Err(invalid("a missing note cannot carry an author"));
+                }
+            }
+        }
+        if self
+            .links
+            .iter()
+            .flatten()
+            .any(|cell| cell.author.is_some())
+        {
+            return Err(invalid("a link cannot carry a note author"));
+        }
         check_regions(&sheet.formats, self.formats.as_ref(), sheet.bounds())?;
         check_regions(
             &sheet.horizontal,
@@ -483,7 +502,22 @@ impl SheetParts {
         }
         let objects = &mut sheet.objects;
         put_texts(&mut objects.links, self.links);
-        put_texts(&mut objects.notes, self.notes);
+        for cell in self.notes.into_iter().flatten() {
+            let at = CellRef {
+                row: cell.row,
+                col: cell.col,
+            };
+            match cell.text {
+                Some(text) => objects.notes.insert(
+                    at,
+                    crate::home::NoteContent {
+                        text,
+                        author: cell.author,
+                    },
+                ),
+                None => objects.notes.remove(&at),
+            };
+        }
         put_list(&mut objects.comments, self.comments);
         put_list(&mut objects.conditional_rules, self.conditional_rules);
         if let Some(filter) = self.filter {

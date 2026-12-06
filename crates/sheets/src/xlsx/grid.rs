@@ -22,6 +22,7 @@ pub(super) fn read(
     let mut followers = Vec::new();
     let mut arrays = Vec::<Range>::new();
     let mut next_row = 0;
+    let mut cell_styles = CellStyles::default();
     for row in root
         .child_s("sheetData")
         .into_iter()
@@ -57,7 +58,7 @@ pub(super) fn read(
                 None => CellRef::new(index, col)?,
             };
             col = at.col + 1;
-            read_style(sheet, at, c, styles)?;
+            cell_styles.read(sheet, at, c, styles)?;
             let value = c.child_s("v").map(Element::text).unwrap_or_default();
             let input = if let Some(f) = c.child_s("f") {
                 cache(c, &value, at, &mut caches);
@@ -95,6 +96,7 @@ pub(super) fn read(
             sheet.set_cell(at, input)?;
         }
     }
+    cell_styles.apply(sheet, styles)?;
     shared_formulas(sheet, followers, &masters, omitted)?;
     sheet.cached = caches;
     for merge in root
@@ -205,6 +207,13 @@ pub(super) fn rgb(el: &Element) -> Option<String> {
 }
 
 #[allow(clippy::cast_sign_loss)]
+fn pixels(el: &Element, attr: &str, scale: f64) -> Option<u32> {
+    el.a(attr)
+        .and_then(|s| s.parse::<f64>().ok())
+        .filter(|s| s.is_finite() && *s > 0.)
+        .map(|size| (size * scale).round().clamp(2., 2000.) as u32)
+}
+
 fn dimension(
     axis: &mut Axis,
     start: u32,
@@ -213,17 +222,8 @@ fn dimension(
     attr: &str,
     scale: f64,
 ) -> Result<(), Error> {
-    if let Some(size) = el
-        .a(attr)
-        .and_then(|s| s.parse::<f64>().ok())
-        .filter(|s| s.is_finite() && *s > 0.)
-    {
-        axis.edit(
-            start,
-            end,
-            axis.count,
-            AxisEdit::Resize((size * scale).round().clamp(2., 2000.) as u32),
-        )?;
+    if let Some(size) = pixels(el, attr, scale) {
+        axis.edit(start, end, axis.count, AxisEdit::Resize(size))?;
     }
     if el.flag("hidden") {
         axis.edit(start, end, axis.count, AxisEdit::Hide)?;
@@ -268,6 +268,16 @@ fn read_layout(
             }
         }
     }
+    if let Some(format) = root.child_s("sheetFormatPr") {
+        for (axis, attr, scale, native) in [
+            (&mut sheet.rows, "defaultRowHeight", 4. / 3., 20),
+            (&mut sheet.columns, "defaultColWidth", 7., 64),
+        ] {
+            if let Some(size) = pixels(format, attr, scale).filter(|&size| size != native) {
+                axis.edit(0, axis.count - 1, axis.count, AxisEdit::Resize(size))?;
+            }
+        }
+    }
     for col in root
         .child_s("cols")
         .into_iter()
@@ -300,28 +310,81 @@ fn read_layout(
     Ok(())
 }
 
-fn read_style(
-    sheet: &mut Sheet,
-    at: CellRef,
-    c: &Element,
-    styles: &super::styles::Styles,
-) -> Result<(), Error> {
-    let index = c.a("s").and_then(|v| v.parse().ok()).unwrap_or(0);
-    if let Some(style) = styles.cells.get(index) {
-        let range = Range {
-            start_row: at.row,
-            end_row: at.row,
-            start_col: at.col,
-            end_col: at.col,
-        };
-        if !style.format.is_empty() {
-            sheet.set_format(range, style.format.clone().into())?;
+/// Join repeated explicit styles before applying them to inherited column and row styles.
+#[derive(Default)]
+struct CellStyles {
+    horizontal: Option<(Range, usize)>,
+    vertical: BTreeMap<(u32, u32, usize), Range>,
+    finished: Vec<(Range, usize)>,
+}
+
+impl CellStyles {
+    fn read(
+        &mut self,
+        sheet: &mut Sheet,
+        at: CellRef,
+        c: &Element,
+        styles: &super::styles::Styles,
+    ) -> Result<(), Error> {
+        if let Some(index) = c.a("s").and_then(|v| v.parse().ok())
+            && let Some(style) = styles.cells.get(index)
+        {
+            let range = Range {
+                start_row: at.row,
+                end_row: at.row,
+                start_col: at.col,
+                end_col: at.col,
+            };
+            if let Some((run, prior)) = self.horizontal.as_mut()
+                && *prior == index
+                && run.start_row == at.row
+                && run.end_col + 1 == at.col
+            {
+                run.end_col = at.col;
+            } else {
+                self.finish_run();
+                self.horizontal = Some((range, index));
+            }
+            // Border edges can be shared by cells with different styles.
+            if style.borders != crate::BorderPatch::default() {
+                sheet.set_borders(range, style.borders.clone())?;
+            }
         }
-        if style.borders != crate::BorderPatch::default() {
-            sheet.set_borders(range, style.borders.clone())?;
+        Ok(())
+    }
+
+    fn finish_run(&mut self) {
+        if let Some((run, index)) = self.horizontal.take() {
+            let key = (run.start_col, run.end_col, index);
+            if let Some(prior) = self.vertical.get_mut(&key)
+                && prior.end_row + 1 == run.start_row
+            {
+                prior.end_row = run.end_row;
+            } else if let Some(prior) = self.vertical.insert(key, run) {
+                self.finished.push((prior, index));
+            }
         }
     }
-    Ok(())
+
+    fn apply(mut self, sheet: &mut Sheet, styles: &super::styles::Styles) -> Result<(), Error> {
+        self.finish_run();
+        self.finished.extend(
+            self.vertical
+                .into_iter()
+                .map(|((_, _, index), run)| (run, index)),
+        );
+        self.finished.sort_unstable_by_key(|&(run, _)| run);
+        for (run, index) in self.finished {
+            // An explicit XF replaces the format inherited from a row or column.
+            sheet.clear_format(run)?;
+            let mut format: crate::FormatPatch = styles.cells[index].format.clone().into();
+            if styles.using_default_font.contains(&index) {
+                format.fill_missing(&styles.default_font);
+            }
+            sheet.set_format(run, format)?;
+        }
+        Ok(())
+    }
 }
 
 fn literal(

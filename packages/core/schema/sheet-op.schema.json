@@ -3093,6 +3093,9 @@
       "description": "A cell's link or note, `null` when it had none.",
       "type": "object",
       "properties": {
+        "author": {
+          "type": ["string", "null"]
+        },
         "col": {
           "type": "integer",
           "format": "uint32",
@@ -5396,6 +5399,19 @@
       "type": "string",
       "enum": ["png", "jpeg", "gif", "webp", "bmp", "tiff", "ico"]
     },
+    "ImportedTableHeader": {
+      "type": "object",
+      "properties": {
+        "input": {
+          "type": ["string", "null"]
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["name"]
+    },
     "InsertShift": {
       "description": "Which way inserted cells push the others.",
       "type": "string",
@@ -7070,6 +7086,17 @@
       "properties": {
         "columnType": {
           "$ref": "#/$defs/ColumnType"
+        },
+        "importedHeader": {
+          "description": "A structured name from XLSX that differs from the header cell's actual input.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ImportedTableHeader"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "name": {
           "description": "The name, kept only for a table without a header: with one, the header cell names it.",
