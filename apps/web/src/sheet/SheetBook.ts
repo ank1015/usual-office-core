@@ -4,20 +4,28 @@ import {
   type SheetVersion,
   type TabPosition,
   saveSheetEdits,
+  sheetEditId,
+  stageSheetEdit,
+  type SheetEdit,
   type HistoryEntry,
   type StoredDocument,
 } from '../storage.ts';
 import { currentAuthor } from './comments/author.ts';
 import { rangeText } from './ribbon/data/region.ts';
 
-/** The open workbook owns one grid model. Deferred saves snapshot it after paint. */
+type PendingEdit = { edit: SheetEdit; staged: Promise<boolean> | undefined };
+const stage = (edit: SheetEdit) =>
+  stageSheetEdit(edit).then(
+    () => true,
+    () => false,
+  );
+
+/** The open workbook owns one grid model. Deferred saves fold durable edits into its snapshot. */
 export class SheetBook {
   readonly model: Workbook;
   readonly id: string;
   private base: string;
-  private structure = false;
-  private positions: TabPosition[] | undefined;
-  private pending: Op[] = [];
+  private pending: PendingEdit[] = [];
   private writing: Promise<void> | undefined;
   private cancel: (() => void) | undefined;
   private listeners = new Set<() => void>();
@@ -69,10 +77,7 @@ export class SheetBook {
     this.notify();
   }
   edit = (ops: Op[], summary: Summary, structure: boolean, positions?: TabPosition[]) => {
-    if (positions) this.positions = positions;
     if (structure) this.refreshView();
-    this.structure ||= structure;
-    this.pending.push(...ops);
     const at = Date.now();
     const author = currentAuthor();
     const touched =
@@ -110,6 +115,9 @@ export class SheetBook {
           }
         : touched && { range: rangeText(touched) }),
     }));
+    const edit = { id: sheetEditId(this.id), ops, history: entries, structure, positions };
+    for (const pending of this.pending) pending.staged ??= stage(pending.edit);
+    this.pending.push({ edit, staged: stage(edit) });
     this.history = [...entries, ...this.history].slice(0, 100);
     this.status = 'Saving…';
     this.notify();
@@ -133,52 +141,75 @@ export class SheetBook {
       await this.writing;
       return this.flush();
     }
-    if (!this.pending.length && !this.positions) return;
-    const ops = this.pending.splice(0);
-    const content = this.model.toJson();
-    const structure = this.structure;
-    const positions = this.positions;
-    this.positions = undefined;
-    this.structure = false;
-    const keepVersion =
-      Date.now() - this.lastVersion >= 300_000 || ops.some((op) => op.type === 'replaceWorkbook');
-    this.writing = saveSheetEdits(
-      this.id,
-      this.base,
-      content,
-      ops,
-      this.history,
-      structure,
-      keepVersion,
-      positions,
-    )
-      .then(
-        (record) => {
-          if (keepVersion) this.lastVersion = Date.now();
-          this.versions = record.versions ?? [];
-          this.base = record.content;
-          if (record.content !== content) {
-            this.model.apply({ type: 'replaceWorkbook', file: record.content });
-            if (this.pending.length) this.model.apply(this.pending);
-            this.refreshView();
-          }
-          this.status = this.pending.length ? 'Saving…' : 'Saved to this device';
-        },
-        (error: unknown) => {
-          this.positions ??= positions;
-          this.structure ||= structure;
-          this.pending.unshift(...ops);
-          this.status = 'Not saved';
-          throw error;
-        },
-      )
-      .finally(() => {
-        this.writing = undefined;
-        this.notify();
-      });
+    if (!this.pending.length) return;
+    this.writing = this.write().finally(() => {
+      this.writing = undefined;
+      this.notify();
+    });
     await this.writing;
-    if (this.pending.length || this.positions) await this.flush();
+    if (this.pending.length) await this.flush();
   };
+
+  private async write() {
+    let batch: PendingEdit[] = [];
+    let rejected = false;
+    try {
+      // All writes are started in edit(), before a close or independent reader can race
+      // the deferred save. Include new edits until the next snapshot transaction can start.
+      let count: number;
+      do {
+        count = this.pending.length;
+        const stored = await Promise.all(
+          this.pending.map((pending) => (pending.staged ??= stage(pending.edit))),
+        );
+        if (!stored.every(Boolean)) {
+          stored.forEach((ok, index) => {
+            const pending = this.pending[index];
+            if (!ok && pending) pending.staged = undefined;
+          });
+          throw new Error('Could not record the sheet edits.');
+        }
+      } while (this.pending.length !== count);
+
+      batch = this.pending.splice(0);
+      const content = this.model.toJson();
+      const keepVersion =
+        Date.now() - this.lastVersion >= 300_000 ||
+        batch.some(({ edit }) => edit.ops.some((op) => op.type === 'replaceWorkbook'));
+      const result = await saveSheetEdits(this.id, {
+        base: this.base,
+        content,
+        ids: new Set(batch.map(({ edit }) => edit.id)),
+        keepVersion,
+      });
+      batch = [];
+      const { record } = result;
+      if (!record) throw new Error('Sheet data is unavailable.');
+      rejected = result.rejected;
+      if (result.changed && keepVersion) this.lastVersion = Date.now();
+      this.versions = record.versions ?? [];
+      this.base = record.content;
+      this.history = [
+        ...this.pending.toReversed().flatMap(({ edit }) => edit.history),
+        ...(record.history ?? []),
+      ].slice(0, 100);
+      if (record.content !== content) {
+        this.model.apply({ type: 'replaceWorkbook', file: record.content });
+        for (const pending of this.pending) this.model.apply(pending.edit.ops);
+        this.refreshView();
+      }
+      this.status = rejected
+        ? 'Not saved'
+        : this.pending.length
+          ? 'Saving…'
+          : 'Saved to this device';
+    } catch (error) {
+      this.pending.unshift(...batch);
+      this.status = 'Not saved';
+      throw error;
+    }
+    if (rejected) throw new Error('A workbook change conflicted with this edit.');
+  }
   checkpoint = () => {
     void this.flush().catch(() => undefined);
   };
