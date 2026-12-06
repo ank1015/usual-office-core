@@ -3,4 +3,4 @@ packages/core/wasm/
 target/
 dist/
 .notes/
-crates/canvas/src/html/tests/corpus/
+spec/acceptance/fixtures/canvas-parse/

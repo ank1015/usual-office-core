@@ -490,6 +490,33 @@ fn rfind_ascii_ci(hay: &[u8], needle: &[u8]) -> Option<usize> {
 
 /// The stream's display text (CANVAS-AGENT-017).
 pub fn display_text(source: &str) -> String {
+    let mut source = source;
+    loop {
+        let text = display_repairs(source);
+        match open_script(&text) {
+            Some(cut) => source = &source[..cut],
+            None => return text,
+        }
+    }
+}
+
+/// spec: the repairs leave a script open in some texts (`<script>a<script>b` cuts at the last
+/// `<script` only; `</scripts>`, or `</script>` in a script's escaped comment, ends nothing):
+/// where the display text, as parsed, still has a script open at its end, the text is cut at
+/// that script's start tag and repaired again, so that no form shows half a script.
+pub(crate) fn open_script(text: &str) -> Option<usize> {
+    find_ascii_ci(text.as_bytes(), b"<script", 0)?;
+    let tree = super::builder::parse_document(text);
+    tree.elements().find_map(|n| {
+        let e = tree.el(n);
+        (e.name == "script" && e.end.is_none())
+            .then(|| e.start.as_ref().map(|t| t.span.start))
+            .flatten()
+    })
+}
+
+/// The four repairs of CANVAS-AGENT-017, in order.
+fn display_repairs(source: &str) -> String {
     let mut text = source.to_string();
     // 1. A half-written tag.
     if let Some(lt) = text.rfind('<')

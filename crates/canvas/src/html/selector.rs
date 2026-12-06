@@ -831,16 +831,26 @@ impl Matcher<'_> {
             .map(|a| a.value.clone())
     }
 
-    // spec: ids, classes and attribute values match case-sensitively as written, so neither
-    // quirks mode nor HTML's case-insensitive attribute list folds them (Chromium does).
+    // spec: attribute values match case-sensitively as written (HTML's case-insensitive
+    // attribute list does not fold them). Ids and classes do too, but in a quirks-mode document,
+    // where they match ASCII case-insensitively, as in Chromium and the DOM standard.
     fn simple(&self, s: &Simple, n: NodeId) -> bool {
         let tree = self.tree;
         let e = tree.el(n);
+        let quirks = tree.quirks == super::tree::Quirks::Quirks;
+        let same = |a: &str, b: &str| {
+            if quirks {
+                a.eq_ignore_ascii_case(b)
+            } else {
+                a == b
+            }
+        };
         match s {
-            Simple::Id(id) => e.attr("id") == Some(id.as_str()),
-            Simple::Class(c) => e
-                .attr("class")
-                .is_some_and(|v| v.split(|ch: char| ch.is_ascii_whitespace()).any(|w| w == c)),
+            Simple::Id(id) => e.attr("id").is_some_and(|v| same(v, id)),
+            Simple::Class(c) => e.attr("class").is_some_and(|v| {
+                v.split(|ch: char| ch.is_ascii_whitespace())
+                    .any(|w| same(w, c))
+            }),
             Simple::Attr { name, test } => {
                 let Some(v) = self.attr_value(n, e, name) else {
                     return false;

@@ -794,7 +794,8 @@ impl FrameDoc {
         let mut edits = Vec::new();
         for (name, value) in &styles.0 {
             let prop = style::property_name(name)?;
-            let value = value.as_deref().filter(|v| !v.is_empty());
+            // spec: a value of only whitespace removes the property, as `''` does.
+            let value = value.as_deref().filter(|v| !v.trim().is_empty());
             if let Some(v) = value {
                 style::check_value(&prop, v)?;
             }
@@ -809,7 +810,15 @@ impl FrameDoc {
         if s == current.clone().unwrap_or_default() {
             return Ok(Applied::default());
         }
-        let value = if s.trim().is_empty() { None } else { Some(s) };
+        // An attribute left with no declaration (only whitespace and `;`) is removed.
+        let value = if s
+            .trim_matches(|c: char| c.is_ascii_whitespace() || c == ';')
+            .is_empty()
+        {
+            None
+        } else {
+            Some(s)
+        };
         let mut plan = self.plan();
         self.attr_changes(&mut plan, node, &[("style".into(), value)]);
         self.commit(frame, "setStyle", plan, Vec::new(), env, Finish::default())
