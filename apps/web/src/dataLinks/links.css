@@ -34,19 +34,101 @@
   max-height: 12em;
   overflow: auto;
 }
-.link-list {
-  border-collapse: collapse;
+/* Over the sheet's and the document's own dialog widths. */
+dialog.x-dialog.ribbon-dialog.link-edit-dialog {
+  width: min(640px, calc(100vw - 32px));
+}
+.link-edit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 128px;
+  gap: 12px;
   font-size: 13px;
 }
-.link-list th,
-.link-list td {
-  padding: 6px;
-  text-align: left;
-}
-.link-actions {
+.link-edit-frame {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--x-stroke);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.link-edit-head,
+.link-edit-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 48px 72px 148px;
+  gap: 8px;
+  align-items: center;
+  height: 28px;
+  padding: 0 8px;
+}
+.link-edit-head {
+  border-bottom: 1px solid var(--x-stroke-soft);
+  color: var(--x-text-2);
+  font-weight: 600;
+}
+.link-edit-box {
+  height: calc(5 * 28px);
+  overflow-y: auto;
+  outline: none;
+}
+.link-edit-row {
+  color: var(--x-text);
+  cursor: default;
+}
+.link-edit-head > span,
+.link-edit-row > span,
+.link-edit-status > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.link-edit-row:hover {
+  background: var(--x-hover);
+}
+.link-edit-row[aria-selected='true'] {
+  background: var(--x-green-soft);
+}
+.link-edit-box:focus-visible .link-edit-row[data-active] {
+  outline: 1px dashed var(--x-text-3);
+  outline-offset: -2px;
+}
+.link-edit-status {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.link-edit-status[data-broken] {
+  color: var(--x-red);
+}
+.link-edit-status .x-icon {
+  flex: none;
+}
+.link-edit-actions {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+}
+/* As the dialog's own footer buttons, in the document and the sheet alike. */
+dialog.link-edit-dialog .link-edit-actions button {
+  width: 100%;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--x-stroke);
+  border-radius: 4px;
+  background: var(--x-surface);
+  color: var(--x-text);
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+}
+dialog.link-edit-dialog .link-edit-actions button:hover:not(:disabled) {
+  border-color: #c7c7c7;
+  background: var(--x-hover);
+}
+dialog.link-edit-dialog .link-edit-actions button:disabled {
+  color: var(--x-disabled);
+  opacity: 1;
 }
 @media print {
   .linked-inline {

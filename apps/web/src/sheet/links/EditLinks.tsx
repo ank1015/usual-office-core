@@ -11,7 +11,7 @@ import { useEditor, type Editor } from '../editor.tsx';
 import { openDialog, RibbonDialog } from '../ribbon/controls.tsx';
 import { useSheetMode } from '../sheetMode.ts';
 import { breakSheetLinks, changes, updateSheetLinks } from './dataLinks.ts';
-import '../../dataLinks/links.css';
+import { LinksList, type LinkRow } from '../../dataLinks/LinksList.tsx';
 
 const keyOf = (use: DataLinkUse) =>
   'anchor' in use.link.at ? (use.link.part ?? '') + '\n' + use.link.at.anchor : '';
@@ -38,7 +38,7 @@ function EditLinks({ close, initial }: { close: () => void; initial: LinkPlace |
   const [selected, setSelected] = useState<string[]>(
     initial ? [initial.part + '\n' + initial.anchor] : first ? [keyOf(first)] : [],
   );
-  const [statuses, setStatuses] = useState<Record<string, string>>({});
+  const [statuses, setStatuses] = useState<Record<string, { status: string; broken: boolean }>>({});
   const chosen = items.filter((use) => selected.includes(keyOf(use)));
   const listed = JSON.stringify(items);
   const consumer = editor.workbookId ? liveTabOf(editor.workbookId, editor.sheet)?.id : undefined;
@@ -53,7 +53,7 @@ function EditLinks({ close, initial }: { close: () => void; initial: LinkPlace |
           : changes(use, result)
             ? 'Out of date'
             : 'Up to date';
-        return [keyOf(use), status] as const;
+        return [keyOf(use), { status, broken: !!result.error }] as const;
       }),
     ).then(
       (rows) => {
@@ -68,74 +68,54 @@ function EditLinks({ close, initial }: { close: () => void; initial: LinkPlace |
     };
   }, [listed, consumer]);
   const disabled = !chosen.length || mode === 'Viewing';
+  const rows: LinkRow[] = items.map((use) => {
+    const id = keyOf(use);
+    return {
+      id,
+      shown: use.link.shown,
+      kind: use.cached?.type,
+      checked: use.checked,
+      status:
+        statuses[id]?.status ??
+        (use.error ? errorMessage({ ...use, error: use.error }) : 'Checking…'),
+      broken: statuses[id]?.broken ?? !!use.error,
+    };
+  });
   return (
-    <RibbonDialog title="Edit Links" close={close} action="Close" submit={close} showCancel={false}>
-      <table className="link-list">
-        <thead>
-          <tr>
-            {['Source', 'Kind', 'Last updated', 'Status'].map((v) => (
-              <th key={v}>{v}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {items.map((use) => {
-            const id = keyOf(use);
-            return (
-              <tr key={id}>
-                <td>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={selected.includes(id)}
-                      onChange={(ev) =>
-                        setSelected(
-                          ev.target.checked ? [...selected, id] : selected.filter((s) => s !== id),
-                        )
-                      }
-                    />
-                    {use.link.shown}
-                  </label>
-                </td>
-                <td>{use.cached?.type ?? '—'}</td>
-                <td>{use.checked ? new Date(use.checked).toLocaleString() : '—'}</td>
-                <td>
-                  {statuses[id] ??
-                    (use.error ? errorMessage({ ...use, error: use.error }) : 'Checking…')}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-      <div className="link-actions">
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={() => void updateSheetLinks(editor, chosen.flatMap(placeOf), consumer)}
-        >
-          Update Now
-        </button>
-        <button
-          type="button"
-          disabled={chosen.length !== 1 || chosen[0]?.link.file !== editor.workbookId}
-          onClick={() => {
-            if (chosen[0]) {
+    <RibbonDialog
+      title="Edit Links"
+      className="link-edit-dialog"
+      close={close}
+      action="Close"
+      submit={close}
+      showCancel={false}
+    >
+      <LinksList
+        rows={rows}
+        selected={selected}
+        select={setSelected}
+        commands={[
+          {
+            label: 'Update Now',
+            disabled,
+            run: () => void updateSheetLinks(editor, chosen.flatMap(placeOf), consumer),
+          },
+          {
+            label: 'Open Source',
+            disabled: chosen.length !== 1 || chosen[0]?.link.file !== editor.workbookId,
+            run: () => {
+              if (!chosen[0]) return;
               close();
               location.hash = sourceUrl(chosen[0].link);
-            }
-          }}
-        >
-          Open Source
-        </button>
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={() => breakSheetLinks(editor, chosen.flatMap(placeOf))}
-        >
-          Break Link
-        </button>
-      </div>
+            },
+          },
+          {
+            label: 'Break Link',
+            disabled,
+            run: () => breakSheetLinks(editor, chosen.flatMap(placeOf)),
+          },
+        ]}
+      />
     </RibbonDialog>
   );
 }

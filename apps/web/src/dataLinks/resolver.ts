@@ -157,6 +157,7 @@ export function localResolver(
       const view = docView();
       const body = view.documentId === file ? view.body : undefined;
       let id: string;
+      let made: string | undefined;
       if (typeof place === 'string') id = place;
       else {
         if (!body) throw new Error('Open the source to bookmark a selection.');
@@ -164,7 +165,8 @@ export function localResolver(
         if (existing) id = existing;
         else {
           id = crypto.randomUUID();
-          const bookmark = { id, name: '_Ref' + id.replaceAll('-', ''), range: place };
+          made = nextRefName(body.doc.bookmarks ?? []);
+          const bookmark = { id, name: made, range: place };
           if (
             view.mode === 'Viewing' ||
             !view.finder?.perform({
@@ -187,11 +189,21 @@ export function localResolver(
           ? body && (view.index ?? body).paragraph(id)
             ? id
             : undefined
-          : '_Ref' + id.replaceAll('-', ''));
+          : made);
       if (!name) throw new Error('missingAddress');
       return { file: book, part: file, at: { anchor: id }, shown: shown(title, name) };
     },
   };
+}
+/**
+ * A hidden anchor's name (LINK-ANCHOR-001): `_Ref1`, `_Ref2`, …, the smallest no bookmark of the
+ * document has, as Word's names are without case. Its ID stays apart from it.
+ */
+export function nextRefName(bookmarks: readonly { name: string }[]) {
+  const used = new Set(bookmarks.map((b) => b.name.toLowerCase()));
+  let n = 1;
+  while (used.has('_ref' + n)) n++;
+  return '_Ref' + n;
 }
 function absolute(row: number, col: number) {
   return toA1(row, col).replace(/^([A-Z]+)(\d+)$/, '$$$1$$$2');

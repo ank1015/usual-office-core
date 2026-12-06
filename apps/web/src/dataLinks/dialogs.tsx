@@ -9,6 +9,7 @@ import { insertTarget } from '../doc/insert/insertEdit.ts';
 import { parseShown, entries, type Entry, type Place } from './sources.ts';
 import { parseSheetAddress, partName, rangeAddress } from './sheetSources.ts';
 import { resolver } from './resolver.ts';
+import { LinksList, type LinkRow } from './LinksList.tsx';
 import {
   display,
   errorMessage,
@@ -210,7 +211,7 @@ function EditLinks({ close, initial }: { close: () => void; initial: LinkTarget 
   const [selected, setSelected] = useState<string[]>(
     initial ? [JSON.stringify(initial)] : items[0] ? [JSON.stringify(items[0].target)] : [],
   );
-  const [statuses, setStatuses] = useState<Record<string, string>>({});
+  const [statuses, setStatuses] = useState<Record<string, { status: string; broken: boolean }>>({});
   const chosen = items.filter((e) => selected.includes(JSON.stringify(e.target)));
   const key = JSON.stringify(items);
   useEffect(() => {
@@ -227,7 +228,7 @@ function EditLinks({ close, initial }: { close: () => void; initial: LinkTarget 
           : needsUpdate(e, result) || !e.state.checked
             ? 'Out of date'
             : 'Up to date';
-        return [JSON.stringify(e.target), status] as const;
+        return [JSON.stringify(e.target), { status, broken: !!error }] as const;
       }),
     ).then(
       (rows) => {
@@ -242,72 +243,52 @@ function EditLinks({ close, initial }: { close: () => void; initial: LinkTarget 
     };
   }, [key, editor.documentId]);
   const disabled = !chosen.length || view.mode === 'Viewing';
+  const rows: LinkRow[] = items.map((e) => {
+    const id = JSON.stringify(e.target);
+    return {
+      id,
+      shown: e.state.link.shown,
+      kind: e.state.cached?.type,
+      checked: e.state.checked,
+      status: statuses[id]?.status ?? (e.state.error ? errorMessage(e.state) : 'Checking…'),
+      broken: statuses[id]?.broken ?? !!e.state.error,
+    };
+  });
   return (
-    <RibbonDialog title="Edit Links to Files" close={close} action="Close" submit={close}>
-      <table className="link-list">
-        <thead>
-          <tr>
-            {['Source', 'Kind', 'Last updated', 'Status'].map((v) => (
-              <th key={v}>{v}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {items.map((e) => {
-            const id = JSON.stringify(e.target);
-            return (
-              <tr key={id}>
-                <td>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={selected.includes(id)}
-                      onChange={(ev) =>
-                        setSelected(
-                          ev.target.checked ? [...selected, id] : selected.filter((s) => s !== id),
-                        )
-                      }
-                    />
-                    {e.state.link.shown}
-                  </label>
-                </td>
-                <td>{e.state.cached?.type ?? '—'}</td>
-                <td>{e.state.checked ? new Date(e.state.checked).toLocaleString() : '—'}</td>
-                <td>{statuses[id] ?? (e.state.error ? errorMessage(e.state) : 'Checking…')}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-      <div className="link-actions">
-        <button type="button" disabled={disabled} onClick={() => void updateLinks(editor, chosen)}>
-          Update Now
-        </button>
-        <button
-          type="button"
-          disabled={chosen.length !== 1 || chosen[0]?.state.link.file !== view.workbook}
-          onClick={() => {
-            if (chosen[0]) {
+    <RibbonDialog
+      title="Edit Links to Files"
+      className="link-edit-dialog"
+      close={close}
+      closeLabel="Close"
+    >
+      <LinksList
+        rows={rows}
+        selected={selected}
+        select={setSelected}
+        commands={[
+          {
+            label: 'Update Now',
+            disabled,
+            run: () => void updateLinks(editor, chosen),
+          },
+          {
+            label: 'Open Source',
+            disabled: chosen.length !== 1 || chosen[0]?.state.link.file !== view.workbook,
+            run: () => {
+              if (!chosen[0]) return;
               close();
               openSource(chosen[0].state.link);
-            }
-          }}
-        >
-          Open Source
-        </button>
-        <button type="button" disabled={disabled} onClick={() => openLinkedContent(chosen)}>
-          Change Source
-        </button>
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={() =>
-            editor.apply(chosen.toReversed().map((e) => ({ type: 'breakLink', ...e.target })))
-          }
-        >
-          Break Link
-        </button>
-      </div>
+            },
+          },
+          { label: 'Change Source', disabled, run: () => openLinkedContent(chosen) },
+          {
+            label: 'Break Link',
+            disabled,
+            run: () =>
+              editor.apply(chosen.toReversed().map((e) => ({ type: 'breakLink', ...e.target }))),
+          },
+        ]}
+      />
     </RibbonDialog>
   );
 }

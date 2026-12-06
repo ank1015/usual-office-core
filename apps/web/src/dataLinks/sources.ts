@@ -6,6 +6,7 @@ import {
   type LinkValue,
   type LinkTarget,
   type LinkError,
+  type Run,
 } from '@usual-office/core';
 import { DocIndex, lengthOf, samePlace } from '../doc/model.ts';
 import { allParagraphs } from '../doc/parts/indexes.ts';
@@ -27,18 +28,25 @@ export function parseShown(address: string) {
   if (match?.[3])
     return { name: match[1]?.replaceAll("''", "'") ?? match[2] ?? '', place: match[3] };
 }
+/** The document's links, in its order: the body's, then those in tables, notes and the rest. */
 export function entries(body: DocIndex): Entry[] {
   const result: Entry[] = [];
-  for (const b of body.doc.blocks)
-    if (b.kind === 'linked') result.push({ target: { block: b.id }, state: b });
-  for (const p of allParagraphs(body).paragraphs) {
+  const inline = (p: { id: string; runs?: readonly Run[] | undefined }) => {
     let at = 0;
     for (const r of p.runs ?? []) {
       if (r.object?.kind === 'link')
         result.push({ target: { object: { paragraph: p.id, at } }, state: r.object });
       at += r.text.length;
     }
-  }
+  };
+  const top = new Set<string>();
+  for (const b of body.doc.blocks)
+    if (b.kind === 'linked') result.push({ target: { block: b.id }, state: b });
+    else if (b.kind === 'paragraph') {
+      top.add(b.id);
+      inline(b);
+    }
+  for (const p of allParagraphs(body).paragraphs) if (!top.has(p.id)) inline(p);
   return result;
 }
 export function places(body: DocIndex): Place[] {

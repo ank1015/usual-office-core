@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { addGrid, newSheetWorkbook } from '../../../spec/acceptance/sheet-fixtures.ts';
-import { openFixture, text } from '../../../spec/acceptance/doc-fixtures.ts';
+import { newTab, openFixture, text } from '../../../spec/acceptance/doc-fixtures.ts';
 
 test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
 // One after another: on a Mac every browser shares the system clipboard.
@@ -156,6 +156,10 @@ test('[LINK-SHEET-001, LINK-SHEET-005, LINK-ANCHOR-001, LINK-RESOLVE-001, LINK-R
   const table = b.getByRole('table', { name: 'Linked table' });
   await expect(table.getByRole('cell', { name: '120', exact: true })).toBeVisible();
   await expect(table.getByRole('cell', { name: 'West', exact: true })).toBeVisible();
+  // A plain range is its rows: no header row of made-up names (LINK-VALUE-001).
+  await expect(table.getByRole('row')).toHaveCount(3);
+  await expect(table.getByRole('columnheader')).toHaveCount(0);
+  await expect(table).not.toContainText('Column 1');
   await shot(b, 'doc-linked-table');
   await a.bringToFront();
   await fill(a, { B2: '150' });
@@ -214,6 +218,33 @@ test('[LINK-SHEET-001, LINK-UI-002] ordinary Copy of cells pastes as a link in a
   await expect(page.getByRole('table', { name: 'Linked table' })).toHaveCount(1);
 });
 
+test('[LINK-SHEET-001, LINK-SHEET-005, LINK-VALUE-001, LINK-DOC-002] a Sheet Table links with its header row', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1512, height: 806 });
+  await newSheetWorkbook(page);
+  await fill(page, { A1: 'Region', B1: 'Sales', A2: 'East', B2: '120', A3: 'West', B3: '80' });
+  await select(page, 'B2');
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  await page
+    .getByRole('toolbar', { name: 'Insert tools' })
+    .getByRole('button', { name: 'Table', exact: true })
+    .click();
+  await page
+    .getByRole('dialog', { name: 'Create Table' })
+    .getByRole('button', { name: 'OK' })
+    .click();
+  await select(page, 'A1', 'B3');
+  await copyLinkToRange(page, 'A1');
+  await tab(page, 'Document 1').click();
+  await docPasteLink(page);
+  const table = page.getByRole('table', { name: 'Linked table' });
+  await expect(table.getByRole('columnheader', { name: 'Region', exact: true })).toBeVisible();
+  await expect(table.getByRole('columnheader', { name: 'Sales', exact: true })).toBeVisible();
+  await expect(table.getByRole('row')).toHaveCount(3);
+  await shot(page, 'doc-linked-sheet-table');
+});
+
 test('[LINK-SHEET-002, LINK-SHEET-004, LINK-REF-002, LINK-VALUE-002] a document link pastes in a cell; a table spills; dependents follow', async ({
   page,
 }) => {
@@ -243,6 +274,23 @@ test('[LINK-SHEET-002, LINK-SHEET-004, LINK-REF-002, LINK-VALUE-002] a document 
               })),
             })),
           },
+          { kind: 'paragraph', id: 'p9', style: 'Normal' },
+          {
+            kind: 'table',
+            id: 't2',
+            title: 'Costs',
+            columns: [130, 130],
+            rows: [
+              ['Paper', '12'],
+              ['Ink', '30'],
+            ].map((cells, i) => ({
+              id: 's' + i,
+              cells: cells.map((v, j) => ({
+                id: 'd' + i + j,
+                paragraphs: [{ id: 'q' + i + j, style: 'Normal', runs: [{ text: v }] }],
+              })),
+            })),
+          },
         ],
       },
     }),
@@ -258,7 +306,7 @@ test('[LINK-SHEET-002, LINK-SHEET-004, LINK-REF-002, LINK-VALUE-002] a document 
   await select(page, 'B2');
   await sheetPasteLink(page);
   await expect(cell(page, 'B2')).toHaveText('120');
-  await expect(input(page)).toHaveValue(/^='Sales ledger'#_Ref/);
+  await expect(input(page)).toHaveValue("='Sales ledger'#_Ref1");
   await fill(page, { C2: '=B2*2' });
   await expect(cell(page, 'C2')).toHaveText('240');
   // Typed by name: the table spills, its header row first.
@@ -269,6 +317,11 @@ test('[LINK-SHEET-002, LINK-SHEET-004, LINK-REF-002, LINK-VALUE-002] a document 
   await expect(cell(page, 'C5')).toHaveText('40');
   await fill(page, { D5: '=C5+1' });
   await expect(cell(page, 'D5')).toHaveText('41');
+  // A table without a header row spills only its rows.
+  await fill(page, { B8: "='Sales ledger'#Costs" });
+  await expect(cell(page, 'B8')).toHaveText('Paper');
+  await expect(cell(page, 'C9')).toHaveText('30');
+  await expect(cell(page, 'B10')).toHaveText('');
   await select(page, 'B4');
   await expect(input(page)).toHaveValue("='Sales ledger'#Sales by region");
   await shot(page, 'sheet-linked-cells');
@@ -329,7 +382,7 @@ test('[LINK-SHEET-003, LINK-RESOLVE-004, LINK-UI-004] Update Link, and Edit Link
   await page.keyboard.press('ControlOrMeta+z');
   await expect.poll(() => checked(page)).toBe(pasted);
   await expect(cell(page, 'A1')).toHaveText('Alpha');
-  await expect(input(page)).toHaveValue(/^='Document 1'#/);
+  await expect(input(page)).toHaveValue("='Document 1'#_Ref1");
   await page.keyboard.press('ControlOrMeta+z');
   await expect(cell(page, 'A1')).toHaveText('');
   await page.keyboard.press('ControlOrMeta+y');
@@ -340,9 +393,11 @@ test('[LINK-SHEET-003, LINK-RESOLVE-004, LINK-UI-004] Update Link, and Edit Link
   await insertBeforeLast(page, 'Bet');
   await tab(page, 'Sheet2').click();
   let dialog = await openDataEditLinks(page);
-  await expect(dialog).toContainText("'Document 1'#");
-  await expect(dialog).toContainText('Out of date');
-  await shot(page, 'edit-links');
+  // One line, the readable hidden anchor's name, and chosen when it opens.
+  const row = dialog.getByRole('option', { name: /^'Document 1'#_Ref1 Text/ });
+  await expect(row).toHaveAttribute('aria-selected', 'true');
+  await expect(row).toContainText('Out of date');
+  await shot(page, 'sheet-edit-links');
   await dialog.getByRole('button', { name: 'Update Now' }).click();
   await expect(dialog).toContainText('Up to date');
   await dialog.getByRole('button', { name: 'Close', exact: true }).last().click();
@@ -358,7 +413,7 @@ test('[LINK-SHEET-003, LINK-RESOLVE-004, LINK-UI-004] Update Link, and Edit Link
   await expect(cell(page, 'A1')).toHaveText('AlphBeta');
   dialog = await openDataEditLinks(page);
   await dialog.getByRole('button', { name: 'Break Link' }).click();
-  await expect(dialog.getByRole('row')).toHaveCount(1);
+  await expect(dialog.getByRole('option')).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Close', exact: true }).last().click();
   await select(page, 'A1');
   await expect(input(page)).toHaveValue('AlphBeta');
@@ -393,6 +448,9 @@ test('[LINK-SHEET-002, LINK-ERROR-001, LINK-ERROR-002] reload keeps the cache; a
 }) => {
   await linkedFromDocument(page, 'Alpha');
   await fill(page, { B1: '=LEN(A1)' });
+  // The hidden anchor's name, typed, is the same link (LINK-ANCHOR-001, LINK-REF-002).
+  await fill(page, { C1: "='Document 1'#_Ref1" });
+  await expect(cell(page, 'C1')).toHaveText('Alpha');
   await page.reload();
   await expect(cell(page, 'A1')).toHaveText('Alpha');
   await expect(cell(page, 'B1')).toHaveText('5');
@@ -444,4 +502,92 @@ test('[LINK-SHEET-006] .xlsx keeps the link formula and its cache', async ({ pag
   await select(other, 'A1');
   await expect(input(other)).toHaveValue(/^='Document 1'#/);
   await expect(cell(other, 'A1').getByRole('button', { name: 'Error checking' })).toBeVisible();
+});
+
+test('[LINK-UI-004, LINK-SHEET-003, LINK-SHEET-005, LINK-ANCHOR-001] Edit Links lists each link on one line, chosen as in a list box', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await newSheetWorkbook(page);
+  await fill(page, { A1: 'Region', B1: 'Sales', A2: 'East', B2: '120', D1: '$1,234.50' });
+  await copyLinkToRange(page, 'D1');
+  await tab(page, 'Document 1').click();
+  await docPasteLink(page);
+  await expect(docLink(page)).toHaveText('$1,234.50');
+  await tab(page, 'Sheet1').click();
+  await select(page, 'A1', 'B2');
+  await copyLinkToRange(page, 'A1');
+  await tab(page, 'Document 1').click();
+  await text(page).focus();
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.press('Enter');
+  await docPasteLink(page);
+  await expect(page.getByRole('table', { name: 'Linked table' })).toBeVisible();
+  // Text from two more documents, one of them deleted after.
+  for (const [name, value] of [
+    ['Document 2', 'Quarterly notes'],
+    ['Document 3', 'Draft figures'],
+  ] as const) {
+    await newTab(page);
+    await expect(tab(page, name)).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.type(value);
+    await docCopyLink(page);
+    await tab(page, 'Document 1').click();
+    await text(page).focus();
+    await page.keyboard.press('ControlOrMeta+End');
+    await page.keyboard.press('Enter');
+    await docPasteLink(page);
+    await expect(text(page)).toContainText(value);
+  }
+  await tab(page, 'Document 3').click({ button: 'right' });
+  await item(page, 'Delete').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(tab(page, 'Document 3')).toHaveCount(0);
+  await tab(page, 'Document 1').click();
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await item(page, 'Info').click();
+  await item(page, 'Edit Links to Files').click();
+  const dialog = page.getByRole('dialog', { name: 'Edit Links to Files' });
+  const rows = dialog.getByRole('option');
+  await expect(rows).toHaveCount(4);
+  const row = (name: RegExp) => dialog.getByRole('option', { name });
+  // Source, type, when it was updated and the status, each link on one line.
+  await expect(row(/^Sheet1!D1 Value .+ Up to date$/)).toHaveCount(1);
+  await expect(row(/^Sheet1!A1:B2 Table .+ Up to date$/)).toHaveCount(1);
+  await expect(row(/^'Document 2'#_Ref1 Text .+ Up to date$/)).toHaveCount(1);
+  await expect(
+    row(/^'Document 3'#_Ref1 Text .+ Document 3 is not in this workbook\.$/),
+  ).toHaveCount(1);
+  // In the document's order.
+  await expect(rows.nth(0)).toContainText('Sheet1!D1');
+  await expect(rows.nth(1)).toContainText('Sheet1!A1:B2');
+  // The first is chosen when it opens, and the list has the keyboard.
+  await expect(rows.nth(0)).toHaveAttribute('aria-selected', 'true');
+  await expect(dialog.getByRole('listbox', { name: 'Links' })).toBeFocused();
+  await expect(dialog.getByRole('button', { name: 'Update Now' })).toBeEnabled();
+  await shot(page, 'edit-links');
+  const chosen = async () =>
+    rows.evaluateAll((all) => all.map((r) => r.getAttribute('aria-selected') === 'true'));
+  await page.keyboard.press('ArrowDown');
+  expect(await chosen()).toEqual([false, true, false, false]);
+  await page.keyboard.press('Shift+ArrowDown');
+  expect(await chosen()).toEqual([false, true, true, false]);
+  await rows.nth(3).click({ modifiers: ['ControlOrMeta'] });
+  expect(await chosen()).toEqual([false, true, true, true]);
+  await rows.nth(0).click();
+  expect(await chosen()).toEqual([true, false, false, false]);
+  await rows.nth(2).click({ modifiers: ['Shift'] });
+  expect(await chosen()).toEqual([true, true, true, false]);
+  await page.keyboard.press('ControlOrMeta+a');
+  expect(await chosen()).toEqual([true, true, true, true]);
+  await rows.nth(0).click();
+  await rows.nth(0).click({ modifiers: ['ControlOrMeta'] });
+  expect(await chosen()).toEqual([false, false, false, false]);
+  for (const name of ['Update Now', 'Open Source', 'Change Source', 'Break Link'])
+    await expect(dialog.getByRole('button', { name, exact: true })).toBeDisabled();
+  await page.keyboard.press('Space');
+  expect(await chosen()).toEqual([true, false, false, false]);
+  await expect(dialog.getByRole('button', { name: 'Open Source' })).toBeEnabled();
+  await dialog.getByRole('button', { name: 'Close', exact: true }).last().click();
+  await expect(dialog).toHaveCount(0);
 });
