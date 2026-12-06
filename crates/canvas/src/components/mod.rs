@@ -9,6 +9,7 @@
 #![allow(clippy::missing_errors_doc)] // every error is an `Error` with its code
 
 mod error;
+mod fold;
 mod library;
 mod markup;
 mod merge;
@@ -20,6 +21,7 @@ mod tests;
 mod tree;
 
 pub use error::{Code, Error, Issue};
+pub use fold::{Folded, Reset, fold_main};
 pub use library::{
     Library, LibraryChange, LibraryLink, LibraryUpdate, NestedRef, Publication, PublishEntry,
     PublishedToken, Snapshot, assets_named,

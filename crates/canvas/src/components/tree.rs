@@ -382,8 +382,31 @@ pub fn short_form<T: ElementTree + ?Sized>(
 ) -> Option<String> {
     let fragment = read_fragment(tree, element);
     let root = *fragment.roots.first()?;
-    read_marker(fragment.attrs(root))?;
-    Some(strip_ids(&renderer.use_markup(&fragment, root, 0)))
+    let marker = read_marker(fragment.attrs(root))?;
+    let mut markup = strip_ids(&renderer.use_markup(&fragment, root, 0));
+    // An outermost instance's root holds its own template's root key, which is no part of an
+    // outer template: the short form leaves it out.
+    if let Some(key) = fragment.attr(root, attr::PART)
+        && let Some(def) = renderer.components.get(&marker.component)
+    {
+        let template = renderer.template(&def.template);
+        let own = template
+            .roots
+            .first()
+            .and_then(|&r| template.attr(r, attr::PART));
+        if own == Some(key) {
+            let written = format!(
+                " {}=\"{}\"",
+                attr::PART,
+                super::markup::escape_attribute(key)
+            );
+            let end = markup.find('>').unwrap_or(markup.len());
+            if let Some(at) = markup[..end].find(&written) {
+                markup.replace_range(at..at + written.len(), "");
+            }
+        }
+    }
+    Some(markup)
 }
 
 /// Takes an instance's marker off its root and the part keys off its own elements (not those

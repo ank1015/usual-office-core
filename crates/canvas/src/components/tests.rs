@@ -2139,3 +2139,148 @@ fn canvas_comp_put_component_reverses_exactly() {
     );
     assert_eq!(error.code(), "invalid_value");
 }
+
+// ----- CANVAS-COMP-013: folding a main -----
+
+#[test]
+fn canvas_comp_013_fold_keys_copies_and_takes_the_template() {
+    let mut state = card_tab();
+    let (mut tree, _) = expanded(
+        &state,
+        r#"<div class="card" data-uo-component="card" data-uo-part="k1"><h2 data-uo-part="k2" data-uo-prop="title">Title</h2><h2 data-uo-part="k2" data-uo-prop="title">Title</h2><span>New</span><uo-use component="Button" label="Buy"></uo-use></div>"#,
+    );
+    let main = tree.find(attr::COMPONENT, "card");
+    let fragment = read_fragment(&tree, &main);
+    let components = state.clone();
+    let mut r = Renderer::new(&components, &Parser);
+    let folded = fold_main(
+        &mut r,
+        &fragment,
+        fragment.roots[0],
+        state.get("card").expect("card"),
+    );
+    let keys: Vec<&str> = folded.keys.iter().map(|(_, k)| k.as_str()).collect();
+    // The copy of k2, the new span, and the nested instance's root (whose own k1 is taken).
+    assert_eq!(keys, ["k4", "k5", "k6"]);
+    assert_eq!(folded.next_part, 7);
+    let template = folded.revise.template.clone().expect("a template");
+    assert!(!template.contains(attr::COMPONENT), "{template}");
+    assert!(!template.contains(attr::ID), "{template}");
+    assert!(
+        template.contains(r#"<uo-use component="button" data-uo-part="k6" label="Buy"></uo-use>"#),
+        "{template}"
+    );
+    assert!(
+        template.contains(r#"<span data-uo-part="k5">New</span>"#),
+        "{template}"
+    );
+    for (id, key) in &folded.keys {
+        tree.set_attribute(id, attr::PART, Some(key));
+    }
+    let card = state.get_mut("card").expect("card");
+    assert!(card.revise(folded.revise.clone(), &stamp()));
+    card.next_part = folded.next_part;
+    assert_eq!((card.rev, card.render_rev), (2, 2));
+    // Folding again changes nothing and hands out no key.
+    let components = state.clone();
+    let mut r = Renderer::new(&components, &Parser);
+    let fragment = read_fragment(&tree, &main);
+    let again = fold_main(
+        &mut r,
+        &fragment,
+        fragment.roots[0],
+        state.get("card").expect("card"),
+    );
+    assert!(again.keys.is_empty());
+    assert!(
+        !state
+            .get_mut("card")
+            .expect("card")
+            .revise(again.revise, &stamp())
+    );
+}
+
+#[test]
+fn canvas_comp_013_fold_drops_an_unbound_prop() {
+    let state = card_tab();
+    let tree = page(
+        r#"<div data-uo-component="card" data-uo-part="k1"><h2 data-uo-part="k2">Title</h2><p data-uo-part="k3" data-uo-prop="text">Body</p></div>"#,
+    );
+    let main = tree.find(attr::COMPONENT, "card");
+    let fragment = read_fragment(&tree, &main);
+    let mut r = Renderer::new(&state, &Parser);
+    let folded = fold_main(
+        &mut r,
+        &fragment,
+        fragment.roots[0],
+        state.get("card").expect("card"),
+    );
+    assert_eq!(codes(&folded.issues), ["prop_unbound"]);
+    assert_eq!(folded.revise.props.expect("props").len(), 1);
+}
+
+// ----- CANVAS-COMP-021: changing instances -----
+
+#[test]
+fn canvas_comp_021_changes_to_an_instance_state() {
+    let mut state = InstanceState {
+        props: BTreeMap::from([
+            ("label".into(), "Buy".into()),
+            ("tone".into(), "ghost".into()),
+        ]),
+        parts: BTreeMap::from([
+            (
+                "k2".into(),
+                PartOverride {
+                    text: Some("a".into()),
+                    ..PartOverride::default()
+                },
+            ),
+            (
+                "k3".into(),
+                PartOverride {
+                    hidden: Some(true),
+                    ..PartOverride::default()
+                },
+            ),
+        ]),
+    };
+    state.change(
+        Some(&BTreeMap::from([("label".into(), String::new())])),
+        None,
+        None,
+    );
+    assert_eq!(stable_json(&state.props), r#"{"tone":"ghost"}"#);
+    state.change(None, None, Some(&Reset::Parts(vec!["k3".into()])));
+    assert_eq!(state.parts.keys().collect::<Vec<_>>(), ["k2"]);
+    let style = PartOverride {
+        style: BTreeMap::from([("color".into(), Some("red".into()))]),
+        ..PartOverride::default()
+    };
+    state.change(None, Some(&BTreeMap::from([("k2".into(), style)])), None);
+    assert_eq!(
+        stable_json(&state.parts),
+        r#"{"k2":{"style":{"color":"red"},"text":"a"}}"#
+    );
+    state.change(None, None, Some(&Reset::All(true)));
+    assert_eq!(state, InstanceState::default());
+    // Through the tree: props and a reset re-render the instance in place.
+    let components = card_tab();
+    let (mut tree, _) = expanded(
+        &components,
+        r#"<uo-use component="Button" label="Buy"></uo-use>"#,
+    );
+    let root = tree.find(attr::INSTANCE, "button");
+    let mut r = Renderer::new(&components, &Parser);
+    rerender_with(&mut tree, &mut r, &root, |s| {
+        s.change(
+            Some(&BTreeMap::from([("label".into(), String::new())])),
+            None,
+            None,
+        );
+    });
+    assert_eq!(tree.attr_of(&root, attr::PROPS), None);
+    assert!(tree.source().contains(">Go</button>"));
+    let reset: Reset = serde_json::from_value(serde_json::json!(["k3"])).expect("reads");
+    assert_eq!(reset, Reset::Parts(vec!["k3".into()]));
+}

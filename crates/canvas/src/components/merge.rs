@@ -95,15 +95,7 @@ impl Renderer<'_> {
             "<{USE_TAG} component=\"{}\"",
             escape_attribute(&marker.component)
         );
-        // The part key it holds in an outer template; its own template's root key is not one.
-        let own_root_key = self.components.get(&marker.component).and_then(|def| {
-            let template = self.template(&def.template);
-            let root = *template.roots.first()?;
-            template.attr(root, attr::PART).map(str::to_owned)
-        });
-        if let Some(key) = fragment.attr(root, attr::PART)
-            && own_root_key.as_deref() != Some(key)
-        {
+        if let Some(key) = fragment.attr(root, attr::PART) {
             let _ = write!(tag, " {}=\"{}\"", attr::PART, escape_attribute(key));
         }
         for (name, value) in &state.props {
