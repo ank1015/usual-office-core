@@ -357,9 +357,10 @@ export function ProtoOverlay({ session }: SlotProps) {
       {startFrame && !startFrame.hidden ? (
         <g className="proto-start-flag">
           {(() => {
-            const at = toStage(camera, startFrame.x, startFrame.y);
+            // At the frame's top-right, clear of its name at the left.
+            const at = toStage(camera, startFrame.x + startFrame.width, startFrame.y);
             return (
-              <svg x={at.x} y={at.y - 22} width="48" height="18" role="img" aria-label="Start">
+              <svg x={at.x - 48} y={at.y - 22} width="48" height="18" role="img" aria-label="Start">
                 <rect width="48" height="18" rx="3" />
                 <g transform="translate(3 1)">
                   <Glyph name="play" />

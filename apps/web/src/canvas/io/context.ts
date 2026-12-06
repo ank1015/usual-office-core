@@ -5,6 +5,7 @@
 import { frameHost } from '../frames/host.ts';
 import type { CanvasSession } from '../session.ts';
 import { canvasAddress } from '../shell/address.ts';
+import { stageOf } from '../stage/controller.ts';
 import type { ExportSource } from './frameImage.ts';
 
 export type IoContext = {
@@ -57,9 +58,12 @@ export function stageCenter(session: CanvasSession): { x: number; y: number } {
   const own = contexts.get(session)?.stageCenter?.();
   if (own) return own;
   const { x, y, zoom } = session.view.camera;
-  const width = globalThis.innerWidth ?? 1280;
-  const height = globalThis.innerHeight ?? 800;
-  return { x: (width / 2 - x) / zoom, y: (height / 2 - y) / zoom };
+  const stage = stageOf(session);
+  // As stage/bare.ts centres pastes: the stage's area, rulers and toolbar left out.
+  const area = stage.element
+    ? stage.area()
+    : { x: 0, y: 0, width: globalThis.innerWidth ?? 1280, height: globalThis.innerHeight ?? 800 };
+  return { x: (area.x + area.width / 2 - x) / zoom, y: (area.y + area.height / 2 - y) / zoom };
 }
 
 /** The present window's address on a frame (CANVAS-PROTO-019): the tab's with `present`. */

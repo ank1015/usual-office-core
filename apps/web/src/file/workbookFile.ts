@@ -1,6 +1,8 @@
 // The workbook file (DOCS-BOOK-010): Download a copy writes the whole workbook as one `.uoffice`
 // file, Export some of its tabs, and opening one makes a new workbook with the same tabs.
 
+import { Canvas } from '@usual-office/core/canvas';
+
 import { fileName, saveBlob } from '../editor/ribbon/download.ts';
 import { openWorkbookFile, type WorkbookFile, workbookFile } from '../storage.ts';
 import { chosenSheetsJson } from './exportSheets.ts';
@@ -39,6 +41,16 @@ export function isWorkbookFile(name: string) {
   return name.toLowerCase().endsWith('.' + WORKBOOK_EXTENSION);
 }
 
+/** Whether a canvas tab's file is a canvas's native file (CANVAS-IO-011). */
+function validCanvas(json: string): boolean {
+  try {
+    using canvas = Canvas.fromJson(json);
+    return canvas.pages().length > 0;
+  } catch {
+    return false;
+  }
+}
+
 function valid(file: unknown): file is WorkbookFile {
   if (file === null || typeof file !== 'object') return false;
   const f = file as Partial<WorkbookFile>;
@@ -55,7 +67,8 @@ function valid(file: unknown): file is WorkbookFile {
         typeof t.id === 'string' &&
         typeof t.name === 'string' &&
         ((t.kind === 'document' && typeof t.content === 'string') ||
-          (t.kind === 'sheet' && typeof t.sheet === 'string' && typeof f.sheets === 'string')),
+          (t.kind === 'sheet' && typeof t.sheet === 'string' && typeof f.sheets === 'string') ||
+          (t.kind === 'canvas' && typeof t.canvas === 'string' && validCanvas(t.canvas))),
     )
   );
 }

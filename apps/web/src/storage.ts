@@ -1,3 +1,4 @@
+import { Canvas } from '@usual-office/core/canvas';
 import {
   Workbook,
   type Chart,
@@ -401,7 +402,7 @@ export type WorkbookFile = {
   sheets: string | null;
 };
 export type WorkbookFileTab = {
-  kind: 'document' | 'sheet';
+  kind: 'document' | 'sheet' | 'canvas';
   id: string;
   name: string;
   group?: DocGroup;
@@ -409,7 +410,24 @@ export type WorkbookFileTab = {
   hidden?: boolean;
   content?: string;
   sheet?: string;
+  /** A canvas tab's native file, with its assets' bytes (CANVAS-IO-011). */
+  canvas?: string;
 };
+
+/** A canvas tab's native file with its assets' bytes, from its record and asset records. */
+async function canvasFileOf(tab: FileRecord): Promise<string> {
+  using canvas = Canvas.fromJson(tab.content, await readCanvasAssets(tab.id));
+  return canvas.toJson();
+}
+
+/** A canvas tab's record content (no asset bytes) and its asset records, from its native file. */
+function canvasRecordsOf(json: string, tab: string) {
+  using canvas = Canvas.fromJson(json);
+  return {
+    content: canvas.toJson({ assetData: false }),
+    assets: canvas.assets().map((a) => canvasAssetRecord(tab, a.id, canvas.assetBytes(a.id))),
+  };
+}
 
 /**
  * Every link to this workbook's tabs in this JSON, a document's or the grids', pointed at the
@@ -439,15 +457,21 @@ export async function workbookFile(book: string): Promise<WorkbookFile> {
     version: 1,
     id: book,
     name: first.bookName,
-    tabs: tabs.map((t) => ({
-      kind: t.sheet ? 'sheet' : 'document',
-      id: t.id,
-      name: t.name,
-      ...(t.group && { group: t.group }),
-      ...(t.color && { color: t.color }),
-      ...(t.hidden && { hidden: true }),
-      ...(t.sheet ? { sheet: t.sheet } : { content: t.content }),
-    })),
+    tabs: await Promise.all(
+      tabs.map(async (t): Promise<WorkbookFileTab> => ({
+        kind: t.kind === 'canvas' ? 'canvas' : t.sheet ? 'sheet' : 'document',
+        id: t.id,
+        name: t.name,
+        ...(t.group && { group: t.group }),
+        ...(t.color && { color: t.color }),
+        ...(t.hidden && { hidden: true }),
+        ...(t.kind === 'canvas'
+          ? { canvas: await canvasFileOf(t) }
+          : t.sheet
+            ? { sheet: t.sheet }
+            : { content: t.content }),
+      })),
+    ),
     sheets: grids?.content ?? null,
   };
 }
@@ -457,20 +481,26 @@ export function openWorkbookFile(file: WorkbookFile) {
   const book = crypto.randomUUID();
   const ids = new Map(file.tabs.map((t) => [t.id, crypto.randomUUID()]));
   const from = file.id;
-  const records: StoredDocument[] = file.tabs.map((t, i) => ({
-    ...newRecord(
-      book,
-      file.name,
-      t.name,
-      t.sheet ? '' : relinked(t.content ?? '', from, book, ids),
-    ),
-    id: found(ids.get(t.id)),
-    tab: i,
-    ...(t.group && { group: t.group }),
-    ...(t.color && { color: t.color }),
-    ...(t.hidden && { hidden: true }),
-    ...(t.kind === 'sheet' && { kind: 'sheet' as const, sheet: t.sheet }),
-  }));
+  const assets: CanvasAssetRecord[] = [];
+  const records: StoredDocument[] = file.tabs.map((t, i) => {
+    const id = found(ids.get(t.id));
+    let content = t.sheet ? '' : relinked(t.content ?? '', from, book, ids);
+    if (t.kind === 'canvas') {
+      const canvas = canvasRecordsOf(relinked(t.canvas ?? '', from, book, ids), id);
+      content = canvas.content;
+      assets.push(...canvas.assets);
+    }
+    return {
+      ...newRecord(book, file.name, t.name, content),
+      id,
+      tab: i,
+      ...(t.group && { group: t.group }),
+      ...(t.color && { color: t.color }),
+      ...(t.hidden && t.kind !== 'canvas' && { hidden: true }),
+      ...(t.kind === 'sheet' && { kind: 'sheet' as const, sheet: t.sheet }),
+      ...(t.kind === 'canvas' && { kind: 'canvas' as const }),
+    };
+  });
   if (file.sheets !== null) {
     const first = found(records[0]);
     records.push({
@@ -482,7 +512,7 @@ export function openWorkbookFile(file: WorkbookFile) {
     });
   }
   const active = found(records.find((r) => r.kind !== 'sheets' && !r.hidden) ?? records[0]);
-  return storeNewWorkbook(active, records);
+  return storeNewWorkbook(active, records, assets);
 }
 
 export async function importExcelWorkbook(
@@ -571,10 +601,15 @@ export async function importExcelWorkbook(
   return storeNewWorkbook(active, [snapshot, ...tabs]);
 }
 
-async function storeNewWorkbook(active: StoredDocument, records: StoredDocument[]) {
+async function storeNewWorkbook(
+  active: StoredDocument,
+  records: StoredDocument[],
+  assets: readonly CanvasAssetRecord[] = [],
+) {
   await run('readwrite', (tx) => {
     const store = tx.objectStore(FILES);
     for (const record of records) store.add(record);
+    for (const asset of assets) store.add(asset);
     return () => undefined;
   });
   announce(active.id, active.updatedAt, { book: active.book });

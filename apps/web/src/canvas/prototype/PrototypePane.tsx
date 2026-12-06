@@ -2,10 +2,19 @@
 // operation and one undo step, and the selected frame's flow start.
 
 import type { Op } from '@usual-office/core/canvas';
-import { type ReactNode, useState } from 'react';
-
 import { type CanvasSession, useCanvasView } from '../session.ts';
 import type { SlotProps } from '../slots.tsx';
+import {
+  Check,
+  Field,
+  FieldGrid,
+  IconButton,
+  NumberField,
+  Section,
+  Select,
+  type SelectGroup,
+  type SelectOption,
+} from '../ui/index.ts';
 import { Glyph } from './glyphs.tsx';
 import { locateElement } from './scan.ts';
 import {
@@ -61,12 +70,6 @@ const TRANSITION_LABELS: Record<Transition, string> = {
   'push-right': 'Push Right',
 };
 
-/** A whole number typed in a field, or nothing. */
-function number(text: string) {
-  const n = Number(text.trim());
-  return text.trim() !== '' && Number.isFinite(n) ? Math.round(n) : undefined;
-}
-
 const defaultBackdrop = (position: Position) => position === 'center';
 
 /** What the engine takes for an interaction's fields. */
@@ -92,119 +95,38 @@ function read(session: CanvasSession, target: Target) {
 const triggerHeight = async (session: CanvasSession, target: Target) =>
   Math.round((await locateElement(session, target.frame, target.element))?.height ?? 0);
 
-function Row({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <label className="proto-row">
-      <span>{label}</span>
-      {children}
-    </label>
-  );
-}
+const optionsOf = <T extends string>(labels: Record<T, string>, order?: readonly T[]) =>
+  (order ?? (Object.keys(labels) as T[])).map((value) => ({ value, label: labels[value] }));
 
-/** A text or number field that applies on Enter or when it loses the focus. */
-function Field({
-  label,
-  value,
-  numeric,
-  disabled,
-  commit,
-}: {
-  label: string;
-  value: string;
-  numeric?: boolean;
-  disabled: boolean;
-  commit: (value: string) => void;
-}) {
-  const [draft, setDraft] = useState<string>();
-  const done = () => {
-    if (draft !== undefined && draft !== value) commit(draft);
-    setDraft(undefined);
-  };
-  return (
-    <Row label={label}>
-      <input
-        type="text"
-        inputMode={numeric ? 'numeric' : undefined}
-        className="proto-input"
-        value={draft ?? value}
-        disabled={disabled}
-        onChange={(event) => setDraft(event.target.value)}
-        onBlur={done}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') done();
-          if (event.key === 'Escape') setDraft(undefined);
-        }}
-      />
-    </Row>
-  );
-}
-
-function Choice<T extends string>({
-  label,
-  value,
-  options,
-  disabled,
-  pick,
-}: {
-  label: string;
-  value: T;
-  options: readonly (readonly [T, string])[];
-  disabled: boolean;
-  pick: (value: T) => void;
-}) {
-  return (
-    <Row label={label}>
-      <select
-        className="proto-input"
-        value={value}
-        disabled={disabled}
-        onChange={(event) => pick(event.target.value as T)}
-      >
-        {options.map(([v, text]) => (
-          <option key={v} value={v}>
-            {text}
-          </option>
-        ))}
-      </select>
-    </Row>
-  );
-}
-
-function FramePicker({
-  session,
-  value,
-  disabled,
-  pick,
-}: {
-  session: CanvasSession;
-  value: string;
-  disabled: boolean;
-  pick: (frame: string) => void;
-}) {
+/** Every frame of the tab by page, and the value when it names none. */
+function frameOptions(
+  session: CanvasSession,
+  value: string,
+): (SelectOption<string> | SelectGroup<string>)[] {
   const { canvas } = session;
-  const pages = canvas.pages();
-  const exists = canvas.frames().some((f) => f.id === value);
-  return (
-    <Row label="Frame">
-      <select
-        className="proto-input"
-        value={value}
-        disabled={disabled}
-        onChange={(event) => pick(event.target.value)}
-      >
-        {exists ? null : <option value={value}>{`Missing frame ${value}`}</option>}
-        {pages.map((page) => (
-          <optgroup key={page.id} label={page.name}>
-            {canvas.frames({ page: page.id }).map((frame) => (
-              <option key={frame.id} value={frame.id}>
-                {frame.name}
-              </option>
-            ))}
-          </optgroup>
-        ))}
-      </select>
-    </Row>
-  );
+  const missing = canvas.frames().some((f) => f.id === value)
+    ? []
+    : [{ value, label: `Missing frame ${value}` }];
+  return [
+    ...missing,
+    ...canvas.pages().map((page) => ({
+      label: page.name,
+      options: canvas
+        .frames({ page: page.id })
+        .map((frame) => ({ value: frame.id, label: frame.name })),
+    })),
+  ];
+}
+
+/** What an interaction does, in a few words, for its header. */
+function summary(session: CanvasSession, interaction: Interaction): string {
+  const on = TRIGGERS[interaction.trigger];
+  const action = ACTIONS[interaction.action];
+  const to =
+    interaction.action === 'navigate' || opensOverlay(interaction.action)
+      ? (session.canvas.frames().find((f) => f.id === interaction.target)?.name ?? 'Missing frame')
+      : undefined;
+  return to ? `${on} · ${action} ${to}` : `${on} · ${action}`;
 }
 
 function InteractionEditor({
@@ -268,38 +190,45 @@ function InteractionEditor({
   };
 
   const overlay = interaction.overlay;
+  const framed = interaction.action === 'navigate' || opensOverlay(interaction.action);
   return (
     <fieldset className="proto-interaction" aria-label={`Interaction ${index + 1}`}>
       <div className="proto-interaction-head">
-        <span>{`${TRIGGERS[interaction.trigger]} · ${ACTIONS[interaction.action]}`}</span>
-        <button
-          type="button"
-          className="cv-icon-button"
-          aria-label="Remove Interaction"
-          title="Remove Interaction"
+        <span className="proto-summary">{summary(session, interaction)}</span>
+        <IconButton
+          icon={<Glyph name="minus" />}
+          label="Remove Interaction"
           disabled={locked}
           onClick={() => session.apply([{ type: 'removeInteraction', ...target, at }])}
-        >
-          <Glyph name="minus" />
-        </button>
+        />
       </div>
-      <Choice
-        label="Trigger"
-        value={interaction.trigger}
-        options={Object.entries(TRIGGERS) as [Trigger, string][]}
-        disabled={locked}
-        pick={setTrigger}
-      />
-      {interaction.trigger === 'delay' ? (
-        <Field
-          label="After (ms)"
-          numeric
-          value={String(interaction.delay ?? 0)}
+      <FieldGrid>
+        <Select
+          title="Trigger"
+          value={interaction.trigger}
+          options={optionsOf(TRIGGERS)}
           disabled={locked}
-          commit={(text) => {
-            const delay = number(text);
-            if (delay !== undefined && delay >= 0) change({ delay });
-          }}
+          onChoose={setTrigger}
+        />
+        <Select
+          title="Action"
+          value={interaction.action}
+          options={optionsOf(ACTIONS)}
+          disabled={locked}
+          onChoose={setAction}
+        />
+      </FieldGrid>
+      {interaction.trigger === 'delay' ? (
+        <NumberField
+          label="After"
+          title="After (ms)"
+          unit="ms"
+          value={interaction.delay ?? 0}
+          min={0}
+          precision={0}
+          step={100}
+          disabled={locked}
+          onCommit={(delay) => change({ delay: Math.max(0, Math.round(delay)) })}
         />
       ) : null}
       {interaction.trigger === 'key' ? (
@@ -307,115 +236,104 @@ function InteractionEditor({
           label="Key"
           value={interaction.key === ' ' ? 'Space' : (interaction.key ?? '')}
           disabled={locked}
-          commit={(key) => key.trim() && change({ key: key.trim() === 'Space' ? ' ' : key.trim() })}
+          onCommit={(key) =>
+            key.trim() && change({ key: key.trim() === 'Space' ? ' ' : key.trim() })
+          }
         />
       ) : null}
-      <Choice
-        label="Action"
-        value={interaction.action}
-        options={Object.entries(ACTIONS) as [ActionKind, string][]}
-        disabled={locked}
-        pick={setAction}
-      />
-      {interaction.action === 'navigate' || opensOverlay(interaction.action) ? (
-        <FramePicker
-          session={session}
+      {framed ? (
+        <Select
+          label="To"
+          title="Frame"
           value={interaction.target ?? ''}
+          options={frameOptions(session, interaction.target ?? '')}
           disabled={locked}
-          pick={(frame) => change({ target: frame })}
+          onChoose={(frame) => change({ target: frame })}
         />
       ) : null}
       {interaction.action === 'scroll-to' ? (
         <Field
-          label="Element"
+          label="To"
+          title="Element"
           value={interaction.target ?? ''}
           disabled={locked}
-          commit={(selector) => selector.trim() && change({ target: selector.trim() })}
+          onCommit={(selector) => selector.trim() && change({ target: selector.trim() })}
         />
       ) : null}
       {interaction.action === 'url' ? (
         <Field
           label="URL"
           value={interaction.target ?? ''}
+          placeholder="https://…"
           disabled={locked}
-          commit={(url) => url.trim() && change({ target: url.trim() })}
+          onCommit={(url) => url.trim() && change({ target: url.trim() })}
         />
       ) : null}
       {overlay ? (
         <>
-          <Choice
-            label="Position"
+          <Select
+            title="Position"
             value={overlay.position}
-            options={POSITIONS.map((p) => [p, POSITION_LABELS[p]] as const)}
+            options={optionsOf(POSITION_LABELS, POSITIONS)}
             disabled={locked}
-            pick={(position) => void setPosition(position)}
+            onChoose={(position) => void setPosition(position)}
           />
           {overlay.position === 'anchor' ? (
-            <>
-              <Field
-                label="Offset X"
-                numeric
-                value={String(overlay.offset.x)}
+            <FieldGrid>
+              <NumberField
+                label="X"
+                title="Offset X"
+                value={overlay.offset.x}
+                precision={0}
                 disabled={locked}
-                commit={(text) => {
-                  const x = number(text);
-                  if (x !== undefined) setOverlay({ offset: { ...overlay.offset, x } });
-                }}
+                onCommit={(x) => setOverlay({ offset: { ...overlay.offset, x: Math.round(x) } })}
               />
-              <Field
-                label="Offset Y"
-                numeric
-                value={String(overlay.offset.y)}
+              <NumberField
+                label="Y"
+                title="Offset Y"
+                value={overlay.offset.y}
+                precision={0}
                 disabled={locked}
-                commit={(text) => {
-                  const y = number(text);
-                  if (y !== undefined) setOverlay({ offset: { ...overlay.offset, y } });
-                }}
+                onCommit={(y) => setOverlay({ offset: { ...overlay.offset, y: Math.round(y) } })}
               />
-            </>
+            </FieldGrid>
           ) : null}
-          <label className="proto-check">
-            <input
-              type="checkbox"
-              checked={overlay.closeOutside}
-              disabled={locked}
-              onChange={(event) => setOverlay({ closeOutside: event.target.checked })}
-            />
-            <span>Close when clicking outside</span>
-          </label>
-          <label className="proto-check">
-            <input
-              type="checkbox"
-              checked={overlay.backdrop}
-              disabled={locked}
-              onChange={(event) => setOverlay({ backdrop: event.target.checked })}
-            />
-            <span>Darken background</span>
-          </label>
+          <Check
+            label="Close when clicking outside"
+            checked={overlay.closeOutside}
+            disabled={locked}
+            onChange={(closeOutside) => setOverlay({ closeOutside })}
+          />
+          <Check
+            label="Darken background"
+            checked={overlay.backdrop}
+            disabled={locked}
+            onChange={(backdrop) => setOverlay({ backdrop })}
+          />
         </>
       ) : null}
       {interaction.action !== 'scroll-to' && interaction.action !== 'url' ? (
-        <div className="proto-motion">
-          <Choice
-            label="Motion"
+        <FieldGrid>
+          <Select
+            title="Motion"
             value={interaction.transition}
-            options={TRANSITIONS.map((t) => [t, TRANSITION_LABELS[t]] as const)}
+            options={optionsOf(TRANSITION_LABELS, TRANSITIONS)}
             disabled={locked}
-            pick={(transition) => change({ transition })}
+            onChoose={(transition) => change({ transition })}
           />
           {interaction.transition === 'instant' ? null : (
-            <Field
-              label="Duration (ms)"
-              numeric
-              value={String(interaction.duration)}
+            <NumberField
+              title="Duration (ms)"
+              unit="ms"
+              value={interaction.duration}
+              min={1}
+              precision={0}
+              step={50}
               disabled={locked}
-              commit={(text) => {
-                const duration = number(text);
-                if (duration !== undefined && duration >= 1) change({ duration });
-              }}
+              onCommit={(duration) => change({ duration: Math.max(1, Math.round(duration)) })}
             />
           )}
-        </div>
+        </FieldGrid>
       ) : null}
     </fieldset>
   );
@@ -429,27 +347,30 @@ function FlowSection({ session, frame }: { session: CanvasSession; frame: string
   } catch {
     return null;
   }
-  const starts = canvas.pages().find((p) => p.id === entry.page)?.flowStart === frame;
+  const page = entry.page;
+  const starts = canvas.pages().find((p) => p.id === page)?.flowStart === frame;
   return (
-    <section className="proto-section" aria-label="Flow">
-      <div className="cv-pane-heading">
-        <span>Flow</span>
-      </div>
-      <div className="cv-field-row">
-        {starts ? (
-          <span className="proto-starts">Starts here</span>
-        ) : (
-          <button
-            type="button"
-            className="x-btn proto-start"
+    <Section
+      title="Flow"
+      actions={
+        starts ? null : (
+          <IconButton
+            icon="canvas:add"
+            label="Start flow here"
             disabled={session.viewing}
-            onClick={() => session.apply([{ type: 'setFlowStart', page: entry.page, frame }])}
-          >
-            Start flow here
-          </button>
-        )}
-      </div>
-    </section>
+            onClick={() => session.apply([{ type: 'setFlowStart', page, frame }])}
+          />
+        )
+      }
+    >
+      {starts ? (
+        <div className="proto-flow">
+          <Glyph name="play" />
+          <span className="proto-flow-name">{entry.name}</span>
+          <span className="proto-flow-note">Starts here</span>
+        </div>
+      ) : undefined}
+    </Section>
   );
 }
 
@@ -465,15 +386,14 @@ export function PrototypePane({ session }: SlotProps) {
 
   return (
     <div className="proto-pane">
+      {frame !== undefined ? <FlowSection session={session} frame={frame} /> : null}
       {target ? (
-        <section className="proto-section" aria-label="Interactions">
-          <div className="cv-pane-heading">
-            <span>Interactions</span>
-            <button
-              type="button"
-              className="cv-icon-button"
-              aria-label="Add Interaction"
-              title="Add Interaction"
+        <Section
+          title="Interactions"
+          actions={
+            <IconButton
+              icon="canvas:add"
+              label="Add Interaction"
               disabled={!found || locked}
               onClick={() => {
                 const to = session.canvas.frames().find((f) => f.id !== target.frame)?.id;
@@ -487,30 +407,30 @@ export function PrototypePane({ session }: SlotProps) {
                   },
                 ]);
               }}
-            >
-              <Glyph name="plus" />
-            </button>
-          </div>
+            />
+          }
+        >
           {found ? (
-            found.interactions.map((interaction, index) => (
-              <InteractionEditor
-                // oxlint-disable-next-line react/no-array-index-key -- id-less interactions are addressed by place
-                key={`${interaction.id ?? ''}#${index}`}
-                session={session}
-                target={target}
-                interaction={interaction}
-                index={index}
-                locked={locked}
-              />
-            ))
+            found.interactions.length ? (
+              found.interactions.map((interaction, index) => (
+                <InteractionEditor
+                  // oxlint-disable-next-line react/no-array-index-key -- id-less interactions are addressed by place
+                  key={`${interaction.id ?? ''}#${index}`}
+                  session={session}
+                  target={target}
+                  interaction={interaction}
+                  index={index}
+                  locked={locked}
+                />
+              ))
+            ) : undefined
           ) : (
             <p className="proto-note">
               This element was made by a script and has no markup to hold interactions.
             </p>
           )}
-        </section>
+        </Section>
       ) : null}
-      {frame !== undefined ? <FlowSection session={session} frame={frame} /> : null}
     </div>
   );
 }

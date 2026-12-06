@@ -1,79 +1,73 @@
-/* The Prototype pane (CANVAS-PROTO-020). */
+/* The Prototype pane (CANVAS-PROTO-020), on the panel primitives. */
 
 .proto-pane {
-  padding-bottom: 12px;
-  font-size: 12px;
-}
-
-.proto-section + .proto-section {
-  border-top: 1px solid var(--x-stroke);
+  --proto-muted: #8a8a8a;
+  color: #1e1e1e;
+  font-size: 11px;
 }
 
 .proto-interaction {
-  margin: 0 0 8px;
-  padding: 0 0 6px;
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
   border: 0;
-  border-bottom: 1px solid var(--x-stroke);
+}
+
+.proto-interaction + .proto-interaction {
+  padding-top: 8px;
+  border-top: 1px solid #e6e6e6;
 }
 
 .proto-interaction-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  height: 28px;
-  padding: 0 6px 0 12px;
-  color: var(--x-text-2, var(--x-text));
-  font-size: 11px;
-}
-
-.proto-row {
-  display: grid;
-  grid-template-columns: 84px 1fr;
-  align-items: center;
   gap: 8px;
-  min-height: 28px;
-  padding: 0 12px;
-}
-
-.proto-row > span {
-  color: var(--x-text-2, var(--x-text));
-}
-
-.proto-input {
-  min-width: 0;
   height: 24px;
-  padding: 0 6px;
-  border: 1px solid var(--x-stroke);
-  border-radius: 4px;
-  background: var(--x-surface, #fff);
-  color: var(--x-text);
-  font: inherit;
+  margin-right: -8px;
 }
 
-.proto-input:focus {
-  border-color: var(--cv-accent, #7719aa);
-  outline: none;
-}
-
-.proto-check {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 26px;
-  padding: 0 12px 0 104px;
-}
-
-.proto-check input {
-  accent-color: var(--cv-accent, #7719aa);
+.proto-summary {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .proto-note {
-  margin: 4px 12px;
-  color: var(--x-text-3);
+  margin: 0;
+  color: var(--proto-muted);
 }
 
-.proto-starts {
-  color: var(--x-text-3);
+.proto-flow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 5px;
+  background: #f5f5f5;
+}
+
+.proto-flow .proto-glyph {
+  flex: none;
+  color: var(--cv-accent, #7719aa);
+}
+
+.proto-flow-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.proto-flow-note {
+  flex: none;
+  color: var(--proto-muted);
 }
 
 /* Prototype mode over the stage (CANVAS-PROTO-021, -022). Nothing but the handle and the

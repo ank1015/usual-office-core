@@ -4,4 +4,5 @@ export { ColorField, hexText, parseHex } from './ColorField.tsx';
 export { Field, formatNumber, MIXED, NumberField, parseNumber, type ScrubPhase } from './Field.tsx';
 export { IconButton, type IconButtonProps } from './IconButton.tsx';
 export { FieldGrid, Section, SectionHeader } from './Section.tsx';
+export { Check, Select, type SelectGroup, type SelectOption } from './Select.tsx';
 export { Tabs } from './Tabs.tsx';
