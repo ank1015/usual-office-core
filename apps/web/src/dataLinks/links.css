@@ -86,6 +86,9 @@ dialog.x-dialog.ribbon-dialog.link-edit-dialog {
   background: var(--x-hover);
 }
 .link-edit-row[aria-selected='true'] {
+  background: #cfe4fa;
+}
+.sheet-active .link-edit-row[aria-selected='true'] {
   background: var(--x-green-soft);
 }
 .link-edit-box:focus-visible .link-edit-row[data-active] {
