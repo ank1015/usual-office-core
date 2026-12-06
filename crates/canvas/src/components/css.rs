@@ -533,6 +533,38 @@ fn block_end(tokens: &[Token], open: usize) -> Option<usize> {
     None
 }
 
+/// For every `{` token, the position of its matching `}` as [`block_end`] finds it, in one
+/// pass: a `{` scanned on its own sees the same tokens above it as the whole scan does, so
+/// nested blocks cost linear work, not a scan per block.
+fn block_ends(tokens: &[Token]) -> Vec<Option<usize>> {
+    let mut ends = vec![None; tokens.len()];
+    // (the closer each open token wants, its index)
+    let mut stack: Vec<(TokenKind, usize)> = Vec::new();
+    for (i, token) in tokens.iter().enumerate() {
+        match token.kind {
+            TokenKind::OpenCurly => stack.push((TokenKind::CloseCurly, i)),
+            TokenKind::OpenSquare => stack.push((TokenKind::CloseSquare, i)),
+            TokenKind::OpenParen | TokenKind::Function => stack.push((TokenKind::CloseParen, i)),
+            kind @ (TokenKind::CloseCurly | TokenKind::CloseSquare | TokenKind::CloseParen) => {
+                if stack.last().is_some_and(|(k, _)| *k == kind) {
+                    if let Some((_, open)) = stack.pop()
+                        && kind == TokenKind::CloseCurly
+                    {
+                        ends[open] = Some(i);
+                    }
+                } else if kind == TokenKind::CloseCurly
+                    && let Some(at) = stack.iter().rposition(|(k, _)| *k == TokenKind::CloseCurly)
+                {
+                    ends[stack[at].1] = Some(i);
+                    stack.truncate(at);
+                }
+            }
+            _ => {}
+        }
+    }
+    ends
+}
+
 /// Where a prelude starting at token `from` ends: the index of its `{` or `;`, or of a `}` /
 /// the end that cut it. `()` and `[]` nest.
 fn prelude_end(tokens: &[Token], from: usize) -> usize {
@@ -558,6 +590,9 @@ fn is_bad(kind: TokenKind) -> bool {
     )
 }
 
+/// How deep group at-rules nest before the reader stops reading them.
+pub const MAX_GROUP_DEPTH: usize = 256;
+
 /// One group being read: its rules so far, the at-rule it is the block of, and the index of
 /// the token that closes it.
 struct Frame {
@@ -571,6 +606,7 @@ struct Frame {
 pub fn parse_stylesheet(source: &str) -> Sheet {
     let (css, unclosed_comment) = without_comments(source);
     let tokens = tokenize(&css);
+    let ends = block_ends(&tokens);
     let text = |from: usize, to: usize| -> &str {
         let start = tokens.get(from).map_or(css.len(), |t| t.start);
         let end = if to == 0 {
@@ -641,12 +677,21 @@ pub fn parse_stylesheet(source: &str) -> Sheet {
                             .strip_prefix('-')
                             .and_then(|n| n.split_once('-').map(|(_, rest)| rest))
                             .unwrap_or(&name);
-                        let inner_end = block_end(&tokens, end);
+                        let inner_end = ends[end];
                         if inner_end.is_none() {
                             fail(token.start, css.len());
                         }
                         let inner_end = inner_end.unwrap_or(tokens.len()).min(close);
-                        if GROUP_AT_RULES.contains(&bare) {
+                        if GROUP_AT_RULES.contains(&bare) && stack.len() > MAX_GROUP_DEPTH {
+                            // spec: groups nested deeper than this are not read (the reader
+                            // and everything that walks its rules stay shallow); the block is
+                            // reported as not read.
+                            fail(
+                                token.start,
+                                tokens.get(inner_end).map_or(css.len(), |t| t.end),
+                            );
+                            i = inner_end + 1;
+                        } else if GROUP_AT_RULES.contains(&bare) {
                             stack.push(Frame {
                                 rules: Vec::new(),
                                 group: Some((name, prelude)),
@@ -695,7 +740,7 @@ pub fn parse_stylesheet(source: &str) -> Sheet {
                     i = if semicolon { end + 1 } else { end.max(i + 1) };
                     continue;
                 }
-                let inner_end = block_end(&tokens, end);
+                let inner_end = ends[end];
                 if inner_end.is_none() {
                     fail(start, css.len());
                 }
@@ -1073,5 +1118,64 @@ pub fn split_pseudo_element(selector: &str) -> (&str, &str) {
     match found {
         Some(at) => (selector[..at].trim_end(), &selector[at..]),
         None => (selector.trim_end(), ""),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn canvas_comp_014_block_ends_in_one_pass_agree_with_each_block() {
+        for css in [
+            "a{b{c}d}e{",
+            "@media x{a{(}]}b{[}}",
+            "a{f(b{c}]d}e}",
+            "}{{}}{(}{[}}}",
+            "a{b:url(x}y)}",
+        ] {
+            let tokens = tokenize(css);
+            let ends = block_ends(&tokens);
+            for (i, t) in tokens.iter().enumerate() {
+                if t.kind == TokenKind::OpenCurly {
+                    assert_eq!(ends[i], block_end(&tokens, i), "{css} at {i}");
+                }
+            }
+        }
+    }
+
+    /// 3 MB of nested at-rules read in linear time (each block's end found once).
+    #[test]
+    fn canvas_comp_014_nested_at_rules_read_in_linear_time() {
+        let open = "@media screen{";
+        let count = 3_000_000 / open.len();
+        let mut css = open.repeat(count);
+        let sheet = parse_stylesheet(&css);
+        assert_eq!(sheet.rules.len(), 1);
+        assert!(sheet.unread.is_some(), "never closed");
+        css.push_str("a{color:red}");
+        css.push_str(&"}".repeat(count));
+        let sheet = parse_stylesheet(&css);
+        let mut depth = 0;
+        let mut rule = &sheet.rules[0];
+        while let Rule::At(AtRule {
+            block: Some(AtBlock::Rules(rules)),
+            ..
+        }) = rule
+        {
+            depth += 1;
+            let Some(first) = rules.first() else { break };
+            rule = first;
+        }
+        assert_eq!(depth, MAX_GROUP_DEPTH, "deeper groups are not read");
+        assert!(sheet.unread.is_some());
+        // Within the limit, everything reads.
+        let nested = format!(
+            "{}a{{color:red}}{}",
+            open.repeat(MAX_GROUP_DEPTH),
+            "}".repeat(MAX_GROUP_DEPTH)
+        );
+        let sheet = parse_stylesheet(&nested);
+        assert!(sheet.unread.is_none(), "{:?}", sheet.unread_excerpt());
     }
 }

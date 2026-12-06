@@ -142,6 +142,36 @@ fn canvas_token_003_values_are_checked() {
     for bad in ["", "a{", "a}", "<b>", "a\\b", "a\nb", &"x".repeat(513)] {
         assert_eq!(normalize_value(bad), None, "{bad:?}");
     }
+    // Review regression: a value that would not close inside the token block.
+    for bad in [
+        "\"Inter",
+        "'a",
+        "calc(1px",
+        "a)",
+        "[a",
+        "1px /* x */",
+        "url(a",
+        "f(a]",
+    ] {
+        assert_eq!(normalize_value(bad), None, "{bad:?}");
+    }
+    for good in [
+        "\"Inter\", sans-serif",
+        "calc(100% - (2 * 8px))",
+        "url(\"a(b).png\")",
+        "'/*'",
+        "1px / 2px",
+    ] {
+        assert_eq!(normalize_value(good).as_deref(), Some(good), "{good:?}");
+    }
+    assert_eq!(
+        refused(
+            &mut state,
+            json!({ "type": "createToken", "id": "q", "name": "--q", "kind": "fontFamily", "value": "\"Inter" }),
+        )
+        .code(),
+        "invalid_value"
+    );
     run(
         &mut state,
         json!({ "type": "createToken", "id": "o", "name": "--o", "kind": "opacity", "value": 0.5 }),
@@ -410,6 +440,13 @@ fn canvas_token_007_rename_theme_returns_the_rewrite() {
     assert_eq!(applied.changes[0].kind, "theme.changed");
     // The reverse puts the name back without rewriting anything itself.
     assert_eq!(applied.reverse.len(), 1);
+    let mut undo = state.clone();
+    let back = apply(&mut undo, &applied.reverse[0], &stamp()).expect("reverse applies");
+    assert_eq!(undo.theme("th-dark").unwrap().name, "dark");
+    assert!(
+        back.rewrite.is_none(),
+        "restoreTheme renames no frame: the reverse batch restores their sources"
+    );
 }
 
 #[test]

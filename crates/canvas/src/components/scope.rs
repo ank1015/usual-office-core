@@ -705,7 +705,24 @@ pub fn component_css(component: &str, main: &MainCss<'_>, page: &str, own: &str)
                     let family = fonts_in(&[body.to_owned()]);
                     trusted || family.iter().any(|f| fonts.contains(f))
                 }
-                _ => trusted,
+                // Rules that style no element: kept as written.
+                name if SAFE_AT_RULES.contains(&name) => trusted,
+                // Anything else could reach elements outside the component (`@scope (body)`,
+                // `@starting-style`, `@page`, rules the reader does not know): left out.
+                name => {
+                    if trusted {
+                        issues.push(Issue::new(
+                            "css_not_kept",
+                            format!(
+                                "@{name} was not kept: only @media, @supports, @container and \
+                                 @layer blocks of rules (scoped to the component), and @keyframes, \
+                                 @font-face, @property, @counter-style, @font-feature-values and \
+                                 @font-palette-values are; write its rules without it"
+                            ),
+                        ));
+                    }
+                    false
+                }
             };
             if keep && !atomics.contains(&text) {
                 atomics.push(text);
@@ -733,6 +750,14 @@ pub fn component_css(component: &str, main: &MainCss<'_>, page: &str, own: &str)
         issues: issues.into_iter().map(|i| i.about(component)).collect(),
     }
 }
+
+/// At-rules besides `@keyframes` and `@font-face` that style no element, kept unscoped.
+const SAFE_AT_RULES: [&str; 4] = [
+    "property",
+    "counter-style",
+    "font-feature-values",
+    "font-palette-values",
+];
 
 /// Style elements a frame's own CSS is not in: blocks the canvas composes or keeps itself.
 const MANAGED_STYLES: [&str; 5] = [
@@ -816,7 +841,7 @@ pub fn component_blocks(components: &Components, used: &[String]) -> String {
             let _ = write!(
                 out,
                 "<style data-uo-component-css=\"{mark}\">{}</style>",
-                def.css.replace("</style", "<\\/style")
+                super::markup::escape_style_text(&def.css)
             );
         }
         for tag in &def.head {

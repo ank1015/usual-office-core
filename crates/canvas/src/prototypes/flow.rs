@@ -228,56 +228,105 @@ pub fn missing_targets(list: &[Interaction], exists: impl Fn(&str) -> bool) -> V
 }
 
 /// Copies point their frame targets at the copies (CANVAS-PROTO-010): for each interaction
-/// attribute of an element (`data-uo-action`, `data-uo-interactions`) whose value names a frame
+/// attribute of an element (`data-uo-action`, `data-uo-interactions`) whose action names a frame
 /// in `map` through `navigate:`, `overlay:` or `swap-overlay:`, the attribute's new value.
-/// Targets outside the map are kept.
+/// Targets outside the map are kept. Only actions are read: text that merely looks like one
+/// (in a `scroll-to:` selector, a URL, another field) is left as it is.
 pub fn remap_targets(
     attrs: &[(String, String)],
     map: impl Fn(&str) -> Option<String>,
 ) -> Vec<(String, String)> {
     attrs
         .iter()
-        .filter(|(name, _)| name == ATTR_ACTION || name == ATTR_INTERACTIONS)
-        .filter_map(|(name, value)| remap_value(value, &map).map(|v| (name.clone(), v)))
+        .filter_map(|(name, value)| {
+            let new = match name.as_str() {
+                ATTR_ACTION => remap_value(value, &map),
+                ATTR_INTERACTIONS => remap_json(value, &map),
+                _ => None,
+            }?;
+            Some((name.clone(), new))
+        })
         .collect()
 }
 
-/// A value with every frame target in `map` rewritten, or `None` when none is.
+/// One action (`navigate:<frame>`, …) with its frame target in `map` rewritten, or `None` when
+/// it is no frame action or its target is not in the map. Spaces around it are kept.
 pub fn remap_value(value: &str, map: impl Fn(&str) -> Option<String>) -> Option<String> {
-    const KINDS: [&str; 3] = ["swap-overlay:", "navigate:", "overlay:"];
-    let bytes = value.as_bytes();
-    let word = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
-    let id_byte = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b == b'-';
+    let colon = value.find(':')?;
+    let kind = value[..colon].trim();
+    if !matches!(kind, "navigate" | "overlay" | "swap-overlay") {
+        return None;
+    }
+    let rest = &value[colon + 1..];
+    let target = rest.trim();
+    let start = colon + 1 + (rest.len() - rest.trim_start().len());
+    let new = map(target)?;
+    Some(format!(
+        "{}{new}{}",
+        &value[..start],
+        &value[start + target.len()..]
+    ))
+}
+
+/// `data-uo-interactions` with the frame target of every entry's `action` in `map` rewritten,
+/// the rest of the JSON byte for byte; `None` when nothing changes.
+fn remap_json(json: &str, map: impl Fn(&str) -> Option<String>) -> Option<String> {
+    let bytes = json.as_bytes();
     let mut out = String::new();
     let mut copied = 0;
+    // The last string read, while it may still be a key (until the next `:` or value).
+    let mut key: Option<String> = None;
+    let mut after_colon = false;
+    // Object nesting: only an entry's own `action` (depth 1), not one in a nested object.
+    let mut depth = 0usize;
     let mut at = 0;
     while at < bytes.len() {
-        let boundary = at == 0 || !word(bytes[at - 1]);
-        let kind = KINDS
-            .iter()
-            .find(|k| boundary && value[at..].starts_with(*k));
-        let Some(kind) = kind else {
-            at += 1;
-            continue;
-        };
-        let start = at + kind.len();
-        let mut end = start;
-        while end < bytes.len() && id_byte(bytes[end]) {
-            end += 1;
+        match bytes[at] {
+            b'"' => {
+                let start = at;
+                at += 1;
+                while at < bytes.len() && bytes[at] != b'"' {
+                    at += if bytes[at] == b'\\' { 2 } else { 1 };
+                }
+                let end = (at + 1).min(bytes.len());
+                let literal = &json[start..end];
+                at = end;
+                if after_colon {
+                    if depth == 1
+                        && key.as_deref() == Some("action")
+                        && let Ok(action) = serde_json::from_str::<String>(literal)
+                        && let Some(new) = remap_value(&action, &map)
+                        && let Ok(written) = serde_json::to_string(&new)
+                    {
+                        out.push_str(&json[copied..start]);
+                        out.push_str(&written);
+                        copied = end;
+                    }
+                    after_colon = false;
+                    key = None;
+                } else {
+                    key = serde_json::from_str::<String>(literal).ok();
+                }
+                continue;
+            }
+            b':' => after_colon = true,
+            b'{' => {
+                depth += 1;
+                after_colon = false;
+            }
+            b'[' => after_colon = false,
+            b'}' => depth = depth.saturating_sub(1),
+            b',' => {
+                after_colon = false;
+                key = None;
+            }
+            _ => {}
         }
-        let target = &value[start..end];
-        if (1..=64).contains(&target.len())
-            && let Some(new) = map(target)
-        {
-            out.push_str(&value[copied..start]);
-            out.push_str(&new);
-            copied = end;
-        }
-        at = end.max(at + 1);
+        at += 1;
     }
     if copied == 0 {
         return None;
     }
-    out.push_str(&value[copied..]);
+    out.push_str(&json[copied..]);
     Some(out)
 }

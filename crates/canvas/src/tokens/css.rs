@@ -101,7 +101,7 @@ impl Tokens {
         }
         Some(format!(
             "<style data-uo-tokens>{}</style>",
-            self.css_for(&used)
+            crate::components::escape_style_text(&self.css_for(&used))
         ))
     }
 

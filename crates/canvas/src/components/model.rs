@@ -568,14 +568,15 @@ pub fn parse_condition(value: &str) -> Option<Condition> {
             negate: bang,
         });
     }
-    let (negate, equals) = match tail.strip_prefix("!=") {
+    let (unequal, equals) = match tail.strip_prefix("!=") {
         Some(v) => (true, v),
         None => (false, tail.strip_prefix('=')?),
     };
+    // A leading `!` negates the comparison too: `!tone=ghost` is `tone!=ghost`.
     Some(Condition {
         prop: prop.into(),
         equals: Some(equals.trim().into()),
-        negate,
+        negate: bang != unequal,
     })
 }
 
@@ -867,10 +868,14 @@ impl Components {
     /// Refuses with `nesting` a template for `id` that contains its own component, directly or
     /// through others, or makes a chain of templates more than 8 deep (CANVAS-COMP-025),
     /// counting the components built from `id` above it.
+    ///
+    /// The canvas calls it on `createComponent` (with the new id, before the definition is
+    /// added) and on `updateComponent { html | find }` with the main's markup: `<uo-use>` tags
+    /// and instance markers both count, the main's own marker does not.
     pub fn check_nesting(&self, id: &str, template: &str) -> Result<(), Error> {
         let uses = |markup: &str| -> Vec<String> {
             let mut out: Vec<String> = Vec::new();
-            for reference in uses_in(markup) {
+            for reference in super::write::nested_in(markup) {
                 // An unknown component renders nothing, so it nests nothing.
                 let resolved = match self.find(&reference) {
                     Some(d) => d.id.clone(),

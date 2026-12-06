@@ -251,6 +251,13 @@ pub struct Renderer<'a> {
     pub issues: Vec<Issue>,
     /// How many templates were parsed (each once per text).
     pub parses: usize,
+    /// How many instances were reconciled (each once per outermost reconcile).
+    pub reconciles: usize,
+    /// Instances reconciled during the outermost reconcile running now, by fragment, node and
+    /// depth: an instance is read and diffed once however many ways reach it.
+    pub(crate) reconciled: HashMap<(usize, usize, usize, usize), Option<Marker>>,
+    /// How many reconciles are running (the outermost clears the memo when it ends).
+    pub(crate) reconciling: usize,
 }
 
 impl std::fmt::Debug for Renderer<'_> {
@@ -258,6 +265,7 @@ impl std::fmt::Debug for Renderer<'_> {
         f.debug_struct("Renderer")
             .field("issues", &self.issues)
             .field("parses", &self.parses)
+            .field("reconciles", &self.reconciles)
             .finish_non_exhaustive()
     }
 }
@@ -289,6 +297,9 @@ impl<'a> Renderer<'a> {
             templates: HashMap::new(),
             issues: Vec::new(),
             parses: 0,
+            reconciles: 0,
+            reconciled: HashMap::new(),
+            reconciling: 0,
         }
     }
 

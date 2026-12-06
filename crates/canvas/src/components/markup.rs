@@ -342,6 +342,27 @@ fn escape_text(out: &mut String, text: &str) {
 }
 
 /// An attribute value escaped for a double-quoted attribute.
+/// CSS made safe to write as a `<style>` element's text: every `</style` (in any case) becomes
+/// `<\/style`, which CSS reads the same and HTML does not read as the end tag.
+pub fn escape_style_text(css: &str) -> String {
+    let bytes = css.as_bytes();
+    let mut out = String::with_capacity(css.len());
+    let mut copied = 0;
+    let mut at = 0;
+    while let Some(found) = css[at..].find("</") {
+        let start = at + found;
+        let name = bytes.get(start + 2..start + 7);
+        if name.is_some_and(|n| n.eq_ignore_ascii_case(b"style")) {
+            out.push_str(&css[copied..start]);
+            out.push_str("<\\/");
+            copied = start + 2;
+        }
+        at = start + 2;
+    }
+    out.push_str(&css[copied..]);
+    out
+}
+
 pub fn escape_attribute(text: &str) -> String {
     let mut out = String::new();
     escape_attr(&mut out, text);
@@ -461,6 +482,43 @@ pub fn string_map(json: &str) -> BTreeMap<String, String> {
 /// contents of `script`, `style`, `textarea` and `title`, and attribute values are skipped:
 /// `<uo-use` there is text.
 pub fn uses_in(markup: &str) -> Vec<String> {
+    scan_tags(markup)
+        .into_iter()
+        .filter(|t| !t.closing && t.name == "uo-use")
+        .filter_map(|t| t.attr("component").map(str::to_owned))
+        .collect()
+}
+
+/// One tag of markup, as [`scan_tags`] reads it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Tag {
+    /// The tag name, lowercase.
+    pub name: String,
+    /// The attributes of a start tag, names lowercase, values decoded.
+    pub attrs: Vec<(String, String)>,
+    /// Where its `<` is.
+    pub start: usize,
+    /// Just after its `>` (or the end of the markup).
+    pub end: usize,
+    /// An end tag (`</name>`).
+    pub closing: bool,
+    /// A start tag written `<name … />`.
+    pub self_closing: bool,
+}
+
+impl Tag {
+    pub fn attr(&self, name: &str) -> Option<&str> {
+        self.attrs
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| v.as_str())
+    }
+}
+
+/// The start and end tags of markup, in order, in one pass. Comments, doctypes and the contents
+/// of `script`, `style`, `textarea` and `title` are skipped (their end tag is a tag); a `<` that
+/// starts no tag is text.
+pub(crate) fn scan_tags(markup: &str) -> Vec<Tag> {
     let bytes = markup.as_bytes();
     let mut out = Vec::new();
     let mut at = 0;
@@ -472,25 +530,52 @@ pub fn uses_in(markup: &str) -> Vec<String> {
                 .map_or(bytes.len(), |e| open + 4 + e + 3);
             continue;
         }
-        let name_end = open
-            + 1
-            + bytes[open + 1..]
+        if markup[open..].starts_with("<!") || markup[open..].starts_with("<?") {
+            at = markup[open..]
+                .find('>')
+                .map_or(bytes.len(), |e| open + e + 1);
+            continue;
+        }
+        let closing = bytes.get(open + 1) == Some(&b'/');
+        let name_from = open + 1 + usize::from(closing);
+        let name_end = name_from
+            + bytes[name_from..]
                 .iter()
                 .position(|&b| !(b.is_ascii_alphanumeric() || b == b'-'))
-                .unwrap_or(bytes.len() - open - 1);
-        let name = markup[open + 1..name_end].to_ascii_lowercase();
-        if name.is_empty() {
+                .unwrap_or(bytes.len() - name_from);
+        if name_end == name_from || !bytes[name_from].is_ascii_alphabetic() {
             at = open + 1;
             continue;
         }
-        let (attrs, end) = read_tag_attrs(markup, name_end);
-        if name == "uo-use"
-            && let Some((_, value)) = attrs.iter().find(|(n, _)| n == "component")
-        {
-            out.push(value.clone());
+        let name = markup[name_from..name_end].to_ascii_lowercase();
+        if closing {
+            let end = markup[name_end..]
+                .find('>')
+                .map_or(bytes.len(), |e| name_end + e + 1);
+            out.push(Tag {
+                name,
+                attrs: Vec::new(),
+                start: open,
+                end,
+                closing: true,
+                self_closing: false,
+            });
+            at = end;
+            continue;
         }
+        let (attrs, end) = read_tag_attrs(markup, name_end);
+        let self_closing = end >= 2 && bytes.get(end - 1) == Some(&b'>') && bytes[end - 2] == b'/';
         at = end;
-        if matches!(name.as_str(), "script" | "style" | "textarea" | "title") {
+        let raw = matches!(name.as_str(), "script" | "style" | "textarea" | "title");
+        out.push(Tag {
+            name: name.clone(),
+            attrs,
+            start: open,
+            end,
+            closing: false,
+            self_closing,
+        });
+        if raw {
             let close = format!("</{name}");
             at = find_ascii_ci(markup, &close, at).unwrap_or(bytes.len());
         }
