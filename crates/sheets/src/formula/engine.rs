@@ -282,7 +282,7 @@ fn drain_col(bucket: &mut ColBucket<'_>, start_row: u32, end_row: u32, out: &mut
 }
 
 /// Formula/spill changes recorded since the last drain, for incremental editor updates.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub(crate) struct RecalcLog {
     pub(crate) all: bool,
     pub(crate) places: Vec<Place>,
@@ -290,15 +290,10 @@ pub(crate) struct RecalcLog {
     pub(crate) format_areas: Vec<(usize, Range)>,
 }
 
-/// Optional recalc log; ignored in equality and dropped on clone (e.g. `verify-reverse`).
-#[derive(Debug, Default)]
+/// Optional recalc log; ignored in equality. A clone keeps it: a refused batch puts back the
+/// formulas as they were, and with them what was logged and not yet read.
+#[derive(Debug, Default, Clone)]
 struct RecalcTracker(Option<RecalcLog>);
-
-impl Clone for RecalcTracker {
-    fn clone(&self) -> Self {
-        Self(None)
-    }
-}
 
 impl RecalcTracker {
     fn enable(&mut self) {
@@ -1220,6 +1215,11 @@ impl Formulas {
         self.recalc.is_enabled()
     }
 
+    /// Anything may show something new: what follows the log reads everything again.
+    pub(crate) fn note_all_recalculated(&mut self) {
+        self.recalc.mark_all();
+    }
+
     pub(crate) fn note_format_change(&mut self, sheet: usize, range: Range) {
         self.recalc.note_format_change(sheet, range);
     }
@@ -1362,12 +1362,21 @@ impl Formulas {
         if seeds.is_empty() {
             return;
         }
-        if self.mode == CalculationMode::Manual {
-            self.pass(sheets, seeds.into_iter().collect());
-            return;
+        // A formula naming the link shows the names the link has now, and its number may take
+        // the link's format, whether or not what it gives changed.
+        let dirty = if self.mode == CalculationMode::Manual {
+            seeds.into_iter().collect()
+        } else {
+            self.affected(&seeds, &[])
+        };
+        for &place in &dirty {
+            self.recalc.note_place(place);
         }
-        let dirty = self.affected(&seeds, &[]);
-        self.recalculate(sheets, dirty);
+        if self.mode == CalculationMode::Manual {
+            self.pass(sheets, dirty);
+        } else {
+            self.recalculate(sheets, dirty);
+        }
     }
 
     /// The cells of a sheet whose formulas link somewhere (`HYPERLINK`), with the address.

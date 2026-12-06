@@ -15,7 +15,7 @@ import {
 } from '@usual-office/core/sheets';
 import { useMemo } from 'react';
 
-import { cellKey, type Editor, type SheetView, useEditor } from '../editor.tsx';
+import { cellKey, type Editor, useEditor } from '../editor.tsx';
 import { indexCells } from '../gridSelection.ts';
 import { clipWholeToUsed } from '../sheetData.ts';
 import type { Shortcut } from '../shortcuts.ts';
@@ -274,20 +274,11 @@ export const tableShortcuts: Shortcut[] = [
  * The ops of a change, with the growth of a table typed next to: what `apply` applies. Reads
  * the workbook only when a cell is typed next to a table.
  */
-export function growTables(
-  workbook: Workbook,
-  ops: Op[],
-  open?: { sheet: string; tables: TableView[]; view: SheetView },
-): Op[] {
+export function growTables(workbook: Workbook, ops: Op[]): Op[] {
   const added = new Set(ops.flatMap((op) => (op.type === 'addSheet' ? [op.id] : [])));
   const tables = new Map<string, TableView[]>();
   const cells = new Map<string, Map<string, CellView>>();
   const formats = new Map<string, FormatRegion[]>();
-  if (open) {
-    tables.set(open.sheet, open.tables);
-    formats.set(open.sheet, open.view.formats.regions);
-  }
-  const openIndex = open ? indexCells(open.view.cells) : undefined;
   return withGrowth(ops, {
     tables: (sheet) => {
       if (added.has(sheet)) return [];
@@ -298,7 +289,7 @@ export function growTables(
       }
       return found;
     },
-    merges: (sheet) => (open && sheet === open.sheet ? open.view.merges : workbook.merges(sheet)),
+    merges: (sheet) => workbook.merges(sheet),
     formats: (sheet) => {
       let found = formats.get(sheet);
       if (found === undefined) {
@@ -308,9 +299,6 @@ export function growTables(
       return found;
     },
     cellAt: (sheet, row, col) => {
-      if (open && sheet === open.sheet && openIndex) {
-        return openIndex.get(row, col);
-      }
       let byPlace = cells.get(sheet);
       if (byPlace === undefined) {
         byPlace = new Map(workbook.cells(sheet).map((c) => [cellKey(c.row, c.col), c]));
@@ -366,14 +354,10 @@ export function continuingFormulas(
 }
 
 /** Excel fills an empty data column after a formula is typed. The fill has its own undo step. */
-export function calculatedColumn(
-  workbook: Workbook,
-  entry: CellEntry,
-  knownTables?: TableView[],
-): CellEntry[] {
+export function calculatedColumn(workbook: Workbook, entry: CellEntry): CellEntry[] {
   const { sheet, row, col, input } = entry;
   if (!input.startsWith('=')) return [];
-  const table = tableAt(knownTables ?? workbook.tables(sheet), row, col);
+  const table = tableAt(workbook.tables(sheet), row, col);
   const range = table && columnData(table, col - table.range.startCol);
   if (!range || row < range.startRow || row > range.endRow) return [];
   if (

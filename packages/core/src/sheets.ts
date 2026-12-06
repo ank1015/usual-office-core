@@ -1026,8 +1026,13 @@ export function fromA1(address: string): CellRef {
     col = col * 26 + ((letters.charCodeAt(i) & ~32) - 64);
   }
   col -= 1;
-  const row = Number(digits) - 1;
-  if (!Number.isSafeInteger(row) || row >= MAX_ROWS || col >= MAX_COLS) {
+  // As Rust reads the row: a number past u32 is not an address; one past the sheet is outside it.
+  const number = Number(digits);
+  if (!Number.isSafeInteger(number) || number > 0xffff_ffff) {
+    throw new CoreError('invalid_address', `not a cell address: "${address}"`);
+  }
+  const row = number - 1;
+  if (row >= MAX_ROWS || col >= MAX_COLS) {
     throw new CoreError('out_of_bounds', `cell (${row}, ${col}) is outside a sheet`);
   }
   return { row, col };

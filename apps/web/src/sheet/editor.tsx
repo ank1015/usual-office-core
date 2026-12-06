@@ -404,9 +404,6 @@ function readPageLayout(book: Workbook, sheet: string, _v: number) {
 function readUnlocked(book: Workbook, sheet: string, _v: number, guarded: boolean) {
   return guarded ? book.unlockedAreas(sheet) : EMPTY_UNLOCKED;
 }
-function readTables(book: Workbook, sheet: string, _v: number) {
-  return book.tables(sheet);
-}
 
 function useSheetView(
   book: Workbook,
@@ -497,10 +494,6 @@ export function useEditorState(
   const policy = resolvedPolicy(sheets.find((s) => s.id === sheet)?.protection);
   const guarded = Boolean(policy?.enabled && !book.protectionPaused(sheet));
   const view = useSheetView(book, sheet, parts, guarded);
-  const openTables = useMemo(
-    () => readTables(book, sheet, parts.tables),
-    [book, sheet, parts.tables],
-  );
   const { unlockedAreas } = view;
   const lockedSelection = !guarded || policy.allowed.includes('selectLockedCells');
   const unlockedSelection = !guarded || policy.allowed.includes('selectUnlockedCells');
@@ -675,16 +668,13 @@ export function useEditorState(
     if (Array.isArray(input) && input.length === 0) return true;
     const entered = Array.isArray(input) ? input : [input];
     const typed = options?.typedEntry ? entered.find((op) => op.type === 'setCell') : undefined;
-    const ops =
-      typed && !guarded
-        ? growTables(book, entered, { sheet, tables: openTables, view })
-        : [...entered];
+    // Read from the workbook, not this render's view: an earlier change in the same event may
+    // already have changed it.
+    const ops = typed && !guarded ? growTables(book, entered) : [...entered];
     const resize = typed ? ops.find((op) => op.type === 'resizeTable') : undefined;
     const table =
       typed && resize
-        ? (typed.sheet === sheet ? openTables : book.tables(typed.sheet)).find(
-            (candidate) => candidate.id === resize.table,
-          )
+        ? book.tables(typed.sheet).find((candidate) => candidate.id === resize.table)
         : undefined;
     const filter = typed && table ? book.filter(typed.sheet) : null;
     const tableFilter =
@@ -745,10 +735,7 @@ export function useEditorState(
     record({ undos: policyChange ? [] : joined, redos: [] });
     if (policyChange) edit.set(undefined);
     changed(result.applied.changed, result.applied.reverse, ops, sheet);
-    const fill =
-      typed && !guarded
-        ? calculatedColumn(book, typed, typed.sheet === sheet && !resize ? openTables : undefined)
-        : [];
+    const fill = typed && !guarded ? calculatedColumn(book, typed) : [];
     const filled = fill.length > 0 && apply(fill);
     if (typed && table && resize) {
       const undo: Op[] = [{ type: 'resizeTable', table: table.id, range: table.range }];
@@ -887,7 +874,6 @@ export function useEditorState(
       view,
       version,
       parts,
-      openTables,
       selection,
       history,
       guarded,

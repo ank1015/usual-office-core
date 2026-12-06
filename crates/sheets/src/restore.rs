@@ -680,7 +680,9 @@ impl Workbook {
             next.set_clock(clock);
         }
         if self.formulas.is_tracking_recalc() {
+            // Every formula was worked out again, before the new workbook was followed.
             next.track_recalc(true);
+            next.formulas.note_all_recalculated();
         }
         *self = next;
         Ok(())

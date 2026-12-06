@@ -66,7 +66,8 @@ export function sheetFilter({
   const hasSlicers =
     cache?.workbook === workbook && cache.sheet === sheet && cache.slicersVersion === slicersVersion
       ? cache.hasSlicers
-      : workbook.slicers(sheet).length > 0;
+      : // A slicer on any sheet may filter a table on this one.
+        workbook.sheets().some(({ id }) => workbook.slicers(id).length > 0);
   // Table slicers hide rows too, with no filter on the sheet.
   const filtered = filter !== null || hasSlicers ? workbook.filteredRows(sheet) : [];
   const value = filter === null && filtered.length === 0 ? NONE : { filter, filtered };
