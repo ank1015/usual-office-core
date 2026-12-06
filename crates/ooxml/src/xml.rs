@@ -102,6 +102,15 @@ pub enum Node {
 }
 
 impl Element {
+    fn push_child(&mut self, child: Node) {
+        // Most cells have a single value element, itself containing just one text node.
+        // Start these lists with one slot; rows and other wider elements grow normally.
+        if self.children.capacity() == 0 {
+            self.children.reserve_exact(1);
+        }
+        self.children.push(child);
+    }
+
     /// Whether it is this element.
     pub fn is(&self, ns: &str, name: &str) -> bool {
         self.name == name && self.ns == ns
@@ -331,7 +340,7 @@ impl<'a> Parser<'a> {
                 let end = self.skip_past("]]>", "a CDATA section")?;
                 let text = self.text[start..end].to_owned();
                 let open = stack.last_mut().ok_or("text is outside the root element")?;
-                open.element.children.push(Node::Text(text));
+                open.element.push_child(Node::Text(text));
             } else if rest.starts_with("<!") {
                 return Err("a part has a document type, which Office's parts never have".into());
             } else if rest.starts_with("</") {
@@ -346,7 +355,7 @@ impl<'a> Parser<'a> {
                 self.capture_fragment(&mut open);
                 self.scopes.truncate(self.scopes.len() - open.declared);
                 match stack.last_mut() {
-                    Some(parent) => parent.element.children.push(Node::Element(open.element)),
+                    Some(parent) => parent.element.push_child(Node::Element(open.element)),
                     None => root = Some(open.element),
                 }
             } else if rest.starts_with('<') {
@@ -358,7 +367,7 @@ impl<'a> Parser<'a> {
                     self.capture_fragment(&mut open);
                     self.scopes.truncate(self.scopes.len() - open.declared);
                     match stack.last_mut() {
-                        Some(parent) => parent.element.children.push(Node::Element(open.element)),
+                        Some(parent) => parent.element.push_child(Node::Element(open.element)),
                         None => root = Some(open.element),
                     }
                 } else {
@@ -372,7 +381,7 @@ impl<'a> Parser<'a> {
                 let raw = &rest[..end];
                 self.at += end;
                 match stack.last_mut() {
-                    Some(open) => open.element.children.push(Node::Text(unescape(raw)?)),
+                    Some(open) => open.element.push_child(Node::Text(unescape(raw)?)),
                     None if raw.trim().is_empty() => {}
                     None => return Err("text is outside the root element".into()),
                 }

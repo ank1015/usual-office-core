@@ -19,6 +19,14 @@ pub(super) struct Catalog {
 }
 impl Catalog {
     pub fn index(&mut self, f: Style) -> usize {
+        // Worksheets commonly reuse just a few styles across millions of cells. For a
+        // small catalog a direct comparison avoids serializing and hashing every cell.
+        if self.styles.len() <= 8
+            && f.format.rotation.is_none()
+            && let Some(index) = self.styles.iter().position(|style| style == &f)
+        {
+            return index;
+        }
         let key = serde_json::to_string(&(&f.format, &f.borders)).expect("serializable style");
         let next = self.styles.len();
         *self.indexes.entry(key).or_insert_with(|| {

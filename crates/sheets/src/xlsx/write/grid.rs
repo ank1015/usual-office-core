@@ -93,23 +93,24 @@ fn cell(xml: &mut Writer, book: &Workbook, index: usize, at: CellRef, catalog: &
         Value::Text(_) => "inlineStr",
         _ => "n",
     };
-    let mut attrs = vec![
-        ("r", at.to_a1()),
-        ("s", id.to_string()),
-        ("t", kind.to_owned()),
+    let reference = at.to_a1();
+    let style = id.to_string();
+    let spill = book.formulas.spill_last(place);
+    let attrs = [
+        ("r", reference.as_str()),
+        ("s", &style),
+        ("t", kind),
+        ("cm", "1"),
     ];
-    if book.formulas.spill_last(place).is_some() {
-        attrs.push(("cm", "1".into()));
-    }
-    xml.open_attrs("c", &attrs);
+    xml.open("c", if spill.is_some() { &attrs } else { &attrs[..3] });
     if let Some(f) = formula {
         let f = crate::xlsx::grid::excel_formula(f);
-        if let Some(end) = book.formulas.spill_last(place) {
+        if let Some(end) = spill {
             xml.leaf(
                 "f",
                 &[
                     ("t", "array"),
-                    ("ref", &format!("{}:{}", at.to_a1(), end.to_a1())),
+                    ("ref", &format!("{reference}:{}", end.to_a1())),
                 ],
                 &f,
             );
