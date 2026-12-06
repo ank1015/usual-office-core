@@ -23,6 +23,41 @@ pub(crate) fn has_interactions(source: &str) -> bool {
     source.contains(prototypes::ATTR_ON) || source.contains(prototypes::ATTR_INTERACTIONS)
 }
 
+/// An element operation with its `<uo-use>` tags closed (CANVAS-COMP-010), and the
+/// `unclosed_use` issues, when closing changed its markup.
+fn close_op_uses(op: &html::ElementOp) -> Option<(html::ElementOp, Vec<components::Issue>)> {
+    let mut op = op.clone();
+    let (html::ElementOp::ReplaceChildren { html: markup, .. }
+    | html::ElementOp::ReplaceElement { html: markup, .. }
+    | html::ElementOp::InsertElements { html: markup, .. }
+    | html::ElementOp::SetDocument {
+        html: markup,
+        ids: None,
+        ..
+    }) = &mut op
+    else {
+        return None;
+    };
+    let closed = components::close_uses(markup);
+    if closed.html == *markup {
+        return None;
+    }
+    *markup = closed.html;
+    Some((op, closed.issues))
+}
+
+/// The markup an element operation writes.
+fn written_text(op: &html::ElementOp) -> Option<&str> {
+    match op {
+        html::ElementOp::ReplaceChildren { html, .. }
+        | html::ElementOp::ReplaceElement { html, .. }
+        | html::ElementOp::InsertElements { html, .. }
+        | html::ElementOp::SetDocument { html, .. } => Some(html),
+        html::ElementOp::ReplaceText { replace, .. } => Some(replace),
+        _ => None,
+    }
+}
+
 /// Two passes over one document as one: `b` ran after `a`.
 pub(crate) fn chain(a: html::Applied, b: html::Applied) -> html::Applied {
     if !b.changed {
@@ -216,36 +251,167 @@ impl Tx<'_> {
     }
 
     /// The short forms a write left expanded into instances, keeping the ids of instances the
-    /// write wrote back (CANVAS-COMP-027).
+    /// write wrote back (CANVAS-COMP-027); then the frame's mains reconciled (CANVAS-COMP-002):
+    /// for a new frame and a stream's end, which write the whole document.
     pub(crate) fn expand_written(&mut self, frame: &str) -> Result<()> {
         let Some(f) = self.s.frame(frame) else {
             return Ok(());
         };
-        if !has_uses(f.doc.source()) {
+        let uses = has_uses(f.doc.source());
+        let mains = self.has_mains(frame, f.doc.source());
+        if !uses && !mains {
             return Ok(());
         }
         let components = self.s.components.clone();
         let cause = self.s.streams.get(frame).map(|_| Cause::Stream);
-        self.tree_pass(frame, cause, true, &components, |tree, r, memory| {
-            components::expand_uses_remembering(tree, r, memory);
-            components::prune_memory(&*tree, memory);
+        if uses {
+            self.tree_pass(frame, cause, true, &components, |tree, r, memory| {
+                components::expand_uses_remembering(tree, r, memory);
+                components::prune_memory(&*tree, memory);
+            })?;
+        }
+        if !mains || self.writing_main {
+            return Ok(());
+        }
+        // The whole document was written: its mains and source styles are the written elements.
+        let written: Vec<String> = {
+            let mut meter = self.s.meter();
+            let (_, d) = self.s.read_doc(frame, &mut meter)?;
+            let t = d.tree();
+            t.elements()
+                .filter(|&n| {
+                    let e = t.el(n);
+                    e.attr(components::attr::COMPONENT).is_some()
+                        || e.attr(components::attr::COMPONENT_SOURCE).is_some()
+                })
+                .map(|n| d.id_of(n))
+                .collect()
+        };
+        let mut next = self.s.components.clone();
+        let stamp = self.stamp();
+        let after = self.tree_pass(frame, cause, true, &components, |tree, _, memory| {
+            components::reconcile_after_write(
+                tree,
+                frame,
+                &written,
+                &mut next,
+                &html::HtmlParser,
+                &stamp,
+                memory,
+            )
         })?;
+        self.s.components = next;
+        self.after_reconcile(frame, after, Vec::new())
+    }
+
+    /// Whether a frame may hold a main to reconcile: a main marker in its source, or a
+    /// component whose main is recorded there.
+    fn has_mains(&self, frame: &str, source: &str) -> bool {
+        source.contains(components::attr::COMPONENT)
+            || self
+                .s
+                .components
+                .components
+                .iter()
+                .any(|d| d.main.as_ref().is_some_and(|m| m.frame == frame))
+    }
+
+    /// What reconciling a frame after a write did, put in the batch: the definitions it changed
+    /// (`component.changed`, their reverse), its issues, the detached stylesheets it swept, and
+    /// the instances of the components whose rendering changed rendered again in every other
+    /// frame (CANVAS-COMP-002, -015, -022).
+    fn after_reconcile(
+        &mut self,
+        frame: &str,
+        after: components::AfterWrite,
+        swept: Vec<components::SweptSheet>,
+    ) -> Result<()> {
+        for i in &after.issues {
+            self.issue(component_issue(i, Some(frame)));
+        }
+        let mut changed = after.changed;
+        for sheet in swept {
+            if self.s.components.get(&sheet.component).is_some()
+                && !changed.contains(&sheet.component)
+            {
+                changed.push(sheet.component);
+            }
+        }
+        for id in &changed {
+            self.record(self.change(ChangeKind::ComponentChanged).id(id));
+        }
+        self.undo_all(after.reverse.into_iter().map(Op::Components).collect());
+        if after.propagate.is_empty() {
+            return Ok(());
+        }
+        let others: Vec<String> = self
+            .instance_frames()
+            .into_iter()
+            .filter(|f| f != frame)
+            .collect();
+        for other in others {
+            let redo = Redo::Propagate(after.propagate.clone());
+            if !self.defer(&other, Cause::Component, redo.clone()) {
+                self.redo(&other, Cause::Component, &redo)?;
+            }
+        }
         Ok(())
     }
 
-    /// An element operation with the component work of a write around it: the instances it
-    /// may write back remembered first, its short forms expanded after (CANVAS-COMP-027).
+    /// An element operation with the component work of a write around it (CANVAS-COMP-002,
+    /// -010, -011, -027, -029): `<uo-use>` tags closed and the components it names adopted from
+    /// the supplied libraries before it; the instances it may write back remembered first; its
+    /// short forms expanded after; then, in the same pass, its instance edits made overrides, its
+    /// main edits folded, mains removed, found again or copied reconciled, and detached
+    /// stylesheets no element uses swept. Reverse forms (`restoreHtml`, `setDocument` with ids)
+    /// are taken as they are: the batch they undo carries its definitions back itself.
+    #[allow(clippy::too_many_lines)] // the work before, in and after the write
     pub(crate) fn element_write(
         &mut self,
         frame: &str,
         forms: Option<&html::FormContext>,
         op: &html::ElementOp,
     ) -> Result<Option<crate::apply::Edited>> {
+        let reverse_form = matches!(
+            op,
+            html::ElementOp::RestoreHtml { .. } | html::ElementOp::SetDocument { ids: Some(_), .. }
+        );
+        let mut closed = None;
+        if !reverse_form {
+            if let Some((op, issues)) = close_op_uses(op) {
+                for i in &issues {
+                    self.issue(component_issue(i, Some(frame)));
+                }
+                closed = Some(op);
+            }
+            if let Some(text) = written_text(closed.as_ref().unwrap_or(op)) {
+                let resolved = components::resolve_uses(
+                    &self.s.components,
+                    &Arc::clone(&self.s.libraries),
+                    text,
+                );
+                for i in &resolved.issues {
+                    self.issue(component_issue(i, Some(frame)));
+                }
+                for adopt in &resolved.adopt {
+                    self.components_op(adopt)?;
+                }
+            }
+        }
+        let op = closed.as_ref().unwrap_or(op);
         let instances = self
             .s
             .frame(frame)
             .is_some_and(|f| has_instances(f.doc.source()));
+        let recorded_main = self
+            .s
+            .components
+            .components
+            .iter()
+            .any(|d| d.main.as_ref().is_some_and(|m| m.frame == frame));
         let components = self.s.components.clone();
+        let mut next = components.clone();
+        let stamp = self.stamp();
         let mut memory: FrameMemory = self
             .s
             .memory
@@ -253,12 +419,25 @@ impl Tx<'_> {
             .map(|m| (**m).clone())
             .unwrap_or_default();
         let mut issues = Vec::new();
+        let mut after = None;
+        let mut swept = Vec::new();
         let edited = self.try_edit(frame, None, forms, |doc, env| {
             if instances {
                 components::remember_instances(&ReadTree(doc), &mut memory);
             }
             let a = doc.apply(op, env)?;
-            if !a.changed || !(has_uses(doc.source()) || instances) {
+            // A reverse puts back exactly what was there: the passes after it are its own.
+            if !a.changed || reverse_form {
+                return Ok(a);
+            }
+            let source = doc.source();
+            let uses = has_uses(source);
+            let reconcile = instances
+                || recorded_main
+                || has_instances(source)
+                || source.contains(components::attr::COMPONENT)
+                || source.contains(components::attr::DETACHED_CSS);
+            if !uses && !instances && !reconcile {
                 return Ok(a);
             }
             let inner = html::Env {
@@ -272,8 +451,39 @@ impl Tx<'_> {
             let mut tree = html::ComponentTree::new(doc, frame, inner);
             let mut r = components::Renderer::new(&components, &html::HtmlParser);
             components::expand_uses_remembering(&mut tree, &mut r, &mut memory);
-            components::prune_memory(&tree, &mut memory);
             issues = std::mem::take(&mut r.issues);
+            let a = chain(a, tree.finish()?);
+            if !reconcile {
+                components::prune_memory(&ReadTree(doc), &mut memory);
+                return Ok(a);
+            }
+            let mut written: Vec<String> = a.created.clone();
+            for id in a.changes.added.iter().chain(&a.changes.changed) {
+                if !written.contains(id) {
+                    written.push(id.clone());
+                }
+            }
+            // What the write brings about is consequential: locks do not stop it.
+            let inner = html::Env {
+                budget: &mut *env.budget,
+                created: env.created,
+                frame_locked: env.frame_locked,
+                consequential: true,
+                held: env.held,
+                forms: env.forms,
+            };
+            let mut tree = html::ComponentTree::new(doc, frame, inner);
+            after = Some(components::reconcile_after_write(
+                &mut tree,
+                frame,
+                &written,
+                &mut next,
+                &html::HtmlParser,
+                &stamp,
+                &mut memory,
+            ));
+            swept = components::sweep_detached_css(&mut tree);
+            components::prune_memory(&tree, &mut memory);
             Ok(chain(a, tree.finish()?))
         })?;
         for i in &issues {
@@ -285,8 +495,39 @@ impl Tx<'_> {
             } else {
                 self.s.memory.insert(frame.to_owned(), Arc::new(memory));
             }
+            if let Some(after) = after {
+                self.s.components = next;
+                // The other frames follow once this frame's write is in.
+                let propagate = after.propagate.clone();
+                self.after_reconcile(
+                    frame,
+                    components::AfterWrite {
+                        propagate: Vec::new(),
+                        ..after
+                    },
+                    swept,
+                )?;
+                self.follow_written.extend(propagate);
+            }
         }
         Ok(edited)
+    }
+
+    /// The instances of the components an element write folded, rendered again in every frame
+    /// but `frame`, after its write is in (CANVAS-COMP-015).
+    pub(crate) fn follow_write(&mut self, frame: &str) -> Result<()> {
+        let propagate = std::mem::take(&mut self.follow_written);
+        if propagate.is_empty() {
+            return Ok(());
+        }
+        self.after_reconcile(
+            frame,
+            components::AfterWrite {
+                propagate,
+                ..components::AfterWrite::default()
+            },
+            Vec::new(),
+        )
     }
 
     fn writable(&mut self, frame: &str) -> Result<()> {
@@ -416,7 +657,39 @@ impl Tx<'_> {
 
     /// Points copied frames' interactions at the copies (CANVAS-PROTO-010). `map` gives each
     /// copied frame's copy.
+    /// A copied main is made an instance (CANVAS-COMP-002) first.
     pub(crate) fn remap_targets(&mut self, map: &BTreeMap<String, String>) -> Result<()> {
+        for copy in map.values() {
+            if !self
+                .s
+                .frame(copy)
+                .is_some_and(|f| f.doc.source().contains(components::attr::COMPONENT))
+            {
+                continue;
+            }
+            let components = self.s.components.clone();
+            let mut next = components.clone();
+            let stamp = self.stamp();
+            let after = self.tree_pass(
+                copy,
+                Some(Cause::Component),
+                false,
+                &components,
+                |tree, _, memory| {
+                    components::reconcile_after_write(
+                        tree,
+                        copy,
+                        &[],
+                        &mut next,
+                        &html::HtmlParser,
+                        &stamp,
+                        memory,
+                    )
+                },
+            )?;
+            self.s.components = next;
+            self.after_reconcile(copy, after, Vec::new())?;
+        }
         let components = self.s.components.clone();
         for copy in map.values() {
             if !self
@@ -557,8 +830,19 @@ impl Tx<'_> {
         else {
             return Err(Error::invalid("not updateComponent"));
         };
+        // The component is found once, by id or name, and kept by id: a rename in the same
+        // operation does not lose it.
+        let id = self
+            .s
+            .components
+            .find(component)
+            .map(|d| d.id.clone())
+            .ok_or_else(|| Error::not_found("component", component))?;
+        if let Some(head) = head {
+            components::check_head(head).map_err(|e| component_error(&e))?;
+        }
         self.components_op(&ComponentOp::UpdateComponent {
-            component: component.clone(),
+            component: id.clone(),
             name: name.clone(),
             description: description.clone(),
             code: code.clone(),
@@ -576,19 +860,11 @@ impl Tx<'_> {
             .components
             .components
             .iter()
-            .position(|d| d.id == *component || d.name == *component)
+            .position(|d| d.id == id)
             .ok_or_else(|| Error::not_found("component", component))?;
         let old = self.s.components.components[index].clone();
         if find.is_some() != replace.is_some() {
             return Err(Error::invalid("find and replace are given together"));
-        }
-        if let Some(head) = head
-            && head.len() > components::MAX_HEAD
-        {
-            return Err(Error::invalid(format!(
-                "a component has at most {} head tags",
-                components::MAX_HEAD
-            )));
         }
         for prop in props.iter().flatten() {
             components::check_prop(prop).map_err(|e| component_error(&e))?;
@@ -659,6 +935,12 @@ impl Tx<'_> {
             revise.props = folded.revise.props;
             revise.slots = folded.revise.slots;
             next_part = folded.next_part;
+            if let Some(template) = &revise.template {
+                self.s
+                    .components
+                    .check_nesting(&id, template)
+                    .map_err(|e| component_error(&e))?;
+            }
         }
         for i in &issues {
             self.issue(component_issue(i, None));
@@ -669,7 +951,6 @@ impl Tx<'_> {
         let render_rev = def.render_rev;
         let changed = def.revise(revise, &stamp);
         def.next_part = def.next_part.max(next_part);
-        let id = def.id.clone();
         let renders = def.render_rev != render_rev;
         let has_main = def.main.is_some();
         if changed {

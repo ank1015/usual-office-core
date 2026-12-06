@@ -108,3 +108,33 @@ test('[CANVAS-PROTO-010] an interaction whose target is no frame is an issue', (
     id: 'nowhere',
   });
 });
+
+test('[CANVAS-PROTO-011] the prototype read of a loaded canvas parses no frame and names the same elements', () => {
+  using canvas = twoFrames();
+  canvas.apply(
+    [
+      {
+        type: 'setInteractions',
+        frame: 'a',
+        element: 'e4',
+        interactions: [{ trigger: 'click', action: 'navigate', target: 'b' }],
+      },
+      {
+        type: 'addFrame',
+        id: 'c',
+        page: 'p1',
+        html: '<style>p{}</style><p>Intro</p><a data-uo-on="click" data-uo-action="back">Café &amp; more</a>',
+      },
+    ],
+    at(2),
+  );
+  const expected = canvas.prototype();
+  using loaded = Canvas.fromJson(canvas.toJson());
+  const parsed = loaded.parseCount();
+  expect(loaded.prototype()).toEqual(expected);
+  expect(loaded.parseCount()).toBe(parsed);
+  expect(expected.interactions.map((i) => [i.frame, i.label])).toEqual([
+    ['a', '#go'],
+    ['c', '"Café & more"'],
+  ]);
+});

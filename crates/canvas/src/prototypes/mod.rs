@@ -34,7 +34,7 @@ pub use ops::{
     At, AttributeWrite, Change, Code, Error, FlowStartWrite, InteractionInput, OverlayInput,
     ProtoOp, apply_to_element, interaction_from_input, set_flow_start,
 };
-pub use source::{SourceWired, wired_in_source};
+pub use source::{SourceWired, source_elements, wired_in_source};
 pub use tree::{
     WiredElement, apply_interaction_op, element_interactions, element_label, remap_frame_targets,
     wired_elements,
