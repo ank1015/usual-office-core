@@ -72,7 +72,7 @@ test('[CANVAS-COMMENT-002] anchors', () => {
 
 test('[CANVAS-COMMENT-003] a thread whose element goes is detached, and undo brings it back', () => {
   using canvas = commented();
-  const applied = canvas.apply({ type: 'setDocument', frame: 'f1', html: '<p>new</p>' }, at(2));
+  const applied = canvas.apply({ type: 'setDocument', frame: 'f1', html: '<div>new</div>' }, at(2));
   expect(applied.issues.map((i) => i.code)).toEqual(['comment_anchor_lost']);
   expect(canvas.comment('c1').detached).toBe(true);
   canvas.apply(applied.reverse, at(3));

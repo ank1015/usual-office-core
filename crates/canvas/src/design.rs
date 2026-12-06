@@ -311,10 +311,29 @@ impl Tx<'_> {
         for token_op in &applied.token_ops {
             self.tokens_op(token_op)?;
         }
-        for (_, asset) in &applied.assets {
-            if self.s.asset(asset).is_none() {
-                // spec: the operations carry asset ids but not their bytes, so an asset this
-                // tab lacks is reported, not copied.
+        for (tab, asset) in &applied.assets {
+            if self.s.asset(asset).is_some() {
+                continue;
+            }
+            let supplied = self
+                .s
+                .library_assets
+                .iter()
+                .find(|a| a.tab == *tab && a.id == *asset)
+                .cloned();
+            if let Some(a) = supplied {
+                self.add_asset(
+                    &a.id,
+                    &a.name,
+                    &a.mime,
+                    &crate::op::Bytes::Data(a.bytes),
+                    a.font,
+                    None,
+                )?;
+            } else {
+                // spec: a library asset `setLibraries` did not supply, and an asset an import
+                // names that the batch did not add with `addAsset` before it, is reported, not
+                // copied.
                 self.issue(Issue {
                     id: Some(asset.clone()),
                     ..Issue::new(

@@ -40,7 +40,7 @@ function snapshot(
     head: [],
     props: [],
     slots: [],
-    code: undefined,
+    code: null,
     version: 1,
     nested: nested.map((component) => ({ component })),
   };

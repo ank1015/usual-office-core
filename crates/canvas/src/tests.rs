@@ -1276,15 +1276,14 @@ fn canvas_model_019_restoring_versions() {
         .collect();
     assert_eq!(
         reasons,
-        // The reverse of a restore is a source restore, which saves no version.
         [
-            crate::model::VersionReason::Restore,
-            crate::model::VersionReason::Replace
+            crate::model::VersionReason::Replace,
+            crate::model::VersionReason::Restore
         ]
     );
     assert_eq!(
         c.state().versions_read("f1").unwrap().len(),
-        versions_before + 1
+        versions_before + 2
     );
     let json = serde_json::to_value(c.state().versions_read("f1").unwrap()).unwrap();
     assert!(json[0].get("html").is_none() && json[0]["htmlBytes"].is_number());

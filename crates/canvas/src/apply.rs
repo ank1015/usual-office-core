@@ -369,8 +369,16 @@ impl<'c> Tx<'c> {
                 slot.cause = Some(cause);
             }
         }
-        let consequential = cause.is_some_and(|c| c != Cause::Stream);
-        let reverse = if consequential {
+        let consequential = cause.is_some_and(|c| c != Cause::Stream && c != Cause::Restore);
+        let reverse = if cause == Some(Cause::Restore) {
+            // CANVAS-MODEL-019: a version restore's reverse is `setDocument` with the old
+            // source and ids.
+            let ids: Vec<String> = crate::doc::from_runs(&edited.before.element_id_runs())
+                .into_iter()
+                .map(crate::doc::element_id)
+                .collect();
+            vec![Op::set_document(frame, edited.before.source(), Some(ids))]
+        } else if consequential {
             vec![Op::Canvas(CanvasOp::RestoreSource {
                 frame: frame.to_owned(),
                 edits: vec![source_edit(edited.doc.source(), edited.before.source())],

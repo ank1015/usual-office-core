@@ -77,6 +77,24 @@ pub struct FontFace {
     pub style: FontStyle,
 }
 
+/// An asset of another canvas tab's publication, supplied with `setLibraries` so that using
+/// or pulling its components copies it (CANVAS-COMP-028). Not stored.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
+pub struct LibraryAsset {
+    /// The library's tab.
+    pub tab: String,
+    pub id: String,
+    pub name: String,
+    pub mime: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub font: Option<FontFace>,
+    #[serde(skip)]
+    #[cfg_attr(feature = "tsify", tsify(skip))]
+    pub bytes: Arc<Vec<u8>>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Asset {
     pub id: String,
@@ -356,6 +374,8 @@ pub struct State {
     pub tokens: crate::tokens::Tokens,
     /// The other canvas tabs' publications, as `setLibraries` supplied them. Not stored.
     pub libraries: Arc<Vec<crate::components::Library>>,
+    /// The libraries' assets, as `setLibraries` supplied them. Not stored.
+    pub library_assets: Arc<Vec<LibraryAsset>>,
     pub comments: Vec<Arc<Thread>>,
     pub links: Vec<Link>,
     pub anchors: Vec<Anchor>,
@@ -387,6 +407,7 @@ impl Default for State {
             components: crate::components::Components::default(),
             tokens: crate::tokens::Tokens::default(),
             libraries: Arc::new(Vec::new()),
+            library_assets: Arc::new(Vec::new()),
             comments: Vec::new(),
             links: Vec::new(),
             anchors: Vec::new(),

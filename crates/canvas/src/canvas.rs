@@ -203,14 +203,12 @@ impl Canvas {
         self.units.len()
     }
 
-    /// SEAM: the bytes the HTML tokenizer has read since the handle was made (CANVAS-EL-035).
-    /// The seam has no tokenizer, so nothing is counted.
+    /// The bytes of frame HTML the tokenizer has read since the handle was made (CANVAS-EL-035).
     pub fn parse_count(&self) -> u64 {
-        0
+        self.state.parsed.load(std::sync::atomic::Ordering::Relaxed)
     }
 
-    /// A frame's stored source (CANVAS-EL-008's source form). SEAM: the agent and render forms
-    /// come with the elements module.
+    /// A frame's stored source (CANVAS-EL-008's source form).
     pub fn frame_source(&self, frame: &str) -> Result<&str> {
         self.state
             .frame(frame)
@@ -248,5 +246,10 @@ impl Canvas {
     /// and not stored: kept as handle state until set again.
     pub fn set_libraries(&mut self, libraries: Vec<crate::components::Library>) {
         self.state.libraries = std::sync::Arc::new(libraries);
+    }
+
+    /// The libraries' assets with their bytes, copied when their components are used or pulled.
+    pub fn set_library_assets(&mut self, assets: Vec<crate::model::LibraryAsset>) {
+        self.state.library_assets = std::sync::Arc::new(assets);
     }
 }

@@ -421,8 +421,7 @@ impl State {
             .collect())
     }
 
-    /// A version's source (CANVAS-MODEL-019, source form). SEAM: the agent and render forms come
-    /// with the elements module.
+    /// A version's source (CANVAS-MODEL-019, source form).
     pub fn version_html(&self, frame: &str, version: &str) -> Result<String> {
         let f = self
             .frame(frame)
