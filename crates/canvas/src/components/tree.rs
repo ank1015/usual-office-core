@@ -1,0 +1,537 @@
+//! The component pipeline against a frame's element tree: reading instances, reconciling and
+//! rendering them again in place (CANVAS-COMP-003, -009, -011, -015), expanding `<uo-use>`
+//! (CANVAS-COMP-008), detaching (CANVAS-COMP-022), and making an unknown component's marker
+//! plain markup.
+//!
+//! The engine's frame document implements [`ElementTree`]: seven calls over stable element ids.
+//! Everything else is here, on [`Fragment`]s read from and written back to the tree.
+
+use super::error::{Error, Issue};
+use super::markup::{Fragment, NodeData};
+use super::merge::strip_ids;
+use super::model::{Components, USE_TAG, attr};
+use super::render::{Ids, InstanceState, Renderer, read_marker};
+
+/// One child of an element (or of the document) in an [`ElementTree`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TreeChild {
+    /// An element, by its id.
+    Element(String),
+    /// Text, decoded (the raw text of a `style` or `script`).
+    Text(String),
+    Comment(String),
+}
+
+/// What the component engine needs of a frame's element tree (CANVAS-EL). Element ids are the
+/// tree's stable ids; `None` for a parent is the document itself.
+///
+/// Markup handed to [`insert`](ElementTree::insert) and [`replace`](ElementTree::replace) carries
+/// `data-uo-id="<id>"` on elements that keep an existing element's identity (CANVAS-COMP-003,
+/// CANVAS-COMP-008): the tree gives such an element that id when no other element in the tree
+/// holds it after the call, else a new one, and never stores the attribute. Elements without it
+/// get new ids.
+pub trait ElementTree {
+    /// An element's tag name in lower case, or `None` for an id the tree does not have.
+    fn tag(&self, element: &str) -> Option<String>;
+    /// An element's attributes in source order, values decoded.
+    fn attributes(&self, element: &str) -> Vec<(String, String)>;
+    /// The children of an element, or of the document when `parent` is `None`, in order.
+    fn children(&self, parent: Option<&str>) -> Vec<TreeChild>;
+    /// Sets an attribute (appended when new), or removes it with `None`.
+    fn set_attribute(&mut self, element: &str, name: &str, value: Option<&str>);
+    /// Parses `html` as content of `parent` and inserts it before the child node at `index`
+    /// (at the end when `index` is the number of children). Returns the ids of the top-level
+    /// elements inserted, in order.
+    fn insert(&mut self, parent: Option<&str>, index: usize, html: &str) -> Vec<String>;
+    /// Removes an element and everything below it.
+    fn remove(&mut self, element: &str);
+    /// Replaces an element and everything below it with `html`, parsed in the element's
+    /// place. Returns the ids of the top-level elements put there, in order.
+    fn replace(&mut self, element: &str, html: &str) -> Vec<String>;
+}
+
+/// Reads an element and everything below it into a fragment, each element carrying its id as
+/// `data-uo-id`. The element is `roots[0]`.
+pub fn read_fragment<T: ElementTree + ?Sized>(tree: &T, element: &str) -> Fragment {
+    let mut fragment = Fragment::default();
+    let Some(tag) = tree.tag(element) else {
+        return fragment;
+    };
+    let mut attrs = tree.attributes(element);
+    attrs.retain(|(n, _)| n != attr::ID);
+    attrs.push((attr::ID.to_owned(), element.to_owned()));
+    let root = fragment.element(None, &tag, attrs);
+    let mut stack = vec![(element.to_owned(), root)];
+    while let Some((id, node)) = stack.pop() {
+        for child in tree.children(Some(&id)) {
+            match child {
+                TreeChild::Text(text) => {
+                    fragment.text(Some(node), &text);
+                }
+                TreeChild::Comment(text) => {
+                    fragment.push(Some(node), NodeData::Comment(text));
+                }
+                TreeChild::Element(child) => {
+                    let tag = tree.tag(&child).unwrap_or_default();
+                    let mut attrs = tree.attributes(&child);
+                    attrs.retain(|(n, _)| n != attr::ID);
+                    attrs.push((attr::ID.to_owned(), child.clone()));
+                    let copy = fragment.element(Some(node), &tag, attrs);
+                    stack.push((child, copy));
+                }
+            }
+        }
+    }
+    fragment
+}
+
+/// Every element of the tree in document order, with whether it lies inside an instance.
+fn walk<T: ElementTree + ?Sized>(
+    tree: &T,
+    mut visit: impl FnMut(&str, &[(String, String)], bool) -> bool,
+) {
+    // (element, inside an instance)
+    let mut stack: Vec<(String, bool)> = tree
+        .children(None)
+        .into_iter()
+        .rev()
+        .filter_map(|c| match c {
+            TreeChild::Element(id) => Some((id, false)),
+            _ => None,
+        })
+        .collect();
+    while let Some((id, inside)) = stack.pop() {
+        let attrs = tree.attributes(&id);
+        let is_instance = attrs.iter().any(|(n, _)| n == attr::INSTANCE);
+        if !visit(&id, &attrs, inside) {
+            continue;
+        }
+        let tag = tree.tag(&id).unwrap_or_default();
+        if super::markup::is_raw_text(&tag) {
+            continue;
+        }
+        for child in tree.children(Some(&id)).into_iter().rev() {
+            if let TreeChild::Element(child) = child {
+                stack.push((child, inside || is_instance));
+            }
+        }
+    }
+}
+
+/// An instance in a frame.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InstanceAt {
+    /// Its root element's id: the instance's id.
+    pub element: String,
+    pub component: String,
+    /// Its `data-uo-rev`.
+    pub rev: u32,
+    /// Inside another instance?
+    pub nested: bool,
+}
+
+/// Every instance in the tree, in document order (CANVAS-COMP-027's `instances(frame)`).
+pub fn instances<T: ElementTree + ?Sized>(tree: &T) -> Vec<InstanceAt> {
+    let mut out = Vec::new();
+    walk(tree, |id, attrs, inside| {
+        if let Some(marker) = read_marker(attrs) {
+            out.push(InstanceAt {
+                element: id.to_owned(),
+                component: marker.component,
+                rev: marker.rev,
+                nested: inside,
+            });
+        }
+        true
+    });
+    out
+}
+
+/// The outermost instances that follow their component: instances of an active component of
+/// the tab, not inside another such instance. The markup of an instance of a deleted or unknown
+/// component is looked into, since instances inside it still follow.
+pub fn following<T: ElementTree + ?Sized>(tree: &T, components: &Components) -> Vec<String> {
+    let mut out = Vec::new();
+    walk(tree, |id, attrs, _| {
+        let Some(marker) = read_marker(attrs) else {
+            return true;
+        };
+        if components
+            .get(&marker.component)
+            .is_some_and(|d| !d.is_deleted())
+        {
+            out.push(id.to_owned());
+            return false;
+        }
+        true
+    });
+    out
+}
+
+/// What [`rerender`] did with one instance.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rerendered {
+    /// The instance's root id (kept).
+    pub element: String,
+    /// Was its markup written? An instance whose rendering did not change is not.
+    pub written: bool,
+}
+
+/// Reconciles an instance with its markup and renders it again at the current revision, in
+/// place (CANVAS-COMP-011 steps 1–6). Ids follow paths of part keys (CANVAS-COMP-003); the
+/// markup is written only when it changes.
+///
+/// An instance of a deleted component is left alone (CANVAS-COMP-024). A marker naming a
+/// component the tab lacks makes the element plain markup, with `unknown_component`. `None`
+/// when the element is no instance.
+pub fn rerender<T: ElementTree + ?Sized>(
+    tree: &mut T,
+    renderer: &mut Renderer<'_>,
+    element: &str,
+) -> Option<Rerendered> {
+    rerender_with(tree, renderer, element, |_| {})
+}
+
+/// [`rerender`], with `change` applied to the reconciled state before rendering: how
+/// `changeInstances` sets props and overrides or resets parts (CANVAS-COMP-021). Nothing is
+/// changed for an instance of a deleted component (the canvas refuses those with `deleted`).
+pub fn rerender_with<T: ElementTree + ?Sized>(
+    tree: &mut T,
+    renderer: &mut Renderer<'_>,
+    element: &str,
+    change: impl FnOnce(&mut InstanceState),
+) -> Option<Rerendered> {
+    let fragment = read_fragment(tree, element);
+    let root = *fragment.roots.first()?;
+    let marker = read_marker(fragment.attrs(root))?;
+    let components = renderer.components;
+    let Some(def) = components.get(&marker.component) else {
+        strip_instance(tree, element, None);
+        renderer.issues.push(Issue::new(
+            "unknown_component",
+            format!(
+                "this tab has no component {}; its instance was made plain markup",
+                marker.component
+            ),
+        ));
+        return Some(Rerendered {
+            element: element.to_owned(),
+            written: true,
+        });
+    };
+    let unchanged = Rerendered {
+        element: element.to_owned(),
+        written: false,
+    };
+    if def.is_deleted() {
+        return Some(unchanged);
+    }
+    let mut merged = renderer.reconcile(&fragment, root)?;
+    change(&mut merged.state);
+    merged.state = std::mem::take(&mut merged.state).clean();
+    let mut ids = Ids::of(&fragment, root);
+    let mut out = Fragment::default();
+    let Some(new_root) = renderer.render(
+        &mut out,
+        None,
+        def.current(),
+        &merged.state,
+        Some(element),
+        &mut ids,
+    ) else {
+        return Some(unchanged);
+    };
+    let markup = out.outer_html(new_root);
+    if markup == fragment.outer_html(root) {
+        return Some(unchanged);
+    }
+    let put = tree.replace(element, &markup);
+    Some(Rerendered {
+        element: put.into_iter().next().unwrap_or_else(|| element.to_owned()),
+        written: true,
+    })
+}
+
+/// Renders again, in place, every instance that follows one of `changed` or a component built
+/// from one of them (CANVAS-COMP-015), through its outermost following instance. Returns those
+/// rendered, written or not.
+pub fn propagate<T: ElementTree + ?Sized>(
+    tree: &mut T,
+    renderer: &mut Renderer<'_>,
+    changed: &[String],
+) -> Vec<Rerendered> {
+    let components = renderer.components;
+    let affected: Vec<String> = components
+        .active()
+        .filter(|d| {
+            components
+                .closure(&d.id)
+                .iter()
+                .any(|c| changed.contains(c))
+        })
+        .map(|d| d.id.clone())
+        .collect();
+    if affected.is_empty() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for element in following(&*tree, components) {
+        let fragment = read_fragment(&*tree, &element);
+        let touches = fragment.roots.first().is_some_and(|&root| {
+            fragment.descendants(root).into_iter().any(|el| {
+                fragment
+                    .attr(el, attr::INSTANCE)
+                    .is_some_and(|c| affected.iter().any(|a| a == c))
+            })
+        });
+        if touches && let Some(done) = rerender(tree, renderer, &element) {
+            out.push(done);
+        }
+    }
+    out
+}
+
+/// Expands every `<uo-use>` in the tree into the instance written out in full
+/// (CANVAS-COMP-008), outermost first: one naming an unknown or deleted component is removed with
+/// `unknown_component` or `deleted_component`. A `data-uo-id` on the `<uo-use>` keeps that
+/// element's identity for the instance root. Returns the new instance roots.
+#[allow(clippy::similar_names)]
+pub fn expand_uses<T: ElementTree + ?Sized>(
+    tree: &mut T,
+    renderer: &mut Renderer<'_>,
+) -> Vec<String> {
+    let mut uses: Vec<String> = Vec::new();
+    {
+        let tree: &T = tree;
+        walk(tree, |id, _, _| {
+            if tree.tag(id).as_deref() == Some(USE_TAG) {
+                uses.push(id.to_owned());
+                return false;
+            }
+            true
+        });
+    }
+    let mut out = Vec::new();
+    for element in uses {
+        let fragment = read_fragment(&*tree, &element);
+        let Some(&root) = fragment.roots.first() else {
+            continue;
+        };
+        let reference = fragment
+            .attr(root, "component")
+            .unwrap_or_default()
+            .to_owned();
+        let components = renderer.components;
+        let Some(def) = components.find(&reference) else {
+            renderer.issues.push(Issue::new(
+                "unknown_component",
+                format!(
+                    "no component {reference:?} on this tab or in its libraries; that <uo-use> was \
+                     left out"
+                ),
+            ));
+            tree.remove(&element);
+            continue;
+        };
+        if def.is_deleted() {
+            renderer.issues.push(
+                Issue::new(
+                    "deleted_component",
+                    format!(
+                        "{} is deleted; restore it to use it. That <uo-use> was left out",
+                        def.name
+                    ),
+                )
+                .about(&def.id),
+            );
+            tree.remove(&element);
+            continue;
+        }
+        // The tree's own id for the root, unless the writer named one to keep.
+        let keep = tree
+            .attributes(&element)
+            .into_iter()
+            .find(|(n, _)| n == attr::ID)
+            .map_or(element.clone(), |(_, v)| v);
+        let state = renderer.state_from_use(&fragment, root, def.current());
+        let mut ids = Ids::default();
+        let mut rendered = Fragment::default();
+        let Some(new_root) = renderer.render(
+            &mut rendered,
+            None,
+            def.current(),
+            &state,
+            Some(&keep),
+            &mut ids,
+        ) else {
+            tree.remove(&element);
+            continue;
+        };
+        let put = tree.replace(&element, &rendered.outer_html(new_root));
+        out.extend(put.into_iter().take(1));
+    }
+    out
+}
+
+/// The short form of an instance for the agent form (CANVAS-COMP-027): a `<uo-use>` with its
+/// props, part overrides and slot content. `None` when the element is no instance.
+pub fn short_form<T: ElementTree + ?Sized>(
+    tree: &T,
+    renderer: &mut Renderer<'_>,
+    element: &str,
+) -> Option<String> {
+    let fragment = read_fragment(tree, element);
+    let root = *fragment.roots.first()?;
+    read_marker(fragment.attrs(root))?;
+    Some(strip_ids(&renderer.use_markup(&fragment, root, 0)))
+}
+
+/// Takes an instance's marker off its root and the part keys off its own elements (not those
+/// inside instances nested in it, which stay instances); `mark` becomes the root's
+/// `data-uo-detached-from`.
+fn strip_instance<T: ElementTree + ?Sized>(tree: &mut T, element: &str, mark: Option<&str>) {
+    for name in [
+        attr::INSTANCE,
+        attr::REV,
+        attr::PROPS,
+        attr::OVERRIDES,
+        attr::PART,
+    ] {
+        tree.set_attribute(element, name, None);
+    }
+    if let Some(mark) = mark {
+        tree.set_attribute(element, attr::DETACHED_FROM, Some(mark));
+    }
+    let mut stack: Vec<String> = element_children(tree, element);
+    while let Some(id) = stack.pop() {
+        let attrs = tree.attributes(&id);
+        if attrs.iter().any(|(n, _)| n == attr::PART) {
+            tree.set_attribute(&id, attr::PART, None);
+        }
+        if attrs.iter().any(|(n, _)| n == attr::INSTANCE) {
+            continue;
+        }
+        stack.extend(element_children(tree, &id));
+    }
+}
+
+fn element_children<T: ElementTree + ?Sized>(tree: &T, parent: &str) -> Vec<String> {
+    tree.children(Some(parent))
+        .into_iter()
+        .filter_map(|c| match c {
+            TreeChild::Element(id) => Some(id),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The first element child with this tag.
+fn child_tagged<T: ElementTree + ?Sized>(
+    tree: &T,
+    parent: Option<&str>,
+    tag: &str,
+) -> Option<String> {
+    tree.children(parent).into_iter().find_map(|c| match c {
+        TreeChild::Element(id) if tree.tag(&id).as_deref() == Some(tag) => Some(id),
+        _ => None,
+    })
+}
+
+/// The frame's `<head>`.
+pub fn head<T: ElementTree + ?Sized>(tree: &T) -> Option<String> {
+    let html = child_tagged(tree, None, "html")?;
+    child_tagged(tree, Some(&html), "head")
+}
+
+/// What [`detach`] did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Detached {
+    /// `<component id>.<rev>`, the root's `data-uo-detached-from`.
+    pub mark: String,
+    /// The detached stylesheet's element id, when this detach added it.
+    pub stylesheet: Option<String>,
+}
+
+/// Detaches an instance (CANVAS-COMP-022): it keeps its look and ids as plain markup, marked
+/// `data-uo-detached-from`; the frame's head gets the frozen, re-scoped copy of the component's
+/// CSS once per mark, and the component's head tags as its own.
+///
+/// spec: the mark's revision is the component's `rev` (not the instance's `renderRev`), since
+/// the stylesheet it freezes changes with `rev`.
+pub fn detach<T: ElementTree + ?Sized>(
+    tree: &mut T,
+    components: &Components,
+    element: &str,
+) -> Result<Detached, Error> {
+    if tree.tag(element).is_none() {
+        return Err(Error::not_found(format!("no element {element}")));
+    }
+    let Some(marker) = read_marker(&tree.attributes(element)) else {
+        return Err(Error::invalid(format!("{element} is not an instance")));
+    };
+    let def = components.get(&marker.component);
+    let mark = format!("{}.{}", marker.component, def.map_or(marker.rev, |d| d.rev));
+    strip_instance(tree, element, Some(&mark));
+    let mut stylesheet = None;
+    if let (Some(def), Some(head)) = (def, head(tree)) {
+        let existing: Vec<String> = element_children(tree, &head);
+        let has_sheet = existing.iter().any(|id| {
+            tree.attributes(id)
+                .iter()
+                .any(|(n, v)| n == attr::DETACHED_CSS && *v == mark)
+        });
+        if !has_sheet {
+            // Own head tags first, as the frame's own, when it lacks them.
+            let own: Vec<String> = existing
+                .iter()
+                .map(|id| strip_ids(&read_fragment(&*tree, id).html()))
+                .collect();
+            for tag in &def.head {
+                if !own.iter().any(|o| o == tag) {
+                    let at = tree.children(Some(&head)).len();
+                    tree.insert(Some(&head), at, tag);
+                }
+            }
+            if !def.css.trim().is_empty() {
+                let scoped = def.css.replace(
+                    &format!("[{}=\"{}\"]", attr::INSTANCE, marker.component),
+                    &format!("[{}=\"{mark}\"]", attr::DETACHED_FROM),
+                );
+                let at = tree.children(Some(&head)).len();
+                let sheet = format!(
+                    "<style {}=\"{mark}\">{}</style>",
+                    attr::DETACHED_CSS,
+                    scoped.replace("</style", "<\\/style")
+                );
+                stylesheet = tree.insert(Some(&head), at, &sheet).into_iter().next();
+            }
+        }
+    }
+    Ok(Detached { mark, stylesheet })
+}
+
+/// Removes the detached stylesheets no element of the frame carries the mark of any more
+/// (CANVAS-COMP-022). Returns the removed elements' ids.
+pub fn sweep_detached_css<T: ElementTree + ?Sized>(tree: &mut T) -> Vec<String> {
+    let mut marks: Vec<String> = Vec::new();
+    let mut sheets: Vec<(String, String)> = Vec::new();
+    walk(&*tree, |id, attrs, _| {
+        for (name, value) in attrs {
+            if name == attr::DETACHED_FROM && !marks.contains(value) {
+                marks.push(value.clone());
+            }
+            if name == attr::DETACHED_CSS {
+                sheets.push((id.to_owned(), value.clone()));
+            }
+        }
+        true
+    });
+    let mut removed = Vec::new();
+    for (id, mark) in sheets {
+        if !marks.contains(&mark) {
+            tree.remove(&id);
+            removed.push(id);
+        }
+    }
+    removed
+}
