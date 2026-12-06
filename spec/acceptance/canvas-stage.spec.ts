@@ -59,8 +59,17 @@ test('CANVAS-STAGE-001 a canvas opens as a tab with its menubar, tools, sidebars
   const menubar = page.getByRole('menubar');
   for (const name of ['File', 'Edit', 'View', 'Insert', 'Object', 'Text', 'Arrange', 'Help'])
     await expect(menubar.getByRole('menuitem', { name, exact: true })).toBeVisible();
-  for (const name of ['Select', 'Hand', 'Frame', 'Rectangle', 'Ellipse', 'Pen', 'Text', 'Comment'])
+  // The floating toolbar: Select (Hand in its menu), Frame, Shapes, Pen, Text and Comment.
+  for (const name of ['Select', 'Frame', 'Rectangle', 'Pen', 'Text', 'Comment'])
     await expect(tool(page, name)).toBeVisible();
+  await expect(tool(page, 'Select')).toHaveAttribute('aria-pressed', 'true');
+  await tool(page, 'Shape Tools').click();
+  await page.getByRole('menuitemradio', { name: /^Ellipse/ }).click();
+  await expect(tool(page, 'Ellipse')).toHaveAttribute('aria-pressed', 'true');
+  await expect(tool(page, 'Rectangle')).toHaveCount(0);
+  await tool(page, 'Select Tools').click();
+  await page.getByRole('menuitemradio', { name: /^Hand/ }).click();
+  await expect(tool(page, 'Hand')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('listbox', { name: 'Pages' }).getByRole('option')).toHaveText([
     'Page 1',
   ]);
@@ -101,7 +110,7 @@ test('CANVAS-STAGE-010 ⇧-click adds a frame to the selection and takes it out'
   await click(page, stage, [450, 150], true);
   await expect(layer(page, 'Frame 1')).toHaveAttribute('aria-selected', 'true');
   await expect(layer(page, 'Frame 2')).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByRole('textbox', { name: 'X' })).toHaveValue('Mixed');
+  await expect(page.getByRole('textbox', { name: 'X' })).toHaveAttribute('placeholder', 'Mixed');
   await click(page, stage, [150, 150], true);
   await expect(layer(page, 'Frame 1')).toHaveAttribute('aria-selected', 'false');
   await expect(layer(page, 'Frame 2')).toHaveAttribute('aria-selected', 'true');

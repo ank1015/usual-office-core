@@ -1,6 +1,6 @@
-/* The canvas tab (spec/canvas/stage.md): a menubar, docked sidebars and a tool rail around the
-   stage, in the app's theme with OneNote's purple as the accent. Dense: 11-12 px text, hairline
-   column edges, no shadows on docked columns. */
+/* The canvas tab (spec/canvas/stage.md): a menubar, white docked sidebars and the stage with a
+   floating toolbar, in the app's theme with OneNote's purple as the accent. Quiet, as Figma's
+   UI3: hairline dividers, hover fills, no shadows on docked columns. */
 
 .editor.canvas-active {
   --cv-accent: #7719aa;
@@ -116,7 +116,7 @@
   min-width: 220px;
 }
 
-/* The body: sidebars, rail and stage as flush columns. */
+/* The body: sidebars and stage as flush columns. */
 .cv-body {
   display: flex;
   flex: 1;
@@ -130,15 +130,17 @@
   flex: none;
   flex-direction: column;
   min-height: 0;
-  background: var(--x-surface);
+  background: #fff;
+  color: var(--cv-ui-text);
+  font-size: 11px;
 }
 
 .cv-left {
-  border-right: 1px solid var(--x-stroke-soft);
+  border-right: 1px solid var(--cv-ui-line);
 }
 
 .cv-right {
-  border-left: 1px solid var(--x-stroke-soft);
+  border-left: 1px solid var(--cv-ui-line);
 }
 
 .cv-left-body {
@@ -175,7 +177,7 @@
 .cv-splitter::after {
   position: absolute;
   inset: 2px 0;
-  background: var(--x-stroke-soft);
+  background: var(--cv-ui-line);
   content: '';
 }
 
@@ -205,91 +207,26 @@
   background: linear-gradient(var(--cv-accent), var(--cv-accent)) center / 1px 100% no-repeat;
 }
 
-/* Tabs and panes. */
-.cv-tabs {
-  display: flex;
-  flex: none;
-  gap: 2px;
-  height: 32px;
-  padding: 0 8px;
-  border-bottom: 1px solid var(--x-stroke-soft);
-}
-
-.cv-tab {
-  position: relative;
-  height: 32px;
-  padding: 0 6px;
-  border: 0;
-  background: transparent;
-  color: var(--x-text-3);
-  font-size: 12px;
-  line-height: 16px;
-}
-
-.cv-tab:hover {
-  color: var(--x-text);
-}
-
-.cv-tab[aria-selected='true'] {
-  color: var(--x-text);
-  font-weight: 600;
-}
-
-.cv-tab[aria-selected='true']::after {
-  position: absolute;
-  right: 6px;
-  bottom: 0;
-  left: 6px;
-  height: 2px;
-  border-radius: 1px;
-  background: var(--cv-accent);
-  content: '';
-}
-
+/* Panes. */
 .cv-pane {
   flex: 1;
   min-height: 0;
   overflow: auto;
 }
 
-.cv-pane-heading {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: space-between;
-  height: 32px;
-  padding: 0 6px 0 14px;
-  color: var(--x-text);
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 16px;
-}
-
-.cv-icon-button {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-}
-
-.cv-icon-button:hover:not(:disabled) {
-  background: var(--x-hover);
-}
-
-.cv-icon-button:disabled .x-icon {
-  color: var(--x-disabled);
-}
-
 /* The Pages list and the Layers rows. */
+.cv-pages {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
 .cv-page-list,
 .cv-layer-list {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 0 4px 4px;
+  padding: 0 8px 8px;
 }
 
 .cv-page-row,
@@ -298,26 +235,26 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  height: 26px;
+  height: 28px;
   padding: 0 4px 0 8px;
-  border-radius: 4px;
-  color: var(--x-text);
-  font-size: 12px;
+  border-radius: 5px;
+  color: var(--cv-ui-text);
+  font-size: 11px;
   cursor: default;
   user-select: none;
 }
 
 .cv-page-row:hover,
 .cv-layer-row:hover {
-  background: var(--x-hover);
+  background: var(--cv-ui-hover);
 }
 
-.cv-page-row[aria-selected='true'],
 .cv-layer-row[aria-selected='true'] {
   background: var(--cv-accent-soft);
 }
 
 .cv-page-row[aria-selected='true'] {
+  background: var(--cv-ui-hover);
   font-weight: 600;
 }
 
@@ -422,12 +359,18 @@
   display: flex;
   flex: none;
   align-items: center;
-  gap: 6px;
-  height: 26px;
-  margin: 6px 8px;
+  gap: 8px;
+  height: 28px;
+  margin: 8px;
   padding: 0 8px;
-  border: 1px solid var(--x-stroke);
-  border-radius: 4px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: var(--cv-ui-fill);
+  color: var(--cv-ui-muted);
+}
+
+.cv-search:hover {
+  border-color: var(--cv-ui-line);
 }
 
 .cv-search input {
@@ -436,154 +379,87 @@
   border: 0;
   outline: none;
   background: transparent;
+  color: var(--cv-ui-text);
   font: inherit;
-  font-size: 12px;
+  font-size: 11px;
+}
+
+.editor .cv-search input:focus-visible {
+  outline: none;
 }
 
 .cv-search:focus-within {
   border-color: var(--cv-accent);
+  background: #fff;
 }
 
-/* The page in the Design pane (CANVAS-STAGE-027). */
-.cv-field-row {
+/* The toolbar (CANVAS-STAGE-001): floating 12 px above the stage's foot. */
+.cv-stage-wrap {
+  position: relative;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  height: 30px;
-  padding: 0 12px 0 14px;
-  font-size: 12px;
-}
-
-.cv-swatch-button {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 24px;
-  padding: 0 6px;
-  border: 1px solid var(--x-stroke);
-  border-radius: 4px;
-  background: var(--x-surface);
-  font: inherit;
-  font-size: 12px;
-}
-
-.cv-swatch {
-  width: 14px;
-  height: 14px;
-  border: 1px solid rgb(0 0 0 / 15%);
-  border-radius: 2px;
-}
-
-.cv-swatch[data-none] {
-  background: linear-gradient(to top right, transparent 45%, var(--x-red) 45% 55%, transparent 55%)
-    #fff;
-}
-
-/* The selected frames' section of the Design pane (CANVAS-STAGE-010). */
-.cv-design-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 6px 8px;
-  padding: 0 12px 12px 14px;
-}
-
-.cv-design-name {
-  grid-column: 1 / -1;
-}
-
-.cv-design-field {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 26px;
-  padding: 0 6px;
-  border: 1px solid var(--x-stroke-soft);
-  border-radius: 4px;
-  font-size: 12px;
-}
-
-.cv-design-field:hover {
-  border-color: var(--x-stroke);
-}
-
-.cv-design-field:focus-within {
-  border-color: var(--cv-accent);
-}
-
-.cv-design-field > span {
-  flex: none;
-  min-width: 12px;
-  color: var(--x-text-3);
-}
-
-.cv-design-field input {
   flex: 1;
-  width: 100%;
   min-width: 0;
-  height: 100%;
-  padding: 0;
-  border: 0;
-  outline: none;
-  background: transparent;
-  font: inherit;
 }
 
-.editor .cv-design-field input:focus-visible {
-  outline: none;
-}
-
-/* The tool rail (CANVAS-STAGE-001). */
-.cv-rail {
+.cv-toolbar {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  z-index: 4;
   display: flex;
-  flex: none;
-  flex-direction: column;
   align-items: center;
   gap: 2px;
-  width: 40px;
-  padding: 6px 0;
-  border-right: 1px solid var(--x-stroke-soft);
-  background: var(--x-surface);
+  padding: 4px;
+  border: 1px solid rgb(0 0 0 / 8%);
+  border-radius: 12px;
+  background: #fff;
+  box-shadow:
+    0 1px 3px rgb(0 0 0 / 10%),
+    0 4px 16px rgb(0 0 0 / 8%);
+  transform: translateX(-50%);
 }
 
-.cv-tool {
+.cv-toolbar-group {
   position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.cv-toolbar-more {
   display: grid;
   place-items: center;
-  width: 32px;
+  width: 14px;
   height: 32px;
+  padding: 0;
   border: 0;
   border-radius: 4px;
   background: transparent;
+  color: var(--cv-ui-muted, #8a8a8a);
 }
 
-.cv-tool:hover:not(:disabled) {
-  background: var(--x-hover);
+.cv-toolbar-more:hover,
+.cv-toolbar-more[aria-expanded='true'] {
+  background: #f0f0f0;
+  color: #1e1e1e;
 }
 
-.cv-tool[aria-pressed='true'] {
-  background: var(--cv-accent-soft);
+.editor .cv-toolbar-more:focus-visible {
+  outline: 2px solid var(--cv-accent);
+  outline-offset: -2px;
 }
 
-.cv-tool[aria-pressed='true'] .x-icon {
-  color: var(--cv-accent);
-}
-
-.cv-tool:disabled .x-icon {
-  color: var(--x-disabled);
-}
-
-.cv-rail-divider {
-  width: 20px;
-  margin: 4px 0;
-  border: 0;
-  border-top: 1px solid var(--x-stroke-soft);
+.cv-toolbar-divider {
+  width: 1px;
+  height: 20px;
+  margin: 0 4px;
+  background: #e6e6e6;
 }
 
 .cv-badge {
   position: absolute;
-  top: 2px;
+  top: 1px;
   right: 1px;
+  pointer-events: none;
   min-width: 14px;
   height: 14px;
   padding: 0 3px;
@@ -1023,8 +899,7 @@
 /* Full Screen (CANVAS-STAGE-029): the stage alone. */
 .editor[data-focus] .cv-menubar,
 .editor[data-focus] .cv-left,
-.editor[data-focus] .cv-right,
-.editor[data-focus] .cv-rail {
+.editor[data-focus] .cv-right {
   display: none;
 }
 
@@ -1172,24 +1047,26 @@
 /* A tool's hint bar at the stage's foot (the pen's Finish Path, CANVAS-STAGE-009). */
 .cv-hint-bar {
   position: absolute;
-  bottom: 16px;
+  bottom: 62px;
   left: 50%;
   z-index: 3;
   display: flex;
   gap: 4px;
   padding: 4px;
-  border: 1px solid var(--x-stroke-soft);
-  border-radius: 6px;
-  background: var(--x-surface);
-  box-shadow: var(--x-shadow-card);
+  border: 1px solid rgb(0 0 0 / 8%);
+  border-radius: 8px;
+  background: #fff;
+  box-shadow:
+    0 1px 3px rgb(0 0 0 / 10%),
+    0 4px 16px rgb(0 0 0 / 8%);
   transform: translateX(-50%);
 }
 
 .cv-hint-bar button {
   height: 24px;
-  padding: 0 10px;
+  padding: 0 8px;
   border: 0;
-  border-radius: 4px;
+  border-radius: 5px;
   background: transparent;
   font: inherit;
   font-size: 12px;

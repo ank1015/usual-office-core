@@ -11,6 +11,7 @@ caller of the engine (`@usual-office/core/canvas`). Four seams join its parts.
 | `frames/`                                              | The frame host: iframes, render forms, the message bus (shell)               |
 | `register.ts`                                          | One import per part, which registers its commands, panes and runtime at load |
 | `stage/`, `shell/`                                     | The chrome, camera, tools, frame selection and the rest of stage.md (shell)  |
+| `ui/`                                                  | The panel primitives every pane uses (shell)                                 |
 | `runtime/`, `design/`, `edit/`                         | The frame runtime, Design and HTML panes, element editing (editing)          |
 | `assets/`, `tokens/`, `prototype/`, `comments/`, `io/` | Design systems, comments, files (panels)                                     |
 
@@ -125,3 +126,29 @@ Elements onto the bare page (CANVAS-STAGE-035, `stage/bare.ts`), each one batch:
 
 `focusFrame(stage, frame)` (`stage/draw.ts`) gives a frame's iframe the keyboard; call it right
 after sending `uo:edit`.
+
+## Panel primitives (`ui/`)
+
+Every pane builds from these, imported from `ui/index.ts`, so the sidebars keep one look
+(stage.md, "The look"): white, hairlines between sections, 40 px headers, 28 px grey fields with
+no border until hover or focus, 16 px icons, an 8 px grid, hover fills.
+
+- `Section({ title?, actions?, label?, children })`: a header row and a body on the 8 px grid;
+  `actions` are `IconButton`s at the right. `SectionHeader({ title, children })` is the row alone.
+  `FieldGrid({ columns = 2 })` sets fields side by side.
+- `IconButton({ icon, label, shortcut?, size = 24 | 32, pressed?, tone? })`: `label` is its
+  accessible name and tooltip; `tone: 'accent'` fills it with the accent while pressed.
+- `Field({ label?, title?, unit?, value, mixed?, placeholder?, disabled?, onCommit(text) })`: a
+  text field; Enter, Tab or leaving commits, Escape restores. `mixed` shows "Mixed".
+- `NumberField`: `label`, `title?`, `unit?`, `value` (a number, `'mixed'` or `undefined`),
+  `step?`, `min?`, `max?`, `precision?`, `onCommit(n)`, `onScrub?(n, phase)`, `onClear?`.
+  Dragging the label scrubs (a step per px, ⇧ ten, Escape cancels); with `onScrub` the moves
+  come as `'move'` and the release as `'end'` or `'cancel'`, for one batch; without it the
+  release calls `onCommit`. ↑ and ↓ step. `parseNumber(text, unit?)` and
+  `formatNumber(n, precision?)` are its parsing and display.
+- `ColorField`: `title`, `color` (`#rrggbb`, `undefined` for none, or `'mixed'`), `none?`,
+  `opacity?`, `visible?`, `onPick(color | null)`, `onOpacity?`, `onVisible?`. Swatch (opening
+  the palette), hex, opacity % and eye in one field; leave `opacity` or `visible` out to hide
+  them.
+- `Tabs({ label, tabs: [{ id, label }], chosen, choose })`: a sidebar header's text tabs, the
+  chosen one in a grey pill; ← and → move between them.
