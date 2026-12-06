@@ -66,6 +66,8 @@ export type Snapshot = {
   height: number;
   /** The element's box in frame px, when one was asked for and is there. */
   rect: { x: number; y: number; width: number; height: number } | null;
+  /** The document's content height in px, as laid out at the frame's size. */
+  contentHeight: number | null;
 };
 
 /**
@@ -87,50 +89,64 @@ export async function snapshotFrame(
   iframe.style.cssText = `position:fixed;left:0;top:0;border:0;width:${entry.width}px;height:${entry.height}px;opacity:0;pointer-events:none;z-index:-2147483647`;
   const signal = options.signal;
   try {
-    const result = await new Promise<{ html: string | null; rect: Snapshot['rect'] }>(
-      (resolve, reject) => {
-        const channel = new MessageChannel();
-        const timer = setTimeout(
-          () => reject(new Error('The frame took too long to draw.')),
-          SNAPSHOT_MS,
-        );
-        const abort = () => reject(signal?.reason ?? new DOMException('Stopped', 'AbortError'));
-        signal?.addEventListener('abort', abort, { once: true });
-        const done = () => {
-          clearTimeout(timer);
-          signal?.removeEventListener('abort', abort);
-          removeEventListener('message', onReady);
-          channel.port1.close();
+    const result = await new Promise<{
+      html: string | null;
+      rect: Snapshot['rect'];
+      contentHeight: number | null;
+    }>((resolve, reject) => {
+      const channel = new MessageChannel();
+      const timer = setTimeout(
+        () => reject(new Error('The frame took too long to draw.')),
+        SNAPSHOT_MS,
+      );
+      const abort = () => reject(signal?.reason ?? new DOMException('Stopped', 'AbortError'));
+      signal?.addEventListener('abort', abort, { once: true });
+      const done = () => {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', abort);
+        removeEventListener('message', onReady);
+        channel.port1.close();
+      };
+      channel.port1.addEventListener('message', (event) => {
+        const data = event.data as {
+          type?: string;
+          html?: unknown;
+          rect?: unknown;
+          contentHeight?: unknown;
         };
-        channel.port1.addEventListener('message', (event) => {
-          const data = event.data as { type?: string; html?: unknown; rect?: unknown };
-          if (data?.type !== 'uo:snapshot-result') return;
-          done();
-          resolve({
-            html: typeof data.html === 'string' ? data.html : null,
-            rect: validRect(data.rect),
-          });
+        if (data?.type !== 'uo:snapshot-result') return;
+        done();
+        resolve({
+          html: typeof data.html === 'string' ? data.html : null,
+          rect: validRect(data.rect),
+          contentHeight: finite(data.contentHeight),
         });
-        channel.port1.start();
-        let sent = false;
-        const onReady = (event: MessageEvent) => {
-          if (sent || event.source !== iframe.contentWindow) return;
-          if ((event.data as { type?: unknown } | null)?.type !== 'uo:ready') return;
-          sent = true;
-          iframe.contentWindow?.postMessage(
-            { type: 'uo:port', unmarked: rendered.unmarked, basis: 0 },
-            '*',
-            [channel.port2],
-          );
-          channel.port1.postMessage({ type: 'uo:snapshot', reqId: 1, element: options.element });
-        };
-        addEventListener('message', onReady);
-        iframe.srcdoc = rendered.html;
-        document.body.append(iframe);
-      },
-    );
+      });
+      channel.port1.start();
+      let sent = false;
+      const onReady = (event: MessageEvent) => {
+        if (sent || event.source !== iframe.contentWindow) return;
+        if ((event.data as { type?: unknown } | null)?.type !== 'uo:ready') return;
+        sent = true;
+        iframe.contentWindow?.postMessage(
+          { type: 'uo:port', unmarked: rendered.unmarked, basis: 0 },
+          '*',
+          [channel.port2],
+        );
+        channel.port1.postMessage({ type: 'uo:snapshot', reqId: 1, element: options.element });
+      };
+      addEventListener('message', onReady);
+      iframe.srcdoc = rendered.html;
+      document.body.append(iframe);
+    });
     if (result.html === null) throw new Error('The frame could not be drawn.');
-    return { html: result.html, width: entry.width, height: entry.height, rect: result.rect };
+    return {
+      html: result.html,
+      width: entry.width,
+      height: entry.height,
+      rect: result.rect,
+      contentHeight: result.contentHeight,
+    };
   } finally {
     iframe.remove();
   }

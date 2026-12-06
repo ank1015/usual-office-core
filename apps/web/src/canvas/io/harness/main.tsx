@@ -4,17 +4,64 @@
 
 import { loadCore } from '@usual-office/core';
 import { Canvas, type Op } from '@usual-office/core/canvas';
+import { type ComponentType, StrictMode, createElement, useSyncExternalStore } from 'react';
+import { createRoot } from 'react-dom/client';
 
+import '../../../editor/chrome.css';
+import '../../../editor/editor.css';
+import '../../../editor/ribbon/ribbon.css';
+import '../../../fonts.css';
+import '../../../styles.css';
+import { DialogHost } from '../../../editor/ribbon/hosts.tsx';
+import { Toasts } from '../../../editor/toast.tsx';
+import { type ActionSource, actions } from '../../actions.ts';
+import { registerParts } from '../../register.ts';
+import { CanvasSession, localAuthor } from '../../session.ts';
+import { setIoContext } from '../context.ts';
 import { type ExportRequest, exportElement, exportFrames } from '../exportFrames.ts';
+import { type Incoming, importFiles } from '../importFiles.ts';
+import { importPasted } from '../importCommands.ts';
+import './harness.css';
 
 await loadCore();
+registerParts();
 
 const context = () => ({
   author: { kind: 'person' as const, id: 'me', name: 'You' },
   at: Date.now(),
 });
 
-let canvas = Canvas.create();
+const canvas = Canvas.create();
+const session = new CanvasSession(canvas, { author: localAuthor('You') });
+setIoContext(session, { tabName: () => 'Design' });
+
+/** The parts a test can show on the page, by name. */
+const parts = new Map<string, ComponentType<{ session: CanvasSession }>>();
+let shown: string | undefined;
+let version = 0;
+const pageListeners = new Set<() => void>();
+const refresh = () => {
+  version++;
+  for (const listener of pageListeners) listener();
+};
+
+function Page() {
+  useSyncExternalStore(
+    (listener) => {
+      pageListeners.add(listener);
+      return () => pageListeners.delete(listener);
+    },
+    () => version,
+  );
+  const part = shown === undefined ? undefined : parts.get(shown);
+  return (
+    <div className="editor harness-page">
+      {part ? createElement(part, { key: version, session }) : null}
+      <DialogHost />
+      <Toasts />
+    </div>
+  );
+}
 
 async function describe(blob: Blob, name: string) {
   const type = blob.type;
@@ -47,13 +94,26 @@ const harness = {
   get canvas() {
     return canvas;
   },
-  reset() {
-    canvas.free();
-    canvas = Canvas.create();
+  get session() {
+    return session;
   },
   apply(ops: Op[]) {
     return canvas.apply(ops, context()).changes.length;
   },
+  /** Applies through the session, as the editor does: one undo step. */
+  edit(ops: Op[]) {
+    return session.apply(ops) !== undefined;
+  },
+  /** Runs a registered command, as its menu item would. */
+  run(id: string, source: ActionSource = 'menu') {
+    return actions.run(id, { session, source });
+  },
+  /** Shows a registered part (`harness.parts`) on the page. */
+  show(name: string) {
+    shown = name;
+    refresh();
+  },
+  parts,
   addPng(id: string, base64: string, name = `${id}.png`) {
     const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
     canvas.apply([{ type: 'addAsset', id, name, mime: 'image/png', bytes }], context());
@@ -75,6 +135,54 @@ const harness = {
       files: await Promise.all(result.files.map((f) => describe(f.blob, f.name))),
     };
   },
+  /** A PNG of this size in one colour, as base64. */
+  async makePng(width: number, height: number, color = '#f00') {
+    const c = new OffscreenCanvas(width, height);
+    const ctx = c.getContext('2d');
+    if (!ctx) throw new Error('no 2d context');
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, width, height);
+    const bytes = new Uint8Array(
+      await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer(),
+    );
+    let text = '';
+    for (const byte of bytes) text += String.fromCharCode(byte);
+    return btoa(text);
+  },
+  /** Imports files as a drop or pick does, the row centred on `center`. */
+  async importFiles(
+    files: { name: string; type?: string; base64?: string; text?: string; path?: string }[],
+    center = { x: 0, y: 0 },
+  ) {
+    const incoming: Incoming[] = files.map((file) => ({
+      name: file.name,
+      type: file.type ?? '',
+      path: file.path ?? file.name,
+      bytes: async () =>
+        file.base64 !== undefined
+          ? Uint8Array.from(atob(file.base64), (c) => c.charCodeAt(0))
+          : new TextEncoder().encode(file.text ?? ''),
+    }));
+    const result = await importFiles(session, incoming, { center, unnamed: 'Dropped image' });
+    return { ...result, entries: result.frames.map((id) => canvas.frame(id)) };
+  },
+  /** Pastes as the stage does with this clipboard text or these files. */
+  paste(text: string) {
+    const data = new DataTransfer();
+    data.setData('text/plain', text);
+    return importPasted(session, data);
+  },
+  /** Every pixel of an exported PNG or JPEG, as RGBA bytes. */
+  async pixels(file: number) {
+    const blob = lastFiles[file];
+    if (!blob) throw new Error('no such file');
+    const bitmap = await createImageBitmap(blob);
+    const c = new OffscreenCanvas(bitmap.width, bitmap.height);
+    const ctx = c.getContext('2d');
+    if (!ctx) throw new Error('no 2d context');
+    ctx.drawImage(bitmap, 0, 0);
+    return Array.from(ctx.getImageData(0, 0, bitmap.width, bitmap.height).data);
+  },
   pixel(file: number, x: number, y: number) {
     const blob = lastFiles[file];
     if (!blob) throw new Error('no such file');
@@ -88,4 +196,12 @@ declare global {
   }
 }
 window.harness = harness;
+
+const root = document.getElementById('root');
+if (root === null) throw new Error('no #root');
+createRoot(root).render(
+  <StrictMode>
+    <Page />
+  </StrictMode>,
+);
 document.body.dataset['ready'] = 'true';

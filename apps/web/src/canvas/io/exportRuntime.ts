@@ -202,7 +202,12 @@ function exportRuntime() {
         } catch {
           html = null;
         }
-        send({ type: 'uo:snapshot-result', reqId: request.reqId, html, rect });
+        const body = document.body;
+        const contentHeight = Math.max(
+          document.documentElement.scrollHeight,
+          body ? body.scrollHeight : 0,
+        );
+        send({ type: 'uo:snapshot-result', reqId: request.reqId, html, rect, contentHeight });
       });
     });
     port.start();

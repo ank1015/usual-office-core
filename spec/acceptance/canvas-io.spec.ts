@@ -1,7 +1,7 @@
 // The acceptance tests of spec/canvas/import-export.md from CANVAS-IO-003: exports and imports,
 // on the canvas panels' harness page.
 
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -9,6 +9,7 @@ import { join } from 'node:path';
 
 import { expect, test } from '@playwright/test';
 
+import { readStoredZip } from '../../apps/web/src/canvas/io/zip.ts';
 import { doc, openHarness, RED_PNG } from './canvas-panels-fixtures.ts';
 
 test('CANVAS-IO-004: a 640 × 480 frame at 2x gives a 1280 × 960 PNG of what it shows', async ({
@@ -370,4 +371,183 @@ test('CANVAS-IO-009: a frame using only canvas assets exports with no message', 
     [doc('<img src="asset:a1" style="width:50px;height:50px">'), RED_PNG] as const,
   );
   expect(out.notes).toEqual([]);
+});
+
+const twoFrames = (page: import('@playwright/test').Page) =>
+  page.evaluate((source) => {
+    window.harness.apply([
+      {
+        type: 'addFrame',
+        id: 'f1',
+        page: 'p1',
+        name: 'A',
+        x: 0,
+        y: 0,
+        width: 120,
+        height: 80,
+        html: source,
+      },
+      {
+        type: 'addFrame',
+        id: 'f2',
+        page: 'p1',
+        name: 'B',
+        x: 200,
+        y: 0,
+        width: 160,
+        height: 90,
+        html: source,
+      },
+      {
+        type: 'addFrame',
+        id: 'f3',
+        page: 'p1',
+        name: 'C',
+        x: 400,
+        y: 0,
+        width: 100,
+        height: 100,
+        html: source,
+      },
+    ]);
+  }, doc('<p>Text</p>'));
+
+test('CANVAS-IO-003: Export… ticks the selected frames, and PNG 2x as separate files downloads a zip', async ({
+  page,
+}) => {
+  await openHarness(page);
+  await twoFrames(page);
+  await page.evaluate(() => {
+    window.harness.session.select(['f1', 'f2']);
+    window.harness.run('file.export');
+  });
+  const dialog = page.getByRole('dialog', { name: 'Export' });
+  const frames = dialog.getByRole('group', { name: 'Frames' });
+  await expect(frames.getByRole('checkbox', { name: 'A 120 × 80' })).toBeChecked();
+  await expect(frames.getByRole('checkbox', { name: 'B 160 × 90' })).toBeChecked();
+  await expect(frames.getByRole('checkbox', { name: 'C 100 × 100' })).not.toBeChecked();
+  await dialog.getByRole('radio', { name: 'PNG' }).check();
+  await expect(dialog.getByRole('combobox', { name: 'Scale' })).toHaveText(/2x/);
+  await expect(dialog.getByRole('radio', { name: 'Separate Files' })).toBeChecked();
+  const download = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Export', exact: true }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe('Design - Page 1.zip');
+  const bytes = new Uint8Array(readFileSync(await file.path()));
+  expect(readStoredZip(bytes).map((entry) => entry.name)).toEqual(['A@2x.png', 'B@2x.png']);
+  await expect(dialog).toBeHidden();
+});
+
+test('CANVAS-IO-003: a custom scale of "0,5" exports at 0.5x', async ({ page }) => {
+  await openHarness(page);
+  await twoFrames(page);
+  await page.evaluate(() => {
+    window.harness.session.select(['f1']);
+    window.harness.run('file.export');
+  });
+  const dialog = page.getByRole('dialog', { name: 'Export' });
+  await dialog.getByRole('radio', { name: 'PNG' }).check();
+  await dialog.getByRole('combobox', { name: 'Scale' }).click();
+  await page.getByRole('option', { name: 'Custom' }).click();
+  await dialog.getByRole('textbox', { name: 'Custom scale' }).fill('0,5');
+  const download = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Export', exact: true }).click();
+  expect((await download).suggestedFilename()).toBe('A@0.5x.png');
+});
+
+test('CANVAS-IO-003: ticking 41 frames with PDF turns Export off and says why', async ({
+  page,
+}) => {
+  await openHarness(page);
+  await page.evaluate((source) => {
+    window.harness.apply(
+      Array.from({ length: 41 }, (_, i) => ({
+        type: 'addFrame' as const,
+        id: `f${i + 1}`,
+        page: 'p1',
+        name: `F${i + 1}`,
+        x: (i % 10) * 120,
+        y: Math.floor(i / 10) * 120,
+        width: 100,
+        height: 100,
+        html: source,
+      })),
+    );
+    window.harness.run('file.export');
+  }, doc('<p>x</p>'));
+  const dialog = page.getByRole('dialog', { name: 'Export' });
+  await dialog.getByRole('radio', { name: 'PDF' }).check();
+  await expect(dialog.getByText('A PDF holds at most 40 frames.')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Export', exact: true })).toBeDisabled();
+  await dialog
+    .getByRole('group', { name: 'Frames' })
+    .getByRole('checkbox', { name: 'F41 ' })
+    .uncheck();
+  await expect(dialog.getByRole('button', { name: 'Export', exact: true })).toBeEnabled();
+});
+
+/** The pages of a PDF, as [width, height] in pt. */
+function pdfPages(pdf: Buffer): number[][] {
+  const text = pdf.toString('latin1');
+  return Array.from(text.matchAll(/\/MediaBox\s*\[\s*0 0 ([\d.]+) ([\d.]+)\s*\]/g), (m) => [
+    Math.round(Number(m[1])),
+    Math.round(Number(m[2])),
+  ]);
+}
+
+test('CANVAS-IO-006: a PDF of three frames has three pages of their sizes, in reading order, with text', async ({
+  page,
+}) => {
+  await openHarness(page);
+  await twoFrames(page);
+  await page.evaluate(() => {
+    window.harness.session.select(['f1', 'f2', 'f3']);
+    window.harness.run('file.export');
+  });
+  const dialog = page.getByRole('dialog', { name: 'Export' });
+  await dialog.getByRole('radio', { name: 'PDF' }).check();
+  await dialog.getByRole('button', { name: 'Export', exact: true }).click();
+  const preview = page.getByRole('dialog', { name: 'Print Preview' });
+  await expect(preview.getByRole('figure')).toHaveCount(3);
+  await page.emulateMedia({ media: 'print' });
+  const printed = page.getByRole('document', { name: 'Printed pages' });
+  await expect(printed.locator('iframe')).toHaveCount(3);
+  for (const name of ['A', 'B', 'C']) {
+    await expect(printed.frameLocator(`iframe[title="${name}"]`).getByText('Text')).toBeVisible();
+  }
+  const pages = pdfPages(await page.pdf({ preferCSSPageSize: true }));
+  expect(pages).toEqual([
+    [90, 60],
+    [120, 68],
+    [75, 75],
+  ]);
+});
+
+test('CANVAS-IO-006: a 30,000 px wide frame prints on a page 19,200 px wide', async ({ page }) => {
+  await openHarness(page);
+  await page.evaluate((source) => {
+    window.harness.apply([
+      {
+        type: 'addFrame',
+        id: 'f1',
+        page: 'p1',
+        name: 'Wide',
+        width: 30_000,
+        height: 600,
+        html: source,
+      },
+    ]);
+    window.harness.run('file.print');
+  }, doc('<p>Wide</p>'));
+  await expect(page.getByRole('dialog', { name: 'Print Preview' }).getByRole('figure')).toHaveCount(
+    1,
+  );
+  await page.emulateMedia({ media: 'print' });
+  const printed = page.getByRole('document', { name: 'Printed pages' });
+  await expect(printed.locator('.canvas-print-page')).toHaveCount(1);
+  const size = await printed
+    .locator('.canvas-print-page')
+    .evaluate((el) => [(el as HTMLElement).offsetWidth, (el as HTMLElement).offsetHeight]);
+  expect(size).toEqual([19_200, 384]);
+  expect(pdfPages(await page.pdf({ preferCSSPageSize: true }))).toEqual([[14_400, 288]]);
 });

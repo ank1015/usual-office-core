@@ -1,0 +1,18 @@
+/* The harness page: the editor's look, with the canvas's accent (CANVAS-STAGE-001). */
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+.harness-page {
+  --x-green: #7719aa;
+  --x-green-hover: #66168f;
+  --x-green-pressed: #561378;
+  --x-green-text: #6a1699;
+  --x-green-soft: #efe0f7;
+  --x-green-line: #d3b0e6;
+  height: 100%;
+  display: flex;
+}
