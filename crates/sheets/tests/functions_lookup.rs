@@ -4,7 +4,7 @@
 mod common;
 
 use common::*;
-use usual_sheets::{Op, Value};
+use usual_sheets::Op;
 
 const TABLE: [(&str, &str); 12] = [
     ("A1", "10"),
