@@ -27,6 +27,8 @@ import { parseInteractions } from '../../prototype/interactions.ts';
 import { PresentWindow, present } from '../../prototype/present.tsx';
 import { PrototypePane } from '../../prototype/PrototypePane.tsx';
 import { ProtoOverlay } from '../../prototype/ProtoOverlay.tsx';
+import { AssetsTab } from '../../assets/AssetsTab.tsx';
+import { TokensTab } from '../../tokens/TokensTab.tsx';
 import './harness.css';
 
 await loadCore();
@@ -45,6 +47,8 @@ setIoContext(session, { tabName: () => 'Design' });
 const parts = new Map<string, ComponentType<{ session: CanvasSession }>>([
   ['prototype', PrototypePane],
   ['stage-overlay', ProtoOverlay],
+  ['assets', AssetsTab],
+  ['tokens', TokensTab],
 ]);
 let shown: string | undefined;
 let version = 0;

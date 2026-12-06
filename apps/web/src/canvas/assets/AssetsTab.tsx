@@ -129,6 +129,8 @@ function Preview({
           width: shot.width,
           height: shot.height,
           transform: `translate(${left}px, ${top}px) scale(${scale})`,
+          // Only the element: its neighbours in the frame are cut away.
+          clipPath: `inset(${rect.y}px ${shot.width - rect.x - rect.width}px ${shot.height - rect.y - rect.height}px ${rect.x}px)`,
         }}
       />
     </span>

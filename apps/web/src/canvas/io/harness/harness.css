@@ -20,6 +20,7 @@ body,
 /* A sidebar's pane, at a sidebar's width. */
 .harness-part:not([data-part='present-window'], [data-part='stage-overlay']) {
   width: 260px;
+  background: #fff;
   height: 100%;
   overflow: auto;
   border-right: 1px solid var(--x-stroke);
