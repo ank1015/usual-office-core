@@ -103,6 +103,8 @@ export class EditController {
   #wired = new Set<string>();
   #lastPress: { at: number; x: number; y: number; frame: string } | null = null;
   #locating = 0;
+  #layout = new Set<() => void>();
+  #scrub: { end: (commit: boolean) => Promise<void>; kind: 'style' | 'geometry' } | null = null;
 
   constructor(session: CanvasSession) {
     this.session = session;
@@ -123,7 +125,10 @@ export class EditController {
     });
     session.onApplied(() => {
       this.#prune();
-      requestAnimationFrame(() => void this.locate());
+      requestAnimationFrame(() => {
+        void this.locate();
+        this.#laidOut();
+      });
     });
   }
 
@@ -165,9 +170,14 @@ export class EditController {
         if (!this.#state.editing) actions.run('edit.selectNone', this.#cx('key'));
       });
       bus.on('uo:edit-ended', (m) => this.#ended(frame, m));
-      bus.on('uo:text-state', (m) => this.#textState(frame, m));
+      bus.on('uo:text-state', (m) => {
+        this.#textState(frame, m);
+        this.#laidOut();
+      });
       bus.on('uo:frame-updated', () => {
-        if (this.session.view.picked?.frame === frame) void this.locate();
+        if (this.session.view.picked?.frame !== frame) return;
+        void this.locate();
+        this.#laidOut();
       });
     }
     return bus;
@@ -662,6 +672,102 @@ export class EditController {
     });
     if (reply?.ops && reply.ops.length > 0)
       this.session.apply(reply.ops, join === undefined ? {} : { join });
+  }
+
+  /** Listens for what may change the picked elements' computed values: batches, loads, text. */
+  onLayout(listener: () => void): () => void {
+    this.#layout.add(listener);
+    return () => this.#layout.delete(listener);
+  }
+
+  #laidOut(): void {
+    for (const listener of this.#layout) listener();
+  }
+
+  /** A style gesture on the picked elements: previews, then one batch or the old bytes back. */
+  styleGesture(frame: string) {
+    const bus = this.bus(frame);
+    const gesture = nextGesture();
+    let pending: Promise<unknown> = Promise.resolve();
+    let latest: StyleTarget[] | null = null;
+    return {
+      preview: (targets: StyleTarget[]) => {
+        latest = targets;
+        pending = pending.then(() =>
+          latest === targets
+            ? bus.request('uo:style', { gesture, phase: 'preview', targets })
+            : null,
+        );
+        void pending.then(() => this.locate());
+      },
+      end: async (commit: boolean, join?: string) => {
+        await pending;
+        if (!commit || !latest) {
+          await bus.request('uo:style', { gesture, phase: 'cancel', targets: [] });
+          void this.locate();
+          return;
+        }
+        const reply = await bus.request('uo:style', { gesture, phase: 'commit', targets: latest });
+        if (reply?.ops && reply.ops.length > 0)
+          this.session.apply(reply.ops, join === undefined ? {} : { join });
+      },
+    };
+  }
+
+  /**
+   * One scrub at a time (a field's label dragged): each `move` previews, `end` stores one batch
+   * and `cancel` puts the old bytes back (CANVAS-EDIT-011, -019).
+   */
+  scrubStyle(phase: 'move' | 'end' | 'cancel', targets: StyleTarget[]): void {
+    const picked = this.picked;
+    if (!picked) return;
+    if (phase === 'move') {
+      if (this.#scrub?.kind !== 'style') {
+        const g = this.styleGesture(picked.frame);
+        this.#scrub = { kind: 'style', end: (commit) => g.end(commit) };
+        this.#scrubPreview = (t) => g.preview(t as StyleTarget[]);
+      }
+      this.#scrubPreview?.(targets);
+      return;
+    }
+    if (phase === 'end') this.#scrubPreview?.(targets);
+    const scrub = this.#scrub;
+    this.#scrub = null;
+    this.#scrubPreview = null;
+    void scrub?.end(phase === 'end');
+  }
+
+  /** A scrub of a geometry edit (X, Y, rotation): as `scrubStyle`. */
+  scrubGeometry(phase: 'move' | 'end' | 'cancel', edit: GeometryEdit): void {
+    const picked = this.picked;
+    if (!picked) return;
+    if (phase === 'move') {
+      if (this.#scrub?.kind !== 'geometry') {
+        const g = this.geometryGesture(picked.frame, picked.elements);
+        this.#scrub = { kind: 'geometry', end: (commit) => g.end(commit) };
+        this.#scrubPreview = (e) => g.preview(e as GeometryEdit);
+      }
+      this.#scrubPreview?.(edit);
+      return;
+    }
+    if (phase === 'end') this.#scrubPreview?.(edit);
+    const scrub = this.#scrub;
+    this.#scrub = null;
+    this.#scrubPreview = null;
+    void scrub?.end(phase === 'end');
+  }
+
+  #scrubPreview: ((value: StyleTarget[] | GeometryEdit) => void) | null = null;
+
+  /** A geometry edit on some elements, live, returning its operations without storing them. */
+  async geometryOps(frame: string, edit: GeometryEdit, elements: readonly string[]) {
+    const reply = await this.bus(frame).request('uo:geometry', {
+      gesture: nextGesture(),
+      phase: 'apply',
+      edit,
+      elements: [...elements],
+    });
+    return reply?.ops ?? [];
   }
 
   /** Styles applied at once to targets (rescue included), one batch. */

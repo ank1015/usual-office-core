@@ -404,3 +404,26 @@ export function withBlur(value: string, px: number | null): string | null {
   const out = px === null ? rest : `${rest} blur(${round2(Math.max(0, px))}px)`.trim();
   return out === '' ? null : out;
 }
+
+/**
+ * A colour as a colour field shows it: the hex without alpha and the opacity in percent; none
+ * for a transparent colour. Colours this module does not parse show as they are.
+ */
+export function colorParts(value: string | undefined | 'mixed'): {
+  color: string | undefined | 'mixed';
+  opacity: number | 'mixed' | undefined;
+} {
+  if (value === 'mixed') return { color: 'mixed', opacity: 'mixed' };
+  if (value === undefined || value.trim() === '' || value === 'none')
+    return { color: undefined, opacity: undefined };
+  const c = parseColor(value);
+  if (!c) return { color: value, opacity: undefined };
+  if (c.a === 0) return { color: undefined, opacity: undefined };
+  return { color: hexOf({ ...c, a: 1 }), opacity: Math.round(c.a * 100) };
+}
+
+/** A picked colour, keeping the alpha the old one had. */
+export function pickedColor(picked: string, old: string | undefined | 'mixed'): string {
+  const c = old === undefined || old === 'mixed' ? null : parseColor(old);
+  return c && c.a > 0 && c.a < 1 ? withAlpha(picked, c.a) : picked;
+}

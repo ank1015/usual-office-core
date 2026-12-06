@@ -943,8 +943,20 @@ export function elementActions(): CanvasAction[] {
       label: 'Remove Fill',
       group: 'Object',
       keys: ['Alt+Slash'],
-      run: (cx) =>
-        styleEach(cx, () => ({ 'background-color': 'transparent', 'background-image': 'none' })),
+      run: async (cx) => {
+        const p = pickedOf(cx);
+        if (!p) return;
+        const infos =
+          (await editOf(cx.session)
+            .bus(p.frame)
+            .request('uo:inspect', { elements: unlocked(cx.session, p) })) ?? [];
+        const vectors = new Set(infos.filter((i) => i.vector).map((i) => i.id));
+        await styleEach(cx, (id) =>
+          vectors.has(id)
+            ? { fill: 'none' }
+            : { 'background-color': 'transparent', 'background-image': 'none' },
+        );
+      },
     }),
 
     // Text (CANVAS-EDIT-028, -031).

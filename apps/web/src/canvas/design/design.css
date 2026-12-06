@@ -27,3 +27,143 @@
 .cv-ed-code:focus {
   outline: 1px solid var(--cv-accent);
 }
+
+/* The Design pane with elements picked (CANVAS-EDIT-011): A's sections, rows on the 8 px grid. */
+.cv-de {
+  padding-bottom: 16px;
+}
+
+.cv-de-note {
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--cv-ui-line, #e6e6e6);
+  color: #8a8a8a;
+  font-size: 11px;
+}
+
+.cv-de-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cv-de-row > * {
+  flex: 1;
+  min-width: 0;
+}
+
+.cv-de-row > .cv-de-buttons,
+.cv-de-row > .cv-ui-icon-button,
+.cv-de-row > .cv-de-order {
+  flex: none;
+}
+
+.cv-de-row[data-trailing] > .cv-ui-grid {
+  flex: 1;
+}
+
+.cv-de-spacer {
+  flex: none !important;
+  width: 24px;
+}
+
+.cv-de-buttons {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.cv-de-order {
+  color: #8a8a8a;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.cv-de-label {
+  margin-bottom: 4px;
+  color: #8a8a8a;
+  font-size: 11px;
+}
+
+.cv-de-hint {
+  color: #8a8a8a;
+  font-size: 11px;
+}
+
+.cv-de-group,
+.cv-de-effect {
+  display: grid;
+  gap: 8px;
+}
+
+.cv-de-group {
+  gap: 0;
+}
+
+.cv-de-slider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cv-de-slider > .cv-ui-field {
+  flex: none;
+  width: 72px;
+}
+
+.cv-de-slider input[type='range'] {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--cv-accent, #7719aa);
+}
+
+/* The 3 × 3 alignment of auto layout: dots, the chosen one a bar in the accent. */
+.cv-de-row[data-align] {
+  align-items: stretch;
+}
+
+.cv-de-cells {
+  display: grid;
+  flex: none !important;
+  grid-template-columns: repeat(3, 20px);
+  grid-template-rows: repeat(3, 20px);
+  place-items: center;
+  padding: 4px;
+  border-radius: 5px;
+  background: #f5f5f5;
+}
+
+.cv-de-cell {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+}
+
+.cv-de-cell > span {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: #b3b3b3;
+}
+
+.cv-de-cell:hover:not(:disabled) > span {
+  background: #1e1e1e;
+}
+
+.cv-de-cell[aria-pressed='true'] > span {
+  width: 10px;
+  height: 3px;
+  border-radius: 1px;
+  background: var(--cv-accent, #7719aa);
+}
+
+.cv-de-stack {
+  display: grid;
+  align-content: space-between;
+  gap: 8px;
+}

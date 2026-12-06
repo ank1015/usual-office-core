@@ -1,0 +1,184 @@
+// The Design pane with elements picked (spec/canvas/editing.md CANVAS-EDIT-010 … -018): what it
+// reads and the styles its fields write, in the app.
+import { expect, test, type Page } from '@playwright/test';
+
+import { canvasWith, clickIn, layerRow } from './canvas-edit-fixture.ts';
+
+const design = (page: Page) => page.getByRole('tabpanel', { name: 'Design' });
+
+/** Types a value into a Design pane field and commits it with Enter. */
+async function type(page: Page, name: string, value: string) {
+  const field = design(page).getByRole('textbox', { name, exact: true });
+  await field.click();
+  await field.fill(value);
+  await field.press('Enter');
+}
+
+/** Expects the primary picked element's stored source, as the HTML tab shows it, to match. */
+async function expectSource(page: Page, ...patterns: (RegExp | string)[]) {
+  await page.getByRole('tab', { name: 'HTML' }).click();
+  const code = page.getByRole('textbox', { name: 'Element HTML' });
+  for (const p of patterns)
+    await expect(code).toHaveValue(typeof p === 'string' ? new RegExp(escape(p)) : p);
+  await page.getByRole('tab', { name: 'Design' }).click();
+}
+
+const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+test.describe('CANVAS-EDIT design pane', () => {
+  test('CANVAS-EDIT-011 differing values read Mixed; one typed value sets all in one step', async ({
+    page,
+  }) => {
+    const { frame } = await canvasWith(
+      page,
+      '<p class="a" style="font-size:14px">One</p><p class="b" style="font-size:16px">Two</p>',
+    );
+    await clickIn(page, frame, 'p.a');
+    await clickIn(page, frame, 'p.b', { shift: true });
+    const size = design(page).getByRole('textbox', { name: 'Font size', exact: true });
+    await expect(size).toHaveAttribute('placeholder', 'Mixed');
+    await type(page, 'Font size', '18');
+    await expect(frame.locator('p.a')).toHaveCSS('font-size', '18px');
+    await expect(frame.locator('p.b')).toHaveCSS('font-size', '18px');
+    await page.getByRole('region', { name: 'Stage' }).focus();
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(frame.locator('p.a')).toHaveCSS('font-size', '14px');
+    await expect(frame.locator('p.b')).toHaveCSS('font-size', '16px');
+  });
+
+  test('CANVAS-EDIT-010 a partly locked pick edits the unlocked ones and says so', async ({
+    page,
+  }) => {
+    const { frame } = await canvasWith(
+      page,
+      '<p>One</p><p>Two</p><p data-uo-locked="true">Three</p>',
+    );
+    await clickIn(page, frame, 'p:nth-child(1)');
+    await layerRow(page, 'Two').click({ modifiers: ['ControlOrMeta'] });
+    await layerRow(page, 'Three').click({ modifiers: ['ControlOrMeta'] });
+    await expect(design(page).getByRole('status')).toHaveText('2 of 3 layers editable');
+    await type(page, 'Opacity', '50');
+    await expect(frame.locator('p').nth(0)).toHaveCSS('opacity', '0.5');
+    await expect(frame.locator('p').nth(1)).toHaveCSS('opacity', '0.5');
+    await expect(frame.locator('p').nth(2)).toHaveCSS('opacity', '1');
+  });
+
+  test('CANVAS-EDIT-012 typing X places the box that far from its parent', async ({ page }) => {
+    const { frame } = await canvasWith(
+      page,
+      '<div style="position:relative;margin:30px;width:300px;height:200px"><div class="x" style="position:absolute;left:5px;top:5px;width:50px;height:50px;background:#7719aa"></div></div>',
+    );
+    await clickIn(page, frame, '.x');
+    await type(page, 'X', '40');
+    await expect(frame.locator('.x')).toHaveCSS('left', '40px');
+  });
+
+  test('CANVAS-EDIT-013 fill on a flex row child grows it; Keep ratio sizes the other axis', async ({
+    page,
+  }) => {
+    const { frame } = await canvasWith(
+      page,
+      '<div style="display:flex;width:400px"><div class="c" style="width:80px;height:40px;background:#ccc"></div></div><div class="r" style="width:200px;height:100px;background:#7719aa"></div>',
+    );
+    await clickIn(page, frame, '.c');
+    await design(page).getByRole('combobox', { name: 'Width mode' }).selectOption('fill');
+    await expect(frame.locator('.c')).toHaveCSS('flex-grow', '1');
+    await expectSource(
+      page,
+      /[^-]width: ?auto/,
+      /flex-grow: ?1/,
+      /flex-shrink: ?1/,
+      /flex-basis: ?0px/,
+      /min-width: ?0px/,
+    );
+    await clickIn(page, frame, '.r');
+    await design(page).getByRole('button', { name: 'Keep ratio' }).click();
+    await expectSource(page, /aspect-ratio: ?200 \/ 100/);
+    await type(page, 'Width', '300');
+    await expect(frame.locator('.r')).toHaveCSS('height', '150px');
+    await expectSource(page, /[^-]width: ?300px/, /[^-]height: ?auto/, /aspect-ratio: ?200 \/ 100/);
+  });
+
+  test('CANVAS-EDIT-014 the alignment grid matches what is seen in a reversed row', async ({
+    page,
+  }) => {
+    const { frame } = await canvasWith(
+      page,
+      '<div class="f" style="display:flex;flex-direction:row-reverse;width:300px;height:120px;background:#eee"><span>A</span><span>B</span></div>',
+    );
+    await clickIn(page, frame, '.f');
+    await design(page).getByRole('button', { name: 'Align top left' }).click();
+    await expect(frame.locator('.f')).toHaveCSS('justify-content', /^(flex|flow)-end$/);
+    await expectSource(page, /justify-content: ?flex-end/, /align-items: ?flex-start/);
+  });
+
+  test('CANVAS-EDIT-015 the horizontal padding pair writes left and right', async ({ page }) => {
+    const { frame } = await canvasWith(page, '<div class="p" style="height:60px">Box</div>');
+    await clickIn(page, frame, '.p');
+    await type(page, 'Horizontal padding', '8');
+    await expect(frame.locator('.p')).toHaveCSS('padding-left', '8px');
+    await expect(frame.locator('.p')).toHaveCSS('padding-right', '8px');
+    await expect(frame.locator('.p')).toHaveCSS('padding-top', '0px');
+  });
+
+  test('CANVAS-EDIT-016 choosing a Google font writes it with its generic family', async ({
+    page,
+  }) => {
+    const { frame } = await canvasWith(page, '<p class="t">Words</p>');
+    await clickIn(page, frame, '.t');
+    const family = design(page).getByRole('combobox', { name: 'Font family' });
+    await expect(family.locator('option', { hasText: /^Inter$/ })).toHaveCount(1);
+    await family.selectOption({ label: 'Inter' });
+    await expect(frame.locator('.t')).toHaveCSS('font-family', /^"?Inter"?, sans-serif$/);
+    await expectSource(page, /font-family: ?(&quot;|")Inter(&quot;|"), sans-serif/);
+  });
+
+  test('CANVAS-EDIT-017 fill on an SVG icon paints its paths and leaves its defs', async ({
+    page,
+  }) => {
+    const { frame } = await canvasWith(
+      page,
+      '<svg class="i" width="80" height="80" viewBox="0 0 24 24"><defs><linearGradient id="g"><stop offset="0" stop-color="red"/></linearGradient></defs><path d="M2 2H22V22Z" fill="#333"/><path d="M2 22H12V12Z" fill="#333"/></svg>',
+    );
+    await clickIn(page, frame, 'svg.i path:first-of-type');
+    await layerRow(page, /^svg/).click();
+    await expect(layerRow(page, /^svg/)).toHaveAttribute('aria-selected', 'true');
+    const hex = design(page).getByRole('textbox', { name: 'Fill hex' });
+    await hex.fill('7719AA');
+    await hex.press('Enter');
+    await expect(frame.locator('path').nth(0)).toHaveCSS('fill', 'rgb(119, 25, 170)');
+    await expect(frame.locator('path').nth(1)).toHaveCSS('fill', 'rgb(119, 25, 170)');
+    expect(await frame.locator('defs').getAttribute('style')).toBeNull();
+    expect(await frame.locator('linearGradient').getAttribute('style')).toBeNull();
+  });
+
+  test('CANVAS-EDIT-018 shadows are written as one list; a blur keeps other filters', async ({
+    page,
+  }) => {
+    const { frame } = await canvasWith(
+      page,
+      '<div class="s" style="width:100px;height:100px;background:#fff;filter:saturate(2)"></div>',
+    );
+    await clickIn(page, frame, '.s');
+    const pane = design(page);
+    await pane.getByRole('button', { name: 'Add effect' }).click();
+    await expect(pane.getByRole('group', { name: 'Drop shadow 1' })).toBeVisible();
+    await pane.getByRole('button', { name: 'Add effect' }).click();
+    await pane
+      .getByRole('group', { name: 'Drop shadow 2' })
+      .getByRole('combobox', { name: 'Effect' })
+      .selectOption('inner');
+    await expect(pane.getByRole('group', { name: 'Inner shadow 2' })).toBeVisible();
+    await expectSource(
+      page,
+      'box-shadow: 0px 4px 4px 0px #00000040, inset 0px 4px 4px 0px #00000040',
+    );
+    await pane
+      .getByRole('group', { name: 'Inner shadow 2' })
+      .getByRole('combobox', { name: 'Effect' })
+      .selectOption('layerBlur');
+    await type(page, 'Layer blur radius', '4');
+    await expect(frame.locator('.s')).toHaveCSS('filter', 'saturate(2) blur(4px)');
+    await expectSource(page, 'filter: saturate(2) blur(4px)');
+  });
+});
