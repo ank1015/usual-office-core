@@ -35,6 +35,8 @@ struct NoteRefSer<'a> {
     row: u32,
     col: u32,
     text: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    author: Option<&'a str>,
 }
 
 struct CellsRef<'a>(&'a Sheet);
@@ -62,7 +64,7 @@ impl Serialize for LinksRef<'_> {
     }
 }
 
-struct NotesRef<'a>(&'a BTreeMap<CellRef, String>);
+struct NotesRef<'a>(&'a BTreeMap<CellRef, crate::home::NoteContent>);
 
 impl NotesRef<'_> {
     fn is_empty(&self) -> bool {
@@ -72,10 +74,11 @@ impl NotesRef<'_> {
 
 impl Serialize for NotesRef<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_seq(self.0.iter().map(|(at, text)| NoteRefSer {
+        serializer.collect_seq(self.0.iter().map(|(at, note)| NoteRefSer {
             row: at.row,
             col: at.col,
-            text,
+            text: &note.text,
+            author: note.author.as_deref(),
         }))
     }
 }
@@ -97,6 +100,8 @@ pub(super) struct FileRef<'a> {
     defined_names: Vec<DefinedName>,
     #[serde(rename = "calculationMode", skip_serializing_if = "Option::is_none")]
     calculation_mode: Option<CalculationMode>,
+    #[serde(rename = "xlsxDefaultFont", skip_serializing_if = "Option::is_none")]
+    xlsx_default_font: Option<&'a CellFormat>,
 }
 
 #[derive(Serialize)]
@@ -150,6 +155,7 @@ impl<'a> From<&'a Workbook> for FileRef<'a> {
             defined_names: workbook.defined_names(),
             calculation_mode: (workbook.calculation_mode() != CalculationMode::Automatic)
                 .then(|| workbook.calculation_mode()),
+            xlsx_default_font: workbook.xlsx_default_font.as_ref(),
         }
     }
 }
@@ -190,11 +196,9 @@ impl<'a> From<&'a Sheet> for SheetRef<'a> {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct File {
-    #[serde(rename = "format")]
-    _format: String,
-    #[serde(rename = "version")]
-    _version: u32,
+pub(super) struct File {
+    pub(super) format: String,
+    pub(super) version: u32,
     #[serde(default, rename = "structureProtected")]
     structure_protected: bool,
     #[serde(default, rename = "structurePassword")]
@@ -204,6 +208,8 @@ struct File {
     defined_names: Vec<DefinedName>,
     #[serde(default, rename = "calculationMode")]
     calculation_mode: Option<CalculationMode>,
+    #[serde(default, rename = "xlsxDefaultFont")]
+    xlsx_default_font: Option<CellFormat>,
 }
 
 #[derive(Deserialize)]
@@ -290,9 +296,12 @@ impl SheetFile {
     }
 }
 
-pub(super) fn read(json: &str) -> Result<Workbook, Error> {
-    let file: File = serde_json::from_str(json).map_err(invalid)?;
+pub(super) fn read(file: File) -> Result<Workbook, Error> {
     let mut workbook = empty_workbook(file.sheets.is_empty())?;
+    if let Some(font) = file.xlsx_default_font {
+        crate::xlsx::validate_default_font(&font).map_err(invalid)?;
+        workbook.xlsx_default_font = Some(font);
+    }
     workbook.formulas.set_defer_recalc(true);
     let mut hidden = Vec::new();
     let mut objects = Vec::new();
@@ -500,9 +509,19 @@ fn read_objects(workbook: &mut Workbook, id: &str, objects: SheetObjects) -> Res
         read_thread(&mut ops, id, thread)?;
     }
     let mut notes = std::collections::BTreeSet::new();
+    let mut authors = Vec::new();
     for note in objects.notes {
         if !notes.insert((note.row, note.col)) {
             return Err(invalid("there is more than one note in a cell"));
+        }
+        if let Some(author) = note.author {
+            authors.push((
+                CellRef {
+                    row: note.row,
+                    col: note.col,
+                },
+                author,
+            ));
         }
         ops.push(Op::SetNote {
             sheet: sheet(),
@@ -543,7 +562,13 @@ fn read_objects(workbook: &mut Workbook, id: &str, objects: SheetObjects) -> Res
             });
         }
     }
+    let mut imported_headers = Vec::new();
     for table in objects.tables {
+        for (column, data) in (0..).zip(&table.columns) {
+            if let Some(header) = &data.imported_header {
+                imported_headers.push((table.id.clone(), column, header.clone()));
+            }
+        }
         read_table(&mut ops, id, table)?;
     }
     for chart in objects.charts {
@@ -558,6 +583,16 @@ fn read_objects(workbook: &mut Workbook, id: &str, objects: SheetObjects) -> Res
     }
     for op in ops {
         workbook.apply(op).map_err(invalid)?;
+    }
+    for (at, author) in authors {
+        workbook
+            .restore_note_author(id, at, author)
+            .map_err(invalid)?;
+    }
+    for (table, column, header) in imported_headers {
+        workbook
+            .restore_imported_table_header(&table, column, header)
+            .map_err(invalid)?;
     }
     Ok(())
 }

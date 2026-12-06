@@ -261,14 +261,37 @@ pub(super) fn notes(
     rels.add("comments", format!("../{filename}"), false);
     let mut drawing_xml = Writer::new();
     drawing_xml.open("comments", &[("xmlns", NS)]);
+    let author = |note: &crate::home::NoteContent| {
+        note.author
+            .as_deref()
+            .unwrap_or(crate::home::DEFAULT_NOTE_AUTHOR)
+            .to_owned()
+    };
+    let authors: std::collections::BTreeMap<_, _> = sheet
+        .objects
+        .notes
+        .values()
+        .map(author)
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .zip(0..)
+        .collect();
     drawing_xml.open("authors", &[]);
-    drawing_xml.leaf("author", &[], "Usual Office");
+    for name in authors.keys() {
+        drawing_xml.leaf("author", &[], name);
+    }
     drawing_xml.close("authors");
     drawing_xml.open("commentList", &[]);
     for (at, note) in &sheet.objects.notes {
-        drawing_xml.open("comment", &[("ref", &at.to_a1()), ("authorId", "0")]);
+        drawing_xml.open(
+            "comment",
+            &[
+                ("ref", &at.to_a1()),
+                ("authorId", &authors[&author(note)].to_string()),
+            ],
+        );
         drawing_xml.open("text", &[]);
-        drawing_xml.leaf("t", &[("xml:space", "preserve")], note);
+        drawing_xml.leaf("t", &[("xml:space", "preserve")], &note.text);
         drawing_xml.close("text");
         drawing_xml.close("comment");
     }

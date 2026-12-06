@@ -10,7 +10,8 @@ in a “Left out” notice.
 ### SHEETS-XLSX-002: Keep formatting and layout
 
 Exchange number formats, fonts, fills, borders, alignment, dimensions, outlines, merges, frozen
-panes and worksheet views, including formatting on empty cells.
+panes and worksheet views, including formatting on empty cells. Preserve the workbook's default
+font, named-style alignment and hairline borders.
 
 ### SHEETS-XLSX-003: Keep worksheet objects
 

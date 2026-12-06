@@ -761,3 +761,44 @@ fn native_version_one_keeps_optional_excel_settings_and_reads_older_grids() {
         .unwrap();
     assert_eq!(file::to_json(&again), before);
 }
+
+#[test]
+fn inputs_read_the_same_in_any_order_with_repeats_and_blanks() {
+    let mut workbook = Workbook::new();
+    let sheet = workbook.sheets()[0].id.clone();
+    let mut file: serde_json::Value = serde_json::from_str(&file::to_json(&workbook)).unwrap();
+    let cell = |row: u32, col: u32, input: &str| serde_json::json!({"row": row, "col": col, "input": input});
+    let read = |file: &serde_json::Value| file::from_json(&file.to_string());
+    // In order, each once: as a file is written.
+    file["sheets"][0]["cells"] =
+        serde_json::json!([cell(0, 0, "a"), cell(0, 2, "=A1"), cell(3, 1, "2")]);
+    for (row, col, input) in [(0, 0, "a"), (0, 2, "=A1"), (3, 1, "2")] {
+        workbook
+            .apply(Op::SetCell {
+                sheet: sheet.clone(),
+                row,
+                col,
+                input: input.into(),
+            })
+            .unwrap();
+    }
+    assert_eq!(read(&file).unwrap(), workbook);
+    // Out of order, repeated and blank: each is set in turn, the last one winning.
+    file["sheets"][0]["cells"] = serde_json::json!([
+        cell(3, 1, "2"),
+        cell(0, 2, "x"),
+        cell(0, 0, "a"),
+        cell(0, 2, "=A1"),
+        cell(5, 5, "gone"),
+        cell(5, 5, "  "),
+    ]);
+    assert_eq!(read(&file).unwrap(), workbook);
+    // A cached result needs a formula, in order or not.
+    file["sheets"][0]["cells"] = serde_json::json!([
+        cell(0, 0, "a"),
+        {"row": 0, "col": 1, "input": "1", "cached": {"type": "number", "value": 1}},
+    ]);
+    assert!(matches!(read(&file), Err(Error::InvalidFile(_))));
+    file["sheets"][0]["cells"][1]["input"] = "=1".into();
+    assert!(read(&file).is_ok());
+}

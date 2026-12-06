@@ -2,10 +2,11 @@
 // the zoom and full screen on the right.
 
 import { toA1 } from '@usual-office/core/sheets';
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { memo, useEffect, useState, useSyncExternalStore } from 'react';
 
 import { activeMark, snapshot, subscribe } from '../clipboard.ts';
 import { useEditor } from '../editor.tsx';
+import type { EditSession } from '../formula/editStore.ts';
 import { useSheetFilter } from '../filter/sheetFilter.ts';
 import { filteredRowCount } from '../filter/visibleRows.ts';
 import { openDialog } from '../ribbon/controls.tsx';
@@ -26,19 +27,23 @@ function useFullScreen() {
   return on;
 }
 
-export function StatusBar() {
+function modeOf(entry: EditSession | undefined) {
+  return entry === undefined
+    ? 'Ready'
+    : entry.mode === 'edit'
+      ? 'Edit'
+      : entry.pointing
+        ? 'Point'
+        : 'Enter';
+}
+
+/** Kept when the screen around it is drawn again: it draws again for the editor's changes. */
+export const StatusBar = memo(function StatusBar() {
   const editor = useEditor();
   const { zoom, setZoom, focusGrid, workbook, sheet } = editor;
   const circular = workbook.circularReference(sheet);
-  const entry = useSyncExternalStore(editor.edit.subscribe, editor.edit.get);
-  const mode =
-    entry === undefined
-      ? 'Ready'
-      : entry.mode === 'edit'
-        ? 'Edit'
-        : entry.pointing
-          ? 'Point'
-          : 'Enter';
+  // The mode only: typing in a cell changes the edit, not the mode, and draws nothing here.
+  const mode = useSyncExternalStore(editor.edit.subscribe, () => modeOf(editor.edit.get()));
   const { filter, filtered } = useSheetFilter();
   const filterStatus =
     filter?.criteria.length === 1
@@ -55,6 +60,7 @@ export function StatusBar() {
   const zoomMenu = useDropdown();
   const fullScreen = useFullScreen();
   const percent = Math.round(zoom * 100);
+  const [zoomDraft, setZoomDraft] = useState<string>();
   function changeZoom(next: number) {
     setZoom(Math.min(400, Math.max(10, next)) / 100);
     focusGrid();
@@ -105,20 +111,47 @@ export function StatusBar() {
         >
           <Icon icon="subtract" size={16} />
         </button>
-        <button
-          type="button"
-          className="x-zoom-box"
-          data-sheet-key-tip="ZB"
-          aria-label="Zoom"
-          aria-haspopup="menu"
-          aria-expanded={zoomMenu.open}
-          data-tip="Zoom"
-          onPointerDown={(e) => e.preventDefault()}
-          onClick={(e) => zoomMenu.toggle(e.currentTarget)}
-        >
-          <span className="status-zoom-value">{percent}%</span>
-          <Icon icon="chevron-down" size={12} />
-        </button>
+        <div className="x-zoom-box">
+          <input
+            aria-label="Zoom percentage"
+            className="status-zoom-value"
+            value={zoomDraft ?? `${percent}%`}
+            onFocus={(e) => e.currentTarget.select()}
+            onChange={(e) => setZoomDraft(e.currentTarget.value)}
+            onBlur={(e) => {
+              const value = e.currentTarget.value.trim();
+              if (zoomDraft !== undefined && /^\d+(?:\.\d+)?%?$/.test(value)) {
+                setZoom(Math.min(400, Math.max(10, parseFloat(value))) / 100);
+              }
+              setZoomDraft(undefined);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                e.currentTarget.blur();
+                focusGrid();
+              }
+              if (e.key === 'Escape') {
+                e.currentTarget.value = `${percent}%`;
+                setZoomDraft(undefined);
+                focusGrid();
+              }
+            }}
+          />
+          <button
+            type="button"
+            className="x-bar-button"
+            data-sheet-key-tip="ZB"
+            aria-label="Zoom"
+            aria-haspopup="menu"
+            aria-expanded={zoomMenu.open}
+            data-tip="Zoom"
+            onPointerDown={(e) => e.preventDefault()}
+            onClick={(e) => zoomMenu.toggle(e.currentTarget)}
+          >
+            <Icon icon="chevron-down" size={12} />
+          </button>
+        </div>
         <Dropdown state={zoomMenu} label="Zoom">
           {() => (
             <MenuEntries
@@ -157,4 +190,4 @@ export function StatusBar() {
       </button>
     </>
   );
-}
+});

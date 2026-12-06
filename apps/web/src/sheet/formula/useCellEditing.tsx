@@ -1,3 +1,4 @@
+import { ruleMessage } from '../validation/ruleMessage.ts';
 // Editing a cell, as the grid does it, with what Sheets adds for formulas: references coloured
 // and outlined, suggestions of functions, tables and columns, the function's help, pointing at cells to put their
 // references in (clicking, dragging, the arrow keys, on any sheet), and F4. The edit itself is
@@ -5,7 +6,7 @@
 // first.
 
 import { requestCellEdit } from '../protection/ManageProtection.tsx';
-import { single } from '../gridSelection.ts';
+import { indexCells, single } from '../gridSelection.ts';
 import {
   type CellRef,
   type Op,
@@ -245,7 +246,8 @@ export function useCellEditing(
       }
       editor.apply(ops, { typedEntry: true });
     };
-    if (text.trim() && editor.workbook.dataValidation(sheet, at)?.errorAlert !== undefined) {
+    const rule = text.trim() ? editor.workbook.dataValidation(sheet, at) : undefined;
+    if (rule?.errorAlert !== undefined) {
       let result;
       try {
         result = editor.workbook.validateCellInput(sheet, at, text);
@@ -264,7 +266,7 @@ export function useCellEditing(
         setAlert({
           style: result.alert.style,
           title: result.alert.message?.title,
-          text: result.alert.message?.text,
+          text: result.alert.message?.text || ruleMessage(rule.criteria),
           proceed,
           retry: () => {
             back();
@@ -487,7 +489,8 @@ export function useCellEditing(
     const lower = text.toLowerCase();
     const candidates = new Map<string, string>();
     if (autocomplete) {
-      for (const cell of editor.view.cells) {
+      // The column's own cells, in order: not the whole sheet's on each key.
+      for (const cell of indexCells(editor.view.cells).columnCells(active.col)) {
         if (
           cell.col !== active.col ||
           cell.row === active.row ||

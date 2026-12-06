@@ -63,17 +63,13 @@ export async function insertLink(page: Page) {
   await page.keyboard.press('ControlOrMeta+KeyK');
 }
 
-/** Insert chart, from the cell's right-click menu. */
 export async function insertChart(page: Page, address: string) {
-  await page.getByRole('gridcell', { name: address, exact: true }).click({ button: 'right' });
-  await page
-    .getByRole('menu', { name: 'Cell actions' })
-    .getByRole('menuitem', { name: 'Insert', exact: true })
-    .click();
-  await page
-    .getByRole('menu', { name: 'Insert', exact: true })
-    .getByRole('menuitem', { name: 'Insert chart' })
-    .click();
+  const cell = page.getByRole('gridcell', { name: address, exact: true });
+  // Right-click used to retain a range when the target cell lay inside it.
+  if ((await cell.getAttribute('aria-selected')) !== 'true') await cell.click();
+  const search = page.getByRole('combobox', { name: 'Search for tools, help, and more' });
+  await search.fill('Insert chart');
+  await page.getByRole('option', { name: 'Insert chart', exact: true }).click();
 }
 
 /**

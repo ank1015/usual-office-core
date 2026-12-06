@@ -67,11 +67,19 @@ test('SHEETS-FIND-001 and 002: Find all lists workbook matches and navigates fro
   await page.keyboard.press('ControlOrMeta+f');
   const dialog = findDialog(page);
   await expect(dialog.getByRole('tab', { name: 'Find', selected: true })).toBeVisible();
+  const position = await dialog.boundingBox();
   await findField(page).fill('sm?th*');
   await dialog.getByRole('button', { name: 'Find all', exact: true }).click();
   await expect(dialog.getByText('Results found (4)', { exact: true })).toBeVisible();
   const table = dialog.getByRole('table');
-  await expect(table.getByRole('columnheader')).toHaveText(['Sheet', 'Cell', 'Value']);
+  await expect(table.getByRole('columnheader')).toHaveText([
+    'Book',
+    'Sheet',
+    'Name',
+    'Cell',
+    'Value',
+    'Formula',
+  ]);
   await expect
     .poll(() => cell(page, 'A2').evaluate((el) => getComputedStyle(el, '::before').content))
     .toBe('""');
@@ -81,6 +89,7 @@ test('SHEETS-FIND-001 and 002: Find all lists workbook matches and navigates fro
   await expect(dialog.getByText('Results found (5)', { exact: true })).toBeVisible();
 
   await dialog.getByText('Search options', { exact: true }).click();
+  expect((await dialog.boundingBox())?.y).toBe(position?.y);
   await selectIn(dialog.getByRole('combobox', { name: 'Within' }), 'Workbook');
   await dialog.getByRole('button', { name: 'Find all', exact: true }).click();
   await expect(table.getByRole('columnheader')).toHaveText([
@@ -119,7 +128,11 @@ test('SHEETS-FIND-002: Search can change order, direction and the content it loo
   await expect(nameBox(page)).toHaveValue('B1');
 
   await dialog.getByText('Search options', { exact: true }).click();
-  await selectIn(dialog.getByRole('combobox', { name: 'Search by' }), 'By Columns');
+  const order = dialog.getByRole('combobox', { name: 'Search by' });
+  await order.click();
+  const choices = page.getByRole('listbox', { name: 'Search by' });
+  await expect(choices).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await choices.getByRole('option', { name: 'By Columns' }).click();
   await cell(page, 'A1').click();
   await dialog.getByRole('button', { name: 'Find next' }).click();
   await expect(nameBox(page)).toHaveValue('A2');

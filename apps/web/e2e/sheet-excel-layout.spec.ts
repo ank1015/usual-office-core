@@ -335,6 +335,9 @@ test.describe('the print view', () => {
     await typeAt(page, 'A120', 'long');
     await expect(page.locator('.sheet-page-break-row')).toHaveCount(0);
     await expect(page.locator('.sheet-page-break-column')).toHaveCount(0);
+    const grid = page.getByRole('grid', { name: 'Sheet' });
+    const scroll = () => grid.evaluate((el) => [el.scrollLeft, el.scrollTop]);
+    const original = await scroll();
     const view = await openPrintView(page);
     await expect(pageCount(view)).toContainText('of 6');
     await view.getByRole('combobox', { name: 'Paper size' }).click();
@@ -348,6 +351,7 @@ test.describe('the print view', () => {
     await expect(paper.getByRole('menuitemradio', { name: /B5/ })).toHaveText('B5 (7.17"x10.12")');
     await page.keyboard.press('Escape');
     await closePrintView(page);
+    await expect.poll(scroll).toEqual(original);
     await expect(page.locator('.sheet-page-break-column')).toHaveCSS(
       'border-inline-start-style',
       'dashed',

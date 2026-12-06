@@ -142,8 +142,8 @@ right.
 ### SHEETS-GRID-009: Grid shortcuts and focus
 
 Ctrl/Command+5 toggles strikethrough and Ctrl/Command+1 opens Format Cells. Ctrl+; enters the
-current local date and Ctrl+Shift+; the current local time. Ctrl+9 and Ctrl+0 hide the selected
-rows and columns respectively, and adding Shift unhides them. Shift+F11 adds a sheet.
+current local date and Ctrl+Shift+; the current local time. Consecutive date and time shortcuts in the same entry have a separating space. Ctrl+9 and Ctrl+0 hide the selected
+rows and columns respectively, and adding Shift unhides them. Shift+F11 adds a sheet before the active sheet.
 Shift+F10 or the context-menu key opens Cell actions at the active cell.
 
 Undo and redo also work when the keyboard is on a task pane's controls. Paste, Insert Checkbox
@@ -170,8 +170,8 @@ its reference changes undo together.
 
 Copy and cut show a moving dashed border and a status message. Enter pastes the active copy into
 the selection. The ribbon and context menu offer the same Paste Special choices. Formulas only and
-Link to source are available for a copied range from the workbook. Insert Copied Cells offers Shift
-cells right and Shift cells down while a copy is active. A floating Paste Options button at the
+Link to source are available for a copied range from the workbook. The Insert submenu offers Insert Copied Cells with Shift
+Cells Right and Shift Cells Down while a copy is active. A floating Paste Options button at the
 bottom-right of the pasted range lets users reapply the last paste in another mode as one undo step.
 It shows a clipboard icon, Ctrl, and a dropdown arrow. The menu lists Paste, the six Paste
 Special commands, and a disabled Split Text to Columns command.
@@ -183,7 +183,7 @@ A formatted number or date that cannot fit shows hash marks across the cell. The
 keeps the input. Entering a number with a format or a date can grow a column that has never
 been resized enough to display it. The new width is saved and can grow further with later
 entries. A column with a user-set width keeps that width, including when it was set to the
-default width. Formatting cells alone does not grow the column.
+default width. ISO dates pasted from text follow the same width rules. Formatting cells alone does not grow the column.
 
 Formula errors show in the cell's ordinary text and fill with a green corner marker. Selecting
 the cell shows an Error checking button that identifies the error.

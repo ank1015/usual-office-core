@@ -212,7 +212,11 @@ test('[SHEETS-CHROME-003] the Home ribbon keeps accessible formatting controls',
   ]) {
     await expect(toolbar(page).getByRole('button', { name, exact: true })).toBeVisible();
   }
-  await expect(page.getByRole('button', { name: 'Zoom', exact: true })).toHaveText(/^\s*100%\s*$/);
+  await expect(page.getByRole('textbox', { name: 'Zoom percentage' })).toHaveValue('100%');
+  await expect(page.getByRole('button', { name: 'Zoom', exact: true })).toHaveAttribute(
+    'aria-haspopup',
+    'menu',
+  );
   await expect(toolbar(page).getByRole('combobox', { name: 'Font', exact: true })).toHaveValue(
     'Calibri (Body)',
   );

@@ -2,6 +2,8 @@
 
 import { useEffect, useLayoutEffect, useRef } from 'react';
 
+import { may } from '../protection/policy.ts';
+import { insertChart } from '../chart/insertChart.ts';
 import { useEditor } from '../editor.tsx';
 import { type Command, registerCommand } from './commands.ts';
 import { useFileMenu } from './FileMenu.tsx';
@@ -12,6 +14,15 @@ export function useOffRibbonCommands() {
   const editor = useEditor();
   const fileEntries = useFileMenu();
   const commands = (): Command[] => [
+    {
+      tab: 'Insert',
+      group: 'Charts',
+      label: 'Insert chart',
+      disabled: !may(editor, 'editObjects'),
+      icon: 'insert:chart-column',
+      run: () => insertChart(editor),
+      offRibbon: true,
+    },
     {
       tab: 'File',
       group: 'File',

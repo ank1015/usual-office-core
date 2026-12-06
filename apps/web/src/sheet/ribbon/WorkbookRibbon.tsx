@@ -5,15 +5,24 @@
 import {
   type ComponentType,
   type KeyboardEvent,
+  memo,
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
 
-import { useEditor } from '../editor.tsx';
-import { resetRibbonTab, type RibbonDisplay, setRibbonTab, useRibbonTab } from './commands.ts';
+import { type Editor, EditorContext, useEditor } from '../editor.tsx';
+import { useLatest } from '../useLatest.ts';
+import {
+  resetRibbonTab,
+  type RibbonDisplay,
+  setRibbonTab,
+  useRibbonTab,
+  useSearching,
+} from './commands.ts';
 import { TabContext } from './controls.tsx';
 import { useContextualTabs } from './contextualTabs.ts';
 import { DataRibbon } from './DataRibbon.tsx';
@@ -21,7 +30,7 @@ import { useFileMenu } from './FileMenu.tsx';
 import { FormulasRibbon } from './FormulasRibbon.tsx';
 import { DrawRibbon } from './draw/DrawRibbon.tsx';
 import { HelpRibbon } from './HelpRibbon.tsx';
-import { HomeRibbon } from './HomeRibbon.tsx';
+import { HomeRibbon, PaintFormat } from './HomeRibbon.tsx';
 import { Icon } from './Icon.tsx';
 import { InsertRibbon } from './InsertRibbon.tsx';
 import { KeyTips } from './KeyTips.tsx';
@@ -48,8 +57,39 @@ const SHEET_TABS: readonly RibbonTabSpec[] = [
 
 export function WorkbookRibbon() {
   const contextual = useContextualTabs();
-  return <Ribbon tabs={[...SHEET_TABS, ...contextual]} />;
+  return (
+    <>
+      <PaintFormat />
+      <Ribbon tabs={[...SHEET_TABS, ...contextual]} />
+    </>
+  );
 }
+
+/**
+ * The editor the tabs not shown are given: always the same object, so that they are not drawn
+ * again each time the editor changes (a key, a click), and reading through to the editor as it
+ * is, so that whatever they do when used acts on it. Nothing of a hidden tab is seen; it is drawn
+ * again when shown, and while the search box is open, which reads every tab's commands.
+ */
+function liveEditor(current: () => Editor): Editor {
+  return new Proxy({} as Editor, { get: (_, key) => Reflect.get(current(), key) });
+}
+
+/** A tab's commands: see `liveEditor`. */
+const TabBody = memo(function TabBody({
+  Commands,
+  shown,
+}: {
+  Commands: ComponentType;
+  shown: boolean;
+}) {
+  const editor = useEditor();
+  const searching = useSearching();
+  const latest = useLatest(editor);
+  const standIn = useMemo(() => liveEditor(latest), [latest]);
+  const body = useMemo(() => <Commands />, [Commands]);
+  return <EditorContext value={shown || searching ? editor : standIn}>{body}</EditorContext>;
+});
 
 /**
  * File, then `tabs`: the ribbon of a kind of tab (decision 0020). The tab chosen is kept across
@@ -200,7 +240,7 @@ export function Ribbon({ tabs }: { tabs: readonly RibbonTabSpec[] }) {
               aria-labelledby={`${id}-tab-${at}`}
               hidden={active !== name}
             >
-              <Commands />
+              <TabBody Commands={Commands} shown={active === name} />
             </div>
           </TabContext>
         ))}

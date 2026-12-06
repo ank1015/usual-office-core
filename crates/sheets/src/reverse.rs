@@ -129,6 +129,7 @@ pub(crate) struct Before {
     areas: Option<Vec<Vec<Range>>>,
     names: Vec<DefinedName>,
     mode: CalculationMode,
+    xlsx_default_font: Option<crate::CellFormat>,
     structure_protected: bool,
     structure_password: Option<crate::PasswordHash>,
 }
@@ -152,6 +153,29 @@ fn widened(range: Range) -> Range {
         end_row: range.end_row.saturating_add(1),
         end_col: range.end_col.saturating_add(1),
     }
+}
+
+/// Consecutive cells in a fill share most of their widened undo scope. Combine rectangles
+/// only when their union is rectangular, keeping precisely the same covered cells.
+fn undo_areas(ranges: &[Range]) -> Vec<Range> {
+    let mut areas: Vec<Range> = Vec::new();
+    for r in ranges.iter().copied().map(widened) {
+        if let Some(last) = areas.last_mut()
+            && ((last.start_col == r.start_col
+                && last.end_col == r.end_col
+                && last.start_row <= r.end_row.saturating_add(1)
+                && r.start_row <= last.end_row.saturating_add(1))
+                || (last.start_row == r.start_row
+                    && last.end_row == r.end_row
+                    && last.start_col <= r.end_col.saturating_add(1)
+                    && r.start_col <= last.end_col.saturating_add(1)))
+        {
+            *last = around(*last, r);
+        } else {
+            areas.push(r);
+        }
+    }
+    areas
 }
 
 fn single(row: u32, col: u32) -> Range {
@@ -417,6 +441,7 @@ impl Workbook {
         Workbook {
             sheets: self.sheets.clone(),
             formulas: self.formulas.shadow(),
+            xlsx_default_font: self.xlsx_default_font.clone(),
             grants: self.grants.clone(),
             structure_protected: self.structure_protected,
             structure_password: self.structure_password.clone(),
@@ -494,7 +519,7 @@ impl Workbook {
                 let mut sheets = Vec::new();
                 let mut kept = Vec::new();
                 for (index, ranges) in areas {
-                    let area: Vec<Range> = ranges.iter().copied().map(widened).collect();
+                    let area = undo_areas(ranges);
                     sheets.push(partial(&self.sheets[*index], &area));
                     kept.push(area);
                 }
@@ -507,6 +532,7 @@ impl Workbook {
             areas,
             names: self.defined_names(),
             mode: self.calculation_mode(),
+            xlsx_default_font: self.xlsx_default_font.clone(),
             structure_protected: self.structure_protected,
             structure_password: self.structure_password.clone(),
         }
@@ -584,6 +610,10 @@ impl Workbook {
         }
         if self.calculation_mode() != before.mode {
             restore.calculation_mode = Some(before.mode);
+            changed.workbook = true;
+        }
+        if self.xlsx_default_font != before.xlsx_default_font {
+            restore.xlsx_default_font = Some(before.xlsx_default_font.clone());
             changed.workbook = true;
         }
         for put in &restore.put {
@@ -688,7 +718,7 @@ fn note(changed: &mut Changed, sheet: &str, parts: &SheetParts) {
 }
 
 /// The entries of a map of cells within the area, in order.
-fn within(map: &BTreeMap<CellRef, String>, area: &[Range]) -> BTreeMap<CellRef, String> {
+fn within<T: Clone>(map: &BTreeMap<CellRef, T>, area: &[Range]) -> BTreeMap<CellRef, T> {
     let mut found = BTreeMap::new();
     for range in area {
         let first = CellRef {
@@ -752,10 +782,10 @@ fn partial(sheet: &Sheet, area: &[Range]) -> Sheet {
 }
 
 /// How two maps of cells differ: each cell whose entry changed, with what it was.
-fn map_diff<'a>(
-    was: impl Iterator<Item = (&'a CellRef, &'a String)>,
-    now: impl Iterator<Item = (&'a CellRef, &'a String)>,
-) -> Vec<(CellRef, Option<String>)> {
+fn map_diff<'a, T: Clone + PartialEq + 'a>(
+    was: impl Iterator<Item = (&'a CellRef, &'a T)>,
+    now: impl Iterator<Item = (&'a CellRef, &'a T)>,
+) -> Vec<(CellRef, Option<T>)> {
     let mut changes = Vec::new();
     let mut was = was.peekable();
     let mut now = now.peekable();
@@ -792,16 +822,17 @@ fn map_diff<'a>(
     changes
 }
 
-fn cells_diff(
-    was: &BTreeMap<CellRef, String>,
-    now: &BTreeMap<CellRef, String>,
+fn cells_diff<T: Clone + PartialEq>(
+    was: &BTreeMap<CellRef, T>,
+    now: &BTreeMap<CellRef, T>,
     area: Option<&[Range]>,
-) -> Vec<(CellRef, Option<String>)> {
+) -> Vec<(CellRef, Option<T>)> {
     match area {
         None => map_diff(was.iter(), now.iter()),
         Some(area) => {
             let current = within(now, area);
-            map_diff(within(was, area).iter(), current.iter())
+            // The before-image was already clipped to this exact area by partial().
+            map_diff(was.iter(), current.iter())
         }
     }
 }
@@ -889,6 +920,25 @@ fn texts(changes: Vec<(CellRef, Option<String>)>) -> Option<Vec<CellText>> {
                 row: at.row,
                 col: at.col,
                 text,
+                author: None,
+            })
+            .collect()
+    })
+}
+
+fn notes(changes: Vec<(CellRef, Option<crate::home::NoteContent>)>) -> Option<Vec<CellText>> {
+    (!changes.is_empty()).then(|| {
+        changes
+            .into_iter()
+            .map(|(at, note)| {
+                let (text, author) =
+                    note.map_or((None, None), |note| (Some(note.text), note.author));
+                CellText {
+                    row: at.row,
+                    col: at.col,
+                    text,
+                    author,
+                }
             })
             .collect()
     })
@@ -925,7 +975,7 @@ fn sheet_diff(was: &Sheet, now: &Sheet, area: Option<&[Range]>) -> SheetParts {
         page_layout: (was.page_layout != now.page_layout).then(|| was.page_layout.clone()),
         outlines: (was.outlines != now.outlines).then(|| was.outlines.clone()),
         links: texts(cells_diff(&a.links, &b.links, area)),
-        notes: texts(cells_diff(&a.notes, &b.notes, area)),
+        notes: notes(cells_diff(&a.notes, &b.notes, area)),
         comments: list_diff(&a.comments, &b.comments),
         conditional_rules: list_diff(&a.conditional_rules, &b.conditional_rules),
         filter: (a.filter != b.filter).then(|| a.filter.clone()),

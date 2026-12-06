@@ -43,7 +43,7 @@ pub(crate) struct Objects {
     pub(crate) links: BTreeMap<CellRef, String>,
     /// In the order they were added.
     pub(crate) comments: Vec<CommentThread>,
-    pub(crate) notes: BTreeMap<CellRef, String>,
+    pub(crate) notes: BTreeMap<CellRef, crate::home::NoteContent>,
     pub(crate) conditional_rules: Vec<ConditionalRule>,
     pub(crate) filter: Option<Filter>,
     /// In the order they were added.

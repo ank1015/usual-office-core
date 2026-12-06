@@ -158,6 +158,7 @@ test('SHEETS-HOME-UI-003 font lists and hyperlink styles apply the displayed for
   await page.keyboard.press('Escape');
   await button(page, 'Cell Styles').click();
   await expect(item(page, 'Followed Hyperlink')).toBeVisible();
+  await expect(item(page, 'Heading 1').locator('.x-style-tile')).toHaveCSS('white-space', 'nowrap');
   await item(page, 'Hyperlink').click();
   const text = cell(page, 'A1').locator('span').first();
   await expect(text).toHaveCSS('color', 'rgb(5, 99, 193)');

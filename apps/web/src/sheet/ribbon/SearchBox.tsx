@@ -5,7 +5,7 @@
 // recent searches. Option+Q (Alt+Q) puts the keyboard in it; Escape gives it back to the cells.
 
 import { type CellRef, toA1 } from '@usual-office/core/sheets';
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { memo, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 
 import { useEditor } from '../editor.tsx';
@@ -18,7 +18,7 @@ import {
   rankActions,
   withRecent,
 } from './commandSearch.ts';
-import { allCommands, type Command, setRibbonTab } from './commands.ts';
+import { allCommands, type Command, setRibbonTab, setSearching } from './commands.ts';
 import { Icon } from './Icon.tsx';
 import { IS_MAC, searchableItems, shortcutText } from './menu.tsx';
 import { useOffRibbonCommands } from './offRibbonCommands.tsx';
@@ -108,7 +108,7 @@ function Highlighted({ match }: { match: CellMatch }) {
   );
 }
 
-export function SearchBox() {
+export const SearchBox = memo(function SearchBox() {
   const editor = useEditor();
   useOffRibbonCommands();
   const id = useId();
@@ -130,6 +130,12 @@ export function SearchBox() {
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, []);
+
+  // Before the results are read from the commands: the tabs not shown draw theirs afresh.
+  useLayoutEffect(() => {
+    setSearching(open);
+  }, [open]);
+  useEffect(() => () => setSearching(false), []);
 
   useEffect(() => {
     const cell = pending.current;
@@ -373,4 +379,4 @@ export function SearchBox() {
       ) : null}
     </div>
   );
-}
+});

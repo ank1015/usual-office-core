@@ -1,5 +1,6 @@
 //! Spreadsheet bindings in the shared wasm module.
-use super::{from_js, to_js};
+use super::{from_js, from_json, to_js};
+use crate::sheet_cells::OpenCells;
 use usual_sheets::{
     CellRef, Clock, HomeNumberFormat, NumberFormat, Op, PrintPlanRequest, Range, SplitDelimiter,
     SplitOptions, Value, numfmt,
@@ -17,6 +18,8 @@ pub fn protection_hash(password: &str, salt: &[u8]) -> Result<JsValue, JsError> 
 #[derive(Debug, Default)]
 pub struct Workbook {
     inner: usual_sheets::Workbook,
+    /// The sheet an editor has open, whose cells it keeps in step (`openCells`).
+    open: Option<OpenCells>,
 }
 
 #[wasm_bindgen]
@@ -36,6 +39,7 @@ impl Workbook {
     pub fn from_json(json: &str) -> Result<Workbook, JsError> {
         Ok(Self {
             inner: usual_sheets::file::from_json(json).map_err(error)?,
+            open: None,
         })
     }
     /// Decode Excel on the importing worker.
@@ -88,7 +92,9 @@ impl Workbook {
     }
     #[wasm_bindgen(js_name=authorizeStructure)]
     pub fn authorize_structure(&mut self, password: &str) -> Result<(), JsError> {
-        self.inner.authorize_structure(password).map_err(error)
+        self.inner.authorize_structure(password).map_err(error)?;
+        self.invalidate();
+        Ok(())
     }
     #[wasm_bindgen(js_name=hasSessionProtectionAccess)]
     pub fn has_session_protection_access(&self, restoring: bool) -> bool {
@@ -130,52 +136,53 @@ impl Workbook {
     ) -> Result<(), JsError> {
         self.inner
             .access_protection(sheet, range.as_deref(), password, resume)
-            .map_err(error)
+            .map_err(error)?;
+        self.invalidate();
+        Ok(())
     }
 
-    /// Applies an operation. Throws, having changed nothing, when it is refused.
+    /// Applies an operation, as JSON. Throws, having changed nothing, when it is refused.
     ///
     /// # Errors
     ///
     /// Why the operation was refused, or that it is not an operation.
-    pub fn apply(
-        &mut self,
-        #[wasm_bindgen(unchecked_param_type = "SheetOp")] op: JsValue,
-    ) -> Result<(), JsValue> {
-        let op: Op = from_js(op)?;
+    pub fn apply(&mut self, op: &str) -> Result<(), JsValue> {
+        let op: Op = from_json(op)?;
         self.inner.apply(op).map_err(error)?;
+        self.invalidate();
         Ok(())
     }
 
-    /// Apply one batch at the caller's clock and return its reverse in undo order.
+    /// Apply one batch (operations as JSON) at the caller's clock and return its reverse in undo
+    /// order.
     #[wasm_bindgen(js_name = applyBatch, unchecked_return_type = "SheetApplied")]
     pub fn apply_batch(
         &mut self,
-        #[wasm_bindgen(unchecked_param_type = "SheetOp[]")] ops: JsValue,
+        ops: &str,
         #[wasm_bindgen(unchecked_param_type = "SheetClock")] clock: JsValue,
     ) -> Result<JsValue, JsValue> {
-        Ok(to_js(
-            &self
-                .inner
-                .apply_ops_at(from_js(ops)?, from_js(clock)?)
-                .map_err(error)?,
-        )?)
+        let applied = self
+            .inner
+            .apply_ops_at(from_json(ops)?, from_js(clock)?)
+            .map_err(error)?;
+        self.note(&applied.changed);
+        Ok(to_js(&applied)?)
     }
 
-    /// Apply a batch and describe what changed for the local history.
+    /// Apply a batch (operations as JSON) and describe what changed for the local history.
     #[wasm_bindgen(js_name = applySummarized, unchecked_return_type = "SheetSummarized")]
     pub fn apply_summarized(
         &mut self,
-        #[wasm_bindgen(unchecked_param_type = "SheetOp[]")] ops: JsValue,
+        ops: &str,
         undo: bool,
         #[wasm_bindgen(unchecked_param_type = "SheetClock")] clock: JsValue,
     ) -> Result<JsValue, JsValue> {
-        Ok(to_js(
-            &self
-                .inner
-                .apply_ops_summarized_at(from_js(ops)?, undo, from_js(clock)?)
-                .map_err(error)?,
-        )?)
+        let summarized = self
+            .inner
+            .apply_ops_summarized_at(from_json(ops)?, undo, from_js(clock)?)
+            .map_err(error)?;
+        self.note(&summarized.applied.changed);
+        Ok(to_js(&summarized)?)
     }
 
     /// A range's values, inputs and formats by its address (`A1:D20`), on a sheet given by its
@@ -199,7 +206,7 @@ impl Workbook {
         to_js(&self.inner.sheet_summary(sheet).map_err(error)?)
     }
 
-    /// Applies an operation at a time, which the formulas it works out see in `TODAY`, `NOW` and
+    /// Applies an operation (as JSON) at a time, which the formulas it works out see in `TODAY`, `NOW` and
     /// the random functions. Throws, having changed nothing, when it is refused.
     ///
     /// # Errors
@@ -208,12 +215,13 @@ impl Workbook {
     #[wasm_bindgen(js_name = applyAt)]
     pub fn apply_at(
         &mut self,
-        #[wasm_bindgen(unchecked_param_type = "SheetOp")] op: JsValue,
+        op: &str,
         #[wasm_bindgen(unchecked_param_type = "SheetClock")] clock: JsValue,
     ) -> Result<(), JsValue> {
-        let op: Op = from_js(op)?;
+        let op: Op = from_json(op)?;
         let clock: Clock = from_js(clock)?;
         self.inner.apply_at(op, clock).map_err(error)?;
+        self.invalidate();
         Ok(())
     }
 
@@ -230,6 +238,9 @@ impl Workbook {
     ) -> Result<(), JsValue> {
         let clock: Clock = from_js(clock)?;
         self.inner.set_clock(clock);
+        if let Some(open) = &mut self.open {
+            open.recalculated();
+        }
         Ok(())
     }
 
@@ -244,7 +255,11 @@ impl Workbook {
         #[wasm_bindgen(unchecked_param_type = "SheetClock")] clock: JsValue,
     ) -> Result<bool, JsValue> {
         let clock: Clock = from_js(clock)?;
-        Ok(self.inner.tick(clock))
+        let changed = self.inner.tick(clock);
+        if changed && let Some(open) = &mut self.open {
+            open.recalculated();
+        }
+        Ok(changed)
     }
 
     /// The sheets, in order.
@@ -265,6 +280,48 @@ impl Workbook {
     #[wasm_bindgen(unchecked_return_type = "SheetCellView[]")]
     pub fn cells(&self, sheet: &str) -> Result<JsValue, JsError> {
         to_js(&self.inner.cells(sheet).map_err(error)?)
+    }
+
+    /// The cells of a sheet, as `cells` gives them but as JSON (parsed faster than a sheet's
+    /// worth of values is made), and from now on followed: `cellChanges` says what changed on
+    /// it. One sheet at a time.
+    ///
+    /// # Errors
+    ///
+    /// When no sheet has the ID.
+    #[wasm_bindgen(js_name = openCells)]
+    pub fn open_cells(&mut self, sheet: &str) -> Result<String, JsError> {
+        self.open = None;
+        let cells = self.inner.cells(sheet).map_err(error)?;
+        let computed = self.inner.computed_cells(sheet).map_err(error)?;
+        self.open = Some(OpenCells::new(sheet, computed));
+        serde_json::to_string(&cells).map_err(|e| JsError::new(&e.to_string()))
+    }
+
+    /// What changed on the sheet `openCells` follows since it or this was last called:
+    /// `undefined` when nothing did, `null` when it must be read whole again (or none is
+    /// followed), or the cells of the areas that changed and the formulas' cells that show
+    /// something new elsewhere.
+    ///
+    /// # Errors
+    ///
+    /// When the followed sheet is gone, which then is no longer followed.
+    #[wasm_bindgen(
+        js_name = cellChanges,
+        unchecked_return_type = "{ areas: SheetRange[]; cells: SheetCellView[]; removed: SheetCellRef[] } | null | undefined"
+    )]
+    pub fn cell_changes(&mut self) -> Result<JsValue, JsError> {
+        let Some(open) = self.open.as_mut().filter(|open| !open.whole()) else {
+            return Ok(JsValue::NULL);
+        };
+        match open.read(&self.inner) {
+            Ok(None) => Ok(JsValue::UNDEFINED),
+            Ok(Some(changes)) => to_js(&changes),
+            Err(e) => {
+                self.open = None;
+                Err(error(e))
+            }
+        }
     }
 
     /// The selected cell's spill range and anchor formula.
@@ -991,6 +1048,22 @@ pub fn insert_chart_catalog() -> Result<JsValue, JsError> {
 #[wasm_bindgen(js_name = fileVersion)]
 pub fn file_version() -> u32 {
     usual_sheets::file::VERSION
+}
+
+impl Workbook {
+    /// Notes what an applied change changed on the followed sheet.
+    fn note(&mut self, changed: &usual_sheets::Changed) {
+        if let Some(open) = &mut self.open {
+            open.changed(changed);
+        }
+    }
+
+    /// Something changed without saying what: the followed sheet is read whole next time.
+    fn invalidate(&mut self) {
+        if let Some(open) = &mut self.open {
+            open.invalidate();
+        }
+    }
 }
 
 /// The core's error, as a JavaScript one whose message starts with its code in brackets, such

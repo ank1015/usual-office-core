@@ -60,13 +60,7 @@ impl Sheet {
     }
 
     pub(crate) fn set_cell(&mut self, at: CellRef, input: String) -> Result<(), Error> {
-        if self
-            .merges
-            .iter()
-            .any(|m| m.has(at) && (at.row, at.col) != (m.start_row, m.start_col))
-        {
-            return Err(Error::InvalidMerge);
-        }
+        self.check_uncovered(at)?;
         self.cached.remove(&at);
         if input.trim().is_empty() {
             self.cells.remove(&at);
@@ -77,12 +71,30 @@ impl Sheet {
         Ok(())
     }
 
+    /// A cell a merge covers, other than its first, holds nothing.
+    pub(crate) fn check_uncovered(&self, at: CellRef) -> Result<(), Error> {
+        if self
+            .merges
+            .iter()
+            .any(|m| m.has(at) && (at.row, at.col) != (m.start_row, m.start_col))
+        {
+            return Err(Error::InvalidMerge);
+        }
+        Ok(())
+    }
+
     pub(crate) fn clear_cells(&mut self, ranges: &[Range]) -> Result<(), Error> {
         for range in ranges {
             range.check()?;
         }
-        self.cells
-            .retain(|&at, _| !ranges.iter().any(|range| range.has(at)));
+        if let [range] = ranges {
+            self.cells
+                .extract_if(range.cell_bounds(), |at, _| range.has(*at))
+                .for_each(drop);
+        } else {
+            self.cells
+                .retain(|&at, _| !ranges.iter().any(|range| range.has(at)));
+        }
         self.cached.retain(|at, _| self.cells.contains_key(at));
         self.objects.insert.clear_pictures(ranges);
         // Clearing a cell takes its link off, as in Sheets.

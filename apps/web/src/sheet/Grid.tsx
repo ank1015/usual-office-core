@@ -127,6 +127,7 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
   const { layout, cells, formats, merges } = editor.view;
   const { rowCount, columnCount } = layout;
   const data = useMemo(() => indexCells(cells), [cells]);
+  const formatAt = useMemo(() => formats.at.bind(formats), [formats]);
   const { filtered } = useSheetFilter();
   const onClear = (ranges: Range[]) => {
     const visible = ranges.flatMap((range) => visibleBands(range, filtered));
@@ -482,7 +483,14 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
           if (!e.shiftKey && anchor) setDatePicker({ today: now, anchor });
         } else {
           const field = e.currentTarget;
-          field.setRangeText(text, field.selectionStart, field.selectionEnd, 'end');
+          const prefix = field.value.slice(0, field.selectionStart);
+          const separate = e.shiftKey && /\d{1,2}\/\d{1,2}\/\d{4}$/.test(prefix);
+          field.setRangeText(
+            separate ? ' ' + text : text,
+            field.selectionStart,
+            field.selectionEnd,
+            'end',
+          );
           editor.edit.update({ text: field.value, caret: field.selectionEnd, pointing: undefined });
         }
         return;
@@ -1321,7 +1329,7 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
               headings={headings}
               selection={selection}
               cellAt={data.get}
-              formatAt={formats.at.bind(formats)}
+              formatAt={formatAt}
               nextInputColumn={data.nextInputColumn}
               editing={formula.cellEditing}
               referenceHit={(x, y) => hit(x, y)?.at}
