@@ -82,6 +82,12 @@ pub(crate) struct Tx<'c> {
     pub written_html: Vec<(String, String)>,
     /// The batch's parse and write budget (CANVAS-EL-035).
     pub meter: Meter,
+    /// A main is being written into a new frame from its definition: the frame's mains are
+    /// not reconciled (CANVAS-COMP-002).
+    pub(crate) writing_main: bool,
+    /// Components an element write folded, whose instances in other frames follow once the
+    /// write is in (CANVAS-COMP-015).
+    pub(crate) follow_written: Vec<String>,
 }
 
 /// What a guarded restore (`restoreRegion`, `restoreAttributes`) writes back, for the
@@ -167,6 +173,8 @@ impl<'c> Tx<'c> {
             written: 0,
             written_html: Vec::new(),
             meter: Meter::new(&s.parsed),
+            writing_main: false,
+            follow_written: Vec::new(),
             s,
         }
     }
@@ -822,7 +830,7 @@ impl<'c> Tx<'c> {
             Self::check_linked(&edited)?;
         }
         self.commit_edit(&frame, None, true, edited);
-        Ok(())
+        self.follow_write(&frame)
     }
 
     /// The inline-data rule (CANVAS-AGENT-021) for text a reverse puts back: data that the
@@ -856,7 +864,7 @@ impl<'c> Tx<'c> {
         let edited = self.keep_linked_content(frame, edited)?;
         self.save_version(frame, VersionReason::Replace, None);
         self.commit_edit(frame, None, true, edited);
-        Ok(())
+        self.follow_write(frame)
     }
 
     /// Ends the batch: `frame.html` records, approval drops, revisions and authors.

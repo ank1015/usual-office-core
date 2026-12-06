@@ -361,3 +361,40 @@ test('[CANVAS-AGENT-024] a written colour equal to a token is an issue naming th
   );
   expect(clean.issues.map((i) => i.code)).not.toContain('hardcoded_token_value');
 });
+
+test('[CANVAS-TOKEN-007] a theme rename undone and redone writes each frame once each way', () => {
+  using canvas = Canvas.create();
+  canvas.apply(
+    [
+      { type: 'createTheme', id: 'th-dark', name: 'dark' },
+      { type: 'addFrame', id: 'f1', page: 'p1', html: '<div data-uo-theme="dark">x</div>' },
+    ],
+    at(1),
+  );
+  const renamed = canvas.apply({ type: 'renameTheme', theme: 'th-dark', name: 'night' }, at(2));
+  const undone = canvas.apply(renamed.reverse, at(3));
+  expect(canvas.frameHtml('f1')).toBe('<div data-uo-theme="dark">x</div>');
+  expect(undone.changes.filter((c) => c.kind === 'frame.html')).toHaveLength(1);
+  canvas.apply(undone.reverse, at(4));
+  expect(canvas.frameHtml('f1')).toBe('<div data-uo-theme="night">x</div>');
+  expect(canvas.tokenThemes()).toEqual([{ id: 'th-dark', name: 'night' }]);
+});
+
+test('[CANVAS-TOKEN-009] a rename that would make a frame too large is refused, not a crash', () => {
+  using canvas = Canvas.create();
+  const rules = '.x{color:var(--a)}'.repeat(150_000);
+  canvas.apply(
+    [
+      color('t1', '--a', '#000'),
+      { type: 'addFrame', id: 'f1', page: 'p1', html: `<style>${rules}</style><p>x</p>` },
+    ],
+    at(1),
+  );
+  const before = canvas.frameHtml('f1');
+  const refused = refusal(() =>
+    canvas.apply({ type: 'setToken', token: 't1', name: '--a-much-longer-name' }, at(2)),
+  );
+  expect(refused.code).toBe('too_large');
+  expect(canvas.frameHtml('f1')).toBe(before);
+  expect(canvas.tokens()[0]?.name).toBe('--a');
+});

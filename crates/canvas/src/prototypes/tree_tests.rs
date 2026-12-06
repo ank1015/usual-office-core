@@ -164,3 +164,28 @@ fn canvas_proto_011_source_scan_matches_the_tree() {
     assert_eq!(scanned[3].label, "\"Café au lait\"");
     assert!(wired_in_source("<p>none</p>").is_empty());
 }
+
+#[test]
+fn canvas_proto_011_source_places_are_the_tree_ids() {
+    for html in [
+        r#"<style>.x{}</style><button data-uo-on="click" data-uo-action="back">Go</button><p><a data-uo-on="click" data-uo-action="back">x</a></p>"#,
+        r#"<!doctype html><html><head><title>t</title></head><body><i data-uo-on="click" data-uo-action="back">i</i></body></html>"#,
+        r#"Text first<meta charset="utf-8"><b data-uo-on="click" data-uo-action="back">b</b>"#,
+    ] {
+        let mut d = crate::components::frame_tests::doc(html);
+        let tree: Vec<String> = view(&mut d, |t| wired_elements(t))
+            .into_iter()
+            .map(|w| w.element)
+            .collect();
+        let ids = crate::doc::from_runs(&d.element_id_runs());
+        let source = d.source().to_owned();
+        assert_eq!(source_elements(&source), Some(ids.len()), "{source}");
+        let from_source: Vec<String> = wired_in_source(&source)
+            .into_iter()
+            .map(|w| crate::doc::element_id(ids[w.place.expect("a place")]))
+            .collect();
+        assert_eq!(from_source, tree, "{source}");
+    }
+    // Some of html, head and body written: no place.
+    assert_eq!(source_elements("<body><p>x</p>"), None);
+}

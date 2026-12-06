@@ -130,8 +130,18 @@ impl Tx<'_> {
         };
         let frames: Vec<String> = self.s.frames_in_order().map(|f| f.id.clone()).collect();
         for frame in frames {
-            self.rename_in_frame(&frame, rename)
-                .expect("a rename keeps the tree");
+            // A rename that makes a frame too large, or past the batch's parse budget, refuses
+            // the batch.
+            self.rename_in_frame(&frame, rename).map_err(|e| {
+                if e.code() == "too_large" {
+                    e
+                } else {
+                    Error::too_large(format!(
+                        "the rename cannot be carried through frame {frame}: {}",
+                        e.message()
+                    ))
+                }
+            })?;
         }
         let stamp = self.stamp();
         let ids: Vec<String> = self
@@ -467,7 +477,8 @@ impl Tx<'_> {
         for i in &issues {
             self.issue(crate::trees::component_issue(i, Some(&main.place.frame)));
         }
-        self.add_frame(CanvasOp::AddFrame {
+        self.writing_main = true;
+        let added = self.add_frame(CanvasOp::AddFrame {
             id: main.place.frame.clone(),
             page,
             name: Some(def.name.clone()),
@@ -481,7 +492,9 @@ impl Tx<'_> {
             standalone: None,
             html: Some(html),
             index: None,
-        })?;
+        });
+        self.writing_main = false;
+        added?;
         let doc = self
             .s
             .frame(&main.place.frame)
@@ -503,33 +516,31 @@ impl Tx<'_> {
         Ok(())
     }
 
-    /// The page a written main goes on: the one named, made as "Components" when it is new;
-    /// else the page named "Components".
+    /// The page a written main goes on: the one named when it exists; else the page named
+    /// "Components"; else the named page, made as "Components".
     // spec: with no `page`, the page named "Components" (ignoring case); with none, the
-    // operation is refused with invalid_value.
+    // operation is refused with invalid_value. A `page` naming a new page while a Components
+    // page exists goes on that page, so that a tab keeps one Components page.
     fn main_page(&mut self, place: &MainPlace) -> Result<String> {
-        if let Some(page) = &place.page {
-            if self.s.page(page).is_none() {
-                let taken = self
-                    .s
-                    .pages
-                    .iter()
-                    .any(|p| p.page.name.eq_ignore_ascii_case("Components"));
-                let name = (!taken).then(|| "Components".to_owned());
-                self.add_page(page, name, None)?;
-            }
-            return Ok(page.clone());
-        }
-        self.s
+        let components_page = self
+            .s
             .pages
             .iter()
             .find(|p| p.page.name.eq_ignore_ascii_case("Components"))
-            .map(|p| p.page.id.clone())
-            .ok_or_else(|| {
-                Error::invalid(
-                    "there is no Components page: give main.page, the id of a page to make",
-                )
-            })
+            .map(|p| p.page.id.clone());
+        if let Some(page) = &place.page {
+            if self.s.page(page).is_some() {
+                return Ok(page.clone());
+            }
+            if let Some(existing) = components_page {
+                return Ok(existing);
+            }
+            self.add_page(page, Some("Components".to_owned()), None)?;
+            return Ok(page.clone());
+        }
+        components_page.ok_or_else(|| {
+            Error::invalid("there is no Components page: give main.page, the id of a page to make")
+        })
     }
 
     /// `setFlowStart` (CANVAS-PROTO-009, CANVAS-MODEL-006), as the prototypes module decides it.
@@ -906,6 +917,13 @@ impl State {
         self.components.publish_plan(components).1
     }
 
+    /// The tokens a `publishLibrary` would publish, when a token the published components name
+    /// changed since the publication (CANVAS-COMP-028): shown beside `publishPreview`, it is
+    /// why publishing makes a new version with no component changed. `None` otherwise.
+    pub fn publish_tokens_preview(&self) -> Option<Vec<components::PublishedToken>> {
+        self.components.token_republish(&self.tokens)
+    }
+
     pub fn library_updates(&self) -> Vec<LibraryUpdate> {
         self.components.library_updates(&self.libraries)
     }
@@ -972,6 +990,26 @@ impl State {
                     .any(|t| !prototypes::parse_attributes(&t.attrs).is_empty())
                 {
                     continue;
+                }
+                // An unparsed frame is read from its source: its start tags are its elements, in
+                // order, when there are as many as it has element ids (CANVAS-PROTO-011).
+                if !frame.doc.is_parsed() && !frame.doc.is_streaming() {
+                    let source = frame.doc.source();
+                    let ids = crate::doc::from_runs(&frame.doc.runs());
+                    if prototypes::source_elements(source) == Some(ids.len()) {
+                        for wired in prototypes::wired_in_source(source) {
+                            let Some(&id) = wired.place.and_then(|p| ids.get(p)) else {
+                                continue;
+                            };
+                            scanned.push((
+                                frame.id.clone(),
+                                crate::doc::element_id(id),
+                                wired.label,
+                                wired.interactions,
+                            ));
+                        }
+                        continue;
+                    }
                 }
                 let Ok(d) = frame.doc.get(&mut meter.budget) else {
                     continue;

@@ -16,6 +16,10 @@ pub struct SourceWired {
     /// contents of `script`, `style`, `textarea` and `title` not counted.
     pub ordinal: usize,
     pub tag: String,
+    /// Its place among the parsed document's elements (the `<html>`, `<head>` and `<body>` the
+    /// parser implies counted), when [`source_elements`] can tell: the index of its id in the
+    /// frame's element-id runs.
+    pub place: Option<usize>,
     /// As [`element_label`](super::element_label) gives it from the tree.
     pub label: String,
     pub interactions: Vec<Interaction>,
@@ -32,6 +36,7 @@ pub struct SourceWired {
 /// the other cases the parser repairs are not followed.
 pub fn wired_in_source(source: &str) -> Vec<SourceWired> {
     let tags = scan_tags(source);
+    let places = element_places(source, &tags).map(|(places, _)| places);
     let mut out = Vec::new();
     let mut ordinal = 0;
     for (index, tag) in tags.iter().enumerate() {
@@ -53,11 +58,74 @@ pub fn wired_in_source(source: &str) -> Vec<SourceWired> {
             start: tag.start,
             ordinal: here,
             tag: tag.name.clone(),
+            place: places.as_ref().map(|p| p[here]),
             label: label(&tag.name, tag.attr("id"), &text, tag.attr("class")),
             interactions,
         });
     }
     out
+}
+
+/// How many elements the parsed document of a source has, counting the `<html>`, `<head>` and
+/// `<body>` the parser implies: the canvas compares it with the frame's element-id count before
+/// taking [`SourceWired::place`]s. `None` when the source writes some of the three but not all.
+///
+/// spec: a source the parser repairs in other ways (misnested tables) can count the same and
+/// place differently; the canvas reads frames already parsed from their trees.
+pub fn source_elements(source: &str) -> Option<usize> {
+    element_places(source, &scan_tags(source)).map(|(_, count)| count)
+}
+
+/// Elements a source may start with that go in the implied `<head>`.
+const HEAD_CONTENT: [&str; 8] = [
+    "base", "link", "meta", "noscript", "script", "style", "template", "title",
+];
+
+/// Each start tag's place among the document's elements, and their count.
+fn element_places(
+    source: &str,
+    tags: &[crate::components::SourceTag],
+) -> Option<(Vec<usize>, usize)> {
+    let starts: Vec<(usize, &crate::components::SourceTag)> = tags
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| !t.closing)
+        .collect();
+    let has = |name: &str| starts.iter().any(|(_, t)| t.name == name);
+    let written = ["html", "head", "body"].map(has);
+    if written.iter().all(|w| *w) {
+        return Some(((0..starts.len()).collect(), starts.len()));
+    }
+    if written.iter().any(|w| *w) {
+        return None;
+    }
+    // The implied `<body>` starts at the first tag, or text, that is no head content.
+    let mut body_at = starts.len();
+    for (n, &(index, tag)) in starts.iter().enumerate() {
+        let before = if index == 0 {
+            &source[..tag.start]
+        } else {
+            let previous = &tags[index - 1];
+            let raw = !previous.closing && is_raw(&previous.name);
+            if raw {
+                ""
+            } else {
+                &source[previous.end..tag.start]
+            }
+        };
+        if !before.trim().is_empty() || !HEAD_CONTENT.contains(&tag.name.as_str()) {
+            body_at = n;
+            break;
+        }
+    }
+    let places = (0..starts.len())
+        .map(|n| n + 2 + usize::from(n >= body_at))
+        .collect();
+    Some((places, starts.len() + 3))
+}
+
+fn is_raw(tag: &str) -> bool {
+    matches!(tag, "script" | "style" | "textarea" | "title")
 }
 
 /// The text of the element whose start tag is `tags[index]`, `style`, `script` and `template`
