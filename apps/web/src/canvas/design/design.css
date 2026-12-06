@@ -8,12 +8,12 @@
 .cv-ed-code {
   flex: 1;
   min-height: 200px;
-  margin: 8px;
+  margin: 8px 16px 16px;
   padding: 8px;
-  border: 0;
-  border-radius: 4px;
-  background: var(--x-hover);
-  color: var(--x-text);
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: #f5f5f5;
+  color: #1e1e1e;
   font:
     11px/16px ui-monospace,
     SFMono-Regular,
@@ -24,8 +24,21 @@
   tab-size: 2;
 }
 
+.cv-ed-code:hover {
+  border-color: #e6e6e6;
+}
+
+.editor .cv-ed-code:focus,
 .cv-ed-code:focus {
-  outline: 1px solid var(--cv-accent);
+  border-color: var(--cv-accent, #7719aa);
+  outline: none;
+  background: #fff;
+}
+
+.cv-ed-html .cv-field-error {
+  margin: 0 16px 16px;
+  color: #c42b1c;
+  font-size: 11px;
 }
 
 /* The Design pane with elements picked (CANVAS-EDIT-011): A's sections, rows on the 8 px grid. */
