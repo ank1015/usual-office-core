@@ -147,9 +147,7 @@ test.describe('the search box', () => {
 
     await search(page, 'zoom 150');
     await page.keyboard.press('Enter');
-    await expect(
-      page.getByRole('group', { name: 'Workbook status' }).getByRole('group', { name: 'Zoom' }),
-    ).toContainText('150%');
+    await expect(page.getByRole('textbox', { name: 'Zoom percentage' })).toHaveValue('150%');
 
     // On the Formulas tab, which is not shown: it opens its pane, as its button does.
     await search(page, 'name manager');

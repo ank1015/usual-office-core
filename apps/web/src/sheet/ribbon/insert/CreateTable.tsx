@@ -1,4 +1,4 @@
-// Insert › Table: Excel's Create Table dialog. "Where is the data for your table?" (the
+// Insert › Table: Excel’s Create Table dialog shows the range (the
 // selection, or the data around the active cell), and "My table has headers": without them, a
 // header row is put above the data (its cells pushed down), named Column 1, Column 2…, as
 // Excel does. The table takes Excel's default style, Medium 2.
@@ -10,7 +10,6 @@ import { cellKey, type Editor, useEditor } from '../../editor.tsx';
 import { convertOps, freeTableName } from '../../table/tableModel.ts';
 import { rangeToConvert } from '../../table/tableActions.ts';
 import { openDialog, RibbonDialog } from '../controls.tsx';
-import { parseReference } from './reference.ts';
 import { addressOf } from '../../formula/tokens.ts';
 
 /** Whether a range's first row looks like headers: all text, over something else. */
@@ -61,18 +60,12 @@ function CreateTable({
   style: TableStyle | undefined;
 }) {
   const editor = useEditor();
-  const [reference, setReference] = useState(addressOf(initial, 'cell'));
+  const reference = addressOf(initial, 'cell');
   const [hasHeaders, setHasHeaders] = useState(headers);
-  const [message, setMessage] = useState<string>();
 
   function submit() {
-    const found = parseReference(editor, reference);
-    if (found === undefined || found.sheet !== editor.sheet) {
-      setMessage('The reference isn’t valid.');
-      return;
-    }
     const { sheet, view } = editor;
-    const typed = found.range;
+    const typed = initial;
     const byPlace = new Map(view.cells.map((c) => [cellKey(c.row, c.col), c]));
     const ops: Op[] = [];
     let range = typed;
@@ -121,22 +114,9 @@ function CreateTable({
       action="OK"
       submit={submit}
     >
-      {style ? (
-        <p>The data for your table is in the following range: {reference}</p>
-      ) : (
-        <label className="create-table-reference">
-          The data for your table is in the following range:
-          <input
-            aria-label="Where is the data for your table?"
-            value={reference}
-            spellCheck={false}
-            onChange={(e) => {
-              setReference(e.target.value);
-              setMessage(undefined);
-            }}
-          />
-        </label>
-      )}
+      <p>
+        The data for your table is in the following range: <strong>{reference}</strong>
+      </p>
       <label className="insert-check">
         <input
           type="checkbox"
@@ -145,11 +125,6 @@ function CreateTable({
         />
         My table has headers
       </label>
-      {message === undefined ? null : (
-        <p className="ribbon-error" role="alert">
-          {message}
-        </p>
-      )}
     </RibbonDialog>
   );
 }

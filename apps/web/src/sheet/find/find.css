@@ -62,12 +62,14 @@
 
   dialog.sheet-dialog.find-dialog {
     position: fixed;
+    transform-origin: top left;
     z-index: 40;
-    inset: 0;
-    width: min(480px, calc(100vw - 32px));
+    inset: clamp(8px, 12dvh, 120px) 0 auto;
+    width: min(540px, calc(100vw - 32px));
+    box-sizing: border-box;
     height: fit-content;
-    max-height: calc(100dvh - 32px);
-    margin: auto;
+    max-height: calc(100dvh - clamp(8px, 12dvh, 120px) - 8px);
+    margin: 0 auto;
     padding: 24px 26px;
     overflow: auto;
   }
@@ -105,6 +107,7 @@
 
   .find-body {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 16px;
   }
 
@@ -242,6 +245,10 @@
     font-weight: 600;
   }
 
+  .find-results {
+    min-width: 0;
+  }
+
   .find-result-scroll {
     max-height: 210px;
     overflow: auto;
@@ -251,10 +258,6 @@
     width: 100%;
     border-spacing: 2px;
     text-align: left;
-  }
-
-  .find-result-scroll table:not([data-workbook]) th:nth-child(-n + 2) {
-    width: 24%;
   }
 
   .find-result-scroll th {

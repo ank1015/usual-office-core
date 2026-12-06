@@ -709,6 +709,16 @@
     white-space: nowrap;
   }
 
+  :is(.x-font-menu, .x-select-list).x-menu:popover-open {
+    background: #fff;
+    transition: none;
+  }
+
+  .x-select-option .x-icon {
+    margin-inline-end: 8px;
+    vertical-align: middle;
+  }
+
   .x-menu.x-select-list {
     max-height: 300px;
     padding: 4px 0;
@@ -977,8 +987,18 @@
     white-space: normal;
   }
 
+  .x-cell-styles .x-style-tile {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .x-group[aria-label='Show'] [aria-pressed='false'] .x-icon {
+    visibility: hidden;
+  }
+
   .x-cell-styles.x-menu {
-    width: min(600px, calc(100vw - 24px));
+    width: min(780px, calc(100vw - 24px));
     max-width: none;
   }
 
@@ -2033,24 +2053,6 @@
     display: flex;
     align-items: center;
     gap: 2px;
-  }
-
-  .x-zoom-box {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    height: 20px;
-    padding: 0 4px 0 6px;
-    border: 1px solid #d2d0ce;
-    border-radius: 4px;
-    background: var(--x-surface);
-    color: #252423;
-    font: inherit;
-    font-size: 12px;
-  }
-
-  .x-zoom-box .status-zoom-value {
-    min-width: 0;
   }
 
   /* ─── The older menus (the grid's, the headers', filters'), in Excel's style ────────────── */

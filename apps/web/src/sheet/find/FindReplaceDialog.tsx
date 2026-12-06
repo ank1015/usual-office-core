@@ -123,9 +123,8 @@ export function FindReplaceDialog({ panel, opened }: { panel: Tab | 'find-all'; 
   const hits = results?.matches;
   const showAll = searched === 'all';
   const names = useMemo(
-    () =>
-      showAll && options.scope === 'workbook' ? namesOf({ workbook, sheets, sheet }, version) : [],
-    [workbook, sheets, sheet, version, showAll, options.scope],
+    () => (showAll ? namesOf({ workbook, sheets, sheet }, version) : []),
+    [workbook, sheets, sheet, version, showAll],
   );
   const sheetNames = useMemo(() => new Map(sheets.map((s) => [s.id, s.name])), [sheets]);
 
@@ -442,7 +441,6 @@ export function FindReplaceDialog({ panel, opened }: { panel: Tab | 'find-all'; 
             sheets={sheetNames}
             matches={hits}
             names={names}
-            workbookScope={options.scope === 'workbook'}
             show={show}
           />
         )}

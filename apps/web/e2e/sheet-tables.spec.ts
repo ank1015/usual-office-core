@@ -254,9 +254,7 @@ test('[TBL-11, TBL-12] a blank cell cannot start a filter and a title above the 
   await page.getByRole('button', { name: 'Table', exact: true }).click();
   const create = page.getByRole('dialog', { name: 'Create Table' });
   await expect(create).toHaveCSS('width', '480px');
-  await expect(
-    create.getByRole('textbox', { name: 'Where is the data for your table?' }),
-  ).toHaveValue('A2:B3');
+  await expect(create.getByText('A2:B3', { exact: true })).toBeVisible();
   await expect(create.getByRole('checkbox', { name: 'My table has headers' })).toBeChecked();
   await page.screenshot({
     animations: 'disabled',
@@ -451,4 +449,49 @@ test('a dropdown column picks from its options, edited with their colours', asyn
   await expect(
     page.getByRole('menu', { name: 'C5 options' }).getByRole('menuitemradio'),
   ).toHaveText(['Open', 'Done', 'Blocked']);
+});
+
+test('[TBL-09] manually hidden table rows do not consume a stripe', async ({ page }) => {
+  await openTable(page);
+  const before = await cell(page, 'A3').evaluate((el) => getComputedStyle(el).backgroundColor);
+  const prior = await cell(page, 'A4').evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(before).not.toEqual(prior);
+  await select(page, 'A3');
+  await page.keyboard.press('Control+9');
+  await expect(cell(page, 'A3')).toHaveCount(0);
+  await expect(cell(page, 'A4')).toHaveCSS('background-color', before);
+});
+
+test('[TBL-12] Create Table stays centered and explains a merged source', async ({ page }) => {
+  loadCoreNode();
+  using book = Workbook.create();
+  const sheet = book.sheets()[0]?.id ?? '';
+  book.apply([
+    { type: 'setCell', sheet, row: 0, col: 0, input: 'Heading' },
+    { type: 'setCell', sheet, row: 1, col: 0, input: '1' },
+    { type: 'merge', sheet, range: { startRow: 0, endRow: 0, startCol: 0, endCol: 1 }, how: 'all' },
+  ]);
+  await openSheetFixture(page, book.toJson());
+  await namedSelection(page, 'A1:B2');
+  const dialog = page.getByRole('dialog', { name: 'Create Table' });
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  await page.getByRole('button', { name: 'Table', exact: true }).click();
+  const box = async () => {
+    await dialog.evaluate((el) =>
+      Promise.all(el.getAnimations().map((a) => a.finished)).then(() => undefined),
+    );
+    return dialog.boundingBox();
+  };
+  const first = await box();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  await page.getByRole('button', { name: 'Table', exact: true }).click();
+  const next = await box();
+  expect(next?.x).toBe(first?.x);
+  expect(
+    Math.abs((next?.x ?? 0) * 2 + (next?.width ?? 0) - (page.viewportSize()?.width ?? 0)),
+  ).toBeLessThan(2);
+  await dialog.getByRole('checkbox', { name: 'My table has headers' }).check();
+  await dialog.getByRole('button', { name: 'OK' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('A table cannot hold merged cells');
 });

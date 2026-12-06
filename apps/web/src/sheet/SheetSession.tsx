@@ -68,7 +68,11 @@ export const SheetSession = memo(function SheetSession({
     switch (op.type) {
       case 'addSheet':
       case 'pasteSheet':
-        void addSheet(book, op.type === 'pasteSheet' ? op.snapshot : undefined)
+        void addSheet(
+          book,
+          op.type === 'pasteSheet' ? op.snapshot : undefined,
+          op.type === 'addSheet' ? file.id : undefined,
+        )
           .then((d) => show(d.id))
           .catch(report);
         return true;

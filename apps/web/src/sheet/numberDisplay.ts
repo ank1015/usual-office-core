@@ -3,11 +3,11 @@ import {
   type CellFormat,
   type CellView,
   type Op,
-  type Workbook,
 } from '@usual-office/core/sheets';
 
 import { DEFAULT_FONT_SIZE, GRID_FALLBACK_FONT, TEXT_PADDING, textWidth } from './cellStyle.ts';
 import { DEFAULT_COLUMN_WIDTH } from './gridGeometry.ts';
+import type { SheetView } from './editor.tsx';
 import { contains, mergeAt } from './gridSelection.ts';
 import { columnAt } from './sheetData.ts';
 
@@ -60,17 +60,17 @@ export function fitNumber(
 
 /** A typed formatted number can grow an untouched column in the same undo step as the entry. */
 export function widenNumberEntry(
-  workbook: Workbook,
+  view: Pick<SheetView, 'layout' | 'merges' | 'formats'>,
   entry: Extract<Op, { type: 'setCell' }>,
   ops: Op[],
 ): Op | undefined {
   const { sheet, row, col, input } = entry;
   if (input === '' || input.startsWith('=') || input.startsWith("'")) return;
-  const layout = columnAt(workbook.layout(sheet), col);
+  const layout = columnAt(view.layout, col);
   if (layout?.hidden || (layout?.width !== undefined && !layout.automatic)) return;
-  if (mergeAt(workbook.merges(sheet), row, col)) return;
-  const format = workbook.format(sheet, row, col);
-  if (format.rotation) return;
+  if (mergeAt(view.merges, row, col)) return;
+  const format = view.formats.at(row, col);
+  if (format?.rotation) return;
   const inherited = ops.findLast(
     (op) =>
       op.type === 'setFormat' &&
@@ -81,7 +81,7 @@ export function widenNumberEntry(
   const numberFormat =
     inherited?.type === 'setFormat'
       ? (inherited.format.numberFormat ?? undefined)
-      : format.numberFormat;
+      : format?.numberFormat;
   const display = formattedEntryDisplay(input, numberFormat, new Date().getFullYear());
   if (!display || /^#+$/.test(display)) return;
   const { font, inset } = numberLook(format);

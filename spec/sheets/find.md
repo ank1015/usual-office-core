@@ -5,9 +5,7 @@
 Find and Replace open their respective tabs in the same floating dialog. The sheet stays
 undimmed and editable while the dialog is open. Enter in the Find field runs Find next.
 
-Find all lists each matching cell once and shows the number found. Sheet results have Sheet,
-Cell and Value columns. Workbook results add Book, Name (a defined name for the cell or its
-range, when present), and Formula. Select a result to open its sheet and select its cell. Search highlights matching
+Find all lists each matching cell once and shows the number found. All scopes show Book, Sheet, Name (a defined name for the cell or its range, when present), Cell, Value and Formula. Expanding options or results keeps the dialog in place. Select a result to open its sheet and select its cell. Search highlights matching
 cells on the open sheet.
 
 ### SHEETS-FIND-002: Search options

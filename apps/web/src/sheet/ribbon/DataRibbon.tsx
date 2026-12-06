@@ -134,10 +134,14 @@ export function DataRibbon() {
       <Group name="Data Tools">
         <Button
           label="Split Text to Columns"
-          disabled={protectedSheet(editor)}
+          disabled={
+            protectedSheet(editor) ||
+            editor.selection.last.startCol !== editor.selection.last.endCol ||
+            editor.selection.prior.length > 0
+          }
           icon="data:text-to-columns"
           text
-          onClick={() => openTextToColumns(editor)}
+          onClick={() => openTextToColumns()}
         />
         <Button
           label="Flash Fill"

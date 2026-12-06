@@ -77,7 +77,7 @@ async function saved(page: Page) {
 async function setZoom(page: Page, percent: string) {
   await zoomButton(page).click();
   await page.getByRole('menuitem', { name: percent, exact: true }).click();
-  await expect(zoomButton(page)).toHaveText(percent);
+  await expect(page.getByRole('textbox', { name: 'Zoom percentage' })).toHaveValue(percent);
 }
 
 test.describe('the fill handle', () => {
@@ -220,7 +220,7 @@ test.describe('Ctrl+D and Ctrl+R', () => {
 test.describe('zoom', () => {
   test('the menu scales the grid and remembers zoom per sheet', async ({ page }) => {
     await open(page, inputs({ A1: 'one' }));
-    await expect(zoomButton(page)).toHaveText('100%');
+    await expect(page.getByRole('textbox', { name: 'Zoom percentage' })).toHaveValue('100%');
     const at100 = await box(cell(page, 'B2'));
     await zoomButton(page).click();
     await expect(page.getByRole('menu', { name: 'Zoom' }).getByRole('menuitem')).toHaveText([
@@ -234,7 +234,7 @@ test.describe('zoom', () => {
       '200%',
     ]);
     await page.getByRole('menuitem', { name: '150%' }).click();
-    await expect(zoomButton(page)).toHaveText('150%');
+    await expect(page.getByRole('textbox', { name: 'Zoom percentage' })).toHaveValue('150%');
     const at150 = await box(cell(page, 'B2'));
     expect(at150.width).toBeCloseTo(at100.width * 1.5, 0);
     expect(at150.height).toBeCloseTo(at100.height * 1.5, 0);
@@ -246,7 +246,7 @@ test.describe('zoom', () => {
     await expect(cell(page, 'A1')).toHaveText('two');
     await saved(page);
     await page.reload();
-    await expect(zoomButton(page)).toHaveText('150%');
+    await expect(page.getByRole('textbox', { name: 'Zoom percentage' })).toHaveValue('150%');
   });
 
   for (const percent of ['50%', '200%']) {

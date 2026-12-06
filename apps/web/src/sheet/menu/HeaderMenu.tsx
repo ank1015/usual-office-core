@@ -103,7 +103,7 @@ export function HeaderMenu({
       label={row ? 'Row actions' : 'Column actions'}
       onClose={onClose}
       sections={[
-        clipboardItems(editor, false),
+        clipboardItems(editor),
         [
           ...insertLineItems(editor, axis, true),
           deleteLineItem(editor, axis, true),

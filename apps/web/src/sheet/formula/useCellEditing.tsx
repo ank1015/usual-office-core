@@ -1,3 +1,4 @@
+import { ruleMessage } from '../validation/ruleMessage.ts';
 // Editing a cell, as the grid does it, with what Sheets adds for formulas: references coloured
 // and outlined, suggestions of functions, tables and columns, the function's help, pointing at cells to put their
 // references in (clicking, dragging, the arrow keys, on any sheet), and F4. The edit itself is
@@ -245,7 +246,8 @@ export function useCellEditing(
       }
       editor.apply(ops, { typedEntry: true });
     };
-    if (text.trim() && editor.workbook.dataValidation(sheet, at)?.errorAlert !== undefined) {
+    const rule = text.trim() ? editor.workbook.dataValidation(sheet, at) : undefined;
+    if (rule?.errorAlert !== undefined) {
       let result;
       try {
         result = editor.workbook.validateCellInput(sheet, at, text);
@@ -264,7 +266,7 @@ export function useCellEditing(
         setAlert({
           style: result.alert.style,
           title: result.alert.message?.title,
-          text: result.alert.message?.text,
+          text: result.alert.message?.text || ruleMessage(rule.criteria),
           proceed,
           retry: () => {
             back();

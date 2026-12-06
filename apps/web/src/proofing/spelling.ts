@@ -1,7 +1,16 @@
 // English word forms from SCOWL (see public/dictionaries/SCOWL-license.txt).
+// Each line contains a frequency band (ranks 1, 2–3, 4–7, …) derived from
+// Chromium's bundled zxcvbn English Wikipedia frequency list.
+import common from './common-words.txt?raw';
 import words from './english.txt?raw';
 
 const lexicon = new Set(words.trim().split('\n'));
+const frequencyBand = new Map(
+  common
+    .trim()
+    .split('\n')
+    .flatMap((line, band) => line.split(' ').map((word) => [word, band] as const)),
+);
 const storageKey = 'usual-office-spelling-dictionary';
 export const normalizeWord = (word: string) => word.toLowerCase().replaceAll('’', "'");
 const added = new Set<string>();
@@ -46,22 +55,25 @@ export function markedWords(text: string, ignored: ReadonlySet<string>) {
 export function suggestions(word: string) {
   const lower = normalizeWord(word);
   if (lower.length > 48) return [];
-  const hits = new Set<string>();
-  const add = (s: string) => {
-    if (s !== lower && lexicon.has(s)) hits.add(s);
+  const hits = new Map<string, number>();
+  const add = (s: string, cost: number) => {
+    if (s === lower || !lexicon.has(s)) return;
+    const score = cost + (frequencyBand.get(s) ?? 15) * 0.025;
+    hits.set(s, Math.min(score, hits.get(s) ?? Infinity));
   };
   for (let i = 0; i < lower.length - 1; i++)
-    add(lower.slice(0, i) + lower[i + 1] + lower[i] + lower.slice(i + 2));
+    add(lower.slice(0, i) + lower[i + 1] + lower[i] + lower.slice(i + 2), 0.8);
   for (let i = 0; i <= lower.length; i++) {
     const left = lower.slice(0, i),
       right = lower.slice(i);
-    add(left + right.slice(1));
+    add(left + right.slice(1), 1);
     for (const letter of 'abcdefghijklmnopqrstuvwxyz') {
-      add(left + letter + right);
-      if (right) add(left + letter + right.slice(1));
+      add(left + letter + right, 1);
+      if (right) add(left + letter + right.slice(1), i === 0 ? 1.4 : 1.15);
     }
   }
   return [...hits]
+    .toSorted((a, b) => a[1] - b[1] || a[0].localeCompare(b[0]))
     .slice(0, 6)
-    .map((s) => (/^[A-Z]/.test(word) ? s.charAt(0).toUpperCase() + s.slice(1) : s));
+    .map(([s]) => (/^[A-Z]/.test(word) ? s.charAt(0).toUpperCase() + s.slice(1) : s));
 }

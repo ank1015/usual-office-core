@@ -8,7 +8,7 @@ import { useState } from 'react';
 
 import { type Editor, useEditor } from '../../editor.tsx';
 import { Select } from '../Select.tsx';
-import { activeCell, activeFormat } from './format.ts';
+import { activeCell, activeFormat, NUMBER_FORMATS } from './format.ts';
 import {
   BUILTIN_CODES,
   CATEGORIES,
@@ -25,6 +25,13 @@ import {
   typeChoices,
   typeFormat,
 } from './numberOptions.ts';
+
+const categoryIcons: Record<string, string> = {
+  ...Object.fromEntries(NUMBER_FORMATS.map(({ name, icon }) => [name, icon])),
+  Date: 'nf-short-date',
+  Special: 'nf-number',
+  Custom: 'format-cells-pane',
+};
 
 const SAMPLE = 1235.98;
 const CODES_KEY = 'usual-office:sheet-number-format-codes';
@@ -134,6 +141,7 @@ function NumberOptions({ format, sample, apply, codes, remember }: OptionsProps)
         Choose Category
         <Select
           aria-label="Choose Category"
+          optionIcons={categoryIcons}
           value={category}
           onChange={(event) => {
             const next = event.currentTarget.value as Category;

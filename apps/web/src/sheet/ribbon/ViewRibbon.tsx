@@ -17,10 +17,11 @@ function freeze(editor: Editor, rows: number, columns: number) {
 function freezeEntries(editor: Editor): MenuEntry[] {
   const { frozenRows, frozenColumns } = editor.view.layout;
   const { row, col } = editor.selection.active;
-  return [
+  const choices: MenuEntry[] = [
     {
       label: 'Freeze at selection',
       icon: 'file:freeze-panes',
+      checked: row > 0 && col > 0 && row === frozenRows && col === frozenColumns,
       disabled: row === 0 && col === 0,
       keywords: ['freeze panes', 'lock rows', 'lock columns'],
       run: () => freeze(editor, row, col),
@@ -29,21 +30,25 @@ function freezeEntries(editor: Editor): MenuEntry[] {
     {
       label: 'Top Row',
       icon: 'file:freeze-top-row',
+      checked: frozenRows === 1,
       keywords: ['Freeze Top Row'],
       run: () => freeze(editor, 1, frozenColumns),
     },
     {
       label: `Up to Row ${row + 1}`,
+      checked: row > 0 && frozenRows === row + 1,
       run: () => freeze(editor, row + 1, frozenColumns),
     },
     {
       label: 'First Column',
       icon: 'file:freeze-first-column',
+      checked: frozenColumns === 1,
       keywords: ['Freeze First Column'],
       run: () => freeze(editor, frozenRows, 1),
     },
     {
       label: `Up to Column ${toA1(0, col).slice(0, -1)}`,
+      checked: col > 0 && frozenColumns === col + 1,
       run: () => freeze(editor, frozenRows, col + 1),
     },
     ...(frozenRows || frozenColumns
@@ -57,6 +62,9 @@ function freezeEntries(editor: Editor): MenuEntry[] {
         ]
       : []),
   ];
+  return choices.map((entry) =>
+    'checked' in entry && entry.checked ? { ...entry, icon: 'checkmark' } : entry,
+  );
 }
 
 const OPTIONS = [
@@ -121,7 +129,7 @@ export function ViewRibbon() {
           <Button
             key={key}
             label={name}
-            icon={options[key] ? 'checkmark' : undefined}
+            icon="checkmark"
             text
             pressed={options[key]}
             keywords={[`${options[key] ? 'hide' : 'show'} ${name.toLowerCase()}`]}

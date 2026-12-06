@@ -65,6 +65,7 @@ export class GridAxis {
   /** The ones hidden by hand, as runs in order. */
   readonly hidden: HiddenRun[] = [];
   /** Those and the filtered ones: every one that takes no space, as runs in order. */
+  readonly #skippedBefore: number[] = [0];
   readonly #skipped: HiddenRun[] = [];
   /** The runs not of the default size, in order, each with the pixels added before it. */
   readonly #sized: { start: number; end: number; size: number; before: number }[] = [];
@@ -87,6 +88,8 @@ export class GridAxis {
       this.#sized.push({ start: run.start, end, size, before });
       before += (end - run.start + 1) * (size - defaultSize);
     }
+    for (const run of this.#skipped)
+      this.#skippedBefore.push((this.#skippedBefore.at(-1) ?? 0) + run.end - run.start + 1);
   }
 
   /** The run of hidden (or filtered) ones that holds an index, if it is one of them. */
@@ -94,6 +97,14 @@ export class GridAxis {
     const runs = this.#skipped;
     const run = runs[lowerBound(runs.length, (i) => (runs[i]?.end ?? Infinity) >= index)];
     return run !== undefined && run.start <= index ? run : undefined;
+  }
+
+  /** Visible rows or columns before this boundary, accounting for overlapping manual hides and filters. */
+  visibleBefore(index: number) {
+    const runs = this.#skipped;
+    const at = lowerBound(runs.length, (i) => (runs[i]?.end ?? Infinity) >= index);
+    const run = runs[at];
+    return index - (this.#skippedBefore[at] ?? 0) - (run ? Math.max(0, index - run.start) : 0);
   }
 
   isHidden(index: number) {

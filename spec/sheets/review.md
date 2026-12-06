@@ -60,7 +60,7 @@ more than one cell limits the check to those cells. Formula results, spill cells
 values are skipped.
 
 The pane shows the current cell's text under Not in Dictionary, marks the word being checked,
-and lists Suggestions from the shared English (U.S.) dictionary. Ignore skips the occurrence.
+and lists Suggestions ranked by edit cost and common word frequency from the shared English (U.S.) dictionary. Ignore skips the occurrence.
 Ignore All skips that word for the check. Add to Dictionary saves the word in the local
 dictionary shared with documents. Change replaces the occurrence with the selected suggestion.
 Change All replaces occurrences of that word in the checked cells. Each Change or Change All is

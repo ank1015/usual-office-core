@@ -18,7 +18,7 @@ import {
 } from './tableModel.ts';
 import { columnName, openFilterMenu, useSheetFilter } from '../filter/sheetFilter.ts';
 import { FilterIcon } from '../filter/FilterMarks.tsx';
-import { filteredRowCount } from '../filter/visibleRows.ts';
+import type { GridAxis } from '../gridGeometry.ts';
 import { sameRange } from '../gridSelection.ts';
 import { tableDataRange } from './tableTotals.ts';
 import { tablePalette } from './tableStyles.ts';
@@ -141,10 +141,10 @@ function Warning({ reason, address }: { reason: string; address: string }) {
  * The look of each cell of the open sheet's tables, for the grid's panes: `undefined` for a
  * cell in none. `address` names the cell (`B3`), for the labels of its controls.
  */
-export function useTableLook() {
+export function useTableLook(rows: GridAxis) {
   const editor = useEditor();
   const tables = useSheetTables();
-  const { filter, filtered } = useSheetFilter();
+  const { filter } = useSheetFilter();
   const palettes = new Map(
     tables.map((table) => [
       table.id,
@@ -197,7 +197,7 @@ export function useTableLook() {
     }
     const total = table.style.totalRow && row === table.range.endRow;
     const firstData = dataStart(table);
-    const visibleRow = row - firstData - filteredRowCount(filtered, firstData, row - 1);
+    const visibleRow = rows.visibleBefore(row) - rows.visibleBefore(firstData);
     const band =
       !total &&
       ((table.style.showRowStripes !== false && visibleRow % 2 === (table.style.preset ? 0 : 1)) ||
