@@ -13,7 +13,7 @@ export type DocumentRow = {
 
 type Actions = {
   rename: (file: DocumentRow, name: string) => void;
-  download: (file: DocumentRow['docs'][number]) => void;
+  download: (file: DocumentRow) => void;
   remove: (file: DocumentRow) => void;
 };
 
@@ -68,15 +68,7 @@ function FileEntry({ file, date, actions }: { file: DocumentRow; date: string; a
         {
           label: 'Download',
           icon: 'download',
-          action: () => {
-            if (file.docs[0]) actions.download(file.docs[0]);
-          },
-          ...(file.docs.length > 1 && {
-            submenu: file.docs.map((doc) => ({
-              label: doc.name,
-              action: () => actions.download(doc),
-            })),
-          }),
+          action: () => actions.download(file),
         },
         { label: 'Delete', icon: 'delete', action: () => actions.remove(file), danger: true },
       ]}

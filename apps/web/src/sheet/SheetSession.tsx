@@ -201,11 +201,6 @@ export const SheetSession = memo(function SheetSession({
             new Blob([sheetCsv(editor)], { type: 'text/csv;charset=utf-8' }),
             fileName(file.name, 'csv'),
           ),
-        native: () =>
-          saveBlob(
-            new Blob([session.model.toJson()], { type: 'application/json' }),
-            fileName(name, 'usheet'),
-          ),
         print: () => openPanel('print'),
       },
     }),

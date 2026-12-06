@@ -199,7 +199,8 @@ ticked.
 ### DOCS-BOOK-010: The workbook file
 
 A workbook file (`.uoffice`) holds a whole workbook as UTF-8 JSON:
-`{ "format": "usual-office-workbook", "version": 1, "name", "tabs": [...], "sheets" }`.
+`{ "format": "usual-office-workbook", "version": 1, "id", "name", "tabs": [...], "sheets" }`,
+`id` being the workbook's ID, as its links name it.
 `tabs` lists every tab in tab order: `{ "kind": "document" | "sheet", "id", "name" }` with
 `group` (`{ id, name }`), `color` and `hidden` when set, a document's engine JSON as `content`
 and a sheet's engine sheet ID as `sheet`. `sheets` is the native grids JSON, or null when the

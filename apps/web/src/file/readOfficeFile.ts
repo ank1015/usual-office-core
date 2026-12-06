@@ -1,5 +1,6 @@
 import type { importDocx } from './docx.ts';
 import type { ImportMessage } from './import.worker.ts';
+import { isWorkbookFile, openWorkbook } from './workbookFile.ts';
 
 export async function readOfficeFile(file: File, progress?: (stage: string) => void) {
   const worker = new Worker(new URL('./import.worker.ts', import.meta.url), { type: 'module' });
@@ -24,6 +25,10 @@ export async function importFromDevice(
   destination?: string,
   progress?: (stage: string) => void,
 ) {
+  if (isWorkbookFile(file.name)) {
+    progress?.('Saving workbook…');
+    return openWorkbook(file);
+  }
   const result = await readOfficeFile(file, progress);
   if (!result) throw new Error('This file could not be opened as a Word document.');
   const { createWorkbook, addDocument, importExcelWorkbook } = await import('../storage.ts');

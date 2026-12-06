@@ -379,6 +379,7 @@ export function DocEditor() {
         </DocPages>
         <TextMenu content={content} actions={control.actions} spelling={spelling} />
         <DocPrintPages
+          id={file?.id}
           mode={view.printMode}
           name={name}
           close={() => {

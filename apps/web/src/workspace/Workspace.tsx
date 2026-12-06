@@ -3,8 +3,6 @@ import { Document as LocalDocument } from '@usual-office/core';
 import {
   listFiles,
   lastOpened,
-  readFile,
-  sheetsId,
   createWorkbook,
   recentWorkbooks,
   workbookDocuments,
@@ -13,14 +11,12 @@ import {
   deleteWorkbook,
   type FileRecord,
 } from '../storage.ts';
-import { DOCX_TYPE } from '../file/docx.ts';
-import { saveBlob, fileName } from '../editor/ribbon/download.ts';
 import { navigate } from '../route.ts';
 import { Artwork } from './Artwork.tsx';
 import { FileList, type DocumentRow } from './FileList.tsx';
 import { DeleteDialog } from '../file/DeleteDialog.tsx';
-import { writeWordFile } from '../file/writeWordFile.ts';
 import { importFromDevice } from '../file/readOfficeFile.ts';
+import { downloadWorkbook } from '../file/workbookFile.ts';
 import './workspace.css';
 async function create(source?: File, progress?: (stage: string) => void) {
   let file: FileRecord;
@@ -30,22 +26,6 @@ async function create(source?: File, progress?: (stage: string) => void) {
     file = await createWorkbook(blank.toJson());
   }
   navigate({ page: 'doc', book: file.book, id: file.id });
-}
-
-async function download(row: Pick<FileRecord, 'id' | 'name'>) {
-  const found = await readFile(row.id);
-  if (!found) throw new Error('Document not found');
-  if (found.sheet) {
-    const grids = await readFile(sheetsId(found.book));
-    if (!grids) throw new Error('Sheet data is unavailable.');
-    saveBlob(
-      new Blob([grids.content], { type: 'application/json' }),
-      fileName(found.bookName, 'usheet'),
-    );
-    return;
-  }
-  const bytes = await writeWordFile({ content: found.content, pending: [] }, row.name);
-  saveBlob(new Blob([bytes], { type: DOCX_TYPE }), fileName(row.name, 'docx'));
 }
 
 export function Workspace({ blocked }: { blocked: boolean }) {
@@ -95,7 +75,7 @@ export function Workspace({ blocked }: { blocked: boolean }) {
           ref={input}
           hidden
           type="file"
-          accept=".docx,.xlsx"
+          accept=".docx,.xlsx,.uoffice"
           aria-label="Import Word document or Excel workbook"
           onChange={(e) => {
             const file = e.target.files?.[0];
@@ -144,7 +124,7 @@ export function Workspace({ blocked }: { blocked: boolean }) {
               files={listed}
               actions={{
                 rename: (file, name) => void renameWorkbook(file.id, name).catch(report),
-                download: (file) => void download(file).catch(report),
+                download: (file) => void downloadWorkbook(file.id).catch(report),
                 remove: setToDelete,
               }}
             />

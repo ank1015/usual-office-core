@@ -390,6 +390,106 @@ export function createSheetWorkbook(content: string, name: string, grids: Workbo
   return storeNewWorkbook(tab, [doc, tab, snapshot]);
 }
 
+/** A whole workbook as one file (DOCS-BOOK-010). */
+export type WorkbookFile = {
+  format: 'usual-office-workbook';
+  version: 1;
+  /** The workbook's ID when it was written, as its links name it. */
+  id: string;
+  name: string;
+  tabs: WorkbookFileTab[];
+  sheets: string | null;
+};
+export type WorkbookFileTab = {
+  kind: 'document' | 'sheet';
+  id: string;
+  name: string;
+  group?: DocGroup;
+  color?: string;
+  hidden?: boolean;
+  content?: string;
+  sheet?: string;
+};
+
+/** Every link to this workbook's tabs in this JSON, pointed at the new workbook's tabs. */
+function relinked(json: string, from: string, to: string, ids: ReadonlyMap<string, string>) {
+  if (!json.includes(from)) return json;
+  return JSON.stringify(
+    JSON.parse(json, (_key, value: unknown) => {
+      if (
+        value !== null &&
+        typeof value === 'object' &&
+        'file' in value &&
+        value.file === from &&
+        'part' in value &&
+        typeof value.part === 'string'
+      )
+        return { ...value, file: to, part: ids.get(value.part) ?? value.part };
+      return value;
+    }),
+  );
+}
+
+/** The workbook as one file: its tabs in order, each document's content, and the grids. */
+export async function workbookFile(book: string): Promise<WorkbookFile> {
+  const records = (await listFiles()).filter((f) => f.book === book);
+  const tabs = workbookDocuments(
+    records.filter((f) => f.kind !== 'sheets'),
+    book,
+  );
+  const first = found(tabs[0]);
+  const grids = records.find((f) => f.kind === 'sheets');
+  return {
+    format: 'usual-office-workbook',
+    version: 1,
+    id: book,
+    name: first.bookName,
+    tabs: tabs.map((t) => ({
+      kind: t.sheet ? 'sheet' : 'document',
+      id: t.id,
+      name: t.name,
+      ...(t.group && { group: t.group }),
+      ...(t.color && { color: t.color }),
+      ...(t.hidden && { hidden: true }),
+      ...(t.sheet ? { sheet: t.sheet } : { content: t.content }),
+    })),
+    sheets: grids?.content ?? null,
+  };
+}
+
+/** A new workbook from a workbook file, with its links pointed at its own tabs. */
+export function openWorkbookFile(file: WorkbookFile) {
+  const book = crypto.randomUUID();
+  const ids = new Map(file.tabs.map((t) => [t.id, crypto.randomUUID()]));
+  const from = file.id;
+  const records: StoredDocument[] = file.tabs.map((t, i) => ({
+    ...newRecord(
+      book,
+      file.name,
+      t.name,
+      t.sheet ? '' : relinked(t.content ?? '', from, book, ids),
+    ),
+    id: found(ids.get(t.id)),
+    tab: i,
+    ...(t.group && { group: t.group }),
+    ...(t.color && { color: t.color }),
+    ...(t.hidden && { hidden: true }),
+    ...(t.kind === 'sheet' && { kind: 'sheet' as const, sheet: t.sheet }),
+  }));
+  if (file.sheets !== null) {
+    const first = found(records[0]);
+    records.push({
+      ...newRecord(book, file.name, '', relinked(file.sheets, from, book, ids)),
+      id: sheetsId(book),
+      tab: -1,
+      kind: 'sheets',
+      createdAt: first.createdAt,
+    });
+  }
+  const active = found(records.find((r) => r.kind !== 'sheets' && !r.hidden) ?? records[0]);
+  return storeNewWorkbook(active, records);
+}
+
 export async function importExcelWorkbook(
   content: string,
   name: string,

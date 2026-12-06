@@ -19,8 +19,15 @@ import {
 } from '../../fonts/googleFonts.ts';
 import { navigate } from '../../route.ts';
 import { TEMPLATES, type Template } from '../../sheet/ribbon/templates.ts';
+import { ExportTabsDialog } from '../../file/ExportTabs.tsx';
+import {
+  openDialog as openSheetDialog,
+  RibbonDialog as SheetDialog,
+} from '../../sheet/ribbon/controls.tsx';
+import { downloadWorkbook, WORKBOOK_EXTENSION } from '../../file/workbookFile.ts';
 import {
   addDocument,
+  addSheet,
   createWorkbook,
   createSheetWorkbook,
   copyWorkbook,
@@ -90,7 +97,8 @@ async function openTemplate(template: Template) {
 export function openFromDevice(book?: string) {
   const input = document.createElement('input');
   input.type = 'file';
-  input.accept = `.docx,.xlsx,${DOCX_TYPE}`;
+  // A workbook file opens as a workbook of its own, so a tab's upload does not offer it.
+  input.accept = `.docx,.xlsx,${DOCX_TYPE}${book ? '' : ',.' + WORKBOOK_EXTENSION}`;
   input.hidden = true;
   input.addEventListener('cancel', () => input.remove());
   input.addEventListener('change', () => {
@@ -239,6 +247,27 @@ export function fileMenu(
           icon: template.icon,
           run: () => void openTemplate(template).catch(report),
         })),
+        ...(file === undefined
+          ? []
+          : ([
+              { type: 'divider' },
+              {
+                label: 'New Document',
+                icon: 'layout:new',
+                run: () => {
+                  using blank = LocalDocument.create();
+                  void createAndOpen(blank.toJson(), undefined, undefined, file.book).catch(report);
+                },
+              },
+              {
+                label: 'New Sheet',
+                icon: 'page:sheet',
+                run: () =>
+                  void addSheet(file.book)
+                    .then((tab) => navigate({ page: 'doc', book: tab.book, id: tab.id }))
+                    .catch(report),
+              },
+            ] as MenuEntry[])),
       ],
     },
     {
@@ -284,56 +313,74 @@ export function fileMenu(
         {
           label: 'Download a copy',
           icon: 'layout:download',
-          run: () =>
-            file?.sheetExport ? file.sheetExport.native() : editor && downloadWord(editor, name),
+          disabled: file === undefined,
+          run: () => file && void downloadWorkbook(file.book, file.flush).catch(report),
         },
       ],
     },
     {
       label: 'Export',
       icon: 'layout:export',
-      submenu: () =>
-        file?.sheetExport
-          ? [
-              {
-                label: 'Download as Excel Workbook (.xlsx)',
-                icon: 'page:sheet',
-                run: file.sheetExport.excel,
-              },
-              {
-                label: 'Download as Workbook (.usheet)',
-                icon: 'page:sheet',
-                run: file.sheetExport.native,
-              },
-              {
-                label: 'Download as CSV UTF-8 (.csv)',
-                icon: 'layout:csv',
-                run: file.sheetExport.csv,
-              },
-              { label: 'Download as PDF (.pdf)', icon: 'layout:pdf', run: file.sheetExport.print },
-            ]
-          : [
-              {
-                label: 'Download as Word Document (.docx)',
-                icon: 'layout:docx',
-                run: () => editor && downloadWord(editor, name),
-              },
-              {
-                label: 'Download as PDF (.pdf)',
-                icon: 'layout:pdf',
-                run: () => openPrintPreview('pdf'),
-              },
-              {
-                label: 'Download as Markdown (.md)',
-                icon: 'layout:markdown',
-                run: () => downloadText(name, true),
-              },
-              {
-                label: 'Download as Plain Text (.txt)',
-                icon: 'layout:text-file',
-                run: () => downloadText(name, false),
-              },
-            ],
+      submenu: () => [
+        {
+          label: file?.sheetExport ? 'This Sheet' : 'This Document',
+          icon: file?.sheetExport ? 'page:sheet' : 'layout:docx',
+          submenu: () =>
+            file?.sheetExport
+              ? [
+                  {
+                    label: 'Download as Excel Workbook (.xlsx)',
+                    icon: 'page:sheet',
+                    run: file.sheetExport.excel,
+                  },
+                  {
+                    label: 'Download as CSV UTF-8 (.csv)',
+                    icon: 'layout:csv',
+                    run: file.sheetExport.csv,
+                  },
+                  {
+                    label: 'Download as PDF (.pdf)',
+                    icon: 'layout:pdf',
+                    run: file.sheetExport.print,
+                  },
+                ]
+              : [
+                  {
+                    label: 'Download as Word Document (.docx)',
+                    icon: 'layout:docx',
+                    run: () => editor && downloadWord(editor, name),
+                  },
+                  {
+                    label: 'Download as PDF (.pdf)',
+                    icon: 'layout:pdf',
+                    run: () => openPrintPreview('pdf'),
+                  },
+                  {
+                    label: 'Download as Markdown (.md)',
+                    icon: 'layout:markdown',
+                    run: () => downloadText(name, true),
+                  },
+                  {
+                    label: 'Download as Plain Text (.txt)',
+                    icon: 'layout:text-file',
+                    run: () => downloadText(name, false),
+                  },
+                ],
+        },
+        {
+          label: 'Choose Tabs…',
+          icon: 'layout:export',
+          disabled: file === undefined,
+          run: () => {
+            if (!file) return;
+            if (file.sheetExport)
+              openSheetDialog((close) => (
+                <ExportTabsDialog file={file} close={close} Dialog={SheetDialog} />
+              ));
+            else openDialog((close) => <ExportTabsDialog file={file} close={close} />);
+          },
+        },
+      ],
     },
     ...(file?.versionHistory
       ? [{ label: 'Version History', icon: 'layout:version-history', run: file.versionHistory }]
