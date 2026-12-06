@@ -147,3 +147,21 @@ test('ranges are written and read as people type them', () => {
   expect(parseRange('Nowhere!A1', sheets, sheet, size)).toBeUndefined();
   expect(parseRange('hello', sheets, sheet, size)).toBeUndefined();
 });
+
+test('text-only source lines supply categories instead of empty numeric series', () => {
+  const data = cells([
+    ['Sales', 'Month', 'Region', 'Costs'],
+    ['10', 'Jan', 'East', '4'],
+    ['20', 'Feb', 'North', '8'],
+    ['15', 'Mar', 'West', '6'],
+    ['0', 'Apr', 'East', '0'],
+  ]);
+  expect(newChartSpec(range(0, 0, 4, 3), data)).toMatchObject({
+    header: true,
+    labels: { sheet, range: range(0, 1, 4, 1) },
+    series: [
+      { range: { sheet, range: range(0, 0, 4, 0) } },
+      { range: { sheet, range: range(0, 3, 4, 3) } },
+    ],
+  });
+});

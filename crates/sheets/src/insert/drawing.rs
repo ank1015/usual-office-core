@@ -33,6 +33,11 @@ pub struct Drawing {
     #[serde(default, skip_serializing_if = "is_false")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub lock_aspect: bool,
+    /// Its place in the sheet's one stack of charts and drawings (see
+    /// [`Workbook::object_order`]): higher is in front. Set by the workbook, not by `setDrawing`.
+    #[serde(default, skip_serializing_if = "crate::insert::is_ground")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub z: u32,
 }
 
 /// Editor properties shared by shapes, text boxes, and pictures.
@@ -672,23 +677,6 @@ impl Workbook {
         self.set_drawing(sheet, drawing)
     }
 
-    pub(super) fn reorder_drawing(&mut self, sheet: &str, id: &str, to: u32) -> Result<(), Error> {
-        let items = &mut self.sheet_mut(sheet)?.objects.insert.drawings;
-        let from = items
-            .iter()
-            .position(|item| item.id == id)
-            .ok_or_else(|| unknown("drawing", id))?;
-        let to = to as usize;
-        if to >= items.len() {
-            return Err(Error::Bounds(
-                "a drawing's place in the stacking order is past the last",
-            ));
-        }
-        let drawing = items.remove(from);
-        items.insert(to, drawing);
-        Ok(())
-    }
-
     pub(super) fn set_drawing(&mut self, id: &str, mut drawing: Drawing) -> Result<(), Error> {
         let index = self.sheet_index(id)?;
         arm_id(
@@ -705,6 +693,7 @@ impl Workbook {
             }),
         )?;
         drawing.normalize(self.sheets[index].bounds())?;
+        let top = self.top_z(index);
         let drawings = &mut self.sheets[index].objects.insert.drawings;
         if let Some(cell) = drawn_cell(&drawing)
             && drawings
@@ -713,9 +702,12 @@ impl Workbook {
         {
             return Err(Error::InvalidFormat("a cell already has a picture"));
         }
+        // Its place in the stack is the workbook's: kept by a change, on top for a new one.
         if let Some(existing) = drawings.iter_mut().find(|item| item.id == drawing.id) {
+            drawing.z = existing.z;
             *existing = drawing;
         } else {
+            drawing.z = top;
             drawings.push(drawing);
         }
         Ok(())

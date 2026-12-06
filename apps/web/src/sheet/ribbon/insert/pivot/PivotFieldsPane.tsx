@@ -5,12 +5,12 @@
 // Value Field Settings. Every change applies to the report at once, as one undoable step.
 
 import type { PivotTable } from '@usual-office/core/sheets';
-import { type DragEvent, useMemo, useRef, useState } from 'react';
+import { type DragEvent, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useEditor } from '../../../editor.tsx';
 import { Icon } from '../../Icon.tsx';
 import { Dropdown, type MenuEntry, MenuEntries, useDropdown } from '../../menu.tsx';
-import { openPane } from '../../hosts.tsx';
+import { closePane, openPane } from '../../hosts.tsx';
 import {
   type Area,
   AREAS,
@@ -63,9 +63,17 @@ function PivotFields({ id }: { id: string }) {
   );
   const [search, setSearch] = useState('');
   const dragged = useRef<Dragged>(undefined);
+  // As Excel's, the pane goes with its PivotTable: on a sheet without it (another sheet, or
+  // the report deleted) the pane closes; pressing outside the report closes it too
+  // (`GridObjects.tsx`). A report made on a new sheet opens the pane a moment before that
+  // sheet is shown, so the pane waits for a frame before it closes.
+  useEffect(() => {
+    if (pivot !== undefined) return;
+    const frame = requestAnimationFrame(closePane);
+    return () => cancelAnimationFrame(frame);
+  }, [pivot]);
 
-  if (pivot === undefined || data === undefined)
-    return <p className="x-pane-caption">Select a cell in a PivotTable to see its fields.</p>;
+  if (pivot === undefined || data === undefined) return null;
   if ('error' in data)
     return (
       <p className="x-pane-caption" role="alert">

@@ -275,6 +275,8 @@ pub(super) fn read(
                 flip_vertical: transform.is_some_and(|x| x.flag("flipV")),
                 lock_aspect: descendant(e, DML, "picLocks")
                     .is_some_and(|e| e.flag("noChangeAspect")),
+                // Put on top: anchors come bottom first.
+                z: 0,
             };
             Op::SetDrawing {
                 sheet: id.into(),

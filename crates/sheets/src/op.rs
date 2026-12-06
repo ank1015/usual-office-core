@@ -220,6 +220,15 @@ pub enum Op {
         #[serde(deserialize_with = "whole_number")]
         to: u32,
     },
+    /// Moves a chart or drawing to a zero-based place in the sheet's one stack of floating
+    /// objects (the last on top; see `Workbook::object_order`), as Bring Forward, Send
+    /// Backward, Bring to Front and Send to Back do.
+    ReorderObject {
+        sheet: String,
+        object: crate::ObjectRef,
+        #[serde(deserialize_with = "whole_number")]
+        to: u32,
+    },
     /// Removes a drawing from the sheet.
     RemoveDrawing { sheet: String, id: String },
     /// Adds or updates a pivot table definition.

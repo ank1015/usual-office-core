@@ -1,4 +1,4 @@
-import { useSelectedChart } from './chart/chartStore.ts';
+import { useChartRangePicking, useSelectedChart } from './chart/chartStore.ts';
 import { PageBreakGuides } from './print/PageBreakGuides.tsx';
 import {
   type CellFormat,
@@ -234,6 +234,7 @@ export function GridWindow({
     [workbook, sheet, version],
   );
   const selectedChart = useSelectedChart();
+  const pickingChartRange = useChartRangePicking();
   const { active, prior, last } = selection;
   const ranges = [...prior, last];
   const { x, y } = viewport.view;
@@ -332,8 +333,11 @@ export function GridWindow({
   return (
     <div
       className="grid-stage"
+      data-chart-picking={pickingChartRange || undefined}
       data-chart-selected={
-        selectedChart && workbook.charts(sheet).some((chart) => chart.id === selectedChart)
+        !pickingChartRange &&
+        selectedChart &&
+        workbook.charts(sheet).some((chart) => chart.id === selectedChart)
           ? ''
           : undefined
       }
@@ -445,13 +449,13 @@ export function GridWindow({
         rowItems={scrollingRows}
         colItems={scrollingColumns}
       />
-      <ChartLayers part="scrolling" {...charts} />
       <GridObjects
         rows={rows}
         cols={cols}
         viewport={viewport}
         frozenRows={frozen.rows}
         frozenColumns={frozen.columns}
+        charts={<ChartLayers part="scrolling" {...charts} />}
       />
       <CopyMark rows={rows} cols={cols} view={viewport.view} />
       <PasteOptions rows={rows} cols={cols} view={viewport.view} />

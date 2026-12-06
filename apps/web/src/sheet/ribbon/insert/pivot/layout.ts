@@ -79,7 +79,7 @@ export function layoutReport(
     text: number(n, i % Math.max(1, M)),
     kind: 'value',
     number: true,
-    detail: { row, column, measure: i % Math.max(1, M) },
+    ...(n == null ? {} : { detail: { row, column, measure: i % Math.max(1, M) } }),
   });
   const totalValue = (
     n: number | undefined,

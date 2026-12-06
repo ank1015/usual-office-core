@@ -5,7 +5,7 @@ import type { ChartPreset, ChartSpec } from '@usual-office/core/sheets';
 
 import type { Editor } from '../editor.tsx';
 import { editChart, revealChart, selectChart } from './chartStore.ts';
-import { cutOf, dataRange, newChartSpec, recut, type SheetCells } from './data.ts';
+import { dataRange, newChartSpec, type SheetCells } from './data.ts';
 
 /** Sheets' size for a new chart. */
 export const NEW_CHART = { width: 600, height: 371 };
@@ -54,36 +54,27 @@ export function insertChart(editor: Editor, preset?: ChartPreset, { excel = fals
   const data = sheetCells(editor);
   const range = dataRange(editor.selection.last, data);
   let base: ChartSpec =
-    range === undefined ? { kind: 'column', series: [] } : newChartSpec(range, data);
-  // Histogram observations are numeric values from the selection, including a numeric line
-  // that chart inference might otherwise reserve for the category axis.
-  if (range !== undefined && preset?.kind === 'histogram' && base.labels !== undefined) {
-    base = recut(base, { sheet: data.sheet, range }, { ...cutOf(base), labels: false });
-  }
+    range === undefined
+      ? { kind: 'column', series: [] }
+      : newChartSpec(range, data, preset?.kind === 'histogram');
   base = { ...base, title: 'Chart Title', legend: preset?.kind === 'waterfall' ? 'top' : 'bottom' };
   const spec = preset ? withChartPreset(base, preset) : base;
   const at = range ?? editor.selection.last;
   const id = crypto.randomUUID();
-  // Beside the data's top right, but not in frozen rows or columns: a chart there would stay
-  // put over the scrolling cells.
-  const { frozenRows, frozenColumns } = editor.view.layout;
-  const row = Math.min(Math.max(at.startRow, frozenRows), data.rowCount - 1);
-  const col = Math.min(Math.max(at.endCol + 1, frozenColumns), data.columnCount - 1);
-  const usedOffsets = new Set(
-    editor.workbook
-      .charts(editor.sheet)
-      .filter((chart) => chart.anchor.row === row && chart.anchor.col === col)
-      .map((chart) => chart.anchor.dy),
-  );
-  let offset = 0;
-  while (usedOffsets.has(offset)) offset += 18;
+  const size = excel ? EXCEL_CHART : NEW_CHART;
+  const anchor = editor.chartPlacement.current?.(at, size, excel) ?? {
+    row: at.startRow,
+    col: Math.min(at.endCol + 1, data.columnCount - 1),
+    dx: 16,
+    dy: 0,
+  };
   const applied = editor.apply({
     type: 'addChart',
     sheet: editor.sheet,
     id,
     spec,
-    anchor: { row, col, dx: 16 + offset, dy: offset },
-    ...(excel ? EXCEL_CHART : NEW_CHART),
+    anchor,
+    ...size,
   });
   if (!applied) return;
   revealChart(id);

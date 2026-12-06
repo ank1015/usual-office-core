@@ -213,6 +213,8 @@ fn samples(base: &Workbook) -> Vec<Vec<Op>> {
         json!({"type": "setCheckboxes", "sheet": S, "ranges": [r(40, 0, 41, 0)], "enabled": true}),
         json!({"type": "moveDrawing", "sheet": S, "id": "d2", "placement": {"type": "overCells", "anchor": anchor, "width": 90, "height": 50}}),
         json!({"type": "reorderDrawing", "sheet": S, "id": "d1", "to": 1}),
+        json!({"type": "reorderObject", "sheet": S, "object": {"kind": "chart", "id": "ch1"}, "to": 2}),
+        json!({"type": "reorderObject", "sheet": S, "object": {"kind": "drawing", "id": "d2"}, "to": 0}),
         json!({"type": "removeDrawing", "sheet": S, "id": "d1"}),
         json!({"type": "setDrawing", "sheet": S, "drawing": {"id": "d2", "placement": {"type": "overCells", "anchor": {"row": 33, "col": 3, "dx": 1, "dy": 1}, "width": 20, "height": 20}, "content": {"type": "shape", "shape": "Line", "text": "Moved"}}}),
         json!({"type": "setPrintAreas", "sheet": "list", "areas": []}),

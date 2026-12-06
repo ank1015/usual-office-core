@@ -4,13 +4,12 @@
 // Total).
 
 import type { PivotAggregate, PivotMeasure, PivotShowAs } from '@usual-office/core/sheets';
-import { useState } from 'react';
+import { useId, useRef, useState } from 'react';
 
 import { type Editor, useEditor } from '../../../editor.tsx';
 import { openDialog, RibbonDialog, RibbonField } from '../../controls.tsx';
 import { pivotOps } from './fit.ts';
 import { AGGREGATES, fieldValues, fieldText, readKinds, measureName, sourceOf } from './model.ts';
-import { Select } from '../../Select.tsx';
 
 export const SHOW_AS: { value: PivotShowAs; label: string }[] = [
   { value: 'normal', label: 'No Calculation' },
@@ -63,6 +62,8 @@ function ValueFieldSettings({
   fields: string[];
 }) {
   const editor = useEditor();
+  const tabsId = useId();
+  const tabButtons = useRef<Array<HTMLButtonElement | null>>([]);
   const [tab, setTab] = useState<'summarize' | 'show'>('summarize');
   const [aggregate, setAggregate] = useState<PivotAggregate>(measure.aggregate);
   const [showAs, setShowAs] = useState<PivotShowAs>(measure.showAs ?? 'normal');
@@ -129,50 +130,60 @@ function ValueFieldSettings({
         <input value={name} onChange={(e) => setName(e.target.value)} />
       </RibbonField>
       <div className="insert-tabs" role="tablist" aria-label="Value field settings">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'summarize'}
-          onClick={() => setTab('summarize')}
-        >
-          Summarize Value By
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'show'}
-          onClick={() => setTab('show')}
-        >
-          Show Value As
-        </button>
+        {(['summarize', 'show'] as const).map((item, i) => (
+          <button
+            type="button"
+            key={item}
+            className="sheet-tool"
+            role="tab"
+            id={`${tabsId}-${item}`}
+            aria-controls={`${tabsId}-panel`}
+            aria-selected={tab === item}
+            tabIndex={tab === item ? 0 : -1}
+            ref={(el) => {
+              tabButtons.current[i] = el;
+            }}
+            onClick={() => setTab(item)}
+            onKeyDown={(event) => {
+              if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+              event.preventDefault();
+              const target = event.key === 'Home' ? 0 : event.key === 'End' ? 1 : 1 - i;
+              setTab(target === 0 ? 'summarize' : 'show');
+              tabButtons.current[target]?.focus();
+            }}
+          >
+            {item === 'summarize' ? 'Summarize Value By' : 'Show Value As'}
+          </button>
+        ))}
       </div>
       {tab === 'summarize' ? (
-        <div role="tabpanel" aria-label="Summarize Value By">
-          <p className="insert-dialog-line">Summarize value field by</p>
-          <div className="insert-listbox" role="listbox" aria-label="Summarize value field by">
+        <div role="tabpanel" id={`${tabsId}-panel`} aria-labelledby={`${tabsId}-summarize`}>
+          <p className="pivot-value-instructions">Summarize value field by</p>
+          <p className="pivot-value-instructions">
+            Choose the type of calculation that you want to use to summarize data from the selected
+            field
+          </p>
+          <select
+            className="pivot-value-list"
+            size={6}
+            aria-label="Summarize value field by"
+            value={aggregate}
+            onChange={(event) => {
+              const entry = AGGREGATES.find(({ value }) => value === event.currentTarget.value);
+              if (entry) choose(entry.value);
+            }}
+          >
             {AGGREGATES.map(({ value, label }) => (
-              <div
-                key={value}
-                role="option"
-                tabIndex={-1}
-                aria-selected={aggregate === value}
-                onClick={() => choose(value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    choose(value);
-                  }
-                }}
-              >
+              <option value={value} key={value}>
                 {label}
-              </div>
+              </option>
             ))}
-          </div>
+          </select>
         </div>
       ) : (
-        <div role="tabpanel" aria-label="Show Value As">
-          <RibbonField label="Show values as">
-            <Select
+        <div role="tabpanel" id={`${tabsId}-panel`} aria-labelledby={`${tabsId}-show`}>
+          <RibbonField label="Show value as">
+            <select
               value={showAs}
               onChange={(e) => {
                 const chosen = SHOW_AS.find((o) => o.value === e.target.value);
@@ -184,12 +195,14 @@ function ValueFieldSettings({
                   {label}
                 </option>
               ))}
-            </Select>
+            </select>
           </RibbonField>
           <div className="pivot-value-bases">
             <RibbonField label="Base field">
-              <Select
+              <select
                 value={baseField}
+                className="pivot-value-list"
+                size={6}
                 disabled={!baseEnabled}
                 onChange={(event) => {
                   setBaseField(Number(event.currentTarget.value));
@@ -201,22 +214,28 @@ function ValueFieldSettings({
                     {field}
                   </option>
                 ))}
-              </Select>
+              </select>
             </RibbonField>
             <RibbonField label="Base item">
-              <Select
+              <select
                 value={baseItem}
+                className="pivot-value-list"
+                size={6}
                 disabled={!itemEnabled}
                 onChange={(event) => setBaseItem(event.currentTarget.value)}
               >
-                <option value="previous">(previous)</option>
-                <option value="next">(next)</option>
+                {itemEnabled ? (
+                  <>
+                    <option value="previous">(previous)</option>
+                    <option value="next">(next)</option>
+                  </>
+                ) : null}
                 {items.map((item) => (
                   <option key={JSON.stringify(item)} value={JSON.stringify(item)}>
                     {fieldText(item, kinds(baseField) === 'date')}
                   </option>
                 ))}
-              </Select>
+              </select>
             </RibbonField>
           </div>
         </div>

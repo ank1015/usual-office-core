@@ -691,7 +691,7 @@ export function addSheet(
     if (move) {
       wb.apply([
         { type: 'removeChart', chart: move.chart.id },
-        { type: 'addChart', sheet, ...move.chart },
+        { type: 'addChart', sheet, ...withoutZ(move.chart) },
       ]);
     }
     const first = found(docs[0]);
@@ -1313,4 +1313,10 @@ export async function saveSheetEdits(id: string, local?: SheetSnapshot) {
   if (record && result.changed)
     announce(id, record.updatedAt, result.structure ? { book: record.book } : undefined);
   return result;
+}
+
+/** A chart as `addChart` takes it: its place in the stack is the workbook's to give. */
+function withoutZ<T extends { z?: number }>(object: T): Omit<T, 'z'> {
+  const { z: _z, ...rest } = object;
+  return rest;
 }

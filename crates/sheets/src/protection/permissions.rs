@@ -193,6 +193,7 @@ impl Workbook {
             Op::SetDrawing { sheet, .. }
             | Op::MoveDrawing { sheet, .. }
             | Op::ReorderDrawing { sheet, .. }
+            | Op::ReorderObject { sheet, .. }
             | Op::RemoveDrawing { sheet, .. }
             | Op::AddChart { sheet, .. }
             | Op::AddComment { sheet, .. }

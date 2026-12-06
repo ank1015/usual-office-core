@@ -138,6 +138,7 @@ impl Workbook {
                     anchor,
                     width,
                     height,
+                    z: 0,
                 },
             ),
             Op::UpdateChart { chart, spec } => self.update_chart(&chart, spec),

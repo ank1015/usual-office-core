@@ -876,6 +876,30 @@ impl Workbook {
                     found.map(|d| drawing_at(&d.placement)),
                 )]
             }
+            Op::ReorderObject { sheet, object, .. } => {
+                let objects = sheet_obj(sheet);
+                let (kind, place) = match object.kind {
+                    crate::ObjectKind::Chart => (
+                        "a chart",
+                        objects
+                            .and_then(|o| o.charts.iter().find(|c| c.id == object.id))
+                            .map(|c| one(c.anchor.row, c.anchor.col)),
+                    ),
+                    crate::ObjectKind::Drawing => {
+                        let found = objects
+                            .and_then(|o| o.insert.drawings.iter().find(|d| d.id == object.id));
+                        (
+                            found.map_or("a drawing", |d| drawing_kind(&d.content)),
+                            found.map(|d| drawing_at(&d.placement)),
+                        )
+                    }
+                };
+                vec![words(
+                    sheet,
+                    format!("Brought forward or sent backward {kind} on {}", name(sheet)),
+                    place,
+                )]
+            }
             Op::SetPivotTable { sheet, pivot } => {
                 let had = sheet_obj(sheet)
                     .is_some_and(|o| o.insert.pivots.iter().any(|p| p.id == pivot.id));

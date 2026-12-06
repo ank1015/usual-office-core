@@ -137,6 +137,11 @@ const isDate = (format: NumberFormat | undefined) =>
 
 /** Sheets' guess at a chart for a range: how it is cut, and its type. */
 export function guess(range: Range, data: SheetCells): { cut: Cut; kind: ChartKind } {
+  const { cut, kind } = infer(range, data);
+  return { cut, kind };
+}
+
+function infer(range: Range, data: SheetCells) {
   const map = filled(data.cells);
   const type = (row: number, col: number) => map.get(key(row, col))?.value.type ?? 'empty';
   // The filled cells of a part of the range, read from the sheet's cells rather than walked:
@@ -162,35 +167,49 @@ export function guess(range: Range, data: SheetCells): { cut: Cut; kind: ChartKi
     const cells = body(s);
     return cells.length > 0 && cells.every((c) => c.value.type === 'number');
   };
-  const labelLine = series[0];
+  const textOnly = (s: Range) => {
+    const values = body(s);
+    return values.length > 0 && values.every((c) => c.value.type === 'text');
+  };
+  const textLabel = series.find(textOnly);
+  const first = series[0];
   const dated =
-    labelLine !== undefined &&
-    body(labelLine).some(
-      (c) => c.value.type === 'number' && isDate(data.numberFormat(c.row, c.col)),
-    );
-  let labels = false;
+    first !== undefined &&
+    body(first).some((c) => c.value.type === 'number' && isDate(data.numberFormat(c.row, c.col)));
+  let labelLine: Range | undefined;
   let kind: ChartKind = 'column';
-  if (labelLine !== undefined && series.length > 1) {
-    if (!numeric(labelLine) || dated) {
-      labels = true;
-      if (dated) kind = 'line';
+  if (first !== undefined && series.length > 1) {
+    if (dated) {
+      labelLine = first;
+      kind = 'line';
+    } else if (textLabel !== undefined) {
+      labelLine = textLabel;
+    } else if (!numeric(first)) {
+      labelLine = first;
     } else if (series.length === 2) {
-      // Two columns of numbers: the first is x, the second y.
-      labels = true;
+      labelLine = first;
       kind = 'scatter';
     }
   }
-  return { cut: { byColumns, header, labels }, kind };
+  return {
+    cut: { byColumns, header, labels: labelLine !== undefined },
+    kind,
+    labelLine,
+    numericLines: series.filter((line) => !textOnly(line)),
+  };
 }
 
-/** The spec of a chart inserted on a range, as Sheets makes it. */
-export function newChartSpec(range: Range, data: SheetCells): ChartSpec {
-  const { cut, kind } = guess(range, data);
-  const { labels, series } = cutRange(data.sheet, range, cut);
+/** The spec of a chart inserted on a range. Histograms use all numeric observations. */
+export function newChartSpec(range: Range, data: SheetCells, observations = false): ChartSpec {
+  const { cut, kind, labelLine, numericLines } = infer(range, data);
   return {
     kind,
-    ...(labels === undefined ? {} : { labels }),
-    series,
+    ...(!observations && labelLine !== undefined
+      ? { labels: { sheet: data.sheet, range: labelLine } }
+      : {}),
+    series: numericLines
+      .filter((line) => observations || line !== labelLine)
+      .map((line) => ({ range: { sheet: data.sheet, range: line } })),
     header: cut.header,
   };
 }

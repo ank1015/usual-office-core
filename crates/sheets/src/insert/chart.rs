@@ -459,8 +459,11 @@ fn histogram(data: impl Iterator<Item = f64> + Clone, bins: Option<u32>) -> Vec<
     };
     let point = |index| match index {
         0 => min,
-        i if i == count => max,
-        _ => (low + f64::from(index) * width).min(high) * scale,
+        i if i == count && bins.is_some() => max,
+        i => {
+            let point = ((low + f64::from(i) * width) * scale).min(f64::MAX);
+            if i == count { point.max(max) } else { point }
+        }
     };
     let mut bins = (0..count)
         .map(|i| ChartBin {

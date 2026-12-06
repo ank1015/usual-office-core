@@ -457,12 +457,25 @@ fn read_insert(
             if !drawings.insert(drawing.id.clone()) {
                 return Err(invalid("duplicate drawing ID"));
             }
+            let (id, z) = (drawing.id.clone(), drawing.z);
             workbook
                 .apply(Op::SetDrawing {
                     sheet: sheet.clone(),
                     drawing,
                 })
                 .map_err(invalid)?;
+            // Its place in the stack, as the file has it (adding put it on top).
+            if let Some(found) = workbook
+                .sheet_mut(&sheet)
+                .map_err(invalid)?
+                .objects
+                .insert
+                .drawings
+                .iter_mut()
+                .find(|d| d.id == id)
+            {
+                found.z = z;
+            }
         }
         for pivot in insert.pivots {
             if !pivots.insert(pivot.id.clone()) {
@@ -571,19 +584,19 @@ fn read_objects(workbook: &mut Workbook, id: &str, objects: SheetObjects) -> Res
         }
         read_table(&mut ops, id, table)?;
     }
-    for chart in objects.charts {
-        ops.push(Op::AddChart {
-            sheet: sheet(),
-            id: chart.id,
-            spec: chart.spec,
-            anchor: chart.anchor,
-            width: chart.width,
-            height: chart.height,
-        });
-    }
+    let stacked: Vec<_> = objects.charts.iter().map(|c| (c.id.clone(), c.z)).collect();
+    ops.extend(objects.charts.into_iter().map(|chart| Op::AddChart {
+        sheet: sheet(),
+        id: chart.id,
+        spec: chart.spec,
+        anchor: chart.anchor,
+        width: chart.width,
+        height: chart.height,
+    }));
     for op in ops {
         workbook.apply(op).map_err(invalid)?;
     }
+    restack_charts(workbook, id, stacked)?;
     for (at, author) in authors {
         workbook
             .restore_note_author(id, at, author)
@@ -593,6 +606,21 @@ fn read_objects(workbook: &mut Workbook, id: &str, objects: SheetObjects) -> Res
         workbook
             .restore_imported_table_header(&table, column, header)
             .map_err(invalid)?;
+    }
+    Ok(())
+}
+
+/// Each chart's place in the stack, as the file has it (adding put each on top).
+fn restack_charts(
+    workbook: &mut Workbook,
+    id: &str,
+    stacked: Vec<(String, u32)>,
+) -> Result<(), Error> {
+    let charts = &mut workbook.sheet_mut(id).map_err(invalid)?.objects.charts;
+    for (chart, z) in stacked {
+        if let Some(found) = charts.iter_mut().find(|c| c.id == chart) {
+            found.z = z;
+        }
     }
     Ok(())
 }

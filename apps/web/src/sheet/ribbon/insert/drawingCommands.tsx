@@ -3,6 +3,8 @@ import type { Editor } from '../../editor.tsx';
 import type { MenuEntry } from '../menu.tsx';
 import { openDialog } from '../hosts.tsx';
 import { objects } from './objectStore.ts';
+import { newDrawingGroup } from './drawingActions.ts';
+import { type Arrange, arranged, arrangeOp, objectStack } from '../../objectOrder.ts';
 import { DrawingAltText, DrawingCrop, DrawingRotation } from './DrawingDialogs.tsx';
 
 export function drawingCommands(
@@ -12,8 +14,10 @@ export function drawingCommands(
 ): MenuEntry[] {
   const { sheet, apply } = editor;
   const { content } = drawing;
-  const index = drawings.findIndex((item) => item.id === drawing.id);
-  const count = drawings.length;
+  // Arranged among every object of the sheet, charts too.
+  const stack = objectStack(editor.workbook.charts(sheet), drawings);
+  const self = { kind: 'drawing' as const, id: drawing.id };
+  const can = (how: Arrange) => arranged(stack, self, how) !== undefined;
   const chosen = () => drawings.filter((item) => objects().drawings.includes(item.id));
   function set(next: Partial<Drawing>) {
     apply({ type: 'setDrawing', sheet, drawing: { ...drawing, ...next } });
@@ -29,8 +33,9 @@ export function drawingCommands(
     );
   }
 
-  function reorder(to: number) {
-    if (to !== index) apply({ type: 'reorderDrawing', sheet, id: drawing.id, to });
+  function arrange(how: Arrange) {
+    const op = arrangeOp(sheet, stack, self, how);
+    if (op) apply(op);
   }
 
   return [
@@ -43,6 +48,7 @@ export function drawingCommands(
       ? ([
           {
             label: 'Crop',
+            icon: 'picture:crop',
             run: () =>
               openDialog((close) => (
                 <DrawingCrop
@@ -54,6 +60,7 @@ export function drawingCommands(
           },
           {
             label: 'Reset Picture',
+            icon: 'picture:reset-picture',
             run: () => {
               const details = { ...drawing.details };
               delete details.crop;
@@ -69,7 +76,7 @@ export function drawingCommands(
           {
             label: 'Group',
             submenu: () => [
-              { label: 'Group', run: () => setGroup(crypto.randomUUID()) },
+              { label: 'Group', run: () => setGroup(newDrawingGroup(drawings)) },
               {
                 label: 'Ungroup',
                 disabled: !chosen().some((item) => item.details?.group !== undefined),
@@ -82,40 +89,40 @@ export function drawingCommands(
     {
       label: 'Bring to Front',
       icon: 'insert:bring-to-front',
-      disabled: index === count - 1,
-      run: () => reorder(count - 1),
+      disabled: !can('front'),
+      run: () => arrange('front'),
       submenu: () => [
         {
           label: 'Bring to Front',
           icon: 'insert:bring-to-front',
-          disabled: index === count - 1,
-          run: () => reorder(count - 1),
+          disabled: !can('front'),
+          run: () => arrange('front'),
         },
         {
           label: 'Bring Forward',
           icon: 'insert:bring-forward',
-          disabled: index === count - 1,
-          run: () => reorder(index + 1),
+          disabled: !can('forward'),
+          run: () => arrange('forward'),
         },
       ],
     },
     {
       label: 'Send to Back',
       icon: 'insert:send-to-back',
-      disabled: index === 0,
-      run: () => reorder(0),
+      disabled: !can('back'),
+      run: () => arrange('back'),
       submenu: () => [
         {
           label: 'Send to Back',
           icon: 'insert:send-to-back',
-          disabled: index === 0,
-          run: () => reorder(0),
+          disabled: !can('back'),
+          run: () => arrange('back'),
         },
         {
           label: 'Send Backward',
           icon: 'insert:send-backward',
-          disabled: index === 0,
-          run: () => reorder(index - 1),
+          disabled: !can('backward'),
+          run: () => arrange('backward'),
         },
       ],
     },
