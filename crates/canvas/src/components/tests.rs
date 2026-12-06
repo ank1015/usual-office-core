@@ -661,6 +661,7 @@ fn canvas_comp_005_conditions() {
     let (mut tree, _) = expanded(&state, r#"<uo-use component="Chip"></uo-use>"#);
     assert!(tree.source().contains("<i data-uo-part=\"k2\">*</i>"));
     let root = tree.find(attr::INSTANCE, "chip");
+    let icon = tree.find(attr::PART, "k2");
     // show-icon: false drops it; resetting brings it back.
     let components = state.clone();
     let mut r = Renderer::new(&components, &Parser);
@@ -674,9 +675,23 @@ fn canvas_comp_005_conditions() {
     rerender_with(&mut tree, &mut r, &root, set(&[("show-icon", "false")]));
     assert!(!tree.source().contains("<i "));
     rerender_with(&mut tree, &mut r, &root, set(&[]));
-    // It comes back; its old id is the canvas's to give back (see the report: an element left
-    // out is removed with its id, CANVAS-COMP-003).
+    // Without memory it comes back with a new id (it was removed with its id).
     assert!(tree.source().contains("<i data-uo-part=\"k2\">*</i>"));
+    assert_ne!(tree.find(attr::PART, "k2"), icon);
+    // With the ids the canvas remembers, a reset brings it back with the same id.
+    let mut memory = IdMemory::new();
+    let icon = tree.find(attr::PART, "k2");
+    rerender_remembering(
+        &mut tree,
+        &mut r,
+        &root,
+        &mut memory,
+        set(&[("show-icon", "false")]),
+    );
+    assert!(!tree.source().contains("<i "));
+    assert_eq!(memory.get("/k1/k2"), Some(&icon));
+    rerender_remembering(&mut tree, &mut r, &root, &mut memory, set(&[]));
+    assert_eq!(tree.find(attr::PART, "k2"), icon);
     // tone!=ghost.
     rerender_with(&mut tree, &mut r, &root, set(&[("tone", "ghost")]));
     assert!(!tree.source().contains("<b "));
@@ -2283,4 +2298,650 @@ fn canvas_comp_021_changes_to_an_instance_state() {
     assert!(tree.source().contains(">Go</button>"));
     let reset: Reset = serde_json::from_value(serde_json::json!(["k3"])).expect("reads");
     assert_eq!(reset, Reset::Parts(vec!["k3".into()]));
+}
+
+// ----- CANVAS-COMP-014: the CSS reader -----
+
+#[test]
+fn canvas_comp_014_tokenizer_follows_css_syntax() {
+    use css::{TokenKind as K, tokenize};
+    let kinds = |text: &str| -> Vec<K> {
+        tokenize(text)
+            .into_iter()
+            .map(|t| t.kind)
+            .filter(|k| *k != K::Whitespace)
+            .collect()
+    };
+    assert_eq!(
+        kinds("a{color:#fff;width:10px;--x:50%}"),
+        [
+            K::Ident,
+            K::OpenCurly,
+            K::Ident,
+            K::Colon,
+            K::Hash { id: true },
+            K::Semicolon,
+            K::Ident,
+            K::Colon,
+            K::Dimension,
+            K::Semicolon,
+            K::Ident,
+            K::Colon,
+            K::Percentage,
+            K::CloseCurly
+        ]
+    );
+    let tokens = tokenize(r".hover\:bg-red");
+    assert_eq!(tokens[1].value, "hover:bg-red");
+    let tokens = tokenize(r".\31 0");
+    assert_eq!(tokens[1].value, "10");
+    let tokens = tokenize("url( a.png ) url(\"b.png\") url(a b)");
+    assert_eq!(tokens[0].kind, K::Url);
+    assert_eq!(tokens[0].value, "a.png");
+    assert_eq!(tokens[2].kind, K::Function);
+    assert_eq!(tokens.last().map(|t| t.kind), Some(K::BadUrl));
+    assert_eq!(kinds("'a\nb'")[0], K::BadString);
+    assert_eq!(kinds("'open")[0], K::String { closed: false });
+    assert_eq!(
+        kinds("/* x */ <!-- -->"),
+        [K::Comment { closed: true }, K::Cdo, K::Cdc]
+    );
+    assert_eq!(
+        kinds("@media -1.5e3 +.5"),
+        [K::AtKeyword, K::Number, K::Number]
+    );
+    assert_eq!(kinds("#1a"), [K::Hash { id: false }]);
+    // A `/*` inside a string is text.
+    let (text, unclosed) = css::without_comments("a{content:'/*'}/* c */b{} /* open");
+    assert_eq!(text, "a{content:'/*'}b{} ");
+    assert_eq!(unclosed.as_deref(), Some("/* open"));
+}
+
+#[test]
+fn canvas_comp_014_stylesheet_rules_and_groups() {
+    use css::{AtBlock, Rule, parse_stylesheet};
+    let sheet = parse_stylesheet(
+        "@charset \"utf-8\";\n.a, .b > c { color: red }\n@media (min-width: 1px) { @supports (x: y) { .c{x:y} } }\n@keyframes k { from { opacity: 0 } }",
+    );
+    assert_eq!(sheet.unread, None);
+    assert_eq!(sheet.rules.len(), 4);
+    assert!(
+        matches!(&sheet.rules[1], Rule::Style { selector, body } if selector == ".a, .b > c" && body == " color: red ")
+    );
+    let Rule::At(media) = &sheet.rules[2] else {
+        panic!("an at-rule")
+    };
+    assert_eq!(media.prelude, "@media (min-width: 1px)");
+    let Some(AtBlock::Rules(inner)) = &media.block else {
+        panic!("a group")
+    };
+    let Rule::At(supports) = &inner[0] else {
+        panic!("nested")
+    };
+    assert!(matches!(&supports.block, Some(AtBlock::Rules(r)) if r.len() == 1));
+    let Rule::At(keyframes) = &sheet.rules[3] else {
+        panic!("keyframes")
+    };
+    assert!(matches!(&keyframes.block, Some(AtBlock::Text(t)) if t.contains("opacity")));
+    // Deep nesting reads without recursion.
+    let deep = "@media x{".repeat(5000) + ".a{b:c}" + &"}".repeat(5000);
+    assert_eq!(parse_stylesheet(&deep).unread, None);
+    // What does not read.
+    let stray = parse_stylesheet(".a{x:y}\ncolor: red;\n.b{x:y}");
+    assert_eq!(stray.unread.as_deref(), Some("color: red;\n.b{x:y}"));
+    assert_eq!(stray.rules.len(), 2);
+    assert_eq!(parse_stylesheet(".a{x:y").unread.as_deref(), Some(".a{x:y"));
+    assert!(parse_stylesheet(".a{content:'x\n}").unread.is_some());
+    assert_eq!(
+        parse_stylesheet(".a{}/* never").unread.as_deref(),
+        Some("/* never")
+    );
+    let long = parse_stylesheet(&format!("x {}", "y".repeat(300)));
+    assert!(long.unread_excerpt().expect("unread").ends_with('…'));
+}
+
+#[test]
+fn canvas_comp_014_declarations_and_selectors() {
+    use css::{compounds, declarations, selector_list, split_pseudo_element};
+    let d = declarations(" color: red ; bad ; width:calc(1px; 2px) !important; --x: {a} ; ");
+    let pairs: Vec<(&str, &str)> = d
+        .iter()
+        .map(|d| (d.name.as_str(), d.value.as_str()))
+        .collect();
+    assert_eq!(
+        pairs,
+        [("color", "red"), ("width", "calc(1px; 2px) !important")]
+    );
+    assert_eq!(
+        selector_list(".a, :is(.b, .c) > d,  e"),
+        [".a", ":is(.b, .c) > d", "e"]
+    );
+    let c = compounds("div.card#x[data-a=\"b\" i]:hover > .t\\:x + p ~ :not(.y)");
+    let texts: Vec<(&str, &str)> = c
+        .iter()
+        .map(|c| (c.combinator.as_str(), c.text.as_str()))
+        .collect();
+    assert_eq!(
+        texts,
+        [
+            ("", "div.card#x[data-a=\"b\" i]:hover"),
+            (">", ".t\\:x"),
+            ("+", "p"),
+            ("~", ":not(.y)")
+        ]
+    );
+    let w = &c[0].wanted;
+    assert_eq!(w.tag.as_deref(), Some("div"));
+    assert!(w.classes.contains("card") && w.ids.contains("x") && w.pseudo);
+    assert!(w.attrs[0].ignore_case && w.attrs[0].value == "b");
+    assert!(c[1].wanted.classes.contains("t:x"));
+    assert!(c[3].wanted.classes.is_empty());
+    let attrs = vec![
+        ("class".to_owned(), "card big".to_owned()),
+        ("id".into(), "x".into()),
+        ("data-a".into(), "B".into()),
+    ];
+    assert!(w.matches("DIV", &attrs));
+    assert_eq!(
+        split_pseudo_element(".a:hover::before"),
+        (".a:hover", "::before")
+    );
+    assert_eq!(split_pseudo_element(".a:after"), (".a", ":after"));
+    assert_eq!(
+        split_pseudo_element(".a::part(x) .b"),
+        (".a::part(x) .b", "")
+    );
+}
+
+// ----- CANVAS-COMP-014: what a component keeps, scoped -----
+
+fn main_css<'a>(fragment: &'a Fragment, ancestors: &'a [Ancestor]) -> MainCss<'a> {
+    MainCss {
+        fragment,
+        root: fragment.roots[0],
+        ancestors,
+        variant_attrs: &[],
+    }
+}
+
+#[test]
+fn canvas_comp_014_own_css_kept_scoped_and_reported() {
+    let main = parse(r#"<div class="card"><h2 class="title">T</h2></div>"#);
+    let out = component_css(
+        "card",
+        &main_css(&main, &[]),
+        "",
+        ".card{padding:8px} .hero h1{color:red}",
+    );
+    assert_eq!(
+        out.css,
+        r#".card:where([data-uo-instance="card"], [data-uo-instance="card"] *) {padding:8px}"#
+    );
+    assert_eq!(out.raw_css, ".card {padding:8px}");
+    assert_eq!(codes(&out.issues), ["css_not_kept"]);
+    assert!(out.issues[0].message.contains(".hero h1"));
+    // A state the main is not in yet is kept, by its subject.
+    let main = parse(r#"<details class="faq-row"><summary>Q</summary></details>"#);
+    let out = component_css(
+        "faq",
+        &main_css(&main, &[]),
+        "",
+        ".faq-row[open] .icon{rotate:90deg}\n.faq-row[open] summary::after{content:'-'}",
+    );
+    assert_eq!(codes(&out.issues), ["css_unmatched"]);
+    let lines: Vec<&str> = out.css.lines().collect();
+    assert_eq!(
+        lines[0],
+        r#":is(.faq-row[open] .icon):where([data-uo-instance="faq"], [data-uo-instance="faq"] *) {rotate:90deg}"#
+    );
+    assert_eq!(
+        lines[1],
+        r#".faq-row[open] summary:where([data-uo-instance="faq"], [data-uo-instance="faq"] *)::after {content:'-'}"#
+    );
+    // CSS that does not read.
+    let out = component_css(
+        "card",
+        &main_css(&parse(r#"<div class="card"></div>"#), &[]),
+        "",
+        ".card{x:y} oops",
+    );
+    assert_eq!(codes(&out.issues), ["css_not_read"]);
+    assert!(out.issues[0].message.contains("oops"));
+    assert_eq!(out.issues[0].id.as_deref(), Some("card"));
+}
+
+#[test]
+fn canvas_comp_014_groups_statements_and_at_rules() {
+    let main = parse(r#"<div class="card"></div>"#);
+    let own = "@import url(x.css);\n@media (min-width: 600px) { .card{a:b} .other{c:d} }\n@supports (x:y) { .nope{e:f} }\n@keyframes spin { to { rotate: 1turn } }\n@charset \"utf-8\";";
+    let out = component_css("card", &main_css(&main, &[]), "", own);
+    let lines: Vec<&str> = out.css.lines().collect();
+    assert_eq!(lines[0], "@charset \"utf-8\";");
+    assert_eq!(lines[1], "@import url(x.css);");
+    assert_eq!(lines[2], "@keyframes spin { to { rotate: 1turn } }");
+    assert_eq!(lines[3], "@media (min-width: 600px) {");
+    assert!(lines[4].starts_with(".card:where("));
+    assert_eq!(lines[5], "}");
+    assert_eq!(lines.len(), 6, "{}", out.css);
+    assert!(
+        out.raw_css
+            .contains("@media (min-width: 600px) {\n.card {a:b}\n}")
+    );
+}
+
+#[test]
+fn canvas_comp_014_rules_taken_from_the_page() {
+    let main = parse(
+        r#"<div class="card" style="color: var(--ink)"><h2>T</h2><button class="btn" data-uo-instance="button"><span class="label">x</span></button></div>"#,
+    );
+    let ancestors: Vec<Ancestor> = vec![
+        ("section".into(), vec![("class".into(), "login".into())]),
+        ("body".into(), vec![]),
+        ("html".into(), vec![]),
+    ];
+    let page = "\
+:root { --ink: var(--base); --base: #111; --unused: 1px }
+body { font-family: Inter; margin: 0 }
+.login .card h2 { a: 1 }
+.signup .card h2 { b: 2 }
+.btn { c: 3 }
+.card .btn { d: 4 }
+[data-uo-theme=\"dark\"] .card { e: 5 }
+.card::before { f: 6; animation: pulse 1s }
+@keyframes pulse { to { opacity: 0 } }
+@keyframes unused { to { opacity: 1 } }
+@font-face { font-family: Inter; src: url(i.woff2) }
+@font-face { font-family: Other; src: url(o.woff2) }";
+    let out = component_css("card", &main_css(&main, &ancestors), page, "");
+    let s = r#":where([data-uo-instance="card"], [data-uo-instance="card"] *)"#;
+    let lines: Vec<&str> = out.css.lines().collect();
+    assert_eq!(lines[0], "@keyframes pulse { to { opacity: 0 } }");
+    assert_eq!(
+        lines[1],
+        "@font-face { font-family: Inter; src: url(i.woff2) }"
+    );
+    assert_eq!(
+        lines[2],
+        r#":where([data-uo-instance="card"]) {--ink: var(--base); --base: #111; font-family: Inter}"#
+    );
+    assert_eq!(lines[3], format!(".card h2{s} {{ a: 1 }}"));
+    assert_eq!(lines[4], format!(".card .btn{s} {{ d: 4 }}"));
+    assert_eq!(
+        lines[5],
+        format!("[data-uo-theme=\"dark\"] .card{s} {{ e: 5 }}")
+    );
+    assert_eq!(
+        lines[6],
+        format!(".card{s}::before {{ f: 6; animation: pulse 1s }}")
+    );
+    assert_eq!(lines.len(), 7, "{}", out.css);
+    assert!(out.issues.is_empty());
+    assert!(out.raw_css.contains(":root {--ink: var(--base)"));
+    assert!(
+        out.raw_css
+            .contains("[data-uo-theme=\"dark\"] .card { e: 5 }")
+    );
+}
+
+#[test]
+fn canvas_comp_014_render_form_blocks_dependencies_first() {
+    let mut state = card_tab();
+    let card = state.get_mut("card").expect("card");
+    card.template = CARD.replace(
+        "</div>",
+        r#"<uo-use component="button" data-uo-part="k4"></uo-use></div>"#,
+    );
+    card.css = ".card{}".into();
+    card.head = vec![r#"<link rel="stylesheet" href="c.css">"#.into()];
+    let button = state.get_mut("button").expect("button");
+    button.css = ".btn{}".into();
+    button.status = Status::Deleted;
+    let blocks = component_blocks(&state, &["card".to_owned()]);
+    assert_eq!(
+        blocks,
+        r#"<style data-uo-component-css="button">.btn{}</style><style data-uo-component-css="card">.card{}</style><link data-uo-component-head="card" rel="stylesheet" href="c.css">"#
+    );
+    // A frame's own stylesheets and head tags.
+    let doc = parse(
+        r#"<html><head><style>.a{}</style><style data-uo-component-css="x">.b{}</style><style data-uo-component-source="y">.c{}</style><link rel="stylesheet" href="f.css"><script src="https://cdn.tailwindcss.com"></script><link rel="icon" href="i"><link data-uo-component-head="z" rel="stylesheet" href="z.css"></head><body><style>.d{}</style></body></html>"#,
+    );
+    assert_eq!(frame_stylesheets(&doc), ".a{}\n.d{}");
+    assert_eq!(
+        frame_head_tags(&doc),
+        [
+            r#"<link rel="stylesheet" href="f.css">"#,
+            r#"<script src="https://cdn.tailwindcss.com"></script>"#
+        ]
+    );
+    // The ancestors of an element in a tree.
+    let tree = page(r#"<main class="m"><div id="d"><p data-uo-id="p">x</p></div></main>"#);
+    let chain = ancestors(&tree, "p");
+    let tags: Vec<&str> = chain.iter().map(|(t, _)| t.as_str()).collect();
+    assert_eq!(tags, ["div", "main", "body", "html"]);
+}
+
+// ----- CANVAS-COMP-018: inferred props -----
+
+fn inferred(html: &str) -> Vec<(String, String)> {
+    let f = parse(html);
+    infer_props(&f, f.roots[0])
+        .into_iter()
+        .map(|i| (f.tag(i.node).unwrap_or_default().to_owned(), i.value))
+        .collect()
+}
+
+#[test]
+fn canvas_comp_018_a_card_gets_its_props() {
+    let got = inferred(
+        r#"<div class="card"><h2>Title</h2><p>Body</p><img src="a.png"><a href="/x">More</a><style>.x{}</style><svg><text>no</text></svg></div>"#,
+    );
+    assert_eq!(
+        got,
+        [
+            ("h2".into(), "title".into()),
+            ("p".into(), "text".into()),
+            ("img".into(), "src:image".into()),
+            ("a".into(), "href:link,label".into())
+        ]
+    );
+    let f = parse(
+        r#"<div class="card"><h2>A</h2><p>B</p><img src="a.png"><a href="/x">More</a></div>"#,
+    );
+    let mut keyed = f.clone();
+    for i in infer_props(&f, f.roots[0]) {
+        keyed.set_attr(i.node, attr::PROP, Some(&i.value));
+    }
+    let (props, _, _) = derive_props_and_slots(&keyed, &[]);
+    let names: Vec<&str> = props.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, ["title", "text", "image", "link", "label"]);
+}
+
+#[test]
+fn canvas_comp_018_names_roles_and_limits() {
+    let got = inferred(
+        r#"<ul class="list"><li class="flex p-2 entry">One</li><li data-name="Second Item">Two</li><li>Three</li><li>Four</li><li><small>c</small></li><li><time>t</time></li><li><blockquote>q</blockquote></li></ul>"#,
+    );
+    let values: Vec<&str> = got.iter().map(|(_, v)| v.as_str()).collect();
+    assert_eq!(
+        values,
+        [
+            "entry",
+            "second-item",
+            "item",
+            "item-2",
+            "caption",
+            "date",
+            "quote"
+        ]
+    );
+    // The main itself is a label; an element inside an instance, a slot or one already binding
+    // is passed over.
+    assert_eq!(
+        inferred(r#"<button class="text-sm">Go</button>"#),
+        [("button".into(), "label".into())]
+    );
+    assert!(inferred(r#"<div><p data-uo-prop="x">a</p><p>b</p></div>"#).is_empty());
+    assert_eq!(
+        inferred(
+            r#"<div><div data-uo-instance="b"><p>no</p></div><div data-uo-slot=""><p>no</p></div><p>yes</p></div>"#
+        ),
+        [("p".into(), "text".into())]
+    );
+    // Twelve at most: a thirteenth candidate is not bound.
+    let many = format!("<div>{}</div>", "<p>x</p>".repeat(13));
+    let got = inferred(&many);
+    assert_eq!(got.len(), MAX_INFERRED);
+    assert_eq!(got[11].1, "text-12");
+}
+
+// ----- CANVAS-COMP-013 step 3: rewriting a main -----
+
+fn rewrite(old_template: &str, html: &str, props: &[Prop]) -> (String, Vec<Issue>) {
+    let old = parse(old_template);
+    let mut new = parse(html);
+    let root = new.roots[0];
+    let issues = align_rewrite(&old, &mut new, root, props);
+    (new.html(), issues)
+}
+
+#[test]
+fn canvas_comp_013_rewrite_aligns_keys() {
+    let card = def("card", "Card", CARD, &[]);
+    // An element inserted before a keyed one: the keyed one keeps its key, the new one takes
+    // none (the old element in its place has another tag), the one after takes its old key.
+    let (html, _) = rewrite(
+        CARD,
+        r#"<div class="card"><span>New</span><h2 data-uo-prop="title">Title</h2><p data-uo-part="k3">Body</p></div>"#,
+        &card.props,
+    );
+    assert_eq!(
+        html,
+        r#"<div class="card" data-uo-part="k1"><span>New</span><h2 data-uo-prop="title">Title</h2><p data-uo-part="k3" data-uo-prop="text">Body</p></div>"#
+    );
+    // A child that names a key matches the old element with that key, never by place.
+    let (html, _) = rewrite(
+        CARD,
+        r#"<div><p data-uo-part="k3">B</p><p>new</p></div>"#,
+        &card.props,
+    );
+    assert!(
+        html.contains(r#"<p data-uo-part="k3" data-uo-prop="text">B</p><p>new</p>"#),
+        "{html}"
+    );
+}
+
+#[test]
+fn canvas_comp_013_rewrite_carries_bindings() {
+    let card = def("card", "Card", CARD, &[]);
+    let (html, issues) = rewrite(
+        CARD,
+        r#"<div><h2>Heading</h2><p data-uo-prop="">Plain</p></div>"#,
+        &card.props,
+    );
+    assert_eq!(
+        html,
+        r#"<div data-uo-part="k1"><h2 data-uo-part="k2" data-uo-prop="title">Heading</h2><p data-uo-part="k3">Plain</p></div>"#
+    );
+    assert_eq!(codes(&issues), ["binding_carried"]);
+    // Not when the prop is bound elsewhere now, nor a text binding on an element holding
+    // elements, nor a prop no longer declared.
+    let (html, issues) = rewrite(
+        CARD,
+        r#"<div><h2><b>x</b></h2><p data-uo-prop="title">t</p></div>"#,
+        &card.props,
+    );
+    assert!(issues.is_empty());
+    assert!(!html.contains("data-uo-prop=\"text\""), "{html}");
+    let (_, issues) = rewrite(CARD, "<div><h2>x</h2><p>y</p></div>", &[]);
+    assert!(issues.is_empty());
+}
+
+// ----- CANVAS-COMP-027: reads -----
+
+#[test]
+fn canvas_comp_027_catalog_counts_and_use() {
+    let mut state = card_tab();
+    state.components.push({
+        let mut d = def("old", "Old", BUTTON, &[]);
+        d.status = Status::Deleted;
+        d
+    });
+    let (one, _) = expanded(&state, &r#"<uo-use component="Card"></uo-use>"#.repeat(2));
+    let (two, _) = expanded(
+        &state,
+        r#"<uo-use component="Card"></uo-use><uo-use component="Button"></uo-use>"#,
+    );
+    let counts = [
+        instance_counts(&one.source()),
+        instance_counts(&two.source()),
+    ];
+    assert_eq!(counts[0].get("card"), Some(&2));
+    let mut r = Renderer::new(&state, &Parser);
+    let all = catalog(&mut r, None, None, &counts);
+    let names: Vec<&str> = all.iter().map(|e| e.name.as_str()).collect();
+    assert_eq!(names, ["Card", "Button"]);
+    assert_eq!(
+        all[0].usage,
+        Usage {
+            instances: 3,
+            frames: 2
+        }
+    );
+    assert_eq!(
+        all[1].usage,
+        Usage {
+            instances: 1,
+            frames: 1
+        }
+    );
+    assert_eq!(
+        all[0].use_,
+        r#"<uo-use component="Card" title="Title" text="Body"></uo-use>"#
+    );
+    assert_eq!(
+        all[1].use_,
+        r#"<uo-use component="Button" label="Go" tone="primary"></uo-use>"#
+    );
+    let json = serde_json::to_value(&all[0]).expect("serializes");
+    assert!(json.get("use").is_some() && json["usage"]["frames"] == 2);
+    assert_eq!(catalog(&mut r, Some("butt"), None, &counts).len(), 1);
+    let deleted = catalog(&mut r, None, Some(Status::Deleted), &counts);
+    assert_eq!(deleted[0].id, "old");
+}
+
+#[test]
+fn canvas_comp_027_definition_usages_and_revisions() {
+    let mut state = card_tab();
+    let panel = r#"<section data-uo-part="k1"><h3 data-uo-part="k2" data-uo-if="tone=ghost" data-uo-prop="title">H</h3><div data-uo-part="k3" data-uo-slot="body"></div></section>"#;
+    state
+        .components
+        .push(def("panel", "Panel", panel, &[tone()]));
+    let mut r = Renderer::new(&state, &Parser);
+    let read = component_read(&mut r, state.get("panel").expect("panel"));
+    assert_eq!(read.parts.len(), 3);
+    assert_eq!(read.parts[1].bindings, ["title"]);
+    assert_eq!(read.parts[1].condition.as_deref(), Some("tone=ghost"));
+    assert_eq!(read.parts[2].slot.as_deref(), Some("body"));
+    let json = serde_json::to_value(&read).expect("serializes");
+    assert_eq!(json["id"], "panel");
+    assert!(json["parts"].is_array());
+    // Usages.
+    let (mut tree, _) = expanded(
+        &state,
+        r#"<uo-use component="Card" title="A"></uo-use><uo-use component="Panel"><uo-use component="Button"></uo-use></uo-use>"#,
+    );
+    let h2 = tree.find(attr::PART, "k2");
+    tree.set_attribute(&h2, "style", Some("color: red"));
+    let card = tree.find(attr::INSTANCE, "card");
+    rerender(&mut tree, &mut Renderer::new(&state, &Parser), &card);
+    let all = usages(&tree, &state, "f1", "p1", None);
+    let summary: Vec<(&str, bool)> = all
+        .iter()
+        .map(|u| (u.component.as_str(), u.nested))
+        .collect();
+    assert_eq!(
+        summary,
+        [("card", false), ("panel", false), ("button", true)]
+    );
+    assert_eq!(all[0].overridden_parts, ["k2"]);
+    assert_eq!(all[0].props["title"], "A");
+    assert_eq!(usages(&tree, &state, "f1", "p1", Some("button")).len(), 1);
+    // Revisions, newest first.
+    set_template(&mut state, "card", &CARD.replace("Body", "B2"));
+    set_template(&mut state, "card", &CARD.replace("Body", "B3"));
+    let card = state.get("card").expect("card");
+    let list = card.revision_list(false);
+    assert_eq!(list.iter().map(|r| r.rev).collect::<Vec<_>>(), [2, 1]);
+    assert!(list[0].template.is_none());
+    assert!(
+        card.revision_list(true)[0]
+            .template
+            .as_deref()
+            .is_some_and(|t| t.contains("B2"))
+    );
+}
+
+#[test]
+fn canvas_comp_027_preview_cells_and_document() {
+    let state = card_tab();
+    let button = state.get("button").expect("button");
+    let cells = preview_cells(
+        button,
+        &BTreeMap::from([(
+            "tone".to_owned(),
+            PreviewValue::Many(vec!["primary".into(), "ghost".into()]),
+        )]),
+    )
+    .expect("cells");
+    assert_eq!(cells.len(), 2);
+    let mut r = Renderer::new(&state, &Parser);
+    let doc = preview_document(&mut r, button, &cells, "<style data-uo-tokens></style>");
+    assert_eq!(doc.matches("data-uo-cell=").count(), 2);
+    assert!(doc.contains("data-tone=\"ghost\"") && doc.contains("uo:preview-size"));
+    assert!(doc.contains("width:720px") && doc.contains("min-height:170px"));
+    assert_eq!(
+        preview_cells(button, &BTreeMap::new()).expect("one").len(),
+        1
+    );
+    let refused = preview_cells(
+        button,
+        &BTreeMap::from([("tone".to_owned(), PreviewValue::One("pink".into()))]),
+    );
+    assert_eq!(refused.unwrap_err().code(), "invalid_value");
+    let many: Vec<String> = (0..13).map(|n| n.to_string()).collect();
+    let refused = preview_cells(
+        button,
+        &BTreeMap::from([("label".to_owned(), PreviewValue::Many(many))]),
+    );
+    assert_eq!(refused.unwrap_err().code(), "too_large");
+}
+
+#[test]
+fn canvas_comp_027_candidates() {
+    let card = r#"<div class="pricing-card p-4"><h3>Basic</h3><p>$9</p><button>Buy</button></div>"#;
+    let one = page(&format!("<main>{card}<p>alone</p></main>"));
+    let two = page(&format!(
+        "<section>{}</section>",
+        card.replace("Basic", "Pro")
+    ));
+    let body = |t: &Tree| {
+        let html = t.children(None);
+        let TreeChild::Element(html) = &html[0] else {
+            panic!()
+        };
+        let TreeChild::Element(b) = &t.children(Some(html))[1] else {
+            panic!()
+        };
+        read_fragment(t, b)
+    };
+    let (f1, f2) = (body(&one), body(&two));
+    let found = candidates(
+        &[("f1".into(), &f1), ("f2".into(), &f2)],
+        CandidateOptions::default(),
+    );
+    assert_eq!(found.len(), 1, "{found:?}");
+    let c = &found[0];
+    assert_eq!((c.occurrences, c.frames, c.elements_each), (2, 2, 4));
+    assert_eq!(c.suggested_name, "Pricing Card");
+    assert_eq!(c.sample_text, "Basic $9 Buy");
+    assert_eq!(c.shape, "div.p-4.pricing-card(h3,p,button)");
+    assert_eq!(c.example.frame, "f1");
+    assert_eq!(
+        c.example.element,
+        one.find_all("class", "pricing-card p-4")[0]
+    );
+    // Fewer frames than asked, and a limit.
+    let opts = CandidateOptions {
+        min_frames: 3,
+        ..CandidateOptions::default()
+    };
+    assert!(candidates(&[("f1".into(), &f1), ("f2".into(), &f2)], opts).is_empty());
+    let opts = CandidateOptions {
+        limit: 0,
+        ..CandidateOptions::default()
+    };
+    assert!(candidates(&[("f1".into(), &f1)], opts).is_empty());
+    let opts: CandidateOptions =
+        serde_json::from_value(serde_json::json!({ "minOccurrences": 1 })).expect("reads");
+    assert_eq!(opts.limit, 12);
 }

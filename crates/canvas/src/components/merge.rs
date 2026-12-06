@@ -560,7 +560,7 @@ fn prune(
 }
 
 /// The value a content prop shows when an instance does not set it: the template's own.
-fn template_value(
+pub(crate) fn template_value(
     prop: &str,
     parts: &BTreeMap<String, PartInfo>,
     template: &Fragment,
