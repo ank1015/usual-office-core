@@ -5,71 +5,43 @@ use std::sync::Arc;
 use crate::apply::Tx;
 use crate::change::{Cause, ChangeKind, Issue};
 use crate::context::{Author, AuthorKind};
-use crate::doc::{self, element_id};
+use crate::doc::{element_id, from_runs};
 use crate::error::{Error, Result};
+use crate::html;
 use crate::model::{Approval, ApprovalStatus, Stream, VersionReason};
 use crate::op::{ApprovalChoice, CanvasOp, Op};
 
 pub const MAX_CHUNK: usize = 1_000_000;
 
-/// The last `n` characters of a text.
-fn tail(text: &str, n: usize) -> &str {
-    let mut start = text.len();
-    for (count, (i, _)) in text.char_indices().rev().enumerate() {
-        if count == n {
-            break;
-        }
-        start = i;
-    }
-    &text[start..]
-}
-
 impl Tx<'_> {
-    fn ids_of(&self, frame: &str) -> (String, Vec<String>) {
-        let f = self.s.frame(frame).expect("checked by the caller");
-        (
-            f.doc.source().to_owned(),
-            f.doc.ids().iter().map(|&n| element_id(n)).collect(),
-        )
-    }
-
-    /// The escaped-HTML decision and the inline-data check for one chunk.
-    fn stream_chunk(&mut self, frame: &str, chunk: &str) -> Result<String> {
+    /// The escaped-HTML decision for one chunk (CANVAS-AGENT-023): the first non-empty chunk
+    /// decides for the stream.
+    fn decoded_chunk(&mut self, frame: &str, chunk: &str) -> Result<String> {
         if chunk.len() > MAX_CHUNK {
             return Err(Error::too_large(format!(
-                "a stream chunk is at most {MAX_CHUNK} bytes"
+                "a stream chunk is at most {MAX_CHUNK} bytes; send it in smaller chunks"
             )));
         }
-        self.written(chunk)?;
-        let source = self
-            .s
-            .frame(frame)
-            .expect("checked")
-            .doc
-            .source()
-            .to_owned();
+        self.written_in(frame, chunk)?;
         let stream = self.s.streams.get_mut(frame).expect("checked");
         if stream.escaped.is_none() && !chunk.is_empty() {
-            stream.escaped = Some(doc::repair_escaped(chunk).is_some());
+            stream.escaped = Some(html::looks_escaped(chunk));
             if stream.escaped == Some(true) {
                 self.issue(Issue {
                     frame: Some(frame.to_owned()),
                     ..Issue::new(
                         "escaped_html_repaired",
-                        "the stream's HTML was escaped; it is decoded",
+                        "the stream's HTML arrived escaped (&lt;div&gt; where <div> belongs) and is \
+                         decoded; send raw markup",
                     )
                 });
             }
         }
-        let stream = &self.s.streams[frame];
-        let chunk = if stream.escaped == Some(true) {
-            doc::decode_escaped(chunk)
+        Ok(if self.s.streams[frame].escaped == Some(true) {
+            html::decode_escaped(chunk)
         } else {
             chunk.to_owned()
-        };
-        let submitted = format!("{}{chunk}", tail(&source, 4096));
-        doc::check_inline_data(&submitted, &stream.held)?;
-        Ok(chunk)
+        })
     }
 
     pub fn begin_stream(&mut self, frame: &str, chunk: Option<&str>) -> Result<()> {
@@ -87,30 +59,62 @@ impl Tx<'_> {
             )));
         }
         let page = f.page.clone();
-        let (base_html, base_ids) = self.ids_of(frame);
-        let base_runs = f.doc.runs();
+        // The base's forms are what the stream's chunks are checked against (CANVAS-AGENT-021).
+        let composed = self.s.composed(frame);
+        let base = self.parsed(frame)?.clone();
+        let mut held = vec![
+            base.source().to_owned(),
+            base.frame_html(html::Form::Agent, true, None),
+            base.render(&composed.context(None, None, None)).html,
+        ];
+        held.extend(composed.held());
         self.s.streams.insert(
             frame.to_owned(),
             Stream {
                 owner: self.cx.author.clone(),
                 started_at: self.cx.at,
                 last_at: self.cx.at,
-                held: Arc::new(base_html.clone()),
-                base_html: base_html.clone(),
-                base_ids: base_runs,
+                held: Arc::new(held),
+                base_html: base.source().to_owned(),
+                base_ids: base.element_id_runs(),
+                len16: 0,
                 escaped: None,
                 pending: Vec::new(),
             },
         );
-        let chunk = self.stream_chunk(frame, chunk.unwrap_or(""))?;
+        let chunk = self.decoded_chunk(frame, chunk.unwrap_or(""))?;
         self.save_version(frame, VersionReason::Replace, None);
         let change = self
             .change(ChangeKind::StreamStarted)
             .page(&page)
             .frame(frame);
         self.record(change);
-        self.edit_doc(frame, None, true, |doc| doc.set_document(&chunk, None))?;
-        self.undo(Op::set_document(frame, &base_html, Some(base_ids)));
+        let stream_held = Arc::clone(&self.s.streams[frame].held);
+        let edited = self.edit_doc(frame, None, true, None, |doc, env| {
+            let held: Vec<&str> = stream_held.iter().map(String::as_str).collect();
+            doc.write_document(
+                frame,
+                &chunk,
+                None,
+                env,
+                &html::WriteOptions {
+                    repair_escaped: false,
+                    check_locks: false,
+                    inline: html::InlineCheck::Stream {
+                        submitted: &chunk,
+                        held: &held,
+                    },
+                },
+            )
+        })?;
+        if edited.is_none() {
+            // The chunk left the source as it was: the frame streams from here.
+            let f = self.s.frame_mut(frame).expect("checked");
+            let doc = f.doc.get(&mut self.meter.budget)?.clone();
+            f.doc = crate::doc::FrameDoc::streaming(doc);
+            let len16 = f.doc.source().encode_utf16().count();
+            self.s.streams.get_mut(frame).expect("opened").len16 = len16;
+        }
         Ok(())
     }
 
@@ -128,14 +132,23 @@ impl Tx<'_> {
         if self.s.frame(frame).is_some_and(|f| f.locked) {
             return Err(Error::locked(frame));
         }
-        let chunk = self.stream_chunk(frame, chunk)?;
-        let (old_html, old_ids) = self.ids_of(frame);
-        self.edit_doc(frame, Some(Cause::Stream), true, |doc| {
-            doc.append(&chunk);
-            Ok(())
-        })?;
-        self.s.streams.get_mut(frame).expect("checked").last_at = self.cx.at;
-        self.undo(Op::set_document(frame, &old_html, Some(old_ids)));
+        let chunk = self.decoded_chunk(frame, chunk)?;
+        let stream = &self.s.streams[frame];
+        let held = Arc::clone(&stream.held);
+        let before16 = stream.len16;
+        let f = self.s.frame_mut(frame).expect("checked");
+        let locked = f.locked;
+        let before = f.doc.source().len();
+        let doc = f
+            .doc
+            .stream_mut()
+            .expect("a streaming frame's document streams");
+        let held: Vec<&str> = held.iter().map(String::as_str).collect();
+        doc.append(&chunk, locked, Some(&held))?;
+        let stream = self.s.streams.get_mut(frame).expect("checked");
+        stream.last_at = self.cx.at;
+        stream.len16 = before16 + chunk.encode_utf16().count();
+        self.appended(frame, before, before16);
         Ok(())
     }
 
@@ -148,7 +161,7 @@ impl Tx<'_> {
             )));
         }
         if chunk.is_empty() {
-            return Err(Error::invalid("a stream chunk is 1 byte or more"));
+            return Err(Error::invalid("a stream chunk is 1–1,000,000 bytes"));
         }
         self.append_chunk(frame, chunk)
     }
@@ -186,14 +199,35 @@ impl Tx<'_> {
         let Some(stream) = self.s.streams.remove(frame) else {
             return Ok(());
         };
-        let (pre_html, pre_ids) = self.ids_of(frame);
+        let f = self.s.frame_mut(frame).expect("a stream's frame");
+        f.doc.settle();
+        let count = f.doc.element_count();
+        // The element limit is not checked per chunk: a stream that went past it has happened,
+        // and the frame refuses further writes until it is smaller (CANVAS-EL-035).
+        if count > html::limits::ELEMENTS {
+            self.issue(Issue {
+                frame: Some(frame.to_owned()),
+                ..Issue::new(
+                    "too_large",
+                    format!(
+                        "the streamed frame has {count} elements, over the limit of {}",
+                        html::limits::ELEMENTS
+                    ),
+                )
+            });
+        }
         for rewrite in &stream.pending {
-            self.edit_doc(frame, Some(rewrite.cause), false, |doc| {
-                (rewrite.run)(doc);
-                Ok(())
+            if let Some(redo) = &rewrite.redo {
+                self.redo(frame, rewrite.cause, redo)?;
+                continue;
+            }
+            self.edit_doc(frame, Some(rewrite.cause), false, None, |doc, env| {
+                (rewrite.run)(doc, env)
             })?;
         }
-        // SEAM: the whole-document work CANVAS-COMP and CANVAS-TOKEN do at the end of a write.
+        // The whole-document work of a write: the short forms the stream wrote are expanded
+        // (CANVAS-COMP-027).
+        self.expand_written(frame)?;
         self.save_version(frame, VersionReason::Stream, None);
         let page = self.s.frame(frame).expect("checked").page.clone();
         let change = self
@@ -201,10 +235,7 @@ impl Tx<'_> {
             .page(&page)
             .frame(frame);
         self.record(change);
-        if self.s.frame(frame).expect("checked").doc.source() != pre_html {
-            self.undo(Op::set_document(frame, &pre_html, Some(pre_ids)));
-        }
-        let base_ids: Vec<String> = doc::from_runs(&stream.base_ids)
+        let base_ids: Vec<String> = from_runs(&stream.base_ids)
             .into_iter()
             .map(element_id)
             .collect();
@@ -306,5 +337,27 @@ impl Tx<'_> {
             frame: frame.into(),
             approval: old,
         });
+    }
+}
+
+impl Tx<'_> {
+    /// `truncateSource`: a stream chunk taken off again (the reverse of an append).
+    pub fn truncate_source(&mut self, frame: &str, length: usize) -> Result<()> {
+        let f = self
+            .s
+            .frame(frame)
+            .ok_or_else(|| Error::not_found("frame", frame))?;
+        let source = f.doc.source();
+        if length >= source.len() {
+            return Ok(());
+        }
+        let prefix = source
+            .get(..length)
+            .ok_or_else(|| Error::invalid("the length is not at a character boundary"))?
+            .to_owned();
+        self.edit_doc(frame, Some(Cause::Stream), true, None, |doc, env| {
+            crate::design::replace_source(doc, &prefix, env)
+        })?;
+        Ok(())
     }
 }

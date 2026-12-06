@@ -325,3 +325,39 @@ test('[CANVAS-TOKEN-015] tokens and themes round-trip; unknown tokens are issues
   );
   expect(added.issues.map((i) => [i.code, i.frame])).toEqual([['unknown_token', 'f1']]);
 });
+
+test('[CANVAS-TOKEN-005] setTheme writes data-uo-theme, and frameTheme reads it back', () => {
+  using canvas = Canvas.create();
+  canvas.apply(
+    [
+      { type: 'createTheme', id: 'th-dark', name: 'dark' },
+      { type: 'addFrame', id: 'f1', page: 'p1', html: '<p>x</p>' },
+    ],
+    at(1),
+  );
+  expect(canvas.frameTheme('f1')).toBeNull();
+  const set = canvas.apply({ type: 'setTheme', frame: 'f1', theme: 'th-dark' }, at(2));
+  expect(canvas.frameHtml('f1')).toContain('data-uo-theme="dark"');
+  expect(canvas.frameTheme('f1')).toBe('th-dark');
+  canvas.apply(set.reverse, at(3));
+  expect(canvas.frameHtml('f1')).toBe('<p>x</p>');
+  expect(canvas.frameTheme('f1')).toBeNull();
+});
+
+test('[CANVAS-AGENT-024] a written colour equal to a token is an issue naming the token', () => {
+  using canvas = Canvas.create();
+  canvas.apply(color('tk-brand', '--brand', '#0055ff'), at(1));
+  const applied = canvas.apply(
+    { type: 'addFrame', id: 'f1', page: 'p1', html: '<p style="color: #0055ff">x</p>' },
+    at(2),
+  );
+  expect(applied.issues.find((i) => i.code === 'hardcoded_token_value')).toMatchObject({
+    frame: 'f1',
+    id: 'tk-brand',
+  });
+  const clean = canvas.apply(
+    { type: 'setDocument', frame: 'f1', html: '<p style="color: var(--brand)">x</p>' },
+    at(3),
+  );
+  expect(clean.issues.map((i) => i.code)).not.toContain('hardcoded_token_value');
+});

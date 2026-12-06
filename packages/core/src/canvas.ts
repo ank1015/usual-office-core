@@ -2,9 +2,12 @@
 // in atomic batches with a context, and its reads.
 
 import { CoreError } from './errors.ts';
+import { parseJson, toJson } from './json.ts';
 export { CoreError } from './errors.ts';
 import { Canvas as WasmCanvas } from '../wasm/usual_wasm.js';
 import type {
+  CanvasRenderOptions,
+  CanvasAncestor as Ancestor,
   CanvasAnchor as Anchor,
   CanvasApplied as Applied,
   CanvasAssetEntry as AssetEntry,
@@ -12,30 +15,50 @@ import type {
   CanvasCatalogEntry as CatalogEntry,
   CanvasChange as Change,
   CanvasChecked as Checked,
+  CanvasChildNode as ChildNode,
+  CanvasCodeLink as CodeLink,
   CanvasCommentCount as CommentCount,
   CanvasCommentsQuery as CommentsQuery,
+  CanvasComponentDef,
   CanvasComponentsQuery as ComponentsQuery,
-  CanvasComponentView as ComponentView,
+  CanvasComponentView,
   CanvasContextInput as Context,
   CanvasDesignContext as DesignContext,
   CanvasDesignContextQuery as DesignContextQuery,
+  CanvasElementEntry as ElementEntry,
+  CanvasElementHtmlOptions as ElementHtmlOptions,
   CanvasFamilyUse as FamilyUse,
   CanvasFlowStart as FlowStart,
   CanvasFontFamily as FontFamily,
+  CanvasFrameAssets as FrameAssets,
   CanvasFrameEntry as FrameEntry,
+  CanvasFrameHtmlOptions as FrameHtmlOptions,
   CanvasGuide as Guide,
+  CanvasHyperlink as Hyperlink,
   CanvasInteraction as Interaction,
   CanvasLibrary as Library,
+  CanvasLibraryAsset,
   CanvasLibraryLink as LibraryLink,
   CanvasLibraryUpdate as LibraryUpdate,
   CanvasLinkView as LinkView,
   CanvasOp as Op,
+  CanvasOutline as Outline,
+  CanvasOutlineOptions as OutlineOptions,
   CanvasPageEntry as PageEntry,
   CanvasPrototype as Prototype,
   CanvasPublication as Publication,
   CanvasPublishEntry as PublishEntry,
+  CanvasReadHtml as ReadHtml,
+  CanvasReadHtmlOptions as ReadHtmlOptions,
   CanvasReadingOrderOptions as ReadingOrderOptions,
+  CanvasRendered as Rendered,
   CanvasRevisionEntry as RevisionEntry,
+  CanvasSearched as Searched,
+  CanvasSearchOptions as SearchOptions,
+  CanvasSelected as Selected,
+  CanvasSelectedMany as SelectedMany,
+  CanvasSelectOptions as SelectOptions,
+  CanvasSnapshot,
   CanvasStreamInfo as StreamInfo,
   CanvasSummary as Summary,
   CanvasSummaryQuery as SummaryQuery,
@@ -45,10 +68,38 @@ import type {
   CanvasTokenKind as TokenKind,
   CanvasTokensQuery as TokensQuery,
   CanvasTokenUsage as TokenUsage,
+  CanvasTreeEntry as TreeEntry,
+  CanvasTreeOptions as TreeOptions,
   CanvasVersionEntry as VersionEntry,
+  CanvasVersionHtmlOptions as VersionHtmlOptions,
 } from '../wasm/usual_wasm.js';
 
 export type {
+  CanvasAncestor as Ancestor,
+  CanvasAssetRef as AssetRef,
+  CanvasChildNode as ChildNode,
+  CanvasCodeLink as CodeLink,
+  CanvasElementEntry as ElementEntry,
+  CanvasElementHtmlOptions as ElementHtmlOptions,
+  CanvasElementOp as ElementOp,
+  CanvasForm as Form,
+  CanvasFrameAssets as FrameAssets,
+  CanvasFrameHtmlOptions as FrameHtmlOptions,
+  CanvasHyperlink as Hyperlink,
+  CanvasOutline as Outline,
+  CanvasOutlineOptions as OutlineOptions,
+  CanvasReadHtml as ReadHtml,
+  CanvasReadHtmlOptions as ReadHtmlOptions,
+  CanvasRendered as Rendered,
+  CanvasSearched as Searched,
+  CanvasSearchOptions as SearchOptions,
+  CanvasSearchResult as SearchResult,
+  CanvasSelected as Selected,
+  CanvasSelectedMany as SelectedMany,
+  CanvasSelectOptions as SelectOptions,
+  CanvasTreeEntry as TreeEntry,
+  CanvasTreeOptions as TreeOptions,
+  CanvasVersionHtmlOptions as VersionHtmlOptions,
   CanvasAnchor as Anchor,
   CanvasApplied as Applied,
   CanvasApproval as Approval,
@@ -63,10 +114,8 @@ export type {
   CanvasCommentAnchor as CommentAnchor,
   CanvasCommentCount as CommentCount,
   CanvasCommentsQuery as CommentsQuery,
-  CanvasComponentDef as ComponentDef,
   CanvasComponentOp as ComponentOp,
   CanvasComponentsQuery as ComponentsQuery,
-  CanvasComponentView as ComponentView,
   CanvasContextInput as Context,
   CanvasDesignContext as DesignContext,
   CanvasDesignContextQuery as DesignContextQuery,
@@ -95,7 +144,6 @@ export type {
   CanvasReadingOrderOptions as ReadingOrderOptions,
   CanvasRevisionEntry as RevisionEntry,
   CanvasSlot as Slot,
-  CanvasSnapshot as Snapshot,
   CanvasStatus as Status,
   CanvasStreamInfo as StreamInfo,
   CanvasSummary as Summary,
@@ -110,6 +158,21 @@ export type {
   CanvasTokenUsage as TokenUsage,
   CanvasVersionEntry as VersionEntry,
 } from '../wasm/usual_wasm.js';
+
+/** A component definition; a component without code has `code: null`. */
+export type ComponentDef = Omit<CanvasComponentDef, 'code'> & { code: CodeLink | null };
+/** `component(id)`: the definition with its parts. */
+export type ComponentView = Omit<CanvasComponentView, 'code'> & { code: CodeLink | null };
+/** A component as an import carries it; `code` may be `null` or left out. */
+export type Snapshot = Omit<CanvasSnapshot, 'code'> & { code?: CodeLink | null };
+/** An asset of a library tab, with its bytes, for `setLibraries`. */
+export type LibraryAsset = CanvasLibraryAsset & { bytes: Uint8Array };
+/** A read with the frame revision it was made at, for `ifRevision`. */
+export type Revised<T> = T & { revision: number };
+/** `renderFrame`'s options (CANVAS-EL-009): asset ids to the URLs the render form uses. */
+export type RenderOptions = Omit<CanvasRenderOptions, 'assetUrls'> & {
+  assetUrls?: Record<string, string>;
+};
 
 /**
  * The canvas engine's refusals, thrown as Errors whose message is `{ code, message, details? }`
@@ -137,12 +200,11 @@ function call<T>(fn: () => T): T {
 
 /** A read the engine returns as JSON. */
 function read<T>(fn: () => string): T {
-  return JSON.parse(call(fn)) as T;
+  return parseJson<T>(call(fn));
 }
 
 /** An optional argument, sent as JSON. */
-const optional = (value: object | undefined) =>
-  value === undefined ? undefined : JSON.stringify(value);
+const optional = (value: object | undefined) => (value === undefined ? undefined : toJson(value));
 
 /** A batch the engine returns, with each asset's bytes (JSON numbers) as a `Uint8Array`. */
 function withBytes(ops: Op[]): Op[] {
@@ -279,9 +341,84 @@ export class Canvas implements Disposable {
     return read(() => this.#inner.frame(id));
   }
 
-  /** A frame's HTML source. */
-  frameHtml(frame: string): string {
-    return call(() => this.#inner.frameHtml(frame));
+  /** A frame's HTML: the source form (default) or the agent form (CANVAS-EL-008, -010). */
+  frameHtml(frame: string, options?: FrameHtmlOptions): string {
+    return call(() => this.#inner.frameHtml(frame, optional(options)));
+  }
+
+  /** The document an iframe loads (CANVAS-EL-009). */
+  renderFrame(frame: string, options?: RenderOptions): Rendered {
+    return read(() => this.#inner.renderFrame(frame, optional(options)));
+  }
+
+  elementTree(frame: string, options?: TreeOptions): TreeEntry[] {
+    return read(() => this.#inner.elementTree(frame, optional(options)));
+  }
+
+  element(frame: string, element: string): ElementEntry {
+    return read(() => this.#inner.element(frame, element));
+  }
+
+  childNodes(frame: string, element: string): ChildNode[] {
+    return read(() => this.#inner.childNodes(frame, element));
+  }
+
+  ancestors(frame: string, element: string): Ancestor[] {
+    return read(() => this.#inner.ancestors(frame, element));
+  }
+
+  hyperlink(frame: string, element: string): Hyperlink {
+    return read(() => this.#inner.hyperlink(frame, element));
+  }
+
+  /** `[data-uo-id="eN"]`: finds the element in the agent and render forms. */
+  elementSelector(frame: string, element: string): string {
+    return call(() => this.#inner.elementSelector(frame, element));
+  }
+
+  elementHtml(frame: string, element: string, options?: ElementHtmlOptions): string {
+    return call(() => this.#inner.elementHtml(frame, element, optional(options)));
+  }
+
+  /** A bounded read of one form of a frame, or of one element (CANVAS-AGENT-009). */
+  readHtml(frame: string, options?: ReadHtmlOptions): Revised<ReadHtml> {
+    return read(() => this.#inner.readHtml(frame, optional(options)));
+  }
+
+  /** A text view of a frame's element tree (CANVAS-AGENT-011). */
+  outline(frame: string, options?: OutlineOptions): Revised<Outline> {
+    return read(() => this.#inner.outline(frame, optional(options)));
+  }
+
+  /** Literal text across frames (CANVAS-AGENT-012). */
+  search(query: string, options?: SearchOptions): Searched {
+    return read(() => this.#inner.search(query, optional(options)));
+  }
+
+  select(frame: string, selector: string, options?: SelectOptions): Revised<Selected> {
+    return read(() => this.#inner.select(frame, selector, optional(options)));
+  }
+
+  selectMany(
+    frames: string[] | 'all',
+    selector: string,
+    options: { limit?: number } = {},
+  ): SelectedMany {
+    return read(() => this.#inner.selectMany(toJson(frames), selector, optional(options)));
+  }
+
+  matches(frame: string, element: string, selector: string): boolean {
+    return call(() => this.#inner.matches(frame, element, selector));
+  }
+
+  /** Every `asset:<id>` a frame names (CANVAS-AGENT-027). */
+  frameAssets(frame: string): FrameAssets {
+    return read(() => this.#inner.frameAssets(frame));
+  }
+
+  /** The id of the data link an element names, or `null` (CANVAS-LINK-005). */
+  elementLink(frame: string, element: string): string | null {
+    return call(() => this.#inner.elementLink(frame, element)) ?? null;
   }
 
   guides(page?: string): Guide[] {
@@ -312,8 +449,8 @@ export class Canvas implements Disposable {
     return read(() => this.#inner.versions(frame));
   }
 
-  versionHtml(frame: string, version: string): string {
-    return call(() => this.#inner.versionHtml(frame, version));
+  versionHtml(frame: string, version: string, options?: VersionHtmlOptions): string {
+    return call(() => this.#inner.versionHtml(frame, version, optional(options)));
   }
 
   readingOrder(page: string, options?: ReadingOrderOptions): string[] {
@@ -349,10 +486,15 @@ export class Canvas implements Disposable {
     return read(() => this.#inner.designContext(optional(query)));
   }
 
-  /** The publications of the workbook's other canvas tabs (CANVAS-COMP-029). Not stored. */
-  setLibraries(libraries: Library[]): void {
-    const json = JSON.stringify(libraries);
-    call(() => this.#inner.setLibraries(json));
+  /**
+   * The publications of the workbook's other canvas tabs (CANVAS-COMP-029), with the assets
+   * their components name, copied when a component is used or pulled. Not stored.
+   */
+  setLibraries(libraries: Library[], assets: LibraryAsset[] = []): void {
+    const json = toJson(libraries);
+    const meta = toJson(assets.map(({ bytes: _bytes, ...asset }) => asset));
+    const { data, lengths } = packed(assets.map((asset) => asset.bytes));
+    call(() => this.#inner.setLibraries(json, meta, data, lengths));
   }
 
   tokens(query?: TokensQuery): Token[] {

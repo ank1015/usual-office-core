@@ -7,6 +7,12 @@ use std::collections::BTreeMap;
 use usual_canvas::comments::CommentsQuery;
 use usual_canvas::components::Library;
 use usual_canvas::design::{ComponentsQuery, TokensQuery};
+use usual_canvas::elements::{
+    ElementHtmlOptions, FrameHtmlOptions, RenderOptions, SearchOptions, SelectOptions, TreeOptions,
+    VersionHtmlOptions,
+};
+use usual_canvas::html::{OutlineOptions, ReadHtmlOptions};
+use usual_canvas::model::LibraryAsset;
 use usual_canvas::reads::{DesignContextQuery, ReadingOrderOptions, SummaryQuery};
 use usual_canvas::tokens::TokenKind;
 use usual_canvas::{Context, ContextInput, Op};
@@ -20,6 +26,7 @@ export type CanvasOp =
   | CanvasTokenOp
   | CanvasComponentOp
   | CanvasProtoOp
+  | CanvasElementOp
   | { type: string; [field: string]: unknown };
 /** What `check` returns (CANVAS-AGENT-007). */
 export type CanvasChecked =
@@ -270,17 +277,256 @@ impl Canvas {
         out(&self.inner.state().frame_read(frame).map_err(refusal)?)
     }
 
-    /// A frame's HTML. SEAM: the forms and options of CANVAS-EL's `frameHtml` come with the
-    /// elements module; until then it is the source as stored.
+    /// A frame's HTML in a form (CANVAS-EL-008, -010): `CanvasFrameHtmlOptions` as JSON.
+    ///
+    /// # Errors
+    ///
+    /// `not_found` for an unknown frame; the options not read.
+    #[wasm_bindgen(js_name = frameHtml)]
+    pub fn frame_html(&self, frame: &str, options_json: Option<String>) -> Result<String, JsError> {
+        let opts: FrameHtmlOptions = options(options_json.as_deref())?;
+        self.inner.state().frame_html(frame, &opts).map_err(refusal)
+    }
+
+    /// `CanvasRenderOptions` in, `CanvasRendered` out, as JSON (CANVAS-EL-009).
+    ///
+    /// # Errors
+    ///
+    /// `not_found` for an unknown frame; the options not read.
+    #[wasm_bindgen(js_name = renderFrame)]
+    pub fn render_frame(
+        &self,
+        frame: &str,
+        options_json: Option<String>,
+    ) -> Result<String, JsError> {
+        let opts: RenderOptions = options(options_json.as_deref())?;
+        out(&self
+            .inner
+            .state()
+            .render_frame(frame, &opts)
+            .map_err(refusal)?)
+    }
+
+    /// `CanvasTreeOptions` in, `CanvasTreeEntry[]` out, as JSON (CANVAS-EL-032).
+    ///
+    /// # Errors
+    ///
+    /// `not_found` for an unknown frame or element.
+    #[wasm_bindgen(js_name = elementTree)]
+    pub fn element_tree(
+        &self,
+        frame: &str,
+        options_json: Option<String>,
+    ) -> Result<String, JsError> {
+        let opts: TreeOptions = options(options_json.as_deref())?;
+        out(&self
+            .inner
+            .state()
+            .element_tree(frame, &opts)
+            .map_err(refusal)?)
+    }
+
+    /// `CanvasElementEntry` as JSON (CANVAS-EL-033).
+    ///
+    /// # Errors
+    ///
+    /// `not_found` for an unknown frame or element.
+    pub fn element(&self, frame: &str, element: &str) -> Result<String, JsError> {
+        out(&self
+            .inner
+            .state()
+            .element_read(frame, element)
+            .map_err(refusal)?)
+    }
+
+    /// `CanvasChildNode[]` as JSON (CANVAS-EL-033).
+    ///
+    /// # Errors
+    ///
+    /// `not_found` for an unknown frame or element.
+    #[wasm_bindgen(js_name = childNodes)]
+    pub fn child_nodes(&self, frame: &str, element: &str) -> Result<String, JsError> {
+        out(&self
+            .inner
+            .state()
+            .child_nodes(frame, element)
+            .map_err(refusal)?)
+    }
+
+    /// `CanvasAncestor[]` as JSON (CANVAS-EL-033).
+    ///
+    /// # Errors
+    ///
+    /// `not_found` for an unknown frame or element.
+    pub fn ancestors(&self, frame: &str, element: &str) -> Result<String, JsError> {
+        out(&self
+            .inner
+            .state()
+            .ancestors(frame, element)
+            .map_err(refusal)?)
+    }
+
+    /// `CanvasHyperlink` as JSON (CANVAS-EL-028).
+    ///
+    /// # Errors
+    ///
+    /// `not_found` for an unknown frame or element.
+    pub fn hyperlink(&self, frame: &str, element: &str) -> Result<String, JsError> {
+        out(&self
+            .inner
+            .state()
+            .hyperlink(frame, element)
+            .map_err(refusal)?)
+    }
+
+    /// The selector that finds the element in the agent and render forms (CANVAS-AGENT-010).
+    ///
+    /// # Errors
+    ///
+    /// `not_found` for an unknown frame or element.
+    #[wasm_bindgen(js_name = elementSelector)]
+    pub fn element_selector(&self, frame: &str, element: &str) -> Result<String, JsError> {
+        self.inner
+            .state()
+            .element_selector(frame, element)
+            .map_err(refusal)
+    }
+
+    /// An element's HTML (CANVAS-EL-033): `CanvasElementHtmlOptions` as JSON.
+    ///
+    /// # Errors
+    ///
+    /// `not_found` for an unknown frame or element; the options not read.
+    #[wasm_bindgen(js_name = elementHtml)]
+    pub fn element_html(
+        &self,
+        frame: &str,
+        element: &str,
+        options_json: Option<String>,
+    ) -> Result<String, JsError> {
+        let opts: ElementHtmlOptions = options(options_json.as_deref())?;
+        self.inner
+            .state()
+            .element_html(frame, element, &opts)
+            .map_err(refusal)
+    }
+
+    /// `CanvasReadHtmlOptions` in, `{ revision } & CanvasReadHtml` out, as JSON
+    /// (CANVAS-AGENT-009).
+    ///
+    /// # Errors
+    ///
+    /// `not_found`, `invalid_value` for options out of range.
+    #[wasm_bindgen(js_name = readHtml)]
+    pub fn read_html(&self, frame: &str, options_json: Option<String>) -> Result<String, JsError> {
+        let opts: ReadHtmlOptions = options(options_json.as_deref())?;
+        out(&self
+            .inner
+            .state()
+            .read_html(frame, &opts)
+            .map_err(refusal)?)
+    }
+
+    /// `CanvasOutlineOptions` in, `{ revision } & CanvasOutline` out, as JSON (CANVAS-AGENT-011).
+    ///
+    /// # Errors
+    ///
+    /// `not_found`, `invalid_value` for options out of range.
+    pub fn outline(&self, frame: &str, options_json: Option<String>) -> Result<String, JsError> {
+        let opts: OutlineOptions = options(options_json.as_deref())?;
+        out(&self.inner.state().outline(frame, &opts).map_err(refusal)?)
+    }
+
+    /// `CanvasSearchOptions` in, `CanvasSearched` out, as JSON (CANVAS-AGENT-012).
+    ///
+    /// # Errors
+    ///
+    /// `not_found` for an unknown frame or page, `invalid_value` for options out of range.
+    pub fn search(&self, query: &str, options_json: Option<String>) -> Result<String, JsError> {
+        let opts: SearchOptions = options(options_json.as_deref())?;
+        out(&self.inner.state().search(query, &opts).map_err(refusal)?)
+    }
+
+    /// `CanvasSelectOptions` in, `{ revision } & CanvasSelected` out, as JSON
+    /// (CANVAS-AGENT-014).
+    ///
+    /// # Errors
+    ///
+    /// `not_found`, `invalid_selector`, `unsupported_selector`, `invalid_value`.
+    pub fn select(
+        &self,
+        frame: &str,
+        selector: &str,
+        options_json: Option<String>,
+    ) -> Result<String, JsError> {
+        let opts: SelectOptions = options(options_json.as_deref())?;
+        out(&self
+            .inner
+            .state()
+            .select(frame, selector, &opts)
+            .map_err(refusal)?)
+    }
+
+    /// `selectMany` (CANVAS-AGENT-014): `frames_json` a `string[]` or `"all"`; `CanvasSelectedMany`
+    /// out, as JSON.
+    ///
+    /// # Errors
+    ///
+    /// `not_found`, `invalid_selector`, `unsupported_selector`, `invalid_value`.
+    #[wasm_bindgen(js_name = selectMany)]
+    pub fn select_many(
+        &self,
+        frames_json: &str,
+        selector: &str,
+        options_json: Option<String>,
+    ) -> Result<String, JsError> {
+        let frames: serde_json::Value = read(frames_json)?;
+        let frames: Option<Vec<String>> = match frames {
+            serde_json::Value::String(s) if s == "all" => None,
+            v => Some(
+                serde_json::from_value(v).map_err(|_| invalid("frames is an id array or 'all'"))?,
+            ),
+        };
+        let opts: SelectOptions = options(options_json.as_deref())?;
+        out(&self
+            .inner
+            .state()
+            .select_many(frames.as_deref(), selector, opts.limit)
+            .map_err(refusal)?)
+    }
+
+    /// Whether an element matches a selector (CANVAS-AGENT-014).
+    ///
+    /// # Errors
+    ///
+    /// `not_found`, `invalid_selector`, `unsupported_selector`.
+    pub fn matches(&self, frame: &str, element: &str, selector: &str) -> Result<bool, JsError> {
+        self.inner
+            .state()
+            .matches(frame, element, selector)
+            .map_err(refusal)
+    }
+
+    /// `CanvasFrameAssets` as JSON (CANVAS-AGENT-027).
     ///
     /// # Errors
     ///
     /// `not_found` for an unknown frame.
-    #[wasm_bindgen(js_name = frameHtml)]
-    pub fn frame_html(&self, frame: &str) -> Result<String, JsError> {
+    #[wasm_bindgen(js_name = frameAssets)]
+    pub fn frame_assets(&self, frame: &str) -> Result<String, JsError> {
+        out(&self.inner.state().frame_assets(frame).map_err(refusal)?)
+    }
+
+    /// The id of the data link an element names, or `undefined` (CANVAS-LINK-005).
+    ///
+    /// # Errors
+    ///
+    /// `not_found` for an unknown frame or element.
+    #[wasm_bindgen(js_name = elementLink)]
+    pub fn element_link(&self, frame: &str, element: &str) -> Result<Option<String>, JsError> {
         self.inner
-            .frame_source(frame)
-            .map(str::to_owned)
+            .state()
+            .element_link(frame, element)
             .map_err(refusal)
     }
 
@@ -359,10 +605,16 @@ impl Canvas {
     ///
     /// `not_found` for an unknown frame or version.
     #[wasm_bindgen(js_name = versionHtml)]
-    pub fn version_html(&self, frame: &str, version: &str) -> Result<String, JsError> {
+    pub fn version_html(
+        &self,
+        frame: &str,
+        version: &str,
+        options_json: Option<String>,
+    ) -> Result<String, JsError> {
+        let opts: VersionHtmlOptions = options(options_json.as_deref())?;
         self.inner
             .state()
-            .version_html(frame, version)
+            .version_form(frame, version, &opts)
             .map_err(refusal)
     }
 
@@ -459,9 +711,27 @@ impl Canvas {
     ///
     /// `invalid_value` when the libraries are not read.
     #[wasm_bindgen(js_name = setLibraries)]
-    pub fn set_libraries(&mut self, libraries_json: &str) -> Result<(), JsError> {
+    pub fn set_libraries(
+        &mut self,
+        libraries_json: &str,
+        assets_json: Option<String>,
+        data: Option<Vec<u8>>,
+        lengths: Option<Vec<u32>>,
+    ) -> Result<(), JsError> {
         let libraries: Vec<Library> = read(libraries_json)?;
+        let mut assets: Vec<LibraryAsset> = options(assets_json.as_deref())?;
+        let bytes = split(
+            data.as_deref().unwrap_or_default(),
+            lengths.as_deref().unwrap_or_default(),
+        )?;
+        if bytes.len() != assets.len() {
+            return Err(invalid("each library asset comes with its bytes"));
+        }
+        for (asset, bytes) in assets.iter_mut().zip(bytes) {
+            asset.bytes = std::sync::Arc::new(bytes);
+        }
         self.inner.set_libraries(libraries);
+        self.inner.set_library_assets(assets);
         Ok(())
     }
 

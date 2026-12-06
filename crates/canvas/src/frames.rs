@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use crate::apply::Tx;
 use crate::change::{Cause, ChangeKind, Issue};
-use crate::doc::{self, FrameDoc, element_id};
+use crate::doc::FrameDoc;
 use crate::error::{Error, Result};
 use crate::model::{
     Asset, Axis, FontFace, Frame, FrameRecord, Guide, MAX_ASSET_BYTES, MAX_ASSETS, MAX_FRAMES,
@@ -379,7 +379,6 @@ impl Tx<'_> {
             self.created(new);
             frame_changes.push(new.clone());
         }
-        // SEAM: interaction targets between the copies are CANVAS-PROTO-010's rewrite.
         self.s.pages.insert(
             index + 1,
             PageSlot {
@@ -410,7 +409,10 @@ impl Tx<'_> {
         }
         undo.push(Op::Canvas(CanvasOp::DeletePage { page: id.into() }));
         self.undo_all(undo);
-        Ok(())
+        // Interactions between the copies point at the copies (CANVAS-PROTO-010).
+        let map: std::collections::BTreeMap<String, String> =
+            frames.iter().map(|(a, b)| (a.clone(), b.clone())).collect();
+        self.remap_targets(&map)
     }
 
     /// A new frame with `old`'s fields, source, ids and counter: a draft at revision 1, made by
@@ -517,25 +519,21 @@ impl Tx<'_> {
         if index > stack_len {
             return Err(Error::invalid(format!("there is no stack place {index}")));
         }
-        let mut html = html.unwrap_or_default();
-        self.written(&html)?;
-        if let Some(repaired) = doc::repair_escaped(&html) {
-            html = repaired;
-            self.issue(Issue {
-                frame: Some(id.clone()),
-                ..Issue::new(
-                    "escaped_html_repaired",
-                    "the HTML was escaped; it was decoded",
-                )
-            });
-        }
-        doc::check_inline_data(&html, "")?;
-        if html.len() > crate::model::MAX_SOURCE_BYTES {
-            return Err(Error::too_large(format!(
-                "a frame's source is at most {} bytes",
-                crate::model::MAX_SOURCE_BYTES
-            )));
-        }
+        let html = html.unwrap_or_default();
+        self.written_in(&id, &html)?;
+        let doc = if html.is_empty() {
+            FrameDoc::empty()
+        } else {
+            let mut env = crate::html::Env::new(&mut self.meter.budget);
+            let (doc, issues) = crate::html::FrameDoc::create(&html, &mut env)?;
+            for issue in issues {
+                self.issue(Issue {
+                    frame: Some(id.clone()),
+                    ..issue
+                });
+            }
+            FrameDoc::parsed(doc)
+        };
         let locked = locked.unwrap_or(false);
         let frame = Frame {
             id: id.clone(),
@@ -549,7 +547,7 @@ impl Tx<'_> {
             hidden: hidden.unwrap_or(false),
             locked,
             standalone: standalone.unwrap_or(false),
-            doc: FrameDoc::parse(&html, 1),
+            doc,
             revision: 1,
             created_at: self.cx.at,
             created_by: self.cx.author.clone(),
@@ -569,7 +567,8 @@ impl Tx<'_> {
         let change = self.change(ChangeKind::FrameCreated).page(&page).frame(&id);
         self.record(change);
         self.undo_all(delete_reverse(&id, locked));
-        Ok(())
+        // Short forms written into a new frame are expanded (CANVAS-COMP-027).
+        self.expand_written(&id)
     }
 
     // CANVAS-MODEL-009, -010.
@@ -799,7 +798,6 @@ impl Tx<'_> {
             frame.name.clone_from(name);
             frame.x = *x;
             frame.y = *y;
-            // SEAM: interaction targets between the copies are CANVAS-PROTO-010's rewrite.
             self.s.frames.insert(copy.id.clone(), Arc::new(frame));
             self.created(&copy.id);
             made.push((copy.id.clone(), page.clone()));
@@ -818,7 +816,12 @@ impl Tx<'_> {
             self.record(change);
         }
         self.undo_all(undo);
-        Ok(())
+        // Interactions between the copies point at the copies (CANVAS-PROTO-010).
+        let map: std::collections::BTreeMap<String, String> = copies
+            .iter()
+            .map(|c| (c.frame.clone(), c.id.clone()))
+            .collect();
+        self.remap_targets(&map)
     }
 
     // CANVAS-MODEL-013.
@@ -1262,15 +1265,19 @@ impl Tx<'_> {
             self.close_stream(frame_id)?;
         }
         let frame = self.frame_or_err(frame_id)?;
-        let old_html = frame.doc.source().to_owned();
-        let old_ids: Vec<String> = frame.doc.ids().iter().map(|&n| element_id(n)).collect();
         let (old_w, old_h, page) = (frame.width, frame.height, frame.page.clone());
+        let edit = crate::apply::source_edit(frame.doc.source(), &saved.html);
         self.save_version(frame_id, VersionReason::Restore, None);
-        self.edit_doc(frame_id, Some(Cause::Restore), true, |doc| {
-            doc.restore(&saved.html, &saved.element_ids);
-            Ok(())
+        let restore = crate::html::ElementOp::RestoreHtml {
+            frame: frame_id.to_owned(),
+            edits: vec![edit],
+            ids: saved.element_ids.clone(),
+        };
+        let applied = self.edit_doc(frame_id, Some(Cause::Restore), true, None, |doc, env| {
+            doc.apply(&restore, env)
         })?;
-        let mut undo = vec![Op::set_document(frame_id, &old_html, Some(old_ids))];
+        let _ = applied;
+        let mut undo = Vec::new();
         if saved.width != old_w || saved.height != old_h {
             let frame = self.s.frame_mut(frame_id).expect("found");
             frame.width = saved.width;

@@ -218,7 +218,7 @@ impl State {
         match &thread.anchor {
             CommentAnchor::Element { frame, element, .. } => self
                 .frame(frame)
-                .is_none_or(|f| !f.doc.has_element(element)),
+                .is_none_or(|f| !self.has_element(&f.id, element)),
             _ => false,
         }
     }
@@ -231,9 +231,7 @@ impl State {
 
     pub fn thread_view(&self, thread: &Thread) -> ThreadView {
         let label = match &thread.anchor {
-            CommentAnchor::Element { frame, element, .. } => {
-                self.frame(frame).and_then(|f| f.doc.label(element))
-            }
+            CommentAnchor::Element { frame, element, .. } => self.element_label(frame, element),
             _ => None,
         };
         ThreadView {
@@ -296,14 +294,9 @@ impl Tx<'_> {
                 origin,
                 ..
             } => {
-                let f = self
-                    .s
-                    .frame(&frame)
-                    .ok_or_else(|| Error::not_found("frame", &frame))?;
-                if !f.doc.has_element(&element) {
-                    return Err(Error::not_found("element", &element));
-                }
-                if !f.doc.in_body(&element) {
+                let mut meter = self.s.meter();
+                let (_, d, node) = self.s.element_node(&frame, &element, &mut meter)?;
+                if !crate::doc::in_body(d, node) {
                     return Err(Error::invalid(
                         "an element comment is on an element in the body; comment on the frame instead",
                     ));
@@ -311,11 +304,10 @@ impl Tx<'_> {
                 for p in point.iter().chain(origin.iter()) {
                     check_point(*p)?;
                 }
-                let snippet = f
-                    .doc
-                    .outer_html(&element)
-                    .map(|h| snippet(&h))
-                    .unwrap_or_default();
+                let snippet = snippet(
+                    &d.element_html(node, crate::html::Form::Source, false, None)
+                        .unwrap_or_default(),
+                );
                 CommentAnchor::Element {
                     frame,
                     element,

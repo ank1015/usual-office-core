@@ -100,6 +100,8 @@ fn design(c: &Canvas) -> Value {
             "updatedBy",
             "versions",
             "nextVersion",
+            // Element ids are never reused, so a reverse leaves the counter where it is.
+            "nextElementId",
         ] {
             frame.remove(field);
         }
@@ -513,8 +515,8 @@ fn canvas_model_004_duplicating_a_page() {
     );
     assert_eq!(source(&c, "g-f1"), "<p>a</p>");
     assert_eq!(
-        c.state().frame("g-f1").unwrap().doc.ids(),
-        c.state().frame("f1").unwrap().doc.ids()
+        c.state().frame("g-f1").unwrap().doc.runs(),
+        c.state().frame("f1").unwrap().doc.runs()
     );
     assert_eq!(
         c.state().page("q1").unwrap().page.flow_start.as_deref(),
@@ -1166,7 +1168,7 @@ fn canvas_model_018_saving_versions() {
     let cx = Context::new(agent("bot", "Bot"), 7000);
     let applied = apply_as(
         &mut c,
-        json!({ "type": "setDocument", "frame": "f1", "html": "<p>new</p>" }),
+        json!({ "type": "setDocument", "frame": "f1", "html": "<div>new</div>" }),
         &cx,
     )
     .unwrap();
@@ -1241,7 +1243,7 @@ fn canvas_model_019_restoring_versions() {
         .clone();
     let before = (
         source(&c, "f1"),
-        c.state().frame("f1").unwrap().doc.ids().to_vec(),
+        c.state().frame("f1").unwrap().doc.runs(),
         frame(&c, "f1").width,
     );
     let versions_before = c.state().versions_read("f1").unwrap().len();
@@ -1260,7 +1262,7 @@ fn canvas_model_019_restoring_versions() {
     c.apply(applied.reverse, &at(2000)).unwrap();
     let after = (
         source(&c, "f1"),
-        c.state().frame("f1").unwrap().doc.ids().to_vec(),
+        c.state().frame("f1").unwrap().doc.runs(),
         frame(&c, "f1").width,
     );
     assert_eq!(after, before);
@@ -1399,7 +1401,11 @@ fn canvas_agent_001_authors() {
                 "f1",
                 Rewrite {
                     cause: Cause::Token,
-                    run: Arc::new(|doc| doc.set_document("<p>renamed</p>", None).unwrap()),
+                    rename: None,
+                    redo: None,
+                    run: Arc::new(|doc, env| {
+                        crate::design::replace_source(doc, "<p>renamed</p>", env)
+                    }),
                 },
             )
         })
@@ -1787,7 +1793,7 @@ fn canvas_agent_016_streams() {
     .unwrap();
     assert_eq!(append.changes[0].cause, Some(Cause::Stream));
     reverses.push(append.reverse);
-    let ids_after_two = c.state().frame("F").unwrap().doc.ids().to_vec();
+    let ids_after_two = c.state().frame("F").unwrap().doc.runs();
     let other = Context::new(agent("a2", "Other"), 101);
     assert_eq!(
         apply_as(
@@ -1833,8 +1839,11 @@ fn canvas_agent_016_streams() {
             .frame("F")
             .unwrap()
             .doc
-            .ids()
-            .starts_with(&ids_after_two)
+            .runs()
+            .iter()
+            .flat_map(|&[a, n]| a..a + n)
+            .collect::<Vec<_>>()
+            .starts_with(&crate::doc::from_runs(&ids_after_two))
     );
     assert!(c.state().streams_read().is_empty());
     let reasons: Vec<_> = c
@@ -1879,7 +1888,7 @@ fn canvas_agent_016_streams() {
     );
     apply_as(
         &mut c,
-        json!({ "type": "appendStream", "frame": "F", "chunk": "x".repeat(1_000_000) }),
+        json!({ "type": "appendStream", "frame": "F", "chunk": "x ".repeat(500_000) }),
         &cx,
     )
     .unwrap();
@@ -2012,10 +2021,14 @@ fn canvas_agent_020_rewrites_wait_for_the_stream() {
     .unwrap();
     let rename = || Rewrite {
         cause: Cause::Token,
-        run: Arc::new(|doc: &mut crate::doc::FrameDoc| {
-            let renamed = doc.source().replace("--brand", "--accent");
-            doc.set_document(&renamed, None).unwrap();
-        }),
+        rename: None,
+        redo: None,
+        run: Arc::new(
+            |doc: &mut crate::html::FrameDoc, env: &mut crate::html::Env| {
+                let renamed = doc.source().replace("--brand", "--accent");
+                crate::design::replace_source(doc, &renamed, env)
+            },
+        ),
     };
     let applied = c
         .apply_with(&at(150), |tx| {
@@ -2353,7 +2366,7 @@ fn canvas_comment_003_when_the_anchor_goes() {
     // A whole-document write that drops the element detaches its thread.
     let applied = apply(
         &mut c,
-        json!({ "type": "setDocument", "frame": "f1", "html": "<p>new</p>" }),
+        json!({ "type": "setDocument", "frame": "f1", "html": "<div>new</div>" }),
     );
     assert_eq!(
         applied
@@ -2494,7 +2507,7 @@ fn canvas_comment_006_in_the_file() {
             { "type": "addComment", "id": "c2", "anchor": { "kind": "frame", "frame": "f1", "x": 0, "y": 0 }, "text": "y" },
             { "type": "resolveThread", "comment": "c2", "resolved": true },
             { "type": "addComment", "id": "c3", "anchor": { "kind": "page", "page": "p1", "x": 0, "y": 0 }, "text": "z" },
-            { "type": "setDocument", "frame": "f1", "html": "<p>gone</p>" },
+            { "type": "setDocument", "frame": "f1", "html": "<div>gone</div>" },
         ]),
     );
     let back = Canvas::from_json(&c.to_json(true).unwrap(), None).unwrap();
@@ -2722,14 +2735,16 @@ fn canvas_token_004_themes_round_trip_and_reverse() {
     let again = Canvas::from_json(&c.to_json(true).unwrap(), None).unwrap();
     assert_eq!(design(&again), design(&c));
     assert_eq!(again.state().token_themes()[0].name, "dark");
-    assert_eq!(
-        refused(
-            &mut c,
-            json!({ "type": "setTheme", "frame": "f1", "theme": "dark" })
-        ),
-        "invalid_value",
-        "setTheme waits for the element tree"
+    apply(
+        &mut c,
+        json!({ "type": "addFrame", "id": "f1", "page": "p1", "html": "<p>x</p>" }),
     );
+    let set = verify_reverse(
+        &mut c,
+        json!({ "type": "setTheme", "frame": "f1", "theme": "th1" }),
+    );
+    assert_eq!(kinds(&set), ["frame.html"]);
+    assert_eq!(c.state().frame_theme("f1").unwrap().as_deref(), Some("th1"));
 }
 
 #[test]
@@ -2887,14 +2902,12 @@ fn canvas_comp_019_definition_operations_and_reverses() {
     );
     assert!(!c.state().components.get("c1").unwrap().is_deleted());
     assert!(c.state().component_revisions("c1", false).is_ok());
-    assert_eq!(
-        refused(
-            &mut c,
-            json!({ "type": "insertInstance", "frame": "m1", "component": "c1" })
-        ),
-        "invalid_value",
-        "instances wait for the element tree"
+    let inserted = verify_reverse(
+        &mut c,
+        json!({ "type": "insertInstance", "frame": "m1", "component": "c1" }),
     );
+    assert_eq!(kinds(&inserted), ["frame.html"]);
+    assert!(source(&c, "m1").contains("data-uo-instance"));
 }
 
 #[test]

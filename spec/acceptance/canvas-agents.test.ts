@@ -203,3 +203,139 @@ test('[CANVAS-AGENT-026] the design context reads the shared style', () => {
     colours: [{ value: '#ffffff', frames: 2 }],
   });
 });
+
+test('[CANVAS-AGENT-009] bounded reads: a slice, and a query with matches', () => {
+  using canvas = withFrame('<p>alpha</p><p>beta alpha</p>');
+  const slice = canvas.readHtml('F', { form: 'source', offset: 3, limit: 5 });
+  expect(slice).toMatchObject({ text: 'alpha', offset: 3, end: 8, revision: 1 });
+  const found = canvas.readHtml('F', { form: 'source', query: 'alpha' });
+  expect('matches' in found && found.total).toBe(2);
+  const agent = canvas.readHtml('F', { element: 'e5', inner: true });
+  expect('text' in agent && agent.text).toBe('beta alpha');
+});
+
+test('[CANVAS-AGENT-011] [CANVAS-AGENT-012] the outline and search', () => {
+  using canvas = withFrame('<section><h1>Title</h1><p>Body text</p></section>');
+  const outline = canvas.outline('F', { root: 'e4' });
+  expect(outline.text).toContain('e5');
+  expect(outline.truncated).toBe(false);
+  const searched = canvas.search('body', { in: 'text' });
+  expect(searched.results).toMatchObject([{ frame: 'F', element: 'e6', where: 'text' }]);
+  expect(canvas.search('Body', { caseSensitive: true, in: 'text' }).total).toBe(1);
+  expect(canvas.search('body', { caseSensitive: true, in: 'text' }).total).toBe(0);
+});
+
+test('[CANVAS-AGENT-013] [CANVAS-AGENT-014] selector reads', () => {
+  using canvas = withFrame('<ul class="list"><li>a</li><li class="on">b</li></ul>');
+  canvas.apply(
+    { type: 'addFrame', id: 'G', page: 'p1', html: '<li class="on">c</li>' },
+    by(ana, 2),
+  );
+  expect(canvas.select('F', 'ul.list > li')).toMatchObject({ elements: ['e5', 'e6'], total: 2 });
+  expect(canvas.select('F', 'li', { limit: 1 })).toMatchObject({
+    elements: ['e5'],
+    truncated: true,
+  });
+  expect(canvas.matches('F', 'e6', 'li.on')).toBe(true);
+  expect(canvas.matches('F', 'e5', 'li.on')).toBe(false);
+  const many = canvas.selectMany('all', 'li.on');
+  expect(many.results.map((r) => [r.frame, r.elements])).toEqual([
+    ['F', ['e6']],
+    ['G', ['e4']],
+  ]);
+  expect(refusal(() => canvas.select('F', 'li[')).code).toBe('invalid_selector');
+});
+
+test('[CANVAS-AGENT-015] replaceText finds text that occurs once, and replaces it', () => {
+  using canvas = withFrame('<p>cat</p><p>a cat</p>');
+  expect(
+    refusal(() =>
+      canvas.apply({ type: 'replaceText', frame: 'F', find: 'cat', replace: 'dog' }, by(bot, 2)),
+    ).code,
+  ).toBe('text_ambiguous');
+  const applied = canvas.apply(
+    { type: 'replaceText', frame: 'F', find: 'a cat', replace: 'a dog' },
+    by(bot, 2),
+  );
+  expect(canvas.frameHtml('F')).toBe('<p>cat</p><p>a dog</p>');
+  canvas.apply(applied.reverse, by(ana, 3));
+  expect(canvas.frameHtml('F')).toBe('<p>cat</p><p>a cat</p>');
+});
+
+test('[CANVAS-AGENT-021] base64 data is refused; asset references are fine', () => {
+  using canvas = withFrame();
+  const data = `data:image/png;base64,iVBORw0KGgo${'A'.repeat(200)}`;
+  const refused = refusal(() =>
+    canvas.apply({ type: 'setDocument', frame: 'F', html: `<img src="${data}">` }, by(bot, 2)),
+  );
+  expect(refused.code).toBe('inline_data');
+  const applied = canvas.apply(
+    { type: 'setDocument', frame: 'F', html: '<img src="asset:nope">' },
+    by(bot, 2),
+  );
+  expect(applied.issues.map((i) => i.code)).toContain('asset_missing');
+});
+
+test('[CANVAS-AGENT-027] frame asset references', () => {
+  using canvas = withFrame('<img src="asset:a9"><div style="background: url(asset:a9)"></div>');
+  const assets = canvas.frameAssets('F');
+  expect(assets.revision).toBe(1);
+  expect(assets.refs.map((r) => [r.asset, r.element, r.missing])).toEqual([
+    ['a9', 'e4', true],
+    ['a9', 'e5', true],
+  ]);
+});
+
+test('[CANVAS-AGENT-022] a stream past the element limit closes with too_large', () => {
+  using canvas = withFrame();
+  canvas.apply({ type: 'beginStream', frame: 'F', chunk: '' }, by(bot, 10));
+  const chunk = '<i></i>'.repeat(10_001);
+  for (let i = 0; i < 10; i++)
+    canvas.apply({ type: 'appendStream', frame: 'F', chunk }, by(bot, 11 + i));
+  const end = canvas.apply({ type: 'endStream', frame: 'F' }, by(bot, 30));
+  expect(end.issues.map((i) => i.code)).toContain('too_large');
+  expect(canvas.streams()).toEqual([]);
+});
+
+test('[CANVAS-AGENT-030] an agent session: create, stream, select, edit by id, a conflict, undo', () => {
+  using canvas = Canvas.create();
+  canvas.apply({ type: 'addFrame', id: 'F', page: 'p1', html: '' }, by(bot, 1));
+  canvas.apply({ type: 'beginStream', frame: 'F', chunk: '<main><h1>Plan' }, by(bot, 2));
+  canvas.apply(
+    { type: 'appendStream', frame: 'F', chunk: '</h1><p class="lead">Draft</p>' },
+    by(bot, 3),
+  );
+  const streamed = canvas.apply({ type: 'endStream', frame: 'F', chunk: '</main>' }, by(bot, 4));
+  expect(canvas.frameHtml('F')).toBe('<main><h1>Plan</h1><p class="lead">Draft</p></main>');
+
+  const selected = canvas.select('F', 'p.lead');
+  expect(selected.elements).toHaveLength(1);
+  const lead = selected.elements[0] ?? '';
+  const styled = canvas.apply(
+    { type: 'setStyle', frame: 'F', element: lead, styles: { color: 'red' } },
+    by(ana, 5),
+  );
+  const conflict = refusal(() =>
+    canvas.apply(
+      { type: 'setText', frame: 'F', element: lead, index: 0, text: 'Final' },
+      by(bot, 6, { F: selected.revision }),
+    ),
+  );
+  expect(conflict.code).toBe('conflict');
+
+  const again = canvas.select('F', 'p.lead');
+  expect(again.elements).toEqual([lead]);
+  const edited = canvas.apply(
+    { type: 'setText', frame: 'F', element: lead, index: 0, text: 'Final' },
+    by(bot, 7, { F: again.revision }),
+  );
+  expect(canvas.frameHtml('F')).toBe(
+    '<main><h1>Plan</h1><p class="lead" style="color: red;">Final</p></main>',
+  );
+
+  canvas.apply(edited.reverse, by(bot, 8));
+  expect(canvas.elementHtml('F', lead)).toBe('<p class="lead" style="color: red;">Draft</p>');
+  canvas.apply(styled.reverse, by(ana, 9));
+  canvas.apply(streamed.streamReverse ?? [], by(bot, 10));
+  expect(canvas.frameHtml('F')).toBe('');
+});
