@@ -81,16 +81,24 @@ test('each category lists its functions A–Z, scrolling, and its commands start
   await newSpreadsheet(page);
   await ribbon(page).getByRole('button', { name: 'Financial' }).click();
   const financial = menu(page, 'Financial');
-  await expect(financial.getByRole('menuitem')).toHaveText([
-    'FV',
-    'IRR',
-    'NPER',
-    'NPV',
-    'PMT',
-    'PV',
-    'RATE',
-    'Insert Function...',
-  ]);
+  const financialNames = await financial.getByRole('menuitem').allTextContents();
+  expect(financialNames.slice(0, 3)).toEqual(['ACCRINT', 'ACCRINTM', 'AMORLINC']);
+  expect(financialNames.slice(0, -1)).toEqual(financialNames.slice(0, -1).toSorted());
+  expect(financialNames).toEqual(
+    expect.arrayContaining([
+      'FV',
+      'IPMT',
+      'IRR',
+      'NPER',
+      'NPV',
+      'PMT',
+      'PV',
+      'RATE',
+      'XIRR',
+      'YIELD',
+    ]),
+  );
+  expect(financialNames.at(-1)).toBe('Insert Function...');
   await page.keyboard.press('Escape');
 
   await ribbon(page).getByRole('button', { name: 'Text' }).click();
@@ -98,7 +106,7 @@ test('each category lists its functions A–Z, scrolling, and its commands start
   const names = await text.getByRole('menuitem').allTextContents();
   const functions = names.slice(0, -1);
   expect(functions).toEqual(functions.toSorted());
-  expect(functions).toContain('T');
+  expect(functions).toEqual(expect.arrayContaining(['T', 'TEXTSPLIT', 'TEXTBEFORE']));
   // Longer than the window: it scrolls, as Excel's does (63).
   const scrolls = await text.evaluate((el) => el.scrollHeight > el.clientHeight);
   expect(scrolls).toBe(true);
@@ -199,6 +207,7 @@ test('Insert function finds a function by category or search; Next asks for its 
     'Math & Trig',
     'Statistical',
     'Lookup & Reference',
+    'Database',
     'Text',
     'Logical',
     'Information',

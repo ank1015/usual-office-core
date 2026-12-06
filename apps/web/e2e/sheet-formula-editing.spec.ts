@@ -411,7 +411,7 @@ test('editing in the formula bar shows the colours and suggestions there', async
   await cell(page, 'A2').click();
   await bar(page).click();
   await page.keyboard.press('End');
-  await page.keyboard.type('+ro');
+  await page.keyboard.type('+rou');
   const shown = page.getByText('A1', { exact: true });
   await expect(shown).toHaveCount(2);
   for (const element of await shown.all()) await expect(element).toHaveCSS('color', BLUE);
@@ -612,4 +612,16 @@ test('[SHEETS-FORMULA-010] outlines blocked and successful spills and shows the 
   await expect(cell(page, 'F4')).toHaveAttribute('aria-selected', 'true');
   await cell(page, 'F3').click();
   await expect(page.getByRole('img', { name: 'Spill range E2:E4' })).toHaveCount(0);
+});
+
+test('autocomplete inserts a LAMBDA helper from the function catalog', async ({ page }) => {
+  await newSpreadsheet(page);
+  await page.keyboard.type('=makearr');
+  await expect(
+    suggestions(page).getByRole('option', { name: 'MAKEARRAY', exact: true }),
+  ).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(bar(page)).toHaveValue('=MAKEARRAY(');
+  await page.keyboard.type('2,2,LAMBDA(i,j,i*j))\n');
+  await expect(cell(page, 'B2')).toHaveText('4');
 });

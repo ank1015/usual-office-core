@@ -102,7 +102,7 @@ test('Engineering formulas handle signed base conversions, shift limits and comp
   expect(book.cells(sheet).map((cell) => cell.display)).toEqual(
     examples.map(([, result]) => result),
   );
-  expect(functionCatalog().filter((entry) => entry.category === 'Engineering')).toHaveLength(50);
+  expect(functionCatalog().filter((entry) => entry.category === 'Engineering')).toHaveLength(54);
 });
 
 test('ERF and ERFC retain precision for small inputs and upper tails', () => {

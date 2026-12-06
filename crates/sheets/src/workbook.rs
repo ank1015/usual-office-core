@@ -118,7 +118,17 @@ impl Workbook {
                 | Op::ClearOutline { .. }
                 | Op::SetOutlineLevel { .. }
         );
+        let pivot_changed = matches!(
+            op,
+            Op::SetPivotTable { .. }
+                | Op::RemovePivotTable { .. }
+                | Op::SetSlicer { .. }
+                | Op::RemoveSlicer { .. }
+        );
         self.apply_edit(op)?;
+        if pivot_changed {
+            self.formulas.tables_changed(&self.sheets);
+        }
         self.refresh_subtotal_visibility(layout_changed);
         Ok(())
     }

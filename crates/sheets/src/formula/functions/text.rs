@@ -286,3 +286,335 @@ pub(super) fn split(c: &mut Call) -> Result<Operand> {
     }
     Ok(array(Array::new(1, values.len(), values)?))
 }
+
+fn delimiter_length(input: &str, delimiter: &str, fold: bool) -> Option<usize> {
+    if !fold {
+        return input.starts_with(delimiter).then_some(delimiter.len());
+    }
+    let mut chars = input.chars();
+    for expected in delimiter.chars() {
+        if !chars.next()?.to_lowercase().eq(expected.to_lowercase()) {
+            return None;
+        }
+    }
+    Some(input.len() - chars.as_str().len())
+}
+
+fn relative_text(c: &Call, after: bool) -> Result<Operand> {
+    let source = c.text(0)?;
+    let delimiter = c.text(1)?;
+    let instance = if matches!(c.args.get(2), None | Some(Operand::Value(Value::Empty))) {
+        1.0
+    } else {
+        c.num(2)?.trunc()
+    };
+    if instance == 0.0 || (!source.is_empty() && instance.abs() > count(source.chars().count())) {
+        return Err(Code::Value);
+    }
+    let fold = c.truth_or(3, false)?;
+    let end = c.truth_or(4, false)?;
+    let mut matches = Vec::new();
+    if delimiter.is_empty() {
+        let at = if instance > 0.0 { 0 } else { source.len() };
+        matches.push((at, at));
+    } else {
+        let mut pos = 0;
+        while pos < source.len() {
+            let rest = &source[pos..];
+            if let Some(len) = delimiter_length(rest, &delimiter, fold) {
+                matches.push((pos, pos + len));
+                pos += len;
+            } else {
+                pos += rest.chars().next().expect("nonempty").len_utf8();
+            }
+        }
+    }
+    if instance < 0.0 {
+        matches.reverse();
+    }
+    if end {
+        let pos = if instance > 0.0 { source.len() } else { 0 };
+        matches.push((pos, pos));
+    }
+    let index = whole(instance.abs()).ok_or(Code::Value)? - 1;
+    match matches.get(index) {
+        Some(&(left, right)) => txt(Ok(if after {
+            &source[right..]
+        } else {
+            &source[..left]
+        }
+        .to_owned())),
+        None => c.args.get(5).cloned().ok_or(Code::NotAvailable),
+    }
+}
+pub(super) fn textafter(c: &mut Call) -> Result<Operand> {
+    relative_text(c, true)
+}
+pub(super) fn textbefore(c: &mut Call) -> Result<Operand> {
+    relative_text(c, false)
+}
+
+pub(super) fn textsplit(c: &mut Call) -> Result<Operand> {
+    let source = c.text(0)?;
+    let ignore = c.truth_or(3, false)?;
+    let fold = c.truth_or(4, false)?;
+    let mut delimiters = Vec::new();
+    for i in [2, 1] {
+        if matches!(c.args.get(i), None | Some(Operand::Value(Value::Empty))) {
+            continue;
+        }
+        for v in c.grid(i).values(c.book) {
+            let d = to_text(v)?;
+            if d.is_empty() {
+                return Err(Code::Value);
+            }
+            delimiters.push((d, i == 2));
+        }
+    }
+    if delimiters.is_empty() {
+        return Err(Code::Value);
+    }
+    let mut rows = Vec::new();
+    let mut row = Vec::new();
+    let (mut start, mut pos) = (0, 0);
+    while pos < source.len() {
+        let rest = &source[pos..];
+        if let Some((len, vertical)) = delimiters
+            .iter()
+            .find_map(|(d, v)| delimiter_length(rest, d, fold).map(|len| (len, *v)))
+        {
+            if !ignore || start < pos {
+                row.push(Value::Text(source[start..pos].into()));
+            }
+            if vertical && (!ignore || !row.is_empty()) {
+                rows.push(std::mem::take(&mut row));
+            }
+            pos += len;
+            start = pos;
+        } else {
+            pos += rest.chars().next().expect("nonempty").len_utf8();
+        }
+    }
+    if !ignore || start < pos {
+        row.push(Value::Text(source[start..].into()));
+    }
+    if !row.is_empty() {
+        rows.push(row);
+    }
+    let width = rows.iter().map(Vec::len).max().ok_or(Code::Calc)?;
+    let height = rows.len();
+    if width.saturating_mul(height) > super::super::eval::MAX_ARRAY {
+        return Err(Code::Number);
+    }
+    let padding = if c.has(5) {
+        c.value(5)
+    } else {
+        Value::Error(Code::NotAvailable)
+    };
+    let values = rows
+        .into_iter()
+        .flat_map(|mut row| {
+            row.resize(width, padding.clone());
+            row
+        })
+        .collect();
+    Ok(array(Array::new(height, width, values)?))
+}
+
+fn formatted_decimal(c: &Call, currency: bool) -> Result<Operand> {
+    let digits = c.num_or(1, 2.0)?.trunc();
+    if digits > 127.0 {
+        return Err(Code::Value);
+    }
+    let rounded = super::math::round_decimal(c.num(0)?, digits, super::math::Rounding::Half)?;
+    let precision = whole(digits.max(0.0)).unwrap_or(0);
+    let text = format!("{:.*}", precision, rounded.abs());
+    let (integer, fraction) = text.split_once('.').unwrap_or((&text, ""));
+    let commas = currency || !c.truth_or(2, false)?;
+    let mut styled = String::new();
+    if rounded < 0.0 {
+        styled.push(if currency { '(' } else { '-' });
+    }
+    if currency {
+        styled.push('$');
+    }
+    for (i, ch) in integer.chars().enumerate() {
+        if commas && i > 0 && (integer.len() - i).is_multiple_of(3) {
+            styled.push(',');
+        }
+        styled.push(ch);
+    }
+    if !fraction.is_empty() {
+        styled.push('.');
+        styled.push_str(fraction);
+    }
+    if rounded < 0.0 && currency {
+        styled.push(')');
+    }
+    txt(Ok(styled))
+}
+pub(super) fn fixed(c: &mut Call) -> Result<Operand> {
+    formatted_decimal(c, false)
+}
+pub(super) fn dollar(c: &mut Call) -> Result<Operand> {
+    formatted_decimal(c, true)
+}
+pub(super) fn numbervalue(c: &mut Call) -> Result<Operand> {
+    let input = c.text(0)?;
+    let separator = |i, default| -> Result<Option<char>> {
+        if c.has(i) {
+            Ok(c.text(i)?.chars().next())
+        } else {
+            Ok(Some(default))
+        }
+    };
+    let dec = separator(1, '.')?;
+    let group = separator(2, ',')?;
+    if dec == group && dec.is_some() {
+        return Err(Code::Value);
+    }
+    let mut normalized = String::new();
+    let mut point = false;
+    let mut percent = 0;
+    for ch in input.chars().filter(|c| !c.is_whitespace()) {
+        if ch == '%' {
+            percent += 1;
+            continue;
+        }
+        if percent > 0 {
+            return Err(Code::Value);
+        }
+        if Some(ch) == dec {
+            if point {
+                return Err(Code::Value);
+            }
+            point = true;
+            normalized.push('.');
+        } else if Some(ch) == group {
+            if point {
+                return Err(Code::Value);
+            }
+        } else if ch == '.' {
+            return Err(Code::Value);
+        } else {
+            normalized.push(ch);
+        }
+    }
+    let n = if normalized.is_empty() {
+        0.0
+    } else {
+        normalized.parse::<f64>().map_err(|_| Code::Value)?
+    };
+    num(n * 0.01_f64.powi(percent))
+}
+fn rendered(value: Value, strict: bool) -> Result<String> {
+    match value {
+        Value::Text(s) if strict => Ok(format!("\"{}\"", s.replace('"', "\"\""))),
+        Value::Error(e) => Ok(numfmt::error_code(e).to_owned()),
+        v => to_text(v),
+    }
+}
+fn strict(c: &Call) -> Result<bool> {
+    match c.num_or(1, 0.0)? {
+        0.0 => Ok(false),
+        1.0 => Ok(true),
+        _ => Err(Code::Value),
+    }
+}
+pub(super) fn valuetotext(c: &mut Call) -> Result<Operand> {
+    txt(rendered(c.value(0), strict(c)?))
+}
+pub(super) fn arraytotext(c: &mut Call) -> Result<Operand> {
+    let strict = strict(c)?;
+    let a = c.grid(0).to_array(c.book)?;
+    let mut out = TextOutput::default();
+    if strict {
+        out.append("{")?;
+    }
+    for (i, v) in a.values.iter().enumerate() {
+        if i != 0 {
+            out.append(if !strict {
+                ", "
+            } else if i % a.cols == 0 {
+                ";"
+            } else {
+                ","
+            })?;
+        }
+        out.append(&rendered(v.clone(), strict)?)?;
+    }
+    if strict {
+        out.append("}")?;
+    }
+    Ok(Operand::Value(Value::Text(out.value)))
+}
+
+// The engine's English editing language uses single-byte text semantics.
+pub(super) fn character_width(c: &mut Call) -> Result<Operand> {
+    txt(c.text(0))
+}
+fn thai_integer(n: u64, leading: bool, out: &mut String) {
+    const DIGITS: [&str; 10] = [
+        "ศูนย์",
+        "หนึ่ง",
+        "สอง",
+        "สาม",
+        "สี่",
+        "ห้า",
+        "หก",
+        "เจ็ด",
+        "แปด",
+        "เก้า",
+    ];
+    if n >= 1_000_000 {
+        thai_integer(n / 1_000_000, leading, out);
+        out.push_str("ล้าน");
+    }
+    let value = n % 1_000_000;
+    for (power, unit) in [
+        (100_000, "แสน"),
+        (10_000, "หมื่น"),
+        (1000, "พัน"),
+        (100, "ร้อย"),
+        (10, "สิบ"),
+        (1, ""),
+    ] {
+        let digit = usize::try_from(value / power % 10).unwrap();
+        if digit == 0 {
+            continue;
+        }
+        match (power, digit) {
+            (10, 1) => {}
+            (10, 2) => out.push_str("ยี่"),
+            (1, 1) if n > 1 || !leading => out.push_str("เอ็ด"),
+            _ => out.push_str(DIGITS[digit]),
+        }
+        out.push_str(unit);
+    }
+}
+pub(super) fn bahttext(c: &mut Call) -> Result<Operand> {
+    let n = c.num(0)?;
+    let cents = super::math::round_decimal(n.abs() * 100.0, 0.0, super::math::Rounding::Half)?;
+    if cents > 9e18 {
+        return Err(Code::Number);
+    }
+    let cents = u64::try_from(cents as i64).map_err(|_| Code::Number)?;
+    let mut text = String::new();
+    if n < 0.0 && cents > 0 {
+        text.push_str("ลบ");
+    }
+    if cents == 0 {
+        text.push_str("ศูนย์");
+    }
+    if cents >= 100 || cents == 0 {
+        thai_integer(cents / 100, true, &mut text);
+        text.push_str("บาท");
+    }
+    if cents % 100 == 0 {
+        text.push_str("ถ้วน");
+    } else {
+        thai_integer(cents % 100, true, &mut text);
+        text.push_str("สตางค์");
+    }
+    txt(Ok(text))
+}
