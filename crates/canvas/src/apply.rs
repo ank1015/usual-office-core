@@ -3,13 +3,15 @@
 //! and reverse are worked out and the copy becomes the canvas. A refusal drops the copy.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
-use crate::change::{Applied, Cause, Change, ChangeKind, EditSize, Issue};
+use crate::change::{Applied, Cause, Change, ChangeKind, HtmlIdRename, Issue};
 use crate::context::{AuthorKind, Context};
-use crate::doc::{self, FrameDoc, element_id};
+use crate::doc::{FrameDoc, Meter};
 use crate::error::{Error, Result};
+use crate::html::{self, ElementOp, Env, FormContext, HtmlError};
 use crate::model::{ApprovalStatus, MAX_SOURCE_BYTES, Rewrite, State, VersionReason};
-use crate::op::{CanvasOp, Op, Pending};
+use crate::op::{CanvasOp, Op};
 
 /// The HTML one batch may write, all operations together (CANVAS-EL-035).
 pub const MAX_BATCH_HTML: usize = 16_000_000;
@@ -23,15 +25,37 @@ struct FrameTx {
     direct: bool,
     size_changed: bool,
     approval_set: bool,
+    /// What the frame's render form composed before the batch, held for the inline-data rule
+    /// (CANVAS-AGENT-021).
+    held: Option<Arc<Vec<String>>>,
+    /// The element ids this batch created in the frame, in order: what `{ new: n }` names.
+    new_ids: Vec<String>,
+}
+
+/// A frame's document before the batch's first write to it.
+#[derive(Debug)]
+enum Before {
+    Doc(Arc<html::FrameDoc>),
+    /// A stream chunk came first: the source was this many UTF-16 units long, and the batch
+    /// only appended to it.
+    Appended(usize),
 }
 
 #[derive(Debug)]
 struct HtmlSlot {
     index: usize,
-    before: String,
-    before_ids: Vec<u64>,
+    before: Before,
     cause: Option<Cause>,
     direct: bool,
+    renamed: Vec<HtmlIdRename>,
+}
+
+/// An edit made on a copy of a frame's document, not yet put in the frame.
+#[derive(Debug)]
+pub(crate) struct Edited {
+    pub before: Arc<html::FrameDoc>,
+    pub doc: html::FrameDoc,
+    pub applied: html::Applied,
 }
 
 /// A batch being applied.
@@ -52,6 +76,36 @@ pub(crate) struct Tx<'c> {
     pub issues: Vec<Issue>,
     stream_reverse: Vec<Op>,
     written: usize,
+    /// The HTML the batch's operations wrote, by frame (CANVAS-AGENT-024).
+    pub written_html: Vec<(String, String)>,
+    /// The batch's parse and write budget (CANVAS-EL-035).
+    pub meter: Meter,
+}
+
+/// The one edit that makes `to` from `from`: what lies between their common ends.
+pub(crate) fn source_edit(from: &str, to: &str) -> html::SourceEdit {
+    let mut prefix = from
+        .bytes()
+        .zip(to.bytes())
+        .take_while(|(a, b)| a == b)
+        .count();
+    while !from.is_char_boundary(prefix) || !to.is_char_boundary(prefix) {
+        prefix -= 1;
+    }
+    let mut suffix = from[prefix..]
+        .bytes()
+        .rev()
+        .zip(to[prefix..].bytes().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+    while !from.is_char_boundary(from.len() - suffix) || !to.is_char_boundary(to.len() - suffix) {
+        suffix -= 1;
+    }
+    html::SourceEdit {
+        offset: prefix,
+        length: from.len() - prefix - suffix,
+        text: to[prefix..to.len() - suffix].to_owned(),
+    }
 }
 
 /// The canonical order of frame fields in `frame.meta` records (CANVAS-AGENT-002).
@@ -71,7 +125,6 @@ const FRAME_FIELDS: [&str; 10] = [
 impl<'c> Tx<'c> {
     pub fn new(s: State, cx: &'c Context) -> Self {
         Self {
-            s,
             cx,
             changes: Vec::new(),
             frames: BTreeMap::new(),
@@ -82,6 +135,9 @@ impl<'c> Tx<'c> {
             issues: Vec::new(),
             stream_reverse: Vec::new(),
             written: 0,
+            written_html: Vec::new(),
+            meter: Meter::new(&s.parsed),
+            s,
         }
     }
 
@@ -108,6 +164,14 @@ impl<'c> Tx<'c> {
         if let Some(group) = self.groups.last_mut() {
             group.splice(0..0, ops);
         }
+    }
+
+    /// The ids this batch's operations created in a frame, for `{ new: n }` references.
+    pub fn created_ids(&self, frame: &str) -> Vec<String> {
+        self.frames
+            .get(frame)
+            .map(|f| f.new_ids.clone())
+            .unwrap_or_default()
     }
 
     pub fn created(&mut self, frame: &str) {
@@ -168,6 +232,16 @@ impl<'c> Tx<'c> {
     }
 
     /// Counts HTML this batch writes against CANVAS-EL-035's limits.
+    /// [`Tx::written`] for HTML an operation writes into a frame, kept for the batch's
+    /// diagnostics.
+    pub fn written_in(&mut self, frame: &str, html: &str) -> Result<()> {
+        self.written(html)?;
+        if !html.is_empty() {
+            self.written_html.push((frame.to_owned(), html.to_owned()));
+        }
+        Ok(())
+    }
+
     pub fn written(&mut self, html: &str) -> Result<()> {
         if html.len() > MAX_SOURCE_BYTES {
             return Err(Error::too_large(format!(
@@ -184,37 +258,110 @@ impl<'c> Tx<'c> {
         Ok(())
     }
 
-    /// Changes a frame's document. `cause` names a consequential rewrite or a stream chunk;
-    /// `direct` edits set `updatedBy` and drop an approval.
-    pub fn edit_doc<R>(
+    /// A frame's parsed document, parsing it now if needed.
+    pub fn parsed(&mut self, frame: &str) -> Result<&html::FrameDoc> {
+        let f = self
+            .s
+            .frames
+            .get(frame)
+            .ok_or_else(|| Error::not_found("frame", frame))?;
+        f.doc.get(&mut self.meter.budget)
+    }
+
+    /// The text the frame held before the batch besides its source: its render form's composed
+    /// blocks (CANVAS-AGENT-021).
+    fn held(&mut self, frame: &str) -> Arc<Vec<String>> {
+        if self.created.contains(frame) {
+            return Arc::default();
+        }
+        if let Some(held) = self.frames.get(frame).and_then(|f| f.held.clone()) {
+            return held;
+        }
+        let held = Arc::new(self.s.composed(frame).held());
+        self.frames.entry(frame.to_owned()).or_default().held = Some(Arc::clone(&held));
+        held
+    }
+
+    /// Runs an edit on a copy of a frame's document. `cause` names a consequential rewrite
+    /// (locks do not stop it) or a stream chunk. `None` when it changed nothing; its issues
+    /// are kept either way.
+    pub fn try_edit(
+        &mut self,
+        frame: &str,
+        cause: Option<Cause>,
+        forms: Option<&FormContext>,
+        edit: impl FnOnce(&mut html::FrameDoc, &mut Env) -> Result<html::Applied, HtmlError>,
+    ) -> Result<Option<Edited>> {
+        let held = self.held(frame);
+        let current = self
+            .s
+            .frames
+            .get(frame)
+            .ok_or_else(|| Error::not_found("frame", frame))?;
+        let locked = current.locked;
+        let before = current.doc.shared(&mut self.meter.budget)?;
+        let mut doc = (*before).clone();
+        let created = self
+            .frames
+            .get(frame)
+            .map(|f| f.new_ids.clone())
+            .unwrap_or_default();
+        let held: Vec<&str> = held.iter().map(String::as_str).collect();
+        let mut env = Env {
+            budget: &mut self.meter.budget,
+            created: &created,
+            frame_locked: locked,
+            consequential: cause.is_some_and(|c| c != Cause::Stream),
+            held: &held,
+            forms,
+        };
+        let applied = edit(&mut doc, &mut env)?;
+        for issue in &applied.issues {
+            self.issues.push(Issue {
+                frame: Some(issue.frame.clone().unwrap_or_else(|| frame.to_owned())),
+                ..issue.clone()
+            });
+        }
+        if !applied.changed {
+            return Ok(None);
+        }
+        Ok(Some(Edited {
+            before,
+            doc,
+            applied,
+        }))
+    }
+
+    /// Puts an edit made by [`Tx::try_edit`] in its frame: the batch's `frame.html` record for
+    /// it, its reverse, and the ids it created. `direct` edits set `updatedBy` and drop an
+    /// approval.
+    pub fn commit_edit(
         &mut self,
         frame: &str,
         cause: Option<Cause>,
         direct: bool,
-        edit: impl FnOnce(&mut FrameDoc) -> Result<R>,
-    ) -> Result<R> {
-        let current = self
-            .s
-            .frame(frame)
-            .ok_or_else(|| Error::not_found("frame", frame))?;
+        edited: Edited,
+    ) -> html::Applied {
         let created = self.created.contains(frame);
-        let slot_needed = !created && self.frames.get(frame).is_none_or(|f| f.html.is_none());
-        if slot_needed {
-            let slot = HtmlSlot {
+        let entry = self.frames.entry(frame.to_owned()).or_default();
+        if !created && entry.html.is_none() {
+            entry.html = Some(HtmlSlot {
                 index: self.changes.len(),
-                before: current.doc.source().to_owned(),
-                before_ids: current.doc.ids().to_vec(),
+                before: Before::Doc(Arc::clone(&edited.before)),
                 cause: None,
                 direct: false,
-            };
+                renamed: Vec::new(),
+            });
             self.changes.push(None);
-            self.frames.entry(frame.to_owned()).or_default().html = Some(slot);
         }
-        let entry = self.frames.entry(frame.to_owned()).or_default();
+        let entry = self.frames.get_mut(frame).expect("made above");
         entry.touched = true;
         entry.direct |= direct;
+        entry.new_ids.extend(edited.applied.created.iter().cloned());
         if let Some(slot) = entry.html.as_mut() {
             slot.direct |= direct;
+            slot.renamed
+                .extend(edited.applied.changes.renamed_html_ids.iter().cloned());
             // spec: a deferred rewrite's cause says more than the stream chunk that came with it.
             if let Some(cause) = cause
                 && (slot.cause.is_none() || slot.cause == Some(Cause::Stream))
@@ -222,31 +369,106 @@ impl<'c> Tx<'c> {
                 slot.cause = Some(cause);
             }
         }
-        let frame_mut = self.s.frame_mut(frame).expect("the frame was found above");
-        let result = edit(&mut frame_mut.doc)?;
-        if frame_mut.doc.source().len() > MAX_SOURCE_BYTES {
-            return Err(Error::too_large(format!(
-                "a frame's source is at most {MAX_SOURCE_BYTES} bytes"
-            )));
+        let consequential = cause.is_some_and(|c| c != Cause::Stream);
+        let reverse = if consequential {
+            vec![Op::Canvas(CanvasOp::RestoreSource {
+                frame: frame.to_owned(),
+                edits: vec![source_edit(edited.doc.source(), edited.before.source())],
+                ids: edited.before.element_id_runs(),
+                cause: cause.expect("consequential"),
+            })]
+        } else {
+            edited
+                .applied
+                .reverse
+                .iter()
+                .cloned()
+                .map(|op| {
+                    Op::Html(match op {
+                        ElementOp::RestoreHtml { edits, ids, .. } => ElementOp::RestoreHtml {
+                            frame: frame.to_owned(),
+                            edits,
+                            ids,
+                        },
+                        ElementOp::SetDocument { html, ids, .. } => ElementOp::SetDocument {
+                            frame: frame.to_owned(),
+                            html,
+                            ids,
+                        },
+                        op => op,
+                    })
+                })
+                .collect()
+        };
+        let streaming = self.s.streams.contains_key(frame);
+        let f = self.s.frame_mut(frame).expect("edited above");
+        f.doc = if streaming {
+            FrameDoc::streaming(edited.doc)
+        } else {
+            FrameDoc::parsed(edited.doc)
+        };
+        if streaming {
+            let len16 = f.doc.source().encode_utf16().count();
+            if let Some(stream) = self.s.streams.get_mut(frame) {
+                stream.len16 = len16;
+            }
         }
-        Ok(result)
+        self.undo_all(reverse);
+        edited.applied
+    }
+
+    /// A stream chunk appended to a frame (CANVAS-AGENT-016): the batch's `frame.html` record for
+    /// it without parsing, and its reverse, which takes the chunk off again.
+    pub fn appended(&mut self, frame: &str, before_len: usize, before_len16: usize) {
+        let created = self.created.contains(frame);
+        let entry = self.frames.entry(frame.to_owned()).or_default();
+        if !created && entry.html.is_none() {
+            entry.html = Some(HtmlSlot {
+                index: self.changes.len(),
+                before: Before::Appended(before_len16),
+                cause: Some(Cause::Stream),
+                direct: true,
+                renamed: Vec::new(),
+            });
+            self.changes.push(None);
+        }
+        let entry = self.frames.get_mut(frame).expect("made above");
+        entry.touched = true;
+        entry.direct = true;
+        if let Some(slot) = entry.html.as_mut() {
+            slot.direct = true;
+        }
+        self.undo(CanvasOp::TruncateSource {
+            frame: frame.to_owned(),
+            length: before_len,
+        });
+    }
+
+    /// Changes a frame's document: [`Tx::try_edit`], then [`Tx::commit_edit`] when it changed.
+    pub fn edit_doc(
+        &mut self,
+        frame: &str,
+        cause: Option<Cause>,
+        direct: bool,
+        forms: Option<&FormContext>,
+        edit: impl FnOnce(&mut html::FrameDoc, &mut Env) -> Result<html::Applied, HtmlError>,
+    ) -> Result<Option<html::Applied>> {
+        Ok(self
+            .try_edit(frame, cause, forms, edit)?
+            .map(|edited| self.commit_edit(frame, cause, direct, edited)))
     }
 
     /// A consequential rewrite of a frame (CANVAS-AGENT-001): applied now, or recorded on the
     /// frame's open stream and applied when it ends (CANVAS-AGENT-020). Locks do not stop it.
-    #[cfg_attr(
-        not(test),
-        allow(dead_code, reason = "the tokens, components and links modules call it")
-    )]
     pub fn rewrite(&mut self, frame: &str, rewrite: Rewrite) -> Result<()> {
         if let Some(stream) = self.s.streams.get_mut(frame) {
             stream.pending.push(rewrite);
             return Ok(());
         }
-        self.edit_doc(frame, Some(rewrite.cause), false, |doc| {
-            (rewrite.run)(doc);
-            Ok(())
-        })
+        self.edit_doc(frame, Some(rewrite.cause), false, None, |doc, env| {
+            (rewrite.run)(doc, env)
+        })?;
+        Ok(())
     }
 
     pub fn push_stream_reverse(&mut self, op: Op) {
@@ -369,12 +591,10 @@ impl<'c> Tx<'c> {
             Op::Html(op) => self.html_op(&op),
             Op::Tokens(op) => self.tokens_op(&op),
             Op::Components(op) => self.components_op(&op),
-            // spec: interaction operations write attributes on elements, which needs the element
-            // tree; until it is merged they are refused with invalid_value.
-            Op::Prototypes(op) => Err(Error::invalid(format!(
-                "{} needs the element tree, which is not in this build yet",
-                Op::Prototypes(op).kind()
-            ))),
+            Op::Prototypes(crate::prototypes::ProtoOp::SetFlowStart { page, frame }) => {
+                self.flow_start_op(&page, frame)
+            }
+            Op::Prototypes(op) => self.interaction_op(&op),
         }
     }
 
@@ -450,9 +670,13 @@ impl<'c> Tx<'c> {
             C::RestoreComments { threads, indexes } => {
                 self.restore_comments(threads, indexes.as_deref())
             }
-            C::LinkElement { .. } | C::BreakLink { .. } => Err(Error::invalid(
-                "linking elements needs the element tree, which this build does not have yet",
-            )),
+            C::LinkElement {
+                frame,
+                element,
+                link,
+                reference,
+            } => self.link_element(&frame, &element, &link, reference),
+            C::BreakLink { frame, element } => self.break_link(&frame, &element),
             C::SetLink { link, reference } => self.set_link(&link, reference),
             C::RefreshLink {
                 link,
@@ -473,94 +697,88 @@ impl<'c> Tx<'c> {
             C::RestoreAnchor { anchor, index } => self.restore_anchor(anchor, index),
             C::RestoreSource {
                 frame,
-                html,
-                element_ids,
+                edits,
+                ids,
                 cause,
-            } => self.restore_source(&frame, &html, &element_ids, cause),
+            } => self.restore_source(&frame, edits, ids, cause),
+            C::RenameInFrame { frame, rename } => self.rename_in_frame(&frame, &rename),
+            C::TruncateSource { frame, length } => self.truncate_source(&frame, length),
         }
     }
 
-    /// SEAM: the elements module's operations. Until it is merged, only `setDocument` runs,
-    /// on the seam's `FrameDoc`.
-    fn html_op(&mut self, op: &Pending) -> Result<()> {
-        if op.kind() != "setDocument" {
-            return Err(Error::invalid(format!(
-                "{} is not available in this build yet",
-                op.kind()
-            )));
+    /// The elements module's operations (CANVAS-EL-015 to -031), `replaceText`
+    /// (CANVAS-AGENT-015) and `restoreHtml`.
+    fn html_op(&mut self, op: &ElementOp) -> Result<()> {
+        let frame = op.frame().to_owned();
+        let f = self
+            .s
+            .frame(&frame)
+            .ok_or_else(|| Error::not_found("frame", &frame))?;
+        if f.locked {
+            return Err(Error::locked(&frame));
         }
-        let frame = op
-            .str_field("frame")
-            .ok_or_else(|| Error::invalid("setDocument names a frame"))?
-            .to_owned();
-        let html = op
-            .str_field("html")
-            .ok_or_else(|| Error::invalid("setDocument gives html"))?
-            .to_owned();
-        let ids: Option<Vec<String>> = match op.0.get("ids") {
-            None | Some(serde_json::Value::Null) => None,
-            Some(ids) => Some(
-                serde_json::from_value(ids.clone())
-                    .map_err(|_| Error::invalid("ids are element ids"))?,
-            ),
+        if let ElementOp::SetDocument { html, ids, .. } = op {
+            return self.set_document(&frame, html, ids.as_deref());
+        }
+        let text = match op {
+            ElementOp::ReplaceChildren { html, .. }
+            | ElementOp::ReplaceElement { html, .. }
+            | ElementOp::InsertElements { html, .. }
+            | ElementOp::SetHeadBlock {
+                html: Some(html), ..
+            } => Some(html.as_str()),
+            ElementOp::ReplaceText { replace, .. } => Some(replace.as_str()),
+            _ => None,
         };
-        self.set_document(&frame, html, ids.as_deref())
+        if let Some(text) = text {
+            self.written_in(&frame, text)?;
+        }
+        self.claim_source(&frame, false)?;
+        let composed;
+        let components;
+        let collapse;
+        let forms;
+        let context = if let ElementOp::ReplaceText { .. } = op {
+            composed = self.s.composed(&frame);
+            components = self.s.components.clone();
+            collapse =
+                crate::components::InstanceCollapse::new(&components, &crate::html::HtmlParser);
+            forms = crate::html::FormContext {
+                hook: Some(&collapse),
+                ..composed.context(None, None, None)
+            };
+            Some(&forms)
+        } else {
+            None
+        };
+        let Some(edited) = self.element_write(&frame, context, op)? else {
+            return Ok(());
+        };
+        // A reverse puts back what the batch it undoes wrote, linked content included.
+        if !matches!(op, ElementOp::RestoreHtml { .. }) {
+            Self::check_linked(&edited)?;
+        }
+        self.commit_edit(&frame, None, true, edited);
+        Ok(())
     }
 
     /// A whole-document write (CANVAS-EL-031): a version of the replaced state first
     /// (CANVAS-MODEL-018), escaped HTML repaired (CANVAS-AGENT-023), inline data refused
-    /// (CANVAS-AGENT-021).
-    pub fn set_document(
-        &mut self,
-        frame: &str,
-        html: String,
-        ids: Option<&[String]>,
-    ) -> Result<()> {
-        let current = self
-            .s
-            .frame(frame)
-            .ok_or_else(|| Error::not_found("frame", frame))?;
-        if current.locked {
-            return Err(Error::locked(frame));
-        }
-        self.written(&html)?;
-        let html = if ids.is_none()
-            && let Some(repaired) = doc::repair_escaped(&html)
-        {
-            self.issue(Issue {
-                frame: Some(frame.to_owned()),
-                ..Issue::new(
-                    "escaped_html_repaired",
-                    "the HTML was escaped; it was decoded",
-                )
-            });
-            repaired
-        } else {
-            html
-        };
-        let current = self.s.frame(frame).expect("found above");
-        doc::check_inline_data(&html, current.doc.source())?;
+    /// (CANVAS-AGENT-021). It ends a stream open on the frame (CANVAS-AGENT-018).
+    pub fn set_document(&mut self, frame: &str, html: &str, ids: Option<&[String]>) -> Result<()> {
+        self.written_in(frame, html)?;
         self.claim_source(frame, true)?;
-        let current = self.s.frame(frame).expect("found above");
-        let unchanged = html == current.doc.source()
-            && ids.is_none_or(|ids| {
-                ids.iter().map(String::as_str).eq(current
-                    .doc
-                    .ids()
-                    .iter()
-                    .map(|&n| element_id(n))
-                    .collect::<Vec<_>>()
-                    .iter()
-                    .map(String::as_str))
-            });
-        if unchanged {
+        let op = ElementOp::SetDocument {
+            frame: frame.to_owned(),
+            html: html.to_owned(),
+            ids: ids.map(<[String]>::to_vec),
+        };
+        let Some(edited) = self.element_write(frame, None, &op)? else {
             return Ok(());
-        }
-        let old_html = current.doc.source().to_owned();
-        let old_ids: Vec<String> = current.doc.ids().iter().map(|&n| element_id(n)).collect();
+        };
+        let edited = self.keep_linked_content(frame, edited)?;
         self.save_version(frame, VersionReason::Replace, None);
-        self.edit_doc(frame, None, true, |doc| doc.set_document(&html, ids))?;
-        self.undo(Op::set_document(frame, &old_html, Some(old_ids)));
+        self.commit_edit(frame, None, true, edited);
         Ok(())
     }
 
@@ -581,6 +799,7 @@ impl<'c> Tx<'c> {
             .chain(self.created.iter().cloned())
             .collect();
         self.unknown_token_issues(&written);
+        self.write_issues(&written);
         let frames = std::mem::take(&mut self.frames);
         let mut approvals = Vec::new();
         for (id, info) in &frames {
@@ -588,13 +807,58 @@ impl<'c> Tx<'c> {
                 continue;
             };
             let mut source_changed = false;
+            let changed = info.html.as_ref().is_some_and(|slot| match &slot.before {
+                Before::Doc(before) => {
+                    frame.doc.source() != before.source()
+                        || frame.doc.runs() != before.element_id_runs()
+                }
+                Before::Appended(_) => true,
+            });
             if let Some(slot) = &info.html
-                && frame.doc.source() != slot.before
+                && changed
             {
                 source_changed = slot.direct;
+                let (mut elements, size) = match &slot.before {
+                    Before::Doc(before) => {
+                        let after = frame
+                            .doc
+                            .get(&mut self.meter.budget)
+                            .expect("an edited frame is parsed");
+                        (
+                            html::element_changes(before, after),
+                            crate::html::edit_size(before.source(), frame.doc.source()),
+                        )
+                    }
+                    // spec: a batch whose first write is a stream chunk records no element
+                    // changes (the stream's elements are parsed when something reads them, not
+                    // per chunk); its size is the append.
+                    &Before::Appended(before) => {
+                        let after = self
+                            .s
+                            .streams
+                            .get(id)
+                            .map_or_else(|| frame.doc.source().encode_utf16().count(), |s| s.len16);
+                        let kind = if 2 * before >= after {
+                            html::EditKind::Tweak
+                        } else {
+                            html::EditKind::Rewrite
+                        };
+                        (
+                            html::ElementChanges::default(),
+                            html::EditSize {
+                                before,
+                                after,
+                                prefix: before.min(after),
+                                suffix: 0,
+                                kind,
+                            },
+                        )
+                    }
+                };
+                elements.renamed_html_ids.clone_from(&slot.renamed);
                 let change = Change {
-                    elements: Some(doc::element_changes(&slot.before_ids, frame.doc.ids())),
-                    size: Some(EditSize::of(&slot.before, frame.doc.source())),
+                    elements: Some(elements),
+                    size: Some(size),
                     cause: slot.cause,
                     ..Change::new(ChangeKind::FrameHtml, cx)
                         .page(&frame.page)

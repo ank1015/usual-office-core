@@ -3,7 +3,7 @@
 //!
 //! `Canvas` is one canvas tab. Every change is an `Op` applied in a batch with a `Context`
 //! (author, time, revisions read); a batch returns its reverse, change records and issues.
-//! The inside of a frame goes through `doc` (the seam the elements module replaces).
+//! A frame's document is the html module's, kept by `doc` and parsed when first needed.
 #![allow(
     clippy::missing_errors_doc,
     reason = "every error is a CoreError whose code the spec lists"
@@ -32,17 +32,22 @@ pub mod components;
 pub mod context;
 pub mod design;
 pub mod doc;
+pub mod elements;
 pub mod error;
 pub mod file;
 mod frames;
 pub mod html;
+pub mod linked;
 pub mod links;
 pub mod model;
 pub mod op;
 pub mod prototypes;
 pub mod reads;
+pub mod render;
 mod streams;
+pub mod systems;
 pub mod tokens;
+pub mod trees;
 pub mod util;
 
 pub use canvas::Canvas;

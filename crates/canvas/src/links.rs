@@ -76,20 +76,12 @@ pub struct LinkUse {
 }
 
 impl State {
-    /// `canvas.links({ frame? })`. SEAM: a link's `uses` come from the element tree; until it is
-    /// merged they are empty, and the `frame` filter keeps links whose source text names them.
+    /// `canvas.links({ frame? })` (CANVAS-LINK-005): with `frame`, the links used there, each
+    /// with its uses there.
     pub fn links_read(&self, frame: Option<&str>) -> Vec<LinkView> {
+        let uses = self.link_uses(frame);
         self.links
             .iter()
-            .filter(|link| {
-                frame.is_none_or(|f| {
-                    self.frame(f).is_some_and(|f| {
-                        f.doc
-                            .source()
-                            .contains(&format!("data-uo-link=\"{}\"", link.id))
-                    })
-                })
-            })
             .map(|link| LinkView {
                 id: link.id.clone(),
                 reference: link.reference.clone(),
@@ -97,8 +89,13 @@ impl State {
                 cached: link.cached.clone(),
                 checked: link.checked,
                 error: link.error.clone(),
-                uses: Vec::new(),
+                uses: uses
+                    .iter()
+                    .filter(|(l, _)| *l == link.id)
+                    .map(|(_, u)| u.clone())
+                    .collect(),
             })
+            .filter(|view| frame.is_none() || !view.uses.is_empty())
             .collect()
     }
 
@@ -149,8 +146,9 @@ impl Tx<'_> {
         Ok(())
     }
 
-    /// Writes a new value into a link. SEAM: writing it into the elements that name the link
-    /// (a consequential rewrite with `cause: 'link'`) comes with the element tree.
+    /// `refreshLink` (CANVAS-LINK-003, -009): a new value in the link and every element naming
+    /// it, consequentially. A cached picture's asset no link caches and nothing names any more
+    /// is deleted.
     pub fn refresh_link(
         &mut self,
         link: &str,
@@ -168,6 +166,7 @@ impl Tx<'_> {
         if let Some(shown) = shown {
             new.shown = shown;
         }
+        let new = self.refresh_writes(new);
         let same_value =
             new.cached == old.cached && new.error == old.error && new.shown == old.shown;
         if same_value {
@@ -178,13 +177,24 @@ impl Tx<'_> {
         {
             return Err(Error::not_found("asset", asset));
         }
-        self.s.links[index] = new;
+        self.s.links[index] = new.clone();
         self.link_changed(link);
         self.undo(CanvasOp::RestoreLink {
             link: link.into(),
-            state: Some(old),
+            state: Some(old.clone()),
             index: None,
         });
+        self.write_link_frames(&new)?;
+        // spec: an old picture is deleted only when nothing at all uses it (versions included),
+        // so that restoring a version keeps its picture.
+        if let Some(asset) = old.cached_asset()
+            && new.cached_asset() != Some(asset)
+            && !self.s.links.iter().any(|l| l.cached_asset() == Some(asset))
+            && self.s.asset(asset).is_some()
+            && crate::assets::first_use(&self.s, asset).is_none()
+        {
+            self.remove_asset(asset)?;
+        }
         Ok(())
     }
 
@@ -278,14 +288,9 @@ impl Tx<'_> {
         if self.s.id_in_use(id) {
             return Err(Error::duplicate_id(id));
         }
-        let f = self
-            .s
-            .frame(frame)
-            .ok_or_else(|| Error::not_found("frame", frame))?;
-        if !f.doc.has_element(element) {
-            return Err(Error::not_found("element", element));
-        }
-        if !f.doc.in_body(element) {
+        let mut meter = self.s.meter();
+        let (_, d, node) = self.s.element_node(frame, element, &mut meter)?;
+        if !crate::doc::in_body(d, node) {
             return Err(Error::invalid("an anchor is on an element in the body"));
         }
         if self

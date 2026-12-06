@@ -3,9 +3,7 @@
 //! `Op` reads `type` and routes the operation to the part that owns it: `CanvasOp` for the
 //! canvas's own (CANVAS-MODEL, the stream and approval operations of CANVAS-AGENT,
 //! CANVAS-COMMENT, CANVAS-LINK, `setFlowStart`), and the `html`, `tokens`, `prototypes` and
-//! `components` modules for theirs. Until a module is merged its operations are kept as
-//! `Pending` JSON under the module's name (the seam: replace each `Pending` variant's payload
-//! with the module's enum, and add its arm in `Op::route`).
+//! `components` modules for theirs.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -488,13 +486,32 @@ pub enum CanvasOp {
         index: usize,
     },
     /// spec: not in the spec. Puts a frame's source back as a consequential rewrite left it
-    /// before (a token or theme rename, CANVAS-TOKEN-009): it reaches locked frames as the
-    /// rewrite did, and is no direct edit (no `updatedBy`, no approval drop).
+    /// before (a token or theme rename, CANVAS-TOKEN-009; a link refresh, CANVAS-LINK-003): the
+    /// html module's `restoreHtml`, reaching locked frames as the rewrite did, and no direct
+    /// edit (no `updatedBy`, no approval drop).
     RestoreSource {
         frame: String,
-        html: String,
-        element_ids: Vec<[u64; 2]>,
+        edits: Vec<crate::html::SourceEdit>,
+        ids: Vec<[u32; 2]>,
         cause: crate::change::Cause,
+    },
+    /// spec: not in the spec. The reverse of a token or theme rename for a frame whose rewrite
+    /// waited for its stream (CANVAS-AGENT-020): the opposite rename, carried now or, while the
+    /// stream is still open, recorded on it.
+    RenameInFrame {
+        frame: String,
+        #[cfg_attr(
+            feature = "tsify",
+            tsify(type = "{ kind: 'token' | 'theme'; from: string; to: string }")
+        )]
+        rename: crate::tokens::Rewrite,
+    },
+    /// spec: not in the spec. The reverse of a stream chunk (CANVAS-AGENT-019): the source cut
+    /// back to `length` bytes, the elements that stay keeping their ids; while the stream is
+    /// open it goes on from there.
+    TruncateSource {
+        frame: String,
+        length: usize,
     },
 }
 
@@ -519,6 +536,7 @@ const HTML: &[&str] = &[
     "setHyperlink",
     "setHeadBlock",
     "replaceText",
+    "restoreHtml",
 ];
 const TOKENS: &[&str] = &[
     "createToken",
@@ -559,26 +577,12 @@ const COMPONENTS: &[&str] = &[
     "putPublication",
 ];
 
-/// A module's operation, before its module is merged: its JSON as sent. SEAM.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Pending(pub serde_json::Value);
-
-impl Pending {
-    pub fn kind(&self) -> &str {
-        self.0.get("type").and_then(|t| t.as_str()).unwrap_or("")
-    }
-
-    pub fn str_field(&self, name: &str) -> Option<&str> {
-        self.0.get(name).and_then(|v| v.as_str())
-    }
-}
-
 /// Any operation of spec/canvas.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Op {
     Canvas(CanvasOp),
-    /// CANVAS-EL's operations and `replaceText` (SEAM: `html::Op`).
-    Html(Pending),
+    /// CANVAS-EL's operations, `replaceText` and `restoreHtml`.
+    Html(crate::html::ElementOp),
     /// CANVAS-TOKEN's.
     Tokens(crate::tokens::TokenOp),
     /// CANVAS-PROTO's interaction operations (`setFlowStart` is a page's, in `CanvasOp`).
@@ -601,10 +605,10 @@ impl Op {
             .and_then(|t| t.as_str())
             .ok_or_else(|| Error::invalid("an operation has a string `type`"))?
             .to_owned();
-        if HTML.contains(&kind.as_str()) {
-            return Ok(Self::Html(Pending(value)));
-        }
         let read = |e: serde_json::Error| Error::invalid(format!("{kind}: {e}"));
+        if HTML.contains(&kind.as_str()) {
+            return serde_json::from_value(value).map(Self::Html).map_err(read);
+        }
         if TOKENS.contains(&kind.as_str()) {
             return serde_json::from_value(value)
                 .map(Self::Tokens)
@@ -635,7 +639,7 @@ impl Op {
     /// The `type` of the operation.
     pub fn kind(&self) -> String {
         let value = match self {
-            Self::Html(p) => return p.kind().to_owned(),
+            Self::Html(op) => return op.type_name().to_owned(),
             other => serde_json::to_value(other).ok(),
         };
         value
@@ -671,11 +675,11 @@ impl Op {
 
     /// `setDocument { frame, html, ids? }`.
     pub fn set_document(frame: &str, html: &str, ids: Option<Vec<String>>) -> Self {
-        let mut value = serde_json::json!({ "type": "setDocument", "frame": frame, "html": html });
-        if let Some(ids) = ids {
-            value["ids"] = serde_json::json!(ids);
-        }
-        Self::Html(Pending(value))
+        Self::Html(crate::html::ElementOp::SetDocument {
+            frame: frame.to_owned(),
+            html: html.to_owned(),
+            ids,
+        })
     }
 }
 
@@ -683,7 +687,7 @@ impl Serialize for Op {
     fn serialize<S: Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
         match self {
             Self::Canvas(op) => op.serialize(s),
-            Self::Html(p) => p.0.serialize(s),
+            Self::Html(op) => op.serialize(s),
             Self::Tokens(op) => op.serialize(s),
             Self::Prototypes(op) => op.serialize(s),
             Self::Components(op) => op.serialize(s),

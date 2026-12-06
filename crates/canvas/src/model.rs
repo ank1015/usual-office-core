@@ -115,7 +115,7 @@ pub struct Version {
     #[serde(serialize_with = "num")]
     pub height: f64,
     pub html: String,
-    pub element_ids: Vec<[u64; 2]>,
+    pub element_ids: Vec<[u32; 2]>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -191,8 +191,8 @@ pub struct FrameRecord {
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub standalone: bool,
     pub html: String,
-    pub element_ids: Vec<[u64; 2]>,
-    pub next_element_id: u64,
+    pub element_ids: Vec<[u32; 2]>,
+    pub next_element_id: u32,
     pub revision: u64,
     pub created_at: u64,
     pub created_by: Author,
@@ -249,7 +249,7 @@ impl Frame {
     /// A frame from its record, as it stands (checks are the caller's).
     pub fn from_record(record: FrameRecord) -> Self {
         Self {
-            doc: FrameDoc::open(record.html, &record.element_ids, record.next_element_id),
+            doc: FrameDoc::stored(record.html, record.element_ids, record.next_element_id),
             id: record.id,
             page: record.page,
             name: record.name,
@@ -280,12 +280,38 @@ impl Frame {
 /// A Storybook source the canvas imported from (CANVAS-IO-018), kept as the file has it.
 pub type StorybookSource = serde_json::Value;
 
+/// What a consequential rewrite does to one frame's parsed document: the html module's result,
+/// or a refusal.
+pub type RewriteFn = dyn Fn(
+        &mut crate::html::FrameDoc,
+        &mut crate::html::Env,
+    ) -> std::result::Result<crate::html::Applied, crate::html::HtmlError>
+    + Send
+    + Sync;
+
+/// A deferred rewrite that is worked out when it runs (CANVAS-AGENT-020).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Redo {
+    /// Writes the link as it is then (CANVAS-LINK-003).
+    Link(String),
+    /// Renders the instances of these components again (CANVAS-COMP-015).
+    Propagate(Vec<String>),
+    /// Brings the component's main up to its definition (CANVAS-COMP-002).
+    SyncMain(String),
+    /// Moves the component's instance marks between render revisions (CANVAS-TOKEN-009).
+    Marks(String, u32, u32),
+}
+
 /// A consequential rewrite of a frame's document, to run now or when its stream ends
 /// (CANVAS-AGENT-020). The module that causes it supplies the rewrite.
 #[derive(Clone)]
 pub struct Rewrite {
     pub cause: crate::change::Cause,
-    pub run: Arc<dyn Fn(&mut FrameDoc) + Send + Sync>,
+    /// The token or theme rename it makes, when it is one: a later opposite rename cancels it.
+    pub rename: Option<crate::tokens::Rewrite>,
+    /// Work run again from the state as it is when the stream ends, in place of `run`.
+    pub redo: Option<Redo>,
+    pub run: Arc<RewriteFn>,
 }
 
 impl std::fmt::Debug for Rewrite {
@@ -304,11 +330,13 @@ pub struct Stream {
     pub last_at: u64,
     /// The frame's source and ids before the stream began.
     pub base_html: String,
-    pub base_ids: Vec<[u64; 2]>,
+    pub base_ids: Vec<[u32; 2]>,
+    /// The source's length in UTF-16 units, kept as chunks arrive.
+    pub len16: usize,
     /// Whether the first non-empty chunk was escaped HTML (CANVAS-AGENT-023), once known.
     pub escaped: Option<bool>,
     /// The base's forms, joined, for the inline-data check of chunks (CANVAS-AGENT-021).
-    pub held: Arc<String>,
+    pub held: Arc<Vec<String>>,
     /// Consequential rewrites waiting for the end (CANVAS-AGENT-020).
     pub pending: Vec<Rewrite>,
 }
@@ -333,6 +361,11 @@ pub struct State {
     pub anchors: Vec<Anchor>,
     pub storybook: Vec<StorybookSource>,
     pub streams: BTreeMap<String, Stream>,
+    /// The bytes of frame HTML tokenized since the handle was made (CANVAS-EL-035), shared by
+    /// the copies a batch runs on.
+    pub parsed: Arc<std::sync::atomic::AtomicU64>,
+    /// Each frame's instance id memory (CANVAS-COMP-003): in memory only, never in the file.
+    pub memory: BTreeMap<String, Arc<crate::components::FrameMemory>>,
 }
 
 impl Default for State {
@@ -359,6 +392,8 @@ impl Default for State {
             anchors: Vec::new(),
             storybook: Vec::new(),
             streams: BTreeMap::new(),
+            parsed: Arc::default(),
+            memory: BTreeMap::new(),
         }
     }
 }

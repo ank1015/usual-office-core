@@ -143,71 +143,9 @@ pub enum Cause {
     Restore,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
-pub struct HtmlIdRename {
-    pub from: String,
-    pub to: String,
-}
-
-/// The elements a `frame.html` record names.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
-#[serde(rename_all = "camelCase")]
-pub struct ElementChanges {
-    pub added: Vec<String>,
-    pub removed: Vec<String>,
-    pub changed: Vec<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(feature = "tsify", tsify(optional))]
-    pub renamed_html_ids: Vec<HtmlIdRename>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
-#[serde(rename_all = "lowercase")]
-pub enum EditKind {
-    Tweak,
-    Rewrite,
-}
-
-/// CANVAS-AGENT-005, in UTF-16 code units.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
-pub struct EditSize {
-    pub before: usize,
-    pub after: usize,
-    pub prefix: usize,
-    pub suffix: usize,
-    pub kind: EditKind,
-}
-
-impl EditSize {
-    pub fn of(before: &str, after: &str) -> Self {
-        let a: Vec<u16> = before.encode_utf16().collect();
-        let b: Vec<u16> = after.encode_utf16().collect();
-        let prefix = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
-        let suffix = a[prefix..]
-            .iter()
-            .rev()
-            .zip(b[prefix..].iter().rev())
-            .take_while(|(x, y)| x == y)
-            .count();
-        let kept = (prefix + suffix) * 2;
-        let kind = if kept >= b.len() && kept >= a.len() {
-            EditKind::Tweak
-        } else {
-            EditKind::Rewrite
-        };
-        Self {
-            before: a.len(),
-            after: b.len(),
-            prefix,
-            suffix,
-            kind,
-        }
-    }
-}
+// The element records, edit sizes and issues are the html module's (CANVAS-EL-034,
+// CANVAS-AGENT-005, -024), so that each crosses to TypeScript once.
+pub use crate::html::{EditKind, EditSize, ElementChanges, Issue, RenamedId as HtmlIdRename};
 
 /// One change record.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -285,35 +223,6 @@ impl Change {
     }
 }
 
-/// A warning that did not refuse the batch.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
-pub struct Issue {
-    pub code: String,
-    pub message: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "tsify", tsify(optional))]
-    pub frame: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "tsify", tsify(optional))]
-    pub element: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "tsify", tsify(optional))]
-    pub id: Option<String>,
-}
-
-impl Issue {
-    pub fn new(code: &str, message: impl Into<String>) -> Self {
-        Self {
-            code: code.to_owned(),
-            message: message.into(),
-            frame: None,
-            element: None,
-            id: None,
-        }
-    }
-}
-
 /// What a successful `apply` returns.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
@@ -355,16 +264,16 @@ mod tests {
     fn canvas_agent_005_edit_sizes() {
         let doc = "a".repeat(5000) + "#2743ee" + &"b".repeat(5000);
         let after = "a".repeat(5000) + "#e8432e" + &"b".repeat(5000);
-        let size = EditSize::of(&doc, &after);
+        let size = crate::html::edit_size(&doc, &after);
         assert_eq!(size.kind, EditKind::Tweak);
         // The colours share their last `e`.
         assert_eq!(size.prefix + size.suffix, size.before - 5);
 
-        let size = EditSize::of(&"x".repeat(100), &("x".repeat(100) + &"y".repeat(1000)));
+        let size = crate::html::edit_size(&"x".repeat(100), &("x".repeat(100) + &"y".repeat(1000)));
         assert_eq!((size.prefix, size.suffix), (100, 0));
         assert_eq!(size.kind, EditKind::Rewrite);
 
-        let size = EditSize::of("<p>one two three</p>", "<div>zzz yyy</div>");
+        let size = crate::html::edit_size("<p>one two three</p>", "<div>zzz yyy</div>");
         assert_eq!(size.kind, EditKind::Rewrite);
     }
 }

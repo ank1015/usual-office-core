@@ -82,3 +82,13 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {}
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
+
+impl From<crate::html::HtmlError> for Error {
+    fn from(e: crate::html::HtmlError) -> Self {
+        Self {
+            code: e.code.to_owned(),
+            message: e.message,
+            details: e.details,
+        }
+    }
+}
