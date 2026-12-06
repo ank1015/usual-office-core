@@ -110,7 +110,10 @@ test('CANVAS-STAGE-010 ⇧-click adds a frame to the selection and takes it out'
   await click(page, stage, [450, 150], true);
   await expect(layer(page, 'Frame 1')).toHaveAttribute('aria-selected', 'true');
   await expect(layer(page, 'Frame 2')).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByRole('textbox', { name: 'X' })).toHaveAttribute('placeholder', 'Mixed');
+  await expect(page.getByRole('textbox', { name: 'X', exact: true })).toHaveAttribute(
+    'placeholder',
+    'Mixed',
+  );
   await click(page, stage, [150, 150], true);
   await expect(layer(page, 'Frame 1')).toHaveAttribute('aria-selected', 'false');
   await expect(layer(page, 'Frame 2')).toHaveAttribute('aria-selected', 'true');
@@ -119,7 +122,7 @@ test('CANVAS-STAGE-010 ⇧-click adds a frame to the selection and takes it out'
 test('CANVAS-STAGE-010 the Design pane moves the selected frame in one batch', async ({ page }) => {
   const stage = await newCanvas(page);
   await twoFrames(page, stage);
-  const x = page.getByRole('textbox', { name: 'X' });
+  const x = page.getByRole('textbox', { name: 'X', exact: true });
   const before = await x.inputValue();
   await x.fill('500');
   await x.press('Enter');
@@ -307,4 +310,32 @@ test.describe('narrow and touch', () => {
     await touch('touchEnd', 100);
     await expect(zoom(page)).toHaveValue('200%');
   });
+});
+
+test('CANVAS-EDIT-017 a frame fill is added, previewed in More Colors…, stored on OK and removed', async ({
+  page,
+}) => {
+  const stage = await newCanvas(page);
+  await tool(page, 'Frame').click();
+  await drag(page, stage, [100, 100], [300, 250]);
+  const fill = page.getByRole('region', { name: 'Fill' });
+  const hex = fill.getByRole('textbox', { name: 'Fill hex' });
+  // The Frame tool's frame paints its body white.
+  await expect(hex).toHaveValue('FFFFFF');
+  await fill.getByRole('button', { name: 'Remove fill' }).click();
+  await expect(fill.getByRole('button', { name: 'Add fill' })).toBeVisible();
+  await fill.getByRole('button', { name: 'Add fill' }).click();
+  await expect(hex).toHaveValue('FFFFFF');
+  await fill.getByRole('button', { name: 'Fill color' }).click();
+  await page.getByRole('menuitem', { name: /^More Colors/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Custom Colors' });
+  await dialog.getByRole('textbox', { name: 'Hex' }).fill('FF0000');
+  const body = page.frameLocator('.cv-frame iframe').locator('body');
+  await expect
+    .poll(() => body.evaluate((b) => getComputedStyle(b).backgroundColor))
+    .toBe('rgb(255, 0, 0)');
+  await dialog.getByRole('button', { name: 'OK' }).click();
+  await expect(hex).toHaveValue('FF0000');
+  await stage.press('ControlOrMeta+z');
+  await expect(hex).toHaveValue('FFFFFF');
 });

@@ -152,5 +152,7 @@ no border until hover or focus, 16 px icons, an 8 px grid, hover fills.
   Swatch (opening the palette), hex, opacity % and eye in one field; leave `opacity` or
   `visible` out to hide them (opaque colours, such as a page's, leave out `opacity`).
   `onPreview` gets More Colors…' colour while it is picked, then `undefined`.
+- `Select({ label?, title, value, options: [{ value, label, group? }], onChange })`: a choice
+  in one grey field (a native `select`); `value` may be `'mixed'` or `undefined`.
 - `Tabs({ label, tabs: [{ id, label }], chosen, choose })`: a sidebar header's text tabs, the
   chosen one in a grey pill; ← and → move between them.
