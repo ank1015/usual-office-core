@@ -24,6 +24,7 @@ import type { SnapLine, SnapTargets } from '../stage/geometry.ts';
 import { editOf, type EditController, type Grip } from './controller.ts';
 import { CropEditor } from './CropEditor.tsx';
 import { useElementMenu } from './ElementMenu.tsx';
+import { useFileDrop } from './fileDrop.ts';
 import { PathEditor } from './PathEditor.tsx';
 import { smartTargets, snapAxis } from './snap.ts';
 import './edit.css';
@@ -89,6 +90,7 @@ export function EditOverlay({ session }: { session: CanvasSession }) {
   const edit = editOf(session);
   const state = useEditState(edit);
   const menu = useElementMenu(session);
+  useFileDrop(session);
   edit.wireMounted();
 
   // Hover outlines inside the selected frame.

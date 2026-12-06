@@ -1,0 +1,24 @@
+/* Linked elements' marks over the stage (CANVAS-LINK-010). */
+.lk-marks {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.lk-mark {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--cv-accent, #7719aa);
+  box-shadow: 0 0 0 1.5px #fff;
+  color: #fff;
+  pointer-events: auto;
+}
+
+.lk-mark[data-error] {
+  background: #c42b1c;
+}

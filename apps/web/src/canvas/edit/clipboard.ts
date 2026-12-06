@@ -21,6 +21,8 @@ import {
 import { editOf, outermostIds } from './controller.ts';
 import { bodyOf, isLocked, treeOrder } from './model.ts';
 import { remapTargets } from './remap.ts';
+import { clipboardImport } from '../io/importCommands.ts';
+import { cleanSvgMarkup, looksLikeSvg } from '../io/svgImport.ts';
 
 const STORE = 'uo-canvas-frame-clipboard';
 const META = /^\s*<meta\s+name="uo-clipboard"\s+content="([^"]*)"\s*\/?>/i;
@@ -81,20 +83,26 @@ async function write(html: string, text: string): Promise<void> {
   }
 }
 
-async function read(): Promise<{ html: string | null; text: string | null }> {
+async function read(): Promise<{ html: string | null; text: string | null; files: File[] }> {
   try {
     const items = await navigator.clipboard.read();
     let html: string | null = null;
     let text: string | null = null;
+    const files: File[] = [];
     for (const item of items) {
       if (html === null && item.types.includes('text/html'))
         html = await (await item.getType('text/html')).text();
       if (text === null && item.types.includes('text/plain'))
         text = await (await item.getType('text/plain')).text();
+      const image = item.types.find((t) => t.startsWith('image/') && t !== 'image/svg+xml');
+      if (image) {
+        const blob = await item.getType(image);
+        files.push(new File([blob], `image.${image.slice(6)}`, { type: image }));
+      }
     }
-    return { html, text };
+    return { html, text, files };
   } catch {
-    return fallback ?? { html: null, text: null };
+    return { html: null, text: null, files: [], ...fallback };
   }
 }
 
@@ -311,7 +319,13 @@ export function carriedOps(
 }
 
 /** Elements into a frame: after the pick (or the copy's place), or at the end of its body. */
-function pasteIntoFrame(session: CanvasSession, frame: string, html: string, mode: Mode): void {
+function pasteIntoFrame(
+  session: CanvasSession,
+  frame: string,
+  html: string,
+  mode: Mode,
+  before: readonly Op[] = [],
+): void {
   const canvas = session.canvas;
   const { body, css } = freshScopes(html);
   if (!body) return;
@@ -333,7 +347,10 @@ function pasteIntoFrame(session: CanvasSession, frame: string, html: string, mod
         : target.at(-1)
           ? { element: target.at(-1) ?? '', place: 'after' as const }
           : { element: bodyOf(canvas, frame) ?? '', place: 'last' as const };
-  const ops: Op[] = [{ type: 'insertElements', frame, to, html: body, renameIds: 'clashes' }];
+  const ops: Op[] = [
+    ...before,
+    { type: 'insertElements', frame, to, html: body, renameIds: 'clashes' },
+  ];
   const block = carriedOps(canvas, frame, body, css, 'clashes');
   if (block) ops.push(block);
   if (mode === 'replace' && p && target.length > 0) {
@@ -466,31 +483,51 @@ function pasteText(session: CanvasSession, text: string): void {
   );
 }
 
-/** A whole HTML document pasted: a frame of it (CANVAS-IO-016's "Pasted HTML"). */
-function pasteDocument(session: CanvasSession, html: string): void {
-  // spec: until CANVAS-IO's import is exposed here, the document is added as it is, 1280 × 800,
-  // without measuring its height or taking its embedded data out.
-  const c = stageCentre(session);
-  const id = newId('f');
-  session.apply(
-    {
-      type: 'addFrame',
-      id,
-      page: session.view.page,
-      name: 'Pasted HTML',
-      x: Math.round(c.x - 640),
-      y: Math.round(c.y - 400),
-      width: 1280,
-      height: 800,
-      html,
-    },
-    { select: [id] },
+/**
+ * Files, SVG text or an HTML document pasted with no frame to go into: CANVAS-IO-016's import,
+ * as one batch of frames and assets at the stage's centre. False when the data holds none.
+ */
+async function pasteImport(
+  session: CanvasSession,
+  data: { files?: readonly File[]; text?: string | null },
+): Promise<boolean> {
+  const transfer = new DataTransfer();
+  for (const f of data.files ?? []) transfer.items.add(f);
+  if (data.text) transfer.setData('text/plain', data.text);
+  const planned = clipboardImport(
+    session.canvas,
+    session.view.page,
+    transfer,
+    stageCentre(session),
   );
+  if (!planned) return false;
+  const { ops, frames, message } = await planned;
+  if (ops.length > 0) session.apply(ops, { select: frames });
+  if (message) showToast(message);
+  return true;
+}
+
+/** Pictures pasted into a frame (CANVAS-EDIT-033): assets, and an `img` of each. */
+async function pasteImages(
+  session: CanvasSession,
+  frame: string,
+  files: readonly File[],
+  mode: Mode,
+): Promise<void> {
+  const assets: Op[] = [];
+  const imgs: string[] = [];
+  for (const file of files) {
+    const id = newId('a');
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    assets.push({ type: 'addAsset', id, name: file.name || 'image', mime: file.type, bytes });
+    imgs.push(`<img src="asset:${id}" alt="">`);
+  }
+  pasteIntoFrame(session, frame, imgs.join(''), mode, assets);
 }
 
 export async function paste(cx: ActionContext, mode: Mode): Promise<void> {
   const session = cx.session;
-  const { html, text } = await read();
+  const { html, text, files } = await read();
   const meta = html ? META.exec(html)?.[1] : undefined;
   const p = picked(session);
   const view = session.view;
@@ -503,12 +540,25 @@ export async function paste(cx: ActionContext, mode: Mode): Promise<void> {
     }
     // Copied in another browser: the first source as an HTML file.
     const first = /<!doctype html[\s\S]*?<\/html>/i.exec(html ?? '')?.[0];
-    if (first) pasteDocument(session, first);
+    if (first) await pasteImport(session, { text: first });
     return;
   }
   const plain = text?.trim() ?? '';
+  // Pictures: into the frame as `img`s, else imported as frames.
+  if (!meta && files.length > 0) {
+    if (frame) await pasteImages(session, frame, files, mode);
+    else await pasteImport(session, { files });
+    return;
+  }
+  // SVG text, cleaned as CANVAS-IO's SVG import says.
+  if (!meta && looksLikeSvg(plain)) {
+    const clean = frame ? cleanSvgMarkup(plain) : null;
+    if (clean && frame) pasteIntoFrame(session, frame, clean, mode);
+    else if (!frame) await pasteImport(session, { text: plain });
+    return;
+  }
   if (!meta && /^\s*(<!doctype html|<html)/i.test(plain || html || '')) {
-    pasteDocument(session, plain || html || '');
+    await pasteImport(session, { text: plain || html || '' });
     return;
   }
   // Our elements, or other HTML (pasted the same way, without carried CSS).

@@ -1,9 +1,9 @@
-// A choice in one grey field, as Figma's dropdowns are (spec/canvas/stage.md, "The look"): the
-// label inside at the left, the value, a chevron. A native `select`, so the keyboard and the
-// accessible name come with it. Values the list does not hold show as they are; differing values
-// read "Mixed".
+// A choice in a field's look (spec/canvas/stage.md, "The look"): a native select, 28 px, grey
+// fill, its label inside at the left and a chevron at the right; and a checkbox row. Values the
+// list does not hold show as they are; differing values read "Mixed".
 import type { ReactNode } from 'react';
 
+import { Icon } from '../../editor/ribbon/Icon.tsx';
 import { MIXED } from './Field.tsx';
 import './ui.css';
 
@@ -13,6 +13,7 @@ export type SelectOption<T extends string> = {
   /** A heading the option sits under (`optgroup`). */
   group?: string | undefined;
 };
+export type SelectGroup<T extends string> = { label: string; options: SelectOption<T>[] };
 
 export function Select<T extends string>({
   label,
@@ -22,21 +23,30 @@ export function Select<T extends string>({
   disabled,
   className,
   onChange,
+  onChoose,
 }: {
+  /** Inside the field at the left: a word or an icon. */
   label?: ReactNode;
-  /** The accessible name. */
-  title: string;
+  /** The accessible name (the label's text when it is a string). */
+  title?: string | undefined;
   /** The value, `'mixed'` for differing values, `undefined` for none. */
-  value: string | 'mixed' | undefined;
-  options: readonly SelectOption<T>[];
+  value: string | undefined;
+  options: readonly (SelectOption<T> | SelectGroup<T>)[];
   disabled?: boolean | undefined;
   className?: string | undefined;
-  onChange: (value: T) => void;
+  onChange?: ((value: T) => void) | undefined;
+  /** The same as `onChange`. */
+  onChoose?: ((value: T) => void) | undefined;
 }) {
-  const known = options.some((o) => o.value === value);
-  const shown = value === 'mixed' ? '\u0000mixed' : (value ?? '');
+  // Groups given either way: as `SelectGroup`s, or by each option's `group`.
   const groups = new Map<string | undefined, SelectOption<T>[]>();
-  for (const o of options) groups.set(o.group, [...(groups.get(o.group) ?? []), o]);
+  for (const o of options) {
+    if ('options' in o) groups.set(o.label, [...(groups.get(o.label) ?? []), ...o.options]);
+    else groups.set(o.group, [...(groups.get(o.group) ?? []), o]);
+  }
+  const flat = [...groups.values()].flat();
+  const known = flat.some((o) => o.value === value);
+  const shown = value === 'mixed' && !known ? '\u0000mixed' : (value ?? '');
   return (
     <label
       className={className ? `cv-ui-field cv-ui-select ${className}` : 'cv-ui-field cv-ui-select'}
@@ -44,15 +54,17 @@ export function Select<T extends string>({
     >
       {label !== undefined ? <span className="cv-ui-field-label">{label}</span> : null}
       <select
-        aria-label={title}
+        aria-label={title ?? (typeof label === 'string' ? label : undefined)}
         value={shown}
         disabled={disabled}
         onChange={(e) => {
-          const next = options.find((o) => o.value === e.currentTarget.value);
-          if (next) onChange(next.value);
+          const next = flat.find((o) => o.value === e.currentTarget.value);
+          if (!next) return;
+          onChange?.(next.value);
+          onChoose?.(next.value);
         }}
       >
-        {value === 'mixed' ? (
+        {shown === '\u0000mixed' ? (
           <option value={'\u0000mixed'} disabled>
             {MIXED}
           </option>
@@ -69,7 +81,7 @@ export function Select<T extends string>({
               </option>
             ))
           ) : (
-            <optgroup key={group} label={group}>
+            <optgroup key={`g:${group}`} label={group}>
               {list.map((o) => (
                 <option key={o.value} value={o.value}>
                   {o.label}
@@ -79,9 +91,34 @@ export function Select<T extends string>({
           ),
         )}
       </select>
-      <svg className="cv-ui-select-chevron" width="8" height="8" aria-hidden="true">
-        <path d="M1.5 3L4 5.5L6.5 3" fill="none" stroke="currentColor" strokeLinecap="round" />
-      </svg>
+      <span className="cv-ui-select-chevron" aria-hidden="true">
+        <Icon icon="chevron-down" size={12} />
+      </span>
+    </label>
+  );
+}
+
+/** A checkbox with its words, on a 28 px row. */
+export function Check({
+  label,
+  checked,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  disabled?: boolean | undefined;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <label className="cv-ui-check" data-disabled={disabled || undefined}>
+      <input
+        type="checkbox"
+        checked={checked}
+        disabled={disabled}
+        onChange={(e) => onChange(e.currentTarget.checked)}
+      />
+      <span>{label}</span>
     </label>
   );
 }

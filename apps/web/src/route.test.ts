@@ -8,6 +8,7 @@ test('a route goes to its address and back', () => {
     { page: 'doc', book: 'b c' },
     { page: 'doc', book: 'book', id: 'a b/c' },
     { page: 'doc', book: 'book', id: 'file', at: 'a b/&' },
+    { page: 'doc', book: 'book', id: 'canvas', canvasPage: 'p1', comment: 'c7' },
   ] as const) {
     expect(parseRoute(hrefOf(route))).toEqual(route);
   }

@@ -4,6 +4,7 @@
 // how many it edits (CANVAS-EDIT-010).
 import { useSyncExternalStore } from 'react';
 
+import { ComponentSection } from '../assets/ComponentSection.tsx';
 import { editOf, type EditState } from '../edit/controller.ts';
 import { isLocked } from '../edit/model.ts';
 import type { ElementInfo } from '../runtime/protocol.ts';
@@ -71,6 +72,7 @@ export function DesignPane({ session }: SlotProps) {
           {editable.length} of {ids.length} layers editable
         </div>
       ) : null}
+      <ComponentSection session={session} />
       <PositionSection writer={writer} reading={reading} />
       <LayoutSection writer={writer} />
       <AppearanceSection writer={writer} />

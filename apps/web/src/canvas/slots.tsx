@@ -1,7 +1,13 @@
 // The sidebars' slots (CANVAS-STAGE-001): the panes the other parts of the editor provide.
 // Each is a component taking the session; the shell shows a stub until one is registered.
 // See README.md.
-import { type ComponentType, type ReactNode, createElement, useSyncExternalStore } from 'react';
+import {
+  type ComponentType,
+  Fragment,
+  type ReactNode,
+  createElement,
+  useSyncExternalStore,
+} from 'react';
 
 import type { CanvasSession } from './session.ts';
 
@@ -35,11 +41,28 @@ export type SlotProps = {
 };
 
 const slots = new Map<SlotName, ComponentType<SlotProps>>();
+/** Slots several parts draw into: their components stack in the order registered. */
+const STACKED: ReadonlySet<SlotName> = new Set(['stage.overlay']);
+const stacks = new Map<SlotName, readonly ComponentType<SlotProps>[]>();
 const listeners = new Set<() => void>();
 let version = 0;
 
-/** Puts a component in a slot; returns the function that takes it out. */
+/**
+ * Puts a component in a slot (or on top of a stacked slot's, `stage.overlay`); returns the
+ * function that takes it out.
+ */
 export function registerSlot(name: SlotName, component: ComponentType<SlotProps>): () => void {
+  if (STACKED.has(name)) {
+    stacks.set(name, [...(stacks.get(name) ?? []).filter((c) => c !== component), component]);
+    changed();
+    return () => {
+      stacks.set(
+        name,
+        (stacks.get(name) ?? []).filter((c) => c !== component),
+      );
+      changed();
+    };
+  }
   slots.set(name, component);
   changed();
   return () => {
@@ -73,5 +96,14 @@ export function Slot({
   ...props
 }: SlotProps & { name: SlotName; fallback?: ReactNode }) {
   const component = useSlot(name);
+  const stack = STACKED.has(name) ? (stacks.get(name) ?? []) : undefined;
+  if (stack)
+    return stack.length
+      ? createElement(
+          Fragment,
+          null,
+          ...stack.map((c, i) => createElement(c, { key: i, ...props })),
+        )
+      : fallback;
   return component ? createElement(component, props) : fallback;
 }
