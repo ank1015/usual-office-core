@@ -50,9 +50,8 @@ export function allCommands(): Command[] {
 }
 
 // The tab shown, and whether the ribbon is collapsed.
-export type RibbonDisplay = 'always' | 'tabs' | 'auto';
-type TabState = { tab: string; collapsed: boolean; display: RibbonDisplay };
-let tabState: TabState = { tab: 'Home', collapsed: false, display: 'always' };
+type TabState = { tab: string; collapsed: boolean };
+let tabState: TabState = { tab: 'Home', collapsed: false };
 const listeners = new Set<() => void>();
 
 function subscribe(listener: () => void) {
@@ -71,7 +70,7 @@ export function useRibbonTab(): TabState {
 
 /** Back to Home and shown: a new editor starts as Excel opens a workbook. */
 export function resetRibbonTab() {
-  tabState = { tab: 'Home', collapsed: false, display: 'always' };
+  tabState = { tab: 'Home', collapsed: false };
 }
 
 // Whether the search box is open. The tabs not shown are not drawn again as the editor changes

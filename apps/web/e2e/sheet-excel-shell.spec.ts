@@ -159,8 +159,7 @@ test('narrowing the window moves groups into the overflow menu, from the right',
 
 test('the ribbon collapses and shows again', async ({ page }) => {
   await newSpreadsheet(page);
-  await page.getByRole('button', { name: 'Ribbon Display Options' }).click();
-  await page.getByRole('menuitemradio', { name: 'Show tabs only' }).click();
+  await page.getByRole('button', { name: 'Collapse the ribbon' }).click();
   await expect(page.getByRole('toolbar', { name: 'Formatting' })).toBeHidden();
   await page.getByRole('tab', { name: 'Insert' }).click();
   await expect(page.getByRole('toolbar', { name: 'Insert tools' })).toBeVisible();
@@ -173,15 +172,15 @@ test('File opens a menu, not a tab', async ({ page }) => {
   await expect(page.getByRole('tab', { name: 'Home' })).toHaveAttribute('aria-selected', 'true');
 });
 
-test('the status bar sums the selection and counts the workbook', async ({ page }) => {
+test('the status bar counts the workbook, and sums no selection', async ({ page }) => {
   await newSpreadsheet(page);
   await page.keyboard.type('1\n2\n=A1+A2\n');
   await cell(page, 'A1').click();
   await cell(page, 'A3').click({ modifiers: ['Shift'] });
   const status = page.getByRole('group', { name: 'Workbook status' });
-  await expect(status.getByRole('group', { name: 'Selection statistics' })).toHaveText(
-    'Average: 2Count: 3Sum: 6',
-  );
+  // No Average, Count or Sum: Workbook Statistics alone (the user's decision).
+  await expect(status.getByRole('group', { name: 'Selection statistics' })).toHaveCount(0);
+  await expect(status).not.toContainText('Sum:');
 
   await status.getByRole('button', { name: 'Workbook Statistics' }).click();
   const dialog = page.getByRole('dialog', { name: 'Workbook Statistics' });

@@ -490,30 +490,3 @@ test.describe('comments', () => {
     await expect(card).toContainText('On the second sheet');
   });
 });
-
-test.describe('the selection summary', () => {
-  test('shows its values in the first number’s format; the counts plain', async ({ page }) => {
-    await open(page, { A1: 'rent', A2: '1200', A3: '3298.4', A4: '5', B4: '2' }, (sheet) => [
-      {
-        type: 'setFormat',
-        sheet,
-        range: range(1, 0, 2, 0),
-        format: { numberFormat: { kind: 'currency' } },
-      },
-      {
-        type: 'setFormat',
-        sheet,
-        range: range(3, 0, 3, 0),
-        format: { numberFormat: { kind: 'percent' } },
-      },
-    ]);
-    await selectRange(page, 'A1:A4');
-    const summary = page
-      .getByRole('group', { name: 'Workbook status' })
-      .getByRole('group', { name: 'Selection statistics' });
-    await expect(summary).toHaveText('Average: $1,501.13Count: 4Sum: $4,503.40');
-    // The first number decides: here the percentage.
-    await selectRange(page, 'A4:B4');
-    await expect(summary).toHaveText('Average: 350.00%Count: 2Sum: 700.00%');
-  });
-});

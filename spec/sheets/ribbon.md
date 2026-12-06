@@ -10,8 +10,8 @@ reference wins; this file says what is kept and what is left out.
 Top to bottom, at a 1512 × 806 window (positions in CSS pixels, within a few pixels):
 
 - **Top bar** (0–48): the Usual Office logo, where Excel has its app launcher, going back to
-  the workspace; the file name, editable; the saved status as Excel's cloud icon, its text in a tooltip
-  and to screen readers ("All changes saved", "Saving…", "Not saved"); centred, the search box
+  the workspace; the file name, editable; the saved status, to screen readers only until a save fails
+  (SHEETS-CHROME-002); centred, the search box
   (531–981 × 8–40), "Search for tools, help, and more (Option + Q)" (Alt + Q elsewhere). Option+Q
   or Alt+Q puts the keyboard in it. It finds every tab's commands, and the items of their menus,
   by name, and runs the one chosen on its tab. The right side of Excel's top bar is left out.
@@ -34,12 +34,11 @@ Top to bottom, at a 1512 × 806 window (positions in CSS pixels, within a few pi
   selected headers light green with green text and a green line on their inner edge; the corner
   triangle selects all. Scrolling, frozen panes, zoom, resizing, menus and keys work as before.
 - **Shared status bar** (last 32px): workbook tabs at the left (DOCS-BOOK-004), without
-  arrow buttons to scroll them. On the right, for a selection of more than one cell with
-  something in it, Average, Count and Sum; then Workbook Statistics (a dialog: for the sheet,
+  arrow buttons to scroll them. On the right, Workbook Statistics (a dialog: for the sheet,
   its end and how many cells with data, tables, PivotTables, formulas, charts, images, comments
   and notes; for the workbook, those and its sheets); then zoom − 100% ⌄ + and Full Screen
   (SHEETS-CHROME-010). The user decided against Excel here: no tab-scroll arrows, no cell mode
-  ("Ready"), no "Circular References" warning and no Customize Status Bar (neither the
+  ("Ready"), no "Circular References" warning, no Average, Count or Sum for the selection, and no Customize Status Bar (neither the
   right-click menu nor its ⌄ button), and Workbook Statistics sits beside the zoom.
 
 The page itself does not scroll. Fonts: the chrome in Segoe UI (Selawik where it is not

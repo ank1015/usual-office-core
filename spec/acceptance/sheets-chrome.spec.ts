@@ -246,7 +246,7 @@ test('[SHEETS-CHROME-003] narrow ribbons keep overflowing commands reachable', a
   expect(await page.evaluate(() => [window.scrollX, window.scrollY])).toEqual([0, 0]);
 });
 
-test('[SHEETS-CHROME-004] Show tabs only hides the ribbon, a tab brings it back', async ({
+test('[SHEETS-CHROME-004] the tab row ends with Editing, Comments and the ribbon toggle', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
@@ -259,12 +259,23 @@ test('[SHEETS-CHROME-004] Show tabs only hides the ribbon, a tab brings it back'
   const formulaBefore = await rowBox(nameBox(page), cellInput(page));
   const gridBefore = await box(grid(page));
 
-  await page.getByRole('button', { name: 'Ribbon Display Options' }).click();
-  await page.getByRole('menuitemradio', { name: 'Show tabs only' }).click();
-  await expect(toolbar(page)).toBeHidden();
-  const show = page.getByRole('button', { name: 'Show the ribbon' });
-  await expect(show).toBeVisible();
+  // Editing, Comments and the chevron, in that order, on the tab row's line.
   const tabRow = await box(commandTabs(page));
+  const mode = await box(page.getByRole('button', { name: 'Editing' }));
+  const comments = await box(page.getByRole('button', { name: 'Comments', exact: true }));
+  const collapse = page.getByRole('button', { name: 'Collapse the ribbon' });
+  const toggle = await box(collapse);
+  expect(tabRow.right).toBeLessThanOrEqual(mode.left);
+  expect(mode.right).toBeLessThanOrEqual(comments.left);
+  expect(comments.right).toBeLessThanOrEqual(toggle.left);
+  for (const part of [mode, comments, toggle])
+    expect(part.bottom).toBeLessThanOrEqual(formulaBefore.top);
+  await expect(page.getByRole('button', { name: 'Ribbon Display Options' })).toHaveCount(0);
+
+  await collapse.click();
+  await expect(toolbar(page)).toBeHidden();
+  const expand = page.getByRole('button', { name: 'Expand the ribbon' });
+  await expect(expand).toBeVisible();
   const formulaAfter = await rowBox(nameBox(page), cellInput(page));
   expect(formulaAfter.top).toBeCloseTo(tabRow.bottom + 4, 0);
   expect(formulaBefore.top - formulaAfter.top).toBeCloseTo(barHeight, 0);
@@ -278,22 +289,56 @@ test('[SHEETS-CHROME-004] Show tabs only hides the ribbon, a tab brings it back'
   await expect(cell(page, 'B3')).toHaveAttribute('aria-selected', 'true');
   await commandTabs(page).getByRole('tab', { name: 'Home' }).click();
   await expect(toolbar(page)).toBeVisible();
-  await expect(show).toBeHidden();
+  await expect(collapse).toBeVisible();
   expect((await rowBox(nameBox(page), cellInput(page))).top).toBeCloseTo(formulaBefore.top, 0);
   expect((await box(grid(page))).height).toBeCloseTo(gridBefore.height, 0);
   await page.keyboard.type('8');
   await page.keyboard.press('Enter');
   await expect(cell(page, 'B3')).toHaveText('8');
 
-  // Not kept: collapsed again, then opened again, the ribbon is shown.
-  await page.getByRole('button', { name: 'Ribbon Display Options' }).click();
-  await page.getByRole('menuitemradio', { name: 'Show tabs only' }).click();
+  // The chevron shows it again too.
+  await collapse.click();
+  await expect(toolbar(page)).toBeHidden();
+  await expand.click();
+  await expect(toolbar(page)).toBeVisible();
+
+  // Comments opens and closes the Comments pane.
+  await page.getByRole('button', { name: 'Comments', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Comments', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(page.getByRole('complementary', { name: 'Comments', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Comments', exact: true }).click();
+  await expect(page.getByRole('complementary', { name: 'Comments', exact: true })).toBeHidden();
+
+  // Viewing: nothing changes, and the ribbon's commands are off.
+  await page.getByRole('button', { name: 'Editing' }).click();
+  await page.getByRole('menuitemradio', { name: 'Viewing' }).click();
+  await expect(page.getByRole('button', { name: 'Viewing' })).toBeVisible();
+  await cell(page, 'B2').click();
+  await page.keyboard.type('9');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(cell(page, 'B2')).toHaveText('7');
+  await expect(cell(page, 'B3')).toHaveText('8');
+  await expect(cellInput(page)).not.toBeEditable();
+  await expect(page.locator('[role="tabpanel"]:not([hidden])')).toHaveAttribute('inert', '');
+  await page.getByRole('button', { name: 'Viewing' }).click();
+  await page.getByRole('menuitemradio', { name: 'Editing' }).click();
+  await cell(page, 'B2').click();
+  await page.keyboard.type('9');
+  await page.keyboard.press('Enter');
+  await expect(cell(page, 'B2')).toHaveText('9');
+
+  // Not kept: collapsed, then opened again, the ribbon is shown.
+  await collapse.click();
   await expect(toolbar(page)).toBeHidden();
   await expect(page.getByRole('status')).toHaveText('Saved to this device');
   await page.reload();
   await expect(grid(page)).toBeVisible();
   await expect(toolbar(page)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Show the ribbon' })).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Editing' })).toBeVisible();
 });
 
 test('[SHEETS-CHROME-005] the formula bar: the name box, fx, and the cell input', async ({
@@ -392,27 +437,4 @@ test('[SHEETS-CHROME-007] the cells show their text in Calibri, at 11 points', a
       }),
     )
     .toEqual({ family: 'calibri', calibriLoaded: true, elevenPoints: true });
-});
-
-test('[SHEETS-CHROME-004] Automatically hide adapts the single command row to the viewport', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 1280, height: 806 });
-  await newSpreadsheet(page);
-  await page.getByRole('button', { name: 'Ribbon Display Options' }).click();
-  const options = page.getByRole('menu', { name: 'Ribbon Display Options' });
-  await expect(options.getByRole('menuitemradio')).toHaveText([
-    'Always Show',
-    'Show tabs only',
-    'Automatically hide',
-  ]);
-  if (process.env.PARITY_SCREENSHOTS === '1')
-    await page.screenshot({ path: 'target/ribbon-display-options.png', animations: 'disabled' });
-  await options.getByRole('menuitemradio', { name: 'Automatically hide' }).click();
-  await expect(toolbar(page)).toBeVisible();
-  await page.setViewportSize({ width: 1280, height: 600 });
-  await expect(toolbar(page)).toBeHidden();
-  await expect(commandTabs(page)).toBeVisible();
-  await page.setViewportSize({ width: 1280, height: 806 });
-  await expect(toolbar(page)).toBeVisible();
 });
