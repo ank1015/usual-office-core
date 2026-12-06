@@ -294,6 +294,13 @@ impl Workbook {
         self.grants.structure_access = true;
         Ok(())
     }
+    /// Whether a committed edit may rely on authority absent from a reopened snapshot.
+    pub fn has_session_protection_access(&self, restoring: bool) -> bool {
+        self.grants.structure_access
+            || !self.grants.paused.is_empty()
+            || !self.grants.ranges.is_empty()
+            || (restoring && !self.grants.inverses.is_empty())
+    }
     pub fn protection_paused(&self, sheet: &str) -> bool {
         self.grants.paused.contains(sheet)
     }

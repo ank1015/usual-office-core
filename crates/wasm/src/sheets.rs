@@ -90,6 +90,11 @@ impl Workbook {
     pub fn authorize_structure(&mut self, password: &str) -> Result<(), JsError> {
         self.inner.authorize_structure(password).map_err(error)
     }
+    #[wasm_bindgen(js_name=hasSessionProtectionAccess)]
+    pub fn has_session_protection_access(&self, restoring: bool) -> bool {
+        self.inner.has_session_protection_access(restoring)
+    }
+
     #[wasm_bindgen(js_name=protectionPaused)]
     pub fn protection_paused(&self, sheet: &str) -> bool {
         self.inner.protection_paused(sheet)

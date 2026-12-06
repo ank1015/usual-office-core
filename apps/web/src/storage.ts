@@ -94,10 +94,15 @@ function open(): Promise<IDBDatabase> {
   return opening;
 }
 
-function run<T>(mode: IDBTransactionMode, fn: (tx: IDBTransaction) => () => T, stores = [FILES]) {
+function run<T>(
+  mode: IDBTransactionMode,
+  fn: (tx: IDBTransaction) => () => T,
+  stores = [FILES],
+  options?: IDBTransactionOptions,
+) {
   const start = (db: IDBDatabase) =>
     new Promise<T>((resolve, reject) => {
-      const tx = db.transaction(stores, mode);
+      const tx = db.transaction(stores, mode, options);
       const result = fn(tx);
       tx.addEventListener('complete', () => resolve(result()));
       tx.addEventListener('abort', () => reject(tx.error ?? new Error('File transaction aborted')));
@@ -291,14 +296,21 @@ function changeFile<T>(
   );
 }
 
-export function readFile(id: string): Promise<StoredDocument | undefined> {
-  return run('readonly', (tx) => {
-    const req = tx.objectStore(FILES).get(id);
-    return () => {
-      if (req.result?.kind === 'sheets') remember(id, req.result);
-      return req.result?.book ? req.result : undefined;
-    };
+export async function readFile(id: string): Promise<StoredDocument | undefined> {
+  const sheets = id.endsWith('/sheets');
+  const backedUp = sheets && sheetBackupIds(id).length > 0;
+  const { file, queued } = await run('readonly', (tx) => {
+    const store = tx.objectStore(FILES);
+    const req: IDBRequest<StoredDocument | undefined> = store.get(id);
+    const count = sheets ? store.count(sheetEditRange(id)) : undefined;
+    return () => ({ file: req.result?.book ? req.result : undefined, queued: count?.result ?? 0 });
   });
+  if (file?.kind === 'sheets') {
+    // A writer may have closed after committing its queue entry but before folding it in.
+    if (queued || backedUp || sheetBackupIds(id).length) return (await saveSheetEdits(id)).record;
+    remember(id, file);
+  }
+  return file;
 }
 export async function openFile(book: string, id: string) {
   return changeFile(id, (file, tx) => {
@@ -505,7 +517,11 @@ async function editWorkbook<T>(
   ) => T,
   flushSheets = true,
 ) {
-  if (flushSheets) await pendingSheetSaves.get(book)?.();
+  if (flushSheets) {
+    const flush = pendingSheetSaves.get(book);
+    if (flush) await flush();
+    await readFile(sheetsId(book));
+  }
   let history: GridTabEdit | undefined;
   const notices: (SaveNotice & { book: string })[] = [];
   const records = new Map<string, StoredDocument | undefined>();
@@ -545,6 +561,11 @@ async function editWorkbook<T>(
         };
         const remove = (doc: StoredDocument) => {
           store.delete(doc.id);
+          if (doc.kind === 'sheets') {
+            store.delete(sheetEditRange(doc.id));
+            store.delete(sheetEditRange(doc.id, 'rejected'));
+            store.delete(sheetEditRange(doc.id, 'recovered'));
+          }
           records.set(doc.id, undefined);
           notices.push({ file: doc.id, book, updatedAt: Date.now(), deleted: true });
         };
@@ -602,7 +623,10 @@ async function editWorkbook<T>(
     throw failure ?? error;
   });
   if (history) gridTabHistory.get(book)?.(history);
-  for (const [id, record] of records) remember(id, record);
+  for (const [id, record] of records) {
+    remember(id, record);
+    if (!record && id.endsWith('/sheets')) sheetBackupIds(id).forEach(clearSheetBackup);
+  }
   for (const { file, updatedAt, book: affected, ...fields } of notices) {
     noteChange(file, { book: affected, ...fields });
     announce(file, updatedAt, { book: affected, ...fields });
@@ -995,109 +1019,290 @@ export async function saveSheetVersion(id: string) {
   return result;
 }
 
-/** Replay pending local edits on a newer snapshot. Operations which create a worksheet
- * (such as inserting a PivotTable) publish its tab in the same transaction as its cells. */
-export async function saveSheetEdits(
-  id: string,
-  base: string,
-  content: string,
-  ops: SheetOp[],
-  history: HistoryEntry[],
-  structure: boolean,
-  keepVersion: boolean,
+export type SheetEdit = {
+  id: string;
+  ops: SheetOp[];
+  history: HistoryEntry[];
+  structure: boolean;
+  positions: TabPosition[] | undefined;
+  snapshot?: { before: string; after: string };
+};
+
+/** The snapshot was produced by an authorized edit in the writer. Load it only over the
+ * exact state the writer edited. Rebase onto a changed workbook using current permissions. */
+export function replaySheetEdit(model: Workbook, { ops, snapshot }: SheetEdit) {
+  if (snapshot && model.toJson() === snapshot.before) {
+    model.reloadSnapshot(snapshot.after);
+    return () => model.reloadSnapshot(snapshot.before);
+  }
+  const { reverse } = model.apply(ops);
+  return () => model.apply(reverse);
+}
+
+let lastEditOrder = 0;
+
+export function sheetEditId(id: string) {
+  // Sort commits across tabs and keep operations from one tab in the order entered.
+  lastEditOrder = Math.max(
+    lastEditOrder + 1,
+    Math.round((performance.timeOrigin + performance.now()) * 1000),
+  );
+  return `${id}/edits/${String(lastEditOrder).padStart(17, '0')}/${crypto.randomUUID()}`;
+}
+
+function sheetEditRange(id: string, folder = 'edits') {
+  const prefix = `${id}/${folder}/`;
+  return IDBKeyRange.bound(prefix, prefix + '\uffff');
+}
+
+const rejectedSheetEditId = (id: string, editId: string) =>
+  id + '/rejected' + editId.slice((id + '/edits').length);
+
+const sheetBackupKey = (id: string) => 'usual-office-sheet-edits/1/' + id;
+
+function sheetBackupIds(id: string): string[] {
+  try {
+    const prefix = sheetBackupKey(id) + '/edits/';
+    const storage = globalThis.window?.localStorage;
+    if (!storage) return [];
+    return Object.keys(storage)
+      .filter((key) => key.startsWith(prefix))
+      .map((key) => key.slice(sheetBackupKey('').length));
+  } catch {
+    return [];
+  }
+}
+
+function clearSheetBackup(editId: string) {
+  try {
+    globalThis.window?.localStorage.removeItem(sheetBackupKey(editId));
+  } catch {
+    // The IndexedDB journal does not depend on this storage being available.
+  }
+}
+
+const recoveredSheetEditId = (id: string, editId: string) =>
+  id + '/recovered' + editId.slice((id + '/edits').length);
+
+/** Start a durable write at edit time. Its single request can commit without any JS callbacks,
+ * even if the page closes before the scheduled snapshot save. Queue entries have no workbook
+ * metadata, so they never appear in file lists or as workbook tabs. */
+export function stageSheetEdit(edit: SheetEdit): Promise<void> {
+  // A renderer can close before IndexedDB even receives the transaction. Keep a synchronous
+  // copy until IndexedDB acknowledges it. Larger edits can still use IndexedDB on its own.
+  try {
+    globalThis.window?.localStorage.setItem(sheetBackupKey(edit.id), JSON.stringify(edit));
+  } catch {
+    // The localStorage quota is smaller than IndexedDB's.
+  }
+  return run(
+    'readwrite',
+    (tx) => {
+      tx.objectStore(FILES).put(edit);
+      tx.commit();
+      return () => undefined;
+    },
+    [FILES],
+    { durability: 'strict' },
+  ).finally(() => clearSheetBackup(edit.id));
+}
+
+type SheetSnapshot = { base: string; content: string; ids: Set<string>; keepVersion: boolean };
+
+function syncGridTabs(
+  model: Workbook,
+  file: StoredDocument,
+  docs: StoredDocument[],
   positionsToRestore: TabPosition[] | undefined,
+  store: IDBObjectStore,
 ) {
-  let failure: unknown;
-  const record = await run('readwrite', (tx) => {
-    const store = tx.objectStore(FILES);
-    const req: IDBRequest<StoredDocument | undefined> = store.get(id);
-    let saved: StoredDocument;
-    req.onsuccess = () => {
-      try {
-        const file = found(req.result);
-        if (file.kind !== 'sheets') throw new Error('Sheet data is unavailable.');
-        if (file.content !== base) {
-          using current = Workbook.fromJson(file.content);
-          current.apply(ops);
-          content = current.toJson();
-        }
-        if (keepVersion) keepSheetVersion(file, file.content, file.updatedAt);
-        saved = { ...file, content, history, updatedAt: Date.now() };
-        store.put(saved);
-        if (structure) {
-          const members: IDBRequest<StoredDocument[]> = store.getAll();
-          members.onsuccess = () => {
-            try {
-              using model = Workbook.fromJson(content);
-              const sheets = model.sheets();
-              const docs = workbookDocuments(members.result, file.book).filter(
-                (d) => d.kind !== 'sheets',
-              );
-              const bySheet = new Map(docs.filter((d) => d.sheet).map((d) => [d.sheet, d]));
-              const documents = docs.filter((d) => !d.sheet);
-              const ordered = sheets.map((sheet) => {
-                if (hasName(documents, sheet.name))
-                  throw new Error('This tab name is already in use.');
-                const previous = bySheet.get(sheet.id);
-                bySheet.delete(sheet.id);
-                const tab = previous ?? {
-                  ...newRecord(file.book, file.bookName, sheet.name, ''),
-                  kind: 'sheet' as const,
-                  sheet: sheet.id,
-                  createdAt: file.createdAt,
-                  tab: -1,
-                };
-                const position = positionsToRestore?.find((t) => t.sheet === sheet.id);
-                if (position)
-                  Object.assign(tab, { id: position.id, group: position.group ?? null });
-                Object.assign(tab, { name: sheet.name, hidden: sheet.hidden, color: sheet.color });
-                store.put(tab);
-                return tab;
-              });
-              for (const removed of bySheet.values()) store.delete(removed.id);
-              // Keep document slots, insert worksheets in engine order, then keep groups together.
-              let slot = 0;
-              const tabs = docs.flatMap((d) => (d.sheet ? ordered.slice(slot, ++slot) : [d]));
-              tabs.push(...ordered.slice(slot));
-              if (positionsToRestore) {
-                const places = new Map(positionsToRestore.map((t) => [t.id, t]));
-                tabs.sort(
-                  (a, b) => (places.get(a.id)?.tab ?? a.tab) - (places.get(b.id)?.tab ?? b.tab),
-                );
-                for (const tab of tabs) {
-                  const place = places.get(tab.id);
-                  if (place && !sameGroup(tab.group, place.group)) {
-                    tab.group = place.group ?? null;
-                    store.put(tab);
-                  }
-                }
-              }
-              reorder(tabs, (tab, fields) => {
-                Object.assign(tab, fields);
-                store.put(tab);
-              });
-              const ids = tabs.toSorted((a, b) => a.tab - b.tab).flatMap((t) => t.sheet ?? []);
-              ids.forEach((sheet, to) => {
-                if (model.sheets()[to]?.id !== sheet) model.apply({ type: 'moveSheet', sheet, to });
-              });
-              saved.content = model.toJson();
-              store.put(saved);
-            } catch (error) {
-              failure = error;
-              tx.abort();
-            }
-          };
-        }
-      } catch (error) {
-        failure = error;
-        tx.abort();
-      }
+  const sheets = model.sheets();
+  const bySheet = new Map(docs.filter((d) => d.sheet).map((d) => [d.sheet, d]));
+  const ordered = sheets.map((sheet) => {
+    const previous = bySheet.get(sheet.id);
+    bySheet.delete(sheet.id);
+    const tab = previous ?? {
+      ...newRecord(file.book, file.bookName, sheet.name, ''),
+      kind: 'sheet' as const,
+      sheet: sheet.id,
+      createdAt: file.createdAt,
+      tab: -1,
     };
-    return () => saved;
+    const position = positionsToRestore?.find((t) => t.sheet === sheet.id);
+    if (position) Object.assign(tab, { id: position.id, group: position.group ?? null });
+    Object.assign(tab, { name: sheet.name, hidden: sheet.hidden, color: sheet.color });
+    store.put(tab);
+    return tab;
+  });
+  for (const removed of bySheet.values()) store.delete(removed.id);
+  // Keep document slots, insert worksheets in engine order, then keep groups together.
+  let slot = 0;
+  const tabs = docs.flatMap((d) => (d.sheet ? ordered.slice(slot, ++slot) : [d]));
+  tabs.push(...ordered.slice(slot));
+  if (positionsToRestore) {
+    const places = new Map(positionsToRestore.map((t) => [t.id, t]));
+    tabs.sort((a, b) => (places.get(a.id)?.tab ?? a.tab) - (places.get(b.id)?.tab ?? b.tab));
+    for (const tab of tabs) {
+      const place = places.get(tab.id);
+      if (place && !sameGroup(tab.group, place.group)) {
+        tab.group = place.group ?? null;
+        store.put(tab);
+      }
+    }
+  }
+  reorder(tabs, (tab, fields) => {
+    Object.assign(tab, fields);
+    store.put(tab);
+  });
+  const ids = tabs.toSorted((a, b) => a.tab - b.tab).flatMap((t) => t.sheet ?? []);
+  ids.forEach((sheet, to) => {
+    if (model.sheets()[to]?.id !== sheet) model.apply({ type: 'moveSheet', sheet, to });
+  });
+}
+
+/** Fold committed edits into the latest snapshot and remove their queue entries atomically. */
+export async function saveSheetEdits(id: string, local?: SheetSnapshot) {
+  let failure: unknown;
+  const result = await run('readwrite', (tx) => {
+    const store = tx.objectStore(FILES);
+    const queued: IDBRequest<SheetEdit[]> = store.getAll(sheetEditRange(id));
+    const oldRejections = store.getAllKeys(sheetEditRange(id, 'rejected'));
+    const oldRecoveries = store.getAllKeys(sheetEditRange(id, 'recovered'));
+    const req: IDBRequest<StoredDocument | undefined> = store.get(id);
+    let saved: StoredDocument | undefined;
+    let wroteSnapshot = false;
+    let structure = false;
+    let rejected = false;
+    let backups = new Set<string>();
+
+    function abort(error: unknown) {
+      failure = error;
+      tx.abort();
+    }
+
+    function save(file: StoredDocument, edits: SheetEdit[], docs: StoredDocument[]) {
+      try {
+        let content: string;
+        if (
+          local?.base === file.content &&
+          edits.length === local.ids.size &&
+          edits.every((edit) => local.ids.has(edit.id)) &&
+          !edits.some((edit) => edit.structure)
+        ) {
+          content = local.content;
+        } else {
+          using model = Workbook.fromJson(file.content);
+          const documents = docs.filter((doc) => !doc.sheet);
+          edits = edits.filter((edit) => {
+            try {
+              const reverse = replaySheetEdit(model, edit);
+              if (
+                edit.structure &&
+                model.sheets().some((sheet) => hasName(documents, sheet.name))
+              ) {
+                reverse();
+                throw new Error('This tab name is already in use.');
+              }
+              return true;
+            } catch {
+              // An edit can be invalid after a change in another tab (for example, deleting
+              // its sheet). Tell its writer without blocking the other edits or future reads.
+              store.delete(edit.id);
+              if (local?.ids.has(edit.id)) rejected = true;
+              if (!local?.ids.has(edit.id) || backups.has(edit.id))
+                store.put({ id: rejectedSheetEditId(id, edit.id) });
+              return false;
+            }
+          });
+          if (!edits.length) return;
+          structure = edits.some((edit) => edit.structure);
+          if (structure)
+            syncGridTabs(
+              model,
+              file,
+              docs,
+              edits.findLast((edit) => edit.positions)?.positions,
+              store,
+            );
+          content = model.toJson();
+        }
+        const at = Date.now();
+        const keepVersion =
+          local?.keepVersion ??
+          (at - (file.versions?.[0]?.at ?? -Infinity) >= 300_000 ||
+            edits.some((edit) => edit.ops.some((op) => op.type === 'replaceWorkbook')));
+        if (keepVersion) keepSheetVersion(file, file.content, file.updatedAt);
+        const history = [
+          ...edits.toReversed().flatMap((edit) => edit.history),
+          ...(file.history ?? []),
+        ].slice(0, 100);
+        saved = { ...file, content, history, updatedAt: at };
+        store.put(saved);
+        for (const edit of edits) {
+          store.delete(edit.id);
+          // A second reader might see the backup before this transaction can clear it. A
+          // late IndexedDB write of the same edit must also be ignored.
+          if (backups.has(edit.id)) store.put({ id: recoveredSheetEditId(id, edit.id) });
+        }
+        wroteSnapshot = true;
+      } catch (error) {
+        abort(error);
+      }
+    }
+
+    req.onsuccess = () => {
+      const file = req.result;
+      backups = new Set(sheetBackupIds(id));
+      if (file?.kind !== 'sheets') {
+        store.delete(sheetEditRange(id));
+        return;
+      }
+      saved = file;
+      const completed = new Set(oldRecoveries.result);
+      const refused = new Set(oldRejections.result);
+      rejected = [...(local?.ids ?? [])].some((key) => refused.has(rejectedSheetEditId(id, key)));
+      const byId = new Map(queued.result.map((edit) => [edit.id, edit]));
+      for (const editId of backups) {
+        if (byId.has(editId)) continue;
+        try {
+          const data = globalThis.window?.localStorage.getItem(sheetBackupKey(editId));
+          const edit = data ? (JSON.parse(data) as SheetEdit | null) : null;
+          if (edit?.id === editId && Array.isArray(edit.ops) && Array.isArray(edit.history))
+            byId.set(editId, edit);
+        } catch {
+          // The IndexedDB entry remains the source of truth if the backup is unreadable.
+        }
+      }
+      const edits = [...byId.values()]
+        .filter((edit) => {
+          if (
+            !completed.has(recoveredSheetEditId(id, edit.id)) &&
+            !refused.has(rejectedSheetEditId(id, edit.id))
+          )
+            return true;
+          store.delete(edit.id);
+          return false;
+        })
+        .toSorted((a, b) => a.id.localeCompare(b.id));
+      if (!edits.length) return;
+      if (edits.some((edit) => edit.structure)) {
+        const members: IDBRequest<StoredDocument[]> = store.getAll();
+        members.onsuccess = () =>
+          save(
+            file,
+            edits,
+            workbookDocuments(members.result, file.book).filter((d) => d.kind !== 'sheets'),
+          );
+      } else save(file, edits, []);
+    };
+    return () => ({ record: saved, changed: wroteSnapshot, structure, rejected, backups });
   }).catch((error) => {
     throw failure ?? error;
   });
+  const { record } = result;
+  result.backups.forEach(clearSheetBackup);
   remember(id, record);
-  announce(id, record.updatedAt, structure ? { book: record.book } : undefined);
-  return record;
+  if (record && result.changed)
+    announce(id, record.updatedAt, result.structure ? { book: record.book } : undefined);
+  return result;
 }

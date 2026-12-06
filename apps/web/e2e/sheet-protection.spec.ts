@@ -80,6 +80,45 @@ test('SHEETS-PROTECT-001 named password ranges and workbook structure from Revie
   await expect(page.getByRole('menuitem', { name: 'Rename…', exact: true })).toBeDisabled();
 });
 
+test('SHEETS-PROTECT-001 an authorized edit survives closing before the snapshot save', async ({
+  page,
+  context,
+}) => {
+  await review(page);
+  await page.getByRole('button', { name: 'Manage Protection', exact: true }).click();
+  await pane(page).getByRole('switch').check();
+  await expect(page.getByRole('status')).toHaveText('Saved to this device');
+  const reader = await context.newPage();
+  await reader.goto(page.url());
+  await expect(cell(reader, 'A1')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Pause Protection' }).click();
+  await cell(page, 'A1').click();
+  const input = page.getByRole('textbox', { name: 'Cell input' });
+  await input.fill('Committed while paused');
+  const now = Date.now();
+  await page.clock.install({ time: now });
+  await page.clock.pauseAt(now + 1_000);
+  await page.evaluate(() => {
+    for (const [target, name] of [
+      [document, 'visibilitychange'],
+      [window, 'pagehide'],
+    ] as const)
+      target.addEventListener(name, (event: Event) => event.stopImmediatePropagation(), {
+        capture: true,
+      });
+  });
+  await input.press('Enter');
+  await expect(cell(page, 'A1')).toHaveText('Committed while paused');
+  await page.close();
+
+  await reader.reload();
+  await expect(cell(reader, 'A1')).toHaveText('Committed while paused');
+  await cell(reader, 'A1').click();
+  await reader.keyboard.type('x');
+  await expect(reader.getByRole('alert')).toContainText('This sheet is protected');
+});
+
 test('SHEETS-PROTECT-001 sheet password gates unprotect and pause', async ({ page }) => {
   await review(page);
   await page.getByRole('button', { name: 'Manage Protection', exact: true }).click();

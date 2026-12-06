@@ -56,7 +56,13 @@ export type ApplyOptions = {
 };
 export type ChangeHandlers = {
   workbookId?: string;
-  onChange: (ops: Op[], summary: Summary, structure: boolean, positions?: TabPosition[]) => void;
+  onChange: (
+    ops: Op[],
+    summary: Summary,
+    structure: boolean,
+    positions?: TabPosition[],
+    recoveryBase?: string,
+  ) => void;
   navigate: (sheet: string) => void;
   tabCommand: (op: Op) => boolean;
   nameTaken?: (name: string) => boolean;
@@ -301,6 +307,9 @@ export function useEditorState(
     positions?: TabPosition[],
   ): { applied: Applied } | { refused: unknown } {
     try {
+      const recoveryBase = book.hasSessionProtectionAccess(ops[0]?.type === 'restore')
+        ? book.toJson()
+        : undefined;
       const { applied, summary } = book.applySummarized(ops, undo);
       if (
         applied.changed.sheets &&
@@ -310,7 +319,13 @@ export function useEditorState(
         book.apply(applied.reverse);
         return { refused: new Error('A document already uses this sheet name.') };
       }
-      handlers.onChange(ops, summary, applied.changed.sheets || !!positions, positions);
+      handlers.onChange(
+        ops,
+        summary,
+        applied.changed.sheets || !!positions,
+        positions,
+        recoveryBase,
+      );
       return { applied };
     } catch (refused) {
       return { refused };
