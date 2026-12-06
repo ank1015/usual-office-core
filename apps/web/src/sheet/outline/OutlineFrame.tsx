@@ -5,7 +5,7 @@
 // its place: the frame only adds the strips around it.
 
 import type { DataAxis, OutlineGroup } from '@usual-office/core/sheets';
-import type { ReactNode } from 'react';
+import { type ReactNode, useMemo } from 'react';
 
 import { useEditor } from '../editor.tsx';
 import { columnName } from '../filter/sheetFilter.ts';
@@ -43,6 +43,14 @@ type Props = {
   children: ReactNode;
 };
 
+function readOutlineGroups(
+  workbook: ReturnType<typeof useEditor>['workbook'],
+  sheet: string,
+  _outlinesVersion: number,
+) {
+  return workbook.outlineGroups(sheet);
+}
+
 export function OutlineFrame({
   rows,
   cols,
@@ -53,11 +61,22 @@ export function OutlineFrame({
   children,
 }: Props) {
   const editor = useEditor();
-  const groups = editor.workbook.outlineGroups(editor.sheet);
-  const rowGroups = withDepths(groups, 'rows');
-  const colGroups = withDepths(groups, 'columns');
-  const rowDepth = Math.max(0, ...rowGroups.map((g) => g.depth));
-  const colDepth = Math.max(0, ...colGroups.map((g) => g.depth));
+  const { workbook, sheet, parts } = editor;
+  const outlinesVersion = parts.outlines;
+  const groups = useMemo(
+    () => readOutlineGroups(workbook, sheet, outlinesVersion),
+    [workbook, sheet, outlinesVersion],
+  );
+  const { rowGroups, colGroups, rowDepth, colDepth } = useMemo(() => {
+    const rGroups = withDepths(groups, 'rows');
+    const cGroups = withDepths(groups, 'columns');
+    return {
+      rowGroups: rGroups,
+      colGroups: cGroups,
+      rowDepth: Math.max(0, ...rGroups.map((g) => g.depth)),
+      colDepth: Math.max(0, ...cGroups.map((g) => g.depth)),
+    };
+  }, [groups]);
   const rowWidth = rowDepth === 0 ? 0 : (rowDepth + 1) * LEVEL + 4;
   const colHeight = colDepth === 0 ? 0 : (colDepth + 1) * LEVEL + 4;
 

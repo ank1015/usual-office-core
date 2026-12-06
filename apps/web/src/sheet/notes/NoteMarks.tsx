@@ -2,6 +2,7 @@
 // holds the cell (a merged cell's, at the merged area's corner), as `CommentMarks` draws threads'.
 
 import { toA1 } from '@usual-office/core/sheets';
+import { memo } from 'react';
 
 import { useEditor } from '../editor.tsx';
 import type { GridAxis } from '../gridGeometry.ts';
@@ -10,7 +11,7 @@ import { cellArea } from '../gridSelection.ts';
 import { notesOf } from './notes.ts';
 import './notes.css';
 
-export function NoteMarks({
+export const NoteMarks = memo(function NoteMarks({
   cols,
   rowItems,
   colItems,
@@ -40,4 +41,4 @@ export function NoteMarks({
       />
     );
   });
-}
+});

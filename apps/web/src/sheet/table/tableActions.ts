@@ -15,7 +15,7 @@ import {
 } from '@usual-office/core/sheets';
 import { useMemo } from 'react';
 
-import { cellKey, type Editor, useEditor } from '../editor.tsx';
+import { cellKey, type Editor, type SheetView, useEditor } from '../editor.tsx';
 import { indexCells } from '../gridSelection.ts';
 import { clipWholeToUsed } from '../sheetData.ts';
 import type { Shortcut } from '../shortcuts.ts';
@@ -31,14 +31,47 @@ import {
 } from './tableModel.ts';
 import { anchorOf, openTablePopup } from './tableStore.ts';
 
-/** The open sheet's tables, as of the last change. */
-export function useSheetTables(): TableView[] {
-  const { workbook, sheet, version } = useEditor();
-  return useMemo(() => tablesOf(workbook, sheet, version), [workbook, sheet, version]);
+const EMPTY_TABLES: TableView[] = [];
+let tablesCache:
+  | {
+      workbook: Workbook;
+      sheet: string;
+      tablesVersion: number;
+      cellsVersion: number;
+      value: TableView[];
+    }
+  | undefined;
+
+function cachedTables(
+  workbook: Workbook,
+  sheet: string,
+  tablesVersion: number,
+  cellsVersion: number,
+): TableView[] {
+  if (
+    tablesCache &&
+    tablesCache.workbook === workbook &&
+    tablesCache.sheet === sheet &&
+    tablesCache.tablesVersion === tablesVersion &&
+    (tablesCache.value.length === 0 || tablesCache.cellsVersion === cellsVersion)
+  ) {
+    return tablesCache.value;
+  }
+  const read = workbook.tables(sheet);
+  const value = read.length === 0 ? EMPTY_TABLES : read;
+  tablesCache = { workbook, sheet, tablesVersion, cellsVersion, value };
+  return value;
 }
 
-function tablesOf(workbook: Workbook, sheet: string, _version: number) {
-  return workbook.tables(sheet);
+/** The open sheet's tables, as of the last change. */
+export function useSheetTables(): TableView[] {
+  const { workbook, sheet, parts } = useEditor();
+  const tablesVersion = parts.tables;
+  const cellsVersion = parts.cells;
+  return useMemo(
+    () => cachedTables(workbook, sheet, tablesVersion, cellsVersion),
+    [workbook, sheet, tablesVersion, cellsVersion],
+  );
 }
 
 export function sheetTables(editor: Editor) {
@@ -241,11 +274,20 @@ export const tableShortcuts: Shortcut[] = [
  * The ops of a change, with the growth of a table typed next to: what `apply` applies. Reads
  * the workbook only when a cell is typed next to a table.
  */
-export function growTables(workbook: Workbook, ops: Op[]): Op[] {
+export function growTables(
+  workbook: Workbook,
+  ops: Op[],
+  open?: { sheet: string; tables: TableView[]; view: SheetView },
+): Op[] {
   const added = new Set(ops.flatMap((op) => (op.type === 'addSheet' ? [op.id] : [])));
   const tables = new Map<string, TableView[]>();
   const cells = new Map<string, Map<string, CellView>>();
   const formats = new Map<string, FormatRegion[]>();
+  if (open) {
+    tables.set(open.sheet, open.tables);
+    formats.set(open.sheet, open.view.formats.regions);
+  }
+  const openIndex = open ? indexCells(open.view.cells) : undefined;
   return withGrowth(ops, {
     tables: (sheet) => {
       if (added.has(sheet)) return [];
@@ -256,7 +298,7 @@ export function growTables(workbook: Workbook, ops: Op[]): Op[] {
       }
       return found;
     },
-    merges: (sheet) => workbook.merges(sheet),
+    merges: (sheet) => (open && sheet === open.sheet ? open.view.merges : workbook.merges(sheet)),
     formats: (sheet) => {
       let found = formats.get(sheet);
       if (found === undefined) {
@@ -266,6 +308,9 @@ export function growTables(workbook: Workbook, ops: Op[]): Op[] {
       return found;
     },
     cellAt: (sheet, row, col) => {
+      if (open && sheet === open.sheet && openIndex) {
+        return openIndex.get(row, col);
+      }
       let byPlace = cells.get(sheet);
       if (byPlace === undefined) {
         byPlace = new Map(workbook.cells(sheet).map((c) => [cellKey(c.row, c.col), c]));
@@ -321,10 +366,14 @@ export function continuingFormulas(
 }
 
 /** Excel fills an empty data column after a formula is typed. The fill has its own undo step. */
-export function calculatedColumn(workbook: Workbook, entry: CellEntry): CellEntry[] {
+export function calculatedColumn(
+  workbook: Workbook,
+  entry: CellEntry,
+  knownTables?: TableView[],
+): CellEntry[] {
   const { sheet, row, col, input } = entry;
   if (!input.startsWith('=')) return [];
-  const table = tableAt(workbook.tables(sheet), row, col);
+  const table = tableAt(knownTables ?? workbook.tables(sheet), row, col);
   const range = table && columnData(table, col - table.range.startCol);
   if (!range || row < range.startRow || row > range.endRow) return [];
   if (

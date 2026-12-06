@@ -508,9 +508,19 @@ fn cache(c: &Element, value: &str, at: CellRef, caches: &mut BTreeMap<CellRef, V
         let cache = match c.a("t") {
             Some("b") => Some(Value::Bool(matches!(value, "1" | "true"))),
             Some("str") => Some(Value::Text(value.to_owned())),
-            Some("e") => serde_json::from_value(serde_json::Value::String(value.to_owned()))
-                .ok()
-                .map(Value::Error),
+            Some("e") => match value {
+                "#NULL!" => Some(crate::FormulaError::Null),
+                "#DIV/0!" => Some(crate::FormulaError::DivideByZero),
+                "#VALUE!" | "#ERROR!" => Some(crate::FormulaError::Value),
+                "#REF!" => Some(crate::FormulaError::Reference),
+                "#NAME?" => Some(crate::FormulaError::Name),
+                "#N/A" => Some(crate::FormulaError::NotAvailable),
+                "#NUM!" => Some(crate::FormulaError::Number),
+                "#SPILL!" => Some(crate::FormulaError::Spill),
+                "#CALC!" => Some(crate::FormulaError::Calc),
+                _ => None,
+            }
+            .map(Value::Error),
             _ => value
                 .parse::<f64>()
                 .ok()

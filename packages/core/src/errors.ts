@@ -17,6 +17,7 @@ export function call<T>(fn: () => T): T {
   try {
     return fn();
   } catch (error) {
+    if (error instanceof CoreError) throw error;
     const message = error instanceof Error ? error.message : String(error);
     const match = /^\[([a-zA-Z_]+)\] (.*)$/s.exec(message);
     if (match?.[1] !== undefined && match[2] !== undefined) {

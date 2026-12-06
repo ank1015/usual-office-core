@@ -30,11 +30,13 @@ impl std::fmt::Debug for Document {
     }
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct File {
     version: u32,
-    #[serde(flatten)]
-    document: Document,
+    doc: Doc,
+    #[serde(default)]
+    comments: Vec<CommentThread>,
 }
 
 impl Document {
@@ -61,17 +63,7 @@ impl Document {
     /// Decode a current-version native file for validation with `from_doc`. Other
     /// versions and malformed envelopes use the version-aware diagnostics in `from_json`.
     pub fn decode_v1(json: &str) -> Option<(Doc, Vec<CommentThread>)> {
-        // The compatibility reader flattens Document into the envelope, which makes
-        // serde buffer the entire tree before decoding it. Read known v1 fields directly.
-        #[derive(Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct Native {
-            version: u32,
-            doc: Doc,
-            #[serde(default)]
-            comments: Vec<CommentThread>,
-        }
-        let Native {
+        let File {
             version: 1,
             doc,
             comments,
@@ -91,6 +83,9 @@ impl Document {
         struct Version {
             version: u32,
         }
+        if let Some((doc, comments)) = Self::decode_v1(json) {
+            return Self::from_doc(doc, comments);
+        }
         let invalid = |e: serde_json::Error| Error::InvalidFile(e.to_string());
         let Version { version } = serde_json::from_str(json).map_err(invalid)?;
         if version > 1 {
@@ -99,8 +94,8 @@ impl Document {
         if version != 1 {
             return Err(Error::InvalidFile("unknown document version".into()));
         }
-        let File { document, .. } = serde_json::from_str(json).map_err(invalid)?;
-        Self::from_doc(document.doc, document.comments)
+        let File { doc, comments, .. } = serde_json::from_str(json).map_err(invalid)?;
+        Self::from_doc(doc, comments)
     }
 
     /// Serializes the native document, including its comment threads.
@@ -112,12 +107,14 @@ impl Document {
         #[derive(Serialize)]
         struct Saved<'a> {
             version: u32,
-            #[serde(flatten)]
-            document: &'a Document,
+            doc: &'a Doc,
+            #[serde(skip_serializing_if = "<[CommentThread]>::is_empty")]
+            comments: &'a [CommentThread],
         }
         serde_json::to_string(&Saved {
             version: 1,
-            document: self,
+            doc: &self.doc,
+            comments: &self.comments,
         })
         .expect("valid document")
     }

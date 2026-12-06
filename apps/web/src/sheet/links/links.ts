@@ -7,6 +7,7 @@ import { hrefOf, resolvePlace, typedLink } from './linkUrl.ts';
 
 type Cell = { sheet: string; row: number; col: number };
 
+const EMPTY_LINKS = new Map<string, string>();
 // The links of one sheet as of one change, kept for the panes that draw it.
 let cache:
   { workbook: Workbook; sheet: string; version: number; links: Map<string, string> } | undefined;
@@ -16,7 +17,9 @@ export function linksOf(editor: Pick<Editor, 'workbook' | 'sheet' | 'version'>, 
   const { workbook, version } = editor;
   const of = sheet ?? editor.sheet;
   if (cache?.workbook !== workbook || cache.sheet !== of || cache.version !== version) {
-    const links = new Map(workbook.links(of).map((l) => [cellKey(l.row, l.col), l.url]));
+    const read = workbook.links(of);
+    const links =
+      read.length === 0 ? EMPTY_LINKS : new Map(read.map((l) => [cellKey(l.row, l.col), l.url]));
     cache = { workbook, sheet: of, version, links };
   }
   return cache.links;

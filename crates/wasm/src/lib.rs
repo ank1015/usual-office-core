@@ -6,9 +6,6 @@ use changes::EditorView;
 use usual_core::Op;
 use wasm_bindgen::prelude::*;
 
-#[cfg(not(feature = "boundary-perf"))]
-use serde_wasm_bindgen::from_value as from_js;
-
 macro_rules! timed {
     ($expression:expr) => {{
         #[cfg(feature = "boundary-perf")]
@@ -52,26 +49,21 @@ impl Document {
         })
     }
 
-    /// A document with the supplied contents and comment threads.
+    /// A document with the supplied contents and comment threads (encoded as JSON).
     ///
     /// # Errors
     ///
     /// Why the tab or the document was refused, or that it is not a document's content.
     #[wasm_bindgen(js_name = fromDoc)]
-    pub fn from_doc(
-        #[wasm_bindgen(unchecked_param_type = "Doc")] doc: JsValue,
-        #[wasm_bindgen(unchecked_param_type = "CommentThread[] | undefined")] comments: Option<
-            JsValue,
-        >,
-    ) -> Result<Document, JsValue> {
-        let doc: usual_core::Doc = from_js(doc)?;
+    pub fn from_doc(doc: &str, comments: Option<String>) -> Result<Document, JsError> {
+        let doc: usual_core::Doc = from_json(doc)?;
+        let comments = match comments {
+            Some(c) => from_json(&c)?,
+            None => Vec::new(),
+        };
         Ok(Self {
             editor: None,
-            inner: usual_core::Document::from_doc(
-                doc,
-                comments.map(from_js).transpose()?.unwrap_or_default(),
-            )
-            .map_err(error)?,
+            inner: usual_core::Document::from_doc(doc, comments).map_err(error)?,
         })
     }
 
@@ -81,73 +73,60 @@ impl Document {
         timed!(self.inner.to_json())
     }
 
-    /// Applies an operation. Throws, having changed nothing, when it is refused.
+    /// Applies an operation batch (JSON). Throws, having changed nothing, when it is refused.
     ///
     /// # Errors
     ///
     /// Why the operation was refused, or that it is not an operation.
-    #[wasm_bindgen(unchecked_return_type = "Op[]")]
-    pub fn apply(
-        &mut self,
-        #[wasm_bindgen(unchecked_param_type = "Op[]")] op: JsValue,
-    ) -> Result<JsValue, JsValue> {
-        let op: Vec<Op> = from_js(op)?;
-        Ok(to_js(&self.inner.apply(op).map_err(error)?)?)
+    pub fn apply(&mut self, ops: &str) -> Result<String, JsError> {
+        let ops: Vec<Op> = from_json(ops)?;
+        to_json_str(&self.inner.apply(ops).map_err(error)?)
     }
 
-    /// Alternate full-view encoding for the conversion benchmark.
-    #[cfg(feature = "boundary-perf")]
-    #[wasm_bindgen(js_name = editorViewJson)]
-    pub fn editor_view_json(&self) -> String {
-        let doc = self.inner.view();
-        timed!(doc.editor_json(self.inner.comments()))
-    }
-
-    /// Start tracking the resolved view for an editor.
+    /// Start tracking the resolved view for an editor, returned as JSON.
+    ///
     /// # Errors
     /// When the view cannot be serialized.
-    #[wasm_bindgen(js_name = editorView, unchecked_return_type = "{ doc: Doc; comments: CommentThread[] }")]
-    pub fn editor_view(&mut self) -> Result<JsValue, JsError> {
+    #[wasm_bindgen(js_name = editorView)]
+    pub fn editor_view(&mut self) -> Result<String, JsError> {
         let view = EditorView::read(&self.inner);
-        let result = to_js(&view)?;
+        let result = to_json_str(&view)?;
         self.editor = Some(view);
         Ok(result)
     }
 
-    /// Apply one batch and publish its reverse and all derived view changes together.
+    /// Apply one batch (JSON) and publish its reverse and all derived view changes together (JSON).
+    ///
     /// # Errors
     /// When tracking has not begun, the batch is refused or serialization fails.
-    #[wasm_bindgen(js_name = applyChanges, unchecked_return_type = "ViewChanges")]
-    pub fn apply_changes(
-        &mut self,
-        #[wasm_bindgen(unchecked_param_type = "Op[]")] ops: JsValue,
-    ) -> Result<JsValue, JsValue> {
+    #[wasm_bindgen(js_name = applyChanges)]
+    pub fn apply_changes(&mut self, ops: &str) -> Result<String, JsError> {
         let editor = self
             .editor
             .as_mut()
             .ok_or_else(|| JsError::new("Open the editor view first"))?;
-        let ops = from_js(ops)?;
-        Ok(editor
-            .apply(&mut self.inner, ops, |changes| to_js(changes))
-            .map_err(error)??)
+        let ops = from_json(ops)?;
+        editor
+            .apply(&mut self.inner, ops, |changes| to_json_str(changes))
+            .map_err(error)?
     }
 
-    /// A document's content: its page, and its paragraphs, each list paragraph with its label.
+    /// A document's content (JSON): its page, and its paragraphs, each list paragraph with its label.
     ///
     /// # Errors
     ///
     /// When the document cannot be serialized.
-    #[wasm_bindgen(unchecked_return_type = "Doc")]
-    pub fn view(&self) -> Result<JsValue, JsError> {
-        to_js(&self.inner.view())
+    pub fn view(&self) -> Result<String, JsError> {
+        to_json_str(&self.inner.view())
     }
 
-    /// Reads the cached source data at an anchor.
+    /// Reads the cached source data at an anchor (JSON).
+    ///
     /// # Errors
     /// Returns missingAddress if the anchor is gone.
-    #[wasm_bindgen(js_name=linkValue, unchecked_return_type="LinkValue")]
-    pub fn link_value(&self, id: &str) -> Result<JsValue, JsError> {
-        to_js(
+    #[wasm_bindgen(js_name = linkValue)]
+    pub fn link_value(&self, id: &str) -> Result<String, JsError> {
+        to_json_str(
             &self
                 .inner
                 .link_value(id)
@@ -155,30 +134,25 @@ impl Document {
         )
     }
 
-    /// Resolves an anchor in the open file to its current text and range.
+    /// Resolves an anchor in the open file to its current text and range (JSON).
+    ///
     /// # Errors
     /// When the result cannot be serialized.
-    #[wasm_bindgen(js_name=resolveAnchor, unchecked_return_type="ResolvedAnchor | null")]
-    pub fn resolve_anchor(&self, id: &str) -> Result<JsValue, JsError> {
-        to_js(&self.inner.resolve_anchor(id))
+    #[wasm_bindgen(js_name = resolveAnchor)]
+    pub fn resolve_anchor(&self, id: &str) -> Result<String, JsError> {
+        to_json_str(&self.inner.resolve_anchor(id))
     }
 
-    /// Converts ordinary document edits to suggestions on their common starting document.
+    /// Converts ordinary document edits to suggestions on their common starting document (JSON).
     ///
     /// # Errors
     ///
     /// The input or an edit is invalid.
-    #[wasm_bindgen(js_name = suggestEdits, unchecked_return_type = "Op[]")]
-    pub fn suggest_edits(
-        &self,
-        #[wasm_bindgen(unchecked_param_type = "Op[]")] ops: JsValue,
-        #[wasm_bindgen(unchecked_param_type = "Suggestion")] mark: JsValue,
-    ) -> Result<JsValue, JsValue> {
-        let ops: Vec<Op> = from_js(ops)?;
-        let mark = from_js(mark)?;
-        Ok(to_js(
-            &self.inner.suggest_edits(&ops, &mark).map_err(error)?,
-        )?)
+    #[wasm_bindgen(js_name = suggestEdits)]
+    pub fn suggest_edits(&self, ops: &str, mark: &str) -> Result<String, JsError> {
+        let ops: Vec<Op> = from_json(ops)?;
+        let mark = from_json(mark)?;
+        to_json_str(&self.inner.suggest_edits(&ops, &mark).map_err(error)?)
     }
 
     /// A document's Word file (.docx), as its bytes.
@@ -190,57 +164,52 @@ impl Document {
         self.inner.docx(title).map_err(error)
     }
 
-    /// The built-in table styles.
+    /// The built-in table styles (JSON).
     ///
     /// # Errors
     /// When the styles cannot be serialized.
-    #[wasm_bindgen(js_name = docTableStyles, unchecked_return_type = "DocTableStyle[]")]
-    pub fn doc_table_styles(&self) -> Result<JsValue, JsError> {
-        to_js(&self.inner.doc_table_styles())
+    #[wasm_bindgen(js_name = docTableStyles)]
+    pub fn doc_table_styles(&self) -> Result<String, JsError> {
+        to_json_str(&self.inner.doc_table_styles())
     }
 
-    /// The styles every document has, as Word's built-in ones.
+    /// The styles every document has, as Word's built-in ones (JSON).
     ///
     /// # Errors
     ///
-    /// Never, in practice: when they cannot be turned into JavaScript values.
-    #[wasm_bindgen(js_name = docStyles, unchecked_return_type = "DocStyle[]")]
-    pub fn doc_styles(&self) -> Result<JsValue, JsError> {
-        to_js(&self.inner.doc_styles())
+    /// Never, in practice: when they cannot be serialized.
+    #[wasm_bindgen(js_name = docStyles)]
+    pub fn doc_styles(&self) -> Result<String, JsError> {
+        to_json_str(&self.inner.doc_styles())
     }
 
-    /// Local comment threads.
+    /// Local comment threads (JSON).
+    ///
     /// # Errors
     /// When the threads cannot be serialized.
-    #[wasm_bindgen(unchecked_return_type = "CommentThread[]")]
-    pub fn comments(&self) -> Result<JsValue, JsError> {
-        to_js(&self.inner.comments())
+    pub fn comments(&self) -> Result<String, JsError> {
+        to_json_str(&self.inner.comments())
     }
-    /// Moves a text range through local edits.
+
+    /// Moves a text range through local edits (JSON).
+    ///
     /// # Errors
     /// Invalid input or document edit.
-    #[wasm_bindgen(js_name=rangeAfter, unchecked_return_type="DocRange")]
-    pub fn range_after(
-        &self,
-        #[wasm_bindgen(unchecked_param_type = "DocRange")] range: JsValue,
-        #[wasm_bindgen(unchecked_param_type = "Op[]")] ops: JsValue,
-    ) -> Result<JsValue, JsValue> {
-        let ops: Vec<Op> = from_js(ops)?;
-        Ok(to_js(
-            &self
-                .inner
-                .range_after(from_js(range)?, &ops)
-                .map_err(error)?,
-        )?)
+    #[wasm_bindgen(js_name = rangeAfter)]
+    pub fn range_after(&self, range: &str, ops: &str) -> Result<String, JsError> {
+        let range = from_json(range)?;
+        let ops: Vec<Op> = from_json(ops)?;
+        to_json_str(&self.inner.range_after(range, &ops).map_err(error)?)
     }
 }
-/// Reads a Word document.
+
+/// Reads a Word document (JSON).
 ///
 /// # Errors
 /// When it is not a Word file this reads.
-#[wasm_bindgen(js_name = docFromDocx, unchecked_return_type = "DocxRead")]
-pub fn doc_from_docx(bytes: &[u8]) -> Result<JsValue, JsError> {
-    to_js(&usual_core::doc_from_docx(bytes).map_err(error)?)
+#[wasm_bindgen(js_name = docFromDocx)]
+pub fn doc_from_docx(bytes: &[u8]) -> Result<String, JsError> {
+    to_json_str(&usual_core::doc_from_docx(bytes).map_err(error)?)
 }
 
 #[derive(serde::Serialize)]
@@ -250,16 +219,16 @@ struct Snapshot {
     left_out: usual_core::DocxLeftOut,
 }
 
-/// Read Word directly into a native snapshot for local storage. The intermediate document
+/// Read Word directly into a native snapshot for local storage (JSON). The intermediate document
 /// stays in wasm, including image data and embedded parts.
 ///
 /// # Errors
 /// When the Word file cannot be read or the document cannot be validated.
-#[wasm_bindgen(js_name = snapshotFromDocx, unchecked_return_type = "{ content: string; leftOut: DocxLeftOut }")]
-pub fn snapshot_from_docx(bytes: &[u8]) -> Result<JsValue, JsError> {
+#[wasm_bindgen(js_name = snapshotFromDocx)]
+pub fn snapshot_from_docx(bytes: &[u8]) -> Result<String, JsError> {
     let read = usual_core::doc_from_docx(bytes).map_err(error)?;
     let model = usual_core::Document::from_doc(read.doc, read.comments).map_err(error)?;
-    to_js(&Snapshot {
+    to_json_str(&Snapshot {
         content: timed!(model.to_json()),
         left_out: read.left_out,
     })
@@ -271,9 +240,7 @@ fn error(e: usual_core::Error) -> JsError {
     JsError::new(&format!("[{}] {e}", e.code()))
 }
 
-/// What JavaScript sends as JSON: the spreadsheet's operations, read by the JSON reader the
-/// file already needs rather than by a second one, for JavaScript values, made for each
-/// operation type. The message is what the other gives, without the place in the text.
+/// Deserializes a JSON string from JavaScript using the single `serde_json` path shared with files.
 fn from_json<T: serde::de::DeserializeOwned>(json: &str) -> Result<T, JsError> {
     timed!(serde_json::from_str(json)).map_err(|e: serde_json::Error| {
         let message = e.to_string();
@@ -282,9 +249,9 @@ fn from_json<T: serde::de::DeserializeOwned>(json: &str) -> Result<T, JsError> {
     })
 }
 
-fn to_js<T: serde::Serialize>(value: &T) -> Result<JsValue, JsError> {
-    timed!(value.serialize(&serde_wasm_bindgen::Serializer::json_compatible()))
-        .map_err(|e| JsError::new(&e.to_string()))
+/// Serializes a value to JSON using the single `serde_json` path shared with files.
+fn to_json_str<T: serde::Serialize>(value: &T) -> Result<String, JsError> {
+    timed!(serde_json::to_string(value)).map_err(|e| JsError::new(&e.to_string()))
 }
 
 #[cfg(feature = "boundary-perf")]
@@ -300,32 +267,4 @@ fn measure<T>(f: impl FnOnce() -> T) -> T {
     let result = f();
     record(now() - start);
     result
-}
-
-#[cfg(feature = "boundary-perf")]
-fn from_js<T: serde::de::DeserializeOwned>(value: JsValue) -> Result<T, serde_wasm_bindgen::Error> {
-    timed!(serde_wasm_bindgen::from_value(value))
-}
-
-/// Decode a structured batch for the conversion-only benchmark.
-///
-/// # Errors
-/// Returns the serde error if the input cannot be decoded as an operation batch.
-#[cfg(feature = "boundary-perf")]
-#[wasm_bindgen(js_name = probeOps)]
-pub fn probe_ops(ops: JsValue) -> Result<(), JsValue> {
-    let parsed: Vec<Op> = from_js(ops)?;
-    std::hint::black_box(parsed);
-    Ok(())
-}
-
-#[cfg(feature = "boundary-perf")]
-#[wasm_bindgen(js_name = probeInsertText)]
-pub fn probe_insert_text(paragraph: String, at: u32, text: String) {
-    std::hint::black_box(vec![Op::InsertText {
-        paragraph,
-        at,
-        text,
-        marks: None,
-    }]);
 }

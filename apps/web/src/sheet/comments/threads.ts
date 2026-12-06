@@ -10,19 +10,24 @@ import type { Selection } from '../gridSelection.ts';
 import type { Shortcut } from '../shortcuts.ts';
 import { MOD } from '../toolbar/tools.tsx';
 
+const EMPTY_THREADS: CommentThread[] = [];
 // The threads of the open sheet, read once per change for every pane that draws them.
 let cached:
   { workbook: Workbook; sheet: string; version: number; threads: CommentThread[] } | undefined;
 
-export function threadsOf(editor: Editor): CommentThread[] {
-  const { workbook, sheet, version } = editor;
+export function threadsOf(
+  editor: Pick<Editor, 'workbook' | 'sheet' | 'version'> & { parts?: Editor['parts'] },
+): CommentThread[] {
+  const { workbook, sheet, version, parts } = editor;
+  const v = parts?.comments ?? version;
   if (
     cached === undefined ||
     cached.workbook !== workbook ||
     cached.sheet !== sheet ||
-    cached.version !== version
+    cached.version !== v
   ) {
-    cached = { workbook, sheet, version, threads: workbook.comments(sheet) };
+    const read = workbook.comments(sheet);
+    cached = { workbook, sheet, version: v, threads: read.length === 0 ? EMPTY_THREADS : read };
   }
   return cached.threads;
 }

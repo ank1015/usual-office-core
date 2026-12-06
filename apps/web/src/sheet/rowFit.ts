@@ -25,7 +25,7 @@ import {
   GridAxis,
   lowerBound,
 } from './gridGeometry.ts';
-import { mergeAt } from './gridSelection.ts';
+import { indexCells, mergeAt } from './gridSelection.ts';
 import { type CellFormats, SHEET_COLUMNS, SHEET_ROWS } from './sheetData.ts';
 
 /** Room above and below the lines of a fitted row. */
@@ -96,8 +96,30 @@ function ownsLine(format: CellFormat) {
 }
 
 /** Whether a cell in the format may need a taller row than the default. */
-function mayFit(format: CellFormat) {
+export function mayFit(format: CellFormat) {
   return format.wrap === 'wrap' || (format.rotation ?? 0) !== 0 || ownsLine(format);
+}
+
+/** True when two `AxisRun` lists describe the exact same row heights and visibility. */
+export function sameAxisRuns(a: readonly AxisRun[], b: readonly AxisRun[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i];
+    const y = b[i];
+    if (
+      x === undefined ||
+      y === undefined ||
+      x.start !== y.start ||
+      x.end !== y.end ||
+      x.size !== y.size ||
+      x.hidden !== y.hidden ||
+      x.filtered !== y.filtered
+    ) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /**
@@ -120,25 +142,27 @@ export function rowRuns(
     hidden,
   }));
   const fitted = new Map<number, number>();
-  const fits = formats.regions.some(({ format }) => mayFit(format));
-  if (fits) {
+  const fitRegions = formats.regions.filter(({ format }) => mayFit(format));
+  if (fitRegions.length > 0 && cells.length > 0) {
     const widths = new GridAxis(
       SHEET_COLUMNS,
       DEFAULT_COLUMN_WIDTH,
       layout.columns.map(({ col, end, width }) => ({ start: col, end: end ?? col, size: width })),
     );
     const own = new GridAxis(SHEET_ROWS, DEFAULT_ROW_HEIGHT, given);
-    for (const { row, col, value } of cells) {
-      const format = formats.at(row, col);
-      if (format === undefined || !mayFit(format)) continue;
-      // A height set, or a hidden row, is kept as it is.
-      if (own.isHidden(row) || hasHeight(layout.rows, row)) continue;
-      // Sheets does not fit rows to merged cells.
-      if (mergeAt(merges, row, col) !== undefined) continue;
-      const text = shown(value);
-      if (text === '') continue;
-      const height = needed(text, format, widths.size(col));
-      if (height > Math.max(DEFAULT_ROW_HEIGHT, fitted.get(row) ?? 0)) fitted.set(row, height);
+    const data = indexCells(cells);
+    for (const { range, format } of fitRegions) {
+      data.eachInRows(range.startRow, range.endRow, ({ row, col, value }) => {
+        if (col < range.startCol || col > range.endCol) return;
+        // A height set, or a hidden row, is kept as it is.
+        if (own.isHidden(row) || hasHeight(layout.rows, row)) return;
+        // Sheets does not fit rows to merged cells.
+        if (mergeAt(merges, row, col) !== undefined) return;
+        const text = shown(value);
+        if (text === '') return;
+        const height = needed(text, format, widths.size(col));
+        if (height > Math.max(DEFAULT_ROW_HEIGHT, fitted.get(row) ?? 0)) fitted.set(row, height);
+      });
     }
   }
   return overlay(given, fitted, filtered);

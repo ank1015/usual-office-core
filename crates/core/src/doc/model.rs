@@ -104,13 +104,13 @@ pub const LETTER: DocPage = DocPage {
 
 /// A piece of a paragraph's text with its marks. Runs side by side are never the same in
 /// every mark, and none is empty.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
-#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "tsify", serde(rename_all = "camelCase"))]
 pub struct Run {
     /// UTF-16 editing offsets count a tab or a manual line break as one.
     pub text: String,
-    #[serde(flatten)]
+    #[cfg_attr(feature = "tsify", serde(flatten))]
     pub marks: Marks,
 }
 
@@ -233,6 +233,56 @@ macro_rules! marks {
             #[serde(default, skip_serializing_if = "Option::is_none")]
             #[cfg_attr(feature = "tsify", tsify(optional))]
             pub $field: Option<$ty>,)*
+        }
+
+        // Direct serde representation for `Run` without `#[serde(flatten)]`, avoiding
+        // serde's `Content` buffering and `FlatMapSerializer` on every text run.
+        impl Serialize for Run {
+            fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                #[derive(Serialize)]
+                #[serde(rename_all = "camelCase")]
+                struct RunRef<'a> {
+                    text: &'a str,
+                    #[serde(skip_serializing_if = "Option::is_none")]
+                    object: Option<&'a super::DocObject>,
+                    #[serde(skip_serializing_if = "std::ops::Not::not")]
+                    legacy_literal: bool,
+                    $(#[serde(skip_serializing_if = "Option::is_none")]
+                    $field: Option<&'a $ty>,)*
+                }
+                RunRef {
+                    text: &self.text,
+                    object: self.marks.object.as_ref(),
+                    legacy_literal: self.marks.legacy_literal,
+                    $($field: self.marks.$field.as_ref(),)*
+                }
+                .serialize(serializer)
+            }
+        }
+
+        impl<'de> Deserialize<'de> for Run {
+            fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+                #[derive(Deserialize)]
+                #[serde(rename_all = "camelCase")]
+                struct RunWire {
+                    text: String,
+                    #[serde(default)]
+                    object: Option<super::DocObject>,
+                    #[serde(default)]
+                    legacy_literal: bool,
+                    $(#[serde(default)]
+                    $field: Option<$ty>,)*
+                }
+                let wire = RunWire::deserialize(deserializer)?;
+                Ok(Self {
+                    text: wire.text,
+                    marks: Marks {
+                        object: wire.object,
+                        legacy_literal: wire.legacy_literal,
+                        $($field: wire.$field,)*
+                    },
+                })
+            }
         }
 
         /// Marks set on text: each a value, or `null` to take it out (back to the style's).
@@ -564,6 +614,14 @@ macro_rules! paragraph {
             pub(crate) fn setting_as(mut self, other: &Self) -> Self {
                 $(self.$field.clone_from(&other.$field);)*
                 self
+            }
+
+            /// Whether `self` and `other` agree on everything except `runs`, `label`, and
+            /// `numbering` (the derived list fields).
+            pub(crate) fn same_non_runs(&self, other: &Self) -> bool {
+                self.id == other.id
+                    && self.style == other.style
+                    $(&& (stringify!($field) == "numbering" || self.$field == other.$field))*
             }
         }
     };

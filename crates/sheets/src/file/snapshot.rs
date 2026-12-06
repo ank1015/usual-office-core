@@ -43,11 +43,16 @@ struct CellsRef<'a>(&'a Sheet);
 
 impl Serialize for CellsRef<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let has_cached = !self.0.cached.is_empty();
         serializer.collect_seq(self.0.cells.iter().map(|(at, input)| CellRefSer {
             row: at.row,
             col: at.col,
             input,
-            cached: self.0.cached.get(at),
+            cached: if has_cached {
+                self.0.cached.get(at)
+            } else {
+                None
+            },
         }))
     }
 }

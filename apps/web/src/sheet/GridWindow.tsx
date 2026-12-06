@@ -43,6 +43,7 @@ import {
 } from './gridGeometry.ts';
 import { GridMerges, type GridPlacement, rangeBox } from './GridMerges.tsx';
 import {
+  type CellIndex,
   contains,
   type Dimension,
   mergeAt,
@@ -68,14 +69,23 @@ import { GridObjects, Picture } from './ribbon/GridObjects.tsx';
 import type { CellBorders } from './sheetData.ts';
 import type { useGridViewport } from './useGridViewport.ts';
 
+function hasChartId(workbook: Workbook, sheet: string, _chartsVersion: number, chartId: string) {
+  return workbook.charts(sheet).some((chart) => chart.id === chartId);
+}
+
+const EMPTY_PICTURES = new Map<string, Extract<DrawingContent, { type: 'picture' }>>();
+
 function readPictures(workbook: Workbook, sheet: string, _version: number) {
-  const result = new Map<string, Extract<DrawingContent, { type: 'picture' }>>();
+  let result: Map<string, Extract<DrawingContent, { type: 'picture' }>> | undefined;
   for (const drawing of workbook.drawings(sheet)) {
     if (drawing.placement.type === 'inCell' && drawing.content.type === 'picture') {
-      result.set(cellKey(drawing.placement.cell.row, drawing.placement.cell.col), drawing.content);
+      (result ??= new Map()).set(
+        cellKey(drawing.placement.cell.row, drawing.placement.cell.col),
+        drawing.content,
+      );
     }
   }
-  return result;
+  return result ?? EMPTY_PICTURES;
 }
 
 /** A row drawn in a pane: `top` is where it is in that pane. */
@@ -96,9 +106,8 @@ type Props = {
   rtl: boolean;
   viewport: ReturnType<typeof useGridViewport>;
   selection: Selection;
-  cellAt: (row: number, col: number) => CellView | undefined;
+  data: CellIndex;
   formatAt: (row: number, col: number) => CellFormat | undefined;
-  nextInputColumn: (row: number, col: number) => number | undefined;
   editing: string | undefined;
   referenceHit: (x: number, y: number) => CellRef | undefined;
   spill: SpillRange | undefined;
@@ -211,9 +220,8 @@ export function GridWindow({
   viewport,
   headings = true,
   selection,
-  cellAt,
+  data,
   formatAt,
-  nextInputColumn,
   editing,
   referenceHit,
   spill,
@@ -229,64 +237,94 @@ export function GridWindow({
   fill,
   drop,
 }: Props) {
-  const { workbook, sheet, version } = useEditor();
+  const { workbook, sheet, parts } = useEditor();
+  const drawingsVersion = parts.drawings;
+  const chartsVersion = parts.charts;
   const pictures = useMemo(
-    () => readPictures(workbook, sheet, version),
-    [workbook, sheet, version],
+    () => readPictures(workbook, sheet, drawingsVersion),
+    [workbook, sheet, drawingsVersion],
   );
   const selectedChart = useSelectedChart();
   const pickingChartRange = useChartRangePicking();
+  const hasSelectedChart = useMemo(
+    () =>
+      !pickingChartRange &&
+      selectedChart !== undefined &&
+      hasChartId(workbook, sheet, chartsVersion, selectedChart),
+    [pickingChartRange, selectedChart, workbook, sheet, chartsVersion],
+  );
   const { active, prior, last } = selection;
-  const ranges = [...prior, last];
+  const ranges = useMemo(() => [...prior, last], [prior, last]);
   const { x, y } = viewport.view;
   const rowHeader = headings ? ROW_HEADER : 0;
   const columnHeader = headings ? COLUMN_HEADER : 0;
   const resize = useGridResize(onResize, viewport.zoom, rtl);
-  const frozen = frozenArea(
-    rows,
-    cols,
-    frozenRows,
-    frozenColumns,
-    {
-      width: x.size,
-      height: y.size,
-    },
-    headings,
+  const frozen = useMemo(
+    () =>
+      frozenArea(
+        rows,
+        cols,
+        frozenRows,
+        frozenColumns,
+        {
+          width: x.size,
+          height: y.size,
+        },
+        headings,
+      ),
+    [rows, cols, frozenRows, frozenColumns, x.size, y.size, headings],
   );
   const bodyHeight = Math.max(0, y.size - columnHeader);
   const bodyWidth = Math.max(0, x.size - rowHeader);
 
   // Pane positions. The main pane and the top pane are placed in the scroll extent, so that
   // they scroll natively between renders; the others are pinned with `position: sticky`.
-  const frozenRowsShown: PaneRow[] =
-    frozen.rows === 0
-      ? []
-      : rows
-          .window(0, frozen.height)
-          .filter(({ index, size }) => index < frozen.rows && size > 0)
-          .map((item) => ({ ...item, top: item.offset }));
-  const scrollingRows: PaneRow[] = rows
-    .window(y.logical + frozen.fullHeight, Math.max(0, bodyHeight - frozen.fullHeight))
-    .filter(({ index, size }) => index >= frozen.rows && size > 0)
-    .map((item) => ({ ...item, top: columnHeader + item.offset + y.native - y.logical }));
+  const frozenRowsShown = useMemo<PaneRow[]>(
+    () =>
+      frozen.rows === 0
+        ? []
+        : rows
+            .window(0, frozen.height)
+            .filter(({ index, size }) => index < frozen.rows && size > 0)
+            .map((item) => ({ ...item, top: item.offset })),
+    [frozen.rows, frozen.height, rows],
+  );
+  const scrollingRows = useMemo<PaneRow[]>(
+    () =>
+      rows
+        .window(y.logical + frozen.fullHeight, Math.max(0, bodyHeight - frozen.fullHeight))
+        .filter(({ index, size }) => index >= frozen.rows && size > 0)
+        .map((item) => ({ ...item, top: columnHeader + item.offset + y.native - y.logical })),
+    [rows, y.logical, y.native, frozen.fullHeight, frozen.rows, bodyHeight, columnHeader],
+  );
   // In the strip under the frozen rows, which starts below them.
   const sideTop = columnHeader + frozen.height;
-  const sideRows = scrollingRows.map((item) => ({ ...item, top: item.top - sideTop }));
-  const frozenColumnsShown: PaneColumn[] =
-    frozen.columns === 0
-      ? []
-      : cols
-          .window(0, frozen.width)
-          .filter(({ index, size }) => index < frozen.columns && size > 0)
-          .map((item) => ({ ...item, left: item.offset, label: columnLabel(item.index) }));
-  const scrollingColumns: PaneColumn[] = cols
-    .window(x.logical + frozen.fullWidth, Math.max(0, bodyWidth - frozen.fullWidth))
-    .filter(({ index, size }) => index >= frozen.columns && size > 0)
-    .map((item) => ({
-      ...item,
-      left: rowHeader + item.offset + x.native - x.logical,
-      label: columnLabel(item.index),
-    }));
+  const sideRows = useMemo(
+    () => scrollingRows.map((item) => ({ ...item, top: item.top - sideTop })),
+    [scrollingRows, sideTop],
+  );
+  const frozenColumnsShown = useMemo<PaneColumn[]>(
+    () =>
+      frozen.columns === 0
+        ? []
+        : cols
+            .window(0, frozen.width)
+            .filter(({ index, size }) => index < frozen.columns && size > 0)
+            .map((item) => ({ ...item, left: item.offset, label: columnLabel(item.index) })),
+    [frozen.columns, frozen.width, cols],
+  );
+  const scrollingColumns = useMemo<PaneColumn[]>(
+    () =>
+      cols
+        .window(x.logical + frozen.fullWidth, Math.max(0, bodyWidth - frozen.fullWidth))
+        .filter(({ index, size }) => index >= frozen.columns && size > 0)
+        .map((item) => ({
+          ...item,
+          left: rowHeader + item.offset + x.native - x.logical,
+          label: columnLabel(item.index),
+        })),
+    [cols, x.logical, x.native, frozen.fullWidth, frozen.columns, bodyWidth, rowHeader],
+  );
 
   const pane = {
     rows,
@@ -294,9 +332,8 @@ export function GridWindow({
     pictures,
     ranges,
     active,
-    cellAt,
+    data,
     formatAt,
-    nextInputColumn,
     editing,
     spill,
     merges,
@@ -335,13 +372,7 @@ export function GridWindow({
     <div
       className="grid-stage"
       data-chart-picking={pickingChartRange || undefined}
-      data-chart-selected={
-        !pickingChartRange &&
-        selectedChart &&
-        workbook.charts(sheet).some((chart) => chart.id === selectedChart)
-          ? ''
-          : undefined
-      }
+      data-chart-selected={hasSelectedChart ? '' : undefined}
       style={{ width: viewport.stageWidth, height: viewport.stageHeight, zoom: viewport.zoom }}
     >
       <GridGuides
@@ -490,9 +521,8 @@ type PaneProps = {
   pictures: Map<string, Extract<DrawingContent, { type: 'picture' }>>;
   ranges: Range[];
   active: { row: number; col: number };
-  cellAt: (row: number, col: number) => CellView | undefined;
+  data: CellIndex;
   formatAt: (row: number, col: number) => CellFormat | undefined;
-  nextInputColumn: (row: number, col: number) => number | undefined;
   editing: string | undefined;
   spill: SpillRange | undefined;
   merges: Range[];
@@ -537,9 +567,8 @@ function GridPane({
   pictures,
   ranges,
   active,
-  cellAt,
+  data,
   formatAt,
-  nextInputColumn,
   editing,
   spill,
   merges,
@@ -547,7 +576,10 @@ function GridPane({
   fill,
   drop,
 }: PaneProps) {
-  const placement = placementOf(rows, cols, renderedRows, renderedCols);
+  const placement = useMemo(
+    () => placementOf(rows, cols, renderedRows, renderedCols),
+    [rows, cols, renderedRows, renderedCols],
+  );
   const dropRect = drop && paneRect(drop, renderedRows, renderedCols);
   const window = placement?.window;
   const startRow = window?.startRow;
@@ -572,14 +604,13 @@ function GridPane({
   const filterRange = useSheetFilter().filter?.range;
   const latest = useLatest(editor);
   // What every row draws with: a new one draws them all again.
+  // `data` is passed per-row so an edit redraws only the rows whose cells changed.
   const shared = useMemo<RowShared>(
     () => ({
       rows,
       cols,
       pictures,
-      cellAt,
       formatAt,
-      nextInputColumn,
       merges: shownMerges,
       conditions,
       links,
@@ -600,9 +631,7 @@ function GridPane({
       rows,
       cols,
       pictures,
-      cellAt,
       formatAt,
-      nextInputColumn,
       shownMerges,
       conditions,
       links,
@@ -626,6 +655,7 @@ function GridPane({
             top={top}
             height={height}
             colItems={renderedCols}
+            data={data}
             shared={shared}
             selection={rowSelection(ranges, row, rows, cols)}
             activeCol={here ? active.col : -1}
@@ -646,7 +676,7 @@ function GridPane({
             viewRight={viewRight}
             own={own}
             fill={fill}
-            cellAt={cellAt}
+            cellAt={data.get}
             formatAt={formatAt}
             conditionAt={(row, col) => conditions.get(cellKey(row, col))}
           />
@@ -669,9 +699,7 @@ type RowShared = {
   rows: GridAxis;
   cols: GridAxis;
   pictures: Map<string, Extract<DrawingContent, { type: 'picture' }>>;
-  cellAt: (row: number, col: number) => CellView | undefined;
   formatAt: (row: number, col: number) => CellFormat | undefined;
-  nextInputColumn: (row: number, col: number) => number | undefined;
   /** The merged cells in the pane's view. */
   merges: Range[];
   conditions: ReturnType<typeof useConditionalWindow>;
@@ -687,6 +715,7 @@ type RowProps = {
   top: number;
   height: number;
   colItems: PaneColumn[];
+  data: CellIndex;
   shared: RowShared;
   selection: RowSelection;
   /** The active cell's column, when it is on this row; -1 when not. */
@@ -722,6 +751,7 @@ const GridRow = memo(
     top,
     height,
     colItems: renderedCols,
+    data,
     shared,
     selection,
     activeCol,
@@ -733,9 +763,7 @@ const GridRow = memo(
       rows,
       cols,
       pictures,
-      cellAt,
       formatAt,
-      nextInputColumn,
       merges: shownMerges,
       conditions,
       links,
@@ -744,6 +772,8 @@ const GridRow = memo(
       showFormulas,
       toggleCheckbox,
     } = shared;
+    const cellAt = data.get;
+    const nextInputColumn = data.nextInputColumn;
     const edges = sheetEdges(rows, cols, row, -1);
 
     function labelWidth(col: number, offset: number) {
@@ -817,8 +847,10 @@ const GridRow = memo(
               className={`grid-cell ${shown ? 'editing' : style}${isActive ? ' active-cell' : ''}${selectionEdges}${edges}${col === cols.shown(0, 1) ? ' sheet-left' : ''}${links.has(key) ? ' linked' : ''} ${table?.className ?? ''}`}
               style={{ ...table?.style, ...look.box, left, width }}
             >
-              <ConditionMarks condition={condition} />
-              <CellDiagonals format={format} />
+              {condition ? <ConditionMarks condition={condition} /> : null}
+              {format?.diagonalDown || format?.diagonalUp ? (
+                <CellDiagonals format={format} />
+              ) : null}
               {shown ? (
                 <CellEditor
                   text={editing}
@@ -893,7 +925,9 @@ const GridRow = memo(
                 <FormulaErrorMark message={text} />
               ) : null}
               {table?.extra}
-              {fill ? <FillHandleMark fill={fill} row={row} col={col} /> : null}
+              {fill && fill.corner?.col === col ? (
+                <FillHandleMark fill={fill} row={row} col={col} />
+              ) : null}
             </div>
           );
         })}
@@ -909,6 +943,7 @@ const GridRow = memo(
     a.editing === b.editing &&
     a.viewRight === b.viewRight &&
     a.fill === b.fill &&
+    a.data.rowEquals(a.row, b.data) &&
     sameColumns(a.colItems, b.colItems) &&
     sameSelection(a.selection, b.selection),
 );

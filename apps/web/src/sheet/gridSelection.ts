@@ -3,6 +3,7 @@ import {
   type CellView,
   CoreError,
   fromA1,
+  layoutParentOf,
   type Range,
   toA1,
 } from '@usual-office/core/sheets';
@@ -239,44 +240,39 @@ function intersects(values: number[] | undefined, low: number, high: number) {
   );
 }
 
-export type CellIndex = ReturnType<typeof buildIndex>;
+type CellLayout = {
+  runOf: Map<number, number>;
+  starts: number[];
+  end: CellRef;
+};
+
+export type CellIndex = ReturnType<typeof wrapIndex>;
 
 /**
  * The cells by place: one index per array of cells, kept while the array is (a workbook's read
  * gives a new one after each change), and shared by everything that looks cells up in it.
  */
 const indexes = new WeakMap<CellView[], CellIndex>();
+const layouts = new WeakMap<CellView[], CellLayout>();
 
 /** Workbook cells come in row then column order, so each axis index is already sorted. */
 export function indexCells(cells: CellView[]): CellIndex {
   let index = indexes.get(cells);
   if (index === undefined) {
-    index = buildIndex(cells);
+    const parent = layoutParentOf(cells);
+    const parentLayout = parent === undefined ? undefined : layouts.get(parent);
+    if (parentLayout !== undefined) {
+      layouts.set(cells, parentLayout);
+      index = wrapIndex(cells, parentLayout);
+    } else {
+      index = buildIndex(cells);
+    }
     indexes.set(cells, index);
   }
   return index;
 }
 
-/** Whether the cells are in row then column order, each place once, as a workbook gives them. */
-function inOrder(cells: CellView[]) {
-  for (let i = 1; i < cells.length; i++) {
-    const a = cells[i - 1] as CellView;
-    const b = cells[i] as CellView;
-    if (a.row > b.row || (a.row === b.row && a.col >= b.col)) return false;
-  }
-  return true;
-}
-
-function buildIndex(given: CellView[]) {
-  // Cells put together some other way are put in order first; the last of a place counts, as
-  // when each was looked up by its place.
-  const cells = inOrder(given)
-    ? given
-    : [...new Map(given.map((cell) => [`${cell.row}:${cell.col}`, cell])).values()].toSorted(
-        (a, b) => a.row - b.row || a.col - b.col,
-      );
-  // Each row's cells are one run of the array: where the runs start, and each row's run. A
-  // sheet's million cells take a run per row, not an entry each.
+function buildLayout(cells: CellView[]): CellLayout {
   const runOf = new Map<number, number>();
   const starts: number[] = [];
   const end = { row: 0, col: 0 };
@@ -292,6 +288,48 @@ function buildIndex(given: CellView[]) {
     if (col > end.col) end.col = col;
   }
   starts.push(cells.length);
+  return { runOf, starts, end };
+}
+
+function buildIndex(given: CellView[]) {
+  // Single pass: verify strict row-then-col order while building row runs; only fall back to
+  // deduplicating and sorting if an out-of-order pair is encountered.
+  const runOf = new Map<number, number>();
+  const starts: number[] = [];
+  const end = { row: 0, col: 0 };
+  let prevRow = -1;
+  let prevCol = -1;
+  let ordered = true;
+  for (let i = 0; i < given.length; i++) {
+    const { row, col } = given[i] as CellView;
+    if (row < prevRow || (row === prevRow && col <= prevCol)) {
+      ordered = false;
+      break;
+    }
+    if (row !== prevRow) {
+      runOf.set(row, starts.length);
+      starts.push(i);
+      prevRow = row;
+    }
+    prevCol = col;
+    if (row > end.row) end.row = row;
+    if (col > end.col) end.col = col;
+  }
+  if (ordered) {
+    starts.push(given.length);
+    const layout: CellLayout = { runOf, starts, end };
+    layouts.set(given, layout);
+    return wrapIndex(given, layout);
+  }
+  const cells = [
+    ...new Map(given.map((cell) => [`${cell.row}:${cell.col}`, cell])).values(),
+  ].toSorted((a, b) => a.row - b.row || a.col - b.col);
+  const layout = buildLayout(cells);
+  return wrapIndex(cells, layout);
+}
+
+function wrapIndex(cells: CellView[], layout: CellLayout) {
+  const { runOf, starts, end } = layout;
 
   /** The first cell of the row's run at or after `col`, as an index into the cells. */
   function seek(row: number, col: number, after = false) {
@@ -413,7 +451,34 @@ function buildIndex(given: CellView[]) {
     }
   }
 
+  /** Range of `cells` belonging to `row`, or empty `[0, 0)` when the row has none. */
+  function rowBounds(row: number): readonly [number, number] {
+    const run = runOf.get(row);
+    if (run === undefined) return [0, 0];
+    const start = starts[run] ?? 0;
+    return [start, starts[run + 1] ?? start];
+  }
+
+  /** True when `row` has the exact same `CellView` references as in `other`. */
+  function rowEquals(
+    row: number,
+    other: { cells: readonly CellView[]; rowBounds: (r: number) => readonly [number, number] },
+  ): boolean {
+    if (cells === other.cells) return true;
+    const [aStart, aStop] = rowBounds(row);
+    const [bStart, bStop] = other.rowBounds(row);
+    const len = aStop - aStart;
+    if (len !== bStop - bStart) return false;
+    for (let i = 0; i < len; i++) {
+      if (cells[aStart + i] !== other.cells[bStart + i]) return false;
+    }
+    return true;
+  }
+
   return {
+    cells,
+    rowBounds,
+    rowEquals,
     get,
     end,
     jump,

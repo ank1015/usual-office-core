@@ -26,21 +26,51 @@ const NONE: SheetFilter = { filter: null, filtered: [] };
 
 // Read once per change, however many parts of the grid ask.
 let cache:
-  { workbook: Editor['workbook']; sheet: string; version: number; value: SheetFilter } | undefined;
+  | {
+      workbook: Editor['workbook'];
+      sheet: string;
+      version: number;
+      filterVersion: number;
+      slicersVersion: number;
+      hasSlicers: boolean;
+      value: SheetFilter;
+    }
+  | undefined;
 
 export function sheetFilter({
   workbook,
   sheet,
   version,
-}: Pick<Editor, 'workbook' | 'sheet' | 'version'>): SheetFilter {
-  if (cache?.workbook === workbook && cache.sheet === sheet && cache.version === version) {
-    return cache.value;
+  parts,
+}: Pick<Editor, 'workbook' | 'sheet' | 'version'> & {
+  parts?: Editor['parts'];
+}): SheetFilter {
+  const filterVersion = parts?.filter ?? version;
+  const slicersVersion = parts?.slicers ?? version;
+  if (cache?.workbook === workbook && cache.sheet === sheet) {
+    if (cache.version === version) return cache.value;
+    if (
+      cache.value === NONE &&
+      !cache.hasSlicers &&
+      cache.filterVersion === filterVersion &&
+      cache.slicersVersion === slicersVersion
+    ) {
+      cache.version = version;
+      return NONE;
+    }
   }
-  const filter = workbook.filter(sheet);
+  const filter =
+    cache?.workbook === workbook && cache.sheet === sheet && cache.filterVersion === filterVersion
+      ? cache.value.filter
+      : workbook.filter(sheet);
+  const hasSlicers =
+    cache?.workbook === workbook && cache.sheet === sheet && cache.slicersVersion === slicersVersion
+      ? cache.hasSlicers
+      : workbook.slicers(sheet).length > 0;
   // Table slicers hide rows too, with no filter on the sheet.
-  const filtered = workbook.filteredRows(sheet);
+  const filtered = filter !== null || hasSlicers ? workbook.filteredRows(sheet) : [];
   const value = filter === null && filtered.length === 0 ? NONE : { filter, filtered };
-  cache = { workbook, sheet, version, value };
+  cache = { workbook, sheet, version, filterVersion, slicersVersion, hasSlicers, value };
   return value;
 }
 

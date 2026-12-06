@@ -1,6 +1,8 @@
-import { call } from './errors.ts';
+import { call, CoreError } from './errors.ts';
 export { CoreError } from './errors.ts';
-import { patchCells } from './sheetCells.ts';
+import { decodeCompactCells, layoutParentOf, patchCells } from './sheetCells.ts';
+export { layoutParentOf };
+import { parseJson, toJson } from './json.ts';
 import { instrument, measure } from './boundaryPerf.ts';
 import {
   cellStyleCatalog as rawCellStyleCatalog,
@@ -9,7 +11,6 @@ import {
   protectionHash as rawProtectionHash,
   formatNumber as rawFormatNumber,
   formattedEntryDisplay as rawFormattedEntryDisplay,
-  fromA1 as rawFromA1,
   functionCatalog as rawFunctionCatalog,
   homeNumberFormat as rawHomeNumberFormat,
   insertChartCatalog as rawInsertChartCatalog,
@@ -18,7 +19,6 @@ import {
   shapeCatalog as rawShapeCatalog,
   tableStyleCatalog as rawTableStyleCatalog,
   themeColors as rawThemeColors,
-  toA1 as rawToA1,
   translateFormula as rawTranslateFormula,
   transposeFormula as rawTransposeFormula,
   Workbook as WasmWorkbook,
@@ -35,7 +35,6 @@ const wasmChangeDecimals = timed('changeDecimals', rawChangeDecimals);
 const wasmProtectionHash = timed('protectionHash', rawProtectionHash);
 const wasmFormatNumber = timed('formatNumber', rawFormatNumber);
 const wasmFormattedEntryDisplay = timed('formattedEntryDisplay', rawFormattedEntryDisplay);
-const wasmFromA1 = timed('fromA1', rawFromA1);
 const wasmFunctionCatalog = timed('functionCatalog', rawFunctionCatalog);
 const wasmHomeNumberFormat = timed('homeNumberFormat', rawHomeNumberFormat);
 const wasmInsertChartCatalog = timed('insertChartCatalog', rawInsertChartCatalog);
@@ -44,7 +43,6 @@ const wasmNumberFormatPattern = timed('numberFormatPattern', rawNumberFormatPatt
 const wasmShapeCatalog = timed('shapeCatalog', rawShapeCatalog);
 const wasmTableStyleCatalog = timed('tableStyleCatalog', rawTableStyleCatalog);
 const wasmThemeColors = timed('themeColors', rawThemeColors);
-const wasmToA1 = timed('toA1', rawToA1);
 const wasmTranslateFormula = timed('translateFormula', rawTranslateFormula);
 const wasmTransposeFormula = timed('transposeFormula', rawTransposeFormula);
 
@@ -53,18 +51,30 @@ export function isLinkName(name: string): boolean {
   return name.slice(0, 5).toLowerCase() === '_link';
 }
 
-// Operations cross to the engine as JSON, which it reads with the reader its files need. They
-// read as JavaScript values read: a property set to `undefined` as `null`, and a lone surrogate
-// (which JSON escapes, and the engine refuses) as U+FFFD, as strings crossing on their own do.
-const unsetAsNull = (_key: string, value: unknown) => (value === undefined ? null : value);
-const loneSurrogate = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
-const wellFormed = (key: string, value: unknown) =>
-  typeof value === 'string' ? value.replace(loneSurrogate, '\uFFFD') : unsetAsNull(key, value);
-function opsJson(ops: Op[]): string {
-  const json = JSON.stringify(ops, unsetAsNull);
-  // A lone surrogate is written as an escape (a backslash written is doubled, so this can also
-  // match text that only looks like one: written again, it stays as it is).
-  return /\\u[dD][89a-fA-F]/.test(json) ? JSON.stringify(ops, wellFormed) : json;
+const MAX_ROWS = 1_048_576;
+const MAX_COLS = 16_384;
+
+function checkU32(value: number, label: string): number {
+  if (!Number.isInteger(value) || value < 0 || value > 0xffff_ffff) {
+    throw new CoreError('out_of_bounds', `expected whole number for ${label}, got ${value}`);
+  }
+  return value;
+}
+
+function checkClock(clock: Clock): [number, number] {
+  if (
+    typeof clock !== 'object' ||
+    clock === null ||
+    typeof clock.unixMs !== 'number' ||
+    typeof clock.utcOffsetMinutes !== 'number'
+  ) {
+    throw new CoreError('unknown', 'invalid clock');
+  }
+  return [clock.unixMs, clock.utcOffsetMinutes];
+}
+
+function parseOptionalJson<T>(raw: string | undefined): T | undefined {
+  return raw === undefined ? undefined : parseJson<T>(raw);
 }
 import type {
   SheetBorderLines as BorderLines,
@@ -127,6 +137,7 @@ import type {
   SheetShapePreset as ShapePreset,
   SheetSlicer as Slicer,
   SheetApplied as Applied,
+  SheetPasswordHash as PasswordHash,
   SheetRangeRead as RangeRead,
   SheetSheetSummary as SheetSummary,
   SheetSummarized as Summarized,
@@ -361,8 +372,10 @@ export type {
 } from '../wasm/usual_wasm.js';
 
 /** Creates an Excel sheet/range password verifier with a fresh 128-bit salt. */
-export function protectionHash(password: string) {
-  return call(() => wasmProtectionHash(password, crypto.getRandomValues(new Uint8Array(16))));
+export function protectionHash(password: string): PasswordHash {
+  return parseJson<PasswordHash>(
+    call(() => wasmProtectionHash(password, crypto.getRandomValues(new Uint8Array(16)))),
+  );
 }
 
 export class Workbook implements Disposable {
@@ -384,8 +397,10 @@ export class Workbook implements Disposable {
     return new Workbook(call(() => WasmWorkbook.fromJson(json))).#clocked();
   }
 
-  static readXlsx(bytes: Uint8Array, prefix = '') {
-    const [content, leftOut] = call(() => WasmWorkbook.readXlsx(bytes, prefix));
+  static readXlsx(bytes: Uint8Array, prefix = ''): { content: string; leftOut: string[] } {
+    const [content, leftOut] = parseJson<[string, string[]]>(
+      call(() => WasmWorkbook.readXlsx(bytes, prefix)),
+    );
     return { content, leftOut };
   }
 
@@ -393,21 +408,58 @@ export class Workbook implements Disposable {
     return call(() => WasmWorkbook.appendImported(existing, source, names));
   }
 
-  toXlsx() {
-    const [bytes, leftOut] = call(() => this.#inner.toXlsx());
-    return { bytes, leftOut };
+  toXlsx(): { bytes: Uint8Array<ArrayBuffer>; leftOut: string[] } {
+    const exported = call(() => this.#inner.toXlsx());
+    try {
+      const bytes = exported.takeBytes() as Uint8Array<ArrayBuffer>;
+      const leftOut = parseJson<string[]>(exported.omittedJson());
+      return { bytes, leftOut };
+    } finally {
+      exported.free();
+    }
   }
 
   /** Apply the operations as one edit. Apply the returned reverse to undo it. */
   apply(input: Op | Op[], clock: Clock = clockNow()): Applied {
-    const ops = opsJson(Array.isArray(input) ? input : [input]);
-    return call(() => this.#inner.applyBatch(ops, clock));
+    const [unixMs, offset] = checkClock(clock);
+    const single = Array.isArray(input) ? (input.length === 1 ? input[0] : undefined) : input;
+    if (
+      single !== undefined &&
+      single.type === 'setCell' &&
+      typeof single.sheet === 'string' &&
+      typeof single.input === 'string' &&
+      Number.isInteger(single.row) &&
+      single.row >= 0 &&
+      single.row <= 0xffff_ffff &&
+      Number.isInteger(single.col) &&
+      single.col >= 0 &&
+      single.col <= 0xffff_ffff &&
+      Object.keys(single).length === 5
+    ) {
+      return parseJson<Applied>(
+        call(() =>
+          this.#inner.applySetCell(
+            single.sheet,
+            single.row,
+            single.col,
+            single.input,
+            unixMs,
+            offset,
+          ),
+        ),
+      );
+    }
+    const ops = toJson(Array.isArray(input) ? input : [input]);
+    return parseJson<Applied>(call(() => this.#inner.applyBatch(ops, unixMs, offset)));
   }
 
   /** Apply one edit and return its reverse, changed regions and local history summary. */
   applySummarized(input: Op | Op[], undo = false, clock: Clock = clockNow()): Summarized {
-    const ops = opsJson(Array.isArray(input) ? input : [input]);
-    return call(() => this.#inner.applySummarized(ops, undo, clock));
+    const ops = toJson(Array.isArray(input) ? input : [input]);
+    const [unixMs, offset] = checkClock(clock);
+    return parseJson<Summarized>(
+      call(() => this.#inner.applySummarized(ops, undo, unixMs, offset)),
+    );
   }
 
   /**
@@ -416,22 +468,24 @@ export class Workbook implements Disposable {
    * to the sheet's used end.
    */
   readRange(sheet: string, address: string): RangeRead {
-    return call(() => this.#inner.readRange(sheet, address));
+    return parseJson<RangeRead>(call(() => this.#inner.readRange(sheet, address)));
   }
 
   /** The selected array's outline and anchor formula, including blocked spills. */
   spillRange(sheet: string, at: CellRef): SpillRange | undefined {
-    return call(() => this.#inner.spillRange(sheet, at));
+    const row = checkU32(at.row, 'row');
+    const col = checkU32(at.col, 'col');
+    return parseOptionalJson<SpillRange>(call(() => this.#inner.spillRange(sheet, row, col)));
   }
 
   /** The first circular reference, preferring the current sheet. */
   circularReference(sheet: string): CircularReference | undefined {
-    return call(() => this.#inner.circularReference(sheet));
+    return parseOptionalJson<CircularReference>(call(() => this.#inner.circularReference(sheet)));
   }
 
   /** What a sheet, given by its ID or name, holds, in short: its used range, tables, charts… */
   sheetSummary(sheet: string): SheetSummary {
-    return call(() => this.#inner.sheetSummary(sheet));
+    return parseJson<SheetSummary>(call(() => this.#inner.sheetSummary(sheet)));
   }
 
   /**
@@ -439,7 +493,8 @@ export class Workbook implements Disposable {
    * the formulas that use them. `apply` sets it to the time now by itself.
    */
   setClock(clock: Clock): void {
-    call(() => this.#inner.setClock(clock));
+    const [unixMs, offset] = checkClock(clock);
+    call(() => this.#inner.setClock(unixMs, offset));
   }
 
   /**
@@ -449,7 +504,8 @@ export class Workbook implements Disposable {
    * what the workbook shows (its values, its filters by date) may have.
    */
   tick(clock: Clock = clockNow()): boolean {
-    return call(() => this.#inner.tick(clock));
+    const [unixMs, offset] = checkClock(clock);
+    return call(() => this.#inner.tick(unixMs, offset));
   }
 
   #clocked(): this {
@@ -466,11 +522,19 @@ export class Workbook implements Disposable {
   protectionPaused(sheet: string) {
     return this.#inner.protectionPaused(sheet);
   }
-  unlockedAreas(sheet: string) {
-    return call(() => this.#inner.unlockedAreas(sheet));
+  unlockedAreas(sheet: string): Range[] {
+    return parseJson<Range[]>(call(() => this.#inner.unlockedAreas(sheet)));
   }
-  editableRange(sheet: string, range: Range) {
-    return call(() => this.#inner.editableRange(sheet, range));
+  editableRange(sheet: string, range: Range): boolean {
+    return call(() =>
+      this.#inner.editableRange(
+        sheet,
+        checkU32(range.startRow, 'startRow'),
+        checkU32(range.startCol, 'startCol'),
+        checkU32(range.endRow, 'endRow'),
+        checkU32(range.endCol, 'endCol'),
+      ),
+    );
   }
   structurePasswordRequired() {
     return this.#inner.structurePasswordRequired();
@@ -493,13 +557,13 @@ export class Workbook implements Disposable {
 
   /** The sheets, in order. */
   sheets(): SheetInfo[] {
-    return call(() => this.#inner.sheets());
+    return parseJson<SheetInfo[]>(call(() => this.#inner.sheets()));
   }
 
   /** The cells of a sheet that have an input, in row and then column order. */
   cells(sheet: string): CellView[] {
     if (this.#open?.sheet === sheet) return this.openCells(sheet);
-    return call(() => this.#inner.cells(sheet));
+    return decodeCompactCells(parseJson<unknown[]>(call(() => this.#inner.cells(sheet))));
   }
 
   /**
@@ -511,75 +575,106 @@ export class Workbook implements Disposable {
   openCells(sheet: string): CellView[] {
     const open = this.#open;
     if (open?.sheet === sheet) {
-      let changes;
+      let raw: string | undefined;
       try {
-        changes = call(() => this.#inner.cellChanges());
+        raw = call(() => this.#inner.cellChanges());
       } catch (error) {
         this.#open = undefined;
         throw error;
       }
-      if (changes === undefined) return open.cells;
-      if (changes !== null) return (open.cells = patchCells(open.cells, changes));
+      if (raw === '') return open.cells;
+      if (raw !== undefined) {
+        const parsed = parseJson<{ areas: Range[]; cells: unknown[]; removed: CellRef[] }>(raw);
+        return (open.cells = patchCells(open.cells, {
+          areas: parsed.areas,
+          cells: decodeCompactCells(parsed.cells),
+          removed: parsed.removed,
+        }));
+      }
     }
     this.#open = undefined;
-    const cells = JSON.parse(call(() => this.#inner.openCells(sheet))) as CellView[];
+    const cells = decodeCompactCells(
+      parseJson<unknown[]>(call(() => this.#inner.openCells(sheet))),
+    );
     this.#open = { sheet, cells };
     return cells;
   }
 
   /** One cell's set format attributes, or an empty object. */
   format(sheet: string, row: number, col: number): CellFormat {
-    return call(() => this.#inner.format(sheet, { row, col }));
+    return parseJson<CellFormat>(
+      call(() => this.#inner.format(sheet, checkU32(row, 'row'), checkU32(col, 'col'))),
+    );
   }
 
   /** The formatted cells, in row and then column order. */
   formats(sheet: string): FormattedCell[] {
-    return call(() => this.#inner.formats(sheet));
+    return parseJson<FormattedCell[]>(call(() => this.#inner.formats(sheet)));
   }
 
   /** The marked border lines, horizontal and vertical. */
   borders(sheet: string): BorderLines {
-    return call(() => this.#inner.borders(sheet));
+    return parseJson<BorderLines>(call(() => this.#inner.borders(sheet)));
   }
 
   /** The formatted cells as rectangles of one format each: a whole column formatted is one. */
   formatRegions(sheet: string): FormatRegion[] {
-    return call(() => this.#inner.formatRegions(sheet));
+    return parseJson<FormatRegion[]>(call(() => this.#inner.formatRegions(sheet)));
   }
 
   /** The marked border lines as rectangles of one line each, horizontal and vertical. */
   borderRegions(sheet: string): BorderRegions {
-    return call(() => this.#inner.borderRegions(sheet));
+    return parseJson<BorderRegions>(call(() => this.#inner.borderRegions(sheet)));
   }
 
   /** The merged ranges, in top-left cell order. */
   merges(sheet: string): Range[] {
-    return call(() => this.#inner.merges(sheet));
+    return parseJson<Range[]>(call(() => this.#inner.merges(sheet)));
   }
 
   /** The sheet size, row and column overrides, and frozen counts. */
   layout(sheet: string): SheetLayout {
-    return call(() => this.#inner.layout(sheet));
+    return parseJson<SheetLayout>(call(() => this.#inner.layout(sheet)));
   }
 
   /** Notes, separate from comment threads, in row and column order. */
   notes(sheet: string): CellNote[] {
-    return call(() => this.#inner.notes(sheet));
+    return parseJson<CellNote[]>(call(() => this.#inner.notes(sheet)));
   }
 
   /** Conditional rules in priority order. */
   conditionalRules(sheet: string): ConditionalRule[] {
-    return call(() => this.#inner.conditionalRules(sheet));
+    return parseJson<ConditionalRule[]>(call(() => this.#inner.conditionalRules(sheet)));
   }
 
   /** Conditional effects that apply to cells in an area of the sheet. */
   conditionalFormats(sheet: string, area: Range): ConditionalFormat[] {
-    return call(() => this.#inner.conditionalFormats(sheet, area));
+    return parseJson<ConditionalFormat[]>(
+      call(() =>
+        this.#inner.conditionalFormats(
+          sheet,
+          checkU32(area.startRow, 'startRow'),
+          checkU32(area.startCol, 'startCol'),
+          checkU32(area.endRow, 'endRow'),
+          checkU32(area.endCol, 'endCol'),
+        ),
+      ),
+    );
   }
 
   /** A snapshot of the source cells for a paste command. */
   copyRange(sheet: string, area: Range): ClipboardRange {
-    return call(() => this.#inner.copyRange(sheet, area));
+    return parseJson<ClipboardRange>(
+      call(() =>
+        this.#inner.copyRange(
+          sheet,
+          checkU32(area.startRow, 'startRow'),
+          checkU32(area.startCol, 'startCol'),
+          checkU32(area.endRow, 'endRow'),
+          checkU32(area.endCol, 'endCol'),
+        ),
+      ),
+    );
   }
 
   /** A snapshot of a sheet suitable for Paste Sheet in another workbook. */
@@ -589,32 +684,34 @@ export class Workbook implements Disposable {
 
   /** The numeric run above or to the left of a cell. */
   autoSumRange(sheet: string, at: CellRef): Range | null {
-    return call(() => this.#inner.autoSumRange(sheet, at));
+    return parseJson<Range | null>(
+      call(() => this.#inner.autoSumRange(sheet, checkU32(at.row, 'row'), checkU32(at.col, 'col'))),
+    );
   }
 
   /** The sheet's drawings in stacking order. */
   drawings(sheet: string): Drawing[] {
-    return call(() => this.#inner.drawings(sheet));
+    return parseJson<Drawing[]>(call(() => this.#inner.drawings(sheet)));
   }
 
   /** The sheet's pivot table definitions. */
   pivotTables(sheet: string): PivotTable[] {
-    return call(() => this.#inner.pivotTables(sheet));
+    return parseJson<PivotTable[]>(call(() => this.#inner.pivotTables(sheet)));
   }
 
   /** The current values in a pivot table. */
   pivotData(sheet: string, id: string): PivotData {
-    return call(() => this.#inner.pivotData(sheet, id));
+    return parseJson<PivotData>(call(() => this.#inner.pivotData(sheet, id)));
   }
 
   /** The sheet's saved print settings. */
   pageLayout(sheet: string): PageLayout {
-    return call(() => this.#inner.pageLayout(sheet));
+    return parseJson<PageLayout>(call(() => this.#inner.pageLayout(sheet)));
   }
 
   /** Printable pages for a sheet, workbook or selection. */
   printPlan(request: PrintPlanRequest): PrintPage[] {
-    return call(() => this.#inner.printPlan(request));
+    return parseJson<PrintPage[]>(call(() => this.#inner.printPlan(toJson(request))));
   }
 
   /**
@@ -627,7 +724,7 @@ export class Workbook implements Disposable {
 
   /** Every defined name, the hidden `_Link` ones too. */
   allDefinedNames(): DefinedName[] {
-    return call(() => this.#inner.definedNames());
+    return parseJson<DefinedName[]>(call(() => this.#inner.definedNames()));
   }
 
   /**
@@ -635,22 +732,30 @@ export class Workbook implements Disposable {
    * Throws `missingAddress` when there is no such sheet, anchor or address.
    */
   linkValue(sheet: string, at: LinkAddress): LinkValue {
-    return call(() => this.#inner.linkValue(sheet, at));
+    return parseJson<LinkValue>(call(() => this.#inner.linkValue(sheet, toJson(at))));
   }
 
   /** The documents' anchors formulas name, with their cached values and cells (LINK-SHEET-002). */
   dataLinks(): DataLinkUse[] {
-    return call(() => this.#inner.dataLinks());
+    return parseJson<DataLinkUse[]>(call(() => this.#inner.dataLinks()));
   }
 
   /** The Sheet Tables and visible defined names of a sheet a document can link to. */
   linkSources(sheet: string): LinkSource[] {
-    return call(() => this.#inner.linkSources(sheet));
+    return parseJson<LinkSource[]>(call(() => this.#inner.linkSources(sheet)));
   }
 
   /** The ID of the Sheet Table or defined name a range is exactly, if there is one. */
   linkAnchorAt(sheet: string, range: Range): string | undefined {
-    return call(() => this.#inner.linkAnchorAt(sheet, range));
+    return call(() =>
+      this.#inner.linkAnchorAt(
+        sheet,
+        checkU32(range.startRow, 'startRow'),
+        checkU32(range.startCol, 'startCol'),
+        checkU32(range.endRow, 'endRow'),
+        checkU32(range.endCol, 'endCol'),
+      ),
+    );
   }
 
   /** The name the next hidden link anchor takes: `_Link1`, `_Link2`, … */
@@ -660,63 +765,86 @@ export class Workbook implements Disposable {
 
   /** The links a formula names by names the workbook has no link for yet, as written. */
   unknownLinks(input: string): LinkPlace[] {
-    return call(() => this.#inner.unknownLinks(input));
+    return parseJson<LinkPlace[]>(call(() => this.#inner.unknownLinks(input)));
   }
 
   /** The links one cell's formula names, each once. */
   cellLinks(sheet: string, row: number, col: number): LinkPlace[] {
-    return call(() => this.#inner.cellLinks(sheet, row, col));
+    return parseJson<LinkPlace[]>(
+      call(() => this.#inner.cellLinks(sheet, checkU32(row, 'row'), checkU32(col, 'col'))),
+    );
   }
 
   /** The link the workbook keeps for a document's anchor, if any. */
   dataLink(part: string, anchor: string): DataLink | undefined {
-    return call(() => this.#inner.dataLink(part, anchor));
+    return parseOptionalJson<DataLink>(call(() => this.#inner.dataLink(part, anchor)));
   }
 
   /** The references of the links one sheet's formulas name, each once (LINK-SHEET-003). */
   sheetLinkReferences(sheet: string): LinkReference[] {
-    return call(() => this.#inner.sheetLinkReferences(sheet));
+    return parseJson<LinkReference[]>(call(() => this.#inner.sheetLinkReferences(sheet)));
   }
 
   /** The cells a Sheet Table or defined name covers, by its ID. */
   linkAnchorArea(anchor: string): LinkArea | undefined {
-    return call(() => this.#inner.linkAnchorArea(anchor));
+    return parseOptionalJson<LinkArea>(call(() => this.#inner.linkAnchorArea(anchor)));
   }
 
   /** What a formula (`=...`) gives in a cell without being put there: its values, row by row. */
   evaluateFormula(sheet: string, at: CellRef, input: string): Value[] {
-    return call(() => this.#inner.evaluateFormula(sheet, at, input));
+    return parseJson<Value[]>(
+      call(() =>
+        this.#inner.evaluateFormula(sheet, checkU32(at.row, 'row'), checkU32(at.col, 'col'), input),
+      ),
+    );
   }
 
   /** The imported workbook's theme colours (light 1, dark 1, light 2, dark 2, accents 1 to 6,
    * hyperlink, followed hyperlink), or null for the default theme. */
   theme(): string[] | null {
-    return call(() => this.#inner.theme());
+    return parseJson<string[] | null>(call(() => this.#inner.theme()));
   }
 
   /** When the workbook recalculates formulas. */
   calculationMode(): CalculationMode {
-    return call(() => this.#inner.calculationMode());
+    return parseJson<CalculationMode>(call(() => this.#inner.calculationMode()));
   }
 
   /** The worksheet's saved outline groups. */
   outlineGroups(sheet: string): OutlineGroup[] {
-    return call(() => this.#inner.outlineGroups(sheet));
+    return parseJson<OutlineGroup[]>(call(() => this.#inner.outlineGroups(sheet)));
   }
 
   /** The validation rule interpreted at the cell. */
   dataValidation(sheet: string, at: CellRef): DataValidation | null {
-    return call(() => this.#inner.dataValidation(sheet, at));
+    return parseJson<DataValidation | null>(
+      call(() =>
+        this.#inner.dataValidation(sheet, checkU32(at.row, 'row'), checkU32(at.col, 'col')),
+      ),
+    );
   }
 
   /** The choices a list rule offers in the cell's dropdown, in order. */
   validationChoices(sheet: string, at: CellRef): string[] {
-    return call(() => this.#inner.validationChoices(sheet, at));
+    return parseJson<string[]>(
+      call(() =>
+        this.#inner.validationChoices(sheet, checkU32(at.row, 'row'), checkU32(at.col, 'col')),
+      ),
+    );
   }
 
   /** Checks a prospective input without changing the workbook. */
   validateCellInput(sheet: string, at: CellRef, input: string): ValidationResult {
-    return call(() => this.#inner.validateCellInput(sheet, at, input));
+    return parseJson<ValidationResult>(
+      call(() =>
+        this.#inner.validateCellInput(
+          sheet,
+          checkU32(at.row, 'row'),
+          checkU32(at.col, 'col'),
+          input,
+        ),
+      ),
+    );
   }
 
   /** The cell writes and any occupied destination of a split. */
@@ -726,52 +854,98 @@ export class Workbook implements Disposable {
     delimiters: SplitDelimiter[],
     options?: SplitOptions,
   ): SplitTextPreview {
-    return call(() => this.#inner.splitTextPreview(sheet, range, delimiters, options));
+    return parseJson<SplitTextPreview>(
+      call(() =>
+        this.#inner.splitTextPreview(
+          sheet,
+          checkU32(range.startRow, 'startRow'),
+          checkU32(range.startCol, 'startCol'),
+          checkU32(range.endRow, 'endRow'),
+          checkU32(range.endCol, 'endCol'),
+          toJson(delimiters),
+          options === undefined ? undefined : toJson(options),
+        ),
+      ),
+    );
   }
 
   /** Excel's Circle Invalid Data: the range's cells that fail their rule, at most 255. */
   invalidCells(sheet: string, range: Range): CellRef[] {
-    return call(() => this.#inner.invalidCells(sheet, range));
+    return parseJson<CellRef[]>(
+      call(() =>
+        this.#inner.invalidCells(
+          sheet,
+          checkU32(range.startRow, 'startRow'),
+          checkU32(range.startCol, 'startCol'),
+          checkU32(range.endRow, 'endRow'),
+          checkU32(range.endCol, 'endCol'),
+        ),
+      ),
+    );
   }
 
   /** Values inferred from the existing examples in a destination column. */
   flashFillPreview(sheet: string, source: Range, outputColumn: number): DataWrite[] {
-    return call(() => this.#inner.flashFillPreview(sheet, source, outputColumn));
+    return parseJson<DataWrite[]>(
+      call(() =>
+        this.#inner.flashFillPreview(
+          sheet,
+          checkU32(source.startRow, 'startRow'),
+          checkU32(source.startCol, 'startCol'),
+          checkU32(source.endRow, 'endRow'),
+          checkU32(source.endCol, 'endCol'),
+          checkU32(outputColumn, 'outputColumn'),
+        ),
+      ),
+    );
   }
 
   /** Later rows that match a previous row's displayed values. */
   duplicateRows(sheet: string, range: Range, columns: number[], hasHeader: boolean): number[] {
-    return call(() => this.#inner.duplicateRows(sheet, range, columns, hasHeader));
+    const cols = Uint32Array.from(columns, (c) => checkU32(c, 'column'));
+    return Array.from(
+      call(() =>
+        this.#inner.duplicateRows(
+          sheet,
+          checkU32(range.startRow, 'startRow'),
+          checkU32(range.startCol, 'startCol'),
+          checkU32(range.endRow, 'endRow'),
+          checkU32(range.endCol, 'endCol'),
+          cols,
+          hasHeader,
+        ),
+      ),
+    );
   }
 
   /** The sheet's slicers. */
   slicers(sheet: string): Slicer[] {
-    return call(() => this.#inner.slicers(sheet));
+    return parseJson<Slicer[]>(call(() => this.#inner.slicers(sheet)));
   }
 
   /** The available values of a slicer's selected field. */
   slicerValues(sheet: string, id: string): Value[] {
-    return call(() => this.#inner.slicerValues(sheet, id));
+    return parseJson<Value[]>(call(() => this.#inner.slicerValues(sheet, id)));
   }
 
   /** Calculated data for the chart's Insert gallery type. */
   insertChartData(sheet: string, id: string): InsertChartData {
-    return call(() => this.#inner.insertChartData(sheet, id));
+    return parseJson<InsertChartData>(call(() => this.#inner.insertChartData(sheet, id)));
   }
 
   /** Linked cells in row and column order, including formula results unless storedOnly is true. */
   links(sheet: string, storedOnly?: boolean): CellLink[] {
-    return call(() => this.#inner.links(sheet, storedOnly));
+    return parseJson<CellLink[]>(call(() => this.#inner.links(sheet, storedOnly)));
   }
 
   /** The comment threads, by cell in row and then column order, then as they were added. */
   comments(sheet: string): CommentThread[] {
-    return call(() => this.#inner.comments(sheet));
+    return parseJson<CommentThread[]>(call(() => this.#inner.comments(sheet)));
   }
 
   /** The sheet's filter, or null when it has none. */
   filter(sheet: string): Filter | null {
-    return call(() => this.#inner.filter(sheet));
+    return parseJson<Filter | null>(call(() => this.#inner.filter(sheet)));
   }
 
   /**
@@ -784,17 +958,17 @@ export class Workbook implements Disposable {
 
   /** The tables, in the order they were added, with their columns' names and types. */
   tables(sheet: string): TableView[] {
-    return call(() => this.#inner.tables(sheet));
+    return parseJson<TableView[]>(call(() => this.#inner.tables(sheet)));
   }
 
   /** The charts floating over the sheet, bottom to top. */
   charts(sheet: string): Chart[] {
-    return call(() => this.#inner.charts(sheet));
+    return parseJson<Chart[]>(call(() => this.#inner.charts(sheet)));
   }
 
   /** A chart's labels and series values, read from the cells, ready to draw. */
   chartData(sheet: string, id: string): ChartData {
-    return call(() => this.#inner.chartData(sheet, id));
+    return parseJson<ChartData>(call(() => this.#inner.chartData(sheet, id)));
   }
 
   /** The workbook's file, at the current version. */
@@ -812,27 +986,51 @@ export class Workbook implements Disposable {
   }
 }
 
-/** Addresses made, by place (`toA1`). */
-const addresses = new Map<number, string>();
-
-/** A cell's address as people write it, such as `B3`. */
-export function toA1(row: number, col: number): string {
-  // The grid asks for the same addresses on every draw: those of cells on a sheet are kept.
-  const inside = Number.isInteger(row) && Number.isInteger(col) && row >= 0 && col >= 0;
-  if (!inside || row >= 1_048_576 || col >= 16_384) return call(() => wasmToA1(row, col));
-  const key = row * 16_384 + col;
-  let address = addresses.get(key);
-  if (address === undefined) {
-    if (addresses.size >= 100_000) addresses.clear();
-    address = call(() => wasmToA1(row, col));
-    addresses.set(key, address);
+/** Column letters cache (0 -> "A", ..., 16383 -> "XFD"). */
+const colLetters: string[] = [];
+function columnLetters(col: number): string {
+  let letters = colLetters[col];
+  if (letters !== undefined) return letters;
+  let n = col + 1;
+  letters = '';
+  while (n > 0) {
+    const rem = (n - 1) % 26;
+    letters = String.fromCharCode(65 + rem) + letters;
+    n = (n - 1 - rem) / 26;
   }
-  return address;
+  colLetters[col] = letters;
+  return letters;
 }
 
-/** The cell an address such as `B3` names. */
+/** A cell's address as people write it, such as `B3`. Pure JS, matching Rust's `CellRef::new`. */
+export function toA1(row: number, col: number): string {
+  if (!Number.isInteger(row) || !Number.isInteger(col) || row < 0 || col < 0) {
+    throw new CoreError('out_of_bounds', `cell (${row}, ${col}) is outside a sheet`);
+  }
+  if (row >= MAX_ROWS || col >= MAX_COLS) {
+    throw new CoreError('out_of_bounds', `cell (${row}, ${col}) is outside a sheet`);
+  }
+  return `${columnLetters(col)}${row + 1}`;
+}
+
+/** The cell an address such as `B3` names. Pure JS, matching Rust's `CellRef::from_a1`. */
 export function fromA1(address: string): CellRef {
-  return call(() => wasmFromA1(address));
+  const match = /^([A-Za-z]{1,3})([1-9]\d*)$/.exec(address);
+  if (!match) {
+    throw new CoreError('invalid_address', `not a cell address: "${address}"`);
+  }
+  const letters = match[1] as string;
+  const digits = match[2] as string;
+  let col = 0;
+  for (let i = 0; i < letters.length; i++) {
+    col = col * 26 + ((letters.charCodeAt(i) & ~32) - 64);
+  }
+  col -= 1;
+  const row = Number(digits) - 1;
+  if (!Number.isSafeInteger(row) || row >= MAX_ROWS || col >= MAX_COLS) {
+    throw new CoreError('out_of_bounds', `cell (${row}, ${col}) is outside a sheet`);
+  }
+  return { row, col };
 }
 
 /** The time now, as the engine's clock takes it: local time is UTC plus the offset. */
@@ -841,12 +1039,22 @@ export function clockNow(): Clock {
   return { unixMs: date.getTime(), utcOffsetMinutes: -date.getTimezoneOffset() };
 }
 
+// Static catalogs are immutable for the lifetime of the module: fetch across wasm at most once.
+let cachedFunctions: FunctionInfo[] | undefined;
+let cachedCellStyles: CellStyle[] | undefined;
+let cachedTableStyles: TableStylePreset[] | undefined;
+let cachedThemeColors: ThemeColor[] | undefined;
+let cachedShapes: ShapePreset[] | undefined;
+let cachedCharts: ChartPreset[] | undefined;
+const cachedHomeFormats = new Map<string, NumberFormat>();
+const formatNumberCache = new Map<string, Shown>();
+
 /**
  * The Excel function catalog, with syntax (`SUM(number1, [number2], …)`)
  * and a short description for each listed function.
  */
 export function functionCatalog(): FunctionInfo[] {
-  return wasmFunctionCatalog();
+  return (cachedFunctions ??= parseJson<FunctionInfo[]>(wasmFunctionCatalog()));
 }
 
 /**
@@ -860,12 +1068,25 @@ export function translateFormula(input: string, rows: number, cols: number): str
 
 /** Copies a formula with its relative row and column offsets transposed. */
 export function transposeFormula(input: string, from: CellRef, to: CellRef): string {
-  return wasmTransposeFormula(input, from.row, from.col, to.row, to.col);
+  return wasmTransposeFormula(
+    input,
+    checkU32(from.row, 'row'),
+    checkU32(from.col, 'col'),
+    checkU32(to.row, 'row'),
+    checkU32(to.col, 'col'),
+  );
 }
 
 /** A number as a number format shows it (the automatic format without one). */
 export function formatNumber(value: number, format?: NumberFormat): Shown {
-  return call(() => wasmFormatNumber(value, format ?? null));
+  const fmtJson = format === undefined || format === null ? undefined : toJson(format);
+  const key = `${Object.is(value, -0) ? '-0' : value}|${fmtJson ?? ''}`;
+  const cached = formatNumberCache.get(key);
+  if (cached !== undefined) return cached;
+  const shown = parseJson<Shown>(call(() => wasmFormatNumber(value, fmtJson)));
+  if (formatNumberCache.size >= 4096) formatNumberCache.clear();
+  formatNumberCache.set(key, shown);
+  return shown;
 }
 
 /** The display of a literal entry that will have a number format. */
@@ -874,12 +1095,18 @@ export function formattedEntryDisplay(
   format: NumberFormat | undefined,
   year: number,
 ): string | undefined {
-  return call(() => wasmFormattedEntryDisplay(input, format ?? null, year));
+  return call(() =>
+    wasmFormattedEntryDisplay(
+      input,
+      format === undefined || format === null ? undefined : toJson(format),
+      year,
+    ),
+  );
 }
 
 /** The pattern a number format shows by: its own, or its kind's; `undefined` for automatic. */
 export function numberFormatPattern(format: NumberFormat): string | undefined {
-  return call(() => wasmNumberFormatPattern(format));
+  return call(() => wasmNumberFormatPattern(toJson(format)));
 }
 
 /** Whether a custom number format pattern can be read. */
@@ -896,7 +1123,15 @@ export function changeDecimals(
   value: Value | undefined,
   more: boolean,
 ): NumberFormat | undefined {
-  return call(() => wasmChangeDecimals(format, value, more));
+  return parseOptionalJson<NumberFormat>(
+    call(() =>
+      wasmChangeDecimals(
+        format === undefined ? undefined : toJson(format),
+        value === undefined ? undefined : toJson(value),
+        more,
+      ),
+    ),
+  );
 }
 
 /** The highest native workbook version this build supports. */
@@ -906,30 +1141,34 @@ export function workbookFileVersion(): number {
 
 /** The ordinary workbook number format used by a Home preset. */
 export function homeNumberFormat(preset: HomeNumberFormat): NumberFormat {
-  return call(() => wasmHomeNumberFormat(preset));
+  const cached = cachedHomeFormats.get(preset);
+  if (cached !== undefined) return cached;
+  const format = parseJson<NumberFormat>(call(() => wasmHomeNumberFormat(toJson(preset))));
+  cachedHomeFormats.set(preset, format);
+  return format;
 }
 
 /** Named cell styles for the Home gallery. */
 export function cellStyleCatalog(): CellStyle[] {
-  return call(wasmCellStyleCatalog);
+  return (cachedCellStyles ??= parseJson<CellStyle[]>(call(wasmCellStyleCatalog)));
 }
 
 /** Named table styles for the Home gallery. */
 export function tableStyleCatalog(): TableStylePreset[] {
-  return call(wasmTableStyleCatalog);
+  return (cachedTableStyles ??= parseJson<TableStylePreset[]>(call(wasmTableStyleCatalog)));
 }
 
 /** Colors and shades from the default workbook theme. */
 export function themeColors(): ThemeColor[] {
-  return call(wasmThemeColors);
+  return (cachedThemeColors ??= parseJson<ThemeColor[]>(call(wasmThemeColors)));
 }
 
 /** Shape choices in the Insert gallery. */
 export function shapeCatalog(): ShapePreset[] {
-  return call(wasmShapeCatalog);
+  return (cachedShapes ??= parseJson<ShapePreset[]>(call(wasmShapeCatalog)));
 }
 
 /** Chart choices in the Insert gallery. */
 export function insertChartCatalog(): ChartPreset[] {
-  return call(wasmInsertChartCatalog);
+  return (cachedCharts ??= parseJson<ChartPreset[]>(call(wasmInsertChartCatalog)));
 }

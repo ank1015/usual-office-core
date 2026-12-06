@@ -3,10 +3,10 @@ use super::{
     package::{part, relationships},
 };
 use crate::{
-    ChartAnchor, ChartSpec, DataRange, Drawing, DrawingContent, DrawingDetails, DrawingPlacement,
-    Error, ImageFormat, Op, Workbook, parse_range,
+    AxisOptions, ChartAnchor, ChartKind, ChartSeries, ChartSpec, DataRange, Drawing,
+    DrawingContent, DrawingDetails, DrawingPlacement, Error, ImageFormat, LegendPosition, Op,
+    PieLabel, SeriesKind, Stacking, Workbook, parse_range,
 };
-use serde_json::json;
 use usual_ooxml::{
     xml::{Element, REL},
     zip::Archive,
@@ -54,19 +54,27 @@ fn reference(book: &Workbook, source: &Element) -> Option<DataRange> {
 fn val<'a>(el: &'a Element, tag: &str) -> Option<&'a str> {
     el.child(CHART, tag)?.a("val")
 }
-fn chart_kind(el: &Element) -> Option<&'static str> {
+fn chart_kind(el: &Element) -> Option<ChartKind> {
     Some(match el.name.as_str() {
-        "barChart" if val(el, "barDir") == Some("bar") => "bar",
-        "barChart" => "column",
-        "lineChart" => "line",
-        "areaChart" => "area",
-        "pieChart" => "pie",
-        "doughnutChart" => "doughnut",
-        "scatterChart" => "scatter",
-        "radarChart" => "radar",
-        "bubbleChart" => "bubble",
+        "barChart" if val(el, "barDir") == Some("bar") => ChartKind::Bar,
+        "barChart" => ChartKind::Column,
+        "lineChart" => ChartKind::Line,
+        "areaChart" => ChartKind::Area,
+        "pieChart" => ChartKind::Pie,
+        "doughnutChart" => ChartKind::Doughnut,
+        "scatterChart" => ChartKind::Scatter,
+        "radarChart" => ChartKind::Radar,
+        "bubbleChart" => ChartKind::Bubble,
         _ => return None,
     })
+}
+fn series_kind(kind: ChartKind) -> Option<SeriesKind> {
+    match kind {
+        ChartKind::Column => Some(SeriesKind::Column),
+        ChartKind::Line => Some(SeriesKind::Line),
+        ChartKind::Area => Some(SeriesKind::Area),
+        _ => None,
+    }
 }
 fn title(el: &Element) -> Option<String> {
     el.child(CHART, "title")
@@ -90,25 +98,32 @@ fn chart_options(
         ..Default::default()
     })
 }
-fn spec(book: &Workbook, root: &Element) -> Option<ChartSpec> {
-    let chart = root.child(CHART, "chart")?;
-    let plot = chart.child(CHART, "plotArea")?;
-    let groups: Vec<_> = plot
-        .elements()
-        .filter(|c| c.name.ends_with("Chart"))
-        .collect();
-    let first = *groups.first()?;
-    let combo = groups.iter().any(|g| chart_kind(g) != chart_kind(first));
-    let kind = if combo { "combo" } else { chart_kind(first)? };
-    let right_axis = plot
-        .elements()
-        .find(|e| e.is(CHART, "valAx") && val(e, "axPos") == Some("r"))
-        .and_then(|e| val(e, "axId"));
+struct ParsedSeries {
+    series: Vec<ChartSeries>,
+    labels: Option<crate::DataRange>,
+    header: bool,
+    bubble_sizes: Option<crate::DataRange>,
+}
+
+fn read_series(
+    book: &Workbook,
+    groups: &[&Element],
+    combo: bool,
+    right_axis: Option<&str>,
+) -> Option<ParsedSeries> {
     let mut labels = None;
     let mut series = Vec::new();
     let mut header = false;
     let mut bubble_sizes = None;
-    for group in groups {
+    for &group in groups {
+        let group_series_kind = if combo {
+            match chart_kind(group) {
+                Some(k) => Some(series_kind(k)?),
+                None => None,
+            }
+        } else {
+            None
+        };
         let right = right_axis.is_some_and(|r| {
             group
                 .elements()
@@ -154,41 +169,107 @@ fn spec(book: &Workbook, root: &Element) -> Option<ChartSpec> {
             let index = val(ser, "order")
                 .and_then(|v| v.parse::<usize>().ok())
                 .unwrap_or(series.len());
-            series.push((index,json!({"range":range,"kind":combo.then(||chart_kind(group)).flatten(),"color":color,"rightAxis":right})));
+            series.push((
+                index,
+                ChartSeries {
+                    range,
+                    name: None,
+                    outline: None,
+                    color,
+                    kind: group_series_kind,
+                    right_axis: right,
+                    line_width: None,
+                    point_size: None,
+                    point_shape: None,
+                    data_labels: None,
+                    trendline: None,
+                },
+            ));
         }
     }
     series.sort_by_key(|s| s.0);
-    let series: Vec<_> = series.into_iter().map(|(_, s)| s).collect();
+    Some(ParsedSeries {
+        series: series.into_iter().map(|(_, s)| s).collect(),
+        labels,
+        header,
+        bubble_sizes,
+    })
+}
+
+fn spec(book: &Workbook, root: &Element) -> Option<ChartSpec> {
+    let chart = root.child(CHART, "chart")?;
+    let plot = chart.child(CHART, "plotArea")?;
+    let groups: Vec<_> = plot
+        .elements()
+        .filter(|c| c.name.ends_with("Chart"))
+        .collect();
+    let first = *groups.first()?;
+    let combo = groups.iter().any(|g| chart_kind(g) != chart_kind(first));
+    let kind = if combo {
+        ChartKind::Combo
+    } else {
+        chart_kind(first)?
+    };
+    let right_axis = plot
+        .elements()
+        .find(|e| e.is(CHART, "valAx") && val(e, "axPos") == Some("r"))
+        .and_then(|e| val(e, "axId"));
+    let ParsedSeries {
+        series,
+        labels,
+        header,
+        bubble_sizes,
+    } = read_series(book, &groups, combo, right_axis)?;
     let axis = |positions: &[&str]| {
         plot.elements()
             .filter(|e| e.name.ends_with("Ax"))
             .find(|a| val(a, "axPos").is_some_and(|pos| positions.contains(&pos)))
     };
     let axis_title = |positions: &[&str]| axis(positions).and_then(title);
-    let axis_options = |pos| json!({"hidden":axis(&[pos]).and_then(|a|val(a,"delete")).is_some_and(|v|matches!(v,"true"|"1"))});
-    let options = chart_options(chart, plot, bubble_sizes);
+    let axis_options = |pos| AxisOptions {
+        hidden: axis(&[pos])
+            .and_then(|a| val(a, "delete"))
+            .is_some_and(|v| matches!(v, "true" | "1")),
+        ..Default::default()
+    };
+    let options = chart_options(chart, plot, bubble_sizes).map(Box::new);
     let legend = chart
         .child(CHART, "legend")
-        .map_or("none", |e| match val(e, "legendPos") {
-            Some("b") => "bottom",
-            Some("t") => "top",
-            Some("l") => "left",
-            Some("r") => "right",
-            _ => "auto",
+        .map_or(LegendPosition::None, |e| match val(e, "legendPos") {
+            Some("b") => LegendPosition::Bottom,
+            Some("t") => LegendPosition::Top,
+            Some("l") => LegendPosition::Left,
+            Some("r") => LegendPosition::Right,
+            _ => LegendPosition::Auto,
         });
     let stacking = match val(first, "grouping") {
-        Some("stacked") => "stacked",
-        Some("percentStacked") => "percent",
-        _ => "none",
+        Some("stacked") => Stacking::Stacked,
+        Some("percentStacked") => Stacking::Percent,
+        _ => Stacking::None,
     };
-    serde_json::from_value(
-        json!({"kind":kind,"series":series,"header":header,"labels":labels,"title":title(chart),
-        "legend":legend,"stacking":stacking,"includeHidden":val(chart,"plotVisOnly")==Some("0"),
-        "xAxisTitle":axis_title(&["b","t"]),"yAxisTitle":axis_title(&["l","r"]),
-        "hole":val(first,"holeSize").and_then(|v| v.parse::<u32>().ok()),
-        "insertOptions":options,"horizontalAxis":axis_options("b"),"verticalAxis":axis_options("l"),"rightVerticalAxis":axis_options("r")}),
-    )
-    .ok()
+    Some(ChartSpec {
+        kind,
+        stacking,
+        title: title(chart),
+        subtitle: None,
+        x_axis_title: axis_title(&["b", "t"]),
+        y_axis_title: axis_title(&["l", "r"]),
+        legend,
+        labels,
+        series,
+        header,
+        include_hidden: val(chart, "plotVisOnly") == Some("0"),
+        background: None,
+        font: None,
+        border: None,
+        horizontal_axis: axis_options("b"),
+        vertical_axis: axis_options("l"),
+        right_vertical_axis: axis_options("r"),
+        pie_label: PieLabel::default(),
+        hole: val(first, "holeSize").and_then(|v| v.parse::<u32>().ok()),
+        insert_options: options,
+        appearance: None,
+    })
 }
 fn picture_details(e: &Element) -> DrawingDetails {
     DrawingDetails {

@@ -48,6 +48,24 @@ const HISTORY = 100;
 /** How often the engine's clock is moved on. */
 const TICK_MS = 60_000;
 
+const bookEpochs = new WeakMap<Workbook, number>();
+const chartEpochs = new WeakMap<Workbook, number>();
+
+/** Synchronous mutation count for an in-place workbook, updated before React commits state. */
+export function workbookEpoch(book: Workbook): number {
+  return bookEpochs.get(book) ?? 0;
+}
+
+/** Synchronous chart-list mutation count for an in-place workbook. */
+export function chartsEpoch(book: Workbook): number {
+  return chartEpochs.get(book) ?? 0;
+}
+
+function markWorkbookMutated(book: Workbook, chartsChanged: boolean) {
+  bookEpochs.set(book, (bookEpochs.get(book) ?? 0) + 1);
+  if (chartsChanged) chartEpochs.set(book, (chartEpochs.get(book) ?? 0) + 1);
+}
+
 /** An operation the engine refused: its error's code (`CoreError`) and message. */
 type Refusal = { operation: Op['type']; message: string; code?: string };
 
@@ -71,6 +89,184 @@ export type ChangeHandlers = {
   tabCommand: (op: Op) => boolean;
   nameTaken?: (name: string) => boolean;
 };
+
+/** Per-part revision counters derived from engine `Changed` / `Restore` deltas. */
+export type PartVersions = {
+  sheets: number;
+  cells: number;
+  formats: number;
+  borders: number;
+  merges: number;
+  layout: number;
+  pageLayout: number;
+  protection: number;
+  tables: number;
+  charts: number;
+  drawings: number;
+  filter: number;
+  comments: number;
+  notes: number;
+  links: number;
+  outlines: number;
+  conditionalRules: number;
+  pivots: number;
+  slicers: number;
+  validation: number;
+};
+
+const INITIAL_PARTS: PartVersions = {
+  sheets: 0,
+  cells: 0,
+  formats: 0,
+  borders: 0,
+  merges: 0,
+  layout: 0,
+  pageLayout: 0,
+  protection: 0,
+  tables: 0,
+  charts: 0,
+  drawings: 0,
+  filter: 0,
+  comments: 0,
+  notes: 0,
+  links: 0,
+  outlines: 0,
+  conditionalRules: 0,
+  pivots: 0,
+  slicers: 0,
+  validation: 0,
+};
+
+function bumpAllParts(p: PartVersions, delta = 1): PartVersions {
+  if (delta === 0) return p;
+  return {
+    sheets: p.sheets + delta,
+    cells: p.cells + delta,
+    formats: p.formats + delta,
+    borders: p.borders + delta,
+    merges: p.merges + delta,
+    layout: p.layout + delta,
+    pageLayout: p.pageLayout + delta,
+    protection: p.protection + delta,
+    tables: p.tables + delta,
+    charts: p.charts + delta,
+    drawings: p.drawings + delta,
+    filter: p.filter + delta,
+    comments: p.comments + delta,
+    notes: p.notes + delta,
+    links: p.links + delta,
+    outlines: p.outlines + delta,
+    conditionalRules: p.conditionalRules + delta,
+    pivots: p.pivots + delta,
+    slicers: p.slicers + delta,
+    validation: p.validation + delta,
+  };
+}
+
+function bumpAppliedParts(prev: PartVersions, changed: Changed, reverse: Op[]): PartVersions {
+  const anyNonRestore = reverse.some(
+    (op) =>
+      op.type !== 'restore' ||
+      (op.put !== undefined && op.put.length > 0) ||
+      (op.drop !== undefined && op.drop.length > 0),
+  );
+  if (anyNonRestore || changed.on.some((c) => c.all)) {
+    return bumpAllParts(prev, 1);
+  }
+  const next: PartVersions = { ...prev, cells: prev.cells + 1 };
+  if (changed.sheets) next.sheets++;
+
+  // Map sheet -> list of restore SheetParts from `reverse` for exact cell-level part attribution.
+  const restoreBySheet = new Map<
+    string,
+    NonNullable<Extract<Op, { type: 'restore' }>['sheets']>[number]['parts'][]
+  >();
+  for (const op of reverse) {
+    if (op.type !== 'restore' || !op.sheets) continue;
+    for (const entry of op.sheets) {
+      let list = restoreBySheet.get(entry.sheet);
+      if (list === undefined) {
+        list = [];
+        restoreBySheet.set(entry.sheet, list);
+      }
+      list.push(entry.parts);
+    }
+  }
+
+  let layoutBumped = false;
+  let mergesBumped = false;
+  let formatsBumped = false;
+  let bordersBumped = false;
+  let validationBumped = false;
+  let linksBumped = false;
+  let notesBumped = false;
+  let protectionBumped = false;
+  const bumpedNamed = new Set<string>();
+
+  for (const change of changed.on) {
+    const restored = restoreBySheet.get(change.sheet);
+    if (change.layout) {
+      if (restored && restored.length > 0) {
+        if (
+          restored.some(
+            (p) => p.rows !== undefined || p.columns !== undefined || p.view !== undefined,
+          )
+        ) {
+          layoutBumped = true;
+        }
+        if (restored.some((p) => p.merges !== undefined)) {
+          mergesBumped = true;
+        }
+      } else {
+        layoutBumped = true;
+        mergesBumped = true;
+      }
+    }
+    for (const part of change.parts) bumpedNamed.add(part);
+    if (change.cells !== undefined) {
+      if (restored && restored.length > 0) {
+        for (const p of restored) {
+          if (p.formats !== undefined) {
+            formatsBumped = true;
+            protectionBumped = true;
+          }
+          if (p.horizontal !== undefined || p.vertical !== undefined) bordersBumped = true;
+          if (p.validation !== undefined) validationBumped = true;
+          if (p.links !== undefined) linksBumped = true;
+          if (p.notes !== undefined) notesBumped = true;
+        }
+      } else {
+        formatsBumped = true;
+        bordersBumped = true;
+        validationBumped = true;
+        linksBumped = true;
+        notesBumped = true;
+        protectionBumped = true;
+      }
+    }
+  }
+
+  if (layoutBumped) next.layout++;
+  if (mergesBumped) next.merges++;
+  if (formatsBumped) next.formats++;
+  if (bordersBumped) next.borders++;
+  if (validationBumped) next.validation++;
+  if (linksBumped) next.links++;
+  if (notesBumped) next.notes++;
+  if (protectionBumped || bumpedNamed.has('protection')) next.protection++;
+  if (bumpedNamed.has('protection')) next.sheets++;
+  if (bumpedNamed.has('pageLayout')) next.pageLayout++;
+  if (bumpedNamed.has('tables')) next.tables++;
+  if (bumpedNamed.has('charts')) next.charts++;
+  if (bumpedNamed.has('drawings')) next.drawings++;
+  if (bumpedNamed.has('filter')) next.filter++;
+  if (bumpedNamed.has('comments')) next.comments++;
+  if (bumpedNamed.has('outlines')) next.outlines++;
+  if (bumpedNamed.has('conditionalRules')) next.conditionalRules++;
+  if (bumpedNamed.has('pivots')) next.pivots++;
+  if (bumpedNamed.has('slicers')) next.slicers++;
+  return next;
+}
 
 /** What the open sheet holds, read once per change. */
 export type SheetView = {
@@ -98,6 +294,8 @@ export type Editor = {
   view: SheetView;
   /** Counts changes, undos and redos: a new value means the workbook changed. */
   version: number;
+  /** Per-part revision counters so readers only re-query parts that actually changed. */
+  parts: PartVersions;
   selection: Selection;
   setSelection: (selection: Selection) => void;
   /** The selection's ranges, the last one last. */
@@ -183,8 +381,75 @@ function readView(workbook: Workbook, sheet: string, _version: number, open = tr
   };
 }
 
-function useSheetView(book: Workbook, sheet: string, version: number) {
-  return useMemo(() => readView(book, sheet, version), [book, sheet, version]);
+const EMPTY_UNLOCKED: Range[] = [];
+
+function readOpenCells(book: Workbook, sheet: string, _v: number) {
+  return book.openCells(sheet);
+}
+function readFormats(book: Workbook, sheet: string, _v: number) {
+  return new CellFormats(book.formatRegions(sheet));
+}
+function readBorders(book: Workbook, sheet: string, _v: number) {
+  return new CellBorders(book.borderRegions(sheet));
+}
+function readMerges(book: Workbook, sheet: string, _v: number) {
+  return book.merges(sheet);
+}
+function readLayout(book: Workbook, sheet: string, _v: number) {
+  return book.layout(sheet);
+}
+function readPageLayout(book: Workbook, sheet: string, _v: number) {
+  return book.pageLayout(sheet);
+}
+function readUnlocked(book: Workbook, sheet: string, _v: number, guarded: boolean) {
+  return guarded ? book.unlockedAreas(sheet) : EMPTY_UNLOCKED;
+}
+function readTables(book: Workbook, sheet: string, _v: number) {
+  return book.tables(sheet);
+}
+
+function useSheetView(
+  book: Workbook,
+  sheet: string,
+  parts: PartVersions,
+  guarded: boolean,
+): SheetView {
+  const cells = useMemo(() => readOpenCells(book, sheet, parts.cells), [book, sheet, parts.cells]);
+  const formats = useMemo(
+    () => readFormats(book, sheet, parts.formats),
+    [book, sheet, parts.formats],
+  );
+  const borders = useMemo(
+    () => readBorders(book, sheet, parts.borders),
+    [book, sheet, parts.borders],
+  );
+  const merges = useMemo(() => readMerges(book, sheet, parts.merges), [book, sheet, parts.merges]);
+  const layout = useMemo(() => readLayout(book, sheet, parts.layout), [book, sheet, parts.layout]);
+  const pageLayout = useMemo(
+    () => readPageLayout(book, sheet, parts.pageLayout),
+    [book, sheet, parts.pageLayout],
+  );
+  const unlockedAreas = useMemo(
+    () => readUnlocked(book, sheet, parts.protection, guarded),
+    [book, sheet, parts.protection, guarded],
+  );
+  const used = useMemo(
+    () => usedEnd(cells, formats.regions, merges),
+    [cells, formats.regions, merges],
+  );
+  return useMemo(
+    () => ({
+      unlockedAreas,
+      layout,
+      pageLayout,
+      cells,
+      formats,
+      borders,
+      merges,
+      used,
+    }),
+    [unlockedAreas, layout, pageLayout, cells, formats, borders, merges, used],
+  );
 }
 function readSheets(book: Workbook, _version: number) {
   return book.sheets();
@@ -218,8 +483,10 @@ export function useEditorState(
   const keyboard = useRef<(() => void) | null>(null);
 
   const [localVersion, setVersion] = useState(0);
+  const [localParts, setLocalParts] = useState<PartVersions>(INITIAL_PARTS);
   const version = localVersion + revision;
-  const sheets = useMemo(() => readSheets(book, version), [book, version]);
+  const parts = useMemo(() => bumpAllParts(localParts, revision), [localParts, revision]);
+  const sheets = useMemo(() => readSheets(book, parts.sheets), [book, parts.sheets]);
   const [localSheet, setLocalSheet] = useState(requested ?? firstShown(sheets));
   const [lastRequested, setLastRequested] = useState(requested);
   const sheet = sheets.find((s) => s.id === localSheet && !s.hidden)?.id ?? firstShown(sheets);
@@ -228,8 +495,12 @@ export function useEditorState(
   // The selection as last set, for others' changes that come between renders.
 
   const policy = resolvedPolicy(sheets.find((s) => s.id === sheet)?.protection);
-  const guarded = policy?.enabled && !book.protectionPaused(sheet);
-  const view = useSheetView(book, sheet, version);
+  const guarded = Boolean(policy?.enabled && !book.protectionPaused(sheet));
+  const view = useSheetView(book, sheet, parts, guarded);
+  const openTables = useMemo(
+    () => readTables(book, sheet, parts.tables),
+    [book, sheet, parts.tables],
+  );
   const { unlockedAreas } = view;
   const lockedSelection = !guarded || policy.allowed.includes('selectLockedCells');
   const unlockedSelection = !guarded || policy.allowed.includes('selectUnlockedCells');
@@ -266,7 +537,11 @@ export function useEditorState(
   // date follow the date while the sheet is open. It works nothing out unless the date changed.
   useEffect(() => {
     const timer = setInterval(() => {
-      if (book.tick()) setVersion((v) => v + 1);
+      if (book.tick()) {
+        markWorkbookMutated(book, false);
+        setLocalParts((p) => bumpAllParts(p));
+        setVersion((v) => v + 1);
+      }
     }, TICK_MS);
     return () => clearInterval(timer);
   }, [book]);
@@ -352,10 +627,21 @@ export function useEditorState(
   }
 
   /** After the workbook changed: re-read it, and keep the open sheet one that exists. */
-  function changed(what: Changed, ops: Op[], onSheet: string) {
-    // The tabs are drawn again only when the list of sheets changed.
-    const now = book.sheets();
+  function changed(what: Changed, reverse: Op[], ops: Op[], onSheet: string) {
+    // The tabs and sheet policies are drawn again when sheet metadata or protection changed.
+    const sheetsChanged =
+      what.sheets || what.on.some((c) => c.all || c.parts.includes('protection'));
+    const now = sheetsChanged ? book.sheets() : sheets;
+    const chartsChanged =
+      reverse.some(
+        (op) =>
+          op.type !== 'restore' ||
+          (op.put !== undefined && op.put.length > 0) ||
+          (op.drop !== undefined && op.drop.length > 0),
+      ) || what.on.some((c) => c.all || c.parts.includes('charts'));
+    markWorkbookMutated(book, chartsChanged);
 
+    setLocalParts((p) => bumpAppliedParts(p, what, reverse));
     setVersion((v) => v + 1);
     const added = ops.findLast(
       (op) => op.type === 'addSheet' || op.type === 'pasteSheet' || op.type === 'duplicateSheet',
@@ -389,11 +675,16 @@ export function useEditorState(
     if (Array.isArray(input) && input.length === 0) return true;
     const entered = Array.isArray(input) ? input : [input];
     const typed = options?.typedEntry ? entered.find((op) => op.type === 'setCell') : undefined;
-    const ops = typed && !guarded ? growTables(book, entered) : [...entered];
+    const ops =
+      typed && !guarded
+        ? growTables(book, entered, { sheet, tables: openTables, view })
+        : [...entered];
     const resize = typed ? ops.find((op) => op.type === 'resizeTable') : undefined;
     const table =
       typed && resize
-        ? book.tables(typed.sheet).find((candidate) => candidate.id === resize.table)
+        ? (typed.sheet === sheet ? openTables : book.tables(typed.sheet)).find(
+            (candidate) => candidate.id === resize.table,
+          )
         : undefined;
     const filter = typed && table ? book.filter(typed.sheet) : null;
     const tableFilter =
@@ -453,8 +744,11 @@ export function useEditorState(
     );
     record({ undos: policyChange ? [] : joined, redos: [] });
     if (policyChange) edit.set(undefined);
-    changed(result.applied.changed, ops, sheet);
-    const fill = typed && !guarded ? calculatedColumn(book, typed) : [];
+    changed(result.applied.changed, result.applied.reverse, ops, sheet);
+    const fill =
+      typed && !guarded
+        ? calculatedColumn(book, typed, typed.sheet === sheet && !resize ? openTables : undefined)
+        : [];
     const filled = fill.length > 0 && apply(fill);
     if (typed && table && resize) {
       const undo: Op[] = [{ type: 'resizeTable', table: table.id, range: table.range }];
@@ -485,6 +779,8 @@ export function useEditorState(
       // Saved as a change that is in no one's history; while Viewing, only shown.
       if (sheetMode() !== 'Viewing')
         latest().onChange(ops, { ...summary, items: [], touched: [] }, false);
+      markWorkbookMutated(book, false);
+      setLocalParts((p) => bumpAppliedParts(p, applied.changed, applied.reverse));
       setVersion((v) => v + 1);
       return true;
     } catch {
@@ -522,7 +818,7 @@ export function useEditorState(
     );
     setError(undefined);
     // Back on the sheet the change was made on, when it is still there.
-    changed(result.applied.changed, [], entry.sheet);
+    changed(result.applied.changed, result.applied.reverse, [], entry.sheet);
     focusGrid();
   }
 
@@ -543,6 +839,7 @@ export function useEditorState(
       sheets,
       view,
       version,
+      parts,
       selection,
       setSelection,
       ranges: [...selection.prior, selection.last],
@@ -554,6 +851,8 @@ export function useEditorState(
       accessProtection: (range, password, resume = false) => {
         book.accessProtection(sheet, range, password, resume);
         edit.set(undefined);
+        markWorkbookMutated(book, false);
+        setLocalParts((p) => bumpAllParts(p));
         setVersion((v) => v + 1);
         record({ undos: [], redos: [] });
       },
@@ -587,6 +886,8 @@ export function useEditorState(
       sheets,
       view,
       version,
+      parts,
+      openTables,
       selection,
       history,
       guarded,
