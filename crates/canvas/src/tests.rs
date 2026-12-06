@@ -2861,7 +2861,8 @@ fn canvas_comp_029_using_and_pulling_a_library_component() {
     verify_reverse(&mut c, json!({ "type": "pullLibrary", "library": "lib" }));
     assert_eq!(
         c.state().components.get("c1").unwrap().template,
-        "<button>Go now</button>"
+        "<button data-uo-part=\"k1\">Go now</button>",
+        "a pulled template is keyed"
     );
     assert!(c.state().library_updates().is_empty());
     c.set_libraries(Vec::new());

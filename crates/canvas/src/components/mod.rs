@@ -80,5 +80,5 @@ pub use tree::{
 };
 pub use write::{
     ClosedUses, MAX_HEAD_TAG, MarkerFate, Resolved, check_head, close_uses, components_named,
-    marker_fate, resolve_uses,
+    key_template, marker_fate, resolve_uses,
 };

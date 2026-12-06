@@ -271,3 +271,39 @@ pub fn marker_fate(components: &Components, component: &str, at: &MainRef) -> Ma
         Some(_) => MarkerFate::Instance,
     }
 }
+
+/// A template from outside this tab (a library snapshot used or pulled, a copy imported) with
+/// a part key on every element that has none (CANVAS-COMP-013 step 1), so that its instances'
+/// element edits can be told apart and kept as overrides (CANVAS-COMP-011). Keys continue from
+/// the largest the template names, in document order, so the same template is keyed the same
+/// way each time; elements that have keys keep them, and everything else stays as written.
+pub fn key_template(template: &str) -> String {
+    let tags = scan_tags(template);
+    let mut next = super::ops::max_part_key(template) + 1;
+    let mut out = String::with_capacity(template.len() + tags.len() * 20);
+    let mut at = 0;
+    for tag in &tags {
+        if tag.closing || tag.attr(attr::PART).is_some() {
+            continue;
+        }
+        // Just before `>`, or before `/>`.
+        let mut end = tag.end;
+        if template.as_bytes().get(end.wrapping_sub(1)) != Some(&b'>') {
+            continue;
+        }
+        end -= 1;
+        if tag.self_closing {
+            end -= 1;
+        }
+        out.push_str(&template[at..end]);
+        out.push(' ');
+        out.push_str(attr::PART);
+        out.push_str("=\"k");
+        out.push_str(&next.to_string());
+        out.push('"');
+        next += 1;
+        at = end;
+    }
+    out.push_str(&template[at..]);
+    out
+}
