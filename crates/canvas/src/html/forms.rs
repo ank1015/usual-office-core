@@ -2,11 +2,12 @@
 //! (CANVAS-EL-009, CANVAS-AGENT-027). The agent and render forms are the source with a few
 //! insertions and replacements, so every unchanged byte keeps its place relative to them.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
 
+use super::builder::same_attrs;
 use super::doc::{FrameDoc, element_id};
 use super::error::HtmlError;
 use super::ops::Form;
@@ -16,8 +17,9 @@ use super::tree::{NodeData, NodeId};
 /// Collapses component instances in the agent form (CANVAS-COMP owns it).
 pub trait AgentHook {
     /// The text the agent form writes in place of this element's outer HTML (an outermost
-    /// component instance as its `<uo-use>` tag), or `None` to write it as it is.
-    fn collapse(&self, doc: &FrameDoc, element: NodeId) -> Option<String>;
+    /// component instance as its `<uo-use>` tag), or `None` to write it as it is. `ids` is the
+    /// form's: without it the text carries no `data-uo-id`.
+    fn collapse(&self, doc: &FrameDoc, element: NodeId, ids: bool) -> Option<String>;
 }
 
 /// What other files compose into the forms.
@@ -119,43 +121,59 @@ impl FormText {
         out
     }
 
-    /// The form offset of source offset `o`, past the edits before it (and, with `after`, the
-    /// insertions at it).
-    pub fn to_form(&self, o: usize, after: bool) -> usize {
+    /// The form offsets of non-decreasing source offsets, past the edits before each (inside a
+    /// replacement, its start), in one sweep over the edits.
+    pub fn to_form_sweep(&self, offsets: &[usize]) -> Vec<usize> {
+        let mut out = Vec::with_capacity(offsets.len());
         let mut shift: isize = 0;
-        for e in &self.edits {
-            if e.at > o || (e.at == o && !after && e.del == 0) {
-                break;
+        let mut i = 0;
+        for &o in offsets {
+            let mut inside = None;
+            while let Some(e) = self.edits.get(i) {
+                if e.at > o || (e.at == o && e.del == 0) {
+                    break;
+                }
+                if e.del > 0 && o < e.at + e.del && o > e.at {
+                    inside = Some(e.at.wrapping_add_signed(shift));
+                    break;
+                }
+                #[allow(clippy::cast_possible_wrap)]
+                {
+                    shift += e.ins.len() as isize - e.del as isize;
+                }
+                i += 1;
             }
-            if e.del > 0 && o < e.at + e.del && o > e.at {
-                // Inside a replacement: its start.
-                return e.at.wrapping_add_signed(shift);
-            }
-            #[allow(clippy::cast_possible_wrap)]
-            {
-                shift += e.ins.len() as isize - e.del as isize;
-            }
+            out.push(inside.unwrap_or_else(|| o.wrapping_add_signed(shift)));
         }
-        o.wrapping_add_signed(shift)
+        out
     }
 
-    /// The source offset a form offset comes from: inside an insertion, where it was inserted.
-    pub fn to_source(&self, f: usize) -> usize {
+    /// The source offsets non-decreasing form offsets come from (inside an insertion, where it
+    /// was inserted), in one sweep.
+    pub fn to_source_sweep(&self, offsets: &[usize]) -> Vec<usize> {
+        let mut out = Vec::with_capacity(offsets.len());
         let mut shift: isize = 0;
-        for e in &self.edits {
-            let start = e.at.wrapping_add_signed(shift);
-            if f < start {
-                break;
+        let mut i = 0;
+        for &f in offsets {
+            let mut inside = None;
+            while let Some(e) = self.edits.get(i) {
+                let start = e.at.wrapping_add_signed(shift);
+                if f < start {
+                    break;
+                }
+                if f < start + e.ins.len() {
+                    inside = Some(e.at);
+                    break;
+                }
+                #[allow(clippy::cast_possible_wrap)]
+                {
+                    shift += e.ins.len() as isize - e.del as isize;
+                }
+                i += 1;
             }
-            if f < start + e.ins.len() {
-                return e.at;
-            }
-            #[allow(clippy::cast_possible_wrap)]
-            {
-                shift += e.ins.len() as isize - e.del as isize;
-            }
+            out.push(inside.unwrap_or_else(|| f.wrapping_add_signed(-shift)));
         }
-        f.wrapping_add_signed(-shift)
+        out
     }
 }
 
@@ -338,6 +356,13 @@ impl FrameDoc {
         {
             return t.span.end;
         }
+        // spec: with the head implied, the slot goes where the parser implies it (the start of
+        // the token that does), not right after the `html` start tag or the doctype: there it
+        // would pull the comments and whitespace before that token into the head, and the
+        // render form would no longer parse to the source's tree plus the slot.
+        if let Some(at) = tree.head_implied_at {
+            return at;
+        }
         if let Some(root) = tree.root()
             && let Some(t) = &tree.el(root).start
         {
@@ -352,17 +377,32 @@ impl FrameDoc {
     }
 
     /// Where component CSS and head tags go: last in the head.
+    ///
+    /// spec: when an element inside the head is still open there (a head the source never
+    /// closes, ending in an unclosed `template` or raw text), markup written there would land
+    /// inside that element, so the blocks go first in the head after the composed blocks.
     fn head_end_slot(&self) -> usize {
         let tree = &self.tree;
-        match tree.root_child("head") {
-            Some(head) => {
-                let e = tree.el(head);
-                match &e.end {
-                    Some(end) => end.start,
-                    None => e.closed_at.max(tree.content_end(head)),
-                }
-            }
-            None => self.source.len(),
+        let Some(head) = tree.root_child("head") else {
+            return self.source.len();
+        };
+        let e = tree.el(head);
+        let at = match &e.end {
+            Some(end) => end.start,
+            None => e.closed_at.max(tree.content_end(head)),
+        };
+        let open_inside = tree.elements_from(head).skip(1).any(|n| {
+            let d = tree.el(n);
+            d.end.is_none()
+                && !super::serialize::is_void_element(d.ns, &d.name)
+                && !(d.ns != super::tree::Namespace::Html
+                    && d.start.as_ref().is_some_and(|t| t.self_closing))
+                && d.closed_at >= at
+        });
+        if open_inside {
+            self.head_start_slot()
+        } else {
+            at
         }
     }
 
@@ -390,7 +430,7 @@ impl FrameDoc {
                 if skip.is_some_and(|s| tree.contains(s, n)) {
                     continue;
                 }
-                if let Some(text) = hook.collapse(self, n) {
+                if let Some(text) = hook.collapse(self, n, ids) {
                     let r = tree.outer_range(n);
                     collapsed.push(r.clone());
                     edits.push((
@@ -408,12 +448,18 @@ impl FrameDoc {
             }
         }
         let inside = |o: usize| collapsed.iter().any(|r| o >= r.start && o < r.end);
+        let unmarked = if form == Form::Render {
+            self.ark_unmarked()
+        } else {
+            BTreeSet::new()
+        };
         if ids {
             for n in tree.elements() {
                 let e = tree.el(n);
                 if let Some(t) = &e.start
                     && e.id != 0
                     && !inside(t.span.start)
+                    && !unmarked.contains(&n)
                 {
                     edits.push((
                         t.attrs_end,
@@ -572,11 +618,45 @@ impl FrameDoc {
         }
     }
 
-    /// The implied elements, in tree order, with their parents and places.
+    /// The elements with a start tag the render form writes without their id: every
+    /// formatting element equal (same name and attributes) to ones the parser's Noah's Ark
+    /// clause compared. With ids written they would no longer be equal, and the render form
+    /// would parse to another tree (CANVAS-EL-009).
+    fn ark_unmarked(&self) -> BTreeSet<NodeId> {
+        let tree = &self.tree;
+        if tree.ark.is_empty() {
+            return BTreeSet::new();
+        }
+        let mut kinds: Vec<NodeId> = Vec::new();
+        for &a in &tree.ark {
+            let x = tree.el(a);
+            if !kinds.iter().any(|&k| {
+                let y = tree.el(k);
+                x.ns == y.ns && x.name == y.name && same_attrs(&x.attrs, &y.attrs)
+            }) {
+                kinds.push(a);
+            }
+        }
+        tree.elements()
+            .filter(|&n| {
+                let x = tree.el(n);
+                x.start.is_some()
+                    && kinds.iter().any(|&k| {
+                        let y = tree.el(k);
+                        x.ns == y.ns && x.name == y.name && same_attrs(&x.attrs, &y.attrs)
+                    })
+            })
+            .collect()
+    }
+
+    /// The elements the render form writes without `data-uo-id`, in tree order, with their
+    /// parents and places, for the runtime to set: the implied ones, and formatting elements the
+    /// parser's Noah's Ark clause compares (see the render form).
     pub fn unmarked(&self) -> Vec<Unmarked> {
         let tree = &self.tree;
+        let ark = self.ark_unmarked();
         tree.elements()
-            .filter(|&n| tree.el(n).implied())
+            .filter(|&n| tree.el(n).implied() || ark.contains(&n))
             .map(|n| {
                 let parent = tree.parent_element(n);
                 let index = match tree.node(n).parent {
@@ -626,7 +706,7 @@ impl FrameDoc {
         if !inner
             && form == Form::Agent
             && let Some(hook) = ctx.and_then(|c| c.hook)
-            && let Some(text) = hook.collapse(self, node)
+            && let Some(text) = hook.collapse(self, node, true)
         {
             return Ok(text);
         }

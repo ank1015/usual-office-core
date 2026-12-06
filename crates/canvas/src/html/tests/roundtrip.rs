@@ -41,6 +41,8 @@ fn canvas_el_010_corpus_agent_form_write_is_a_no_op() {
 fn canvas_el_009_corpus_render_form_parses_to_the_tree_with_ids() {
     let ctx = FormContext {
         runtime: Some("<script data-uo-runtime></script>"),
+        tokens_css: Some(":root{--a:1}"),
+        component_head: Some("<style data-uo-component-css>.a{}</style>"),
         ..FormContext::default()
     };
     let mut differ: Vec<String> = Vec::new();
@@ -54,12 +56,15 @@ fn canvas_el_009_corpus_render_form_parses_to_the_tree_with_ids() {
         let ours: Vec<String> = t.elements().map(|n| d.id_of(n)).collect();
         let theirs: Vec<Option<String>> = parsed
             .elements()
-            .filter(|&n| parsed.el(n).attr("data-uo-runtime").is_none())
+            .filter(|&n| {
+                let e = parsed.el(n);
+                ["data-uo-runtime", "data-uo-tokens", "data-uo-component-css"]
+                    .iter()
+                    .all(|a| e.attr(a).is_none())
+            })
             .map(|n| parsed.el(n).attr("data-uo-id").map(str::to_string))
             .collect();
         if theirs.len() != ours.len() {
-            // The ids make equal formatting elements different, so Noah's Ark keeps more of
-            // them; and the runtime slot shifts Chromium's depth rule in deep documents.
             differ.push(name.clone());
             continue;
         }
@@ -78,7 +83,10 @@ fn canvas_el_009_corpus_render_form_parses_to_the_tree_with_ids() {
         }
         assert_eq!(dump(&stripped), dump(t), "{name}");
     }
-    assert_eq!(differ, ["017-noahs-ark.html"], "only Noah's Ark differs");
+    assert!(
+        differ.is_empty(),
+        "the render form parses to another tree: {differ:?}"
+    );
 }
 
 /// A deterministic pseudo-random sequence.
@@ -198,4 +206,44 @@ fn canvas_el_014_random_operations_stay_parse_stable_and_reversible() {
         assert_parse_stable(&d);
     }
     assert!(applied > 450, "applied {applied}, refused {refused}");
+}
+
+#[test]
+fn canvas_el_009_noahs_ark_render_form_parses_to_the_source_tree() {
+    let (_, html, _) = corpus()
+        .into_iter()
+        .find(|(n, _, _)| n == "017-noahs-ark.html")
+        .expect("the corpus has it");
+    for src in [
+        html,
+        "<p><b class=x><b class=x><b class=x><b class=x>t</p><p>u<b>v".to_string(),
+    ] {
+        let d = open(&src);
+        let r = d.render(&FormContext::default());
+        let mut parsed = parse_document(&r.html);
+        let marked: Vec<String> = parsed
+            .elements()
+            .filter_map(|n| parsed.el(n).attr("data-uo-id").map(str::to_string))
+            .collect();
+        for n in parsed.elements().collect::<Vec<_>>() {
+            parsed.el_mut(n).attrs.retain(|a| a.name != "data-uo-id");
+        }
+        assert_eq!(dump(&parsed), dump(d.tree()), "{src}");
+        // Every element is marked or listed for the runtime.
+        let unmarked: Vec<String> = r.unmarked.iter().map(|u| u.element.clone()).collect();
+        let t = d.tree();
+        for n in t.elements() {
+            let id = d.id_of(n);
+            assert!(
+                marked.contains(&id) || unmarked.contains(&id),
+                "{id} in {src}"
+            );
+        }
+        // The agent form keeps every id.
+        let agent = d.frame_html(Form::Agent, true, None);
+        assert_eq!(
+            agent.matches("data-uo-id").count(),
+            t.elements().filter(|&n| !t.el(n).implied()).count()
+        );
+    }
 }

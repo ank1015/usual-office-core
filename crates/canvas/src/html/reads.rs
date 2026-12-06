@@ -598,7 +598,7 @@ impl FrameDoc {
             nodes += 1;
             let e = tree.el(n);
             let _ = write!(text, "{}{} ", "  ".repeat(level), self.id_of(n));
-            let collapsed_use = hook.and_then(|h| h.collapse(self, n));
+            let collapsed_use = hook.and_then(|h| h.collapse(self, n, false));
             if let Some(use_tag) = &collapsed_use {
                 let tag = use_tag
                     .find('>')
@@ -714,6 +714,16 @@ impl FrameDoc {
         let tree = &self.tree;
         let mut cur = tree.root().filter(|&r| ranges[r as usize].contains(&o))?;
         'down: loop {
+            // Children usually lie in source order: try the one a binary search finds first.
+            let kids = &tree.node(cur).children;
+            let i = kids.partition_point(|&c| ranges[c as usize].start <= o);
+            if let Some(&c) = i.checked_sub(1).map(|i| &kids[i])
+                && tree.is_element(c)
+                && ranges[c as usize].contains(&o)
+            {
+                cur = c;
+                continue 'down;
+            }
             for c in tree.element_children(cur) {
                 if ranges[c as usize].contains(&o) {
                     cur = c;
@@ -792,8 +802,9 @@ impl FrameDoc {
                         .flat_map(|&s| [s, s + q.len()])
                         .collect::<Vec<_>>(),
                 );
-                for pair in bytes.chunks(2) {
-                    let src = ft.to_source(pair[0]);
+                let starts: Vec<usize> = bytes.iter().step_by(2).copied().collect();
+                let sources = ft.to_source_sweep(&starts);
+                for (pair, &src) in bytes.chunks(2).zip(&sources) {
                     let i = places.partition_point(|p| p.0.start <= src);
                     let place = i
                         .checked_sub(1)
@@ -815,12 +826,20 @@ impl FrameDoc {
                     for s in find_all(&units, &q, case_sensitive) {
                         let ds = map[s];
                         let de = map[s + q.len()];
-                        let (a, b) = (
-                            ft.to_form(span.start + ds, false),
-                            ft.to_form(span.start + de, false),
-                        );
-                        hits.push((a, b, place.clone(), span.start + ds));
+                        hits.push((
+                            span.start + ds,
+                            span.start + de,
+                            place.clone(),
+                            span.start + ds,
+                        ));
                     }
+                }
+                // Source offsets, non-decreasing in place order; then into the form.
+                let points: Vec<usize> = hits.iter().flat_map(|h| [h.0, h.1]).collect();
+                let forms = ft.to_form_sweep(&points);
+                for (h, f) in hits.iter_mut().zip(forms.chunks(2)) {
+                    h.0 = f[0];
+                    h.1 = f[1];
                 }
                 hits.sort_by_key(|h| h.0);
             }

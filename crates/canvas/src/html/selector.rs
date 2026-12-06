@@ -1,6 +1,8 @@
 //! CSS selectors on a frame's element tree (CANVAS-AGENT-013) and the reads that resolve them
 //! (CANVAS-AGENT-014).
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -731,12 +733,72 @@ enum Outcome {
 struct Matcher<'a> {
     doc: &'a FrameDoc,
     tree: &'a Tree,
+    /// Sibling positions, made on first need.
+    positions: std::cell::OnceCell<Positions>,
 }
 
-fn element_siblings(tree: &Tree, n: NodeId) -> Vec<NodeId> {
-    match tree.node(n).parent {
-        Some(p) => tree.element_children(p).collect(),
-        None => vec![n],
+impl<'a> Matcher<'a> {
+    fn new(doc: &'a FrameDoc) -> Self {
+        Matcher {
+            doc,
+            tree: &doc.tree,
+            positions: std::cell::OnceCell::new(),
+        }
+    }
+
+    fn positions(&self) -> &Positions {
+        self.positions.get_or_init(|| Positions::of(self.tree))
+    }
+}
+
+/// Every element's place among its element siblings, 1-based, for the structural
+/// pseudo-classes and the sibling combinators in linear time.
+#[derive(Default)]
+struct Positions {
+    prev: Vec<Option<NodeId>>,
+    index: Vec<usize>,
+    count: Vec<usize>,
+    type_index: Vec<usize>,
+    type_count: Vec<usize>,
+}
+
+impl Positions {
+    fn of(tree: &Tree) -> Self {
+        let len = tree.nodes.len();
+        let mut p = Positions {
+            prev: vec![None; len],
+            index: vec![1; len],
+            count: vec![1; len],
+            type_index: vec![1; len],
+            type_count: vec![1; len],
+        };
+        for parent in 0..len {
+            let Ok(parent) = NodeId::try_from(parent) else {
+                break;
+            };
+            let els: Vec<NodeId> = tree.element_children(parent).collect();
+            if els.is_empty() {
+                continue;
+            }
+            let mut seen: BTreeMap<(&str, &str), usize> = BTreeMap::new();
+            let mut before: Option<NodeId> = None;
+            for (i, &n) in els.iter().enumerate() {
+                let e = tree.el(n);
+                let k = seen.entry((e.ns.as_str(), e.name.as_str())).or_insert(0);
+                *k += 1;
+                let x = n as usize;
+                p.prev[x] = before;
+                p.index[x] = i + 1;
+                p.count[x] = els.len();
+                p.type_index[x] = *k;
+                before = Some(n);
+            }
+            for &n in &els {
+                let e = tree.el(n);
+                p.type_count[n as usize] = seen[&(e.ns.as_str(), e.name.as_str())];
+            }
+        }
+        p
     }
 }
 
@@ -750,11 +812,6 @@ fn nth_matches(a: i64, b: i64, index: i64) -> bool {
 }
 
 impl Matcher<'_> {
-    fn same_type(&self, a: &Element, n: NodeId) -> bool {
-        let e = self.tree.el(n);
-        e.ns == a.ns && e.name == a.name
-    }
-
     fn attr_value(&self, n: NodeId, e: &Element, name: &str) -> Option<String> {
         let html = e.ns == Namespace::Html;
         let eq = |stored: &str| {
@@ -823,28 +880,22 @@ impl Matcher<'_> {
                     _ => true,
                 }),
             Simple::Nth { kind, a, b } => {
-                let sibs = element_siblings(tree, n);
-                let at = sibs.iter().position(|&s| s == n).unwrap_or(0);
+                let pos = self.positions();
+                let x = n as usize;
                 let index = match kind {
-                    Nth::Child => at + 1,
-                    Nth::LastChild => sibs.len() - at,
-                    Nth::OfType => sibs[..at].iter().filter(|&&s| self.same_type(e, s)).count() + 1,
-                    Nth::LastOfType => {
-                        sibs[at + 1..]
-                            .iter()
-                            .filter(|&&s| self.same_type(e, s))
-                            .count()
-                            + 1
-                    }
+                    Nth::Child => pos.index[x],
+                    Nth::LastChild => pos.count[x] + 1 - pos.index[x],
+                    Nth::OfType => pos.type_index[x],
+                    Nth::LastOfType => pos.type_count[x] + 1 - pos.type_index[x],
                 };
                 nth_matches(*a, *b, i64::try_from(index).unwrap_or(i64::MAX))
             }
             Simple::Only { of_type } => {
-                let sibs = element_siblings(tree, n);
+                let pos = self.positions();
                 if *of_type {
-                    sibs.iter().filter(|&&s| self.same_type(e, s)).count() == 1
+                    pos.type_count[n as usize] == 1
                 } else {
-                    sibs.len() == 1
+                    pos.count[n as usize] == 1
                 }
             }
             Simple::Not(list) => !self.list(list, n),
@@ -885,11 +936,7 @@ impl Matcher<'_> {
         loop {
             let next = match comb {
                 Combinator::Child | Combinator::Descendant => tree.parent_element(cur),
-                Combinator::Next | Combinator::Subsequent => {
-                    let sibs = element_siblings(tree, cur);
-                    let at = sibs.iter().position(|&s| s == cur).unwrap_or(0);
-                    at.checked_sub(1).map(|k| sibs[k])
-                }
+                Combinator::Next | Combinator::Subsequent => self.positions().prev[cur as usize],
             };
             let Some(next) = next else {
                 return not_found;
@@ -916,10 +963,7 @@ impl FrameDoc {
     /// The elements under `root` (default the document; the root itself can match) that match
     /// a parsed selector, in document order.
     pub fn select_nodes(&self, selector: &Selector, root: Option<NodeId>) -> Vec<NodeId> {
-        let m = Matcher {
-            doc: self,
-            tree: &self.tree,
-        };
+        let m = Matcher::new(self);
         let Some(start) = root.or_else(|| self.tree.root()) else {
             return Vec::new();
         };
@@ -969,10 +1013,6 @@ impl FrameDoc {
 
     /// Whether an element matches a parsed selector.
     pub fn matches_parsed(&self, node: NodeId, selector: &Selector) -> bool {
-        Matcher {
-            doc: self,
-            tree: &self.tree,
-        }
-        .list(&selector.list, node)
+        Matcher::new(self).list(&selector.list, node)
     }
 }

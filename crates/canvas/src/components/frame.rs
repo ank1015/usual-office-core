@@ -710,7 +710,8 @@ fn doc_fragment(doc: &crate::html::FrameDoc, node: crate::html::NodeId) -> Fragm
 }
 
 /// The agent form's hook (CANVAS-COMP-027, CANVAS-EL-010): an outermost instance of an active
-/// component is written as its `<uo-use>`, carrying the root's `data-uo-id` so a write of the
+/// component is written as its `<uo-use>`, carrying the root's `data-uo-id` (when the form has
+/// ids) so a write of the
 /// form back keeps the instance (with [`remember_instances`](super::remember_instances) before
 /// the write and [`expand_uses_remembering`](super::expand_uses_remembering) after it, every
 /// element of it keeps its id). Instances of deleted or unknown components are written out.
@@ -737,6 +738,7 @@ impl crate::html::AgentHook for InstanceCollapse<'_> {
         &self,
         doc: &crate::html::FrameDoc,
         element: crate::html::NodeId,
+        ids: bool,
     ) -> Option<String> {
         let el = doc.tree().element(element)?;
         let component = el.attr(attr::INSTANCE)?;
@@ -750,6 +752,9 @@ impl crate::html::AgentHook for InstanceCollapse<'_> {
         }
         let markup = short_form_of(&mut renderer, &doc_fragment(doc, element))?;
         renderer.issues.clear();
+        if !ids {
+            return Some(markup);
+        }
         let id = escape_attribute(&doc.id_of(element));
         Some(markup.replacen(
             &format!("<{USE_TAG}"),

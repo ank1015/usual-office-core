@@ -139,9 +139,16 @@ pub(crate) fn strip(
             from = r.end;
         }
         text.push_str(&out.text[from..]);
+        let removed: Vec<usize> = merged
+            .iter()
+            .scan(0, |sum, r| {
+                *sum += r.end - r.start;
+                Some(*sum)
+            })
+            .collect();
         claims = claims
             .into_iter()
-            .filter_map(|(o, id)| map_offset(&merged, o).map(|o| (o, id)))
+            .filter_map(|(o, id)| map_offset(&merged, &removed, o).map(|o| (o, id)))
             .collect();
         out.text = text;
     }
@@ -151,19 +158,17 @@ pub(crate) fn strip(
     Ok(out)
 }
 
-/// An offset after the removals, or `None` inside one.
-fn map_offset(removals: &[Range<usize>], o: usize) -> Option<usize> {
-    let mut shift = 0;
-    for r in removals {
-        if o < r.start {
-            break;
-        }
-        if o < r.end {
-            return None;
-        }
-        shift += r.end - r.start;
+/// An offset after the removals (sorted, disjoint; `removed[i]` the bytes the first `i + 1`
+/// remove), or `None` inside one.
+fn map_offset(removals: &[Range<usize>], removed: &[usize], o: usize) -> Option<usize> {
+    let i = removals.partition_point(|r| r.start <= o);
+    if i == 0 {
+        return Some(o);
     }
-    Some(o - shift)
+    if o < removals[i - 1].end {
+        return None;
+    }
+    Some(o - removed[i - 1])
 }
 
 /// Where an element stands in its text, for matching across a write.

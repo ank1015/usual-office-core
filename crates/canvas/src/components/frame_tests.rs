@@ -944,6 +944,20 @@ fn canvas_comp_027_agent_form_collapses_and_writes_back_unchanged() {
         "nested stays inside"
     );
     assert!(agent.contains("data-uo-instance=\"badge\""), "{agent}");
+    // Without ids, the `<uo-use>` carries none either.
+    let bare = d.frame_html(
+        Form::Agent,
+        false,
+        Some(&FormContext {
+            hook: Some(&hook),
+            ..FormContext::default()
+        }),
+    );
+    assert!(
+        bare.contains(r#"<uo-use component="card" title="Hi"></uo-use>"#),
+        "{bare}"
+    );
+    assert!(!bare.contains("data-uo-id"), "{bare}");
 
     // Writing it back: remember, write, expand with the memory.
     let mut memory = FrameMemory::new();
