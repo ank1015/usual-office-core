@@ -3,3 +3,4 @@ packages/core/wasm/
 target/
 dist/
 .notes/
+crates/canvas/src/html/tests/corpus/
