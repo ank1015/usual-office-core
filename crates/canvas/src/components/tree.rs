@@ -558,3 +558,33 @@ pub fn sweep_detached_css<T: ElementTree + ?Sized>(tree: &mut T) -> Vec<String> 
     }
     removed
 }
+
+/// The elements an element sits in, nearest first, with their attributes (for
+/// [`MainCss`](super::MainCss)). Empty for an element the tree does not have.
+pub fn ancestors<T: ElementTree + ?Sized>(tree: &T, element: &str) -> Vec<super::Ancestor> {
+    // Depth-first from the document, each entry with the path of ids above it.
+    let mut stack: Vec<(String, usize)> = Vec::new();
+    let mut path: Vec<String> = Vec::new();
+    for child in tree.children(None).into_iter().rev() {
+        if let TreeChild::Element(id) = child {
+            stack.push((id, 0));
+        }
+    }
+    while let Some((id, depth)) = stack.pop() {
+        path.truncate(depth);
+        if id == element {
+            return path
+                .iter()
+                .rev()
+                .map(|a| (tree.tag(a).unwrap_or_default(), tree.attributes(a)))
+                .collect();
+        }
+        path.push(id.clone());
+        for child in tree.children(Some(&id)).into_iter().rev() {
+            if let TreeChild::Element(c) = child {
+                stack.push((c, depth + 1));
+            }
+        }
+    }
+    Vec::new()
+}

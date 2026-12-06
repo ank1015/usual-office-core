@@ -2284,3 +2284,323 @@ fn canvas_comp_021_changes_to_an_instance_state() {
     let reset: Reset = serde_json::from_value(serde_json::json!(["k3"])).expect("reads");
     assert_eq!(reset, Reset::Parts(vec!["k3".into()]));
 }
+
+// ----- CANVAS-COMP-014: the CSS reader -----
+
+#[test]
+fn canvas_comp_014_tokenizer_follows_css_syntax() {
+    use css::{TokenKind as K, tokenize};
+    let kinds = |text: &str| -> Vec<K> {
+        tokenize(text)
+            .into_iter()
+            .map(|t| t.kind)
+            .filter(|k| *k != K::Whitespace)
+            .collect()
+    };
+    assert_eq!(
+        kinds("a{color:#fff;width:10px;--x:50%}"),
+        [
+            K::Ident,
+            K::OpenCurly,
+            K::Ident,
+            K::Colon,
+            K::Hash { id: true },
+            K::Semicolon,
+            K::Ident,
+            K::Colon,
+            K::Dimension,
+            K::Semicolon,
+            K::Ident,
+            K::Colon,
+            K::Percentage,
+            K::CloseCurly
+        ]
+    );
+    let tokens = tokenize(r".hover\:bg-red");
+    assert_eq!(tokens[1].value, "hover:bg-red");
+    let tokens = tokenize(r".\31 0");
+    assert_eq!(tokens[1].value, "10");
+    let tokens = tokenize("url( a.png ) url(\"b.png\") url(a b)");
+    assert_eq!(tokens[0].kind, K::Url);
+    assert_eq!(tokens[0].value, "a.png");
+    assert_eq!(tokens[2].kind, K::Function);
+    assert_eq!(tokens.last().map(|t| t.kind), Some(K::BadUrl));
+    assert_eq!(kinds("'a\nb'")[0], K::BadString);
+    assert_eq!(kinds("'open")[0], K::String { closed: false });
+    assert_eq!(
+        kinds("/* x */ <!-- -->"),
+        [K::Comment { closed: true }, K::Cdo, K::Cdc]
+    );
+    assert_eq!(
+        kinds("@media -1.5e3 +.5"),
+        [K::AtKeyword, K::Number, K::Number]
+    );
+    assert_eq!(kinds("#1a"), [K::Hash { id: false }]);
+    // A `/*` inside a string is text.
+    let (text, unclosed) = css::without_comments("a{content:'/*'}/* c */b{} /* open");
+    assert_eq!(text, "a{content:'/*'}b{} ");
+    assert_eq!(unclosed.as_deref(), Some("/* open"));
+}
+
+#[test]
+fn canvas_comp_014_stylesheet_rules_and_groups() {
+    use css::{AtBlock, Rule, parse_stylesheet};
+    let sheet = parse_stylesheet(
+        "@charset \"utf-8\";\n.a, .b > c { color: red }\n@media (min-width: 1px) { @supports (x: y) { .c{x:y} } }\n@keyframes k { from { opacity: 0 } }",
+    );
+    assert_eq!(sheet.unread, None);
+    assert_eq!(sheet.rules.len(), 4);
+    assert!(
+        matches!(&sheet.rules[1], Rule::Style { selector, body } if selector == ".a, .b > c" && body == " color: red ")
+    );
+    let Rule::At(media) = &sheet.rules[2] else {
+        panic!("an at-rule")
+    };
+    assert_eq!(media.prelude, "@media (min-width: 1px)");
+    let Some(AtBlock::Rules(inner)) = &media.block else {
+        panic!("a group")
+    };
+    let Rule::At(supports) = &inner[0] else {
+        panic!("nested")
+    };
+    assert!(matches!(&supports.block, Some(AtBlock::Rules(r)) if r.len() == 1));
+    let Rule::At(keyframes) = &sheet.rules[3] else {
+        panic!("keyframes")
+    };
+    assert!(matches!(&keyframes.block, Some(AtBlock::Text(t)) if t.contains("opacity")));
+    // Deep nesting reads without recursion.
+    let deep = "@media x{".repeat(5000) + ".a{b:c}" + &"}".repeat(5000);
+    assert_eq!(parse_stylesheet(&deep).unread, None);
+    // What does not read.
+    let stray = parse_stylesheet(".a{x:y}\ncolor: red;\n.b{x:y}");
+    assert_eq!(stray.unread.as_deref(), Some("color: red;\n.b{x:y}"));
+    assert_eq!(stray.rules.len(), 2);
+    assert_eq!(parse_stylesheet(".a{x:y").unread.as_deref(), Some(".a{x:y"));
+    assert!(parse_stylesheet(".a{content:'x\n}").unread.is_some());
+    assert_eq!(
+        parse_stylesheet(".a{}/* never").unread.as_deref(),
+        Some("/* never")
+    );
+    let long = parse_stylesheet(&format!("x {}", "y".repeat(300)));
+    assert!(long.unread_excerpt().expect("unread").ends_with('…'));
+}
+
+#[test]
+fn canvas_comp_014_declarations_and_selectors() {
+    use css::{compounds, declarations, selector_list, split_pseudo_element};
+    let d = declarations(" color: red ; bad ; width:calc(1px; 2px) !important; --x: {a} ; ");
+    let pairs: Vec<(&str, &str)> = d
+        .iter()
+        .map(|d| (d.name.as_str(), d.value.as_str()))
+        .collect();
+    assert_eq!(
+        pairs,
+        [("color", "red"), ("width", "calc(1px; 2px) !important")]
+    );
+    assert_eq!(
+        selector_list(".a, :is(.b, .c) > d,  e"),
+        [".a", ":is(.b, .c) > d", "e"]
+    );
+    let c = compounds("div.card#x[data-a=\"b\" i]:hover > .t\\:x + p ~ :not(.y)");
+    let texts: Vec<(&str, &str)> = c
+        .iter()
+        .map(|c| (c.combinator.as_str(), c.text.as_str()))
+        .collect();
+    assert_eq!(
+        texts,
+        [
+            ("", "div.card#x[data-a=\"b\" i]:hover"),
+            (">", ".t\\:x"),
+            ("+", "p"),
+            ("~", ":not(.y)")
+        ]
+    );
+    let w = &c[0].wanted;
+    assert_eq!(w.tag.as_deref(), Some("div"));
+    assert!(w.classes.contains("card") && w.ids.contains("x") && w.pseudo);
+    assert!(w.attrs[0].ignore_case && w.attrs[0].value == "b");
+    assert!(c[1].wanted.classes.contains("t:x"));
+    assert!(c[3].wanted.classes.is_empty());
+    let attrs = vec![
+        ("class".to_owned(), "card big".to_owned()),
+        ("id".into(), "x".into()),
+        ("data-a".into(), "B".into()),
+    ];
+    assert!(w.matches("DIV", &attrs));
+    assert_eq!(
+        split_pseudo_element(".a:hover::before"),
+        (".a:hover", "::before")
+    );
+    assert_eq!(split_pseudo_element(".a:after"), (".a", ":after"));
+    assert_eq!(
+        split_pseudo_element(".a::part(x) .b"),
+        (".a::part(x) .b", "")
+    );
+}
+
+// ----- CANVAS-COMP-014: what a component keeps, scoped -----
+
+fn main_css<'a>(fragment: &'a Fragment, ancestors: &'a [Ancestor]) -> MainCss<'a> {
+    MainCss {
+        fragment,
+        root: fragment.roots[0],
+        ancestors,
+        variant_attrs: &[],
+    }
+}
+
+#[test]
+fn canvas_comp_014_own_css_kept_scoped_and_reported() {
+    let main = parse(r#"<div class="card"><h2 class="title">T</h2></div>"#);
+    let out = component_css(
+        "card",
+        &main_css(&main, &[]),
+        "",
+        ".card{padding:8px} .hero h1{color:red}",
+    );
+    assert_eq!(
+        out.css,
+        r#".card:where([data-uo-instance="card"], [data-uo-instance="card"] *) {padding:8px}"#
+    );
+    assert_eq!(out.raw_css, ".card {padding:8px}");
+    assert_eq!(codes(&out.issues), ["css_not_kept"]);
+    assert!(out.issues[0].message.contains(".hero h1"));
+    // A state the main is not in yet is kept, by its subject.
+    let main = parse(r#"<details class="faq-row"><summary>Q</summary></details>"#);
+    let out = component_css(
+        "faq",
+        &main_css(&main, &[]),
+        "",
+        ".faq-row[open] .icon{rotate:90deg}\n.faq-row[open] summary::after{content:'-'}",
+    );
+    assert_eq!(codes(&out.issues), ["css_unmatched"]);
+    let lines: Vec<&str> = out.css.lines().collect();
+    assert_eq!(
+        lines[0],
+        r#":is(.faq-row[open] .icon):where([data-uo-instance="faq"], [data-uo-instance="faq"] *) {rotate:90deg}"#
+    );
+    assert_eq!(
+        lines[1],
+        r#".faq-row[open] summary:where([data-uo-instance="faq"], [data-uo-instance="faq"] *)::after {content:'-'}"#
+    );
+    // CSS that does not read.
+    let out = component_css(
+        "card",
+        &main_css(&parse(r#"<div class="card"></div>"#), &[]),
+        "",
+        ".card{x:y} oops",
+    );
+    assert_eq!(codes(&out.issues), ["css_not_read"]);
+    assert!(out.issues[0].message.contains("oops"));
+    assert_eq!(out.issues[0].id.as_deref(), Some("card"));
+}
+
+#[test]
+fn canvas_comp_014_groups_statements_and_at_rules() {
+    let main = parse(r#"<div class="card"></div>"#);
+    let own = "@import url(x.css);\n@media (min-width: 600px) { .card{a:b} .other{c:d} }\n@supports (x:y) { .nope{e:f} }\n@keyframes spin { to { rotate: 1turn } }\n@charset \"utf-8\";";
+    let out = component_css("card", &main_css(&main, &[]), "", own);
+    let lines: Vec<&str> = out.css.lines().collect();
+    assert_eq!(lines[0], "@charset \"utf-8\";");
+    assert_eq!(lines[1], "@import url(x.css);");
+    assert_eq!(lines[2], "@keyframes spin { to { rotate: 1turn } }");
+    assert_eq!(lines[3], "@media (min-width: 600px) {");
+    assert!(lines[4].starts_with(".card:where("));
+    assert_eq!(lines[5], "}");
+    assert_eq!(lines.len(), 6, "{}", out.css);
+    assert!(
+        out.raw_css
+            .contains("@media (min-width: 600px) {\n.card {a:b}\n}")
+    );
+}
+
+#[test]
+fn canvas_comp_014_rules_taken_from_the_page() {
+    let main = parse(
+        r#"<div class="card" style="color: var(--ink)"><h2>T</h2><button class="btn" data-uo-instance="button"><span class="label">x</span></button></div>"#,
+    );
+    let ancestors: Vec<Ancestor> = vec![
+        ("section".into(), vec![("class".into(), "login".into())]),
+        ("body".into(), vec![]),
+        ("html".into(), vec![]),
+    ];
+    let page = "\
+:root { --ink: var(--base); --base: #111; --unused: 1px }
+body { font-family: Inter; margin: 0 }
+.login .card h2 { a: 1 }
+.signup .card h2 { b: 2 }
+.btn { c: 3 }
+.card .btn { d: 4 }
+[data-uo-theme=\"dark\"] .card { e: 5 }
+.card::before { f: 6; animation: pulse 1s }
+@keyframes pulse { to { opacity: 0 } }
+@keyframes unused { to { opacity: 1 } }
+@font-face { font-family: Inter; src: url(i.woff2) }
+@font-face { font-family: Other; src: url(o.woff2) }";
+    let out = component_css("card", &main_css(&main, &ancestors), page, "");
+    let s = r#":where([data-uo-instance="card"], [data-uo-instance="card"] *)"#;
+    let lines: Vec<&str> = out.css.lines().collect();
+    assert_eq!(lines[0], "@keyframes pulse { to { opacity: 0 } }");
+    assert_eq!(
+        lines[1],
+        "@font-face { font-family: Inter; src: url(i.woff2) }"
+    );
+    assert_eq!(
+        lines[2],
+        r#":where([data-uo-instance="card"]) {--ink: var(--base); --base: #111; font-family: Inter}"#
+    );
+    assert_eq!(lines[3], format!(".card h2{s} {{ a: 1 }}"));
+    assert_eq!(lines[4], format!(".card .btn{s} {{ d: 4 }}"));
+    assert_eq!(
+        lines[5],
+        format!("[data-uo-theme=\"dark\"] .card{s} {{ e: 5 }}")
+    );
+    assert_eq!(
+        lines[6],
+        format!(".card{s}::before {{ f: 6; animation: pulse 1s }}")
+    );
+    assert_eq!(lines.len(), 7, "{}", out.css);
+    assert!(out.issues.is_empty());
+    assert!(out.raw_css.contains(":root {--ink: var(--base)"));
+    assert!(
+        out.raw_css
+            .contains("[data-uo-theme=\"dark\"] .card { e: 5 }")
+    );
+}
+
+#[test]
+fn canvas_comp_014_render_form_blocks_dependencies_first() {
+    let mut state = card_tab();
+    let card = state.get_mut("card").expect("card");
+    card.template = CARD.replace(
+        "</div>",
+        r#"<uo-use component="button" data-uo-part="k4"></uo-use></div>"#,
+    );
+    card.css = ".card{}".into();
+    card.head = vec![r#"<link rel="stylesheet" href="c.css">"#.into()];
+    let button = state.get_mut("button").expect("button");
+    button.css = ".btn{}".into();
+    button.status = Status::Deleted;
+    let blocks = component_blocks(&state, &["card".to_owned()]);
+    assert_eq!(
+        blocks,
+        r#"<style data-uo-component-css="button">.btn{}</style><style data-uo-component-css="card">.card{}</style><link data-uo-component-head="card" rel="stylesheet" href="c.css">"#
+    );
+    // A frame's own stylesheets and head tags.
+    let doc = parse(
+        r#"<html><head><style>.a{}</style><style data-uo-component-css="x">.b{}</style><style data-uo-component-source="y">.c{}</style><link rel="stylesheet" href="f.css"><script src="https://cdn.tailwindcss.com"></script><link rel="icon" href="i"><link data-uo-component-head="z" rel="stylesheet" href="z.css"></head><body><style>.d{}</style></body></html>"#,
+    );
+    assert_eq!(frame_stylesheets(&doc), ".a{}\n.d{}");
+    assert_eq!(
+        frame_head_tags(&doc),
+        [
+            r#"<link rel="stylesheet" href="f.css">"#,
+            r#"<script src="https://cdn.tailwindcss.com"></script>"#
+        ]
+    );
+    // The ancestors of an element in a tree.
+    let tree = page(r#"<main class="m"><div id="d"><p data-uo-id="p">x</p></div></main>"#);
+    let chain = ancestors(&tree, "p");
+    let tags: Vec<&str> = chain.iter().map(|(t, _)| t.as_str()).collect();
+    assert_eq!(tags, ["div", "main", "body", "html"]);
+}

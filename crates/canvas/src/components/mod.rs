@@ -8,6 +8,7 @@
 
 #![allow(clippy::missing_errors_doc)] // every error is an `Error` with its code
 
+pub mod css;
 mod error;
 mod fold;
 mod library;
@@ -16,6 +17,7 @@ mod merge;
 mod model;
 mod ops;
 mod render;
+mod scope;
 #[cfg(test)]
 mod tests;
 mod tree;
@@ -45,7 +47,12 @@ pub use render::{
     Ids, InstanceState, Marker, ParseHtml, PartOverride, Renderer, child_path, is_tag_name,
     leading_tag, read_marker, table_parent,
 };
+pub use scope::{
+    Ancestor, ComponentCss, MainCss, component_blocks, component_css, frame_head_tags,
+    frame_stylesheets, scope_anchored, scope_matched, scope_of,
+};
 pub use tree::{
-    Detached, ElementTree, InstanceAt, Rerendered, TreeChild, detach, expand_uses, following, head,
-    instances, propagate, read_fragment, rerender, rerender_with, short_form, sweep_detached_css,
+    Detached, ElementTree, InstanceAt, Rerendered, TreeChild, ancestors, detach, expand_uses,
+    following, head, instances, propagate, read_fragment, rerender, rerender_with, short_form,
+    sweep_detached_css,
 };
