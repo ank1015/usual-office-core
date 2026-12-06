@@ -20,29 +20,50 @@ const DATE: u16 = (1 << 5) | 1;
 const MAX_PART: usize = 256 * 1024 * 1024;
 
 /// The CRC-32 of bytes, as zip's (ISO 3309, the reflected polynomial `0xEDB88320`).
+///
+/// Every part written or read is checked, so this is computed eight bytes at a time
+/// ("slicing-by-8"): table `k` holds the CRC of a byte followed by `k` zero bytes, and the eight
+/// lookups of a step are independent. The tables are built on first use rather than kept in the
+/// engine's binary.
 pub fn crc32(bytes: &[u8]) -> u32 {
-    const TABLE: [u32; 256] = {
-        let mut table = [0_u32; 256];
-        let mut n = 0;
-        while n < 256 {
-            let mut c = n as u32;
-            let mut k = 0;
-            while k < 8 {
+    static TABLES: std::sync::OnceLock<[[u32; 256]; 8]> = std::sync::OnceLock::new();
+    let tables = TABLES.get_or_init(|| {
+        let mut tables = [[0_u32; 256]; 8];
+        for (n, entry) in (0_u32..).zip(&mut tables[0]) {
+            let mut c = n;
+            for _ in 0..8 {
                 c = if c & 1 == 1 {
                     0xEDB8_8320 ^ (c >> 1)
                 } else {
                     c >> 1
                 };
-                k += 1;
             }
-            table[n] = c;
-            n += 1;
+            *entry = c;
         }
-        table
-    };
+        for k in 1..8 {
+            for n in 0..256 {
+                let c = tables[k - 1][n];
+                tables[k][n] = tables[0][usize::from(c as u8)] ^ (c >> 8);
+            }
+        }
+        tables
+    });
     let mut crc = 0xFFFF_FFFF_u32;
-    for byte in bytes {
-        crc = TABLE[((crc ^ u32::from(*byte)) & 0xFF) as usize] ^ (crc >> 8);
+    let mut chunks = bytes.chunks_exact(8);
+    for chunk in &mut chunks {
+        let [a, b, c, d] =
+            (crc ^ u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]])).to_le_bytes();
+        crc = tables[7][usize::from(a)]
+            ^ tables[6][usize::from(b)]
+            ^ tables[5][usize::from(c)]
+            ^ tables[4][usize::from(d)]
+            ^ tables[3][usize::from(chunk[4])]
+            ^ tables[2][usize::from(chunk[5])]
+            ^ tables[1][usize::from(chunk[6])]
+            ^ tables[0][usize::from(chunk[7])];
+    }
+    for &byte in chunks.remainder() {
+        crc = tables[0][usize::from(crc as u8 ^ byte)] ^ (crc >> 8);
     }
     crc ^ 0xFFFF_FFFF
 }
@@ -266,6 +287,25 @@ impl<'a> Archive<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn crc32_is_the_same_eight_bytes_at_a_time_as_one() {
+        let bytes: Vec<u8> = (0_u32..300).map(|n| (n * 7919 % 251) as u8).collect();
+        for len in 0..bytes.len() {
+            let mut crc = 0xFFFF_FFFF_u32;
+            for &byte in &bytes[..len] {
+                crc ^= u32::from(byte);
+                for _ in 0..8 {
+                    crc = if crc & 1 == 1 {
+                        0xEDB8_8320 ^ (crc >> 1)
+                    } else {
+                        crc >> 1
+                    };
+                }
+            }
+            assert_eq!(crc32(&bytes[..len]), crc ^ 0xFFFF_FFFF, "{len} bytes");
+        }
+    }
 
     #[test]
     fn crc32_is_zips() {

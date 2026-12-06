@@ -11,6 +11,7 @@ let workerChannel: BroadcastChannel | undefined;
 function size(value: unknown) {
   if (value === undefined) return 0;
   if (value instanceof Uint8Array) return value.byteLength;
+  if (typeof value === 'object' && value !== null && '__wbg_ptr' in value) return 4;
   const string = typeof value === 'string' ? value : JSON.stringify(value);
   return new TextEncoder().encode(string).length;
 }
@@ -43,18 +44,22 @@ export function measure<T extends unknown[], R>(
     }
   };
 }
+let started = false;
 export function instrument(type: Function) {
-  globalThis.boundarySamples = [];
-  globalThis.boundaryWorkerSamples = [];
-  const channel = new BroadcastChannel('usual-office-wasm-profile');
-  if (typeof document === 'undefined') workerChannel = channel;
-  else
-    channel.addEventListener('message', ({ data }: MessageEvent<Sample>) => {
-      globalThis.boundaryWorkerSamples.push(data);
-    });
-  globalThis.boundarySerde = (ms) => {
-    serde += ms;
-  };
+  if (!started) {
+    started = true;
+    globalThis.boundarySamples = [];
+    globalThis.boundaryWorkerSamples = [];
+    const channel = new BroadcastChannel('usual-office-wasm-profile');
+    if (typeof document === 'undefined') workerChannel = channel;
+    else
+      channel.addEventListener('message', ({ data }: MessageEvent<Sample>) => {
+        globalThis.boundaryWorkerSamples.push(data);
+      });
+    globalThis.boundarySerde = (ms) => {
+      serde += ms;
+    };
+  }
   for (const target of [type, type.prototype]) {
     for (const key of Object.getOwnPropertyNames(target)) {
       if (key !== 'constructor' && !key.startsWith('_') && typeof target[key] === 'function') {

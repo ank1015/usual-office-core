@@ -154,8 +154,9 @@ export function useEditor(): Editor {
 export const cellKey = (row: number, col: number) => `${row}:${col}`;
 
 /** `version` is only for memoizing: the same workbook reads differently after a change. */
-function readView(workbook: Workbook, sheet: string, _version: number): SheetView {
-  const cells = workbook.cells(sheet);
+function readView(workbook: Workbook, sheet: string, _version: number, open = true): SheetView {
+  // The open sheet's cells are kept in step: after an edit only what it changed is read.
+  const cells = open ? workbook.openCells(sheet) : workbook.cells(sheet);
   const regions = workbook.formatRegions(sheet);
   const merges = workbook.merges(sheet);
   return {
@@ -394,7 +395,7 @@ export function useEditorState(
         : [];
     if (typed && (!guarded || policy.allowed.includes('formatColumns'))) {
       const width = widenNumberEntry(
-        typed.sheet === sheet ? view : readView(book, typed.sheet, version),
+        typed.sheet === sheet ? view : readView(book, typed.sheet, version, false),
         typed,
         ops,
       );

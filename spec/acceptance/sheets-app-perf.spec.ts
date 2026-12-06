@@ -6,7 +6,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { newDocument } from './doc-fixtures.ts';
-import { sheetWorkload } from './sheet-perf-fixture.ts';
+import { sheetPerfWorkbook } from './sheet-perf-fixture.ts';
 
 test.use({ trace: 'off' });
 test.skip(process.env['PERF'] !== '1', 'Local performance measurements');
@@ -34,7 +34,7 @@ type Probe = {
 declare global {
   interface Window {
     sheetProbe: Probe;
-    sheetWorkload?: typeof sheetWorkload;
+    sheetWorkload?: typeof sheetPerfWorkbook;
   }
 }
 
@@ -109,7 +109,7 @@ async function openWorkload(page: Page, size: 'small' | 'large') {
   await newDocument(page);
   const book = page.url().split('#/book/')[1]?.split('/')[0];
   if (!book) throw new Error('Workbook did not open');
-  await page.addScriptTag({ content: `window.sheetWorkload = ${sheetWorkload.toString()};` });
+  await page.addScriptTag({ content: `window.sheetWorkload = ${sheetPerfWorkbook.toString()};` });
   const tab = await page.evaluate(
     async ({ workbook, workload }) => {
       const content = window.sheetWorkload?.(workload) ?? '';
