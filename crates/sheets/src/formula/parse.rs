@@ -465,6 +465,12 @@ impl<F: Fn(&str) -> Option<usize>> Parser<'_, F> {
                 Kind::Open if level.needs_term => levels.push(Level::new(Group::Parentheses)),
                 Kind::Open => {
                     let callee = level.terms.pop()?;
+                    if !matches!(
+                        self.formula.nodes[callee],
+                        Expr::Call(..) | Expr::Invoke(..) | Expr::Table(_)
+                    ) {
+                        return None;
+                    }
                     levels.push(Level::new(Group::Invoke(callee)));
                 }
                 Kind::Word if level.needs_term && self.next_is(Kind::Open) => {
