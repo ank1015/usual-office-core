@@ -383,6 +383,16 @@ impl Canvas {
             .map_err(refusal)?)
     }
 
+    /// `CanvasLayerEntry[]` as JSON (CANVAS-EDIT-041).
+    ///
+    /// # Errors
+    ///
+    /// `not_found` for an unknown frame.
+    #[wasm_bindgen(js_name = layers)]
+    pub fn layers(&self, frame: &str) -> Result<String, JsError> {
+        out(&self.inner.state().layers(frame).map_err(refusal)?)
+    }
+
     /// `CanvasTreeOptions` in, `CanvasTreeEntry[]` out, as JSON (CANVAS-EL-032).
     ///
     /// # Errors

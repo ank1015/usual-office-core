@@ -1,36 +1,16 @@
 // Reads of a frame's elements for element editing: the layer tree (CANVAS-EDIT-041) and the
-// sibling walks (CANVAS-EDIT-008), from the engine's element reads.
+// sibling walks (CANVAS-EDIT-008), from the engine's reads.
 import type { Canvas } from '@usual-office/core/canvas';
 
-import { buildLayers, type Layer } from './layers.ts';
+import { fromEngine, type Layer } from './layers.ts';
 
-/** The frame's layers (the engine has no `canvas.layers` read yet: built here). */
+/** The frame's layers (`canvas.layers`). */
 export function layersOf(canvas: Canvas, frame: string): Layer[] {
-  let tree;
   try {
-    tree = canvas.elementTree(frame);
+    return fromEngine(canvas.layers(frame));
   } catch {
     return [];
   }
-  return buildLayers(tree, {
-    attributes: (id) => {
-      try {
-        return canvas.element(frame, id).attributes;
-      } catch {
-        return [];
-      }
-    },
-    ownText: (id) => {
-      try {
-        return canvas
-          .childNodes(frame, id)
-          .map((n) => (n.kind === 'text' ? n.text : ''))
-          .join('');
-      } catch {
-        return '';
-      }
-    },
-  });
 }
 
 /** Each layer by id, with its parent layer (null at the root) and its siblings. */

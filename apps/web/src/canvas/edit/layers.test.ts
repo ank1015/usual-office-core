@@ -1,90 +1,55 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildLayers,
-  clip,
   filterLayers,
   flatten,
   pathTo,
   rangeOf,
   rowDrop,
+  fromEngine,
   toggleAll,
-  type TreeItem,
+  type Layer,
 } from './layers.ts';
 
-function item(
-  id: string,
-  tag: string,
-  parent?: string,
-  namespace: TreeItem['namespace'] = 'html',
-): TreeItem {
+function layer(id: string, label: string, children: Layer[] = [], detail = ''): Layer {
   return {
     id,
-    tag,
-    namespace,
-    parent,
-    name: undefined,
-    locked: false,
-    ownLock: false,
+    tag: 'div',
+    label,
+    detail,
+    kind: 'box',
     hidden: false,
     hiddenByAncestor: false,
+    locked: false,
+    ownLock: false,
+    named: false,
+    children,
   };
 }
 
-const text: Record<string, string> = { h: 'Hi', p: 'Some words', s: 'x' };
-const attrs: Record<string, { name: string; value: string }[]> = {
-  d: [{ name: 'class', value: 'card big' }],
-  p: [{ name: 'id', value: 'intro' }],
-};
-const reads = {
-  attributes: (id: string) => attrs[id] ?? [],
-  ownText: (id: string) => text[id] ?? '',
-};
-
 describe('CANVAS-EDIT-041 layers', () => {
-  it('lists <h1>Hi</h1> as one text layer and leaves out the script', () => {
-    const layers = buildLayers(
-      [
-        item('html', 'html'),
-        item('b', 'body', 'html'),
-        item('h', 'h1', 'b'),
-        item('s', 'script', 'b'),
-      ],
-      reads,
-    );
-    expect(layers).toHaveLength(1);
-    expect(layers[0]).toMatchObject({ label: 'Hi', kind: 'text', detail: '' });
-  });
-
-  it('labels boxes by tag with class or id details, and keeps svg children out', () => {
-    const items = [
-      item('b', 'body'),
-      item('d', 'div', 'b'),
-      item('p', 'p', 'd'),
-      item('g', 'svg', 'd', 'svg'),
-      item('c', 'circle', 'g', 'svg'),
-      item('i', 'img', 'd'),
-    ];
-    const [div] = buildLayers(items, reads);
-    expect(div).toMatchObject({ label: 'div', detail: '.card', kind: 'box' });
-    expect(div?.children.map((l) => [l.label, l.detail, l.kind])).toEqual([
-      ['Some words', '#intro', 'text'],
-      ['svg', '', 'svg'],
-      ['img', '', 'image'],
+  it('takes the engine layers as rows, details defaulting to empty', () => {
+    const [l] = fromEngine([
+      {
+        id: 'e4',
+        tag: 'h1',
+        label: 'Hi',
+        kind: 'text',
+        hidden: false,
+        hiddenByAncestor: false,
+        locked: false,
+        ownLock: false,
+        named: false,
+        children: [],
+      },
     ]);
-    expect(div?.children[1]?.children).toEqual([]);
-  });
-
-  it('prefers the given name and clips long text', () => {
-    const named = { ...item('h', 'h1', 'b'), name: 'Title' };
-    expect(buildLayers([item('b', 'body'), named], reads)[0]?.label).toBe('Title');
-    expect(clip('a'.repeat(70))).toHaveLength(58);
+    expect(l).toMatchObject({ id: 'e4', label: 'Hi', kind: 'text', detail: '' });
   });
 
   it('filters keeping ancestors, flattens open rows, and finds ranges', () => {
-    const layers = buildLayers(
-      [item('b', 'body'), item('d', 'div', 'b'), item('p', 'p', 'd'), item('h', 'h1', 'b')],
-      reads,
-    );
+    const layers = [
+      layer('d', 'div', [layer('p', 'Some words', [], '#intro')], '.card'),
+      layer('h', 'Hi'),
+    ];
     const found = filterLayers(layers, 'words');
     expect(found.map((l) => l.id)).toEqual(['d']);
     expect(found[0]?.children.map((l) => l.id)).toEqual(['p']);

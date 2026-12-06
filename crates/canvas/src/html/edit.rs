@@ -968,6 +968,7 @@ impl FrameDoc {
             &stripped.text,
         );
         let tops = fragment_nodes(&f);
+        check_as_written(&f, &tops, "replaceChildren", &self.id_of(node))?;
         let f_elements: Vec<NodeId> = tops
             .iter()
             .flat_map(|&t| f.elements_from(t).collect::<Vec<_>>())
@@ -1051,6 +1052,7 @@ impl FrameDoc {
             &stripped.text,
         );
         let tops = fragment_nodes(&f);
+        check_as_written(&f, &tops, "replaceElement", &self.id_of(node))?;
         let f_elements: Vec<NodeId> = tops
             .iter()
             .flat_map(|&t| f.elements_from(t).collect::<Vec<_>>())
@@ -1252,6 +1254,7 @@ impl FrameDoc {
         let (text, renamed) = self.rename_html_ids(&stripped.text, &ctx, rename, env)?;
         let f = ident::parse(&text, Some(&ctx), env.budget)?;
         let tops = fragment_nodes(&f);
+        check_as_written(&f, &tops, "insertElements", &self.id_of(parent))?;
         let f_elements: Vec<NodeId> = tops
             .iter()
             .flat_map(|&t| f.elements_from(t).collect::<Vec<_>>())
@@ -2640,6 +2643,30 @@ fn check_balance(find: &str, replace: &str) -> Result<(), HtmlError> {
             return Err(HtmlError::invalid_structure(format!(
                 "replaceText: the replacement must open and close <{tag}> tags as the found text does"
             )));
+        }
+    }
+    Ok(())
+}
+
+/// Refuses markup the parser does not read as written (CANVAS-EL-014, CANVAS-EDIT-020): an
+/// element it makes with no tag of its own, other than the table parts and document elements
+/// the parser always adds, means the written nesting broke, as `<p><div>a</div></p>` does (the
+/// stray `</p>` makes a second, empty `p`).
+fn check_as_written(f: &Tree, tops: &[NodeId], what: &str, target: &str) -> Result<(), HtmlError> {
+    for &top in tops {
+        for n in f.elements_from(top) {
+            let e = f.el(n);
+            let structural = e.ns == Namespace::Html
+                && matches!(
+                    e.name.as_str(),
+                    "html" | "head" | "body" | "tbody" | "tr" | "colgroup"
+                );
+            if e.implied() && !structural {
+                return Err(HtmlError::invalid_structure(format!(
+                    "{what}: the HTML for {target} does not parse as written: the parser makes an extra <{}>",
+                    e.name
+                )));
+            }
         }
     }
     Ok(())

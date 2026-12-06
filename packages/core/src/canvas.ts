@@ -70,6 +70,7 @@ import type {
   CanvasTokenUsage as TokenUsage,
   CanvasTreeEntry as TreeEntry,
   CanvasTreeOptions as TreeOptions,
+  CanvasLayerEntry as LayerEntry,
   CanvasVersionEntry as VersionEntry,
   CanvasVersionHtmlOptions as VersionHtmlOptions,
 } from '../wasm/usual_wasm.js';
@@ -99,6 +100,8 @@ export type {
   CanvasSelectOptions as SelectOptions,
   CanvasTreeEntry as TreeEntry,
   CanvasTreeOptions as TreeOptions,
+  CanvasLayerEntry as LayerEntry,
+  CanvasLayerComponent as LayerComponent,
   CanvasVersionHtmlOptions as VersionHtmlOptions,
   CanvasAnchor as Anchor,
   CanvasApplied as Applied,
@@ -373,6 +376,11 @@ export class Canvas implements Disposable {
   /** The document an iframe loads (CANVAS-EL-009). */
   renderFrame(frame: string, options?: RenderOptions): Rendered {
     return read(() => this.#inner.renderFrame(frame, optional(options)));
+  }
+
+  /** The frame's layers: `body`'s element descendants that are layers (CANVAS-EDIT-041). */
+  layers(frame: string): LayerEntry[] {
+    return read(() => this.#inner.layers(frame));
   }
 
   elementTree(frame: string, options?: TreeOptions): TreeEntry[] {

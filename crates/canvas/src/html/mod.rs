@@ -102,8 +102,8 @@ pub use ops::{
     Place, PlaceKind, RegionGuard, RenameIds, RenamedId, Restack, SourceEdit, TagRestore,
 };
 pub use reads::{
-    Ancestor, AttributeEntry, ChildNode, ElementEntry, Hyperlink, Outline, OutlineOptions,
-    ReadHtml, ReadHtmlOptions, ReadMatch, SearchHit, SearchIn, TreeEntry,
+    Ancestor, AttributeEntry, ChildNode, ElementEntry, Hyperlink, LayerComponent, LayerEntry,
+    Outline, OutlineOptions, ReadHtml, ReadHtmlOptions, ReadMatch, SearchHit, SearchIn, TreeEntry,
 };
 pub use selector::{Selected, Selector};
 pub use serialize::{escape_attr, escape_text, inner_html, outer_html};
