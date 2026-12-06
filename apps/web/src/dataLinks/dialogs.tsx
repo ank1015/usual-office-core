@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { LinkState, LinkTarget } from '@usual-office/core';
+import type { LinkReference, LinkState, LinkTarget } from '@usual-office/core';
 import { useEditor } from '../editor/editor.tsx';
 import { RibbonDialog, RibbonField, openDialog } from '../editor/ribbon/controls.tsx';
 import { Select } from '../editor/ribbon/Select.tsx';
 import { useFileInfo } from '../editor/fileInfo.ts';
-import { useDocView } from '../doc/docState.ts';
+import { docView, useDocView } from '../doc/docState.ts';
 import { insertTarget } from '../doc/insert/insertEdit.ts';
 import { parseShown, entries, type Entry, type Place } from './sources.ts';
+import { parseSheetAddress, partName, rangeAddress } from './sheetSources.ts';
 import { resolver } from './resolver.ts';
 import {
   display,
@@ -18,7 +19,7 @@ import {
   updateLinks,
 } from './commands.ts';
 
-const noDocuments: { id: string; name: string }[] = [];
+const noDocuments: { id: string; name: string; kind?: string }[] = [];
 
 export function openLinkedContent(change?: Entry[]) {
   const target = insertTarget();
@@ -35,7 +36,11 @@ function Choose({
 }) {
   const editor = useEditor();
   const tabs = useFileInfo()?.docs;
-  const files = useMemo(() => tabs?.filter((d) => d.kind !== 'sheet') ?? noDocuments, [tabs]);
+  // The workbook's documents and sheets (LINK-UI-003, LINK-SHEET-005).
+  const files = useMemo(
+    () => tabs?.filter((d) => d.id !== editor.documentId && !d.hidden) ?? noDocuments,
+    [tabs, editor.documentId],
+  );
   const [file, setFile] = useState(
       change?.[0]?.state.link.part ?? files.find((f) => f.id !== editor.documentId)?.id ?? '',
     ),
@@ -74,9 +79,34 @@ function Choose({
     async function read() {
       let f = chosen,
         p = place;
+      const cells = address.trim() ? parseSheetAddress(address.trim()) : undefined;
+      if (cells) {
+        // A sheet's address, kept as typed (LINK-REF-001).
+        const match = files.find(
+          (candidate) =>
+            candidate.kind === 'sheet' && candidate.name.toLowerCase() === cells.name.toLowerCase(),
+        );
+        if (!match) throw new Error(cells.name + ' is not in this workbook.');
+        const link: LinkReference = {
+          file: docView().workbook ?? '',
+          part: match.id,
+          at: { range: rangeAddress(cells.range) },
+          shown: partName(match.name) + '!' + rangeAddress(cells.range),
+        };
+        const r = await resolver.get(link, editor.documentId);
+        const state = {
+          link: { ...link, shown: r.shown ?? link.shown },
+          checked: Date.now(),
+          ...(r.value && { cached: r.value }),
+          ...(r.error && { error: r.error }),
+        };
+        if (active) setResponse({ key, state });
+        return;
+      }
       if (address.trim()) {
         const parsed = parseShown(address.trim());
-        if (!parsed) throw new Error("Enter Notes#Bookmark or 'Document name'#Bookmark.");
+        if (!parsed)
+          throw new Error("Enter Notes#Bookmark, 'Document name'#Bookmark or Summary!B4:D20.");
         const match = files.find(
           (candidate) => candidate.name.toLowerCase() === parsed.name.toLowerCase(),
         );

@@ -170,7 +170,7 @@ its reference changes undo together.
 
 Copy and cut show a moving dashed border and a status message. Enter pastes the active copy into
 the selection. The ribbon and context menu offer the same Paste Special choices. Formulas only and
-Link to source are available for a copied range from the workbook. The Insert submenu offers Insert Copied Cells with Shift
+Paste Link are available for a copied range from the workbook. The Insert submenu offers Insert Copied Cells with Shift
 Cells Right and Shift Cells Down while a copy is active. A floating Paste Options button at the
 bottom-right of the pasted range lets users reapply the last paste in another mode as one undo step.
 It shows a clipboard icon, Ctrl, and a dropdown arrow. The menu lists Paste, the six Paste

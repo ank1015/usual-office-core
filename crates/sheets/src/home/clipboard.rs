@@ -390,7 +390,19 @@ impl Workbook {
                 "paste links can make up to one million formulas",
             ));
         }
-        let name = sheet.name.replace('\'', "''");
+        // As Excel's Paste Link writes them (LINK-SHEET-004): one cell as an absolute reference,
+        // a range as a relative one in each cell; the sheet's name quoted only when it must be.
+        let name = &sheet.name;
+        let prefix = if !name.is_empty()
+            && name.chars().all(|c| c.is_alphanumeric() || c == '_')
+            && !name.starts_with(|c: char| c.is_ascii_digit())
+            && CellRef::from_a1(name).is_err()
+        {
+            format!("{name}!")
+        } else {
+            format!("'{}'!", name.replace('\'', "''"))
+        };
+        let absolute = source.range.is_single_cell();
         let place = Placement {
             target: source.range,
             source: target,
@@ -398,10 +410,14 @@ impl Workbook {
         for row in target.start_row..=target.end_row {
             for col in target.start_col..=target.end_col {
                 let reference = place.cell(CellRef { row, col }).to_a1();
-                let split = reference
-                    .find(|c: char| c.is_ascii_digit())
-                    .expect("an A1 row number");
-                let input = format!("='{name}'!${}${}", &reference[..split], &reference[split..]);
+                let input = if absolute {
+                    let split = reference
+                        .find(|c: char| c.is_ascii_digit())
+                        .expect("an A1 row number");
+                    format!("={prefix}${}${}", &reference[..split], &reference[split..])
+                } else {
+                    format!("={prefix}{reference}")
+                };
                 self.apply(Op::SetCell {
                     sheet: id.to_owned(),
                     row,

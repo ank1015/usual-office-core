@@ -29,7 +29,7 @@ pub use engine::Clock;
 pub(crate) use engine::Formulas;
 use functions::Function;
 pub use functions::{FunctionCategory, FunctionInfo, function_catalog};
-pub(crate) use links::{LinkKey, shown_input, shown_names, stored_input};
+pub(crate) use links::{LinkKey, shown_input, shown_names, stored_input, written_links};
 pub use names::{CalculationMode, DefinedName};
 pub(crate) use names::{key_of as name_key, renamed_qualifiers};
 pub(crate) use rewrite::{moved_input, removed_sheet, retarget_moved_input, translate_sorted};

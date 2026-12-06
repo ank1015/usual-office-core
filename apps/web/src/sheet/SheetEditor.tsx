@@ -56,14 +56,22 @@ export const SheetEditor = memo(function SheetEditor({ pending }: { pending: boo
   const at = route.page === 'doc' && route.id === info?.id ? route.at : undefined;
   const visited = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (pending || !at?.startsWith('sheet:')) {
+    if (pending || !at) {
       visited.current = undefined;
       return;
     }
     const key = `${editor.sheet}!${at}`;
     if (visited.current === key) return;
     const { rowCount, columnCount } = editor.view.layout;
-    const range = parseSelection(at.slice(6), rowCount, columnCount);
+    // `sheet:B4:D20`, or a link's anchor: a Sheet Table or a defined name (LINK-SHEET-005).
+    const area = at.startsWith('sheet:') ? undefined : editor.workbook.linkAnchorArea(at);
+    const range = area
+      ? area.sheet === editor.sheet
+        ? area.range
+        : undefined
+      : at.startsWith('sheet:')
+        ? parseSelection(at.slice(6), rowCount, columnCount)
+        : undefined;
     if (range) {
       visited.current = key;
       goToRange(editor, range);

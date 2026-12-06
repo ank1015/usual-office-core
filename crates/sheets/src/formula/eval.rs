@@ -1108,10 +1108,16 @@ impl Evaluation {
                 }
             }
             Operand::Array(array) if array.values.len() > 1 => Answer::Array(array),
-            Operand::Range(area) => Answer::Value(book.value(Place {
-                sheet: area.sheet,
-                at: area.first,
-            })),
+            // An empty cell a formula gives is 0, as in Excel (`=Summary!B4`).
+            Operand::Range(area) => Answer::Value(
+                match book.value(Place {
+                    sheet: area.sheet,
+                    at: area.first,
+                }) {
+                    Value::Empty => Value::Number(0.0),
+                    value => value,
+                },
+            ),
             other => Answer::Value(self.resolve(other, book)),
         }
     }

@@ -551,3 +551,57 @@ fn link_sheet_006_xlsx_writes_values_and_keeps_the_link_in_its_own_part() {
     let (back, _) = xlsx::read(&bytes).unwrap();
     assert!(back.data_links().is_empty());
 }
+
+fn paste_link(workbook: &mut Workbook, source: &str, at: &str) {
+    let copied = workbook.copy_range("summary", range(source)).unwrap();
+    let to = usual_sheets::CellRef::from_a1(at).unwrap();
+    workbook
+        .apply(Op::PasteRange {
+            sheet: FIRST.into(),
+            at: to,
+            source: copied,
+            mode: usual_sheets::PasteMode::LinkToSource,
+        })
+        .unwrap();
+}
+
+#[test]
+fn link_sheet_004_paste_link_writes_formulas_as_excel_does() {
+    let mut workbook = Workbook::new();
+    workbook
+        .apply(Op::AddSheet {
+            id: "summary".into(),
+            name: "Summary".into(),
+        })
+        .unwrap();
+    workbook
+        .apply(Op::AddSheet {
+            id: "cost".into(),
+            name: "Cost plan".into(),
+        })
+        .unwrap();
+    set_on(&mut workbook, "summary", "B4", "120");
+    set_on(&mut workbook, "summary", "C4", "x");
+    set_on(&mut workbook, "cost", "A1", "9");
+    // One cell: an absolute reference.
+    paste_link(&mut workbook, "B4", "A1");
+    assert_eq!(input(&workbook, "A1"), "=Summary!$B$4");
+    assert_eq!(value(&workbook, "A1"), Value::Number(120.0));
+    // A range: a relative reference in each cell; an empty source cell gives 0.
+    paste_link(&mut workbook, "B4:C5", "D1");
+    assert_eq!(input(&workbook, "D1"), "=Summary!B4");
+    assert_eq!(input(&workbook, "E2"), "=Summary!C5");
+    assert_eq!(value(&workbook, "E1"), Value::Text("x".into()));
+    assert_eq!(workbook.cell(FIRST, 1, 3).unwrap().unwrap().display, "0");
+    // A name with a space is quoted.
+    let copied = workbook.copy_range("cost", range("A1")).unwrap();
+    workbook
+        .apply(Op::PasteRange {
+            sheet: FIRST.into(),
+            at: usual_sheets::CellRef::from_a1("G1").unwrap(),
+            source: copied,
+            mode: usual_sheets::PasteMode::LinkToSource,
+        })
+        .unwrap();
+    assert_eq!(input(&workbook, "G1"), "='Cost plan'!$A$1");
+}

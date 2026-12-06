@@ -106,8 +106,12 @@ import type {
   SheetPivotTable as PivotTable,
   SheetCalculationMode as CalculationMode,
   SheetDefinedName as DefinedName,
+  SheetDataLink as DataLink,
   SheetDataLinkUse as DataLinkUse,
   SheetLinkAddress as LinkAddress,
+  SheetLinkArea as LinkArea,
+  SheetLinkPlace as LinkPlace,
+  SheetLinkReference as LinkReference,
   SheetLinkSource as LinkSource,
   SheetLinkValue as LinkValue,
   SheetPageLayout as PageLayout,
@@ -302,6 +306,7 @@ export type {
   SheetDataLink as DataLink,
   SheetDataLinkUse as DataLinkUse,
   SheetLinkAddress as LinkAddress,
+  SheetLinkArea as LinkArea,
   SheetLinkCellRef as LinkCellRef,
   SheetLinkError as LinkError,
   SheetLinkPlace as LinkPlace,
@@ -648,6 +653,31 @@ export class Workbook implements Disposable {
   /** The name the next hidden link anchor takes: `_Link1`, `_Link2`, … */
   nextLinkName(): string {
     return call(() => this.#inner.nextLinkName());
+  }
+
+  /** The links a formula names by names the workbook has no link for yet, as written. */
+  unknownLinks(input: string): LinkPlace[] {
+    return call(() => this.#inner.unknownLinks(input));
+  }
+
+  /** The links one cell's formula names, each once. */
+  cellLinks(sheet: string, row: number, col: number): LinkPlace[] {
+    return call(() => this.#inner.cellLinks(sheet, row, col));
+  }
+
+  /** The link the workbook keeps for a document's anchor, if any. */
+  dataLink(part: string, anchor: string): DataLink | undefined {
+    return call(() => this.#inner.dataLink(part, anchor));
+  }
+
+  /** The references of the links one sheet's formulas name, each once (LINK-SHEET-003). */
+  sheetLinkReferences(sheet: string): LinkReference[] {
+    return call(() => this.#inner.sheetLinkReferences(sheet));
+  }
+
+  /** The cells a Sheet Table or defined name covers, by its ID. */
+  linkAnchorArea(anchor: string): LinkArea | undefined {
+    return call(() => this.#inner.linkAnchorArea(anchor));
   }
 
   /** What a formula (`=...`) gives in a cell without being put there: its values, row by row. */

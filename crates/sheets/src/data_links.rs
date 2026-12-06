@@ -170,6 +170,15 @@ pub struct LinkSource {
     pub range: Range,
 }
 
+/// Cells of a sheet, by the sheet's ID.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct LinkArea {
+    pub sheet: String,
+    pub range: Range,
+}
+
 /// The workbook's links, by place.
 pub(crate) type Links = Rc<BTreeMap<LinkKey, DataLink>>;
 
@@ -353,17 +362,106 @@ impl Workbook {
             return input;
         }
         let links = &self.formulas.links;
-        let named = |part: &str, anchor: &str| {
-            let (part, anchor) = (part.to_lowercase(), anchor.to_lowercase());
-            links.iter().find_map(|(key, link)| {
-                let (p, a) = shown_names(&link.link.shown)?;
-                (p.to_lowercase() == part && a.to_lowercase() == anchor).then(|| key.clone())
-            })
-        };
-        match stored_input(&input, |key| links.contains_key(key), named) {
+        match stored_input(
+            &input,
+            |key| links.contains_key(key),
+            |part, anchor| self.link_named(part, anchor),
+        ) {
             std::borrow::Cow::Borrowed(_) => input,
             std::borrow::Cow::Owned(stored) => stored,
         }
+    }
+
+    /// The link a formula's names stand for (as its reference last showed them, without case).
+    fn link_named(&self, part: &str, anchor: &str) -> Option<LinkKey> {
+        let (part, anchor) = (part.to_lowercase(), anchor.to_lowercase());
+        self.formulas.links.iter().find_map(|(key, link)| {
+            let (p, a) = shown_names(&link.link.shown)?;
+            (p.to_lowercase() == part && a.to_lowercase() == anchor).then(|| key.clone())
+        })
+    }
+
+    /// The links a formula names by a document's and an anchor's names that the workbook has
+    /// no link for yet, as written: the app resolves them, and adds each (`setDataLink`) with
+    /// the formula (LINK-SHEET-002).
+    pub fn unknown_links(&self, input: &str) -> Vec<LinkPlace> {
+        if !input.starts_with('=') || !input.contains('#') {
+            return Vec::new();
+        }
+        let mut unknown: Vec<LinkPlace> = Vec::new();
+        for (part, anchor) in crate::formula::written_links(input) {
+            let key = (part, anchor);
+            if self.formulas.links.contains_key(&key) || self.link_named(&key.0, &key.1).is_some() {
+                continue;
+            }
+            let place = LinkPlace {
+                part: key.0,
+                anchor: key.1,
+            };
+            if !unknown.contains(&place) {
+                unknown.push(place);
+            }
+        }
+        unknown
+    }
+
+    /// The link kept for a place, if the workbook has one.
+    pub fn data_link(&self, part: &str, anchor: &str) -> Option<DataLink> {
+        self.formulas
+            .links
+            .get(&(part.to_owned(), anchor.to_owned()))
+            .cloned()
+    }
+
+    /// The references of the links the formulas of a sheet name, each once: what the open
+    /// sheet watches (LINK-SHEET-003).
+    ///
+    /// # Errors
+    /// Returns an error when the workbook has no such sheet.
+    pub fn sheet_link_references(&self, sheet: &str) -> Result<Vec<LinkReference>, Error> {
+        let index = self.sheet_index(sheet)?;
+        Ok(self
+            .formulas
+            .sheet_link_keys(index)
+            .into_iter()
+            .filter_map(|key| self.formulas.links.get(key).map(|l| l.link.clone()))
+            .collect())
+    }
+
+    /// The links one cell's formula names, each once, by place.
+    ///
+    /// # Errors
+    /// Returns an error when the workbook has no such sheet.
+    pub fn cell_data_links(&self, sheet: &str, at: CellRef) -> Result<Vec<LinkPlace>, Error> {
+        let index = self.sheet_index(sheet)?;
+        Ok(self
+            .formulas
+            .cell_link_keys(Place { sheet: index, at })
+            .into_iter()
+            .map(|(part, anchor)| LinkPlace {
+                part: part.clone(),
+                anchor: anchor.clone(),
+            })
+            .collect())
+    }
+
+    /// The cells a Sheet Table or a defined name (any, hidden ones too) covers, by its ID: where
+    /// "Open Source" goes (LINK-SHEET-005).
+    pub fn link_anchor_area(&self, anchor: &str) -> Option<LinkArea> {
+        for sheet in &self.sheets {
+            if let Some(table) = sheet.objects.tables.iter().find(|t| t.id == anchor) {
+                return Some(LinkArea {
+                    sheet: sheet.id.clone(),
+                    range: table.range,
+                });
+            }
+        }
+        let definition = self.formulas.names.values().find(|n| n.id == anchor)?;
+        let (sheet, range) = self.name_area(definition)?;
+        Some(LinkArea {
+            sheet: self.sheets[sheet].id.clone(),
+            range,
+        })
     }
 
     /// A formula as people read it: each link by the names its reference last showed.

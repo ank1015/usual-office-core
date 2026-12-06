@@ -681,6 +681,62 @@ impl Workbook {
         self.inner.next_link_name()
     }
 
+    /// The links a formula names by names the workbook has no link for yet, as written.
+    ///
+    /// # Errors
+    /// When serializing to JavaScript fails.
+    #[wasm_bindgen(js_name = unknownLinks, unchecked_return_type = "SheetLinkPlace[]")]
+    pub fn unknown_links(&self, input: &str) -> Result<JsValue, JsError> {
+        to_js(&self.inner.unknown_links(input))
+    }
+
+    /// The links one cell's formula names, each once.
+    ///
+    /// # Errors
+    /// When no sheet has the ID.
+    #[wasm_bindgen(js_name = cellLinks, unchecked_return_type = "SheetLinkPlace[]")]
+    pub fn cell_links(&self, sheet: &str, row: u32, col: u32) -> Result<JsValue, JsError> {
+        to_js(
+            &self
+                .inner
+                .cell_data_links(sheet, usual_sheets::CellRef { row, col })
+                .map_err(error)?,
+        )
+    }
+
+    /// The link the workbook keeps for a document's anchor, if any.
+    ///
+    /// # Errors
+    /// When serializing to JavaScript fails.
+    #[wasm_bindgen(js_name = dataLink, unchecked_return_type = "SheetDataLink | undefined")]
+    pub fn data_link(&self, part: &str, anchor: &str) -> Result<JsValue, JsError> {
+        match self.inner.data_link(part, anchor) {
+            Some(link) => to_js(&link),
+            None => Ok(JsValue::UNDEFINED),
+        }
+    }
+
+    /// The references of the links one sheet's formulas name, each once.
+    ///
+    /// # Errors
+    /// When no sheet has the ID.
+    #[wasm_bindgen(js_name = sheetLinkReferences, unchecked_return_type = "SheetLinkReference[]")]
+    pub fn sheet_link_references(&self, sheet: &str) -> Result<JsValue, JsError> {
+        to_js(&self.inner.sheet_link_references(sheet).map_err(error)?)
+    }
+
+    /// The cells a Sheet Table or defined name covers, by its ID.
+    ///
+    /// # Errors
+    /// When serializing to JavaScript fails.
+    #[wasm_bindgen(js_name = linkAnchorArea, unchecked_return_type = "SheetLinkArea | undefined")]
+    pub fn link_anchor_area(&self, anchor: &str) -> Result<JsValue, JsError> {
+        match self.inner.link_anchor_area(anchor) {
+            Some(area) => to_js(&area),
+            None => Ok(JsValue::UNDEFINED),
+        }
+    }
+
     /// What a formula gives in a cell without being put there, its values row by row.
     ///
     /// # Errors

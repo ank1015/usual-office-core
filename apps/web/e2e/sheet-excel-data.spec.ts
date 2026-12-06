@@ -73,7 +73,7 @@ test('[SHEETS-DATA-UI-001] the Data tab has direct filter and outline controls',
   await expect(connections.getByText('No queries or connections in this workbook.')).toBeVisible();
   await tools.getByRole('button', { name: 'More options' }).click();
   const more = menu(page, 'More options');
-  await expect(more.getByRole('menuitem', { name: 'Workbook Links' })).toBeDisabled();
+  await expect(more.getByRole('menuitem', { name: 'Edit Links' })).toBeEnabled();
   await expect(more.getByRole('menuitem', { name: 'Convert to Data Type' })).toBeDisabled();
 });
 

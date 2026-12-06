@@ -208,7 +208,8 @@ fn indirect_to_another_sheet_by_name() {
             name: "My data".into(),
         })
         .unwrap();
-    assert_eq!(value(&workbook, "A1"), Value::Empty);
+    // An empty cell a formula gives is 0, as in Excel.
+    assert_eq!(value(&workbook, "A1"), n(0.0));
     set_on(&mut workbook, "data", "B2", "42");
     assert_eq!(value(&workbook, "A1"), n(42.0));
 }
@@ -224,7 +225,7 @@ fn offset_moves_a_reference_and_recalculates() {
         ("C2", "=SUM(OFFSET(A1, 0, 0, 3, 1))"),
         ("C3", "=SUM(OFFSET(A1, 1, 0, 2))"),
     ]);
-    assert_eq!(value(&workbook, "C1"), Value::Empty);
+    assert_eq!(value(&workbook, "C1"), n(0.0));
     assert_eq!(value(&workbook, "C2"), n(6.0));
     assert_eq!(value(&workbook, "C3"), n(5.0));
     set(&mut workbook, "B2", "20");

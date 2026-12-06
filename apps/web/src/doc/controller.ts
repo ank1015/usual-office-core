@@ -1,6 +1,7 @@
 import { clipboardLink } from '../dataLinks/clipboard.ts';
 import { resolver } from '../dataLinks/resolver.ts';
 import { insertLink, updateLinks, currentEntry } from '../dataLinks/commands.ts';
+import { showToast } from '../editor/toast.tsx';
 import { clearFontMetrics } from './lineMetrics.ts';
 // What a document's editor does (`DocEditor.tsx`), apart from drawing it: the selection kept as
 // places in the text, each thing done to the text made operations (`edits.ts`) and applied
@@ -641,12 +642,21 @@ export class DocController {
     const contents = await readClipboard(false);
     if (contents === undefined || !current()) return;
     if (how === 'link' && contents.reference && !clipboardLink(contents.html)) {
-      const r = await resolver.get(contents.reference, this.#editor?.documentId);
+      let link = contents.reference;
+      // Cells copied from a sheet are anchored now, as Copy Link does (LINK-SHEET-001).
+      if ('range' in link.at && link.part)
+        try {
+          link = await resolver.anchor(link.part, link.at);
+        } catch (e) {
+          showToast(e instanceof Error ? e.message : 'Could not link to the cells.');
+          return;
+        }
+      const r = await resolver.get(link, this.#editor?.documentId);
       if (current())
         this.#on((index, selection) =>
           this.#perform(
             insertLink(index, selection, {
-              link: contents.reference as import('@usual-office/core').LinkReference,
+              link: { ...link, shown: r.shown ?? link.shown },
               checked: Date.now(),
               ...(r.value && { cached: r.value }),
               ...(r.error && { error: r.error }),

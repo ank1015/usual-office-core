@@ -1165,6 +1165,47 @@ impl Formulas {
         })
     }
 
+    /// The links the formulas of one sheet name, each once, in the order first named.
+    pub(crate) fn sheet_link_keys(&self, sheet: usize) -> Vec<&super::LinkKey> {
+        let first = Place {
+            sheet,
+            at: CellRef { row: 0, col: 0 },
+        };
+        let last = Place {
+            sheet,
+            at: CellRef {
+                row: u32::MAX,
+                col: u32::MAX,
+            },
+        };
+        let mut keys: Vec<&super::LinkKey> = Vec::new();
+        for computed in self.cells.range(first..=last).map(|(_, c)| c) {
+            for node in &computed.formula.nodes {
+                if let Expr::Link(key) = node
+                    && !keys.contains(&&**key)
+                {
+                    keys.push(key);
+                }
+            }
+        }
+        keys
+    }
+
+    /// The links one cell's formula names, each once.
+    pub(crate) fn cell_link_keys(&self, place: Place) -> Vec<&super::LinkKey> {
+        let mut keys: Vec<&super::LinkKey> = Vec::new();
+        if let Some(computed) = self.cells.get(&place) {
+            for node in &computed.formula.nodes {
+                if let Expr::Link(key) = node
+                    && !keys.contains(&&**key)
+                {
+                    keys.push(key);
+                }
+            }
+        }
+        keys
+    }
+
     /// Whether a cell's formula names a document's anchor.
     pub(crate) fn names_links(&self, place: Place) -> bool {
         self.cells.get(&place).is_some_and(|computed| {

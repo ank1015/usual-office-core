@@ -1,14 +1,18 @@
 import type { DocRange, LinkReference } from '@usual-office/core';
+import { toA1 } from '@usual-office/core/sheets';
 import { docView } from '../doc/docState.ts';
 import { readFile, watchSaves } from '../storage.ts';
 import { exactAnchor, places, shown, type Place, type Query, type Resolution } from './sources.ts';
+import { liveBook, liveSheet } from './live.ts';
+import { parseRange, resolveSheet, sheetPlaces } from './sheetSources.ts';
 import type { Request } from './resolver.worker.ts';
 
 export interface LinkResolver {
   get(ref: LinkReference, consumer?: string): Promise<Resolution>;
   watch(ref: LinkReference, onChange: (r: Resolution) => void, consumer?: string): () => void;
   list(file: string): Promise<Place[]>;
-  anchor(file: string, place: string | DocRange): Promise<LinkReference>;
+  /** A document's place, by ID or as a selection; a sheet's, by ID or as cells (`{ range }`). */
+  anchor(file: string, place: string | DocRange | { range: string }): Promise<LinkReference>;
 }
 let worker: Worker | undefined,
   serial = 0;
@@ -39,12 +43,21 @@ function request<T>(payload: { queries: Query[] } | { book: string; file: string
 export function localResolver(
   batch: (q: Query[]) => Promise<Resolution[]>,
   subscribe: typeof watchSaves,
-  workbook = () => docView().workbook ?? '',
+  // The workbook open in this page: its sheets', or its open document's.
+  workbook = () => liveBook() ?? docView().workbook ?? '',
 ): LinkResolver {
   let queue: { query: Query; resolve: (r: Resolution) => void; reject: (e: unknown) => void }[] =
     [];
+  // A sheet open in this page is read from its engine as it is now (LINK-RESOLVE-001).
+  const live = (ref: LinkReference) =>
+    ref.file === workbook() ? liveSheet(ref.file, ref.part) : undefined;
   const get: LinkResolver['get'] = (ref, consumer) =>
     new Promise((resolve, reject) => {
+      const sheet = live(ref);
+      if (sheet) {
+        queueMicrotask(() => resolve(resolveSheet(sheet.live.workbook, sheet.tab, ref)));
+        return;
+      }
       if (!queue.length)
         setTimeout(() => {
           const requests = queue;
@@ -79,18 +92,68 @@ export function localResolver(
           () => {},
         );
       };
-      const stop = subscribe((msg) => {
-        if (msg.file === ref.part && workbook() === ref.file) update();
-      });
+      const sheet = live(ref);
+      let soon: ReturnType<typeof setTimeout> | undefined;
+      const stop = sheet
+        ? sheet.live.subscribe(() => {
+            clearTimeout(soon);
+            soon = setTimeout(update);
+          })
+        : subscribe((msg) => {
+            if (msg.file === ref.part && workbook() === ref.file) update();
+          });
       update();
       return () => {
         generation++;
+        clearTimeout(soon);
         stop();
       };
     },
-    list: (file) => request<Place[]>({ book: workbook(), file }),
+    list(file) {
+      const sheet = liveSheet(workbook(), file);
+      if (sheet) return Promise.resolve(sheetPlaces(sheet.live.workbook, sheet.tab));
+      return request<Place[]>({ book: workbook(), file });
+    },
     async anchor(file, place) {
       const book = workbook();
+      const sheet = liveSheet(book, file);
+      if (sheet || (typeof place === 'object' && 'range' in place)) {
+        if (!sheet) throw new Error('missingFile');
+        const { live: sheets, tab } = sheet;
+        let id: string;
+        if (typeof place === 'string') id = place;
+        else if ('range' in place) {
+          const range = parseRange(place.range);
+          if (!range) throw new Error('missingAddress');
+          // The Sheet Table or name the cells are exactly, or a new hidden name over them
+          // (LINK-SHEET-001), made as an ordinary edit of the sheet.
+          const existing = sheets.workbook.linkAnchorAt(tab.sheet, range);
+          if (existing) id = existing;
+          else {
+            const name = sheets.workbook.sheets().find((s) => s.id === tab.sheet)?.name;
+            if (name === undefined) throw new Error('missingAddress');
+            id = crypto.randomUUID();
+            const cells =
+              "='" + name.replaceAll("'", "''") + "'!" + absolute(range.startRow, range.startCol);
+            const refersTo =
+              range.startRow === range.endRow && range.startCol === range.endCol
+                ? cells
+                : cells + ':' + absolute(range.endRow, range.endCol);
+            const definition = {
+              id,
+              name: sheets.workbook.nextLinkName(),
+              sheet: tab.sheet,
+              refersTo,
+            };
+            if (!sheets.apply([{ type: 'setDefinedName', definition }]))
+              throw new Error('The selection could not be named.');
+          }
+        } else throw new Error('missingAddress');
+        const ref: LinkReference = { file: book, part: file, at: { anchor: id }, shown: '' };
+        const resolved = resolveSheet(sheets.workbook, tab, ref);
+        if (resolved.error || !resolved.shown) throw new Error('missingAddress');
+        return { ...ref, shown: resolved.shown };
+      }
       const view = docView();
       const body = view.documentId === file ? view.body : undefined;
       let id: string;
@@ -129,5 +192,8 @@ export function localResolver(
       return { file: book, part: file, at: { anchor: id }, shown: shown(title, name) };
     },
   };
+}
+function absolute(row: number, col: number) {
+  return toA1(row, col).replace(/^([A-Z]+)(\d+)$/, '$$$1$$$2');
 }
 export const resolver = localResolver((queries) => request<Resolution[]>({ queries }), watchSaves);

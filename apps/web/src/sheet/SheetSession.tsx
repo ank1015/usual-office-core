@@ -31,6 +31,7 @@ import { SheetBook } from './SheetBook.ts';
 import { sheetCsv } from './csv.ts';
 import { openVersionHistory } from './versions/VersionHistory.tsx';
 import { openPanel } from './panels.ts';
+import { useSheetDataLinks } from './links/dataLinks.ts';
 
 const report = (error: unknown) =>
   showToast(error instanceof Error ? error.message : String(error));
@@ -130,6 +131,7 @@ export const SheetSession = memo(function SheetSession({
     file.sheet,
     session.revision,
   );
+  useSheetDataLinks(editor, session, book, docs, file.sheet ? file.id : undefined);
   useLayoutEffect(() => {
     gridTabHistory.set(book, ({ reverse, before, after, record }) => {
       editor.recordTabs(reverse, { before, after });

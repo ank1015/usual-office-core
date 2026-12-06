@@ -88,6 +88,11 @@ pub(crate) fn formula_link(shown: &str) -> Option<String> {
     })
 }
 
+/// The links a formula's text names, as written (by names or by IDs), in order.
+pub(crate) fn written_links(input: &str) -> Vec<LinkKey> {
+    link_tokens(input).into_iter().map(|(_, key)| key).collect()
+}
+
 /// The links a formula's text names, with their spans, in order.
 fn link_tokens(input: &str) -> Vec<(std::ops::Range<usize>, LinkKey)> {
     if !input.starts_with('=') || !input.contains('#') {

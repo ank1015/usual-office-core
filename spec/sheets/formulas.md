@@ -48,8 +48,9 @@ Parentheses group. Text used as a number is a number when it reads as one (`="2"
 - A formula whose answer is a range of more than one cell (`=A1:A2`, not inside a function that
   takes a range) gives `#VALUE!`; spilling it into the cells below, as Google Sheets does, is a
   later change. A one-cell range (`=A1:A1`) gives that cell's value.
-- An empty cell is nothing: `=A9` (A9 empty) gives `{ type: 'empty' }`; used as a number it is 0
-  (`=A9+1` is 1), as text it is `""` (`=A9&"x"` is `x`).
+- An empty cell is nothing: used as a number it is 0 (`=A9+1` is 1), as text it is `""`
+  (`=A9&"x"` is `x`). A formula whose answer is an empty cell (`=A9`, A9 empty) gives 0, as in
+  Excel, so that Paste Link's `=Summary!B4` of an empty cell shows 0 (LINK-SHEET-004).
 - A reference past the last row or column, or to a sheet there is no such, gives `#REF!`.
 
 ### SHEETS-FORMULA-004: Recalculation
