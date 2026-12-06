@@ -88,7 +88,7 @@ test.describe('the bar', () => {
     expect(list.x).toBe(first.x);
   });
 
-  test('Workbook Statistics is at the right, beside the zoom, after the selection’s statistics', async ({
+  test('Workbook Statistics is at the right, beside the zoom, with no selection statistics', async ({
     page,
   }) => {
     await newSpreadsheet(page);
@@ -97,15 +97,14 @@ test.describe('the bar', () => {
     await page.keyboard.press('Shift+ArrowDown');
     const statistics = await box(status(page).getByRole('button', { name: 'Workbook Statistics' }));
     const zoom = await box(status(page).getByRole('group', { name: 'Zoom' }));
-    const summary = await box(status(page).getByRole('group', { name: 'Selection statistics' }));
     const add = await box(status(page).getByRole('button', { name: 'Add Document' }));
-    // Right of the middle, just before the zoom, after the selection's statistics.
+    // Right of the middle, just before the zoom; no selection statistics.
     expect(statistics.x).toBeGreaterThan(1512 / 2);
     expect(statistics.x).toBeGreaterThan(add.x + add.width + 200);
     const toZoom = zoom.x - (statistics.x + statistics.width);
     expect(toZoom).toBeGreaterThanOrEqual(0);
     expect(toZoom).toBeLessThanOrEqual(12);
-    expect(summary.x + summary.width).toBeLessThanOrEqual(statistics.x);
+    await expect(status(page).getByRole('group', { name: 'Selection statistics' })).toHaveCount(0);
     // Its place does not move with a copy.
     await page.getByRole('textbox', { name: 'Cell input' }).evaluate((input) =>
       input.dispatchEvent(

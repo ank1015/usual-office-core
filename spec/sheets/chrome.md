@@ -19,7 +19,8 @@ The header has, from the left: a link named "Back to the workspace", in the plac
 48px square of Excel's app launcher (with its hover), showing the app's logo (logo A, as on the
 workspace page), an image named "Usual Office", which opens the workspace; the text box "File
 name" and the local save status
-(`role="status"`). The status beside the title shows Saving…, Saved to this device, or Not saved.
+(`role="status"`): Saving…, Saved to this device, or Not saved, for screen readers only, as in
+Documents, until a save fails, when "Not saved" shows in red.
 
 ### SHEETS-CHROME-003: The toolbar
 
@@ -29,11 +30,14 @@ ribbon is narrow. See SHEETS-RIBBON-001 and SHEETS-RIBBON-002.
 
 ### SHEETS-CHROME-004: Collapsing the ribbon
 
-"Ribbon Display Options" at the ribbon's right end offers Always Show, Show tabs only, and
-Automatically hide. The tabs-only mode hides the command row until a tab is chosen or the
-expand button is used. It collapses again when the user clicks into the grid. Automatically
-hide keeps the row shown in a tall viewport and collapses it in a short viewport. The ribbon
-uses a single command row and reopening a workbook starts with Home shown.
+The tab row ends, as in Documents, with the mode menu ("Editing", or "Viewing"), the button
+"Comments", which opens or closes the Comments pane, and a chevron, "Collapse the ribbon" or
+"Expand the ribbon" (key tip ZR). Collapsed, the command row is hidden until a tab is chosen or the
+chevron is used, and the formula bar and the grid move up by its height. Reopening a workbook
+starts with the ribbon shown and Home chosen, Editing.
+
+Viewing changes nothing in the workbook: typing, the formula bar, undo, the menus and every
+ribbon command leave it as it was, and the ribbon's commands are shown off.
 
 ### SHEETS-CHROME-005: The formula bar
 
@@ -48,9 +52,9 @@ When the selected cell changes, the name box holds the new one's address. What t
 The 32px workbook status bar has the shared tabs at its left (DOCS-BOOK-004), each tab's
 icon and name centred on one line with the same spacing for documents and sheets. Tabs that do
 not fit scroll sideways (a mouse wheel scrolls them); there are no arrow buttons, and the list
-button reaches every tab. On the right a sheet shows the selection summary (Average, Count and
-Sum), Workbook Statistics, the zoom and Full Screen (SHEETS-CHROME-010). It shows no cell mode,
-no circular-reference warning and no Customize Status Bar menu: the user decided on these
+button reaches every tab. On the right a sheet shows Workbook Statistics, the zoom and Full Screen
+(SHEETS-CHROME-010). It shows no cell mode, no circular-reference warning, no Average, Count or
+Sum for the selection and no Customize Status Bar menu: the user decided on these
 departures from Excel. Switching to a document keeps the title bar and status bar in place.
 
 ### SHEETS-CHROME-007: The cells' text

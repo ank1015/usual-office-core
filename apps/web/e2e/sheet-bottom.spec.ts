@@ -236,50 +236,6 @@ test('tabs reorder by dragging and keep their order on reload', async ({ page })
   ]);
 });
 
-test('the selection summary: Average, Count and Sum, without Customize Status Bar', async ({
-  page,
-}) => {
-  await newSpreadsheet(page);
-  const status = page.getByRole('group', { name: 'Workbook status' });
-  const summary = status.getByRole('group', { name: 'Selection statistics' });
-  await page.keyboard.type('1000\n2000.5\nrent\n');
-  await cell(page, 'A1').click();
-  // One cell: nothing to summarise.
-  await expect(summary).toHaveCount(0);
-
-  await page.keyboard.press('Shift+ArrowDown');
-  await page.keyboard.press('Shift+ArrowDown');
-  await page.keyboard.press('Shift+ArrowDown');
-  await expect(summary).toHaveText('Average: 1,500.25Count: 3Sum: 3,000.5');
-  await expect(summary).toHaveCSS('user-select', 'none');
-
-  // No menu chooses the statistics: not from the bar's right-click, and no button for it.
-  await summary.click({ button: 'right' });
-  await expect(page.getByRole('menu', { name: 'Customize Status Bar' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Customize Status Bar' })).toHaveCount(0);
-  await expect(summary.getByRole('button')).toHaveCount(0);
-
-  // It follows the selection, and the values.
-  await page.keyboard.press('Shift+ArrowUp');
-  await expect(summary).toHaveText('Average: 1,500.25Count: 3Sum: 3,000.5');
-  await page.keyboard.press('Shift+ArrowUp');
-  await expect(summary).toHaveText('Average: 1,500.25Count: 2Sum: 3,000.5');
-  await page.keyboard.press('Shift+ArrowUp');
-  await expect(summary).toHaveCount(0);
-  await cell(page, 'B1').click();
-  await page.keyboard.type('3000\n');
-  await cell(page, 'A1').click();
-  await page.keyboard.press('Shift+ArrowRight');
-  await expect(summary).toHaveText('Average: 2,000Count: 2Sum: 4,000');
-  await page.keyboard.press('Control+z');
-  await expect(summary).toHaveText('Average: 1,000Count: 1Sum: 1,000');
-
-  // Text only: the count alone.
-  await cell(page, 'A3').click();
-  await page.keyboard.press('Shift+ArrowDown');
-  await expect(summary).toHaveText('Count: 1');
-});
-
 test('zoom is remembered independently for each sheet after reload', async ({ page }) => {
   await newSpreadsheet(page);
   const field = page.getByRole('textbox', { name: 'Zoom percentage' });

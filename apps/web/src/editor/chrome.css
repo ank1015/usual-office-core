@@ -126,18 +126,6 @@
   white-space: nowrap;
 }
 
-.editor.sheet-active .x-sheet-saved:not([data-state='failed']) {
-  display: flex;
-  align-items: center;
-  width: auto;
-  height: 24px;
-  margin-inline-start: 6px;
-  padding-inline: 4px;
-  clip-path: none;
-  color: var(--x-text-3);
-  font-size: 12px;
-}
-
 .editor.sheet-active .x-top-bar .editor-title {
   max-width: clamp(80px, calc((100vw - 460px) / 2 - 170px), 320px);
 }
@@ -1665,11 +1653,6 @@
     content: 'Σ';
     font-size: 16px;
   }
-  .sheet-active .doc-status .x-summary {
-    max-width: 70px;
-    overflow: hidden;
-    white-space: nowrap;
-  }
   .sheet-active .doc-status .x-zoom > .x-bar-button {
     display: none;
   }
@@ -1792,17 +1775,6 @@
 }
 .sheet-tab-dialog option {
   padding: 5px 10px;
-}
-
-.sheet-active .doc-status .x-summary {
-  display: flex;
-  flex: 0 1 auto;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-  padding: 0 6px;
-  overflow: hidden;
-  white-space: nowrap;
 }
 
 .sheet-active .doc-status .x-zoom-box {

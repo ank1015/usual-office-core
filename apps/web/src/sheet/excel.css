@@ -383,20 +383,20 @@
     display: none;
   }
 
-  .x-ribbon-expand {
-    position: absolute;
-    top: 0;
-    right: 8px;
-    width: 32px;
-    height: 32px;
-    padding: 0;
-    border: 0;
-    border-radius: 4px;
-    background: transparent;
+  /* Editing and Comments at the tab row's end, before the ribbon's collapse toggle, as in
+   Documents. */
+  .x-mode {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    margin: 0 6px 0 auto;
+    align-self: center;
   }
 
-  .x-ribbon-expand:hover {
-    background: var(--x-pressed);
+  /* Viewing: the commands are there, and off. */
+  .x-ribbon[data-viewing] .x-tab-panel {
+    opacity: 0.45;
   }
 
   .x-tab-panel {
@@ -457,26 +457,6 @@
     position: absolute;
     top: 4px;
     left: 4px;
-    width: 1px;
-    height: 24px;
-    background: var(--x-divider);
-    content: '';
-  }
-
-  .x-ribbon-end {
-    position: relative;
-    display: flex;
-    flex: none;
-    align-items: center;
-    height: 32px;
-    margin-left: 4px;
-    padding-left: 9px;
-  }
-
-  .x-ribbon-end::before {
-    position: absolute;
-    top: 4px;
-    left: 0;
     width: 1px;
     height: 24px;
     background: var(--x-divider);

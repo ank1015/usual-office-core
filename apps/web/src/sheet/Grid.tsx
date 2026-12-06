@@ -1,4 +1,5 @@
 import { protectedSheet, sheetPolicy, selectableLine } from './protection/policy.ts';
+import { useSheetMode } from './sheetMode.ts';
 import {
   type CellRef,
   type InsertShift,
@@ -114,7 +115,9 @@ type PointerAt = { pointerId: number; clientX: number; clientY: number };
 
 /** The formula bar keeps the keyboard even when typing edits a cell. Mounting another cell input
  * at the start of editing would lose the keys typed before it could take focus. */
-export function Grid({ readOnly = false }: { readOnly?: boolean }) {
+export function Grid({ readOnly: history = false }: { readOnly?: boolean }) {
+  const viewing = useSheetMode() === 'Viewing';
+  const readOnly = history || viewing;
   const editor = useEditor();
   const { drawing: objectId, drawings: selectedDrawings, pivot: pivotId } = useObjects();
   const chartId = useSelectedChart();

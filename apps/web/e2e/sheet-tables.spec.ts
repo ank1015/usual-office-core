@@ -215,8 +215,14 @@ test('[TBL-08, TBL-09, TBL-10] filtered rows keep their values and visible rows 
   const background = (address: string) =>
     cell(page, address).evaluate((element) => getComputedStyle(element).backgroundColor);
   expect(await background('B2')).not.toBe(await background('B4'));
+  // The visible rows' values, as SUBTOTAL counts them.
+  await cell(page, 'H1').click();
+  await page.keyboard.type('=SUBTOTAL(109,B2:B4)\n');
+  await expect(cell(page, 'H1')).toHaveText('8');
+  await cell(page, 'H1').click();
+  await page.keyboard.press('Delete');
+  await expect(cell(page, 'H1')).toHaveText('');
   await namedSelection(page, 'B2:B4');
-  await expect(page.getByRole('group', { name: 'Selection statistics' })).toHaveText(/Sum: 8$/);
   await page.screenshot({
     animations: 'disabled',
     path: test.info().outputPath('table-filtered-rows.png'),

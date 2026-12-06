@@ -6,7 +6,7 @@ import { openFindPane, setFind } from '../../doc/findState.ts';
 import { type Action, rankActions, withRecent } from './commandSearch.ts';
 import { allCommands, type Command, setRibbonTab } from './commands.ts';
 import { Icon } from './Icon.tsx';
-import { displayChord, shortcutForLabel } from '../shortcuts.ts';
+import { chordWords, shortcutForLabel } from '../shortcuts.ts';
 import { searchableItems, shortcutText } from './menu.tsx';
 
 const MOST_ACTIONS = 8;
@@ -208,7 +208,7 @@ export function SearchBox() {
         aria-controls={`${id}-results`}
         aria-autocomplete="list"
         aria-activedescendant={shown && active !== undefined ? `${id}-${active}` : undefined}
-        placeholder={`Search for tools, help, and more (${displayChord(shortcutForLabel('Search for tools, help, and more') ?? '')})`}
+        placeholder={`Search for tools, help, and more (${chordWords(shortcutForLabel('Search for tools, help, and more') ?? '')})`}
         value={query}
         onFocus={() => {
           setAt(0);

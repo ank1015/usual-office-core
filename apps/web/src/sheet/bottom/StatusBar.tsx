@@ -1,6 +1,5 @@
-// A grid's status bar: the paste and filter messages on the left; the selection's statistics,
-// Workbook Statistics, the zoom and Full Screen on the right. Excel's cell mode ("Ready"),
-// circular references and Customize Status Bar are left out (the user's decision).
+// A grid's status bar: the paste and filter messages on the left; Workbook Statistics, the zoom and Full Screen on the right. Excel's cell mode ("Ready"),
+// circular references, the selection's Average, Count and Sum, and Customize Status Bar are left out (the user's decision).
 
 import { memo, useState, useSyncExternalStore } from 'react';
 
@@ -12,7 +11,6 @@ import { filteredRowCount } from '../filter/visibleRows.ts';
 import { openDialog } from '../ribbon/controls.tsx';
 import { Icon } from '../ribbon/Icon.tsx';
 import { Dropdown, MenuEntries, useDropdown } from '../ribbon/menu.tsx';
-import { SelectionSummary } from './SelectionSummary.tsx';
 import { WorkbookStatistics } from './WorkbookStatistics.tsx';
 
 import { ZOOM_PRESETS } from './zoom.ts';
@@ -54,7 +52,6 @@ export const StatusBar = memo(function StatusBar() {
         </span>
       ) : null}
       <span className="status-spacer" />
-      <SelectionSummary />
       <button
         type="button"
         className="x-status-button"
