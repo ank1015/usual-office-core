@@ -166,6 +166,9 @@ export type {
   SheetBorderRegions as BorderRegions,
   SheetBorderPreset as BorderPreset,
   SheetBorderStyle as BorderStyle,
+  SheetFillPattern as FillPattern,
+  SheetGradientFill as GradientFill,
+  SheetPatternStyle as PatternStyle,
   SheetCellFormat as CellFormat,
   SheetCellLink as CellLink,
   SheetCellNote as CellNote,
@@ -597,6 +600,12 @@ export class Workbook implements Disposable {
   /** What a formula (`=...`) gives in a cell without being put there: its values, row by row. */
   evaluateFormula(sheet: string, at: CellRef, input: string): Value[] {
     return call(() => this.#inner.evaluateFormula(sheet, at, input));
+  }
+
+  /** The imported workbook's theme colours (light 1, dark 1, light 2, dark 2, accents 1 to 6,
+   * hyperlink, followed hyperlink), or null for the default theme. */
+  theme(): string[] | null {
+    return call(() => this.#inner.theme());
   }
 
   /** When the workbook recalculates formulas. */

@@ -472,6 +472,7 @@ fn errors_average_variants_and_stop_if_true() {
                 max: None,
                 bar_only: false,
                 gradient: false,
+                legacy: false,
             },
         ),
     );
@@ -504,6 +505,7 @@ fn automatic_data_bars_keep_a_signed_axis_and_gradient_across_reopen() {
                 min: None,
                 max: None,
                 bar_only: false,
+                legacy: false,
             },
         ),
     );
@@ -568,6 +570,7 @@ fn scales_bars_and_icons_take_excel_thresholds() {
                 }),
                 bar_only: true,
                 gradient: false,
+                legacy: false,
             },
         ),
     );
@@ -919,6 +922,7 @@ fn every_new_kind_of_rule_comes_back_from_the_file() {
             max: Some(Threshold::Max),
             bar_only: true,
             gradient: false,
+            legacy: false,
         },
         ConditionalEffect::ColorScale {
             stops: vec![

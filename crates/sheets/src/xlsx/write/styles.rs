@@ -1,7 +1,10 @@
 use super::{Attributes, Xml, bit};
-use crate::xlsx::{NS, styles::Style};
+use crate::xlsx::{
+    NS,
+    styles::{BORDER_STYLES, PATTERNS, Style},
+};
 use crate::{
-    Baseline, BorderPatch, BorderStyle, CellFormat, Change, HorizontalAlign, Rotation,
+    Baseline, Border, BorderPatch, CellFormat, Change, GradientKind, HorizontalAlign, Rotation,
     VerticalAlign, Wrap,
 };
 use std::collections::HashMap;
@@ -97,15 +100,15 @@ impl Catalog {
         }
         w.close("fonts");
         w.open("fills", &[("count", &(self.styles.len() + 1).to_string())]);
-        fill(&mut w, None, "none");
-        fill(&mut w, None, "gray125");
+        fill(&mut w, &CellFormat::default(), "none");
+        fill(&mut w, &CellFormat::default(), "gray125");
         for s in self.styles.iter().skip(1) {
-            fill(&mut w, s.format.fill_color.as_deref(), "none");
+            fill(&mut w, &s.format, "none");
         }
         w.close("fills");
         w.open("borders", &[("count", &count)]);
         for s in &self.styles {
-            border(&mut w, &s.borders);
+            border(&mut w, &s.borders, &s.format);
         }
         w.close("borders");
         w.open("cellStyleXfs", &[("count", "1")]);
@@ -136,11 +139,11 @@ impl Catalog {
             if let Some(n) = f.number_format.as_ref().and_then(crate::numfmt::pattern_of) {
                 w.empty("numFmt", &[("numFmtId", "164"), ("formatCode", &n)]);
             }
-            if let Some(c) = &f.fill_color {
-                fill(&mut w, Some(c), "solid");
+            if has_fill(f) {
+                fill(&mut w, f, "solid");
             }
-            if style.borders != BorderPatch::default() {
-                border(&mut w, &style.borders);
+            if has_border(style) {
+                border(&mut w, &style.borders, f);
             }
             w.close("dxf");
         }
@@ -148,6 +151,14 @@ impl Catalog {
         w.close("styleSheet");
         w.finish()
     }
+}
+fn has_fill(f: &CellFormat) -> bool {
+    f.fill_color.is_some() || f.fill_pattern.is_some() || f.fill_gradient.is_some()
+}
+fn has_border(s: &Style) -> bool {
+    s.borders != BorderPatch::default()
+        || s.format.diagonal_up.is_some()
+        || s.format.diagonal_down.is_some()
 }
 fn has_font(f: &CellFormat) -> bool {
     f.font_family.is_some()
@@ -161,6 +172,7 @@ fn has_font(f: &CellFormat) -> bool {
         || f.text_color.is_some()
         || f.underline.is_some()
         || f.double_underline.is_some()
+        || f.accounting_underline.is_some()
         || f.baseline.is_some()
 }
 fn font(w: &mut Writer, f: &CellFormat, dxf: bool) {
@@ -192,10 +204,21 @@ fn font(w: &mut Writer, f: &CellFormat, dxf: bool) {
     if let Some(v) = f.font_size {
         w.empty("sz", &[("val", &v.to_string())]);
     }
+    let accounting = f.accounting_underline == Some(true);
     if f.double_underline == Some(true) {
-        w.empty("u", &[("val", "double")]);
+        let val = if accounting {
+            "doubleAccounting"
+        } else {
+            "double"
+        };
+        w.empty("u", &[("val", val)]);
     } else if let Some(v) = f.underline {
-        w.empty("u", &[("val", if v { "single" } else { "none" })]);
+        let val = match (v, accounting) {
+            (false, _) => "none",
+            (true, false) => "single",
+            (true, true) => "singleAccounting",
+        };
+        w.empty("u", &[("val", val)]);
     }
     if let Some(v) = f.baseline {
         w.empty(
@@ -211,51 +234,101 @@ fn font(w: &mut Writer, f: &CellFormat, dxf: bool) {
     }
     w.close("font");
 }
-fn fill(w: &mut Writer, color: Option<&str>, pattern: &str) {
+fn fill(w: &mut Writer, f: &CellFormat, pattern: &str) {
     w.open("fill", &[]);
-    w.open(
-        "patternFill",
-        &[(
-            "patternType",
-            if color.is_some() { "solid" } else { pattern },
-        )],
-    );
-    if let Some(c) = color {
-        w.empty("fgColor", &[("rgb", &argb(c))]);
+    if let Some(gradient) = &f.fill_gradient {
+        let mut a = Attributes::new();
+        if gradient.kind == GradientKind::Path {
+            a.push(("type", "path".into()));
+            for (name, value) in [
+                ("left", gradient.left),
+                ("right", gradient.right),
+                ("top", gradient.top),
+                ("bottom", gradient.bottom),
+            ] {
+                a.push((name, value.to_string()));
+            }
+        } else if gradient.degree != 0.0 {
+            a.push(("degree", gradient.degree.to_string()));
+        }
+        w.open_attrs("gradientFill", &a);
+        for stop in &gradient.stops {
+            w.open("stop", &[("position", &stop.position.to_string())]);
+            w.empty("color", &[("rgb", &argb(&stop.color))]);
+            w.close("stop");
+        }
+        w.close("gradientFill");
+    } else if let Some(p) = &f.fill_pattern {
+        let name = PATTERNS
+            .iter()
+            .find(|(_, style)| *style == p.style)
+            .map_or("solid", |(name, _)| name);
+        w.open("patternFill", &[("patternType", name)]);
+        w.empty("fgColor", &[("rgb", &argb(&p.color))]);
+        if let Some(c) = &f.fill_color {
+            w.empty("bgColor", &[("rgb", &argb(c))]);
+        }
+        w.close("patternFill");
+    } else {
+        let color = f.fill_color.as_deref();
+        w.open(
+            "patternFill",
+            &[(
+                "patternType",
+                if color.is_some() { "solid" } else { pattern },
+            )],
+        );
+        if let Some(c) = color {
+            w.empty("fgColor", &[("rgb", &argb(c))]);
+            // A differential fill's solid colour is its background.
+            if pattern == "solid" {
+                w.empty("bgColor", &[("rgb", &argb(c))]);
+            }
+        }
+        w.close("patternFill");
     }
-    w.close("patternFill");
     w.close("fill");
 }
-fn border(w: &mut Writer, b: &BorderPatch) {
-    w.open("border", &[]);
-    for (tag, change) in [
-        ("left", &b.left),
-        ("right", &b.right),
-        ("top", &b.top),
-        ("bottom", &b.bottom),
-    ] {
-        if let Change::Set(v) = change {
-            w.open(
-                tag,
-                &[(
-                    "style",
-                    match v.style {
-                        BorderStyle::Hairline => "hair",
-                        BorderStyle::Solid => "thin",
-                        BorderStyle::SolidMedium => "medium",
-                        BorderStyle::SolidThick => "thick",
-                        BorderStyle::Dashed => "dashed",
-                        BorderStyle::Dotted => "dotted",
-                        BorderStyle::Double => "double",
-                    },
-                )],
-            );
-            w.empty("color", &[("rgb", &argb(&v.color))]);
-            w.close(tag);
-        } else {
-            w.empty(tag, &[]);
-        }
+fn line(w: &mut Writer, tag: &str, line: Option<&Border>) {
+    if let Some(v) = line {
+        let style = BORDER_STYLES
+            .iter()
+            .find(|(_, style)| *style == v.style)
+            .map_or("thin", |(name, _)| name);
+        w.open(tag, &[("style", style)]);
+        w.empty("color", &[("rgb", &argb(&v.color))]);
+        w.close(tag);
+    } else {
+        w.empty(tag, &[]);
     }
+}
+fn border(w: &mut Writer, sides: &BorderPatch, format: &CellFormat) {
+    let mut attributes = Attributes::new();
+    if format.diagonal_up.is_some() {
+        attributes.push(("diagonalUp", "1".into()));
+    }
+    if format.diagonal_down.is_some() {
+        attributes.push(("diagonalDown", "1".into()));
+    }
+    w.open_attrs("border", &attributes);
+    for (tag, change) in [
+        ("left", &sides.left),
+        ("right", &sides.right),
+        ("top", &sides.top),
+        ("bottom", &sides.bottom),
+    ] {
+        let side = match change {
+            Change::Set(side) => Some(side),
+            _ => None,
+        };
+        line(w, tag, side);
+    }
+    // One diagonal element holds the line of both diagonals.
+    let diagonal = format
+        .diagonal_up
+        .as_ref()
+        .or(format.diagonal_down.as_ref());
+    line(w, "diagonal", diagonal);
     w.close("border");
 }
 
@@ -271,19 +344,8 @@ fn cell_formats(w: &mut Writer, styles: &[Style], ids: &[usize]) {
             &[
                 ("xfId", "0"),
                 ("fontId", font_id),
-                (
-                    "fillId",
-                    &if f.fill_color.is_some() { i + 1 } else { 0 }.to_string(),
-                ),
-                (
-                    "borderId",
-                    &if s.borders == BorderPatch::default() {
-                        0
-                    } else {
-                        i
-                    }
-                    .to_string(),
-                ),
+                ("fillId", &if has_fill(f) { i + 1 } else { 0 }.to_string()),
+                ("borderId", &if has_border(s) { i } else { 0 }.to_string()),
                 ("numFmtId", &num.to_string()),
                 (
                     "applyProtection",
@@ -304,6 +366,9 @@ fn cell_formats(w: &mut Writer, styles: &[Style], ids: &[usize]) {
                     HorizontalAlign::Left => "left",
                     HorizontalAlign::Center => "center",
                     HorizontalAlign::Right => "right",
+                    HorizontalAlign::Fill => "fill",
+                    HorizontalAlign::Justify => "justify",
+                    HorizontalAlign::Distributed => "distributed",
                 }
                 .into(),
             ));
@@ -315,12 +380,17 @@ fn cell_formats(w: &mut Writer, styles: &[Style], ids: &[usize]) {
                     VerticalAlign::Top => "top",
                     VerticalAlign::Middle => "center",
                     VerticalAlign::Bottom => "bottom",
+                    VerticalAlign::Justify => "justify",
+                    VerticalAlign::Distributed => "distributed",
                 }
                 .into(),
             ));
         }
         if let Some(v) = f.wrap {
             a.push(("wrapText", bit(v == Wrap::Wrap).into()));
+            if v == Wrap::Shrink {
+                a.push(("shrinkToFit", "1".into()));
+            }
         }
         if let Some(v) = f.indent {
             a.push(("indent", v.to_string()));

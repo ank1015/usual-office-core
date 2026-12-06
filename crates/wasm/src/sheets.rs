@@ -643,6 +643,16 @@ impl Workbook {
         )?)
     }
 
+    /// The colours of the imported workbook's theme (light 1, dark 1, light 2, dark 2, accents 1
+    /// to 6, hyperlink, followed hyperlink), or null for the default theme.
+    ///
+    /// # Errors
+    /// When serializing to JavaScript fails.
+    #[wasm_bindgen(unchecked_return_type = "string[] | null")]
+    pub fn theme(&self) -> Result<JsValue, JsError> {
+        to_js(&self.inner.theme())
+    }
+
     /// The workbook's calculation mode.
     ///
     /// # Errors

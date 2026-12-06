@@ -442,6 +442,7 @@ impl Workbook {
             sheets: self.sheets.clone(),
             formulas: self.formulas.shadow(),
             xlsx_default_font: self.xlsx_default_font.clone(),
+            theme: self.theme.clone(),
             grants: self.grants.clone(),
             structure_protected: self.structure_protected,
             structure_password: self.structure_password.clone(),

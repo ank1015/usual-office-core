@@ -35,3 +35,14 @@ Home Import and File › Open accept Word and Excel files. Opening an Excel file
 named after the file. Upload From Device adds its sheets together, making tab names unique while
 preserving references among the imported sheets. Download as Excel Workbook (.xlsx) includes all
 sheets and explains the omission of document tabs. CSV remains available.
+
+### SHEETS-XLSX-006: Keep Excel's cell formatting
+
+Exchange the sixteen pattern fills and gray0625 with their pattern and background colours,
+linear and path gradient fills, all thirteen border styles, diagonal up and down lines, fill,
+justify and distributed alignment, vertical justify and distributed, shrink to fit and the
+accounting underlines. Where two cells' borders share an edge, keep the heavier line, as Excel
+draws it. Keep the workbook theme's colours for its table styles. A data bar without Excel
+2010's extension runs from the lowest value to the highest, from a tenth to nine tenths of the
+cell, with no axis or negative colour. Column widths count digits of the workbook's Normal style
+font, as Excel counts them.

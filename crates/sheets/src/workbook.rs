@@ -21,6 +21,8 @@ pub struct Workbook {
     pub(crate) sheets: Vec<Sheet>,
     pub(crate) formulas: Formulas,
     pub(crate) xlsx_default_font: Option<crate::CellFormat>,
+    /// The twelve colours of an imported Excel workbook's theme, when it has one.
+    pub(crate) theme: Option<Vec<String>>,
     pub(crate) structure_protected: bool,
     pub(crate) structure_password: Option<crate::PasswordHash>,
     pub(crate) grants: crate::protection::Grants,
@@ -90,6 +92,7 @@ impl Workbook {
             sheets: vec![Sheet::new(FIRST_SHEET_ID.into(), FIRST_SHEET_NAME.into())],
             formulas: Formulas::default(),
             xlsx_default_font: None,
+            theme: None,
             structure_protected: false,
             structure_password: None,
             grants: crate::protection::Grants::default(),
@@ -101,10 +104,17 @@ impl Workbook {
             sheets: Vec::new(),
             formulas: Formulas::default(),
             xlsx_default_font: None,
+            theme: None,
             structure_protected: false,
             structure_password: None,
             grants: crate::protection::Grants::default(),
         }
+    }
+
+    /// The colours of the workbook's theme, as Excel orders them: light 1, dark 1, light 2,
+    /// dark 2, accents 1 to 6, hyperlink and followed hyperlink. None for the default theme.
+    pub fn theme(&self) -> Option<&[String]> {
+        self.theme.as_deref()
     }
 
     /// Applies an operation. Refused, it changes nothing.
