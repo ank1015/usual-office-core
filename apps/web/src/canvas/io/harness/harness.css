@@ -16,3 +16,18 @@ body,
   height: 100%;
   display: flex;
 }
+
+/* A sidebar's pane, at a sidebar's width. */
+.harness-part:not([data-part='present-window'], [data-part='stage-overlay']) {
+  width: 260px;
+  height: 100%;
+  overflow: auto;
+  border-right: 1px solid var(--x-stroke);
+}
+
+/* The stage's overlay, over a stage the size of the page. */
+.harness-part[data-part='stage-overlay'] {
+  position: relative;
+  flex: 1;
+  height: 100%;
+}

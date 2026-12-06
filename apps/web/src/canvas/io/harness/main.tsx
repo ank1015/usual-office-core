@@ -25,6 +25,8 @@ import { type PasteHow, copyFrames, cutFrames, pasteFrames } from '../frameClipb
 import { importPasted } from '../importCommands.ts';
 import { parseInteractions } from '../../prototype/interactions.ts';
 import { PresentWindow, present } from '../../prototype/present.tsx';
+import { PrototypePane } from '../../prototype/PrototypePane.tsx';
+import { ProtoOverlay } from '../../prototype/ProtoOverlay.tsx';
 import './harness.css';
 
 await loadCore();
@@ -40,7 +42,10 @@ let session = new CanvasSession(canvas, { author: localAuthor('You') });
 setIoContext(session, { tabName: () => 'Design' });
 
 /** The parts a test can show on the page, by name. */
-const parts = new Map<string, ComponentType<{ session: CanvasSession }>>();
+const parts = new Map<string, ComponentType<{ session: CanvasSession }>>([
+  ['prototype', PrototypePane],
+  ['stage-overlay', ProtoOverlay],
+]);
 let shown: string | undefined;
 let version = 0;
 const pageListeners = new Set<() => void>();
@@ -60,7 +65,11 @@ function Page() {
   const part = shown === undefined ? undefined : parts.get(shown);
   return (
     <div className="editor harness-page">
-      {part ? createElement(part, { key: version, session }) : null}
+      {part ? (
+        <div className="harness-part" data-part={shown}>
+          {createElement(part, { key: version, session })}
+        </div>
+      ) : null}
       <DialogHost />
       <Toasts />
     </div>

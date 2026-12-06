@@ -407,3 +407,260 @@ test('CANVAS-PROTO-019: editing a frame while the present window shows it update
   });
   await expect(screen(page, 'A').getByText('After')).toBeVisible();
 });
+
+/** Shows the Prototype pane with an element of a frame picked. */
+async function paneFor(page: Page, frame: string, selector: string) {
+  await page.evaluate(
+    ([f, s]) => {
+      const element = window.harness.canvas.select(f, s).elements[0] ?? '';
+      window.harness.session.pick({ frame: f, elements: [element] });
+      window.harness.show('prototype');
+      return element;
+    },
+    [frame, selector] as const,
+  );
+  return page.getByRole('group', { name: 'Interaction 1' });
+}
+
+const interactionsOf = (page: Page, frame: string, selector: string) =>
+  page.evaluate(
+    ([f, s]) =>
+      window.harness.canvas.interactions(f, window.harness.canvas.select(f, s).elements[0] ?? ''),
+    [frame, selector] as const,
+  );
+
+test('CANVAS-PROTO-020: changing a centred modal to bottom-center turns its backdrop off', async ({
+  page,
+}) => {
+  await openHarness(page);
+  await frames(page, [
+    {
+      id: 'a',
+      html: doc('<button data-uo-on="click" data-uo-action="overlay:modal">Open</button>'),
+    },
+    { id: 'modal', html: doc('<p>Modal</p>') },
+  ]);
+  const group = await paneFor(page, 'a', 'button');
+  await group.getByRole('combobox', { name: 'Position' }).selectOption('Bottom Center');
+  await expect
+    .poll(async () => (await interactionsOf(page, 'a', 'button'))[0]?.overlay)
+    .toMatchObject({ position: 'bottom-center', backdrop: false });
+  // A backdrop set by hand stays.
+  await group.getByRole('checkbox', { name: 'Darken background' }).check();
+  await group.getByRole('combobox', { name: 'Position' }).selectOption('Center');
+  await expect
+    .poll(async () => (await interactionsOf(page, 'a', 'button'))[0]?.overlay)
+    .toMatchObject({ position: 'center', backdrop: true });
+  // Each change is one undo step.
+  await page.evaluate(() => window.harness.session.undo());
+  await expect
+    .poll(async () => (await interactionsOf(page, 'a', 'button'))[0]?.overlay)
+    .toMatchObject({ position: 'bottom-center', backdrop: true });
+});
+
+test('CANVAS-PROTO-020: picking anchor on a 40 px tall button writes offset 0,40', async ({
+  page,
+}) => {
+  await openHarness(page);
+  await frames(page, [
+    {
+      id: 'a',
+      html: doc(
+        '<button style="height:40px" data-uo-on="click" data-uo-action="overlay:menu">Open</button>',
+      ),
+    },
+    { id: 'menu', html: doc('<p>Menu</p>') },
+  ]);
+  const group = await paneFor(page, 'a', 'button');
+  await group.getByRole('combobox', { name: 'Position' }).selectOption('Anchored to Trigger');
+  await expect
+    .poll(async () => (await interactionsOf(page, 'a', 'button'))[0]?.overlay?.offset)
+    .toEqual({ x: 0, y: 40 });
+  await expect(group.getByRole('textbox', { name: 'Offset Y' })).toHaveValue('40');
+  expect(await page.evaluate(() => window.harness.canvas.frameHtml('a'))).toContain(
+    'data-uo-overlay-offset="0,40"',
+  );
+});
+
+test('CANVAS-PROTO-020: interactions are added, changed and removed; locked elements are read-only', async ({
+  page,
+}) => {
+  await openHarness(page);
+  await frames(page, [
+    { id: 'a', html: doc('<button>Go</button>') },
+    { id: 'b', name: 'Second', html: doc('<p>B</p>') },
+  ]);
+  await paneFor(page, 'a', 'button');
+  await page.getByRole('button', { name: 'Add Interaction' }).click();
+  const group = page.getByRole('group', { name: 'Interaction 1' });
+  await expect(group.getByRole('combobox', { name: 'Frame' })).toHaveValue('b');
+  await group.getByRole('combobox', { name: 'Trigger' }).selectOption('After Delay');
+  await group.getByRole('textbox', { name: 'After (ms)' }).fill('900');
+  await group.getByRole('textbox', { name: 'After (ms)' }).press('Enter');
+  await expect
+    .poll(async () => (await interactionsOf(page, 'a', 'button'))[0])
+    .toMatchObject({ trigger: 'delay', delay: 900, action: 'navigate', target: 'b' });
+  await page.evaluate(() => window.harness.apply([{ type: 'deleteFrame', frame: 'b' }]));
+  await page.evaluate(() => window.harness.show('prototype'));
+  await expect(group.getByRole('combobox', { name: 'Frame' })).toContainText('Missing frame b');
+  await group.getByRole('button', { name: 'Remove Interaction' }).click();
+  await expect.poll(() => interactionsOf(page, 'a', 'button')).toEqual([]);
+  await page.evaluate(() => {
+    window.harness.apply([{ type: 'updateFrame', frame: 'a', locked: true }]);
+    window.harness.show('prototype');
+  });
+  await expect(page.getByRole('button', { name: 'Add Interaction' })).toBeDisabled();
+});
+
+test('CANVAS-PROTO-020: Start flow here sets the page flow start', async ({ page }) => {
+  await openHarness(page);
+  const pageId = await frames(page, [
+    { id: 'a', html: doc('<p>A</p>') },
+    { id: 'b', html: doc('<p>B</p>') },
+  ]);
+  await page.evaluate(() => {
+    window.harness.session.select(['b']);
+    window.harness.show('prototype');
+  });
+  await page.getByRole('button', { name: 'Start flow here' }).click();
+  await expect(page.getByText('Starts here')).toBeVisible();
+  expect(await page.evaluate((id) => window.harness.canvas.flowStart(id), pageId)).toMatchObject({
+    frame: 'b',
+    explicit: true,
+  });
+});
+
+/** Prototype mode over the stage, at the camera's start (80, 80) and zoom 1. */
+async function prototypeMode(page: Page) {
+  await page.evaluate(() => {
+    window.harness.session.setMode('prototype');
+    window.harness.show('stage-overlay');
+  });
+  return page.getByRole('group', { name: 'Prototype connections' });
+}
+
+test('CANVAS-PROTO-021: adjacent Cancel and OK that both close an overlay share one badge', async ({
+  page,
+}) => {
+  await openHarness(page);
+  await frames(page, [
+    {
+      id: 'modal',
+      html: doc(
+        '<div style="position:absolute;left:20px;top:200px;display:flex;gap:8px"><button data-uo-on="click" data-uo-action="close-overlay">Cancel</button><button data-uo-on="click" data-uo-action="close-overlay">OK</button></div><a style="position:absolute;left:20px;top:20px" data-uo-on="click" data-uo-action="navigate:next">Next</a><a style="position:absolute;left:20px;top:80px" data-uo-on="click" data-uo-action="back">Back</a>',
+      ),
+    },
+    { id: 'next', html: doc('<p>Next</p>') },
+  ]);
+  const layer = await prototypeMode(page);
+  await expect(layer.locator('.proto-hotspot')).toHaveCount(4);
+  await expect(layer.getByRole('img', { name: 'Close Overlay' })).toHaveCount(1);
+  await expect(layer.locator('.proto-badge-curve')).toHaveCount(3);
+  await expect(layer.getByRole('img', { name: 'Back' })).toHaveCount(1);
+  await expect(layer.locator('.proto-connector')).toHaveCount(1);
+  await expect(layer.getByRole('img', { name: 'Start' })).toHaveCount(1);
+});
+
+test('CANVAS-PROTO-021: a collapsed menu draws no hotspots for its items', async ({ page }) => {
+  await openHarness(page);
+  await frames(page, [
+    {
+      id: 'a',
+      html: doc(
+        '<button data-uo-on="click" data-uo-action="back">Menu</button><ul style="display:none"><li data-uo-on="click" data-uo-action="navigate:b">One</li><li data-uo-on="click" data-uo-action="navigate:b">Two</li></ul>',
+      ),
+    },
+    { id: 'b', html: doc('<p>B</p>') },
+  ]);
+  const layer = await prototypeMode(page);
+  await expect(layer.locator('.proto-hotspot')).toHaveCount(1);
+  await expect(layer.locator('.proto-connector')).toHaveCount(0);
+});
+
+test('CANVAS-PROTO-022: dragging the anchor box 10 px right changes the offset x by 10', async ({
+  page,
+}) => {
+  await openHarness(page);
+  await frames(page, [
+    {
+      id: 'a',
+      html: doc(
+        '<button style="position:absolute;left:40px;top:40px;height:30px" data-uo-on="click" data-uo-action="overlay:menu" data-uo-overlay-position="anchor" data-uo-overlay-offset="0,30">Open</button>',
+      ),
+    },
+    { id: 'menu', name: 'Menu', w: 120, h: 90, html: doc('<p>Menu</p>') },
+  ]);
+  await page.evaluate(() => {
+    const element = window.harness.canvas.select('a', 'button').elements[0] ?? '';
+    window.harness.session.pick({ frame: 'a', elements: [element] });
+  });
+  const layer = await prototypeMode(page);
+  const box = layer.getByRole('button', { name: 'Overlay Position' });
+  await expect(layer.getByText('Menu · 0, 30')).toBeVisible();
+  const at = await box.boundingBox();
+  const x = (at?.x ?? 0) + 20;
+  const y = (at?.y ?? 0) + 20;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 5, y);
+  await page.mouse.move(x + 10, y);
+  await page.mouse.up();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          window.harness.canvas.interactions(
+            'a',
+            window.harness.canvas.select('a', 'button').elements[0] ?? '',
+          )[0]?.overlay?.offset,
+      ),
+    )
+    .toEqual({ x: 10, y: 30 });
+  // One undo step per drag.
+  await page.evaluate(() => window.harness.session.undo());
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          window.harness.canvas.interactions(
+            'a',
+            window.harness.canvas.select('a', 'button').elements[0] ?? '',
+          )[0]?.overlay?.offset,
+      ),
+    )
+    .toEqual({ x: 0, y: 30 });
+});
+
+test('CANVAS-PROTO-022: dropping the handle on a frame replaces the click navigation with one to it', async ({
+  page,
+}) => {
+  await openHarness(page);
+  await frames(page, [
+    { id: 'a', html: doc('<button data-uo-on="click" data-uo-action="navigate:b">Go</button>') },
+    { id: 'b', html: doc('<p>B</p>') },
+    { id: 'c', html: doc('<p>C</p>') },
+  ]);
+  await page.evaluate(() => {
+    const element = window.harness.canvas.select('a', 'button').elements[0] ?? '';
+    window.harness.session.pick({ frame: 'a', elements: [element] });
+  });
+  const layer = await prototypeMode(page);
+  const handle = layer.getByRole('button', { name: 'Connect' });
+  const from = await handle.boundingBox();
+  const stage = await page.locator('.harness-part').boundingBox();
+  // Frame c is at design (1000, 0): the stage draws it at (1080, 80).
+  await page.mouse.move((from?.x ?? 0) + 5, (from?.y ?? 0) + 5);
+  await page.mouse.down();
+  await page.mouse.move((stage?.x ?? 0) + 1100, (stage?.y ?? 0) + 150);
+  await page.mouse.up();
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        window.harness.canvas.interactions(
+          'a',
+          window.harness.canvas.select('a', 'button').elements[0] ?? '',
+        ),
+      ),
+    )
+    .toMatchObject([{ trigger: 'click', action: 'navigate', target: 'c' }]);
+});

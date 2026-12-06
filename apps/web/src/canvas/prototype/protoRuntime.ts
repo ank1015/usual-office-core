@@ -29,6 +29,19 @@ function protoRuntime(parser: typeof interactionParser) {
   let pressing = false;
   let flashTimer = 0;
 
+  type Unmarked = { element: string; parent?: string | null; index: number };
+  /** Elements the render form leaves unmarked get their ids, as the frame runtime does. */
+  function mark(unmarked: unknown) {
+    if (!Array.isArray(unmarked)) return;
+    for (const entry of unmarked as Unmarked[]) {
+      const parentEl = entry.parent
+        ? document.querySelector(`[data-uo-id="${CSS.escape(entry.parent)}"]`)
+        : document.documentElement;
+      const el = parentEl?.children[entry.index];
+      if (el && !el.hasAttribute('data-uo-id')) el.setAttribute('data-uo-id', entry.element);
+    }
+  }
+
   const send = (message: unknown) => {
     if (port) call(post, port, [message]);
   };
@@ -264,6 +277,7 @@ function protoRuntime(parser: typeof interactionParser) {
       if (!data || data.type !== 'uo:port' || !event.ports[0]) return;
       event.stopImmediatePropagation();
       port = event.ports[0];
+      mark((data as { unmarked?: unknown }).unmarked);
       port.addEventListener('message', (message) => {
         const m = (message.data ?? {}) as Record<string, unknown>;
         const reqId = m['reqId'];
