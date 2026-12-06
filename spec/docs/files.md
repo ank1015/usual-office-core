@@ -143,7 +143,7 @@ on import, every run, mark, setting, style and list, every label, and its page. 
 
 ### DOCS-FILE-010: Downloading a document
 
-Home offers Download (each of the workbook's documents, DOCS-BOOK-007). File > Export offers Download as Word Document (.docx) for the document showing. Both save a document under its own name with filesystem-unsafe characters replaced by underscores.
+File › Export › This Document offers Download as Word Document (.docx) for the document showing, and Choose Tabs… for one ticked document (DOCS-BOOK-009). Both save a document under its own name with filesystem-unsafe characters replaced by underscores.
 
 ### DOCS-FILE-011: Opening a .docx
 
@@ -270,14 +270,11 @@ pattern, symbol font and Word numbering format, including levels with no visible
 
 File opens a menu as Word's on the web: at its top, a band saying whether the file is saved to
 this device, then New, Open, Create a Copy, Export, Print, Rename, Delete, Info and Options, each
-with its icon. New › Blank document makes and opens a new document. Open lists the other documents
-in this browser, most recently opened first (up to ten), then "View all files" (home) and "Open
-files from this device" (a Word file, imported as Import does). Create a Copy makes "Copy of" the
-document in this browser and opens it, or downloads a Word copy. Export downloads a Word document,
-a PDF (through the print view), Markdown (headings, lists, bold, italic, strikethrough, links and
-tables) or plain text (a line a paragraph, cells apart by tabs); deleted suggestions are left out.
-Info shows the name, location ("This device"), size and when it was created and modified, then
-Edit Links to Files and Open file location.
+with its icon. The menu is the workbook's (DOCS-BOOK-007). For a document, Export › This Document
+downloads a Word document, a PDF (through the print view), Markdown (headings, lists, bold,
+italic, strikethrough, links and tables) or plain text (a line a paragraph, cells apart by tabs);
+deleted suggestions are left out. Info shows the name, location ("This device"), size and when
+it was created and modified, then Edit Links to Files and Open file location.
 
 File › Rename selects the current title. File › Delete asks for confirmation in the app, then
 removes the local document and returns home. Share and Move are absent for local documents.

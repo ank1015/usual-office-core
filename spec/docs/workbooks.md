@@ -136,19 +136,78 @@ are next to each other in the tab order, and the group sits where its first docu
 
 ### DOCS-BOOK-007: Title, File menu and Home
 
+The File menu is the workbook's, the same whichever tab shows. Only Export's first item, Print,
+Version History and Options › AutoCorrect follow the kind of tab showing.
+
 - The title bar shows the workbook's name; editing it renames the workbook.
-- File › New › "Blank workbook" makes a new workbook (DOCS-BOOK-001) and shows it. Budget and To-do list each make a workbook with Document 1 and a filled-in sheet. The sheet opens first.
+- File › New › "Blank workbook" makes a new workbook (DOCS-BOOK-001) and shows it. Budget and
+  To-do list each make a workbook with Document 1 and a filled-in sheet. The sheet opens first.
+  After them, "New Document" and "New Sheet" add a tab to this workbook and show it, as the tab
+  bar's Add Document items do.
 - File › Open lists recently opened workbooks; "Open files from this device" opens a Word file as a
-  new workbook named after the file, holding one document of the same name.
+  new workbook named after the file, holding one document of the same name, an Excel file as
+  SHEETS-XLSX-005 says, or a workbook file (DOCS-BOOK-010).
 - File › Create a Copy › "Create a copy on this device" copies the whole workbook as "Copy of X",
-  with every sheet, group, document and its links (their `file` becomes the copy's ID). "Download a copy"
-  downloads the document showing as a Word file, or the native grids file when a sheet is showing.
+  with every sheet, group, document and its links (their `file` becomes the copy's ID). "Download a
+  copy" downloads the whole workbook as a workbook file (DOCS-BOOK-010).
+- File › Export › "This Document" or "This Sheet", named for the tab showing, lists that tab's
+  formats: a document's Word, PDF, Markdown and Plain Text, a sheet's Excel (every sheet,
+  SHEETS-XLSX-005), CSV and PDF. "Choose Tabs…" exports several tabs (DOCS-BOOK-009).
+- File › Print prints the tab showing. File › Version History is a sheet's (DOCS-BOOK-003).
 - File › Rename renames the workbook. File › Delete deletes the workbook and all its records,
   after a confirmation that counts its documents and sheets.
 - File › Info shows the workbook's name, location, its document and sheet counts, its size (all of
   them), created and modified.
-- Export and Print apply to the current tab. A sheet exports CSV and prints to PDF using its page setup.
 - Home lists workbooks, each with its name and when it was last opened, and opens one at the
   tab last shown in it. Its Rename renames the workbook, its Delete deletes it as File ›
-  Delete does, and its Download offers the workbook's tabs in a submenu when there are several.
-  A document downloads as a Word file. A sheet downloads the native grids file. Import opens a Word file as File › Open does.
+  Delete does, and its Download downloads the workbook file as "Download a copy" does. Import
+  opens a file as File › Open does.
+
+### DOCS-BOOK-009: Exporting chosen tabs
+
+File › Export › "Choose Tabs…" opens the Export dialog. It lists the workbook's tabs in tab
+order, hidden ones too, each with a checkbox, its icon and its name; a group shows as a row with
+its own checkbox above its tabs, indented, and ticking it ticks them all (partly ticked shows
+as mixed). The tab showing starts ticked. Under the list, "Save as" offers only the formats that
+hold every ticked tab, in one file:
+
+| Ticked         | Formats                                                                                          |
+| -------------- | ------------------------------------------------------------------------------------------------ |
+| Sheets only    | Excel Workbook (.xlsx), PDF (.pdf); CSV UTF-8 (.csv) when one sheet is ticked                    |
+| Documents only | PDF (.pdf), Markdown (.md), Plain Text (.txt); Word Document (.docx) when one document is ticked |
+| Both kinds     | PDF (.pdf)                                                                                       |
+
+The first format offered is chosen. Export, the dialog's default button, is unavailable while
+nothing is ticked. The file is named after the workbook, or after the tab when one tab is
+ticked.
+
+- **Excel** holds the ticked sheets, in tab order, hidden ones kept hidden. A ticked sheet's
+  formula whose result or formula changes when the sheets left out are removed (it reads them,
+  directly, through a defined name or through INDIRECT) is saved as its value, spilled results
+  too, keeping the cell's format. The dialog counts those cells under the formats before
+  Export: "N cells use sheets left out and are saved as values." A chart loses the series whose
+  data is on a sheet left out. When every ticked sheet is hidden, the first is shown.
+- **Markdown and Plain Text** write the ticked documents in tab order, each under its name: a
+  level-one heading in Markdown, a line of its own in plain text, with a blank line between
+  documents. With one document ticked the name is left out, as This Document › Markdown writes it.
+- **PDF** shows a print preview of every ticked tab in tab order, each document and each sheet with
+  its own page setup, the pages of all of them in one
+  print. Print hands them to the browser's print, where "Save as PDF" saves one file. Documents
+  are laid out by showing each ticked document in turn, under a "Preparing pages…" notice, then
+  the tab that was showing comes back; Escape stops it.
+
+### DOCS-BOOK-010: The workbook file
+
+A workbook file (`.uoffice`) holds a whole workbook as UTF-8 JSON:
+`{ "format": "usual-office-workbook", "version": 1, "name", "tabs": [...], "sheets" }`.
+`tabs` lists every tab in tab order: `{ "kind": "document" | "sheet", "id", "name" }` with
+`group` (`{ id, name }`), `color` and `hidden` when set, a document's engine JSON as `content`
+and a sheet's engine sheet ID as `sheet`. `sheets` is the native grids JSON, or null when the
+workbook has no sheet. Show Changes history, sheet versions and the last-opened times are not
+kept.
+
+Opening one makes a new workbook named as the file says, with the same tabs, order, groups,
+colours and hidden tabs, and shows its first visible tab. Links between its tabs keep working:
+their `file` becomes the new workbook's ID and `part` the new tab's ID, as Create a Copy does. A
+file whose `format` or `version` is not these is refused with "This file isn't a Usual Office
+workbook." and nothing is made.

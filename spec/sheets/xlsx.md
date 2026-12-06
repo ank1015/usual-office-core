@@ -33,8 +33,9 @@ its label, built-in calculation or custom formula.
 
 Home Import and File › Open accept Word and Excel files. Opening an Excel file creates a workbook
 named after the file. Upload From Device adds its sheets together, making tab names unique while
-preserving references among the imported sheets. Download as Excel Workbook (.xlsx) includes all
-sheets and explains the omission of document tabs. CSV remains available.
+preserving references among the imported sheets. Export › This Sheet › Download as Excel Workbook (.xlsx) includes all
+sheets and explains the omission of document tabs; Export › Choose Tabs… writes the ticked sheets
+(DOCS-BOOK-009). CSV remains available.
 
 ### SHEETS-XLSX-006: Keep Excel's cell formatting
 
