@@ -152,6 +152,7 @@ export function checkpointSave(
       bookName: record.bookName,
       tab: record.tab,
       group: record.group ?? null,
+      color: record.color ?? null,
       name: record.name,
       importNote: !!record.importNote,
     },
@@ -174,7 +175,7 @@ export function listFiles(): Promise<FileRecord[]> {
   });
 }
 
-type Metadata = Partial<Pick<FileRecord, 'name' | 'bookName' | 'tab' | 'group'>>;
+type Metadata = Partial<Pick<FileRecord, 'name' | 'bookName' | 'tab' | 'group' | 'color'>>;
 const sameGroup = (a: DocGroup | null | undefined, b: DocGroup | null | undefined) =>
   (a?.id ?? null) === (b?.id ?? null) && (a?.name ?? null) === (b?.name ?? null);
 type Change = Metadata & { book?: string; deleted?: true; noteDismissed?: true };
@@ -217,6 +218,8 @@ function repair(notice: SaveNotice) {
   if (mine.tab !== undefined && mine.tab !== notice.closing.tab) metadata.tab = mine.tab;
   if (mine.group !== undefined && !sameGroup(mine.group, notice.closing.group))
     metadata.group = mine.group;
+  if (mine.color !== undefined && (mine.color ?? null) !== (notice.closing.color ?? null))
+    metadata.color = mine.color;
   const note = mine.noteDismissed && notice.closing.importNote;
   if (!Object.keys(metadata).length && !note) return;
   void changeFile(notice.file, (file, tx) => {
@@ -817,6 +820,13 @@ export function createGroup(book: string, name: string, ids: string[]) {
     // Take the members out of their old groups' runs before the old groups are put together.
     reorder(rest, put);
     return group;
+  });
+}
+/** A document tab's colour, as a sheet tab's (null: No Color). */
+export function setDocumentColor(book: string, id: string, color: string | null | undefined) {
+  return editWorkbook(book, (docs, put) => {
+    const doc = found(docs.find((d) => d.id === id));
+    if ((doc.color ?? null) !== (color ?? null)) put(doc, { color: color ?? null });
   });
 }
 /** Put a document at the end of a group, or, with null, right after the group it is in. */

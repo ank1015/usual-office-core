@@ -33,6 +33,7 @@ import {
   addDocument,
   addSheet,
   setSheetAppearance,
+  setDocumentColor,
   createGroup,
   duplicateDocument,
   moveDocument,
@@ -320,6 +321,16 @@ export function DocumentTabs({
           icon: 'tabs:right',
           disabled: !right,
           run: () => move(d.id, rightTo),
+        },
+        {
+          label: 'Tab Color',
+          disabled: fixed,
+          submenu: () =>
+            colorEntries({
+              value: d.color ?? undefined,
+              none: 'No Color',
+              onPick: (color) => void setDocumentColor(book, d.id, color).catch(report),
+            }),
         },
         ...groups,
         ...(docs.length > 1 ? [remove] : []),

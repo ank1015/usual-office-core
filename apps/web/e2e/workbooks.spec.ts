@@ -324,6 +324,30 @@ test('[DOCS-BOOK-005] rename, duplicate, move, drag and confirm deletion', async
   await expect(tab(page, 'Plan')).toBeVisible();
 });
 
+test('[DOCS-BOOK-005] Tab Color washes a document tab, kept after reload, and No Color clears it', async ({
+  page,
+}) => {
+  await newDocument(page);
+  await newTab(page);
+  await command(page, 'Document 1', 'Tab Color');
+  await page.getByRole('menuitemradio', { name: 'Blue', exact: true }).click();
+  const coloured = tab(page, 'Document 1');
+  // Not chosen, the tab is a light wash of its colour with dark text, as a chosen one.
+  await expect(tab(page, 'Document 2')).toHaveAttribute('aria-selected', 'true');
+  await expect(coloured).toHaveCSS('background-image', /linear-gradient/);
+  await expect(coloured).toHaveCSS('color', 'rgb(32, 32, 32)');
+  await expect
+    .poll(async () => (await records(page)).find((r) => r.name === 'Document 1')?.color)
+    .toBe('#0070c0');
+  await page.reload();
+  await expect(coloured).toHaveCSS('background-image', /linear-gradient/);
+  await selectTab(page, 'Document 1');
+  await expect(coloured).toHaveCSS('background-image', /linear-gradient/);
+  await command(page, 'Document 1', 'Tab Color');
+  await page.getByRole('menuitem', { name: 'No Color', exact: true }).click();
+  await expect(coloured).toHaveCSS('background-image', 'none');
+});
+
 test('[DOCS-BOOK-006] add a Word file, report loss and deduplicate its tab name', async ({
   page,
 }) => {
