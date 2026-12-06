@@ -1,0 +1,415 @@
+// What element editing draws over the stage (the `stage.overlay` slot): the picked and hovered
+// elements' outlines, the resize and rotate grips (CANVAS-EDIT-022), the drop line
+// (CANVAS-EDIT-024), the text toolbar (CANVAS-EDIT-028), and the crop and path editors
+// (CANVAS-EDIT-034, -036).
+import type { FrameEntry } from '@usual-office/core/canvas';
+import {
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from 'react';
+
+import { Icon } from '../../editor/ribbon/Icon.tsx';
+import type { FormatCommand, Located, Rect } from '../runtime/protocol.ts';
+import { useCanvasSession, type CanvasSession } from '../session.ts';
+import type { Camera } from '../session.ts';
+import { toScreen } from '../stage/camera.ts';
+import { designAt } from '../stage/gestures.ts';
+import { frameAt } from '../stage/frames.ts';
+import { editOf, type EditController, type Grip } from './controller.ts';
+import { CropEditor } from './CropEditor.tsx';
+import { useElementMenu } from './ElementMenu.tsx';
+import { PathEditor } from './PathEditor.tsx';
+import './edit.css';
+
+export function useEditState(edit: EditController) {
+  return useSyncExternalStore(edit.subscribe, edit.getState);
+}
+
+/** A frame's own space on the stage: children are placed in its design px times the zoom. */
+export function FrameSpace({
+  frame,
+  camera,
+  children,
+}: {
+  frame: FrameEntry;
+  camera: Camera;
+  children: ReactNode;
+}) {
+  const at = toScreen(camera, { x: frame.x, y: frame.y });
+  const style: CSSProperties = {
+    left: at.x,
+    top: at.y,
+    width: frame.width * camera.zoom,
+    height: frame.height * camera.zoom,
+    ...(frame.rotation ? { transform: `rotate(${frame.rotation}deg)` } : {}),
+  };
+  return (
+    <div className="cv-ed-space" style={style}>
+      {children}
+    </div>
+  );
+}
+
+/** An element's outline box in its frame's space: its own turn about the rect's centre. */
+export function outlineStyle(l: Pick<Located, 'rect' | 'box' | 'rotation'>, zoom: number) {
+  const rect = l.rect;
+  if (!rect) return { display: 'none' } as CSSProperties;
+  if (l.rotation && l.box) {
+    const cx = rect.x + rect.width / 2;
+    const cy = rect.y + rect.height / 2;
+    return {
+      left: (cx - l.box.width / 2) * zoom,
+      top: (cy - l.box.height / 2) * zoom,
+      width: l.box.width * zoom,
+      height: l.box.height * zoom,
+      transform: `rotate(${l.rotation}deg)`,
+    } satisfies CSSProperties;
+  }
+  return rectStyle(rect, zoom);
+}
+
+export function rectStyle(rect: Rect, zoom: number): CSSProperties {
+  return {
+    left: rect.x * zoom,
+    top: rect.y * zoom,
+    width: rect.width * zoom,
+    height: rect.height * zoom,
+  };
+}
+
+export function EditOverlay({ session }: { session: CanvasSession }) {
+  const view = useCanvasSession(session);
+  const edit = editOf(session);
+  const state = useEditState(edit);
+  const menu = useElementMenu(session);
+  edit.wireMounted();
+
+  // Hover outlines inside the selected frame.
+  useEffect(() => {
+    const stage = edit.stage.element;
+    if (!stage) return;
+    let raf = 0;
+    let last: PointerEvent | null = null;
+    const move = (e: PointerEvent) => {
+      if (e.buttons !== 0) return;
+      last = e;
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        if (!last) return;
+        const p = designAt(edit.stage, last);
+        void edit.hoverAt(frameAt(session, p), p);
+      });
+    };
+    const leave = () => edit.state.hover && edit.set({ hover: null });
+    stage.addEventListener('pointermove', move);
+    stage.addEventListener('pointerleave', leave);
+    return () => {
+      cancelAnimationFrame(raf);
+      stage.removeEventListener('pointermove', move);
+      stage.removeEventListener('pointerleave', leave);
+    };
+  }, [edit, session]);
+
+  const picked = view.picked;
+  const frame = picked ? edit.frame(picked.frame) : undefined;
+  const hoverFrame = state.hover ? edit.frame(state.hover.frame) : undefined;
+  const zoom = view.camera.zoom;
+  const one = picked?.elements.length === 1 ? state.boxes.get(picked.elements[0] ?? '') : undefined;
+  const grips =
+    one && one.sizable && !state.editing && !state.tool && !session.viewing && !state.drop;
+  return (
+    <div className="cv-ed-overlay">
+      {hoverFrame && state.hover ? (
+        <FrameSpace frame={hoverFrame} camera={view.camera}>
+          <div className="cv-ed-hover" style={rectStyle(state.hover.rect, zoom)} />
+        </FrameSpace>
+      ) : null}
+      {frame && picked ? (
+        <FrameSpace frame={frame} camera={view.camera}>
+          {state.drop ? (
+            <>
+              <div className="cv-ed-container" style={rectStyle(state.drop.container, zoom)} />
+              {state.drop.line ? (
+                <div className="cv-ed-line" style={lineStyle(state.drop.line, zoom)} />
+              ) : null}
+            </>
+          ) : null}
+          {state.tool
+            ? null
+            : picked.elements.map((id) => {
+                const l = state.boxes.get(id);
+                return l ? (
+                  <div
+                    key={id}
+                    className="cv-ed-picked"
+                    data-primary={id === picked.elements.at(-1) || undefined}
+                    data-editing={state.editing?.element === id || undefined}
+                    style={outlineStyle(l, zoom)}
+                  />
+                ) : null;
+              })}
+          {grips && one ? <Grips edit={edit} frame={frame} located={one} zoom={zoom} /> : null}
+          {state.badge ? (
+            <div className="cv-ed-badge" style={badgeStyle(state.badge.rect, zoom)}>
+              {state.badge.text}
+            </div>
+          ) : null}
+          {state.editing && state.boxes.get(state.editing.element) ? (
+            <TextToolbar
+              edit={edit}
+              frame={frame.id}
+              rect={state.boxes.get(state.editing.element)?.rect ?? null}
+              zoom={zoom}
+            />
+          ) : null}
+          {state.tool?.kind === 'crop' ? (
+            <CropEditor key={state.tool.element} edit={edit} tool={state.tool} zoom={zoom} />
+          ) : null}
+          {state.tool?.kind === 'path' ? (
+            <PathEditor key={state.tool.element} edit={edit} tool={state.tool} zoom={zoom} />
+          ) : null}
+        </FrameSpace>
+      ) : null}
+      {menu}
+    </div>
+  );
+}
+
+function lineStyle(line: Rect, zoom: number): CSSProperties {
+  const horizontal = line.height === 0;
+  return {
+    left: line.x * zoom - (horizontal ? 0 : 1),
+    top: line.y * zoom - (horizontal ? 1 : 0),
+    width: horizontal ? line.width * zoom : 2,
+    height: horizontal ? 2 : line.height * zoom,
+  };
+}
+
+function badgeStyle(rect: Rect, zoom: number): CSSProperties {
+  return { left: (rect.x + rect.width / 2) * zoom, top: (rect.y + rect.height) * zoom + 6 };
+}
+
+// Grips (CANVAS-EDIT-022).
+
+const GRIPS: readonly Grip[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
+const CORNERS: readonly Grip[] = ['nw', 'ne', 'se', 'sw'];
+
+/** A grip's pull on the width and height: -1 (west or north), 0 or 1. */
+function pull(grip: Grip): [number, number] {
+  return [
+    grip.includes('e') ? 1 : grip.includes('w') ? -1 : 0,
+    grip.includes('s') ? 1 : grip.includes('n') ? -1 : 0,
+  ];
+}
+
+/**
+ * The size a grip drag gives: the drag turned into the element's axes, divided by the render
+ * scale, added to the size, rounded, at least 1. Shift keeps the ratio, the larger move leading.
+ */
+export function gripSize(
+  grip: Grip,
+  size: { width: number; height: number },
+  drag: { x: number; y: number },
+  turn: number,
+  scale: number,
+  keepRatio: boolean,
+): { width?: number; height?: number } {
+  const r = (-turn * Math.PI) / 180;
+  const dx = (drag.x * Math.cos(r) - drag.y * Math.sin(r)) / scale;
+  const dy = (drag.x * Math.sin(r) + drag.y * Math.cos(r)) / scale;
+  const [px, py] = pull(grip);
+  let width = size.width + px * dx;
+  let height = size.height + py * dy;
+  if (keepRatio && size.width > 0 && size.height > 0) {
+    const ratio = size.width / size.height;
+    if (px !== 0 && py !== 0) {
+      if (Math.abs(width - size.width) / size.width >= Math.abs(height - size.height) / size.height)
+        height = width / ratio;
+      else width = height * ratio;
+    } else if (px !== 0) height = width / ratio;
+    else width = height * ratio;
+  }
+  const out: { width?: number; height?: number } = {};
+  if (px !== 0 || keepRatio) out.width = Math.max(1, Math.round(width));
+  if (py !== 0 || keepRatio) out.height = Math.max(1, Math.round(height));
+  return out;
+}
+
+function Grips({
+  edit,
+  frame,
+  located,
+  zoom,
+}: {
+  edit: EditController;
+  frame: FrameEntry;
+  located: Located;
+  zoom: number;
+}) {
+  const rect = located.rect;
+  if (!rect) return null;
+  const box = located.box ?? { width: rect.width, height: rect.height };
+  const turn = located.rotation ?? 0;
+  const style = outlineStyle(located, zoom);
+  const id = located.id;
+
+  const start = (e: ReactPointerEvent, grip: Grip | 'rotate', corner?: Grip) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const gesture = edit.geometryGesture(frame.id, [id]);
+    const from = { x: e.clientX, y: e.clientY };
+    const scale = turn === 0 && box.width > 0 ? rect.width / box.width : 1;
+    const cx = rect.x + rect.width / 2;
+    const cy = rect.y + rect.height / 2;
+    const stage = edit.stage.element?.getBoundingClientRect();
+    const camera = edit.session.view.camera;
+    const local = (p: { x: number; y: number }) => {
+      const design = {
+        x: (p.x - (stage?.left ?? 0) - camera.x) / camera.zoom - frame.x,
+        y: (p.y - (stage?.top ?? 0) - camera.y) / camera.zoom - frame.y,
+      };
+      return design;
+    };
+    const a0 = Math.atan2(local(from).y - cy, local(from).x - cx);
+    let moved = false;
+    const move = (m: PointerEvent) => {
+      if (!moved && Math.hypot(m.clientX - from.x, m.clientY - from.y) < 2) return;
+      moved = true;
+      if (grip === 'rotate') {
+        const p = local({ x: m.clientX, y: m.clientY });
+        let value = turn + ((Math.atan2(p.y - cy, p.x - cx) - a0) * 180) / Math.PI;
+        if (m.shiftKey) value = Math.round(value / 15) * 15;
+        value = ((((value + 180) % 360) + 360) % 360) - 180;
+        gesture.preview({ kind: 'rotate', value: Math.round(value * 100) / 100 });
+        edit.set({ badge: { frame: frame.id, rect, text: `${Math.round(value)}°` } });
+        return;
+      }
+      const drag = {
+        x: (m.clientX - from.x) / zoom,
+        y: (m.clientY - from.y) / zoom,
+      };
+      // The frame's own turn comes off first.
+      const fr = (-(frame.rotation || 0) * Math.PI) / 180;
+      const inFrame = {
+        x: drag.x * Math.cos(fr) - drag.y * Math.sin(fr),
+        y: drag.x * Math.sin(fr) + drag.y * Math.cos(fr),
+      };
+      const size = gripSize(grip, box, inFrame, turn, scale, m.shiftKey);
+      gesture.preview({ kind: 'size', ...size });
+      edit.set({
+        badge: {
+          frame: frame.id,
+          rect,
+          text: `${size.width ?? Math.round(box.width)} × ${size.height ?? Math.round(box.height)}`,
+        },
+      });
+    };
+    const finish = (commit: boolean) => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('keydown', key, true);
+      edit.set({ badge: null });
+      void gesture.end(commit && moved);
+    };
+    const up = () => finish(true);
+    const key = (k: KeyboardEvent) => {
+      if (k.key !== 'Escape') return;
+      k.preventDefault();
+      k.stopPropagation();
+      finish(false);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('keydown', key, true);
+    void corner;
+  };
+
+  return (
+    <div className="cv-ed-grips" style={style}>
+      {CORNERS.map((corner) => (
+        <div
+          key={`r-${corner}`}
+          className="cv-ed-rotate"
+          data-at={corner}
+          onPointerDown={(e) => start(e, 'rotate', corner)}
+        />
+      ))}
+      {GRIPS.map((grip) => (
+        <div
+          key={grip}
+          className={grip.length === 2 ? 'cv-ed-grip' : 'cv-ed-edge'}
+          data-at={grip}
+          role="presentation"
+          aria-label={`Resize ${grip}`}
+          onPointerDown={(e) => start(e, grip)}
+        />
+      ))}
+    </div>
+  );
+}
+
+// The text toolbar (CANVAS-EDIT-028).
+
+const COMMANDS: readonly { command: FormatCommand; label: string; icon: string }[] = [
+  { command: 'bold', label: 'Bold', icon: 'bold' },
+  { command: 'italic', label: 'Italic', icon: 'italic' },
+  { command: 'underline', label: 'Underline', icon: 'underline' },
+  { command: 'strikethrough', label: 'Strikethrough', icon: 'strikethrough' },
+  { command: 'unordered', label: 'Bulleted List', icon: 'doc:bullets' },
+  { command: 'ordered', label: 'Numbered List', icon: 'doc:numbering' },
+];
+
+function TextToolbar({
+  edit,
+  frame,
+  rect,
+  zoom,
+}: {
+  edit: EditController;
+  frame: string;
+  rect: Rect | null;
+  zoom: number;
+}) {
+  const state = useEditState(edit);
+  const ref = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState(30);
+  useEffect(() => setHeight(ref.current?.offsetHeight ?? 30), []);
+  if (!rect) return null;
+  const top = rect.y * zoom - height - 8;
+  return (
+    <div
+      ref={ref}
+      className="cv-ed-toolbar"
+      role="toolbar"
+      aria-label="Text formatting"
+      style={{ left: rect.x * zoom, top: top < 0 ? (rect.y + rect.height) * zoom + 8 : top }}
+      // Pressing keeps the text selection in the frame.
+      onPointerDown={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      }}
+      onMouseDown={(e) => e.preventDefault()}
+    >
+      {COMMANDS.map(({ command, label, icon }) => (
+        <button
+          key={command}
+          type="button"
+          className="cv-ed-tool"
+          aria-label={label}
+          title={label}
+          aria-pressed={state.text?.commands[command] === true}
+          onClick={() => void edit.bus(frame).request('uo:format', { command })}
+        >
+          <Icon icon={icon} size={16} />
+        </button>
+      ))}
+    </div>
+  );
+}

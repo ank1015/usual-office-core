@@ -415,7 +415,8 @@ export function endEdit(reason: EndReason | null, at?: { x: number; y: number })
   if (selection && root.contains(selection.anchorNode)) selection.removeAllRanges();
   if (document.activeElement === root) root.blur();
   normalizeLive(root);
-  // spec: `uo:edit-ended` carries the point of a right-click, so the editor opens its menu there.
+  // spec: `uo:edit-ended` carries the point of a right-click, so the editor opens its menu there,
+  // and of a click outside the text, so the editor picks what was clicked.
   if (reason) emit({ type: 'uo:edit-ended', reason, ...at });
 }
 
@@ -1078,7 +1079,7 @@ function onClick(event: MouseEvent): void {
     if (event.detail <= 1 && !hasRangeIn(root)) placeCaret(at.x, at.y);
     remember();
     postTextState();
-  } else if (!root && !pressedEditable) endEdit('outside');
+  } else if (!root && !pressedEditable) endEdit('outside', point(event));
   pressedEditable = false;
 }
 

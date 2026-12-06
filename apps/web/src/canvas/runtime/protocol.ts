@@ -375,7 +375,8 @@ export interface Events {
     commands: Record<FormatCommand, boolean>;
     style: Partial<Record<TextField, string>>;
   };
-  // spec: a right-click's point comes along, so the editor opens its menu there (CANVAS-EDIT-026).
+  // spec: a right-click's point comes along, so the editor opens its menu there, and a click's
+  // outside the text, so the editor picks what it hit (CANVAS-EDIT-026).
   'uo:edit-ended': {
     reason: 'outside' | 'escape' | 'context' | 'locked' | 'editor';
     x?: number;
