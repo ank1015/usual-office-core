@@ -272,3 +272,274 @@ test('[CANVAS-COMP-033] components, a deleted one, a link and a publication roun
   expect(back.libraryLinks()).toEqual(tab.libraryLinks());
   expect(back.publication()).toEqual(tab.publication());
 });
+
+const chip: Snapshot = {
+  ...snapshot(
+    'chip',
+    'Chip',
+    '<span class="chip"><b data-uo-prop="label">Chip</b></span>',
+    '.chip { padding: 2px }',
+  ),
+  props: [{ name: 'label', kind: 'text' }],
+};
+
+/** A tab with Chip (main m-chip) and frame F holding `<main>` e4. */
+function chipTab(): Canvas {
+  const tab = Canvas.create();
+  tab.apply(
+    [
+      {
+        type: 'importComponents',
+        source: { workbook: 'Kit', tab: 'UI' },
+        components: [chip],
+        mains: { chip: { frame: 'm-chip', page: 'comp' } },
+      },
+      { type: 'addFrame', id: 'F', page: 'p1', html: '<main></main>' },
+    ],
+    at(1),
+  );
+  return tab;
+}
+
+test('[CANVAS-COMP-020] insertInstance writes the instance with its props; one undo removes it', () => {
+  using tab = chipTab();
+  const inserted = tab.apply(
+    {
+      type: 'insertInstance',
+      frame: 'F',
+      component: 'chip',
+      props: { label: 'New' },
+      to: { element: 'e4', place: 'last' },
+    },
+    at(2),
+  );
+  const html = tab.frameHtml('F');
+  expect(html).toContain('data-uo-instance="chip"');
+  expect(html).toContain('data-uo-props="{&quot;label&quot;:&quot;New&quot;}"');
+  expect(html).toContain('>New</b>');
+  const record = inserted.changes.find((c) => c.kind === 'frame.html');
+  expect(record?.elements?.added[0]).toBe('e5');
+  tab.apply(inserted.reverse, at(3));
+  expect(tab.frameHtml('F')).toBe('<main></main>');
+  tab.apply({ type: 'deleteComponent', component: 'chip' }, at(4));
+  expect(
+    refusal(() => tab.apply({ type: 'insertInstance', frame: 'F', component: 'chip' }, at(5))).code,
+  ).toBe('deleted');
+});
+
+test('[CANVAS-COMP-015] [CANVAS-COMP-019] a template change reaches every instance, locked frames too, in one batch', () => {
+  using tab = chipTab();
+  tab.apply(
+    [
+      { type: 'insertInstance', frame: 'F', component: 'chip' },
+      { type: 'addFrame', id: 'G', page: 'comp', html: '<div></div>' },
+      { type: 'insertInstance', frame: 'G', component: 'chip' },
+      { type: 'updateFrame', frame: 'G', locked: true },
+    ],
+    at(2),
+  );
+  const before = { F: tab.frameHtml('F'), G: tab.frameHtml('G') };
+  const updated = tab.apply(
+    { type: 'updateComponent', component: 'chip', find: 'class="chip"', replace: 'class="tag"' },
+    at(3),
+  );
+  expect(tab.frameHtml('F')).toContain('class="tag"');
+  expect(tab.frameHtml('G')).toContain('class="tag"');
+  const frames = updated.changes
+    .filter((c) => c.kind === 'frame.html' && c.cause === 'component')
+    .map((c) => c.frame);
+  expect(frames).toEqual(expect.arrayContaining(['F', 'G']));
+  tab.apply(updated.reverse, at(4));
+  expect({ F: tab.frameHtml('F'), G: tab.frameHtml('G') }).toEqual(before);
+});
+
+test('[CANVAS-COMP-021] [CANVAS-COMP-022] changing and detaching instances', () => {
+  using tab = chipTab();
+  tab.apply(
+    { type: 'insertInstance', frame: 'F', component: 'chip', props: { label: 'A' } },
+    at(2),
+  );
+  const instance = 'e5';
+  tab.apply(
+    { type: 'changeInstances', frame: 'F', changes: [{ instance, props: { label: '' } }] },
+    at(3),
+  );
+  expect(tab.frameHtml('F')).not.toContain('data-uo-props');
+  expect(tab.frameHtml('F')).toContain('>Chip</b>');
+  const detached = tab.apply({ type: 'detachAllInstances', component: 'chip' }, at(4));
+  const html = tab.frameHtml('F');
+  expect(html).not.toContain('data-uo-instance="chip"');
+  expect(html).toMatch(/data-uo-detached-from="chip\.\d+"/);
+  expect(html).toContain('data-uo-detached-css=');
+  tab.apply(detached.reverse, at(5));
+  expect(tab.frameHtml('F')).toContain('data-uo-instance="chip"');
+  expect(
+    refusal(() =>
+      tab.apply(
+        { type: 'changeInstances', frame: 'F', changes: [{ instance: 'e99', reset: true }] },
+        at(6),
+      ),
+    ).code,
+  ).toBe('not_found');
+});
+
+test('[CANVAS-COMP-015] [CANVAS-COMP-019] a CSS change writes no frame; find must occur once', () => {
+  using tab = chipTab();
+  tab.apply({ type: 'insertInstance', frame: 'F', component: 'chip' }, at(2));
+  const source = tab.frameHtml('F');
+  const restyled = tab.apply(
+    { type: 'updateComponent', component: 'chip', css: '.chip { padding: 4px }' },
+    at(3),
+  );
+  // The main holds the component's own CSS; no other frame's source changes.
+  expect(restyled.changes.map((c) => [c.kind, c.frame])).toEqual([
+    ['component.changed', undefined],
+    ['frame.html', 'm-chip'],
+  ]);
+  expect(tab.frameHtml('F')).toBe(source);
+  expect(tab.renderFrame('F').html).toContain('padding: 4px');
+  expect(
+    refusal(() =>
+      tab.apply({ type: 'updateComponent', component: 'chip', find: 'b', replace: 'i' }, at(4)),
+    ).code,
+  ).toBe('invalid_value');
+  const missing = refusal(() =>
+    tab.apply(
+      { type: 'updateComponent', component: 'chip', find: 'padding', replace: 'margin' },
+      at(4),
+    ),
+  );
+  expect(missing.code).toBe('not_found');
+  expect(missing.message).toContain('CSS');
+  const rev = tab.component('chip').rev;
+  expect(
+    refusal(() =>
+      tab.apply(
+        { type: 'updateComponent', component: 'chip', name: 'Pill', expectedRev: rev - 1 },
+        at(4),
+      ),
+    ).code,
+  ).toBe('conflict');
+});
+
+test('[CANVAS-COMP-013] rewriting with html keeps keys by place and carries bindings', () => {
+  using tab = Canvas.create();
+  tab.apply(
+    [
+      {
+        type: 'importComponents',
+        source: { workbook: 'Kit', tab: 'UI' },
+        components: [
+          {
+            ...chip,
+            template:
+              '<span class="chip" data-uo-part="k1"><b data-uo-part="k2" data-uo-prop="label">Chip</b></span>',
+          },
+        ],
+        mains: { chip: { frame: 'm-chip', page: 'comp' } },
+      },
+      { type: 'addFrame', id: 'F', page: 'p1', html: '<main></main>' },
+    ],
+    at(1),
+  );
+  tab.apply(
+    { type: 'insertInstance', frame: 'F', component: 'chip', props: { label: 'A' } },
+    at(2),
+  );
+  const updated = tab.apply(
+    {
+      type: 'updateComponent',
+      component: 'chip',
+      html: '<span class="chip"><b>Chip</b><i>*</i></span>',
+    },
+    at(3),
+  );
+  const view = tab.component('chip');
+  expect(view.props.map((p) => p.name)).toEqual(['label']);
+  expect(updated.issues.map((i) => i.code)).toContain('binding_carried');
+  expect(tab.component('chip').template).toBe(
+    '<span class="chip" data-uo-part="k1"><b data-uo-part="k2" data-uo-prop="label">Chip</b><i data-uo-part="k3">*</i></span>',
+  );
+  expect(tab.frameHtml('F')).toContain('<i data-uo-part="k3">*</i>');
+  expect(tab.frameHtml('F')).toContain('>A</b>');
+  expect(tab.frameHtml('m-chip')).toContain('<i data-uo-part="k3">*</i>');
+});
+
+test('[CANVAS-COMP-016] creating from an element marks the main in place, keyed, with inferred props', () => {
+  using tab = Canvas.create();
+  tab.apply(
+    {
+      type: 'addFrame',
+      id: 'F',
+      page: 'p1',
+      html: '<style>.card { padding: 8px } .hero h1 { color: red }</style><div class="card"><h3>Plan</h3><p>Body</p></div>',
+    },
+    at(1),
+  );
+  const created = tab.apply(
+    { type: 'createComponent', id: 'card', name: 'Card', from: { frame: 'F', element: 'e5' } },
+    at(2),
+  );
+  expect(created.changes.map((c) => c.kind)).toContain('component.created');
+  const html = tab.frameHtml('F');
+  expect(html).toContain('<div class="card" data-uo-component="card" data-uo-part="k1">');
+  expect(html).toContain('data-uo-prop="title"');
+  const view = tab.component('card');
+  expect(view.props.map((p) => p.name)).toEqual(['title', 'text']);
+  expect(view.css).toContain('[data-uo-instance="card"]');
+  expect(view.css).toContain('padding: 8px');
+  expect(view.css).not.toContain('hero');
+  expect(view.main).toEqual({ frame: 'F', element: 'e5' });
+  tab.apply(created.reverse, at(3));
+  expect(tab.components()).toEqual([]);
+  expect(tab.frameHtml('F')).not.toContain('data-uo-component');
+  tab.apply(
+    {
+      type: 'addFrame',
+      id: 'G',
+      page: 'p1',
+      html: '<div data-uo-instance="x"><span>s</span></div>',
+    },
+    at(4),
+  );
+  expect(
+    refusal(() =>
+      tab.apply(
+        { type: 'createComponent', id: 'c2', name: 'S', from: { frame: 'G', element: 'e5' } },
+        at(5),
+      ),
+    ).code,
+  ).toBe('invalid_value');
+});
+
+test('[CANVAS-COMP-017] creating from HTML makes the Components page and one frame', () => {
+  using tab = Canvas.create();
+  const created = tab.apply(
+    {
+      type: 'createComponent',
+      id: 'tag',
+      name: 'Tag',
+      from: {
+        html: '<span class="tag">New</span>',
+        css: '.tag { color: red }',
+        frame: 'm-tag',
+        page: 'pc',
+      },
+    },
+    at(1),
+  );
+  expect(created.changes.map((c) => c.kind)).toEqual(
+    expect.arrayContaining(['component.created', 'frame.created']),
+  );
+  expect(tab.pages().map((p) => p.name)).toContain('Components');
+  expect(tab.frame('m-tag')).toMatchObject({ page: 'pc', width: 480, height: 240 });
+  expect(tab.frameHtml('m-tag')).toContain('data-uo-component="tag"');
+  expect(tab.component('tag').template).toBe(
+    '<span class="tag" data-uo-prop="tag" data-uo-part="k1">New</span>',
+  );
+  tab.apply(
+    { type: 'insertInstance', frame: 'm-tag', component: 'tag', props: { tag: 'Hi' } },
+    at(2),
+  );
+  expect(tab.frameHtml('m-tag')).toContain('>Hi</span>');
+});

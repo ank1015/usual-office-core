@@ -6,6 +6,7 @@ import { parseJson, toJson } from './json.ts';
 export { CoreError } from './errors.ts';
 import { Canvas as WasmCanvas } from '../wasm/usual_wasm.js';
 import type {
+  CanvasRenderOptions,
   CanvasAncestor as Ancestor,
   CanvasAnchor as Anchor,
   CanvasApplied as Applied,
@@ -51,7 +52,6 @@ import type {
   CanvasReadHtmlOptions as ReadHtmlOptions,
   CanvasReadingOrderOptions as ReadingOrderOptions,
   CanvasRendered as Rendered,
-  CanvasRenderOptions as RenderOptions,
   CanvasRevisionEntry as RevisionEntry,
   CanvasSearched as Searched,
   CanvasSearchOptions as SearchOptions,
@@ -91,7 +91,6 @@ export type {
   CanvasReadHtml as ReadHtml,
   CanvasReadHtmlOptions as ReadHtmlOptions,
   CanvasRendered as Rendered,
-  CanvasRenderOptions as RenderOptions,
   CanvasSearched as Searched,
   CanvasSearchOptions as SearchOptions,
   CanvasSearchResult as SearchResult,
@@ -170,6 +169,10 @@ export type Snapshot = Omit<CanvasSnapshot, 'code'> & { code?: CodeLink | null }
 export type LibraryAsset = CanvasLibraryAsset & { bytes: Uint8Array };
 /** A read with the frame revision it was made at, for `ifRevision`. */
 export type Revised<T> = T & { revision: number };
+/** `renderFrame`'s options (CANVAS-EL-009): asset ids to the URLs the render form uses. */
+export type RenderOptions = Omit<CanvasRenderOptions, 'assetUrls'> & {
+  assetUrls?: Record<string, string>;
+};
 
 /**
  * The canvas engine's refusals, thrown as Errors whose message is `{ code, message, details? }`

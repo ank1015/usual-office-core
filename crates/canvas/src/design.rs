@@ -35,6 +35,15 @@ fn component_error(e: &components::Error) -> Error {
     Error::new(e.code(), e.message())
 }
 
+/// Where a written main's frame goes, and its size.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct MainFrame {
+    pub x: Option<f64>,
+    pub y: Option<f64>,
+    pub width: Option<f64>,
+    pub height: Option<f64>,
+}
+
 fn kind(name: &str) -> Result<ChangeKind> {
     serde_json::from_value(serde_json::Value::String(name.to_owned()))
         .map_err(|_| Error::invalid(format!("{name} is not a change kind")))
@@ -60,7 +69,7 @@ fn instance_markers(state: &State, component: &str) -> (usize, usize) {
 }
 
 impl Tx<'_> {
-    fn stamp(&self) -> Stamp {
+    pub(crate) fn stamp(&self) -> Stamp {
         #[allow(clippy::cast_precision_loss)]
         Stamp {
             by: self.cx.author.name.clone(),
@@ -259,6 +268,26 @@ impl Tx<'_> {
             ComponentOp::DetachAllInstances { component } => {
                 return self.detach_all_instances(component);
             }
+            ComponentOp::CreateComponent { .. } => return self.create_component(op),
+            ComponentOp::UpdateComponent {
+                props,
+                html,
+                find,
+                replace,
+                css,
+                head,
+                main,
+                ..
+            } if props.is_some()
+                || html.is_some()
+                || find.is_some()
+                || replace.is_some()
+                || css.is_some()
+                || head.is_some()
+                || main.is_some() =>
+            {
+                return self.update_component(op);
+            }
             _ => {}
         }
         let cause = match op {
@@ -356,7 +385,13 @@ impl Tx<'_> {
     }
 
     /// A main written from a definition, in a new frame (CANVAS-COMP-024, -031, -032).
-    fn write_main(&mut self, main: &WriteMain) -> Result<()> {
+    pub(crate) fn write_main(&mut self, main: &WriteMain) -> Result<()> {
+        self.write_main_at(main, &MainFrame::default())
+    }
+
+    /// [`write_main`](Self::write_main) with the new frame's place and size: `width` × `height`
+    /// (480 × 240 by default, CANVAS-COMP-017) at `x`, `y`.
+    pub(crate) fn write_main_at(&mut self, main: &WriteMain, at: &MainFrame) -> Result<()> {
         let def = self
             .s
             .components
@@ -376,10 +411,10 @@ impl Tx<'_> {
             id: main.place.frame.clone(),
             page,
             name: Some(def.name.clone()),
-            x: None,
-            y: None,
-            width: None,
-            height: None,
+            x: at.x,
+            y: at.y,
+            width: Some(at.width.unwrap_or(480.0)),
+            height: Some(at.height.unwrap_or(240.0)),
             rotation: None,
             hidden: None,
             locked: None,

@@ -7,10 +7,14 @@ use std::sync::Arc;
 
 use crate::apply::Tx;
 use crate::change::{Cause, ChangeKind};
-use crate::components::{self, Components, FrameMemory, InstancePlace};
+use crate::components::{
+    self, ComponentOp, Components, Fragment, FrameMemory, InstancePlace, NodeData, Revise,
+    WriteMain,
+};
 use crate::error::{Error, Result};
 use crate::html::{self, ElementRef};
 use crate::model::{Redo, Rewrite};
+use crate::op::Op;
 use crate::prototypes::{self, ProtoOp};
 use crate::trees::{ReadTree, component_error, component_issue, has_instances, has_uses};
 
@@ -526,4 +530,198 @@ impl Tx<'_> {
             self.issue(issue);
         }
     }
+
+    /// `updateComponent` with `props`, `html`, `find` + `replace`, `css`, `head` or `main`
+    /// (CANVAS-COMP-019): the name, description, code and the checks are the module's; the
+    /// template is folded (CANVAS-COMP-013) as one new revision, which every instance and the main
+    /// then follow (CANVAS-COMP-015).
+    // spec: the template is folded from the new text and the main is then written from the
+    // definition, rather than the main being written first and folded back; the result is the
+    // same main and template.
+    #[allow(clippy::too_many_lines)] // the checks, the template, the revision, the main
+    pub(crate) fn update_component(&mut self, op: &ComponentOp) -> Result<()> {
+        let ComponentOp::UpdateComponent {
+            component,
+            name,
+            description,
+            code,
+            props,
+            html,
+            find,
+            replace,
+            css,
+            head,
+            expected_rev,
+            main,
+        } = op
+        else {
+            return Err(Error::invalid("not updateComponent"));
+        };
+        self.components_op(&ComponentOp::UpdateComponent {
+            component: component.clone(),
+            name: name.clone(),
+            description: description.clone(),
+            code: code.clone(),
+            props: None,
+            html: None,
+            find: None,
+            replace: None,
+            css: None,
+            head: None,
+            expected_rev: *expected_rev,
+            main: None,
+        })?;
+        let index = self
+            .s
+            .components
+            .components
+            .iter()
+            .position(|d| d.id == *component || d.name == *component)
+            .ok_or_else(|| Error::not_found("component", component))?;
+        let old = self.s.components.components[index].clone();
+        if find.is_some() != replace.is_some() {
+            return Err(Error::invalid("find and replace are given together"));
+        }
+        if let Some(head) = head
+            && head.len() > components::MAX_HEAD
+        {
+            return Err(Error::invalid(format!(
+                "a component has at most {} head tags",
+                components::MAX_HEAD
+            )));
+        }
+        for prop in props.iter().flatten() {
+            components::check_prop(prop).map_err(|e| component_error(&e))?;
+        }
+        let mut template = html.clone().unwrap_or_else(|| old.template.clone());
+        if let (Some(find), Some(replace)) = (find, replace) {
+            let count = if find.is_empty() {
+                0
+            } else {
+                template.matches(find.as_str()).count()
+            };
+            if count == 0 {
+                let in_css = !find.is_empty() && old.raw_css.contains(find.as_str());
+                return Err(Error::new(
+                    "not_found",
+                    format!(
+                        "{find:?} is not in the template of {}{}",
+                        old.name,
+                        if in_css {
+                            "; it is in its CSS, so give css"
+                        } else {
+                            ""
+                        }
+                    ),
+                ));
+            }
+            if count > 1 {
+                return Err(Error::invalid(format!(
+                    "{find:?} is in the template of {} {count} times; include more around it so \
+                     it occurs once",
+                    old.name
+                )));
+            }
+            template = template.replacen(find.as_str(), replace, 1);
+        }
+        let declared = props.clone().unwrap_or_else(|| old.props.clone());
+        let mut revise = Revise {
+            raw_css: css.clone(),
+            head: head.clone(),
+            ..Revise::default()
+        };
+        let mut next_part = old.next_part;
+        let mut issues = Vec::new();
+        if template != old.template || props.is_some() {
+            let mut renderer = components::Renderer::new(&self.s.components, &html::HtmlParser);
+            let parsed = renderer.template(&template);
+            let (mut fragment, root) = one_root(&parsed);
+            if html.is_some() {
+                let before = renderer.template(&old.template);
+                issues.extend(components::align_rewrite(
+                    &before,
+                    &mut fragment,
+                    root,
+                    &declared,
+                ));
+            }
+            // Keys the old template used are never handed out again.
+            let def = components::ComponentDef {
+                props: declared,
+                next_part: old
+                    .next_part
+                    .max(components::max_part_key(&old.template).saturating_add(1)),
+                ..old.clone()
+            };
+            let folded = components::fold_main(&mut renderer, &fragment, root, &def);
+            issues.extend(folded.issues);
+            revise.template = folded.revise.template;
+            revise.props = folded.revise.props;
+            revise.slots = folded.revise.slots;
+            next_part = folded.next_part;
+        }
+        for i in &issues {
+            self.issue(component_issue(i, None));
+        }
+        let stamp = self.stamp();
+        let before = self.s.components.clone();
+        let def = &mut self.s.components.components[index];
+        let render_rev = def.render_rev;
+        let changed = def.revise(revise, &stamp);
+        def.next_part = def.next_part.max(next_part);
+        let id = def.id.clone();
+        let renders = def.render_rev != render_rev;
+        let has_main = def.main.is_some();
+        if changed {
+            self.record(self.change(ChangeKind::ComponentChanged).id(&id));
+            self.undo(Op::Components(ComponentOp::PutComponent {
+                component: id.clone(),
+                value: Some(Box::new(old)),
+                index: u32::try_from(index).ok(),
+            }));
+            self.rescope(&before);
+        }
+        if let Some(place) = main
+            && !has_main
+        {
+            self.write_main(&WriteMain {
+                component: id.clone(),
+                place: place.clone(),
+            })?;
+        }
+        if !changed {
+            return Ok(());
+        }
+        let ids = vec![id];
+        if renders {
+            self.follow_components(&ids, &[], Cause::Component)
+        } else {
+            self.follow_components(&[], &ids, Cause::Component)
+        }
+    }
+}
+
+/// A template's one root element: itself, or (several, or text beside it) all of them wrapped in
+/// a `<div>`, as CANVAS-COMP-017 places HTML.
+pub(crate) fn one_root(parsed: &Fragment) -> (Fragment, usize) {
+    let mut elements = Vec::new();
+    let mut other = false;
+    for &r in &parsed.roots {
+        match &parsed.nodes[r].data {
+            NodeData::Element { .. } => elements.push(r),
+            NodeData::Text(t) if t.trim().is_empty() => {}
+            _ => other = true,
+        }
+    }
+    if let [root] = elements[..]
+        && !other
+    {
+        return (parsed.clone(), root);
+    }
+    let mut wrapped = Fragment::default();
+    let div = wrapped.element(None, "div", Vec::new());
+    for &r in &parsed.roots {
+        wrapped.copy_from(parsed, r, Some(div));
+    }
+    (wrapped, div)
 }
