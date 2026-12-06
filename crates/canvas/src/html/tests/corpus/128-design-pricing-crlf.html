@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pricing</title>
+  <style>
+    :root { --brand: #2743EE; --radius: 12px; }
+    body { margin: 0; font-family: Inter, system-ui, sans-serif; }
+    .card > h2 + p { color: var(--brand); }
+    .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <nav aria-label="Main">
+      <a href="/" class="logo"><img src="asset:logo1" alt="Acme"></a>
+      <ul class="links">
+        <li><a href="#features">Features</a></li>
+        <li><a href="#pricing">Pricing</a></li>
+        <li><a href="https://example.com/docs" target="_blank" rel="noopener">Docs</a></li>
+      </ul>
+      <button class="btn primary" data-x="1">Sign up</button>
+    </nav>
+  </header>
+  <main id="pricing">
+    <section class="hero" style="background: url(asset:hero) center/cover; padding: 96px 24px">
+      <h1>Simple pricing &amp; no surprises</h1>
+      <p class="lead">Start free. Upgrade when you&rsquo;re ready.</p>
+    </section>
+    <div class="grid">
+      <article class="card" data-uo-name="Free plan">
+        <h2>Free</h2>
+        <p>$0 / month</p>
+        <ul><li>1 project</li><li>Community support</li></ul>
+        <a class="btn" href="/signup?plan=free&amp;ref=pricing">Get started</a>
+      </article>
+      <article class="card featured" data-uo-name="Pro plan" data-uo-locked="true">
+        <h2>Pro</h2>
+        <p>$12 / month</p>
+        <ul><li>Unlimited projects</li><li>Priority support</li></ul>
+        <a class="btn primary" href="/signup?plan=pro">Start trial</a>
+      </article>
+      <article class="card">
+        <h2>Team</h2>
+        <p>$49 / month</p>
+        <table class="compare">
+          <thead><tr><th>Seats</th><th>Price</th></tr></thead>
+          <tbody>
+            <tr><td>5</td><td>$49</td></tr>
+            <tr><td>20</td><td>$149</td></tr>
+          </tbody>
+        </table>
+      </article>
+    </div>
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <path d="M5 12h14M12 5l7 7-7 7"/>
+      <circle cx="12" cy="12" r="10"></circle>
+    </svg>
+  </main>
+  <footer>
+    <p>&copy; 2026 Acme, Inc.</p>
+    <form action="/subscribe" method="post">
+      <label for="email">Email</label>
+      <input id="email" type="email" name="email" placeholder="you@example.com" required>
+      <select name="topic"><option value="a">News</option><option value="b" selected>Product</option></select>
+      <textarea name="note" rows="3">Hi</textarea>
+      <button type="submit">Subscribe</button>
+    </form>
+  </footer>
+  <script>
+    document.querySelectorAll('.btn').forEach((b) => b.addEventListener('click', () => {}));
+    if (window.innerWidth < 600 && 1 > 0) console.log("<p>not a tag</p>");
+  </script>
+</body>
+</html>

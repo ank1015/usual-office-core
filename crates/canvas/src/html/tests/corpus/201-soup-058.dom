@@ -1,0 +1,17 @@
+| <html>
+|   <head>
+|     <template>
+|       content
+|         <center>
+|           data-uo-name="text/html"
+|           <hr>
+|             class="a<b"
+|           <!-- [CDATA[z]] -->
+|           <progress>
+|             <h3>
+|               alt="text/html"
+|               data-uo-name="hidden"
+|               <iframe>
+|                 value="a<b"
+|                 "&lt;"
+|   <body>

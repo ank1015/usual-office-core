@@ -1,0 +1,8 @@
+| <html>
+|   <head>
+|   <body>
+|     <a>
+|       href="foo/bar"
+|       "x"
+|     <img>
+|       src="x/"

@@ -1,0 +1,11 @@
+| <html>
+|   <head>
+|   <body>
+|     <iframe>
+|       "<p>a"
+|     <noembed>
+|       "<b>x"
+|     <noframes>
+|       "<i>y"
+|     <xmp>
+|       "<u>z"

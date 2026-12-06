@@ -1,0 +1,15 @@
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|       viewBox="0 0 10 10"
+|       xmlns:xlink="http://www.w3.org/1999/xlink"
+|       <svg linearGradient>
+|         gradientUnits="userSpaceOnUse"
+|         id="g"
+|         <svg stop>
+|           offset="0"
+|       <svg use>
+|         xlink:href="#g"
+|       <svg rect>
+|         fill="url(#g)"

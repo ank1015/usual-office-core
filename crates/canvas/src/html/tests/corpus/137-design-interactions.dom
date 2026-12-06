@@ -1,0 +1,15 @@
+| <html>
+|   <head>
+|   <body>
+|     <button>
+|       data-uo-on="click"
+|       data-uo-action="navigate"
+|       data-uo-transition="slide-left"
+|       data-uo-duration="300"
+|       data-uo-interaction-id="i1"
+|       "Next"
+|     <div>
+|       data-uo-hidden="true"
+|       data-uo-display="flex"
+|       style="display: none !important"
+|       "hidden"

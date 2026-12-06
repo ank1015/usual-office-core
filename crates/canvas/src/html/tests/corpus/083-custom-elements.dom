@@ -1,0 +1,9 @@
+| <html>
+|   <head>
+|   <body>
+|     <my-card>
+|       data-x="1"
+|       <uo-use>
+|         component="Button"
+|         label="Buy"
+|       <x-y>

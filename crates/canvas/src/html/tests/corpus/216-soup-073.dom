@@ -1,0 +1,10 @@
+| <html>
+|   <head>
+|     <template>
+|       content
+|         <time>
+|           "&"
+|           <select>
+|             class="text/html"
+|             "é"
+|   <body>
