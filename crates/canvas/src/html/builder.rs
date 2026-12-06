@@ -80,6 +80,8 @@ struct Builder<'a> {
     orig_mode: Mode,
     template_modes: Vec<Mode>,
     open: Vec<NodeId>,
+    /// How many HTML elements of each name are open: scope checks skip names not open.
+    open_counts: std::collections::BTreeMap<String, u32>,
     active: Vec<Fmt>,
     head: Option<NodeId>,
     form: Option<NodeId>,
@@ -163,6 +165,7 @@ impl<'a> Builder<'a> {
             orig_mode: Mode::Initial,
             template_modes: Vec::new(),
             open: Vec::new(),
+            open_counts: std::collections::BTreeMap::new(),
             active: Vec::new(),
             head: None,
             form: None,
@@ -219,7 +222,7 @@ impl<'a> Builder<'a> {
             }
         }
         // Stop parsing: everything still open closes at the end.
-        while let Some(n) = self.open.pop() {
+        while let Some(n) = self.open_pop() {
             self.tree.el_mut(n).closed_at = self.len;
         }
     }
@@ -366,7 +369,7 @@ impl<'a> Builder<'a> {
     fn insert_element(&mut self, ns: Namespace, name: String, tag: Option<&Tag>) -> NodeId {
         let n = self.create(ns, name, tag);
         self.insert_node(n, None);
-        self.open.push(n);
+        self.open_push(n);
         n
     }
 
@@ -393,7 +396,7 @@ impl<'a> Builder<'a> {
         let n = self.create(ns, name, Some(tag));
         adjust_foreign_attrs(self.tree.el_mut(n), ns);
         self.insert_node(n, None);
-        self.open.push(n);
+        self.open_push(n);
         n
     }
 
@@ -442,7 +445,7 @@ impl<'a> Builder<'a> {
     }
 
     fn pop(&mut self) -> Option<NodeId> {
-        let n = self.open.pop()?;
+        let n = self.open_pop()?;
         self.closed(n);
         Some(n)
     }
@@ -476,9 +479,53 @@ impl<'a> Builder<'a> {
 
     fn remove_from_stack(&mut self, node: NodeId) {
         if let Some(i) = self.open.iter().rposition(|&n| n == node) {
-            self.open.remove(i);
+            self.open_remove(i);
             self.closed(node);
         }
+    }
+
+    fn count_open(&mut self, n: NodeId, delta: i32) {
+        let e = self.el(n);
+        if e.ns != Namespace::Html {
+            return;
+        }
+        let name = e.name.clone();
+        let c = self.open_counts.entry(name).or_insert(0);
+        *c = c.saturating_add_signed(delta);
+    }
+
+    fn open_push(&mut self, n: NodeId) {
+        self.count_open(n, 1);
+        self.open.push(n);
+    }
+
+    fn open_pop(&mut self) -> Option<NodeId> {
+        let n = self.open.pop()?;
+        self.count_open(n, -1);
+        Some(n)
+    }
+
+    fn open_remove(&mut self, i: usize) -> NodeId {
+        let n = self.open.remove(i);
+        self.count_open(n, -1);
+        n
+    }
+
+    fn open_insert(&mut self, i: usize, n: NodeId) {
+        self.count_open(n, 1);
+        self.open.insert(i, n);
+    }
+
+    fn open_set(&mut self, i: usize, n: NodeId) {
+        let old = self.open[i];
+        self.count_open(old, -1);
+        self.count_open(n, 1);
+        self.open[i] = n;
+    }
+
+    /// Is an HTML element of this name open?
+    fn html_open(&self, name: &str) -> bool {
+        self.open_counts.get(name).is_some_and(|&c| c > 0)
     }
 
     fn in_scope_by(&self, scope: Scope, pred: impl Fn(&Self, NodeId) -> bool) -> bool {
@@ -495,11 +542,11 @@ impl<'a> Builder<'a> {
     }
 
     fn in_scope(&self, scope: Scope, name: &str) -> bool {
-        self.in_scope_by(scope, |b, n| b.is(n, name))
+        self.html_open(name) && self.in_scope_by(scope, |b, n| b.is(n, name))
     }
 
     fn template_on_stack(&self) -> bool {
-        self.open.iter().any(|&n| self.is(n, "template"))
+        self.html_open("template")
     }
 
     fn generate_implied_end(&mut self, except: Option<&str>) {
@@ -595,7 +642,7 @@ impl<'a> Builder<'a> {
             let Fmt::El(old) = self.active[i] else { break };
             let new = self.clone_element(old);
             self.insert_node(new, None);
-            self.open.push(new);
+            self.open_push(new);
             self.active[i] = Fmt::El(new);
             i += 1;
         }
@@ -639,7 +686,7 @@ impl<'a> Builder<'a> {
                 names::is_special(e.ns, &e.name)
             });
             let Some(furthest) = furthest else {
-                while let Some(n) = self.open.pop() {
+                while let Some(n) = self.open_pop() {
                     self.closed(n);
                     if n == fe {
                         break;
@@ -673,13 +720,13 @@ impl<'a> Builder<'a> {
                     in_active = None;
                 }
                 let Some(p) = in_active else {
-                    self.open.remove(index);
+                    self.open_remove(index);
                     self.closed(node);
                     continue;
                 };
                 let new = self.clone_element(node);
                 self.active[p] = Fmt::El(new);
-                self.open[index] = new;
+                self.open_set(index, new);
                 if last == furthest {
                     bookmark = p + 1;
                 }
@@ -706,7 +753,7 @@ impl<'a> Builder<'a> {
             let bookmark = bookmark.min(self.active.len());
             self.active.insert(bookmark, Fmt::El(new));
             if let Some(i) = self.open.iter().position(|&n| n == fe) {
-                self.open.remove(i);
+                self.open_remove(i);
                 self.closed(fe);
             }
             let f = self
@@ -714,7 +761,7 @@ impl<'a> Builder<'a> {
                 .iter()
                 .position(|&n| n == furthest)
                 .unwrap_or(self.open.len() - 1);
-            self.open.insert(f + 1, new);
+            self.open_insert(f + 1, new);
         }
         true
     }
@@ -893,7 +940,7 @@ impl<'a> Builder<'a> {
             Token::StartTag(t) if t.name == "html" => {
                 let n = self.create(Namespace::Html, "html".into(), Some(&t));
                 self.tree.insert(DOCUMENT, None, n);
-                self.open.push(n);
+                self.open_push(n);
                 self.mode = Mode::BeforeHead;
                 Next::Done
             }
@@ -903,7 +950,7 @@ impl<'a> Builder<'a> {
             token => {
                 let n = self.create(Namespace::Html, "html".into(), None);
                 self.tree.insert(DOCUMENT, None, n);
-                self.open.push(n);
+                self.open_push(n);
                 self.switch(Mode::BeforeHead, token)
             }
         }
@@ -1043,13 +1090,13 @@ impl<'a> Builder<'a> {
                 | "style" | "template" | "title" => {
                     let head = self.head;
                     if let Some(h) = head {
-                        self.open.push(h);
+                        self.open_push(h);
                     }
                     let r = self.in_head(Token::StartTag(t));
                     if let Some(h) = head
                         && let Some(i) = self.open.iter().rposition(|&n| n == h)
                     {
-                        self.open.remove(i);
+                        self.open_remove(i);
                     }
                     r
                 }
@@ -1250,7 +1297,7 @@ impl<'a> Builder<'a> {
                         self.active.remove(p);
                     }
                     if let Some(i) = self.open.iter().position(|&n| n == a) {
-                        self.open.remove(i);
+                        self.open_remove(i);
                         self.closed(a);
                     }
                 }
@@ -1474,7 +1521,7 @@ impl<'a> Builder<'a> {
                 if self.in_scope_by(Scope::Default, heading) {
                     self.generate_implied_end(None);
                     // The heading popped takes this end tag, whatever its level.
-                    while let Some(n) = self.open.pop() {
+                    while let Some(n) = self.open_pop() {
                         let is_heading = heading(self, n);
                         if is_heading {
                             let span = t.span.clone();

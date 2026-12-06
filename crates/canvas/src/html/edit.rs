@@ -1,0 +1,2380 @@
+//! Applying element operations (CANVAS-EL-012 to -031, CANVAS-AGENT-015). Each operation
+//! writes byte splices into the source and makes the tree it intends; the new source must
+//! parse to exactly that tree (CANVAS-EL-014), whose element ids it then takes.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write;
+
+use super::builder::FragmentContext;
+use super::doc::{Draft, Env, Finish, FrameDoc, InlineCheck, WriteOptions};
+use super::error::{HtmlError, Issue, limits};
+use super::ident::{self, Region, fragment_nodes};
+use super::names::svg_tag_name;
+use super::ops::{
+    Applied, ElementOp, ElementRef, Form, OrderedMap, Place, PlaceKind, RenameIds, RenamedId,
+    Restack,
+};
+use super::serialize::{
+    TextMode, escape_attr, escape_text, is_void_element, outer_html, start_tag, text_mode,
+};
+use super::style;
+use super::tree::{Attr, Element, Namespace, NodeData, NodeId, Tree};
+
+/// Attributes a link demoted to a `span` loses (CANVAS-EL-028).
+const LINK_ONLY: [&str; 9] = [
+    "href",
+    "xlink:href",
+    "target",
+    "rel",
+    "download",
+    "hreflang",
+    "ping",
+    "referrerpolicy",
+    "type",
+];
+
+/// Attributes holding space-separated id references (CANVAS-EL-029).
+const ID_LISTS: [&str; 10] = [
+    "for",
+    "form",
+    "list",
+    "headers",
+    "aria-labelledby",
+    "aria-describedby",
+    "aria-controls",
+    "aria-owns",
+    "aria-activedescendant",
+    "aria-details",
+];
+
+/// A byte splice: `start..end` of the source becomes `text`.
+#[derive(Debug, Clone)]
+struct Splice {
+    start: usize,
+    end: usize,
+    text: String,
+}
+
+fn splice(src: &str, splices: &[Splice]) -> Option<String> {
+    let mut sorted: Vec<&Splice> = splices.iter().collect();
+    sorted.sort_by_key(|s| (s.start, s.end));
+    let mut out = String::with_capacity(src.len());
+    let mut from = 0;
+    for s in sorted {
+        if s.start < from || s.end > src.len() {
+            return None;
+        }
+        out.push_str(&src[from..s.start]);
+        out.push_str(&s.text);
+        from = s.end;
+    }
+    out.push_str(&src[from..]);
+    Some(out)
+}
+
+/// An operation's plan: the splices and the tree it intends.
+struct Plan {
+    splices: Vec<Splice>,
+    tree: Tree,
+}
+
+fn is_space(c: u8) -> bool {
+    matches!(c, b'\t' | b'\n' | 0x0C | b'\r' | b' ')
+}
+
+/// The attributes `setAttribute` refuses (CANVAS-EL-006).
+fn refused_attribute(name: &str) -> bool {
+    matches!(
+        name,
+        "data-uo-id"
+            | "data-uo-tokens"
+            | "data-uo-fonts"
+            | "data-uo-component-css"
+            | "data-uo-component-head"
+            | "data-uo-runtime"
+            | "data-uo-locked"
+            | "data-uo-hidden"
+            | "data-uo-display"
+            | "data-uo-link"
+    ) || name.starts_with("data-uo-rt-")
+}
+
+/// The name an attribute takes on an element of `ns` (CANVAS-EL-015).
+fn attribute_name(ns: Namespace, name: &str) -> String {
+    let lower = name.to_ascii_lowercase();
+    match ns {
+        Namespace::Html => lower,
+        Namespace::Svg => super::names::svg_attr_name(&lower).map_or(lower, str::to_string),
+        Namespace::Mathml => {
+            if lower == "definitionurl" {
+                "definitionURL".into()
+            } else {
+                lower
+            }
+        }
+    }
+}
+
+fn check_attribute(name: &str, value: Option<&str>, owned_ok: bool) -> Result<(), HtmlError> {
+    let n = name.chars().count();
+    if n == 0
+        || n > limits::ATTR_NAME_CHARS
+        || name.chars().any(|c| {
+            c.is_whitespace() || c.is_control() || matches!(c, '"' | '\'' | '>' | '/' | '=')
+        })
+    {
+        return Err(HtmlError::invalid_value(format!(
+            "{name:?} is not an attribute name (1–256 characters, no whitespace, quotes, >, / or =)"
+        )));
+    }
+    if !owned_ok && refused_attribute(&name.to_ascii_lowercase()) {
+        return Err(HtmlError::invalid_value(format!(
+            "{name} belongs to the canvas and cannot be set with setAttribute"
+        )));
+    }
+    if name.eq_ignore_ascii_case("data-uo-name")
+        && let Some(v) = value
+    {
+        let c = v.chars().count();
+        if c == 0 || c > limits::LAYER_NAME_CHARS {
+            return Err(HtmlError::invalid_value(
+                "a layer name (data-uo-name) must be 1–100 characters",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn too_many(n: usize) -> Result<(), HtmlError> {
+    if n > limits::LISTED_ELEMENTS {
+        Err(HtmlError::too_large(
+            "an operation may list at most 10,000 elements",
+        ))
+    } else {
+        Ok(())
+    }
+}
+
+fn op_html_size(html: &str) -> Result<(), HtmlError> {
+    if html.len() > limits::OP_HTML_BYTES {
+        Err(HtmlError::too_large(
+            "the HTML given to one operation may be at most 3,000,000 bytes",
+        ))
+    } else {
+        Ok(())
+    }
+}
+
+/// Copies `nodes` of `src` (and their subtrees) into `dst`, detached; elements take ids from
+/// `ids` (by source node), else 0.
+fn graft(dst: &mut Tree, src: &Tree, nodes: &[NodeId], ids: &BTreeMap<NodeId, u32>) -> Vec<NodeId> {
+    let mut tops = Vec::with_capacity(nodes.len());
+    let mut stack: Vec<(NodeId, Option<NodeId>)> = nodes.iter().rev().map(|&n| (n, None)).collect();
+    while let Some((n, parent)) = stack.pop() {
+        let mut data = src.node(n).data.clone();
+        if let NodeData::Element(e) = &mut data {
+            e.id = ids.get(&n).copied().unwrap_or(0);
+        }
+        let copy = dst.add(data);
+        match parent {
+            Some(p) => {
+                dst.node_mut(copy).parent = Some(p);
+                dst.node_mut(p).children.push(copy);
+            }
+            None => tops.push(copy),
+        }
+        for &c in src.node(n).children.iter().rev() {
+            stack.push((c, Some(copy)));
+        }
+    }
+    tops
+}
+
+impl FrameDoc {
+    /// Applies one element operation. On success the frame holds the result and the returned
+    /// [`Applied`] carries the exact reverse; on failure nothing changed.
+    ///
+    /// # Errors
+    ///
+    /// The spec's refusals: `not_found`, `invalid_value`, `invalid_structure`, `locked`,
+    /// `too_large`, `inline_data`, `text_not_found`, `text_ambiguous`, `text_supplied`.
+    #[allow(clippy::too_many_lines)]
+    pub fn apply(&mut self, op: &ElementOp, env: &mut Env) -> Result<Applied, HtmlError> {
+        let frame = op.frame().to_string();
+        let what = op.type_name();
+        match op {
+            ElementOp::SetAttribute {
+                element,
+                name,
+                value,
+                ..
+            } => {
+                let node = self.resolve(element, env.created)?;
+                check_attribute(name, value.as_deref(), false)?;
+                let name = attribute_name(self.tree.el(node).ns, name);
+                let mut plan = self.plan();
+                self.attr_changes(&mut plan, node, &[(name, value.clone())]);
+                self.commit(&frame, what, plan, Vec::new(), env, Finish::default())
+            }
+            ElementOp::SetClass {
+                element,
+                add,
+                remove,
+                ..
+            } => {
+                let node = self.resolve(element, env.created)?;
+                self.set_class(&frame, node, add, remove, env)
+            }
+            ElementOp::SetStyle {
+                element,
+                styles,
+                important,
+                ..
+            } => {
+                let node = self.resolve(element, env.created)?;
+                self.set_style(&frame, node, styles, important, env)
+            }
+            ElementOp::SetText {
+                element,
+                index,
+                text,
+                ..
+            } => {
+                let node = self.resolve(element, env.created)?;
+                self.set_text(&frame, node, *index, text, env)
+            }
+            ElementOp::ReplaceChildren { element, html, .. } => {
+                let node = self.resolve(element, env.created)?;
+                self.replace_children(&frame, node, html, env)
+            }
+            ElementOp::ReplaceElement { element, html, .. } => {
+                let node = self.resolve(element, env.created)?;
+                self.replace_element(&frame, node, html, env)
+            }
+            ElementOp::InsertElements {
+                to,
+                html,
+                rename_ids,
+                ids,
+                ..
+            } => self.insert_elements(
+                &frame,
+                to,
+                html,
+                rename_ids.unwrap_or(RenameIds::None),
+                ids.as_deref(),
+                env,
+            ),
+            ElementOp::RemoveElements { elements, .. } => {
+                let nodes = self.outermost(elements, env.created)?;
+                self.remove_elements(&frame, &nodes, env)
+            }
+            ElementOp::MoveElements { elements, to, .. } => {
+                let nodes = self.outermost(elements, env.created)?;
+                self.move_elements(&frame, &nodes, to, env)
+            }
+            ElementOp::ReorderElements {
+                elements, restack, ..
+            } => {
+                let nodes = self.listed(elements, env.created)?;
+                self.reorder(&frame, &nodes, *restack, env)
+            }
+            ElementOp::DuplicateElements {
+                elements,
+                rename_ids,
+                ..
+            } => {
+                let nodes = self.outermost(elements, env.created)?;
+                self.duplicate(&frame, &nodes, rename_ids.unwrap_or(RenameIds::All), env)
+            }
+            ElementOp::WrapElements {
+                elements,
+                tag,
+                attributes,
+                ..
+            } => {
+                let nodes = self.listed(elements, env.created)?;
+                self.wrap(&frame, &nodes, tag.as_deref(), attributes.as_ref(), env)
+            }
+            ElementOp::UnwrapElements { elements, .. } => {
+                let nodes = self.listed(elements, env.created)?;
+                self.unwrap(&frame, &nodes, env)
+            }
+            ElementOp::SetHidden {
+                elements, hidden, ..
+            } => {
+                let nodes = self.listed(elements, env.created)?;
+                self.set_hidden(&frame, &nodes, *hidden, env)
+            }
+            ElementOp::SetLocked {
+                elements, locked, ..
+            } => {
+                let nodes = self.listed(elements, env.created)?;
+                let mut plan = self.plan();
+                for &n in &nodes {
+                    let has = self.tree.el(n).attr("data-uo-locked");
+                    if *locked && has != Some("true") {
+                        self.attr_changes(
+                            &mut plan,
+                            n,
+                            &[("data-uo-locked".into(), Some("true".into()))],
+                        );
+                    } else if !*locked && has.is_some() {
+                        self.attr_changes(&mut plan, n, &[("data-uo-locked".into(), None)]);
+                    }
+                }
+                self.commit(
+                    &frame,
+                    what,
+                    plan,
+                    Vec::new(),
+                    env,
+                    Finish {
+                        lock_attr_exempt: true,
+                        ..Finish::default()
+                    },
+                )
+            }
+            ElementOp::SetHyperlink {
+                elements,
+                href,
+                target,
+                ..
+            } => {
+                let nodes = self.outermost(elements, env.created)?;
+                self.set_hyperlink(&frame, &nodes, href.as_deref(), target.as_ref(), env)
+            }
+            ElementOp::SetHeadBlock { html, .. } => {
+                self.set_head_block(&frame, html.as_deref(), env)
+            }
+            ElementOp::SetDocument { html, ids, .. } => {
+                self.write_document(&frame, html, ids.as_deref(), env, &WriteOptions::default())
+            }
+            ElementOp::ReplaceText {
+                find,
+                replace,
+                form,
+                ..
+            } => self.replace_text(&frame, find, replace, form.unwrap_or(Form::Agent), env),
+            ElementOp::RestoreHtml { edits, ids, .. } => self.restore(&frame, edits, ids, env),
+        }
+    }
+
+    fn plan(&self) -> Plan {
+        Plan {
+            splices: Vec::new(),
+            tree: self.tree.clone(),
+        }
+    }
+
+    /// Commits a plan: the splices (then each fallback text) must parse to the plan's tree.
+    fn commit(
+        &mut self,
+        frame: &str,
+        what: &str,
+        plan: Plan,
+        fallbacks: Vec<Vec<Splice>>,
+        env: &mut Env,
+        finish: Finish,
+    ) -> Result<Applied, HtmlError> {
+        self.commit_with(
+            frame,
+            what,
+            plan,
+            fallbacks,
+            env,
+            finish,
+            Vec::new(),
+            Vec::new(),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments, clippy::needless_pass_by_value)]
+    fn commit_with(
+        &mut self,
+        frame: &str,
+        what: &str,
+        plan: Plan,
+        fallbacks: Vec<Vec<Splice>>,
+        env: &mut Env,
+        finish: Finish,
+        issues: Vec<Issue>,
+        renamed: Vec<RenamedId>,
+    ) -> Result<Applied, HtmlError> {
+        if plan.splices.is_empty() {
+            return Ok(Applied {
+                issues,
+                ..Applied::default()
+            });
+        }
+        let mut attempts = Vec::new();
+        for s in std::iter::once(&plan.splices).chain(fallbacks.iter()) {
+            if let Some(text) = splice(&self.source, s)
+                && !attempts.contains(&text)
+            {
+                attempts.push(text);
+            }
+        }
+        let mut draft: Draft = self.settle(attempts, &plan.tree, env, what)?;
+        draft.issues = issues;
+        draft.renamed = renamed;
+        self.finish(frame, draft, env, finish)
+    }
+
+    /// Resolves a list of element references (refusing more than 10,000), without repeats,
+    /// in tree order.
+    fn listed(&self, refs: &[ElementRef], created: &[String]) -> Result<Vec<NodeId>, HtmlError> {
+        too_many(refs.len())?;
+        let mut set = BTreeSet::new();
+        for r in refs {
+            set.insert(self.resolve(r, created)?);
+        }
+        Ok(self.tree.elements().filter(|n| set.contains(n)).collect())
+    }
+
+    /// The listed elements that are not inside another listed one, in tree order.
+    fn outermost(&self, refs: &[ElementRef], created: &[String]) -> Result<Vec<NodeId>, HtmlError> {
+        let nodes = self.listed(refs, created)?;
+        let set: BTreeSet<NodeId> = nodes.iter().copied().collect();
+        Ok(nodes
+            .into_iter()
+            .filter(|&n| {
+                let mut p = self.tree.parent_element(n);
+                while let Some(x) = p {
+                    if set.contains(&x) {
+                        return false;
+                    }
+                    p = self.tree.parent_element(x);
+                }
+                true
+            })
+            .collect())
+    }
+
+    /// Splices and intended changes for attribute edits on one element (CANVAS-EL-013).
+    /// Each change is `(name, Some(value))` to set or `(name, None)` to remove.
+    fn attr_changes(&self, plan: &mut Plan, node: NodeId, changes: &[(String, Option<String>)]) {
+        let e = self.tree.el(node);
+        let src = self.source.as_bytes();
+        let mut added: Vec<(String, String)> = Vec::new();
+        for (name, value) in changes {
+            let existing = e.attrs.iter().find(|a| &a.name == name);
+            let current = plan.tree.el(node).attr(name).map(str::to_string);
+            if current.as_deref() == value.as_deref() {
+                continue;
+            }
+            match (existing.and_then(|a| a.src.as_ref()), value) {
+                (Some(s), Some(v)) => {
+                    plan.splices
+                        .retain(|x| !(x.start == s.name_span.end && x.end == s.span.end));
+                    plan.splices.push(Splice {
+                        start: s.name_span.end,
+                        end: s.span.end,
+                        text: format!("=\"{}\"", escape_attr(v)),
+                    });
+                    if let Some(a) = plan
+                        .tree
+                        .el_mut(node)
+                        .attrs
+                        .iter_mut()
+                        .find(|a| &a.name == name)
+                    {
+                        a.value.clone_from(v);
+                    }
+                }
+                (Some(s), None) => {
+                    let mut from = s.span.start;
+                    while from > s.tag && is_space(src[from - 1]) {
+                        from -= 1;
+                    }
+                    plan.splices
+                        .retain(|x| !(x.start == s.name_span.end && x.end == s.span.end));
+                    plan.splices.push(Splice {
+                        start: from,
+                        end: s.span.end,
+                        text: String::new(),
+                    });
+                    plan.tree.el_mut(node).attrs.retain(|a| &a.name != name);
+                }
+                (None, Some(v)) => {
+                    if let Some(a) = added.iter_mut().find(|(n, _)| n == name) {
+                        a.1.clone_from(v);
+                    } else {
+                        added.push((name.clone(), v.clone()));
+                    }
+                    let attrs = &mut plan.tree.el_mut(node).attrs;
+                    match attrs.iter_mut().find(|a| &a.name == name) {
+                        Some(a) => a.value.clone_from(v),
+                        None => attrs.push(Attr {
+                            name: name.clone(),
+                            prefix: None,
+                            value: v.clone(),
+                            src: None,
+                        }),
+                    }
+                }
+                (None, None) => {
+                    added.retain(|(n, _)| n != name);
+                    plan.tree.el_mut(node).attrs.retain(|a| &a.name != name);
+                }
+            }
+        }
+        if added.is_empty() {
+            return;
+        }
+        let text = added.iter().fold(String::new(), |mut t, (n, v)| {
+            let _ = write!(t, " {n}=\"{}\"", escape_attr(v));
+            t
+        });
+        if let Some(t) = e.start.as_ref().or(e.strays.first()) {
+            plan.splices.push(Splice {
+                start: t.attrs_end,
+                end: t.attrs_end,
+                text,
+            });
+        } else {
+            // An implied element gets an explicit start tag where the parser implied it.
+            let at = if e.is("head") {
+                self.tree.head_implied_at.unwrap_or(e.anchor)
+            } else {
+                e.anchor
+            };
+            plan.splices.push(Splice {
+                start: at,
+                end: at,
+                text: start_tag(&e.name, &added),
+            });
+        }
+    }
+
+    fn set_class(
+        &mut self,
+        frame: &str,
+        node: NodeId,
+        add: &[String],
+        remove: &[String],
+        env: &mut Env,
+    ) -> Result<Applied, HtmlError> {
+        for c in add.iter().chain(remove) {
+            if c.is_empty() || c.chars().any(char::is_whitespace) {
+                return Err(HtmlError::invalid_value(format!(
+                    "{c:?} is not a class name (non-empty, no whitespace)"
+                )));
+            }
+        }
+        let current = self.tree.el(node).attr("class").map(str::to_string);
+        let mut s = current.clone().unwrap_or_default();
+        for r in remove {
+            loop {
+                let b = s.as_bytes();
+                let mut found = None;
+                let mut i = 0;
+                while i < b.len() {
+                    if is_space(b[i]) {
+                        i += 1;
+                        continue;
+                    }
+                    let start = i;
+                    while i < b.len() && !is_space(b[i]) {
+                        i += 1;
+                    }
+                    if &s[start..i] == r.as_str() {
+                        found = Some((start, i));
+                        break;
+                    }
+                }
+                let Some((start, end)) = found else { break };
+                let mut from = start;
+                while from > 0 && is_space(b[from - 1]) {
+                    from -= 1;
+                }
+                let mut to = end;
+                if from == 0 {
+                    while to < b.len() && is_space(b[to]) {
+                        to += 1;
+                    }
+                }
+                s.replace_range(from..to, "");
+            }
+        }
+        for a in add {
+            if s.split(|c: char| c.is_ascii_whitespace()).any(|t| t == a) {
+                continue;
+            }
+            if s.trim().is_empty() {
+                s.clone_from(a);
+            } else {
+                s.push(' ');
+                s.push_str(a);
+            }
+        }
+        let value = if s.trim().is_empty() { None } else { Some(s) };
+        if value == current {
+            return Ok(Applied::default());
+        }
+        let mut plan = self.plan();
+        self.attr_changes(&mut plan, node, &[("class".into(), value)]);
+        self.commit(frame, "setClass", plan, Vec::new(), env, Finish::default())
+    }
+
+    fn set_style(
+        &mut self,
+        frame: &str,
+        node: NodeId,
+        styles: &OrderedMap<Option<String>>,
+        important: &[String],
+        env: &mut Env,
+    ) -> Result<Applied, HtmlError> {
+        let important: Vec<String> = important
+            .iter()
+            .map(|p| style::property_name(p))
+            .collect::<Result<_, _>>()?;
+        let mut edits = Vec::new();
+        for (name, value) in &styles.0 {
+            let prop = style::property_name(name)?;
+            let value = value.as_deref().filter(|v| !v.is_empty());
+            if let Some(v) = value {
+                style::check_value(&prop, v)?;
+            }
+            edits.push((prop, value.map(str::to_string)));
+        }
+        let current = self.tree.el(node).attr("style").map(str::to_string);
+        let mut s = current.clone().unwrap_or_default();
+        for (prop, value) in &edits {
+            let imp = important.contains(prop);
+            s = style::set_property(&s, prop, value.as_deref().map(|v| (v, imp)));
+        }
+        if s == current.clone().unwrap_or_default() {
+            return Ok(Applied::default());
+        }
+        let value = if s.trim().is_empty() { None } else { Some(s) };
+        let mut plan = self.plan();
+        self.attr_changes(&mut plan, node, &[("style".into(), value)]);
+        self.commit(frame, "setStyle", plan, Vec::new(), env, Finish::default())
+    }
+
+    fn set_text(
+        &mut self,
+        frame: &str,
+        node: NodeId,
+        index: usize,
+        text: &str,
+        env: &mut Env,
+    ) -> Result<Applied, HtmlError> {
+        let children = &self.tree.node(node).children;
+        let Some(&child) = children.get(index) else {
+            return Err(HtmlError::invalid_value(format!(
+                "{} has no child node at index {index}",
+                self.id_of(node)
+            )));
+        };
+        let NodeData::Text { text: old, spans } = &self.tree.node(child).data else {
+            return Err(HtmlError::invalid_value(format!(
+                "the child node at index {index} of {} is not text",
+                self.id_of(node)
+            )));
+        };
+        if text.is_empty() {
+            return Err(HtmlError::invalid_value("setText needs a non-empty text"));
+        }
+        let mode = text_mode(&self.tree, node);
+        let e = self.tree.el(node);
+        if e.ns == Namespace::Html && (e.name == "script" || e.name == "style") {
+            let lower = text.to_ascii_lowercase();
+            if lower.contains(&format!("</{}", e.name)) {
+                return Err(HtmlError::invalid_structure(format!(
+                    "setText: the text of {} may not contain </{}",
+                    self.id_of(node),
+                    e.name
+                )));
+            }
+        }
+        if old == text {
+            return Ok(Applied::default());
+        }
+        let written = escape_text(text, mode);
+        let mut plan = self.plan();
+        if let NodeData::Text { text: t, .. } = &mut plan.tree.node_mut(child).data {
+            *t = text.to_string();
+        }
+        let first = spans.first().map_or(0, |s| s.start);
+        let contiguous = spans.windows(2).all(|w| w[0].end == w[1].start);
+        if contiguous {
+            plan.splices.push(Splice {
+                start: first,
+                end: spans.last().map_or(first, |s| s.end),
+                text: written.clone(),
+            });
+        } else {
+            for (i, sp) in spans.iter().enumerate() {
+                plan.splices.push(Splice {
+                    start: sp.start,
+                    end: sp.end,
+                    text: if i == 0 {
+                        written.clone()
+                    } else {
+                        String::new()
+                    },
+                });
+            }
+        }
+        let mut fallback = plan.splices.clone();
+        if let Some(s) = fallback.first_mut() {
+            s.text.insert(0, '\n');
+        }
+        self.commit(
+            frame,
+            "setText",
+            plan,
+            vec![fallback],
+            env,
+            Finish::default(),
+        )
+    }
+
+    /// Strips the given HTML and parses it in a context.
+    #[allow(clippy::unused_self)]
+    fn written_fragment(
+        &self,
+        html: &str,
+        ctx: &FragmentContext,
+        env: &mut Env,
+    ) -> Result<(ident::Stripped, Tree), HtmlError> {
+        op_html_size(html)?;
+        let stripped = ident::strip(html, Some(ctx), env.budget)?;
+        let tree = ident::parse(&stripped.text, Some(ctx), env.budget)?;
+        Ok((stripped, tree))
+    }
+
+    fn raw_text_check(&self, node: NodeId, html: &str, what: &str) -> Result<(), HtmlError> {
+        let e = self.tree.el(node);
+        if e.ns == Namespace::Html
+            && (e.name == "script" || e.name == "style")
+            && html.to_ascii_lowercase().contains(&format!("</{}", e.name))
+        {
+            return Err(HtmlError::invalid_structure(format!(
+                "{what}: the text of {} may not contain </{}",
+                self.id_of(node),
+                e.name
+            )));
+        }
+        Ok(())
+    }
+
+    fn serialized(f: &Tree, nodes: &[NodeId]) -> String {
+        nodes.iter().map(|&n| outer_html(f, n)).collect()
+    }
+
+    fn replace_children(
+        &mut self,
+        frame: &str,
+        node: NodeId,
+        html: &str,
+        env: &mut Env,
+    ) -> Result<Applied, HtmlError> {
+        let e = self.tree.el(node);
+        if is_void_element(e.ns, &e.name) {
+            return Err(HtmlError::invalid_structure(format!(
+                "replaceChildren: {} is a void element and has no children",
+                self.id_of(node)
+            )));
+        }
+        self.raw_text_check(node, html, "replaceChildren")?;
+        let ctx = self.fragment_context(node);
+        let (stripped, f) = self.written_fragment(html, &ctx, env)?;
+        let start = self.tree.content_start(node);
+        let end = self.tree.content_end(node).max(start);
+        let region_nodes: Vec<NodeId> = self
+            .tree
+            .elements_from(node)
+            .filter(|&n| n != node)
+            .collect();
+        let region = Region::new(
+            &self.tree,
+            &self.source,
+            start..end,
+            &region_nodes,
+            &stripped.text,
+        );
+        let tops = fragment_nodes(&f);
+        let f_elements: Vec<NodeId> = tops
+            .iter()
+            .flat_map(|&t| f.elements_from(t).collect::<Vec<_>>())
+            .collect();
+        let (ids, issues) = ident::identify(
+            &f,
+            &f_elements,
+            &stripped.claims,
+            stripped.text.len(),
+            &region,
+            None,
+        );
+        let id_map: BTreeMap<NodeId, u32> = f_elements.iter().copied().zip(ids).collect();
+        let mut plan = self.plan();
+        for c in plan.tree.node(node).children.clone() {
+            plan.tree.detach(c);
+        }
+        for n in graft(&mut plan.tree, &f, &tops, &id_map) {
+            let len = plan.tree.node(node).children.len();
+            plan.tree.insert_at(node, len, n);
+        }
+        plan.splices.push(Splice {
+            start,
+            end,
+            text: stripped.text.clone(),
+        });
+        let mut fallbacks = Vec::new();
+        if text_mode(&self.tree, node) == TextMode::Normal {
+            fallbacks.push(vec![Splice {
+                start,
+                end,
+                text: Self::serialized(&f, &tops),
+            }]);
+        }
+        let region_ids = region.ids.clone();
+        self.commit_with(
+            frame,
+            "replaceChildren",
+            plan,
+            fallbacks,
+            env,
+            Finish {
+                region: Some(region_ids),
+                ..Finish::default()
+            },
+            [stripped.issues, issues].concat(),
+            Vec::new(),
+        )
+    }
+
+    fn replace_element(
+        &mut self,
+        frame: &str,
+        node: NodeId,
+        html: &str,
+        env: &mut Env,
+    ) -> Result<Applied, HtmlError> {
+        let e = self.tree.el(node);
+        if e.ns == Namespace::Html && matches!(e.name.as_str(), "html" | "head" | "body") {
+            return Err(HtmlError::invalid_structure(format!(
+                "replaceElement: {} ({}) cannot be replaced; use setDocument",
+                self.id_of(node),
+                e.name
+            )));
+        }
+        let Some(parent) = self.tree.parent_element(node) else {
+            return Err(HtmlError::invalid_structure(
+                "replaceElement: the root cannot be replaced",
+            ));
+        };
+        let (old_id, ns, name) = (e.id, e.ns, e.name.clone());
+        let ctx = self.fragment_context(parent);
+        let (stripped, f) = self.written_fragment(html, &ctx, env)?;
+        let range = self.tree.outer_range(node);
+        let region_nodes: Vec<NodeId> = self.tree.elements_from(node).collect();
+        let region = Region::new(
+            &self.tree,
+            &self.source,
+            range.clone(),
+            &region_nodes,
+            &stripped.text,
+        );
+        let tops = fragment_nodes(&f);
+        let f_elements: Vec<NodeId> = tops
+            .iter()
+            .flat_map(|&t| f.elements_from(t).collect::<Vec<_>>())
+            .collect();
+        let (ids, issues) = ident::identify(
+            &f,
+            &f_elements,
+            &stripped.claims,
+            stripped.text.len(),
+            &region,
+            Some((old_id, ns, &name)),
+        );
+        let id_map: BTreeMap<NodeId, u32> = f_elements.iter().copied().zip(ids).collect();
+        let mut plan = self.plan();
+        let index = plan.tree.index_in_parent(parent, node).unwrap_or(0);
+        plan.tree.detach(node);
+        for (i, n) in graft(&mut plan.tree, &f, &tops, &id_map)
+            .into_iter()
+            .enumerate()
+        {
+            plan.tree.insert_at(parent, index + i, n);
+        }
+        plan.splices.push(Splice {
+            start: range.start,
+            end: range.end,
+            text: stripped.text.clone(),
+        });
+        let fallbacks = vec![vec![Splice {
+            start: range.start,
+            end: range.end,
+            text: Self::serialized(&f, &tops),
+        }]];
+        let region_ids = region.ids.clone();
+        self.commit_with(
+            frame,
+            "replaceElement",
+            plan,
+            fallbacks,
+            env,
+            Finish {
+                region: Some(region_ids),
+                ..Finish::default()
+            },
+            [stripped.issues, issues].concat(),
+            Vec::new(),
+        )
+    }
+
+    /// A place: the parent, the index among its children, the source offset, and the node
+    /// right before it.
+    fn place(
+        &self,
+        to: &Place,
+        created: &[String],
+        what: &str,
+    ) -> Result<(NodeId, usize, usize, Option<NodeId>), HtmlError> {
+        let target = self.resolve(&to.element, created)?;
+        let tree = &self.tree;
+        Ok(match to.place {
+            PlaceKind::Before | PlaceKind::After => {
+                let Some(parent) = tree.parent_element(target) else {
+                    return Err(HtmlError::invalid_structure(format!(
+                        "{what}: nothing can be placed before or after {}, the root",
+                        self.id_of(target)
+                    )));
+                };
+                let i = tree.index_in_parent(parent, target).unwrap_or(0);
+                if to.place == PlaceKind::Before {
+                    let prev = i.checked_sub(1).map(|j| tree.node(parent).children[j]);
+                    (parent, i, tree.start_of(target), prev)
+                } else {
+                    (
+                        parent,
+                        i + 1,
+                        tree.end_of(target).max(tree.start_of(target)),
+                        Some(target),
+                    )
+                }
+            }
+            PlaceKind::First => (target, 0, tree.content_start(target), None),
+            PlaceKind::Last => {
+                let len = tree.node(target).children.len();
+                let start = tree.content_start(target);
+                (
+                    target,
+                    len,
+                    tree.content_end(target).max(start),
+                    tree.node(target).children.last().copied(),
+                )
+            }
+        })
+    }
+
+    /// The end tags missing in `node`'s subtree, in source order, as `(offset, deepest-first
+    /// rank, text)`.
+    fn missing_end_tags(&self, node: NodeId) -> Vec<(usize, usize, String)> {
+        let tree = &self.tree;
+        let mut out = Vec::new();
+        for n in tree.elements_from(node) {
+            let e = tree.el(n);
+            let Some(t) = &e.start else { continue };
+            if e.end.is_some()
+                || is_void_element(e.ns, &e.name)
+                || (e.ns != Namespace::Html && t.self_closing)
+            {
+                continue;
+            }
+            out.push((
+                tree.content_end(n),
+                usize::MAX - tree.depth(n),
+                format!("</{}>", e.name),
+            ));
+        }
+        out.sort();
+        out
+    }
+
+    /// The node's bytes as stored, with an end tag added to every element that has none.
+    fn closed_bytes(&self, node: NodeId) -> String {
+        let range = self.tree.outer_range(node);
+        let mut out = String::with_capacity(range.len() + 16);
+        let mut from = range.start;
+        for (at, _, tag) in self.missing_end_tags(node) {
+            let at = at.clamp(from, range.end);
+            out.push_str(&self.source[from..at]);
+            out.push_str(&tag);
+            from = at;
+        }
+        out.push_str(&self.source[from..range.end]);
+        out
+    }
+
+    /// The end tags still open at the end of `prev`, deepest first.
+    fn closers(&self, prev: Option<NodeId>) -> String {
+        let Some(p) = prev.filter(|&p| self.tree.is_element(p)) else {
+            return String::new();
+        };
+        let end = self.tree.end_of(p);
+        self.missing_end_tags(p)
+            .into_iter()
+            .filter(|(at, _, _)| *at >= end)
+            .map(|(_, _, t)| t)
+            .collect()
+    }
+
+    fn insert_elements(
+        &mut self,
+        frame: &str,
+        to: &Place,
+        html: &str,
+        rename: RenameIds,
+        ids: Option<&[String]>,
+        env: &mut Env,
+    ) -> Result<Applied, HtmlError> {
+        let (parent, index, offset, prev) = self.place(to, env.created, "insertElements")?;
+        let ctx = self.fragment_context(parent);
+        op_html_size(html)?;
+        let stripped = ident::strip(html, Some(&ctx), env.budget)?;
+        let mut issues = stripped.issues;
+        if ids.is_none() {
+            for claim in stripped.claims.values() {
+                issues.push(ident::dropped_issue(claim));
+            }
+        }
+        let (text, renamed) = self.rename_html_ids(&stripped.text, &ctx, rename, env)?;
+        let f = ident::parse(&text, Some(&ctx), env.budget)?;
+        let tops = fragment_nodes(&f);
+        let f_elements: Vec<NodeId> = tops
+            .iter()
+            .flat_map(|&t| f.elements_from(t).collect::<Vec<_>>())
+            .collect();
+        let mut id_map = BTreeMap::new();
+        if let Some(ids) = ids {
+            let given = self.restoring_ids(ids, f_elements.len(), None)?;
+            id_map = f_elements.iter().copied().zip(given).collect();
+        }
+        let mut plan = self.plan();
+        for (i, n) in graft(&mut plan.tree, &f, &tops, &id_map)
+            .into_iter()
+            .enumerate()
+        {
+            plan.tree.insert_at(parent, index + i, n);
+        }
+        let closers = self.closers(prev);
+        plan.splices.push(Splice {
+            start: offset,
+            end: offset,
+            text: text.clone(),
+        });
+        let mut fallbacks = Vec::new();
+        if !closers.is_empty() {
+            fallbacks.push(vec![Splice {
+                start: offset,
+                end: offset,
+                text: format!("{closers}{text}"),
+            }]);
+        }
+        fallbacks.push(vec![Splice {
+            start: offset,
+            end: offset,
+            text: format!("{closers}{}", Self::serialized(&f, &tops)),
+        }]);
+        self.commit_with(
+            frame,
+            "insertElements",
+            plan,
+            fallbacks,
+            env,
+            Finish::default(),
+            issues,
+            renamed,
+        )
+    }
+
+    fn remove_elements(
+        &mut self,
+        frame: &str,
+        nodes: &[NodeId],
+        env: &mut Env,
+    ) -> Result<Applied, HtmlError> {
+        let mut plan = self.plan();
+        for &n in nodes {
+            let e = self.tree.el(n);
+            if e.ns == Namespace::Html && matches!(e.name.as_str(), "html" | "head" | "body") {
+                return Err(HtmlError::invalid_structure(format!(
+                    "removeElements: {} ({}) cannot be removed",
+                    self.id_of(n),
+                    e.name
+                )));
+            }
+            let r = self.tree.outer_range(n);
+            plan.splices.push(Splice {
+                start: r.start,
+                end: r.end,
+                text: String::new(),
+            });
+            plan.tree.detach(n);
+        }
+        self.commit(
+            frame,
+            "removeElements",
+            plan,
+            Vec::new(),
+            env,
+            Finish::default(),
+        )
+    }
+
+    fn move_elements(
+        &mut self,
+        frame: &str,
+        nodes: &[NodeId],
+        to: &Place,
+        env: &mut Env,
+    ) -> Result<Applied, HtmlError> {
+        let target = self.resolve(&to.element, env.created)?;
+        if nodes.iter().any(|&n| self.tree.contains(n, target)) {
+            return Err(HtmlError::invalid_structure(format!(
+                "moveElements: the target {} is one of the moved elements or inside one",
+                self.id_of(target)
+            )));
+        }
+        let (_, _, offset, prev) = self.place(to, env.created, "moveElements")?;
+        let mut plan = self.plan();
+        let mut old_parents: Vec<NodeId> = Vec::new();
+        for &n in nodes {
+            if let Some(p) = self.tree.node(n).parent
+                && !old_parents.contains(&p)
+            {
+                old_parents.push(p);
+            }
+            plan.tree.detach(n);
+        }
+        let (parent, index) = match to.place {
+            PlaceKind::Before | PlaceKind::After => {
+                let p = plan.tree.node(target).parent.unwrap_or(target);
+                let i = plan.tree.index_in_parent(p, target).unwrap_or(0);
+                (
+                    p,
+                    if to.place == PlaceKind::Before {
+                        i
+                    } else {
+                        i + 1
+                    },
+                )
+            }
+            PlaceKind::First => (target, 0),
+            PlaceKind::Last => (target, plan.tree.node(target).children.len()),
+        };
+        for (i, &n) in nodes.iter().enumerate() {
+            plan.tree.insert_at(parent, index + i, n);
+        }
+        // A move that leaves every element where it was changes nothing.
+        let mut parents = old_parents.clone();
+        if !parents.contains(&parent) {
+            parents.push(parent);
+        }
+        let unchanged = nodes
+            .iter()
+            .all(|&n| self.tree.node(n).parent == plan.tree.node(n).parent)
+            && parents.iter().all(|&p| {
+                self.tree
+                    .element_children(p)
+                    .eq(plan.tree.element_children(p))
+            });
+        if unchanged {
+            return Ok(Applied::default());
+        }
+        let moved: String = nodes.iter().map(|&n| self.closed_bytes(n)).collect();
+        for &n in nodes {
+            let r = self.tree.outer_range(n);
+            plan.splices.push(Splice {
+                start: r.start,
+                end: r.end,
+                text: String::new(),
+            });
+        }
+        let closers = self.closers(prev.filter(|p| !nodes.contains(p)));
+        let base = plan.splices.clone();
+        plan.splices.push(Splice {
+            start: offset,
+            end: offset,
+            text: moved.clone(),
+        });
+        let mut fallbacks = Vec::new();
+        if !closers.is_empty() {
+            let mut f = base;
+            f.push(Splice {
+                start: offset,
+                end: offset,
+                text: format!("{closers}{moved}"),
+            });
+            fallbacks.push(f);
+        }
+        self.commit(
+            frame,
+            "moveElements",
+            plan,
+            fallbacks,
+            env,
+            Finish::default(),
+        )
+    }
+
+    fn reorder(
+        &mut self,
+        frame: &str,
+        nodes: &[NodeId],
+        restack: Restack,
+        env: &mut Env,
+    ) -> Result<Applied, HtmlError> {
+        let mut groups: Vec<(NodeId, Vec<NodeId>)> = Vec::new();
+        for &n in nodes {
+            let Some(p) = self.tree.node(n).parent else {
+                continue;
+            };
+            match groups.iter_mut().find(|(q, _)| *q == p) {
+                Some((_, m)) => m.push(n),
+                None => groups.push((p, vec![n])),
+            }
+        }
+        let mut plan = self.plan();
+        for (parent, members) in groups {
+            let old: Vec<NodeId> = self.tree.element_children(parent).collect();
+            let mut order = old.clone();
+            let is_member = |n: &NodeId| members.contains(n);
+            match restack {
+                Restack::Forward => {
+                    for &m in members.iter().rev() {
+                        let pos = order.iter().position(|&x| x == m).unwrap_or(0);
+                        if let Some(j) = (pos + 1..order.len()).find(|&j| !is_member(&order[j])) {
+                            order.remove(pos);
+                            order.insert(j, m);
+                        }
+                    }
+                }
+                Restack::Backward => {
+                    for &m in &members {
+                        let pos = order.iter().position(|&x| x == m).unwrap_or(0);
+                        if let Some(j) = (0..pos).rev().find(|&j| !is_member(&order[j])) {
+                            order.remove(pos);
+                            order.insert(j, m);
+                        }
+                    }
+                }
+                Restack::Front => {
+                    order.retain(|n| !is_member(n));
+                    order.extend(&members);
+                }
+                Restack::Back => {
+                    order.retain(|n| !is_member(n));
+                    let mut o = members.clone();
+                    o.extend(order);
+                    order = o;
+                }
+            }
+            if order == old {
+                continue;
+            }
+            // Element slots keep their places; elements are permuted among them.
+            let children = plan.tree.node(parent).children.clone();
+            let mut k = 0;
+            let mut new_children = Vec::with_capacity(children.len());
+            for c in children {
+                if self.tree.is_element(c) {
+                    new_children.push(order[k]);
+                    if order[k] != old[k] {
+                        let r = self.tree.outer_range(old[k]);
+                        plan.splices.push(Splice {
+                            start: r.start,
+                            end: r.end,
+                            text: self.closed_bytes(order[k]),
+                        });
+                    }
+                    k += 1;
+                } else {
+                    new_children.push(c);
+                }
+            }
+            plan.tree.node_mut(parent).children = new_children;
+        }
+        self.commit(
+            frame,
+            "reorderElements",
+            plan,
+            Vec::new(),
+            env,
+            Finish::default(),
+        )
+    }
+
+    fn duplicate(
+        &mut self,
+        frame: &str,
+        nodes: &[NodeId],
+        rename: RenameIds,
+        env: &mut Env,
+    ) -> Result<Applied, HtmlError> {
+        let mut plan = self.plan();
+        let mut renamed_all: Vec<RenamedId> = Vec::new();
+        let mut taken_extra: BTreeSet<String> = BTreeSet::new();
+        for &n in nodes {
+            let Some(parent) = self.tree.parent_element(n) else {
+                return Err(HtmlError::invalid_structure(
+                    "duplicateElements: the root cannot be duplicated",
+                ));
+            };
+            let ctx = self.fragment_context(parent);
+            let bytes = self.closed_bytes(n);
+            let (text, renamed) = self.rename_with(&bytes, &ctx, rename, &mut taken_extra, env)?;
+            renamed_all.extend(renamed);
+            let f = ident::parse(&text, Some(&ctx), env.budget)?;
+            let tops = fragment_nodes(&f);
+            let i = plan.tree.index_in_parent(parent, n).unwrap_or(0);
+            // The whitespace right before the original goes between it and its copy.
+            let ws = i
+                .checked_sub(1)
+                .map(|j| self.tree.node(parent).children[j])
+                .and_then(|p| match &self.tree.node(p).data {
+                    NodeData::Text { spans, .. } => spans.first().map(|sp| sp.start),
+                    _ => None,
+                })
+                .map(|lo| {
+                    let start = self.tree.start_of(n);
+                    let src = self.source.as_bytes();
+                    let mut from = start;
+                    while from > lo && is_space(src[from - 1]) {
+                        from -= 1;
+                    }
+                    self.source[from..start].to_string()
+                })
+                .unwrap_or_default();
+            let mut at = i + 1;
+            if !ws.is_empty() {
+                let t = plan.tree.add(NodeData::Text {
+                    text: ws.replace("\r\n", "\n").replace('\r', "\n"),
+                    spans: Vec::new(),
+                });
+                plan.tree.insert_at(parent, at, t);
+                at += 1;
+            }
+            for (k, c) in graft(&mut plan.tree, &f, &tops, &BTreeMap::new())
+                .into_iter()
+                .enumerate()
+            {
+                plan.tree.insert_at(parent, at + k, c);
+            }
+            let end = self.tree.end_of(n).max(self.tree.start_of(n));
+            plan.splices.push(Splice {
+                start: end,
+                end,
+                text: format!("{ws}{text}"),
+            });
+        }
+        self.commit_with(
+            frame,
+            "duplicateElements",
+            plan,
+            Vec::new(),
+            env,
+            Finish::default(),
+            Vec::new(),
+            renamed_all,
+        )
+    }
+
+    /// The namespace and local name of a new element in `parent` (a wrapper or a link).
+    fn new_element_name(&self, parent: NodeId, tag: Option<&str>) -> (Namespace, String) {
+        let p = self.tree.el(parent);
+        let ns = if p.ns == Namespace::Svg
+            && !matches!(p.name.as_str(), "foreignObject" | "desc" | "title")
+        {
+            Namespace::Svg
+        } else if p.ns == Namespace::Mathml && !p.html_integration {
+            Namespace::Mathml
+        } else {
+            // spec: "the parent's namespace" read as the namespace the parser gives a tag there,
+            // so a wrapper in an HTML integration point (foreignObject) is HTML.
+            Namespace::Html
+        };
+        let name = match (tag, ns) {
+            (Some(t), Namespace::Svg) => {
+                let lower = t.to_ascii_lowercase();
+                svg_tag_name(&lower).map_or(lower, str::to_string)
+            }
+            (Some(t), _) => t.to_ascii_lowercase(),
+            (None, Namespace::Svg) => "g".into(),
+            (None, _) => "div".into(),
+        };
+        (ns, name)
+    }
+
+    /// Wraps sibling `nodes` in a new element (the plan's splices and tree).
+    #[allow(clippy::too_many_arguments)]
+    fn wrap_plan(
+        &self,
+        plan: &mut Plan,
+        nodes: &[NodeId],
+        ns: Namespace,
+        name: &str,
+        attrs: &[(String, String)],
+    ) -> Option<NodeId> {
+        let parent = self.tree.node(nodes[0]).parent?;
+        let index = plan.tree.index_in_parent(parent, nodes[0])?;
+        let wrapper = plan.tree.add(NodeData::Element(Box::new(Element {
+            ns,
+            name: name.to_string(),
+            attrs: attrs
+                .iter()
+                .map(|(n, v)| Attr {
+                    name: n.clone(),
+                    prefix: None,
+                    value: v.clone(),
+                    src: None,
+                })
+                .collect(),
+            id: 0,
+            start: None,
+            end: None,
+            strays: Vec::new(),
+            anchor: 0,
+            seq: 0,
+            closed_at: 0,
+            html_integration: false,
+        })));
+        for &n in nodes {
+            plan.tree.detach(n);
+        }
+        plan.tree.insert_at(parent, index, wrapper);
+        for &n in nodes {
+            let len = plan.tree.node(wrapper).children.len();
+            plan.tree.insert_at(wrapper, len, n);
+        }
+        let mut text = start_tag(name, attrs);
+        for &n in nodes {
+            text.push_str(&self.closed_bytes(n));
+            let r = self.tree.outer_range(n);
+            plan.splices.push(Splice {
+                start: r.start,
+                end: r.end,
+                text: String::new(),
+            });
+        }
+        let _ = write!(text, "</{name}>");
+        let at = self.tree.start_of(nodes[0]);
+        plan.splices.push(Splice {
+            start: at,
+            end: at,
+            text,
+        });
+        Some(wrapper)
+    }
+
+    fn wrap(
+        &mut self,
+        frame: &str,
+        nodes: &[NodeId],
+        tag: Option<&str>,
+        attributes: Option<&OrderedMap<String>>,
+        env: &mut Env,
+    ) -> Result<Applied, HtmlError> {
+        if nodes.is_empty() {
+            return Ok(Applied::default());
+        }
+        let parent = self.tree.node(nodes[0]).parent;
+        if nodes.iter().any(|&n| self.tree.node(n).parent != parent) {
+            return Err(HtmlError::invalid_value(
+                "wrapElements: the elements must all have the same parent",
+            ));
+        }
+        let Some(parent) = parent.filter(|&p| self.tree.is_element(p)) else {
+            return Err(HtmlError::invalid_structure(
+                "wrapElements: the root cannot be wrapped",
+            ));
+        };
+        if let Some(t) = tag
+            && (t.is_empty()
+                || !t.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+                || !t.starts_with(|c: char| c.is_ascii_alphabetic()))
+        {
+            return Err(HtmlError::invalid_value(format!("{t:?} is not a tag name")));
+        }
+        let (ns, name) = self.new_element_name(parent, tag);
+        if is_void_element(ns, &name) {
+            return Err(HtmlError::invalid_structure(format!(
+                "wrapElements: a {name} element cannot hold children"
+            )));
+        }
+        // spec: a parse check alone lets list items into any wrapper, but CANVAS-EL-025 refuses
+        // two li of a ul wrapped in a div: items of a list or a description list may only be
+        // wrapped by an element that can hold them there.
+        let item_ok = |item: &str| match item {
+            "li" => matches!(name.as_str(), "ul" | "ol" | "menu"),
+            "dt" | "dd" => matches!(name.as_str(), "dl" | "div"),
+            _ => true,
+        };
+        if ns == Namespace::Html
+            && nodes.iter().any(|&n| {
+                let e = self.tree.el(n);
+                e.ns == Namespace::Html && !item_ok(&e.name)
+            })
+        {
+            return Err(HtmlError::invalid_structure(format!(
+                "wrapElements: list items cannot be wrapped in a {name}"
+            )));
+        }
+        let mut attrs: Vec<(String, String)> = Vec::new();
+        if let Some(map) = attributes {
+            for (n, v) in &map.0 {
+                check_attribute(n, Some(v), false)?;
+                let n = attribute_name(ns, n);
+                match attrs.iter_mut().find(|(a, _)| *a == n) {
+                    Some(a) => a.1.clone_from(v),
+                    None => attrs.push((n, v.clone())),
+                }
+            }
+        }
+        let mut plan = self.plan();
+        self.wrap_plan(&mut plan, nodes, ns, &name, &attrs);
+        let i = self.tree.index_in_parent(parent, nodes[0]).unwrap_or(0);
+        let prev = i.checked_sub(1).map(|j| self.tree.node(parent).children[j]);
+        let closers = self.closers(prev);
+        let mut fallbacks = Vec::new();
+        if !closers.is_empty() {
+            let mut f = plan.splices.clone();
+            if let Some(last) = f.last_mut() {
+                last.text.insert_str(0, &closers);
+            }
+            fallbacks.push(f);
+        }
+        self.commit(
+            frame,
+            "wrapElements",
+            plan,
+            fallbacks,
+            env,
+            Finish::default(),
+        )
+    }
+
+    /// Replaces an element by its children (the plan's splices and tree).
+    fn unwrap_plan(&self, plan: &mut Plan, n: NodeId) -> Result<(), HtmlError> {
+        let e = self.tree.el(n);
+        let (Some(t), Some(parent)) = (&e.start, plan.tree.node(n).parent) else {
+            return Err(HtmlError::invalid_structure(format!(
+                "unwrapElements: {} has no tags of its own to remove",
+                self.id_of(n)
+            )));
+        };
+        plan.splices.push(Splice {
+            start: t.span.start,
+            end: t.span.end,
+            text: String::new(),
+        });
+        if let Some(end) = &e.end {
+            plan.splices.push(Splice {
+                start: end.start,
+                end: end.end,
+                text: String::new(),
+            });
+        }
+        let index = plan.tree.index_in_parent(parent, n).unwrap_or(0);
+        let children = plan.tree.node(n).children.clone();
+        plan.tree.detach(n);
+        for (k, c) in children.into_iter().enumerate() {
+            plan.tree.node_mut(c).parent = None;
+            plan.tree.insert_at(parent, index + k, c);
+        }
+        plan.tree.node_mut(n).children.clear();
+        Ok(())
+    }
+
+    fn unwrap(
+        &mut self,
+        frame: &str,
+        nodes: &[NodeId],
+        env: &mut Env,
+    ) -> Result<Applied, HtmlError> {
+        let mut plan = self.plan();
+        for &n in nodes {
+            let e = self.tree.el(n);
+            if (e.ns == Namespace::Html
+                && matches!(e.name.as_str(), "html" | "head" | "body" | "template"))
+                || is_void_element(e.ns, &e.name)
+            {
+                return Err(HtmlError::invalid_structure(format!(
+                    "unwrapElements: {} ({}) cannot be unwrapped",
+                    self.id_of(n),
+                    e.name
+                )));
+            }
+            self.unwrap_plan(&mut plan, n)?;
+        }
+        self.commit(
+            frame,
+            "unwrapElements",
+            plan,
+            Vec::new(),
+            env,
+            Finish::default(),
+        )
+    }
+
+    fn set_hidden(
+        &mut self,
+        frame: &str,
+        nodes: &[NodeId],
+        hidden: bool,
+        env: &mut Env,
+    ) -> Result<Applied, HtmlError> {
+        let mut plan = self.plan();
+        for &n in nodes {
+            let e = self.tree.el(n);
+            let is_hidden = e.attr("data-uo-hidden") == Some("true");
+            let style_now = e.attr("style").unwrap_or("").to_string();
+            let mut changes: Vec<(String, Option<String>)> = Vec::new();
+            if hidden {
+                if is_hidden {
+                    continue;
+                }
+                let display = style::get_property(&style_now, "display");
+                let s = style::set_property(&style_now, "display", Some(("none", true)));
+                changes.push(("style".into(), Some(s)));
+                if let Some((v, imp)) = display {
+                    let v = if imp { format!("{v} !important") } else { v };
+                    changes.push(("data-uo-display".into(), Some(v)));
+                }
+                changes.push(("data-uo-hidden".into(), Some("true".into())));
+            } else {
+                if !is_hidden {
+                    continue;
+                }
+                let s = match e.attr("data-uo-display") {
+                    Some(d) => {
+                        let (v, imp) = match d.rfind('!') {
+                            Some(b) if d[b + 1..].trim().eq_ignore_ascii_case("important") => {
+                                (d[..b].trim(), true)
+                            }
+                            _ => (d.trim(), false),
+                        };
+                        style::set_property(&style_now, "display", Some((v, imp)))
+                    }
+                    None => style::set_property(&style_now, "display", None),
+                };
+                changes.push(("style".into(), (!s.trim().is_empty()).then_some(s)));
+                changes.push(("data-uo-display".into(), None));
+                changes.push(("data-uo-hidden".into(), None));
+            }
+            self.attr_changes(&mut plan, n, &changes);
+        }
+        self.commit(frame, "setHidden", plan, Vec::new(), env, Finish::default())
+    }
+
+    /// The `a` that is the element's hyperlink (CANVAS-EL-028).
+    pub fn hyperlink_of(&self, node: NodeId) -> Option<NodeId> {
+        let tree = &self.tree;
+        let own_text = |n: NodeId| {
+            tree.node(n).children.iter().any(|&c| {
+                matches!(&tree.node(c).data, NodeData::Text { text, .. } if !text.trim_matches(|c: char| c.is_ascii_whitespace()).is_empty())
+            })
+        };
+        if tree.is_html(node, "a") {
+            return Some(node);
+        }
+        let kids: Vec<NodeId> = tree.element_children(node).collect();
+        if kids.len() == 1 && tree.is_html(kids[0], "a") && !own_text(node) {
+            return Some(kids[0]);
+        }
+        if let Some(p) = tree.parent_element(node)
+            && tree.is_html(p, "a")
+            && tree.element_children(p).count() == 1
+            && !own_text(p)
+        {
+            return Some(p);
+        }
+        let mut p = tree.parent_element(node);
+        while let Some(x) = p {
+            if tree.is_html(x, "a") {
+                return Some(x);
+            }
+            p = tree.parent_element(x);
+        }
+        None
+    }
+
+    #[allow(clippy::option_option)]
+    fn set_hyperlink(
+        &mut self,
+        frame: &str,
+        nodes: &[NodeId],
+        href: Option<&str>,
+        target: Option<&Option<String>>,
+        env: &mut Env,
+    ) -> Result<Applied, HtmlError> {
+        if let Some(h) = href {
+            let c = h.chars().count();
+            if c == 0 || c > limits::HREF_CHARS {
+                return Err(HtmlError::invalid_value("href must be 1–2,048 characters"));
+            }
+        }
+        let mut plan = self.plan();
+        let mut done: Vec<NodeId> = Vec::new();
+        for &n in nodes {
+            let link = self.hyperlink_of(n);
+            if let Some(a) = link {
+                if done.contains(&a) {
+                    continue;
+                }
+                done.push(a);
+            }
+            match (href, link) {
+                (Some(h), Some(a)) => {
+                    let mut changes = vec![("href".to_string(), Some(h.to_string()))];
+                    if let Some(t) = target {
+                        changes.push(("target".into(), t.clone()));
+                    }
+                    self.attr_changes(&mut plan, a, &changes);
+                }
+                (Some(h), None) => self.link_new(&mut plan, n, h, target)?,
+                (None, Some(a)) if a == n => {
+                    self.attr_changes(
+                        &mut plan,
+                        a,
+                        &[("href".into(), None), ("target".into(), None)],
+                    );
+                }
+                (None, Some(a)) => self.unwrap_plan(&mut plan, a)?,
+                (None, None) => {}
+            }
+        }
+        self.commit(
+            frame,
+            "setHyperlink",
+            plan,
+            Vec::new(),
+            env,
+            Finish::default(),
+        )
+    }
+
+    #[allow(clippy::option_option)]
+    fn link_new(
+        &self,
+        plan: &mut Plan,
+        n: NodeId,
+        href: &str,
+        target: Option<&Option<String>>,
+    ) -> Result<(), HtmlError> {
+        let e = self.tree.el(n);
+        let mut attrs = vec![("href".to_string(), href.to_string())];
+        if let Some(Some(t)) = target {
+            attrs.push(("target".into(), t.clone()));
+        }
+        let outer_svg = e.ns == Namespace::Svg
+            && e.name == "svg"
+            && self
+                .tree
+                .parent_element(n)
+                .is_none_or(|p| self.tree.el(p).ns != Namespace::Svg);
+        let replaced = e.ns == Namespace::Html
+            && (is_void_element(e.ns, &e.name)
+                || matches!(
+                    e.name.as_str(),
+                    "img" | "picture" | "video" | "canvas" | "iframe" | "object"
+                ));
+        if outer_svg || replaced {
+            self.wrap_plan(plan, &[n], Namespace::Html, "a", &attrs);
+            return Ok(());
+        }
+        if e.ns != Namespace::Html {
+            return Err(HtmlError::invalid_structure(format!(
+                "setHyperlink: {} is inside SVG or MathML; link its outer svg instead",
+                self.id_of(n)
+            )));
+        }
+        // The children move into a new link inside the element; links among them become spans.
+        let start = self.tree.content_start(n);
+        let end = self.tree.content_end(n).max(start);
+        plan.splices.push(Splice {
+            start,
+            end: start,
+            text: start_tag("a", &attrs),
+        });
+        plan.splices.push(Splice {
+            start: end,
+            end,
+            text: "</a>".into(),
+        });
+        let link = plan.tree.add(NodeData::Element(Box::new(Element {
+            ns: Namespace::Html,
+            name: "a".into(),
+            attrs: attrs
+                .iter()
+                .map(|(k, v)| Attr {
+                    name: k.clone(),
+                    prefix: None,
+                    value: v.clone(),
+                    src: None,
+                })
+                .collect(),
+            id: 0,
+            start: None,
+            end: None,
+            strays: Vec::new(),
+            anchor: 0,
+            seq: 0,
+            closed_at: 0,
+            html_integration: false,
+        })));
+        let children = plan.tree.node(n).children.clone();
+        for c in &children {
+            plan.tree.detach(*c);
+            let len = plan.tree.node(link).children.len();
+            plan.tree.insert_at(link, len, *c);
+        }
+        plan.tree.insert_at(n, 0, link);
+        let inner: Vec<NodeId> = self
+            .tree
+            .elements_from(n)
+            .filter(|&d| d != n && self.tree.is_html(d, "a"))
+            .collect();
+        for a in inner {
+            let el = self.tree.el(a);
+            if let Some(t) = &el.start {
+                plan.splices.push(Splice {
+                    start: t.span.start + 1,
+                    end: t.span.start + 2,
+                    text: "span".into(),
+                });
+            }
+            if let Some(endt) = &el.end {
+                plan.splices.push(Splice {
+                    start: endt.start + 2,
+                    end: endt.start + 3,
+                    text: "span".into(),
+                });
+            }
+            let drops: Vec<(String, Option<String>)> = el
+                .attrs
+                .iter()
+                .filter(|x| LINK_ONLY.contains(&x.name.as_str()))
+                .map(|x| (x.name.clone(), None))
+                .collect();
+            self.attr_changes(plan, a, &drops);
+            plan.tree.el_mut(a).name = "span".into();
+        }
+        Ok(())
+    }
+
+    fn set_head_block(
+        &mut self,
+        frame: &str,
+        html: Option<&str>,
+        env: &mut Env,
+    ) -> Result<Applied, HtmlError> {
+        let Some(head) = self.tree.root_child("head") else {
+            return Err(HtmlError::invalid_structure(
+                "setHeadBlock: the frame has no head",
+            ));
+        };
+        let existing = self.tree.element_children(head).find(|&c| {
+            self.tree.is_html(c, "style") && self.tree.el(c).attr("data-uo-carried").is_some()
+        });
+        let mut plan = self.plan();
+        if let Some(markup) = html {
+            op_html_size(markup)?;
+            let ctx = self.fragment_context(head);
+            let f = ident::parse(markup, Some(&ctx), env.budget)?;
+            let tops = fragment_nodes(&f);
+            let ok = tops.len() == 1
+                && f.is_html(tops[0], "style")
+                && f.el(tops[0]).attr("data-uo-carried").is_some();
+            if !ok {
+                return Err(HtmlError::invalid_value(
+                    "setHeadBlock takes one <style data-uo-carried> element",
+                ));
+            }
+            if markup.contains("data-uo-") {
+                let s = ident::strip(markup, Some(&ctx), env.budget)?;
+                if s.text != markup {
+                    return Err(HtmlError::invalid_value(
+                        "the carried block may not hold attributes a write never stores",
+                    ));
+                }
+            }
+            let mut ids = BTreeMap::new();
+            if let Some(old) = existing {
+                ids.insert(
+                    f.elements_from(tops[0]).next().unwrap_or(tops[0]),
+                    self.tree.el(old).id,
+                );
+                let r = self.tree.outer_range(old);
+                let index = plan.tree.index_in_parent(head, old).unwrap_or(0);
+                plan.tree.detach(old);
+                for n in graft(&mut plan.tree, &f, &tops, &ids) {
+                    plan.tree.insert_at(head, index, n);
+                }
+                plan.splices.push(Splice {
+                    start: r.start,
+                    end: r.end,
+                    text: markup.to_string(),
+                });
+            } else {
+                let at = self.head_end_offset(head);
+                for n in graft(&mut plan.tree, &f, &tops, &ids) {
+                    let len = plan.tree.node(head).children.len();
+                    plan.tree.insert_at(head, len, n);
+                }
+                plan.splices.push(Splice {
+                    start: at,
+                    end: at,
+                    text: markup.to_string(),
+                });
+            }
+        } else {
+            let Some(old) = existing else {
+                return Ok(Applied::default());
+            };
+            let r = self.tree.outer_range(old);
+            let src = self.source.as_bytes();
+            let mut from = r.start;
+            while from > 0 && is_space(src[from - 1]) {
+                from -= 1;
+            }
+            let index = plan.tree.index_in_parent(head, old).unwrap_or(0);
+            if from < r.start && index > 0 {
+                let prev = plan.tree.node(head).children[index - 1];
+                if let NodeData::Text { text, .. } = &mut plan.tree.node_mut(prev).data {
+                    let kept = text.trim_end_matches([' ', '\t', '\n', '\x0c']).len();
+                    text.truncate(kept);
+                }
+            }
+            plan.tree.detach(old);
+            plan.splices.push(Splice {
+                start: from,
+                end: r.end,
+                text: String::new(),
+            });
+        }
+        self.commit(
+            frame,
+            "setHeadBlock",
+            plan,
+            Vec::new(),
+            env,
+            Finish::default(),
+        )
+    }
+
+    /// Where a new last child of the head is written.
+    fn head_end_offset(&self, head: NodeId) -> usize {
+        let e = self.tree.el(head);
+        match &e.end {
+            Some(end) => end.start,
+            None => self
+                .tree
+                .content_end(head)
+                .max(e.start.as_ref().map_or(0, |t| t.span.end)),
+        }
+    }
+
+    /// Renames HTML ids in new HTML by `rename` (CANVAS-EL-029).
+    fn rename_html_ids(
+        &self,
+        text: &str,
+        ctx: &FragmentContext,
+        rename: RenameIds,
+        env: &mut Env,
+    ) -> Result<(String, Vec<RenamedId>), HtmlError> {
+        let mut taken = BTreeSet::new();
+        self.rename_with(text, ctx, rename, &mut taken, env)
+    }
+
+    fn rename_with(
+        &self,
+        text: &str,
+        ctx: &FragmentContext,
+        rename: RenameIds,
+        taken_extra: &mut BTreeSet<String>,
+        env: &mut Env,
+    ) -> Result<(String, Vec<RenamedId>), HtmlError> {
+        if rename == RenameIds::None || !text.contains("id") {
+            return Ok((text.to_string(), Vec::new()));
+        }
+        let f = ident::parse(text, Some(ctx), env.budget)?;
+        let used: BTreeSet<String> = self
+            .tree
+            .elements()
+            .filter_map(|n| self.tree.el(n).attr("id").map(str::to_string))
+            .collect();
+        let mut map: BTreeMap<String, String> = BTreeMap::new();
+        let mut renamed = Vec::new();
+        let mut new_ids: Vec<String> = Vec::new();
+        for n in f.elements() {
+            if let Some(id) = f.el(n).attr("id") {
+                new_ids.push(id.to_string());
+            }
+        }
+        for id in &new_ids {
+            if id.is_empty() || map.contains_key(id) {
+                continue;
+            }
+            if rename == RenameIds::Clashes && !used.contains(id) {
+                continue;
+            }
+            let free = |c: &str| {
+                !used.contains(c) && !taken_extra.contains(c) && !new_ids.iter().any(|x| x == c)
+            };
+            let mut to = format!("{id}-copy");
+            let mut k = 2;
+            while !free(&to) {
+                to = format!("{id}-copy-{k}");
+                k += 1;
+            }
+            taken_extra.insert(to.clone());
+            renamed.push(RenamedId {
+                from: id.clone(),
+                to: to.clone(),
+            });
+            map.insert(id.clone(), to);
+        }
+        if map.is_empty() {
+            return Ok((text.to_string(), Vec::new()));
+        }
+        let mut splices: Vec<Splice> = Vec::new();
+        for n in f.elements() {
+            let e = f.el(n);
+            for a in &e.attrs {
+                let Some(s) = &a.src else { continue };
+                let mut v = a.value.clone();
+                if a.name == "id" {
+                    if let Some(to) = map.get(&v) {
+                        v.clone_from(to);
+                    }
+                } else if a.name == "href" || a.name == "xlink:href" {
+                    if let Some(to) = v.strip_prefix('#').and_then(|x| map.get(x)) {
+                        v = format!("#{to}");
+                    }
+                } else if ID_LISTS.contains(&a.name.as_str()) {
+                    v = v
+                        .split(|c: char| c.is_ascii_whitespace())
+                        .filter(|t| !t.is_empty())
+                        .map(|t| map.get(t).map_or(t, String::as_str))
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    if v.split_whitespace().eq(a.value.split_whitespace()) {
+                        v.clone_from(&a.value);
+                    }
+                }
+                v = rename_url_refs(&v, &map);
+                if v != a.value {
+                    splices.push(Splice {
+                        start: s.name_span.end,
+                        end: s.span.end,
+                        text: format!("=\"{}\"", escape_attr(&v)),
+                    });
+                }
+            }
+            if e.is("style") {
+                for &c in &f.node(n).children {
+                    if let NodeData::Text { spans, .. } = &f.node(c).data {
+                        for sp in spans {
+                            let raw = &text[sp.clone()];
+                            let new = rename_css_ids(raw, &map);
+                            if new != raw {
+                                splices.push(Splice {
+                                    start: sp.start,
+                                    end: sp.end,
+                                    text: new,
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let out = splice(text, &splices).unwrap_or_else(|| text.to_string());
+        Ok((out, renamed))
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn replace_text(
+        &mut self,
+        frame: &str,
+        find: &str,
+        replace: &str,
+        form: Form,
+        env: &mut Env,
+    ) -> Result<Applied, HtmlError> {
+        let fc = find.chars().count();
+        if fc > limits::REPLACE_TEXT_CHARS || replace.chars().count() > limits::REPLACE_TEXT_CHARS {
+            return Err(HtmlError::too_large(
+                "find and replace take at most 1,000,000 characters each",
+            ));
+        }
+        if fc == 0 {
+            return Err(HtmlError::invalid_value("find must not be empty"));
+        }
+        check_balance(find, replace)?;
+        let mut order = vec![form];
+        for f in [Form::Agent, Form::Source, Form::Render] {
+            if !order.contains(&f) {
+                order.push(f);
+            }
+        }
+        let ctx = env.forms.copied().map(|c| super::forms::FormContext {
+            asset_urls: None,
+            ..c
+        });
+        let texts: Vec<(Form, super::forms::FormText)> = order
+            .iter()
+            .map(|&f| (f, self.form_text(f, true, ctx.as_ref())))
+            .collect();
+        let mut found: Option<(Form, String, usize, usize)> = None;
+        for (f, t) in &texts {
+            let count = t.text.matches(find).count();
+            if count > 1 {
+                return Err(HtmlError::new(
+                    "text_ambiguous",
+                    format!("the text occurs {count} times in the {} form; include more around it so it occurs once", form_name(*f)),
+                )
+                .with_details(serde_json::json!({ "count": count })));
+            }
+            if count == 1 {
+                let at = t.text.find(find).unwrap_or(0);
+                found = Some((*f, t.text.clone(), at, at + find.len()));
+                break;
+            }
+        }
+        if found.is_none() {
+            for (f, t) in &texts {
+                if let Some((count, start, end)) = find_with_angles(&t.text, find) {
+                    if count > 1 {
+                        return Err(HtmlError::new(
+                            "text_ambiguous",
+                            format!(
+                                "the text occurs {count} times in the {} form",
+                                form_name(*f)
+                            ),
+                        )
+                        .with_details(serde_json::json!({ "count": count })));
+                    }
+                    found = Some((*f, t.text.clone(), start, end));
+                    break;
+                }
+            }
+        }
+        let Some((f, text, start, end)) = found else {
+            return Err(HtmlError::new(
+                "text_not_found",
+                "the text is in none of the frame's forms; read the frame again and copy the text exactly",
+            ));
+        };
+        if f == Form::Render {
+            let (edits, _) = self.form_edits(Form::Render, true, ctx.as_ref());
+            let ft = super::forms::FormText {
+                text: text.clone(),
+                edits,
+            };
+            if ft
+                .supplied_ranges()
+                .iter()
+                .any(|r| start < r.end && end > r.start)
+            {
+                return Err(HtmlError::new(
+                    "text_supplied",
+                    "the text is in what the canvas supplies to the render form (tokens, fonts, component CSS); change those through their own operations",
+                ));
+            }
+        }
+        let new_text = format!("{}{}{}", &text[..start], replace, &text[end..]);
+        let before_runs = self.element_id_runs();
+        let old_source = self.source.clone();
+        let mut applied = self.write_document(
+            frame,
+            &new_text,
+            None,
+            env,
+            &WriteOptions {
+                repair_escaped: false,
+                check_locks: true,
+                inline: InlineCheck::Whole,
+            },
+        )?;
+        applied.issues.retain(|i| i.code != "supplied_block");
+        if applied.changed {
+            let (p, s) = super::doc::common_ends(&old_source, &self.source);
+            applied.reverse = vec![ElementOp::RestoreHtml {
+                frame: frame.to_string(),
+                edits: vec![super::ops::SourceEdit {
+                    offset: p,
+                    length: self.source.len() - p - s,
+                    text: old_source[p..old_source.len() - s].to_string(),
+                }],
+                ids: before_runs,
+            }];
+        }
+        Ok(applied)
+    }
+}
+
+fn form_name(f: Form) -> &'static str {
+    match f {
+        Form::Source => "source",
+        Form::Agent => "agent",
+        Form::Render => "render",
+    }
+}
+
+/// `url(#x)` references renamed.
+fn rename_url_refs(v: &str, map: &BTreeMap<String, String>) -> String {
+    if !v.contains("url(") {
+        return v.to_string();
+    }
+    let mut out = v.to_string();
+    for (from, to) in map {
+        for q in ["", "'", "\""] {
+            out = out.replace(&format!("url({q}#{from}{q})"), &format!("url({q}#{to}{q})"));
+        }
+    }
+    out
+}
+
+/// `url(#x)` and `#x` selectors in CSS text renamed.
+fn rename_css_ids(css: &str, map: &BTreeMap<String, String>) -> String {
+    let b = css.as_bytes();
+    let mut out = String::with_capacity(css.len());
+    let mut i = 0;
+    let mut from = 0;
+    let name_char = |c: u8| c.is_ascii_alphanumeric() || c == b'-' || c == b'_' || c >= 0x80;
+    while i < b.len() {
+        if b[i] == b'#' {
+            let s = i + 1;
+            let mut e = s;
+            while e < b.len() && name_char(b[e]) {
+                e += 1;
+            }
+            if let Some(to) = map.get(&css[s..e]) {
+                out.push_str(&css[from..s]);
+                out.push_str(to);
+                from = e;
+            }
+            i = e.max(i + 1);
+            continue;
+        }
+        i += 1;
+    }
+    out.push_str(&css[from..]);
+    out
+}
+
+/// `find` with `&lt;` and `&gt;` in the text's quoted attribute values read as `<` and `>`,
+/// and the other way round (doop `shared/attrAngles.ts`): `(count, start, end)` in `text`.
+fn find_with_angles(text: &str, find: &str) -> Option<(usize, usize, usize)> {
+    if !text.contains("&lt;") && !text.contains("&gt;") {
+        return None;
+    }
+    let tree = super::builder::parse_document(text);
+    let mut escapes: Vec<usize> = Vec::new();
+    for n in tree.elements() {
+        for a in &tree.el(n).attrs {
+            let Some(s) = &a.src else { continue };
+            let Some(v) = &s.value_span else { continue };
+            if s.quote == 0 {
+                continue;
+            }
+            let raw = &text[v.clone()];
+            let mut k = 0;
+            while let Some(p) = raw[k..].find('&') {
+                let at = k + p;
+                if raw[at..].starts_with("&lt;") || raw[at..].starts_with("&gt;") {
+                    escapes.push(v.start + at);
+                }
+                k = at + 1;
+            }
+        }
+    }
+    if escapes.is_empty() {
+        return None;
+    }
+    escapes.sort_unstable();
+    let mut unescaped = String::with_capacity(text.len());
+    let mut from = 0;
+    for &at in &escapes {
+        unescaped.push_str(&text[from..at]);
+        unescaped.push(if text[at..].starts_with("&lt;") {
+            '<'
+        } else {
+            '>'
+        });
+        from = at + 4;
+    }
+    unescaped.push_str(&text[from..]);
+    let to_source = |o: usize| {
+        let mut before = 0;
+        while before < escapes.len() && escapes[before] - 3 * before < o {
+            before += 1;
+        }
+        o + 3 * before
+    };
+    for candidate in [
+        find.to_string(),
+        find.replace("&lt;", "<").replace("&gt;", ">"),
+    ] {
+        let count = unescaped.matches(candidate.as_str()).count();
+        if count > 0 {
+            let first = unescaped.find(candidate.as_str())?;
+            return Some((count, to_source(first), to_source(first + candidate.len())));
+        }
+    }
+    None
+}
+
+/// Component use tags and `<template>` tags must stay paired (CANVAS-AGENT-015): the
+/// replacement opens and closes as many more as `find` does, and never closes, from its start,
+/// more than `find` closed by then.
+fn check_balance(find: &str, replace: &str) -> Result<(), HtmlError> {
+    for tag in ["uo-use", "template"] {
+        // (opens minus closes at the end, the lowest that difference went)
+        let depth = |s: &str| -> (i64, i64) {
+            let lower = s.to_ascii_lowercase();
+            let b = lower.as_bytes();
+            let open = format!("<{tag}");
+            let close = format!("</{tag}");
+            let ends_name = |i: usize| {
+                !b.get(i)
+                    .is_some_and(|c| c.is_ascii_alphanumeric() || *c == b'-')
+            };
+            let (mut d, mut low) = (0i64, 0i64);
+            let mut i = 0;
+            while i < b.len() {
+                if lower[i..].starts_with(&close) && ends_name(i + close.len()) {
+                    d -= 1;
+                    low = low.min(d);
+                    i += close.len();
+                } else if lower[i..].starts_with(&open) && ends_name(i + open.len()) {
+                    let end = lower[i..].find('>').map_or(b.len(), |e| i + e);
+                    let self_closing = tag == "uo-use" && end > 0 && b.get(end - 1) == Some(&b'/');
+                    if !self_closing {
+                        d += 1;
+                    }
+                    i += open.len();
+                } else {
+                    i += 1;
+                }
+            }
+            (d, low)
+        };
+        let (fd, flow) = depth(find);
+        let (rd, rlow) = depth(replace);
+        if fd != rd || rlow < flow {
+            return Err(HtmlError::invalid_structure(format!(
+                "replaceText: the replacement must open and close <{tag}> tags as the found text does"
+            )));
+        }
+    }
+    Ok(())
+}
