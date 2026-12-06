@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { gzipSync, brotliCompressSync } from 'node:zlib';
 import { chromium } from '@playwright/test';
 
-const [directory, input, size, group, real] = process.argv.slice(2);
+const [directory, inputPath, size, group, real] = process.argv.slice(2);
 const bytes = readFileSync(join(directory, 'usual_wasm_bg.wasm'));
 const bindings = readFileSync(join(directory, 'usual_wasm.js'), 'utf8');
 const { Workbook, initSync } = await import(pathToFileURL(resolve(directory, 'usual_wasm.js')));
@@ -17,7 +17,11 @@ const cols = large ? 20 : 10;
 const range = { startRow: 0, endRow: rows - 1, startCol: 0, endCol: cols - 1 };
 const set = (row, col, input) => ({ type: 'setCell', sheet, row, col, input });
 const clock = { unixMs: 0, utcOffsetMinutes: 0 };
-const json = readFileSync(input, 'utf8');
+const json = readFileSync(inputPath, 'utf8');
+
+function print(...fields) {
+  process.stdout.write(fields.join(' ') + '\n');
+}
 
 function timed(name, n, run, prepare = () => {}, cleanup = () => {}) {
   const samples = [];
@@ -29,11 +33,11 @@ function timed(name, n, run, prepare = () => {}, cleanup = () => {}) {
     cleanup(state, result);
   }
   samples.sort((a, b) => a - b);
-  console.log(name, samples[Math.floor(n / 2)], samples[Math.ceil(n * 0.95) - 1], n);
+  print(name, samples[Math.floor(n / 2)], samples[Math.ceil(n * 0.95) - 1], n);
 }
 
 if (group === 'startup') {
-  console.log(
+  print(
     'bytes raw/gzip9/brotli',
     bytes.length,
     gzipSync(bytes, { level: 9 }).length,
@@ -62,15 +66,15 @@ if (group === 'startup') {
         await init({ module_or_path: wasm });
         samples.push(performance.now() - start);
       }
-      return samples.sort((a, b) => a - b);
+      return samples.toSorted((a, b) => a - b);
     });
-    console.log('chromium_instantiate_ms', timings[7], timings[14]);
+    print('chromium_instantiate_ms', timings[7], timings[14]);
   } finally {
     await browser.close();
   }
 } else if (group === 'edit') {
   const w = Workbook.fromJson(json);
-  console.log('loaded_linear_memory_bytes', memory.buffer.byteLength);
+  print('loaded_linear_memory_bytes', memory.buffer.byteLength);
   w.apply(set(rows - 1, 25, '=Y' + rows + '+1'));
   for (const formula of [false, true])
     timed(formula ? 'formula_edit' : 'value_edit', 1000, (i) =>

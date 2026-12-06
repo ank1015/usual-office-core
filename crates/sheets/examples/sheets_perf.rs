@@ -56,7 +56,7 @@ fn edits(book: &mut Workbook, large: bool) {
         );
     }
     bench("chain", 9, |i| {
-        book.apply(set(1, 0, (i + 2).to_string())).unwrap()
+        book.apply(set(1, 0, (i + 2).to_string())).unwrap();
     });
     let address = if large { "A50000:T50049" } else { "A1:J20" };
     bench("viewport", 31, |_| book.read_range(SHEET, address).unwrap());
