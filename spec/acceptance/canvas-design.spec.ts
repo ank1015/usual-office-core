@@ -203,4 +203,37 @@ test.describe('CANVAS-EDIT design pane', () => {
     await page.keyboard.press('ControlOrMeta+z');
     await expect(frame.locator('.b')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
   });
+
+  test('CANVAS-TOKEN-014 a token made from a fill binds it in one step; Unlink writes the hex', async ({
+    page,
+  }) => {
+    const { frame } = await canvasWith(
+      page,
+      '<div class="b" style="width:100px;height:100px;background-color:#7719aa"></div>',
+    );
+    await clickIn(page, frame, '.b');
+    const pane = design(page);
+    await pane.getByRole('button', { name: 'Fill token' }).click();
+    await page.getByRole('menuitem', { name: 'Create Token...' }).click();
+    const name = page.getByRole('textbox', { name: 'Token name' });
+    await expect(name).toHaveValue('color-1');
+    await expect(page.getByRole('textbox', { name: 'Token value' })).toHaveValue('#7719aa');
+    await name.press('Enter');
+    await expect(pane.getByRole('group', { name: 'Fill' }).getByText('color-1')).toBeVisible();
+    await expectSource(page, /background-color: ?var\(--color-1\)/);
+    await expect(frame.locator('.b')).toHaveCSS('background-color', 'rgb(119, 25, 170)');
+    await pane.getByRole('button', { name: 'Unlink token' }).click();
+    await expectSource(page, /background-color: ?#7719aa/i);
+    await page.getByRole('region', { name: 'Stage' }).focus();
+    await page.keyboard.press('ControlOrMeta+z');
+    await clickIn(page, frame, '.b');
+    await expectSource(page, /background-color: ?var\(--color-1\)/);
+    await page.getByRole('region', { name: 'Stage' }).focus();
+    await page.keyboard.press('ControlOrMeta+z');
+    await clickIn(page, frame, '.b');
+    // The token and its binding went in one step.
+    await expectSource(page, /background-color: ?#7719aa/i);
+    await pane.getByRole('button', { name: 'Fill token' }).click();
+    await expect(page.getByRole('menuitem', { name: /^color-1/ })).toHaveCount(0);
+  });
 });

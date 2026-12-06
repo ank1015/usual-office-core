@@ -29,6 +29,7 @@ import {
 } from './image.ts';
 import { label } from './LayoutSection.tsx';
 import { Line } from './Line.tsx';
+import { Tokened } from './Tokened.tsx';
 import { shared, type Writer } from './writer.ts';
 
 const px = (n: number) => `${Math.round(n * 100) / 100}px`;
@@ -68,6 +69,7 @@ export function AppearanceSection({ writer }: { writer: Writer }) {
   const corners = split ?? (radii === 'mixed' || (Array.isArray(radii) && !uniform));
   const radius = radii === 'mixed' ? 'mixed' : uniform ? radii?.[0] : 'mixed';
   const visible = shared(infos, (i) => i.visibility !== 'hidden');
+  const opacity = shared(infos, (i) => Math.round(i.opacity * 100));
   const clips = shared(infos, (i) => i.clipsContent);
   return (
     <Section
@@ -93,19 +95,30 @@ export function AppearanceSection({ writer }: { writer: Writer }) {
     >
       <Line>
         <FieldGrid>
-          <NumberField
-            label={label('opacity')}
+          <Tokened
+            writer={writer}
             title="Opacity"
-            unit="%"
-            value={shared(infos, (i) => Math.round(i.opacity * 100))}
-            min={0}
-            max={100}
-            precision={0}
-            disabled={disabled}
-            onCommit={(p) => writer.style({ opacity: String(p / 100) })}
-            onScrub={(p, phase) => writer.scrub(phase, { opacity: String(p / 100) })}
-            onClear={() => writer.style({ opacity: null })}
-          />
+            binding={{
+              kind: 'opacity',
+              properties: ['opacity'],
+              write: (v) => ({ opacity: v }),
+              current: typeof opacity === 'number' ? String(opacity / 100) : undefined,
+            }}
+          >
+            <NumberField
+              label={label('opacity')}
+              title="Opacity"
+              unit="%"
+              value={opacity}
+              min={0}
+              max={100}
+              precision={0}
+              disabled={disabled}
+              onCommit={(p) => writer.style({ opacity: String(p / 100) })}
+              onScrub={(p, phase) => writer.scrub(phase, { opacity: String(p / 100) })}
+              onClear={() => writer.style({ opacity: null })}
+            />
+          </Tokened>
           <Select
             label={label('blend')}
             title="Blend"
@@ -150,16 +163,28 @@ export function AppearanceSection({ writer }: { writer: Writer }) {
           </FieldGrid>
         ) : (
           <div className="cv-de-slider">
-            <NumberField
-              label={label('radius')}
+            <Tokened
+              writer={writer}
               title="Corner radius"
-              value={radius}
-              min={0}
-              disabled={disabled}
-              onCommit={(v) => writer.style(all(v))}
-              onScrub={(v, phase) => writer.scrub(phase, all(Math.min(100, v)))}
-              onClear={() => writer.style(all(null))}
-            />
+              binding={{
+                kind: 'radius',
+                properties: CORNERS.map((c) => `border-${c}-radius`),
+                shorthand: 'border-radius',
+                write: (v) => ({ 'border-radius': v }),
+                current: typeof radius === 'number' ? px(radius) : undefined,
+              }}
+            >
+              <NumberField
+                label={label('radius')}
+                title="Corner radius"
+                value={radius}
+                min={0}
+                disabled={disabled}
+                onCommit={(v) => writer.style(all(v))}
+                onScrub={(v, phase) => writer.scrub(phase, all(Math.min(100, v)))}
+                onClear={() => writer.style(all(null))}
+              />
+            </Tokened>
             <input
               type="range"
               aria-label="Corner radius slider"
@@ -284,36 +309,68 @@ export function FillSection({ writer }: { writer: Writer }) {
       }
     >
       {!filled ? undefined : vector ? (
-        <ColorField
+        <Tokened
+          writer={writer}
           title="Fill"
-          none="No Fill"
-          color={vectorPaint.color}
-          opacity={vectorOpacity}
-          disabled={disabled}
-          onPick={(c) => writer.set({ fill: c ?? 'none' })}
-          onPreview={(c) => writer.preview(c === undefined ? null : { fill: c })}
-          onOpacity={(p) => writer.style({ 'fill-opacity': String(p / 100) })}
-        />
+          binding={{
+            kind: 'color',
+            properties: [],
+            write: (v) => ({ fill: v, 'fill-opacity': v.startsWith('var(') ? '1' : null }),
+            current:
+              typeof vectorPaint.color === 'string' && vectorPaint.color !== 'mixed'
+                ? vectorPaint.color
+                : undefined,
+          }}
+        >
+          <ColorField
+            title="Fill"
+            none="No Fill"
+            color={vectorPaint.color}
+            opacity={vectorOpacity}
+            disabled={disabled}
+            onPick={(c) => writer.set({ fill: c ?? 'none' })}
+            onPreview={(c) => writer.preview(c === undefined ? null : { fill: c })}
+            onOpacity={(p) => writer.style({ 'fill-opacity': String(p / 100) })}
+          />
+        </Tokened>
       ) : (
         <>
           {boxPaint.color !== undefined || !primary?.image ? (
-            <ColorField
+            <Tokened
+              writer={writer}
               title="Fill"
-              none="No Fill"
-              color={boxPaint.color}
-              opacity={boxPaint.opacity}
-              disabled={disabled}
-              onPick={(c) =>
-                writer.set({ 'background-color': c === null ? 'transparent' : pickedColor(c, box) })
-              }
-              onPreview={(c) =>
-                writer.preview(c === undefined ? null : { 'background-color': pickedColor(c, box) })
-              }
-              onOpacity={(p) =>
-                typeof box === 'string' &&
-                writer.style({ 'background-color': withAlpha(box, p / 100) })
-              }
-            />
+              binding={{
+                kind: 'color',
+                properties: ['background-color'],
+                write: (v) => ({ 'background-color': v }),
+                current:
+                  typeof boxPaint.color === 'string' && boxPaint.color !== 'mixed'
+                    ? boxPaint.color
+                    : undefined,
+              }}
+            >
+              <ColorField
+                title="Fill"
+                none="No Fill"
+                color={boxPaint.color}
+                opacity={boxPaint.opacity}
+                disabled={disabled}
+                onPick={(c) =>
+                  writer.set({
+                    'background-color': c === null ? 'transparent' : pickedColor(c, box),
+                  })
+                }
+                onPreview={(c) =>
+                  writer.preview(
+                    c === undefined ? null : { 'background-color': pickedColor(c, box) },
+                  )
+                }
+                onOpacity={(p) =>
+                  typeof box === 'string' &&
+                  writer.style({ 'background-color': withAlpha(box, p / 100) })
+                }
+              />
+            </Tokened>
           ) : null}
           {primary?.image && writer.ids.length === 1 ? (
             <ImageFill writer={writer} info={primary} />
@@ -380,13 +437,25 @@ export function StrokeSection({ writer }: { writer: Writer }) {
     const paint = colorParts(shared(infos, (i) => i.vectorPaint?.stroke ?? 'none'));
     body = (
       <>
-        <ColorField
+        <Tokened
+          writer={writer}
           title="Stroke"
-          color={paint.color}
-          disabled={disabled}
-          onPick={(c) => writer.set({ stroke: c ?? 'none' })}
-          onPreview={(c) => writer.preview(c === undefined ? null : { stroke: c })}
-        />
+          binding={{
+            kind: 'color',
+            properties: [],
+            write: (v) => ({ stroke: v }),
+            current:
+              typeof paint.color === 'string' && paint.color !== 'mixed' ? paint.color : undefined,
+          }}
+        >
+          <ColorField
+            title="Stroke"
+            color={paint.color}
+            disabled={disabled}
+            onPick={(c) => writer.set({ stroke: c ?? 'none' })}
+            onPreview={(c) => writer.preview(c === undefined ? null : { stroke: c })}
+          />
+        </Tokened>
         <NumberField
           label={<span aria-hidden="true">≡</span>}
           title="Stroke width"
@@ -405,28 +474,51 @@ export function StrokeSection({ writer }: { writer: Writer }) {
       withStyle(i, borderStyles(side, 'width', px(Math.max(0, w))));
     body = (
       <>
-        <ColorField
+        <Tokened
+          writer={writer}
           title="Stroke"
-          color={paint.color}
-          opacity={paint.opacity}
-          disabled={disabled}
-          onPick={(c) =>
-            c === null
-              ? remove()
-              : writer.set((i) => withStyle(i, borderStyles(side, 'color', pickedColor(c, color))))
-          }
-          onPreview={(c) =>
-            writer.preview(
-              c === undefined
-                ? null
-                : (i) => withStyle(i, borderStyles(side, 'color', pickedColor(c, color))),
-            )
-          }
-          onOpacity={(p) =>
-            typeof color === 'string' &&
-            writer.style(borderStyles(side, 'color', withAlpha(color, p / 100)))
-          }
-        />
+          binding={{
+            kind: 'color',
+            properties:
+              side === 'all'
+                ? [
+                    'border-top-color',
+                    'border-right-color',
+                    'border-bottom-color',
+                    'border-left-color',
+                  ]
+                : [`border-${side}-color`],
+            shorthand: side === 'all' ? 'border-color' : undefined,
+            write: (v) => (i) => withStyle(i, borderStyles(side, 'color', v)),
+            current:
+              typeof paint.color === 'string' && paint.color !== 'mixed' ? paint.color : undefined,
+          }}
+        >
+          <ColorField
+            title="Stroke"
+            color={paint.color}
+            opacity={paint.opacity}
+            disabled={disabled}
+            onPick={(c) =>
+              c === null
+                ? remove()
+                : writer.set((i) =>
+                    withStyle(i, borderStyles(side, 'color', pickedColor(c, color))),
+                  )
+            }
+            onPreview={(c) =>
+              writer.preview(
+                c === undefined
+                  ? null
+                  : (i) => withStyle(i, borderStyles(side, 'color', pickedColor(c, color))),
+              )
+            }
+            onOpacity={(p) =>
+              typeof color === 'string' &&
+              writer.style(borderStyles(side, 'color', withAlpha(color, p / 100)))
+            }
+          />
+        </Tokened>
         <FieldGrid columns={3}>
           <NumberField
             label={<span aria-hidden="true">≡</span>}

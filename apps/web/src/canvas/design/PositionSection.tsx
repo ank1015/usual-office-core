@@ -164,8 +164,9 @@ export function PositionSection({ writer, reading }: { writer: Writer; reading: 
           />
         </div>
       </div>
-      <div className="cv-de-row">
+      <FieldGrid>
         <Select
+          label="Type"
           title="Position type"
           value={shared(infos, (i) => i.position)}
           options={POSITIONS.map((p) => ({ value: p, label: p[0]?.toUpperCase() + p.slice(1) }))}
@@ -173,11 +174,14 @@ export function PositionSection({ writer, reading }: { writer: Writer; reading: 
           onChange={(position) => writer.set({ position })}
         />
         {primary && !several ? (
-          <span className="cv-de-order" aria-label="Order">
-            {primary.index} of {primary.count}
-          </span>
+          <div className="cv-ui-field" role="group" aria-label="Order" data-disabled="">
+            <span className="cv-ui-field-label">Order</span>
+            <span className="cv-de-order">
+              {primary.index} of {primary.count}
+            </span>
+          </div>
         ) : null}
-      </div>
+      </FieldGrid>
     </Section>
   );
 }

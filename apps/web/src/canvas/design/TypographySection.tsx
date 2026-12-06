@@ -16,6 +16,7 @@ import {
   type SelectOption,
 } from '../ui/index.ts';
 import { colorParts, lengthValue, pickedColor, withAlpha } from './cssValues.ts';
+import { Tokened } from './Tokened.tsx';
 import { shared, type Shared, type Writer } from './writer.ts';
 
 /** The first family of a `font-family` list, unquoted. */
@@ -166,6 +167,7 @@ export function TypographySection({ writer }: { writer: Writer }) {
   ];
   const color = textValue(infos, 'color', (i) => i.color);
   const paint = colorParts(color);
+  const size = textValue(infos, 'fontSize', (i) => i.fontSize);
   const lineHeight = textValue(infos, 'lineHeight', (i) => i.lineHeight);
   const letterSpacing = textValue(infos, 'letterSpacing', (i) => i.letterSpacing);
   const decoration = textValue(infos, 'textDecorationLine', (i) => i.textDecorationLine);
@@ -198,50 +200,97 @@ export function TypographySection({ writer }: { writer: Writer }) {
           disabled={disabled}
           onChange={(v) => writer.set({ 'font-weight': v })}
         />
-        <NumberField
+        <Tokened
+          writer={writer}
           title="Font size"
-          label={<span aria-hidden="true">Aa</span>}
-          value={textValue(infos, 'fontSize', (i) => i.fontSize)}
-          min={1}
-          disabled={disabled}
-          onCommit={(px) => writer.style({ 'font-size': `${Math.max(1, px)}px` })}
-          onScrub={(px, phase) => writer.scrub(phase, { 'font-size': `${Math.max(1, px)}px` })}
-          onClear={() => writer.style({ 'font-size': null })}
-        />
-        <Field
+          binding={{
+            kind: 'fontSize',
+            properties: ['font-size'],
+            write: (v) => ({ 'font-size': v }),
+            current: typeof size === 'number' ? `${size}px` : undefined,
+          }}
+        >
+          <NumberField
+            title="Font size"
+            label={<span aria-hidden="true">Aa</span>}
+            value={size}
+            min={1}
+            disabled={disabled}
+            onCommit={(px) => writer.style({ 'font-size': `${Math.max(1, px)}px` })}
+            onScrub={(px, phase) => writer.scrub(phase, { 'font-size': `${Math.max(1, px)}px` })}
+            onClear={() => writer.style({ 'font-size': null })}
+          />
+        </Tokened>
+        <Tokened
+          writer={writer}
           title="Line height"
-          label={<span aria-hidden="true">↕</span>}
-          value={typeof lineHeight === 'string' ? lineHeight : ''}
-          mixed={lineHeight === 'mixed'}
-          disabled={disabled}
-          onCommit={(text) => {
-            const v = lineHeightValue(text);
-            if (v !== undefined) writer.style({ 'line-height': v });
+          binding={{
+            kind: 'lineHeight',
+            properties: ['line-height'],
+            write: (v) => ({ 'line-height': v }),
+            current: typeof lineHeight === 'string' ? lineHeight : undefined,
           }}
-        />
-        <Field
+        >
+          <Field
+            title="Line height"
+            label={<span aria-hidden="true">↕</span>}
+            value={typeof lineHeight === 'string' ? lineHeight : ''}
+            mixed={lineHeight === 'mixed'}
+            disabled={disabled}
+            onCommit={(text) => {
+              const v = lineHeightValue(text);
+              if (v !== undefined) writer.style({ 'line-height': v });
+            }}
+          />
+        </Tokened>
+        <Tokened
+          writer={writer}
           title="Letter spacing"
-          label={<span aria-hidden="true">|A|</span>}
-          value={typeof letterSpacing === 'string' ? letterSpacing : ''}
-          mixed={letterSpacing === 'mixed'}
-          disabled={disabled}
-          onCommit={(text) => {
-            const v = letterSpacingValue(text);
-            if (v !== undefined) writer.style({ 'letter-spacing': v });
+          binding={{
+            kind: 'letterSpacing',
+            properties: ['letter-spacing'],
+            write: (v) => ({ 'letter-spacing': v }),
+            current: typeof letterSpacing === 'string' ? letterSpacing : undefined,
           }}
-        />
+        >
+          <Field
+            title="Letter spacing"
+            label={<span aria-hidden="true">|A|</span>}
+            value={typeof letterSpacing === 'string' ? letterSpacing : ''}
+            mixed={letterSpacing === 'mixed'}
+            disabled={disabled}
+            onCommit={(text) => {
+              const v = letterSpacingValue(text);
+              if (v !== undefined) writer.style({ 'letter-spacing': v });
+            }}
+          />
+        </Tokened>
       </FieldGrid>
-      <ColorField
-        title="Text"
-        color={paint.color}
-        opacity={paint.opacity}
-        disabled={disabled}
-        onPick={(c) => writer.set({ color: c === null ? null : pickedColor(c, color) })}
-        onPreview={(c) => writer.preview(c === undefined ? null : { color: pickedColor(c, color) })}
-        onOpacity={(percent) =>
-          typeof color === 'string' && writer.style({ color: withAlpha(color, percent / 100) })
-        }
-      />
+      <Tokened
+        writer={writer}
+        title="Text color"
+        binding={{
+          kind: 'color',
+          properties: ['color'],
+          write: (v) => ({ color: v }),
+          current:
+            typeof paint.color === 'string' && paint.color !== 'mixed' ? paint.color : undefined,
+        }}
+      >
+        <ColorField
+          title="Text"
+          color={paint.color}
+          opacity={paint.opacity}
+          disabled={disabled}
+          onPick={(c) => writer.set({ color: c === null ? null : pickedColor(c, color) })}
+          onPreview={(c) =>
+            writer.preview(c === undefined ? null : { color: pickedColor(c, color) })
+          }
+          onOpacity={(percent) =>
+            typeof color === 'string' && writer.style({ color: withAlpha(color, percent / 100) })
+          }
+        />
+      </Tokened>
       <div className="cv-de-row">
         <div className="cv-de-buttons" role="group" aria-label="Text alignment">
           {ALIGNS.map((a) => (

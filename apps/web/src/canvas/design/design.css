@@ -87,8 +87,7 @@
 }
 
 .cv-de-order {
-  color: #8a8a8a;
-  font-size: 11px;
+  color: #1e1e1e;
   white-space: nowrap;
 }
 
@@ -119,7 +118,8 @@
   gap: 8px;
 }
 
-.cv-de-slider > .cv-ui-field {
+.cv-de-slider > .cv-ui-field,
+.cv-de-slider > .cv-de-tokened {
   flex: none;
   width: 72px;
 }
@@ -179,4 +179,60 @@
   display: grid;
   align-content: space-between;
   gap: 8px;
+}
+
+/* Token binding (CANVAS-TOKEN-014): the button over the field's unit, and a bound token's chip. */
+.cv-de-tokened {
+  position: relative;
+  min-width: 0;
+}
+
+.cv-de-tokened > .cv-de-token-button {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  background: var(--cv-ui-fill, #f5f5f5);
+  opacity: 0;
+}
+
+.cv-de-tokened:hover > .cv-de-token-button,
+.cv-de-tokened > .cv-de-token-button:focus-visible,
+.cv-de-tokened > .cv-de-token-button[aria-expanded='true'] {
+  opacity: 1;
+}
+
+.cv-de-tokened:focus-within > .cv-de-token-button {
+  background: #fff;
+}
+
+.cv-de-chip {
+  gap: 6px;
+  padding-right: 2px;
+}
+
+.cv-de-chip-swatch {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 10%);
+}
+
+.cv-de-chip-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #fff;
+  border: 1px solid #e6e6e6;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cv-de-token-form {
+  display: grid;
+  gap: 8px;
+  width: 220px;
+  padding: 8px;
 }

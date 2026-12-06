@@ -775,6 +775,17 @@ export class EditController {
     return reply?.ops ?? [];
   }
 
+  /** Styles written live on targets (rescue included), returning the operations unapplied. */
+  async styleOps(frame: string, targets: StyleTarget[]): Promise<FrameOp[]> {
+    if (targets.length === 0) return [];
+    const reply = await this.bus(frame).request('uo:style', {
+      gesture: nextGesture(),
+      phase: 'apply',
+      targets,
+    });
+    return reply?.ops ?? [];
+  }
+
   /** Styles applied at once to targets (rescue included), one batch. */
   async style(targets: StyleTarget[], join?: string): Promise<void> {
     const picked = this.picked;

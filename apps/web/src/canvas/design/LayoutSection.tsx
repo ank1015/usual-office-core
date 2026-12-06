@@ -26,6 +26,7 @@ import {
   type Styles,
 } from './cssValues.ts';
 import { Line } from './Line.tsx';
+import { Tokened } from './Tokened.tsx';
 import { shared, type Shared, type Writer } from './writer.ts';
 
 export const label = (icon: string) => <Icon icon={`design:${icon}`} size={16} />;
@@ -114,6 +115,7 @@ function Size({ writer }: { writer: Writer }) {
   );
   const modeField = (axis: Axis) => (
     <Select
+      label={axis === 'width' ? 'W' : 'H'}
       title={axis === 'width' ? 'Width mode' : 'Height mode'}
       value={shared(infos, (i) => modeOf(i, axis))}
       options={MODES}
@@ -292,6 +294,7 @@ function AutoLayout({ writer }: { writer: Writer }) {
         </div>
         <div className="cv-de-stack">
           <Select
+            label="Cross"
             title="Cross axis"
             value={shared(infos, (i) => i.alignItems)}
             options={CROSS.map((v) => ({ value: v, label: title(v.replace('flex-', '')) }))}
@@ -299,6 +302,7 @@ function AutoLayout({ writer }: { writer: Writer }) {
             onChange={(v) => writer.set({ 'align-items': v })}
           />
           <Select
+            label="Space"
             title="Spacing"
             value={spacing}
             options={SPACING}
@@ -327,16 +331,27 @@ function Gaps({ writer }: { writer: Writer }) {
       [property]: px === null ? null : `${Math.max(0, px)}px`,
     });
     return (
-      <NumberField
-        label={label(property === 'row-gap' ? 'gap-v' : 'gap-h')}
+      <Tokened
+        writer={writer}
         title={property === 'row-gap' ? 'Row gap' : 'Column gap'}
-        value={shared(infos, (i) => (property === 'row-gap' ? i.rowGap : i.columnGap))}
-        min={0}
-        disabled={disabled}
-        onCommit={(px) => writer.style(write(px))}
-        onScrub={(px, phase) => writer.scrub(phase, write(px))}
-        onClear={() => writer.style(write(null))}
-      />
+        binding={{
+          kind: 'spacing',
+          properties: [property],
+          write: (v) => ({ [property]: v }),
+          current: undefined,
+        }}
+      >
+        <NumberField
+          label={label(property === 'row-gap' ? 'gap-v' : 'gap-h')}
+          title={property === 'row-gap' ? 'Row gap' : 'Column gap'}
+          value={shared(infos, (i) => (property === 'row-gap' ? i.rowGap : i.columnGap))}
+          min={0}
+          disabled={disabled}
+          onCommit={(px) => writer.style(write(px))}
+          onScrub={(px, phase) => writer.scrub(phase, write(px))}
+          onClear={() => writer.style(write(null))}
+        />
+      </Tokened>
     );
   };
   return (
@@ -373,19 +388,30 @@ function Spacing({ writer, property }: { writer: Writer; property: 'padding' | '
   };
   const field = (part: SidePart, shown: Shared<number>, glyph: ReactNode, what: string) =>
     property === 'padding' ? (
-      <NumberField
+      <Tokened
         key={part}
-        label={glyph}
+        writer={writer}
         title={`${what} ${property}`}
-        value={shown}
-        min={0}
-        disabled={disabled}
-        onCommit={(px) => write(part, String(px))}
-        onScrub={(px, phase) =>
-          writer.scrub(phase, spacingStyles(property, part, `${Math.max(0, px)}px`))
-        }
-        onClear={() => write(part, '')}
-      />
+        binding={{
+          kind: 'spacing',
+          properties: Object.keys(spacingStyles(property, part, null)),
+          write: (v) => spacingStyles(property, part, v),
+          current: typeof shown === 'number' ? `${shown}px` : undefined,
+        }}
+      >
+        <NumberField
+          label={glyph}
+          title={`${what} ${property}`}
+          value={shown}
+          min={0}
+          disabled={disabled}
+          onCommit={(px) => write(part, String(px))}
+          onScrub={(px, phase) =>
+            writer.scrub(phase, spacingStyles(property, part, `${Math.max(0, px)}px`))
+          }
+          onClear={() => write(part, '')}
+        />
+      </Tokened>
     ) : (
       <Field
         key={part}
