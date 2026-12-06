@@ -294,6 +294,14 @@ fn rerender_inner<T: ElementTree + ?Sized>(
         memory.extend(Ids::of(&fragment, root).by_path);
         memory.extend(Ids::of(&out, new_root).by_path);
     }
+    // Ids go last on each element, as the tree reads them, so an unchanged instance compares
+    // equal wherever its slot content carried them.
+    for el in out.descendants(new_root) {
+        if let Some(id) = out.attr(el, attr::ID).map(str::to_owned) {
+            out.set_attr(el, attr::ID, None);
+            out.set_attr(el, attr::ID, Some(&id));
+        }
+    }
     let markup = out.outer_html(new_root);
     if markup == fragment.outer_html(root) {
         return Some(unchanged);
@@ -662,7 +670,7 @@ pub fn detach<T: ElementTree + ?Sized>(
                 let sheet = format!(
                     "<style {}=\"{mark}\">{}</style>",
                     attr::DETACHED_CSS,
-                    scoped.replace("</style", "<\\/style")
+                    super::markup::escape_style_text(&scoped)
                 );
                 stylesheet = tree.insert(Some(&head), at, &sheet).into_iter().next();
             }
@@ -671,9 +679,22 @@ pub fn detach<T: ElementTree + ?Sized>(
     Ok(Detached { mark, stylesheet })
 }
 
+/// A detached stylesheet [`sweep_detached_css`] removed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SweptSheet {
+    /// The removed `<style>` element's id.
+    pub element: String,
+    /// Its mark, `<component id>.<rev>`.
+    pub mark: String,
+    /// The component the mark names: the canvas returns `component.changed` for it.
+    pub component: String,
+    /// The revision the mark names (`None` when the mark has no number).
+    pub rev: Option<u32>,
+}
+
 /// Removes the detached stylesheets no element of the frame carries the mark of any more
-/// (CANVAS-COMP-022). Returns the removed elements' ids.
-pub fn sweep_detached_css<T: ElementTree + ?Sized>(tree: &mut T) -> Vec<String> {
+/// (CANVAS-COMP-022). Returns what it removed.
+pub fn sweep_detached_css<T: ElementTree + ?Sized>(tree: &mut T) -> Vec<SweptSheet> {
     let mut marks: Vec<String> = Vec::new();
     let mut sheets: Vec<(String, String)> = Vec::new();
     walk(&*tree, |id, attrs, _| {
@@ -691,7 +712,18 @@ pub fn sweep_detached_css<T: ElementTree + ?Sized>(tree: &mut T) -> Vec<String> 
     for (id, mark) in sheets {
         if !marks.contains(&mark) {
             tree.remove(&id);
-            removed.push(id);
+            let (component, rev) = match mark.rsplit_once('.') {
+                Some((component, rev)) if rev.parse::<u32>().is_ok() => {
+                    (component.to_owned(), rev.parse().ok())
+                }
+                _ => (mark.clone(), None),
+            };
+            removed.push(SweptSheet {
+                element: id,
+                mark,
+                component,
+                rev,
+            });
         }
     }
     removed

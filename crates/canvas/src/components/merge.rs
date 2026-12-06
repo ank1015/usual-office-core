@@ -235,6 +235,30 @@ impl Renderer<'_> {
         root: usize,
         depth: usize,
     ) -> Option<Marker> {
+        // An instance is reached from its parent's read, its parent's diff, and slot markup:
+        // reconciled once per outermost call, so nesting costs linear work, not 2^depth.
+        let key = (
+            fragment.nodes.as_ptr() as usize,
+            fragment.nodes.len(),
+            root,
+            depth,
+        );
+        if let Some(done) = self.reconciled.get(&key) {
+            return done.clone();
+        }
+        self.reconciling += 1;
+        self.reconciles += 1;
+        let done = self.reconcile_once(fragment, root, depth);
+        self.reconciling -= 1;
+        if self.reconciling == 0 {
+            self.reconciled.clear();
+        } else {
+            self.reconciled.insert(key, done.clone());
+        }
+        done
+    }
+
+    fn reconcile_once(&mut self, fragment: &Fragment, root: usize, depth: usize) -> Option<Marker> {
         let marker = read_marker(fragment.attrs(root))?;
         let components = self.components;
         let Some(def) = components.get(&marker.component) else {

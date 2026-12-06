@@ -8,6 +8,7 @@
 
 #![allow(clippy::missing_errors_doc)] // every error is an `Error` with its code
 
+mod after;
 pub mod css;
 mod error;
 mod fold;
@@ -26,7 +27,9 @@ mod scope;
 #[cfg(test)]
 mod tests;
 mod tree;
+mod write;
 
+pub use after::{AfterWrite, reconcile_after_write};
 pub use error::{Code, Error, Issue};
 pub use fold::{Folded, Reset, fold_main};
 pub use frame::{
@@ -40,9 +43,11 @@ pub use library::{
     PublishedToken, Snapshot, assets_named,
 };
 pub use markup::{
-    Fragment, Node, NodeData, collapse, decode_entities, escape_attribute, is_raw_text, is_void,
-    parse_style, serialize_style, set_style, stable_json, string_map, uses_in,
+    Fragment, Node, NodeData, collapse, decode_entities, escape_attribute, escape_style_text,
+    is_raw_text, is_void, parse_style, serialize_style, set_style, stable_json, string_map,
+    uses_in,
 };
+pub(crate) use markup::{Tag as SourceTag, scan_tags};
 pub use model::{
     Binding, CodeLink, ComponentDef, Components, Condition, MAX_COMPONENTS, MAX_DESCRIPTION,
     MAX_HEAD, MAX_INSTANCE_DEPTH, MAX_NAME, MAX_NESTING, MAX_REVISIONS, MainRef, Prop, PropKind,
@@ -68,8 +73,12 @@ pub use scope::{
     frame_stylesheets, scope_anchored, scope_matched, scope_of,
 };
 pub use tree::{
-    Detached, ElementTree, FrameMemory, IdMemory, InstanceAt, Rerendered, TreeChild, ancestors,
-    detach, expand_uses, expand_uses_remembering, following, head, instances, propagate,
+    Detached, ElementTree, FrameMemory, IdMemory, InstanceAt, Rerendered, SweptSheet, TreeChild,
+    ancestors, detach, expand_uses, expand_uses_remembering, following, head, instances, propagate,
     propagate_remembering, prune_memory, read_fragment, remember_instances, rerender,
     rerender_remembering, rerender_with, short_form, short_form_of, sweep_detached_css,
+};
+pub use write::{
+    ClosedUses, MAX_HEAD_TAG, MarkerFate, Resolved, check_head, close_uses, components_named,
+    marker_fate, resolve_uses,
 };

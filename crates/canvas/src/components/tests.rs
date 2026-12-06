@@ -700,6 +700,11 @@ fn canvas_comp_005_conditions() {
     let c = parse_condition("name!=value").expect("reads");
     assert!(c.negate && c.equals.as_deref() == Some("value"));
     assert!(parse_condition("9x").is_none());
+    // Review regression: a leading `!` before a comparison is kept.
+    let c = parse_condition("!tone=ghost").expect("reads");
+    assert!(c.holds(Some("primary")) && !c.holds(Some("ghost")));
+    let c = parse_condition("!tone!=ghost").expect("reads");
+    assert!(c.holds(Some("ghost")) && !c.holds(Some("primary")));
     state.components.clear();
 }
 
@@ -1311,7 +1316,12 @@ fn canvas_comp_022_detach() {
     assert!(sweep_detached_css(&mut tree).is_empty());
     tree.remove(&cards[0]);
     tree.remove(&cards[1]);
-    assert_eq!(sweep_detached_css(&mut tree).len(), 1);
+    let swept = sweep_detached_css(&mut tree);
+    assert_eq!(swept.len(), 1);
+    // What the canvas needs to return `component.changed`.
+    assert_eq!(swept[0].component, "card");
+    assert!(swept[0].rev.is_some());
+    assert_eq!(swept[0].mark, format!("card.{}", swept[0].rev.unwrap()));
     assert!(!tree.source().contains("data-uo-detached-css"));
 }
 
@@ -1641,6 +1651,47 @@ fn canvas_comp_028_publishing() {
     );
     assert_eq!(applied.reverse.len(), 1);
     assert_eq!(state.publication, None);
+}
+
+/// Review regression: a token change alone is published as a new version.
+#[test]
+fn canvas_comp_028_token_change_republishes() {
+    let (mut state, mut tokens) = library_tab();
+    run(
+        &mut state,
+        &op(serde_json::json!({ "type": "publishLibrary" })),
+        &tokens,
+        &[],
+    );
+    assert_eq!(state.token_republish(&tokens), None);
+    tokens::apply(
+        &mut tokens,
+        &TokenOp::SetToken {
+            token: "t1".into(),
+            name: None,
+            kind: None,
+            value: Some(TokenValue("#222222".into())),
+            themes: None,
+            description: None,
+            order: None,
+        },
+        &stamp(),
+    )
+    .expect("token op");
+    let fresh = state.token_republish(&tokens).expect("the tokens changed");
+    assert_eq!(fresh[0].value, "#222222");
+    let applied = run(
+        &mut state,
+        &op(serde_json::json!({ "type": "publishLibrary" })),
+        &tokens,
+        &[],
+    );
+    assert_eq!(applied.changes[0].kind, "library.published");
+    let publication = state.publication.as_ref().expect("published");
+    assert_eq!(publication.version, 2);
+    assert_eq!(publication.tokens[0].value, "#222222");
+    assert!(publication.components.iter().all(|c| c.version == 1));
+    assert_eq!(state.token_republish(&tokens), None);
 }
 
 fn published() -> Library {
@@ -2383,9 +2434,10 @@ fn canvas_comp_014_stylesheet_rules_and_groups() {
         panic!("keyframes")
     };
     assert!(matches!(&keyframes.block, Some(AtBlock::Text(t)) if t.contains("opacity")));
-    // Deep nesting reads without recursion.
-    let deep = "@media x{".repeat(5000) + ".a{b:c}" + &"}".repeat(5000);
-    assert_eq!(parse_stylesheet(&deep).unread, None);
+    // Deep nesting reads without recursion, up to the limit; deeper groups are not read.
+    let deep = |n: usize| "@media x{".repeat(n) + ".a{b:c}" + &"}".repeat(n);
+    assert_eq!(parse_stylesheet(&deep(css::MAX_GROUP_DEPTH)).unread, None);
+    assert!(parse_stylesheet(&deep(5000)).unread.is_some());
     // What does not read.
     let stray = parse_stylesheet(".a{x:y}\ncolor: red;\n.b{x:y}");
     assert_eq!(stray.unread.as_deref(), Some("color: red;\n.b{x:y}"));
@@ -2527,6 +2579,31 @@ fn canvas_comp_014_groups_statements_and_at_rules() {
         out.raw_css
             .contains("@media (min-width: 600px) {\n.card {a:b}\n}")
     );
+}
+
+/// Review regression: at-rules that could style elements outside the component never pass
+/// through unscoped.
+#[test]
+fn canvas_comp_014_unknown_at_rules_are_dropped_not_leaked() {
+    let main = parse(r#"<div class="card"></div>"#);
+    let own = "@scope (body) { * { display: none } }\n@starting-style { body { opacity: 0 } }\n@page { margin: 0 }\n@-webkit-keyframes k { to { a: b } }\n@property --x { syntax: '*'; inherits: false }\n.card { a: b }";
+    let out = component_css("card", &main_css(&main, &[]), "", own);
+    assert!(!out.css.contains("@scope"), "{}", out.css);
+    assert!(!out.css.contains("@starting-style"));
+    assert!(!out.css.contains("@page"));
+    assert!(!out.raw_css.contains("display: none"));
+    assert!(out.css.contains("@-webkit-keyframes k"));
+    assert!(out.css.contains("@property --x"));
+    let dropped: Vec<&str> = out
+        .issues
+        .iter()
+        .filter(|i| i.code == "css_not_kept")
+        .map(|i| i.message.split_whitespace().next().unwrap_or_default())
+        .collect();
+    assert_eq!(dropped, ["@scope", "@starting-style", "@page"]);
+    // From the page, nothing unknown is taken either.
+    let out = component_css("card", &main_css(&main, &[]), own, "");
+    assert!(!out.css.contains("@scope") && !out.css.contains("display: none"));
 }
 
 #[test]
@@ -2944,4 +3021,220 @@ fn canvas_comp_027_candidates() {
     let opts: CandidateOptions =
         serde_json::from_value(serde_json::json!({ "minOccurrences": 1 })).expect("reads");
     assert_eq!(opts.limit, 12);
+}
+
+// ----- Review fixes: write checks (CANVAS-COMP-010, -029, -001, -002, -025, -014) -----
+
+#[test]
+fn canvas_comp_010_uses_closed_before_the_parse() {
+    // Self-closing is complete.
+    let closed = close_uses(r#"<div><uo-use component="button" label="Go" /><p>after</p></div>"#);
+    assert_eq!(
+        closed.html,
+        r#"<div><uo-use component="button" label="Go" ></uo-use><p>after</p></div>"#
+    );
+    assert!(closed.issues.is_empty());
+    // Never closed: taken as empty, reported; a closed one inside it pairs with its end tag.
+    let closed =
+        close_uses(r#"<uo-use component="card"><uo-use component="button">x</uo-use><p>é</p>"#);
+    assert_eq!(
+        closed.html,
+        r#"<uo-use component="card"></uo-use><uo-use component="button">x</uo-use><p>é</p>"#
+    );
+    assert_eq!(closed.issues.len(), 1);
+    assert_eq!(closed.issues[0].code, "unclosed_use");
+    assert!(closed.issues[0].message.contains("card"));
+    // As text, it is no tag; markup without uses comes back as it was.
+    let text = r#"<p title="<uo-use component=x>">a</p><script>"<uo-use component=y>"</script><!-- <uo-use> -->"#;
+    assert_eq!(close_uses(text).html, text);
+    assert!(close_uses(text).issues.is_empty());
+}
+
+#[test]
+fn canvas_comp_029_resolve_on_write() {
+    let libraries = [published()];
+    let consumer = Components::default();
+    // By name, ignoring case, and by id; each adopted once.
+    let resolved = resolve_uses(
+        &consumer,
+        &libraries,
+        r#"<uo-use component="CARD"></uo-use><uo-use component="card"></uo-use><div data-uo-instance="button" data-uo-rev="1"></div>"#,
+    );
+    assert!(resolved.issues.is_empty());
+    let adopt: Vec<serde_json::Value> = resolved
+        .adopt
+        .iter()
+        .map(|o| serde_json::to_value(o).unwrap())
+        .collect();
+    assert_eq!(
+        adopt,
+        [
+            serde_json::json!({"type": "useLibraryComponent", "library": "lib", "component": "card"}),
+            serde_json::json!({"type": "useLibraryComponent", "library": "lib", "component": "button"}),
+        ]
+    );
+    // Adopting through apply makes the use known.
+    let mut consumer = consumer;
+    let tokens = Tokens::default();
+    let s = stamp();
+    for op in &resolved.adopt {
+        apply(&mut consumer, op, &ctx(&tokens, &libraries, &s)).expect("adopts");
+    }
+    assert!(consumer.get("card").is_some_and(ComponentDef::is_library));
+    // A component of this tab wins the name: nothing to adopt.
+    let mine = card_tab();
+    assert_eq!(
+        resolve_uses(&mine, &libraries, r#"<uo-use component="Card"></uo-use>"#),
+        Resolved::default()
+    );
+    // Two libraries publish the name: ambiguous, nothing adopted.
+    let mut second = published();
+    second.tab = "lib2".into();
+    second.name = "Brand".into();
+    for snapshot in &mut second.publication.components {
+        snapshot.id = format!("{}-2", snapshot.id);
+    }
+    let both = [published(), second];
+    let resolved = resolve_uses(
+        &Components::default(),
+        &both,
+        r#"<uo-use component="Card"></uo-use>"#,
+    );
+    assert!(resolved.adopt.is_empty());
+    assert_eq!(resolved.issues.len(), 1);
+    assert_eq!(resolved.issues[0].code, "library_ambiguous");
+    assert!(resolved.issues[0].message.contains("Design and Brand"));
+    // An id settles it.
+    let resolved = resolve_uses(
+        &Components::default(),
+        &both,
+        r#"<uo-use component="card-2"></uo-use>"#,
+    );
+    assert!(resolved.issues.is_empty());
+    assert_eq!(resolved.adopt.len(), 1);
+}
+
+#[test]
+fn canvas_comp_001_head_tags_checked() {
+    let ok = [
+        r#"<link rel="stylesheet" href="https://x.test/a.css">"#.to_owned(),
+        r#"<script src="https://cdn.tailwindcss.com"></script>"#.to_owned(),
+        r#"<LINK REL="preload stylesheet" HREF="/b.css" />"#.to_owned(),
+    ];
+    assert_eq!(check_head(&ok), Ok(()));
+    for bad in [
+        r"<script>alert(1)</script>",
+        r#"<script src="a.js">alert(1)</script>"#,
+        r#"<link rel="icon" href="a.png">"#,
+        r#"<link rel="stylesheet">"#,
+        r#"<link rel="stylesheet" href="a.css"><script src="b.js"></script>"#,
+        "text",
+        r"<style>p{}</style>",
+    ] {
+        assert_eq!(
+            check_head(&[bad.to_owned()]).map_err(|e| e.code()),
+            Err("invalid_value"),
+            "{bad}"
+        );
+    }
+    let long = format!(
+        r#"<link rel="stylesheet" href="/{}.css">"#,
+        "a".repeat(MAX_HEAD_TAG)
+    );
+    assert_eq!(check_head(&[long]).unwrap_err().code(), "invalid_value");
+    let many = vec![ok[0].clone(); MAX_HEAD + 1];
+    assert_eq!(check_head(&many).unwrap_err().code(), "invalid_value");
+    assert_eq!(check_head(&many[..MAX_HEAD]), Ok(()));
+}
+
+#[test]
+fn canvas_comp_002_what_a_marked_element_is() {
+    let mut state = card_tab();
+    let at = |element: &str| MainRef {
+        frame: "f".into(),
+        element: element.into(),
+    };
+    // No main: the marked element becomes it.
+    assert_eq!(marker_fate(&state, "card", &at("e1")), MarkerFate::Main);
+    state.get_mut("card").unwrap().main = Some(at("e1"));
+    assert_eq!(marker_fate(&state, "card", &at("e1")), MarkerFate::Main);
+    // A copy is an instance; so is a main pasted from elsewhere.
+    assert_eq!(marker_fate(&state, "card", &at("e2")), MarkerFate::Instance);
+    // Library components are changed on their library tab.
+    state.get_mut("button").unwrap().source = Some(Source::Library {
+        tab: "lib".into(),
+        component: "button".into(),
+        version: 1,
+    });
+    assert_eq!(
+        marker_fate(&state, "button", &at("e3")),
+        MarkerFate::Instance
+    );
+    // Unknown or deleted: ordinary markup.
+    assert_eq!(marker_fate(&state, "nope", &at("e4")), MarkerFate::Plain);
+    state.get_mut("card").unwrap().status = Status::Deleted;
+    assert_eq!(marker_fate(&state, "card", &at("e1")), MarkerFate::Plain);
+}
+
+#[test]
+fn canvas_comp_025_nesting_checked_on_create_and_update() {
+    let state = tab(vec![
+        def(
+            "a",
+            "A",
+            r#"<div><uo-use component="b"></uo-use></div>"#,
+            &[],
+        ),
+        def("b", "B", "<div></div>", &[]),
+    ]);
+    // Update: B's main written out holding an instance of A (which holds B).
+    let main = r#"<div data-uo-component="b"><div data-uo-instance="a" data-uo-rev="1"><div></div></div></div>"#;
+    assert_eq!(
+        state.check_nesting("b", main).unwrap_err().code(),
+        "nesting"
+    );
+    // Create: a new component whose main holds an instance of itself; its own marker does not count.
+    assert_eq!(
+        state
+            .check_nesting(
+                "new",
+                r#"<div data-uo-component="new"><uo-use component="new"></uo-use></div>"#
+            )
+            .unwrap_err()
+            .code(),
+        "nesting"
+    );
+    assert_eq!(
+        state.check_nesting(
+            "new",
+            r#"<div data-uo-component="new"><div data-uo-instance="a"></div></div>"#
+        ),
+        Ok(())
+    );
+}
+
+#[test]
+fn canvas_comp_014_style_text_escaped_in_any_case() {
+    assert_eq!(
+        escape_style_text("a{}</StYlE><script>x</script></style"),
+        r"a{}<\/StYlE><script>x</script><\/style"
+    );
+    assert_eq!(escape_style_text("a{content:'<'}"), "a{content:'<'}");
+    // The source style a main's frame keeps stays one element whatever rawCss holds.
+    let mut d = card_tab();
+    d.get_mut("card").unwrap().raw_css = ".card{}</STYLE><p id=x>escaped".into();
+    let style = source_style(d.get("card").unwrap());
+    assert!(
+        !style.to_ascii_lowercase().contains("</style><p"),
+        "{style}"
+    );
+    assert_eq!(style.to_ascii_lowercase().matches("</style").count(), 1);
+    // The detached copy and the component blocks too.
+    d.get_mut("card").unwrap().css = ".a{}</sTyLe><b>".into();
+    let blocks = component_blocks(&d, &["card".to_owned()]);
+    assert_eq!(
+        blocks.to_ascii_lowercase().matches("</style").count(),
+        1,
+        "{blocks}"
+    );
 }

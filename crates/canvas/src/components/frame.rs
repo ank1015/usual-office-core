@@ -438,7 +438,7 @@ pub fn source_style(def: &ComponentDef) -> String {
 }
 
 fn style_text(def: &ComponentDef) -> String {
-    def.raw_css.replace("</style", "<\\/style")
+    super::markup::escape_style_text(&def.raw_css)
 }
 
 /// The document of a new frame holding a component's main (CANVAS-COMP-017, and the mains
@@ -507,8 +507,12 @@ pub struct MainSync {
 /// other than by folding the main (`restoreComponentVersion`, `updateComponent { find, replace }`
 /// or `{ css }` or `{ head }`, a fold of another main): the main is written again from the
 /// template when the template it stands for differs (elements keep their ids by path), and the
-/// source style's text becomes `rawCss` (CANVAS-COMP-002). A main with unkeyed elements is an
-/// edit not folded yet, and is left alone. Nothing happens when the frame has no main of it.
+/// source style's text becomes `rawCss` (CANVAS-COMP-002). The main is written only when its
+/// markup stands for one of the definition's kept revisions: any other markup (unkeyed
+/// elements, an edit [`reconcile_after_write`](super::reconcile_after_write) has not folded) is
+/// never overwritten. Nothing happens when the frame has no main of it.
+///
+/// spec: a main behind by more than the kept revisions is not written again.
 pub fn sync_main<T: ElementTree + ?Sized>(
     tree: &mut T,
     renderer: &mut Renderer<'_>,
@@ -525,7 +529,14 @@ pub fn sync_main<T: ElementTree + ?Sized>(
     let start = renderer.issues.len();
     let folded = fold_main(renderer, &fragment, root, def);
     let mut element = main.clone();
-    if folded.keys.is_empty() && folded.revise.template.as_deref() != Some(def.template.as_str()) {
+    // The main stands for a kept revision's template, so it is behind its definition; any other
+    // markup is an edit not folded yet, which is never overwritten.
+    let behind = folded
+        .revise
+        .template
+        .as_deref()
+        .is_some_and(|t| t != def.template && def.revisions.iter().any(|r| r.template == t));
+    if folded.keys.is_empty() && behind {
         let mut ids = Ids::of(&fragment, root);
         if let Some((written, new_root)) = main_fragment(renderer, def, Some(&main), &mut ids) {
             let markup = written.outer_html(new_root);
@@ -592,7 +603,7 @@ fn sync_source_style<T: ElementTree + ?Sized>(tree: &mut T, def: &ComponentDef) 
     }
 }
 
-fn variant_attrs(def: &ComponentDef) -> Vec<String> {
+pub(crate) fn variant_attrs(def: &ComponentDef) -> Vec<String> {
     def.props
         .iter()
         .filter(|p| p.kind == PropKind::Enum)

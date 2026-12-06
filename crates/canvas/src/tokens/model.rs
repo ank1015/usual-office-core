@@ -273,7 +273,12 @@ pub fn is_theme_name(value: &str) -> bool {
 }
 
 /// A value fit to sit inside a style block: trimmed, 1–512 characters, with no `;`, `{`, `}`,
-/// `<`, `>`, `\` or line break. `None` when it is not one.
+/// `<`, `>`, `\` or line break, and closed: its quotes and brackets balanced, no comment.
+/// `None` when it is not one.
+///
+/// spec: the spec lists only the characters; a value with an unclosed `"` or `'`, an unbalanced
+/// `(` / `)` or `[` / `]`, or a `/*` is refused too, since written into the token block it
+/// would swallow the declarations after it.
 pub fn normalize_value(value: &str) -> Option<String> {
     let trimmed = value.trim();
     if trimmed.is_empty() || trimmed.chars().count() > MAX_VALUE {
@@ -285,7 +290,29 @@ pub fn normalize_value(value: &str) -> Option<String> {
     {
         return None;
     }
-    Some(trimmed.to_owned())
+    let mut quote: Option<char> = None;
+    let mut open: Vec<char> = Vec::new();
+    let mut last = '\0';
+    for c in trimmed.chars() {
+        match quote {
+            Some(q) if c == q => quote = None,
+            Some(_) => {}
+            None => match c {
+                '"' | '\'' => quote = Some(c),
+                '(' => open.push(')'),
+                '[' => open.push(']'),
+                ')' | ']' => {
+                    if open.pop() != Some(c) {
+                        return None;
+                    }
+                }
+                '*' if last == '/' => return None,
+                _ => {}
+            },
+        }
+        last = c;
+    }
+    (quote.is_none() && open.is_empty()).then(|| trimmed.to_owned())
 }
 
 /// The token a value aliases when the whole value is `var(--other)`, else `None`.

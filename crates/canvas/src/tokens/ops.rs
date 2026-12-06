@@ -425,16 +425,8 @@ pub fn apply(state: &mut Tokens, op: &TokenOp, stamp: &Stamp) -> Result<Applied,
             } else {
                 applied.changes.push(theme_changed(theme));
             }
-            let renamed = state
-                .theme(theme)
-                .zip(next.theme(theme))
-                .filter(|(a, b)| a.name != b.name);
-            if let Some((a, b)) = renamed {
-                applied.rewrite = Some(Rewrite::Theme {
-                    from: a.name.clone(),
-                    to: b.name.clone(),
-                });
-            }
+            // No rewrite: a reverse batch restores the frames' sources itself, so renaming
+            // them here would rename them twice.
         }
     }
     for token in &mut next.tokens {

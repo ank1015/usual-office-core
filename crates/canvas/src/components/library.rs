@@ -185,6 +185,27 @@ impl Snapshot {
     }
 }
 
+/// The tokens published snapshots name, alias targets included, with their theme values by
+/// theme name (CANVAS-COMP-028).
+fn published_tokens(tokens: &Tokens, snapshots: &[Snapshot]) -> Vec<PublishedToken> {
+    let texts: Vec<&str> = snapshots.iter().flat_map(Snapshot::texts).collect();
+    tokens
+        .used_by(&texts)
+        .into_iter()
+        .map(|t| PublishedToken {
+            name: t.name.clone(),
+            kind: t.kind,
+            value: t.value.clone(),
+            themes: t
+                .themes
+                .iter()
+                .filter_map(|(id, v)| tokens.theme(id).map(|th| (th.name.clone(), v.clone())))
+                .collect(),
+            description: t.description.clone(),
+        })
+        .collect()
+}
+
 impl Components {
     /// What publishing would do (CANVAS-COMP-028): the snapshots to publish, and the change
     /// each makes. `components` names some (with what they are built from); `None` is every
@@ -269,7 +290,10 @@ impl Components {
         (snapshots, entries)
     }
 
-    /// The publication publishing would make, or `None` when nothing would change.
+    /// The publication publishing would make, or `None` when nothing would change. A change
+    /// of the published tokens alone (a value, a theme value, a rename of a token the
+    /// components name) is a change too: the publication goes up a version with the same
+    /// snapshots and the tokens as they are now.
     pub fn publish(
         &self,
         tokens: &Tokens,
@@ -277,27 +301,17 @@ impl Components {
         stamp: &Stamp,
     ) -> Option<Publication> {
         let (snapshots, entries) = self.publish_plan(components);
-        let changed = entries.iter().any(|e| e.change != LibraryChange::Unchanged);
-        if !changed {
+        let published_tokens = published_tokens(tokens, &snapshots);
+        let components_changed = entries.iter().any(|e| e.change != LibraryChange::Unchanged);
+        let tokens_changed = self
+            .publication
+            .as_ref()
+            .is_some_and(|p| p.tokens != published_tokens);
+        if !components_changed && !tokens_changed {
             return None;
         }
         let version = self.publication.as_ref().map_or(1, |p| p.version + 1);
         let texts: Vec<&str> = snapshots.iter().flat_map(Snapshot::texts).collect();
-        let published_tokens = tokens
-            .used_by(&texts)
-            .into_iter()
-            .map(|t| PublishedToken {
-                name: t.name.clone(),
-                kind: t.kind,
-                value: t.value.clone(),
-                themes: t
-                    .themes
-                    .iter()
-                    .filter_map(|(id, v)| tokens.theme(id).map(|th| (th.name.clone(), v.clone())))
-                    .collect(),
-                description: t.description.clone(),
-            })
-            .collect();
         let mut assets: Vec<String> = Vec::new();
         for text in &texts {
             for id in assets_named(text) {
@@ -313,6 +327,16 @@ impl Components {
             tokens: published_tokens,
             assets,
         })
+    }
+
+    /// The tokens a republish of everything published would carry, when they differ from the
+    /// publication's (a token the published components name changed since): what the canvas
+    /// shows beside `publishPreview` and why `publishLibrary` makes a new version with no
+    /// component changed. `None` when nothing is published or the tokens are the same.
+    pub fn token_republish(&self, tokens: &Tokens) -> Option<Vec<PublishedToken>> {
+        let publication = self.publication.as_ref()?;
+        let fresh = published_tokens(tokens, &publication.components);
+        (fresh != publication.tokens).then_some(fresh)
     }
 
     /// `canvas.libraryLinks()`.

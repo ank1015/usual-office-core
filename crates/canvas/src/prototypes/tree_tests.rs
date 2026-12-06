@@ -138,3 +138,29 @@ fn canvas_proto_010_copies_point_at_the_copies() {
     assert!(d.source().contains("overlay:f3-copy"));
     assert!(d.source().contains("navigate:other"));
 }
+
+#[test]
+fn canvas_proto_011_source_scan_matches_the_tree() {
+    let body = r#"<button class="btn primary" data-uo-on="click" data-uo-action="navigate:f2">  Buy <span>now</span><style>.x{}</style></button>
+<a id="menu" data-uo-on="click" data-uo-action="overlay:f3">Menu</a>
+<div class="close x" data-uo-on="click" data-uo-action="close-overlay"></div>
+<ul><li data-uo-on="click" data-uo-action="navigate:f4">Caf&#233; <template>hidden</template>au lait<li>next</ul>
+<img alt="" data-uo-on="click" data-uo-action="back">
+<p>not wired</p>"#;
+    let mut d = page(body);
+    let tree: Vec<(String, Vec<Interaction>)> = view(&mut d, |t| wired_elements(t))
+        .into_iter()
+        .map(|w| (w.label, w.interactions))
+        .collect();
+    let source = d.source().to_owned();
+    let scanned = wired_in_source(&source);
+    let from_source: Vec<(String, Vec<Interaction>)> = scanned
+        .iter()
+        .map(|w| (w.label.clone(), w.interactions.clone()))
+        .collect();
+    assert_eq!(from_source, tree);
+    assert_eq!(scanned[0].tag, "button");
+    assert!(source[scanned[1].start..].starts_with("<a id=\"menu\""));
+    assert_eq!(scanned[3].label, "\"Café au lait\"");
+    assert!(wired_in_source("<p>none</p>").is_empty());
+}

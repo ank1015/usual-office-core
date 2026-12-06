@@ -985,3 +985,359 @@ fn canvas_comp_027_agent_form_collapses_and_writes_back_unchanged() {
     }
     assert_eq!(memory.len(), 4, "card, shelf, the button in it, and badge");
 }
+
+// ----- review regressions -----
+
+/// Instances nested 32 deep through slots reconcile in linear work (each once).
+#[test]
+fn canvas_comp_011_slot_nesting_32_deep_reconciles_once_each() {
+    let boxed = def(
+        "box",
+        "Box",
+        r#"<div class="box" data-uo-part="k1"><span data-uo-part="k2" data-uo-slot="">x</span></div>"#,
+        &[],
+    );
+    let state = Components {
+        components: vec![boxed],
+        publication: None,
+    };
+    let depth = 32;
+    let mut body = String::new();
+    for _ in 0..depth {
+        body.push_str(r#"<uo-use component="box">"#);
+    }
+    body.push_str("<em>core</em>");
+    for _ in 0..depth {
+        body.push_str("</uo-use>");
+    }
+    let mut d = expanded(&state, &body);
+    let roots = find_all(&d, attr::INSTANCE, "box");
+    assert_eq!(roots.len(), depth);
+    let mut r = Renderer::new(&state, &HtmlParser);
+    let (done, applied) = pass(&mut d, true, |t| rerender(t, &mut r, &roots[0]));
+    assert!(!done.expect("an instance").written, "nothing changed");
+    assert!(!applied.changed);
+    assert!(
+        r.reconciles <= 2 * depth,
+        "{} reconciles for {depth} levels",
+        r.reconciles
+    );
+    // Short form and propagation over the same nesting.
+    let short = view(&mut d, |t| short_form(t, &mut r, &roots[0])).expect("short form");
+    assert_eq!(short.matches("<uo-use").count(), depth);
+}
+
+// ----- Review fixes: reconciling after a write (CANVAS-COMP-002, -011, -013, PROTO-008) -----
+
+/// The card's main written as a frame, recorded as the card's main.
+fn card_main(state: &mut Components) -> (FrameDoc, String) {
+    let card = state.get("card").unwrap().clone();
+    let html = {
+        let mut r = Renderer::new(state, &HtmlParser);
+        main_document(&mut r, &card).unwrap().0
+    };
+    let d = doc(&html);
+    let main = find_all(&d, attr::COMPONENT, "card")[0].clone();
+    state.get_mut("card").unwrap().main = Some(MainRef {
+        frame: "f".into(),
+        element: main.clone(),
+    });
+    (d, main)
+}
+
+fn body_of(d: &mut FrameDoc) -> String {
+    view(d, |t| {
+        let html = t
+            .children(None)
+            .into_iter()
+            .find_map(|c| match c {
+                TreeChild::Element(id) => Some(id),
+                _ => None,
+            })
+            .expect("an html element");
+        super::tree::element_children(t, &html)
+            .into_iter()
+            .find(|c| t.tag(c).as_deref() == Some("body"))
+            .expect("a body")
+    })
+}
+
+/// A write made by `write` (which returns the ids it wrote), reconciled in the same pass.
+fn write_then_reconcile(
+    d: &mut FrameDoc,
+    state: &mut Components,
+    memory: &mut FrameMemory,
+    write: impl FnOnce(&mut ComponentTree) -> Vec<String>,
+) -> AfterWrite {
+    pass(d, false, |t| {
+        let written = write(t);
+        reconcile_after_write(t, "f", &written, state, &HtmlParser, &stamp(), memory)
+    })
+    .0
+}
+
+fn put_back(state: &mut Components, reverse: &[ComponentOp]) {
+    let tokens = crate::tokens::Tokens::default();
+    let s = stamp();
+    let ctx = Context {
+        stamp: &s,
+        tokens: &tokens,
+        libraries: &[],
+    };
+    for op in reverse.iter().rev() {
+        apply(state, op, &ctx).expect("the reverse applies");
+    }
+}
+
+#[test]
+fn canvas_comp_002_main_edit_folds_in_the_same_batch() {
+    let mut state = tab();
+    let (mut d, main) = card_main(&mut state);
+    let instance = insert(&mut d, &state, "card", &[], None).unwrap().element;
+    let mut memory = FrameMemory::new();
+    let old = state.get("card").unwrap().clone();
+
+    // An element added to the main: keyed, folded, followed.
+    let out = write_then_reconcile(&mut d, &mut state, &mut memory, |t| {
+        t.insert(Some(&main), 2, "<em>new</em>")
+    });
+    assert_eq!(out.folded, std::slice::from_ref(&main));
+    assert_eq!(out.changed, ["card"]);
+    assert_eq!(out.propagate, ["card"]);
+    let card = state.get("card").unwrap().clone();
+    assert_eq!(card.rev, old.rev + 1);
+    assert_eq!(card.render_rev, card.rev);
+    assert!(
+        card.template.contains(r#"data-uo-part="k4""#) && card.template.contains(">new</em>"),
+        "{}",
+        card.template
+    );
+    assert_eq!(card.next_part, 5);
+    assert_eq!(find_all(&d, attr::PART, "k4").len(), 2, "main and instance");
+    assert_eq!(
+        attr_of(&d, &instance, attr::REV),
+        Some(card.render_rev.to_string())
+    );
+    match out.reverse.as_slice() {
+        [
+            ComponentOp::PutComponent {
+                component,
+                value: Some(value),
+                ..
+            },
+        ] => {
+            assert_eq!(component, "card");
+            assert_eq!(**value, old);
+        }
+        other => panic!("{other:?}"),
+    }
+
+    // The text of a bound element: the template changes in the same batch, and the instance
+    // (which never set the prop) shows it.
+    let h2 = find_all(&d, attr::PART, "k2")[0].clone();
+    let out = write_then_reconcile(&mut d, &mut state, &mut memory, |t| {
+        t.replace(
+            &h2,
+            r#"<h2 data-uo-part="k2" data-uo-prop="title">Heading</h2>"#,
+        )
+    });
+    assert_eq!(out.changed, ["card"]);
+    assert!(
+        state
+            .get("card")
+            .unwrap()
+            .template
+            .contains(">Heading</h2>")
+    );
+    assert_eq!(d.source().matches(">Heading</h2>").count(), 2);
+
+    // Folded, the main is in step: a sync writes nothing.
+    let (sync, _) = pass(&mut d, true, |t| {
+        let mut r = Renderer::new(&state, &HtmlParser);
+        sync_main(t, &mut r, state.get("card").unwrap())
+    });
+    assert!(!sync.main_written);
+
+    // The reverse puts the definition back.
+    let folded = state.get("card").unwrap().clone();
+    put_back(&mut state, &out.reverse);
+    assert_ne!(state.get("card").unwrap(), &folded);
+    assert!(!state.get("card").unwrap().template.contains("Heading"));
+}
+
+#[test]
+fn canvas_comp_002_removed_main_reads_null_and_comes_back() {
+    let mut state = tab();
+    let (mut d, main) = card_main(&mut state);
+    let mut memory = FrameMemory::new();
+    let out = write_then_reconcile(&mut d, &mut state, &mut memory, |t| {
+        t.remove(&main);
+        Vec::new()
+    });
+    assert_eq!(out.changed, ["card"]);
+    assert_eq!(state.get("card").unwrap().main, None);
+    // Undo: the reverse reads the main back at the same element.
+    let mut undone = state.clone();
+    put_back(&mut undone, &out.reverse);
+    assert_eq!(
+        undone.get("card").unwrap().main,
+        Some(MainRef {
+            frame: "f".into(),
+            element: main.clone()
+        })
+    );
+    // A later batch brings back an element with the marker: it becomes the main.
+    let body = body_of(&mut d);
+    let pasted = CARD.replacen("<div ", "<div data-uo-component=\"card\" ", 1);
+    let rev = state.get("card").unwrap().rev;
+    let out = write_then_reconcile(&mut d, &mut state, &mut memory, |t| {
+        t.insert(Some(&body), 0, &pasted)
+    });
+    let back = find_all(&d, attr::COMPONENT, "card")[0].clone();
+    assert_eq!(
+        state.get("card").unwrap().main,
+        Some(MainRef {
+            frame: "f".into(),
+            element: back.clone()
+        })
+    );
+    assert_eq!(out.folded, [back]);
+    assert_eq!(state.get("card").unwrap().rev, rev, "the same template");
+    // Removing the marker counts as removing the main.
+    let out = write_then_reconcile(&mut d, &mut state, &mut memory, |t| {
+        let main = find_main(&*t, "card").unwrap();
+        t.set_attribute(&main, attr::COMPONENT, None);
+        vec![main]
+    });
+    assert_eq!(out.changed, ["card"]);
+    assert_eq!(state.get("card").unwrap().main, None);
+}
+
+#[test]
+fn canvas_comp_002_duplicated_main_becomes_an_instance() {
+    let mut state = tab();
+    let (mut d, main) = card_main(&mut state);
+    let mut memory = FrameMemory::new();
+    let body = body_of(&mut d);
+    let copy = CARD
+        .replacen("<div ", "<div data-uo-component=\"card\" ", 1)
+        .replace(">Title<", ">Other<");
+    let out = write_then_reconcile(&mut d, &mut state, &mut memory, |t| {
+        t.insert(Some(&body), 2, &copy)
+    });
+    assert_eq!(out.instances_made.len(), 1);
+    assert!(out.changed.is_empty() && out.reverse.is_empty());
+    let made = &out.instances_made[0];
+    assert_eq!(attr_of(&d, made, attr::INSTANCE).as_deref(), Some("card"));
+    assert_eq!(attr_of(&d, made, attr::COMPONENT), None);
+    // Its difference became a prop; no template attributes stay on it.
+    assert_eq!(
+        attr_of(&d, made, attr::PROPS).as_deref(),
+        Some(r#"{"title":"Other"}"#)
+    );
+    assert_eq!(attr_of(&d, made, attr::OVERRIDES), None);
+    assert_eq!(
+        find_all(&d, attr::PROP, "title").len(),
+        1,
+        "the main's binding only"
+    );
+    assert_eq!(
+        find_all(&d, attr::COMPONENT, "card"),
+        std::slice::from_ref(&main)
+    );
+    assert_eq!(
+        state
+            .get("card")
+            .unwrap()
+            .main
+            .as_ref()
+            .map(|m| m.element.as_str()),
+        Some(main.as_str())
+    );
+
+    // A main of a library component pasted here is made an instance too.
+    state.get_mut("button").unwrap().source = Some(Source::Library {
+        tab: "lib".into(),
+        component: "button".into(),
+        version: 1,
+    });
+    let pasted = BUTTON.replacen("<button ", "<button data-uo-component=\"button\" ", 1);
+    let out = write_then_reconcile(&mut d, &mut state, &mut memory, |t| {
+        t.insert(Some(&body), 0, &pasted)
+    });
+    assert_eq!(out.instances_made.len(), 1);
+    assert!(state.get("button").unwrap().main.is_none());
+    assert!(find_all(&d, attr::COMPONENT, "button").is_empty());
+}
+
+#[test]
+fn canvas_comp_011_instance_edit_becomes_an_override() {
+    let mut state = tab();
+    let mut d = page("");
+    let instance = insert(&mut d, &state, "card", &[], None).unwrap().element;
+    let h2 = find_all(&d, attr::PART, "k2")[0].clone();
+    let mut memory = FrameMemory::new();
+    // An interaction set on an instance's part is an override (CANVAS-PROTO-008).
+    let out = write_then_reconcile(&mut d, &mut state, &mut memory, |t| {
+        t.set_attribute(&h2, "data-uo-on", Some("click"));
+        t.set_attribute(&h2, "data-uo-action", Some("navigate:f2"));
+        vec![h2.clone()]
+    });
+    assert_eq!(out.rendered.len(), 1);
+    assert!(out.changed.is_empty());
+    let overrides = attr_of(&d, &instance, attr::OVERRIDES).expect("overrides");
+    assert!(
+        overrides.contains("\"k2\"") && overrides.contains("navigate:f2"),
+        "{overrides}"
+    );
+    // Written back to the template's value, the override goes.
+    let out = write_then_reconcile(&mut d, &mut state, &mut memory, |t| {
+        t.set_attribute(&h2, "data-uo-on", None);
+        t.set_attribute(&h2, "data-uo-action", None);
+        vec![h2.clone()]
+    });
+    assert_eq!(out.rendered.len(), 1);
+    assert_eq!(attr_of(&d, &instance, attr::OVERRIDES), None);
+}
+
+#[test]
+fn canvas_comp_002_sync_main_never_overwrites_unfolded_edits() {
+    let mut state = tab();
+    let card = state.get("card").unwrap().clone();
+    let html = {
+        let mut r = Renderer::new(&state, &HtmlParser);
+        main_document(&mut r, &card).unwrap().0
+    };
+    // A text edit (no new element) not folded, then the definition changed elsewhere.
+    let mut d = doc(&html.replace(">Title<", ">Edited<"));
+    set_template(&mut state, "card", &CARD.replace(">Body<", ">Text<"));
+    let (sync, _) = pass(&mut d, true, |t| {
+        let mut r = Renderer::new(&state, &HtmlParser);
+        sync_main(t, &mut r, state.get("card").unwrap())
+    });
+    assert!(!sync.main_written);
+    assert!(d.source().contains(">Edited<") && d.source().contains(">Body<"));
+}
+
+#[test]
+fn canvas_comp_002_source_style_edit_raises_rev_not_render_rev() {
+    let mut state = tab();
+    let (mut d, _) = card_main(&mut state);
+    let style = find_all(&d, attr::COMPONENT_SOURCE, "card")[0].clone();
+    let old = state.get("card").unwrap().clone();
+    let mut memory = FrameMemory::new();
+    let out = write_then_reconcile(&mut d, &mut state, &mut memory, |t| {
+        t.replace(
+            &style,
+            r#"<style data-uo-component-source="card">.card{color:green}</style>"#,
+        )
+    });
+    let card = state.get("card").unwrap();
+    assert_eq!(out.changed, ["card"]);
+    assert!(out.propagate.is_empty());
+    assert_eq!(card.rev, old.rev + 1);
+    assert_eq!(card.render_rev, old.render_rev);
+    // As `updateComponent { css }` keeps it: the rules written out again.
+    assert_eq!(card.raw_css, ".card {color:green}");
+    assert!(card.css.contains("data-uo-instance"), "{}", card.css);
+}

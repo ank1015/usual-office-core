@@ -571,6 +571,46 @@ fn canvas_proto_010_copies_remap_targets_inside_the_copy() {
     assert_eq!(remap_value("back", map), None);
 }
 
+/// Review regression: non-ASCII text never splits a character, and only real frame targets are
+/// rewritten (not selectors, URLs or other fields that look like one).
+#[test]
+fn canvas_proto_010_remap_is_char_safe_and_reads_only_actions() {
+    let map = |id: &str| match id {
+        "f1" => Some("g1".to_owned()),
+        "x" => Some("y".to_owned()),
+        _ => None,
+    };
+    assert_eq!(remap_value("scroll-to:.café", map), None);
+    assert_eq!(remap_value("scroll-to:.overlay:x", map), None);
+    assert_eq!(remap_value("url:https://a.b/?navigate:f1", map), None);
+    assert_eq!(
+        remap_value(" navigate: f1 ", map).as_deref(),
+        Some(" navigate: g1 ")
+    );
+    let json = r#"[{"on":"click","action":"scroll-to:.café .overlay:x","note":"navigate:f1"},{"on":"key:é","action":"navigate:f1","offset":{"action":"navigate:f1"}},{"on":"click","action":"url:https://a.b/?navigate:f1"}]"#;
+    let element = attrs(&[
+        ("data-uo-interactions", json),
+        ("data-uo-action", "scroll-to:#ç?overlay:x"),
+    ]);
+    let remapped = remap_targets(&element, map);
+    assert_eq!(
+        remapped,
+        [(
+            "data-uo-interactions".to_owned(),
+            json.replacen(r#""action":"navigate:f1""#, r#""action":"navigate:g1""#, 1)
+        )]
+    );
+    // An escaped action is read as JSON reads it.
+    let escaped = attrs(&[(
+        "data-uo-interactions",
+        r#"{"on":"click","action":"navigate:\u0066\u0031"}"#,
+    )]);
+    assert_eq!(
+        remap_targets(&escaped, map)[0].1,
+        r#"{"on":"click","action":"navigate:g1"}"#
+    );
+}
+
 #[test]
 fn canvas_proto_010_missing_targets() {
     let list = parse_attributes(&attrs(&[(
