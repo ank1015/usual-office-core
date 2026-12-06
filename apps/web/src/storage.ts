@@ -994,15 +994,23 @@ async function deleteFile(id: string, book: string | undefined) {
   announce(id, Date.now(), { ...(book && { book }), deleted: true });
 }
 
+/** Chromium's IndexedDB refuses a record over 133,169,152 bytes, serialized. A grid record
+ * holds the workbook and its kept versions: they stay under this, with room for the rest. */
+const RECORD_BUDGET = 120 * 1024 * 1024;
+
 /** Local sheet versions share the grid record and its transaction. Keep the newest even
- * when it alone exceeds the closed editor's 20 MiB history budget. */
-function keepSheetVersion(file: StoredDocument, content: string, at: number) {
+ * when it alone exceeds the closed editor's 20 MiB history budget, as long as the record that
+ * also holds `current` (the workbook it is saved with) can still be stored. */
+function keepSheetVersion(file: StoredDocument, content: string, at: number, current: string) {
   if (file.versions?.[0]?.content === content) return false;
   const versions: SheetVersion[] = [{ id: crypto.randomUUID(), at, content }];
+  const reserved = new Blob([current]).size;
   let bytes = new Blob([content]).size;
+  if (reserved + bytes > RECORD_BUDGET) return false;
   for (const previous of file.versions ?? []) {
     bytes += new Blob([previous.content]).size;
-    if (versions.length >= 50 || bytes > 20 * 1024 * 1024) break;
+    if (versions.length >= 50 || bytes > 20 * 1024 * 1024 || reserved + bytes > RECORD_BUDGET)
+      break;
     versions.push(previous);
   }
   file.versions = versions;
@@ -1011,7 +1019,7 @@ function keepSheetVersion(file: StoredDocument, content: string, at: number) {
 export async function saveSheetVersion(id: string) {
   const result = found(
     await changeFile(id, (file, tx) => {
-      const kept = keepSheetVersion(file, file.content, Date.now());
+      const kept = keepSheetVersion(file, file.content, Date.now(), file.content);
       if (kept) tx.objectStore(FILES).put(file);
       return { kept, versions: file.versions ?? [] };
     }),
@@ -1231,7 +1239,7 @@ export async function saveSheetEdits(id: string, local?: SheetSnapshot) {
           local?.keepVersion ??
           (at - (file.versions?.[0]?.at ?? -Infinity) >= 300_000 ||
             edits.some((edit) => edit.ops.some((op) => op.type === 'replaceWorkbook')));
-        if (keepVersion) keepSheetVersion(file, file.content, file.updatedAt);
+        if (keepVersion) keepSheetVersion(file, file.content, file.updatedAt, content);
         const history = [
           ...edits.toReversed().flatMap((edit) => edit.history),
           ...(file.history ?? []),
