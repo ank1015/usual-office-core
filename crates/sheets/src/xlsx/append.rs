@@ -11,6 +11,9 @@ pub fn append(
     mut source: Workbook,
     reserved: Vec<String>,
 ) -> Result<Workbook, Error> {
+    if dest.structure_protected() {
+        return Err(Error::WorkbookProtected);
+    }
     let mut occupied: BTreeSet<String> = reserved
         .into_iter()
         .map(|s| s.to_lowercase())

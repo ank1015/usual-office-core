@@ -2,7 +2,7 @@
 
 mod clipboard;
 mod conditional;
-mod range_move;
+pub(crate) mod range_move;
 mod styles;
 
 use serde::{Deserialize, Serialize};
@@ -294,13 +294,14 @@ impl Workbook {
         for range in ranges {
             range.check()?;
         }
+        let protected = self.guarded(self.sheet(id)?);
         self.prune_cells(id, |sheet| {
             if matches!(mode, ClearMode::All | ClearMode::Contents) {
                 sheet.clear_cells(ranges)?;
             }
             if matches!(mode, ClearMode::All | ClearMode::Formats) {
                 for &range in ranges {
-                    sheet.clear_format(range)?;
+                    sheet.clear_format(range, protected)?;
                     sheet.set_borders(range, no_borders())?;
                 }
             }

@@ -3,6 +3,7 @@
 import { type BorderStyle, type CellFormat, type FormatPatch } from '@usual-office/core/sheets';
 import { useId, useRef, useState } from 'react';
 
+import { protectedSheet } from '../../protection/policy.ts';
 import { BORDER_TOOLS, chooseBorderTool, useBorderDrawing } from '../../borders/drawing.ts';
 import { DEFAULT_FONT_SIZE } from '../../cellStyle.ts';
 import { type Editor, useEditor } from '../../editor.tsx';
@@ -15,13 +16,14 @@ import { NumberPage } from './NumberPage.tsx';
 import { OFFICE_FONTS } from './fonts.tsx';
 import { Select } from '../Select.tsx';
 
-export type FormatPage = 'number' | 'alignment' | 'font' | 'border';
+export type FormatPage = 'number' | 'alignment' | 'font' | 'border' | 'protection';
 
 const PAGES = [
   ['number', 'Number'],
   ['alignment', 'Alignment'],
   ['font', 'Font'],
   ['border', 'Border'],
+  ['protection', 'Protection'],
 ] as const;
 
 let opened = 0;
@@ -104,6 +106,7 @@ function FormatCells({ initial }: { initial: FormatPage }) {
           {value === 'number' && page === value ? <NumberPage /> : null}
           {value === 'alignment' && page === value ? <AlignmentPage /> : null}
           {value === 'font' && page === value ? <FontPage /> : null}
+          {value === 'protection' && page === value && <ProtectionPage />}
           {value === 'border' && page === value ? <BorderPage /> : null}
         </div>
       ))}
@@ -432,5 +435,32 @@ function BorderPage() {
         </div>
       </fieldset>
     </>
+  );
+}
+
+function ProtectionPage() {
+  const editor = useEditor();
+  const format = activeFormat(editor);
+  return (
+    <fieldset disabled={protectedSheet(editor)}>
+      <legend>Protection</legend>
+      <label>
+        <input
+          type="checkbox"
+          checked={format.locked ?? true}
+          onChange={(e) => patch(editor, { locked: e.target.checked })}
+        />
+        Locked
+      </label>
+      <label>
+        <input
+          type="checkbox"
+          checked={format.hidden ?? false}
+          onChange={(e) => patch(editor, { hidden: e.target.checked })}
+        />
+        Hidden
+      </label>
+      <p>These settings take effect when you protect the sheet.</p>
+    </fieldset>
   );
 }

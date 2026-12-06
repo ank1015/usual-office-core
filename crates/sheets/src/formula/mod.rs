@@ -91,6 +91,9 @@ enum Expr {
     Unary(Unary, Node),
     Binary(Binary, Node, Node),
     Call(Function, Vec<Node>),
+    Invoke(Node, Vec<Node>),
+    Local(String),
+    NamedLambda(Node),
     /// A table reference (`Table1[Column]`), found by the table's name when worked out.
     Table(Box<TableRef>),
 }
@@ -145,7 +148,10 @@ impl Formula {
 
     /// Whether it names a table.
     fn names_tables(&self) -> bool {
-        self.nodes.iter().any(|node| matches!(node, Expr::Table(_)))
+        self.nodes.iter().any(|node| {
+            matches!(node, Expr::Table(_))
+                || matches!(node, Expr::Call(f,_) if f.name()==Some("GETPIVOTDATA"))
+        })
     }
 
     /// The functions the formula calls, in any branch.
@@ -159,4 +165,8 @@ impl Formula {
 
 fn name_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
+}
+
+pub(crate) fn catalogued(name: &str) -> bool {
+    functions::Function::named(name) != functions::Function::UNKNOWN
 }

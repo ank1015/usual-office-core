@@ -437,6 +437,33 @@ fn contextual_picture_and_chart_options_round_trip() {
     );
 }
 
+// SHEETS-PROTECT-001. Defaults and polarity from independently authored SpreadsheetML.
+#[test]
+fn reads_excel_sheet_restrictions_and_legacy_edit_range() {
+    use usual_sheets::AllowedAction;
+    let bytes = fixture(
+        r#"<sheetData/><sheetProtection sheet="1" objects="1" scenarios="1" selectLockedCells="1" formatRows="0"/><protectedRanges><protectedRange name="Input" sqref="B2:C4" password="83AF"/></protectedRanges>"#,
+        &[],
+        "",
+    );
+    let (mut book, omitted) = xlsx::read(&bytes).unwrap();
+    assert!(omitted.is_empty());
+    let sheet = book.sheets().remove(0);
+    let policy = sheet.protection.unwrap();
+    assert_eq!(
+        policy.allowed,
+        [
+            AllowedAction::SelectUnlockedCells,
+            AllowedAction::FormatRows
+        ]
+    );
+    let range = usual_sheets::parse_range("B2:C4").unwrap();
+    assert!(!book.editable_range(&sheet.id, range).unwrap());
+    book.access_protection(&sheet.id, Some("Input"), "password", false)
+        .unwrap();
+    assert!(book.editable_range(&sheet.id, range).unwrap());
+}
+
 // SHEETS-XLSX-003, SHEETS-XLSX-004
 #[test]
 fn conditional_data_bar_extensions_and_rule_priority_round_trip() {
@@ -769,14 +796,15 @@ fn populated_cells_keep_the_source_default_font() {
     }
 }
 
-// SHEETS-XLSX-002. A named style can own alignment even when a cell supplies other attributes.
+// SHEETS-XLSX-002, SHEETS-PROTECT-001. The cell XF can take alignment from its named style
+// while controlling whether the cell is locked.
 #[test]
-fn cell_inherits_alignment_from_its_named_style() {
+fn cell_inherits_alignment_and_keeps_its_protection_override() {
     let styles = format!(
-        r#"<styleSheet xmlns="{NS}"><cellStyleXfs><xf/><xf><alignment horizontal="right" vertical="center" wrapText="1"/></xf></cellStyleXfs><cellXfs><xf xfId="1" applyAlignment="0"><alignment horizontal="left"/></xf></cellXfs></styleSheet>"#
+        r#"<styleSheet xmlns="{NS}"><cellStyleXfs><xf/><xf><alignment horizontal="right" vertical="center" wrapText="1"/></xf></cellStyleXfs><cellXfs><xf xfId="1" applyAlignment="0" applyProtection="1"><alignment horizontal="left"/><protection locked="0"/></xf><xf/></cellXfs></styleSheet>"#
     );
     let bytes = fixture(
-        r#"<sheetData><row r="1"><c r="A1" s="0"><v>5</v></c></row></sheetData>"#,
+        r#"<cols><col min="2" max="2" style="0"/></cols><sheetData><row r="1"><c r="A1" s="0"><v>5</v></c><c r="B1" s="1"><v>6</v></c></row></sheetData><sheetProtection sheet="1"/>"#,
         &[("xl/styles.xml", &styles)],
         &format!(r#"<Relationship Id="style" Type="{REL}/styles" Target="styles.xml"/>"#),
     );
@@ -791,14 +819,14 @@ fn cell_inherits_alignment_from_its_named_style() {
         Some(usual_sheets::VerticalAlign::Middle)
     );
     assert_eq!(format.wrap, Some(usual_sheets::Wrap::Wrap));
-    assert_eq!(
-        xlsx::read(&xlsx::write(&book).unwrap().0)
-            .unwrap()
-            .0
-            .format("sheet-1", 0, 0)
-            .unwrap(),
-        format,
-    );
+    assert_eq!(format.locked, Some(false));
+    let (again, _) = xlsx::read(&xlsx::write(&book).unwrap().0).unwrap();
+    assert_eq!(again.format("sheet-1", 0, 0).unwrap(), format);
+    assert!(again.sheets()[0].protection.as_ref().unwrap().enabled);
+    for (address, editable) in [("A1", true), ("B1", false), ("B2", true)] {
+        let range = usual_sheets::parse_range(address).unwrap();
+        assert_eq!(again.editable_range("sheet-1", range).unwrap(), editable);
+    }
 }
 
 // SHEETS-XLSX-002. Hairlines and dotted outlines are distinct Excel stroke styles.
@@ -868,4 +896,24 @@ fn outlined_and_shadowed_fonts_keep_their_family_class() {
             .unwrap(),
         format,
     );
+}
+
+// SHEETS-FORMULA-016
+#[test]
+fn lambda_parameters_and_new_function_names_survive_excel_interchange() {
+    let expression = "_xlfn.LAMBDA(_xlpm.v,_xlfn.STDEV.S(_xlpm.v,3))(1)";
+    let xml =
+        format!("<sheetData><row r=\"1\"><c r=\"A1\"><f>{expression}</f></c></row></sheetData>");
+    let (book, _) = xlsx::read(&fixture(&xml, &[], "")).unwrap();
+    let value = book
+        .cell(&book.sheets()[0].id, 0, 0)
+        .unwrap()
+        .unwrap()
+        .value;
+    assert_eq!(value, Value::Number(2.0_f64.sqrt()));
+    let (bytes, _) = xlsx::write(&book).unwrap();
+    let archive = usual_ooxml::zip::Archive::new(&bytes).unwrap();
+    let xml =
+        String::from_utf8(archive.read("xl/worksheets/sheet1.xml").unwrap().unwrap()).unwrap();
+    assert!(xml.contains(expression), "{xml}");
 }

@@ -1,3 +1,4 @@
+import { openProtection } from '../sheet/protection/ManageProtection.tsx';
 import { DocumentTabs } from '../doc/DocumentTabs.tsx';
 import { SheetSession, type SheetFrame } from '../sheet/SheetSession.tsx';
 import type { SheetBook } from '../sheet/SheetBook.ts';
@@ -117,6 +118,7 @@ export function DocumentScreen(
   },
 ) {
   const [docFrame, publish] = useState<FrameValues>();
+  const manageSheet = useRef<string>(undefined);
   const [publishedSheet, publishSheet] = useState<SheetFrame>();
   // A tab command can remove a grid before its replacement view is published.
   // Keep the chrome mounted during that handoff; only draw views of live sheets.
@@ -135,6 +137,17 @@ export function DocumentScreen(
   const sheet = !!props.file.sheet;
   const frame = sheet ? (publishedSheet ?? docFrame) : (docFrame ?? publishedSheet);
   const info = frame?.info;
+  useEffect(() => {
+    if (
+      manageSheet.current &&
+      props.file.sheet === manageSheet.current &&
+      sheetFrame?.editor.sheet === manageSheet.current &&
+      props.contentReady
+    ) {
+      openProtection();
+      manageSheet.current = undefined;
+    }
+  }, [props.file.sheet, props.contentReady, sheetFrame]);
   return (
     <SessionContexts session={sheet && sheetFrame ? undefined : docFrame}>
       <EditorFocus
@@ -217,7 +230,18 @@ export function DocumentScreen(
                     role="group"
                     aria-label={sheet ? 'Workbook status' : 'Document status'}
                   >
-                    <DocumentTabs />
+                    <DocumentTabs
+                      structureProtected={props.grids?.model.structureProtected() ?? false}
+                      protectedSheets={
+                        sheetFrame?.editor.sheets
+                          .filter((s) => s.protection?.enabled)
+                          .map((s) => s.id) ?? []
+                      }
+                      manageProtection={(id) => {
+                        if (props.file.sheet === id) openProtection();
+                        else manageSheet.current = id;
+                      }}
+                    />
                     {sheet ? sheetFrame && <SheetStatus /> : docFrame && <DocTabStatus />}
                   </div>
                 </div>

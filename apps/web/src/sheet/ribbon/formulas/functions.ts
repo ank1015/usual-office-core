@@ -35,12 +35,19 @@ export const DIALOG_CATEGORIES: Category[] = [
   'Math',
   'Statistical',
   'Lookup',
+  'Database',
   'Text',
   'Logical',
   'Info',
   'Engineering',
   'Compatibility',
-].flatMap((id) => [...RIBBON_CATEGORIES, ...MORE_CATEGORIES].filter((c) => c.id === id));
+].flatMap((id) =>
+  [
+    ...RIBBON_CATEGORIES,
+    ...MORE_CATEGORIES,
+    { id: 'Database' as const, name: 'Database', icon: 'formulas:lookup' },
+  ].filter((c) => c.id === id),
+);
 
 let catalog: FunctionInfo[] | undefined;
 

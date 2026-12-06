@@ -1,5 +1,6 @@
 import { Workbook, type Op, type Summary } from '@usual-office/core/sheets';
 import {
+  replaySheetEdit,
   saveSheetVersion,
   type SheetVersion,
   type TabPosition,
@@ -69,14 +70,20 @@ export class SheetBook {
   }
   refresh(record: StoredDocument) {
     if (this.base === record.content || this.writing || this.pending.length) return;
-    this.model.apply({ type: 'replaceWorkbook', file: record.content });
+    this.model.reloadSnapshot(record.content);
     this.base = record.content;
     this.versions = record.versions ?? [];
     this.history = record.history ?? [];
     this.refreshView();
     this.notify();
   }
-  edit = (ops: Op[], summary: Summary, structure: boolean, positions?: TabPosition[]) => {
+  edit = (
+    ops: Op[],
+    summary: Summary,
+    structure: boolean,
+    positions?: TabPosition[],
+    recoveryBase?: string,
+  ) => {
     if (structure) this.refreshView();
     const at = Date.now();
     const author = currentAuthor();
@@ -115,7 +122,16 @@ export class SheetBook {
           }
         : touched && { range: rangeText(touched) }),
     }));
-    const edit = { id: sheetEditId(this.id), ops, history: entries, structure, positions };
+    const edit: SheetEdit = {
+      id: sheetEditId(this.id),
+      ops,
+      history: entries,
+      structure,
+      positions,
+      ...(recoveryBase === undefined
+        ? {}
+        : { snapshot: { before: recoveryBase, after: this.model.toJson() } }),
+    };
     for (const pending of this.pending) pending.staged ??= stage(pending.edit);
     this.pending.push({ edit, staged: stage(edit) });
     this.history = [...entries, ...this.history].slice(0, 100);
@@ -194,8 +210,8 @@ export class SheetBook {
         ...(record.history ?? []),
       ].slice(0, 100);
       if (record.content !== content) {
-        this.model.apply({ type: 'replaceWorkbook', file: record.content });
-        for (const pending of this.pending) this.model.apply(pending.edit.ops);
+        this.model.reloadSnapshot(record.content);
+        for (const pending of this.pending) replaySheetEdit(this.model, pending.edit);
         this.refreshView();
       }
       this.status = rejected

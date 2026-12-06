@@ -137,6 +137,8 @@ attributes! {
     baseline: Baseline,
     indent: u16,
     checkbox: bool,
+    locked: bool,
+    hidden: bool,
     text_color: String,
     fill_color: String,
     horizontal_align: HorizontalAlign,

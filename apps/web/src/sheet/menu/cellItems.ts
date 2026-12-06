@@ -1,3 +1,4 @@
+import { may, protectedSheet, selectionEditable } from '../protection/policy.ts';
 import type { FilterCriteria } from '@usual-office/core/sheets';
 
 import type { Editor } from '../editor.tsx';
@@ -11,6 +12,7 @@ import type { MenuEntry } from './entries.ts';
 export function clearContents(editor: Editor): MenuEntry {
   return {
     label: 'Clear Contents',
+    disabled: !selectionEditable(editor),
     icon: 'clear-contents',
     shortcut: 'Delete',
     run: () => {
@@ -36,7 +38,11 @@ export function filterItem(editor: Editor): MenuEntry {
   const { filter } = sheetFilter(editor);
   const range = filter?.range ?? newFilterRange(editor) ?? editor.selection.last;
   const inside =
-    row > range.startRow && row <= range.endRow && col >= range.startCol && col <= range.endCol;
+    (!protectedSheet(editor) || (filter !== null && may(editor, 'useAutoFilter'))) &&
+    row > range.startRow &&
+    row <= range.endRow &&
+    col >= range.startCol &&
+    col <= range.endCol;
   const cell = view.cells.find((candidate) => candidate.row === row && candidate.col === col);
   const text = cell?.display ?? '';
   const format = view.formats.at(row, col);

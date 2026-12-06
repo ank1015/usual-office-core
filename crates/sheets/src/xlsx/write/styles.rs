@@ -273,6 +273,10 @@ fn cell_formats(w: &mut Writer, styles: &[Style], ids: &[usize]) {
                     .to_string(),
                 ),
                 ("numFmtId", &num.to_string()),
+                (
+                    "applyProtection",
+                    bit(f.locked.is_some() || f.hidden.is_some()),
+                ),
                 ("applyNumberFormat", "1"),
                 ("applyAlignment", "1"),
                 ("applyFill", "1"),
@@ -321,6 +325,16 @@ fn cell_formats(w: &mut Writer, styles: &[Style], ids: &[usize]) {
         }
         if !a.is_empty() {
             w.empty_attrs("alignment", &a);
+        }
+        let mut protection = Attributes::new();
+        if let Some(locked) = f.locked {
+            protection.push(("locked", bit(locked).into()));
+        }
+        if let Some(hidden) = f.hidden {
+            protection.push(("hidden", bit(hidden).into()));
+        }
+        if !protection.is_empty() {
+            w.empty_attrs("protection", &protection);
         }
         w.close("xf");
     }

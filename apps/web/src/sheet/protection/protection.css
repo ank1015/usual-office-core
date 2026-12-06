@@ -1,0 +1,186 @@
+.x-pane:has(.sheet-protection-pane) .x-pane-header {
+  height: 56px;
+  padding-inline: 24px 12px;
+}
+.x-pane:has(.sheet-protection-pane) .x-pane-header h2 {
+  font-size: 16px;
+}
+.x-pane:has(.sheet-protection-pane) .x-pane-body {
+  padding: 0;
+  background: var(--x-hover);
+}
+.sheet-protection-pane {
+  padding: 22px 16px 12px;
+  color: var(--x-text);
+  font-size: 14px;
+}
+.sheet-protection-pane p,
+.sheet-protection-pane a,
+.sheet-protection-pane fieldset {
+  font-size: 12px;
+  line-height: 18px;
+}
+.sheet-protection-pane p {
+  margin: 10px 0;
+}
+.sheet-protection-pane details {
+  padding: 4px 0 6px 20px;
+}
+.sheet-protection-pane summary {
+  margin-left: -20px;
+  cursor: pointer;
+}
+.sheet-protection-pane label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.sheet-protection-pane .protect-toggle {
+  margin-top: 5px;
+  cursor: pointer;
+}
+.sheet-protection-pane input {
+  accent-color: var(--x-green);
+}
+.protect-toggle input {
+  appearance: none;
+  width: 40px;
+  height: 20px;
+  border-radius: 10px;
+  border: 1px solid currentColor;
+  background: var(--x-surface);
+  margin: 0;
+  cursor: pointer;
+}
+.protect-toggle input::before {
+  content: '';
+  display: block;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: currentColor;
+  margin: 3px;
+}
+.protect-toggle input:checked {
+  background: var(--x-green);
+  border-color: var(--x-green);
+}
+.protect-toggle input:checked::before {
+  transform: translateX(20px);
+  background: white;
+}
+.sheet-protection-pane fieldset {
+  margin: 12px 0 0;
+  border: 0;
+  padding: 0;
+}
+.sheet-protection-pane legend {
+  font-weight: 600;
+  padding: 0;
+}
+.sheet-protection-pane fieldset label {
+  min-height: 28px;
+}
+.sheet-protection-pane input[type='checkbox']:not([role='switch']) {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+.sheet-protection-pane label:has(input[type='password']) {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+.sheet-protection-pane input[type='password'] {
+  width: 100%;
+  height: 24px;
+  box-sizing: border-box;
+}
+.sheet-protection-pane ul {
+  padding: 0;
+  list-style: none;
+}
+.sheet-protection-pane ul:empty {
+  display: none;
+}
+.sheet-protection-pane li {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.sheet-protection-pane li span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.sheet-protection-pane button {
+  height: 32px;
+  padding: 0 20px;
+  border: 1px solid var(--x-stroke);
+  border-radius: 2px;
+  background: var(--x-surface);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.sheet-protection-pane button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.sheet-protection-pane a {
+  color: var(--x-green);
+}
+
+.sheet-protection-pane fieldset:has(input[type='password']) {
+  text-align: right;
+}
+.sheet-protection-pane fieldset label {
+  text-align: left;
+}
+.sheet-protection-pane fieldset button + button {
+  margin-left: 4px;
+}
+.sheet-protection-pane input[type='password'] {
+  min-height: 24px;
+}
+.sheet-protection-pane summary {
+  list-style: none;
+}
+.sheet-protection-pane summary::-webkit-details-marker {
+  display: none;
+}
+.sheet-protection-pane summary::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin: 0 9px 2px 2px;
+  border: solid currentColor;
+  border-width: 0 1px 1px 0;
+  transform: rotate(-45deg);
+}
+.sheet-protection-pane details[open] > summary::before {
+  transform: rotate(45deg);
+}
+
+.sheet-surface .grid {
+  anchor-name: --protection-grid;
+}
+.sheet-surface .protection-toast {
+  position-anchor: --protection-grid;
+  inset: auto;
+  top: calc(anchor(top) + 32px);
+  right: calc(anchor(right) + 12px);
+  display: grid;
+  grid-template-columns: 20px 1fr;
+  column-gap: 8px;
+  width: 292px;
+  padding: 12px 16px;
+  background: var(--x-surface);
+  color: var(--x-text);
+  line-height: 18px;
+}
+.protection-toast svg {
+  grid-row: span 2;
+  color: var(--x-green);
+}

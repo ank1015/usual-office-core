@@ -84,6 +84,8 @@ impl Workbook {
             ));
         }
 
+        let source_guarded = self.guarded(&self.sheets[from]);
+        let target_guarded = self.guarded(&self.sheets[to]);
         let snapshots = placements
             .iter()
             .map(|place| self.copy_range(&source, place.source))
@@ -95,10 +97,10 @@ impl Workbook {
             self.sheets[from]
                 .merges
                 .retain(|&merge| !place.source.contains(merge));
-            self.sheets[from].clear_moved_cells(place.source)?;
+            self.sheets[from].clear_moved_cells(place.source, source_guarded)?;
             self.set_data_validation(&source, place.source, None)?;
         }
-        self.sheets[to].clear_moved_cells(area)?;
+        self.sheets[to].clear_moved_cells(area, target_guarded)?;
         self.set_data_validation(&target, area, None)?;
         self.sheets[to].merges.extend(merges);
         self.sheets[to].merges.sort_unstable();
@@ -261,13 +263,21 @@ impl Sheet {
             })
     }
 
-    fn clear_moved_cells(&mut self, range: Range) -> Result<(), Error> {
+    fn clear_moved_cells(&mut self, range: Range, protected: bool) -> Result<(), Error> {
         self.cells.retain(|&at, _| !range.has(at));
         self.cached.retain(|&at, _| !range.has(at));
         self.objects.links.retain(|&at, _| !range.has(at));
-        self.clear_format(range)?;
+        self.clear_format(range, protected)?;
         self.set_borders(range, super::no_borders())
     }
+}
+
+pub(crate) fn move_destination(
+    sources: &[Range],
+    at: CellRef,
+    bounds: Range,
+) -> Result<Range, Error> {
+    Ok(move_placements(sources, at, bounds)?.1)
 }
 
 /// Visible row bands keep their order and pack consecutively at the destination.

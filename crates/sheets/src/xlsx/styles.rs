@@ -322,6 +322,12 @@ pub(super) fn read(root: &Element, omitted: &mut Omissions) -> Styles {
                     omitted.insert(format!("built-in number format {id}"));
                 }
             }
+            if let Some(p) = xf.child_s("protection")
+                && !matches!(xf.a("applyProtection"), Some("0" | "false"))
+            {
+                format.locked = p.a("locked").map(|_| p.flag("locked"));
+                format.hidden = p.a("hidden").map(|_| p.flag("hidden"));
+            }
             cell_alignment(&mut format, xf, &base);
             Style {
                 format,

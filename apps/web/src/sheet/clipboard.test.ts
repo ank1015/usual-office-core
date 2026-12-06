@@ -19,6 +19,9 @@ function editorOf(workbook: Workbook) {
     sheet,
     version: 0,
     cellInput: {},
+    get sheets() {
+      return workbook.sheets();
+    },
     applied: 0,
     selection: { active: { row: 0, col: 0 }, prior: [] as Range[], last: range(0, 0) },
     get ranges() {

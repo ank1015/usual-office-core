@@ -10,6 +10,7 @@ mod objects;
 mod outline;
 mod package;
 mod print;
+mod protection;
 mod rules;
 mod styles;
 mod table_totals;
@@ -175,6 +176,7 @@ pub fn read_with_prefix(bytes: &[u8], prefix: &str) -> Result<(Workbook, Vec<Str
         let mut root = part(&zip, &r.target)?;
         palette.resolve(&mut root, &mut omitted);
         unsupported_worksheet_parts(&root, &mut omitted);
+        sheet.protection = protection::read(&root)?;
         grid::read(sheet, &root, &strings, &styles, &mut omitted)?;
         outline::read(sheet, &root);
         let sheet_rels = relationships(&zip, &r.target)?;
@@ -200,6 +202,7 @@ pub fn read_with_prefix(bytes: &[u8], prefix: &str) -> Result<(Workbook, Vec<Str
         omitted.insert("visibility of the first worksheet".into());
     }
     read_names(&mut book, &workbook, &sheets, prefix, &mut omitted);
+    protection::read_structure(&mut book, &workbook)?;
     finish_calculation(&mut book, &workbook, &mut omitted)?;
     Ok((book, omitted.into_iter().collect()))
 }
@@ -290,7 +293,7 @@ fn read_names(
             name: name.a("name").unwrap_or("").into(),
             sheet,
             scope,
-            refers_to: format!("={}", name.text()),
+            refers_to: format!("={}", grid::formula_text(&name.text())),
             comment: name.a("comment").map(str::to_owned),
             anchor: None,
         };
@@ -315,6 +318,8 @@ fn unsupported_worksheet_parts(root: &Element, omitted: &mut Omissions) {
                 | "sheetViews"
                 | "sheetFormatPr"
                 | "cols"
+                | "sheetProtection"
+                | "protectedRanges"
                 | "sheetData"
                 | "autoFilter"
                 | "mergeCells"

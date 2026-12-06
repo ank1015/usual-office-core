@@ -124,33 +124,45 @@ fn text_input(text: &str) -> String {
     }
 }
 
-fn formula_text(text: &str) -> String {
-    // Excel prefixes newer function names; quoted strings and sheet names are literal.
-    let mut out = String::new();
-    let mut chars = text.char_indices().peekable();
-    let mut quote = None;
-    while let Some((i, ch)) = chars.next() {
-        if quote.is_none() && (text[i..].starts_with("_xlfn.") || text[i..].starts_with("_xlws.")) {
-            for _ in 1..6 {
-                chars.next();
-            }
-            continue;
-        }
-        if matches!(ch, '"' | '\'') {
-            if quote == Some(ch) {
-                quote = None;
-            } else if quote.is_none() {
-                quote = Some(ch);
-            }
-        }
-        out.push(ch);
-    }
-    out
+pub(super) fn formula_text(text: &str) -> String {
+    rewrite_formula(text, false)
 }
 
-/// Excel stores newer built-ins with a compatibility prefix. Rewrite only function
-/// tokens so quoted text, sheet names and structured column references stay literal.
 pub(super) fn excel_formula(text: &str) -> String {
+    rewrite_formula(text, true)
+}
+
+fn prefix(token: &str) -> &'static str {
+    match token.to_ascii_uppercase().as_str() {
+        "FILTER" | "SORT" => "_xlfn._xlws.",
+        "SEQUENCE" | "SORTBY" | "UNIQUE" | "RANDARRAY" | "XLOOKUP" | "XMATCH" | "LET"
+        | "LAMBDA" | "BYROW" | "BYCOL" | "MAKEARRAY" | "MAP" | "REDUCE" | "SCAN" | "ISOMITTED"
+        | "TAKE" | "DROP" | "TOCOL" | "TOROW" | "HSTACK" | "VSTACK" | "CHOOSECOLS"
+        | "CHOOSEROWS" | "EXPAND" | "WRAPROWS" | "WRAPCOLS" | "TEXTSPLIT" | "TEXTBEFORE"
+        | "TEXTAFTER" | "IFS" | "SWITCH" | "CONCAT" | "TEXTJOIN" | "MAXIFS" | "MINIFS" | "IFNA"
+        | "FORMULATEXT" | "ISFORMULA" | "SHEET" | "SHEETS" | "ISOWEEKNUM" | "TRIMRANGE"
+        | "GROUPBY" | "PIVOTBY" | "PERCENTOF" | "ARRAYTOTEXT" | "VALUETOTEXT" | "REGEXTEST"
+        | "REGEXEXTRACT" | "REGEXREPLACE" | "UNICODE" | "UNICHAR" | "NUMBERVALUE" | "AGGREGATE"
+        | "ACOT" | "ACOTH" | "COT" | "COTH" | "CSC" | "CSCH" | "SEC" | "SECH" | "ARABIC"
+        | "BASE" | "COMBINA" | "DECIMAL" | "MUNIT" | "GAMMA" | "PHI" | "GAUSS" | "PERMUTATIONA"
+        | "RRI" | "PDURATION" | "DAYS" | "XOR" | "DBCS" | "BITAND" | "BITLSHIFT" | "BITOR"
+        | "BITRSHIFT" | "BITXOR" | "IMCOSH" | "IMCOT" | "IMCSC" | "IMCSCH" | "IMSEC" | "IMSECH"
+        | "IMSINH" | "IMTAN" => "_xlfn.",
+        // The dotted statistical and math names supersede older compatibility functions.
+        n if n.contains('.')
+            && n != "ERROR.TYPE"
+            && !n.starts_with('_')
+            && crate::formula::catalogued(n) =>
+        {
+            "_xlfn."
+        }
+        _ => "",
+    }
+}
+
+fn rewrite_formula(text: &str, exporting: bool) -> String {
+    let mut depth = 0usize;
+    let mut bindings: Vec<(usize, &str)> = Vec::new();
     let mut out = String::with_capacity(text.len());
     let mut quote = None;
     let mut brackets = 0usize;
@@ -167,19 +179,52 @@ pub(super) fn excel_formula(text: &str) -> String {
                 }
             };
             let token = &text[i..end];
-            if text[end..].starts_with('(') {
-                out.push_str(match token.to_ascii_uppercase().as_str() {
-                    "FILTER" | "SORT" => "_xlfn._xlws.",
-                    "SEQUENCE" | "SORTBY" | "UNIQUE" | "RANDARRAY" | "XLOOKUP" | "XMATCH"
-                    | "LET" | "LAMBDA" | "TAKE" | "DROP" | "TOCOL" | "TOROW" | "HSTACK"
-                    | "VSTACK" | "CHOOSECOLS" | "CHOOSEROWS" | "EXPAND" | "TEXTSPLIT"
-                    | "TEXTBEFORE" | "TEXTAFTER" | "IFS" | "SWITCH" | "CONCAT" | "TEXTJOIN"
-                    | "MAXIFS" | "MINIFS" | "IFNA" | "FORMULATEXT" => "_xlfn.",
-                    _ => "",
-                });
+            if exporting {
+                if bindings
+                    .iter()
+                    .rev()
+                    .any(|(_, name)| name.eq_ignore_ascii_case(token))
+                    && !text[end..].starts_with(['!', '['])
+                {
+                    out.push_str("_xlpm.");
+                } else if let Some(args) = text[end..].strip_prefix('(') {
+                    out.push_str(prefix(token));
+                    if token.eq_ignore_ascii_case("LAMBDA") {
+                        // Each formal parameter is a single name followed by a comma.
+                        // Stop at the body, whose first expression need not be a name.
+                        for candidate in args.split_inclusive(',') {
+                            let Some(name) = candidate.strip_suffix(',').map(str::trim) else {
+                                break;
+                            };
+                            if name.is_empty()
+                                || !name
+                                    .chars()
+                                    .all(|c| c.is_alphanumeric() || matches!(c, '_' | '.'))
+                            {
+                                break;
+                            }
+                            bindings.push((depth + 1, name));
+                        }
+                    }
+                }
+                out.push_str(token);
+            } else {
+                let token = token.strip_prefix("_xlfn.").unwrap_or(token);
+                let token = token.strip_prefix("_xlws.").unwrap_or(token);
+                out.push_str(token.strip_prefix("_xlpm.").unwrap_or(token));
             }
-            out.push_str(token);
             continue;
+        }
+        if quote.is_none() && brackets == 0 {
+            if ch == '(' {
+                depth += 1;
+            }
+            if ch == ')' {
+                while bindings.last().is_some_and(|(at, _)| *at == depth) {
+                    bindings.pop();
+                }
+                depth = depth.saturating_sub(1);
+            }
         }
         if quote.is_none() && ch == '[' {
             brackets += 1;
@@ -381,7 +426,7 @@ impl CellStyles {
         self.finished.sort_unstable_by_key(|&(run, _)| run);
         for (run, index) in self.finished {
             // An explicit XF replaces the format inherited from a row or column.
-            sheet.clear_format(run)?;
+            sheet.clear_format(run, false)?;
             let mut format: crate::FormatPatch = styles.cells[index].format.clone().into();
             if styles.using_default_font.contains(&index) {
                 format.fill_missing(&styles.default_font.clone().into());

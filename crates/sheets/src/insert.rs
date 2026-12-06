@@ -2,7 +2,8 @@
 
 mod chart;
 mod drawing;
-mod pivot;
+pub(crate) use drawing::base64;
+pub(crate) mod pivot;
 mod pivot_values;
 
 use std::collections::BTreeSet;

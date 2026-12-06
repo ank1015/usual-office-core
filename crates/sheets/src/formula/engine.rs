@@ -11,6 +11,8 @@
 //!   right of it, when those are empty; otherwise it gives `#SPILL!`. A change to what an array
 //!   covers makes the formulas that read those cells be worked out again, in another pass.
 
+mod pivot;
+
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
@@ -394,12 +396,33 @@ pub(super) struct Book<'a> {
 }
 
 impl Book<'_> {
+    pub(super) fn formula_text(&self, place: Place) -> Option<&str> {
+        self.sheets
+            .get(place.sheet)?
+            .cells
+            .get(&place.at)
+            .filter(|s| s.starts_with('='))
+            .map(String::as_str)
+    }
+    pub(super) fn sheet_count(&self) -> usize {
+        self.sheets.len()
+    }
+
     pub(super) fn subtotal_includes(&self, place: Place, ignore_hidden: bool) -> bool {
+        self.aggregate_includes(place, ignore_hidden, true)
+    }
+
+    pub(super) fn aggregate_includes(
+        &self,
+        place: Place,
+        ignore_hidden: bool,
+        ignore_nested: bool,
+    ) -> bool {
         let filtered = self
             .filtered
             .get(place.sheet)
             .is_some_and(|rows| rows.binary_search(&place.at.row).is_ok());
-        !(self.subtotals.contains(&place)
+        !(ignore_nested && self.subtotals.contains(&place)
             || filtered
             || ignore_hidden && self.sheets[place.sheet].rows.is_hidden(place.at.row))
     }
@@ -1627,7 +1650,10 @@ impl Formulas {
 
     fn insert(&mut self, place: Place, input: &str, sheets: &[Sheet]) {
         let formula = compile(input, place, sheets, &self.names);
-        if formula.calls().any(|f| f.name() == Some("SUBTOTAL")) {
+        if formula
+            .calls()
+            .any(|f| matches!(f.name(), Some("SUBTOTAL" | "AGGREGATE")))
+        {
             self.subtotals.insert(place);
         }
         let mut deps: Vec<Area> = formula.references().collect();

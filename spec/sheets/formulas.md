@@ -164,3 +164,146 @@ SUBTOTAL(function_num, ref1, [ref2, …]) supports Average, Count Numbers, Count
 Product, sample and population standard deviation, Sum, and sample and population variance
 (1–11 respectively). All exclude filtered rows and nested subtotals. Codes 101–111 also
 exclude manually hidden rows. Totals and their dependents follow visibility changes.
+
+### SHEETS-FORMULA-016: Local names and functions
+
+LET evaluates each binding once. LAMBDA captures local names and accepts arguments when
+called inline, from a LET binding or through a workbook name. ISOMITTED distinguishes
+an omitted argument from zero. MAP, BYROW, BYCOL and MAKEARRAY apply the function at
+each position. REDUCE returns the final accumulator and SCAN returns each intermediate value.
+
+### SHEETS-FORMULA-017: Dynamic array layout and text delimiters
+
+TAKE and DROP count from the end for negative arguments. CHOOSEROWS and CHOOSECOLS
+preserve index order and duplicates. SORTBY applies successive keys to break ties.
+HSTACK, VSTACK, WRAPROWS, WRAPCOLS and EXPAND pad missing positions with #N/A by
+default. TOROW and TOCOL support both scan orders and can skip blanks and errors.
+TEXTSPLIT uses separate column and row delimiters. TEXTBEFORE and TEXTAFTER count
+delimiter occurrences from either end and accept an optional fallback.
+
+TRIMRANGE removes empty leading and trailing rows and columns independently.
+A trimmed reference retains its worksheet coordinates.
+
+### SHEETS-FORMULA-018: Descriptive statistics and linear predictions
+
+Sample and population variance and standard deviation use the corresponding sample
+or population divisor. Exclusive percentiles interpolate at rank (n + 1) times k.
+RANK.AVG averages tied positions. Correlation, covariance, slope and intercept
+pair observations by position, ignoring pairs containing nonnumeric cells.
+
+### SHEETS-FORMULA-019: Probability distributions
+
+Distribution functions accept their Excel shape, scale, probability and cumulative arguments.
+Density and cumulative modes return different values. Inverse functions find the quantile
+of the specified tail. Invalid probabilities and degrees of freedom return numeric errors.
+
+### SHEETS-FORMULA-020: Matrix and math functions
+
+MMULT requires conformable numeric matrices. MDETERM and MINVERSE require square
+numeric matrices. MUNIT produces an identity matrix. RANDARRAY uses the workbook's
+random source. Math functions support hyperbolic and reciprocal trigonometry, combinations,
+series, square sums, radix conversions, Roman numerals and directional rounding.
+
+### SHEETS-FORMULA-021: Day-count conventions and workweeks
+
+YEARFRAC supports all five basis codes and DAYS360 supports US and European conventions.
+ISOWEEKNUM follows the ISO week-year boundary. The international workday functions
+accept numeric weekend codes or a seven-character mask beginning on Monday, and holidays.
+
+### SHEETS-FORMULA-022: Bessel functions
+
+BESSELJ, BESSELY, BESSELI and BESSELK use integer orders, truncating fractional
+orders. Negative orders give #NUM!. The second-kind functions require positive x.
+
+### SHEETS-FORMULA-023: Cash flows, depreciation and interest
+
+IPMT and PPMT separate interest and principal for each period, including payments due
+at the beginning of the period. CUMIPMT and CUMPRINC sum those components inclusively.
+XNPV and XIRR discount each payment from its actual date using a 365-day denominator.
+MIRR uses separate finance and reinvestment rates. Depreciation functions respect salvage
+value and allow the applicable fixed, declining-balance or straight-line convention.
+
+### SHEETS-FORMULA-024: Securities and coupons
+
+Coupon dates follow maturity at annual, semiannual or quarterly intervals. PRICE
+deducts accrued interest from discounted future cash flows. YIELD inverts this price.
+Duration weights the payment times by present value. Discount, maturity-interest and
+Treasury bill functions use the applicable settlement, maturity and day-count basis.
+
+### SHEETS-FORMULA-025: Text conversion
+
+FIXED and DOLLAR round at the requested decimal position. NUMBERVALUE accepts
+explicit decimal and grouping separators. UNICODE and UNICHAR use Unicode code points.
+Strict ARRAYTOTEXT and VALUETOTEXT quote text and preserve embedded quotation marks.
+
+### SHEETS-FORMULA-026: Reference information
+
+ISREF and AREAS inspect a reference including unions. FORMULATEXT reads the original
+formula and ISFORMULA checks whether the referenced cell contains one. SHEET returns
+a one-based sheet index and SHEETS counts worksheets. CELL can report a reference's
+row, column, absolute address, contents or value type.
+
+### SHEETS-FORMULA-027: Regression arrays
+
+LINEST and LOGEST return coefficients in reverse predictor order, followed by the
+intercept. The stats option adds standard errors, fit statistics and sums of squares.
+TREND and GROWTH apply the fitted coefficients to new observations. Known y values
+may be arranged as a row or column. Multiple predictors use the other dimension.
+
+### SHEETS-FORMULA-028: Statistical tests and ranks
+
+T.TEST supports paired, equal-variance and unequal-variance samples. F.TEST uses
+both tails. CHISQ.TEST derives degrees of freedom from the table dimensions.
+Z.TEST accepts an optional population standard deviation. Percentage ranks
+interpolate and truncate to the requested significance.
+
+### SHEETS-FORMULA-029: Compatibility distributions
+
+The Compatibility category includes the older distribution, statistical test, rank
+and covariance names. Each accepts its historical Excel signature and tail convention.
+
+### SHEETS-FORMULA-030: AGGREGATE
+
+AGGREGATE selects one of 19 aggregate or order statistics. Its option controls
+exclusion of nested subtotals and aggregates, manually hidden rows and errors.
+Filtered rows are excluded. Order statistics use the additional k or quart argument.
+
+### SHEETS-FORMULA-031: Irregular interest periods
+
+ODDFPRICE, ODDFYIELD, ODDLPRICE and ODDLYIELD account for irregular first or last
+coupon periods and accrued interest. AMORLINC prorates the first accounting period.
+ISPMT calculates periodic interest for an equal-principal loan.
+
+### SHEETS-FORMULA-032: Regular expressions
+
+REGEXTEST checks for a match, REGEXEXTRACT returns matches or capture groups, and
+REGEXREPLACE substitutes matches by occurrence. Groups in a replacement are referenced
+with a dollar sign and group number. Invalid patterns produce #VALUE!.
+
+### SHEETS-FORMULA-033: International text
+
+ASC and DBCS preserve character widths in the default English editing language. The byte-position text functions follow
+their character-position equivalents for the workbook's single-byte default language.
+BAHTTEXT spells a currency amount in Thai with baht and satang units.
+
+### SHEETS-FORMULA-034: Grouped aggregations
+
+GROUPBY aggregates observations sharing row fields. PIVOTBY also splits each
+group by column fields. Both accept an aggregation function or a LAMBDA, support
+multiple value fields and allow a filter array. A total-depth argument of zero
+omits totals. PERCENTOF divides a subset sum by its comparison total. A two-argument
+PIVOTBY aggregation receives the column, row, grand or parent total selected by relative_to.
+
+### SHEETS-FORMULA-035: Database fields and criteria
+
+Database functions identify fields by column label or one-based index. Criteria in
+the same row must all match, and a record may match any criteria row. DGET requires
+exactly one matching record. DCOUNT and DCOUNTA distinguish numeric and nonempty
+fields. DSUM, DAVERAGE, DMIN, DMAX, DPRODUCT and the variance and standard-deviation
+functions aggregate the matching records.
+
+### SHEETS-FORMULA-036: PivotTable references
+
+GETPIVOTDATA reads the displayed measure of the PivotTable containing its reference.
+Field and item pairs select a row, column or subtotal. Missing fields, items and
+references outside a report give #REF!. Changes to the source or report update the result.

@@ -14,11 +14,11 @@ use usual_ooxml::{
     zip,
 };
 
-type Attributes = Vec<(&'static str, String)>;
-fn bit(value: bool) -> &'static str {
+pub(super) type Attributes = Vec<(&'static str, String)>;
+pub(super) fn bit(value: bool) -> &'static str {
     if value { "1" } else { "0" }
 }
-trait Xml {
+pub(super) trait Xml {
     fn empty_attrs(&mut self, tag: &str, attrs: &Attributes);
     fn open_attrs(&mut self, tag: &str, attrs: &Attributes);
 }
@@ -140,6 +140,7 @@ pub fn write(book: &Workbook) -> Result<(Vec<u8>, Vec<String>), Error> {
     let mut w = Writer::new();
     w.open("workbook", &[("xmlns", NS), ("xmlns:r", REL)]);
     let active = book.sheets.iter().position(|s| !s.hidden).unwrap_or(0);
+    super::protection::write_structure(&mut w, book);
     w.open("bookViews", &[]);
     w.empty("workbookView", &[("activeTab", &active.to_string())]);
     w.close("bookViews");
@@ -219,7 +220,7 @@ fn names(w: &mut Writer, book: &Workbook) -> Result<(), Error> {
         }
         w.open_attrs("definedName", &a);
         w.fragment(&usual_ooxml::xml::escape(
-            name.refers_to.trim_start_matches('='),
+            &crate::xlsx::grid::excel_formula(name.refers_to.trim_start_matches('=')),
         ));
         w.close("definedName");
     }

@@ -21,6 +21,9 @@ pub struct Workbook {
     pub(crate) sheets: Vec<Sheet>,
     pub(crate) formulas: Formulas,
     pub(crate) xlsx_default_font: Option<crate::CellFormat>,
+    pub(crate) structure_protected: bool,
+    pub(crate) structure_password: Option<crate::PasswordHash>,
+    pub(crate) grants: crate::protection::Grants,
 }
 
 /// A sheet, as it is listed.
@@ -33,6 +36,9 @@ pub struct SheetInfo {
     #[cfg_attr(feature = "tsify", tsify(type = "string | null"))]
     pub color: Option<String>,
     pub hidden: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub protection: Option<crate::Protection>,
 }
 
 /// A cell with an input: what was typed, and what it stands for.
@@ -84,6 +90,9 @@ impl Workbook {
             sheets: vec![Sheet::new(FIRST_SHEET_ID.into(), FIRST_SHEET_NAME.into())],
             formulas: Formulas::default(),
             xlsx_default_font: None,
+            structure_protected: false,
+            structure_password: None,
+            grants: crate::protection::Grants::default(),
         }
     }
 
@@ -92,6 +101,9 @@ impl Workbook {
             sheets: Vec::new(),
             formulas: Formulas::default(),
             xlsx_default_font: None,
+            structure_protected: false,
+            structure_password: None,
+            grants: crate::protection::Grants::default(),
         }
     }
 
@@ -105,7 +117,10 @@ impl Workbook {
         if crate::verify::wanted(self) {
             return crate::verify::apply(self, op);
         }
-        self.apply_op(op)
+        self.check_permission(&op)?;
+        self.apply_op(op)?;
+        self.grants.advance();
+        Ok(())
     }
 
     /// Applies an operation, as [`Workbook::apply`] does: what everything inside the engine
@@ -121,7 +136,17 @@ impl Workbook {
                 | Op::ClearOutline { .. }
                 | Op::SetOutlineLevel { .. }
         );
+        let pivot_changed = matches!(
+            op,
+            Op::SetPivotTable { .. }
+                | Op::RemovePivotTable { .. }
+                | Op::SetSlicer { .. }
+                | Op::RemoveSlicer { .. }
+        );
         self.apply_edit(op)?;
+        if pivot_changed {
+            self.formulas.tables_changed(&self.sheets);
+        }
         self.refresh_subtotal_visibility(layout_changed);
         Ok(())
     }
@@ -158,7 +183,10 @@ impl Workbook {
                 range,
                 format,
             } => self.sheet_mut(&sheet)?.set_format(range, format),
-            Op::ClearFormat { sheet, range } => self.sheet_mut(&sheet)?.clear_format(range),
+            Op::ClearFormat { sheet, range } => {
+                let protected = self.guarded(self.sheet(&sheet)?);
+                self.sheet_mut(&sheet)?.clear_format(range, protected)
+            }
             Op::SetBorders {
                 sheet,
                 range,
@@ -242,6 +270,13 @@ impl Workbook {
     /// and removing them.
     fn apply_tab(&mut self, op: Op) -> Result<(), Error> {
         match op {
+            Op::SetSheetProtection { sheet, protection } => {
+                self.set_sheet_protection(&sheet, protection)
+            }
+            Op::ProtectWorkbook { enabled } => {
+                self.set_structure_protection(enabled);
+                Ok(())
+            }
             Op::AddSheet { id, name } => self.add_sheet(id, name),
             Op::RenameSheet { sheet, name } => self.rename_sheet(&sheet, name),
             Op::RemoveSheet { sheet } => self.remove_sheet(&sheet),
@@ -529,6 +564,7 @@ impl Workbook {
         let index = self.sheet_index(id)?;
         self.check_visible_remains(index)?;
         let validation = self.validations_after_removal(index)?;
+        self.grants.forget(id);
         let removed = self.sheets.remove(index);
         self.update_names_for_removed_sheet(id, &removed.name);
         self.restore_moved_validations(validation);
@@ -624,6 +660,7 @@ impl Workbook {
                 name: s.name.clone(),
                 color: s.color.clone(),
                 hidden: s.hidden,
+                protection: (!s.protection.is_default()).then(|| s.protection.clone()),
             })
             .collect()
     }
@@ -772,7 +809,17 @@ impl Workbook {
         CellView {
             row: place.at.row,
             col: place.at.col,
-            input: numfmt::edit_text(input, number_format),
+            input: if input.starts_with('=')
+                && self.guarded(&self.sheets[place.sheet])
+                && self.sheets[place.sheet]
+                    .formats
+                    .get(place.at)
+                    .is_some_and(|f| f.hidden == Some(true))
+            {
+                String::new()
+            } else {
+                numfmt::edit_text(input, number_format)
+            },
             value,
             display: shown.text,
             formatted_number: formatted_number.then_some(true),

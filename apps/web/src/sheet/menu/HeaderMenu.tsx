@@ -1,3 +1,4 @@
+import { may } from '../protection/policy.ts';
 import { useState } from 'react';
 
 import { useEditor } from '../editor.tsx';
@@ -31,6 +32,7 @@ export function HeaderMenu({
   const editor = useEditor();
   const { sheet, view } = editor;
   const row = axis === 'row';
+  const disabled = !may(editor, row ? 'formatRows' : 'formatColumns');
   const lines = selectedLines(editor, axis);
   const hidden = (row ? view.layout.rows : view.layout.columns).flatMap((line) => {
     const index = 'row' in line ? line.row : line.col;
@@ -40,6 +42,7 @@ export function HeaderMenu({
   });
   const visibility: MenuEntry[] = [
     {
+      disabled,
       label: `Hide ${contextLineName(editor, axis)}`,
       run: () =>
         editor.apply(
@@ -55,6 +58,7 @@ export function HeaderMenu({
       ? []
       : [
           {
+            disabled,
             label: row ? 'Unhide Rows' : 'Unhide Columns',
             run: () =>
               editor.apply(
@@ -73,6 +77,7 @@ export function HeaderMenu({
       submenu: [
         {
           label: 'AutoFit',
+          disabled,
           icon: row ? 'autofit-row' : 'autofit-column',
           run: () =>
             editor.apply(
@@ -86,6 +91,7 @@ export function HeaderMenu({
         },
         {
           label: 'Custom',
+          disabled,
           run: () => openDialog((close) => <SizeDialog axis={axis} close={close} />),
         },
       ],

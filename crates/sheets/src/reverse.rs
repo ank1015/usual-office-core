@@ -130,6 +130,8 @@ pub(crate) struct Before {
     names: Vec<DefinedName>,
     mode: CalculationMode,
     xlsx_default_font: Option<crate::CellFormat>,
+    structure_protected: bool,
+    structure_password: Option<crate::PasswordHash>,
 }
 
 /// The smallest rectangle around two.
@@ -236,6 +238,18 @@ pub(crate) fn opposite(op: &Op) -> Option<Op> {
     })
 }
 
+/// Settings changes and moving operations in the same batch are restored as one diff.
+/// An ordinary delete operation must never masquerade as permission to undo an insert.
+pub(crate) fn separate_moves(ops: &[Op]) -> bool {
+    ops.iter().any(|op| opposite(op).is_some())
+        && !ops.iter().any(|op| {
+            matches!(
+                op,
+                Op::SetSheetProtection { .. } | Op::ProtectWorkbook { .. }
+            )
+        })
+}
+
 impl Workbook {
     /// Applies an operation, and gives back the operations that reverse it and what it
     /// changed. Refused, it changes nothing.
@@ -272,7 +286,22 @@ impl Workbook {
             && (self.formulas.has_volatile()
                 || self.calculation_mode() == crate::CalculationMode::Manual))
             .then(|| self.formulas.clone());
-        let result = self.apply_parts(ops, observe);
+        let (trusted, target) = self.grants.inverse_prefix(&ops);
+        let previous = self.grants.revision();
+        let grants = (ops.len() > 1).then(|| self.grants.clone());
+        let result = self.apply_parts(ops, observe, trusted);
+        if let Ok(parts) = &result {
+            if self.structure_protected || self.sheets.iter().any(|s| s.protection.enabled) {
+                let inverse: Vec<_> = parts
+                    .iter()
+                    .rev()
+                    .flat_map(|p| p.reverse.iter().cloned())
+                    .collect();
+                self.grants.remember(&inverse, previous, target);
+            }
+        } else if let Some(grants) = grants {
+            self.grants = grants;
+        }
         if result.is_err()
             && let Some(formulas) = cached
         {
@@ -285,15 +314,19 @@ impl Workbook {
         &mut self,
         ops: Vec<Op>,
         observe: &mut dyn FnMut(&Workbook, &Applied),
+        trusted: usize,
     ) -> Result<Vec<Applied>, Error> {
-        if ops.iter().any(|op| opposite(op).is_some()) {
+        if separate_moves(&ops) {
             return match <[Op; 1]>::try_from(ops) {
                 Ok([op]) => {
+                    if trusted == 0 {
+                        self.check_permission(&op)?;
+                    }
                     let applied = self.apply_moving(op)?;
                     observe(self, &applied);
                     Ok(vec![applied])
                 }
-                Err(ops) => self.apply_each(ops, observe),
+                Err(ops) => self.apply_each(ops, observe, trusted),
             };
         }
         let mut scope = Scope::Cells(Vec::new());
@@ -301,8 +334,13 @@ impl Workbook {
             scope = self.widen(scope, op);
         }
         let before = self.keep(&scope);
-        for op in ops {
-            if let Err(error) = self.apply_op(op) {
+        for (i, op) in ops.into_iter().enumerate() {
+            let allowed = if i < trusted {
+                Ok(())
+            } else {
+                self.check_permission(&op)
+            };
+            if let Err(error) = allowed.and_then(|()| self.apply_op(op)) {
                 let (restore, _) = self.since(&before);
                 let undone = self.restore(restore);
                 debug_assert!(undone.is_ok(), "undoing a refused change: {undone:?}");
@@ -323,10 +361,11 @@ impl Workbook {
         &mut self,
         ops: Vec<Op>,
         observe: &mut dyn FnMut(&Workbook, &Applied),
+        trusted: usize,
     ) -> Result<Vec<Applied>, Error> {
         let mut done: Vec<Applied> = Vec::new();
-        for op in ops {
-            match self.apply_parts(vec![op], observe) {
+        for (i, op) in ops.into_iter().enumerate() {
+            match self.apply_parts(vec![op], observe, usize::from(i < trusted)) {
                 Ok(applied) => done.push(joined(applied)),
                 Err(error) => {
                     for applied in done.into_iter().rev() {
@@ -346,19 +385,24 @@ impl Workbook {
     /// restore of what that does not bring back, found by applying it to a copy.
     fn apply_moving(&mut self, op: Op) -> Result<Applied, Error> {
         let Some(back) = opposite(&op) else {
-            return self.apply_each(vec![op], &mut |_, _| {}).map(joined);
+            return self.apply_each(vec![op], &mut |_, _| {}, 0).map(joined);
         };
         let before = self.keep(&Scope::All);
         self.apply_op(op)?;
-        let mut copy = self.shadow();
-        let reverse = if copy.apply_op(back.clone()).is_ok() {
-            let (rest, _) = copy.since(&before);
-            let mut reverse = vec![back];
-            reverse.extend(reverse_of(rest));
-            reverse
-        } else {
-            reverse_of(self.since(&before).0)
-        };
+        let reverse =
+            if self.structure_protected || self.sheets.iter().any(|s| s.protection.enabled) {
+                reverse_of(self.since(&before).0)
+            } else {
+                let mut copy = self.shadow();
+                if copy.apply_op(back.clone()).is_ok() {
+                    let (rest, _) = copy.since(&before);
+                    let mut reverse = vec![back];
+                    reverse.extend(reverse_of(rest));
+                    reverse
+                } else {
+                    reverse_of(self.since(&before).0)
+                }
+            };
         // Moving cells rewrites formulas on any sheet, and moves everything on its own.
         let mut changed = Changed::default();
         for sheet in &self.sheets {
@@ -375,6 +419,9 @@ impl Workbook {
             sheets: self.sheets.clone(),
             formulas: self.formulas.shadow(),
             xlsx_default_font: self.xlsx_default_font.clone(),
+            grants: self.grants.clone(),
+            structure_protected: self.structure_protected,
+            structure_password: self.structure_password.clone(),
         }
     }
 
@@ -463,6 +510,8 @@ impl Workbook {
             names: self.defined_names(),
             mode: self.calculation_mode(),
             xlsx_default_font: self.xlsx_default_font.clone(),
+            structure_protected: self.structure_protected,
+            structure_password: self.structure_password.clone(),
         }
     }
 
@@ -525,6 +574,15 @@ impl Workbook {
         }
         if self.defined_names() != before.names {
             restore.names = Some(before.names.clone());
+            changed.workbook = true;
+        }
+        if self.structure_protected != before.structure_protected
+            || self.structure_password != before.structure_password
+        {
+            restore
+                .structure_password
+                .clone_from(&before.structure_password);
+            restore.structure_protected = Some(before.structure_protected);
             changed.workbook = true;
         }
         if self.calculation_mode() != before.mode {
@@ -613,6 +671,7 @@ fn note(changed: &mut Changed, sheet: &str, parts: &SheetParts) {
             kinds.push(name.to_owned());
         }
     };
+    kind(parts.protection.is_some(), "protection");
     kind(parts.page_layout.is_some(), "pageLayout");
     kind(parts.outlines.is_some(), "outlines");
     kind(parts.comments.is_some(), "comments");
@@ -673,6 +732,7 @@ fn partial(sheet: &Sheet, area: &[Range]) -> Sheet {
         name: sheet.name.clone(),
         color: sheet.color.clone(),
         hidden: sheet.hidden,
+        protection: sheet.protection.clone(),
         cells: within(&sheet.cells, area),
         formats: crate::range::Regions(touching(&sheet.formats.0, area)),
         horizontal: crate::range::Regions(touching(&sheet.horizontal.0, area)),
@@ -868,6 +928,7 @@ fn sheet_diff(was: &Sheet, now: &Sheet, area: Option<&[Range]>) -> SheetParts {
     SheetParts {
         name: differs(was.name != now.name).then(|| was.name.clone()),
         color: differs(was.color != now.color).then(|| was.color.clone()),
+        protection: (was.protection != now.protection).then(|| was.protection.clone()),
         hidden: differs(was.hidden != now.hidden).then_some(was.hidden),
         cells: inputs(cells_diff(&was.cells, &now.cells, area)),
         formats: regions_diff(&was.formats.0, &now.formats.0, area),
