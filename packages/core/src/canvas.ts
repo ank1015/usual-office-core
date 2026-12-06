@@ -69,21 +69,54 @@ export type {
   CanvasVersionEntry as VersionEntry,
 } from '../wasm/usual_wasm.js';
 
-/** The canvas engine's refusals, thrown as `{ code, message, details? }`, as `CoreError`s. */
+/**
+ * The canvas engine's refusals, thrown as Errors whose message is `{ code, message, details? }`
+ * as JSON, as `CoreError`s.
+ */
 function call<T>(fn: () => T): T {
   try {
     return fn();
   } catch (error) {
-    if (typeof error === 'object' && error !== null && 'code' in error && 'message' in error) {
-      const { code, message, details } = error as {
-        code: string;
-        message: string;
-        details?: unknown;
-      };
-      throw new CoreError(code, message, details);
+    const text = error instanceof Error ? error.message : String(error);
+    let refusal: { code?: unknown; message?: unknown; details?: unknown } | undefined;
+    try {
+      refusal = JSON.parse(text) as typeof refusal;
+    } catch {
+      refusal = undefined;
     }
-    throw new CoreError('unknown', error instanceof Error ? error.message : String(error));
+    if (typeof refusal?.code === 'string' && typeof refusal.message === 'string') {
+      throw new CoreError(refusal.code, refusal.message, refusal.details);
+    }
+    const coded = /^\[([a-zA-Z_]+)\] (.*)$/s.exec(text);
+    if (coded?.[1] !== undefined && coded[2] !== undefined) throw new CoreError(coded[1], coded[2]);
+    throw new CoreError('unknown', text);
   }
+}
+
+/** A read the engine returns as JSON. */
+function read<T>(fn: () => string): T {
+  return JSON.parse(call(fn)) as T;
+}
+
+/** An optional argument, sent as JSON. */
+const optional = (value: object | undefined) =>
+  value === undefined ? undefined : JSON.stringify(value);
+
+/** A batch the engine returns, with each asset's bytes (JSON numbers) as a `Uint8Array`. */
+function withBytes(ops: Op[]): Op[] {
+  for (const op of ops) {
+    if (op.type === 'addAsset' && Array.isArray(op.bytes)) {
+      op.bytes = Uint8Array.from(op.bytes as number[]);
+    }
+  }
+  return ops;
+}
+
+function applied(json: string): Applied {
+  const result = JSON.parse(json) as Applied;
+  withBytes(result.reverse);
+  if (result.streamReverse !== undefined) withBytes(result.streamReverse);
+  return result;
 }
 
 /** Byte strings one after another, with where each ends. */
@@ -158,13 +191,15 @@ export class Canvas implements Disposable {
   /** Applies one operation, or an array as one atomic batch. Apply `reverse` to undo it. */
   apply(input: Op | Op[], context: Context): Applied {
     const { json, data, lengths } = opsJson(input);
-    return call(() => this.#inner.apply(json, data, lengths, context));
+    const cx = JSON.stringify(context);
+    return applied(call(() => this.#inner.apply(json, data, lengths, cx)));
   }
 
   /** Runs a batch as `apply` would and undoes it: what it would change, or why it is refused. */
   check(input: Op | Op[], context: Context): Checked {
     const { json, data, lengths } = opsJson(input);
-    return call(() => this.#inner.check(json, data, lengths, context));
+    const cx = JSON.stringify(context);
+    return read(() => this.#inner.check(json, data, lengths, cx));
   }
 
   /** Starts an atomic unit: the batches until `commitUnit` or `rollbackUnit` are one. */
@@ -174,12 +209,12 @@ export class Canvas implements Disposable {
 
   /** Ends the innermost unit, with its batches' reverse, changes and issues as one. */
   commitUnit(): Applied {
-    return call(() => this.#inner.commitUnit());
+    return applied(call(() => this.#inner.commitUnit()));
   }
 
   /** Undoes the innermost unit's batches, returning the changes undoing made. */
   rollbackUnit(): Change[] {
-    return call(() => this.#inner.rollbackUnit());
+    return read(() => this.#inner.rollbackUnit());
   }
 
   revision(): number {
@@ -187,19 +222,19 @@ export class Canvas implements Disposable {
   }
 
   summary(query?: SummaryQuery): Summary {
-    return call(() => this.#inner.summary(query));
+    return read(() => this.#inner.summary(optional(query)));
   }
 
   pages(): PageEntry[] {
-    return call(() => this.#inner.pages());
+    return read(() => this.#inner.pages());
   }
 
   frames(options: { page?: string } = {}): FrameEntry[] {
-    return call(() => this.#inner.frames(options.page));
+    return read(() => this.#inner.frames(options.page));
   }
 
   frame(id: string): FrameEntry {
-    return call(() => this.#inner.frame(id));
+    return read(() => this.#inner.frame(id));
   }
 
   /** A frame's HTML source. */
@@ -208,11 +243,11 @@ export class Canvas implements Disposable {
   }
 
   guides(page?: string): Guide[] {
-    return call(() => this.#inner.guides(page));
+    return read(() => this.#inner.guides(page));
   }
 
   assets(): AssetEntry[] {
-    return call(() => this.#inner.assets());
+    return read(() => this.#inner.assets());
   }
 
   assetBytes(asset: string): Uint8Array {
@@ -220,19 +255,19 @@ export class Canvas implements Disposable {
   }
 
   assetUses(asset: string): AssetUses {
-    return call(() => this.#inner.assetUses(asset));
+    return read(() => this.#inner.assetUses(asset));
   }
 
   fonts(): FontFamily[] {
-    return call(() => this.#inner.fonts());
+    return read(() => this.#inner.fonts());
   }
 
   fontFamilies(options: { frame?: string } = {}): FamilyUse[] {
-    return call(() => this.#inner.fontFamilies(options.frame));
+    return read(() => this.#inner.fontFamilies(options.frame));
   }
 
   versions(frame: string): VersionEntry[] {
-    return call(() => this.#inner.versions(frame));
+    return read(() => this.#inner.versions(frame));
   }
 
   versionHtml(frame: string, version: string): string {
@@ -240,36 +275,36 @@ export class Canvas implements Disposable {
   }
 
   readingOrder(page: string, options?: ReadingOrderOptions): string[] {
-    return call(() => this.#inner.readingOrder(page, options));
+    return read(() => this.#inner.readingOrder(page, optional(options)));
   }
 
   streams(): StreamInfo[] {
-    return call(() => this.#inner.streams());
+    return read(() => this.#inner.streams());
   }
 
   comments(query?: CommentsQuery): ThreadView[] {
-    return call(() => this.#inner.comments(query));
+    return read(() => this.#inner.comments(optional(query)));
   }
 
   /** The thread holding a message, by the id of any of its messages. */
   comment(id: string): ThreadView {
-    return call(() => this.#inner.comment(id));
+    return read(() => this.#inner.comment(id));
   }
 
   commentCounts(): Record<string, CommentCount> {
-    return call(() => this.#inner.commentCounts());
+    return read(() => this.#inner.commentCounts());
   }
 
   links(options: { frame?: string } = {}): LinkView[] {
-    return call(() => this.#inner.links(options.frame));
+    return read(() => this.#inner.links(options.frame));
   }
 
   anchors(): Anchor[] {
-    return call(() => this.#inner.anchors());
+    return read(() => this.#inner.anchors());
   }
 
   designContext(query?: DesignContextQuery): DesignContext {
-    return call(() => this.#inner.designContext(query));
+    return read(() => this.#inner.designContext(optional(query)));
   }
 
   /** The bytes of frame HTML the engine has parsed (CANVAS-EL-035). */

@@ -1,7 +1,9 @@
 //! Canvas bindings in the shared wasm module (spec/canvas/README.md, "The handle").
+//!
+//! Everything crosses as JSON text or as primitive arguments: operations, contexts and queries
+//! come in as JSON, reads go out as JSON, and bytes cross as `Uint8Array`s beside the JSON.
 use std::collections::BTreeMap;
 
-use super::to_js;
 use usual_canvas::comments::CommentsQuery;
 use usual_canvas::reads::{DesignContextQuery, ReadingOrderOptions, SummaryQuery};
 use usual_canvas::{Context, ContextInput, Op};
@@ -15,53 +17,49 @@ export type CanvasOp = CanvasCanvasOp | { type: string; [field: string]: unknown
 export type CanvasChecked =
   | { ok: true; changes: CanvasChange[]; issues: CanvasIssue[] }
   | { ok: false; code: string; message: string; details?: unknown };
-/** A refusal as the engine throws it, before the wrapper makes it a `CoreError`. */
+/** A refusal as the engine throws it: an Error whose message is this object as JSON. */
 export type CanvasRefusal = { code: string; message: string; details?: unknown };
 "#;
 
-/// A refusal, thrown as `{ code, message, details? }` so that `details` (such as the frames a
-/// `conflict` names) reaches the caller.
+/// A refusal, thrown as an `Error` whose message is `{ code, message, details? }` as JSON, so
+/// that `details` (such as the frames a `conflict` names) reaches the caller.
 // By value, as `map_err` passes it.
 #[allow(clippy::needless_pass_by_value)]
-fn refusal(e: usual_canvas::Error) -> JsValue {
-    #[derive(serde::Serialize)]
-    struct Refusal<'a> {
-        code: &'a str,
-        message: &'a str,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        details: Option<&'a serde_json::Value>,
+fn refusal(e: usual_canvas::Error) -> JsError {
+    let mut json = serde_json::json!({ "code": e.code(), "message": e.message() });
+    if let Some(details) = e.details() {
+        json["details"] = details.clone();
     }
-    to_js(&Refusal {
-        code: e.code(),
-        message: e.message(),
-        details: e.details(),
-    })
-    .unwrap_or_else(JsValue::from)
+    JsError::new(&json.to_string())
 }
 
-fn invalid(message: impl std::fmt::Display) -> JsValue {
+fn invalid(message: impl std::fmt::Display) -> JsError {
     refusal(usual_canvas::Error::invalid(message.to_string()))
 }
 
-fn from_js<T: serde::de::DeserializeOwned>(value: JsValue) -> Result<T, JsValue> {
-    serde_wasm_bindgen::from_value(value).map_err(invalid)
+/// A value sent as JSON. The message is `serde_json`'s, without the place in the text.
+fn read<T: serde::de::DeserializeOwned>(json: &str) -> Result<T, JsError> {
+    serde_json::from_str(json).map_err(|e| {
+        let message = e.to_string();
+        let place = format!(" at line {} column {}", e.line(), e.column());
+        invalid(message.strip_suffix(&place).unwrap_or(&message))
+    })
 }
 
-/// An optional argument: `undefined` or `null` as the type's default.
-fn options<T: serde::de::DeserializeOwned + Default>(value: JsValue) -> Result<T, JsValue> {
-    if value.is_undefined() || value.is_null() {
-        Ok(T::default())
-    } else {
-        from_js(value)
+/// An optional argument sent as JSON: empty, `null` or `undefined` text as the default.
+fn options<T: serde::de::DeserializeOwned + Default>(json: Option<&str>) -> Result<T, JsError> {
+    match json.map(str::trim) {
+        None | Some("" | "null" | "undefined") => Ok(T::default()),
+        Some(json) => read(json),
     }
 }
 
-fn out<T: serde::Serialize>(value: &T) -> Result<JsValue, JsValue> {
-    to_js(value).map_err(JsValue::from)
+fn out<T: serde::Serialize>(value: &T) -> Result<String, JsError> {
+    serde_json::to_string(value).map_err(invalid)
 }
 
 /// Byte strings sent one after another, cut at the given lengths.
-fn split(data: &[u8], lengths: &[u32]) -> Result<Vec<Vec<u8>>, JsValue> {
+fn split(data: &[u8], lengths: &[u32]) -> Result<Vec<Vec<u8>>, JsError> {
     let mut parts = Vec::with_capacity(lengths.len());
     let mut at = 0usize;
     for &len in lengths {
@@ -76,9 +74,8 @@ fn split(data: &[u8], lengths: &[u32]) -> Result<Vec<Vec<u8>>, JsValue> {
 }
 
 /// Operations sent as JSON, with each `Uint8Array` replaced by `{ "$bytes": index }`.
-fn read_ops(ops_json: &str, data: &[u8], lengths: &[u32]) -> Result<Vec<Op>, JsValue> {
-    let value: serde_json::Value = serde_json::from_str(ops_json).map_err(invalid)?;
-    let items = match value {
+fn read_ops(ops_json: &str, data: &[u8], lengths: &[u32]) -> Result<Vec<Op>, JsError> {
+    let items = match read::<serde_json::Value>(ops_json)? {
         serde_json::Value::Array(items) => items,
         one => vec![one],
     };
@@ -93,8 +90,8 @@ fn read_ops(ops_json: &str, data: &[u8], lengths: &[u32]) -> Result<Vec<Op>, JsV
         .collect()
 }
 
-fn context(value: JsValue) -> Result<Context, JsValue> {
-    let input: ContextInput = from_js(value)?;
+fn context(json: &str) -> Result<Context, JsError> {
+    let input: ContextInput = read(json)?;
     Context::from_input(input).map_err(refusal)
 }
 
@@ -134,7 +131,7 @@ impl Canvas {
         ids: Vec<String>,
         data: &[u8],
         lengths: Vec<u32>,
-    ) -> Result<Canvas, JsValue> {
+    ) -> Result<Canvas, JsError> {
         let parts = split(data, &lengths)?;
         if parts.len() != ids.len() {
             return Err(invalid("each asset id has its bytes"));
@@ -153,7 +150,7 @@ impl Canvas {
     ///
     /// `conflict` while a unit is open.
     #[wasm_bindgen(js_name = toJson)]
-    pub fn to_json(&self, asset_data: bool) -> Result<String, JsValue> {
+    pub fn to_json(&self, asset_data: bool) -> Result<String, JsError> {
         self.inner.to_json(asset_data).map_err(refusal)
     }
 
@@ -163,43 +160,39 @@ impl Canvas {
     }
 
     /// Applies a batch: operations as JSON, their `Uint8Array`s as `{ "$bytes": index }` into
-    /// `data` cut at `lengths`.
+    /// `data` cut at `lengths`, and the context as JSON. Returns `CanvasApplied` as JSON.
     ///
     /// # Errors
     ///
-    /// The refusal, as `{ code, message, details? }`; nothing changed.
-    #[wasm_bindgen(unchecked_return_type = "CanvasApplied")]
+    /// The refusal; nothing changed.
     pub fn apply(
         &mut self,
         ops_json: &str,
         data: &[u8],
         lengths: Vec<u32>,
-        #[wasm_bindgen(unchecked_param_type = "CanvasContextInput")] cx: JsValue,
-    ) -> Result<JsValue, JsValue> {
+        context_json: &str,
+    ) -> Result<String, JsError> {
         let ops = read_ops(ops_json, data, &lengths)?;
-        let cx = context(cx)?;
+        let cx = context(context_json)?;
         out(&self.inner.apply(ops, &cx).map_err(refusal)?)
     }
 
-    /// Runs a batch as `apply` would and undoes it (CANVAS-AGENT-007).
+    /// Runs a batch as `apply` would and undoes it (CANVAS-AGENT-007). Returns `CanvasChecked`
+    /// as JSON.
     ///
     /// # Errors
     ///
     /// When the operations or the context are not read.
-    #[wasm_bindgen(unchecked_return_type = "CanvasChecked")]
     pub fn check(
         &self,
         ops_json: &str,
         data: &[u8],
         lengths: Vec<u32>,
-        #[wasm_bindgen(unchecked_param_type = "CanvasContextInput")] cx: JsValue,
-    ) -> Result<JsValue, JsValue> {
-        let checked =
-            match read_ops(ops_json, data, &lengths).and_then(|ops| Ok((ops, context(cx)?))) {
-                Ok((ops, cx)) => self.inner.check(ops, &cx),
-                Err(refused) => return Err(refused),
-            };
-        out(&checked)
+        context_json: &str,
+    ) -> Result<String, JsError> {
+        let ops = read_ops(ops_json, data, &lengths)?;
+        let cx = context(context_json)?;
+        out(&self.inner.check(ops, &cx))
     }
 
     /// Starts an atomic unit (CANVAS-AGENT-006).
@@ -208,53 +201,51 @@ impl Canvas {
         self.inner.begin_unit();
     }
 
-    /// Ends the innermost unit, returning its batches as one.
+    /// Ends the innermost unit, returning its batches as one `CanvasApplied`, as JSON.
     ///
     /// # Errors
     ///
     /// `invalid_value` when no unit is open.
-    #[wasm_bindgen(js_name = commitUnit, unchecked_return_type = "CanvasApplied")]
-    pub fn commit_unit(&mut self) -> Result<JsValue, JsValue> {
+    #[wasm_bindgen(js_name = commitUnit)]
+    pub fn commit_unit(&mut self) -> Result<String, JsError> {
         out(&self.inner.commit_unit().map_err(refusal)?)
     }
 
-    /// Undoes the innermost unit's batches, returning the changes undoing made.
+    /// Undoes the innermost unit's batches, returning the `CanvasChange[]` undoing made, as JSON.
     ///
     /// # Errors
     ///
     /// `invalid_value` when no unit is open.
-    #[wasm_bindgen(js_name = rollbackUnit, unchecked_return_type = "CanvasChange[]")]
-    pub fn rollback_unit(&mut self) -> Result<JsValue, JsValue> {
+    #[wasm_bindgen(js_name = rollbackUnit)]
+    pub fn rollback_unit(&mut self) -> Result<String, JsError> {
         out(&self.inner.rollback_unit().map_err(refusal)?)
     }
 
-    /// The canvas summary (CANVAS-AGENT-008).
+    /// The canvas summary (CANVAS-AGENT-008): `CanvasSummaryQuery` in, `CanvasSummary` out.
     ///
     /// # Errors
     ///
     /// `not_found` for an unknown page.
-    #[wasm_bindgen(unchecked_return_type = "CanvasSummary")]
-    pub fn summary(
-        &self,
-        #[wasm_bindgen(unchecked_param_type = "CanvasSummaryQuery | undefined")] query: JsValue,
-    ) -> Result<JsValue, JsValue> {
-        let query: SummaryQuery = options(query)?;
+    pub fn summary(&self, query_json: Option<String>) -> Result<String, JsError> {
+        let query: SummaryQuery = options(query_json.as_deref())?;
         out(&self.inner.state().summary(&query).map_err(refusal)?)
     }
 
+    /// `CanvasPageEntry[]` as JSON.
+    ///
     /// # Errors
     ///
-    /// When the result cannot be serialized.
-    #[wasm_bindgen(unchecked_return_type = "CanvasPageEntry[]")]
-    pub fn pages(&self) -> Result<JsValue, JsValue> {
+    /// When the result cannot be written.
+    pub fn pages(&self) -> Result<String, JsError> {
         out(&self.inner.state().pages_read())
     }
 
+    /// `CanvasFrameEntry[]` as JSON.
+    ///
     /// # Errors
     ///
     /// `not_found` for an unknown page.
-    #[wasm_bindgen(unchecked_return_type = "CanvasFrameEntry[]")]
-    pub fn frames(&self, page: Option<String>) -> Result<JsValue, JsValue> {
+    pub fn frames(&self, page: Option<String>) -> Result<String, JsError> {
         out(&self
             .inner
             .state()
@@ -262,11 +253,12 @@ impl Canvas {
             .map_err(refusal)?)
     }
 
+    /// `CanvasFrameEntry` as JSON.
+    ///
     /// # Errors
     ///
     /// `not_found` for an unknown frame.
-    #[wasm_bindgen(unchecked_return_type = "CanvasFrameEntry")]
-    pub fn frame(&self, frame: &str) -> Result<JsValue, JsValue> {
+    pub fn frame(&self, frame: &str) -> Result<String, JsError> {
         out(&self.inner.state().frame_read(frame).map_err(refusal)?)
     }
 
@@ -277,26 +269,28 @@ impl Canvas {
     ///
     /// `not_found` for an unknown frame.
     #[wasm_bindgen(js_name = frameHtml)]
-    pub fn frame_html(&self, frame: &str) -> Result<String, JsValue> {
+    pub fn frame_html(&self, frame: &str) -> Result<String, JsError> {
         self.inner
             .frame_source(frame)
             .map(str::to_owned)
             .map_err(refusal)
     }
 
+    /// `CanvasGuide[]` as JSON.
+    ///
     /// # Errors
     ///
-    /// When the result cannot be serialized.
-    #[wasm_bindgen(unchecked_return_type = "CanvasGuide[]")]
-    pub fn guides(&self, page: Option<String>) -> Result<JsValue, JsValue> {
+    /// When the result cannot be written.
+    pub fn guides(&self, page: Option<String>) -> Result<String, JsError> {
         out(&self.inner.state().guides_read(page.as_deref()))
     }
 
+    /// `CanvasAssetEntry[]` as JSON.
+    ///
     /// # Errors
     ///
-    /// When the result cannot be serialized.
-    #[wasm_bindgen(unchecked_return_type = "CanvasAssetEntry[]")]
-    pub fn assets(&self) -> Result<JsValue, JsValue> {
+    /// When the result cannot be written.
+    pub fn assets(&self) -> Result<String, JsError> {
         out(&self.inner.state().assets_read())
     }
 
@@ -304,34 +298,39 @@ impl Canvas {
     ///
     /// `not_found` for an unknown asset.
     #[wasm_bindgen(js_name = assetBytes)]
-    pub fn asset_bytes(&self, asset: &str) -> Result<Vec<u8>, JsValue> {
+    pub fn asset_bytes(&self, asset: &str) -> Result<Vec<u8>, JsError> {
         self.inner
             .asset_bytes(asset)
             .map(<[u8]>::to_vec)
             .map_err(refusal)
     }
 
+    /// `CanvasAssetUses` as JSON.
+    ///
     /// # Errors
     ///
     /// `not_found` for an unknown asset.
-    #[wasm_bindgen(js_name = assetUses, unchecked_return_type = "CanvasAssetUses")]
-    pub fn asset_uses(&self, asset: &str) -> Result<JsValue, JsValue> {
+    #[wasm_bindgen(js_name = assetUses)]
+    pub fn asset_uses(&self, asset: &str) -> Result<String, JsError> {
         out(&self.inner.asset_uses(asset).map_err(refusal)?)
     }
 
+    /// `CanvasFontFamily[]` as JSON.
+    ///
     /// # Errors
     ///
-    /// When the result cannot be serialized.
-    #[wasm_bindgen(unchecked_return_type = "CanvasFontFamily[]")]
-    pub fn fonts(&self) -> Result<JsValue, JsValue> {
+    /// When the result cannot be written.
+    pub fn fonts(&self) -> Result<String, JsError> {
         out(&self.inner.state().fonts_read())
     }
 
+    /// `CanvasFamilyUse[]` as JSON.
+    ///
     /// # Errors
     ///
     /// `not_found` for an unknown frame.
-    #[wasm_bindgen(js_name = fontFamilies, unchecked_return_type = "CanvasFamilyUse[]")]
-    pub fn font_families(&self, frame: Option<String>) -> Result<JsValue, JsValue> {
+    #[wasm_bindgen(js_name = fontFamilies)]
+    pub fn font_families(&self, frame: Option<String>) -> Result<String, JsError> {
         out(&self
             .inner
             .state()
@@ -339,11 +338,12 @@ impl Canvas {
             .map_err(refusal)?)
     }
 
+    /// `CanvasVersionEntry[]` as JSON.
+    ///
     /// # Errors
     ///
     /// `not_found` for an unknown frame.
-    #[wasm_bindgen(unchecked_return_type = "CanvasVersionEntry[]")]
-    pub fn versions(&self, frame: &str) -> Result<JsValue, JsValue> {
+    pub fn versions(&self, frame: &str) -> Result<String, JsError> {
         out(&self.inner.state().versions_read(frame).map_err(refusal)?)
     }
 
@@ -351,24 +351,25 @@ impl Canvas {
     ///
     /// `not_found` for an unknown frame or version.
     #[wasm_bindgen(js_name = versionHtml)]
-    pub fn version_html(&self, frame: &str, version: &str) -> Result<String, JsValue> {
+    pub fn version_html(&self, frame: &str, version: &str) -> Result<String, JsError> {
         self.inner
             .state()
             .version_html(frame, version)
             .map_err(refusal)
     }
 
+    /// `CanvasReadingOrderOptions` in, `string[]` out, as JSON.
+    ///
     /// # Errors
     ///
     /// `not_found` for an unknown page.
-    #[wasm_bindgen(js_name = readingOrder, unchecked_return_type = "string[]")]
+    #[wasm_bindgen(js_name = readingOrder)]
     pub fn reading_order(
         &self,
         page: &str,
-        #[wasm_bindgen(unchecked_param_type = "CanvasReadingOrderOptions | undefined")]
-        options_: JsValue,
-    ) -> Result<JsValue, JsValue> {
-        let options_: ReadingOrderOptions = options(options_)?;
+        options_json: Option<String>,
+    ) -> Result<String, JsError> {
+        let options_: ReadingOrderOptions = options(options_json.as_deref())?;
         out(&self
             .inner
             .state()
@@ -376,68 +377,70 @@ impl Canvas {
             .map_err(refusal)?)
     }
 
+    /// `CanvasStreamInfo[]` as JSON.
+    ///
     /// # Errors
     ///
-    /// When the result cannot be serialized.
-    #[wasm_bindgen(unchecked_return_type = "CanvasStreamInfo[]")]
-    pub fn streams(&self) -> Result<JsValue, JsValue> {
+    /// When the result cannot be written.
+    pub fn streams(&self) -> Result<String, JsError> {
         out(&self.inner.state().streams_read())
     }
 
+    /// `CanvasCommentsQuery` in, `CanvasThreadView[]` out, as JSON.
+    ///
     /// # Errors
     ///
     /// When the query is not read.
-    #[wasm_bindgen(unchecked_return_type = "CanvasThreadView[]")]
-    pub fn comments(
-        &self,
-        #[wasm_bindgen(unchecked_param_type = "CanvasCommentsQuery | undefined")] query: JsValue,
-    ) -> Result<JsValue, JsValue> {
-        let query: CommentsQuery = options(query)?;
+    pub fn comments(&self, query_json: Option<String>) -> Result<String, JsError> {
+        let query: CommentsQuery = options(query_json.as_deref())?;
         out(&self.inner.state().comments_read(&query))
     }
 
+    /// `CanvasThreadView` as JSON.
+    ///
     /// # Errors
     ///
     /// `not_found` for an unknown comment.
-    #[wasm_bindgen(unchecked_return_type = "CanvasThreadView")]
-    pub fn comment(&self, comment: &str) -> Result<JsValue, JsValue> {
+    pub fn comment(&self, comment: &str) -> Result<String, JsError> {
         out(&self.inner.comment(comment).map_err(refusal)?)
     }
 
+    /// `Record<string, CanvasCommentCount>` as JSON.
+    ///
     /// # Errors
     ///
-    /// When the result cannot be serialized.
-    #[wasm_bindgen(js_name = commentCounts, unchecked_return_type = "Record<string, CanvasCommentCount>")]
-    pub fn comment_counts(&self) -> Result<JsValue, JsValue> {
+    /// When the result cannot be written.
+    #[wasm_bindgen(js_name = commentCounts)]
+    pub fn comment_counts(&self) -> Result<String, JsError> {
         out(&self.inner.state().comment_counts())
     }
 
+    /// `CanvasLinkView[]` as JSON.
+    ///
     /// # Errors
     ///
-    /// When the result cannot be serialized.
-    #[wasm_bindgen(unchecked_return_type = "CanvasLinkView[]")]
-    pub fn links(&self, frame: Option<String>) -> Result<JsValue, JsValue> {
+    /// When the result cannot be written.
+    pub fn links(&self, frame: Option<String>) -> Result<String, JsError> {
         out(&self.inner.state().links_read(frame.as_deref()))
     }
 
+    /// `CanvasAnchor[]` as JSON.
+    ///
     /// # Errors
     ///
-    /// When the result cannot be serialized.
-    #[wasm_bindgen(unchecked_return_type = "CanvasAnchor[]")]
-    pub fn anchors(&self) -> Result<JsValue, JsValue> {
+    /// When the result cannot be written.
+    pub fn anchors(&self) -> Result<String, JsError> {
         out(&self.inner.anchors())
     }
 
+    /// `CanvasDesignContextQuery` in, `CanvasDesignContext` out, as JSON.
+    ///
     /// # Errors
     ///
     /// When the query is not read.
-    #[wasm_bindgen(js_name = designContext, unchecked_return_type = "CanvasDesignContext")]
-    pub fn design_context(
-        &self,
-        #[wasm_bindgen(unchecked_param_type = "CanvasDesignContextQuery | undefined")]
-        query: JsValue,
-    ) -> Result<JsValue, JsValue> {
-        let query: DesignContextQuery = options(query)?;
+    #[wasm_bindgen(js_name = designContext)]
+    pub fn design_context(&self, query_json: Option<String>) -> Result<String, JsError> {
+        let query: DesignContextQuery = options(query_json.as_deref())?;
         out(&self.inner.state().design_context(&query))
     }
 
