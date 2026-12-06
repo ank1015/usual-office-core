@@ -223,7 +223,12 @@ fn dimension(
     scale: f64,
 ) -> Result<(), Error> {
     if let Some(size) = pixels(el, attr, scale) {
-        axis.edit(start, end, axis.count, AxisEdit::Resize(size))?;
+        let edit = if attr == "ht" && matches!(el.a("customHeight"), Some("0" | "false")) {
+            AxisEdit::ImportedSize(size)
+        } else {
+            AxisEdit::Resize(size)
+        };
+        axis.edit(start, end, axis.count, edit)?;
     }
     if el.flag("hidden") {
         axis.edit(start, end, axis.count, AxisEdit::Hide)?;
@@ -379,7 +384,7 @@ impl CellStyles {
             sheet.clear_format(run)?;
             let mut format: crate::FormatPatch = styles.cells[index].format.clone().into();
             if styles.using_default_font.contains(&index) {
-                format.fill_missing(&styles.default_font);
+                format.fill_missing(&styles.default_font.clone().into());
             }
             sheet.set_format(run, format)?;
         }

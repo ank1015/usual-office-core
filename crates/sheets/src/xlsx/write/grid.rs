@@ -214,7 +214,10 @@ fn rows(
         let dim = dimensions.get(pos).filter(|r| r.row <= row);
         if let Some(ht) = dim.and_then(|r| r.height).or(default_height) {
             a.push(("ht", (f64::from(ht) * 0.75).to_string()));
-            a.push(("customHeight", "1".into()));
+            a.push((
+                "customHeight",
+                bit(dim.is_none_or(|r| r.automatic != Some(true))).into(),
+            ));
         }
         if dim.is_some_and(|r| r.hidden == Some(true)) {
             a.push(("hidden", "1".into()));
@@ -313,7 +316,7 @@ fn worksheet_dimensions(xml: &mut Writer, layout: &mut SheetLayout) -> Option<u3
     if row.is_some() {
         attrs.push(("customHeight", "1".into()));
         for r in &mut layout.rows {
-            if r.height == row {
+            if r.height == row && r.automatic != Some(true) {
                 r.height = None;
             }
         }

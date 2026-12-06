@@ -93,6 +93,8 @@ pub(super) struct FileRef<'a> {
     defined_names: Vec<DefinedName>,
     #[serde(rename = "calculationMode", skip_serializing_if = "Option::is_none")]
     calculation_mode: Option<CalculationMode>,
+    #[serde(rename = "xlsxDefaultFont", skip_serializing_if = "Option::is_none")]
+    xlsx_default_font: Option<&'a CellFormat>,
 }
 
 #[derive(Serialize)]
@@ -142,6 +144,7 @@ impl<'a> From<&'a Workbook> for FileRef<'a> {
             defined_names: workbook.defined_names(),
             calculation_mode: (workbook.calculation_mode() != CalculationMode::Automatic)
                 .then(|| workbook.calculation_mode()),
+            xlsx_default_font: workbook.xlsx_default_font.as_ref(),
         }
     }
 }
@@ -191,6 +194,8 @@ struct File {
     defined_names: Vec<DefinedName>,
     #[serde(default, rename = "calculationMode")]
     calculation_mode: Option<CalculationMode>,
+    #[serde(default, rename = "xlsxDefaultFont")]
+    xlsx_default_font: Option<CellFormat>,
 }
 
 #[derive(Deserialize)]
@@ -278,6 +283,10 @@ impl SheetFile {
 pub(super) fn read(json: &str) -> Result<Workbook, Error> {
     let file: File = serde_json::from_str(json).map_err(invalid)?;
     let mut workbook = empty_workbook(file.sheets.is_empty())?;
+    if let Some(font) = file.xlsx_default_font {
+        crate::xlsx::validate_default_font(&font).map_err(invalid)?;
+        workbook.xlsx_default_font = Some(font);
+    }
     workbook.formulas.set_defer_recalc(true);
     let mut hidden = Vec::new();
     let mut objects = Vec::new();

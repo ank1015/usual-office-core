@@ -145,6 +145,7 @@ pub fn write(book: &Workbook) -> Result<(Vec<u8>, Vec<String>), Error> {
     w.close("bookViews");
     w.open("sheets", &[]);
     let mut catalog = Catalog::default();
+    catalog.default_font.clone_from(&book.xlsx_default_font);
     catalog.index(super::styles::Style::default());
     let mut omitted = super::Omissions::new();
     for (i, s) in book.sheets.iter().enumerate() {

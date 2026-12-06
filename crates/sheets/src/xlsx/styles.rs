@@ -16,7 +16,7 @@ pub(super) struct Style {
 pub(super) struct Styles {
     pub cells: Vec<Style>,
     pub differential: Vec<Style>,
-    pub default_font: crate::FormatPatch,
+    pub default_font: CellFormat,
     pub using_default_font: BTreeSet<usize>,
 }
 
@@ -28,6 +28,11 @@ fn font(el: &Element) -> CellFormat {
     };
     CellFormat {
         font_family: val("name").map(str::to_owned),
+        font_family_class: val("family")
+            .and_then(|v| v.parse::<u8>().ok())
+            .filter(|&n| n <= 5),
+        font_outline: on("outline"),
+        font_shadow: on("shadow"),
         font_size: val("sz")
             .and_then(|v| v.parse().ok())
             .filter(|s| (1.0..=400.0).contains(s)),
@@ -69,7 +74,8 @@ fn borders(el: &Element) -> BorderPatch {
             None | Some("none") => return Change::Keep,
             Some("medium") => BorderStyle::SolidMedium,
             Some("thick") => BorderStyle::SolidThick,
-            Some("dotted" | "hair") => BorderStyle::Dotted,
+            Some("dotted") => BorderStyle::Dotted,
+            Some("hair") => BorderStyle::Hairline,
             Some("double") => BorderStyle::Double,
             Some("thin") => BorderStyle::Solid,
             _ => BorderStyle::Dashed,
@@ -199,6 +205,36 @@ fn workbook_font(el: Option<&Element>) -> CellFormat {
     }
 }
 
+fn cell_alignment(format: &mut CellFormat, xf: &Element, base: &[&Element]) {
+    if matches!(xf.a("applyAlignment"), Some("0" | "false")) {
+        if let Some(parent) = xf
+            .a("xfId")
+            .and_then(|id| id.parse::<usize>().ok())
+            .and_then(|id| base.get(id))
+            .and_then(|style| style.child_s("alignment"))
+        {
+            // Calc repeats the implicit defaults here, even when a cell has no alignment.
+            let mut inherited = CellFormat::default();
+            alignment(&mut inherited, parent);
+            if inherited.horizontal_align.is_some()
+                || matches!(
+                    inherited.vertical_align,
+                    Some(VerticalAlign::Top | VerticalAlign::Middle)
+                )
+                || inherited.wrap == Some(Wrap::Wrap)
+                || inherited.indent.is_some_and(|n| n > 0)
+                || inherited
+                    .rotation
+                    .is_some_and(|r| r != Rotation::Degrees(0.))
+            {
+                alignment(format, parent);
+            }
+        }
+    } else if let Some(direct) = xf.child_s("alignment") {
+        alignment(format, direct);
+    }
+}
+
 fn differential_style(dxf: &Element) -> Style {
     let mut format = dxf.child_s("font").map_or_else(CellFormat::default, font);
     format.fill_color = dxf.child_s("fill").and_then(fill);
@@ -250,6 +286,7 @@ pub(super) fn read(root: &Element, omitted: &mut Omissions) -> Styles {
             numbers.insert(id, code);
         }
     }
+    let base = list("cellStyleXfs");
     let mut using_default_font = BTreeSet::new();
     let cells = list("cellXfs")
         .into_iter()
@@ -285,11 +322,7 @@ pub(super) fn read(root: &Element, omitted: &mut Omissions) -> Styles {
                     omitted.insert(format!("built-in number format {id}"));
                 }
             }
-            if let Some(a) = xf.child_s("alignment")
-                && !matches!(xf.a("applyAlignment"), Some("0" | "false"))
-            {
-                alignment(&mut format, a);
-            }
+            cell_alignment(&mut format, xf, &base);
             Style {
                 format,
                 borders: lines
@@ -302,7 +335,7 @@ pub(super) fn read(root: &Element, omitted: &mut Omissions) -> Styles {
     Styles {
         cells,
         differential,
-        default_font: default_font.into(),
+        default_font,
         using_default_font,
     }
 }

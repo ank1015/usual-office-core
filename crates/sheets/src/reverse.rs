@@ -129,6 +129,7 @@ pub(crate) struct Before {
     areas: Option<Vec<Vec<Range>>>,
     names: Vec<DefinedName>,
     mode: CalculationMode,
+    xlsx_default_font: Option<crate::CellFormat>,
 }
 
 /// The smallest rectangle around two.
@@ -373,6 +374,7 @@ impl Workbook {
         Workbook {
             sheets: self.sheets.clone(),
             formulas: self.formulas.shadow(),
+            xlsx_default_font: self.xlsx_default_font.clone(),
         }
     }
 
@@ -460,6 +462,7 @@ impl Workbook {
             areas,
             names: self.defined_names(),
             mode: self.calculation_mode(),
+            xlsx_default_font: self.xlsx_default_font.clone(),
         }
     }
 
@@ -526,6 +529,10 @@ impl Workbook {
         }
         if self.calculation_mode() != before.mode {
             restore.calculation_mode = Some(before.mode);
+            changed.workbook = true;
+        }
+        if self.xlsx_default_font != before.xlsx_default_font {
+            restore.xlsx_default_font = Some(before.xlsx_default_font.clone());
             changed.workbook = true;
         }
         for put in &restore.put {

@@ -708,7 +708,23 @@ fn populated_cells_keep_the_source_default_font() {
         &format!(r#"<Relationship Id="style" Type="{REL}/styles" Target="styles.xml"/>"#),
     );
     let (book, _) = xlsx::read(&bytes).unwrap();
-    let (bytes, _) = xlsx::write(&book).unwrap();
+    let native = usual_sheets::file::to_json(&book);
+    let restored = usual_sheets::file::from_json(&native).unwrap();
+    let (bytes, _) = xlsx::write(&restored).unwrap();
+    let archive = usual_ooxml::zip::Archive::new(&bytes).unwrap();
+    let styles = archive.read("xl/styles.xml").unwrap().unwrap();
+    let styles = std::str::from_utf8(&styles).unwrap();
+    assert!(styles.contains(r#"<fonts count="3"><font><name val="Arial"/><sz val="10"/></font>"#));
+    let mut changed = book.clone();
+    let blank = usual_sheets::file::to_json(&usual_sheets::Workbook::new());
+    let reverse = changed
+        .apply_with_reverse(usual_sheets::Op::ReplaceWorkbook { file: blank })
+        .unwrap()
+        .reverse;
+    for op in reverse {
+        changed.apply(op).unwrap();
+    }
+    assert_eq!(usual_sheets::file::to_json(&changed), native);
     assert!(bytes.len() < 20_000);
     for checked in [book, xlsx::read(&bytes).unwrap().0] {
         for col in 0..=1 {
@@ -717,4 +733,105 @@ fn populated_cells_keep_the_source_default_font() {
             assert_eq!(format.font_size, Some(10.));
         }
     }
+}
+
+// SHEETS-XLSX-002. A named style can own alignment even when a cell supplies other attributes.
+#[test]
+fn cell_inherits_alignment_from_its_named_style() {
+    let styles = format!(
+        r#"<styleSheet xmlns="{NS}"><cellStyleXfs><xf/><xf><alignment horizontal="right" vertical="center" wrapText="1"/></xf></cellStyleXfs><cellXfs><xf xfId="1" applyAlignment="0"><alignment horizontal="left"/></xf></cellXfs></styleSheet>"#
+    );
+    let bytes = fixture(
+        r#"<sheetData><row r="1"><c r="A1" s="0"><v>5</v></c></row></sheetData>"#,
+        &[("xl/styles.xml", &styles)],
+        &format!(r#"<Relationship Id="style" Type="{REL}/styles" Target="styles.xml"/>"#),
+    );
+    let (book, _) = xlsx::read(&bytes).unwrap();
+    let format = book.format("sheet-1", 0, 0).unwrap();
+    assert_eq!(
+        format.horizontal_align,
+        Some(usual_sheets::HorizontalAlign::Right)
+    );
+    assert_eq!(
+        format.vertical_align,
+        Some(usual_sheets::VerticalAlign::Middle)
+    );
+    assert_eq!(format.wrap, Some(usual_sheets::Wrap::Wrap));
+    assert_eq!(
+        xlsx::read(&xlsx::write(&book).unwrap().0)
+            .unwrap()
+            .0
+            .format("sheet-1", 0, 0)
+            .unwrap(),
+        format,
+    );
+}
+
+// SHEETS-XLSX-002. Hairlines and dotted outlines are distinct Excel stroke styles.
+#[test]
+fn hairline_border_reopens_as_hairline() {
+    let styles = format!(
+        r#"<styleSheet xmlns="{NS}"><borders><border/><border><bottom style="hair"><color rgb="FF123456"/></bottom></border></borders><cellXfs><xf/><xf borderId="1"/></cellXfs></styleSheet>"#
+    );
+    let bytes = fixture(
+        r#"<sheetData><row r="1"><c r="A1" s="1"><v>5</v></c></row></sheetData>"#,
+        &[("xl/styles.xml", &styles)],
+        &format!(r#"<Relationship Id="style" Type="{REL}/styles" Target="styles.xml"/>"#),
+    );
+    let (book, _) = xlsx::read(&bytes).unwrap();
+    let borders = book.borders("sheet-1").unwrap();
+    assert_eq!(
+        borders.horizontal[0].border.style,
+        usual_sheets::BorderStyle::Hairline
+    );
+    assert_eq!(
+        xlsx::read(&xlsx::write(&book).unwrap().0)
+            .unwrap()
+            .0
+            .borders("sheet-1")
+            .unwrap(),
+        borders,
+    );
+}
+
+// SHEETS-XLSX-002. Calc lets stored row heights adapt to the source font and rotation.
+#[test]
+fn automatic_row_height_survives_native_and_excel_reopen() {
+    let bytes = fixture(
+        r#"<sheetData><row r="1" ht="28" customHeight="false"><c r="A1"><v>9</v></c></row></sheetData>"#,
+        &[],
+        "",
+    );
+    let (book, _) = xlsx::read(&bytes).unwrap();
+    let layout = book.layout("sheet-1").unwrap();
+    assert_eq!(layout.rows[0].automatic, Some(true));
+    let native = usual_sheets::file::from_json(&usual_sheets::file::to_json(&book)).unwrap();
+    let (again, _) = xlsx::read(&xlsx::write(&native).unwrap().0).unwrap();
+    assert_eq!(again.layout("sheet-1").unwrap(), layout);
+}
+
+// SHEETS-XLSX-002. The Diner template uses a font family class and an outlined title.
+#[test]
+fn outlined_and_shadowed_fonts_keep_their_family_class() {
+    let styles = format!(
+        r#"<styleSheet xmlns="{NS}"><fonts><font/><font><name val="URW Chancery L"/><sz val="32"/><family val="0"/><outline val="true"/><shadow val="true"/></font></fonts><cellXfs><xf/><xf fontId="1"/></cellXfs></styleSheet>"#
+    );
+    let bytes = fixture(
+        r#"<sheetData><row r="1"><c r="A1" s="1" t="inlineStr"><is><t>Diner</t></is></c></row></sheetData>"#,
+        &[("xl/styles.xml", &styles)],
+        &format!(r#"<Relationship Id="style" Type="{REL}/styles" Target="styles.xml"/>"#),
+    );
+    let (book, _) = xlsx::read(&bytes).unwrap();
+    let format = book.format("sheet-1", 0, 0).unwrap();
+    assert_eq!(format.font_family_class, Some(0));
+    assert_eq!(format.font_outline, Some(true));
+    assert_eq!(format.font_shadow, Some(true));
+    assert_eq!(
+        xlsx::read(&xlsx::write(&book).unwrap().0)
+            .unwrap()
+            .0
+            .format("sheet-1", 0, 0)
+            .unwrap(),
+        format,
+    );
 }

@@ -268,6 +268,7 @@ const escapeHtml = (s: string) =>
     .replaceAll('"', '&quot;');
 
 const CSS_BORDER: Record<Border['style'], string> = {
+  hairline: '0.5px solid',
   solid: '1px solid',
   solidMedium: '2px solid',
   solidThick: '3px solid',

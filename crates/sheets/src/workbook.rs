@@ -20,6 +20,7 @@ use crate::{
 pub struct Workbook {
     pub(crate) sheets: Vec<Sheet>,
     pub(crate) formulas: Formulas,
+    pub(crate) xlsx_default_font: Option<crate::CellFormat>,
 }
 
 /// A sheet, as it is listed.
@@ -82,6 +83,7 @@ impl Workbook {
         Self {
             sheets: vec![Sheet::new(FIRST_SHEET_ID.into(), FIRST_SHEET_NAME.into())],
             formulas: Formulas::default(),
+            xlsx_default_font: None,
         }
     }
 
@@ -89,6 +91,7 @@ impl Workbook {
         Self {
             sheets: Vec::new(),
             formulas: Formulas::default(),
+            xlsx_default_font: None,
         }
     }
 

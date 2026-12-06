@@ -125,7 +125,10 @@ macro_rules! attributes {
 attributes! {
     number_format: NumberFormat,
     font_family: String,
+    font_family_class: u8,
     font_size: f64,
+    font_outline: bool,
+    font_shadow: bool,
     bold: bool,
     italic: bool,
     strikethrough: bool,
@@ -224,6 +227,11 @@ impl FormatPatch {
     pub(crate) fn normalize(&mut self) -> Result<(), Error> {
         if matches!(self.indent, Change::Set(level) if level > 250) {
             return Err(Error::InvalidFormat("indent must be from 0 to 250 levels"));
+        }
+        if matches!(self.font_family_class, Change::Set(class) if class > 5) {
+            return Err(Error::InvalidFormat(
+                "the Excel font family class is from 0 to 5",
+            ));
         }
         if let Change::Set(size) = self.font_size
             && !(1.0..=400.0).contains(&size)

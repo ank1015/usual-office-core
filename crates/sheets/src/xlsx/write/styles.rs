@@ -16,6 +16,7 @@ pub(super) struct Catalog {
     indexes: HashMap<String, usize>,
     styles: Vec<Style>,
     last: Option<usize>,
+    pub default_font: Option<CellFormat>,
     pub differential: Vec<Style>,
 }
 impl Catalog {
@@ -74,8 +75,13 @@ impl Catalog {
         w.close("numFmts");
         let count = self.styles.len().to_string();
         w.open("fonts", &[("count", &count)]);
-        for s in &self.styles {
-            font(&mut w, &s.format, false);
+        for (i, s) in self.styles.iter().enumerate() {
+            let format = if i == 0 {
+                self.default_font.as_ref().unwrap_or(&s.format)
+            } else {
+                &s.format
+            };
+            font(&mut w, format, false);
         }
         w.close("fonts");
         w.open("fills", &[("count", &(self.styles.len() + 1).to_string())]);
@@ -133,6 +139,9 @@ impl Catalog {
 }
 fn has_font(f: &CellFormat) -> bool {
     f.font_family.is_some()
+        || f.font_family_class.is_some()
+        || f.font_outline.is_some()
+        || f.font_shadow.is_some()
         || f.font_size.is_some()
         || f.bold.is_some()
         || f.italic.is_some()
@@ -151,7 +160,16 @@ fn font(w: &mut Writer, f: &CellFormat, dxf: bool) {
     if let Some(v) = &f.font_family {
         w.empty("name", &[("val", v)]);
     }
-    for (tag, value) in [("b", f.bold), ("i", f.italic), ("strike", f.strikethrough)] {
+    if let Some(class) = f.font_family_class {
+        w.empty("family", &[("val", &class.to_string())]);
+    }
+    for (tag, value) in [
+        ("b", f.bold),
+        ("i", f.italic),
+        ("strike", f.strikethrough),
+        ("outline", f.font_outline),
+        ("shadow", f.font_shadow),
+    ] {
         if let Some(v) = value {
             w.empty(tag, &[("val", bit(v))]);
         }
@@ -210,6 +228,7 @@ fn border(w: &mut Writer, b: &BorderPatch) {
                 &[(
                     "style",
                     match v.style {
+                        BorderStyle::Hairline => "hair",
                         BorderStyle::Solid => "thin",
                         BorderStyle::SolidMedium => "medium",
                         BorderStyle::SolidThick => "thick",

@@ -50,6 +50,15 @@ pub struct Restore {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub calculation_mode: Option<CalculationMode>,
+    /// The imported workbook font, null when built-in defaults are used.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "double_option"
+    )]
+    #[cfg_attr(feature = "tsify", tsify(optional, type = "SheetCellFormat | null"))]
+    #[cfg_attr(feature = "schema", schemars(with = "Option<CellFormat>"))]
+    pub xlsx_default_font: Option<Option<CellFormat>>,
     /// The sheets' IDs, in order.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
@@ -696,6 +705,9 @@ impl Workbook {
         if let Some(mode) = restore.calculation_mode {
             self.formulas.mode = mode;
         }
+        if let Some(font) = restore.xlsx_default_font {
+            self.xlsx_default_font = font;
+        }
         if let Some(order) = restore.order {
             let mut sheets: BTreeMap<String, Sheet> = std::mem::take(&mut self.sheets)
                 .into_iter()
@@ -718,6 +730,9 @@ impl Workbook {
     }
 
     fn check_restore(&self, restore: &Restore) -> Result<(), Error> {
+        if let Some(Some(font)) = &restore.xlsx_default_font {
+            crate::xlsx::validate_default_font(font)?;
+        }
         let mut ids: Vec<&str> = self.sheets.iter().map(|s| s.id.as_str()).collect();
         let mut dropped = BTreeSet::new();
         for id in &restore.drop {
