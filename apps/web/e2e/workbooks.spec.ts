@@ -386,10 +386,9 @@ test('[DOCS-BOOK-007] workbook facts, Home download submenu, File New and recent
   await home(page);
   const more = button(page, 'More actions for Annual review');
   await more.click();
-  await item(page, 'Download').click();
   const download = page.waitForEvent('download');
-  await item(page, 'Document 1').click();
-  expect((await download).suggestedFilename()).toBe('Document 1.docx');
+  await item(page, 'Download').click();
+  expect((await download).suggestedFilename()).toBe('Annual review.uoffice');
   await more.click();
   await item(page, 'Delete').click();
   await expect(page.getByRole('dialog')).toContainText('2 documents');

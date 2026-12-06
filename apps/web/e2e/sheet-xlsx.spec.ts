@@ -51,6 +51,7 @@ test('SHEETS-XLSX-005 opens, uploads and downloads a multi-sheet Excel workbook'
   await tab('Total (2)').click();
   await page.getByRole('button', { name: 'File', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Export', exact: true }).hover();
+  await page.getByRole('menuitem', { name: 'This Sheet', exact: true }).hover();
   const excelDownload = page.getByRole('menuitem', {
     name: 'Download as Excel Workbook (.xlsx)',
     exact: true,

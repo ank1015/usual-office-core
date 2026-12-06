@@ -61,7 +61,7 @@ test('[DOCS-FILE-026] Export downloads Markdown and plain text', async ({ page }
     ['Download as Plain Text (.txt)', '.txt', /Do it\r\n$/],
   ] as const) {
     const download = page.waitForEvent('download');
-    await file(page, 'Export', item);
+    await file(page, 'Export', 'This Document', item);
     const saved = await download;
     expect(saved.suggestedFilename()).toBe('Document 1' + ending);
     expect(readFileSync(await saved.path(), 'utf8')).toMatch(body);

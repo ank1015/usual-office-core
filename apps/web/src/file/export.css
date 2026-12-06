@@ -121,3 +121,7 @@
     break-after: auto;
   }
 }
+
+.sheet-active .workbook-print-preview .doc-print-button {
+  background: var(--x-green);
+}

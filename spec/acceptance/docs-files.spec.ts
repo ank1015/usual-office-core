@@ -70,14 +70,17 @@ test('[DOCS-FILE-010] [DOCS-FILE-011] a document downloads as <file name>.docx, 
     .getByRole('menuitem', { name: 'Export', exact: true })
     .click();
   const exports = page.getByRole('menu', { name: 'Export', exact: true });
-  await expect(exports.getByRole('menuitem')).toHaveText([
+  await expect(exports.getByRole('menuitem')).toHaveText(['This Document', 'Choose Tabs…']);
+  await exports.getByRole('menuitem', { name: 'This Document', exact: true }).click();
+  const formats = page.getByRole('menu', { name: 'This Document', exact: true });
+  await expect(formats.getByRole('menuitem')).toHaveText([
     'Download as Word Document (.docx)',
     'Download as PDF (.pdf)',
     'Download as Markdown (.md)',
     'Download as Plain Text (.txt)',
   ]);
   const downloading = page.waitForEvent('download');
-  await exports.getByRole('menuitem', { name: 'Download as Word Document (.docx)' }).click();
+  await formats.getByRole('menuitem', { name: 'Download as Word Document (.docx)' }).click();
   const download = await downloading;
   expect(download.suggestedFilename()).toBe('Q3 report.docx');
   const saved = readFileSync(await download.path());

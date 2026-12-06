@@ -359,16 +359,16 @@ test('File Rename selects the workbook title and Escape cancels a later rename',
   await page.keyboard.press('Escape');
   await expect(name).toHaveValue('Budget');
 });
-test('Create a Copy downloads all grids and Export downloads the current grid', async ({
+test('Create a Copy downloads the workbook file and Export downloads the current grid', async ({
   page,
 }) => {
   await newSpreadsheet(page);
   await addGrid(page);
   const native = page.waitForEvent('download');
   await fileCommand(page, 'Create a Copy', 'Download a copy');
-  expect((await native).suggestedFilename()).toBe('Untitled workbook.usheet');
+  expect((await native).suggestedFilename()).toBe('Untitled workbook.uoffice');
   const csv = page.waitForEvent('download');
-  await fileCommand(page, 'Export', 'Download as CSV UTF-8 (.csv)');
+  await fileCommand(page, 'Export', 'This Sheet', 'Download as CSV UTF-8 (.csv)');
   expect((await csv).suggestedFilename()).toBe('Sheet2.csv');
 });
 test('Info counts each kind of tab and opens the workbook location', async ({ page }) => {

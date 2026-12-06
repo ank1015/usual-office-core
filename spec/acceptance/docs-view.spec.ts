@@ -323,6 +323,7 @@ test('[DOCS-PRINT-002] Download as PDF suggests the document name and uses the s
   const title = await page.title();
   await button(page, 'File').click();
   await page.getByRole('menuitem', { name: 'Export' }).hover();
+  await page.getByRole('menuitem', { name: 'This Document', exact: true }).hover();
   await page.getByRole('menuitem', { name: 'Download as PDF (.pdf)', exact: true }).click();
   const preview = page.getByRole('dialog', { name: 'Print Preview' });
   await expect(preview.getByText(/Save as PDF/)).toBeVisible();
@@ -335,6 +336,7 @@ test('[DOCS-PRINT-002] Download as PDF suggests the document name and uses the s
   await preview.getByRole('button', { name: 'Close' }).click();
   await button(page, 'File').click();
   await page.getByRole('menuitem', { name: 'Export' }).hover();
+  await page.getByRole('menuitem', { name: 'This Document', exact: true }).hover();
   const wordFile = page.waitForEvent('download');
   await page
     .getByRole('menuitem', { name: 'Download as Word Document (.docx)', exact: true })

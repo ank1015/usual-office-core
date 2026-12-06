@@ -411,34 +411,29 @@ export type WorkbookFileTab = {
   sheet?: string;
 };
 
-/** Every link to this workbook's tabs in this JSON, pointed at the new workbook's tabs. */
+/**
+ * Every link to this workbook's tabs in this JSON, a document's or the grids', pointed at the
+ * new workbook and its tabs: a reference's `file`, and any `part` naming one of the tabs.
+ */
 function relinked(json: string, from: string, to: string, ids: ReadonlyMap<string, string>) {
-  if (!json.includes(from)) return json;
+  if (!json.includes(from) && ![...ids.keys()].some((id) => json.includes(id))) return json;
   return JSON.stringify(
     JSON.parse(json, (_key, value: unknown) => {
-      if (
-        value !== null &&
-        typeof value === 'object' &&
-        'file' in value &&
-        value.file === from &&
-        'part' in value &&
-        typeof value.part === 'string'
-      )
-        return { ...value, file: to, part: ids.get(value.part) ?? value.part };
-      return value;
+      if (value === null || typeof value !== 'object' || Array.isArray(value)) return value;
+      const fields = value as { file?: unknown; part?: unknown };
+      const part = typeof fields.part === 'string' ? ids.get(fields.part) : undefined;
+      const file = fields.file === from ? to : undefined;
+      if (part === undefined && file === undefined) return value;
+      return { ...value, ...(file !== undefined && { file }), ...(part !== undefined && { part }) };
     }),
   );
 }
 
 /** The workbook as one file: its tabs in order, each document's content, and the grids. */
 export async function workbookFile(book: string): Promise<WorkbookFile> {
-  const records = (await listFiles()).filter((f) => f.book === book);
-  const tabs = workbookDocuments(
-    records.filter((f) => f.kind !== 'sheets'),
-    book,
-  );
+  const tabs = workbookDocuments(await listFiles(), book);
   const first = found(tabs[0]);
-  const grids = records.find((f) => f.kind === 'sheets');
+  const grids = tabs.some((t) => t.sheet) ? await readFile(sheetsId(book)) : undefined;
   return {
     format: 'usual-office-workbook',
     version: 1,
@@ -1043,24 +1038,16 @@ export function copyWorkbook(book: string, active: string) {
         book: newBook,
         bookName: 'Copy of ' + snapshot.bookName,
         createdAt: Date.now(),
+        content: relinked(snapshot.content, book, newBook, ids),
       });
     for (const doc of docs) {
-      const content = doc.sheet
-        ? ''
-        : JSON.stringify(
-            JSON.parse(doc.content, (key, value) => {
-              if (key === 'link' && value?.file === book)
-                return { ...value, file: newBook, part: ids.get(value.part) ?? value.part };
-              return value;
-            }),
-          );
       put({
         ...doc,
         id: found(ids.get(doc.id)),
         book: newBook,
         bookName: 'Copy of ' + doc.bookName,
         createdAt: Date.now(),
-        content,
+        content: doc.sheet ? '' : relinked(doc.content, book, newBook, ids),
       });
     }
     return { book: newBook, id: found(ids.get(active)) };

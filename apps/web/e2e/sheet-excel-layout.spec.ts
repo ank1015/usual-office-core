@@ -582,7 +582,7 @@ test.describe('the File menu', () => {
     await expect(cell(page, 'A1')).toHaveText('kept');
   });
 
-  test('Create a Copy downloads the grids or copies the workbook on this device', async ({
+  test('Create a Copy downloads the workbook file or copies the workbook on this device', async ({
     page,
   }) => {
     await newSpreadsheet(page);
@@ -592,33 +592,27 @@ test.describe('the File menu', () => {
     const downloading = page.waitForEvent('download');
     await openFile(page, 'Create a Copy', 'Download a copy');
     const download = await downloading;
-    expect(download.suggestedFilename()).toBe('Budget.usheet');
+    expect(download.suggestedFilename()).toBe('Budget.uoffice');
 
     await openFile(page, 'Create a Copy', 'Create a copy on this device');
     await expect(page.getByRole('textbox', { name: 'File name' })).toHaveValue('Copy of Budget');
     await expect(cell(page, 'A1')).toHaveText('kept');
   });
 
-  test('Export downloads the workbook and the sheet as CSV, and prints to PDF', async ({
-    page,
-  }) => {
+  test('Export downloads the sheet as CSV, and prints to PDF', async ({ page }) => {
     await newSpreadsheet(page);
     await page.keyboard.type('Item\nRent, food\n');
     await typeAt(page, 'B1', 'Cost');
     await page.keyboard.type('1200\n');
     await rename(page, 'Budget');
 
-    let downloading = page.waitForEvent('download');
-    await openFile(page, 'Export', 'Download as Workbook (.usheet)');
-    expect((await downloading).suggestedFilename()).toBe('Budget.usheet');
-
-    downloading = page.waitForEvent('download');
-    await openFile(page, 'Export', 'Download as CSV UTF-8 (.csv)');
+    const downloading = page.waitForEvent('download');
+    await openFile(page, 'Export', 'This Sheet', 'Download as CSV UTF-8 (.csv)');
     const csv = await downloading;
     expect(csv.suggestedFilename()).toBe('Sheet1.csv');
     expect(readFileSync(await csv.path(), 'utf8')).toBe('﻿Item,Cost\r\n"Rent, food",1200\r\n');
 
-    await openFile(page, 'Export', 'Download as PDF (.pdf)');
+    await openFile(page, 'Export', 'This Sheet', 'Download as PDF (.pdf)');
     await expect(printView(page)).toBeVisible();
   });
 

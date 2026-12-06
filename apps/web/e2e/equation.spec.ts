@@ -66,6 +66,7 @@ test('[DOCS-INSERT-009, DOCS-REF-003/006, DOCS-FILE-027] reopen a bookmarked equ
   await expect(fields).toHaveText(['Equation 1 Pythagoras', '1']);
   await button('File').click();
   await page.getByRole('menuitem', { name: 'Export', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'This Document', exact: true }).click();
   const downloading = page.waitForEvent('download');
   await page.getByRole('menuitem', { name: 'Download as Word Document (.docx)' }).click();
   const path = testInfo.outputPath('Theorem.docx');

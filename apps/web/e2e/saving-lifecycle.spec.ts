@@ -165,6 +165,7 @@ test('Download as Word has edits made since the last save', async ({ page }) => 
   await page.keyboard.insertText(', unsaved part');
   await page.getByRole('button', { name: 'File', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Export', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'This Document', exact: true }).click();
   const downloading = page.waitForEvent('download');
   await page.getByRole('menuitem', { name: 'Download as Word Document (.docx)' }).click();
   const download = await downloading;
