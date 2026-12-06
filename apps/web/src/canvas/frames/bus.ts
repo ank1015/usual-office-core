@@ -1,0 +1,117 @@
+// The trusted channel to one frame's runtime (CANVAS-EDIT-002): a `MessagePort` handed over
+// once on `uo:ready`, then every message either way over it. Requests carry a `reqId` and
+// their replies, `<type>-result`, echo it.
+
+/** A message to or from the frame runtime: `{ type, … }`. CANVAS-EDIT-003 lists them. */
+export type FrameMessage = { type: string; [field: string]: unknown };
+
+/** How long a reply is waited for (CANVAS-EDIT-002); after it the reply is `null`. */
+export const REPLY_MS = 2000;
+/** How long `uo:snapshot` is waited for. */
+export const SNAPSHOT_MS = 15000;
+
+type Pending = { resolve: (value: unknown) => void; timer: ReturnType<typeof setTimeout> };
+
+export class FrameBus {
+  readonly frame: string;
+  #port: MessagePort | undefined;
+  #queue: FrameMessage[] = [];
+  #pending = new Map<number, Pending>();
+  #handlers = new Map<string, Set<(message: FrameMessage) => void>>();
+  #readyListeners = new Set<() => void>();
+  #nextId = 1;
+  /** The runtime's latest commit `basis` seen (CANVAS-EDIT-004). */
+  basis = 0;
+
+  constructor(frame: string) {
+    this.frame = frame;
+  }
+
+  /** Whether the port is connected. */
+  get ready(): boolean {
+    return this.#port !== undefined;
+  }
+
+  /** Called by the frame host when the runtime said `uo:ready` and the port was sent. */
+  connect(port: MessagePort): void {
+    this.#port?.close();
+    this.#port = port;
+    port.addEventListener('message', (event: MessageEvent<unknown>) => this.#receive(event.data));
+    port.start();
+    const queued = this.#queue;
+    this.#queue = [];
+    for (const message of queued) port.postMessage(message, []);
+    for (const listener of this.#readyListeners) listener();
+  }
+
+  /** Called when the iframe goes away or reloads. Pending requests resolve `null`. */
+  disconnect(): void {
+    this.#port?.close();
+    this.#port = undefined;
+    this.#queue = [];
+    for (const [id, pending] of this.#pending) {
+      clearTimeout(pending.timer);
+      pending.resolve(null);
+      this.#pending.delete(id);
+    }
+  }
+
+  /** Sends a message without a reply. Before the port is connected it waits in a queue. */
+  send(message: FrameMessage): void {
+    if (this.#port) this.#port.postMessage(message, []);
+    else this.#queue.push(message);
+  }
+
+  /**
+   * Sends a request and resolves with the reply's `result` field, or `null` when none came in
+   * time (or the frame went away). Requests made before the port is connected wait for it, and
+   * their time starts when they are made.
+   */
+  request<T = unknown>(
+    type: string,
+    fields: Record<string, unknown> = {},
+    timeout?: number,
+  ): Promise<T | null> {
+    const reqId = this.#nextId++;
+    const ms = timeout ?? (type === 'uo:snapshot' ? SNAPSHOT_MS : REPLY_MS);
+    return new Promise<T | null>((resolve) => {
+      const timer = setTimeout(() => {
+        this.#pending.delete(reqId);
+        resolve(null);
+      }, ms);
+      this.#pending.set(reqId, { resolve: resolve as (value: unknown) => void, timer });
+      this.send({ ...fields, type, reqId });
+    });
+  }
+
+  /** Calls `handler` for each message of a type from the runtime. Returns the unsubscribe. */
+  on(type: string, handler: (message: FrameMessage) => void): () => void {
+    let set = this.#handlers.get(type);
+    if (!set) this.#handlers.set(type, (set = new Set()));
+    set.add(handler);
+    return () => set.delete(handler);
+  }
+
+  /** Calls `listener` each time the port connects (the first load and every reload). */
+  onReady(listener: () => void): () => void {
+    this.#readyListeners.add(listener);
+    return () => this.#readyListeners.delete(listener);
+  }
+
+  #receive(data: unknown): void {
+    if (typeof data !== 'object' || data === null) return;
+    const message = data as FrameMessage;
+    if (typeof message.type !== 'string') return;
+    const reqId = message['reqId'];
+    if (typeof reqId === 'number' && message.type.endsWith('-result')) {
+      const pending = this.#pending.get(reqId);
+      if (pending) {
+        this.#pending.delete(reqId);
+        clearTimeout(pending.timer);
+        pending.resolve(message['result'] ?? null);
+      }
+      return;
+    }
+    for (const handler of this.#handlers.get(message.type) ?? []) handler(message);
+  }
+}
