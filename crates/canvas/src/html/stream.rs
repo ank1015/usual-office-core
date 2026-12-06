@@ -300,6 +300,9 @@ impl StreamDoc {
         if frame_locked {
             return Err(HtmlError::locked("the frame is locked"));
         }
+        // spec: a chunk is checked by CANVAS-AGENT-016's list (bytes, lock, inline data); the
+        // 100,000-element limit needs a parse, so it is not checked per chunk (append_stream
+        // checks it) and a frame streamed past it refuses the next write instead.
         if self.text.len() + chunk.len() > limits::SOURCE_BYTES {
             return Err(HtmlError::too_large(
                 "a frame's source may be at most 3,000,000 bytes",
