@@ -140,7 +140,7 @@ pub fn element_id(n: u32) -> String {
     format!("e{n}")
 }
 
-fn assign_fresh(tree: &mut Tree, from: u32) -> u32 {
+pub(crate) fn assign_fresh(tree: &mut Tree, from: u32) -> u32 {
     let mut next = from;
     let elements: Vec<NodeId> = tree.elements().collect();
     for n in elements {
@@ -153,7 +153,7 @@ fn assign_fresh(tree: &mut Tree, from: u32) -> u32 {
     next
 }
 
-fn index_ids(tree: &Tree) -> BTreeMap<u32, NodeId> {
+pub(crate) fn index_ids(tree: &Tree) -> BTreeMap<u32, NodeId> {
     tree.elements().map(|n| (tree.el(n).id, n)).collect()
 }
 
