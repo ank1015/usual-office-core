@@ -47,15 +47,14 @@ test('[SHEETS-FORMULA-007] a formula error shows its code in the grid', async ({
   await expect(cell(page, 'A1')).toHaveText('#DIV/0!');
 });
 
-test('[SHEETS-FORMULA-007] an empty formula value shows nothing, but the input is still there', async ({
+test('[SHEETS-FORMULA-007] a formula naming an empty cell shows 0, as Excel does', async ({
   page,
 }) => {
   await newSpreadsheet(page);
   await writeCell(page, 'A1', '=Z99');
   await cell(page, 'A1').click();
-  // Check that A1 really has the formula before accepting a blank grid cell.
   await expect(formulaBar(page)).toHaveValue('=Z99');
-  await expect(cell(page, 'A1')).toBeEmpty();
+  await expect(cell(page, 'A1')).toHaveText('0');
 });
 
 test('[SHEETS-FORMULA-008] an unsuccessful edit leaves the previously saved formula and value openable', async ({
