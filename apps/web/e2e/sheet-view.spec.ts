@@ -34,7 +34,7 @@ test('View freezes with a thin divider and finds its controls through search', a
   await newSheetWorkbook(page);
   await page.getByRole('tab', { name: 'View', exact: true }).click();
   await view(page).getByRole('button', { name: 'Freeze Panes' }).click();
-  await page.getByRole('menuitem', { name: /Top Row/ }).click();
+  await page.getByRole('menuitemradio', { name: /Top Row/ }).click();
   await expect(page.locator('.grid-divider-row')).toHaveCSS('height', '2px');
   await view(page).getByRole('button', { name: 'Freeze Panes' }).click();
   await page.getByRole('menuitem', { name: 'Unfreeze Panes' }).click();

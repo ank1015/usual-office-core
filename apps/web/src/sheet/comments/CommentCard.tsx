@@ -99,8 +99,10 @@ export function CommentCard({ pending }: { pending: boolean }) {
   const [dismissed, setDismissed] = useState<Selection>();
   // Another sheet shown: the cell hovered or pinned was on the one before, and is not this
   // sheet's cell of the same place.
+  const [selectionOf, setSelectionOf] = useState(editor.selection);
   const [sheetOf, setSheetOf] = useState(editor.sheet);
-  if (sheetOf !== editor.sheet) {
+  if (sheetOf !== editor.sheet || selectionOf !== editor.selection) {
+    setSelectionOf(editor.selection);
     setSheetOf(editor.sheet);
     setHover(undefined);
     setPinned(undefined);

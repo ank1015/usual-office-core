@@ -354,10 +354,15 @@ test('SHEETS-CLIP-004: keyboard Cell actions exposes Paste Special and Insert Co
   await page.keyboard.press('ArrowLeft');
   await expect(special).toBeFocused();
   await page.keyboard.press('ArrowDown');
-  await expect(menu.getByRole('menuitem', { name: 'Insert Copied Cells…' })).toBeFocused();
+  await menu.getByRole('menuitem', { name: 'Insert', exact: true }).focus();
+  await page.keyboard.press('ArrowRight');
+  await page
+    .getByRole('menu', { name: 'Insert', exact: true })
+    .getByRole('menuitem', { name: 'Insert Copied Cells…' })
+    .focus();
   await page.keyboard.press('ArrowRight');
   const insert = page.getByRole('menu', { name: 'Insert Copied Cells…' });
-  await expect(insert.getByRole('menuitem', { name: 'Shift cells right' })).toBeFocused();
+  await expect(insert.getByRole('menuitem', { name: 'Shift Cells Right' })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(cell(page, 'C3')).toHaveText('copied');
   await page.keyboard.press('ControlOrMeta+z');
@@ -408,7 +413,7 @@ test('SHEETS-GRID-010: wheel scrolls six rows and a modifier zooms the sheet', a
   await page.keyboard.down('ControlOrMeta');
   try {
     await page.mouse.wheel(0, -100);
-    await expect(page.getByRole('group', { name: 'Zoom' })).toContainText('110%');
+    await expect(page.getByRole('textbox', { name: 'Zoom percentage' })).toHaveValue('110%');
   } finally {
     await page.keyboard.up('ControlOrMeta');
   }

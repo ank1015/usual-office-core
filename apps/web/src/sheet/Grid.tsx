@@ -456,7 +456,14 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
           if (!e.shiftKey && anchor) setDatePicker({ today: now, anchor });
         } else {
           const field = e.currentTarget;
-          field.setRangeText(text, field.selectionStart, field.selectionEnd, 'end');
+          const prefix = field.value.slice(0, field.selectionStart);
+          const separate = e.shiftKey && /\d{1,2}\/\d{1,2}\/\d{4}$/.test(prefix);
+          field.setRangeText(
+            separate ? ' ' + text : text,
+            field.selectionStart,
+            field.selectionEnd,
+            'end',
+          );
           editor.edit.update({ text: field.value, caret: field.selectionEnd, pointing: undefined });
         }
         return;

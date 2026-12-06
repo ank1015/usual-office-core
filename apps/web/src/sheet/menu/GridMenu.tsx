@@ -259,7 +259,7 @@ export function GridMenu() {
   if (!at) return null;
   const multi = editor.selection.prior.length > 0;
   const sections: MenuEntry[][] = [
-    clipboardItems(editor, !multi),
+    clipboardItems(editor),
     [...rowColumnItems(editor), clearContents(editor)],
     ...(multi ? [] : [[filterItem(editor), ...sortItems(editor)]]),
     multi ? [formatItem()] : [formatItem(), linkItem(editor)],

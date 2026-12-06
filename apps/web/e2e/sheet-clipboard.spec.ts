@@ -693,7 +693,16 @@ for (const [direction, shifted] of [
     ]);
     await select(page, 'A1');
     await copyForMenu(page);
-    await menu(page, 'C3', 'Insert Copied Cells…', `Shift cells ${direction}`);
+    await cell(page, 'C3').click({ button: 'right' });
+    for (const [parent, name] of [
+      ['Cell actions', 'Insert'],
+      ['Insert', 'Insert Copied Cells…'],
+      ['Insert Copied Cells…', direction === 'right' ? 'Shift Cells Right' : 'Shift Cells Down'],
+    ] as const)
+      await page
+        .getByRole('menu', { name: parent, exact: true })
+        .getByRole('menuitem', { name, exact: true })
+        .click();
     await expect(cell(page, 'C3')).toHaveText('copied');
     await expect(cell(page, shifted)).toHaveText('existing');
     await page.keyboard.press('ControlOrMeta+Z');

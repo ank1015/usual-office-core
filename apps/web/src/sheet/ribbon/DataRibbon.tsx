@@ -131,7 +131,7 @@ export function DataRibbon() {
           label="Split Text to Columns"
           icon="data:text-to-columns"
           text
-          onClick={() => openTextToColumns(editor)}
+          onClick={() => openTextToColumns()}
         />
         <Button
           label="Flash Fill"

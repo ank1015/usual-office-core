@@ -243,8 +243,8 @@ test('Data Validation: a whole number rule, with Excel’s Stop alert, Retry and
   await form.getByRole('textbox', { name: 'Minimum', exact: true }).fill('1');
   await form.getByRole('textbox', { name: 'Maximum', exact: true }).fill('10');
   await form.getByRole('tab', { name: 'Error Alert' }).click();
-  await form.getByRole('textbox', { name: 'Title', exact: true }).fill('Too big');
-  await form.getByRole('textbox', { name: 'Error message' }).fill('From 1 to 10.');
+  await form.getByRole('textbox', { name: 'Alert Title', exact: true }).fill('Too big');
+  await form.getByRole('textbox', { name: 'Alert Message' }).fill('From 1 to 10.');
   await form.getByRole('button', { name: 'Apply', exact: true }).click();
   await expect(form).toBeHidden();
 
@@ -264,12 +264,12 @@ test('Data Validation: a whole number rule, with Excel’s Stop alert, Retry and
   await expect(page.getByRole('textbox', { name: 'Name box' })).toHaveValue('A1');
 });
 
-test('Data Validation: Warning asks to continue, Information keeps the value', async ({ page }) => {
+test('Data Validation: Warning asks to continue, Blocking rejects the value', async ({ page }) => {
   await newSpreadsheet(page);
   await openData(page);
   for (const [address, style] of [
     ['A1', 'Warning'],
-    ['B1', 'Information'],
+    ['B1', 'Blocking'],
   ] as const) {
     await cell(page, address).click();
     await page.getByRole('button', { name: 'Data Validation', exact: true }).click();
@@ -278,7 +278,7 @@ test('Data Validation: Warning asks to continue, Information keeps the value', a
     await selectIn(form.getByRole('combobox', { name: 'Data', exact: true }), 'Less than or equal');
     await form.getByRole('textbox', { name: 'Maximum', exact: true }).fill('3');
     await form.getByRole('tab', { name: 'Error Alert' }).click();
-    await selectIn(form.getByRole('combobox', { name: 'Style' }), style);
+    await form.getByRole('radio', { name: style }).check();
     await form.getByRole('button', { name: 'Apply', exact: true }).click();
     await expect(form).toBeHidden();
   }
@@ -290,8 +290,8 @@ test('Data Validation: Warning asks to continue, Information keeps the value', a
   await expect(cell(page, 'A1')).toHaveText('long');
   await cell(page, 'B1').click();
   await page.keyboard.type('longer\n');
-  await alert.getByRole('button', { name: 'OK' }).click();
-  await expect(cell(page, 'B1')).toHaveText('longer');
+  await alert.getByRole('button', { name: 'Cancel' }).click();
+  await expect(cell(page, 'B1')).toHaveText('');
 });
 
 test('Data Validation: a list with its in-cell dropdown, its input message, from a picked range', async ({
@@ -377,10 +377,13 @@ test('Split Text to Columns: delimited, consecutive as one, a skipped column', a
   await cell(page, 'A2').click({ modifiers: ['Shift'] });
   await openData(page);
   await page.getByRole('button', { name: 'Split Text to Columns', exact: true }).click();
-  const split = dialog(page, 'Split Text to Columns');
+  const split = page.getByRole('complementary', { name: 'Split Text to Columns' });
+  await split.getByText('Advanced options').click();
   await expect(split.getByRole('radio', { name: 'Delimited' })).toBeChecked();
-  await split.getByRole('checkbox', { name: 'Tab' }).uncheck();
-  await split.getByRole('checkbox', { name: 'Comma' }).check();
+  await expect(split.getByRole('button', { name: 'Comma' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   await split.getByRole('checkbox', { name: 'Treat consecutive delimiters as one' }).check();
   const preview = split.getByRole('region', { name: 'Preview' });
   await expect(preview.getByRole('row')).toHaveCount(3);
@@ -402,7 +405,8 @@ test('Split Text to Columns: fixed width, to a destination, asking before replac
   await cell(page, 'A1').click();
   await openData(page);
   await page.getByRole('button', { name: 'Split Text to Columns', exact: true }).click();
-  const split = dialog(page, 'Split Text to Columns');
+  const split = page.getByRole('complementary', { name: 'Split Text to Columns' });
+  await split.getByText('Advanced options').click();
   await split.getByRole('radio', { name: 'Fixed width' }).check();
   await split.getByRole('textbox', { name: /Column breaks/ }).fill('2, 4');
   await expect(split.getByRole('region', { name: 'Preview' })).toContainText('cd');
@@ -410,7 +414,9 @@ test('Split Text to Columns: fixed width, to a destination, asking before replac
   await dialog(page, 'Split Text to Columns')
     .getByText("There's already data here. Do you want to replace it?")
     .waitFor();
-  await split.getByRole('button', { name: 'OK', exact: true }).click();
+  await dialog(page, 'Split Text to Columns')
+    .getByRole('button', { name: 'OK', exact: true })
+    .click();
   await expect(cell(page, 'A1')).toHaveText('ab');
   await expect(cell(page, 'B1')).toHaveText('cd');
   await expect(cell(page, 'C1')).toHaveText('ef');
@@ -419,6 +425,7 @@ test('Split Text to Columns: fixed width, to a destination, asking before replac
   await page.keyboard.type('xy\n');
   await cell(page, 'A1').click();
   await page.getByRole('button', { name: 'Split Text to Columns', exact: true }).click();
+  await split.getByText('Advanced options').click();
   await split.getByRole('radio', { name: 'Fixed width' }).check();
   await split.getByRole('textbox', { name: /Column breaks/ }).fill('1');
   await split.getByRole('textbox', { name: 'Destination' }).fill('A5');
@@ -603,7 +610,7 @@ test('[SHEETS-DATA-UI-002] validation accepts a picked bound and uses the defaul
   await cell(page, 'B1').click();
   await page.keyboard.type('3\n');
   await expect(dialog(page, 'Data Validation').getByRole('alert')).toHaveText(
-    "This value doesn't match the data validation restrictions defined for this cell.",
+    'This cell must contain a whole number between $A$1 and 10.',
   );
 });
 
@@ -616,9 +623,15 @@ test('[SHEETS-DATA-UI-003] Split Text to Columns detects comma-separated data', 
   await cell(page, 'A2').click({ modifiers: ['Shift'] });
   await openData(page);
   await page.getByRole('button', { name: 'Split Text to Columns' }).click();
-  const split = dialog(page, 'Split Text to Columns');
-  await expect(split.getByRole('checkbox', { name: 'Comma', exact: true })).toBeChecked();
-  await expect(split.getByRole('checkbox', { name: 'Tab', exact: true })).not.toBeChecked();
+  const split = page.getByRole('complementary', { name: 'Split Text to Columns' });
+  await expect(split.getByRole('button', { name: 'Comma', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(split.getByRole('button', { name: 'Tab', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
   await split.getByRole('button', { name: 'Apply' }).click();
   await expect(cell(page, 'C2')).toHaveText('black');
 });

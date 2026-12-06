@@ -171,6 +171,10 @@
   /* ─── Custom Sort ───────────────────────────────────────────────────────────────────────── */
 
   .editor .x-dialog.sheet-dialog.x-sort-dialog {
+    inset-block: clamp(8px, 16dvh, 150px) auto;
+    margin-block: 0;
+    max-height: calc(100dvh - clamp(8px, 16dvh, 150px) - 8px);
+    overflow: auto;
     width: min(696px, calc(100vw - 32px));
   }
 
@@ -548,5 +552,74 @@
 
   .editor .x-dialog.sheet-dialog.x-axis-dialog {
     width: min(280px, calc(100vw - 32px));
+  }
+}
+
+@scope (.sheet-surface) {
+  .x-split-pane {
+    display: grid;
+    gap: 18px;
+    font-size: 14px;
+  }
+  .x-delimiter-buttons {
+    border: 0;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .x-delimiter-buttons legend {
+    margin-bottom: 8px;
+    font-weight: 600;
+  }
+  .x-delimiter-buttons button,
+  .x-split-apply {
+    padding: 5px 10px;
+    border: 1px solid var(--x-stroke);
+    border-radius: 4px;
+    background: var(--x-surface);
+  }
+  .x-delimiter-buttons button[aria-pressed='true'] {
+    border-color: var(--x-green);
+    background: var(--x-green-soft);
+  }
+  .x-delimiter-buttons label,
+  .x-split-pane .x-field {
+    display: grid;
+    gap: 4px;
+    width: 100%;
+    margin-block: 6px;
+  }
+  .x-split-pane input:not([type='checkbox'], [type='radio']) {
+    width: 100%;
+    border: 1px solid var(--x-stroke);
+    min-height: 28px;
+    padding: 2px 6px;
+  }
+  .x-split-pane details summary {
+    cursor: pointer;
+  }
+  .x-split-pane fieldset:not(.x-delimiter-buttons) {
+    display: grid;
+    gap: 4px;
+    margin-block: 8px;
+    border: 1px solid var(--x-stroke);
+  }
+  .x-split-pane .x-split-row {
+    display: grid;
+  }
+  .x-split-pane .x-split-preview {
+    overflow: auto;
+  }
+  .x-split-apply {
+    justify-self: start;
+    min-width: 80px;
+    background: var(--x-green);
+    color: white;
+  }
+  .x-split-apply:disabled {
+    background: var(--x-hover);
+    color: var(--x-disabled);
   }
 }

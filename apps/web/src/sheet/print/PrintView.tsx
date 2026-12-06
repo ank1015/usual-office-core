@@ -109,8 +109,14 @@ export function PrintView() {
 
   useLayoutEffect(() => {
     const el = dialog.current;
+    const grid = document.querySelector<HTMLElement>('.sheet-surface [role=grid]');
+    const left = grid?.scrollLeft,
+      top = grid?.scrollTop;
     if (el !== null && !el.open) el.showModal();
-    back.current?.focus();
+    back.current?.focus({ preventScroll: true });
+    return () => {
+      if (grid && left !== undefined && top !== undefined) grid.scrollTo(left, top);
+    };
   }, []);
 
   useLayoutEffect(() => {

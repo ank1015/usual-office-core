@@ -17,13 +17,28 @@ import {
 import { useState } from 'react';
 
 import { type Editor, useEditor } from '../../editor.tsx';
-import { openDialog, RibbonDialog } from '../controls.tsx';
+import { openPane, RibbonDialog } from '../controls.tsx';
 import { Select } from '../Select.tsx';
 
-export function openTextToColumns(editor: Editor) {
+export function openTextToColumns() {
+  openPane({
+    id: 'split-text',
+    title: 'Split Text to Columns',
+    render: (close) => <SplitSelection close={close} />,
+  });
+}
+
+function SplitSelection({ close }: { close: () => void }) {
+  const editor = useEditor();
   const range = editor.selection.last;
-  const delimiter = detectDelimiter(editor, range);
-  openDialog((close) => <TextToColumnsDialog range={range} delimiter={delimiter} close={close} />);
+  return (
+    <TextToColumns
+      key={editor.sheet + JSON.stringify(range)}
+      range={range}
+      delimiter={detectDelimiter(editor, range)}
+      close={close}
+    />
+  );
 }
 
 const DELIMITERS: [Exclude<SplitDelimiter['type'], 'custom'>, string][] = [
@@ -83,7 +98,7 @@ function formatName(format: SplitColumnFormat): string {
   }
 }
 
-function TextToColumnsDialog({
+function TextToColumns({
   range,
   delimiter,
   close,
@@ -95,6 +110,7 @@ function TextToColumnsDialog({
   const editor = useEditor();
   const [kind, setKind] = useState<'delimited' | 'fixed'>('delimited');
   const [chosen, setChosen] = useState<Set<string>>(() => new Set([delimiter]));
+  const [advanced, setAdvanced] = useState(false);
   const [other, setOther] = useState('');
   const [consecutive, setConsecutive] = useState(false);
   const [qualifier, setQualifier] = useState<SplitQualifier>('doubleQuote');
@@ -179,6 +195,16 @@ function TextToColumnsDialog({
       options,
     });
     if (applied) {
+      const writes = result?.value?.writes ?? [];
+      const last = writes.reduce(
+        (area, { at }) => ({
+          ...area,
+          endRow: Math.max(area.endRow, at.row),
+          endCol: Math.max(area.endCol, at.col),
+        }),
+        { startRow: origin.row, endRow: origin.row, startCol: origin.col, endCol: origin.col },
+      );
+      editor.setSelection({ active: origin, prior: [], last });
       close();
       editor.focusGrid();
     }
@@ -197,80 +223,107 @@ function TextToColumnsDialog({
       </RibbonDialog>
     );
 
+  function toggle(type: string) {
+    const next = new Set(chosen);
+    if (next.has(type)) next.delete(type);
+    else next.add(type);
+    setChosen(next);
+  }
+
   return (
-    <RibbonDialog
-      title="Split Text to Columns"
-      close={close}
-      action="Apply"
-      submit={() => split(false)}
-      disabled={result?.value === undefined || result.value.writes.length === 0}
-      className="x-split-dialog"
-    >
-      <fieldset className="x-radios">
-        <legend>Original data type</legend>
-        <label className="x-check">
-          <input
-            type="radio"
-            name="split-kind"
-            checked={kind === 'delimited'}
-            onChange={() => setKind('delimited')}
-          />
-          Delimited
-        </label>
-        <label className="x-check">
-          <input
-            type="radio"
-            name="split-kind"
-            checked={kind === 'fixed'}
-            onChange={() => setKind('fixed')}
-          />
-          Fixed width
-        </label>
-      </fieldset>
-      {kind === 'delimited' ? (
-        <>
-          <fieldset className="x-split-delimiters">
-            <legend>Delimiters</legend>
-            {DELIMITERS.map(([type, label]) => (
-              <label key={type} className="x-check">
-                <input
-                  type="checkbox"
-                  checked={chosen.has(type)}
-                  onChange={(e) => {
-                    const next = new Set(chosen);
-                    if (e.currentTarget.checked) next.add(type);
-                    else next.delete(type);
-                    setChosen(next);
-                  }}
-                />
-                {label}
-              </label>
-            ))}
-            <span className="x-split-other">
-              <label className="x-check">
-                <input
-                  type="checkbox"
-                  checked={chosen.has('other')}
-                  onChange={(e) => {
-                    const next = new Set(chosen);
-                    if (e.currentTarget.checked) next.add('other');
-                    else next.delete('other');
-                    setChosen(next);
-                  }}
-                />
-                Other
-              </label>
-              <input
-                aria-label="Other delimiter"
-                maxLength={32}
-                value={other}
-                onChange={(e) => {
-                  setOther(e.currentTarget.value);
-                  if (e.currentTarget.value !== '') setChosen(new Set([...chosen, 'other']));
-                }}
-              />
-            </span>
-          </fieldset>
+    <div className="x-split-pane">
+      {kind === 'delimited' && (
+        <fieldset className="x-delimiter-buttons">
+          <legend>Select Delimiters</legend>
+          {[...DELIMITERS, ['other', 'Custom'] as const].map(([type, label]) => (
+            <button
+              type="button"
+              key={type}
+              aria-pressed={chosen.has(type)}
+              onClick={() => toggle(type)}
+            >
+              {label}
+            </button>
+          ))}
+          <label>
+            Custom Value
+            <input
+              value={other}
+              onChange={(e) => {
+                setOther(e.currentTarget.value);
+                if (e.currentTarget.value) setChosen(new Set([...chosen, 'other']));
+              }}
+            />
+          </label>
+        </fieldset>
+      )}
+      <section className="x-split-preview" aria-label="Preview">
+        <span className="x-split-preview-title">Preview</span>
+        {rows.length === 0 ? (
+          <p className="x-hint">No fields to split.</p>
+        ) : (
+          <table>
+            {advanced && (
+              <thead>
+                <tr>
+                  <th scope="col">Row</th>
+                  {Array.from({ length: columns }, (_, i) => (
+                    <th
+                      key={i}
+                      aria-selected={i === column}
+                      onClick={() => setColumn(i)}
+                      data-skip={formatAt(i).type === 'skip' || undefined}
+                    >
+                      {formatName(formatAt(i))}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+            )}
+            <tbody>
+              {rows.map(([row, cells]) => (
+                <tr key={row}>
+                  <th scope="row">{row + 1}</th>
+                  {Array.from({ length: columns }, (_, i) => (
+                    <td
+                      key={i}
+                      aria-selected={i === column}
+                      data-skip={formatAt(i).type === 'skip' || undefined}
+                      onClick={() => setColumn(i)}
+                    >
+                      {cells[i] ?? ''}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
+      <details open={advanced} onToggle={(e) => setAdvanced(e.currentTarget.open)}>
+        <summary>Advanced options</summary>
+        <fieldset className="x-radios">
+          <legend>Original data type</legend>
+          <label className="x-check">
+            <input
+              type="radio"
+              name="split-kind"
+              checked={kind === 'delimited'}
+              onChange={() => setKind('delimited')}
+            />
+            Delimited
+          </label>
+          <label className="x-check">
+            <input
+              type="radio"
+              name="split-kind"
+              checked={kind === 'fixed'}
+              onChange={() => setKind('fixed')}
+            />
+            Fixed width
+          </label>
+        </fieldset>
+        {kind === 'delimited' ? (
           <div className="x-split-row">
             <label className="x-check">
               <input
@@ -292,128 +345,97 @@ function TextToColumnsDialog({
               </Select>
             </label>
           </div>
-        </>
-      ) : (
+        ) : (
+          <label className="x-field">
+            <span>Column breaks (characters from the start)</span>
+            <input
+              placeholder="5, 10"
+              aria-invalid={badWidths || undefined}
+              value={breaks}
+              onChange={(e) => setBreaks(e.currentTarget.value)}
+            />
+          </label>
+        )}
         <label className="x-field">
-          <span>Column breaks (characters from the start)</span>
+          <span>Destination</span>
           <input
-            placeholder="5, 10"
-            aria-invalid={badWidths || undefined}
-            value={breaks}
-            onChange={(e) => setBreaks(e.currentTarget.value)}
+            aria-invalid={at === undefined || undefined}
+            value={destination}
+            onChange={(e) => setDestination(e.currentTarget.value)}
           />
         </label>
-      )}
-      <label className="x-field">
-        <span>Destination</span>
-        <input
-          aria-invalid={at === undefined || undefined}
-          value={destination}
-          onChange={(e) => setDestination(e.currentTarget.value)}
-        />
-      </label>
-      <section className="x-split-preview" aria-label="Preview">
-        <span className="x-split-preview-title">Data preview</span>
-        {rows.length === 0 ? (
-          <p className="x-hint">No fields to split.</p>
-        ) : (
-          <table>
-            <thead>
-              <tr>
-                {Array.from({ length: columns }, (_, i) => (
-                  <th
-                    key={i}
-                    aria-selected={i === column}
-                    onClick={() => setColumn(i)}
-                    data-skip={formatAt(i).type === 'skip' || undefined}
-                  >
-                    {formatName(formatAt(i))}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map(([row, cells]) => (
-                <tr key={row}>
-                  {Array.from({ length: columns }, (_, i) => (
-                    <td
-                      key={i}
-                      aria-selected={i === column}
-                      data-skip={formatAt(i).type === 'skip' || undefined}
-                      onClick={() => setColumn(i)}
-                    >
-                      {cells[i] ?? ''}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </section>
-      {columns > 0 ? (
-        <fieldset className="x-radios x-split-format">
-          <legend>{`Column data format (column ${column + 1})`}</legend>
-          <label className="x-check">
-            <input
-              type="radio"
-              name="split-format"
-              checked={current.type === 'general'}
-              onChange={() => setFormat({ type: 'general' })}
-            />
-            General
-          </label>
-          <label className="x-check">
-            <input
-              type="radio"
-              name="split-format"
-              checked={current.type === 'text'}
-              onChange={() => setFormat({ type: 'text' })}
-            />
-            Text
-          </label>
-          <span className="x-split-date">
+        {columns > 0 ? (
+          <fieldset className="x-radios x-split-format">
+            <legend>{`Column data format (column ${column + 1})`}</legend>
             <label className="x-check">
               <input
                 type="radio"
                 name="split-format"
-                checked={current.type === 'date'}
-                onChange={() => setFormat({ type: 'date', order })}
+                checked={current.type === 'general'}
+                onChange={() => setFormat({ type: 'general' })}
               />
-              Date
+              General
             </label>
-            <Select
-              aria-label="Date order"
-              value={current.type === 'date' ? current.order : order}
-              onChange={(e) => {
-                const next = e.currentTarget.value as DateOrder;
-                setOrder(next);
-                if (current.type === 'date') setFormat({ type: 'date', order: next });
-              }}
-            >
-              {ORDERS.map((o) => (
-                <option key={o} value={o}>
-                  {o.toUpperCase()}
-                </option>
-              ))}
-            </Select>
-          </span>
-          <label className="x-check">
-            <input
-              type="radio"
-              name="split-format"
-              checked={current.type === 'skip'}
-              onChange={() => setFormat({ type: 'skip' })}
-            />
-            Do not import column (skip)
-          </label>
-        </fieldset>
-      ) : null}
+            <label className="x-check">
+              <input
+                type="radio"
+                name="split-format"
+                checked={current.type === 'text'}
+                onChange={() => setFormat({ type: 'text' })}
+              />
+              Text
+            </label>
+            <span className="x-split-date">
+              <label className="x-check">
+                <input
+                  type="radio"
+                  name="split-format"
+                  checked={current.type === 'date'}
+                  onChange={() => setFormat({ type: 'date', order })}
+                />
+                Date
+              </label>
+              <Select
+                aria-label="Date order"
+                value={current.type === 'date' ? current.order : order}
+                onChange={(e) => {
+                  const next = e.currentTarget.value as DateOrder;
+                  setOrder(next);
+                  if (current.type === 'date') setFormat({ type: 'date', order: next });
+                }}
+              >
+                {ORDERS.map((o) => (
+                  <option key={o} value={o}>
+                    {o.toUpperCase()}
+                  </option>
+                ))}
+              </Select>
+            </span>
+            <label className="x-check">
+              <input
+                type="radio"
+                name="split-format"
+                checked={current.type === 'skip'}
+                onChange={() => setFormat({ type: 'skip' })}
+              />
+              Do not import column (skip)
+            </label>
+          </fieldset>
+        ) : null}
+      </details>
+      <button
+        type="button"
+        className="x-split-apply"
+        onClick={() => split(false)}
+        disabled={!result?.value?.writes.length}
+      >
+        Apply
+      </button>
       {result?.error === undefined ? null : (
         <p className="ribbon-error" role="alert">
           {result.error}
         </p>
       )}
-    </RibbonDialog>
+    </div>
   );
 }

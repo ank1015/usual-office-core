@@ -35,19 +35,15 @@ export function FindResults({
   sheets,
   matches,
   names,
-  workbookScope,
   show,
 }: {
   book: string;
   sheets: Map<string, string>;
   matches: Match[];
   names: ResultName[];
-  workbookScope: boolean;
   show: (match: Match) => void;
 }) {
-  const headings = workbookScope
-    ? ['Book', 'Sheet', 'Name', 'Cell', 'Value', 'Formula']
-    : ['Sheet', 'Cell', 'Value'];
+  const headings = ['Book', 'Sheet', 'Name', 'Cell', 'Value', 'Formula'];
 
   return (
     <section className="find-results" aria-labelledby="find-results-title">
@@ -55,7 +51,7 @@ export function FindResults({
         Results found ({matches.length})
       </h3>
       <div className="find-result-scroll">
-        <table aria-labelledby="find-results-title" data-workbook={workbookScope || undefined}>
+        <table aria-labelledby="find-results-title">
           <thead>
             <tr>
               {headings.map((heading) => (
@@ -78,16 +74,16 @@ export function FindResults({
                 .join(', ');
               return (
                 <tr key={`${sheet}:${row}:${col}`} onClick={() => show(match)}>
-                  {workbookScope && <td>{book}</td>}
+                  <td>{book}</td>
                   <td>{sheets.get(sheet)}</td>
-                  {workbookScope && <td>{defined}</td>}
+                  <td>{defined}</td>
                   <td>
                     <button type="button" className="sheet-tool find-result-cell">
                       {address}
                     </button>
                   </td>
                   <td>{cell?.display}</td>
-                  {workbookScope && <td>{isFormula(cell?.input) ? cell.input : ''}</td>}
+                  <td>{isFormula(cell?.input) ? cell.input : ''}</td>
                 </tr>
               );
             })}

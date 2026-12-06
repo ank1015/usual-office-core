@@ -56,6 +56,7 @@ export function Select({
   value,
   defaultValue,
   displayLabel,
+  optionIcons,
   onChange,
   onFocus,
   disabled,
@@ -69,6 +70,7 @@ export function Select({
   value?: string | number | undefined;
   defaultValue?: string | number | undefined;
   /** Short label for the closed control when options need their full names in the list. */
+  optionIcons?: Readonly<Record<string, string>>;
   displayLabel?: string | undefined;
   onChange?: ((e: SelectChange) => void) | undefined;
   onFocus?: (() => void) | undefined;
@@ -286,6 +288,7 @@ export function Select({
                   pick(i);
                 }}
               >
+                {optionIcons?.[choice.value] && <Icon icon={optionIcons[choice.value]} size={16} />}
                 {choice.label}
               </div>
             ))

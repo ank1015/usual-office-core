@@ -11,6 +11,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { useEditor } from '../editor.tsx';
+import { isDateFormat } from '../filter/filterRules.ts';
 import { contains } from '../gridSelection.ts';
 import { Icon } from '../ribbon/Icon.tsx';
 import { useSheetFilter } from '../filter/sheetFilter.ts';
@@ -174,7 +175,8 @@ export function SelectionSummary() {
       s === 'countNumbers' ||
       format === undefined ||
       format.kind === 'automatic' ||
-      format.kind === 'text';
+      format.kind === 'text' ||
+      isDateFormat(format);
     return plain ? formatNumber(value) : engineFormatNumber(value, format).text;
   };
   // Without numbers, only the counts mean anything.

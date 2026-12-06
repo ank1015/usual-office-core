@@ -1755,12 +1755,34 @@
   pointer-events: none;
 }
 
+.editor-dialog.sheet-tab-dialog {
+  --x-green: #0f7c41;
+  --x-green-hover: #0c6a37;
+}
+.editor .sheet-tab-dialog .x-dialog-header h2 {
+  color: var(--x-green);
+}
 .sheet-tab-dialog select {
+  border: 1px solid #d1d1d1;
+  border-radius: 4px;
   width: 100%;
   min-width: 200px;
   padding: 3px 0;
 }
 
+.sheet-tab-dialog select[multiple] option::before {
+  content: '✓';
+  display: inline-block;
+  width: 22px;
+  color: transparent;
+}
+.sheet-tab-dialog select[multiple] option:checked::before {
+  color: #0f7c41;
+}
+.sheet-tab-dialog select[multiple] option:checked {
+  background: #e1f2e8;
+  color: #242424;
+}
 .sheet-tab-dialog option {
   padding: 5px 10px;
 }

@@ -709,6 +709,16 @@
     white-space: nowrap;
   }
 
+  :is(.x-font-menu, .x-select-list).x-menu:popover-open {
+    background: #fff;
+    transition: none;
+  }
+
+  .x-select-option .x-icon {
+    margin-inline-end: 8px;
+    vertical-align: middle;
+  }
+
   .x-menu.x-select-list {
     max-height: 300px;
     padding: 4px 0;
@@ -975,6 +985,16 @@
     line-height: 20px;
     text-align: left;
     white-space: normal;
+  }
+
+  .x-cell-styles .x-style-tile {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .x-group[aria-label='Show'] [aria-pressed='false'] .x-icon {
+    visibility: hidden;
   }
 
   .x-cell-styles.x-menu {
@@ -2049,7 +2069,12 @@
     font-size: 12px;
   }
 
-  .x-zoom-box .status-zoom-value {
+  .x-zoom-box input.status-zoom-value {
+    width: 38px;
+    padding: 0;
+    border: 0;
+    font: inherit;
+    text-align: right;
     min-width: 0;
   }
 

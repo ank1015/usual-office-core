@@ -55,6 +55,7 @@ export function StatusBar() {
   const zoomMenu = useDropdown();
   const fullScreen = useFullScreen();
   const percent = Math.round(zoom * 100);
+  const [zoomDraft, setZoomDraft] = useState<string>();
   function changeZoom(next: number) {
     setZoom(Math.min(400, Math.max(10, next)) / 100);
     focusGrid();
@@ -105,20 +106,46 @@ export function StatusBar() {
         >
           <Icon icon="subtract" size={16} />
         </button>
-        <button
-          type="button"
-          className="x-zoom-box"
-          data-sheet-key-tip="ZB"
-          aria-label="Zoom"
-          aria-haspopup="menu"
-          aria-expanded={zoomMenu.open}
-          data-tip="Zoom"
-          onPointerDown={(e) => e.preventDefault()}
-          onClick={(e) => zoomMenu.toggle(e.currentTarget)}
-        >
-          <span className="status-zoom-value">{percent}%</span>
-          <Icon icon="chevron-down" size={12} />
-        </button>
+        <div className="x-zoom-box">
+          <input
+            aria-label="Zoom percentage"
+            className="status-zoom-value"
+            value={zoomDraft ?? `${percent}%`}
+            onFocus={(e) => e.currentTarget.select()}
+            onChange={(e) => setZoomDraft(e.currentTarget.value)}
+            onBlur={() => {
+              if (zoomDraft !== undefined && /^\d+(?:\.\d+)?%?$/.test(zoomDraft.trim())) {
+                setZoom(Math.min(400, Math.max(10, parseFloat(zoomDraft))) / 100);
+              }
+              setZoomDraft(undefined);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                e.currentTarget.blur();
+                focusGrid();
+              }
+              if (e.key === 'Escape') {
+                e.currentTarget.value = `${percent}%`;
+                setZoomDraft(undefined);
+                focusGrid();
+              }
+            }}
+          />
+          <button
+            type="button"
+            className="x-bar-button"
+            data-sheet-key-tip="ZB"
+            aria-label="Zoom"
+            aria-haspopup="menu"
+            aria-expanded={zoomMenu.open}
+            data-tip="Zoom"
+            onPointerDown={(e) => e.preventDefault()}
+            onClick={(e) => zoomMenu.toggle(e.currentTarget)}
+          >
+            <Icon icon="chevron-down" size={12} />
+          </button>
+        </div>
         <Dropdown state={zoomMenu} label="Zoom">
           {() => (
             <MenuEntries

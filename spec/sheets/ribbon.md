@@ -160,11 +160,11 @@ row and column commands. Queries & Connections shows the workbook's connection s
 
 Custom Sort selects its source range while configuring the sort. Added levels start without a
 column or row. Validation provides reference pickers for list sources and comparison bounds.
-An invalid input uses the rule's custom alert, or the standard validation message.
+Blocking and Warning are radio choices. An invalid input displays the custom alert or explains the rule and its bounds. Adding a level keeps Custom Sort in place.
 
 ### SHEETS-DATA-UI-003: Data cleanup
 
-Split Text to Columns detects a delimiter from the source and allows changing it before applying.
+Split Text to Columns opens beside the grid with a detected delimiter, toggle buttons, custom delimiter and numbered preview. Applying selects the resulting cells.
 Remove Duplicates shows a Select all columns checkbox and reports the duplicate and unique values.
 
 ### SHEETS-HOME-UI-001: Fill

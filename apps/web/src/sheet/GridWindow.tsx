@@ -497,7 +497,7 @@ function GridPane({
   const { showFormulas } = editor;
   const conditions = useConditionalWindow(placement?.window);
   const links = useLinks();
-  const tableLook = useTableLook();
+  const tableLook = useTableLook(rows);
   const filterRange = useSheetFilter().filter?.range;
 
   function labelWidth(row: number, col: number, offset: number) {

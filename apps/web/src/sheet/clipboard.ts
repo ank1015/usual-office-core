@@ -28,6 +28,7 @@ import type { ClipboardEvent, KeyboardEvent } from 'react';
 import type { Editor } from './editor.tsx';
 import { DEFAULT_COLUMN_WIDTH } from './gridGeometry.ts';
 import { sheetFilter } from './filter/sheetFilter.ts';
+import { widenNumberEntry } from './numberDisplay.ts';
 import { filteredRowCount, pasteRows } from './filter/visibleRows.ts';
 import { clearedLinks } from './links/links.ts';
 import { withTypedLink } from './links/linkUrl.ts';
@@ -1001,6 +1002,21 @@ function pasteOps(editor: Editor, c: Copied, mode: Mode) {
   }
   ops.push(...sizeForPaste(editor, needRows, needCols));
   ops.push(...body);
+  if (mode === 'typed' || mode === 'typedTranspose') {
+    const widths = new Map<number, Extract<Op, { type: 'setColumnWidth' }>>();
+    const formats = body.filter((op) => op.type === 'setFormat');
+    for (const entry of body) {
+      if (entry.type !== 'setCell' || !/^\d{4}-\d{2}-\d{2}(?:$|[T ])/.test(entry.input)) continue;
+      const next = widenNumberEntry(editor.workbook, entry, formats);
+      if (
+        next?.type === 'setColumnWidth' &&
+        next.width !== undefined &&
+        (widths.get(entry.col)?.width ?? 0) < next.width
+      )
+        widths.set(entry.col, next);
+    }
+    ops.push(...widths.values());
+  }
   return { ops, areas };
 }
 

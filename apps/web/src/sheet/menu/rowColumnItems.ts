@@ -3,7 +3,7 @@
 
 import { type Op, type Range, toA1 } from '@usual-office/core/sheets';
 
-import { insertChart } from '../chart/insertChart.ts';
+import { canInsertCopy, insertCopy } from '../clipboard.ts';
 import type { Editor } from '../editor.tsx';
 import type { Selection } from '../gridSelection.ts';
 import type { Shortcut } from '../shortcuts.ts';
@@ -191,9 +191,12 @@ export function rowColumnItems(editor: Editor): MenuEntry[] {
           ? [
               'divider' as const,
               {
-                label: 'Insert chart',
-                icon: 'insert:chart-column',
-                run: () => insertChart(editor),
+                label: 'Insert Copied Cells…',
+                icon: 'insert-copied',
+                submenu: (['right', 'down'] as const).map((direction) => ({
+                  label: direction === 'right' ? 'Shift Cells Right' : 'Shift Cells Down',
+                  ...(canInsertCopy(editor) ? { run: () => insertCopy(editor, direction) } : {}),
+                })),
               },
             ]
           : []),
