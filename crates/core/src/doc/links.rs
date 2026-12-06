@@ -47,9 +47,39 @@ pub enum LinkValue {
         text: Option<String>,
     },
     Table {
+        /// Whether `columns` are the source's own header row (a Sheet Table's, or a document
+        /// table's repeated header row) rather than names made up for it (`Column 1`, …), which
+        /// are not shown. Values cached before it was kept have none: see `LinkValue::header`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        header: Option<bool>,
         columns: Vec<LinkColumn>,
         rows: Vec<Vec<LinkCell>>,
     },
+}
+
+impl LinkValue {
+    /// Whether a table's column names are a header row to show (LINK-VALUE-001): its flag, or for
+    /// a value cached without one, unless the names are exactly `Column 1`, `Column 2`, ….
+    #[must_use]
+    pub fn header(&self) -> bool {
+        match self {
+            Self::Table {
+                header: Some(header),
+                ..
+            } => *header,
+            Self::Table { columns, .. } => !generated_columns(columns),
+            _ => false,
+        }
+    }
+}
+
+/// Whether column names are the ones made up for a table with no header row.
+fn generated_columns(columns: &[LinkColumn]) -> bool {
+    columns
+        .iter()
+        .enumerate()
+        .all(|(i, c)| c.name == format!("Column {}", i + 1))
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -131,7 +161,7 @@ impl LinkState {
         if !crate::validate::check_time(self.checked) {
             return Err(Error::InvalidDoc("invalid link check time".into()));
         }
-        if let Some(LinkValue::Table { columns, rows }) = &self.cached
+        if let Some(LinkValue::Table { columns, rows, .. }) = &self.cached
             && (columns.is_empty() || rows.iter().any(|r| r.len() != columns.len()))
         {
             return Err(Error::InvalidDoc(
@@ -200,7 +230,8 @@ impl crate::Document {
                     .join("\n");
             })
             .map_err(|_| LinkError::MissingAddress)?;
-            let columns = if t.rows.first().is_some_and(|r| r.header == Some(true)) {
+            let header = t.rows.first().is_some_and(|r| r.header == Some(true));
+            let columns = if header {
                 rows.remove(0)
                     .into_iter()
                     .map(|c| LinkColumn { name: c.text })
@@ -212,7 +243,11 @@ impl crate::Document {
                     })
                     .collect()
             };
-            return Ok(LinkValue::Table { columns, rows });
+            return Ok(LinkValue::Table {
+                header: Some(header),
+                columns,
+                rows,
+            });
         }
         let range = self
             .resolve_anchor(id)
@@ -369,7 +404,9 @@ impl LinkedBlock {
             p
         };
         match &self.state.cached {
-            Some(LinkValue::Table { columns, rows }) if !columns.is_empty() => {
+            Some(value @ LinkValue::Table { columns, rows, .. }) if !columns.is_empty() => {
+                // Column names made up for a table with no header row are not drawn.
+                let header = value.header();
                 let mut table = super::DocTable {
                     id: id(),
                     columns: vec![72.; columns.len()],
@@ -385,8 +422,10 @@ impl LinkedBlock {
                     align: None,
                     indent: None,
                 };
-                let header = columns.iter().map(|c| c.name.as_str()).collect::<Vec<_>>();
-                for (i, row) in std::iter::once(header)
+                let names = columns.iter().map(|c| c.name.as_str()).collect::<Vec<_>>();
+                for (i, row) in header
+                    .then_some(names)
+                    .into_iter()
                     .chain(
                         rows.iter()
                             .map(|r| r.iter().map(|c| c.text.as_str()).collect()),
@@ -395,7 +434,7 @@ impl LinkedBlock {
                 {
                     table.rows.push(super::DocRow {
                         id: id(),
-                        header: (i == 0).then_some(true),
+                        header: (header && i == 0).then_some(true),
                         height: None,
                         exact_height: None,
                         cells: (0..columns.len())

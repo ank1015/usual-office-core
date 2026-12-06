@@ -4,6 +4,7 @@
 // ones kept, as data links read a document (LINK-VALUE-002).
 
 import type { Doc, DocBlock, DocTable, LinkValue, Paragraph, Run } from '@usual-office/core';
+import { tableRows as linkedRows } from '../dataLinks/tableValue.ts';
 
 /** Text a run shows: an inline object (a picture, a link's value) is left out. */
 const runText = (run: Run) => (run.object === undefined ? run.text : '').replaceAll('\uFFFC', '');
@@ -33,7 +34,7 @@ function linkedPieces(value: LinkValue | undefined): Piece[] {
     return value.paragraphs.map((p) => ({
       paragraph: { id: '', style: p.style ?? 'Normal', runs: [{ text: p.text }] },
     }));
-  const rows = [value.columns.map((c) => c.name), ...value.rows.map((r) => r.map((c) => c.text))];
+  const rows = linkedRows(value);
   return [{ rows, markdownRows: rows.map((r) => r.map(escapeCell)) }];
 }
 

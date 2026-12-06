@@ -64,9 +64,39 @@ pub enum LinkValue {
         text: Option<String>,
     },
     Table {
+        /// Whether `columns` are the source's own header row (a Sheet Table's, or a document
+        /// table's repeated header row) rather than names made up for it (`Column 1`, …), which
+        /// are not shown. Values cached before it was kept have none: see `LinkValue::header`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        header: Option<bool>,
         columns: Vec<LinkColumn>,
         rows: Vec<Vec<LinkCell>>,
     },
+}
+
+impl LinkValue {
+    /// Whether a table's column names are a header row to show (LINK-VALUE-001): its flag, or for
+    /// a value cached without one, unless the names are exactly `Column 1`, `Column 2`, ….
+    #[must_use]
+    pub fn header(&self) -> bool {
+        match self {
+            Self::Table {
+                header: Some(header),
+                ..
+            } => *header,
+            Self::Table { columns, .. } => !generated_columns(columns),
+            _ => false,
+        }
+    }
+}
+
+/// Whether column names are the ones made up for a table with no header row.
+fn generated_columns(columns: &[LinkColumn]) -> bool {
+    columns
+        .iter()
+        .enumerate()
+        .all(|(i, c)| c.name == format!("Column {}", i + 1))
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -211,7 +241,7 @@ impl DataLink {
         if !self.checked.is_finite() || self.checked < 0.0 {
             return Err(invalid("its check time"));
         }
-        if let Some(LinkValue::Table { columns, rows }) = &self.cached
+        if let Some(LinkValue::Table { columns, rows, .. }) = &self.cached
             && (columns.is_empty() || rows.iter().any(|row| row.len() != columns.len()))
         {
             return Err(invalid("a linked table needs a rectangular grid"));
@@ -276,9 +306,17 @@ pub(crate) fn link_answer(entry: Option<&DataLink>) -> LinkAnswer {
         Some(LinkValue::Value { value, format, .. }) => {
             LinkAnswer::Value(scalar(value, format.as_deref()))
         }
-        Some(LinkValue::Table { columns, rows }) => {
+        Some(value @ LinkValue::Table { columns, rows, .. }) => {
+            // It starts with the column names only when they are a header row (LINK-SHEET-002).
+            let header = value.header();
+            if rows.is_empty() && !header {
+                // Nothing to show, as Excel's empty array.
+                return LinkAnswer::Value(Value::Error(FormulaError::Calc));
+            }
             let mut values = Vec::with_capacity((rows.len() + 1) * columns.len());
-            values.extend(columns.iter().map(|c| Value::Text(c.name.clone())));
+            if header {
+                values.extend(columns.iter().map(|c| Value::Text(c.name.clone())));
+            }
             for row in rows {
                 values.extend(row.iter().map(|cell| match &cell.value {
                     Some(value) => scalar(value, None),
@@ -286,7 +324,11 @@ pub(crate) fn link_answer(entry: Option<&DataLink>) -> LinkAnswer {
                     None => Value::Text(cell.text.clone()),
                 }));
             }
-            LinkAnswer::Array(rows.len() + 1, columns.len().max(1), values)
+            LinkAnswer::Array(
+                rows.len() + usize::from(header),
+                columns.len().max(1),
+                values,
+            )
         }
     }
 }
@@ -586,7 +628,11 @@ impl Workbook {
                     .collect(),
             );
         }
-        LinkValue::Table { columns, rows }
+        LinkValue::Table {
+            header: Some(names.is_some()),
+            columns,
+            rows,
+        }
     }
 
     /// A cell's value, number format and text as it shows them; no value when it is empty.

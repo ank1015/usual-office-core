@@ -7,6 +7,7 @@ import type {
   Op,
 } from '@usual-office/core';
 import { type Editor } from '../editor/editor.tsx';
+import { tableRows } from './tableValue.ts';
 import { docView } from '../doc/docState.ts';
 import { type DocIndex, type DocSelection, collapsed, stylesByName } from '../doc/model.ts';
 import { insertionMarks } from '../doc/insert/insertEdit.ts';
@@ -34,7 +35,7 @@ export function openSource(ref: LinkReference) {
 }
 export function display(value: LinkValue | undefined, fallback: string) {
   if (value?.type === 'table')
-    return [value.columns.map((c) => c.name), ...value.rows.map((r) => r.map((c) => c.text))]
+    return tableRows(value)
       .map((r) => r.join('\t'))
       .join('\n');
   if (value?.type === 'text') return value.paragraphs.map((p) => p.text).join('\n');

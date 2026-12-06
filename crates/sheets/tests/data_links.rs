@@ -176,6 +176,7 @@ fn link_sheet_001_a_range_leaves_out_hidden_and_filtered_rows_and_merged_cells()
     assert_eq!(
         workbook.link_value(FIRST, &at("A1:C5")).unwrap(),
         LinkValue::Table {
+            header: Some(false),
             columns: columns(&["Column 1", "Column 2"]),
             rows: vec![
                 vec![cell("Region", text("Region")), cell("Sales", text("Sales"))],
@@ -213,6 +214,7 @@ fn link_sheet_001_names_and_tables_give_their_cells() {
     assert_eq!(
         workbook.link_value(FIRST, &anchor("n2")).unwrap(),
         LinkValue::Table {
+            header: Some(false),
             columns: columns(&["Column 1"]),
             rows: vec![
                 vec![cell("East", text("East"))],
@@ -238,10 +240,16 @@ fn link_sheet_001_names_and_tables_give_their_cells() {
             },
         })
         .unwrap();
-    let LinkValue::Table { columns: c, rows } = workbook.link_value(FIRST, &anchor("t1")).unwrap()
+    let LinkValue::Table {
+        header,
+        columns: c,
+        rows,
+    } = workbook.link_value(FIRST, &anchor("t1")).unwrap()
     else {
         panic!("a table gives a table");
     };
+    // A Sheet Table's names are its header row.
+    assert_eq!(header, Some(true));
     assert_eq!(c, columns(&["Region", "Sales"]));
     // The data rows, then the totals row when it is shown.
     assert_eq!(rows.len(), 3);
@@ -454,6 +462,7 @@ fn link_sheet_002_errors_and_cached_values() {
 #[test]
 fn link_sheet_002_a_table_spills_with_its_column_names_first() {
     let table = LinkValue::Table {
+        header: Some(true),
         columns: columns(&["Region", "Sales"]),
         rows: vec![
             vec![cell("East", None), cell("120", num(120.0))],
@@ -475,6 +484,58 @@ fn link_sheet_002_a_table_spills_with_its_column_names_first() {
     assert_eq!(value(&workbook, "B2"), Value::Error(FormulaError::Spill));
     set(&mut workbook, "C3", "");
     assert_eq!(value(&workbook, "C4"), Value::Number(80.0));
+}
+
+#[test]
+fn link_sheet_002_a_table_with_no_header_row_spills_only_its_rows() {
+    let rows = vec![
+        vec![cell("East", None), cell("120", num(120.0))],
+        vec![cell("West", None), cell("80", num(80.0))],
+    ];
+    let mut workbook = Workbook::new();
+    workbook
+        .apply(link(
+            "t-1",
+            "Notes#Table 1",
+            Some(LinkValue::Table {
+                header: Some(false),
+                columns: columns(&["Column 1", "Column 2"]),
+                rows: rows.clone(),
+            }),
+        ))
+        .unwrap();
+    // Cached before the flag was kept: made-up names are not a header row, others are.
+    workbook
+        .apply(link(
+            "t-2",
+            "Notes#Old",
+            Some(LinkValue::Table {
+                header: None,
+                columns: columns(&["Column 1", "Column 2"]),
+                rows: rows.clone(),
+            }),
+        ))
+        .unwrap();
+    workbook
+        .apply(link(
+            "t-3",
+            "Notes#Named",
+            Some(LinkValue::Table {
+                header: None,
+                columns: columns(&["Region", "Sales"]),
+                rows,
+            }),
+        ))
+        .unwrap();
+    set(&mut workbook, "A1", "=Notes#'Table 1'");
+    set(&mut workbook, "D1", "=Notes#Old");
+    set(&mut workbook, "G1", "=Notes#Named");
+    assert_eq!(value(&workbook, "A1"), Value::Text("East".into()));
+    assert_eq!(value(&workbook, "B2"), Value::Number(80.0));
+    assert_eq!(value(&workbook, "A3"), Value::Empty);
+    assert_eq!(value(&workbook, "D1"), Value::Text("East".into()));
+    assert_eq!(value(&workbook, "G1"), Value::Text("Region".into()));
+    assert_eq!(value(&workbook, "H3"), Value::Number(80.0));
 }
 
 #[test]
@@ -511,6 +572,7 @@ fn link_sheet_003_an_update_is_undone_as_one_step() {
 #[test]
 fn link_sheet_006_xlsx_writes_values_and_keeps_the_link_in_its_own_part() {
     let table = LinkValue::Table {
+        header: Some(true),
         columns: columns(&["Region", "Sales"]),
         rows: vec![vec![cell("East", None), cell("120", num(120.0))]],
     };
