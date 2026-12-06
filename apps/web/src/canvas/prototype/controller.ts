@@ -55,6 +55,18 @@ export type PlayerState = {
   scaling: Scaling;
   viewport: { w: number; h: number } | null;
   scroll: { x: number; y: number };
+  /** Comment mode over the screens (CANVAS-COMMENT-011). */
+  commenting: boolean;
+  /** Each screen's own scroll, by its key, as its runtime reports it. */
+  screenScroll: ReadonlyMap<number, { x: number; y: number }>;
+};
+
+/** A click in comment mode: where on the screen's frame, in its design px, and what is there. */
+export type CommentClick = {
+  entry: Entry;
+  x: number;
+  y: number;
+  hit: { element: string; rect: Rect } | null;
 };
 
 const MAX_HISTORY = 50;
@@ -148,6 +160,8 @@ export class PlayerController {
       scaling: readScaling(),
       viewport: null,
       scroll: { x: 0, y: 0 },
+      commenting: false,
+      screenScroll: new Map(),
     };
   }
 
@@ -304,6 +318,7 @@ export class PlayerController {
         channel.port2,
       ]);
       link.send({ type: 'uo:proto', on: key === this.topScreen.key });
+      if (this.#state.commenting) link.send({ type: 'uo:proto-comment', on: true });
       return;
     }
   };
@@ -498,12 +513,34 @@ export class PlayerController {
       this.#release();
       return;
     }
+    if (type === 'uo:proto-scroll') {
+      const { x, y } = message;
+      if (typeof x !== 'number' || typeof y !== 'number') return;
+      const screenScroll = new Map(this.#state.screenScroll);
+      screenScroll.set(key, { x, y });
+      this.#set({ screenScroll });
+      return;
+    }
     // Only the top screen is live: what a covered one sends is dropped.
     if (key !== this.topScreen.key) return;
     if (type === 'uo:proto-action') {
       const interaction = checkInteraction(message['interaction']);
       const rect = checkRect(message['rect']);
       if (interaction && rect) this.#act(key, interaction, rect, message['press'] === true);
+    } else if (type === 'uo:proto-comment-click') {
+      const { x, y } = message;
+      const entry = this.#entries().find((e) => e.key === key);
+      if (!entry || typeof x !== 'number' || typeof y !== 'number') return;
+      const hit = message['hit'] as { element?: unknown; rect?: unknown } | null;
+      const rect = hit ? checkRect(hit.rect) : undefined;
+      const element = hit && typeof hit.element === 'string' ? hit.element : undefined;
+      const click: CommentClick = {
+        entry,
+        x,
+        y,
+        hit: rect && element !== undefined ? { element, rect } : null,
+      };
+      for (const listener of this.#commentListeners) listener(click);
     } else if (type === 'uo:proto-escape') void this.escape();
     else if (type === 'uo:proto-side') {
       if (message['direction'] === 'back') {
@@ -511,6 +548,40 @@ export class PlayerController {
         else history.back();
       } else if (this.windowed) history.forward();
     }
+  }
+
+  // --- Comments (CANVAS-COMMENT-011) -------------------------------------------------------
+
+  #commentListeners = new Set<(click: CommentClick) => void>();
+
+  /** Turns comment mode over the screens on or off: interactions stop firing while on. */
+  setCommenting(on: boolean) {
+    if (on === this.#state.commenting) return;
+    this.#set({ commenting: on });
+    for (const link of this.#links.values()) link.send({ type: 'uo:proto-comment', on });
+  }
+
+  /** Calls `listener` with each click in comment mode; returns the function that stops it. */
+  onCommentClick(listener: (click: CommentClick) => void): () => void {
+    this.#commentListeners.add(listener);
+    return () => this.#commentListeners.delete(listener);
+  }
+
+  /** The elements' boxes in a screen's frame px, `null` for one not drawn. */
+  async locate(key: number, elements: string[]): Promise<Map<string, Rect | null>> {
+    const link = this.#links.get(key);
+    const out = new Map<string, Rect | null>();
+    if (!link || elements.length === 0) return out;
+    const located = (await link.request('uo:proto-locate', { elements })) as
+      { id: string; rect: unknown }[] | null;
+    for (const item of located ?? []) out.set(item.id, checkRect(item.rect) ?? null);
+    return out;
+  }
+
+  /** The entries on screen now: the history's top (both, mid-move) and the overlays. */
+  shownEntries(): Entry[] {
+    const { stack, overlays, move } = this.#state;
+    return [...(move ? [move.from, move.to] : [stack.at(-1) as Entry]), ...overlays];
   }
 
   /** Flashes the top screen's hotspots (CANVAS-PROTO-018). */

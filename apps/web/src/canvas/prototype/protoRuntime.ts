@@ -28,6 +28,9 @@ function protoRuntime(parser: typeof interactionParser) {
   let hovered: Element | null = null;
   let pressing = false;
   let flashTimer = 0;
+  /** Comment mode (CANVAS-COMMENT-011): clicks pick a spot and no interaction fires. */
+  let commenting = false;
+  const live = () => on && !commenting;
 
   type Unmarked = { element: string; parent?: string | null; index: number };
   /** Elements the render form leaves unmarked get their ids, as the frame runtime does. */
@@ -143,7 +146,7 @@ function protoRuntime(parser: typeof interactionParser) {
         if (interaction.trigger !== 'delay') continue;
         timers.push(
           setTimeout(() => {
-            if (on && el.isConnected && shown(el)) fire(interaction, el);
+            if (live() && el.isConnected && shown(el)) fire(interaction, el);
           }, interaction.delay ?? 0) as unknown as number,
         );
       }
@@ -155,8 +158,52 @@ function protoRuntime(parser: typeof interactionParser) {
     on = next;
     hovered = null;
     stopDelays();
-    if (on) startDelays();
+    if (live()) startDelays();
   }
+
+  function setCommenting(next: boolean) {
+    if (next === commenting) return;
+    commenting = next;
+    hovered = null;
+    stopDelays();
+    if (live()) startDelays();
+  }
+
+  /** A rect in the document's own px: where it is with the page scrolled to its top. */
+  function placed(el: Element) {
+    const r = rectOf(el);
+    return { ...r, x: r.x + scrollX, y: r.y + scrollY };
+  }
+
+  /** The element a comment click lands on: the innermost marked one in the body. */
+  function commentTarget(start: EventTarget | null): Element | null {
+    const node = start as Node | null;
+    const el = (node && node.nodeType === 3 ? node.parentElement : node) as Element | null;
+    const marked = el?.closest?.('[data-uo-id]') ?? null;
+    if (!marked || marked === document.body || !document.body.contains(marked)) return null;
+    return marked;
+  }
+
+  function locate(elements: unknown) {
+    if (!Array.isArray(elements)) return [];
+    return (elements as string[]).map((id) => {
+      const el = document.querySelector(`[data-uo-id="${CSS.escape(String(id))}"]`);
+      return { id, rect: el && shown(el) ? placed(el) : null };
+    });
+  }
+
+  let scrollFrame = 0;
+  addEventListener(
+    'scroll',
+    () => {
+      if (scrollFrame) return;
+      scrollFrame = requestAnimationFrame(() => {
+        scrollFrame = 0;
+        send({ type: 'uo:proto-scroll', x: scrollX, y: scrollY });
+      });
+    },
+    { passive: true },
+  );
 
   const native = (target: EventTarget | null) => {
     const el = target as Element | null;
@@ -192,13 +239,39 @@ function protoRuntime(parser: typeof interactionParser) {
     }
     hovered = null;
     stopDelays();
-    if (on) startDelays();
+    if (live()) startDelays();
   }
 
+  for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'dblclick'] as const)
+    document.addEventListener(
+      type,
+      (event) => {
+        if (!commenting) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      },
+      true,
+    );
+  addEventListener(
+    'click',
+    (event) => {
+      if (!commenting) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      const el = commentTarget(event.target);
+      send({
+        type: 'uo:proto-comment-click',
+        x: event.clientX + scrollX,
+        y: event.clientY + scrollY,
+        hit: el ? { element: el.getAttribute('data-uo-id'), rect: placed(el) } : null,
+      });
+    },
+    true,
+  );
   document.addEventListener(
     'click',
     (event) => {
-      if (!on) return;
+      if (!live()) return;
       const hit = find(event.target, 'click');
       if (hit) {
         event.preventDefault();
@@ -210,7 +283,7 @@ function protoRuntime(parser: typeof interactionParser) {
   document.addEventListener(
     'pointerdown',
     (event) => {
-      if (!on) return;
+      if (!live()) return;
       const hit = find(event.target, 'press');
       if (!hit) return;
       event.preventDefault();
@@ -228,7 +301,7 @@ function protoRuntime(parser: typeof interactionParser) {
   document.addEventListener(
     'mouseover',
     (event) => {
-      if (!on) return;
+      if (!live()) return;
       const hit = find(event.target, 'hover');
       if (!hit) {
         hovered = null;
@@ -243,7 +316,7 @@ function protoRuntime(parser: typeof interactionParser) {
   document.addEventListener(
     'keydown',
     (event) => {
-      if (!on || event.repeat || event.key === 'Escape') return;
+      if (!live() || event.repeat || event.key === 'Escape') return;
       if (keyed(event.key)) event.preventDefault();
     },
     true,
@@ -286,7 +359,16 @@ function protoRuntime(parser: typeof interactionParser) {
           send({ type: 'uo:proto-result', reqId, result: { on } });
         } else if (m['type'] === 'uo:proto-hotspots') flash();
         else if (m['type'] === 'uo:proto-key') {
-          send({ type: 'uo:proto-key-result', reqId, result: { handled: on && keyed(m['key']) } });
+          send({
+            type: 'uo:proto-key-result',
+            reqId,
+            result: { handled: live() && keyed(m['key']) },
+          });
+        } else if (m['type'] === 'uo:proto-comment') {
+          setCommenting(m['on'] === true);
+          send({ type: 'uo:proto-comment-result', reqId, result: { on: commenting } });
+        } else if (m['type'] === 'uo:proto-locate') {
+          send({ type: 'uo:proto-locate-result', reqId, result: locate(m['elements']) });
         } else if (m['type'] === 'uo:proto-scan') {
           send({ type: 'uo:proto-scan-result', reqId, result: { items: scan() } });
         } else if (m['type'] === 'uo:render' && typeof m['html'] === 'string') render(m['html']);
