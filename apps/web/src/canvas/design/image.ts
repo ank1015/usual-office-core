@@ -158,3 +158,44 @@ export async function replaceImage(
   }
   return edit.session.apply(ops) !== undefined;
 }
+
+/** A Replace URL that cannot be used; `code` as the spec's code table names it. */
+export class ImageUrlError extends Error {
+  readonly code: 'inline_data' | 'invalid_url' | 'load_failed';
+  constructor(code: ImageUrlError['code'], message: string) {
+    super(`${code}: ${message}`);
+    this.code = code;
+  }
+}
+
+/** The picture at a URL as a file: `http:` or `https:` only, loaded within 10 s. */
+export async function imageFromUrl(text: string, timeout = 10_000): Promise<File> {
+  const typed = text.trim();
+  if (/^data:/i.test(typed))
+    throw new ImageUrlError(
+      'inline_data',
+      'A data: URL is refused. Give an http or https address.',
+    );
+  let url: URL;
+  try {
+    url = new URL(typed);
+  } catch {
+    throw new ImageUrlError('invalid_url', 'The address is not a URL.');
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:')
+    throw new ImageUrlError('invalid_url', 'Only http and https addresses can be used.');
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), timeout);
+  try {
+    const response = await fetch(url, { signal: abort.signal });
+    if (!response.ok) throw new Error(String(response.status));
+    const blob = await response.blob();
+    if (!blob.type.startsWith('image/')) throw new Error(blob.type);
+    const name = decodeURIComponent(url.pathname.split('/').pop() || 'image');
+    return new File([blob], name, { type: blob.type });
+  } catch {
+    throw new ImageUrlError('load_failed', 'The picture did not load within 10 seconds.');
+  } finally {
+    clearTimeout(timer);
+  }
+}

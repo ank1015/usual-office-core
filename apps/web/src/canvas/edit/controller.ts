@@ -20,6 +20,11 @@ import type {
 import type { CanvasSession, Picked } from '../session.ts';
 import type { Point } from '../stage/camera.ts';
 import { stageOf, type StageController } from '../stage/controller.ts';
+import { frameAt } from '../stage/frames.ts';
+import { onFrame } from '../stage/geometry.ts';
+import { bodyOf } from './model.ts';
+import { guideTargets, snapAxis } from './snap.ts';
+import { CONTAINER_TAGS, dropRows, rowsOntoPage } from './transfer.ts';
 
 /** The double-click interval (CANVAS-EDIT-008). */
 export const DOUBLE_MS = 500;
@@ -485,6 +490,21 @@ export class EditController {
         if (Math.abs(dx) > Math.abs(dy)) dy = 0;
         else dx = 0;
       }
+      // Ctrl snaps the moved boxes' edges and centres to ruler guides (CANVAS-EDIT-024).
+      const rects = [...starts.values()].filter((r): r is Rect => r !== undefined);
+      if (e.ctrlKey && rects.length > 0 && !frame.rotation) {
+        const x0 = Math.min(...rects.map((r) => r.x)) + frame.x + dx;
+        const y0 = Math.min(...rects.map((r) => r.y)) + frame.y + dy;
+        const x1 = Math.max(...rects.map((r) => r.x + r.width)) + frame.x + dx;
+        const y1 = Math.max(...rects.map((r) => r.y + r.height)) + frame.y + dy;
+        const guides = guideTargets(this.stage);
+        const sx = snapAxis([x0, (x0 + x1) / 2, x1], guides, 'x', zoom, { from: y0, to: y1 });
+        const sy = snapAxis([y0, (y0 + y1) / 2, y1], guides, 'y', zoom, { from: x0, to: x1 });
+        if (sx) dx += sx.offset;
+        if (sy) dy += sy.offset;
+        const lines = [sx?.line, sy?.line].filter((l) => l !== undefined);
+        this.stage.setOverlay({ lines: lines.length > 0 ? lines : undefined });
+      } else this.stage.setOverlay({ lines: undefined });
       return moving.map((id) => {
         const r = starts.get(id);
         const geometry: GeometryEdit = {
@@ -495,15 +515,15 @@ export class EditController {
         return { element: id, geometry };
       });
     };
-    const pointer = (e: PointerEvent) => {
+    const onPage = (e: PointerEvent): Point => {
       const stageEl = this.stage.element?.getBoundingClientRect();
       const cam = session.view.camera;
-      const p = {
+      return {
         x: (e.clientX - (stageEl?.left ?? 0) - cam.x) / cam.zoom,
         y: (e.clientY - (stageEl?.top ?? 0) - cam.y) / cam.zoom,
       };
-      return toLocal(frame, p);
     };
+    const pointer = (e: PointerEvent) => toLocal(frame, onPage(e));
     const step = async () => {
       if (inflight || ended) return;
       const e = last;
@@ -534,12 +554,22 @@ export class EditController {
       window.removeEventListener('keydown', key, true);
       if (inflight) await inflight;
       this.set({ drop: null });
+      this.stage.setOverlay({ lines: undefined });
       if (!commit) {
         await bus.request('uo:style', { gesture, phase: 'cancel', targets: [] });
         void this.locate();
         return;
       }
       const copy = e?.altKey === true;
+      // Out of the frame (CANVAS-EDIT-024): onto another frame's layer, or the bare page.
+      const at = onPage(last);
+      if (!copy && !frame.standalone && !onFrame(frame, at)) {
+        const located = await bus.request('uo:locate', { elements: moving });
+        await bus.request('uo:style', { gesture, phase: 'cancel', targets: [] });
+        await this.#outOfFrame(frame, moving, at, located ?? []);
+        void this.locate();
+        return;
+      }
       const reply = drop
         ? null
         : await bus.request('uo:style', { gesture, phase: 'commit', targets: targets(last) });
@@ -572,6 +602,55 @@ export class EditController {
     window.addEventListener('pointerup', up);
     window.addEventListener('keydown', key, true);
     void step();
+  }
+
+  /** Dragged elements let go outside their frame: into the frame under them, or onto the page. */
+  async #outOfFrame(
+    frame: FrameEntry,
+    moving: readonly string[],
+    at: Point,
+    located: readonly Located[],
+  ): Promise<void> {
+    const session = this.session;
+    const other = frameAt(session, at, { standalone: false });
+    if (other && other.id !== frame.id) {
+      const local = toLocal(other, at);
+      const hit = await this.bus(other.id).request('uo:hit', {
+        ...local,
+        mode: 'move',
+        picked: [],
+      });
+      const container = hit
+        ? this.#containerOf(other.id, hit.id)
+        : bodyOf(session.canvas, other.id);
+      if (container)
+        await dropRows(session, frame.id, moving, {
+          frame: other.id,
+          element: container,
+          place: 'last',
+        });
+      return;
+    }
+    if (other) return;
+    const elements = moving.flatMap((element) => {
+      const rect = located.find((l) => l.id === element)?.rect;
+      return rect ? [{ element, box: { ...rect, x: frame.x + rect.x, y: frame.y + rect.y } }] : [];
+    });
+    await rowsOntoPage(session, frame.id, moving, elements);
+  }
+
+  /** The nearest container (CANVAS-EDIT-024) at or above an element; the body when none. */
+  #containerOf(frame: string, id: string): string | undefined {
+    const canvas = this.session.canvas;
+    for (const at of [id, ...this.ancestors(frame, id)]) {
+      try {
+        const e = canvas.element(frame, at);
+        if (!e.locked && CONTAINER_TAGS.has(e.tag)) return at;
+      } catch {
+        /* Gone. */
+      }
+    }
+    return bodyOf(canvas, frame);
   }
 
   /** The created index of each element's copy in a `duplicateElements` batch (tree order). */

@@ -156,7 +156,15 @@ export interface ElementInfo {
   mixBlendMode: string;
   vector: boolean;
   /** The first shape's paint, for a vector. */
-  vectorPaint: { fill: string; fillOpacity: number; stroke: string; strokeWidth: number } | null;
+  vectorPaint: {
+    fill: string;
+    fillOpacity: number;
+    stroke: string;
+    strokeWidth: number;
+    /** The first shape's inline `fill` and `stroke` as written (`var(--x)` when bound). */
+    inlineFill: string;
+    inlineStroke: string;
+  } | null;
   color: string;
   fontFamily: string;
   fontSize: number;
@@ -332,6 +340,12 @@ export interface Requests {
   'uo:move-target': {
     send: { elements: string[]; x: number; y: number };
     reply: { free: boolean } | { drop: Drop };
+  };
+  // spec: rows dropped in the layers panel (CANVAS-EDIT-041): each element's placement styles in
+  // `parent`, or null when the content rules keep them out.
+  'uo:placements': {
+    send: { elements: string[]; parent: string };
+    reply: Placement[] | null;
   };
   'uo:edit': {
     send: { x?: number; y?: number; element?: string; selectAll: boolean };

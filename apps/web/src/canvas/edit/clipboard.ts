@@ -10,9 +10,17 @@ import { toDesign } from '../stage/camera.ts';
 import { stageOf } from '../stage/controller.ts';
 import { drawingMarkup, FRAME_SOURCE, shellHtml } from '../stage/drawing.ts';
 import { newId, selectedFrames } from '../stage/frames.ts';
-import { carriedBlock, carryCss, mergeCarried, stylesOf } from './carry.ts';
+import {
+  carriedBlock,
+  carryCss,
+  mergeCarried,
+  predictRenames,
+  renameIds,
+  stylesOf,
+} from './carry.ts';
 import { editOf, outermostIds } from './controller.ts';
 import { bodyOf, isLocked, treeOrder } from './model.ts';
+import { remapTargets } from './remap.ts';
 
 const STORE = 'uo-canvas-frame-clipboard';
 const META = /^\s*<meta\s+name="uo-clipboard"\s+content="([^"]*)"\s*\/?>/i;
@@ -20,6 +28,8 @@ const META = /^\s*<meta\s+name="uo-clipboard"\s+content="([^"]*)"\s*\/?>/i;
 type StoredFrames = {
   token: string;
   frames: {
+    /** The frame's id when copied, for CANVAS-PROTO-010 (absent in older stores). */
+    id?: string;
     name: string;
     dx: number;
     dy: number;
@@ -90,8 +100,11 @@ async function read(): Promise<{ html: string | null; text: string | null }> {
 
 // Copying.
 
-/** The picked elements' clipboard: marked roots, their carried CSS, then their HTML. */
-function elementsClip(session: CanvasSession, frame: string, ids: readonly string[]) {
+/**
+ * Elements with their carried CSS (CANVAS-EDIT-039): each root's source form marked with a fresh
+ * scope, and the frame's rules that reach them, scoped.
+ */
+export function carriedOf(session: CanvasSession, frame: string, ids: readonly string[]) {
   const canvas = session.canvas;
   const parts: string[] = [];
   const scopes: string[] = [];
@@ -126,6 +139,12 @@ function elementsClip(session: CanvasSession, frame: string, ids: readonly strin
     })
     .filter(Boolean)
     .join('\n');
+  return { parts, scopes, css };
+}
+
+/** The picked elements' clipboard: marked roots, their carried CSS, then their HTML. */
+function elementsClip(session: CanvasSession, frame: string, ids: readonly string[]) {
+  const { parts, css } = carriedOf(session, frame, ids);
   const html = `<meta name="uo-clipboard" content="elements">${css ? `<style>${css}</style>` : ''}${parts.join('')}`;
   return { html, text: parts.join('\n') };
 }
@@ -152,6 +171,7 @@ function framesClip(session: CanvasSession, frames: ReturnType<typeof selectedFr
           });
       }
       return {
+        id: f.id,
         name: f.name,
         dx: f.x - left,
         dy: f.y - top,
@@ -262,6 +282,34 @@ function stageCentre(session: CanvasSession) {
   return toDesign(session.view.camera, stage.centre());
 }
 
+/** The HTML ids in some HTML, in tree order. */
+export function htmlIds(html: string): string[] {
+  const t = document.createElement('template');
+  t.innerHTML = html;
+  return [...t.content.querySelectorAll('[id]')].map((e) => e.id);
+}
+
+/**
+ * The `setHeadBlock` merging carried CSS into a frame (CANVAS-EDIT-039): `#id` and `url(#id)`
+ * follow the ids the batch's `renameIds` gives `html`, clashing keyframes and fonts are renamed.
+ */
+export function carriedOps(
+  canvas: CanvasSession['canvas'],
+  frame: string,
+  html: string,
+  css: string,
+  mode: 'clashes' | 'all',
+): Op | null {
+  if (!css.trim()) return null;
+  const source = canvas.frameHtml(frame, { form: 'source' });
+  const { sheets, carried } = stylesOf(source);
+  const doc = new DOMParser().parseFromString(source, 'text/html');
+  const used = new Set([...doc.querySelectorAll('[id]')].map((e) => e.id));
+  const renamed = predictRenames(used, htmlIds(html), mode);
+  const merged = mergeCarried(carried, renameIds(css, renamed), sheets);
+  return merged ? { type: 'setHeadBlock', frame, html: carriedBlock(merged) } : null;
+}
+
 /** Elements into a frame: after the pick (or the copy's place), or at the end of its body. */
 function pasteIntoFrame(session: CanvasSession, frame: string, html: string, mode: Mode): void {
   const canvas = session.canvas;
@@ -286,11 +334,8 @@ function pasteIntoFrame(session: CanvasSession, frame: string, html: string, mod
           ? { element: target.at(-1) ?? '', place: 'after' as const }
           : { element: bodyOf(canvas, frame) ?? '', place: 'last' as const };
   const ops: Op[] = [{ type: 'insertElements', frame, to, html: body, renameIds: 'clashes' }];
-  if (css) {
-    const { carried } = stylesOf(canvas.frameHtml(frame, { form: 'source' }));
-    const merged = mergeCarried(carried, css);
-    if (merged) ops.push({ type: 'setHeadBlock', frame, html: carriedBlock(merged) });
-  }
+  const block = carriedOps(canvas, frame, body, css, 'clashes');
+  if (block) ops.push(block);
   if (mode === 'replace' && p && target.length > 0) {
     if (target.some((id) => isLocked(canvas, frame, id))) return;
     ops.push({ type: 'removeElements', frame, elements: target });
@@ -356,8 +401,11 @@ function pasteFrames(cx: ActionContext, stored: StoredFrames, mode: Mode): void 
   const height = Math.max(...stored.frames.map((f) => f.dy + f.height));
   const added: string[] = [];
   const place = (left: number, top: number, page: string, index?: number) => {
-    for (const f of stored.frames) {
-      const id = newId('f');
+    const ids = stored.frames.map(() => newId('f'));
+    const targets = new Map<string, string>();
+    for (const [i, f] of stored.frames.entries()) if (f.id) targets.set(f.id, ids[i] ?? '');
+    for (const [i, f] of stored.frames.entries()) {
+      const id = ids[i] ?? newId('f');
       added.push(id);
       ops.push({
         type: 'addFrame',
@@ -371,7 +419,7 @@ function pasteFrames(cx: ActionContext, stored: StoredFrames, mode: Mode): void 
         rotation: f.rotation,
         hidden: f.hidden,
         standalone: f.standalone,
-        html: source(f.html),
+        html: remapTargets(source(f.html), targets),
         ...(index !== undefined && { index }),
       });
     }

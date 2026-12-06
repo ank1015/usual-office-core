@@ -176,12 +176,155 @@ function escape(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-/** The carried CSS of a clipboard's `style` (scopes renamed) merged into a frame's block. */
-export function mergeCarried(existing: string | null, added: string): string | null {
+/**
+ * The HTML ids a batch's `renameIds` gives copies (CANVAS-EL-029), as the engine names them:
+ * `<id>-copy`, then `-copy-2`, … skipping ids in use. With `clashes` only ids in use are renamed.
+ */
+export function predictRenames(
+  used: ReadonlySet<string>,
+  incoming: readonly string[],
+  mode: 'clashes' | 'all',
+): Map<string, string> {
+  const map = new Map<string, string>();
+  const taken = new Set<string>();
+  const free = (c: string) => !used.has(c) && !taken.has(c) && !incoming.includes(c);
+  for (const id of incoming) {
+    if (!id || map.has(id) || (mode === 'clashes' && !used.has(id))) continue;
+    let to = `${id}-copy`;
+    for (let k = 2; !free(to); k++) to = `${id}-copy-${k}`;
+    taken.add(to);
+    map.set(id, to);
+  }
+  return map;
+}
+
+const word = (name: string) => new RegExp(`(?<![\\w-])${escape(name)}(?![\\w-])`, 'g');
+
+/** CSS with `#id` in selectors and `url(#id)` in bodies following renamed ids. */
+export function renameIds(css: string, ids: ReadonlyMap<string, string>): string {
+  if (ids.size === 0 || !css.trim()) return css;
+  const selector = (text: string) => {
+    let out = text;
+    for (const [from, to] of ids)
+      out = out.replace(new RegExp(`#${escape(from)}(?![\\w-])`, 'g'), `#${to}`);
+    return out;
+  };
+  const body = (text: string) =>
+    text.replace(/url\(\s*(["']?)#([^"')\s]+)\1\s*\)/g, (m, q: string, id: string) => {
+      const to = ids.get(id);
+      return to ? `url(${q}#${to}${q})` : m;
+    });
+  const map = (list: readonly CssRule[]): CssRule[] =>
+    list.map((r) => {
+      if (r.kind === 'style') return { ...r, selector: selector(r.selector), body: body(r.body) };
+      if (r.kind === 'group') return { ...r, rules: map(r.rules) };
+      return { ...r, text: body(r.text) } as CssRule;
+    });
+  return map(parseCss(css)).map(ruleText).join('\n');
+}
+
+/**
+ * For copies whose ids were renamed (Duplicate, CANVAS-EDIT-037): the frame's rules with a
+ * selector naming a renamed id, cut to those selectors and renamed, in their group rules.
+ */
+export function idRules(sheets: readonly string[], ids: ReadonlyMap<string, string>): string {
+  if (ids.size === 0) return '';
+  const names = (sel: string) =>
+    [...ids.keys()].some((id) => new RegExp(`#${escape(id)}(?![\\w-])`).test(sel));
+  const keep = (list: readonly CssRule[]): string[] =>
+    list.flatMap((r) => {
+      if (r.kind === 'group') {
+        const inner = keep(r.rules);
+        return inner.length > 0 ? [`${r.prelude} {\n${inner.join('\n')}\n}`] : [];
+      }
+      if (r.kind !== 'style') return [];
+      const sel = splitSelectors(r.selector).filter(names);
+      return sel.length > 0 ? [`${sel.join(', ')} { ${r.body} }`] : [];
+    });
+  const css = keep(sheets.flatMap(parseCss)).join('\n');
+  return css ? renameIds(css, ids) : '';
+}
+
+function flat(list: readonly CssRule[]): CssRule[] {
+  return list.flatMap((r) => (r.kind === 'group' ? flat(r.rules) : [r]));
+}
+
+/** A name not in `taken`: `<name>-2`, `<name>-3`, … */
+function freeName(name: string, taken: Set<string>): string {
+  let k = 2;
+  while (taken.has(`${name}-${k}`)) k++;
+  const to = `${name}-${k}`;
+  taken.add(to);
+  return to;
+}
+
+/** Added CSS with `@keyframes` and font names that clash with the frame's renamed, and their uses. */
+function renameClashes(added: string, sheets: readonly string[]): string {
+  const have = flat(sheets.flatMap(parseCss));
+  const frames = new Map<string, Set<string>>();
+  const fonts = new Map<string, Set<string>>();
+  for (const r of have) {
+    if (r.kind === 'keyframes') frames.set(r.name, (frames.get(r.name) ?? new Set()).add(r.text));
+    if (r.kind === 'fontFace') fonts.set(r.family, (fonts.get(r.family) ?? new Set()).add(r.text));
+  }
+  const incoming = flat(parseCss(added));
+  const frameNames = new Set([
+    ...frames.keys(),
+    ...incoming.flatMap((r) => (r.kind === 'keyframes' ? [r.name] : [])),
+  ]);
+  const fontNames = new Set([
+    ...fonts.keys(),
+    ...incoming.flatMap((r) => (r.kind === 'fontFace' ? [r.family] : [])),
+  ]);
+  const animations = new Map<string, string>();
+  const families = new Map<string, string>();
+  for (const r of incoming) {
+    if (r.kind === 'keyframes' && !animations.has(r.name)) {
+      const own = frames.get(r.name);
+      if (own && !own.has(r.text)) animations.set(r.name, freeName(r.name, frameNames));
+    } else if (r.kind === 'fontFace' && !families.has(r.family)) {
+      const own = fonts.get(r.family);
+      if (own && !own.has(r.text)) families.set(r.family, freeName(r.family, fontNames));
+    }
+  }
+  let out = added;
+  for (const [from, to] of animations) {
+    out = out.replace(
+      new RegExp(`(@(?:-webkit-)?keyframes\\s+)${escape(from)}(?![\\w-])`, 'gi'),
+      `$1${to}`,
+    );
+    out = out.replace(
+      /(animation(?:-name)?\s*:\s*)([^;}]+)/gi,
+      (_, lead: string, value: string) => lead + value.replace(word(from), to),
+    );
+  }
+  for (const [from, to] of families) {
+    out = out.replace(
+      /(font(?:-family)?\s*:\s*)([^;}]+)/gi,
+      (_, lead: string, value: string) =>
+        lead +
+        value
+          .replace(new RegExp(`(["'])${escape(from)}\\1`, 'g'), `$1${to}$1`)
+          .replace(word(from), to),
+    );
+  }
+  return out;
+}
+
+/**
+ * The carried CSS of a clipboard's `style` (scopes renamed) merged into a frame's block: rules
+ * de-duplicated, and `@keyframes` and font names that clash with the frame's CSS (`sheets`)
+ * renamed.
+ */
+export function mergeCarried(
+  existing: string | null,
+  added: string,
+  sheets: readonly string[] = [],
+): string | null {
   const have = existing ? parseCss(existing) : [];
   const seen = new Set(have.map(ruleText));
   const out = existing?.trim() ? [existing.trim()] : [];
-  for (const r of parseCss(added)) {
+  for (const r of parseCss(renameClashes(added, sheets))) {
     const text = ruleText(r);
     if (seen.has(text)) continue;
     seen.add(text);

@@ -21,11 +21,14 @@ export type Binding = {
   write: (value: string) => StylesOf;
   /** The field's value, which a new token starts from. */
   current: string | undefined;
+  /** Where the value is written other than the element's inline style (a vector's shapes). */
+  written?: ((info: ElementInfo) => string | undefined) | undefined;
 };
 
 const VAR = /^var\(\s*(--[\w-]+)\s*\)$/;
 
 function boundOne(info: ElementInfo, binding: Binding): string | null {
+  if (binding.written) return VAR.exec(binding.written(info)?.trim() ?? '')?.[1] ?? null;
   const short = binding.shorthand ? info.inline[binding.shorthand]?.value.trim() : undefined;
   const fromShort = short ? VAR.exec(short)?.[1] : undefined;
   if (fromShort) return fromShort;
@@ -36,7 +39,7 @@ function boundOne(info: ElementInfo, binding: Binding): string | null {
 
 /** The token every picked element's field is bound to, or null. */
 export function boundToken(infos: readonly ElementInfo[], binding: Binding): string | null {
-  if (binding.properties.length === 0 && !binding.shorthand) return null;
+  if (binding.properties.length === 0 && !binding.shorthand && !binding.written) return null;
   const names = infos.map((i) => boundOne(i, binding));
   const [first] = names;
   return first && names.every((n) => n === first) ? first : null;

@@ -1,9 +1,8 @@
 // Appearance, Fill, Stroke and Effects (CANVAS-EDIT-017, -018, -033), in Figma's order: opacity,
 // corner radius, blend, visibility and clipping; the box's or the vector's fill, or its picture;
 // the border or the vector's stroke; shadows and blurs.
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 
-import { showToast } from '../../editor/toast.tsx';
 import { actions } from '../actions.ts';
 import type { ElementInfo } from '../runtime/protocol.ts';
 import { ColorField, FieldGrid, IconButton, NumberField, Section, Select } from '../ui/index.ts';
@@ -19,15 +18,9 @@ import {
   type Shadow,
   type Styles,
 } from './cssValues.ts';
-import {
-  BACKGROUND_SIZINGS,
-  IMG_SIZINGS,
-  isStandalone,
-  replaceImage,
-  sizingOf,
-  sizingStyles,
-} from './image.ts';
+import { BACKGROUND_SIZINGS, IMG_SIZINGS, isStandalone, sizingOf, sizingStyles } from './image.ts';
 import { label } from './LayoutSection.tsx';
+import { openReplaceImage } from './ReplaceImageDialog.tsx';
 import { Line } from './Line.tsx';
 import { Tokened } from './Tokened.tsx';
 import { shared, type Writer } from './writer.ts';
@@ -219,7 +212,6 @@ function hasFill(i: ElementInfo): boolean {
 
 function ImageFill({ writer, info }: { writer: Writer; info: ElementInfo }) {
   const image = info.image;
-  const file = useRef<HTMLInputElement>(null);
   if (!image) return null;
   const { edit, frame, disabled } = writer;
   return (
@@ -248,23 +240,9 @@ function ImageFill({ writer, info }: { writer: Writer; info: ElementInfo }) {
           icon="design:replace"
           label="Replace image"
           disabled={disabled || writer.ids.length !== 1}
-          onClick={() => file.current?.click()}
+          onClick={() => openReplaceImage(edit, frame, info, image)}
         />
       </div>
-      <input
-        ref={file}
-        type="file"
-        accept="image/*"
-        hidden
-        onChange={(e) => {
-          const chosen = e.currentTarget.files?.[0];
-          e.currentTarget.value = '';
-          if (!chosen) return;
-          void replaceImage(edit, frame, info, image, chosen).then((done) => {
-            if (!done) showToast('The picture changed while the file was chosen.');
-          });
-        }}
-      />
     </div>
   );
 }
@@ -315,6 +293,7 @@ export function FillSection({ writer }: { writer: Writer }) {
           binding={{
             kind: 'color',
             properties: [],
+            written: (i) => i.vectorPaint?.inlineFill,
             write: (v) => ({ fill: v, 'fill-opacity': v.startsWith('var(') ? '1' : null }),
             current:
               typeof vectorPaint.color === 'string' && vectorPaint.color !== 'mixed'
@@ -443,6 +422,7 @@ export function StrokeSection({ writer }: { writer: Writer }) {
           binding={{
             kind: 'color',
             properties: [],
+            written: (i) => i.vectorPaint?.inlineStroke,
             write: (v) => ({ stroke: v }),
             current:
               typeof paint.color === 'string' && paint.color !== 'mixed' ? paint.color : undefined,

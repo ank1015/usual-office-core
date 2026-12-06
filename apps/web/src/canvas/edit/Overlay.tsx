@@ -20,10 +20,12 @@ import type { Camera } from '../session.ts';
 import { toScreen } from '../stage/camera.ts';
 import { designAt } from '../stage/gestures.ts';
 import { frameAt } from '../stage/frames.ts';
+import type { SnapLine, SnapTargets } from '../stage/geometry.ts';
 import { editOf, type EditController, type Grip } from './controller.ts';
 import { CropEditor } from './CropEditor.tsx';
 import { useElementMenu } from './ElementMenu.tsx';
 import { PathEditor } from './PathEditor.tsx';
+import { smartTargets, snapAxis } from './snap.ts';
 import './edit.css';
 
 export function useEditState(edit: EditController) {
@@ -279,6 +281,10 @@ function Grips({
     };
     const a0 = Math.atan2(local(from).y - cy, local(from).x - cx);
     let moved = false;
+    // Edges snap when nothing is turned (CANVAS-EDIT-022); the targets are measured once.
+    let targets: SnapTargets | null = null;
+    if (grip !== 'rotate' && turn === 0 && !frame.rotation)
+      void smartTargets(edit, frame, id).then((t) => (targets = t));
     const move = (m: PointerEvent) => {
       if (!moved && Math.hypot(m.clientX - from.x, m.clientY - from.y) < 2) return;
       moved = true;
@@ -295,6 +301,32 @@ function Grips({
         x: (m.clientX - from.x) / zoom,
         y: (m.clientY - from.y) / zoom,
       };
+      const snapped: SnapLine[] = [];
+      if (targets && !m.altKey) {
+        const [px, py] = pull(grip);
+        const page = { x: frame.x + rect.x, y: frame.y + rect.y };
+        const span = (axis: 'x' | 'y') =>
+          axis === 'x'
+            ? { from: page.y, to: page.y + rect.height }
+            : { from: page.x, to: page.x + rect.width };
+        if (px !== 0) {
+          const edge = page.x + (px > 0 ? rect.width : 0) + drag.x;
+          const s = snapAxis([edge], targets, 'x', zoom, span('x'));
+          if (s) {
+            drag.x += s.offset;
+            snapped.push(s.line);
+          }
+        }
+        if (py !== 0) {
+          const edge = page.y + (py > 0 ? rect.height : 0) + drag.y;
+          const s = snapAxis([edge], targets, 'y', zoom, span('y'));
+          if (s) {
+            drag.y += s.offset;
+            snapped.push(s.line);
+          }
+        }
+      }
+      edit.stage.setOverlay({ lines: snapped.length > 0 ? snapped : undefined });
       // The frame's own turn comes off first.
       const fr = (-(frame.rotation || 0) * Math.PI) / 180;
       const inFrame = {
@@ -316,6 +348,7 @@ function Grips({
       window.removeEventListener('pointerup', up);
       window.removeEventListener('keydown', key, true);
       edit.set({ badge: null });
+      edit.stage.setOverlay({ lines: undefined });
       void gesture.end(commit && moved);
     };
     const up = () => finish(true);

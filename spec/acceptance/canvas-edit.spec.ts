@@ -3,7 +3,7 @@
 // the element commands and the context menu, in the app.
 import { expect, test } from '@playwright/test';
 
-import { canvasWith, clickIn, layerRow } from './canvas-edit-fixture.ts';
+import { addFrame, canvasWith, clickIn, dragTo, layerRow } from './canvas-edit-fixture.ts';
 
 test.describe('CANVAS-EDIT element editing', () => {
   test('CANVAS-EDIT-008 a click picks the element, Shift+click adds, Tab walks siblings', async ({
@@ -75,5 +75,114 @@ test.describe('CANVAS-EDIT element editing', () => {
     await expect(code).toHaveValue('<p class="a"><div>Two</div></p>');
     await expect(frame.locator('p.a')).toHaveText('One');
     await expect(frame.locator('div')).toHaveCount(0);
+  });
+
+  test('CANVAS-EDIT-041 dragging a row into a p shows no drop; into a div moves it there', async ({
+    page,
+  }) => {
+    const { frame } = await canvasWith(
+      page,
+      '<div class="box" data-uo-name="Box" style="padding:12px;min-height:30px"><span>Inside</span></div><p class="para">Para</p><h2 class="h">Head</h2>',
+    );
+    await clickIn(page, frame, 'h2');
+    const head = layerRow(page, 'Head');
+    await expect(head).toHaveAttribute('aria-selected', 'true');
+    await dragTo(page, head, layerRow(page, 'Para'));
+    await expect(layerRow(page, 'Para')).not.toHaveAttribute('data-drop', 'into');
+    const box = layerRow(page, /^Box/);
+    const target = await box.boundingBox();
+    if (!target) throw new Error('no div row');
+    await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 4 });
+    await expect(box).toHaveAttribute('data-drop', 'into');
+    await page.mouse.up();
+    await expect(frame.locator('div.box > h2')).toHaveCount(1);
+  });
+
+  test('CANVAS-EDIT-041 dropping a row on another frame moves the element there', async ({
+    page,
+  }) => {
+    const { frame } = await canvasWith(page, '<p class="a">One</p><p class="b">Two</p>');
+    const first = (await page.locator('.cv-frame').first().getAttribute('data-frame')) ?? '';
+    const other = await addFrame(
+      page,
+      '<div class="home">Home</div>',
+      { x: 760, y: 120 },
+      { x: 1000, y: 320 },
+    );
+    await page.locator(`[data-row="${first}"]`).click();
+    await clickIn(page, frame, 'p.b');
+    await expect(layerRow(page, 'Two')).toHaveAttribute('aria-selected', 'true');
+    await dragTo(page, layerRow(page, 'Two'), page.locator(`[data-row="${other.id}"]`));
+    await page.mouse.up();
+    await expect(other.frame.locator('p.b')).toHaveText('Two');
+    await expect(frame.locator('p.b')).toHaveCount(0);
+    await expect(frame.locator('p.a')).toHaveCount(1);
+  });
+
+  test('CANVAS-EDIT-042 linking "example.com" on a button writes an https href', async ({
+    page,
+  }) => {
+    const { frame } = await canvasWith(page, '<button class="go">Go</button>');
+    await clickIn(page, frame, 'button.go');
+    await expect(page.locator('.cv-ed-picked')).toHaveCount(1);
+    await page.keyboard.press('ControlOrMeta+Shift+u');
+    const dialog = page.getByRole('dialog', { name: 'Link' });
+    await dialog.getByRole('textbox', { name: 'Address' }).fill('example.com');
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await page.getByRole('tab', { name: 'HTML' }).click();
+    await expect(page.getByRole('textbox', { name: 'Element HTML' })).toHaveValue(
+      /href="https:\/\/example\.com"/,
+    );
+    await expect(frame.locator('[href="https://example.com"]')).toHaveCount(1);
+    await page.getByRole('tab', { name: 'Design' }).click();
+    await page.getByRole('region', { name: 'Stage' }).focus();
+    await clickIn(page, frame, 'button.go');
+    await page.keyboard.press('ControlOrMeta+Shift+u');
+    await expect(dialog.getByRole('textbox', { name: 'Address' })).toHaveValue(
+      'https://example.com',
+    );
+    await dialog.getByRole('button', { name: 'Remove' }).click();
+    await expect(frame.locator('[href]')).toHaveCount(0);
+    await expect(frame.locator('button.go')).toHaveText('Go');
+  });
+
+  test('CANVAS-EDIT-039 a pasted copy whose id clashes carries its #id rules renamed', async ({
+    page,
+  }) => {
+    const { frame } = await canvasWith(
+      page,
+      '<p id="hero">Hero</p><style>#hero { color: rgb(119, 25, 170); }</style>',
+    );
+    await clickIn(page, frame, '#hero');
+    await expect(page.locator('.cv-ed-picked')).toHaveCount(1);
+    await page.keyboard.press('ControlOrMeta+c');
+    await page.keyboard.press('ControlOrMeta+v');
+    await expect(frame.locator('#hero-copy')).toHaveText('Hero');
+    await expect(frame.locator('#hero-copy')).toHaveCSS('color', 'rgb(119, 25, 170)');
+  });
+
+  test('CANVAS-PROTO-010 a pasted frame that navigates to itself navigates to its copy', async ({
+    page,
+  }) => {
+    await canvasWith(page, '<p>Start</p>');
+    const id = (await page.locator('.cv-frame').first().getAttribute('data-frame')) ?? '';
+    await page.getByRole('tab', { name: 'HTML' }).click();
+    const code = page.getByRole('textbox', { name: 'Frame HTML' });
+    await code.fill(
+      `<!DOCTYPE html><html><head></head><body style="margin:0"><a data-uo-action="navigate:${id}">Again</a><b data-uo-action="navigate:elsewhere">Out</b></body></html>`,
+    );
+    await code.blur();
+    await page.getByRole('region', { name: 'Stage' }).focus();
+    await page.keyboard.press('ControlOrMeta+c');
+    await page.keyboard.press('ControlOrMeta+v');
+    await expect(page.locator('.cv-frame')).toHaveCount(2);
+    const copy = await page
+      .locator('.cv-frame')
+      .evaluateAll(
+        (els, was) => els.map((e) => e.getAttribute('data-frame')).find((x) => x !== was),
+        id,
+      );
+    await expect(code).toHaveValue(new RegExp(`navigate:${copy}"`));
+    await expect(code).toHaveValue(/navigate:elsewhere/);
   });
 });

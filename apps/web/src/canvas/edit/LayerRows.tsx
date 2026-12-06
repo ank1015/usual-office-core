@@ -1,6 +1,5 @@
 // The layers panel's element rows under an open frame row (CANVAS-EDIT-041): the frame's layer
 // tree, picking both ways, hover outlines on the stage, rename, eye and lock, keys and dragging.
-import type { Op } from '@usual-office/core/canvas';
 import {
   useEffect,
   useRef,
@@ -24,7 +23,8 @@ import {
   type Layer,
   type LayerKind,
 } from './layers.ts';
-import { layersOf } from './model.ts';
+import { bodyOf, layersOf } from './model.ts';
+import { dropRows, rowsOntoPage } from './transfer.ts';
 
 /** Drop targets a row may go into (CANVAS-EDIT-024's containers). */
 const CONTAINERS = new Set([
@@ -50,6 +50,21 @@ const CONTAINERS = new Set([
   'ol',
   'dl',
 ]);
+
+type Target =
+  | { kind: 'row'; frame: string; id: string; place: 'before' | 'after' | 'into'; row: Element }
+  | { kind: 'frame'; frame: string; row: Element }
+  | { kind: 'page'; list: Element }
+  | null;
+
+function findLayer(layers: readonly Layer[], id: string): Layer | undefined {
+  for (const l of layers) {
+    if (l.id === id) return l;
+    const inner = findLayer(l.children, id);
+    if (inner) return inner;
+  }
+  return undefined;
+}
 
 function KindIcon({ kind }: { kind: LayerKind }) {
   return (
@@ -205,49 +220,87 @@ export function LayerRows({ session, frame, query = '' }: SlotProps) {
 
   const dragRow = (e: ReactPointerEvent, layer: Layer) => {
     if (e.button !== 0 || viewing || renaming) return;
-    const from = { x: e.clientX, y: e.clientY };
+    const start = { x: e.clientX, y: e.clientY };
     const moving = picked.includes(layer.id) ? [...picked] : [layer.id];
     let dragging = false;
-    let target: { id: string; place: 'before' | 'after' | 'into' } | null = null;
+    let target: Target = null;
+    let marked: Element | null = null;
+    const mark = (el: Element | null) => {
+      if (marked === el) return;
+      marked?.removeAttribute('data-element-drop');
+      marked = el;
+      marked?.setAttribute('data-element-drop', '');
+    };
     const move = (m: PointerEvent) => {
-      if (!dragging && Math.hypot(m.clientX - from.x, m.clientY - from.y) < 4) return;
+      if (!dragging && Math.hypot(m.clientX - start.x, m.clientY - start.y) < 4) return;
       dragging = true;
-      const el = document
-        .elementFromPoint(m.clientX, m.clientY)
-        ?.closest<HTMLElement>('[data-element]');
-      const id = el?.dataset['element'];
-      const over = id ? rows.find((r) => r.layer.id === id)?.layer : undefined;
-      if (!el || !over || moving.includes(over.id)) {
-        target = null;
-      } else {
-        const r = el.getBoundingClientRect();
-        const place = rowDrop(m.clientY - r.top, r.height, CONTAINERS.has(over.tag));
-        target = { id: over.id, place };
-      }
-      setDrop(target);
+      target = targetAt(m, moving);
+      setDrop(target?.kind === 'row' && target.frame === frame ? target : null);
+      mark(
+        target?.kind === 'row' && target.frame !== frame
+          ? (target.row ?? null)
+          : target?.kind === 'frame'
+            ? target.row
+            : target?.kind === 'page'
+              ? target.list
+              : null,
+      );
     };
     const up = () => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       setDrop(null);
+      mark(null);
       if (!dragging || !target) return;
-      const op: Op = {
-        type: 'moveElements',
-        frame,
-        elements: moving,
-        to: {
+      if (target.kind === 'page') void rowsOntoPage(session, frame, moving);
+      else if (target.kind === 'frame') {
+        const body = bodyOf(session.canvas, target.frame);
+        if (body)
+          void dropRows(session, frame, moving, {
+            frame: target.frame,
+            element: body,
+            place: 'last',
+          });
+      } else
+        void dropRows(session, frame, moving, {
+          frame: target.frame,
           element: target.id,
           place: target.place === 'into' ? 'last' : target.place,
-        },
-      };
-      session.apply(op);
+        });
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
   };
 
+  /** Where a row dragged to a point would go: a row of any frame, a frame row, or the root. */
+  const targetAt = (m: PointerEvent, moving: readonly string[]): Target => {
+    const under = document.elementFromPoint(m.clientX, m.clientY);
+    const row = under?.closest<HTMLElement>('[data-element]');
+    const owner = row?.closest<HTMLElement>('[data-layers-frame]')?.dataset['layersFrame'];
+    if (row && owner) {
+      const id = row.dataset['element'] ?? '';
+      const over =
+        owner === frame
+          ? rows.find((r) => r.layer.id === id)?.layer
+          : findLayer(layersOf(session.canvas, owner), id);
+      if (!over) return null;
+      // Not into itself or a row inside it.
+      const path = owner === frame ? (pathTo(all, id) ?? []) : [];
+      if (moving.some((x) => path.includes(x))) return null;
+      const r = row.getBoundingClientRect();
+      const place = rowDrop(m.clientY - r.top, r.height, CONTAINERS.has(over.tag));
+      return { kind: 'row', frame: owner, id, place, row };
+    }
+    const frameRow = under?.closest<HTMLElement>('[data-row]');
+    const other = frameRow?.dataset['row'];
+    if (frameRow && other)
+      return other === frame ? null : { kind: 'frame', frame: other, row: frameRow };
+    const panel = under?.closest<HTMLElement>('[role="tree"]');
+    return panel ? { kind: 'page', list: panel } : null;
+  };
+
   return (
-    <div ref={list} role="none" className="cv-ed-layers">
+    <div ref={list} role="none" className="cv-ed-layers" data-layers-frame={frame}>
       {rows.map(({ layer, depth }, i) => {
         const isOpen = shownOpen.has(layer.id);
         const selected = picked.includes(layer.id);
