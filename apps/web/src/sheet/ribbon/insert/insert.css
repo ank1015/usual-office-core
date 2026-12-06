@@ -257,6 +257,22 @@
     cursor: pointer;
   }
 
+  /* Excel's: the chosen tab in green, its name not bold; Custom Name on one line. */
+  .insert-value-field-dialog .insert-tabs button[aria-selected='true'] {
+    color: var(--x-green);
+    font-weight: 400;
+  }
+
+  .editor .insert-value-field-dialog .insert-dialog-line + .ribbon-field {
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .editor .insert-value-field-dialog .insert-dialog-line + .ribbon-field input {
+    flex: 1;
+    min-width: 0;
+  }
+
   .pivot-value-instructions {
     margin: 0 0 4px;
   }
@@ -316,10 +332,6 @@
   }
 
   /* ─── PivotTable Fields pane ────────────────────────────────────────────────────────────── */
-
-  .editor .x-pane:has(.pivot-fields-unavailable) {
-    display: none;
-  }
 
   .editor .x-pane:has(.pivot-fields) {
     flex-basis: min(400px, 45vw);
@@ -559,6 +571,15 @@
     position: absolute;
     inset: 0;
     z-index: 2;
+    pointer-events: none;
+  }
+
+  /* Charts and drawings, each with its place in the sheet's one stacking order as its z-index
+   (`objectOrder.ts`): stacked among themselves, under the selection of a group and slicers. */
+  .sheet-object-stack {
+    position: absolute;
+    inset: 0;
+    isolation: isolate;
     pointer-events: none;
   }
 

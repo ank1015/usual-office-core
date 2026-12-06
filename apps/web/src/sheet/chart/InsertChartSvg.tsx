@@ -15,6 +15,9 @@ import {
 } from './look.ts';
 import { niceScale, niceStep } from './scale.ts';
 
+/** Excel's gap width for a histogram's bars, in percent of a bar. */
+const HISTOGRAM_GAP = 6;
+
 const color = (index: number) => SERIES_COLORS[index % SERIES_COLORS.length] ?? '#4472c4';
 const finite = (value: number | null | undefined): value is number =>
   value != null && Number.isFinite(value);
@@ -383,8 +386,10 @@ function funnel(data: ChartData, plot: Plot) {
   });
 }
 
-/** Scott intervals have equal widths. Use whole labels for whole observations at this scale,
- * retaining decimal precision when rounding would collapse neighbouring boundaries. */
+/** Excel's histogram: one bar per interval of the bins, the first closed "[a, b]" and the rest
+ * "(a, b]", separated by the series' gap width (6% unless set), over a count axis. The bounds
+ * are rounded as Excel shows them: to whole numbers when the intervals are wider than 10, else
+ * to one decimal more than the interval's width needs. */
 function histogram(
   chart: Chart,
   bins: Extract<InsertChartData, { type: 'histogram' }>['bins'],
@@ -397,11 +402,14 @@ function histogram(
   const bottom = plot.top + plot.height;
   const y = (n: number) => bottom - (n / max) * plot.height;
   const width = plot.width / Math.max(1, bins.length);
-  const gap = Math.min(3, width * 0.08);
+  const gapWidth = (spec.appearance?.gapWidth ?? HISTOGRAM_GAP) / 100;
+  const gap = width - width / (1 + gapWidth);
   const first = bins[0];
   const binWidth = first === undefined ? 1 : first.end - first.start;
   const decimals =
-    binWidth >= 1 || binWidth === 0 ? 0 : Math.min(12, Math.ceil(-Math.log10(binWidth)) + 1);
+    binWidth > 10 || binWidth <= 0
+      ? 0
+      : Math.min(12, Math.max(0, Math.ceil(-Math.log10(binWidth)) + 1));
   const bound = (n: number) => String(Number(n.toFixed(decimals)));
   const labelEvery = Math.max(1, Math.ceil(62 / width));
   return (

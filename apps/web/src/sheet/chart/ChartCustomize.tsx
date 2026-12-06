@@ -92,6 +92,37 @@ const POINT_POSITIONS: [LabelPosition, string][] = [
   ['right', 'Right'],
 ];
 
+/** Excel's Label Position choices for bars and for points and lines. */
+/** The button that puts one of an axis's values back to Auto. */
+function resetButton(label: string, disabled: boolean, run: () => void) {
+  return (
+    <button
+      type="button"
+      className="chart-icon-button"
+      aria-label={`Reset ${label}`}
+      disabled={disabled}
+      onClick={run}
+    >
+      <Icon icon="undo" size={14} />
+    </button>
+  );
+}
+
+const EXCEL_BAR_POSITIONS: [LabelPosition, string][] = [
+  ['center', 'Center'],
+  ['insideEnd', 'Inside End'],
+  ['insideBase', 'Inside Base'],
+  ['outsideEnd', 'Outside End'],
+];
+
+const EXCEL_POINT_POSITIONS: [LabelPosition, string][] = [
+  ['center', 'Center'],
+  ['left', 'Left'],
+  ['right', 'Right'],
+  ['above', 'Above'],
+  ['below', 'Below'],
+];
+
 const TRENDS: [TrendlineKind, string][] = [
   ['linear', 'Linear'],
   ['exponential', 'Exponential'],
@@ -312,7 +343,7 @@ export function ChartCustomize({
   const lastTitle = useRef<ReturnType<typeof titlePosition>>('above');
   const showTitle = titlePosition(spec) !== 'none' && !!spec.title;
   const showLegend = spec.legend !== 'none';
-  const canSetGap = spec.kind === 'column' || spec.kind === 'bar' || spec.kind === 'combo';
+  const canSetGap = ['column', 'bar', 'combo', 'histogram'].includes(spec.kind);
   const setGap = (value: string) => {
     const gap = numberOf(value);
     if (gap === undefined)
@@ -406,16 +437,6 @@ export function ChartCustomize({
     );
     return (
       <>
-        {ribbon ? (
-          <Check
-            label="Display axis"
-            checked={!options.hidden}
-            onChange={(visible) => setAxis(key, { hidden: !visible })}
-          />
-        ) : null}
-        {ribbon && canSetGap && key === (bar ? 'verticalAxis' : 'horizontalAxis')
-          ? gap(true)
-          : null}
         <div className="chart-checks">
           <Check
             label={`Show ${name.toLowerCase()} labels`}
@@ -437,12 +458,10 @@ export function ChartCustomize({
         </div>
         {values ? (
           <>
-            {ribbon ? <span className="chart-label">Bounds</span> : null}
             {end('min')}
             {end('max')}
-            {ribbon ? <span className="chart-label">Units</span> : null}
-            {unit('majorUnit', ribbon ? 'Major Units' : 'Major unit')}
-            {unit('minorUnit', ribbon ? 'Minor Units' : 'Minor unit')}
+            {unit('majorUnit', 'Major unit')}
+            {unit('minorUnit', 'Minor unit')}
             <FormatPicker
               label={`${name} number format`}
               value={options.format}
@@ -451,7 +470,6 @@ export function ChartCustomize({
           </>
         ) : null}
         {unit('crossesAt', 'Crosses at')}
-        {ribbon ? <span className="chart-label">Tick Marks</span> : null}
         <Row label="Major tick marks">
           <Select
             label={`${name} major tick marks`}
@@ -472,6 +490,151 @@ export function ChartCustomize({
             onChange={(minorTicks) => updateAxisAppearance({ minorTicks })}
           />
         </Row>
+        <TextFormatting
+          label={name}
+          text={axisAppearance?.text}
+          defaultSize={11}
+          set={(text) => updateAxisAppearance({ text })}
+        />
+      </>
+    );
+  };
+
+  /** An axis's section in Excel's Format pane: Display axis, Gap Width (the category axis of
+   * bars), Bounds and Units (an axis of values), Tick Marks, reverse order, where the other axis
+   * crosses, and its labels. */
+  const excelAxis = (key: AxisKey, name: string) => {
+    const options = axisOf(key);
+    const axisAppearance = options.appearance;
+    const updateAxisAppearance = (patch: Patch<AxisAppearance>) =>
+      setAxis(key, { appearance: trimmed<AxisAppearance>({ ...axisAppearance, ...patch }) });
+    const values = ofValues(key);
+    const bound = (which: 'min' | 'max', label: string) => (
+      <Row label={label}>
+        <div className="chart-axis-value">
+          <Field
+            label={`${name} ${label.toLowerCase()}`}
+            value={options[which] === undefined ? '' : String(options[which])}
+            placeholder="Auto"
+            onCommit={(text) => {
+              const n = numberOf(text);
+              if (n === null)
+                setError({ operation: 'updateChart', message: `"${text}" is not a number.` });
+              else setAxis(key, { [which]: n });
+            }}
+          />
+          {resetButton(`${name} ${label.toLowerCase()}`, options[which] === undefined, () =>
+            setAxis(key, { [which]: undefined }),
+          )}
+        </div>
+      </Row>
+    );
+    const unit = (which: 'majorUnit' | 'minorUnit', label: string) => (
+      <Row label={label}>
+        <div className="chart-axis-value">
+          <Field
+            label={`${name} ${label.toLowerCase()}`}
+            value={axisAppearance?.[which] === undefined ? '' : String(axisAppearance[which])}
+            placeholder="Auto"
+            onCommit={(text) => {
+              const n = numberOf(text);
+              if (n === null || (n !== undefined && n <= 0))
+                setError({ operation: 'updateChart', message: `"${text}" is not a unit.` });
+              else updateAxisAppearance({ [which]: n });
+            }}
+          />
+          {resetButton(`${name} ${label.toLowerCase()}`, axisAppearance?.[which] === undefined, () =>
+            updateAxisAppearance({ [which]: undefined }),
+          )}
+        </div>
+      </Row>
+    );
+    const other = key === 'horizontalAxis' ? 'Vertical' : 'Horizontal';
+    return (
+      <>
+        <Check
+          label="Display axis"
+          checked={!options.hidden}
+          onChange={(visible) => setAxis(key, { hidden: !visible })}
+        />
+        {canSetGap && key === (bar ? 'verticalAxis' : 'horizontalAxis') ? gap(true) : null}
+        {values ? (
+          <>
+            <span className="chart-label">Bounds</span>
+            {bound('min', 'Minimum')}
+            {bound('max', 'Maximum')}
+            <span className="chart-label">Units</span>
+            {unit('majorUnit', 'Major Units')}
+            {unit('minorUnit', 'Minor Units')}
+          </>
+        ) : null}
+        <span className="chart-label">Tick Marks</span>
+        <Row label="Major type">
+          <Select
+            label={`${name} major tick marks`}
+            value={
+              axisAppearance?.majorTicks ?? (options.gridlines?.majorTicks ? 'outside' : 'none')
+            }
+            options={TICK_POSITIONS}
+            onChange={(majorTicks) => updateAxisAppearance({ majorTicks })}
+          />
+        </Row>
+        <Row label="Minor type">
+          <Select
+            label={`${name} minor tick marks`}
+            value={
+              axisAppearance?.minorTicks ?? (options.gridlines?.minorTicks ? 'outside' : 'none')
+            }
+            options={TICK_POSITIONS}
+            onChange={(minorTicks) => updateAxisAppearance({ minorTicks })}
+          />
+        </Row>
+        <div className="chart-checks">
+          <Check
+            label={values ? 'Values in reverse order' : 'Categories in reverse order'}
+            checked={options.reverse === true}
+            onChange={(reverse) => setAxis(key, { reverse })}
+          />
+          {values ? (
+            <Check
+              label="Logarithmic scale"
+              checked={options.logScale === true}
+              onChange={(logScale) => setAxis(key, { logScale })}
+            />
+          ) : null}
+        </div>
+        <Row label={`${other} axis crosses`}>
+          <Field
+            label={`${other} axis crosses`}
+            value={axisAppearance?.crossesAt === undefined ? '' : String(axisAppearance.crossesAt)}
+            placeholder="Automatic"
+            onCommit={(text) => {
+              const n = numberOf(text);
+              if (n === null)
+                setError({ operation: 'updateChart', message: `"${text}" is not a number.` });
+              else updateAxisAppearance({ crossesAt: n });
+            }}
+          />
+        </Row>
+        <span className="chart-label">Labels</span>
+        <Row label="Label Position">
+          <Select
+            label={`${name} label position`}
+            value={options.hideLabels ? 'none' : 'nextTo'}
+            options={[
+              ['nextTo', 'Next to Axis'],
+              ['none', 'None'],
+            ]}
+            onChange={(position) => setAxis(key, { hideLabels: position === 'none' })}
+          />
+        </Row>
+        {values ? (
+          <FormatPicker
+            label={`${name} number format`}
+            value={options.format}
+            onChange={(format) => setAxis(key, { format })}
+          />
+        ) : null}
         <TextFormatting
           label={name}
           text={axisAppearance?.text}
@@ -507,6 +670,103 @@ export function ChartCustomize({
     const trend = current?.trendline;
     const setTrend = (patch: Patch<Trendline>) =>
       setSeriesField({ trendline: trimmed<Trendline>({ kind: 'linear', ...trend, ...patch }) });
+
+    // Excel's first position for a new series' labels: on a bar's end (its middle when bars
+    // stack), and right of a point.
+    const excelPosition: LabelPosition =
+      seriesKind !== 'column'
+        ? 'right'
+        : (spec.stacking ?? 'none') === 'none'
+          ? 'outsideEnd'
+          : 'center';
+    const showLabels = (on: boolean) =>
+      setSeriesField({
+        dataLabels: on ? { position: legacy ? 'auto' : excelPosition } : undefined,
+      });
+    const showTrend = (on: boolean) =>
+      setSeriesField({ trendline: on ? { kind: 'linear' } : undefined });
+    const labelsBody = labels ? (
+      <>
+        <Row label={legacy ? 'Position' : 'Label Position'}>
+          <Select<LabelPosition>
+            label="Data label position"
+            value={
+              legacy || (labels.position ?? 'auto') !== 'auto'
+                ? (labels.position ?? 'auto')
+                : excelPosition
+            }
+            options={
+              legacy
+                ? seriesKind === 'column'
+                  ? BAR_POSITIONS
+                  : POINT_POSITIONS
+                : seriesKind === 'column'
+                  ? EXCEL_BAR_POSITIONS
+                  : EXCEL_POINT_POSITIONS
+            }
+            onChange={(position) => setLabels({ position })}
+          />
+        </Row>
+        <FormatPicker
+          label="Data label number format"
+          value={labels.format}
+          onChange={(format) => setLabels({ format })}
+        />
+        <TextFormatting
+          label="Data label"
+          text={labels.text ?? (labels.color ? { color: labels.color } : undefined)}
+          defaultSize={11}
+          set={(text) => setLabels({ text, color: undefined })}
+        />
+      </>
+    ) : null;
+    const trendBody = trend ? (
+      <>
+        <Row label="Type">
+          <Select<TrendlineKind>
+            label="Trendline type"
+            value={trend.kind}
+            options={TRENDS}
+            onChange={(kind) => setTrend({ kind })}
+          />
+        </Row>
+        {trend.kind === 'polynomial' ? (
+          <Row label="Polynomial degree">
+            <Select
+              label="Polynomial degree"
+              value={String(trend.degree ?? 2)}
+              options={counts(2, 10)}
+              onChange={(d) => setTrend({ degree: d === '2' ? undefined : Number(d) })}
+            />
+          </Row>
+        ) : null}
+        {trend.kind === 'movingAverage' ? (
+          <Row label="Average of">
+            <Select
+              label="Average of"
+              value={String(trend.period ?? 2)}
+              options={counts(2, 10)}
+              onChange={(p) => setTrend({ period: p === '2' ? undefined : Number(p) })}
+            />
+          </Row>
+        ) : null}
+        <Row label="Trendline color">
+          <ColorButton
+            label="Trendline color"
+            value={trend.color}
+            onPick={(color) => setTrend({ color: color ?? undefined })}
+          />
+        </Row>
+        <Row label="Line thickness">
+          <Select
+            label="Trendline thickness"
+            value={String(trend.width ?? 2)}
+            options={pixels([1, 2, 4, 8])}
+            onChange={(w) => setTrend({ width: w === '2' ? undefined : Number(w) })}
+          />
+        </Row>
+      </>
+    ) : null;
 
     return (
       <Section key={at} title={legacy ? 'Series' : `Series "${nameOf(at)}"`}>
@@ -547,7 +807,7 @@ export function ChartCustomize({
           <div className="chart-format-colors">
             <ColorButton
               label="Fill"
-              icon="fill"
+              icon="fill-color"
               value={current.color ?? seriesColor(spec, at)}
               onPick={(color) => setSeriesField({ color: color ?? undefined })}
             />
@@ -619,90 +879,33 @@ export function ChartCustomize({
             </Row>
           </>
         ) : null}
-        <div className="chart-checks">
-          <Check
-            label="Data labels"
-            checked={labels !== undefined}
-            onChange={(on) => setSeriesField({ dataLabels: on ? { position: 'auto' } : undefined })}
-          />
-        </div>
-        {labels ? (
+        {legacy ? (
           <>
-            <Row label={legacy ? 'Position' : 'Label Position'}>
-              <Select<LabelPosition>
-                label="Data label position"
-                value={labels.position ?? 'auto'}
-                options={seriesKind === 'column' ? BAR_POSITIONS : POINT_POSITIONS}
-                onChange={(position) => setLabels({ position })}
-              />
-            </Row>
-            <FormatPicker
-              label="Data label number format"
-              value={labels.format}
-              onChange={(format) => setLabels({ format })}
-            />
-            <TextFormatting
-              label="Data label"
-              text={labels.text ?? (labels.color ? { color: labels.color } : undefined)}
-              defaultSize={11}
-              set={(text) => setLabels({ text, color: undefined })}
-            />
+            <div className="chart-checks">
+              <Check label="Data labels" checked={labels !== undefined} onChange={showLabels} />
+            </div>
+            {labelsBody}
+            <div className="chart-checks">
+              <Check label="Trendline" checked={trend !== undefined} onChange={showTrend} />
+            </div>
+            {trendBody}
           </>
-        ) : null}
-        <div className="chart-checks">
-          <Check
-            label="Trendline"
-            checked={trend !== undefined}
-            onChange={(on) => setSeriesField({ trendline: on ? { kind: 'linear' } : undefined })}
-          />
-        </div>
-        {trend ? (
+        ) : (
           <>
-            <Row label="Type">
-              <Select<TrendlineKind>
-                label="Trendline type"
-                value={trend.kind}
-                options={TRENDS}
-                onChange={(kind) => setTrend({ kind })}
-              />
-            </Row>
-            {trend.kind === 'polynomial' ? (
-              <Row label="Polynomial degree">
-                <Select
-                  label="Polynomial degree"
-                  value={String(trend.degree ?? 2)}
-                  options={counts(2, 10)}
-                  onChange={(d) => setTrend({ degree: d === '2' ? undefined : Number(d) })}
-                />
-              </Row>
-            ) : null}
-            {trend.kind === 'movingAverage' ? (
-              <Row label="Average of">
-                <Select
-                  label="Average of"
-                  value={String(trend.period ?? 2)}
-                  options={counts(2, 10)}
-                  onChange={(p) => setTrend({ period: p === '2' ? undefined : Number(p) })}
-                />
-              </Row>
-            ) : null}
-            <Row label="Trendline color">
-              <ColorButton
-                label="Trendline color"
-                value={trend.color}
-                onPick={(color) => setTrend({ color: color ?? undefined })}
-              />
-            </Row>
-            <Row label="Line thickness">
-              <Select
-                label="Trendline thickness"
-                value={String(trend.width ?? 2)}
-                options={pixels([1, 2, 4, 8])}
-                onChange={(w) => setTrend({ width: w === '2' ? undefined : Number(w) })}
-              />
-            </Row>
+            <Section
+              title="Data Labels"
+              toggle={{ checked: labels !== undefined, onChange: showLabels }}
+            >
+              {labelsBody}
+            </Section>
+            <Section
+              title="Trendline 1"
+              toggle={{ checked: trend !== undefined, onChange: showTrend }}
+            >
+              {trendBody}
+            </Section>
           </>
-        ) : null}
+        )}
       </Section>
     );
   }
@@ -739,7 +942,7 @@ export function ChartCustomize({
           onPick={(color) => set('border', color ?? undefined)}
         />
       </Row>
-      {!pie && (
+      {!pie && !ribbon && (
         <div className="chart-checks">
           <Check
             label="Data Table"
@@ -830,12 +1033,12 @@ export function ChartCustomize({
         {pie ? null : (
           <>
             <Section title="Horizontal Axis">
-              {axisControls('horizontalAxis', 'Horizontal axis')}
+              {excelAxis('horizontalAxis', 'Horizontal axis')}
             </Section>
-            <Section title="Vertical Axis">{axisControls('verticalAxis', 'Vertical axis')}</Section>
+            <Section title="Vertical Axis">{excelAxis('verticalAxis', 'Vertical axis')}</Section>
             {hasRight ? (
-              <Section title="Right Vertical Axis">
-                {axisControls('rightVerticalAxis', 'Right vertical axis')}
+              <Section title="Secondary Vertical Axis">
+                {excelAxis('rightVerticalAxis', 'Secondary vertical axis')}
               </Section>
             ) : null}
           </>
@@ -848,9 +1051,7 @@ export function ChartCustomize({
               checked: hasDataTable(spec),
               onChange: (on) => update(withDataTable(spec, on)),
             }}
-          >
-            <span className="chart-label">Show the source values below the chart.</span>
-          </Section>
+          />
         ) : null}
         {style}
       </div>

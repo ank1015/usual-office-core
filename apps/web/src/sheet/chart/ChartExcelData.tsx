@@ -47,6 +47,17 @@ function DataButton({
   );
 }
 
+/** Excel's "+ Add Field ⌄" at the foot of a list. */
+function AddField({ disabled, onClick }: { disabled?: boolean; onClick: () => void }) {
+  return (
+    <button type="button" className="chart-add" disabled={disabled} onClick={onClick}>
+      <Icon icon="add" size={14} />
+      Add Field
+      <Icon icon="chevron-down" size={12} />
+    </button>
+  );
+}
+
 function DataRow({
   label,
   children,
@@ -272,6 +283,7 @@ export function ChartExcelData({
           {spec.labels ? (
             <DataRow
               label={reference(dataOnly(spec.labels, cut.header))}
+              move={{}}
               remove={() => {
                 const { labels: _labels, ...rest } = spec;
                 update(rest);
@@ -279,14 +291,13 @@ export function ChartExcelData({
             >
               {rangeField('Categories range', dataOnly(spec.labels, cut.header), changeLabels)}
             </DataRow>
-          ) : (
-            <li>
-              <button type="button" className="chart-add" onClick={() => setAdding('axis')}>
-                + Add Field
-              </button>
-              {adding === 'axis' ? rangeField('Categories range', undefined, changeLabels) : null}
-            </li>
-          )}
+          ) : null}
+          <li>
+            <AddField disabled={spec.labels !== undefined} onClick={() => setAdding('axis')} />
+            {adding === 'axis' && !spec.labels
+              ? rangeField('Categories range', undefined, changeLabels)
+              : null}
+          </li>
         </ul>
         <h3>{values}</h3>
         <ul className="chart-data-list" aria-label={values}>
@@ -323,9 +334,7 @@ export function ChartExcelData({
             );
           })}
           <li>
-            <button type="button" className="chart-add" onClick={() => setAdding('values')}>
-              + Add Field
-            </button>
+            <AddField onClick={() => setAdding('values')} />
             {adding === 'values'
               ? rangeField('New series values', undefined, (next) =>
                   changeSeries(spec.series.length, next),

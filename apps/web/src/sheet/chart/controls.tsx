@@ -151,20 +151,23 @@ export function Section({
   toggle,
 }: {
   title: string;
-  children: ReactNode;
+  /** Without any, the section is only its title (and toggle). */
+  children?: ReactNode;
   initiallyOpen?: boolean;
   toggle?: { checked: boolean; onChange: (checked: boolean) => void };
 }) {
   const [open, setOpen] = useState(initiallyOpen);
   const id = useId();
+  const empty = children === undefined || children === null || children === false;
   return (
     <section className="chart-section">
       <div className="chart-section-heading">
         <button
           type="button"
           className="chart-section-head"
-          aria-expanded={open}
-          aria-controls={id}
+          disabled={empty}
+          aria-expanded={empty ? undefined : open}
+          aria-controls={empty ? undefined : id}
           onClick={() => setOpen(!open)}
         >
           <Icon icon={open ? 'chevron-down' : 'chevron-right'} size={12} />
@@ -183,7 +186,7 @@ export function Section({
           </button>
         ) : null}
       </div>
-      {open ? (
+      {open && !empty ? (
         <div id={id} className="chart-section-body">
           {children}
         </div>

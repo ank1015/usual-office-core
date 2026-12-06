@@ -648,8 +648,7 @@ test('chart Customize formats the title, data table, scale and series names', as
     .click();
   const pane = page.getByRole('complementary', { name: 'Chart', exact: true });
   await expect(pane.getByRole('tab', { name: 'Format' })).toHaveAttribute('aria-selected', 'true');
-  await pane.getByRole('button', { name: 'Chart style', exact: true }).click();
-  await pane.getByRole('checkbox', { name: 'Data Table' }).check();
+  await pane.getByRole('switch', { name: 'Data Table' }).click();
   await expect(figure.getByRole('table', { name: 'Chart data table' })).toBeVisible();
   await pane.getByRole('button', { name: 'Chart Title', exact: true }).click();
   await pane.getByRole('combobox', { name: 'Chart title position' }).selectOption('overlay');

@@ -152,7 +152,7 @@ function InsertLink({
 
   return (
     <RibbonDialog
-      title={url === undefined ? 'Insert Link' : 'Edit link'}
+      title={url === undefined ? 'Insert link' : 'Edit link'}
       close={close}
       action="OK"
       submit={submit}

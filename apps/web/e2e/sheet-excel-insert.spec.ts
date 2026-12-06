@@ -351,6 +351,11 @@ test('PivotTable › From Table/Range makes a report on a new sheet, built in th
   await expect(settings).toContainText('Source Name: Sales');
   const summarize = settings.getByRole('tab', { name: 'Summarize Value By' });
   await expect(summarize).toHaveAttribute('aria-selected', 'true');
+  // As Excel's: Custom Name beside its box, the chosen tab in green.
+  const customName = await settings.getByRole('textbox', { name: 'Custom Name:' }).boundingBox();
+  const customLabel = await settings.getByText('Custom Name:', { exact: true }).boundingBox();
+  expect(Math.abs((customName?.y ?? 0) - (customLabel?.y ?? 99))).toBeLessThan(8);
+  await expect(summarize).toHaveCSS('color', 'rgb(15, 124, 65)');
   await page.screenshot({
     path: info.outputPath('value-field-settings.png'),
     animations: 'disabled',
@@ -476,6 +481,8 @@ test('Pictures places a picture from this device over the cells, or in a cell', 
   const picture = page.getByRole('group', { name: 'Picture 1', exact: true });
   await expect(picture).toBeVisible();
   await expect(picture.getByRole('button', { name: 'Resize from the bottom right' })).toBeVisible();
+  // While it is selected the cell cursor is hidden, as in Excel.
+  await expect(page.locator('.grid-stage .fill-handle')).toBeHidden();
   // Its aspect ratio is locked, as Excel's pictures are.
   await picture.click({ button: 'right' });
   await expect(
@@ -719,10 +726,9 @@ test('the chart buttons open galleries for their chart types', async ({ page }, 
       .getByRole('tab', { name: 'Format' }),
   ).toHaveAttribute('aria-selected', 'true');
   const formatPane = page.getByRole('complementary', { name: 'Chart', exact: true });
-  await formatPane.getByRole('button', { name: 'Chart style', exact: true }).click();
-  const dataTable = formatPane.getByRole('checkbox', { name: 'Data Table' });
-  await expect(dataTable).toBeChecked();
-  await dataTable.uncheck();
+  const dataTable = formatPane.getByRole('switch', { name: 'Data Table' });
+  await expect(dataTable).toHaveAttribute('aria-checked', 'true');
+  await dataTable.click();
   await expect(chart.getByRole('table', { name: 'Chart data table' })).toHaveCount(0);
   await page.getByRole('tab', { name: 'Insert', exact: true }).click();
   await insert(page).getByRole('button', { name: 'Scatter', exact: true }).click();
@@ -796,7 +802,7 @@ test('Link inserts a link in Excel’s dialog, to an address or a place in this 
   await newSpreadsheet(page);
   await cell(page, 'A1').click();
   await (await insertAction(page, 'Link')).click();
-  const link = dialog(page, 'Insert Link');
+  const link = dialog(page, 'Insert link');
   await expect(link.getByRole('textbox', { name: 'URL' })).toBeFocused();
   if (process.env.PARITY_SCREENSHOTS === '1')
     await page.screenshot({ path: 'target/insert-link.png', animations: 'disabled' });
@@ -808,11 +814,11 @@ test('Link inserts a link in Excel’s dialog, to an address or a place in this 
 
   await cell(page, 'A2').click();
   await (await insertAction(page, 'Link')).click();
-  await dialog(page, 'Insert Link').getByRole('radio', { name: 'Location in this file' }).click();
-  await dialog(page, 'Insert Link')
+  await dialog(page, 'Insert link').getByRole('radio', { name: 'Location in this file' }).click();
+  await dialog(page, 'Insert link')
     .getByRole('combobox', { name: 'Location in this file' })
     .fill('C5');
-  await dialog(page, 'Insert Link').getByRole('button', { name: 'OK' }).click();
+  await dialog(page, 'Insert link').getByRole('button', { name: 'OK' }).click();
   await expect(cell(page, 'A2')).toHaveText('Sheet1!C5');
 });
 
@@ -884,7 +890,7 @@ test('[SHEETS-OBJECTS-002] selected text uses Home Bold and a grouped selection 
 test('[SHEETS-OBJECTS-003] inserts an email link', async ({ page }) => {
   await newSpreadsheet(page);
   await (await insertAction(page, 'Link')).click();
-  const link = dialog(page, 'Insert Link');
+  const link = dialog(page, 'Insert link');
   await link.getByRole('radio', { name: 'Email address' }).check();
   await link.getByRole('textbox', { name: 'Email address' }).fill('person@example.com');
   await link.getByRole('button', { name: 'OK' }).click();
@@ -997,9 +1003,14 @@ test('[SHEETS-PIVOT-002] a date field stays in Rows, expands and opens source de
     'aria-selected',
     'true',
   );
-  await expect(cell(page, 'A1')).toHaveText('Region');
-  await expect(cell(page, 'C2')).toHaveText('4');
-  await expect(cell(page, 'C3')).toBeEmpty();
+  // Excel's details sheet: a bold caption in A1, then the source rows as a table from A3.
+  await expect(cell(page, 'A1')).toHaveText(
+    'Details for Sum of Sales - Region: East, Date: 1/5/2024',
+  );
+  await expect(cell(page, 'A3')).toHaveText('Region');
+  await expect(cell(page, 'C4')).toHaveText('4');
+  await expect(cell(page, 'C5')).toBeEmpty();
+  // A sheet without a PivotTable has no PivotTable Fields pane.
   await expect(pane).toBeHidden();
 });
 
@@ -1257,7 +1268,10 @@ test('Chart Format controls gap width, axis units, labels and visibility', async
   await expect(toolbar.getByRole('button', { name: 'Fill', exact: true })).toBeVisible();
   await toolbar.getByRole('button', { name: 'Outline', exact: true }).click();
   await dialog(page, 'Outline').getByRole('button', { name: '#ff0000', exact: true }).click();
-  await expect(figure.locator('svg > rect').first()).toHaveAttribute('stroke', '#ff0000');
+  await expect(figure.locator('svg > rect[fill="none"]').first()).toHaveAttribute(
+    'stroke',
+    '#ff0000',
+  );
   await page.getByRole('tab', { name: 'Chart Format' }).click();
   await page.getByRole('button', { name: 'Format', exact: true }).click();
   const pane = page.getByRole('complementary', { name: 'Chart', exact: true });
@@ -1290,7 +1304,8 @@ test('Chart Format controls gap width, axis units, labels and visibility', async
   await pane.getByRole('button', { name: 'Outline', exact: true }).click();
   await dialog(page, 'Outline').getByRole('button', { name: '#ff0000', exact: true }).click();
   await expect(figure.locator('rect[role="img"]').first()).toHaveAttribute('stroke', '#ff0000');
-  await pane.getByRole('checkbox', { name: 'Data labels' }).check();
+  await pane.getByRole('switch', { name: 'Data Labels' }).click();
+  await pane.getByRole('button', { name: 'Data Labels', exact: true }).click();
   const positions = pane.getByRole('combobox', { name: 'Data label position' });
   await positions.selectOption('insideEnd');
   await expect(positions).toHaveValue('insideEnd');
