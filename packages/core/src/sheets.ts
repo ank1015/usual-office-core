@@ -717,9 +717,22 @@ export class Workbook implements Disposable {
   }
 }
 
+/** Addresses made, by place (`toA1`). */
+const addresses = new Map<number, string>();
+
 /** A cell's address as people write it, such as `B3`. */
 export function toA1(row: number, col: number): string {
-  return call(() => wasmToA1(row, col));
+  // The grid asks for the same addresses on every draw: those of cells on a sheet are kept.
+  const inside = Number.isInteger(row) && Number.isInteger(col) && row >= 0 && col >= 0;
+  if (!inside || row >= 1_048_576 || col >= 16_384) return call(() => wasmToA1(row, col));
+  const key = row * 16_384 + col;
+  let address = addresses.get(key);
+  if (address === undefined) {
+    if (addresses.size >= 100_000) addresses.clear();
+    address = call(() => wasmToA1(row, col));
+    addresses.set(key, address);
+  }
+  return address;
 }
 
 /** The cell an address such as `B3` names. */
