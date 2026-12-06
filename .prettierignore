@@ -4,3 +4,4 @@ target/
 dist/
 .notes/
 crates/canvas/src/html/tests/corpus/
+spec/acceptance/fixtures/html5lib/
