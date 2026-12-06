@@ -67,7 +67,7 @@ impl FrameDoc {
     /// when the stream decided on repair), the tree its parse, and every element whose start tag
     /// had arrived keeps its id. Checks the chunk size, the frame source limit, the frame lock
     /// and inline data (`inline`, normally [`InlineCheck::Stream`]). The reverse is one
-    /// `restoreHtml`.
+    /// `restoreRegion`.
     ///
     /// # Errors
     ///

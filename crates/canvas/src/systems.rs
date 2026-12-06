@@ -374,7 +374,10 @@ impl Tx<'_> {
     ) -> Result<Option<crate::apply::Edited>> {
         let reverse_form = matches!(
             op,
-            html::ElementOp::RestoreHtml { .. } | html::ElementOp::SetDocument { ids: Some(_), .. }
+            html::ElementOp::RestoreHtml { .. }
+                | html::ElementOp::RestoreRegion { .. }
+                | html::ElementOp::RestoreAttributes { .. }
+                | html::ElementOp::SetDocument { ids: Some(_), .. }
         );
         let mut closed = None;
         if !reverse_form {
@@ -421,6 +424,7 @@ impl Tx<'_> {
         let mut issues = Vec::new();
         let mut after = None;
         let mut swept = Vec::new();
+        let mut passes = false;
         let edited = self.try_edit(frame, None, forms, |doc, env| {
             if instances {
                 components::remember_instances(&ReadTree(doc), &mut memory);
@@ -440,6 +444,7 @@ impl Tx<'_> {
             if !uses && !instances && !reconcile {
                 return Ok(a);
             }
+            passes = true;
             let inner = html::Env {
                 budget: &mut *env.budget,
                 created: env.created,
@@ -488,6 +493,15 @@ impl Tx<'_> {
         })?;
         for i in &issues {
             self.issue(component_issue(i, Some(frame)));
+        }
+        // The passes' reverses are each guarded against the state the step before left: the
+        // write and its passes are undone as one, against the state they all left.
+        let mut edited = edited;
+        if passes
+            && let Some(e) = edited.as_mut()
+            && !matches!(op, html::ElementOp::SetDocument { .. })
+        {
+            e.applied.reverse = vec![html::reverse_of(frame, &e.before, &e.doc)];
         }
         if edited.is_some() {
             if memory.is_empty() {

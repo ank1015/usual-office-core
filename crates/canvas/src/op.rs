@@ -524,16 +524,18 @@ pub enum CanvasOp {
     },
     /// spec: not in the spec. Puts a frame's source back as a consequential rewrite left it
     /// before (a token or theme rename, CANVAS-TOKEN-009; a link refresh, CANVAS-LINK-003): the
-    /// html module's `restoreHtml`, reaching locked frames as the rewrite did, and no direct
+    /// html module's guarded `restoreRegion` or `restoreAttributes` for the frame (`conflict`
+    /// when the region changed since), reaching locked frames as the rewrite did, and no direct
     /// edit (no `updatedBy`, no approval drop).
-    ///
-    /// `expect` is its guard: for each edit, the text the region it replaces holds now (when the
-    /// edits before it have been made); any other text refuses it with `conflict`.
     RestoreSource {
         frame: String,
-        edits: Vec<crate::html::SourceEdit>,
-        expect: Vec<String>,
-        ids: Vec<[u32; 2]>,
+        #[cfg_attr(
+            feature = "tsify",
+            tsify(
+                type = "Extract<CanvasElementOp, { type: 'restoreRegion' | 'restoreAttributes' }>"
+            )
+        )]
+        restore: Box<crate::html::ElementOp>,
         cause: crate::change::Cause,
     },
     /// spec: not in the spec. The reverse of a token or theme rename for a frame whose rewrite
@@ -578,7 +580,8 @@ const HTML: &[&str] = &[
     "setHyperlink",
     "setHeadBlock",
     "replaceText",
-    "restoreHtml",
+    "restoreRegion",
+    "restoreAttributes",
 ];
 const TOKENS: &[&str] = &[
     "createToken",
@@ -623,7 +626,7 @@ const COMPONENTS: &[&str] = &[
 #[derive(Debug, Clone, PartialEq)]
 pub enum Op {
     Canvas(CanvasOp),
-    /// CANVAS-EL's operations, `replaceText` and `restoreHtml`.
+    /// CANVAS-EL's operations, `replaceText` and the guarded restores.
     Html(crate::html::ElementOp),
     /// CANVAS-TOKEN's.
     Tokens(crate::tokens::TokenOp),
@@ -648,6 +651,13 @@ impl Op {
             .ok_or_else(|| Error::invalid("an operation has a string `type`"))?
             .to_owned();
         let read = |e: serde_json::Error| Error::invalid(format!("{kind}: {e}"));
+        if kind == "restoreHtml" {
+            // Unguarded, so only the engine applies it, at once; reverses carry the guarded
+            // `restoreRegion` and `restoreAttributes`.
+            return Err(Error::invalid(
+                "restoreHtml is the engine's own; undo with the reverse a batch returned",
+            ));
+        }
         if HTML.contains(&kind.as_str()) {
             return serde_json::from_value(value).map(Self::Html).map_err(read);
         }

@@ -90,6 +90,18 @@ pub(crate) struct Tx<'c> {
     pub(crate) follow_written: Vec<String>,
 }
 
+/// What a guarded restore (`restoreRegion`, `restoreAttributes`) writes back, for the
+/// inline-data rule (CANVAS-AGENT-021); `None` for any other operation.
+pub(crate) fn restored_texts(op: &ElementOp) -> Option<Vec<&str>> {
+    match op {
+        ElementOp::RestoreRegion { edit, .. } => Some(vec![edit.text.as_str()]),
+        ElementOp::RestoreAttributes { elements, .. } => {
+            Some(elements.iter().map(|e| e.tag.as_str()).collect())
+        }
+        _ => None,
+    }
+}
+
 /// The one edit that makes `to` from `from`: what lies between their common ends.
 pub(crate) fn source_edit(from: &str, to: &str) -> html::SourceEdit {
     let mut prefix = from
@@ -403,16 +415,15 @@ impl<'c> Tx<'c> {
                 .into_iter()
                 .map(crate::doc::element_id)
                 .collect();
-            vec![Op::set_document(frame, edited.before.source(), Some(ids))]
+            // Guarded: refused unless the frame is still as the restore left it.
+            vec![
+                Op::Html(html::state_guard(frame, &edited.doc)),
+                Op::set_document(frame, edited.before.source(), Some(ids)),
+            ]
         } else if consequential {
-            let after = edited.doc.source();
-            let edit = source_edit(after, edited.before.source());
-            let expect = after[edit.offset..edit.offset + edit.length].to_owned();
             vec![Op::Canvas(CanvasOp::RestoreSource {
                 frame: frame.to_owned(),
-                edits: vec![edit],
-                expect: vec![expect],
-                ids: edited.before.element_id_runs(),
+                restore: Box::new(html::reverse_of(frame, &edited.before, &edited.doc)),
                 cause: cause.expect("consequential"),
             })]
         } else {
@@ -421,21 +432,7 @@ impl<'c> Tx<'c> {
                 .reverse
                 .iter()
                 .cloned()
-                .map(|op| {
-                    Op::Html(match op {
-                        ElementOp::RestoreHtml { edits, ids, .. } => ElementOp::RestoreHtml {
-                            frame: frame.to_owned(),
-                            edits,
-                            ids,
-                        },
-                        ElementOp::SetDocument { html, ids, .. } => ElementOp::SetDocument {
-                            frame: frame.to_owned(),
-                            html,
-                            ids,
-                        },
-                        op => op,
-                    })
-                })
+                .map(Op::Html)
                 .collect()
         };
         let streaming = self.s.streams.contains_key(frame);
@@ -761,11 +758,9 @@ impl<'c> Tx<'c> {
             C::RestoreAnchor { anchor, index } => self.restore_anchor(anchor, index),
             C::RestoreSource {
                 frame,
-                edits,
-                expect,
-                ids,
+                restore,
                 cause,
-            } => self.restore_source(&frame, edits, expect, ids, cause),
+            } => self.restore_source(&frame, *restore, cause),
             C::RenameInFrame { frame, rename } => self.rename_back_in_frame(&frame, &rename),
             C::TruncateSource { frame, chunk } => self.truncate_source(&frame, &chunk),
         }
@@ -790,8 +785,10 @@ impl<'c> Tx<'c> {
             }
             return self.set_document(&frame, html, ids.as_deref());
         }
-        if let ElementOp::RestoreHtml { edits, .. } = op {
-            let texts: Vec<&str> = edits.iter().map(|e| e.text.as_str()).collect();
+        if matches!(op, ElementOp::RestoreHtml { .. }) {
+            return Err(Error::invalid("restoreHtml is the engine's own"));
+        }
+        if let Some(texts) = restored_texts(op) {
             self.inline_restored(&frame, &texts)?;
         }
         let text = match op {
@@ -829,7 +826,7 @@ impl<'c> Tx<'c> {
             return Ok(());
         };
         // A reverse puts back what the batch it undoes wrote, linked content included.
-        if !matches!(op, ElementOp::RestoreHtml { .. }) {
+        if restored_texts(op).is_none() {
             Self::check_linked(&edited)?;
         }
         self.commit_edit(&frame, None, true, edited);

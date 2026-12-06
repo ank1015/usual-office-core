@@ -12,6 +12,48 @@ use crate::model::Rewrite;
 use crate::reads::{ReadingOrderOptions, SummaryQuery};
 use crate::{Applied, Author, AuthorKind, Canvas, Context, Error, Op};
 
+/// Whether a list of operations given back to a caller is guarded: no unguarded `restoreHtml`
+/// anywhere in it, and each `setDocument` right after the state guard of its frame.
+fn guarded(ops: &[Op]) -> std::result::Result<(), String> {
+    fn walk(value: &Value) -> bool {
+        match value {
+            Value::Object(map) => {
+                map.get("type").and_then(Value::as_str) != Some("restoreHtml")
+                    && map.values().all(walk)
+            }
+            Value::Array(items) => items.iter().all(walk),
+            _ => true,
+        }
+    }
+    for (n, op) in ops.iter().enumerate() {
+        let value = serde_json::to_value(op).map_err(|e| e.to_string())?;
+        if !walk(&value) {
+            return Err(format!("an unguarded restoreHtml: {value}"));
+        }
+        if let Op::Html(crate::html::ElementOp::SetDocument { frame, .. }) = op {
+            let guard = n.checked_sub(1).map(|p| &ops[p]);
+            let is_guard = matches!(
+                guard,
+                Some(Op::Html(crate::html::ElementOp::RestoreRegion { frame: f, edit, region: Some(r), .. }))
+                    if f == frame && edit.length == 0 && edit.text.is_empty() && r.at == 0
+            );
+            if !is_guard {
+                return Err(format!("setDocument without a state guard: {value}"));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Every batch applied in these tests gives back only guarded reverses (CANVAS-AGENT-004).
+pub(crate) fn assert_guarded(applied: &Applied) {
+    for ops in std::iter::once(&applied.reverse).chain(applied.stream_reverse.as_ref()) {
+        if let Err(e) = guarded(ops) {
+            panic!("{e}");
+        }
+    }
+}
+
 fn person(id: &str, name: &str) -> Author {
     Author {
         id: id.into(),
@@ -115,6 +157,11 @@ fn design(c: &Canvas) -> Value {
         }
     }
     file
+}
+
+/// `design` of a file's JSON.
+fn design_of(json: &str) -> Value {
+    design(&Canvas::from_json(json, None).unwrap())
 }
 
 /// Applies a batch. On a copy it also applies the batch's reverse, which gives the design as
@@ -3092,6 +3139,129 @@ fn canvas_agent_019_a_stream_without_its_document_is_refused() {
         )
         .unwrap_err();
     assert_eq!(err.code(), "no_stream");
+}
+
+#[test]
+fn canvas_agent_004_every_reverse_is_guarded() {
+    // `restoreHtml` is the engine's own: no caller reaches it.
+    let err = Op::route(json!({ "type": "restoreHtml", "frame": "f1", "edits": [], "ids": [] }))
+        .unwrap_err();
+    assert_eq!(err.code(), "invalid_value");
+    let unguarded = Op::Html(crate::html::ElementOp::RestoreHtml {
+        frame: "f1".into(),
+        edits: Vec::new(),
+        ids: Vec::new(),
+    });
+    assert!(guarded(&[unguarded]).is_err());
+    assert!(guarded(&[Op::set_document("f1", "<p>a</p>", None)]).is_err());
+
+    let mut c = Canvas::new();
+    let mut reverses = Vec::new();
+    let mut run = |c: &mut Canvas, value: Value| {
+        let applied = apply(c, value);
+        reverses.push(applied.reverse.clone());
+        reverses.extend(applied.stream_reverse);
+    };
+    run(
+        &mut c,
+        json!([
+            { "type": "createToken", "id": "t1", "name": "--brand", "kind": "color", "value": "#0055ff" },
+            { "type": "addFrame", "id": "f1", "page": "p1", "html": "<div style=\"color: var(--brand)\"><p>a</p></div>" },
+            { "type": "addFrame", "id": "f2", "page": "p1", "html": "<p>x</p>" },
+            { "type": "addFrame", "id": "f3", "page": "p1", "html": "<p>z</p>" },
+        ]),
+    );
+    run(
+        &mut c,
+        json!({ "type": "setAttribute", "frame": "f1", "element": "e5", "name": "title", "value": "t" }),
+    );
+    run(
+        &mut c,
+        json!({ "type": "insertElements", "frame": "f1", "to": { "element": "e4", "place": "last" }, "html": "<span>b</span>" }),
+    );
+    run(
+        &mut c,
+        json!({ "type": "setDocument", "frame": "f2", "html": "<h1>y</h1>" }),
+    );
+    run(&mut c, json!({ "type": "saveVersion", "frame": "f1" }));
+    run(
+        &mut c,
+        json!({ "type": "setToken", "token": "t1", "name": "--ink" }),
+    );
+    run(
+        &mut c,
+        json!({ "type": "restoreVersion", "frame": "f1", "version": "v1" }),
+    );
+    run(
+        &mut c,
+        json!({ "type": "linkElement", "frame": "f3", "element": "e4", "link": "l1", "reference": { "file": "w1", "part": "s1", "at": { "range": "B4" }, "shown": "Summary!B4" } }),
+    );
+    run(
+        &mut c,
+        json!({ "type": "refreshLink", "link": "l1", "cached": { "type": "text", "paragraphs": [{ "text": "new" }] }, "checked": 5 }),
+    );
+    run(
+        &mut c,
+        json!({ "type": "beginStream", "frame": "f2", "chunk": "<p>s</p>" }),
+    );
+    run(&mut c, json!({ "type": "endStream", "frame": "f2" }));
+    // Component and token operations, on a canvas with an instance.
+    let mut k = chip_canvas();
+    let mut undo = Vec::new();
+    for value in [
+        json!({ "type": "setStyle", "frame": "F", "element": "e6", "styles": { "color": "red" } }),
+        json!({ "type": "changeInstances", "frame": "F", "changes": [{ "instance": "e5", "props": { "label": "Hi" } }] }),
+        json!({ "type": "updateComponent", "component": "chip", "css": ".chip { padding: 4px }" }),
+        json!({ "type": "updateComponent", "component": "chip", "description": "A chip" }),
+        json!({ "type": "insertInstance", "frame": "F", "component": "chip" }),
+        json!({ "type": "insertElements", "frame": "F", "to": { "element": "e4", "place": "last" }, "html": "<uo-use component=\"Chip\" />" }),
+        json!([
+            { "type": "createToken", "id": "t1", "name": "--brand", "kind": "color", "value": "#0055ff" },
+            { "type": "createTheme", "id": "th1", "name": "dark" },
+            { "type": "setStyle", "frame": "F", "element": "e4", "styles": { "color": "var(--brand)" } },
+        ]),
+        json!({ "type": "setToken", "token": "t1", "value": "#111111" }),
+        json!({ "type": "setToken", "token": "t1", "name": "--ink" }),
+        json!({ "type": "setToken", "token": "t1", "themes": { "th1": "#222222" } }),
+        json!({ "type": "setTheme", "frame": "F", "theme": "th1" }),
+        json!({ "type": "renameTheme", "theme": "th1", "name": "night" }),
+        json!({ "type": "createComponent", "id": "card", "name": "Card", "from": { "frame": "F", "element": "e4" } }),
+        json!({ "type": "detachAllInstances", "component": "chip" }),
+        json!({ "type": "deleteComponent", "component": "card" }),
+        json!({ "type": "deleteTheme", "theme": "th1" }),
+        json!({ "type": "deleteToken", "token": "t1" }),
+    ] {
+        let before = k.to_json(true).unwrap();
+        let applied = apply(&mut k, value.clone());
+        guarded(&applied.reverse).unwrap_or_else(|e| panic!("{value}: {e}"));
+        reverses.push(applied.reverse.clone());
+        undo.push((value, before, applied.reverse));
+    }
+    // Undone newest first, each lands: the reverses are guarded and still exact.
+    for (value, before, reverse) in undo.into_iter().rev() {
+        k.apply(reverse, &at(1500))
+            .unwrap_or_else(|e| panic!("undoing {value}: {e:?}"));
+        assert_eq!(
+            design_of(&k.to_json(true).unwrap()),
+            design_of(&before),
+            "undoing {value}"
+        );
+    }
+    for ops in &reverses {
+        guarded(ops).unwrap();
+    }
+    let kinds: std::collections::BTreeSet<String> =
+        reverses.iter().flatten().map(Op::kind).collect();
+    for kind in [
+        "restoreRegion",
+        "restoreAttributes",
+        "restoreSource",
+        "setDocument",
+        "putComponent",
+        "restoreTokens",
+    ] {
+        assert!(kinds.contains(kind), "{kind} in {kinds:?}");
+    }
 }
 
 #[cfg(test)]

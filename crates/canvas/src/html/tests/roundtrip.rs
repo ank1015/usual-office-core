@@ -8,7 +8,7 @@ use super::parity::corpus;
 use crate::html::dump::dump;
 use crate::html::{Budget, Form, FormContext, FrameDoc, NodeData, parse_document};
 
-fn open(src: &str) -> FrameDoc {
+pub(super) fn open(src: &str) -> FrameDoc {
     let mut b = Budget::new();
     FrameDoc::open(src.to_string(), &[], 1, &mut b).unwrap().0
 }
@@ -90,7 +90,7 @@ fn canvas_el_009_corpus_render_form_parses_to_the_tree_with_ids() {
 }
 
 /// A deterministic pseudo-random sequence.
-struct Rng(u64);
+pub(super) struct Rng(pub(super) u64);
 
 impl Rng {
     fn next(&mut self) -> usize {
@@ -101,7 +101,7 @@ impl Rng {
         (self.0 >> 33) as usize
     }
 
-    fn below(&mut self, n: usize) -> usize {
+    pub(super) fn below(&mut self, n: usize) -> usize {
         if n == 0 { 0 } else { self.next() % n }
     }
 }
@@ -125,57 +125,13 @@ fn canvas_el_014_random_operations_stay_parse_stable_and_reversible() {
     let mut rng = Rng(7);
     let mut applied = 0;
     let mut refused = 0;
-    let places = ["before", "after", "first", "last"];
-    for i in 0..1200 {
+    for _ in 0..1200 {
         let (name, html, _) = &docs[rng.below(docs.len())];
         if html.len() > 20_000 {
             continue;
         }
         let mut d = open(html);
-        let t = d.tree();
-        let elements: Vec<String> = t.elements().map(|n| d.id_of(n)).collect();
-        let pick = |rng: &mut Rng| elements[rng.below(elements.len())].clone();
-        let e1 = pick(&mut rng);
-        let e2 = pick(&mut rng);
-        let place_i = rng.below(4);
-        let place = places[place_i];
-        let text_child = {
-            let n = d.node(&e1).unwrap();
-            t.node(n)
-                .children
-                .iter()
-                .position(|&c| matches!(t.node(c).data, NodeData::Text { .. }))
-        };
-        let v = match i % 14 {
-            0 => {
-                json!({"type": "setAttribute", "element": e1, "name": "title", "value": "a<\"b\"&c"})
-            }
-            1 => {
-                json!({"type": "setStyle", "element": e1, "styles": {"color": "red", "margin": null}})
-            }
-            2 => {
-                json!({"type": "setText", "element": e1, "index": text_child.unwrap_or(0), "text": "x & <y>"})
-            }
-            3 => json!({"type": "removeElements", "elements": [e1, e2]}),
-            4 => {
-                json!({"type": "moveElements", "elements": [e1], "to": {"element": e2, "place": place}})
-            }
-            5 => json!({"type": "duplicateElements", "elements": [e1]}),
-            6 => json!({"type": "wrapElements", "elements": [e1]}),
-            7 => json!({"type": "unwrapElements", "elements": [e1]}),
-            8 => {
-                json!({"type": "insertElements", "to": {"element": e1, "place": place}, "html": SNIPPETS[rng.below(SNIPPETS.len())]})
-            }
-            9 => json!({"type": "setHidden", "elements": [e1, e2], "hidden": true}),
-            10 => json!({"type": "reorderElements", "elements": [e1], "move": RESTACK[place_i]}),
-            11 => json!({"type": "setClass", "element": e1, "add": ["k"], "remove": ["x"]}),
-            12 => {
-                let n = d.node(&e1).unwrap();
-                let inner = d.element_html(n, Form::Agent, true, None).unwrap();
-                json!({"type": "replaceChildren", "element": e1, "html": inner})
-            }
-            _ => json!({"type": "setHyperlink", "elements": [e1], "href": "/x"}),
-        };
+        let v = random_op(&d, &mut rng);
         let before = (
             d.source().to_string(),
             d.element_id_runs(),
@@ -206,6 +162,55 @@ fn canvas_el_014_random_operations_stay_parse_stable_and_reversible() {
         assert_parse_stable(&d);
     }
     assert!(applied > 450, "applied {applied}, refused {refused}");
+}
+
+/// A random element operation on `d`'s elements.
+pub(super) fn random_op(d: &FrameDoc, rng: &mut Rng) -> serde_json::Value {
+    let places = ["before", "after", "first", "last"];
+    let t = d.tree();
+    let elements: Vec<String> = t.elements().map(|n| d.id_of(n)).collect();
+    let pick = |rng: &mut Rng| elements[rng.below(elements.len())].clone();
+    let e1 = pick(rng);
+    let e2 = pick(rng);
+    let place_i = rng.below(4);
+    let place = places[place_i];
+    let text_child = {
+        let n = d.node(&e1).unwrap();
+        t.node(n)
+            .children
+            .iter()
+            .position(|&c| matches!(t.node(c).data, NodeData::Text { .. }))
+    };
+    match rng.below(14) {
+        0 => {
+            json!({"type": "setAttribute", "element": e1, "name": "title", "value": "a<\"b\"&c"})
+        }
+        1 => {
+            json!({"type": "setStyle", "element": e1, "styles": {"color": "red", "margin": null}})
+        }
+        2 => {
+            json!({"type": "setText", "element": e1, "index": text_child.unwrap_or(0), "text": "x & <y>"})
+        }
+        3 => json!({"type": "removeElements", "elements": [e1, e2]}),
+        4 => {
+            json!({"type": "moveElements", "elements": [e1], "to": {"element": e2, "place": place}})
+        }
+        5 => json!({"type": "duplicateElements", "elements": [e1]}),
+        6 => json!({"type": "wrapElements", "elements": [e1]}),
+        7 => json!({"type": "unwrapElements", "elements": [e1]}),
+        8 => {
+            json!({"type": "insertElements", "to": {"element": e1, "place": place}, "html": SNIPPETS[rng.below(SNIPPETS.len())]})
+        }
+        9 => json!({"type": "setHidden", "elements": [e1, e2], "hidden": true}),
+        10 => json!({"type": "reorderElements", "elements": [e1], "move": RESTACK[place_i]}),
+        11 => json!({"type": "setClass", "element": e1, "add": ["k"], "remove": ["x"]}),
+        12 => {
+            let n = d.node(&e1).unwrap();
+            let inner = d.element_html(n, Form::Agent, true, None).unwrap();
+            json!({"type": "replaceChildren", "element": e1, "html": inner})
+        }
+        _ => json!({"type": "setHyperlink", "elements": [e1], "href": "/x"}),
+    }
 }
 
 #[test]

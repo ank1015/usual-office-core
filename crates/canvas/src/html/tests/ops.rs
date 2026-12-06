@@ -47,15 +47,15 @@ pub(super) fn check_reverse(
     let mut b = Budget::new();
     let mut env = Env::new(&mut b);
     let mut again = Vec::new();
-    for r in applied.reverse.iter().rev() {
+    for r in &applied.reverse {
         let a = d
             .apply(r, &mut env)
             .unwrap_or_else(|e| panic!("reverse {r:?}: {e}"));
-        again.extend(a.reverse);
+        again.splice(0..0, a.reverse);
     }
     assert_eq!(d.source(), before.0, "the reverse restores the source");
     assert_eq!(ids(d), before.1, "the reverse restores the ids");
-    for r in again.iter().rev() {
+    for r in &again {
         d.apply(r, &mut env).unwrap();
     }
     assert_eq!(

@@ -26,7 +26,7 @@ export type CanvasOp =
   | CanvasTokenOp
   | CanvasComponentOp
   | CanvasProtoOp
-  | CanvasElementOp
+  | Exclude<CanvasElementOp, { type: 'restoreHtml' }>
   | { type: string; [field: string]: unknown };
 /** What `check` returns (CANVAS-AGENT-007). */
 export type CanvasChecked =

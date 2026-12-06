@@ -19,12 +19,23 @@
 //!
 //! [`FrameDoc::apply`] runs one [`ElementOp`] (serde `type`-tagged, camelCase: every element
 //! operation of CANVAS-EL-015 to -031, `replaceText` of CANVAS-AGENT-015, and the engine's
-//! `restoreHtml`) inside an [`Env`] (the batch's [`Budget`], created ids, frame lock,
-//! consequential flag, held text for the inline-data rule, form context). It returns
-//! [`Applied`]: `reverse` (operations that restore the source and ids exactly, to apply in
-//! reverse order), `created`, `changes` ([`ElementChanges`]: added, removed, changed, renamed
-//! HTML ids), `issues` and `changed`; or an [`HtmlError`] whose `code()` is the refusal
-//! (`not_found`, `invalid_value`, `invalid_structure`, `locked`, `too_large`, `inline_data`, …).
+//! `restoreHtml`, `restoreRegion` and `restoreAttributes`) inside an [`Env`] (the batch's
+//! [`Budget`], created ids, frame lock, consequential flag, held text for the inline-data rule,
+//! form context). It returns [`Applied`]: `reverse` (operations to apply in order; on the frame
+//! as the write left it they restore the source and ids exactly), `created`, `changes`
+//! ([`ElementChanges`]: added, removed, changed, renamed HTML ids), `issues` and `changed`; or
+//! an [`HtmlError`] whose `code()` is the refusal (`not_found`, `invalid_value`,
+//! `invalid_structure`, `locked`, `too_large`, `inline_data`, `conflict`, …).
+//!
+//! Reverses are guarded, so one applied after later writes to the frame never corrupts it:
+//! `restoreAttributes` (a write that changed only start tags) puts back the attributes it
+//! changed by element id; `restoreRegion` (any other write) puts back the region it wrote,
+//! found by a tag edge of an element and its exact text and ids, every element outside it
+//! keeping its id; `setDocument`'s reverse starts with a `restoreRegion` that only checks the
+//! frame is as it left it. Where the later writes changed what a reverse would restore, it is
+//! refused with `conflict`. `restoreHtml` is unguarded, for edits applied at once.
+//! [`reverse_of`] makes the reverse of any change between two documents, [`state_guard`] the
+//! check that a frame is as a document.
 //! A refused operation changes nothing. Every write is parse-stable (CANVAS-EL-014), keeps
 //! identity by CANVAS-EL-007, honours locks (CANVAS-EL-012) and the limits ([`limits`]).
 //! [`FrameDoc::write_document`] is the whole-document write with [`WriteOptions`], for
@@ -74,6 +85,7 @@ mod stream;
 mod style;
 mod tokenizer;
 mod tree;
+mod undo;
 
 pub use builder::{FragmentContext, parse_document, parse_fragment};
 pub use comp::{ComponentTree, HtmlParser};
@@ -86,8 +98,8 @@ pub use guard::{
 };
 pub use ident::parse_element_id;
 pub use ops::{
-    Applied, ElementChanges, ElementOp, ElementRef, Form, OrderedMap, Place, PlaceKind, RenameIds,
-    RenamedId, Restack, SourceEdit,
+    Applied, AttrRestore, Boundary, Edge, ElementChanges, ElementOp, ElementRef, Form, OrderedMap,
+    Place, PlaceKind, RegionGuard, RenameIds, RenamedId, Restack, SourceEdit, TagRestore,
 };
 pub use reads::{
     Ancestor, AttributeEntry, ChildNode, ElementEntry, Hyperlink, Outline, OutlineOptions,
@@ -97,6 +109,7 @@ pub use selector::{Selected, Selector};
 pub use serialize::{escape_attr, escape_text, inner_html, outer_html};
 pub use stream::StreamDoc;
 pub use tree::*;
+pub use undo::{reverse_of, state_guard};
 #[cfg(test)]
 pub(crate) mod dump;
 

@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use crate::apply::{Edited, Tx, source_edit};
+use crate::apply::{Edited, Tx};
 use crate::change::{Cause, ChangeKind, Issue};
 use crate::error::{Error, Result};
 use crate::html::{self, ElementOp, ElementRef, HtmlError, NodeId};
@@ -254,18 +254,18 @@ pub(crate) fn merge_changes(net: &mut html::ElementChanges, step: &html::Element
 }
 
 /// Several element operations on one document as one: their net changes, the ids they made
-/// and one `restoreHtml` reverse.
+/// and one guarded reverse (`restoreRegion` or `restoreAttributes`).
 pub(crate) struct Steps<'d> {
     doc: &'d mut html::FrameDoc,
     frame: String,
-    before: (String, Vec<[u32; 2]>),
+    before: html::FrameDoc,
     changes: html::ElementChanges,
     issues: Vec<html::Issue>,
 }
 
 impl<'d> Steps<'d> {
     pub fn new(doc: &'d mut html::FrameDoc, frame: &str) -> Self {
-        let before = (doc.source().to_owned(), doc.element_id_runs());
+        let before = doc.clone();
         Steps {
             doc,
             frame: frame.to_owned(),
@@ -305,8 +305,10 @@ impl<'d> Steps<'d> {
     }
 
     pub fn finish(self) -> html::Applied {
-        let (source, runs) = self.before;
-        if self.doc.source() == source && self.doc.element_id_runs() == runs {
+        let before = self.before;
+        if self.doc.source() == before.source()
+            && self.doc.element_id_runs() == before.element_id_runs()
+        {
             return html::Applied {
                 issues: self.issues,
                 ..html::Applied::default()
@@ -321,11 +323,7 @@ impl<'d> Steps<'d> {
             .filter(|id| added.contains(id))
             .collect();
         html::Applied {
-            reverse: vec![ElementOp::RestoreHtml {
-                frame: self.frame,
-                edits: vec![source_edit(self.doc.source(), &source)],
-                ids: runs,
-            }],
+            reverse: vec![html::reverse_of(&self.frame, &before, self.doc)],
             created,
             changes: self.changes,
             issues: self.issues,
@@ -551,11 +549,7 @@ impl Tx<'_> {
             edited.applied.created.extend(extra.created);
         }
         // The write's reverse restores the whole document as it was.
-        edited.applied.reverse = vec![ElementOp::RestoreHtml {
-            frame: frame.to_owned(),
-            edits: vec![source_edit(edited.doc.source(), before.source())],
-            ids: before.element_id_runs(),
-        }];
+        edited.applied.reverse = vec![html::reverse_of(frame, &before, &edited.doc)];
         let order: Vec<String> = edited
             .doc
             .tree()
