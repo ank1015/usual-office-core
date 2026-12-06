@@ -130,7 +130,7 @@ function drawn(page: Page) {
     .evaluateAll((frames) =>
       frames
         .map((frame, i) => ({ z: Number(getComputedStyle(frame).zIndex), i, frame }))
-        .sort((a, b) => a.z - b.z || a.i - b.i)
+        .toSorted((a, b) => a.z - b.z || a.i - b.i)
         .map(({ frame }) => frame.getAttribute('aria-label')),
     );
 }
