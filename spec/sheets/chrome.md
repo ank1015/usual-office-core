@@ -52,9 +52,9 @@ When the selected cell changes, the name box holds the new one's address. What t
 The 32px workbook status bar has the shared tabs at its left (DOCS-BOOK-004), each tab's
 icon and name centred on one line with the same spacing for documents and sheets. Tabs that do
 not fit scroll sideways (a mouse wheel scrolls them); there are no arrow buttons, and the list
-button reaches every tab. On the right a sheet shows the selection summary (Average, Count and
-Sum), Workbook Statistics, the zoom and Full Screen (SHEETS-CHROME-010). It shows no cell mode,
-no circular-reference warning and no Customize Status Bar menu: the user decided on these
+button reaches every tab. On the right a sheet shows Workbook Statistics, the zoom and Full Screen
+(SHEETS-CHROME-010). It shows no cell mode, no circular-reference warning, no Average, Count or
+Sum for the selection and no Customize Status Bar menu: the user decided on these
 departures from Excel. Switching to a document keeps the title bar and status bar in place.
 
 ### SHEETS-CHROME-007: The cells' text

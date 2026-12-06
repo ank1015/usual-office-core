@@ -1653,11 +1653,6 @@
     content: 'Σ';
     font-size: 16px;
   }
-  .sheet-active .doc-status .x-summary {
-    max-width: 70px;
-    overflow: hidden;
-    white-space: nowrap;
-  }
   .sheet-active .doc-status .x-zoom > .x-bar-button {
     display: none;
   }
@@ -1780,17 +1775,6 @@
 }
 .sheet-tab-dialog option {
   padding: 5px 10px;
-}
-
-.sheet-active .doc-status .x-summary {
-  display: flex;
-  flex: 0 1 auto;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-  padding: 0 6px;
-  overflow: hidden;
-  white-space: nowrap;
 }
 
 .sheet-active .doc-status .x-zoom-box {
