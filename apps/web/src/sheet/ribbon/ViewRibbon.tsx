@@ -1,4 +1,5 @@
 import { toA1 } from '@usual-office/core/sheets';
+import { setFocusView } from '../../doc/focusView.ts';
 import { ZOOM_PRESETS } from '../bottom/zoom.ts';
 import { type Editor, useEditor } from '../editor.tsx';
 import { setViewOptions, useViewOptions } from '../viewOptions.ts';
@@ -119,8 +120,8 @@ export function ViewRibbon() {
           icon="full-screen"
           text
           onClick={() => {
-            if (document.fullscreenElement !== null) void document.exitFullscreen();
-            else void document.documentElement.requestFullscreen?.().catch(() => undefined);
+            setFocusView(true);
+            editor.focusGrid();
           }}
         />
       </Group>

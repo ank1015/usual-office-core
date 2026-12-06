@@ -33,11 +33,14 @@ Top to bottom, at a 1512 × 806 window (positions in CSS pixels, within a few pi
   colours: grey headers, light gridlines; the selection a 2px green border with a square handle;
   selected headers light green with green text and a green line on their inner edge; the corner
   triangle selects all. Scrolling, frozen panes, zoom, resizing, menus and keys work as before.
-- **Shared status bar** (last 32px): workbook tabs at the left (DOCS-BOOK-004), then Workbook Statistics (a dialog: for the sheet, its end and
-  how many cells with data, tables, PivotTables, formulas, charts, images, comments and notes;
-  for the workbook, those and its sheets). On the right, for a selection of more than one cell
-  with something in it, Average, Count and Sum (Customize Status Bar chooses which, among them
-  Numerical Count, Minimum and Maximum); then zoom − 100% ⌄ + and Full Screen.
+- **Shared status bar** (last 32px): workbook tabs at the left (DOCS-BOOK-004), without
+  arrow buttons to scroll them. On the right, for a selection of more than one cell with
+  something in it, Average, Count and Sum; then Workbook Statistics (a dialog: for the sheet,
+  its end and how many cells with data, tables, PivotTables, formulas, charts, images, comments
+  and notes; for the workbook, those and its sheets); then zoom − 100% ⌄ + and Full Screen
+  (SHEETS-CHROME-010). The user decided against Excel here: no tab-scroll arrows, no cell mode
+  ("Ready"), no "Circular References" warning and no Customize Status Bar (neither the
+  right-click menu nor its ⌄ button), and Workbook Statistics sits beside the zoom.
 
 The page itself does not scroll. Fonts: the chrome in Segoe UI (Selawik where it is not
 installed), 14px; cells in Calibri 11, shown as "Calibri (Body)" in the Font box. Number format

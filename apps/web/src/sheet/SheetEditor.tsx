@@ -21,6 +21,7 @@ import { useEditor } from './editor.tsx';
 import { parseSelection } from './gridSelection.ts';
 import { useFileInfo } from '../editor/fileInfo.ts';
 import { Toasts } from './toast.tsx';
+import { FullScreenExit } from './FullScreen.tsx';
 import './sheet.css';
 import './ribbon/ribbon.css';
 import './excel.css';
@@ -44,6 +45,7 @@ const hosts = (
   <>
     <DialogHost />
     <Toasts />
+    <FullScreenExit />
   </>
 );
 
