@@ -181,7 +181,10 @@ export function LayersList({
       </label>
       <div ref={list} className="cv-layer-list" role="tree" aria-label="Layers">
         {shown.map((f, i) => {
-          const isOpen = open.has(f.id) || (!!words && !f.name.toLowerCase().includes(words));
+          const isOpen =
+            open.has(f.id) ||
+            view.picked?.frame === f.id ||
+            (!!words && !f.name.toLowerCase().includes(words));
           return (
             <div key={f.id} role="none">
               <div
