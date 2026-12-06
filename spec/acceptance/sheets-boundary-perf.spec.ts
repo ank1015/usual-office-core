@@ -60,14 +60,18 @@ const frames = (page: Page, n = 2) =>
 
 async function take(page: Page) {
   return page.evaluate(() => ({
-    samples: globalThis.boundarySamples.splice(0),
+    samples: (globalThis.boundarySamples ?? []).splice(0),
     writes: window.storeWrites.splice(0),
   }));
 }
 
 function totals(action: string, samples: Sample[], writes: Write[] = [], extra = {}) {
   const counts: Record<string, number> = {};
-  for (const s of samples) counts[s.method] = (counts[s.method] ?? 0) + 1;
+  const slow: Record<string, number> = {};
+  for (const s of samples) {
+    counts[s.method] = (counts[s.method] ?? 0) + 1;
+    if (s.elapsed >= 1) slow[s.method] = +((slow[s.method] ?? 0) + s.elapsed).toFixed(1);
+  }
   const sum = (key: keyof Omit<Sample, 'method'>) =>
     +samples.reduce((n, s) => n + s[key], 0).toFixed(2);
   const stored = (match: (w: Write) => boolean) =>
@@ -76,6 +80,7 @@ function totals(action: string, samples: Sample[], writes: Write[] = [], extra =
     action,
     calls: samples.length,
     counts,
+    slow,
     in: sum('input'),
     out: sum('output'),
     ms: sum('elapsed'),
@@ -188,7 +193,7 @@ test('boundary on the large workbook', async ({ page }) => {
   ] as const) {
     for (let n = 0; n < 5; n++) {
       await go(address);
-      for (const [i, key] of ['1', '2', '3'].entries()) {
+      for (const [i, key] of ['1', '2', String(n)].entries()) {
         await page.keyboard.press(key);
         await frames(page);
         const { samples, writes } = await take(page);
@@ -204,6 +209,19 @@ test('boundary on the large workbook', async ({ page }) => {
       const save = await take(page);
       totals('save', save.samples, save.writes, { cell: label, status: result });
     }
+  }
+
+  // A burst of five commits down a column, typed at once: what the saves write for them all.
+  for (let n = 0; n < 3; n++) {
+    await go('C50');
+    for (let i = 0; i < 5; i++) {
+      await page.keyboard.type(`${n}${i}7`);
+      await page.keyboard.press('Enter');
+      await frames(page, 1);
+    }
+    const result = await saved(page);
+    const burst = await take(page);
+    totals('burst of 5 commits', burst.samples, burst.writes, { status: result });
   }
 
   // Scrolling: a wheel step of three rows, then a page down, from row 40,000.
