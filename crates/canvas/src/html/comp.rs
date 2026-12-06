@@ -6,10 +6,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::builder::{FragmentContext, parse_fragment};
-use super::doc::{Env, Finish, FrameDoc, common_ends, element_id};
+use super::doc::{Env, Finish, FrameDoc, element_id};
 use super::error::{HtmlError, Issue};
 use super::ident::{self, fragment_nodes, parse_element_id};
-use super::ops::{Applied, ElementChanges, ElementOp, ElementRef, SourceEdit};
+use super::ops::{Applied, ElementChanges, ElementOp, ElementRef};
 use super::tree::{DOCUMENT, Namespace, NodeData, NodeId, Tree};
 use crate::components::{self, ElementTree, TreeChild};
 
@@ -78,8 +78,8 @@ impl components::ParseHtml for HtmlParser {
 /// operation is consequential, so locks do not refuse it). The first refusal is kept and every
 /// later mutation is skipped; [`finish`](ComponentTree::finish) then undoes what the pass did
 /// and returns that error, so a refused pass changes nothing. Otherwise `finish` returns one
-/// [`Applied`] for the whole pass: a single `restoreHtml` reverse, the net element changes, the
-/// created ids and the issues.
+/// [`Applied`] for the whole pass: a single guarded reverse ([`super::reverse_of`]), the net
+/// element changes, the created ids and the issues.
 ///
 /// Identity: an element of written markup carrying `data-uo-id="eN"` gets `eN` when `eN` was
 /// issued in this frame and no element outside the replaced element holds it after the call
@@ -89,8 +89,8 @@ pub struct ComponentTree<'d, 'e> {
     doc: &'d mut FrameDoc,
     frame: String,
     env: Env<'e>,
-    /// The source and ids before the first change.
-    before: Option<(String, Vec<[u32; 2]>)>,
+    /// The document before the first change.
+    before: Option<FrameDoc>,
     changes: ElementChanges,
     issues: Vec<Issue>,
     error: Option<HtmlError>,
@@ -135,7 +135,7 @@ impl<'d, 'e> ComponentTree<'d, 'e> {
     ///
     /// The first refusal of a mutation (`locked`, `invalid_structure`, `too_large`, …).
     pub fn finish(self) -> Result<Applied, HtmlError> {
-        let Some((source, runs)) = self.before else {
+        let Some(before) = self.before else {
             return match self.error {
                 Some(e) => Err(e),
                 None => Ok(Applied {
@@ -144,31 +144,19 @@ impl<'d, 'e> ComponentTree<'d, 'e> {
                 }),
             };
         };
-        let unchanged = self.doc.source == source && self.doc.element_id_runs() == runs;
-        let (prefix, suffix) = common_ends(&self.doc.source, &source);
-        let reverse = ElementOp::RestoreHtml {
-            frame: self.frame.clone(),
-            edits: vec![SourceEdit {
-                offset: prefix,
-                length: self.doc.source.len() - prefix - suffix,
-                text: source[prefix..source.len() - suffix].to_string(),
-            }],
-            ids: runs,
-        };
         if let Some(e) = self.error {
-            let mut env = Env::new(self.env.budget);
-            env.consequential = true;
-            self.doc
-                .apply(&reverse, &mut env)
-                .expect("undoing a component pass applies");
+            *self.doc = before;
             return Err(e);
         }
-        if unchanged {
+        if self.doc.source == before.source
+            && self.doc.element_id_runs() == before.element_id_runs()
+        {
             return Ok(Applied {
                 issues: self.issues,
                 ..Applied::default()
             });
         }
+        let reverse = super::undo::reverse_of(&self.frame, &before, self.doc);
         let order: Vec<String> = self
             .doc
             .tree
@@ -198,11 +186,11 @@ impl<'d, 'e> ComponentTree<'d, 'e> {
         if self.error.is_some() {
             return Vec::new();
         }
-        let before = (self.doc.source.clone(), self.doc.element_id_runs());
+        let before = self.before.is_none().then(|| self.doc.clone());
         match f(self.doc, &self.frame, &mut self.env) {
             Ok(a) => {
                 if a.changed && self.before.is_none() {
-                    self.before = Some(before);
+                    self.before = before;
                 }
                 self.issues.extend(a.issues);
                 merge_changes(&mut self.changes, &a.changes);

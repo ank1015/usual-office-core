@@ -65,7 +65,7 @@ fn run(d: &mut FrameDoc, label: &str, v: Value) {
     let mut b = Budget::new();
     let mut env = Env::new(&mut b);
     let start = Instant::now();
-    for r in applied.reverse.iter().rev() {
+    for r in &applied.reverse {
         d.apply(r, &mut env).expect("the reverse applies");
     }
     report(&format!("  reverse of {label}"), start.elapsed());
