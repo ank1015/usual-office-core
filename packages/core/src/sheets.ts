@@ -47,6 +47,20 @@ const wasmThemeColors = timed('themeColors', rawThemeColors);
 const wasmToA1 = timed('toA1', rawToA1);
 const wasmTranslateFormula = timed('translateFormula', rawTranslateFormula);
 const wasmTransposeFormula = timed('transposeFormula', rawTransposeFormula);
+
+// Operations cross to the engine as JSON, which it reads with the reader its files need. They
+// read as JavaScript values read: a property set to `undefined` as `null`, and a lone surrogate
+// (which JSON escapes, and the engine refuses) as U+FFFD, as strings crossing on their own do.
+const unsetAsNull = (_key: string, value: unknown) => (value === undefined ? null : value);
+const loneSurrogate = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+const wellFormed = (key: string, value: unknown) =>
+  typeof value === 'string' ? value.replace(loneSurrogate, '\uFFFD') : unsetAsNull(key, value);
+function opsJson(ops: Op[]): string {
+  const json = JSON.stringify(ops, unsetAsNull);
+  // A lone surrogate is written as an escape (a backslash written is doubled, so this can also
+  // match text that only looks like one: written again, it stays as it is).
+  return /\\u[dD][89a-fA-F]/.test(json) ? JSON.stringify(ops, wellFormed) : json;
+}
 import type {
   SheetBorderLines as BorderLines,
   SheetBorderRegions as BorderRegions,
@@ -358,14 +372,14 @@ export class Workbook implements Disposable {
 
   /** Apply the operations as one edit. Apply the returned reverse to undo it. */
   apply(input: Op | Op[], clock: Clock = clockNow()): Applied {
-    return call(() => this.#inner.applyBatch(Array.isArray(input) ? input : [input], clock));
+    const ops = opsJson(Array.isArray(input) ? input : [input]);
+    return call(() => this.#inner.applyBatch(ops, clock));
   }
 
   /** Apply one edit and return its reverse, changed regions and local history summary. */
   applySummarized(input: Op | Op[], undo = false, clock: Clock = clockNow()): Summarized {
-    return call(() =>
-      this.#inner.applySummarized(Array.isArray(input) ? input : [input], undo, clock),
-    );
+    const ops = opsJson(Array.isArray(input) ? input : [input]);
+    return call(() => this.#inner.applySummarized(ops, undo, clock));
   }
 
   /**

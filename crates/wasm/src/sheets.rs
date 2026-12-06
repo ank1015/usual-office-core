@@ -1,5 +1,5 @@
 //! Spreadsheet bindings in the shared wasm module.
-use super::{from_js, to_js};
+use super::{from_js, from_json, to_js};
 use crate::sheet_cells::OpenCells;
 use usual_sheets::{
     CellRef, Clock, HomeNumberFormat, NumberFormat, Op, PrintPlanRequest, Range, SplitDelimiter,
@@ -141,47 +141,45 @@ impl Workbook {
         Ok(())
     }
 
-    /// Applies an operation. Throws, having changed nothing, when it is refused.
+    /// Applies an operation, as JSON. Throws, having changed nothing, when it is refused.
     ///
     /// # Errors
     ///
     /// Why the operation was refused, or that it is not an operation.
-    pub fn apply(
-        &mut self,
-        #[wasm_bindgen(unchecked_param_type = "SheetOp")] op: JsValue,
-    ) -> Result<(), JsValue> {
-        let op: Op = from_js(op)?;
+    pub fn apply(&mut self, op: &str) -> Result<(), JsValue> {
+        let op: Op = from_json(op)?;
         self.inner.apply(op).map_err(error)?;
         self.invalidate();
         Ok(())
     }
 
-    /// Apply one batch at the caller's clock and return its reverse in undo order.
+    /// Apply one batch (operations as JSON) at the caller's clock and return its reverse in undo
+    /// order.
     #[wasm_bindgen(js_name = applyBatch, unchecked_return_type = "SheetApplied")]
     pub fn apply_batch(
         &mut self,
-        #[wasm_bindgen(unchecked_param_type = "SheetOp[]")] ops: JsValue,
+        ops: &str,
         #[wasm_bindgen(unchecked_param_type = "SheetClock")] clock: JsValue,
     ) -> Result<JsValue, JsValue> {
         let applied = self
             .inner
-            .apply_ops_at(from_js(ops)?, from_js(clock)?)
+            .apply_ops_at(from_json(ops)?, from_js(clock)?)
             .map_err(error)?;
         self.note(&applied.changed);
         Ok(to_js(&applied)?)
     }
 
-    /// Apply a batch and describe what changed for the local history.
+    /// Apply a batch (operations as JSON) and describe what changed for the local history.
     #[wasm_bindgen(js_name = applySummarized, unchecked_return_type = "SheetSummarized")]
     pub fn apply_summarized(
         &mut self,
-        #[wasm_bindgen(unchecked_param_type = "SheetOp[]")] ops: JsValue,
+        ops: &str,
         undo: bool,
         #[wasm_bindgen(unchecked_param_type = "SheetClock")] clock: JsValue,
     ) -> Result<JsValue, JsValue> {
         let summarized = self
             .inner
-            .apply_ops_summarized_at(from_js(ops)?, undo, from_js(clock)?)
+            .apply_ops_summarized_at(from_json(ops)?, undo, from_js(clock)?)
             .map_err(error)?;
         self.note(&summarized.applied.changed);
         Ok(to_js(&summarized)?)
@@ -208,7 +206,7 @@ impl Workbook {
         to_js(&self.inner.sheet_summary(sheet).map_err(error)?)
     }
 
-    /// Applies an operation at a time, which the formulas it works out see in `TODAY`, `NOW` and
+    /// Applies an operation (as JSON) at a time, which the formulas it works out see in `TODAY`, `NOW` and
     /// the random functions. Throws, having changed nothing, when it is refused.
     ///
     /// # Errors
@@ -217,10 +215,10 @@ impl Workbook {
     #[wasm_bindgen(js_name = applyAt)]
     pub fn apply_at(
         &mut self,
-        #[wasm_bindgen(unchecked_param_type = "SheetOp")] op: JsValue,
+        op: &str,
         #[wasm_bindgen(unchecked_param_type = "SheetClock")] clock: JsValue,
     ) -> Result<(), JsValue> {
-        let op: Op = from_js(op)?;
+        let op: Op = from_json(op)?;
         let clock: Clock = from_js(clock)?;
         self.inner.apply_at(op, clock).map_err(error)?;
         self.invalidate();
