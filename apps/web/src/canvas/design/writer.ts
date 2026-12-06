@@ -64,10 +64,21 @@ export class Writer {
     void this.edit.style(targets, this.join(names));
   }
 
-  /** One batch, its own undo step (menus and toggles). */
+  /** One batch, its own undo step (menus and toggles); a colour being previewed is stored. */
   set(styles: StylesOf): void {
     if (this.disabled) return;
-    void this.edit.style(this.targets(styles));
+    if (this.edit.scrubbing) this.edit.scrubStyle('end', this.targets(styles));
+    else void this.edit.style(this.targets(styles));
+  }
+
+  /**
+   * A colour previewed while More Colors… is open: shown live, then stored as one batch by `set`
+   * on OK, or put back when the dialog closes without it (`null`).
+   */
+  preview(styles: StylesOf | null): void {
+    if (this.disabled) return;
+    if (styles) this.edit.scrubStyle('move', this.targets(styles));
+    else if (this.edit.scrubbing) this.edit.scrubStyle('cancel', []);
   }
 
   scrub(phase: 'move' | 'end' | 'cancel', styles: StylesOf): void {

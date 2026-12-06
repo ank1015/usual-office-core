@@ -291,6 +291,7 @@ export function FillSection({ writer }: { writer: Writer }) {
           opacity={vectorOpacity}
           disabled={disabled}
           onPick={(c) => writer.set({ fill: c ?? 'none' })}
+          onPreview={(c) => writer.preview(c === undefined ? null : { fill: c })}
           onOpacity={(p) => writer.style({ 'fill-opacity': String(p / 100) })}
         />
       ) : (
@@ -304,6 +305,9 @@ export function FillSection({ writer }: { writer: Writer }) {
               disabled={disabled}
               onPick={(c) =>
                 writer.set({ 'background-color': c === null ? 'transparent' : pickedColor(c, box) })
+              }
+              onPreview={(c) =>
+                writer.preview(c === undefined ? null : { 'background-color': pickedColor(c, box) })
               }
               onOpacity={(p) =>
                 typeof box === 'string' &&
@@ -381,6 +385,7 @@ export function StrokeSection({ writer }: { writer: Writer }) {
           color={paint.color}
           disabled={disabled}
           onPick={(c) => writer.set({ stroke: c ?? 'none' })}
+          onPreview={(c) => writer.preview(c === undefined ? null : { stroke: c })}
         />
         <NumberField
           label={<span aria-hidden="true">≡</span>}
@@ -409,6 +414,13 @@ export function StrokeSection({ writer }: { writer: Writer }) {
             c === null
               ? remove()
               : writer.set((i) => withStyle(i, borderStyles(side, 'color', pickedColor(c, color))))
+          }
+          onPreview={(c) =>
+            writer.preview(
+              c === undefined
+                ? null
+                : (i) => withStyle(i, borderStyles(side, 'color', pickedColor(c, color))),
+            )
           }
           onOpacity={(p) =>
             typeof color === 'string' &&

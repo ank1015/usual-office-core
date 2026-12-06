@@ -737,6 +737,11 @@ export class EditController {
     void scrub?.end(phase === 'end');
   }
 
+  /** Whether a scrub or a colour preview is under way. */
+  get scrubbing(): boolean {
+    return this.#scrub !== null;
+  }
+
   /** A scrub of a geometry edit (X, Y, rotation): as `scrubStyle`. */
   scrubGeometry(phase: 'move' | 'end' | 'cancel', edit: GeometryEdit): void {
     const picked = this.picked;

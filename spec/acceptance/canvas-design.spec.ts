@@ -181,4 +181,26 @@ test.describe('CANVAS-EDIT design pane', () => {
     await expect(frame.locator('.s')).toHaveCSS('filter', 'saturate(2) blur(4px)');
     await expectSource(page, 'filter: saturate(2) blur(4px)');
   });
+
+  test('CANVAS-EDIT-017 More Colors previews the fill live and stores it once on OK', async ({
+    page,
+  }) => {
+    const { frame } = await canvasWith(
+      page,
+      '<div class="b" style="width:100px;height:100px;background-color:#ffffff"></div>',
+    );
+    await clickIn(page, frame, '.b');
+    await design(page).getByRole('button', { name: 'Fill color' }).click();
+    await page.getByRole('menuitem', { name: 'More Colors...' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Custom Colors' });
+    const hex = dialog.getByRole('textbox', { name: 'Hex' });
+    await hex.fill('#00ff00');
+    await hex.press('Tab');
+    await expect(frame.locator('.b')).toHaveCSS('background-color', 'rgb(0, 255, 0)');
+    await dialog.getByRole('button', { name: 'OK' }).click();
+    await expectSource(page, /background-color: ?#00ff00/i);
+    await page.getByRole('region', { name: 'Stage' }).focus();
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(frame.locator('.b')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  });
 });

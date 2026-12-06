@@ -237,6 +237,7 @@ export function TypographySection({ writer }: { writer: Writer }) {
         opacity={paint.opacity}
         disabled={disabled}
         onPick={(c) => writer.set({ color: c === null ? null : pickedColor(c, color) })}
+        onPreview={(c) => writer.preview(c === undefined ? null : { color: pickedColor(c, color) })}
         onOpacity={(percent) =>
           typeof color === 'string' && writer.style({ color: withAlpha(color, percent / 100) })
         }
