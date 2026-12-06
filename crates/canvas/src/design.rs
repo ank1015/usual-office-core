@@ -35,32 +35,6 @@ fn component_error(e: &components::Error) -> Error {
     Error::new(e.code(), e.message())
 }
 
-/// A restoring edit's guard (CANVAS-AGENT-004): each region, once the edits before it are
-/// made, holds the text expected; `conflict` when one does not.
-pub(crate) fn check_regions(
-    source: &str,
-    edits: &[html::SourceEdit],
-    expect: &[String],
-) -> std::result::Result<(), html::HtmlError> {
-    let conflict = || {
-        html::HtmlError::new(
-            "conflict",
-            "the frame changed where this undo would write: it is not undone",
-        )
-    };
-    let mut text = std::borrow::Cow::Borrowed(source);
-    for (n, (e, x)) in edits.iter().zip(expect).enumerate() {
-        let end = e.offset.checked_add(e.length).ok_or_else(conflict)?;
-        if text.get(e.offset..end) != Some(x.as_str()) {
-            return Err(conflict());
-        }
-        if n + 1 < edits.len() {
-            text.to_mut().replace_range(e.offset..end, &e.text);
-        }
-    }
-    Ok(())
-}
-
 /// Where a written main's frame goes, and its size.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct MainFrame {
@@ -206,15 +180,13 @@ impl Tx<'_> {
         Ok(())
     }
 
-    /// `restoreSource`: a consequential rewrite's source put back, as `restoreHtml` does, with
-    /// the rewrite's cause: only where each region still holds the text `expect` names
-    /// (`conflict` otherwise), and only what the inline-data rule lets in (CANVAS-AGENT-021).
+    /// `restoreSource`: a consequential rewrite's source put back by the html module's guarded
+    /// restore (`conflict` when the region changed since), with the rewrite's cause, and only
+    /// what the inline-data rule lets in (CANVAS-AGENT-021).
     pub fn restore_source(
         &mut self,
         frame: &str,
-        edits: Vec<html::SourceEdit>,
-        expect: Vec<String>,
-        ids: Vec<[u32; 2]>,
+        restore: html::ElementOp,
         cause: Cause,
     ) -> Result<()> {
         self.s
@@ -228,16 +200,14 @@ impl Tx<'_> {
                 "restoreSource puts back a token, theme, component, library or link rewrite",
             ));
         }
-        if expect.len() != edits.len() {
+        let Some(added) = crate::apply::restored_texts(&restore).map(|t| t.concat()) else {
             return Err(Error::invalid(
-                "restoreSource names the text each edit replaces: one expect per edit",
+                "restoreSource carries a restoreRegion or restoreAttributes",
             ));
-        }
-        let op = html::ElementOp::RestoreHtml {
-            frame: frame.to_owned(),
-            edits: edits.clone(),
-            ids,
         };
+        if restore.frame() != frame {
+            return Err(Error::invalid("restoreSource restores its own frame"));
+        }
         self.rewrite(
             frame,
             Rewrite {
@@ -245,12 +215,10 @@ impl Tx<'_> {
                 rename: None,
                 redo: None,
                 run: Arc::new(move |doc, env| {
-                    check_regions(doc.source(), &edits, &expect)?;
-                    let added: Vec<&str> = edits.iter().map(|e| e.text.as_str()).collect();
                     let mut held: Vec<&str> = vec![doc.source()];
                     held.extend_from_slice(env.held);
-                    html::check_inline_data(&added.concat(), held.as_slice())?;
-                    doc.apply(&op, env)
+                    html::check_inline_data(&added, held.as_slice())?;
+                    doc.apply(&restore, env)
                 }),
             },
         )

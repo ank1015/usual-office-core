@@ -94,6 +94,8 @@ impl Canvas {
     /// Applies a batch: every operation or none.
     pub fn apply(&mut self, ops: Vec<Op>, cx: &Context) -> Result<Applied> {
         let (state, applied) = run(&self.state, ops, cx)?;
+        #[cfg(test)]
+        crate::tests::assert_guarded(&applied);
         self.state = state;
         if let Some(unit) = self.units.last_mut() {
             unit.batches.push((applied.clone(), cx.clone()));
@@ -116,6 +118,8 @@ impl Canvas {
         build(&mut tx)?;
         tx.anchors_lost(&self.state);
         let (state, applied) = tx.finish();
+        #[cfg(test)]
+        crate::tests::assert_guarded(&applied);
         self.state = state;
         if let Some(unit) = self.units.last_mut() {
             unit.batches.push((applied.clone(), cx.clone()));

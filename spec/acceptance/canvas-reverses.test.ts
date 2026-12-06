@@ -3,7 +3,7 @@
 // the TypeScript boundary and the file.
 import { expect, test } from 'vitest';
 
-import { Canvas, CoreError, type Context } from '../../packages/core/src/canvas.ts';
+import { Canvas, CoreError, type Context, type Op } from '../../packages/core/src/canvas.ts';
 
 const ana = { id: 'u1', kind: 'person', name: 'Ana' } as const;
 const bob = { id: 'u2', kind: 'person', name: 'Bob' } as const;
@@ -102,20 +102,32 @@ test('[CANVAS-COMMENT-004] an edit undone after another edit is refused; a delet
 
 test('[CANVAS-AGENT-021] restoring operations from outside meet the inline-data rule and locks', () => {
   using canvas = Canvas.create();
-  canvas.apply({ type: 'addFrame', id: 'F', page: 'p1', html: '<p>a</p>' }, by(ana, 1));
+  canvas.apply(
+    [
+      { type: 'createToken', id: 't1', name: '--brand', kind: 'color', value: '#0055ff' },
+      {
+        type: 'addFrame',
+        id: 'F',
+        page: 'p1',
+        html: '<p style="color: var(--brand)">a</p><p>b</p>',
+      },
+    ],
+    by(ana, 1),
+  );
+  // The unguarded restore is the engine's own.
   expect(
     refusal(() =>
-      canvas.apply(
-        {
-          type: 'restoreHtml',
-          frame: 'F',
-          edits: [{ offset: 8, length: 0, text: `<img src="${base64}">` }],
-          ids: [[1, 5]],
-        },
-        by(ana, 2),
-      ),
+      canvas.apply({ type: 'restoreHtml', frame: 'F', edits: [], ids: [] } as never, by(ana, 2)),
     ).code,
-  ).toBe('inline_data');
+  ).toBe('invalid_value');
+  const written = canvas.apply(
+    { type: 'setText', frame: 'F', element: 'e5', index: 0, text: 'c' },
+    by(ana, 2),
+  );
+  const region = written.reverse[0] as Extract<Op, { type: 'restoreRegion' }>;
+  expect(region.type).toBe('restoreRegion');
+  const tampered = { ...region, edit: { ...region.edit, text: `<img src="${base64}">` } };
+  expect(refusal(() => canvas.apply(tampered, by(ana, 3))).code).toBe('inline_data');
   expect(
     refusal(() =>
       canvas.apply(
@@ -125,56 +137,38 @@ test('[CANVAS-AGENT-021] restoring operations from outside meet the inline-data 
           html: `<img src="${base64}">`,
           ids: ['e1', 'e2', 'e3', 'e4'],
         },
-        by(ana, 2),
+        by(ana, 3),
       ),
     ).code,
   ).toBe('inline_data');
-  canvas.apply({ type: 'updateFrame', frame: 'F', locked: true }, by(ana, 3));
+  const renamed = canvas.apply({ type: 'setToken', token: 't1', name: '--ink' }, by(ana, 4));
+  const restore = renamed.reverse.find((op) => op.type === 'restoreSource') as Extract<
+    Op,
+    { type: 'restoreSource' }
+  >;
+  canvas.apply({ type: 'updateFrame', frame: 'F', locked: true }, by(ana, 5));
+  expect(refusal(() => canvas.apply(region, by(ana, 6))).code).toBe('locked');
   expect(
-    refusal(() =>
-      canvas.apply(
-        {
-          type: 'restoreHtml',
-          frame: 'F',
-          edits: [{ offset: 3, length: 1, text: 'b' }],
-          ids: [[1, 4]],
-        },
-        by(ana, 4),
-      ),
-    ).code,
-  ).toBe('locked');
-  expect(
-    refusal(() => canvas.apply({ type: 'truncateSource', frame: 'F', chunk: '</p>' }, by(ana, 4)))
+    refusal(() => canvas.apply({ type: 'truncateSource', frame: 'F', chunk: '</p>' }, by(ana, 6)))
       .code,
   ).toBe('locked');
+  expect(refusal(() => canvas.apply({ ...restore, cause: 'stream' }, by(ana, 6))).code).toBe(
+    'invalid_value',
+  );
   expect(
     refusal(() =>
       canvas.apply(
         {
-          type: 'restoreSource',
-          frame: 'F',
-          edits: [{ offset: 3, length: 1, text: 'b' }],
-          expect: ['a'],
-          ids: [[1, 4]],
-          cause: 'stream',
+          ...restore,
+          restore: { type: 'restoreHtml', frame: 'F', edits: [], ids: [] } as never,
         },
-        by(ana, 4),
+        by(ana, 6),
       ),
     ).code,
   ).toBe('invalid_value');
   // A consequential cause reaches a locked frame when its guard holds.
-  canvas.apply(
-    {
-      type: 'restoreSource',
-      frame: 'F',
-      edits: [{ offset: 3, length: 1, text: 'b' }],
-      expect: ['a'],
-      ids: [[1, 4]],
-      cause: 'token',
-    },
-    by(ana, 5),
-  );
-  expect(canvas.frameHtml('F')).toBe('<p>b</p>');
+  canvas.apply(renamed.reverse, by(ana, 7));
+  expect(canvas.frameHtml('F')).toBe('<p style="color: var(--brand)">a</p><p>c</p>');
 });
 
 test('[CANVAS-AGENT-001] a frame put back is last changed by whoever put it back', () => {
@@ -291,4 +285,108 @@ test('[CANVAS-MODEL-002] a file that would not be written back the same is refus
   expect(refusal(() => Canvas.fromJson(JSON.stringify(unknown))).code).toBe('invalid_file');
   using again = Canvas.fromJson(JSON.stringify(file));
   expect(again.toJson()).toBe(canvas.toJson());
+});
+
+// Interleaved authors through wasm: Ana's undo after Bob's write gives the logical result or a
+// conflict, never a corrupted frame.
+
+test('[CANVAS-AGENT-004] an attribute edit undone after another author’s attribute edits', () => {
+  using canvas = Canvas.create();
+  canvas.apply({ type: 'addFrame', id: 'F', page: 'p1', html: '<p>a</p><p>b</p>' }, by(ana, 1));
+  const first = canvas.apply(
+    { type: 'setAttribute', frame: 'F', element: 'e4', name: 'title', value: 'Ana' },
+    by(ana, 2),
+  );
+  const second = canvas.apply(
+    { type: 'setAttribute', frame: 'F', element: 'e5', name: 'title', value: 'Ana' },
+    by(ana, 3),
+  );
+  canvas.apply(
+    { type: 'setAttribute', frame: 'F', element: 'e4', name: 'lang', value: 'en' },
+    by(bob, 4),
+  );
+  canvas.apply(
+    { type: 'setAttribute', frame: 'F', element: 'e5', name: 'title', value: 'Bob' },
+    by(bob, 5),
+  );
+  canvas.apply(first.reverse, by(ana, 6));
+  expect(refusal(() => canvas.apply(second.reverse, by(ana, 7))).code).toBe('conflict');
+  expect(canvas.frameHtml('F')).toBe('<p lang="en">a</p><p title="Bob">b</p>');
+});
+
+test('[CANVAS-AGENT-004] a structural edit undone after another author’s edits', () => {
+  using canvas = Canvas.create();
+  canvas.apply(
+    { type: 'addFrame', id: 'F', page: 'p1', html: '<div><p>a</p></div><p>b</p>' },
+    by(ana, 1),
+  );
+  const inserted = canvas.apply(
+    {
+      type: 'insertElements',
+      frame: 'F',
+      to: { element: 'e4', place: 'last' },
+      html: '<p>Ana</p>',
+    },
+    by(ana, 2),
+  );
+  canvas.apply({ type: 'setText', frame: 'F', element: 'e6', index: 0, text: 'Bob' }, by(bob, 3));
+  canvas.apply(inserted.reverse, by(ana, 4));
+  expect(canvas.frameHtml('F')).toBe('<div><p>a</p></div><p>Bob</p>');
+  // Bob writes inside what Ana inserted: her undo is refused.
+  const again = canvas.apply(
+    {
+      type: 'insertElements',
+      frame: 'F',
+      to: { element: 'e4', place: 'last' },
+      html: '<p>Ana</p>',
+    },
+    by(ana, 5),
+  );
+  const made = canvas.frameHtml('F');
+  const inside = again.changes.flatMap((c) => c.elements?.added ?? [])[0];
+  canvas.apply(
+    { type: 'setText', frame: 'F', element: inside ?? '', index: 0, text: 'Bob' },
+    by(bob, 6),
+  );
+  const before = canvas.frameHtml('F');
+  expect(before).not.toBe(made);
+  expect(refusal(() => canvas.apply(again.reverse, by(ana, 7))).code).toBe('conflict');
+  expect(canvas.frameHtml('F')).toBe(before);
+});
+
+test('[CANVAS-AGENT-004] a token rename undone after another author’s edit elsewhere in the frame', () => {
+  using canvas = Canvas.create();
+  canvas.apply(
+    [
+      { type: 'createToken', id: 't1', name: '--brand', kind: 'color', value: '#0055ff' },
+      {
+        type: 'addFrame',
+        id: 'F',
+        page: 'p1',
+        html: '<p style="color: var(--brand)">a</p><p>b</p>',
+      },
+    ],
+    by(ana, 1),
+  );
+  const renamed = canvas.apply({ type: 'setToken', token: 't1', name: '--ink' }, by(ana, 2));
+  canvas.apply({ type: 'setText', frame: 'F', element: 'e5', index: 0, text: 'Bob' }, by(bob, 3));
+  canvas.apply(renamed.reverse, by(ana, 4));
+  expect(canvas.frameHtml('F')).toBe('<p style="color: var(--brand)">a</p><p>Bob</p>');
+});
+
+test('[CANVAS-AGENT-004] a version restore undone after another author’s edit is refused', () => {
+  using canvas = Canvas.create();
+  canvas.apply({ type: 'addFrame', id: 'F', page: 'p1', html: '<p>one</p>' }, by(ana, 1));
+  canvas.apply({ type: 'saveVersion', frame: 'F' }, by(ana, 2));
+  canvas.apply({ type: 'setText', frame: 'F', element: 'e4', index: 0, text: 'two' }, by(ana, 3));
+  const version = 'v1';
+  const restored = canvas.apply({ type: 'restoreVersion', frame: 'F', version }, by(ana, 4));
+  expect(canvas.frameHtml('F')).toBe('<p>one</p>');
+  canvas.apply({ type: 'setText', frame: 'F', element: 'e4', index: 0, text: 'Bob' }, by(bob, 5));
+  expect(refusal(() => canvas.apply(restored.reverse, by(ana, 6))).code).toBe('conflict');
+  expect(canvas.frameHtml('F')).toBe('<p>Bob</p>');
+  // Untouched since, it is undone.
+  const again = canvas.apply({ type: 'restoreVersion', frame: 'F', version }, by(ana, 7));
+  canvas.apply(again.reverse, by(ana, 8));
+  expect(canvas.frameHtml('F')).toBe('<p>Bob</p>');
 });
