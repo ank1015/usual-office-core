@@ -96,7 +96,7 @@ fn descriptive_statistics() {
     close("=PROB({1;2;3},{0.2;0.3;0.5},2,3)", &[], 0.8);
     close("=VARA(1,3)", &[], 2.0);
     close("=VARPA(1,3)", &[], 1.0);
-    close("=STDEVA(1,3)", &[], 1.414_213_562_373_095_1);
+    close("=STDEVA(1,3)", &[], std::f64::consts::SQRT_2);
     close("=STDEVPA(1,3)", &[], 1.0);
 }
 
@@ -597,7 +597,7 @@ fn database_fields() {
     close(
         "=DSTDEV({\"Name\",\"Sales\";\"Ann\",2;\"Ben\",4;\"Ann\",4},\"Sales\",{\"Name\";\"Ann\"})",
         &[],
-        1.414_213_562_373_095_1,
+        std::f64::consts::SQRT_2,
     );
     close(
         "=DSTDEVP({\"Name\",\"Sales\";\"Ann\",2;\"Ben\",4;\"Ann\",4},\"Sales\",{\"Name\";\"Ann\"})",
