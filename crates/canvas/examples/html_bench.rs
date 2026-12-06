@@ -239,4 +239,36 @@ fn main() {
         }
     });
     time("display document mid-stream", || s.display_doc());
+
+    // 1,000 chunks of 1 KB into a frame growing to 1 MB.
+    let kb: Vec<&str> = {
+        let mut out = Vec::new();
+        let mut at = 0;
+        while out.len() < 1000 {
+            let mut end = (at + 1024).min(html.len());
+            while !html.is_char_boundary(end) {
+                end += 1;
+            }
+            out.push(&html[at..end]);
+            at = end;
+        }
+        out
+    };
+    let mut sd = usual_canvas::html::StreamDoc::new(FrameDoc::empty());
+    time("StreamDoc: 1,000 appends of 1 KB", || {
+        for c in &kb {
+            sd.append(c, false, Some(&[])).expect("appends");
+        }
+    });
+    time("StreamDoc: display text (1 MB)", || sd.display_text());
+    time("StreamDoc: display document (1 MB)", || sd.display_doc());
+    time("StreamDoc: end (one parse)", || sd.end());
+    let mut old = FrameDoc::empty();
+    time("append_stream: first 100 of those appends", || {
+        for c in &kb[..100] {
+            let mut env = Env::new(&mut b);
+            old.append_stream("f", c, &mut env, usual_canvas::html::InlineCheck::Skip)
+                .expect("appends");
+        }
+    });
 }

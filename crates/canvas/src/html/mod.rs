@@ -30,9 +30,10 @@
 //! [`FrameDoc::write_document`] is the whole-document write with [`WriteOptions`], for
 //! callers that need other checks than `setDocument`'s.
 //!
-//! Streams (CANVAS-AGENT-016, -017): [`FrameDoc::append_stream`] appends a chunk exactly,
-//! elements keeping their ids by start tag place; [`FrameDoc::display_doc`] is the document the
-//! forms are built from while the stream is open ([`display_text`]). Escaped HTML
+//! Streams (CANVAS-AGENT-016, -017): [`StreamDoc`] holds a frame while a stream is open.
+//! `append` costs about the chunk (no parse); `doc`, `display_doc` and `end` parse when read,
+//! elements keeping their ids by start tag place. [`FrameDoc::append_stream`] (a parse per
+//! chunk) and [`FrameDoc::display_doc`] remain for one-off use ([`display_text`]). Escaped HTML
 //! ([`looks_escaped`], [`decode_escaped`], [`repair_escaped`]), inline data
 //! ([`check_inline_data`], [`added_inline_data`]) and edit size ([`edit_size`]) are also usable
 //! on their own.
@@ -94,6 +95,7 @@ pub use reads::{
 };
 pub use selector::{Selected, Selector};
 pub use serialize::{escape_attr, escape_text, inner_html, outer_html};
+pub use stream::StreamDoc;
 pub use tree::*;
 #[cfg(test)]
 pub(crate) mod dump;

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use super::doc::{Draft, Env, Finish, FrameDoc, InlineCheck, InlineMode, check_count};
 use super::error::{HtmlError, limits};
-use super::guard::display_text;
+use super::guard::{check_inline_data, display_text};
 use super::ident;
 use super::ops::Applied;
 use super::tree::{Namespace, NodeId, Tree};
@@ -143,5 +143,240 @@ impl FrameDoc {
             next_id: self.next_id,
             by_id,
         }
+    }
+}
+
+/// Where the display repairs' markers stand in a stream's text: every start of each pattern,
+/// in order, kept up to date chunk by chunk.
+#[derive(Debug, Clone, Default)]
+struct Marks {
+    last_lt: Option<usize>,
+    last_gt: Option<usize>,
+    /// `<script`, `</script`, `<style`, `</style` (ASCII case-insensitive), `<!--`, `-->`.
+    found: [Vec<usize>; 6],
+}
+
+const PATTERNS: [(&[u8], bool); 6] = [
+    (b"<script", true),
+    (b"</script", true),
+    (b"<style", true),
+    (b"</style", true),
+    (b"<!--", false),
+    (b"-->", false),
+];
+
+impl Marks {
+    /// Adds what `text[old..]` completes.
+    fn extend(&mut self, text: &str, old: usize) {
+        let b = text.as_bytes();
+        if let Some(i) = b[old..].iter().rposition(|&c| c == b'<') {
+            self.last_lt = Some(old + i);
+        }
+        if let Some(i) = b[old..].iter().rposition(|&c| c == b'>') {
+            self.last_gt = Some(old + i);
+        }
+        for (k, (pat, fold)) in PATTERNS.iter().enumerate() {
+            let n = pat.len();
+            if b.len() < n {
+                continue;
+            }
+            let from = (old + 1).saturating_sub(n);
+            for p in from..=b.len() - n {
+                let w = &b[p..p + n];
+                if (*fold && w.eq_ignore_ascii_case(pat)) || (!fold && w == *pat) {
+                    self.found[k].push(p);
+                }
+            }
+        }
+    }
+
+    /// The last start of pattern `k` that ends by `len`.
+    fn last_by(&self, k: usize, len: usize) -> Option<usize> {
+        let n = PATTERNS[k].0.len();
+        let v = &self.found[k];
+        v.partition_point(|&p| p + n <= len)
+            .checked_sub(1)
+            .map(|i| v[i])
+    }
+
+    /// Whether pattern `k` occurs at or after `from`, ending by `len`.
+    fn any_in(&self, k: usize, from: usize, len: usize) -> bool {
+        let n = PATTERNS[k].0.len();
+        let v = &self.found[k];
+        v.get(v.partition_point(|&p| p < from))
+            .is_some_and(|&p| p + n <= len)
+    }
+
+    /// [`display_text`] as a length of the text kept and whether `</style>` is appended.
+    fn display(&self, len: usize) -> (usize, bool) {
+        let mut len = len;
+        if let Some(lt) = self.last_lt
+            && self.last_gt.is_none_or(|gt| lt > gt)
+        {
+            len = lt;
+        }
+        if let Some(open) = self.last_by(0, len)
+            && !self.any_in(1, open, len)
+        {
+            len = open;
+        }
+        let mut style = self
+            .last_by(2, len)
+            .is_some_and(|open| !self.any_in(3, open, len));
+        if let Some(open) = self.last_by(4, len)
+            && !self.any_in(5, open, len)
+        {
+            len = open;
+            style = false;
+        }
+        (len, style)
+    }
+}
+
+/// A frame while a stream is open (CANVAS-AGENT-016, -017): the text received so far, kept as
+/// it arrives, and its element tree, parsed only when something reads it. Appending costs
+/// about the chunk's size: the chunk is checked with the tail of the text (inline data), the
+/// limits are counted in bytes, and the display repairs are tracked incrementally.
+///
+/// Identity is as with [`FrameDoc::append_stream`]: every element whose start tag has arrived
+/// keeps the id it was given, and elements are identified by their start tag's place. The
+/// difference is when ids are given: at each parse (a read, [`StreamDoc::doc`],
+/// [`StreamDoc::display_doc`] or [`StreamDoc::end`]) rather than at each chunk, so elements a
+/// parse of a shorter text implied and a longer one does not (an implied `body` before its
+/// start tag arrives) take no id when nothing read the tree in between. Parsing after every
+/// append gives exactly what `append_stream` gives.
+#[derive(Debug, Clone)]
+pub struct StreamDoc {
+    /// The text received so far.
+    text: String,
+    /// The last parse: of `text[..doc.source.len()]`.
+    doc: FrameDoc,
+    marks: Marks,
+}
+
+impl StreamDoc {
+    /// Opens a stream on a frame whose source is what `beginStream` wrote.
+    pub fn new(doc: FrameDoc) -> StreamDoc {
+        let mut marks = Marks::default();
+        marks.extend(&doc.source, 0);
+        StreamDoc {
+            text: doc.source.clone(),
+            doc,
+            marks,
+        }
+    }
+
+    /// The source: every byte received.
+    pub fn source(&self) -> &str {
+        &self.text
+    }
+
+    /// `appendStream` (CANVAS-AGENT-016): appends `chunk` exactly (apply
+    /// [`super::decode_escaped`] first when the stream decided on repair). Checks the chunk
+    /// (1–1,000,000 bytes), the frame source limit, the frame lock and, unless `held` is `None`,
+    /// inline data in the stream's last 4,096 characters and the chunk against `held` (the
+    /// stream base's forms). Nothing is parsed.
+    ///
+    /// # Errors
+    ///
+    /// `invalid_value` for an empty chunk, `too_large`, `locked`, `inline_data`. A refused chunk
+    /// changes nothing.
+    pub fn append(
+        &mut self,
+        chunk: &str,
+        frame_locked: bool,
+        held: Option<&[&str]>,
+    ) -> Result<(), HtmlError> {
+        if chunk.is_empty() {
+            return Err(HtmlError::invalid_value(
+                "a stream chunk is 1–1,000,000 bytes",
+            ));
+        }
+        if chunk.len() > limits::STREAM_CHUNK_BYTES {
+            return Err(HtmlError::too_large(
+                "a stream chunk is at most 1,000,000 bytes; send it in smaller chunks",
+            ));
+        }
+        if frame_locked {
+            return Err(HtmlError::locked("the frame is locked"));
+        }
+        if self.text.len() + chunk.len() > limits::SOURCE_BYTES {
+            return Err(HtmlError::too_large(
+                "a frame's source may be at most 3,000,000 bytes",
+            ));
+        }
+        if let Some(held) = held {
+            let tail = self
+                .text
+                .char_indices()
+                .rev()
+                .nth(4095)
+                .map_or(0, |(i, _)| i);
+            let submitted = format!("{}{chunk}", &self.text[tail..]);
+            check_inline_data(&submitted, held)?;
+        }
+        let old = self.text.len();
+        self.text.push_str(chunk);
+        self.marks.extend(&self.text, old);
+        Ok(())
+    }
+
+    /// The frame document of the text so far, parsed now if chunks arrived since the last
+    /// parse; new elements take fresh ids.
+    pub fn doc(&mut self) -> &FrameDoc {
+        if self.doc.source.len() < self.text.len() {
+            let mut tree = super::builder::parse_document(&self.text);
+            carry_by_place(&self.doc.tree, &mut tree, self.doc.source.len());
+            let next = super::doc::assign_fresh(&mut tree, self.doc.next_id);
+            let by_id = super::doc::index_ids(&tree);
+            self.doc = FrameDoc {
+                source: self.text.clone(),
+                tree,
+                next_id: next,
+                by_id,
+            };
+        }
+        &self.doc
+    }
+
+    /// The display text (CANVAS-AGENT-017), from the tracked markers: the same string as
+    /// [`display_text`] of the source.
+    pub fn display_text(&self) -> String {
+        let (len, style) = self.marks.display(self.text.len());
+        let mut out = String::with_capacity(len + 8);
+        out.push_str(&self.text[..len]);
+        if style {
+            out.push_str("</style>");
+        }
+        out
+    }
+
+    /// The document the forms are built from while the stream is open, as
+    /// [`FrameDoc::display_doc`] of [`doc`](Self::doc).
+    pub fn display_doc(&mut self) -> FrameDoc {
+        let text = self.display_text();
+        let doc = self.doc();
+        if text == doc.source {
+            return doc.clone();
+        }
+        let mut tree = super::builder::parse_document(&text);
+        carry_by_place(&doc.tree, &mut tree, text.len().min(doc.source.len()));
+        let by_id = tree
+            .elements()
+            .map(|n| (tree.el(n).id, n))
+            .filter(|&(id, _)| id != 0)
+            .collect();
+        FrameDoc {
+            source: text,
+            tree,
+            next_id: doc.next_id,
+            by_id,
+        }
+    }
+
+    /// Ends the stream: the frame document of everything received, parsed once.
+    pub fn end(mut self) -> FrameDoc {
+        self.doc();
+        self.doc
     }
 }
