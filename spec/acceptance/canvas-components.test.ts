@@ -543,3 +543,214 @@ test('[CANVAS-COMP-017] creating from HTML makes the Components page and one fra
   );
   expect(tab.frameHtml('m-tag')).toContain('>Hi</span>');
 });
+
+/** The id of the first element `selector` selects in a frame. */
+function firstSelected(tab: Canvas, frame: string, selector: string): string {
+  const id = tab.select(frame, selector).elements[0];
+  if (id === undefined) throw new Error(`nothing selects ${selector} in ${frame}`);
+  return id;
+}
+
+test('[CANVAS-COMP-002] [CANVAS-COMP-013] editing a main folds it in the same batch; instances follow; undo restores', () => {
+  using tab = chipTab();
+  tab.apply({ type: 'insertInstance', frame: 'F', component: 'chip' }, at(2));
+  const rev = tab.component('chip').rev;
+  const label = firstSelected(tab, 'm-chip', 'b');
+  const edited = tab.apply(
+    { type: 'setText', frame: 'm-chip', element: label, index: 0, text: 'Tag' },
+    at(3),
+  );
+  expect(edited.changes.map((c) => c.kind)).toContain('component.changed');
+  expect(tab.component('chip').rev).toBe(rev + 1);
+  expect(tab.component('chip').template).toContain('>Tag</b>');
+  expect(tab.frameHtml('F')).toContain('>Tag</b>');
+
+  // An element added to the main is keyed and reaches the instance.
+  const main = tab.component('chip').main?.element ?? '';
+  const inserted = tab.apply(
+    {
+      type: 'insertElements',
+      frame: 'm-chip',
+      to: { element: main, place: 'last' },
+      html: '<i>*</i>',
+    },
+    at(4),
+  );
+  expect(tab.component('chip').template).toMatch(/<i data-uo-part="k\d+">\*<\/i>/);
+  expect(tab.frameHtml('F')).toMatch(/<i data-uo-part="k\d+">\*<\/i>/);
+
+  tab.apply(inserted.reverse, at(5));
+  tab.apply(edited.reverse, at(6));
+  expect(tab.component('chip').rev).toBe(rev);
+  expect(tab.component('chip').template).toContain('>Chip</b>');
+  expect(tab.frameHtml('m-chip')).toContain('>Chip</b>');
+  expect(tab.frameHtml('F')).toContain('>Chip</b>');
+  expect(tab.frameHtml('F')).not.toContain('<i');
+});
+
+test('[CANVAS-COMP-002] removing the main reads main null; undo reads it back; a duplicate is an instance', () => {
+  using tab = chipTab();
+  const main = tab.component('chip').main?.element ?? '';
+  const removed = tab.apply({ type: 'removeElements', frame: 'm-chip', elements: [main] }, at(2));
+  expect(tab.component('chip').main).toBeNull();
+  tab.apply(removed.reverse, at(3));
+  expect(tab.component('chip').main).toEqual({ frame: 'm-chip', element: main });
+
+  const duplicated = tab.apply(
+    { type: 'duplicateElements', frame: 'm-chip', elements: [main] },
+    at(4),
+  );
+  const html = tab.frameHtml('m-chip');
+  expect(html.match(/data-uo-component="chip"/g)).toHaveLength(1);
+  expect(html).toContain('data-uo-instance="chip"');
+  expect(tab.component('chip').main).toEqual({ frame: 'm-chip', element: main });
+  tab.apply(duplicated.reverse, at(5));
+  expect(tab.frameHtml('m-chip')).not.toContain('data-uo-instance');
+});
+
+test('[CANVAS-COMP-011] an element edit inside an instance becomes an override', () => {
+  using tab = chipTab();
+  // Folded once, the template is keyed.
+  tab.apply(
+    {
+      type: 'updateComponent',
+      component: 'chip',
+      html: '<span class="chip"><b data-uo-prop="label">Chip</b><i>*</i></span>',
+    },
+    at(2),
+  );
+  tab.apply({ type: 'insertInstance', frame: 'F', component: 'chip' }, at(2));
+  const label = firstSelected(tab, 'F', 'b');
+  const styled = tab.apply(
+    { type: 'setStyle', frame: 'F', element: label, styles: { color: 'red' } },
+    at(3),
+  );
+  const html = tab.frameHtml('F');
+  expect(html).toContain('data-uo-overrides=');
+  expect(html).toContain('color');
+  expect(tab.component('chip').template).not.toContain('color');
+  tab.apply(styled.reverse, at(4));
+  expect(tab.frameHtml('F')).not.toContain('data-uo-overrides');
+});
+
+test('[CANVAS-COMP-025] updateComponent refuses a template that nests the component', () => {
+  using tab = chipTab();
+  const refused = refusal(() =>
+    tab.apply(
+      {
+        type: 'updateComponent',
+        component: 'chip',
+        html: '<span class="chip"><uo-use component="chip"></uo-use></span>',
+      },
+      at(2),
+    ),
+  );
+  expect(refused.code).toBe('nesting');
+  expect(tab.component('chip').template).not.toContain('uo-use');
+});
+
+test('[CANVAS-COMP-019] [CANVAS-COMP-023] the component is found once: other case, and a rename with css', () => {
+  using tab = chipTab();
+  tab.apply({ type: 'updateComponent', component: 'CHIP', css: '.chip { margin: 1px }' }, at(2));
+  expect(tab.component('chip').rawCss).toContain('margin');
+  const renamed = tab.apply(
+    { type: 'updateComponent', component: 'Chip', name: 'Tile', css: '.chip { margin: 2px }' },
+    at(3),
+  );
+  expect(tab.component('chip').name).toBe('Tile');
+  expect(tab.component('chip').rawCss).toContain('2px');
+  tab.apply(renamed.reverse, at(4));
+  expect(tab.component('chip').name).toBe('Chip');
+  expect(tab.component('chip').rawCss).toContain('1px');
+});
+
+test('[CANVAS-COMP-014] a </style> in component CSS, in any case, stays inside its style element', () => {
+  using tab = chipTab();
+  tab.apply({ type: 'insertInstance', frame: 'F', component: 'chip' }, at(2));
+  tab.apply(
+    {
+      type: 'updateComponent',
+      component: 'chip',
+      css: '.chip::after { content: "</StYlE><b id=x>escaped" }',
+    },
+    at(3),
+  );
+  for (const html of [tab.frameHtml('m-chip'), tab.renderFrame('F').html]) {
+    const lower = html.toLowerCase();
+    expect(lower.split('</style').length).toBe(lower.split('<style').length);
+  }
+});
+
+test('[CANVAS-COMP-010] <uo-use /> is complete; an unclosed one is taken as empty', () => {
+  using tab = chipTab();
+  tab.apply(
+    {
+      type: 'insertElements',
+      frame: 'F',
+      to: { element: 'e4', place: 'last' },
+      html: '<uo-use component="chip" label="A" /><p>after</p>',
+    },
+    at(2),
+  );
+  expect(tab.frameHtml('F')).toMatch(/<\/span><p>after<\/p><\/main>$/);
+  const unclosed = tab.apply(
+    {
+      type: 'insertElements',
+      frame: 'F',
+      to: { element: 'e4', place: 'last' },
+      html: '<uo-use component="chip" label="B"><p>next</p>',
+    },
+    at(3),
+  );
+  expect(unclosed.issues.map((i) => i.code)).toContain('unclosed_use');
+  expect(tab.frameHtml('F')).toMatch(/>B<\/b><\/span><p>next<\/p><\/main>$/);
+});
+
+test('[CANVAS-COMP-029] writing a <uo-use> of a library component adopts it; a pasted library main is an instance', () => {
+  using lib = libraryTab();
+  using tab = Canvas.create();
+  tab.setLibraries([{ tab: 'lib', name: 'Kit', publication: published(lib) }]);
+  tab.apply({ type: 'addFrame', id: 'F', page: 'p1', html: '<main></main>' }, at(1));
+  const written = tab.apply(
+    {
+      type: 'insertElements',
+      frame: 'F',
+      to: { element: 'e4', place: 'last' },
+      html: '<uo-use component="Card"></uo-use>',
+    },
+    at(2),
+  );
+  expect(tab.components().map((c) => c.id)).toEqual(['btn', 'card']);
+  expect(tab.frameHtml('F')).toContain('data-uo-instance="card"');
+  tab.apply(written.reverse, at(3));
+  expect(tab.components()).toEqual([]);
+
+  tab.apply({ type: 'useLibraryComponent', library: 'lib', component: 'btn' }, at(4));
+  tab.apply(
+    {
+      type: 'insertElements',
+      frame: 'F',
+      to: { element: 'e4', place: 'last' },
+      html: '<button class="btn" data-uo-component="btn">Go</button>',
+    },
+    at(5),
+  );
+  expect(tab.frameHtml('F')).toContain('data-uo-instance="btn"');
+  expect(tab.frameHtml('F')).not.toContain('data-uo-component');
+  expect(tab.component('btn').main).toBeNull();
+});
+
+test('[CANVAS-COMP-017] a main for a new page goes on the Components page when there is one', () => {
+  using tab = chipTab();
+  tab.apply(
+    {
+      type: 'createComponent',
+      id: 'tag',
+      name: 'Tag',
+      from: { html: '<span class="tag">New</span>', frame: 'm-tag', page: 'other' },
+    },
+    at(2),
+  );
+  expect(tab.frame('m-tag').page).toBe('comp');
+  expect(tab.pages().filter((p) => p.name === 'Components')).toHaveLength(1);
+});

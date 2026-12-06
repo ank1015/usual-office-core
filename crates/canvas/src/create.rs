@@ -197,6 +197,10 @@ impl Tx<'_> {
                 };
                 make(&mut renderer, def, fragment, root, infer, &from)
             };
+            self.s
+                .components
+                .check_nesting(id, &made.def.template)
+                .map_err(|e| component_error(&e))?;
             for i in &made.issues {
                 self.issue(component_issue(i, None));
             }
@@ -280,6 +284,10 @@ impl Tx<'_> {
             made.def.head = head;
             made
         };
+        self.s
+            .components
+            .check_nesting(id, &made.def.template)
+            .map_err(|e| component_error(&e))?;
         for i in &made.issues {
             self.issue(component_issue(i, Some(&frame)));
         }

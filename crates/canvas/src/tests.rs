@@ -3092,3 +3092,72 @@ fn canvas_agent_019_a_stream_without_its_document_is_refused() {
         .unwrap_err();
     assert_eq!(err.code(), "no_stream");
 }
+
+#[cfg(test)]
+fn chip_canvas() -> Canvas {
+    let mut c = Canvas::new();
+    apply(
+        &mut c,
+        json!([
+            { "type": "importComponents", "source": { "workbook": "Kit", "tab": "UI" },
+              "components": [{ "id": "chip", "name": "Chip", "description": "",
+                "template": "<span class=\"chip\" data-uo-part=\"k1\"><b data-uo-part=\"k2\" data-uo-prop=\"label\">Chip</b></span>",
+                "css": ".chip { padding: 2px }", "rawCss": ".chip { padding: 2px }", "head": [],
+                "props": [{ "name": "label", "kind": "text" }], "slots": [], "code": null,
+                "version": 1, "nested": [] }],
+              "mains": { "chip": { "frame": "m-chip", "page": "comp" } } },
+            { "type": "addFrame", "id": "F", "page": "p1", "html": "<main></main>" },
+            { "type": "insertInstance", "frame": "F", "component": "chip" }
+        ]),
+    );
+    c
+}
+
+#[test]
+fn canvas_comp_011_instance_edit_becomes_an_override_in_the_batch() {
+    let mut c = chip_canvas();
+    let applied = verify_reverse(
+        &mut c,
+        json!({ "type": "setStyle", "frame": "F", "element": "e6", "styles": { "color": "red" } }),
+    );
+    assert_eq!(kinds(&applied), ["frame.html"]);
+    assert!(source(&c, "F").contains("data-uo-overrides="));
+    assert!(
+        !c.state()
+            .components
+            .get("chip")
+            .unwrap()
+            .template
+            .contains("color")
+    );
+}
+
+#[test]
+fn canvas_comp_027_a_use_written_is_undone_exactly() {
+    let mut c = chip_canvas();
+    let before = source(&c, "F");
+    let applied = apply(
+        &mut c,
+        json!({ "type": "insertElements", "frame": "F", "to": { "element": "e4", "place": "last" },
+                "html": "<uo-use component=\"Chip\" />" }),
+    );
+    assert_eq!(source(&c, "F").matches("data-uo-instance").count(), 2);
+    c.apply(applied.reverse, &at(1001)).unwrap();
+    assert_eq!(source(&c, "F"), before);
+}
+
+#[test]
+fn canvas_comp_022_detached_stylesheet_swept_with_its_last_element() {
+    let mut c = chip_canvas();
+    apply(
+        &mut c,
+        json!({ "type": "detachAllInstances", "component": "chip" }),
+    );
+    assert!(source(&c, "F").contains("data-uo-detached-css"));
+    let applied = verify_reverse(
+        &mut c,
+        json!({ "type": "removeElements", "frame": "F", "elements": ["e5"] }),
+    );
+    assert!(kinds(&applied).contains(&"component.changed".to_owned()));
+    assert!(!source(&c, "F").contains("data-uo-detached-css"));
+}
