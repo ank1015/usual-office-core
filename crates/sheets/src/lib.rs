@@ -19,6 +19,7 @@ mod page_layout;
 mod protection;
 pub mod range;
 pub use protection::{AllowedAction, EditRange, PasswordHash, Protection};
+mod cell_reads;
 mod read;
 mod restore;
 mod reverse;

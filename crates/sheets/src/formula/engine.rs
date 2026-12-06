@@ -1213,6 +1213,18 @@ impl Formulas {
             .reduce(|(row, col), (r, c)| (row.max(r), col.max(c)))
     }
 
+    /// The cells of a sheet with a formula, in row and then column order.
+    pub(crate) fn formula_cells(&self, sheet: usize) -> impl Iterator<Item = CellRef> + '_ {
+        let first = Place {
+            sheet,
+            at: CellRef { row: 0, col: 0 },
+        };
+        self.cells
+            .range(first..)
+            .take_while(move |(place, _)| place.sheet == sheet)
+            .map(|(place, _)| place.at)
+    }
+
     pub(crate) fn spilled_cells(&self, sheet: usize) -> Vec<(CellRef, Value)> {
         let mut cells = Vec::new();
         for &anchor in self.anchors.iter().filter(|a| a.sheet == sheet) {

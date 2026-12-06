@@ -1,5 +1,6 @@
 import { call } from './errors.ts';
 export { CoreError } from './errors.ts';
+import { patchCells } from './sheetCells.ts';
 import { instrument, measure } from './boundaryPerf.ts';
 import {
   cellStyleCatalog as rawCellStyleCatalog,
@@ -324,6 +325,8 @@ export function protectionHash(password: string) {
 
 export class Workbook implements Disposable {
   #inner: WasmWorkbook;
+  /** The sheet whose cells `openCells` keeps in step, and its cells as last read. */
+  #open: { sheet: string; cells: CellView[] } | undefined;
 
   private constructor(inner: WasmWorkbook) {
     this.#inner = inner;
@@ -442,6 +445,7 @@ export class Workbook implements Disposable {
     const next = call(() => WasmWorkbook.fromJson(file));
     this.#inner.free();
     this.#inner = next;
+    this.#open = undefined;
     this.#clocked();
   }
 
@@ -452,7 +456,33 @@ export class Workbook implements Disposable {
 
   /** The cells of a sheet that have an input, in row and then column order. */
   cells(sheet: string): CellView[] {
+    if (this.#open?.sheet === sheet) return this.openCells(sheet);
     return call(() => this.#inner.cells(sheet));
+  }
+
+  /**
+   * The cells of the sheet open in an editor, as `cells` gives them, kept in step with the
+   * workbook's changes: read again after an edit, only what the edit changed on the sheet comes
+   * from the engine, and the very same list comes back when nothing on it changed. One sheet at
+   * a time (opening another stops following the first). The list is shared: do not change it.
+   */
+  openCells(sheet: string): CellView[] {
+    const open = this.#open;
+    if (open?.sheet === sheet) {
+      let changes;
+      try {
+        changes = call(() => this.#inner.cellChanges());
+      } catch (error) {
+        this.#open = undefined;
+        throw error;
+      }
+      if (changes === undefined) return open.cells;
+      if (changes !== null) return (open.cells = patchCells(open.cells, changes));
+    }
+    this.#open = undefined;
+    const cells = JSON.parse(call(() => this.#inner.openCells(sheet))) as CellView[];
+    this.#open = { sheet, cells };
+    return cells;
   }
 
   /** One cell's set format attributes, or an empty object. */
@@ -664,6 +694,7 @@ export class Workbook implements Disposable {
   }
 
   free(): void {
+    this.#open = undefined;
     this.#inner.free();
   }
 

@@ -1,5 +1,6 @@
 //! Browser bindings for the local document and spreadsheet engines.
 mod changes;
+mod sheet_cells;
 mod sheets;
 use changes::EditorView;
 use usual_core::Op;
