@@ -90,6 +90,10 @@ pub struct RowLayout {
     pub end: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub height: Option<u32>,
+    /// Height measured or stored by the producer while automatic sizing was on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub automatic: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hidden: Option<bool>,
 }
@@ -169,6 +173,7 @@ impl Dimension {
 pub(crate) enum AxisEdit {
     Resize(u32),
     Grow(u32),
+    ImportedSize(u32),
     Hide,
     Show,
 }
@@ -342,18 +347,19 @@ impl Axis {
             ));
         }
         match edit {
-            AxisEdit::Resize(pixels) | AxisEdit::Grow(pixels) => {
+            AxisEdit::Resize(pixels) | AxisEdit::Grow(pixels) | AxisEdit::ImportedSize(pixels) => {
                 if !(2..=2000).contains(&pixels) {
                     return Err(Error::Bounds(
                         "a row height or column width must be from 2 to 2000 pixels",
                     ));
                 }
-                let automatic = matches!(edit, AxisEdit::Grow(_));
-                if automatic && pixels <= DEFAULT_COLUMN_WIDTH {
+                let grow = matches!(edit, AxisEdit::Grow(_));
+                let automatic = grow || matches!(edit, AxisEdit::ImportedSize(_));
+                if grow && pixels <= DEFAULT_COLUMN_WIDTH {
                     return Ok(());
                 }
                 update(&mut self.runs, start, end, |dim| {
-                    if automatic
+                    if grow
                         && (dim.hidden
                             || dim
                                 .pixels
@@ -434,6 +440,23 @@ impl Axis {
         Some(f64::from(self.get(index).pixels.unwrap_or(default)))
     }
 
+    /// Visible distance between the leading edges of two grid lines.
+    pub(crate) fn visible_span(&self, start: u32, end: u32, default: u32) -> u32 {
+        let end = end.min(self.count);
+        let start = start.min(end);
+        let runs = self.described(true);
+        let first = runs.partition_point(|r| r.end < start);
+        let mut pixels = (end - start) * default;
+        for r in runs[first..].iter().take_while(|r| r.start < end) {
+            let lines = (r.end + 1).min(end) - r.start.max(start);
+            pixels -= lines * default;
+            if !r.dim.hidden {
+                pixels += lines * r.dim.pixels.unwrap_or(default);
+            }
+        }
+        pixels
+    }
+
     pub(crate) fn rows(&self, outline: bool) -> Vec<RowLayout> {
         self.described(outline)
             .iter()
@@ -441,6 +464,7 @@ impl Axis {
                 row: run.start,
                 end: (run.end > run.start).then_some(run.end),
                 height: run.dim.pixels,
+                automatic: run.dim.automatic.then_some(true),
                 hidden: run.dim.hidden.then_some(true),
             })
             .collect()

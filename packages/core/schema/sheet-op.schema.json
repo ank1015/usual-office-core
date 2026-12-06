@@ -2360,6 +2360,17 @@
         "type": {
           "type": "string",
           "const": "restore"
+        },
+        "xlsxDefaultFont": {
+          "description": "The imported workbook font, null when built-in defaults are used.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CellFormat"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
@@ -2673,7 +2684,7 @@
     "BorderStyle": {
       "description": "The stroke styles supported on a cell edge.",
       "type": "string",
-      "enum": ["solid", "solidMedium", "solidThick", "dashed", "dotted", "double"]
+      "enum": ["hairline", "solid", "solidMedium", "solidThick", "dashed", "dotted", "double"]
     },
     "CachedCell": {
       "description": "Last result supplied by a spreadsheet producer for a formula the engine cannot evaluate.",
@@ -2740,6 +2751,18 @@
         },
         "fontFamily": {
           "type": ["string", "null"]
+        },
+        "fontFamilyClass": {
+          "type": ["integer", "null"],
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "fontOutline": {
+          "type": ["boolean", "null"]
+        },
+        "fontShadow": {
+          "type": ["boolean", "null"]
         },
         "fontSize": {
           "type": ["number", "null"],
@@ -3166,6 +3189,9 @@
       "description": "A cell's link or note, `null` when it had none.",
       "type": "object",
       "properties": {
+        "author": {
+          "type": ["string", "null"]
+        },
         "col": {
           "type": "integer",
           "format": "uint32",
@@ -5336,6 +5362,18 @@
         "fontFamily": {
           "type": ["string", "null"]
         },
+        "fontFamilyClass": {
+          "type": ["integer", "null"],
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "fontOutline": {
+          "type": ["boolean", "null"]
+        },
+        "fontShadow": {
+          "type": ["boolean", "null"]
+        },
         "fontSize": {
           "type": ["number", "null"],
           "format": "double"
@@ -5543,6 +5581,19 @@
     "ImageFormat": {
       "type": "string",
       "enum": ["png", "jpeg", "gif", "webp", "bmp", "tiff", "ico"]
+    },
+    "ImportedTableHeader": {
+      "type": "object",
+      "properties": {
+        "input": {
+          "type": ["string", "null"]
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["name"]
     },
     "InkTool": {
       "type": "string",
@@ -7389,6 +7440,17 @@
       "properties": {
         "columnType": {
           "$ref": "#/$defs/ColumnType"
+        },
+        "importedHeader": {
+          "description": "A structured name from XLSX that differs from the header cell's actual input.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ImportedTableHeader"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "name": {
           "description": "The name, kept only for a table without a header: with one, the header cell names it.",

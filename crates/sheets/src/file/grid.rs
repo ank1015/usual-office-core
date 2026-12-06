@@ -178,7 +178,22 @@ fn read_layout(workbook: &mut Workbook, id: &str, layout: SheetLayout) -> Result
         if end >= layout.row_count || end < row.row {
             return Err(invalid("a row override is outside the sheet or reversed"));
         }
-        if let Some(height) = row.height {
+        if row.automatic == Some(true) {
+            let height = row
+                .height
+                .ok_or_else(|| invalid("an automatic row height needs a height"))?;
+            workbook
+                .sheet_mut(id)
+                .map_err(invalid)?
+                .rows
+                .edit(
+                    row.row,
+                    end,
+                    crate::MAX_ROWS,
+                    crate::layout::AxisEdit::ImportedSize(height),
+                )
+                .map_err(invalid)?;
+        } else if let Some(height) = row.height {
             workbook
                 .apply(Op::SetRowHeight {
                     sheet: id.to_owned(),

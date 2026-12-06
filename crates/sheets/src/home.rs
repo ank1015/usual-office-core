@@ -45,7 +45,18 @@ pub struct CellNote {
     pub row: u32,
     pub col: u32,
     pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub author: Option<String>,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct NoteContent {
+    pub(crate) text: String,
+    pub(crate) author: Option<String>,
+}
+
+pub(crate) const DEFAULT_NOTE_AUTHOR: &str = "Usual Office";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Sheet"))]
@@ -324,10 +335,38 @@ impl Workbook {
                     "a note must have text that fits in a cell",
                 ));
             }
-            sheet.objects.notes.insert(at, text);
+            let previous = sheet
+                .objects
+                .notes
+                .get(&at)
+                .and_then(|note| note.author.clone());
+            sheet.objects.notes.insert(
+                at,
+                NoteContent {
+                    text,
+                    author: previous,
+                },
+            );
         } else {
             sheet.objects.notes.remove(&at);
         }
+        Ok(())
+    }
+
+    pub(crate) fn restore_note_author(
+        &mut self,
+        id: &str,
+        at: CellRef,
+        author: String,
+    ) -> Result<(), Error> {
+        crate::cell::check_input_length(&author)?;
+        let note = self
+            .sheet_mut(id)?
+            .objects
+            .notes
+            .get_mut(&at)
+            .ok_or(Error::InvalidNote("the note's cell has no note"))?;
+        note.author = (author != DEFAULT_NOTE_AUTHOR).then_some(author);
         Ok(())
     }
 
@@ -342,10 +381,11 @@ impl Workbook {
             .objects
             .notes
             .iter()
-            .map(|(at, text)| CellNote {
+            .map(|(at, note)| CellNote {
                 row: at.row,
                 col: at.col,
-                text: text.clone(),
+                text: note.text.clone(),
+                author: note.author.clone(),
             })
             .collect())
     }

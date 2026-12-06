@@ -11,6 +11,7 @@ import './cellFormat.css';
 
 /** How thick each style is drawn, in pixels. */
 const WIDTH: Record<Border['style'], number> = {
+  hairline: 0.5,
   solid: 1,
   solidMedium: 2,
   solidThick: 3,

@@ -238,7 +238,7 @@ pub(super) fn read(
             omitted.insert("absolute drawing anchor".into());
             continue;
         };
-        let (width, height) = size(e, anchor);
+        let (width, height) = size(e, anchor, book.sheet(id)?);
         let op = if let Some(blip) = descendant(e, DML, "blip") {
             let Some((format, bytes)) = picture_source(blip, &rels, zip, omitted)? else {
                 continue;
@@ -326,13 +326,14 @@ pub(super) fn read(
     Ok(())
 }
 
-fn size(e: &Element, anchor: ChartAnchor) -> (u32, u32) {
+fn size(e: &Element, anchor: ChartAnchor, sheet: &crate::sheet::Sheet) -> (u32, u32) {
     let ext = e.child(XDR, "ext").or_else(|| descendant(e, DML, "ext"));
     let end = e.child(XDR, "to").and_then(marker);
     let size = |attr, delta: Option<u32>, fallback| {
         ext.and_then(|e| e.a(attr))
             .and_then(|s| s.parse::<u64>().ok())
             .and_then(|v| u32::try_from(v / u64::from(EMU)).ok())
+            .filter(|v| *v > 0)
             .or(delta)
             .unwrap_or(fallback)
             .max(1)
@@ -340,9 +341,9 @@ fn size(e: &Element, anchor: ChartAnchor) -> (u32, u32) {
     let width = size(
         "cx",
         end.map(|v| {
-            v.col
-                .saturating_sub(anchor.col)
-                .saturating_mul(64)
+            sheet
+                .columns
+                .visible_span(anchor.col, v.col, 64)
                 .saturating_add(v.dx)
                 .saturating_sub(anchor.dx)
         }),
@@ -351,9 +352,9 @@ fn size(e: &Element, anchor: ChartAnchor) -> (u32, u32) {
     let height = size(
         "cy",
         end.map(|v| {
-            v.row
-                .saturating_sub(anchor.row)
-                .saturating_mul(20)
+            sheet
+                .rows
+                .visible_span(anchor.row, v.row, 20)
                 .saturating_add(v.dy)
                 .saturating_sub(anchor.dy)
         }),

@@ -21,6 +21,7 @@ pub struct Border {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum BorderStyle {
+    Hairline,
     Solid,
     SolidMedium,
     SolidThick,

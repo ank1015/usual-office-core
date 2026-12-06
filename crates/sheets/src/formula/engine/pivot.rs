@@ -88,7 +88,7 @@ impl Book<'_> {
                             })
                             .collect()
                     },
-                    |table| column_names(table, read),
+                    |table| column_names(table, &self.sheets[area.sheet], read),
                 );
                 let source = Source {
                     sheet: area.sheet,
