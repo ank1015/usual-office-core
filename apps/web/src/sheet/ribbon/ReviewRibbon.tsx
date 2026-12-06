@@ -1,3 +1,5 @@
+import { may } from '../protection/policy.ts';
+import { ProtectGroup } from '../protection/ManageProtection.tsx';
 import { useFileInfo } from '../../editor/fileInfo.ts';
 import { WorkbookStatistics } from '../bottom/WorkbookStatistics.tsx';
 import { openCommentsPane } from '../comments/CommentsPane.tsx';
@@ -40,12 +42,13 @@ function noteEntries(editor: Editor, all: boolean): MenuEntry[] {
       label: has ? 'Edit Note' : 'New Note',
       icon: has ? 'review:edit-note' : 'review:new-note',
       keywords: ['note', 'add note', 'insert note'],
+      disabled: !may(editor, 'editObjects'),
       run: () => editNote(editor),
     },
     {
       label: 'Delete Note',
       icon: 'review:delete-note',
-      disabled: !selected,
+      disabled: !may(editor, 'editObjects') || !selected,
       run: () => deleteNotes(editor),
     },
     { label: 'Previous Note', icon: 'review:previous-note', run: () => stepNote(editor, -1) },
@@ -68,14 +71,14 @@ function noteEntries(editor: Editor, all: boolean): MenuEntry[] {
     {
       label: 'Convert Note to Comment',
       icon: 'review:convert-note',
-      disabled: !selected,
+      disabled: !may(editor, 'editObjects') || !selected,
       run: () => convertNotes(editor, 'selection'),
     },
     {
       label: 'Convert All Notes',
       icon: 'review:convert-all-notes',
       keywords: ['convert notes to comments'],
-      disabled: !workbookHasNotes(editor),
+      disabled: !may(editor, 'editObjects') || !workbookHasNotes(editor),
       run: () => convertNotes(editor, 'all'),
     },
   ];
@@ -97,7 +100,7 @@ export function ReviewRibbon() {
           label="New Comment"
           icon="review:new-comment"
           text
-          disabled={hasNote && !hasThread}
+          disabled={!may(editor, 'editObjects') || (hasNote && !hasThread)}
           onClick={() => insertComment(editor)}
         />
         <Button
@@ -122,7 +125,7 @@ export function ReviewRibbon() {
         <Button
           label="Delete Comment"
           icon="review:delete-comment"
-          disabled={selectedThreads(editor).length === 0}
+          disabled={!may(editor, 'editObjects') || selectedThreads(editor).length === 0}
           onClick={() => deleteComments(editor)}
         />
       </Group>
@@ -157,6 +160,7 @@ export function ReviewRibbon() {
           onClick={statistics}
         />
       </Group>
+      <ProtectGroup />
       <Group name="Notes">
         <MenuButton label="Notes" icon="review:notes" text menu={() => noteEntries(editor, all)} />
       </Group>

@@ -2,6 +2,7 @@
 
 mod chart;
 mod drawing;
+pub(crate) use drawing::base64;
 pub(crate) mod pivot;
 mod pivot_values;
 

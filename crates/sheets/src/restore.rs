@@ -31,6 +31,12 @@ use crate::{
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Restore {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub structure_protected: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub structure_password: Option<crate::PasswordHash>,
     /// The sheets (by ID) the change added, which go.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
@@ -84,6 +90,9 @@ pub struct SheetRestore {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SheetParts {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub protection: Option<crate::Protection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub cached: Option<Vec<CachedCell>>,
@@ -322,6 +331,9 @@ impl SheetParts {
 
     /// Checks it against the sheet it is put back into, before anything changes.
     fn check(&self, sheet: &Sheet) -> Result<(), Error> {
+        if let Some(policy) = &self.protection {
+            policy.check()?;
+        }
         if let Some(cached) = &self.cached {
             for c in cached {
                 CellRef::new(c.at.row, c.at.col)?;
@@ -436,6 +448,9 @@ impl SheetParts {
     /// changed.
     fn put_into(self, sheet: &mut Sheet) -> Vec<CellRef> {
         let mut cells = Vec::new();
+        if let Some(policy) = self.protection {
+            sheet.protection = policy;
+        }
         if let Some(name) = self.name {
             sheet.name = name;
         }
@@ -620,6 +635,20 @@ impl Workbook {
     /// Applies a [`Restore`]: checks all of it, then puts it back.
     pub(crate) fn restore(&mut self, restore: Restore) -> Result<(), Error> {
         self.check_restore(&restore)?;
+        if let Some(locked) = restore.structure_protected {
+            self.structure_password = restore.structure_password;
+            self.grants.structure_access = false;
+            self.structure_protected = locked;
+            self.grants.clear_inverses();
+        }
+        for part in &restore.sheets {
+            if part.parts.protection.is_some() {
+                self.grants.forget(&part.sheet);
+            }
+        }
+        for id in &restore.drop {
+            self.grants.forget(id);
+        }
         let structural = !restore.drop.is_empty()
             || !restore.put.is_empty()
             || restore.order.is_some()
@@ -684,6 +713,12 @@ impl Workbook {
     }
 
     fn check_restore(&self, restore: &Restore) -> Result<(), Error> {
+        if let Some(hash) = &restore.structure_password {
+            if restore.structure_protected != Some(true) {
+                return Err(Error::InvalidData("Structure password requires protection"));
+            }
+            hash.check()?;
+        }
         let mut ids: Vec<&str> = self.sheets.iter().map(|s| s.id.as_str()).collect();
         let mut dropped = BTreeSet::new();
         for id in &restore.drop {

@@ -172,6 +172,8 @@ fn samples(base: &Workbook) -> Vec<Vec<Op>> {
         json!({"type": "setCell", "sheet": S, "row": 0, "col": 1, "input": "Price"}),
         json!({"type": "setCell", "sheet": S, "row": 30, "col": 30, "input": "$5"}),
         json!({"type": "setCell", "sheet": S, "row": 1, "col": 0, "input": ""}),
+        json!({"type":"setSheetProtection","sheet":S,"protection":{"enabled":true}}),
+        json!({"type":"protectWorkbook","enabled":true}),
         json!({"type": "addSheet", "id": "new", "name": "New"}),
         json!({"type": "renameSheet", "sheet": S, "name": "Data"}),
         json!({"type": "removeSheet", "sheet": S}),

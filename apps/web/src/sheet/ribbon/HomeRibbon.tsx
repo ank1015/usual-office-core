@@ -1,3 +1,4 @@
+import { may, protectedSheet, selectionEditable } from '../protection/policy.ts';
 // Home, as Excel for the web's simplified ribbon has it (spec/reference/excel, 01–03, 20, 21,
 // 30–44): Undo · Paste · Cut · Copy · Format Painter | Font · Size · Bold · Borders · Fill Color
 // · Font Color · More Font Options | Alignment · Wrap Text · Merge & Center | Number Format · Accounting ·
@@ -153,15 +154,23 @@ export function HomeRibbon() {
         />
         <SplitButton
           label="Paste"
+          disabled={!selectionEditable(editor)}
           icon="paste"
           shortcut="mod+v"
           onClick={() => void pasteFromMenu(editor, 'all')}
           menu={() => pasteEntries(editor)}
         />
-        <Button label="Cut" icon="cut" shortcut="mod+x" onClick={() => copyCells(true)} />
+        <Button
+          label="Cut"
+          disabled={!selectionEditable(editor)}
+          icon="cut"
+          shortcut="mod+x"
+          onClick={() => copyCells(true)}
+        />
         <Button label="Copy" icon="copy" shortcut="mod+c" onClick={() => copyCells(false)} />
         <Button
           label="Format Painter"
+          disabled={!may(editor, 'formatCells')}
           icon="format-painter"
           pressed={painterOn}
           onClick={() => togglePaint(editor)}
@@ -171,6 +180,7 @@ export function HomeRibbon() {
         <Joined>
           <ComboBox
             label="Font"
+            disabled={!may(editor, 'formatCells')}
             value={fontDisplayName(format.fontFamily)}
             width={127}
             menuClassName="x-font-menu"
@@ -179,6 +189,7 @@ export function HomeRibbon() {
           />
           <ComboBox
             label="Font Size"
+            disabled={!may(editor, 'formatCells')}
             menuClassName="x-font-size-menu"
             value={String(size)}
             width={48}
@@ -209,6 +220,7 @@ export function HomeRibbon() {
         </Joined>
         <Button
           label="Bold"
+          disabled={!may(editor, 'formatCells')}
           icon="bold"
           shortcut="mod+b"
           pressed={format.bold === true}
@@ -216,14 +228,17 @@ export function HomeRibbon() {
         />
         <SplitButton
           label="Borders"
+          disabled={!may(editor, 'formatCells')}
           icon={border.icon}
           tooltip={border.name}
           onClick={() => applyBorder(border)}
           menuClassName="x-borders-menu"
           menu={() => bordersEntries(editor, pen, setPen, applyBorder)}
+          arrowDisabled={!may(editor, 'formatCells')}
         />
         <SplitButton
           label="Fill Color"
+          disabled={!may(editor, 'formatCells')}
           icon="fill-color"
           style={{ '--swatch': fill } as CSSProperties}
           onClick={() => formatSelection(editor, { fillColor: fill })}
@@ -240,9 +255,11 @@ export function HomeRibbon() {
               },
             })
           }
+          arrowDisabled={!may(editor, 'formatCells')}
         />
         <SplitButton
           label="Font Color"
+          disabled={!may(editor, 'formatCells')}
           icon="font-color"
           style={{ '--swatch': fontColor } as CSSProperties}
           onClick={() => formatSelection(editor, { textColor: fontColor })}
@@ -258,9 +275,11 @@ export function HomeRibbon() {
               },
             })
           }
+          arrowDisabled={!may(editor, 'formatCells')}
         />
         <MenuButton
           label="More Font Options"
+          disabled={!may(editor, 'formatCells')}
           icon="more"
           chevron={false}
           menu={() => moreFontEntries(editor)}
@@ -269,26 +288,31 @@ export function HomeRibbon() {
       <Group name="Alignment">
         <MenuButton
           label="Alignment"
+          disabled={!may(editor, 'formatCells')}
           icon={`align-${format.horizontalAlign ?? 'left'}`}
           menuClassName="x-alignment-menu"
           menu={() => alignmentEntries(editor)}
         />
         <Button
           label="Wrap Text"
+          disabled={!may(editor, 'formatCells')}
           icon="wrap-text"
           pressed={wrapped}
           onClick={() => formatSelection(editor, { wrap: wrapped ? null : 'wrap' })}
         />
         <SplitButton
           label="Merge & Center"
+          disabled={protectedSheet(editor)}
           icon="merge-center"
           onClick={() => mergeOrUnmerge(editor)}
           menu={() => mergeEntries(editor)}
+          arrowDisabled={protectedSheet(editor)}
         />
       </Group>
       <Group name="Number">
         <ComboBox
           label="Number Format"
+          disabled={!may(editor, 'formatCells')}
           value={numberFormatName(format.numberFormat)}
           width={127}
           menuClassName="x-number-menu"
@@ -310,19 +334,23 @@ export function HomeRibbon() {
         />
         <SplitButton
           label="Accounting Number Format"
+          disabled={!may(editor, 'formatCells')}
           icon="accounting"
           onClick={() =>
             formatSelection(editor, { numberFormat: accountingFormat('accountingDollar') })
           }
           menu={() => accountingEntries(editor)}
+          arrowDisabled={!may(editor, 'formatCells')}
         />
         <Button
           label="Decrease Decimal"
+          disabled={!may(editor, 'formatCells')}
           icon="decrease-decimal"
           onClick={() => changePlaces(editor, false)}
         />
         <Button
           label="Increase Decimal"
+          disabled={!may(editor, 'formatCells')}
           icon="increase-decimal"
           onClick={() => changePlaces(editor, true)}
         />
@@ -330,17 +358,20 @@ export function HomeRibbon() {
       <Group name="Styles">
         <MenuButton
           label="Conditional Formatting"
+          disabled={!may(editor, 'formatCells')}
           icon="conditional-formatting"
           menu={() => conditionalEntries(editor)}
         />
         <Gallery
           label="Format As Table"
+          disabled={protectedSheet(editor)}
           icon="format-as-table"
           menuClassName="x-table-styles"
           menu={() => formatTableEntries(editor)}
         />
         <Gallery
           label="Cell Styles"
+          disabled={!may(editor, 'formatCells')}
           icon="cell-styles"
           menuClassName="x-cell-styles"
           menu={() => cellStylesEntries(editor)}
@@ -349,6 +380,7 @@ export function HomeRibbon() {
       <Group name="Cells">
         <SplitButton
           label="Insert"
+          disabled={protectedSheet(editor)}
           icon="insert-cells"
           onClick={() => insertCells(editor)}
           menu={() => insertEntries(editor)}
@@ -367,10 +399,12 @@ export function HomeRibbon() {
       >
         <SplitButton
           label="AutoSum"
+          disabled={!selectionEditable(editor)}
           icon="autosum"
           shortcut="alt+="
           onClick={() => autoSum(editor, 'SUM')}
           menu={() => autoSumEntries(editor)}
+          arrowDisabled={!selectionEditable(editor)}
         />
         <MenuButton
           label="Sort & Filter"

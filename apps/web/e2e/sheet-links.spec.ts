@@ -16,14 +16,19 @@ async function open(page: Page, ops: (sheet: string) => Op[] = () => []) {
   const sheet = workbook.sheets()[0]?.id ?? '';
   for (const op of ops(sheet)) workbook.apply(op);
   await page.setViewportSize({ width: 1280, height: 820 });
-  // No page out of the app is fetched: a link opened in a new tab gets this one.
-  await page
-    .context()
-    .route(/^https?:\/\/(www\.)?example\.(com|org)\//, (route) =>
-      route.fulfill({ contentType: 'text/html', body: '<title>Example</title>' }),
-    );
   await openSheetFixture(page, workbook.toJson());
   await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
+}
+
+// Intercept the popup once. Context routing during workbook reloads disables the browser cache.
+async function mockLinkedPage(page: Page) {
+  await page
+    .context()
+    .route(
+      /^https?:\/\/(www\.)?example\.(com|org)\//,
+      (route) => route.fulfill({ contentType: 'text/html', body: '<title>Example</title>' }),
+      { times: 1 },
+    );
 }
 
 const cell = (page: Page, address: string) =>
@@ -204,6 +209,7 @@ test('the chip opens, copies, edits and removes the link', async ({ page }) => {
   await expect(chip(page)).toHaveCount(0);
   await cell(page, 'A1').click();
 
+  await mockLinkedPage(page);
   const popup = page.waitForEvent('popup');
   await chip(page).getByRole('link', { name: 'https://example.com/a' }).click();
   expect((await popup).url()).toBe('https://example.com/a');
@@ -237,6 +243,7 @@ test('Ctrl/⌘+click opens a link in a new tab', async ({ page }) => {
     { type: 'setLink', sheet, row: 1, col: 1, url: 'example.com', text: 'Site' },
   ]);
   await cell(page, 'A1').click();
+  await mockLinkedPage(page);
   const popup = page.waitForEvent('popup');
   await cell(page, 'B2').click({ modifiers: ['ControlOrMeta'] });
   expect((await popup).url()).toBe('https://example.com/');

@@ -2344,6 +2344,19 @@
             "$ref": "#/$defs/SheetRestore"
           }
         },
+        "structurePassword": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PasswordHash"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "structureProtected": {
+          "type": ["boolean", "null"]
+        },
         "type": {
           "type": "string",
           "const": "restore"
@@ -2365,9 +2378,60 @@
         }
       },
       "required": ["type", "file"]
+    },
+    {
+      "description": "Replaces the protection settings of one sheet.",
+      "type": "object",
+      "properties": {
+        "protection": {
+          "$ref": "#/$defs/Protection"
+        },
+        "sheet": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "const": "setSheetProtection"
+        }
+      },
+      "required": ["type", "sheet", "protection"]
+    },
+    {
+      "description": "Locks or unlocks the workbook's sheet structure.",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "type": {
+          "type": "string",
+          "const": "protectWorkbook"
+        }
+      },
+      "required": ["type", "enabled"]
     }
   ],
   "$defs": {
+    "AllowedAction": {
+      "type": "string",
+      "enum": [
+        "selectLockedCells",
+        "selectUnlockedCells",
+        "formatCells",
+        "formatColumns",
+        "formatRows",
+        "insertColumns",
+        "insertRows",
+        "insertHyperlinks",
+        "deleteColumns",
+        "deleteRows",
+        "sort",
+        "useAutoFilter",
+        "usePivotTable",
+        "editObjects",
+        "editScenarios"
+      ]
+    },
     "AxisOptions": {
       "description": "The options of one axis, as Sheets' Customize tab has them for the horizontal and vertical\naxis and for their gridlines and ticks. The defaults draw it as Sheets does.",
       "type": "object",
@@ -2681,6 +2745,9 @@
           "type": ["number", "null"],
           "format": "double"
         },
+        "hidden": {
+          "type": ["boolean", "null"]
+        },
         "horizontalAlign": {
           "anyOf": [
             {
@@ -2698,6 +2765,9 @@
           "minimum": 0
         },
         "italic": {
+          "type": ["boolean", "null"]
+        },
+        "locked": {
           "type": ["boolean", "null"]
         },
         "numberFormat": {
@@ -5128,6 +5198,29 @@
       "additionalProperties": false,
       "required": ["value"]
     },
+    "EditRange": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "password": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PasswordHash"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "range": {
+          "$ref": "#/$defs/Range"
+        }
+      },
+      "additionalProperties": false,
+      "required": ["name", "range"]
+    },
     "Filter": {
       "description": "A sheet's filter.",
       "type": "object",
@@ -5247,6 +5340,9 @@
           "type": ["number", "null"],
           "format": "double"
         },
+        "hidden": {
+          "type": ["boolean", "null"]
+        },
         "horizontalAlign": {
           "anyOf": [
             {
@@ -5264,6 +5360,9 @@
           "minimum": 0
         },
         "italic": {
+          "type": ["boolean", "null"]
+        },
+        "locked": {
           "type": ["boolean", "null"]
         },
         "numberFormat": {
@@ -5940,6 +6039,27 @@
       "type": "string",
       "enum": ["letter", "legal", "statement", "executive", "a3", "a4", "a5", "b4", "b5", "tabloid"]
     },
+    "PasswordHash": {
+      "type": "object",
+      "properties": {
+        "algorithmName": {
+          "type": "string"
+        },
+        "hashValue": {
+          "type": "string"
+        },
+        "saltValue": {
+          "type": "string"
+        },
+        "spinCount": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": ["algorithmName", "saltValue", "spinCount", "hashValue"]
+    },
     "PasteMode": {
       "type": "string",
       "enum": ["all", "formulas", "withSourceWidths", "linkToSource"]
@@ -6506,6 +6626,39 @@
       },
       "additionalProperties": false
     },
+    "Protection": {
+      "type": "object",
+      "properties": {
+        "allowed": {
+          "type": "array",
+          "default": ["selectLockedCells", "selectUnlockedCells"],
+          "items": {
+            "$ref": "#/$defs/AllowedAction"
+          }
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "password": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PasswordHash"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ranges": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EditRange"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": ["enabled"]
+    },
     "Range": {
       "description": "A rectangle of cells. Both ends are included.",
       "type": "object",
@@ -6829,6 +6982,16 @@
           "anyOf": [
             {
               "$ref": "#/$defs/ListRestore6"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "protection": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Protection"
             },
             {
               "type": "null"

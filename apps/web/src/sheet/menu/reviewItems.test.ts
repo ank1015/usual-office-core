@@ -21,6 +21,7 @@ function editorWith(notes: CellNote[], last: Range): Editor {
   return {
     workbook,
     sheet: 'sheet-1',
+    sheets: [{ id: 'sheet-1' }],
     version: Math.random(),
     selection: { active: { row: last.startRow, col: last.startCol }, prior: [], last },
     ranges: [last],

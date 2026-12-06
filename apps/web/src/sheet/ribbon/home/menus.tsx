@@ -1,3 +1,4 @@
+import { may, mayDeleteLines, protectedSheet, selectionEditable } from '../../protection/policy.ts';
 // Home's dropdowns, with exactly Excel's items (spec/reference/excel, 20, 21, 30–44), and what
 // each does.
 
@@ -50,7 +51,11 @@ export { cellStylesEntries, formatTableEntries };
 
 export function pasteEntries(editor: Editor): MenuEntry[] {
   return [
-    { ...pasteCommand, run: () => void pasteFromMenu(editor, 'all') },
+    {
+      ...pasteCommand,
+      disabled: !selectionEditable(editor),
+      run: () => void pasteFromMenu(editor, 'all'),
+    },
     { type: 'divider' },
     { type: 'heading', label: 'Paste Special' },
     ...pasteSpecialCommands.map(({ mode, ...command }) => ({
@@ -440,7 +445,7 @@ export function insertEntries(editor: Editor): MenuEntry[] {
     {
       label: 'Insert Copied Cells...',
       icon: 'insert-copied',
-      disabled: copied === undefined,
+      disabled: protectedSheet(editor) || copied === undefined,
       run: () => {
         if (copied === undefined) return;
         editor.apply({
@@ -456,12 +461,14 @@ export function insertEntries(editor: Editor): MenuEntry[] {
     { type: 'divider' },
     {
       label: 'Insert Rows Above',
+      disabled: !may(editor, 'insertRows'),
       icon: 'insert-rows',
       shortcut: 'mod+alt+=',
       run: () => insertLines(editor, 'row', false),
     },
     {
       label: 'Insert Columns to the Left',
+      disabled: !may(editor, 'insertColumns'),
       icon: 'insert-columns',
       run: () => insertLines(editor, 'col', false),
     },
@@ -469,7 +476,7 @@ export function insertEntries(editor: Editor): MenuEntry[] {
     {
       label: 'Insert Table Rows Above',
       icon: 'insert-table-rows',
-      disabled: table === undefined,
+      disabled: protectedSheet(editor) || table === undefined,
       run: () => {
         if (table !== undefined) editor.apply(insertOps(editor.sheet, table, at, 'above'));
       },
@@ -477,7 +484,7 @@ export function insertEntries(editor: Editor): MenuEntry[] {
     {
       label: 'Insert Table Columns to the Left',
       icon: 'insert-table-columns',
-      disabled: table === undefined,
+      disabled: protectedSheet(editor) || table === undefined,
       run: () => {
         if (table !== undefined) editor.apply(insertOps(editor.sheet, table, at, 'left'));
       },
@@ -485,16 +492,23 @@ export function insertEntries(editor: Editor): MenuEntry[] {
     { type: 'divider' },
     {
       label: 'Insert Cells & Shift Right',
+      disabled: protectedSheet(editor),
       icon: 'insert-shift-right',
       run: () => shiftCells(editor, 'insertCells', 'col'),
     },
     {
       label: 'Insert Cells & Shift Down',
+      disabled: protectedSheet(editor),
       icon: 'insert-shift-down',
       run: () => shiftCells(editor, 'insertCells', 'row'),
     },
     { type: 'divider' },
-    { label: 'Insert Sheet', icon: 'insert-sheet', run: () => insertSheet(editor) },
+    {
+      label: 'Insert Sheet',
+      disabled: editor.workbook.structureProtected(),
+      icon: 'insert-sheet',
+      run: () => insertSheet(editor),
+    },
   ];
 }
 
@@ -503,9 +517,15 @@ export function deleteEntries(editor: Editor): MenuEntry[] {
   const { last } = editor.selection;
   const visible = editor.sheets.filter((s) => !s.hidden);
   return [
-    { label: 'Delete Sheet Rows', icon: 'delete-rows', run: () => deleteLines(editor, 'row') },
+    {
+      label: 'Delete Sheet Rows',
+      disabled: !mayDeleteLines(editor, 'row'),
+      icon: 'delete-rows',
+      run: () => deleteLines(editor, 'row'),
+    },
     {
       label: 'Delete Sheet Columns',
+      disabled: !mayDeleteLines(editor, 'col'),
       icon: 'delete-columns',
       run: () => deleteLines(editor, 'col'),
     },
@@ -513,7 +533,7 @@ export function deleteEntries(editor: Editor): MenuEntry[] {
     {
       label: 'Delete Table Rows',
       icon: 'delete-table-rows',
-      disabled: table === undefined,
+      disabled: protectedSheet(editor) || table === undefined,
       run: () => {
         if (table !== undefined)
           editor.apply({
@@ -527,7 +547,7 @@ export function deleteEntries(editor: Editor): MenuEntry[] {
     {
       label: 'Delete Table Columns',
       icon: 'delete-table-columns',
-      disabled: table === undefined,
+      disabled: protectedSheet(editor) || table === undefined,
       run: () => {
         if (table !== undefined)
           editor.apply({
@@ -541,11 +561,13 @@ export function deleteEntries(editor: Editor): MenuEntry[] {
     { type: 'divider' },
     {
       label: 'Delete Cells & Shift Left',
+      disabled: protectedSheet(editor),
       icon: 'delete-shift-left',
       run: () => shiftCells(editor, 'deleteCells', 'col'),
     },
     {
       label: 'Delete Cells & Shift Up',
+      disabled: protectedSheet(editor),
       icon: 'delete-shift-up',
       run: () => shiftCells(editor, 'deleteCells', 'row'),
     },
@@ -553,7 +575,7 @@ export function deleteEntries(editor: Editor): MenuEntry[] {
     {
       label: 'Delete Sheet',
       icon: 'delete-sheet',
-      disabled: visible.length <= 1,
+      disabled: editor.workbook.structureProtected() || visible.length <= 1,
       run: () => editor.apply({ type: 'removeSheet', sheet: editor.sheet }),
     },
   ];
@@ -722,16 +744,28 @@ export function formatEntries(editor: Editor): MenuEntry[] {
     { type: 'heading', label: 'Cell Size' },
     {
       label: 'Row Height...',
+      disabled: !may(editor, 'formatRows'),
       icon: 'row-height',
       run: () => openDialog((close) => <SizeDialog axis="row" close={close} />),
     },
-    { label: 'Auto Fit Row Height', icon: 'autofit-row', run: () => autoFit(editor, 'row') },
+    {
+      label: 'Auto Fit Row Height',
+      disabled: !may(editor, 'formatRows'),
+      icon: 'autofit-row',
+      run: () => autoFit(editor, 'row'),
+    },
     {
       label: 'Column Width...',
+      disabled: !may(editor, 'formatColumns'),
       icon: 'column-width',
       run: () => openDialog((close) => <SizeDialog axis="col" close={close} />),
     },
-    { label: 'Auto Fit Column Width', icon: 'autofit-column', run: () => autoFit(editor, 'col') },
+    {
+      label: 'Auto Fit Column Width',
+      disabled: !may(editor, 'formatColumns'),
+      icon: 'autofit-column',
+      run: () => autoFit(editor, 'col'),
+    },
     { type: 'divider' },
     { type: 'heading', label: 'Visibility' },
     {
@@ -739,25 +773,35 @@ export function formatEntries(editor: Editor): MenuEntry[] {
       submenu: () => [
         {
           label: 'Hide Rows',
+          disabled: !may(editor, 'formatRows'),
           run: () =>
             editor.apply({ type: 'hideRows', sheet, start: last.startRow, end: last.endRow }),
         },
         {
           label: 'Hide Columns',
+          disabled: !may(editor, 'formatColumns'),
           run: () =>
             editor.apply({ type: 'hideColumns', sheet, start: last.startCol, end: last.endCol }),
         },
         {
           label: 'Hide Sheet',
-          disabled: visible.length <= 1,
+          disabled: editor.workbook.structureProtected() || visible.length <= 1,
           run: () => editor.apply({ type: 'hideSheet', sheet }),
         },
         { type: 'divider' },
-        { label: 'Unhide Rows', disabled: !hiddenRows, run: () => showAll('row') },
-        { label: 'Unhide Columns', disabled: !hiddenColumns, run: () => showAll('col') },
+        {
+          label: 'Unhide Rows',
+          disabled: !may(editor, 'formatRows') || !hiddenRows,
+          run: () => showAll('row'),
+        },
+        {
+          label: 'Unhide Columns',
+          disabled: !may(editor, 'formatColumns') || !hiddenColumns,
+          run: () => showAll('col'),
+        },
         {
           label: 'Unhide Sheet',
-          disabled: hiddenSheets.length === 0,
+          disabled: editor.workbook.structureProtected() || hiddenSheets.length === 0,
           submenu: () =>
             hiddenSheets.map((s) => ({
               label: s.name,
@@ -770,10 +814,14 @@ export function formatEntries(editor: Editor): MenuEntry[] {
     },
     { type: 'divider' },
     { type: 'heading', label: 'Organize Sheets' },
-    { label: 'Rename Sheet...', run: () => renameActiveSheet() },
+    {
+      label: 'Rename Sheet...',
+      disabled: editor.workbook.structureProtected(),
+      run: () => renameActiveSheet(),
+    },
     {
       label: 'Reorder Sheet...',
-      disabled: editor.sheets.length <= 1,
+      disabled: editor.workbook.structureProtected() || editor.sheets.length <= 1,
       run: () => openDialog((close) => <ReorderDialog close={close} />),
     },
     {
@@ -787,7 +835,7 @@ export function formatEntries(editor: Editor): MenuEntry[] {
     {
       label: 'Paste Sheet',
       icon: 'paste',
-      disabled: copiedSheet() === undefined,
+      disabled: editor.workbook.structureProtected() || copiedSheet() === undefined,
       run: () => {
         const copied = copiedSheet();
         if (copied !== undefined)
@@ -796,6 +844,7 @@ export function formatEntries(editor: Editor): MenuEntry[] {
     },
     {
       label: 'Tab Color',
+      disabled: editor.workbook.structureProtected(),
       icon: 'tab-color',
       submenu: () =>
         colorEntries({
@@ -919,22 +968,26 @@ export function sortFilterEntries(editor: Editor): MenuEntry[] {
     { type: 'heading', label: 'Sort & Filter' },
     {
       label: 'Sort Ascending',
+      disabled: !may(editor, 'sort') || !selectionEditable(editor),
       icon: 'sort-ascending',
       run: () => quickSort(editor, true),
     },
     {
       label: 'Sort Descending',
+      disabled: !may(editor, 'sort') || !selectionEditable(editor),
       icon: 'sort-descending',
       run: () => quickSort(editor, false),
     },
     {
       label: 'Custom Sort',
+      disabled: !may(editor, 'sort') || !selectionEditable(editor),
       icon: 'custom-sort',
       run: () => openCustomSort(editor),
     },
     { type: 'divider' },
     {
       label: filter === null ? 'Create Filter' : 'Filter',
+      disabled: protectedSheet(editor),
       icon: 'filter',
       shortcut: 'mod+shift+l',
       checked: filter !== null,
@@ -946,13 +999,13 @@ export function sortFilterEntries(editor: Editor): MenuEntry[] {
     {
       label: 'Clear',
       icon: 'clear-filter',
-      disabled: filter === null,
+      disabled: !may(editor, 'useAutoFilter') || filter === null,
       run: () => editor.apply({ type: 'clearFilterCriteria', sheet }),
     },
     {
       label: 'Reapply',
       icon: 'reapply-filter',
-      disabled: filter === null,
+      disabled: !may(editor, 'useAutoFilter') || filter === null,
       run: () => editor.apply({ type: 'reapplyFilter', sheet }),
     },
   ];
@@ -1010,19 +1063,35 @@ export function clearEntries(editor: Editor): MenuEntry[] {
     ranges.some((range) => contains(range, row, col));
   const hyperlinks = clearedLinks(editor, ranges, true);
   return [
-    { label: 'Clear All', icon: 'clear-all', run: clear('all') },
-    { label: 'Clear Formats', icon: 'clear-formats', run: clear('formats') },
-    { label: 'Clear Contents', icon: 'clear-contents', run: clear('contents') },
+    {
+      label: 'Clear All',
+      disabled:
+        !may(editor, 'editObjects') || !may(editor, 'formatCells') || !selectionEditable(editor),
+      icon: 'clear-all',
+      run: clear('all'),
+    },
+    {
+      label: 'Clear Formats',
+      disabled: !may(editor, 'formatCells'),
+      icon: 'clear-formats',
+      run: clear('formats'),
+    },
+    {
+      label: 'Clear Contents',
+      disabled: !selectionEditable(editor),
+      icon: 'clear-contents',
+      run: clear('contents'),
+    },
     {
       label: 'Clear Comments',
       icon: 'clear-comments',
-      disabled: !editor.workbook.comments(sheet).some(includes),
+      disabled: !may(editor, 'editObjects') || !editor.workbook.comments(sheet).some(includes),
       run: clear('comments'),
     },
     {
       label: 'Clear Notes',
       icon: 'clear-comments',
-      disabled: !editor.workbook.notes(sheet).some(includes),
+      disabled: !may(editor, 'editObjects') || !editor.workbook.notes(sheet).some(includes),
       run: clear('notes'),
     },
     { type: 'divider' },
