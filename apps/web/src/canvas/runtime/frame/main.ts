@@ -1,0 +1,22 @@
+// The frame runtime (CANVAS-EDIT-001): the script that runs first in every frame's iframe, built
+// into one function by ../vitePlugin.ts. Every module only declares; what the runtime sets up
+// happens here, in this order. The channel pins what it relies on when its module is evaluated,
+// ahead of all of this and of any design script.
+
+import { installBleed } from './bleed.ts';
+import { listen, postReady } from './channel.ts';
+import { handle, started } from './commands.ts';
+import { installFrameUpdates } from './updates.ts';
+import { installLinks } from './links.ts';
+import { installRelay } from './relay.ts';
+import { installSheets } from './sheets.ts';
+
+installSheets();
+installBleed();
+installRelay();
+installLinks();
+installFrameUpdates();
+listen(started, handle);
+if (document.readyState === 'loading')
+  document.addEventListener('DOMContentLoaded', postReady, { once: true });
+else postReady();

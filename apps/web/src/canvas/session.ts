@@ -155,9 +155,15 @@ export class CanvasSession {
     if (page === this.#view.page) return;
     if (!this.#canvas.pages().some((p) => p.id === page)) return;
     this.#rememberCamera();
-    const camera = this.#cameras.get(page);
+    const camera = this.#cameras.get(page) ?? this.fitPage?.(page);
     this.#set({ page, selection: [], picked: null, ...(camera && { camera }) });
   }
+
+  /**
+   * The camera of a page shown for the first time (CANVAS-STAGE-004's entering), set by the
+   * stage; without it the camera stays as it was.
+   */
+  fitPage: ((page: string) => Camera | undefined) | undefined;
 
   /** The camera the page had when last shown this session, if any (CANVAS-STAGE-003). */
   cameraOf(page: string): Camera | undefined {
@@ -283,7 +289,8 @@ export class CanvasSession {
       this.#view.picked && ids.has(this.#view.picked.frame) && options.select === undefined
         ? this.#view.picked
         : null;
-    const camera = page !== this.#view.page ? this.#cameras.get(page) : undefined;
+    const camera =
+      page !== this.#view.page ? (this.#cameras.get(page) ?? this.fitPage?.(page)) : undefined;
     this.#set({
       page,
       selection,
