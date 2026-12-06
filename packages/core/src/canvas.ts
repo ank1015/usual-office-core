@@ -9,25 +9,42 @@ import type {
   CanvasApplied as Applied,
   CanvasAssetEntry as AssetEntry,
   CanvasAssetUses as AssetUses,
+  CanvasCatalogEntry as CatalogEntry,
   CanvasChange as Change,
   CanvasChecked as Checked,
   CanvasCommentCount as CommentCount,
   CanvasCommentsQuery as CommentsQuery,
+  CanvasComponentsQuery as ComponentsQuery,
+  CanvasComponentView as ComponentView,
   CanvasContextInput as Context,
   CanvasDesignContext as DesignContext,
   CanvasDesignContextQuery as DesignContextQuery,
   CanvasFamilyUse as FamilyUse,
+  CanvasFlowStart as FlowStart,
   CanvasFontFamily as FontFamily,
   CanvasFrameEntry as FrameEntry,
   CanvasGuide as Guide,
+  CanvasInteraction as Interaction,
+  CanvasLibrary as Library,
+  CanvasLibraryLink as LibraryLink,
+  CanvasLibraryUpdate as LibraryUpdate,
   CanvasLinkView as LinkView,
   CanvasOp as Op,
   CanvasPageEntry as PageEntry,
+  CanvasPrototype as Prototype,
+  CanvasPublication as Publication,
+  CanvasPublishEntry as PublishEntry,
   CanvasReadingOrderOptions as ReadingOrderOptions,
+  CanvasRevisionEntry as RevisionEntry,
   CanvasStreamInfo as StreamInfo,
   CanvasSummary as Summary,
   CanvasSummaryQuery as SummaryQuery,
+  CanvasTheme as Theme,
   CanvasThreadView as ThreadView,
+  CanvasToken as Token,
+  CanvasTokenKind as TokenKind,
+  CanvasTokensQuery as TokensQuery,
+  CanvasTokenUsage as TokenUsage,
   CanvasVersionEntry as VersionEntry,
 } from '../wasm/usual_wasm.js';
 
@@ -38,6 +55,7 @@ export type {
   CanvasAssetEntry as AssetEntry,
   CanvasAssetUses as AssetUses,
   CanvasAuthor as Author,
+  CanvasCatalogEntry as CatalogEntry,
   CanvasCause as Cause,
   CanvasChange as Change,
   CanvasChangeKind as ChangeKind,
@@ -45,27 +63,51 @@ export type {
   CanvasCommentAnchor as CommentAnchor,
   CanvasCommentCount as CommentCount,
   CanvasCommentsQuery as CommentsQuery,
+  CanvasComponentDef as ComponentDef,
+  CanvasComponentOp as ComponentOp,
+  CanvasComponentsQuery as ComponentsQuery,
+  CanvasComponentView as ComponentView,
   CanvasContextInput as Context,
   CanvasDesignContext as DesignContext,
   CanvasDesignContextQuery as DesignContextQuery,
   CanvasEditSize as EditSize,
   CanvasFamilyUse as FamilyUse,
+  CanvasFlowStart as FlowStart,
   CanvasFontFace as FontFace,
   CanvasFontFamily as FontFamily,
   CanvasFrameEntry as FrameEntry,
   CanvasFrameRecord as FrameRecord,
   CanvasGuide as Guide,
+  CanvasInteraction as Interaction,
   CanvasIssue as Issue,
+  CanvasLibrary as Library,
+  CanvasLibraryLink as LibraryLink,
+  CanvasLibraryUpdate as LibraryUpdate,
   CanvasLink as Link,
   CanvasLinkView as LinkView,
   CanvasOp as Op,
   CanvasPageEntry as PageEntry,
+  CanvasProp as Prop,
+  CanvasProtoOp as ProtoOp,
+  CanvasPrototype as Prototype,
+  CanvasPublication as Publication,
+  CanvasPublishEntry as PublishEntry,
   CanvasReadingOrderOptions as ReadingOrderOptions,
+  CanvasRevisionEntry as RevisionEntry,
+  CanvasSlot as Slot,
+  CanvasSnapshot as Snapshot,
+  CanvasStatus as Status,
   CanvasStreamInfo as StreamInfo,
   CanvasSummary as Summary,
   CanvasSummaryQuery as SummaryQuery,
+  CanvasTheme as Theme,
   CanvasThread as Thread,
   CanvasThreadView as ThreadView,
+  CanvasToken as Token,
+  CanvasTokenKind as TokenKind,
+  CanvasTokenOp as TokenOp,
+  CanvasTokensQuery as TokensQuery,
+  CanvasTokenUsage as TokenUsage,
   CanvasVersionEntry as VersionEntry,
 } from '../wasm/usual_wasm.js';
 
@@ -305,6 +347,103 @@ export class Canvas implements Disposable {
 
   designContext(query?: DesignContextQuery): DesignContext {
     return read(() => this.#inner.designContext(optional(query)));
+  }
+
+  /** The publications of the workbook's other canvas tabs (CANVAS-COMP-029). Not stored. */
+  setLibraries(libraries: Library[]): void {
+    const json = JSON.stringify(libraries);
+    call(() => this.#inner.setLibraries(json));
+  }
+
+  tokens(query?: TokensQuery): Token[] {
+    return read(() => this.#inner.tokens(optional(query)));
+  }
+
+  tokenThemes(): Theme[] {
+    return read(() => this.#inner.tokenThemes());
+  }
+
+  /** The value a token comes to under a theme (an id or a name), or `null`. */
+  resolveToken(name: string, theme?: string): string | null {
+    return this.#inner.resolveToken(name, theme) ?? null;
+  }
+
+  nextTokenName(kind: TokenKind): string {
+    return call(() => this.#inner.nextTokenName(kind));
+  }
+
+  tokenUsage(name: string): TokenUsage {
+    return read(() => this.#inner.tokenUsage(name));
+  }
+
+  /** The theme id the frame's root names, or `null`. */
+  frameTheme(frame: string): string | null {
+    return call(() => this.#inner.frameTheme(frame)) ?? null;
+  }
+
+  /** The `<style data-uo-tokens>` block of a frame's render form, or `null`. */
+  tokenBlock(frame: string): string | null {
+    return call(() => this.#inner.tokenBlock(frame)) ?? null;
+  }
+
+  tokensCss(): string {
+    return this.#inner.tokensCss();
+  }
+
+  tokensTailwind(): string {
+    return this.#inner.tokensTailwind();
+  }
+
+  tokensMarkdown(): string {
+    return this.#inner.tokensMarkdown();
+  }
+
+  tokensBrief(): string {
+    return this.#inner.tokensBrief();
+  }
+
+  components(query?: ComponentsQuery): CatalogEntry[] {
+    return read(() => this.#inner.components(optional(query)));
+  }
+
+  component(id: string): ComponentView {
+    return read(() => this.#inner.component(id));
+  }
+
+  componentSignature(id: string): string {
+    return call(() => this.#inner.componentSignature(id));
+  }
+
+  componentRevisions(id: string, options: { full?: boolean } = {}): RevisionEntry[] {
+    return read(() => this.#inner.componentRevisions(id, options.full ?? false));
+  }
+
+  publication(): Publication | null {
+    return read(() => this.#inner.publication());
+  }
+
+  publishPreview(options: { components?: string[] } = {}): PublishEntry[] {
+    return read(() => this.#inner.publishPreview(optional(options.components)));
+  }
+
+  libraryLinks(): LibraryLink[] {
+    return read(() => this.#inner.libraryLinks());
+  }
+
+  libraryUpdates(): LibraryUpdate[] {
+    return read(() => this.#inner.libraryUpdates());
+  }
+
+  flowStart(page: string): FlowStart | null {
+    return read(() => this.#inner.flowStart(page));
+  }
+
+  interactions(frame: string, element: string): Interaction[] {
+    return read(() => this.#inner.interactions(frame, element));
+  }
+
+  prototype(): Prototype {
+    return read(() => this.#inner.prototype());
   }
 
   /** The bytes of frame HTML the engine has parsed (CANVAS-EL-035). */

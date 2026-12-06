@@ -49,13 +49,13 @@ struct CanvasFile {
     #[serde(default)]
     assets: Vec<FileAsset>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    components: Vec<serde_json::Value>,
+    components: Vec<crate::components::ComponentDef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    publication: Option<serde_json::Value>,
+    publication: Option<crate::components::Publication>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    tokens: Vec<serde_json::Value>,
+    tokens: Vec<crate::tokens::Token>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    themes: Vec<serde_json::Value>,
+    themes: Vec<crate::tokens::Theme>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     comments: Vec<Thread>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -86,10 +86,10 @@ pub fn to_json(state: &State, asset_data: bool) -> String {
                 data: asset_data.then(|| base64_encode(&a.bytes)),
             })
             .collect(),
-        components: state.components.clone(),
-        publication: state.publication.clone(),
-        tokens: state.tokens.clone(),
-        themes: state.themes.clone(),
+        components: state.components.components.clone(),
+        publication: state.components.publication.clone(),
+        tokens: state.tokens.tokens.clone(),
+        themes: state.tokens.themes.clone(),
         comments: state.comments.iter().map(|t| (**t).clone()).collect(),
         links: state.links.clone(),
         anchors: state.anchors.clone(),
@@ -357,24 +357,33 @@ fn read(file: CanvasFile, asset_data: Option<&BTreeMap<String, Vec<u8>>>) -> Res
     for anchor in &file.anchors {
         claim(&anchor.id, "anchor")?;
     }
-    let raw = file
-        .components
-        .iter()
-        .chain(&file.tokens)
-        .chain(&file.themes)
-        .chain(file.storybook.iter().flat_map(|s| &s.sources));
-    for item in raw {
+    for def in &file.components {
+        claim(&def.id, "component")?;
+    }
+    for token in &file.tokens {
+        claim(&token.id, "token")?;
+    }
+    for theme in &file.themes {
+        claim(&theme.id, "theme")?;
+    }
+    for item in file.storybook.iter().flat_map(|s| &s.sources) {
         if let Some(id) = item.get("id").and_then(|v| v.as_str()) {
             claim(id, "object")?;
         }
     }
+    state.tokens = crate::tokens::Tokens::from_parts(file.tokens, file.themes)
+        .map_err(|e| bad(format!("tokens: {}", e.message())))?;
+    state.components = crate::components::Components {
+        components: file.components,
+        publication: file.publication,
+    };
+    state
+        .components
+        .check()
+        .map_err(|e| bad(format!("components: {}", e.message())))?;
     state.comments = file.comments.into_iter().map(Arc::new).collect();
     state.links = file.links;
     state.anchors = file.anchors;
-    state.components = file.components;
-    state.publication = file.publication;
-    state.tokens = file.tokens;
-    state.themes = file.themes;
     state.storybook = file.storybook.map(|s| s.sources).unwrap_or_default();
     Ok(state)
 }

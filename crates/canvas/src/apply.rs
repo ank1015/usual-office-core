@@ -367,10 +367,14 @@ impl<'c> Tx<'c> {
         match op {
             Op::Canvas(op) => self.canvas_op(op),
             Op::Html(op) => self.html_op(&op),
-            // spec: a module not yet merged refuses its operations with invalid_value.
-            Op::Tokens(op) | Op::Prototypes(op) | Op::Components(op) => Err(Error::invalid(
-                format!("{} is not available in this build yet", op.kind()),
-            )),
+            Op::Tokens(op) => self.tokens_op(&op),
+            Op::Components(op) => self.components_op(&op),
+            // spec: interaction operations write attributes on elements, which needs the element
+            // tree; until it is merged they are refused with invalid_value.
+            Op::Prototypes(op) => Err(Error::invalid(format!(
+                "{} needs the element tree, which is not in this build yet",
+                Op::Prototypes(op).kind()
+            ))),
         }
     }
 
@@ -391,7 +395,7 @@ impl<'c> Tx<'c> {
             C::SetPageBackground { page, color } => {
                 self.set_page_background(&page, color.as_deref())
             }
-            C::SetFlowStart { page, frame } => self.set_flow_start(&page, frame),
+            C::SetFlowStart { page, frame } => self.flow_start_op(&page, frame),
             op @ C::AddFrame { .. } => self.add_frame(op),
             op @ C::UpdateFrame { .. } => self.update_frame(op),
             C::DeleteFrame { frame } => self.delete_frame(&frame),
@@ -467,6 +471,12 @@ impl<'c> Tx<'c> {
             C::RenameAnchor { anchor, name } => self.rename_anchor(&anchor, &name),
             C::RemoveAnchor { anchor } => self.remove_anchor(&anchor),
             C::RestoreAnchor { anchor, index } => self.restore_anchor(anchor, index),
+            C::RestoreSource {
+                frame,
+                html,
+                element_ids,
+                cause,
+            } => self.restore_source(&frame, &html, &element_ids, cause),
         }
     }
 
@@ -557,6 +567,20 @@ impl<'c> Tx<'c> {
     /// Ends the batch: `frame.html` records, approval drops, revisions and authors.
     pub fn finish(mut self) -> (State, Applied) {
         let cx = self.cx;
+        // The frames a write of this batch gave HTML: those it made, and those whose source it
+        // changed directly, other than by a stream chunk.
+        let written: Vec<String> = self
+            .frames
+            .iter()
+            .filter(|(_, f)| {
+                f.html
+                    .as_ref()
+                    .is_some_and(|h| h.direct && h.cause != Some(Cause::Stream))
+            })
+            .map(|(id, _)| id.clone())
+            .chain(self.created.iter().cloned())
+            .collect();
+        self.unknown_token_issues(&written);
         let frames = std::mem::take(&mut self.frames);
         let mut approvals = Vec::new();
         for (id, info) in &frames {

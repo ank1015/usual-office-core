@@ -650,21 +650,15 @@ pub struct SharedStyle {
     pub fonts: Vec<FamilyCount>,
 }
 
-/// What an agent reads before it designs. SEAM: `tokens`, `themes`, `components` and
-/// `libraries` are the tokens and components modules' entries; until they are merged they are
-/// the sections as the file keeps them.
+/// What an agent reads before it designs (CANVAS-AGENT-026).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
 #[serde(rename_all = "camelCase")]
 pub struct DesignContext {
-    #[cfg_attr(feature = "tsify", tsify(type = "unknown[]"))]
-    pub tokens: Vec<serde_json::Value>,
-    #[cfg_attr(feature = "tsify", tsify(type = "unknown[]"))]
-    pub themes: Vec<serde_json::Value>,
-    #[cfg_attr(feature = "tsify", tsify(type = "unknown[]"))]
-    pub components: Vec<serde_json::Value>,
-    #[cfg_attr(feature = "tsify", tsify(type = "unknown[]"))]
-    pub libraries: Vec<serde_json::Value>,
+    pub tokens: Vec<crate::tokens::Token>,
+    pub themes: Vec<crate::tokens::Theme>,
+    pub components: Vec<crate::design::CatalogEntry>,
+    pub libraries: Vec<crate::components::LibraryUpdate>,
     pub fonts: DesignFonts,
     pub shared_style: Option<SharedStyle>,
 }
@@ -767,37 +761,30 @@ impl State {
     pub fn design_context(&self, query: &DesignContextQuery) -> DesignContext {
         let tokens = self
             .tokens
+            .tokens
             .iter()
             .filter(|t| {
-                query.token_types.as_ref().is_none_or(|types| {
-                    t.get("kind")
-                        .or_else(|| t.get("type"))
-                        .and_then(|k| k.as_str())
-                        .is_some_and(|k| types.iter().any(|x| x == k))
-                })
+                query
+                    .token_types
+                    .as_ref()
+                    .is_none_or(|types| types.iter().any(|x| x == t.kind.as_str()))
             })
             .filter(|t| {
-                query.token_names.as_deref().is_none_or(|pattern| {
-                    t.get("name")
-                        .and_then(|n| n.as_str())
-                        .is_some_and(|n| glob(pattern, n))
-                })
+                query
+                    .token_names
+                    .as_deref()
+                    .is_none_or(|pattern| glob(pattern, &t.name))
             })
             .cloned()
             .collect();
         let components = self
-            .components
-            .iter()
+            .components_read(&crate::design::ComponentsQuery::default())
+            .into_iter()
             .filter(|c| {
                 query.component_query.as_deref().is_none_or(|q| {
-                    ["name", "description"].iter().any(|field| {
-                        c.get(*field)
-                            .and_then(|v| v.as_str())
-                            .is_some_and(|v| contains_ascii_ci(v, q))
-                    })
+                    contains_ascii_ci(&c.name, q) || contains_ascii_ci(&c.description, q)
                 })
             })
-            .cloned()
             .collect();
         let custom = self
             .assets
@@ -820,9 +807,9 @@ impl State {
             .collect();
         DesignContext {
             tokens,
-            themes: self.themes.clone(),
+            themes: self.tokens.themes.clone(),
             components,
-            libraries: Vec::new(),
+            libraries: self.library_updates(),
             fonts: DesignFonts { custom, other },
             shared_style: self.shared_style(),
         }
