@@ -749,7 +749,8 @@ impl Tx<'_> {
         // A reverse is a write like any other: the inline-data rule (CANVAS-AGENT-021), the
         // applying author as the last editor, and an approval dropped as a source write drops
         // it (CANVAS-AGENT-025).
-        crate::html::check_inline_data(&record.html, &[] as &[&str])?;
+        // Data the frame held before it was removed this session is held for it again.
+        crate::html::check_inline_data(&record.html, self.s.retired.frame(&record.id).as_slice())?;
         let mut frame = Frame::from_record(record);
         frame.revision += 1;
         frame.updated_by = self.cx.author.clone();

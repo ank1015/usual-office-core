@@ -227,6 +227,7 @@ impl Tx<'_> {
                 run: Arc::new(move |doc, env| {
                     let mut held: Vec<&str> = vec![doc.source()];
                     held.extend_from_slice(env.held);
+                    held.extend_from_slice(env.retired);
                     html::check_inline_data(&added, held.as_slice())?;
                     doc.apply(&restore, env)
                 }),
@@ -348,12 +349,14 @@ impl Tx<'_> {
         } = op
         {
             // The inline-data rule (CANVAS-AGENT-021) holds for a definition put back too.
-            let held: Vec<&str> = self
+            let mut held: Vec<&str> = self
                 .s
                 .components
                 .get(component)
                 .map(|d| vec![d.template.as_str(), d.css.as_str(), d.raw_css.as_str()])
                 .unwrap_or_default();
+            // And what the definition held earlier this session.
+            held.extend(self.s.retired.component(component));
             let mut text = format!("{}{}{}", value.template, value.css, value.raw_css);
             for tag in &value.head {
                 text.push_str(tag);

@@ -94,7 +94,7 @@ pub use error::{Budget, HtmlError, Issue, limits};
 pub use forms::{AgentHook, AssetRef, FormContext, Rendered, Unmarked};
 pub use guard::{
     EditKind, EditSize, InlineItem, added_inline_data, check_inline_data, decode_escaped,
-    display_text, edit_size, looks_escaped, repair_escaped,
+    display_text, edit_size, looks_escaped, repair_escaped, retired_data,
 };
 pub use ident::parse_element_id;
 pub use ops::{

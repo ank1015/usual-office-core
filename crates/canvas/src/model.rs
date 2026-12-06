@@ -388,6 +388,79 @@ pub struct State {
     pub parsed: Arc<std::sync::atomic::AtomicU64>,
     /// Each frame's instance id memory (CANVAS-COMP-003): in memory only, never in the file.
     pub memory: BTreeMap<String, Arc<crate::components::FrameMemory>>,
+    /// The data each frame and component held and lost this session: in memory only.
+    pub retired: Retired,
+}
+
+/// Data a frame or a component definition held and a later batch took out (CANVAS-AGENT-021):
+/// held again for the reverses the engine made, so that undo is never refused for data that
+/// was there, while data never held stays refused. In memory only: never in the file, empty
+/// on open (undo history does not survive a reload), and copied with the state, so a copy
+/// goes on from the same history and a new or duplicated frame starts with none.
+#[derive(Debug, Clone, Default)]
+pub struct Retired {
+    pub frames: BTreeMap<String, Arc<std::collections::BTreeSet<String>>>,
+    pub components: BTreeMap<String, Arc<std::collections::BTreeSet<String>>>,
+}
+
+impl Retired {
+    pub fn frame(&self, id: &str) -> Vec<&str> {
+        self.frames
+            .get(id)
+            .map(|s| s.iter().map(String::as_str).collect())
+            .unwrap_or_default()
+    }
+
+    pub fn component(&self, id: &str) -> Vec<&str> {
+        self.components
+            .get(id)
+            .map(|s| s.iter().map(String::as_str).collect())
+            .unwrap_or_default()
+    }
+
+    /// Notes what a batch took out, from the state before it to the state after.
+    pub fn note(before: &State, after: &mut State) {
+        let mut retired = std::mem::take(&mut after.retired);
+        let add = |map: &mut BTreeMap<String, Arc<std::collections::BTreeSet<String>>>,
+                   id: &str,
+                   items: Vec<String>| {
+            if !items.is_empty() {
+                Arc::make_mut(map.entry(id.to_owned()).or_default()).extend(items);
+            }
+        };
+        for (id, old) in &before.frames {
+            let new = after.frames.get(id);
+            if new.is_some_and(|n| Arc::ptr_eq(n, old)) {
+                continue;
+            }
+            let was = old.doc.source();
+            let now = new.map_or("", |n| n.doc.source());
+            if was != now {
+                add(&mut retired.frames, id, crate::html::retired_data(was, now));
+            }
+        }
+        for old in &before.components.components {
+            let new = after.components.get(&old.id);
+            let texts = |d: &crate::components::ComponentDef| {
+                let mut t = vec![d.template.clone(), d.css.clone(), d.raw_css.clone()];
+                t.extend(d.head.iter().cloned());
+                t
+            };
+            let was = texts(old);
+            let now = new.map(texts).unwrap_or_default();
+            if was == now {
+                continue;
+            }
+            let joined = now.join("\n");
+            let items: Vec<String> = was
+                .iter()
+                .flat_map(|w| crate::html::retired_data(w, ""))
+                .filter(|item| !joined.contains(item.as_str()))
+                .collect();
+            add(&mut retired.components, &old.id, items);
+        }
+        after.retired = retired;
+    }
 }
 
 impl Default for State {
@@ -418,6 +491,7 @@ impl Default for State {
             streams: BTreeMap::new(),
             parsed: Arc::default(),
             memory: BTreeMap::new(),
+            retired: Retired::default(),
         }
     }
 }

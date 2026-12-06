@@ -3332,3 +3332,86 @@ fn canvas_comp_022_detached_stylesheet_swept_with_its_last_element() {
     assert!(kinds(&applied).contains(&"component.changed".to_owned()));
     assert!(!source(&c, "F").contains("data-uo-detached-css"));
 }
+
+// CANVAS-AGENT-021: undo is never refused for data the frame held.
+
+/// A frame opened from a file with a base64 font in a style element and a data URI image.
+fn held_data_canvas() -> (Canvas, String) {
+    let font = format!("data:font/woff2;base64,{}", "d09GMgABAAAA".repeat(500));
+    let image = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==";
+    let mut c = Canvas::new();
+    apply(
+        &mut c,
+        json!({ "type": "addFrame", "id": "F", "page": "p1", "html": "<style>@font-face{font-family:A;src:url(FONT)}</style><p>x</p><img src=\"IMAGE\">" }),
+    );
+    let json = c
+        .to_json(true)
+        .unwrap()
+        .replace("FONT", &font)
+        .replace("IMAGE", image);
+    let c = Canvas::from_json(&json, None).unwrap();
+    let src = source(&c, "F");
+    assert!(src.contains(&font) && src.contains(image));
+    (c, src)
+}
+
+#[test]
+fn canvas_agent_021_undo_puts_back_held_data() {
+    // The style element (e3) and the image (e6): removed, then undone byte for byte.
+    for element in ["e3", "e6"] {
+        let (mut c, src) = held_data_canvas();
+        let removed = apply(
+            &mut c,
+            json!({ "type": "removeElements", "frame": "F", "elements": [element] }),
+        );
+        assert_ne!(source(&c, "F"), src);
+        c.apply(removed.reverse, &at(2000)).unwrap();
+        assert_eq!(source(&c, "F"), src, "{element}");
+    }
+    // A whole-document write, and the frame's deletion.
+    for batch in [
+        json!({ "type": "setDocument", "frame": "F", "html": "<p>y</p>" }),
+        json!({ "type": "deleteFrame", "frame": "F" }),
+    ] {
+        let (mut c, src) = held_data_canvas();
+        let done = apply(&mut c, batch.clone());
+        c.apply(done.reverse, &at(2000)).unwrap();
+        assert_eq!(source(&c, "F"), src, "{batch}");
+    }
+    // Nothing of it is in the file: a reload starts with none retired.
+    let (mut c, _) = held_data_canvas();
+    let removed = apply(
+        &mut c,
+        json!({ "type": "removeElements", "frame": "F", "elements": ["e3"] }),
+    );
+    let mut reloaded = Canvas::from_json(&c.to_json(true).unwrap(), None).unwrap();
+    assert!(reloaded.state().retired.frames.is_empty());
+    let err = reloaded.apply(removed.reverse, &at(2000)).unwrap_err();
+    assert_eq!(err.code(), "inline_data");
+}
+
+#[test]
+fn canvas_agent_021_crafted_restore_with_new_data_is_refused() {
+    let (mut c, _) = held_data_canvas();
+    let removed = apply(
+        &mut c,
+        json!({ "type": "removeElements", "frame": "F", "elements": ["e3"] }),
+    );
+    let mut forged = removed.reverse.clone();
+    let mut changed = false;
+    for op in &mut forged {
+        if let Op::Html(crate::html::ElementOp::RestoreRegion { edit, .. }) = op {
+            edit.text = edit.text.replace("d09GMgABAAAA", "QUJDREVGR0hJ");
+            changed = true;
+        }
+    }
+    assert!(changed);
+    let err = c.apply(forged, &at(2000)).unwrap_err();
+    assert_eq!(err.code(), "inline_data");
+    // A duplicate of the frame starts with nothing retired.
+    apply(
+        &mut c,
+        json!({ "type": "duplicateFrames", "frames": [{ "frame": "F", "id": "G" }] }),
+    );
+    assert!(!c.state().retired.frames.contains_key("G"));
+}

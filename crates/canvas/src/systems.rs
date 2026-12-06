@@ -451,6 +451,7 @@ impl Tx<'_> {
                 frame_locked: env.frame_locked,
                 consequential: env.consequential,
                 held: env.held,
+                retired: env.retired,
                 forms: env.forms,
             };
             let mut tree = html::ComponentTree::new(doc, frame, inner);
@@ -475,6 +476,7 @@ impl Tx<'_> {
                 frame_locked: env.frame_locked,
                 consequential: true,
                 held: env.held,
+                retired: env.retired,
                 forms: env.forms,
             };
             let mut tree = html::ComponentTree::new(doc, frame, inner);

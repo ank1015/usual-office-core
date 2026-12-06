@@ -514,8 +514,8 @@ impl FrameDoc {
             },
             env,
             Finish {
-                // Routable: checked like any write (CANVAS-AGENT-021).
-                inline: InlineMode::Source,
+                // Routable: checked like any write (CANVAS-AGENT-021), as a reverse.
+                inline: InlineMode::Restore,
                 lock_attr_exempt: true,
                 ..Finish::default()
             },

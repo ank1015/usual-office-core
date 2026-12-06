@@ -155,6 +155,55 @@ fn data_uri_at(s: &[u8], at: usize) -> Option<(usize, Option<String>, usize)> {
     }
 }
 
+/// The data `before` held that `after` no longer does: each data URI's whole text and each
+/// base64 block run of the stretch a write changed (CANVAS-AGENT-021). A session keeps these as
+/// the frame's retired data, so that a reverse putting them back is not refused.
+pub fn retired_data(before: &str, after: &str) -> Vec<String> {
+    let (prefix, suffix) = super::doc::common_ends(before, after);
+    let (lo, hi) = (prefix, before.len() - suffix);
+    if lo >= hi {
+        return Vec::new();
+    }
+    let s = before.as_bytes();
+    let mut out: Vec<String> = Vec::new();
+    let mut uris: Vec<&str> = Vec::new();
+    let mut at = 0;
+    while at + 5 <= s.len() {
+        if !s[at..at + 5].eq_ignore_ascii_case(b"data:") {
+            at += 1;
+            continue;
+        }
+        match data_uri_at(s, at) {
+            Some((end, _, _)) => {
+                if at < hi && end > lo {
+                    uris.push(&before[at..end]);
+                }
+                at = end.max(at + 1);
+            }
+            None => at += 1,
+        }
+    }
+    if !uris.is_empty() {
+        let kept = HeldUris::of(&[after]);
+        out.extend(
+            uris.into_iter()
+                .filter(|u| !kept.holds(u))
+                .map(str::to_string),
+        );
+    }
+    if before.len() >= EMBEDDED_MIN {
+        for (start, end, _) in base64_runs(s) {
+            let run = &before[start..end];
+            if start < hi && end > lo && !after.contains(run) {
+                out.push(run.to_string());
+            }
+        }
+    }
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
 /// Every maximal base64 run of at least 4,096 characters, joins left out of the count:
 /// `(start, end, chars)` in bytes.
 fn base64_runs(s: &[u8]) -> Vec<(usize, usize, usize)> {
