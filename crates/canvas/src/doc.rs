@@ -200,7 +200,8 @@ impl FrameDoc {
             return Ok(doc);
         }
         if let Some(stream) = &self.stream {
-            budget.parsed += stream.source().len() as u64;
+            // The stream's parse counts in the batch's budget, refused past it (CANVAS-EL-035).
+            budget.parse(stream.source().len())?;
             let _ = self.tree.set(Arc::new((**stream).clone().end()));
             return Ok(self.tree.get().expect("set above"));
         }
