@@ -209,6 +209,30 @@ impl Evaluation {
         Self::with_written(formula, place, seed, written(formula))
     }
 
+    /// Reuses this evaluation's heap buffers for another formula cell.
+    pub(super) fn reset(&mut self, formula: &Formula, place: Place, seed: u64) {
+        self.place = place;
+        self.tasks.clear();
+        self.tasks.push(Task::Root(written(formula)));
+        self.tasks.push(Task::Enter(formula.root));
+        self.operands.clear();
+        self.cyclic.clear();
+        self.bindings.clear();
+        self.call_depth = 0;
+        if formula.computes_references() {
+            if let Some(read) = &mut self.read {
+                read.clear();
+            } else {
+                self.read = Some(Vec::new());
+            }
+        } else {
+            self.read = None;
+        }
+        self.array_mode = false;
+        self.random = Random::new(seed, place);
+        self.link = None;
+    }
+
     /// An evaluation whose written range gives its cells' values, as a list's source does.
     pub(super) fn of_values(formula: &Formula, place: Place, seed: u64) -> Self {
         Self::with_written(formula, place, seed, false)

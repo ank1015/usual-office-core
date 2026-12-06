@@ -130,18 +130,76 @@ pub struct LinkState {
     pub error: Option<LinkError>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]
 pub struct LinkedBlock {
     pub id: String,
-    #[serde(flatten)]
+    #[cfg_attr(feature = "tsify", serde(flatten))]
     pub state: LinkState,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub style: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub look: Option<u16>,
+}
+
+impl Serialize for LinkedBlock {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        #[derive(Serialize)]
+        struct Wire<'a> {
+            id: &'a str,
+            link: &'a LinkReference,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            cached: Option<&'a LinkValue>,
+            checked: f64,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            error: Option<&'a LinkError>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            style: Option<&'a str>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            look: Option<u16>,
+        }
+        Wire {
+            id: &self.id,
+            link: &self.state.link,
+            cached: self.state.cached.as_ref(),
+            checked: self.state.checked,
+            error: self.state.error.as_ref(),
+            style: self.style.as_deref(),
+            look: self.look,
+        }
+        .serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for LinkedBlock {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        struct Wire {
+            id: String,
+            link: LinkReference,
+            #[serde(default)]
+            cached: Option<LinkValue>,
+            checked: f64,
+            #[serde(default)]
+            error: Option<LinkError>,
+            #[serde(default)]
+            style: Option<String>,
+            #[serde(default)]
+            look: Option<u16>,
+        }
+        let w = Wire::deserialize(deserializer)?;
+        Ok(Self {
+            id: w.id,
+            state: LinkState {
+                link: w.link,
+                cached: w.cached,
+                checked: w.checked,
+                error: w.error,
+            },
+            style: w.style,
+            look: w.look,
+        })
+    }
 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify))]

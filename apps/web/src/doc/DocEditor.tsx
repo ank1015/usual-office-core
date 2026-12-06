@@ -306,12 +306,13 @@ export function DocEditor() {
       pageGap,
     ],
   );
-  if (!doc || !index || !drawing) return null;
+  const sections = useMemo(() => (doc ? sectionsOf(doc) : undefined), [doc]);
+  if (!doc || !index || !drawing || !sections) return null;
   const caret = selected?.focus;
   const at =
     caret && layout.pieces.get(caret.paragraph)?.findLast((piece) => piece.from <= caret.at);
   const currentPage =
-    sectionsOf(doc)[
+    sections[
       margin
         ? (layout.sections?.sheets[marginPage]?.section ?? 0)
         : sectionOf(doc, caret?.paragraph)
@@ -333,7 +334,7 @@ export function DocEditor() {
     <FontMetricsRevision value={fontMetricsRevision()}>
       <ReviewAppearance value={appearance}>
         <DocPages
-          sections={sectionsOf(doc)}
+          sections={sections}
           layout={layout}
           pages={layout.pages}
           zoom={zoom}

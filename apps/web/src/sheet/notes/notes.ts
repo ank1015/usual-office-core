@@ -12,19 +12,24 @@ import { openThreadAt } from '../comments/threads.ts';
 import type { Editor } from '../editor.tsx';
 import { contains, type Selection } from '../gridSelection.ts';
 
+const EMPTY_NOTES: CellNote[] = [];
 // The notes of the open sheet, read once per change.
 let cached: { workbook: Workbook; sheet: string; version: number; notes: CellNote[] } | undefined;
 
 /** The open sheet's notes, in reading order (row by row). */
-export function notesOf(editor: Pick<Editor, 'workbook' | 'sheet' | 'version'>): CellNote[] {
-  const { workbook, sheet, version } = editor;
+export function notesOf(
+  editor: Pick<Editor, 'workbook' | 'sheet' | 'version'> & { parts?: Editor['parts'] },
+): CellNote[] {
+  const { workbook, sheet, version, parts } = editor;
+  const v = parts?.notes ?? version;
   if (
     cached === undefined ||
     cached.workbook !== workbook ||
     cached.sheet !== sheet ||
-    cached.version !== version
+    cached.version !== v
   ) {
-    cached = { workbook, sheet, version, notes: workbook.notes(sheet) };
+    const read = workbook.notes(sheet);
+    cached = { workbook, sheet, version: v, notes: read.length === 0 ? EMPTY_NOTES : read };
   }
   return cached.notes;
 }

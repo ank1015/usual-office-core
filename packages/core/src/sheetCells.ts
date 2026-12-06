@@ -5,7 +5,10 @@
 import type {
   SheetCellRef as CellRef,
   SheetCellView as CellView,
+  SheetFilled as Filled,
+  SheetFormulaError as FormulaError,
   SheetRange as Range,
+  SheetValue as Value,
 } from '../wasm/usual_wasm.js';
 
 /** What changed on a sheet since it was last read (the engine's `cellChanges`). */
@@ -14,6 +17,74 @@ export type CellChanges = { areas: Range[]; cells: CellView[]; removed: CellRef[
 /** Excel's column count: a place's order key is its row, then its column. */
 const COLUMNS = 16_384;
 const place = (row: number, col: number) => row * COLUMNS + col;
+
+/**
+ * When `patchCells` replaces cells in-place without changing any cell's `(row, col)` layout,
+ * maps the new array back to the previous one so downstream indexes (`indexCells`) can reuse
+ * their row-run tables in O(1) instead of rescanning millions of cells.
+ */
+const sameLayoutParent = new WeakMap<CellView[], CellView[]>();
+
+export function layoutParentOf(cells: CellView[]): CellView[] | undefined {
+  return sameLayoutParent.get(cells);
+}
+
+/** Shared singleton values to avoid allocating millions of duplicate empty/bool objects. */
+const EMPTY_VALUE: Value = { type: 'empty' };
+const TRUE_VALUE: Value = { type: 'bool', value: true };
+const FALSE_VALUE: Value = { type: 'bool', value: false };
+
+/**
+ * Decodes the compact flat JSON array emitted by `Workbook::open_cells_compact` and
+ * `Workbook::encode_cells_compact` into standard `CellView[]`.
+ */
+export function decodeCompactCells(raw: unknown[]): CellView[] {
+  const out: CellView[] = [];
+  const len = raw.length;
+  let i = 0;
+  while (i < len) {
+    const row = raw[i++] as number;
+    const col = raw[i++] as number;
+    const tag = raw[i++] as number;
+    const kind = tag & 7;
+    const inputFlag = (tag & 8) !== 0;
+    const displayEqInput = (tag & 16) !== 0;
+    const displayEqInt = (tag & 32) !== 0;
+    let input = '';
+    let value: Value;
+    let numVal = 0;
+    if (kind === 1) {
+      if (!inputFlag) input = raw[i++] as string;
+      numVal = raw[i++] as number;
+      if (inputFlag) input = String(numVal);
+      value = { type: 'number', value: numVal };
+    } else if (kind === 2) {
+      input = raw[i++] as string;
+      const text = inputFlag ? input : (raw[i++] as string);
+      value = { type: 'text', value: text };
+    } else if (kind === 3) {
+      input = inputFlag ? 'TRUE' : (raw[i++] as string);
+      value = TRUE_VALUE;
+    } else if (kind === 4) {
+      input = inputFlag ? 'FALSE' : (raw[i++] as string);
+      value = FALSE_VALUE;
+    } else if (kind === 5) {
+      input = raw[i++] as string;
+      value = { type: 'error', value: raw[i++] as FormulaError };
+    } else {
+      input = inputFlag ? '' : (raw[i++] as string);
+      value = EMPTY_VALUE;
+    }
+    const display = displayEqInput ? input : displayEqInt ? String(numVal) : (raw[i++] as string);
+    const cell: CellView = { row, col, input, value, display };
+    if ((tag & 64) !== 0) cell.formattedNumber = true;
+    else if ((tag & 128) !== 0) cell.formattedNumber = false;
+    if ((tag & 256) !== 0) cell.color = raw[i++] as string;
+    if ((tag & 512) !== 0) cell.fill = raw[i++] as Filled;
+    out.push(cell);
+  }
+  return out;
+}
 
 /** The index of the first cell at or after a place, in cells ordered by place. */
 function seek(cells: readonly { row: number; col: number }[], at: number, low = 0) {
@@ -72,8 +143,16 @@ export function patchCells(cells: CellView[], changes: CellChanges): CellView[] 
   if (spans.every((s) => s.end - s.start === s.cells.length)) {
     // Each place kept: copy the list and write the new cells over the old.
     const next = cells.slice();
-    for (const { start, cells: some } of spans)
-      for (let i = 0; i < some.length; i++) next[start + i] = some[i] as CellView;
+    let identicalCoords = true;
+    for (const { start, cells: some } of spans) {
+      for (let i = 0; i < some.length; i++) {
+        const prev = cells[start + i] as CellView;
+        const curr = some[i] as CellView;
+        if (prev.row !== curr.row || prev.col !== curr.col) identicalCoords = false;
+        next[start + i] = curr;
+      }
+    }
+    if (identicalCoords) sameLayoutParent.set(next, cells);
     return next;
   }
   const pieces: CellView[][] = [];

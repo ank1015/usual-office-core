@@ -31,14 +31,47 @@ import {
 } from './tableModel.ts';
 import { anchorOf, openTablePopup } from './tableStore.ts';
 
-/** The open sheet's tables, as of the last change. */
-export function useSheetTables(): TableView[] {
-  const { workbook, sheet, version } = useEditor();
-  return useMemo(() => tablesOf(workbook, sheet, version), [workbook, sheet, version]);
+const EMPTY_TABLES: TableView[] = [];
+let tablesCache:
+  | {
+      workbook: Workbook;
+      sheet: string;
+      tablesVersion: number;
+      cellsVersion: number;
+      value: TableView[];
+    }
+  | undefined;
+
+function cachedTables(
+  workbook: Workbook,
+  sheet: string,
+  tablesVersion: number,
+  cellsVersion: number,
+): TableView[] {
+  if (
+    tablesCache &&
+    tablesCache.workbook === workbook &&
+    tablesCache.sheet === sheet &&
+    tablesCache.tablesVersion === tablesVersion &&
+    (tablesCache.value.length === 0 || tablesCache.cellsVersion === cellsVersion)
+  ) {
+    return tablesCache.value;
+  }
+  const read = workbook.tables(sheet);
+  const value = read.length === 0 ? EMPTY_TABLES : read;
+  tablesCache = { workbook, sheet, tablesVersion, cellsVersion, value };
+  return value;
 }
 
-function tablesOf(workbook: Workbook, sheet: string, _version: number) {
-  return workbook.tables(sheet);
+/** The open sheet's tables, as of the last change. */
+export function useSheetTables(): TableView[] {
+  const { workbook, sheet, parts } = useEditor();
+  const tablesVersion = parts.tables;
+  const cellsVersion = parts.cells;
+  return useMemo(
+    () => cachedTables(workbook, sheet, tablesVersion, cellsVersion),
+    [workbook, sheet, tablesVersion, cellsVersion],
+  );
 }
 
 export function sheetTables(editor: Editor) {

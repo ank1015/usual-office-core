@@ -2,6 +2,7 @@
 // drawn by the pane that holds the cell (a merged cell's, at the merged area's corner).
 
 import { toA1 } from '@usual-office/core/sheets';
+import { memo } from 'react';
 
 import { useEditor } from '../editor.tsx';
 import type { GridAxis } from '../gridGeometry.ts';
@@ -10,7 +11,7 @@ import { cellArea } from '../gridSelection.ts';
 import { threadsOf } from './threads.ts';
 import './comments.css';
 
-export function CommentMarks({
+export const CommentMarks = memo(function CommentMarks({
   cols,
   rowItems,
   colItems,
@@ -47,4 +48,4 @@ export function CommentMarks({
       />
     );
   });
-}
+});

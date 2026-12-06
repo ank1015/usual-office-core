@@ -333,8 +333,9 @@ impl Workbook {
         source: &ClipboardRange,
         placement: &Placement,
     ) -> Result<(), Error> {
-        let protected = self.guarded(self.sheet(id)?);
-        let sheet = self.sheet_mut(id)?;
+        let index = self.sheet_index(id)?;
+        let protected = self.guarded(&self.sheets[index]);
+        let sheet = &mut self.sheets[index];
         let target = placement.target;
 
         sheet.clear_format(target, protected)?;
@@ -350,6 +351,8 @@ impl Workbook {
             }
             sheet.set_format(placement.range(item.range), format)?;
         }
+        self.formulas.note_format_change(index, target);
+        let sheet = &mut self.sheets[index];
         for edge in &source.borders {
             let from = edge.range;
             if from.start_row > from.end_row

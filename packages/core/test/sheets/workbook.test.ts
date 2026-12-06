@@ -12,6 +12,9 @@ function refused(fn: () => void): unknown {
   throw new Error('it was not refused');
 }
 
+/** The code of the error reading an address gives. */
+const code = (address: string) => (refused(() => fromA1(address)) as CoreError).code;
+
 describe('a workbook through the wasm engine', () => {
   test('takes operations, and lists its cells with their values', () => {
     using workbook = Workbook.create();
@@ -74,6 +77,19 @@ describe('a workbook through the wasm engine', () => {
     expect(toA1(9, 27)).toBe('AB10');
     expect(fromA1('ab10')).toEqual({ row: 9, col: 27 });
     expect(() => fromA1('10AB')).toThrow(CoreError);
+  });
+
+  test('refuses addresses with the codes the engine gives', () => {
+    // A row number past u32 is not an address at all; one within it but past the sheet is
+    // outside it.
+    expect(code('A4294967296')).toBe('invalid_address');
+    expect(code('A99999999999999999999')).toBe('invalid_address');
+    expect(code('A4294967295')).toBe('out_of_bounds');
+    expect(code('A1048577')).toBe('out_of_bounds');
+    expect(code('XFE1')).toBe('out_of_bounds');
+    expect(code('A01')).toBe('invalid_address');
+    expect(code('ABCD1')).toBe('invalid_address');
+    expect(fromA1('XFD1048576')).toEqual({ row: 1_048_575, col: 16_383 });
   });
 });
 

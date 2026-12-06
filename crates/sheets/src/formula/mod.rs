@@ -44,10 +44,10 @@ pub(crate) struct Place {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-struct Area {
-    sheet: usize,
-    first: CellRef,
-    last: CellRef,
+pub(crate) struct Area {
+    pub(crate) sheet: usize,
+    pub(crate) first: CellRef,
+    pub(crate) last: CellRef,
 }
 
 impl Area {

@@ -1,8 +1,8 @@
 import { expect, test } from 'vitest';
 
-import type { CellView } from '@usual-office/core/sheets';
+import { type CellView, Workbook } from '@usual-office/core/sheets';
 
-import { dataRegion, withFilteredRows } from './sheetFilter.ts';
+import { dataRegion, sheetFilter, withFilteredRows } from './sheetFilter.ts';
 
 const at = (row: number, col: number): CellView => ({
   row,
@@ -50,4 +50,43 @@ test('the data around a cell grows across edges and corners, and stops at a gap'
     startCol: 9,
     endCol: 9,
   });
+});
+
+test('a slicer on another sheet hides the rows of the table it filters', () => {
+  using workbook = Workbook.create();
+  const sheet = workbook.sheets()[0]?.id ?? '';
+  [
+    ['Type', 'Sale'],
+    ['Book', '1'],
+    ['Tools', '2'],
+    ['Book', '3'],
+  ].forEach((row, r) =>
+    row.forEach((input, c) => workbook.apply({ type: 'setCell', sheet, row: r, col: c, input })),
+  );
+  workbook.apply({
+    type: 'addTable',
+    sheet,
+    id: 't1',
+    range: { startRow: 0, startCol: 0, endRow: 3, endCol: 1 },
+    name: 'Sales',
+    hasHeader: true,
+  });
+  workbook.apply({ type: 'addSheet', id: 'report', name: 'Report' });
+  expect(sheetFilter({ workbook, sheet, version: 1 }).filtered).toEqual([]);
+  workbook.apply({
+    type: 'setSlicer',
+    sheet: 'report',
+    slicer: {
+      id: 'type',
+      table: 't1',
+      pivots: [],
+      field: 0,
+      selected: [{ type: 'text', value: 'Book' }],
+      anchor: { row: 1, col: 1, dx: 0, dy: 0 },
+      width: 140,
+      height: 140,
+    },
+  });
+  expect(workbook.slicers(sheet)).toEqual([]);
+  expect(sheetFilter({ workbook, sheet, version: 2 })).toEqual({ filter: null, filtered: [2] });
 });

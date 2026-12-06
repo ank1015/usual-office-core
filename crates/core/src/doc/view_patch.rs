@@ -40,7 +40,10 @@ impl Doc {
         }
         let mut targets: Vec<String> = Vec::new();
         for op in ops {
-            let (Op::InsertText { paragraph, .. } | Op::DeleteText { paragraph, .. }) = op else {
+            let (Op::InsertText { paragraph, .. }
+            | Op::DeleteText { paragraph, .. }
+            | Op::FormatText { paragraph, .. }) = op
+            else {
                 return None;
             };
             if !targets.contains(paragraph) {
@@ -113,13 +116,7 @@ fn same_but_text(view: &Paragraph, after: &Paragraph) -> bool {
     if derived(view) || derived(after) || !objects(view).eq(objects(after)) {
         return false;
     }
-    let mut changed = after.clone();
-    changed.runs.clear();
-    changed.label.clone_from(&view.label);
-    changed.numbering.clone_from(&view.numbering);
-    let mut unchanged = view.clone();
-    unchanged.runs.clear();
-    changed == unchanged
+    view.same_non_runs(after)
 }
 
 fn locate(view: &Doc, id: &str) -> Option<(ViewPart, usize)> {

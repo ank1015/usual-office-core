@@ -2,6 +2,7 @@ import { protectedSheet, sheetPolicy, selectableLine } from './protection/policy
 import { useSheetMode } from './sheetMode.ts';
 import {
   type CellRef,
+  type CellView,
   type InsertShift,
   type Op,
   type Range,
@@ -42,6 +43,7 @@ import { TaskPaneHost } from './ribbon/hosts.tsx';
 import { Icon } from './ribbon/Icon.tsx';
 import { useCellEditing } from './formula/useCellEditing.tsx';
 import {
+  type AxisRun,
   clamp,
   COLUMN_HEADER,
   DEFAULT_COLUMN_WIDTH,
@@ -78,7 +80,7 @@ import { openPickerAt } from './table/tableActions.ts';
 import { openMessage } from './ribbon/data/message.tsx';
 import { ValidationAlert } from './validation/ValidationAlert.tsx';
 import { ValidationListPopup } from './validation/ValidationListPopup.tsx';
-import { rowRuns } from './rowFit.ts';
+import { mayFit, rowRuns, sameAxisRuns } from './rowFit.ts';
 import { GridScrollbars } from './GridScrollbars.tsx';
 import { absoluteRef } from './ribbon/formulas/NameManager.tsx';
 import { resolveNameBox } from './ribbon/NameBoxReference.ts';
@@ -91,6 +93,32 @@ import { useSheetFilter } from './filter/sheetFilter.ts';
 import { visibleBands } from './filter/visibleRows.ts';
 
 const ORIGIN = { row: 0, col: 0 };
+const EMPTY_CELLS: CellView[] = [];
+
+let cachedRowAxis: { rowCount: number; runs: AxisRun[]; axis: GridAxis } | undefined;
+
+function buildRowAxis(rowCount: number, runs: AxisRun[]): GridAxis {
+  if (
+    cachedRowAxis &&
+    cachedRowAxis.rowCount === rowCount &&
+    sameAxisRuns(cachedRowAxis.runs, runs)
+  ) {
+    return cachedRowAxis.axis;
+  }
+  const axis = new GridAxis(rowCount, DEFAULT_ROW_HEIGHT, runs);
+  cachedRowAxis = { rowCount, runs, axis };
+  return axis;
+}
+
+function readSpill(
+  workbook: ReturnType<typeof useEditor>['workbook'],
+  sheet: string,
+  _cellsVersion: number,
+  row: number,
+  col: number,
+) {
+  return workbook.spillRange(sheet, { row, col });
+}
 /** The title of the message box for an insertion refused for the cells it would push off. */
 const OFF_SHEET_TITLE = "Can't insert cells";
 const MOVES: Record<string, [Dimension, number]> = {
@@ -145,7 +173,7 @@ export function Grid({ readOnly: history = false }: { readOnly?: boolean }) {
   const { headings, formulaBar } = useViewOptions();
   const rowHeader = headings ? ROW_HEADER : 0;
   const columnHeader = headings ? COLUMN_HEADER : 0;
-  const rtl = editor.workbook.pageLayout(sheet).rightToLeft;
+  const rtl = editor.view.pageLayout.rightToLeft;
   const input = editor.cellInput;
   const { layout, cells, formats, merges } = editor.view;
   const { rowCount, columnCount } = layout;
@@ -156,10 +184,14 @@ export function Grid({ readOnly: history = false }: { readOnly?: boolean }) {
     const visible = ranges.flatMap((range) => visibleBands(range, filtered));
     if (visible.length) editor.apply({ type: 'clearCells', sheet, ranges: visible });
   };
+  const hasFitFormats = useMemo(
+    () => formats.regions.some(({ format }) => mayFit(format)),
+    [formats],
+  );
+  const rowFitCells = hasFitFormats ? cells : EMPTY_CELLS;
   const rows = useMemo(
-    () =>
-      new GridAxis(rowCount, DEFAULT_ROW_HEIGHT, rowRuns(layout, formats, cells, merges, filtered)),
-    [rowCount, layout, formats, cells, merges, filtered],
+    () => buildRowAxis(rowCount, rowRuns(layout, formats, rowFitCells, merges, filtered)),
+    [rowCount, layout, formats, rowFitCells, merges, filtered],
   );
   const cols = useMemo(
     () =>
@@ -231,7 +263,14 @@ export function Grid({ readOnly: history = false }: { readOnly?: boolean }) {
         : step(from, axis, delta),
   });
   const { editing, setEditing } = formula;
-  const spill = editing === undefined ? editor.workbook.spillRange(sheet, active) : undefined;
+  const isEditing = editing !== undefined;
+  const cellsVersion = editor.parts.cells;
+  const activeRow = active.row;
+  const activeCol = active.col;
+  const spill = useMemo(
+    () => (isEditing ? undefined : readSpill(workbook, sheet, cellsVersion, activeRow, activeCol)),
+    [isEditing, workbook, sheet, cellsVersion, activeRow, activeCol],
+  );
   const ghost =
     spill !== undefined &&
     (spill.range.startRow !== active.row || spill.range.startCol !== active.col);
@@ -1386,9 +1425,8 @@ export function Grid({ readOnly: history = false }: { readOnly?: boolean }) {
               viewport={viewport}
               headings={headings}
               selection={selection}
-              cellAt={data.get}
+              data={data}
               formatAt={formatAt}
-              nextInputColumn={data.nextInputColumn}
               editing={formula.cellEditing}
               referenceHit={(x, y) => hit(x, y)?.at}
               spill={spill}

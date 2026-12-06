@@ -679,8 +679,28 @@ impl Workbook {
         if let Some(clock) = self.formulas.clock() {
             next.set_clock(clock);
         }
+        if self.formulas.is_tracking_recalc() {
+            // Every formula was worked out again, before the new workbook was followed.
+            next.track_recalc(true);
+            next.formulas.note_all_recalculated();
+        }
         *self = next;
         Ok(())
+    }
+
+    fn note_restored_formats(
+        &mut self,
+        index: usize,
+        formats: Option<&RegionsRestore<CellFormat>>,
+    ) {
+        if let Some(formats) = formats {
+            for &range in &formats.removed {
+                self.formulas.note_format_change(index, range);
+            }
+            for region in &formats.added {
+                self.formulas.note_format_change(index, region.range);
+            }
+        }
     }
 
     /// Applies a [`Restore`]: checks all of it, then puts it back.
@@ -722,6 +742,7 @@ impl Workbook {
         for part in restore.sheets {
             let index = self.sheet_index(&part.sheet)?;
             values |= part.parts.changes_values();
+            self.note_restored_formats(index, part.parts.formats.as_ref());
             let cells = part.parts.put_into(&mut self.sheets[index]);
             // A table's header cell names its column, which formulas may refer to.
             values |= cells.iter().any(|&at| {

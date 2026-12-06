@@ -200,10 +200,13 @@ impl<'a> RangeTracker<'a> {
         out: &mut Vec<Place>,
     ) {
         if let Some(bucket) = self.col.get_mut(&(sheet, col)) {
-            drain_col(bucket, start_row, end_row, out);
+            if !bucket.is_empty() {
+                drain_col(bucket, start_row, end_row, out);
+            }
             return;
         }
         let Some(col_ranges) = self.ranges.get(&sheet).and_then(|idx| idx.by_col.get(&col)) else {
+            self.col.insert((sheet, col), Vec::new());
             return;
         };
         let min_key = ColRangeKey {
@@ -278,6 +281,82 @@ fn drain_col(bucket: &mut ColBucket<'_>, start_row: u32, end_row: u32, out: &mut
     }
 }
 
+/// Formula/spill changes recorded since the last drain, for incremental editor updates.
+#[derive(Debug, Default, Clone)]
+pub(crate) struct RecalcLog {
+    pub(crate) all: bool,
+    pub(crate) places: Vec<Place>,
+    pub(crate) spills: Vec<Area>,
+    pub(crate) format_areas: Vec<(usize, Range)>,
+}
+
+/// Optional recalc log; ignored in equality. A clone keeps it: a refused batch puts back the
+/// formulas as they were, and with them what was logged and not yet read.
+#[derive(Debug, Default, Clone)]
+struct RecalcTracker(Option<RecalcLog>);
+
+impl RecalcTracker {
+    fn enable(&mut self) {
+        self.0 = Some(RecalcLog::default());
+    }
+
+    fn disable(&mut self) {
+        self.0 = None;
+    }
+
+    fn take(&mut self) -> Option<RecalcLog> {
+        self.0.as_mut().map(std::mem::take)
+    }
+
+    fn mark_all(&mut self) {
+        if let Some(log) = &mut self.0 {
+            log.all = true;
+            log.places.clear();
+            log.spills.clear();
+            log.format_areas.clear();
+        }
+    }
+
+    fn note_place(&mut self, place: Place) {
+        if let Some(log) = &mut self.0
+            && !log.all
+        {
+            log.places.push(place);
+        }
+    }
+
+    fn note_spill(&mut self, area: Area) {
+        if let Some(log) = &mut self.0
+            && !log.all
+        {
+            log.spills.push(area);
+        }
+    }
+
+    fn note_format_change(&mut self, sheet: usize, range: Range) {
+        if let Some(log) = &mut self.0
+            && !log.all
+        {
+            if log.format_areas.len() >= 64 {
+                self.mark_all();
+            } else {
+                log.format_areas.push((sheet, range));
+            }
+        }
+    }
+
+    fn is_enabled(&self) -> bool {
+        self.0.is_some()
+    }
+}
+
+fn same_value(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => x.to_bits() == y.to_bits(),
+        _ => a == b,
+    }
+}
+
 #[derive(Debug, Default, Clone)]
 pub(crate) struct Formulas {
     cells: BTreeMap<Place, Computed>,
@@ -300,6 +379,8 @@ pub(crate) struct Formulas {
     generation: u64,
     /// While loading a workbook file, defer formula indexing/recalculation until all cells are in.
     defer_recalc: bool,
+    /// Optional change log for incremental open-sheet cell sync.
+    recalc: RecalcTracker,
 }
 
 /// Two workbooks are the same whatever the clock they were last given and however many times
@@ -450,24 +531,18 @@ impl Book<'_> {
     /// formula reading it: 0.
     pub(super) fn value(&self, place: Place) -> Value {
         let circular = Value::Number(0.0);
-        if let Some(input) = self.sheets[place.sheet].cells.get(&place.at) {
-            if input.starts_with('=') {
-                if let Some(computed) = self.cells.get(&place) {
-                    return if self.busy(place) {
-                        circular
-                    } else {
-                        computed.value.clone()
-                    };
-                }
-            } else {
-                return Value::parse(input).unwrap_or(Value::Empty);
-            }
-        } else if let Some(computed) = self.cells.get(&place) {
+        // Check formula cache first (small BTreeMap) before raw inputs (up to millions of cells).
+        if let Some(computed) = self.cells.get(&place) {
             return if self.busy(place) {
                 circular
             } else {
                 computed.value.clone()
             };
+        }
+        if let Some(input) = self.sheets[place.sheet].cells.get(&place.at)
+            && !input.starts_with('=')
+        {
+            return Value::parse(input).unwrap_or(Value::Empty);
         }
         if self.anchors.is_empty() {
             return Value::Empty;
@@ -1124,7 +1199,63 @@ impl Formulas {
     pub(crate) fn seed_cache(&mut self, place: Place, value: &Value) {
         if let Some(c) = self.cells.get_mut(&place) {
             c.value = value.clone();
+            self.recalc.note_place(place);
         }
+    }
+
+    pub(crate) fn track_recalc(&mut self, enabled: bool) {
+        if enabled {
+            self.recalc.enable();
+        } else {
+            self.recalc.disable();
+        }
+    }
+
+    pub(crate) fn is_tracking_recalc(&self) -> bool {
+        self.recalc.is_enabled()
+    }
+
+    /// Anything may show something new: what follows the log reads everything again.
+    pub(crate) fn note_all_recalculated(&mut self) {
+        self.recalc.mark_all();
+    }
+
+    pub(crate) fn note_format_change(&mut self, sheet: usize, range: Range) {
+        self.recalc.note_format_change(sheet, range);
+    }
+
+    pub(crate) fn take_recalc_log(&mut self) -> Option<RecalcLog> {
+        self.recalc.take()
+    }
+
+    /// Formulas on `target_sheet` that directly or transitively depend on any `(sheet, range)`.
+    pub(crate) fn dependents_on_sheet(
+        &self,
+        target_sheet: usize,
+        sources: &[(usize, Range)],
+    ) -> Vec<CellRef> {
+        if self.cells.is_empty() || sources.is_empty() {
+            return Vec::new();
+        }
+        let areas: Vec<Area> = sources
+            .iter()
+            .map(|&(sheet, r)| Area {
+                sheet,
+                first: CellRef {
+                    row: r.start_row,
+                    col: r.start_col,
+                },
+                last: CellRef {
+                    row: r.end_row,
+                    col: r.end_col,
+                },
+            })
+            .collect();
+        self.affected(&[], &areas)
+            .into_iter()
+            .filter(|p| p.sheet == target_sheet)
+            .map(|p| p.at)
+            .collect()
     }
 
     pub(crate) fn needs_imported_result(&self, place: Place, result: &Value) -> bool {
@@ -1231,12 +1362,21 @@ impl Formulas {
         if seeds.is_empty() {
             return;
         }
-        if self.mode == CalculationMode::Manual {
-            self.pass(sheets, seeds.into_iter().collect());
-            return;
+        // A formula naming the link shows the names the link has now, and its number may take
+        // the link's format, whether or not what it gives changed.
+        let dirty = if self.mode == CalculationMode::Manual {
+            seeds.into_iter().collect()
+        } else {
+            self.affected(&seeds, &[])
+        };
+        for &place in &dirty {
+            self.recalc.note_place(place);
         }
-        let dirty = self.affected(&seeds, &[]);
-        self.recalculate(sheets, dirty);
+        if self.mode == CalculationMode::Manual {
+            self.pass(sheets, dirty);
+        } else {
+            self.recalculate(sheets, dirty);
+        }
     }
 
     /// The cells of a sheet whose formulas link somewhere (`HYPERLINK`), with the address.
@@ -1437,6 +1577,7 @@ impl Formulas {
         let old = self.cells.remove(&place);
         let mut spilled_area = None;
         if let Some(old) = &old {
+            self.recalc.note_place(place);
             self.unindex(place, &old.deps);
             self.volatile.remove(&place);
             self.subtotals.remove(&place);
@@ -1444,10 +1585,14 @@ impl Formulas {
             self.circular.remove(&place);
             if old.spilled {
                 spilled_area = old.footprint(place);
+                if let Some(area) = spilled_area {
+                    self.recalc.note_spill(area);
+                }
             }
         }
         if let Some(input) = formula_input {
             self.insert(place, input, sheets);
+            self.recalc.note_place(place);
             if self.mode == CalculationMode::Manual {
                 // As in Excel, the formula just entered is worked out; what depends on it
                 // waits for Calculate Now.
@@ -1461,6 +1606,10 @@ impl Formulas {
                 && let Some(computed) = self.cells.get_mut(&anchor)
             {
                 // A cached spill cannot cover a cell the person just populated.
+                if let Some(fp) = computed.footprint(anchor) {
+                    self.recalc.note_spill(fp);
+                }
+                self.recalc.note_place(anchor);
                 computed.spilled = false;
                 computed.value = Value::Error(FormulaError::Spill);
             }
@@ -1577,6 +1726,8 @@ impl Formulas {
     }
 
     fn rebuild_index(&mut self, sheets: &[Sheet], keep_cache: bool) {
+        let mut recalc = std::mem::take(&mut self.recalc);
+        recalc.mark_all();
         let circular = keep_cache.then(|| std::mem::take(&mut self.circular));
         let mut previous = if keep_cache {
             std::mem::take(&mut self.cells)
@@ -1590,6 +1741,7 @@ impl Formulas {
             names: std::mem::take(&mut self.names),
             links: std::mem::take(&mut self.links),
             filtered: std::mem::take(&mut self.filtered),
+            recalc,
             ..Self::default()
         };
         for (sheet, data) in sheets.iter().enumerate() {
@@ -1854,6 +2006,7 @@ impl Formulas {
                 }));
             }
         }
+        let has_ranges = !self.ranges.is_empty();
         // Potential references (including untaken IF branches) only invalidate the cache.
         // Which references are actually read, and the presence of cycles, are decided by evaluation.
         while let Some(source) = pending.pop() {
@@ -1863,7 +2016,9 @@ impl Formulas {
             if let Some(dependents) = self.points.get(&source) {
                 pending.extend(dependents);
             }
-            tracker.hit_cell(source, &mut pending);
+            if has_ranges {
+                tracker.hit_cell(source, &mut pending);
+            }
         }
         dirty
     }
@@ -2036,16 +2191,16 @@ impl Formulas {
                         };
                         let link = frame.eval.link().map(str::to_owned);
                         let cyclic = walk.finish();
-                        let answer = if cyclic {
+                        let (answer, link) = if cyclic {
                             self.circular.insert(place);
-                            Answer::Value(Value::Number(0.0))
+                            (Answer::Value(Value::Number(0.0)), None)
                         } else {
-                            self.circular.remove(&place);
-                            answer
+                            if !self.circular.is_empty() {
+                                self.circular.remove(&place);
+                            }
+                            (answer, link)
                         };
-                        self.cells.get_mut(&place).expect("evaluated formula").link =
-                            if cyclic { None } else { link };
-                        if let Some(region) = self.store(sheets, place, answer, read) {
+                        if let Some(region) = self.store(sheets, place, answer, read, link) {
                             changed.push(region);
                         }
                         dirty.remove(&place);
@@ -2063,6 +2218,7 @@ impl Formulas {
         place: Place,
         answer: Answer,
         read: Vec<Area>,
+        link: Option<String>,
     ) -> Option<Area> {
         let computed = &self.cells[&place];
         let dynamic = computed.formula.computes_references();
@@ -2081,7 +2237,7 @@ impl Formulas {
         };
         if array.is_none() && self.cells[&place].array.is_none() {
             let computed = self.cells.get_mut(&place).expect("evaluated formula");
-            computed.value = if computed.formula.needs_imported_result(&value) {
+            let next_value = if computed.formula.needs_imported_result(&value) {
                 sheets[place.sheet]
                     .cached
                     .get(&place.at)
@@ -2090,7 +2246,13 @@ impl Formulas {
             } else {
                 value
             };
+            let changed = !same_value(&computed.value, &next_value) || computed.link != link;
+            computed.value = next_value;
+            computed.link = link;
             computed.spilled = false;
+            if changed {
+                self.recalc.note_place(place);
+            }
             return None;
         }
         let spilled = array
@@ -2106,7 +2268,9 @@ impl Formulas {
             .footprint(place)
             .filter(|_| computed.spilled)
             .zip(computed.array.clone());
+        let val_changed = !same_value(&computed.value, &value) || computed.link != link;
         computed.value = value;
+        computed.link = link;
         computed.array = array;
         computed.spilled = spilled;
         let after = computed
@@ -2117,6 +2281,9 @@ impl Formulas {
             self.anchors.insert(place);
         } else {
             self.anchors.remove(&place);
+        }
+        if val_changed {
+            self.recalc.note_place(place);
         }
         if before == after {
             return None;
@@ -2133,6 +2300,7 @@ impl Formulas {
             (Some((a, _)), None) | (None, Some((a, _))) => a,
             (None, None) => return None,
         };
+        self.recalc.note_spill(region);
         Some(region)
     }
 
@@ -2195,6 +2363,7 @@ impl Frame {
 #[derive(Default)]
 struct Walk {
     frames: Vec<Frame>,
+    pool: Vec<Evaluation>,
     open: BTreeMap<Place, usize>,
     component: Vec<Place>,
     next_index: usize,
@@ -2206,11 +2375,17 @@ impl Walk {
         self.next_index += 1;
         self.open.insert(place, index);
         self.component.push(place);
+        let eval = if let Some(mut recycled) = self.pool.pop() {
+            recycled.reset(formula, place, seed);
+            recycled
+        } else {
+            Evaluation::new(formula, place, seed)
+        };
         self.frames.push(Frame {
             place,
             index,
             earliest: None,
-            eval: Evaluation::new(formula, place, seed),
+            eval,
         });
     }
 
@@ -2231,7 +2406,9 @@ impl Walk {
         {
             parent.reaches(index);
         }
-        frame.earliest.is_some()
+        let cyclic = frame.earliest.is_some();
+        self.pool.push(frame.eval);
+        cyclic
     }
 }
 

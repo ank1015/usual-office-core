@@ -5,15 +5,22 @@ import init, {
   snapshotFromDocx as wasmSnapshotFromDocx,
   type Doc,
   type DocRange,
+  type DocStyle,
+  type DocTableStyle,
+  type DocxLeftOut,
+  type LinkValue,
   type Op,
   type DocBlock,
   type Paragraph,
+  type ResolvedAnchor,
   type Suggestion,
   type CommentThread,
   type DocxRead,
+  type ViewChanges,
 } from '../wasm/usual_wasm.js';
 import { call } from './errors.ts';
 import { updateView, type EditorView } from './editorView.ts';
+import { parseJson, toJson } from './json.ts';
 export type {
   LinkReference,
   LinkValue,
@@ -160,7 +167,7 @@ export type WorkerSnapshot = { content: string; pending: Op[] };
 export class Document implements Disposable {
   #inner: WasmDocument;
   #editor?: EditorView;
-  #checkpoint?: WorkerSnapshot;
+  #checkpoint?: { content: string; pendingJson: string[] };
   private constructor(inner: WasmDocument) {
     this.#inner = inner;
   }
@@ -172,65 +179,72 @@ export class Document implements Disposable {
   }
   static openEditor(json: string) {
     const model = Document.fromJson(json);
-    model.#checkpoint = { content: json, pending: [] };
+    model.#checkpoint = { content: json, pendingJson: [] };
     model.editorView();
     return model;
   }
   static fromDoc(doc: Doc, comments?: CommentThread[]) {
-    return new Document(call(() => WasmDocument.fromDoc(doc, comments)));
+    return new Document(
+      call(() =>
+        WasmDocument.fromDoc(toJson(doc), comments === undefined ? undefined : toJson(comments)),
+      ),
+    );
   }
   apply(input: Op | Op[]): Op[] {
     const ops = Array.isArray(input) ? input : [input];
-    if (!this.#editor) return call(() => this.#inner.apply(ops));
-    const pending = this.#checkpoint ? structuredClone(ops) : [];
-    const changes = call(() => this.#inner.applyChanges(ops));
+    const opsJson = toJson(ops);
+    if (!this.#editor) return parseJson<Op[]>(call(() => this.#inner.apply(opsJson)));
+    const changes = parseJson<ViewChanges>(call(() => this.#inner.applyChanges(opsJson)));
     this.#editor = updateView(this.#editor, changes);
     if (this.#checkpoint && changes.reverse.length) {
-      // Callers own their inputs and can reuse or mutate them after apply.
-      for (const op of pending) this.#checkpoint.pending.push(op);
+      // Immutable JSON string avoids structuredClone on every keystroke while insulating from mutation.
+      this.#checkpoint.pendingJson.push(opsJson);
     }
     return changes.reverse;
   }
   /** A shared, read-only projection of the current document for editor consumers. */
   editorView(): EditorView {
-    return (this.#editor ??= call(() => this.#inner.editorView()));
+    return (this.#editor ??= parseJson<EditorView>(call(() => this.#inner.editorView())));
   }
-  view() {
-    return call(() => this.#inner.view());
+  view(): Doc {
+    return parseJson<Doc>(call(() => this.#inner.view()));
   }
-  suggestEdits(ops: Op[], mark: Suggestion) {
-    return call(() => this.#inner.suggestEdits(ops, mark));
+  suggestEdits(ops: Op[], mark: Suggestion): Op[] {
+    return parseJson<Op[]>(call(() => this.#inner.suggestEdits(toJson(ops), toJson(mark))));
   }
-  linkValue(id: string) {
-    return call(() => this.#inner.linkValue(id));
+  linkValue(id: string): LinkValue {
+    return parseJson<LinkValue>(call(() => this.#inner.linkValue(id)));
   }
-  resolveAnchor(id: string) {
-    return call(() => this.#inner.resolveAnchor(id));
+  resolveAnchor(id: string): ResolvedAnchor | null {
+    return parseJson<ResolvedAnchor | null>(call(() => this.#inner.resolveAnchor(id)));
   }
-  rangeAfter(range: DocRange, ops: Op[]) {
-    return call(() => this.#inner.rangeAfter(range, ops));
+  rangeAfter(range: DocRange, ops: Op[]): DocRange {
+    return parseJson<DocRange>(call(() => this.#inner.rangeAfter(toJson(range), toJson(ops))));
   }
   docx(title = 'Document'): Uint8Array<ArrayBuffer> {
     return call(() => this.#inner.docx(title) as Uint8Array<ArrayBuffer>);
   }
-  comments() {
-    return call(() => this.#inner.comments());
+  comments(): CommentThread[] {
+    return parseJson<CommentThread[]>(call(() => this.#inner.comments()));
   }
-  docStyles() {
-    return call(() => this.#inner.docStyles());
+  docStyles(): DocStyle[] {
+    return parseJson<DocStyle[]>(call(() => this.#inner.docStyles()));
   }
-  docTableStyles() {
-    return call(() => this.#inner.docTableStyles());
+  docTableStyles(): DocTableStyle[] {
+    return parseJson<DocTableStyle[]>(call(() => this.#inner.docTableStyles()));
   }
   toJson() {
     const content = this.#inner.toJson();
-    if (this.#checkpoint) this.#checkpoint = { content, pending: [] };
+    if (this.#checkpoint) this.#checkpoint = { content, pendingJson: [] };
     return content;
   }
   /** Capture the exact click-time state for an export worker. */
   workerSnapshot(): WorkerSnapshot {
     return this.#checkpoint
-      ? { content: this.#checkpoint.content, pending: structuredClone(this.#checkpoint.pending) }
+      ? {
+          content: this.#checkpoint.content,
+          pending: this.#checkpoint.pendingJson.flatMap((chunk) => parseJson<Op[]>(chunk)),
+        }
       : { content: this.toJson(), pending: [] };
   }
   free() {
@@ -240,9 +254,9 @@ export class Document implements Disposable {
     this.free();
   }
 }
-export function snapshotFromDocx(bytes: Uint8Array) {
-  return call(() => importSnapshot(bytes));
+export function snapshotFromDocx(bytes: Uint8Array): { content: string; leftOut: DocxLeftOut } {
+  return parseJson<{ content: string; leftOut: DocxLeftOut }>(call(() => importSnapshot(bytes)));
 }
 export function docFromDocx(bytes: Uint8Array): DocxRead {
-  return call(() => importDocx(bytes));
+  return parseJson<DocxRead>(call(() => importDocx(bytes)));
 }

@@ -177,6 +177,29 @@ impl Workbook {
             .collect()
     }
 
+    fn set_format_tracked(
+        &mut self,
+        sheet: &str,
+        range: Range,
+        format: FormatPatch,
+    ) -> Result<(), Error> {
+        let index = self.sheet_index(sheet)?;
+        let changes_number_format = !matches!(format.number_format, Change::Keep);
+        self.sheets[index].set_format(range, format)?;
+        if changes_number_format {
+            self.formulas.note_format_change(index, range);
+        }
+        Ok(())
+    }
+
+    fn clear_format_tracked(&mut self, sheet: &str, range: Range) -> Result<(), Error> {
+        let index = self.sheet_index(sheet)?;
+        let protected = self.guarded(&self.sheets[index]);
+        self.sheets[index].clear_format(range, protected)?;
+        self.formulas.note_format_change(index, range);
+        Ok(())
+    }
+
     fn apply_edit(&mut self, op: Op) -> Result<(), Error> {
         match op {
             Op::SetCell {
@@ -192,11 +215,8 @@ impl Workbook {
                 sheet,
                 range,
                 format,
-            } => self.sheet_mut(&sheet)?.set_format(range, format),
-            Op::ClearFormat { sheet, range } => {
-                let protected = self.guarded(self.sheet(&sheet)?);
-                self.sheet_mut(&sheet)?.clear_format(range, protected)
-            }
+            } => self.set_format_tracked(&sheet, range, format),
+            Op::ClearFormat { sheet, range } => self.clear_format_tracked(&sheet, range),
             Op::SetBorders {
                 sheet,
                 range,
@@ -511,6 +531,7 @@ impl Workbook {
                 end_col: col,
             };
             self.sheets[sheet].set_format(cell, patch)?;
+            self.formulas.note_format_change(sheet, cell);
         }
         self.formulas.edit(&self.sheets, Place { sheet, at });
         // A header cell names its table's column: formulas follow a new name.
