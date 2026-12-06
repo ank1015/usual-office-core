@@ -27,6 +27,7 @@ pub struct Canvas {
 /// Runs a batch on a copy of `state`.
 fn run(state: &State, ops: Vec<Op>, cx: &Context) -> Result<(State, Applied)> {
     if ops.len() > 1 && ops.iter().any(Op::is_stream) {
+        // spec: a stream operation is alone in its batch, so that each chunk is one batch.
         return Err(Error::invalid("a stream operation is a batch of its own"));
     }
     for frame in cx.if_revision.keys() {

@@ -294,6 +294,7 @@ impl Tx<'_> {
         }
         let old = std::mem::replace(&mut f.approval, approval);
         let page = f.page.clone();
+        // spec: an approval is a direct change, which sets updatedBy and updatedAt.
         self.touch(frame, true);
         self.approval_set(frame);
         let change = self

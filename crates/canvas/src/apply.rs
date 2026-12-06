@@ -215,7 +215,7 @@ impl<'c> Tx<'c> {
         entry.direct |= direct;
         if let Some(slot) = entry.html.as_mut() {
             slot.direct |= direct;
-            // A deferred rewrite's cause says more than the stream chunk that came with it.
+            // spec: a deferred rewrite's cause says more than the stream chunk that came with it.
             if let Some(cause) = cause
                 && (slot.cause.is_none() || slot.cause == Some(Cause::Stream))
             {
@@ -260,6 +260,7 @@ impl<'c> Tx<'c> {
         let Some(stream) = self.s.streams.get(frame) else {
             return Ok(());
         };
+        // spec: a whole-document write ends the stream first, the owner's own included.
         if whole || self.cx.author.kind == AuthorKind::Person {
             return self.close_stream(frame);
         }
@@ -366,6 +367,7 @@ impl<'c> Tx<'c> {
         match op {
             Op::Canvas(op) => self.canvas_op(op),
             Op::Html(op) => self.html_op(&op),
+            // spec: a module not yet merged refuses its operations with invalid_value.
             Op::Tokens(op) | Op::Prototypes(op) | Op::Components(op) => Err(Error::invalid(
                 format!("{} is not available in this build yet", op.kind()),
             )),

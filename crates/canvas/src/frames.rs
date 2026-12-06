@@ -935,6 +935,7 @@ impl Tx<'_> {
         for id in frames {
             let before = old.iter().position(|f| f == id);
             let after = new.iter().position(|f| f == id);
+            // spec: only the named frames whose place changed get a record and a revision.
             if before != after {
                 self.touch(id, true);
                 let change = self.change(ChangeKind::FrameOrder).page(&page).frame(id);
