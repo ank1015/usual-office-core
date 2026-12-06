@@ -595,6 +595,8 @@ export class PlayerController {
   attach(): () => void {
     // No key reaches the editor; Escape on the player's own controls skips the screen.
     const onKey = (event: KeyboardEvent) => {
+      // The comment layer's fields take their own keys (CANVAS-COMMENT-011).
+      if (event.target instanceof Element && event.target.closest('.cm-player')) return;
       event.stopImmediatePropagation();
       if (event.key !== 'Escape') return;
       event.preventDefault();

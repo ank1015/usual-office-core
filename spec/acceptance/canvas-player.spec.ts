@@ -664,3 +664,40 @@ test('CANVAS-PROTO-022: dropping the handle on a frame replaces the click naviga
     )
     .toMatchObject([{ trigger: 'click', action: 'navigate', target: 'c' }]);
 });
+
+test('CANVAS-COMMENT-011: a comment posted on a button in the player is anchored to that button', async ({
+  page,
+}) => {
+  await openHarness(page);
+  await frames(page, [
+    { id: 'a', html: doc(`${go('b')}<p style="margin:40px">Text</p>`) },
+    { id: 'b', html: doc('<p>B</p>') },
+  ]);
+  await page.evaluate(() => window.harness.present('a'));
+  await player(page).getByRole('button', { name: 'Comment' }).click();
+  await expect(player(page).getByRole('button', { name: 'Comment' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  // Interactions do not fire while commenting: the click opens a composer.
+  await screen(page, 'A').getByRole('button', { name: 'To b' }).click();
+  const composer = player(page).getByRole('textbox', { name: 'Comment', exact: true });
+  await expect(composer).toHaveAttribute('placeholder', 'Comment on this element…');
+  await composer.fill('Bigger, please');
+  await composer.press('Enter');
+  await showing(page, 'A');
+  const button = await page.evaluate(() => window.harness.canvas.select('a', 'button').elements[0]);
+  await expect
+    .poll(() => page.evaluate(() => window.harness.canvas.comments().map((t) => t.anchor)))
+    .toEqual([expect.objectContaining({ kind: 'element', frame: 'a', element: button })]);
+  await expect(
+    player(page).getByRole('button', { name: /^Thread: .*Bigger, please/ }),
+  ).toBeVisible();
+  // Escape closes the thread first, the player after.
+  await player(page)
+    .getByRole('region', { name: 'Thread' })
+    .getByRole('textbox', { name: 'Reply' })
+    .press('Escape');
+  await expect(player(page).getByRole('region', { name: 'Thread' })).toBeHidden();
+  await expect(player(page)).toBeVisible();
+});

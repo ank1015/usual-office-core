@@ -30,6 +30,7 @@ import {
   screenBox,
   transitionFrames,
 } from './player.ts';
+import { PlayerComments, type ShownScreen } from '../comments/PlayerComments.tsx';
 import './player.css';
 
 type ScreenProps = {
@@ -165,6 +166,16 @@ function Toolbar({ controller }: { controller: PlayerController }) {
         <button
           type="button"
           className="proto-button"
+          aria-label="Comment"
+          title="Comment"
+          aria-pressed={state.commenting}
+          onClick={() => controller.setCommenting(!state.commenting)}
+        >
+          <Glyph name="comment" />
+        </button>
+        <button
+          type="button"
+          className="proto-button"
           aria-label="Hotspots"
           title="Hotspots"
           onClick={() => controller.flash()}
@@ -260,6 +271,25 @@ export function Player({ session, start, onClose, windowed = false }: PlayerProp
   } else screens.push({ entry: top, z: 1 });
   const base = controller.base(state);
   const scrolls = state.scaling === 'fit-width' || state.scaling === 'actual';
+  // Where each shown screen's frame is, for the comment layer's pins (CANVAS-COMMENT-011).
+  const shown: ShownScreen[] = viewport
+    ? [
+        ...screens.map(({ entry }) => {
+          const layout = controller.layoutOf(entry.frame, state);
+          const box = screenBox(layout, viewport, state.scaling);
+          return {
+            entry,
+            left: box.left - state.scroll.x,
+            top: box.top - state.scroll.y,
+            scale: layout.scale,
+          };
+        }),
+        ...state.overlays.map((entry) => {
+          const placed = controller.overlayLayout(entry, state);
+          return { entry, left: placed.at.left, top: placed.at.top, scale: placed.layout.scale };
+        }),
+      ]
+    : [];
 
   const player = (
     <div
@@ -331,6 +361,7 @@ export function Player({ session, start, onClose, windowed = false }: PlayerProp
               );
             })
           : null}
+        <PlayerComments controller={controller} screens={shown} />
       </div>
     </div>
   );

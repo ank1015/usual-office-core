@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { Canvas, type Context, type ThreadView } from '../../../../../packages/core/src/canvas.ts';
 import {
   anchorAt,
+  authorColor,
+  initialsOf,
   deleteOps,
   elementPin,
   hasPin,
@@ -170,5 +172,15 @@ describe('text and anchors', () => {
         { kind: 'page', page: 'f', x: 1, y: 2 },
       ),
     ).toBe(false);
+  });
+});
+
+describe('authors', () => {
+  it('gives initials of the first and last words, and one colour per id', () => {
+    expect(initialsOf('Ana Maria Lopez')).toBe('AL');
+    expect(initialsOf('you')).toBe('Y');
+    expect(initialsOf('  ')).toBe('?');
+    expect(authorColor('u1')).toBe(authorColor('u1'));
+    expect(authorColor('u1')).toMatch(/^#[0-9a-f]{6}$/);
   });
 });

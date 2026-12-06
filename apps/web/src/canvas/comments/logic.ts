@@ -227,3 +227,25 @@ export function pinTitle(thread: ThreadView): string {
   const count = replies === 1 ? '1 reply' : `${replies} replies`;
   return `${first?.author.name ?? ''}: ${first?.text ?? ''}${replies ? ` (${count})` : ''}`;
 }
+
+/** The colours of people's pins and initials (CANVAS-COMMENT-007), one picked by the author's id. */
+const AUTHOR_COLORS = ['#7719aa', '#0f6cbd', '#0f7c41', '#c239b3', '#ca5010', '#038387', '#4f6bed'];
+
+export function authorColor(id: string): string {
+  let hash = 0;
+  for (const c of id) hash = (hash * 31 + (c.codePointAt(0) ?? 0)) >>> 0;
+  return AUTHOR_COLORS[hash % AUTHOR_COLORS.length] ?? '#7719aa';
+}
+
+/** A name's initials: its first and last words' first letters. */
+export function initialsOf(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  const letters = words.length > 1 ? [words[0], words.at(-1)] : [words[0]];
+  return letters.map((w) => w?.charAt(0).toLocaleUpperCase() ?? '').join('') || '?';
+}
+
+/** The reply count's words: "1 reply", "3 replies". */
+export function repliesLabel(thread: ThreadView): string {
+  const n = thread.messages.length - 1;
+  return n === 1 ? '1 reply' : `${n} replies`;
+}

@@ -2,6 +2,7 @@
 // exports a `register` function that calls `actions.register`, `registerSlot` and
 // `setFrameRuntime`. Each builder adds its own line here.
 import { register as registerAssets } from './assets/register.tsx';
+import { register as registerComments } from './comments/register.tsx';
 import { register as registerEdit } from './edit/register.ts';
 import { register as registerIo } from './io/register.tsx';
 import { register as registerPrototype } from './prototype/register.tsx';
@@ -22,4 +23,5 @@ export function registerParts(): void {
   registerPrototype();
   registerTokens();
   registerAssets();
+  registerComments();
 }
