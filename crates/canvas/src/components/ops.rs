@@ -653,7 +653,7 @@ fn editable<'a>(state: &'a Components, reference: &str) -> Result<&'a ComponentD
 fn definition_of(snapshot: &Snapshot, name: &str, source: Source, stamp: &Stamp) -> ComponentDef {
     let mut def = ComponentDef::new(&snapshot.id, name, stamp);
     def.description.clone_from(&snapshot.description);
-    def.template.clone_from(&snapshot.template);
+    def.template = super::write::key_template(&snapshot.template);
     def.css.clone_from(&snapshot.css);
     def.raw_css.clone_from(&snapshot.raw_css);
     def.head.clone_from(&snapshot.head);
@@ -662,7 +662,7 @@ fn definition_of(snapshot: &Snapshot, name: &str, source: Source, stamp: &Stamp)
     def.code.clone_from(&snapshot.code);
     def.source = Some(source);
     // Part keys the template already uses are not handed out again.
-    def.next_part = max_part_key(&snapshot.template) + 1;
+    def.next_part = max_part_key(&def.template) + 1;
     def
 }
 
@@ -955,7 +955,7 @@ fn pull(
         let render_rev = def.render_rev;
         def.revise(
             Revise {
-                template: Some(snapshot.template.clone()),
+                template: Some(super::write::key_template(&snapshot.template)),
                 css: Some(snapshot.css.clone()),
                 raw_css: Some(snapshot.raw_css.clone()),
                 head: Some(snapshot.head.clone()),
@@ -966,7 +966,7 @@ fn pull(
         );
         def.description.clone_from(&snapshot.description);
         def.code.clone_from(&snapshot.code);
-        def.next_part = def.next_part.max(max_part_key(&snapshot.template) + 1);
+        def.next_part = def.next_part.max(max_part_key(&def.template) + 1);
         def.source = Some(Source::Library {
             tab: library.to_owned(),
             component: id.clone(),
@@ -1049,7 +1049,7 @@ fn import(
             let render_rev = existing.render_rev;
             existing.revise(
                 Revise {
-                    template: Some(snapshot.template.clone()),
+                    template: Some(super::write::key_template(&snapshot.template)),
                     css: Some(snapshot.css.clone()),
                     raw_css: Some(snapshot.raw_css.clone()),
                     head: Some(snapshot.head.clone()),
@@ -1059,7 +1059,7 @@ fn import(
                 ctx.stamp,
             );
             existing.description.clone_from(&snapshot.description);
-            existing.next_part = existing.next_part.max(max_part_key(&snapshot.template) + 1);
+            existing.next_part = existing.next_part.max(max_part_key(&existing.template) + 1);
             existing.source = Some(record.clone());
             if existing.render_rev != render_rev {
                 applied.propagate.push(snapshot.id.clone());

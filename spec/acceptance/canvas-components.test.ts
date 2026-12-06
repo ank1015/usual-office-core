@@ -754,3 +754,15 @@ test('[CANVAS-COMP-017] a main for a new page goes on the Components page when t
   expect(tab.frame('m-tag').page).toBe('comp');
   expect(tab.pages().filter((p) => p.name === 'Components')).toHaveLength(1);
 });
+
+test('[CANVAS-COMP-011] [CANVAS-COMP-031] an unkeyed snapshot is keyed on import, so an instance edit becomes an override', () => {
+  using tab = chipTab();
+  expect(tab.component('chip').template).toBe(
+    '<span class="chip" data-uo-part="k1"><b data-uo-prop="label" data-uo-part="k2">Chip</b></span>',
+  );
+  tab.apply({ type: 'insertInstance', frame: 'F', component: 'chip' }, at(2));
+  const label = firstSelected(tab, 'F', 'b');
+  tab.apply({ type: 'setStyle', frame: 'F', element: label, styles: { color: 'red' } }, at(3));
+  expect(tab.frameHtml('F')).toContain('data-uo-overrides=');
+  expect(tab.frameHtml('F')).toContain('color: red');
+});
