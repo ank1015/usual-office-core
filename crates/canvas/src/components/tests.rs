@@ -2619,3 +2619,139 @@ fn canvas_comp_014_render_form_blocks_dependencies_first() {
     let tags: Vec<&str> = chain.iter().map(|(t, _)| t.as_str()).collect();
     assert_eq!(tags, ["div", "main", "body", "html"]);
 }
+
+// ----- CANVAS-COMP-018: inferred props -----
+
+fn inferred(html: &str) -> Vec<(String, String)> {
+    let f = parse(html);
+    infer_props(&f, f.roots[0])
+        .into_iter()
+        .map(|i| (f.tag(i.node).unwrap_or_default().to_owned(), i.value))
+        .collect()
+}
+
+#[test]
+fn canvas_comp_018_a_card_gets_its_props() {
+    let got = inferred(
+        r#"<div class="card"><h2>Title</h2><p>Body</p><img src="a.png"><a href="/x">More</a><style>.x{}</style><svg><text>no</text></svg></div>"#,
+    );
+    assert_eq!(
+        got,
+        [
+            ("h2".into(), "title".into()),
+            ("p".into(), "text".into()),
+            ("img".into(), "src:image".into()),
+            ("a".into(), "href:link,label".into())
+        ]
+    );
+    let f = parse(
+        r#"<div class="card"><h2>A</h2><p>B</p><img src="a.png"><a href="/x">More</a></div>"#,
+    );
+    let mut keyed = f.clone();
+    for i in infer_props(&f, f.roots[0]) {
+        keyed.set_attr(i.node, attr::PROP, Some(&i.value));
+    }
+    let (props, _, _) = derive_props_and_slots(&keyed, &[]);
+    let names: Vec<&str> = props.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, ["title", "text", "image", "link", "label"]);
+}
+
+#[test]
+fn canvas_comp_018_names_roles_and_limits() {
+    let got = inferred(
+        r#"<ul class="list"><li class="flex p-2 entry">One</li><li data-name="Second Item">Two</li><li>Three</li><li>Four</li><li><small>c</small></li><li><time>t</time></li><li><blockquote>q</blockquote></li></ul>"#,
+    );
+    let values: Vec<&str> = got.iter().map(|(_, v)| v.as_str()).collect();
+    assert_eq!(
+        values,
+        [
+            "entry",
+            "second-item",
+            "item",
+            "item-2",
+            "caption",
+            "date",
+            "quote"
+        ]
+    );
+    // The main itself is a label; an element inside an instance, a slot or one already binding
+    // is passed over.
+    assert_eq!(
+        inferred(r#"<button class="text-sm">Go</button>"#),
+        [("button".into(), "label".into())]
+    );
+    assert!(inferred(r#"<div><p data-uo-prop="x">a</p><p>b</p></div>"#).is_empty());
+    assert_eq!(
+        inferred(
+            r#"<div><div data-uo-instance="b"><p>no</p></div><div data-uo-slot=""><p>no</p></div><p>yes</p></div>"#
+        ),
+        [("p".into(), "text".into())]
+    );
+    // Twelve at most: a thirteenth candidate is not bound.
+    let many = format!("<div>{}</div>", "<p>x</p>".repeat(13));
+    let got = inferred(&many);
+    assert_eq!(got.len(), MAX_INFERRED);
+    assert_eq!(got[11].1, "text-12");
+}
+
+// ----- CANVAS-COMP-013 step 3: rewriting a main -----
+
+fn rewrite(old_template: &str, html: &str, props: &[Prop]) -> (String, Vec<Issue>) {
+    let old = parse(old_template);
+    let mut new = parse(html);
+    let root = new.roots[0];
+    let issues = align_rewrite(&old, &mut new, root, props);
+    (new.html(), issues)
+}
+
+#[test]
+fn canvas_comp_013_rewrite_aligns_keys() {
+    let card = def("card", "Card", CARD, &[]);
+    // An element inserted before a keyed one: the keyed one keeps its key, the new one takes
+    // none (the old element in its place has another tag), the one after takes its old key.
+    let (html, _) = rewrite(
+        CARD,
+        r#"<div class="card"><span>New</span><h2 data-uo-prop="title">Title</h2><p data-uo-part="k3">Body</p></div>"#,
+        &card.props,
+    );
+    assert_eq!(
+        html,
+        r#"<div class="card" data-uo-part="k1"><span>New</span><h2 data-uo-prop="title">Title</h2><p data-uo-part="k3" data-uo-prop="text">Body</p></div>"#
+    );
+    // A child that names a key matches the old element with that key, never by place.
+    let (html, _) = rewrite(
+        CARD,
+        r#"<div><p data-uo-part="k3">B</p><p>new</p></div>"#,
+        &card.props,
+    );
+    assert!(
+        html.contains(r#"<p data-uo-part="k3" data-uo-prop="text">B</p><p>new</p>"#),
+        "{html}"
+    );
+}
+
+#[test]
+fn canvas_comp_013_rewrite_carries_bindings() {
+    let card = def("card", "Card", CARD, &[]);
+    let (html, issues) = rewrite(
+        CARD,
+        r#"<div><h2>Heading</h2><p data-uo-prop="">Plain</p></div>"#,
+        &card.props,
+    );
+    assert_eq!(
+        html,
+        r#"<div data-uo-part="k1"><h2 data-uo-part="k2" data-uo-prop="title">Heading</h2><p data-uo-part="k3">Plain</p></div>"#
+    );
+    assert_eq!(codes(&issues), ["binding_carried"]);
+    // Not when the prop is bound elsewhere now, nor a text binding on an element holding
+    // elements, nor a prop no longer declared.
+    let (html, issues) = rewrite(
+        CARD,
+        r#"<div><h2><b>x</b></h2><p data-uo-prop="title">t</p></div>"#,
+        &card.props,
+    );
+    assert!(issues.is_empty());
+    assert!(!html.contains("data-uo-prop=\"text\""), "{html}");
+    let (_, issues) = rewrite(CARD, "<div><h2>x</h2><p>y</p></div>", &[]);
+    assert!(issues.is_empty());
+}

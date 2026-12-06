@@ -11,6 +11,7 @@
 pub mod css;
 mod error;
 mod fold;
+mod infer;
 mod library;
 mod markup;
 mod merge;
@@ -24,6 +25,7 @@ mod tree;
 
 pub use error::{Code, Error, Issue};
 pub use fold::{Folded, Reset, fold_main};
+pub use infer::{Inferred, MAX_INFERRED, align_rewrite, infer_props};
 pub use library::{
     Library, LibraryChange, LibraryLink, LibraryUpdate, NestedRef, Publication, PublishEntry,
     PublishedToken, Snapshot, assets_named,
