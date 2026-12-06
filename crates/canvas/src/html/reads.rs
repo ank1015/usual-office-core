@@ -598,7 +598,7 @@ impl FrameDoc {
             nodes += 1;
             let e = tree.el(n);
             let _ = write!(text, "{}{} ", "  ".repeat(level), self.id_of(n));
-            let collapsed_use = hook.and_then(|h| h.collapse(self, n));
+            let collapsed_use = hook.and_then(|h| h.collapse(self, n, false));
             if let Some(use_tag) = &collapsed_use {
                 let tag = use_tag
                     .find('>')

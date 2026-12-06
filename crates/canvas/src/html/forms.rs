@@ -17,8 +17,9 @@ use super::tree::{NodeData, NodeId};
 /// Collapses component instances in the agent form (CANVAS-COMP owns it).
 pub trait AgentHook {
     /// The text the agent form writes in place of this element's outer HTML (an outermost
-    /// component instance as its `<uo-use>` tag), or `None` to write it as it is.
-    fn collapse(&self, doc: &FrameDoc, element: NodeId) -> Option<String>;
+    /// component instance as its `<uo-use>` tag), or `None` to write it as it is. `ids` is the
+    /// form's: without it the text carries no `data-uo-id`.
+    fn collapse(&self, doc: &FrameDoc, element: NodeId, ids: bool) -> Option<String>;
 }
 
 /// What other files compose into the forms.
@@ -429,7 +430,7 @@ impl FrameDoc {
                 if skip.is_some_and(|s| tree.contains(s, n)) {
                     continue;
                 }
-                if let Some(text) = hook.collapse(self, n) {
+                if let Some(text) = hook.collapse(self, n, ids) {
                     let r = tree.outer_range(n);
                     collapsed.push(r.clone());
                     edits.push((
@@ -705,7 +706,7 @@ impl FrameDoc {
         if !inner
             && form == Form::Agent
             && let Some(hook) = ctx.and_then(|c| c.hook)
-            && let Some(text) = hook.collapse(self, node)
+            && let Some(text) = hook.collapse(self, node, true)
         {
             return Ok(text);
         }
