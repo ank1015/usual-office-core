@@ -230,7 +230,9 @@ export function register(): void {
     },
     {
       id: 'edit.copyLink',
-      label: 'Copy Link',
+      // The frame menu names what it copies (CANVAS-IO-002).
+      label: ({ source, target }) =>
+        source === 'context' && target?.frame ? 'Copy Link to Frame' : 'Copy Link',
       menu: 'edit',
       section: 'clipboard',
       order: 270,
