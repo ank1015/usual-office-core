@@ -128,6 +128,7 @@ pub(crate) struct Before {
     /// For cells: the cells kept of each of `sheets`.
     areas: Option<Vec<Vec<Range>>>,
     names: Vec<DefinedName>,
+    links: crate::data_links::Links,
     mode: CalculationMode,
     xlsx_default_font: Option<crate::CellFormat>,
     structure_protected: bool,
@@ -465,6 +466,7 @@ impl Workbook {
             true
         };
         let fits = match op {
+            Op::SetDataLink { .. } | Op::RemoveDataLink { .. } => true,
             Op::SetCell {
                 sheet, row, col, ..
             } => {
@@ -532,6 +534,7 @@ impl Workbook {
             sheets,
             areas,
             names: self.defined_names(),
+            links: self.formulas.links.clone(),
             mode: self.calculation_mode(),
             xlsx_default_font: self.xlsx_default_font.clone(),
             structure_protected: self.structure_protected,
@@ -540,6 +543,7 @@ impl Workbook {
     }
 
     /// What differs now from what was kept, as the restore that puts it back.
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn since(&self, before: &Before) -> (Restore, Changed) {
         let mut restore = Restore::default();
         let mut changed = Changed::default();
@@ -607,6 +611,24 @@ impl Workbook {
                 .structure_password
                 .clone_from(&before.structure_password);
             restore.structure_protected = Some(before.structure_protected);
+            changed.workbook = true;
+        }
+        if !std::rc::Rc::ptr_eq(&self.formulas.links, &before.links)
+            && *self.formulas.links != *before.links
+        {
+            for (key, was) in before.links.iter() {
+                if self.formulas.links.get(key) != Some(was) {
+                    restore.links.push(was.clone());
+                }
+            }
+            for key in self.formulas.links.keys() {
+                if !before.links.contains_key(key) {
+                    restore.unlinks.push(crate::LinkPlace {
+                        part: key.0.clone(),
+                        anchor: key.1.clone(),
+                    });
+                }
+            }
             changed.workbook = true;
         }
         if self.calculation_mode() != before.mode {

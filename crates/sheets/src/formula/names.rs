@@ -232,6 +232,29 @@ impl<'a> Expansion<'a> {
 }
 
 /// Look up a sheet name without regard to case.
+impl Workbook {
+    /// The cells a defined name refers to, when it is one rectangle of a sheet
+    /// (`=Summary!$B$4:$D$20`): the sheet's index and the range.
+    pub(crate) fn name_area(&self, definition: &DefinedName) -> Option<(usize, crate::Range)> {
+        let sheet = self.sheet_index(&definition.sheet).ok()?;
+        let formula = Formula::try_parse(&definition.refers_to, sheet, |name| {
+            find_sheet(&self.sheets, name)
+        })?;
+        match formula.nodes.get(formula.root)? {
+            Expr::Reference(Some(area)) => Some((
+                area.sheet,
+                crate::Range {
+                    start_row: area.first.row,
+                    start_col: area.first.col,
+                    end_row: area.last.row,
+                    end_col: area.last.col,
+                },
+            )),
+            _ => None,
+        }
+    }
+}
+
 fn find_sheet(sheets: &[Sheet], name: &str) -> Option<usize> {
     sheets
         .iter()
@@ -408,6 +431,11 @@ impl Workbook {
         match op {
             Op::SetDefinedName { definition } => self.set_defined_name(definition),
             Op::RemoveDefinedName { id } => self.remove_defined_name(&id),
+            Op::SetDataLink { link } => self.set_data_link(link),
+            Op::RemoveDataLink { part, anchor } => {
+                self.remove_data_link(crate::LinkPlace { part, anchor });
+                Ok(())
+            }
             Op::SetCalculationMode { mode } => {
                 let calculate = self.formulas.mode == CalculationMode::Manual
                     && mode != CalculationMode::Manual;

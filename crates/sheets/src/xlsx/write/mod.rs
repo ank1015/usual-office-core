@@ -107,6 +107,7 @@ impl Package {
 ///
 /// # Errors
 /// Returns a file error when the model exceeds an Excel package limit.
+#[allow(clippy::too_many_lines)]
 pub fn write(book: &Workbook) -> Result<(Vec<u8>, Vec<String>), Error> {
     let mut p = Package {
         zip: zip::Writer::default(),
@@ -199,6 +200,14 @@ pub fn write(book: &Workbook) -> Result<(Vec<u8>, Vec<String>), Error> {
             DYNAMIC_METADATA.as_bytes(),
         );
     }
+    if let Some(links) = super::data_links::write(book) {
+        rels.add(
+            super::data_links::KIND,
+            format!("../{}", super::data_links::PART),
+            false,
+        );
+        p.zip.add(super::data_links::PART, &links);
+    }
     rels.add("styles", "styles.xml".into(), false);
     p.sheet_part("xl/styles.xml", "styles", &catalog.xml());
     p.sheet_part("xl/workbook.xml", "sheet.main", &w.finish());
@@ -211,12 +220,16 @@ pub fn write(book: &Workbook) -> Result<(Vec<u8>, Vec<String>), Error> {
 fn names(w: &mut Writer, book: &Workbook) -> Result<(), Error> {
     w.open("definedNames", &[]);
     for name in book.defined_names() {
+        let hidden = crate::is_link_name(&name.name);
         let mut a = vec![("name", name.name)];
         if let Some(id) = name.scope {
             a.push(("localSheetId", book.sheet_index(&id)?.to_string()));
         }
         if let Some(comment) = name.comment {
             a.push(("comment", comment));
+        }
+        if hidden {
+            a.push(("hidden", "1".into()));
         }
         w.open_attrs("definedName", &a);
         w.fragment(&usual_ooxml::xml::escape(

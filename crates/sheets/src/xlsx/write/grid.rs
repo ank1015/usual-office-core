@@ -95,7 +95,10 @@ fn cell(
         || book.formulas.spilled(place).unwrap_or(Value::Empty),
         |v| book.formulas.value(place, v),
     );
-    let formula = input.and_then(|v| v.strip_prefix('='));
+    // A formula naming a document's anchor is its value: Excel cannot read the link.
+    let formula = input
+        .and_then(|v| v.strip_prefix('='))
+        .filter(|_| !book.formulas.names_links(place));
     let kind = match value {
         Value::Bool(_) => "b",
         Value::Error(_) => "e",

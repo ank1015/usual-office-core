@@ -9,7 +9,7 @@ import { clipboardItems, clipboardShortcuts } from './clipboardItems.ts';
 import { filterItem, formatItem, clearContents } from './cellItems.ts';
 import { MiniToolbar } from './MiniToolbar.tsx';
 import type { MenuEntry } from './entries.ts';
-import { linkItem, copyLinkItem } from './insertItems.ts';
+import { linkItem, copyLinkItem, dataLinkItems } from './insertItems.ts';
 import { reviewItems, changesItem } from './reviewItems.ts';
 import { rowColumnItems, rowColumnShortcuts } from './rowColumnItems.ts';
 import { sortItems } from './sortItems.ts';
@@ -266,7 +266,7 @@ export function GridMenu() {
     clipboardItems(editor),
     [...rowColumnItems(editor), clearContents(editor)],
     ...(multi ? [] : [[filterItem(editor), ...sortItems(editor)]]),
-    multi ? [formatItem()] : [formatItem(), linkItem(editor)],
+    multi ? [formatItem()] : [formatItem(), linkItem(editor), ...dataLinkItems(editor)],
     reviewItems(editor),
     ...(multi ? [] : [[copyLinkItem(editor, info), changesItem(editor)]]),
   ];

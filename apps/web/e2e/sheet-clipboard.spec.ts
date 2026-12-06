@@ -569,7 +569,7 @@ test('[SHEETS-CLIP-004] Cut and Copy have their own Home controls and Paste open
     /^Values only/,
     'Formulas only',
     'Formatting only',
-    'Link to source',
+    'Paste Link',
     'Keep Source Column Widths',
     'Transpose Rows and Columns',
   ]);
@@ -590,7 +590,7 @@ test('[SHEETS-CLIP-004] formulas and links are enabled and have the same labels 
   await expect(cell(page, 'D1')).toHaveText('4');
   await expect(cell(page, 'E1')).toHaveText('8');
   await select(page, 'G1');
-  await ribbonPaste(page, 'Link to source');
+  await ribbonPaste(page, 'Paste Link');
   await expect(cell(page, 'G1')).toHaveText('3');
   await expect(cell(page, 'H1')).toHaveText('6');
   await select(page, 'A1');
@@ -609,7 +609,7 @@ test('[SHEETS-CLIP-004] formulas and links are enabled and have the same labels 
     /^Values only/,
     'Formulas only',
     'Formatting only',
-    'Link to source',
+    'Paste Link',
     'Keep Source Column Widths',
     'Transpose Rows and Columns',
   ]);
@@ -655,7 +655,7 @@ test('[SHEETS-CLIP-004] Enter pastes the active copy and Paste Options replaces 
     /^Values only/,
     'Formulas only',
     'Formatting only',
-    'Link to source',
+    'Paste Link',
     'Keep Source Column Widths',
     'Transpose Rows and Columns',
     'Split Text to Columns',
@@ -767,7 +767,7 @@ test('[SHEETS-CLIP-003] HTML tables preserve emphasis and fill and parse grouped
   await expect(cell(page, 'C1')).toHaveText('68');
 });
 
-test('[SHEETS-CLIP-004] Link to source follows edits on another sheet', async ({ page }) => {
+test('[SHEETS-CLIP-004] Paste Link follows edits on another sheet', async ({ page }) => {
   await open(page, (sheet) => [
     { type: 'setCell', sheet, row: 0, col: 0, input: '7' },
     { type: 'addSheet', id: 'other', name: "Sam's Sheet" },
@@ -777,7 +777,7 @@ test('[SHEETS-CLIP-004] Link to source follows edits on another sheet', async ({
   await page.getByRole('tab', { name: "Sam's Sheet" }).click();
   await expect(cell(page, 'A1')).toHaveText('');
   await select(page, 'B1');
-  await ribbonPaste(page, 'Link to source');
+  await ribbonPaste(page, 'Paste Link');
   await expect(cell(page, 'B1')).toHaveText('7');
   await page.getByRole('tab', { name: 'Sheet1' }).click();
   await select(page, 'A1');

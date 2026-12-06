@@ -36,7 +36,8 @@ then for a sheet `!` and the address; for an anchor, `#` and the anchor's name.
 - `'Q3 report'#Revenue summary`, `Notes#Intro`: the anchor named "Revenue summary" in the document
   "Q3 report", or "Intro" in "Notes".
 - `Summary!B4:D20`, `'Cost plan'!B4`: a sheet's range or cell.
-- `Summary#Totals`: the defined name or Sheet Table "Totals" of the sheet "Summary".
+- `Summary#Totals`: the defined name or Sheet Table "Totals" of the sheet "Summary". A hidden
+  `_Link` name (LINK-ANCHOR-001) is shown as the cells it is over, `Summary!B4:D20`.
 
 A part name with spaces or punctuation is quoted with `'`, and a `'` in it is doubled. Entering a text form resolves the
 names to IDs in this workbook at once. A name that matches no document, sheet or anchor in it is
@@ -60,14 +61,17 @@ reused:
 - In a sheet: a defined name over a cell or range, or a Sheet Table. Both move with inserted and
   deleted rows and columns, as Excel's names do.
 
-An anchor's ID and its display name are separate. Hidden anchors, which links create, have names
-starting with `_Ref` in a document and `_Link` in a sheet. A document's are not shown in the
+An anchor's ID and its display name are separate. Hidden anchors, which links create, have short
+names that read in a link's text form: `_Ref1`, `_Ref2`, … in a document and `_Link1`, `_Link2`, …
+in a sheet, each the smallest number no bookmark or name of that file has (without case). Their
+IDs stay unique and never change; anchors made before keep the names they have. A document's are not shown in the
 Bookmark dialog unless "Hidden bookmarks" is checked; a sheet's are hidden names, shown nowhere
 (not in the Name Box, Name Manager or formula autocomplete) and kept as hidden names in .xlsx.
 
 ### LINK-ANCHOR-002: Making a link creates an anchor
 
-"Copy Link" on a selection creates a hidden anchor around the selection, unless the selection is
+"Copy Link" on a selection creates a hidden anchor around the selection, named as LINK-ANCHOR-001
+says (a link to it then reads `'Q3 report'#_Ref1`), unless the selection is
 exactly an existing anchor: a bookmark, a heading, or a whole table. In that case the existing one
 is used. Creating the anchor is an ordinary, undoable edit of the source. Undoing it leaves any link
 already made with the error `missingAddress`.
@@ -90,16 +94,20 @@ Resolving a reference gives one value:
   string, with `format: 'date'`). `format` is the source's display format, such as a number format.
   `text` is the value as the source shows it (`$1,200.00`, `12%`, `#DIV/0!`); a consumer that shows
   text shows `text` when there is one.
-- `{ type: 'table', columns, rows }`: `columns` is `[{ name }]` and `rows` is an array of rows of
-  `{ text, value? }` cells.
+- `{ type: 'table', header, columns, rows }`: `columns` is `[{ name }]` and `rows` is an array of
+  rows of `{ text, value? }` cells. `header` is true when the names are the source's own header
+  row; when false they are made up (`Column 1`, `Column 2`, …) only so that every column has a
+  name, and no consumer shows them. A value cached before `header` was kept has none: its names
+  are a header row unless they are exactly `Column 1`, `Column 2`, ….
 
 ### LINK-VALUE-002: What each source gives
 
 - A document anchor over text gives `text`. Notes, comments, deleted suggestions and hidden text are
   left out; inserted suggestions are included. Inline pictures and other objects become U+FFFC and
   are left out of `text`.
-- A document anchor over one whole table gives `table`. The first row gives the column names if the
-  table repeats it as a header row; otherwise the columns are named `Column 1`, `Column 2`, ….
+- A document anchor over one whole table gives `table`. The first row gives the column names, with
+  `header` true, if the table repeats it as a header row; otherwise `header` is false and every
+  row is a row.
   Merged cells repeat their text in the first cell only.
 - A link object inside the anchored text contributes its cached value. Resolving never follows links
   further than one file.
@@ -132,7 +140,9 @@ whole link, shaded grey as Word shades a field. Typing over a selected link repl
 
 A block `{ kind: 'linked', id, link, cached, checked, error?, style? }` shows a `table` value as a
 table in the table style `style` (Table Grid when left out), or a `text` value as its paragraphs in
-their styles (Normal when the style is missing in this document). Its contents are not editable.
+their styles (Normal when the style is missing in this document). A table is its rows, with its
+column names first as the table's header row only when the value has a header row
+(LINK-VALUE-001); breaking the link keeps those rows. Its contents are not editable.
 Selecting into it selects the block. Table Design's style and style options apply to a linked table.
 
 ### LINK-DOC-003: Operations
@@ -157,7 +167,8 @@ Version 1 keeps link objects and linked blocks with their references, cached val
 
 A link is written as a content control (`w:sdt`) whose `w:tag` is `usual-office-link:` followed
 by the reference as JSON. It is locked against editing (`w:lock w:val="sdtContentLocked"`), and its
-content is the cached value as Word text or a Word table. Word shows and prints the cached value
+content is the cached value as Word text or a Word table, a header row as Word's repeated header
+row (`w:tblHeader`), which reading the table back takes as the column names. Word shows and prints the cached value
 and keeps the control. Reading a control with that tag restores the link, with `checked` from the
 file. Other Word `LINK` and `INCLUDETEXT` fields are read as their shown text and counted as left
 out (DOCS-FILE-008).
@@ -258,10 +269,17 @@ LINK-UI-002.
 
 ### LINK-UI-004: Edit Links to Files
 
-File › Info › "Edit Links to Files" lists the document's links: source (the `shown` text), kind,
-the time last updated, and status (Up to date, Out of date, or the error). For the chosen links it
-has "Update Now", "Open Source" (shows the source document's tab, at the anchor), "Change Source" (the
-dialog of LINK-UI-003), and "Break Link" (LINK-DOC-003). Each is one undoable step.
+File › Info › "Edit Links to Files" lists the document's links in its order, in a list box with a
+header row (Source, Type, Updated, Status), one line each: the source in the text form (`shown`),
+cut with an ellipsis and whole in its tooltip; the type of value in words (Text, Value, Table); when
+it was last updated, as a time today and a short date before; and the status (Up to date, Out of
+date, or the error in red with a warning mark). Rows are chosen as in a list box: a click chooses
+one, Ctrl or Cmd and a click adds or removes one, Shift and a click or an arrow extends, Ctrl+A
+chooses all, and the arrows and Space move and choose. The first link is chosen when it opens.
+Beside the list, stacked in Word's order, are "Update Now", "Open Source" (shows the source
+document's tab, at the anchor), "Change Source" (the dialog of LINK-UI-003) and "Break Link"
+(LINK-DOC-003), for the chosen links and disabled with none chosen; each is one undoable step.
+Close is the dialog's default button.
 
 ### LINK-UI-005: A link's right-click menu
 
@@ -275,9 +293,9 @@ The right-click menu on a link has "Update Link", "Open Source", "Edit Links to 
 - One cell, or a name over one cell, gives `value`: its value, its number format as `format`, and
   its text as the cell shows it as `text`. An error value gives `{ value: '#DIV/0!', text:
 '#DIV/0!' }`. An empty cell gives the value `''`.
-- A range or a name over a range gives `table`, its columns named `Column 1`, `Column 2`, …, and
-  every row of the range as a row. A Sheet Table gives `table` with its header row as the column
-  names, its data rows, and its totals row when shown. Each cell is `{ text, value }`, `text` as
+- A range or a name over a range gives `table` with `header` false and every row of the range as a
+  row. A Sheet Table gives `table` with `header` true, its header row as the column names, its
+  data rows, and its totals row when shown. Each cell is `{ text, value }`, `text` as
   the cell shows it. A merged area gives its text in its first cell only. Rows and columns that are
   hidden, or rows a filter hides, are left out.
 - Only the shown text and number formats travel: fills, borders and fonts do not. A consumer's own
@@ -295,31 +313,40 @@ Paste Link of it in a document makes the anchor then (as Copy Link does) and lin
 ### LINK-SHEET-002: Links in cells
 
 A cell's formula can name a document's anchor as an operand: `='Q3 report'#Revenue summary`, or
-`=LEN(Notes#Intro)`. The formula keeps the reference (LINK-REF-001) and shows its text form with
-the names as they are now. Its value is the link's cached value:
+`=LEN(Notes#Intro)`. An anchor's name with characters other than letters, digits, spaces, `_`, `.`,
+`\` and `?` is quoted as a part's name is: `=Notes#'Results (2026)'`. The formula keeps the
+reference (LINK-REF-001): the cell holds the document's and the anchor's IDs
+(`='<document ID>'#'<anchor ID>'`), and shows the text form with the names as they are now. Its
+value is the link's cached value:
 
 - A `value` is the cell's value; a date is a date serial, as Excel stores one.
 - A `text` value is a string, its paragraphs joined by line breaks.
 - A `table` is an array: on its own as the formula it spills into the cells below and to the right,
-  as a dynamic array does, its column names first; blocked, it gives `#SPILL!`.
+  as a dynamic array does, its header row first when it has one (`header`); blocked, it gives
+  `#SPILL!`. A table with no rows and no header row gives `#CALC!`, as Excel's empty array.
 - A link never resolved gives `#N/A`; one that cannot be resolved keeps its cached value, and with
   no cached value gives `#REF!`. A link with an error shows Excel's error triangle in its cell; its
   tip gives the error in words (LINK-ERROR-002).
 
 A name that is a sheet (`=Summary#Totals`) or an address in a document is refused as Excel refuses
-a formula it cannot read. Every link in the workbook to the same place shares one cached value,
+a formula it cannot read, and so is a name that matches nothing, with the reason: "Summary is a
+sheet: link to its cells with a reference, such as =Summary!A1.", "Q3 report is not in this
+workbook." or "Revenue summary is no longer in Q3 report.". The edit stays open. Every link in the workbook to the same place shares one cached value,
 kept once in the workbook with the reference, `checked` and `error` (as Excel keeps an external
 link's cache).
 
 ### LINK-SHEET-003: Updating a sheet's links
 
-Updates follow LINK-RESOLVE-002 to LINK-RESOLVE-004, for the links in the cells shown: a new value
-is written into the workbook's cache, and the cells that depend on it recalculate. An update from
+Updates follow LINK-RESOLVE-002 to LINK-RESOLVE-004, for the links the shown sheet's formulas
+name, while a sheet is shown: a new value is written into the workbook's cache, and the cells that
+depend on it recalculate. An update from
 the source is not an undo step and is applied in Viewing too. "Update Link" on a link cell's
 right-click menu and Data › "Edit Links" update at once, as one undoable step.
 
-Data › "Edit Links" opens the dialog of LINK-UI-004 for the workbook's sheets. Its "Break Link"
-replaces every formula that uses the chosen links with its current value, as Excel's does.
+Data › "Edit Links" (and "Edit Links" on a link cell's right-click menu) opens the dialog of
+LINK-UI-004 for the links the workbook's formulas name, with "Update Now", "Open Source" and
+"Break Link" (a formula has no Change Source). Its "Break Link" replaces every formula that uses the chosen links with its current
+value, a spill with its values, as Excel's does; a value's number format stays with the cell.
 
 ### LINK-SHEET-004: Paste Link in a sheet
 
@@ -344,6 +371,7 @@ address (`Summary!B4:D20`). "Open Source" shows the sheet's tab with the anchor'
 
 A link formula is written as its cell's value: the cached value, or for a spill the cached values in
 its cells, as constants Excel shows as they are. The formula and the workbook's link cache are kept
-in a part of the file Excel ignores, and reading the file restores them; a file from elsewhere has
+in a part of the file Excel ignores (`customXml/usualOfficeLinks.xml`), and reading the file
+restores them; a file from elsewhere has
 no such part. Hidden `_Link` names are written as hidden defined names. Formulas between sheets are
 written as Excel's own.

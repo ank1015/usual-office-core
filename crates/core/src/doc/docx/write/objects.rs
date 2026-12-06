@@ -855,7 +855,7 @@ pub(super) fn linked_block(x: &mut xml::Writer, b: &crate::LinkedBlock) {
         x.close("w:p");
     };
     match &b.state.cached {
-        Some(crate::LinkValue::Table { columns, rows }) => {
+        Some(value @ crate::LinkValue::Table { columns, rows, .. }) => {
             x.open("w:tbl", &[]);
             x.open("w:tblPr", &[]);
             let id = crate::doc::docx::names::TABLE_STYLES
@@ -873,12 +873,24 @@ pub(super) fn linked_block(x: &mut xml::Writer, b: &crate::LinkedBlock) {
                 x.empty("w:gridCol", &[]);
             }
             x.close("w:tblGrid");
-            let header = columns.iter().map(|c| c.name.as_str()).collect::<Vec<_>>();
-            for row in std::iter::once(header).chain(
-                rows.iter()
-                    .map(|r| r.iter().map(|c| c.text.as_str()).collect()),
-            ) {
+            // A header row only when the names are one: Word's repeated header row.
+            let header = value.header();
+            let names = columns.iter().map(|c| c.name.as_str()).collect::<Vec<_>>();
+            for (i, row) in header
+                .then_some(names)
+                .into_iter()
+                .chain(
+                    rows.iter()
+                        .map(|r| r.iter().map(|c| c.text.as_str()).collect()),
+                )
+                .enumerate()
+            {
                 x.open("w:tr", &[]);
+                if header && i == 0 {
+                    x.open("w:trPr", &[]);
+                    x.empty("w:tblHeader", &[]);
+                    x.close("w:trPr");
+                }
                 for cell in row {
                     x.open("w:tc", &[]);
                     paragraph(x, cell, None);

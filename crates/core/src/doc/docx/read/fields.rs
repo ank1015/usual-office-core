@@ -504,6 +504,12 @@ pub(super) fn link(e: &Element) -> Option<crate::LinkState> {
             };
             let cached = content.map(|c| {
                 if let Some(t) = c.child(W, "tbl") {
+                    // The first row is the names when it is Word's repeated header row.
+                    let header = t
+                        .elements()
+                        .find(|e| e.is(W, "tr"))
+                        .and_then(|r| r.child(W, "trPr"))
+                        .is_some_and(|pr| pr.child(W, "tblHeader").is_some());
                     let mut rows = t
                         .elements()
                         .filter(|e| e.is(W, "tr"))
@@ -517,15 +523,44 @@ pub(super) fn link(e: &Element) -> Option<crate::LinkState> {
                                 .collect::<Vec<_>>()
                         })
                         .collect::<Vec<_>>();
+                    let generated = |n: usize| {
+                        (1..=n)
+                            .map(|i| crate::LinkColumn {
+                                name: format!("Column {i}"),
+                            })
+                            .collect::<Vec<_>>()
+                    };
+                    let width = rows.first().map_or(0, Vec::len);
+                    // Files written before the header row was marked wrote the made-up names
+                    // as a plain first row.
+                    let made_up = rows.first().is_some_and(|r| {
+                        r.iter()
+                            .map(|c| crate::LinkColumn {
+                                name: c.text.clone(),
+                            })
+                            .collect::<Vec<_>>()
+                            == generated(width)
+                    });
                     let columns = if rows.is_empty() {
                         vec![]
+                    } else if header || made_up {
+                        let names = rows.remove(0);
+                        if header {
+                            names
+                                .into_iter()
+                                .map(|c| crate::LinkColumn { name: c.text })
+                                .collect()
+                        } else {
+                            generated(width)
+                        }
                     } else {
-                        rows.remove(0)
-                            .into_iter()
-                            .map(|c| crate::LinkColumn { name: c.text })
-                            .collect()
+                        generated(width)
                     };
-                    crate::LinkValue::Table { columns, rows }
+                    crate::LinkValue::Table {
+                        header: Some(header),
+                        columns,
+                        rows,
+                    }
                 } else {
                     let mut paragraphs = c
                         .elements()

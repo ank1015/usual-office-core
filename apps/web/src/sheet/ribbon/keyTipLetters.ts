@@ -104,7 +104,7 @@ export const menuLetters: Readonly<Record<string, Readonly<Record<string, string
     'Formulas only': 'F',
     'Formatting only': 'R',
     'Transpose Rows and Columns': 'T',
-    'Link to source': 'N',
+    'Paste Link': 'N',
   },
   Insert: {
     'Insert Rows Above': 'R',

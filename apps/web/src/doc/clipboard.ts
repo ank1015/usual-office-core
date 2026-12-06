@@ -32,7 +32,7 @@ import {
 import type { PasteMode } from './ribbonState.ts';
 import { isPictureMime, pictureFiles } from './picture/files.ts';
 
-import { parseReference, linkMime } from '../dataLinks/clipboard.ts';
+import { clipboardReference, parseReference, linkMime } from '../dataLinks/clipboard.ts';
 export type ClipboardContents = {
   reference?: import('@usual-office/core').LinkReference | undefined;
   html: string | undefined;
@@ -41,10 +41,14 @@ export type ClipboardContents = {
 };
 
 export function fromDataTransfer(data: DataTransfer, plain: boolean): ClipboardContents {
+  const html = !plain && data.types.includes('text/html') ? data.getData('text/html') : undefined;
+  const reference =
+    !plain && data.types.includes(linkMime)
+      ? parseReference(data.getData(linkMime))
+      : clipboardReference(html);
   return {
-    ...(!plain &&
-      data.types.includes(linkMime) && { reference: parseReference(data.getData(linkMime)) }),
-    html: !plain && data.types.includes('text/html') ? data.getData('text/html') : undefined,
+    ...(reference && { reference }),
+    html,
     text: data.types.includes('text/plain') ? data.getData('text/plain') : undefined,
     pictures: plain ? [] : pictureFiles(data),
   };
@@ -65,6 +69,7 @@ export async function readClipboard(plain: boolean): Promise<ClipboardContents |
         }
         if (item.types.includes('text/html'))
           contents.html = await (await item.getType('text/html')).text();
+        contents.reference ??= clipboardReference(contents.html);
       }
       if (item.types.includes('text/plain'))
         contents.text = await (await item.getType('text/plain')).text();

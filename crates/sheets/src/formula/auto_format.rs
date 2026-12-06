@@ -24,7 +24,11 @@ fn moment(format: &NumberFormat) -> bool {
 
 /// The format a formula's answer takes from its parts. Nodes come after their children, so one
 /// walk in order sees every child before its parent, without recursion.
-pub(super) fn inherited(formula: &Formula, sheets: &[Sheet]) -> Option<NumberFormat> {
+pub(super) fn inherited(
+    formula: &Formula,
+    sheets: &[Sheet],
+    links: &std::collections::BTreeMap<super::LinkKey, crate::data_links::DataLink>,
+) -> Option<NumberFormat> {
     let mut formats: Vec<Option<NumberFormat>> = Vec::with_capacity(formula.nodes.len());
     for node in &formula.nodes {
         let of = |i: usize| formats.get(i).cloned().flatten();
@@ -36,6 +40,7 @@ pub(super) fn inherited(formula: &Formula, sheets: &[Sheet]) -> Option<NumberFor
                 .filter(|f| {
                     !matches!(f.kind, NumberFormatKind::Automatic | NumberFormatKind::Text)
                 }),
+            Expr::Link(key) => links.get(&**key).and_then(crate::data_links::link_format),
             Expr::Unary(Unary::Negate | Unary::Positive, child) => of(*child),
             Expr::Binary(op, left, right) => {
                 let (l, r) = (of(*left), of(*right));

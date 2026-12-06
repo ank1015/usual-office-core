@@ -682,7 +682,7 @@ impl Workbook {
     }
 
     /// The names of a table's columns, as listed.
-    fn column_names(&self, sheet: usize, table: &Table) -> Vec<String> {
+    pub(crate) fn column_names(&self, sheet: usize, table: &Table) -> Vec<String> {
         column_names(table, &self.sheets[sheet], |at| self.value_at(sheet, at))
     }
 

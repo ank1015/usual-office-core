@@ -280,6 +280,12 @@ pub enum Op {
     SetDefinedName { definition: DefinedName },
     /// Removes a defined name.
     RemoveDefinedName { id: String },
+    /// Keeps a document's anchor that formulas name, with its last value: a new one, or a new
+    /// value of one kept (LINK-SHEET-002, LINK-SHEET-003). The formulas that name it are worked
+    /// out again.
+    SetDataLink { link: crate::DataLink },
+    /// Forgets a kept link: formulas that still name it give `#N/A`.
+    RemoveDataLink { part: String, anchor: String },
     /// Changes when the workbook recalculates formulas.
     SetCalculationMode { mode: CalculationMode },
     /// Recalculates all formulas.

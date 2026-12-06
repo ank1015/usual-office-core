@@ -7,6 +7,7 @@ import type {
   Op,
 } from '@usual-office/core';
 import { type Editor } from '../editor/editor.tsx';
+import { tableRows } from './tableValue.ts';
 import { docView } from '../doc/docState.ts';
 import { type DocIndex, type DocSelection, collapsed, stylesByName } from '../doc/model.ts';
 import { insertionMarks } from '../doc/insert/insertEdit.ts';
@@ -20,12 +21,13 @@ import { hrefOf } from '../route.ts';
 import { showToast } from '../editor/toast.tsx';
 
 import { linkMime } from './clipboard.ts';
+import { parseSheetAddress, rangeAddress } from './sheetSources.ts';
 export function sourceUrl(ref: LinkReference) {
   return hrefOf({
     page: 'doc',
     book: ref.file,
     ...(ref.part && { id: ref.part }),
-    ...('anchor' in ref.at && { at: ref.at.anchor }),
+    at: 'anchor' in ref.at ? ref.at.anchor : 'sheet:' + ref.at.range,
   });
 }
 export function openSource(ref: LinkReference) {
@@ -33,16 +35,18 @@ export function openSource(ref: LinkReference) {
 }
 export function display(value: LinkValue | undefined, fallback: string) {
   if (value?.type === 'table')
-    return [value.columns.map((c) => c.name), ...value.rows.map((r) => r.map((c) => c.text))]
+    return tableRows(value)
       .map((r) => r.join('\t'))
       .join('\n');
   if (value?.type === 'text') return value.paragraphs.map((p) => p.text).join('\n');
-  return value?.type === 'value' ? String(value.value) : fallback;
+  return value?.type === 'value' ? (value.text ?? String(value.value)) : fallback;
 }
 export function errorMessage(state: LinkState) {
-  const address = parseShown(state.link.shown);
+  const address = parseShown(state.link.shown) ?? parseSheetAddress(state.link.shown);
   const name = address?.name ?? state.link.shown;
-  const place = address?.place ?? state.link.shown;
+  const place =
+    (address && ('place' in address ? address.place : rangeAddress(address.range))) ??
+    state.link.shown;
   switch (state.error) {
     case 'missingFile':
       return name + ' is not in this workbook.';

@@ -69,6 +69,14 @@ pub struct Restore {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub order: Option<Vec<String>>,
+    /// Links the workbook kept, as they were (LINK-SHEET-002).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub links: Vec<crate::DataLink>,
+    /// Links the change added, which go.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub unlinks: Vec<crate::LinkPlace>,
 }
 
 /// A removed sheet, back at its place (`at`, from 0), with all it held.
@@ -734,6 +742,22 @@ impl Workbook {
         if let Some(mode) = restore.calculation_mode {
             self.formulas.mode = mode;
         }
+        let mut linked = Vec::new();
+        if !restore.links.is_empty() || !restore.unlinks.is_empty() {
+            let links = std::rc::Rc::make_mut(&mut self.formulas.links);
+            for place in restore.unlinks {
+                let key = (place.part, place.anchor);
+                links.remove(&key);
+                linked.push(key);
+            }
+            for link in restore.links {
+                let key = link
+                    .key()
+                    .ok_or_else(|| invalid("a link without an anchor"))?;
+                links.insert(key.clone(), link);
+                linked.push(key);
+            }
+        }
         if let Some(font) = restore.xlsx_default_font {
             self.xlsx_default_font = font;
         }
@@ -753,6 +777,9 @@ impl Workbook {
             for place in edited {
                 self.formulas.edit(&self.sheets, place);
             }
+        }
+        if !linked.is_empty() && !structural {
+            self.formulas.links_changed(&self.sheets, &linked);
         }
         self.refresh_subtotal_visibility(true);
         Ok(())
@@ -840,6 +867,9 @@ impl Workbook {
                     "the order of sheets to put back is not of the sheets there",
                 ));
             }
+        }
+        for link in &restore.links {
+            link.check()?;
         }
         if let Some(defined) = &restore.names {
             let mut keys = BTreeSet::new();

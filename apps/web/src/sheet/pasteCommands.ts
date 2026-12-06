@@ -14,7 +14,7 @@ export const pasteSpecialCommands: Command[] = [
   { mode: 'values', label: 'Values only', icon: 'paste-values', shortcut: 'mod+shift+v' },
   { mode: 'formulas', label: 'Formulas only', icon: 'paste-formulas' },
   { mode: 'format', label: 'Formatting only', icon: 'paste-formatting' },
-  { mode: 'link', label: 'Link to source', icon: 'paste-link' },
+  { mode: 'link', label: 'Paste Link', icon: 'paste-link' },
   { mode: 'widths', label: 'Keep Source Column Widths', icon: 'paste-widths' },
   { mode: 'transposed', label: 'Transpose Rows and Columns', icon: 'paste-transpose' },
 ];

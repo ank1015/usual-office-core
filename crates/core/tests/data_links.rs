@@ -69,7 +69,7 @@ fn table_value_and_linked_block() {
     let v = serde_json::to_value(d.link_value("sales").unwrap()).unwrap();
     assert_eq!(
         v,
-        json!({"type":"table","columns":[{"name":"Sales"},{"name":""}],"rows":[[{"text":"Seven"},{"text":""}]]})
+        json!({"type":"table","header":true,"columns":[{"name":"Sales"},{"name":""}],"rows":[[{"text":"Seven"},{"text":""}]]})
     );
     assert!(d.link_value("gone").is_err());
     let b = json!({"kind":"linked","id":"linked","link":{"file":"f","at":{"anchor":"sales"},"shown":"[F]#Sales"},"checked":4.0,"cached":v});
@@ -96,6 +96,91 @@ fn table_value_and_linked_block() {
     assert_eq!(consumer, saved);
     consumer.apply(undo).unwrap();
     assert_eq!(consumer, before);
+}
+
+#[test]
+fn a_table_without_a_header_row_links_only_its_rows() {
+    // LINK-VALUE-001, LINK-VALUE-002, LINK-DOC-002, LINK-DOC-005.
+    let mut d = Document::default();
+    let table = json!({"id":"plain","columns":[72,72],"rows":[
+    {"id":"r1","cells":[{"id":"c1","paragraphs":[{"id":"p2","style":"Normal","runs":[{"text":"East"}]}]},{"id":"c2","paragraphs":[{"id":"p3","style":"Normal","runs":[{"text":"120"}]}]}]}]});
+    d.apply(vec![op(
+        json!({"type":"insertTable","after":"p1","table":table}),
+    )])
+    .unwrap();
+    let v = serde_json::to_value(d.link_value("plain").unwrap()).unwrap();
+    assert_eq!(
+        v,
+        json!({"type":"table","header":false,"columns":[{"name":"Column 1"},{"name":"Column 2"}],"rows":[[{"text":"East"},{"text":"120"}]]})
+    );
+    let rows_of = |doc: &Document| {
+        let view = doc.view();
+        let usual_core::DocBlock::Table(t) = &view.blocks[0] else {
+            panic!("a table");
+        };
+        t.rows
+            .iter()
+            .map(|r| (r.header, r.cells.len()))
+            .collect::<Vec<_>>()
+    };
+    // Linked and broken, it is its rows: the made-up names are no row of it.
+    for (cached, rows) in [
+        (v.clone(), vec![(None, 2)]),
+        // Cached before the flag was kept, with made-up names: the same.
+        (
+            json!({"type":"table","columns":[{"name":"Column 1"},{"name":"Column 2"}],"rows":[[{"text":"East"},{"text":"120"}]]}),
+            vec![(None, 2)],
+        ),
+        // A header row is the table's header row.
+        (
+            json!({"type":"table","header":true,"columns":[{"name":"Region"},{"name":"Sales"}],"rows":[[{"text":"East"},{"text":"120"}]]}),
+            vec![(Some(true), 2), (None, 2)],
+        ),
+    ] {
+        let b = json!({"kind":"linked","id":"linked","link":{"file":"f","at":{"anchor":"plain"},"shown":"F#Table 1"},"checked":4.0,"cached":cached});
+        let mut consumer = Document::default();
+        consumer
+            .apply(vec![op(
+                json!({"type":"insertParagraphs","paragraphs":[b]}),
+            )])
+            .unwrap();
+        // Word keeps the rows, a header row as Word's repeated header row, also read without
+        // the app's own copy of the state (which Word drops when it saves).
+        let bytes = consumer.docx("T").unwrap();
+        let zip = usual_ooxml::zip::Archive::new(&bytes).unwrap();
+        let xml = String::from_utf8(zip.read("word/document.xml").unwrap().unwrap()).unwrap();
+        assert_eq!(xml.contains("<w:tblHeader/>"), rows.len() == 2, "{xml}");
+        let start = xml.find(" uo:linkState=\"").unwrap();
+        let end = start + 15 + xml[start + 15..].find('"').unwrap();
+        let stripped = xml[..start].to_owned() + &xml[end + 1..];
+        let mut out = usual_ooxml::zip::Writer::default();
+        for name in zip.names() {
+            if name == "word/document.xml" {
+                out.add(name, stripped.as_bytes());
+            } else {
+                out.add(name, &zip.read(name).unwrap().unwrap());
+            }
+        }
+        for file in [bytes.clone(), out.finish()] {
+            let word = usual_core::doc_from_docx(&file).unwrap();
+            let block = serde_json::to_value(&word.doc.blocks[0]).unwrap();
+            assert_eq!(block["kind"], "linked");
+            assert_eq!(
+                block["cached"]["rows"].as_array().unwrap().len(),
+                1,
+                "{block}"
+            );
+            assert_eq!(
+                block["cached"]["header"] == true,
+                rows.len() == 2,
+                "{block}"
+            );
+        }
+        consumer
+            .apply(vec![op(json!({"type":"breakLink","block":"linked"}))])
+            .unwrap();
+        assert_eq!(rows_of(&consumer), rows);
+    }
 }
 
 #[test]

@@ -691,6 +691,12 @@ impl Evaluation {
             Expr::Invalid => self.push(Err(Code::Value)),
             Expr::Literal(value) => self.push(Ok(value.clone())),
             Expr::Reference(None) => self.push(Err(Code::Reference)),
+            Expr::Link(key) => match book.link(key) {
+                crate::data_links::LinkAnswer::Value(value) => self.push(Ok(value)),
+                crate::data_links::LinkAnswer::Array(rows, cols, values) => self.push_operand(
+                    Array::new(rows, cols, values).map(|array| Operand::Array(Rc::new(array))),
+                ),
+            },
             Expr::Reference(Some(area)) => self.operands.push(Operand::Ref(*area)),
             Expr::Table(reference) => match book.table_area(reference, self.place) {
                 Ok((area, table)) => {
@@ -1102,10 +1108,16 @@ impl Evaluation {
                 }
             }
             Operand::Array(array) if array.values.len() > 1 => Answer::Array(array),
-            Operand::Range(area) => Answer::Value(book.value(Place {
-                sheet: area.sheet,
-                at: area.first,
-            })),
+            // An empty cell a formula gives is 0, as in Excel (`=Summary!B4`).
+            Operand::Range(area) => Answer::Value(
+                match book.value(Place {
+                    sheet: area.sheet,
+                    at: area.first,
+                }) {
+                    Value::Empty => Value::Number(0.0),
+                    value => value,
+                },
+            ),
             other => Answer::Value(self.resolve(other, book)),
         }
     }

@@ -69,6 +69,11 @@ pub fn append(
         }
     }
     let names = source.defined_names();
+    // The imported file's link cache joins the workbook's; a link kept in both stays as it is.
+    let into = std::rc::Rc::make_mut(&mut dest.formulas.links);
+    for (key, link) in source.formulas.links.iter() {
+        into.entry(key.clone()).or_insert_with(|| link.clone());
+    }
     for sheet in source.sheets {
         dest.check_new_id(&sheet.id)?;
         dest.sheets.push(sheet);

@@ -5,6 +5,7 @@ import { clampZoom, readSheetZoom, saveSheetZoom } from './bottom/zoom.ts';
 import type { TabPosition } from '../storage.ts';
 import {
   type Applied,
+  type DataLink,
   type Summary,
   type CellRef,
   type ChartAnchor,
@@ -106,6 +107,11 @@ export type Editor = {
    * shown. The change is saved, and undone as one. Returns whether it was applied.
    */
   apply: (ops: Op | Op[], options?: ApplyOptions) => boolean;
+  /**
+   * Writes links' new values from their sources into the workbook's cache (LINK-SHEET-003): not
+   * an undo step, and applied in Viewing too, where it is not saved. Only `setDataLink`.
+   */
+  refreshLinks: (links: DataLink[]) => boolean;
   undo: () => void;
   redo: () => void;
   accessProtection: (range: string | undefined, password: string, resume?: boolean) => void;
@@ -470,6 +476,22 @@ export function useEditorState(
     return true;
   }
 
+  function refreshLinks(links: DataLink[]): boolean {
+    if (!links.length) return false;
+    const ops: Op[] = links.map((link) => ({ type: 'setDataLink', link }));
+    try {
+      const { applied, summary } = book.applySummarized(ops, false);
+      if (!applied.reverse.length) return false;
+      // Saved as a change that is in no one's history; while Viewing, only shown.
+      if (sheetMode() !== 'Viewing')
+        latest().onChange(ops, { ...summary, items: [], touched: [] }, false);
+      setVersion((v) => v + 1);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   function travel(direction: 'undo' | 'redo') {
     if (sheetMode() === 'Viewing') return;
     const { undos, redos } = steps.current;
@@ -525,6 +547,7 @@ export function useEditorState(
       setSelection,
       ranges: [...selection.prior, selection.last],
       apply,
+      refreshLinks,
       undo: () => travel('undo'),
       redo: () => travel('redo'),
       unlockedAreas,

@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { LinkState, LinkTarget } from '@usual-office/core';
+import type { LinkReference, LinkState, LinkTarget } from '@usual-office/core';
 import { useEditor } from '../editor/editor.tsx';
 import { RibbonDialog, RibbonField, openDialog } from '../editor/ribbon/controls.tsx';
 import { Select } from '../editor/ribbon/Select.tsx';
 import { useFileInfo } from '../editor/fileInfo.ts';
-import { useDocView } from '../doc/docState.ts';
+import { docView, useDocView } from '../doc/docState.ts';
 import { insertTarget } from '../doc/insert/insertEdit.ts';
 import { parseShown, entries, type Entry, type Place } from './sources.ts';
+import { parseSheetAddress, partName, rangeAddress } from './sheetSources.ts';
 import { resolver } from './resolver.ts';
+import { LinksList, type LinkRow } from './LinksList.tsx';
 import {
   display,
   errorMessage,
@@ -18,7 +20,7 @@ import {
   updateLinks,
 } from './commands.ts';
 
-const noDocuments: { id: string; name: string }[] = [];
+const noDocuments: { id: string; name: string; kind?: string }[] = [];
 
 export function openLinkedContent(change?: Entry[]) {
   const target = insertTarget();
@@ -35,7 +37,11 @@ function Choose({
 }) {
   const editor = useEditor();
   const tabs = useFileInfo()?.docs;
-  const files = useMemo(() => tabs?.filter((d) => d.kind !== 'sheet') ?? noDocuments, [tabs]);
+  // The workbook's documents and sheets (LINK-UI-003, LINK-SHEET-005).
+  const files = useMemo(
+    () => tabs?.filter((d) => d.id !== editor.documentId && !d.hidden) ?? noDocuments,
+    [tabs, editor.documentId],
+  );
   const [file, setFile] = useState(
       change?.[0]?.state.link.part ?? files.find((f) => f.id !== editor.documentId)?.id ?? '',
     ),
@@ -74,9 +80,34 @@ function Choose({
     async function read() {
       let f = chosen,
         p = place;
+      const cells = address.trim() ? parseSheetAddress(address.trim()) : undefined;
+      if (cells) {
+        // A sheet's address, kept as typed (LINK-REF-001).
+        const match = files.find(
+          (candidate) =>
+            candidate.kind === 'sheet' && candidate.name.toLowerCase() === cells.name.toLowerCase(),
+        );
+        if (!match) throw new Error(cells.name + ' is not in this workbook.');
+        const link: LinkReference = {
+          file: docView().workbook ?? '',
+          part: match.id,
+          at: { range: rangeAddress(cells.range) },
+          shown: partName(match.name) + '!' + rangeAddress(cells.range),
+        };
+        const r = await resolver.get(link, editor.documentId);
+        const state = {
+          link: { ...link, shown: r.shown ?? link.shown },
+          checked: Date.now(),
+          ...(r.value && { cached: r.value }),
+          ...(r.error && { error: r.error }),
+        };
+        if (active) setResponse({ key, state });
+        return;
+      }
       if (address.trim()) {
         const parsed = parseShown(address.trim());
-        if (!parsed) throw new Error("Enter Notes#Bookmark or 'Document name'#Bookmark.");
+        if (!parsed)
+          throw new Error("Enter Notes#Bookmark, 'Document name'#Bookmark or Summary!B4:D20.");
         const match = files.find(
           (candidate) => candidate.name.toLowerCase() === parsed.name.toLowerCase(),
         );
@@ -180,7 +211,7 @@ function EditLinks({ close, initial }: { close: () => void; initial: LinkTarget 
   const [selected, setSelected] = useState<string[]>(
     initial ? [JSON.stringify(initial)] : items[0] ? [JSON.stringify(items[0].target)] : [],
   );
-  const [statuses, setStatuses] = useState<Record<string, string>>({});
+  const [statuses, setStatuses] = useState<Record<string, { status: string; broken: boolean }>>({});
   const chosen = items.filter((e) => selected.includes(JSON.stringify(e.target)));
   const key = JSON.stringify(items);
   useEffect(() => {
@@ -197,7 +228,7 @@ function EditLinks({ close, initial }: { close: () => void; initial: LinkTarget 
           : needsUpdate(e, result) || !e.state.checked
             ? 'Out of date'
             : 'Up to date';
-        return [JSON.stringify(e.target), status] as const;
+        return [JSON.stringify(e.target), { status, broken: !!error }] as const;
       }),
     ).then(
       (rows) => {
@@ -212,72 +243,52 @@ function EditLinks({ close, initial }: { close: () => void; initial: LinkTarget 
     };
   }, [key, editor.documentId]);
   const disabled = !chosen.length || view.mode === 'Viewing';
+  const rows: LinkRow[] = items.map((e) => {
+    const id = JSON.stringify(e.target);
+    return {
+      id,
+      shown: e.state.link.shown,
+      kind: e.state.cached?.type,
+      checked: e.state.checked,
+      status: statuses[id]?.status ?? (e.state.error ? errorMessage(e.state) : 'Checking…'),
+      broken: statuses[id]?.broken ?? !!e.state.error,
+    };
+  });
   return (
-    <RibbonDialog title="Edit Links to Files" close={close} action="Close" submit={close}>
-      <table className="link-list">
-        <thead>
-          <tr>
-            {['Source', 'Kind', 'Last updated', 'Status'].map((v) => (
-              <th key={v}>{v}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {items.map((e) => {
-            const id = JSON.stringify(e.target);
-            return (
-              <tr key={id}>
-                <td>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={selected.includes(id)}
-                      onChange={(ev) =>
-                        setSelected(
-                          ev.target.checked ? [...selected, id] : selected.filter((s) => s !== id),
-                        )
-                      }
-                    />
-                    {e.state.link.shown}
-                  </label>
-                </td>
-                <td>{e.state.cached?.type ?? '—'}</td>
-                <td>{e.state.checked ? new Date(e.state.checked).toLocaleString() : '—'}</td>
-                <td>{statuses[id] ?? (e.state.error ? errorMessage(e.state) : 'Checking…')}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-      <div className="link-actions">
-        <button type="button" disabled={disabled} onClick={() => void updateLinks(editor, chosen)}>
-          Update Now
-        </button>
-        <button
-          type="button"
-          disabled={chosen.length !== 1 || chosen[0]?.state.link.file !== view.workbook}
-          onClick={() => {
-            if (chosen[0]) {
+    <RibbonDialog
+      title="Edit Links to Files"
+      className="link-edit-dialog"
+      close={close}
+      closeLabel="Close"
+    >
+      <LinksList
+        rows={rows}
+        selected={selected}
+        select={setSelected}
+        commands={[
+          {
+            label: 'Update Now',
+            disabled,
+            run: () => void updateLinks(editor, chosen),
+          },
+          {
+            label: 'Open Source',
+            disabled: chosen.length !== 1 || chosen[0]?.state.link.file !== view.workbook,
+            run: () => {
+              if (!chosen[0]) return;
               close();
               openSource(chosen[0].state.link);
-            }
-          }}
-        >
-          Open Source
-        </button>
-        <button type="button" disabled={disabled} onClick={() => openLinkedContent(chosen)}>
-          Change Source
-        </button>
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={() =>
-            editor.apply(chosen.toReversed().map((e) => ({ type: 'breakLink', ...e.target })))
-          }
-        >
-          Break Link
-        </button>
-      </div>
+            },
+          },
+          { label: 'Change Source', disabled, run: () => openLinkedContent(chosen) },
+          {
+            label: 'Break Link',
+            disabled,
+            run: () =>
+              editor.apply(chosen.toReversed().map((e) => ({ type: 'breakLink', ...e.target }))),
+          },
+        ]}
+      />
     </RibbonDialog>
   );
 }
