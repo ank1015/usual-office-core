@@ -30,6 +30,7 @@ kinds too, as the closed product's workbook does. Data links work within one wor
 Considered and rejected:
 
 - One record per workbook holding every document: each keystroke's save would write all of them.
-- Links across workbooks: they need access checks and a file picker over every workbook. Kept
-  inside one workbook, a link's source is always at hand and moves with the work. The reference
-  shape still has `file`, so links across workbooks can come later without changing it.
+- Links across workbooks, now or later: they need access checks and a file picker over every
+  workbook. Kept inside one workbook, a link's source is always at hand and moves with the work.
+  The reference keeps `file` only to tell a link from another workbook (an imported Word file's)
+  and refuse it.
