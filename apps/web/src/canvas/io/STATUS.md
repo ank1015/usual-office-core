@@ -10,10 +10,8 @@ stop.
 
 ## Left (in this order)
 
-1. Engine: `componentUsages`, `instances`, `componentPreview`, `componentCandidates` reads in
-   crates/canvas design.rs, crates/wasm canvas.rs, packages/core; then the client uses them
-   (assets/logic.ts `componentContext`, AssetsTab previews).
-2. Engine: `setStorybookSource` op (reverse, `canvas.changed`, file round-trip).
+1. DONE: engine reads; client uses instances() and componentPreview.
+2. DONE (fa433e7): setStorybookSource op.
 3. LINK-004: `session.apply(ops, { undo: false })`; a watcher refreshing shown-page links.
 4. LINK-010: Edit Links to Files dialog, Link to Data…, F9, the Design pane's source text
    component.

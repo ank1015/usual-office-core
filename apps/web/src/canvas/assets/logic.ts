@@ -191,7 +191,8 @@ export type ComponentContext =
       element: string;
       part: string | undefined;
       props: Record<string, string>;
-      overrides: Record<string, unknown>;
+      /** The part keys it overrides. */
+      overridden: string[];
     }
   | { kind: 'main'; frame: string; root: string; component: string; element: string };
 
@@ -203,17 +204,13 @@ function attributesOf(canvas: Canvas, frame: string, element: string) {
   }
 }
 
-const readJson = (text: string | undefined): Record<string, never> => {
-  if (!text) return {};
+function instancesOf(canvas: Canvas, frame: string) {
   try {
-    const value: unknown = JSON.parse(text);
-    return value && typeof value === 'object' && !Array.isArray(value)
-      ? (value as Record<string, never>)
-      : {};
+    return canvas.instances(frame);
   } catch {
-    return {};
+    return [];
   }
-};
+}
 
 /** The component the picked element is in, walking up from it: an instance over a main. */
 export function componentContext(
@@ -240,7 +237,8 @@ export function componentContext(
     const attrs = attributesOf(canvas, frame, id);
     const get = (name: string) => attrs.find((a) => a.name === name)?.value;
     const instance = get('data-uo-instance');
-    if (instance)
+    if (instance) {
+      const usage = instancesOf(canvas, frame).find((u) => u.instance === id);
       return {
         kind: 'instance',
         frame,
@@ -248,9 +246,10 @@ export function componentContext(
         component: instance,
         element,
         part,
-        props: readJson(get('data-uo-props')),
-        overrides: readJson(get('data-uo-overrides')),
+        props: usage?.props ?? {},
+        overridden: usage?.overriddenParts ?? [],
       };
+    }
     const component = get('data-uo-component');
     if (component && !main) main = { kind: 'main', frame, root: id, component, element };
   }

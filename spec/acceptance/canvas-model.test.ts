@@ -243,7 +243,14 @@ test('[CANVAS-IO-018] setStorybookSource adds or replaces a source, reverses exa
     id: 'sb1',
     folder: 'storybook-static',
     importedAt: 1000,
-    components: [{ title: 'Example/Button', story: 'example-button--primary', component: 'button', hash: 'h1' }],
+    components: [
+      {
+        title: 'Example/Button',
+        story: 'example-button--primary',
+        component: 'button',
+        hash: 'h1',
+      },
+    ],
     tokens: [],
   } satisfies Op;
   const before = canvas.toJson();

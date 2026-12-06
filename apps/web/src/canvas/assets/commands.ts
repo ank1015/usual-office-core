@@ -154,7 +154,7 @@ export function componentActions(): CanvasAction[] {
         return (
           !!context &&
           !deleted(session, context.component) &&
-          Object.keys(context.props).length + Object.keys(context.overrides).length > 0
+          Object.keys(context.props).length + context.overridden.length > 0
         );
       },
       run: ({ session }) => {

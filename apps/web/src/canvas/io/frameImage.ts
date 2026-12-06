@@ -28,7 +28,7 @@ const RESOURCE_MS = 15_000;
 const SNAPSHOT_MS = 15_000;
 const TRANSPARENT_GIF =
   'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
-const ASSET_REF = /asset:([A-Za-z0-9_-]{1,64})/g;
+export const ASSET_REF = /asset:([A-Za-z0-9_-]{1,64})/g;
 
 function blobDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {

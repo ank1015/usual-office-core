@@ -3435,7 +3435,11 @@ fn canvas_comp_027_usages_instances_preview_and_candidates() {
         2,
         "{usages:?}"
     );
-    assert!(usages.iter().all(|u| !u.nested && !u.deleted && u.component == "chip"));
+    assert!(
+        usages
+            .iter()
+            .all(|u| !u.nested && !u.deleted && u.component == "chip")
+    );
     let in_g = s.instances_read("G").unwrap();
     assert_eq!(in_g.len(), 1);
     assert_eq!(in_g[0].page, "p1");
@@ -3484,8 +3488,9 @@ fn canvas_io_018_storybook_source_reverses_and_round_trips() {
     let before = c.to_json(true).unwrap();
     let added = verify_reverse(&mut c, first);
     assert!(
-        added.changes.iter().any(|ch| ch.kind == crate::ChangeKind::CanvasChanged
-            && ch.id.as_deref() == Some("sb1"))
+        added.changes.iter().any(
+            |ch| ch.kind == crate::ChangeKind::CanvasChanged && ch.id.as_deref() == Some("sb1")
+        )
     );
     assert_eq!(c.state().storybook.len(), 1);
     let file = c.to_json(true).unwrap();

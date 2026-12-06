@@ -796,11 +796,11 @@ test('[CANVAS-COMP-027] componentUsages, instances, a two-cell preview and candi
 
   using cards = Canvas.create();
   const page = cards.pages()[0]?.id ?? 'p1';
-  const card = '<div class="card"><h2>Title</h2><p>Text</p></div>';
+  const shape = '<div class="card"><h2>Title</h2><p>Text</p></div>';
   cards.apply(
     [
-      { type: 'addFrame', id: 'a', page, html: `<main>${card}</main>` },
-      { type: 'addFrame', id: 'b', page, html: `<main><nav></nav>${card}</main>` },
+      { type: 'addFrame', id: 'a', page, html: `<main>${shape}</main>` },
+      { type: 'addFrame', id: 'b', page, html: `<main><nav></nav>${shape}</main>` },
     ],
     at(1),
   );

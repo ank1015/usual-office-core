@@ -3,14 +3,13 @@
 // drag places it in the frame under the pointer, or as a new frame on empty canvas.
 
 import type { CatalogEntry } from '@usual-office/core/canvas';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { openDialog } from '../../editor/ribbon/hosts.tsx';
 import { RibbonDialog } from '../../editor/ribbon/controls.tsx';
 import type { MenuEntry } from '../../editor/ribbon/menu.tsx';
 import { showToast } from '../../editor/toast.tsx';
-import { exportSource, stageCenter } from '../io/context.ts';
-import { snapshotFrame, type Snapshot } from '../io/frameImage.ts';
+import { stageCenter } from '../io/context.ts';
 import { type CanvasSession, useCanvasView } from '../session.ts';
 import { useContextMenu } from '../shell/ContextMenu.tsx';
 import type { SlotProps } from '../slots.tsx';
@@ -32,6 +31,7 @@ import {
   placeOps,
   unpublishedCount,
 } from './logic.ts';
+import { ComponentPreview } from './Preview.tsx';
 import './assets.css';
 
 /** A short hash of a text, to key previews by the tab's token values. */
@@ -77,64 +77,6 @@ function dropTarget(
   const frame = frameAt(session, p, { locked: true });
   if (frame) return { kind: 'frame', frame: frame.id };
   return { kind: 'new', page: session.view.page, at: { x: p.x, y: p.y } };
-}
-
-/** The main element's picture: its frame's document, shown at the element's box. */
-function usePreview(session: CanvasSession, card: CatalogEntry, key: string) {
-  const [shot, setShot] = useState<Snapshot>();
-  const frame = card.main?.frame;
-  const element = card.main?.element;
-  useEffect(() => {
-    // `key` (the component's revision and the token values) asks for a new picture.
-    if (frame === undefined || element === undefined || key === '') return;
-    let alive = true;
-    const timer = setTimeout(() => {
-      void snapshotFrame(exportSource(session), frame, { element }).then(
-        (s) => alive && setShot(s),
-        () => undefined,
-      );
-    }, 50);
-    return () => {
-      alive = false;
-      clearTimeout(timer);
-    };
-  }, [session, frame, element, key]);
-  return frame === undefined ? undefined : shot;
-}
-
-function Preview({
-  session,
-  card,
-  keyed,
-}: {
-  session: CanvasSession;
-  card: CatalogEntry;
-  keyed: string;
-}) {
-  const shot = usePreview(session, card, keyed);
-  const rect = shot?.rect;
-  if (!shot || !rect || !rect.width || !rect.height)
-    return <span className="as-well" data-empty="" aria-hidden="true" />;
-  const scale = Math.min(1, (WELL.width - 12) / rect.width, (WELL.height - 12) / rect.height);
-  const left = (WELL.width - rect.width * scale) / 2 - rect.x * scale;
-  const top = (WELL.height - rect.height * scale) / 2 - rect.y * scale;
-  return (
-    <span className="as-well" aria-hidden="true">
-      <iframe
-        title=""
-        tabIndex={-1}
-        sandbox=""
-        srcDoc={shot.html}
-        style={{
-          width: shot.width,
-          height: shot.height,
-          transform: `translate(${left}px, ${top}px) scale(${scale})`,
-          // Only the element: its neighbours in the frame are cut away.
-          clipPath: `inset(${rect.y}px ${shot.width - rect.x - rect.width}px ${shot.height - rect.y - rect.height}px ${rect.x}px)`,
-        }}
-      />
-    </span>
-  );
 }
 
 function Card({
@@ -194,7 +136,7 @@ function Card({
         openMenu(e, card);
       }}
     >
-      <Preview session={session} card={card} keyed={keyed} />
+      <ComponentPreview canvas={session.canvas} component={card.id} keyed={keyed} well={WELL} />
       <span className="as-card-foot">
         {linked(card) ? (
           <span className="as-book" aria-label="From a library" title="From a library" />

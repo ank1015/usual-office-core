@@ -1003,8 +1003,7 @@ impl State {
                     _ => None,
                 })
             };
-            let Some(body) = child(None, "html").and_then(|html| child(Some(&html), "body"))
-            else {
+            let Some(body) = child(None, "html").and_then(|html| child(Some(&html), "body")) else {
                 continue;
             };
             fragments.push((f.id.clone(), components::read_fragment(&tree, &body)));

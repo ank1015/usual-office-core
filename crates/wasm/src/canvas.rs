@@ -1017,8 +1017,7 @@ impl Canvas {
     /// When the options are not read.
     #[wasm_bindgen(js_name = componentCandidates)]
     pub fn component_candidates(&self, options_json: Option<String>) -> Result<String, JsError> {
-        let options: usual_canvas::components::CandidateOptions =
-            options(options_json.as_deref())?;
+        let options: usual_canvas::components::CandidateOptions = options(options_json.as_deref())?;
         out(&self
             .inner
             .state()
