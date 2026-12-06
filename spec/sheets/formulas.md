@@ -123,9 +123,9 @@ seconds in all; A10000 then gives 10,010, with no stack overflow.
 ### SHEETS-FORMULA-009: Circular references
 
 With iterative calculation disabled, each formula in an active dependency cycle returns 0.
-Other formulas can use that value. The status bar shows “Circular References: D4”, using the
-first circular address in row and column order on the current sheet, or a workbook-level warning when the
-cycle is on another sheet. Breaking the cycle removes the warning on recalculation.
+Other formulas can use that value. Breaking the cycle gives the formulas their values again on
+recalculation. The status bar does not report circular references: the user decided to leave
+out Excel's “Circular References: D4” there (SHEETS-CHROME-006).
 
 ### SHEETS-FORMULA-010: Spill ranges
 

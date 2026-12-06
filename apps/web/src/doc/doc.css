@@ -1107,10 +1107,7 @@
 }
 
 /* Focus (DOCS-TAB-008): the pages alone. The header, ribbon, import bar, ruler and status bar
-   are hidden; the ✕ at the top right brings them back. */
-.editor[data-focus] > :is(.editor-header, .x-ribbon-slot, .doc-import-bar, .x-status-bar) {
-  display: none;
-}
+   are hidden (chrome.css); the ✕ at the top right brings them back. */
 
 .editor[data-focus] .doc-body {
   position: relative;
@@ -1119,25 +1116,4 @@
 
 .editor[data-focus] .doc-ruler-bar {
   display: none;
-}
-
-.doc-focus-exit {
-  position: absolute;
-  top: 12px;
-  right: 20px;
-  z-index: 5;
-  display: grid;
-  width: 32px;
-  height: 32px;
-  place-items: center;
-  padding: 0;
-  border: 1px solid var(--x-stroke-soft);
-  border-radius: 4px;
-  background: var(--x-surface, #fff);
-  box-shadow: var(--x-shadow-card);
-  color: var(--x-icon);
-}
-
-.doc-focus-exit:hover {
-  background: var(--x-hover);
 }

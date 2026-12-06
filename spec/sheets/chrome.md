@@ -45,9 +45,13 @@ When the selected cell changes, the name box holds the new one's address. What t
 
 ### SHEETS-CHROME-006: The bottom bar
 
-The 32px workbook status bar has the shared tabs at its left (DOCS-BOOK-004).
-A sheet shows Workbook Statistics, the selection summary and zoom. Switching to a document
-keeps the title bar and status bar in place.
+The 32px workbook status bar has the shared tabs at its left (DOCS-BOOK-004), each tab's
+icon and name centred on one line with the same spacing for documents and sheets. Tabs that do
+not fit scroll sideways (a mouse wheel scrolls them); there are no arrow buttons, and the list
+button reaches every tab. On the right a sheet shows the selection summary (Average, Count and
+Sum), Workbook Statistics, the zoom and Full Screen (SHEETS-CHROME-010). It shows no cell mode,
+no circular-reference warning and no Customize Status Bar menu: the user decided on these
+departures from Excel. Switching to a document keeps the title bar and status bar in place.
 
 ### SHEETS-CHROME-007: The cells' text
 
@@ -65,3 +69,13 @@ dialog with categories and browser overrides.
 
 Search includes actions in nested ribbon menus and shows their paths. It lists unavailable
 commands with their disabled state so the user can discover where those commands are found.
+
+### SHEETS-CHROME-010: Full Screen
+
+The status bar's Full Screen button and View › Full Screen work as a document's Focus
+(DOCS-TAB-008), and share its state, which belongs to the workbook: the header, ribbon, formula
+bar, task panes and status bar are hidden, and the column headers, row headers and cells fill
+the window. A ✕ named "Exit Full Screen" sits at the top right, as Focus's does. The cells keep
+working: selecting, editing, scrolling and their keys. The ✕, or Escape when it has no edit,
+menu, dialog or copied range to cancel first, brings the rest back with the keyboard in the
+cells. Another workbook opens without it. The user chose this over the browser's full screen.

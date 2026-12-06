@@ -179,13 +179,9 @@ test('the status bar sums the selection and counts the workbook', async ({ page 
   await cell(page, 'A1').click();
   await cell(page, 'A3').click({ modifiers: ['Shift'] });
   const status = page.getByRole('group', { name: 'Workbook status' });
-  await expect(status.getByRole('button', { name: /^Average/ })).toHaveText(
+  await expect(status.getByRole('group', { name: 'Selection statistics' })).toHaveText(
     'Average: 2Count: 3Sum: 6',
   );
-  await status.getByRole('button', { name: /^Average/ }).click();
-  await page.getByRole('menuitemradio', { name: /^Maximum/ }).click();
-  await page.keyboard.press('Escape');
-  await expect(status.getByRole('button', { name: /^Average/ })).toContainText('Max: 3');
 
   await status.getByRole('button', { name: 'Workbook Statistics' }).click();
   const dialog = page.getByRole('dialog', { name: 'Workbook Statistics' });

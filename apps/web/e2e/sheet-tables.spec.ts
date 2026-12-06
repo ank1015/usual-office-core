@@ -216,7 +216,7 @@ test('[TBL-08, TBL-09, TBL-10] filtered rows keep their values and visible rows 
     cell(page, address).evaluate((element) => getComputedStyle(element).backgroundColor);
   expect(await background('B2')).not.toBe(await background('B4'));
   await namedSelection(page, 'B2:B4');
-  await expect(page.getByRole('button', { name: /Sum: 8$/ })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Selection statistics' })).toHaveText(/Sum: 8$/);
   await page.screenshot({
     animations: 'disabled',
     path: test.info().outputPath('table-filtered-rows.png'),

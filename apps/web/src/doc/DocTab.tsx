@@ -20,8 +20,8 @@ import { DocRibbon } from './DocRibbon.tsx';
 import { docView, openPrintPreview, setDocView, setZoom, useDocView } from './docState.ts';
 import { DocStatus } from './DocStatus.tsx';
 import { FindPane } from './FindPane.tsx';
-import { setFocusView, useFocusView } from './focusView.ts';
-import { Icon } from '../editor/ribbon/Icon.tsx';
+import { useFocusView } from './focusView.ts';
+import { FocusExit } from '../editor/FocusExit.tsx';
 import { openFindPane, useFind } from './findState.ts';
 import { openReplace } from './ReplaceDialog.tsx';
 import { selectionMarks, selectionParagraphs } from './edits.ts';
@@ -197,23 +197,7 @@ export function DocTabBody({ pending }: { pending: boolean }) {
       {pane && !focus ? <FindPane /> : null}
 
       <DocEditor />
-      {focus ? (
-        <button
-          type="button"
-          className="doc-focus-exit"
-          aria-label="Exit Focus"
-          data-tip="Exit Focus"
-          onPointerDown={(e) => e.preventDefault()}
-          onClick={() => {
-            setFocusView(false);
-            editor.focusEditor();
-          }}
-        >
-          <Icon icon="dismiss" size={16} />
-        </button>
-      ) : (
-        <TaskPaneHost />
-      )}
+      {focus ? <FocusExit label="Exit Focus" focus={editor.focusEditor} /> : <TaskPaneHost />}
     </div>
   );
 }

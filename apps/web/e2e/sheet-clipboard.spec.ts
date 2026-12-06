@@ -805,7 +805,9 @@ test('[NUM-02] pasted ISO dates fit their column and show numeric selection stat
   await expect(grid).toHaveText('2024-01-02');
   await expect(page.getByRole('textbox', { name: 'Cell input' })).toBeFocused();
   expect((await grid.boundingBox())?.width).toBeGreaterThan(width);
-  await expect(page.getByRole('button', { name: /Average:.*Sum:/ })).toContainText('Sum: 90,587');
+  await expect(page.getByRole('group', { name: 'Selection statistics' })).toContainText(
+    'Sum: 90,587',
+  );
   await page.keyboard.press('ControlOrMeta+z');
   await expect(grid).toHaveText('');
   expect((await grid.boundingBox())?.width).toBe(width);

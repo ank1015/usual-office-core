@@ -49,32 +49,29 @@ test('Option+Enter inserts a newline and wraps the cell', async ({ page }) => {
   );
 });
 
-test('F2 switches point and edit mode and the status bar follows', async ({ page }) => {
+test('F2 switches point and edit mode', async ({ page }) => {
   await newSpreadsheet(page);
-  const mode = page.getByLabel('Cell mode');
-  await expect(mode).toHaveText('Ready');
+  // The status bar shows no cell mode (the user's decision): the arrows show which it is.
+  await expect(page.getByLabel('Cell mode')).toHaveCount(0);
+  await expect(page.getByText('Ready', { exact: true })).toHaveCount(0);
   await cell(page, 'C2').click();
   await page.keyboard.type('=A1+');
-  await expect(mode).toHaveText('Enter');
+  // Edit: the arrow moves the caret.
   await page.keyboard.press('F2');
-  await expect(mode).toHaveText('Edit');
   await page.keyboard.press('ArrowLeft');
   await expect(bar(page)).toHaveValue('=A1+');
   await page.keyboard.press('End');
+  // Point: the arrow picks a cell.
   await page.keyboard.press('F2');
   await page.keyboard.press('ArrowLeft');
-  await expect(mode).toHaveText('Point');
   await expect(bar(page)).toHaveValue('=A1+B2');
   await page.keyboard.press('F2');
-  await expect(mode).toHaveText('Edit');
   await page.keyboard.press('F2');
-  await expect(mode).toHaveText('Point');
   await page.keyboard.press('F2');
   await page.keyboard.press('ArrowLeft');
-  await expect(mode).toHaveText('Edit');
   await expect(bar(page)).toHaveValue('=A1+B2');
   await page.keyboard.press('Escape');
-  await expect(mode).toHaveText('Ready');
+  await expect(cell(page, 'C2')).toBeEmpty();
 });
 
 test('Ctrl+Enter fills a selection with translated formulas as one change', async ({ page }) => {
@@ -540,16 +537,15 @@ test('typed in the cell, the caret shows in the cell where it is; typed in the b
   await expect(cell(page, 'B2').locator('.grid-editor-caret')).toHaveCount(0);
 });
 
-test('[SHEETS-FORMULA-009] reports an active circular reference and clears it when repaired', async ({
+test('[SHEETS-FORMULA-009] an active circular reference gives 0, unreported, until repaired', async ({
   page,
 }) => {
   await newSpreadsheet(page);
   await typeColumn(page, 'D4', ['=D4+1']);
   await expect(cell(page, 'D4')).toHaveText('0');
-  const warning = page.getByText('Circular References: D4', { exact: true });
-  await expect(warning).toHaveRole('status');
-  await expect(warning).toBeVisible();
-  // SHEETS-CLIP-004: the paste hint and circular warning can share the status bar.
+  // The status bar does not report it (the user's decision).
+  const warning = page.getByText(/^Circular References/);
+  await expect(warning).toHaveCount(0);
   await cell(page, 'D4').click();
   await bar(page).evaluate((input) =>
     input.dispatchEvent(
@@ -563,7 +559,7 @@ test('[SHEETS-FORMULA-009] reports an active circular reference and clears it wh
   await expect(
     page.getByText('Select destination and press ENTER or choose Paste', { exact: true }),
   ).toBeVisible();
-  await expect(warning).toBeVisible();
+  await expect(warning).toHaveCount(0);
   await page.keyboard.press('Escape');
   await typeColumn(page, 'D4', ['7']);
   await expect(cell(page, 'D4')).toHaveText('7');

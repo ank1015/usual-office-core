@@ -119,12 +119,6 @@
     border-style: dashed;
   }
 
-  .x-status-mode,
-  .x-status-circular {
-    padding-inline: 8px;
-    white-space: nowrap;
-  }
-
   .formula-assist {
     position: fixed;
     z-index: 20;
