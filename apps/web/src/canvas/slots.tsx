@@ -1,0 +1,72 @@
+// The sidebars' slots (CANVAS-STAGE-001): the panes the other parts of the editor provide.
+// Each is a component taking the session; the shell shows a stub until one is registered.
+// See README.md.
+import { type ComponentType, type ReactNode, createElement, useSyncExternalStore } from 'react';
+
+import type { CanvasSession } from './session.ts';
+
+export type SlotName =
+  /** The left sidebar's Assets tab (CANVAS-COMP). */
+  | 'left.assets'
+  /** The left sidebar's Tokens tab (CANVAS-TOKEN). */
+  | 'left.tokens'
+  /** The Layers tab's element rows under an open frame row (CANVAS-EDIT-041). */
+  | 'layers.elements'
+  /** The right sidebar's Design pane (CANVAS-EDIT-011; the Page section is the shell's). */
+  | 'right.design'
+  /** The right sidebar's Prototype pane (CANVAS-PROTO-020). */
+  | 'right.prototype'
+  /** The right sidebar's HTML pane (CANVAS-EDIT-011, -020). */
+  | 'right.html'
+  /** The Comments pane, in Comment mode (CANVAS-COMMENT-010). */
+  | 'right.comments'
+  /** Drawn over the stage, in the stage's coordinates (picked-element overlays, pins). */
+  | 'stage.overlay';
+
+export type SlotProps = {
+  session: CanvasSession;
+  /** For `layers.elements`: the frame whose rows to show. */
+  frame?: string | undefined;
+};
+
+const slots = new Map<SlotName, ComponentType<SlotProps>>();
+const listeners = new Set<() => void>();
+let version = 0;
+
+/** Puts a component in a slot; returns the function that takes it out. */
+export function registerSlot(name: SlotName, component: ComponentType<SlotProps>): () => void {
+  slots.set(name, component);
+  changed();
+  return () => {
+    if (slots.get(name) === component) {
+      slots.delete(name);
+      changed();
+    }
+  };
+}
+
+function changed() {
+  version += 1;
+  for (const listener of listeners) listener();
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+/** The component in a slot, or `undefined`. */
+export function useSlot(name: SlotName): ComponentType<SlotProps> | undefined {
+  useSyncExternalStore(subscribe, () => version);
+  return slots.get(name);
+}
+
+/** Renders a slot's component, or nothing (`fallback`) while none is registered. */
+export function Slot({
+  name,
+  fallback = null,
+  ...props
+}: SlotProps & { name: SlotName; fallback?: ReactNode }) {
+  const component = useSlot(name);
+  return component ? createElement(component, props) : fallback;
+}

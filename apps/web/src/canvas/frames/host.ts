@@ -1,0 +1,263 @@
+// The frame host (CANVAS-STAGE-006, CANVAS-EDIT-001…004): one bus per frame, the render form
+// each iframe loads and is sent after every change, the port handed over on `uo:ready`, and
+// the runtime's commits applied through the session. See README.md.
+import type { Applied, Op, Rendered } from '@usual-office/core/canvas';
+
+import type { CanvasSession } from '../session.ts';
+import { FrameBus, type FrameMessage } from './bus.ts';
+import { frameRuntime, onFrameRuntime } from './runtime.ts';
+
+/** The operations a runtime commit may carry (CANVAS-EDIT-004). */
+const COMMITTABLE = new Set([
+  'setStyle',
+  'setAttribute',
+  'setClass',
+  'setText',
+  'replaceChildren',
+  'replaceElement',
+]);
+
+/** Change kinds that only touch the frames they name. Others may change any frame's render. */
+const FRAME_ONLY = new Set([
+  'frame.created',
+  'frame.deleted',
+  'frame.meta',
+  'frame.order',
+  'frame.restored',
+  'frame.html',
+  'frame.approval',
+  'stream.started',
+  'stream.ended',
+  'version.saved',
+  'version.dropped',
+  'guide.created',
+  'guide.changed',
+  'guide.deleted',
+  'page.created',
+  'page.changed',
+  'page.moved',
+  'page.deleted',
+  'interaction.created',
+  'interaction.changed',
+  'interaction.deleted',
+  'flow.changed',
+]);
+
+type Mounted = { window: WindowProxy | null; html: string };
+
+const hosts = new WeakMap<CanvasSession, FrameHost>();
+
+/** The session's frame host (made on first use). */
+export function frameHost(session: CanvasSession): FrameHost {
+  let host = hosts.get(session);
+  if (!host) hosts.set(session, (host = new FrameHost(session)));
+  return host;
+}
+
+export class FrameHost {
+  readonly session: CanvasSession;
+  #buses = new Map<string, FrameBus>();
+  #mounted = new Map<string, Mounted>();
+  /** Data URLs of assets by id, made once: frames in opaque origins can load them. */
+  #assetUrls = new Map<string, string>();
+  #stop: (() => void)[] = [];
+
+  constructor(session: CanvasSession) {
+    this.session = session;
+    const onMessage = (event: MessageEvent<unknown>) => this.#windowMessage(event);
+    window.addEventListener('message', onMessage);
+    this.#stop.push(
+      () => window.removeEventListener('message', onMessage),
+      session.onApplied(({ applied }) => this.#applied(applied)),
+      session.addSettler(() => this.settle()),
+      // A new runtime script needs a fresh load: frames remount (FrameView keys on it).
+      onFrameRuntime(() => undefined),
+    );
+  }
+
+  /** The bus of a frame (made on first use; connected while the frame is mounted). */
+  bus(frame: string): FrameBus {
+    let bus = this.#buses.get(frame);
+    if (!bus) {
+      this.#buses.set(frame, (bus = new FrameBus(frame)));
+      bus.on('uo:commit', (message) => this.#commit(frame, message));
+    }
+    return bus;
+  }
+
+  /** The frames mounted now (the shown page's visible frames). */
+  mounted(): string[] {
+    return [...this.#mounted.keys()];
+  }
+
+  /** The render form an iframe loads: the frame's HTML, the runtime, asset URLs. */
+  render(frame: string): Rendered {
+    const canvas = this.session.canvas;
+    const assetUrls: Record<string, string> = {};
+    try {
+      for (const ref of canvas.frameAssets(frame).refs) {
+        if (ref.missing || assetUrls[ref.asset] !== undefined) continue;
+        const url = this.#assetUrl(ref.asset);
+        if (url) assetUrls[ref.asset] = url;
+      }
+    } catch {
+      /* A frame that is gone has no assets. */
+    }
+    return canvas.renderFrame(frame, { runtime: frameRuntime(), assetUrls });
+  }
+
+  #assetUrl(asset: string): string | undefined {
+    const known = this.#assetUrls.get(asset);
+    if (known) return known;
+    const canvas = this.session.canvas;
+    const entry = canvas.assets().find((a) => a.id === asset);
+    if (!entry) return undefined;
+    const bytes = canvas.assetBytes(asset);
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += 0x8000)
+      binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    const url = `data:${entry.mime};base64,${btoa(binary)}`;
+    this.#assetUrls.set(asset, url);
+    return url;
+  }
+
+  /** Called by `FrameView` when its iframe is in the DOM, with the HTML it loads. */
+  attach(frame: string, window: WindowProxy | null, html: string): void {
+    this.bus(frame).disconnect();
+    this.#mounted.set(frame, { window, html });
+  }
+
+  /** Called by `FrameView` when its iframe leaves the DOM. */
+  detach(frame: string, window: WindowProxy | null): void {
+    const mounted = this.#mounted.get(frame);
+    if (mounted && mounted.window !== window) return;
+    this.#mounted.delete(frame);
+    this.#buses.get(frame)?.disconnect();
+  }
+
+  #windowMessage(event: MessageEvent<unknown>): void {
+    const data = event.data as FrameMessage | null;
+    if (!data || typeof data !== 'object' || data.type !== 'uo:ready') return;
+    for (const [frame, mounted] of this.#mounted) {
+      if (mounted.window === null || event.source !== mounted.window) continue;
+      this.#connect(frame, mounted);
+      return;
+    }
+  }
+
+  #connect(frame: string, mounted: Mounted): void {
+    const bus = this.bus(frame);
+    let rendered: Rendered;
+    try {
+      rendered = this.render(frame);
+    } catch {
+      return;
+    }
+    const channel = new MessageChannel();
+    mounted.window?.postMessage(
+      { type: 'uo:port', unmarked: rendered.unmarked, basis: bus.basis },
+      '*',
+      [channel.port2],
+    );
+    bus.connect(channel.port1);
+    // The canvas changed between the load and the runtime's start.
+    if (rendered.html !== mounted.html) this.#send(frame, rendered);
+  }
+
+  #send(frame: string, rendered: Rendered): void {
+    const mounted = this.#mounted.get(frame);
+    if (!mounted) return;
+    mounted.html = rendered.html;
+    const bus = this.bus(frame);
+    if (!bus.ready) return;
+    bus.send({
+      type: 'uo:render',
+      html: rendered.html,
+      unmarked: rendered.unmarked,
+      basis: bus.basis,
+    });
+  }
+
+  /** Sends the frame its render form again when it changed. */
+  refresh(frame: string): void {
+    if (!this.#mounted.has(frame)) return;
+    let rendered: Rendered;
+    try {
+      rendered = this.render(frame);
+    } catch {
+      return;
+    }
+    if (rendered.html !== this.#mounted.get(frame)?.html) this.#send(frame, rendered);
+  }
+
+  #applied(applied: Applied | undefined): void {
+    for (const change of applied?.changes ?? []) {
+      if (change.kind === 'asset.changed' || change.kind === 'asset.deleted')
+        if (change.id) this.#assetUrls.delete(change.id);
+    }
+    const all = !applied || applied.changes.some((c) => !FRAME_ONLY.has(c.kind));
+    const frames = all
+      ? this.mounted()
+      : [...new Set(applied.changes.map((c) => c.frame).filter((f) => f !== undefined))];
+    for (const frame of frames) this.refresh(frame);
+  }
+
+  /** A runtime's commit (CANVAS-EDIT-004): applied as one batch, then the render echoed. */
+  #commit(frame: string, message: FrameMessage): void {
+    const bus = this.bus(frame);
+    const basis = typeof message['basis'] === 'number' ? message['basis'] : bus.basis;
+    const ops = Array.isArray(message['ops']) ? (message['ops'] as Op[]) : [];
+    const valid =
+      ops.length > 0 &&
+      ops.every(
+        (op) =>
+          typeof op === 'object' &&
+          op !== null &&
+          COMMITTABLE.has(op.type) &&
+          (op as { frame?: unknown }).frame === frame,
+      );
+    const join = typeof message['join'] === 'string' ? message['join'] : undefined;
+    bus.basis = basis + 1;
+    const before = this.#mounted.get(frame)?.html;
+    // An applied batch sends the new render itself (`#applied`), with the new basis.
+    if (valid && this.session.apply(ops, { join }) && this.#mounted.get(frame)?.html !== before)
+      return;
+    // Refused, or nothing to render: the runtime gets the stored state back.
+    try {
+      const rendered = this.render(frame);
+      const mounted = this.#mounted.get(frame);
+      if (mounted) mounted.html = rendered.html;
+      bus.send({
+        type: 'uo:render',
+        html: rendered.html,
+        unmarked: rendered.unmarked,
+        basis: bus.basis,
+      });
+    } catch {
+      /* The frame is gone. */
+    }
+  }
+
+  /** Sends `uo:settle` to every connected frame and waits for the replies (CANVAS-EDIT-045). */
+  async settle(): Promise<void> {
+    await Promise.all(
+      this.mounted()
+        .map((f) => this.#buses.get(f))
+        .filter((b): b is FrameBus => b?.ready === true)
+        .map((b) => b.request('uo:settle')),
+    );
+  }
+
+  /** Sends a message to every connected frame (`uo:view`, for example). */
+  broadcast(message: FrameMessage): void {
+    for (const frame of this.mounted()) this.#buses.get(frame)?.send(message);
+  }
+
+  dispose(): void {
+    for (const stop of this.#stop) stop();
+    for (const bus of this.#buses.values()) bus.disconnect();
+    this.#buses.clear();
+    this.#mounted.clear();
+    hosts.delete(this.session);
+  }
+}

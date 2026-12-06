@@ -1,0 +1,104 @@
+# The canvas editor
+
+The editor of a canvas tab (spec/canvas: stage.md, editing.md, import-export.md). It is one
+caller of the engine (`@usual-office/core/canvas`). Four seams join its parts.
+
+| Folder or file                                         | Owner                                                                        |
+| ------------------------------------------------------ | ---------------------------------------------------------------------------- |
+| `session.ts`                                           | The open canvas: view state, `apply`, undo (shell)                           |
+| `actions.ts`                                           | The command registry (shell)                                                 |
+| `slots.tsx`                                            | The sidebars' slots (shell)                                                  |
+| `frames/`                                              | The frame host: iframes, render forms, the message bus (shell)               |
+| `register.ts`                                          | One import per part, which registers its commands, panes and runtime at load |
+| `stage/`, `shell/`                                     | The chrome, camera, tools, frame selection and the rest of stage.md (shell)  |
+| `runtime/`, `design/`, `edit/`                         | The frame runtime, Design and HTML panes, element editing (editing)          |
+| `assets/`, `tokens/`, `prototype/`, `comments/`, `io/` | Design systems, comments, files (panels)                                     |
+
+## `CanvasSession` (`session.ts`)
+
+One per open canvas tab. It owns the engine handle (`session.canvas`) and frees it.
+
+- `session.view` is a `CanvasView`, a new object on every change: `page` (shown page id),
+  `selection` (frame ids of the shown page), `picked` (`{ frame, elements } | null`), `mode`
+  (`'editing' | 'prototype' | 'comment' | 'viewing'`), `tool` (`'select' | 'hand' | 'frame' |
+'rectangle' | 'ellipse' | 'pen' | 'text'`), `camera` (`{ x, y, zoom }`: design point `p` is at
+  stage origin + (x, y) + p × zoom), `revision`, `canUndo`, `canRedo`.
+- React: `useCanvasView(session, (v) => v.picked)` re-renders when that part changes;
+  `useCanvasSession(session)` on every change. Outside React: `session.subscribe(listener)`.
+- Changing the view: `showPage(id)`, `select(frameIds)`, `pick({ frame, elements } | null)`
+  (picking selects that frame), `setMode(mode)`, `setTool(tool)`, `setCamera(camera)`.
+- **`session.apply(ops, { join?, select?, page? })`** applies one batch with the local author
+  and `Date.now()`, records the undo step (same `join` key within 1,500 ms joins the step on
+  top; an empty reverse adds none; at most 100 steps), schedules the save, and tells
+  subscribers. A refused batch shows its message as a toast and returns `undefined`; in Viewing
+  it returns `undefined` without applying. `applyOrThrow` throws the `CoreError` instead.
+  `select`/`page` say what to show after it. `sealStep()` makes the next batch a new step.
+- `session.undo()` and `redo()` (async) first run every settler (`addSettler`), apply the
+  step's reverses as one engine unit, and show the page the step changed with its frames
+  selected. A refused reverse drops the step and says "This change can't be undone because the
+  frame has changed since."
+- `session.onApplied(({ applied, source }) => …)` runs after every batch that reached the canvas
+  (`source`: `'edit' | 'undo' | 'redo' | 'reload'`; `applied` is `undefined` on reload, when
+  another browser tab's save replaced the canvas).
+
+## Commands (`actions.ts`)
+
+`actions` is the one `ActionRegistry`. Register commands at module load from your part's
+module, and add that module to `register.ts`:
+
+```ts
+import { actions } from '../actions.ts';
+actions.register({
+  id: 'object.group',                // unique, `<area>.<name>`
+  label: 'Group',                    // or (cx) => string, for "Delete 3 Frames"
+  menu: 'object', section: 'group', order: 100, // menubar placement; a line between sections
+  submenu: 'Distribute',             // optional: inside a submenu of that label
+  group: 'Edit',                     // CANVAS-STAGE-033's group (Keyboard Shortcuts, search)
+  keys: ['Mod+g'],                   // see below
+  edits: true,                       // applies a batch: off in Viewing
+  enabled: (cx) => …, checked: (cx) => …, hidden: (cx) => …,
+  run: (cx) => …,                    // cx: { session, source, point?, target?, event? }
+});
+```
+
+Keys: `Mod` is ⌘ on a Mac and Ctrl elsewhere, `Alt` is ⌥; the last part is a
+`KeyboardEvent.key` (`d`, `=`, `ArrowLeft`) or a physical `KeyboardEvent.code` (`KeyA`,
+`Digit1`, `Quote`, `BracketLeft`; use codes with Alt and Shift+digit). Prefix `mac:` or
+`other:` for one platform. Bare keys run only with the keyboard in the stage; set
+`anywhere: true` for chords that also work in fields. The menubar, context menus, the search
+box and the Keyboard Shortcuts dialog list what is registered; `actions.run(id, cx)` runs one.
+
+## Sidebar slots (`slots.tsx`)
+
+`registerSlot(name, Component)`; the component gets `{ session, frame? }`. Until one is
+registered the shell shows an empty pane. Slots: `left.assets`, `left.tokens`,
+`layers.elements` (element rows under an open frame row; gets `frame`), `right.design` (shown
+when a frame is selected or elements are picked; with nothing selected the shell shows the
+page's Background), `right.prototype`, `right.html`, `right.comments` (Comment mode), and
+`stage.overlay` (drawn over the stage in its own coordinates; read the camera from the view).
+
+## The frame host (`frames/`)
+
+`frameHost(session)` returns the session's `FrameHost`. Each visible frame of the shown page is
+an `<iframe sandbox="allow-scripts">` whose `srcdoc` is `renderFrame(frame, { runtime,
+assetUrls })` (asset bytes as data URLs). It loads once and never reloads while its frame is on
+the page; later changes are sent as `uo:render`.
+
+- `host.bus(frame)` is the frame's `FrameBus`: `send(message)`, `request(type, fields,
+timeout?)` → `Promise<result | null>` (a reply is `{ type: '<type>-result', reqId, result }`;
+  `null` after 2,000 ms, 15,000 ms for `uo:snapshot`), `on(type, handler)` for messages from the
+  runtime, `onReady(listener)`, `ready`. Messages sent before the port connects are queued.
+- The handshake: the runtime posts `{ type: 'uo:ready' }` to `parent`; the host (checking
+  `event.source`) posts `{ type: 'uo:port', unmarked, basis }` with a `MessagePort`, then
+  sends `uo:render` if the canvas changed since the load.
+- After every applied batch the host sends `{ type: 'uo:render', html, unmarked, basis }` to
+  each mounted frame whose render form changed (all mounted frames when tokens, components,
+  assets or fonts changed).
+- `uo:commit` (`{ ops, basis, join }`) is handled here: only `setStyle`, `setAttribute`,
+  `setClass`, `setText`, `replaceChildren`, `replaceElement` for that frame, applied as one
+  batch with `join`; then the render is sent with `basis + 1` (refused: the stored state).
+- Undo and redo first `request('uo:settle')` every connected frame.
+- `host.broadcast(message)` sends to every mounted frame; `host.mounted()` lists them.
+- The runtime script: `setFrameRuntime(script)` from `frames/runtime.ts` (the runtime part
+  calls it at load). Until then a stub runs that only connects and replaces the document on
+  `uo:render`. A new script remounts the frames.
