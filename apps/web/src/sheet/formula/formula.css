@@ -232,8 +232,9 @@
   }
 
   .formula-feedback {
-    display: inline-block;
-    margin: 6px 12px;
+    display: block;
+    width: fit-content;
+    margin: 6px 12px 6px auto;
   }
 
   .formula-help-links {
@@ -247,8 +248,9 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    height: 32px;
-    padding: 0 14px;
+    box-sizing: border-box;
+    min-height: 32px;
+    padding: 4px 14px;
     cursor: pointer;
   }
 
@@ -263,10 +265,8 @@
 
   .formula-suggestion-about {
     min-width: 0;
-    overflow: hidden;
     color: var(--muted, #5f6368);
     font-size: 12px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 }

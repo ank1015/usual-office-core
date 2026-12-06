@@ -11,6 +11,8 @@ pub(super) enum Kind {
     Number,
     /// A table reference with brackets, such as `Table1[Column]`.
     Structured,
+    /// A bracketed name in the declaration of a LAMBDA.
+    OptionalParameter,
     /// An error value written as a literal, such as `#REF!`.
     Error,
     Word,
@@ -184,6 +186,9 @@ pub(super) fn tokenize(input: &str) -> Option<Vec<Token>> {
     loop {
         rest = rest.trim_start();
         if rest.is_empty() {
+            if input.as_bytes().contains(&b'[') {
+                mark_optional_parameters(input, &mut tokens);
+            }
             return Some(tokens);
         }
         let start = input.len() - rest.len();
@@ -193,6 +198,35 @@ pub(super) fn tokenize(input: &str) -> Option<Vec<Token>> {
             span: start..start + len,
         });
         rest = &rest[len..];
+    }
+}
+
+// Mark the bracketed declarations for both the parser and the formula rewriters. A bracketed
+// expression in the body still belongs to its worksheet table.
+fn mark_optional_parameters(input: &str, tokens: &mut [Token]) {
+    for start in 0..tokens.len().saturating_sub(2) {
+        let function = &tokens[start];
+        if function.kind != Kind::Word
+            || tokens[start + 1].kind != Kind::Open
+            || !input[function.span.clone()].eq_ignore_ascii_case("LAMBDA")
+        {
+            continue;
+        }
+        let mut parameter = start + 2;
+        while tokens
+            .get(parameter + 1)
+            .is_some_and(|t| t.kind == Kind::Comma)
+        {
+            let token = &mut tokens[parameter];
+            match token.kind {
+                Kind::Word => {}
+                Kind::Structured if input[token.span.clone()].starts_with('[') => {
+                    token.kind = Kind::OptionalParameter;
+                }
+                _ => break,
+            }
+            parameter += 2;
+        }
     }
 }
 
@@ -539,6 +573,26 @@ impl<F: Fn(&str) -> Option<usize>> Parser<'_, F> {
                 Some(Expr::Literal(value))
             }
             Kind::Structured => TableRef::parse(text).map(|t| Expr::Table(Box::new(t))),
+            Kind::OptionalParameter => {
+                let name = text[1..text.len() - 1].trim();
+                let valid = if let Some(rest) = name.strip_prefix('\\') {
+                    !rest.is_empty() && rest.chars().all(name_char)
+                } else {
+                    name.starts_with(|c: char| c.is_alphabetic() || c == '_')
+                        && name.chars().all(name_char)
+                        && !matches!(End::parse(name), Some(End::Cell(..)))
+                        && !name.eq_ignore_ascii_case("true")
+                        && !name.eq_ignore_ascii_case("false")
+                };
+                Some(if valid {
+                    Expr::Local {
+                        name: name.to_ascii_lowercase(),
+                        optional: true,
+                    }
+                } else {
+                    Expr::Invalid
+                })
+            }
             Kind::Error => error_literal(text).map(|(code, _)| Expr::Literal(Value::Error(code))),
             Kind::Text => Some(Expr::Literal(Value::Text(
                 text[1..text.len() - 1].replace("\"\"", "\""),
@@ -676,17 +730,27 @@ impl Formula {
         let mut names = std::collections::HashSet::new();
         for i in (0..args.len() - 1).step_by(stride) {
             let declaration = args[i];
-            let Expr::Table(reference) = &self.nodes[declaration] else {
-                continue;
+            let (name, optional) = match &self.nodes[declaration] {
+                Expr::Table(reference) if reference.implicit && reference.sheet.is_none() => {
+                    (reference.table.to_ascii_lowercase(), false)
+                }
+                Expr::Local {
+                    name,
+                    optional: true,
+                } if stride == 1 => (name.clone(), true),
+                _ => continue,
             };
-            if !reference.implicit || reference.sheet.is_some() {
+            // Excel reserves R and C for worksheet names and LET, but its LAMBDA helper
+            // examples use them as local parameters, where bare letters are unambiguous.
+            if stride == 2 && matches!(name.as_str(), "r" | "c")
+                || stride == 1 && name.contains('.')
+            {
                 continue;
             }
-            let name = reference.table.to_ascii_lowercase();
-            if name == "r" || name == "c" || stride == 1 && name.contains('.') {
-                continue;
-            }
-            self.nodes[declaration] = Expr::Local(name.clone());
+            self.nodes[declaration] = Expr::Local {
+                name: name.clone(),
+                optional,
+            };
             names.insert(name);
             let start = args[i + stride - 1] + 1;
             let stop = args
@@ -706,7 +770,10 @@ impl Formula {
                     && reference.sheet.is_none()
                     && names.contains(&reference.table.to_ascii_lowercase())
                 {
-                    *node = Expr::Local(reference.table.to_ascii_lowercase());
+                    *node = Expr::Local {
+                        name: reference.table.to_ascii_lowercase(),
+                        optional: false,
+                    };
                 }
             }
         }

@@ -78,3 +78,60 @@ fn lambda_and_let_lift_arithmetic_over_referenced_cells() {
     assert_eq!(value(&wb, "C1"), n(7.0));
     assert_eq!(value(&wb, "C2"), n(10.0));
 }
+
+#[test]
+fn inline_helpers_spill_the_whole_result() {
+    let wb = book(&[
+        ("A1", "1"),
+        ("B1", "2"),
+        ("A2", "3"),
+        ("B2", "4"),
+        ("A3", "5"),
+        ("B3", "6"),
+        ("D1", "=BYROW(A1:B3,LAMBDA(r,SUM(r)))"),
+        ("D5", "=BYCOL(A1:B3,LAMBDA(c,SUM(c)))"),
+        ("D7", "=MAKEARRAY(3,2,LAMBDA(r,c,r*c))"),
+    ]);
+    for (at, expected) in [
+        ("D1", 3.),
+        ("D2", 7.),
+        ("D3", 11.),
+        ("D5", 9.),
+        ("E5", 12.),
+        ("D7", 1.),
+        ("E7", 2.),
+        ("D8", 2.),
+        ("E8", 4.),
+        ("D9", 3.),
+        ("E9", 6.),
+    ] {
+        assert_eq!(value(&wb, at), n(expected), "{at}");
+    }
+}
+
+#[test]
+fn let_binds_three_or_more_names_in_order() {
+    each(&[
+        ("=LET(a,1,b,a+1,d,a+b,a+b+d)", n(6.)),
+        (
+            "=LET(first,1,second,first+1,third,first+second,fourth,second+third,first+fourth)",
+            n(6.),
+        ),
+        ("=LET(a,1,b,a+1,d,a+b,e,b+d,f,d+e,g,e+f,g)", n(13.)),
+        ("=LET(a,1,b,2,c,3,a+b+c)", VALUE),
+    ]);
+}
+
+#[test]
+fn bracketed_lambda_parameters_can_be_omitted() {
+    each(&[
+        ("=LAMBDA(x,[y],ISOMITTED(y))(4)", b(true)),
+        ("=LAMBDA(x,[y],ISOMITTED(y))(4,)", b(true)),
+        ("=LAMBDA(x,[y],ISOMITTED(y))(4,0)", b(false)),
+        (
+            "=LET(f,LAMBDA(x,[y],[z],IF(ISOMITTED(z),IF(ISOMITTED(y),x,y),z)),f(4,9))",
+            n(9.),
+        ),
+        ("=LAMBDA(x,y,ISOMITTED(y))(4)", VALUE),
+    ]);
+}

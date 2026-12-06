@@ -308,3 +308,18 @@ fn converting_a_table_rewrites_local_and_remote_references_and_undoes_the_filter
     workbook.apply_ops_with_reverse(change.reverse).unwrap();
     assert_eq!(usual_sheets::file::to_json(&workbook), before);
 }
+
+#[test]
+fn a_table_column_rename_leaves_lambda_parameters_alone() {
+    let mut workbook = sales();
+    let formula = "=LAMBDA([Units],IF(ISOMITTED(Units),4,Units))()+SUM(Sales[Units])";
+    set(&mut workbook, "C2", formula);
+    assert_eq!(value(&workbook, "C2"), n(64.0));
+
+    set(&mut workbook, "B1", "Quantity");
+    assert_eq!(
+        input(&workbook, "C2"),
+        formula.replace("Sales[Units]", "Sales[Quantity]")
+    );
+    assert_eq!(value(&workbook, "C2"), n(64.0));
+}

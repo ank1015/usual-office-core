@@ -13,6 +13,7 @@ const EXAMPLES: Record<string, string> = {
   MIN: '=MIN(A1:A3)',
   ROUND: '=ROUND(A1,2)',
   SUMIF: '=SUMIF(A1:A3,">0",B1:B3)',
+  TEXTSPLIT: '=TEXTSPLIT(A1,",",";")',
   XLOOKUP: '=XLOOKUP(D1,A1:A3,B1:B3)',
 };
 
@@ -37,8 +38,17 @@ const ARGUMENTS: Record<string, string> = {
   value_if_true: 'The value to return when the condition is TRUE.',
 };
 
+const TEXTSPLIT_ARGUMENTS: Record<string, string> = {
+  col_delimiter: 'The delimiter that marks where the text splits into columns.',
+  row_delimiter: 'The delimiter that marks where the text splits into rows.',
+  ignore_empty: 'TRUE skips empty results between consecutive delimiters. FALSE keeps them.',
+  match_mode: 'Use 0 for case-sensitive matching or 1 to ignore case.',
+  pad_with: 'The value used to fill missing positions. The default is #N/A.',
+};
+
 export function argumentHelp(functionName: string, argument: string) {
   const key = argument.replaceAll('[', '').replaceAll(']', '').replace(/\d+$/, '');
+  if (functionName === 'TEXTSPLIT' && TEXTSPLIT_ARGUMENTS[key]) return TEXTSPLIT_ARGUMENTS[key];
   if (key === 'number' && functionName === 'SUM') return 'The number or range of cells to add.';
   if (key === 'number') return 'The number or cell reference to use.';
   return ARGUMENTS[key];

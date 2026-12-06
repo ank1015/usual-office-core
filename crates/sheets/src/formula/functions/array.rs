@@ -8,7 +8,7 @@ use std::rc::Rc;
 use crate::{FormulaError as Code, Value};
 
 use super::super::eval::{Array, MAX_ARRAY, Operand, Result, finite, truth};
-use super::{Call, Grid, array, whole};
+use super::{Call, array, whole};
 
 /// A default for omitted arguments in Excel's dynamic array functions.
 fn optional_number(c: &Call, i: usize, default: f64) -> Result<f64> {
@@ -196,14 +196,6 @@ pub(super) fn filter(c: &mut Call) -> Result<Operand> {
 pub(super) fn transpose(c: &mut Call) -> Result<Operand> {
     let source = c.grid(0).to_array(c.book)?;
     Ok(array(source.transposed()))
-}
-
-pub(super) fn arrayformula(c: &mut Call) -> Result<Operand> {
-    Ok(match c.grid(0) {
-        Grid::Value(value) => Operand::Value(value),
-        Grid::Cell(value) => Operand::Cell(value),
-        grid => array(grid.to_array(c.book)?.as_ref().clone()),
-    })
 }
 
 fn rectangle(

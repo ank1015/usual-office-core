@@ -546,3 +546,36 @@ test('the empty Name Box offers guidance and opens Name Manager', async ({ page 
   await named.getByRole('menuitem', { name: 'Manage…' }).click();
   await expect(page.getByRole('dialog', { name: 'Name Manager' })).toBeVisible();
 });
+
+test('[SHEETS-FORMULA-017] all TEXTSPLIT arguments fit or can be scrolled into view', async ({
+  page,
+}) => {
+  await newSpreadsheet(page);
+  await ribbon(page).getByRole('button', { name: 'Insert Function' }).click();
+  const picker = page.getByRole('dialog', { name: 'Insert function' });
+  await picker.getByRole('searchbox').fill('TEXTSPLIT');
+  await picker.getByRole('button', { name: 'Next' }).click();
+  const args = page.getByRole('dialog', { name: 'Function Arguments' });
+  await expect(args.getByRole('textbox', { name: 'Match_mode' })).toBeInViewport({ ratio: 1 });
+  await expect(args.getByRole('textbox', { name: 'Pad_with' })).toBeInViewport({ ratio: 1 });
+  await expect(args.getByText('Formula result =', { exact: true })).toBeInViewport();
+
+  await page.setViewportSize({ width: 1000, height: 520 });
+  for (const [name, input] of [
+    ['Text', '"oneXtwo;three"'],
+    ['Col_delimiter', '"x"'],
+    ['Row_delimiter', '";"'],
+    ['Ignore_empty', 'TRUE'],
+    ['Match_mode', '1'],
+    ['Pad_with', '"pad"'],
+  ]) {
+    await args.getByRole('textbox', { name, exact: true }).fill(input);
+  }
+  const pad = args.getByRole('textbox', { name: 'Pad_with' });
+  await pad.scrollIntoViewIfNeeded();
+  await expect(pad).toBeInViewport({ ratio: 1 });
+  await expect(args.getByRole('button', { name: 'OK' })).toBeInViewport({ ratio: 1 });
+  await args.getByRole('button', { name: 'OK' }).click();
+  await expect(cell(page, 'B1')).toHaveText('two');
+  await expect(cell(page, 'B2')).toHaveText('pad');
+});

@@ -625,3 +625,30 @@ test('autocomplete inserts a LAMBDA helper from the function catalog', async ({ 
   await page.keyboard.type('2,2,LAMBDA(i,j,i*j))\n');
   await expect(cell(page, 'B2')).toHaveText('4');
 });
+
+test('autocomplete shows the complete description of the selected function', async ({ page }) => {
+  await newSpreadsheet(page);
+  await cell(page, 'A1').click();
+  await page.keyboard.type('=TEXT');
+  const selected = suggestions(page).getByRole('option', { name: 'TEXT', exact: true });
+  await expect(selected).toHaveAttribute('aria-selected', 'true');
+  const description = selected.getByText(
+    'Converts a number into text according to a specified format.',
+  );
+  await expect(description).toBeVisible();
+  expect(await description.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
+test('TEXTSPLIT help highlights the description of the argument being edited', async ({ page }) => {
+  await newSpreadsheet(page);
+  await cell(page, 'A1').click();
+  await page.keyboard.type('=TEXTSPLIT(B1,');
+  const help = page.getByRole('tooltip', { name: 'TEXTSPLIT help' });
+  const current = help.locator('.formula-help-arguments [data-current]');
+  await expect(current).toContainText('col_delimiter');
+  await expect(current).toContainText('where the text splits into columns');
+
+  await page.keyboard.type('"x",');
+  await expect(current).toContainText('row_delimiter');
+  await expect(current).toContainText('where the text splits into rows');
+});

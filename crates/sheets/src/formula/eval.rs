@@ -175,7 +175,7 @@ enum Task {
     IfError(Node, bool),
     IfErrorMerge(bool),
     Array(Node, usize),
-    /// Sets whether ranges are arrays: inside `ARRAYFORMULA`, and in the arguments of functions
+    /// Sets whether ranges are arrays: in the arguments of functions
     /// that work on arrays (`SUMPRODUCT(A1:A3*B1:B3)`).
     Mode(bool),
     /// Gives the formula's answer; true when the formula is a written reference.
@@ -666,12 +666,14 @@ impl Evaluation {
     fn enter(&mut self, formula: &Formula, node: Node, book: &Book) {
         match &formula.nodes[node] {
             Expr::NamedLambda(target) => self.tasks.push(Task::Enter(*target)),
-            Expr::Local(_) => {
+            Expr::Local { name, .. } => {
                 let value = self
                     .bindings
                     .iter()
                     .rev()
-                    .find(|(binding, _)| formula.nodes[*binding] == formula.nodes[node])
+                    .find(|(binding, _)| {
+                        matches!(&formula.nodes[*binding], Expr::Local { name: local, .. } if local == name)
+                    })
                     .map_or(Operand::Value(Value::Error(Code::Name)), |(_, v)| v.clone());
                 self.operands.push(value);
             }
@@ -758,13 +760,31 @@ impl Evaluation {
                     || bindings
                         .iter()
                         .step_by(stride)
-                        .any(|&n| !matches!(formula.nodes[n], Expr::Local(_)))
+                        .any(|&n| !matches!(formula.nodes[n], Expr::Local { .. }))
                 {
                     return self.push(Err(Code::Value));
                 }
                 if lazy == Lazy::Lambda {
+                    let required = bindings
+                        .iter()
+                        .take_while(|&&n| {
+                            !matches!(formula.nodes[n], Expr::Local { optional: true, .. })
+                        })
+                        .count();
+                    if bindings[required..].iter().any(|&n| {
+                        matches!(
+                            formula.nodes[n],
+                            Expr::Local {
+                                optional: false,
+                                ..
+                            }
+                        )
+                    }) {
+                        return self.push(Err(Code::Value));
+                    }
                     self.operands.push(Operand::Closure(Rc::new(Closure {
                         parameters: bindings.to_vec(),
+                        required,
                         body: *body,
                         captured: self.bindings.clone(),
                     })));
@@ -920,7 +940,7 @@ impl Evaluation {
     }
 
     /// The operand as an array, when it is one: always for an array, and for a range of more
-    /// than one cell inside `ARRAYFORMULA`.
+    /// than one cell in array mode.
     fn array(&self, operand: &Operand, book: &Book) -> Option<Rc<Array>> {
         match operand {
             Operand::Array(array) if array.values.len() > 1 => Some(array.clone()),
@@ -1420,13 +1440,14 @@ mod iteration;
 #[derive(Clone, Debug)]
 pub(super) struct Closure {
     parameters: Vec<Node>,
+    required: usize,
     body: Node,
     captured: Vec<(Node, Operand)>,
 }
 
 impl Evaluation {
     fn apply_closure(&mut self, closure: &Closure, args: Vec<Operand>) {
-        if closure.parameters.len() != args.len() {
+        if !(closure.required..=closure.parameters.len()).contains(&args.len()) {
             return self.push(Err(Code::Value));
         }
         if self.call_depth >= 253 {
@@ -1437,8 +1458,13 @@ impl Evaluation {
             &mut self.bindings,
             closure.captured.clone(),
         )));
-        self.bindings
-            .extend(closure.parameters.iter().copied().zip(args));
+        self.bindings.extend(
+            closure
+                .parameters
+                .iter()
+                .copied()
+                .zip(args.into_iter().chain(std::iter::repeat(Operand::Omitted))),
+        );
         self.enter_as_array(closure.body);
     }
 }

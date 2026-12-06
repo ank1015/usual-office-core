@@ -1,4 +1,4 @@
-//! Arrays: literals, functions that give arrays, `ARRAYFORMULA`, and how an array answer spills
+//! Arrays: literals, functions that give arrays, LET, and how an array answer spills
 //! into the cells around its formula.
 
 mod common;
@@ -148,7 +148,7 @@ fn spilling_survives_merging_and_reopening() {
 }
 
 #[test]
-fn arrayformula_applies_operators_and_functions_to_ranges() {
+fn let_applies_operators_and_functions_to_ranges() {
     let mut workbook = book(&[
         ("A1", "1"),
         ("A2", "2"),
@@ -156,12 +156,12 @@ fn arrayformula_applies_operators_and_functions_to_ranges() {
         ("B1", "10"),
         ("B2", "20"),
         ("B3", "30"),
-        ("C1", "=ARRAYFORMULA(A1:A3*B1:B3)"),
-        ("D1", "=ARRAYFORMULA(IF(A1:A3>1, \"big\", \"small\"))"),
-        ("E1", "=ARRAYFORMULA(LEN(B1:B3&\"x\"))"),
-        ("F1", "=ARRAYFORMULA(A1:A3)"),
-        ("G1", "=ARRAYFORMULA(ROUND(A1:A3/3, 1))"),
-        ("H1", "=ARRAYFORMULA(SUM(A1:A3*B1:B3))"),
+        ("C1", "=LET(result,A1:A3*B1:B3,result)"),
+        ("D1", "=LET(result,IF(A1:A3>1, \"big\", \"small\"),result)"),
+        ("E1", "=LET(result,LEN(B1:B3&\"x\"),result)"),
+        ("F1", "=TRANSPOSE(TRANSPOSE(A1:A3))"),
+        ("G1", "=LET(result,ROUND(A1:A3/3, 1),result)"),
+        ("H1", "=LET(result,SUM(A1:A3*B1:B3),result)"),
     ]);
     assert_eq!(
         grid(&workbook, &["C1", "C2", "C3"]),
@@ -179,7 +179,7 @@ fn arrayformula_applies_operators_and_functions_to_ranges() {
     assert_eq!(value(&workbook, "C2"), n(100.0));
     assert_eq!(value(&workbook, "H1"), n(200.0));
     // A row and a column stretch to a rectangle.
-    set(&mut workbook, "J1", "=ARRAYFORMULA(A1:A3*{1,10})");
+    set(&mut workbook, "J1", "=LET(result,A1:A3*{1,10},result)");
     assert_eq!(
         grid(&workbook, &["J1", "K1", "K3"]),
         [n(1.0), n(10.0), n(30.0)]
@@ -195,7 +195,7 @@ fn arrayformula_applies_operators_and_functions_to_ranges() {
     assert_eq!(value(&workbook, "Q1"), VALUE);
     set(&mut workbook, "Q1", "=IFERROR(A1:A2)");
     assert_eq!(value(&workbook, "Q1"), VALUE);
-    // Outside ARRAYFORMULA, a range in a formula's row gives that row's cell.
+    // Outside array context, a range in a formula's row gives that row's cell.
     set(&mut workbook, "N2", "=A1:A3*2");
     assert_eq!(value(&workbook, "N2"), n(10.0));
     set(&mut workbook, "N5", "=A1:A3*2");
@@ -207,9 +207,9 @@ fn errors_in_arrays_and_iferror() {
     let workbook = book(&[
         ("A1", "1"),
         ("A2", "0"),
-        ("B1", "=ARRAYFORMULA(IFERROR(1/A1:A2, \"none\"))"),
-        ("C1", "=ARRAYFORMULA(1/A1:A2)"),
-        ("D1", "=ARRAYFORMULA(ISERROR(1/A1:A2))"),
+        ("B1", "=LET(result,IFERROR(1/A1:A2, \"none\"),result)"),
+        ("C1", "=LET(result,1/A1:A2,result)"),
+        ("D1", "=LET(result,ISERROR(1/A1:A2),result)"),
     ]);
     assert_eq!(grid(&workbook, &["B1", "B2"]), [n(1.0), t("none")]);
     assert_eq!(grid(&workbook, &["C1", "C2"]), [n(1.0), DIV0]);
@@ -369,7 +369,7 @@ fn whole_column_arrays_stop_at_the_sheet_contents() {
     let mut workbook = book(&[
         ("A1", "x"),
         ("A2", "y"),
-        ("B4", "=COUNTA(ARRAYFORMULA(A:A&\"\"))"),
+        ("B4", "=COUNTA(LET(result,A:A&\"\",result))"),
     ]);
     // A whole column reads as far as the sheet has anything (B4 here), not its million rows.
     assert_eq!(value(&workbook, "B4"), n(4.0));
