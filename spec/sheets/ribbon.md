@@ -156,7 +156,9 @@ changes are undoable and persist in version 1 workbooks.
 
 Create Filter and Remove Filter share a toggle. Clear and Reapply are direct commands.
 Filtered header text stops before the dropdown button. Group and Ungroup offer explicit
-row and column commands. Queries & Connections shows the workbook's connection status.
+row and column commands. Queries & Connections shows the workbook's connection status. The
+more-options menu has Edit Links, for the workbook's links to documents (LINK-SHEET-003), where
+Excel has Workbook Links.
 
 ### SHEETS-DATA-UI-002: Sort and validation inputs
 

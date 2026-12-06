@@ -36,7 +36,8 @@ then for a sheet `!` and the address; for an anchor, `#` and the anchor's name.
 - `'Q3 report'#Revenue summary`, `Notes#Intro`: the anchor named "Revenue summary" in the document
   "Q3 report", or "Intro" in "Notes".
 - `Summary!B4:D20`, `'Cost plan'!B4`: a sheet's range or cell.
-- `Summary#Totals`: the defined name or Sheet Table "Totals" of the sheet "Summary".
+- `Summary#Totals`: the defined name or Sheet Table "Totals" of the sheet "Summary". A hidden
+  `_Link` name (LINK-ANCHOR-001) is shown as the cells it is over, `Summary!B4:D20`.
 
 A part name with spaces or punctuation is quoted with `'`, and a `'` in it is doubled. Entering a text form resolves the
 names to IDs in this workbook at once. A name that matches no document, sheet or anchor in it is
@@ -295,8 +296,11 @@ Paste Link of it in a document makes the anchor then (as Copy Link does) and lin
 ### LINK-SHEET-002: Links in cells
 
 A cell's formula can name a document's anchor as an operand: `='Q3 report'#Revenue summary`, or
-`=LEN(Notes#Intro)`. The formula keeps the reference (LINK-REF-001) and shows its text form with
-the names as they are now. Its value is the link's cached value:
+`=LEN(Notes#Intro)`. An anchor's name with characters other than letters, digits, spaces, `_`, `.`,
+`\` and `?` is quoted as a part's name is: `=Notes#'Results (2026)'`. The formula keeps the
+reference (LINK-REF-001): the cell holds the document's and the anchor's IDs
+(`='<document ID>'#'<anchor ID>'`), and shows the text form with the names as they are now. Its
+value is the link's cached value:
 
 - A `value` is the cell's value; a date is a date serial, as Excel stores one.
 - A `text` value is a string, its paragraphs joined by line breaks.
@@ -307,19 +311,24 @@ the names as they are now. Its value is the link's cached value:
   tip gives the error in words (LINK-ERROR-002).
 
 A name that is a sheet (`=Summary#Totals`) or an address in a document is refused as Excel refuses
-a formula it cannot read. Every link in the workbook to the same place shares one cached value,
+a formula it cannot read, and so is a name that matches nothing, with the reason: "Summary is a
+sheet: link to its cells with a reference, such as =Summary!A1.", "Q3 report is not in this
+workbook." or "Revenue summary is no longer in Q3 report.". The edit stays open. Every link in the workbook to the same place shares one cached value,
 kept once in the workbook with the reference, `checked` and `error` (as Excel keeps an external
 link's cache).
 
 ### LINK-SHEET-003: Updating a sheet's links
 
-Updates follow LINK-RESOLVE-002 to LINK-RESOLVE-004, for the links in the cells shown: a new value
-is written into the workbook's cache, and the cells that depend on it recalculate. An update from
+Updates follow LINK-RESOLVE-002 to LINK-RESOLVE-004, for the links the shown sheet's formulas
+name, while a sheet is shown: a new value is written into the workbook's cache, and the cells that
+depend on it recalculate. An update from
 the source is not an undo step and is applied in Viewing too. "Update Link" on a link cell's
 right-click menu and Data › "Edit Links" update at once, as one undoable step.
 
-Data › "Edit Links" opens the dialog of LINK-UI-004 for the workbook's sheets. Its "Break Link"
-replaces every formula that uses the chosen links with its current value, as Excel's does.
+Data › "Edit Links" (and "Edit Links" on a link cell's right-click menu) opens the dialog of
+LINK-UI-004 for the links the workbook's formulas name, with "Update Now", "Open Source" and
+"Break Link". Its "Break Link" replaces every formula that uses the chosen links with its current
+value, a spill with its values, as Excel's does; a value's number format stays with the cell.
 
 ### LINK-SHEET-004: Paste Link in a sheet
 
@@ -344,6 +353,7 @@ address (`Summary!B4:D20`). "Open Source" shows the sheet's tab with the anchor'
 
 A link formula is written as its cell's value: the cached value, or for a spill the cached values in
 its cells, as constants Excel shows as they are. The formula and the workbook's link cache are kept
-in a part of the file Excel ignores, and reading the file restores them; a file from elsewhere has
+in a part of the file Excel ignores (`customXml/usualOfficeLinks.xml`), and reading the file
+restores them; a file from elsewhere has
 no such part. Hidden `_Link` names are written as hidden defined names. Formulas between sheets are
 written as Excel's own.
