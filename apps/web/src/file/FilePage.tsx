@@ -39,6 +39,8 @@ export function FilePage({ book, id }: Address) {
   const flushBeforeOpenRef = useRef<(() => void) | undefined>(undefined);
   const [docs, setDocs] = useState<FileRecord[]>([]);
   useEffect(() => {
+    // Another workbook starts without Focus or Full Screen (DOCS-BOOK-004).
+    setFocusView(false);
     const hide = () => {
       if (document.visibilityState === 'hidden') grids.current?.checkpoint();
     };
@@ -109,7 +111,6 @@ export function FilePage({ book, id }: Address) {
           resetDocView(!!previous);
           resetFind();
           resetDocumentHosts(!!previous);
-          if (!previous) setFocusView(false);
           active.current = { file: openedFile, model };
         } else if (initial && previous?.file.id === file.id)
           active.current = { ...previous, file: openedFile };

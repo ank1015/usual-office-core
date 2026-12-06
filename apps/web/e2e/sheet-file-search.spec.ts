@@ -61,14 +61,17 @@ async function abortNextFileWrite(page: Page) {
 }
 
 test.describe('the top bar', () => {
-  test('[SHEETS-CHROME-002] the title bar shows saved and failed save status', async ({ page }) => {
+  test('[SHEETS-CHROME-002] the title bar keeps saved quiet and shows a failed save', async ({
+    page,
+  }) => {
     await newSpreadsheet(page);
     const header = page.getByRole('banner');
     await expect(header.locator('use[href*="cloud"]')).toHaveCount(0);
     const status = page.getByRole('status');
     await saved(page);
-    expect((await status.boundingBox())?.width).toBeGreaterThan(40);
-    await expect(status).toHaveCSS('clip-path', 'none');
+    // Saved is for screen readers only, as in Documents.
+    expect((await status.boundingBox())?.width ?? 0).toBeLessThanOrEqual(1);
+    await expect(status).toHaveCSS('clip-path', 'inset(50%)');
 
     await abortNextFileWrite(page);
     await page.keyboard.type('lost\n');

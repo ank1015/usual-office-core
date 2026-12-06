@@ -184,11 +184,32 @@
   /* ─── Function Arguments ─────────────────────────────────────────────────────────────────── */
 
   .editor .x-function-arguments.sheet-dialog {
+    box-sizing: border-box;
     width: min(560px, calc(100vw - 32px));
   }
 
+  .x-function-arguments > form {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    max-height: min(676px, calc(100dvh - 92px));
+  }
+
+  /* Header and buttons stay; the arguments between scroll when the window is too short for them
+     all, each row its full height. */
+  .x-function-arguments .ribbon-dialog-fields {
+    grid-auto-rows: max-content;
+    align-content: start;
+    gap: 8px;
+    overflow-y: auto;
+  }
+
+  .x-function-arguments .x-function-about {
+    min-height: 0;
+    padding-top: 0;
+  }
+
   .x-arguments-name {
-    margin: 0 0 12px;
+    margin: 0;
     font-size: 14px;
     font-weight: 600;
   }
@@ -196,8 +217,6 @@
   .x-arguments {
     display: grid;
     gap: 8px;
-    max-height: 260px;
-    overflow-y: auto;
     padding: 2px;
   }
 

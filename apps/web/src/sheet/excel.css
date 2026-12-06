@@ -40,9 +40,10 @@
     --x-fast: 167ms;
     --x-normal: 267ms;
     --x-slow: 367ms;
+    /* Selawik, standing in for Segoe UI, draws "…" as one dot: the chrome's own ellipsis. */
     --x-font:
-      'Segoe UI', 'Segoe UI Web (West European)', -apple-system, BlinkMacSystemFont, Roboto,
-      'Helvetica Neue', sans-serif;
+      'UI Ellipsis', 'Segoe UI', 'Segoe UI Web (West European)', -apple-system, BlinkMacSystemFont,
+      Roboto, 'Helvetica Neue', sans-serif;
     --x-cell-font: Calibri, Carlito, 'Helvetica Neue', Arial, sans-serif;
 
     /* The names the older parts of the editor use, given Excel's colours. */
@@ -382,20 +383,20 @@
     display: none;
   }
 
-  .x-ribbon-expand {
-    position: absolute;
-    top: 0;
-    right: 8px;
-    width: 32px;
-    height: 32px;
-    padding: 0;
-    border: 0;
-    border-radius: 4px;
-    background: transparent;
+  /* Editing and Comments at the tab row's end, before the ribbon's collapse toggle, as in
+   Documents. */
+  .x-mode {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    margin: 0 6px 0 auto;
+    align-self: center;
   }
 
-  .x-ribbon-expand:hover {
-    background: var(--x-pressed);
+  /* Viewing: the commands are there, and off. */
+  .x-ribbon[data-viewing] .x-tab-panel {
+    opacity: 0.45;
   }
 
   .x-tab-panel {
@@ -456,26 +457,6 @@
     position: absolute;
     top: 4px;
     left: 4px;
-    width: 1px;
-    height: 24px;
-    background: var(--x-divider);
-    content: '';
-  }
-
-  .x-ribbon-end {
-    position: relative;
-    display: flex;
-    flex: none;
-    align-items: center;
-    height: 32px;
-    margin-left: 4px;
-    padding-left: 9px;
-  }
-
-  .x-ribbon-end::before {
-    position: absolute;
-    top: 4px;
-    left: 0;
     width: 1px;
     height: 24px;
     background: var(--x-divider);
@@ -2035,13 +2016,6 @@
 
   .x-status-button:hover {
     background: var(--x-hover);
-  }
-
-  .x-summary {
-    display: flex;
-    gap: 24px;
-    margin-right: 12px;
-    color: var(--x-text);
   }
 
   .x-status-bar .x-bar-button {

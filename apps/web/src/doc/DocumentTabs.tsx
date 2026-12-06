@@ -122,17 +122,6 @@ export function DocumentTabs({
       previous.left === left && previous.right === right ? previous : { left, right },
     );
   }
-  function scrollTab(direction: -1 | 1) {
-    const el = strip.current;
-    if (!el) return;
-    const edges = Array.from(el.children, (tab) => tab.getBoundingClientRect());
-    const { left, right } = el.getBoundingClientRect();
-    const edge =
-      direction === -1
-        ? edges.findLast((rect) => rect.left < left - 1)?.left
-        : edges.find((rect) => rect.right > right + 1)?.right;
-    if (edge !== undefined) el.scrollBy({ left: edge - (direction === -1 ? left : right) });
-  }
   const drag = useRef<Drag | null>(null);
   const tabsHidden = useTabsHidden();
   // The tab asked for is selected at once; its document follows when it is ready.
@@ -475,22 +464,6 @@ export function DocumentTabs({
 
   return (
     <>
-      {!tabsHidden && sheetEditor && (
-        <>
-          <Button
-            label="Scroll tabs left"
-            icon="tabs:left"
-            disabled={!scroll.left}
-            onClick={() => scrollTab(-1)}
-          />
-          <Button
-            label="Scroll tabs right"
-            icon="tabs:right"
-            disabled={!scroll.right}
-            onClick={() => scrollTab(1)}
-          />
-        </>
-      )}
       {tabsHidden ? (
         <MenuButton
           label="All Documents"
@@ -524,6 +497,10 @@ export function DocumentTabs({
         data-scroll-left={sheetEditor && scroll.left ? '' : undefined}
         data-scroll-right={sheetEditor && scroll.right ? '' : undefined}
         onScroll={measureTabs}
+        onWheel={(e) => {
+          // A mouse wheel scrolls the tabs that do not fit sideways; a touchpad already does.
+          if (e.deltaX === 0 && e.deltaY !== 0) e.currentTarget.scrollLeft += e.deltaY;
+        }}
       >
         {items.map((item, n) => {
           if (item.kind === 'group') {
@@ -657,7 +634,7 @@ export function DocumentTabs({
               onDrop={(e) => drop(e, d)}
               onDragEnd={dragEnd}
             >
-              <Icon icon={d.sheet ? 'page:sheet' : 'layout:docx'} size={14} />{' '}
+              <Icon icon={d.sheet ? 'page:sheet' : 'layout:docx'} size={14} />
               {d.sheet && protectedSheets.includes(d.sheet) && (
                 <svg width="13" height="13" role="img" aria-label="Protected sheet">
                   <use href="/sheet/ribbon-protection.svg#lock" />

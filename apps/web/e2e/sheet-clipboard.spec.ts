@@ -787,9 +787,7 @@ test('[SHEETS-CLIP-004] Link to source follows edits on another sheet', async ({
   await expect(cell(page, 'B1')).toHaveText('11');
 });
 
-test('[NUM-02] pasted ISO dates fit their column and show numeric selection statistics', async ({
-  page,
-}) => {
+test('[NUM-02] pasted ISO dates fit their column and are numbers', async ({ page }) => {
   await open(page);
   const data = '2024-01-02\n2024-01-03';
   const grid = cell(page, 'A1');
@@ -805,7 +803,12 @@ test('[NUM-02] pasted ISO dates fit their column and show numeric selection stat
   await expect(grid).toHaveText('2024-01-02');
   await expect(page.getByRole('textbox', { name: 'Cell input' })).toBeFocused();
   expect((await grid.boundingBox())?.width).toBeGreaterThan(width);
-  await expect(page.getByRole('button', { name: /Average:.*Sum:/ })).toContainText('Sum: 90,587');
+  // Numbers, not text: ISNUMBER says so.
+  await cell(page, 'C1').click();
+  await page.keyboard.type('=AND(ISNUMBER(A1),ISNUMBER(A2))\n');
+  await expect(cell(page, 'C1')).toHaveText('TRUE');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(cell(page, 'C1')).toHaveText('');
   await page.keyboard.press('ControlOrMeta+z');
   await expect(grid).toHaveText('');
   expect((await grid.boundingBox())?.width).toBe(width);

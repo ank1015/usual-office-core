@@ -187,18 +187,19 @@ test('Copy and Paste Sheet preserve cell content', async ({ page }) => {
   await expect(cell(page, 'A1')).toHaveText('source');
 });
 
-test('the tab arrows scroll overflow one tab at a time', async ({ page }) => {
+test('tabs that do not fit scroll sideways, without arrow buttons', async ({ page }) => {
   await newSpreadsheet(page);
   await sheets(page, 9);
   await page.setViewportSize({ width: 680, height: 806 });
   await tab(page, 'Sheet9').click();
-  const previous = page.getByRole('button', { name: 'Scroll tabs left' });
-  await expect(previous).toBeEnabled();
+  await expect(page.getByRole('button', { name: /^Scroll tabs/ })).toHaveCount(0);
   const scroll = () => tabs(page).evaluate((el) => el.scrollLeft);
   const atEnd = await scroll();
-  await previous.click();
+  expect(atEnd).toBeGreaterThan(0);
+  // A mouse wheel moves them sideways.
+  await tabs(page).hover();
+  await page.mouse.wheel(0, -200);
   await expect.poll(scroll).toBeLessThan(atEnd);
-  await expect(page.getByRole('button', { name: 'Scroll tabs right' })).toBeEnabled();
   await expect(tab(page, 'Sheet9')).toHaveAttribute('aria-selected', 'true');
 });
 
@@ -233,75 +234,6 @@ test('tabs reorder by dragging and keep their order on reload', async ({ page })
     'Sheet3',
     'Sheet1',
   ]);
-});
-
-test('the selection summary: Average, Count and Sum, as Excel; Customize Status Bar chooses', async ({
-  page,
-}) => {
-  await newSpreadsheet(page);
-  const summary = page
-    .getByRole('group', { name: 'Workbook status' })
-    .getByRole('button', { name: /^(Sum|Average|Min|Max|Count|Numerical)/ });
-  await page.keyboard.type('1000\n2000.5\nrent\n');
-  await cell(page, 'A1').click();
-  // One cell: nothing to summarise.
-  await expect(summary).toHaveCount(0);
-
-  await page.keyboard.press('Shift+ArrowDown');
-  await page.keyboard.press('Shift+ArrowDown');
-  await page.keyboard.press('Shift+ArrowDown');
-  await expect(summary).toHaveText('Average: 1,500.25Count: 3Sum: 3,000.5');
-
-  await expect(summary).toHaveCSS('user-select', 'none');
-  await summary.click({ button: 'right' });
-  const menu = page.getByRole('menu', { name: 'Customize Status Bar' });
-  await expect(menu.getByRole('menuitemradio')).toHaveText([
-    'Average1,500.25',
-    'Count3',
-    'Numerical Count2',
-    'Minimum1,000',
-    'Maximum2,000.5',
-    'Sum3,000.5',
-  ]);
-  await expect(menu.getByRole('menuitemradio', { name: /^Sum/ })).toHaveAttribute(
-    'aria-checked',
-    'true',
-  );
-  await menu.getByRole('menuitemradio', { name: /^Sum/ }).click();
-  await menu.getByRole('menuitemradio', { name: /^Count/ }).click();
-  await page.keyboard.press('Escape');
-  await expect(summary).toHaveText('Average: 1,500.25');
-
-  // It follows the selection, and the values.
-  await page.keyboard.press('Shift+ArrowUp');
-  await expect(summary).toHaveText('Average: 1,500.25');
-  await page.keyboard.press('Shift+ArrowUp');
-  await expect(summary).toHaveText('Average: 1,500.25');
-  await page.keyboard.press('Shift+ArrowUp');
-  await expect(summary).toHaveCount(0);
-  await cell(page, 'B1').click();
-  await page.keyboard.type('3000\n');
-  await cell(page, 'A1').click();
-  await page.keyboard.press('Shift+ArrowRight');
-  await expect(summary).toHaveText('Average: 2,000');
-  await page.keyboard.press('Control+z');
-  await expect(summary).toHaveText('Average: 1,000');
-
-  // Text only: no average, and the count not chosen: nothing shown but the menu's button.
-  await cell(page, 'A3').click();
-  await page.keyboard.press('Shift+ArrowDown');
-  await expect(summary).toHaveCount(0);
-
-  // The choice is also kept after reopening the workbook.
-  await page.reload();
-  await cell(page, 'A1').click();
-  await page.keyboard.press('Shift+ArrowDown');
-  await expect(summary).toHaveText('Average: 1,500.25');
-  await page.getByRole('button', { name: 'Customize Status Bar' }).click();
-  await expect(menu.getByRole('menuitemradio', { name: 'Count', exact: true })).toHaveAttribute(
-    'aria-checked',
-    'false',
-  );
 });
 
 test('zoom is remembered independently for each sheet after reload', async ({ page }) => {

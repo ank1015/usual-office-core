@@ -92,7 +92,10 @@ enum Expr {
     Binary(Binary, Node, Node),
     Call(Function, Vec<Node>),
     Invoke(Node, Vec<Node>),
-    Local(String),
+    Local {
+        name: String,
+        optional: bool,
+    },
     NamedLambda(Node),
     /// A table reference (`Table1[Column]`), found by the table's name when worked out.
     Table(Box<TableRef>),

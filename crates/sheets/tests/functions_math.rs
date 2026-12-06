@@ -130,7 +130,7 @@ fn sumproduct_multiplies_ranges_and_arrays() {
             ("=SUMPRODUCT(A1:A3)", n(6.0)),
             ("=SUMPRODUCT(A1:A3, B1:B2)", VALUE),
             ("=SUMPRODUCT({1,2},{3,4})", n(11.0)),
-            // Its arguments are arrays, as inside ARRAYFORMULA.
+            // Its arguments are arrays.
             ("=SUMPRODUCT((A1:A3>1)*A1:A3)", n(5.0)),
             ("=SUMPRODUCT(A1:A3*2)", n(12.0)),
         ],

@@ -1,4 +1,5 @@
 import { showProtectionToast } from './toast.tsx';
+import { sheetMode } from './sheetMode.ts';
 import { intersects, firstSelectable, resolvedPolicy } from './protection/policy.ts';
 import { clampZoom, readSheetZoom, saveSheetZoom } from './bottom/zoom.ts';
 import type { TabPosition } from '../storage.ts';
@@ -371,6 +372,7 @@ export function useEditorState(
   }
 
   function apply(input: Op | Op[], options?: ApplyOptions): boolean {
+    if (sheetMode() === 'Viewing') return false;
     if (!Array.isArray(input) && latest().tabCommand(input)) return true;
     if (Array.isArray(input) && input.length === 0) return true;
     const entered = Array.isArray(input) ? input : [input];
@@ -463,6 +465,7 @@ export function useEditorState(
   }
 
   function travel(direction: 'undo' | 'redo') {
+    if (sheetMode() === 'Viewing') return;
     const { undos, redos } = steps.current;
     const from = direction === 'undo' ? undos : redos;
     const entry = from.at(-1);

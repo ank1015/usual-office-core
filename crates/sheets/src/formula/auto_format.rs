@@ -63,8 +63,9 @@ pub(super) fn inherited(formula: &Formula, sheets: &[Sheet]) -> Option<NumberFor
                 "SUM" | "AVERAGE" | "AVERAGEA" | "MIN" | "MAX" | "MINA" | "MAXA" | "MEDIAN"
                 | "MODE" | "LARGE" | "SMALL" | "PERCENTILE" | "QUARTILE" | "ROUND" | "ROUNDUP"
                 | "ROUNDDOWN" | "INT" | "TRUNC" | "ABS" | "CEILING" | "FLOOR" | "MROUND"
-                | "SUMIFS" | "AVERAGEIFS" | "MAXIFS" | "MINIFS" | "INDEX" | "IFERROR" | "IFNA"
-                | "ARRAYFORMULA" => args.iter().find_map(|&i| of(i)),
+                | "SUMIFS" | "AVERAGEIFS" | "MAXIFS" | "MINIFS" | "INDEX" | "IFERROR" | "IFNA" => {
+                    args.iter().find_map(|&i| of(i))
+                }
                 "SUMIF" | "AVERAGEIF" => args.get(2).or(args.first()).and_then(|&i| of(i)),
                 "IF" | "CHOOSE" | "IFS" | "SWITCH" => args.iter().skip(1).find_map(|&i| of(i)),
                 _ => None,
