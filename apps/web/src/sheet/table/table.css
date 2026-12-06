@@ -385,26 +385,9 @@
 
 @scope (body:has(.sheet-active)) {
   :scope .sheet-dialog.x-dialog.create-table-dialog {
+    position: fixed;
+    inset: 0;
+    margin: auto;
     width: min(480px, calc(100vw - 32px));
-  }
-
-  .create-table-reference {
-    display: flex;
-    align-items: baseline;
-    gap: 4px;
-  }
-
-  .create-table-reference input {
-    flex: 1;
-    min-width: 0;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: inherit;
-    font: inherit;
-  }
-
-  .create-table-reference input:focus-visible {
-    outline-offset: 2px;
   }
 }

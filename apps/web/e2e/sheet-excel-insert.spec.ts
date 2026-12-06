@@ -425,9 +425,7 @@ test('Table makes a table of the data in Excel’s Create Table dialog', async (
   await cell(page, 'B3').click();
   await insert(page).getByRole('button', { name: 'Table', exact: true }).click();
   const create = dialog(page, 'Create Table');
-  await expect(
-    create.getByRole('textbox', { name: 'Where is the data for your table?' }),
-  ).toHaveValue('A1:C5');
+  await expect(create.getByText('A1:C5', { exact: true })).toBeVisible();
   await expect(create.getByRole('checkbox', { name: 'My table has headers' })).toBeChecked();
   await create.getByRole('button', { name: 'OK' }).click();
   await expect(page.getByRole('tab', { name: 'Table Design', exact: true })).toBeVisible();
@@ -675,6 +673,7 @@ test('Checkbox puts checkboxes in the selected cells', async ({ page }) => {
     'false',
   );
   await expect(page.getByRole('checkbox', { name: 'Checkbox B3' })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Cell input' })).toBeFocused();
 
   await cell(page, 'C2').click();
   await page.getByRole('textbox', { name: 'Cell input' }).fill('TRUE');

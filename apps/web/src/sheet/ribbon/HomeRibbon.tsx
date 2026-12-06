@@ -75,10 +75,18 @@ const DEFAULT_PEN: Border = { style: 'solid', color: '#000000' };
 /** What Borders' main part draws until another is chosen: Excel's Bottom Border. */
 const BOTTOM_BORDER = { preset: 'bottom', name: 'Bottom Border', icon: 'border-bottom' } as const;
 
-/** Paint format waits for the next selection, then gives it the format it took, once. */
-function usePaintFormat() {
+/** Whether Format Painter waits for a selection to paint. */
+function usePainting() {
+  return painting(useSyncExternalStore(subscribe, snapshot), useEditor());
+}
+
+/**
+ * Paint format waits for the next selection, then gives it the format it took, once. Drawn
+ * with the ribbon, not in Home: it watches the selection whichever tab is shown.
+ */
+export function PaintFormat() {
   const editor = useEditor();
-  const waiting = painting(useSyncExternalStore(subscribe, snapshot), editor);
+  const waiting = usePainting();
   // A selection dragged with the pointer is made when the button is let go, not before.
   const [pressed, setPressed] = useState(false);
   useEffect(() => {
@@ -98,14 +106,14 @@ function usePaintFormat() {
   useEffect(() => {
     if (waiting && !pressed) paintSelection(editor);
   }, [waiting, pressed, editor]);
-  return waiting;
+  return null;
 }
 
 export function HomeRibbon() {
   const editor = useEditor();
   useObjects();
   const format = activeFormat(editor);
-  const painterOn = usePaintFormat();
+  const painterOn = usePainting();
   // What the main parts of Borders, Fill Color and Font Color apply: the last chosen, as Excel.
   const [border, setBorder] = useState<(typeof BORDER_PRESETS)[number]>(BOTTOM_BORDER);
   const [pen, setPen] = useState<Border>(DEFAULT_PEN);

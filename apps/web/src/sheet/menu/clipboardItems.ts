@@ -1,13 +1,11 @@
 // Cut, copy, paste, paste special; and clearing formats.
 
-import { selectionEditable, protectedSheet } from '../protection/policy.ts';
+import { selectionEditable } from '../protection/policy.ts';
 import {
-  canInsertCopy,
   canPaste,
   clearFormatting,
   copyFromMenu,
   dismiss,
-  insertCopy,
   pasteFromMenu,
   pasteKept,
 } from '../clipboard.ts';
@@ -27,8 +25,7 @@ export const clipboardShortcuts: Shortcut[] = [
   { keys: 'escape', run: (editor) => void dismiss(editor) },
 ];
 
-export function clipboardItems(editor: Editor, allowInsert = true): MenuEntry[] {
-  const insert = !protectedSheet(editor) && canInsertCopy(editor);
+export function clipboardItems(editor: Editor): MenuEntry[] {
   return [
     {
       label: 'Cut',
@@ -60,23 +57,5 @@ export function clipboardItems(editor: Editor, allowInsert = true): MenuEntry[] 
         ...(canPaste(editor, mode) ? { run: () => void pasteFromMenu(editor, mode) } : {}),
       })),
     },
-    ...(allowInsert
-      ? [
-          {
-            label: 'Insert Copied Cells…',
-            icon: 'insert-copied',
-            submenu: [
-              {
-                label: 'Shift cells right',
-                ...(insert ? { run: () => insertCopy(editor, 'right') } : {}),
-              },
-              {
-                label: 'Shift cells down',
-                ...(insert ? { run: () => insertCopy(editor, 'down') } : {}),
-              },
-            ],
-          },
-        ]
-      : []),
   ];
 }

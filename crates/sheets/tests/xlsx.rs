@@ -542,6 +542,362 @@ fn conditional_cell_outline_round_trips_as_differential_format() {
     assert!(rules[0].stop_if_true);
 }
 
+// SHEETS-XLSX-002. Calc can assign a custom ID to the built-in General format.
+#[test]
+fn libreoffice_general_styles_do_not_expand_blank_columns() {
+    let styles = format!(
+        r#"<styleSheet xmlns="{NS}"><numFmts><numFmt numFmtId="164" formatCode="General"/></numFmts><cellXfs><xf numFmtId="164" applyAlignment="false"><alignment vertical="bottom" wrapText="false" indent="0" textRotation="0"/></xf><xf numFmtId="2"/></cellXfs></styleSheet>"#
+    );
+    let bytes = fixture(
+        r#"<cols><col min="1" max="1" width="20" style="0"/></cols><sheetData><row r="1"><c r="A1" s="1"><v>2</v></c></row><row r="2"><c r="A2" s="0"><v>3</v></c></row></sheetData>"#,
+        &[("xl/styles.xml", &styles)],
+        &format!(r#"<Relationship Id="style" Type="{REL}/styles" Target="styles.xml"/>"#),
+    );
+    let (book, _) = xlsx::read(&bytes).unwrap();
+    assert!(
+        book.format("sheet-1", 100_000, 0)
+            .unwrap()
+            .number_format
+            .is_none()
+    );
+    assert_eq!(book.cell("sheet-1", 0, 0).unwrap().unwrap().display, "2.00");
+    let (exported, _) = xlsx::write(&book).unwrap();
+    assert!(exported.len() < 20_000);
+    assert_eq!(
+        book.formats("sheet-1").unwrap(),
+        xlsx::read(&exported).unwrap().0.formats("sheet-1").unwrap()
+    );
+}
+
+// SHEETS-XLSX-002. The wizard templates repeat the same blank-cell style down thousands of rows.
+#[test]
+fn libreoffice_repeated_cell_styles_form_rectangles() {
+    let styles = format!(
+        r#"<styleSheet xmlns="{NS}"><fonts><font/><font><b/></font></fonts><cellXfs><xf/><xf fontId="1"/></cellXfs></styleSheet>"#
+    );
+    let mut data = String::from("<sheetData>");
+    for row in 1..=40 {
+        write!(data, r#"<row r="{row}"><c r="A{row}" s="1"/><c r="B{row}" s="1"/><c r="D{row}" s="1"/></row>"#).unwrap();
+    }
+    data.push_str("</sheetData>");
+    let bytes = fixture(
+        &data,
+        &[("xl/styles.xml", &styles)],
+        &format!(r#"<Relationship Id="style" Type="{REL}/styles" Target="styles.xml"/>"#),
+    );
+    let (book, _) = xlsx::read(&bytes).unwrap();
+    let native: serde_json::Value =
+        serde_json::from_str(&usual_sheets::file::to_json(&book)).unwrap();
+    assert_eq!(native["sheets"][0]["formats"].as_array().unwrap().len(), 2);
+    assert_eq!(book.format("sheet-1", 39, 1).unwrap().bold, Some(true));
+    assert_eq!(book.format("sheet-1", 39, 2).unwrap().bold, None);
+    assert_eq!(book.format("sheet-1", 39, 3).unwrap().bold, Some(true));
+}
+
+// SHEETS-XLSX-002. Defaults describe cells well outside the populated range too.
+#[test]
+fn worksheet_dimension_defaults_reopen_without_explicit_rows() {
+    let bytes = fixture(
+        r#"<sheetFormatPr defaultRowHeight="18" defaultColWidth="10"/><cols><col min="2" max="2" width="12" hidden="1"/></cols><sheetData><row r="3" ht="30"><c r="A3"><v>1</v></c></row></sheetData>"#,
+        &[],
+        "",
+    );
+    let (book, _) = xlsx::read(&bytes).unwrap();
+    let layout = book.layout("sheet-1").unwrap();
+    assert_eq!(layout.rows.last().unwrap().height, Some(24));
+    assert_eq!(layout.rows.last().unwrap().end, Some(1_048_575));
+    assert_eq!(layout.columns.last().unwrap().width, Some(70));
+    assert_eq!(layout.columns.last().unwrap().end, Some(16_383));
+    let (exported, _) = xlsx::write(&book).unwrap();
+    assert!(exported.len() < 20_000);
+    assert_eq!(
+        xlsx::read(&exported).unwrap().0.layout("sheet-1").unwrap(),
+        layout,
+    );
+}
+
+// SHEETS-XLSX-003. Calc keeps the worksheet's typed header and a separate structured-reference name.
+#[test]
+fn table_import_keeps_numeric_header_cell_and_structured_name() {
+    let table = format!(
+        r#"<table xmlns="{NS}" id="1" name="Orders" displayName="Orders" ref="A1:A2"><tableColumns count="1"><tableColumn id="1" name="Amount"/></tableColumns></table>"#
+    );
+    let bytes = fixture(
+        r#"<sheetData><row r="1"><c r="A1"><v>17</v></c></row><row r="2"><c r="A2"><v>8</v></c></row><row r="3"><c r="A3"><f>SUM(Orders[Amount])</f><v>8</v></c></row></sheetData><tableParts count="1"><tablePart r:id="tbl"/></tableParts>"#,
+        &[
+            ("xl/tables/orders.xml", &table),
+            (
+                "xl/worksheets/_rels/data.xml.rels",
+                &format!(
+                    r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="tbl" Type="{REL}/table" Target="../tables/orders.xml"/></Relationships>"#
+                ),
+            ),
+        ],
+        "",
+    );
+    let (book, _) = xlsx::read(&bytes).unwrap();
+    let native = usual_sheets::file::to_json(&book);
+    for checked in [
+        book.clone(),
+        usual_sheets::file::from_json(&native).unwrap(),
+        xlsx::read(&xlsx::write(&book).unwrap().0).unwrap().0,
+    ] {
+        assert_eq!(
+            checked.cell("sheet-1", 0, 0).unwrap().unwrap().value,
+            Value::Number(17.)
+        );
+        assert_eq!(
+            checked.tables("sheet-1").unwrap()[0].columns[0].name,
+            "Amount"
+        );
+        assert_eq!(
+            checked.cell("sheet-1", 2, 0).unwrap().unwrap().value,
+            Value::Number(8.)
+        );
+    }
+}
+
+// SHEETS-XLSX-002. An explicit XF replaces the column default on that cell.
+#[test]
+fn column_default_with_cell_exceptions_stays_compact() {
+    let styles = format!(
+        r#"<styleSheet xmlns="{NS}"><fonts><font/><font><b/></font></fonts><cellXfs><xf/><xf fontId="1"/><xf numFmtId="2"/></cellXfs></styleSheet>"#
+    );
+    let bytes = fixture(
+        r#"<cols><col min="1" max="1" width="20" style="1"/></cols><sheetData><row r="1"><c r="A1" s="0"><v>4</v></c></row><row r="2"><c r="A2" s="2"><v>5</v></c></row><row r="3"><c r="A3"><v>6</v></c></row></sheetData>"#,
+        &[("xl/styles.xml", &styles)],
+        &format!(r#"<Relationship Id="style" Type="{REL}/styles" Target="styles.xml"/>"#),
+    );
+    let (book, _) = xlsx::read(&bytes).unwrap();
+    for row in [0, 1] {
+        assert_eq!(book.format("sheet-1", row, 0).unwrap().bold, None);
+    }
+    assert_eq!(book.format("sheet-1", 2, 0).unwrap().bold, Some(true));
+    let (exported, _) = xlsx::write(&book).unwrap();
+    assert!(exported.len() < 20_000);
+    assert_eq!(
+        xlsx::read(&exported)
+            .unwrap()
+            .0
+            .format_regions("sheet-1")
+            .unwrap(),
+        book.format_regions("sheet-1").unwrap(),
+    );
+}
+
+// SHEETS-XLSX-003. Excel charts often carry a zero transform extent in a two-cell anchor.
+#[test]
+fn two_cell_chart_uses_actual_visible_sheet_dimensions() {
+    let rels = |entries: &str| {
+        format!(
+            r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{entries}</Relationships>"#
+        )
+    };
+    let drawing = format!(
+        r#"<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:r="{REL}"><xdr:twoCellAnchor><xdr:from><xdr:col>0</xdr:col><xdr:row>0</xdr:row></xdr:from><xdr:to><xdr:col>3</xdr:col><xdr:row>4</xdr:row></xdr:to><xdr:graphicFrame><xdr:xfrm><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData><c:chart r:id="chart"/></a:graphicData></a:graphic></xdr:graphicFrame></xdr:twoCellAnchor></xdr:wsDr>"#
+    );
+    let chart = r#"<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart><c:plotArea><c:barChart><c:barDir val="col"/><c:ser><c:val><c:numRef><c:f>'Sales &amp; Tax'!$A$1:$A$2</c:f></c:numRef></c:val></c:ser></c:barChart></c:plotArea></c:chart></c:chartSpace>"#;
+    let bytes = fixture(
+        r#"<cols><col min="1" max="1" width="20"/><col min="2" max="2" hidden="1"/></cols><sheetData><row r="1" ht="30"><c r="A1"><v>6</v></c></row><row r="2" hidden="1"><c r="A2"><v>7</v></c></row></sheetData><drawing r:id="draw"/>"#,
+        &[
+            ("xl/drawings/drawing1.xml", &drawing),
+            ("xl/charts/chart1.xml", chart),
+            (
+                "xl/worksheets/_rels/data.xml.rels",
+                &rels(&format!(
+                    r#"<Relationship Id="draw" Type="{REL}/drawing" Target="../drawings/drawing1.xml"/>"#
+                )),
+            ),
+            (
+                "xl/drawings/_rels/drawing1.xml.rels",
+                &rels(&format!(
+                    r#"<Relationship Id="chart" Type="{REL}/chart" Target="../charts/chart1.xml"/>"#
+                )),
+            ),
+        ],
+        "",
+    );
+    let (book, _) = xlsx::read(&bytes).unwrap();
+    let charts = book.charts("sheet-1").unwrap();
+    assert_eq!((charts[0].width, charts[0].height), (204, 80));
+    assert_eq!(
+        xlsx::read(&xlsx::write(&book).unwrap().0)
+            .unwrap()
+            .0
+            .charts("sheet-1")
+            .unwrap(),
+        charts,
+    );
+}
+
+// SHEETS-XLSX-003. A note's author is in the legacy comments part, separate from its text.
+#[test]
+fn notes_keep_author_names_and_text() {
+    let comments = format!(
+        r#"<comments xmlns="{NS}"><authors><author>River</author><author>Sky</author></authors><commentList><comment ref="B1" authorId="1"><text><t>First&#10;second</t></text></comment><comment ref="C1" authorId="0"><text><t>Other</t></text></comment></commentList></comments>"#
+    );
+    let rels = format!(
+        r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="note" Type="{REL}/comments" Target="../comments.xml"/></Relationships>"#
+    );
+    let bytes = fixture(
+        "<sheetData/>",
+        &[
+            ("xl/comments.xml", &comments),
+            ("xl/worksheets/_rels/data.xml.rels", &rels),
+        ],
+        "",
+    );
+    let (book, _) = xlsx::read(&bytes).unwrap();
+    let notes = book.notes("sheet-1").unwrap();
+    assert_eq!(notes[0].author.as_deref(), Some("Sky"));
+    assert_eq!(notes[0].text, "First\nsecond");
+    assert_eq!(notes[1].author.as_deref(), Some("River"));
+    let native = usual_sheets::file::from_json(&usual_sheets::file::to_json(&book)).unwrap();
+    let (again, _) = xlsx::read(&xlsx::write(&native).unwrap().0).unwrap();
+    assert_eq!(again.notes("sheet-1").unwrap(), notes);
+}
+
+// SHEETS-XLSX-002. A producer may use a font other than Calibri 11 at index zero.
+#[test]
+fn populated_cells_keep_the_source_default_font() {
+    let styles = format!(
+        r#"<styleSheet xmlns="{NS}"><fonts><font><name val="Arial"/><sz val="10"/></font></fonts><cellXfs><xf fontId="0"/><xf fontId="0" numFmtId="2"/></cellXfs></styleSheet>"#
+    );
+    let bytes = fixture(
+        r#"<cols><col min="1" max="1" style="0"/></cols><sheetData><row r="1"><c r="A1" s="0"><v>1</v></c><c r="B1" s="1"><v>2</v></c></row></sheetData>"#,
+        &[("xl/styles.xml", &styles)],
+        &format!(r#"<Relationship Id="style" Type="{REL}/styles" Target="styles.xml"/>"#),
+    );
+    let (book, _) = xlsx::read(&bytes).unwrap();
+    let native = usual_sheets::file::to_json(&book);
+    let restored = usual_sheets::file::from_json(&native).unwrap();
+    let (bytes, _) = xlsx::write(&restored).unwrap();
+    let archive = usual_ooxml::zip::Archive::new(&bytes).unwrap();
+    let styles = archive.read("xl/styles.xml").unwrap().unwrap();
+    let styles = std::str::from_utf8(&styles).unwrap();
+    assert!(styles.contains(r#"<fonts count="3"><font><name val="Arial"/><sz val="10"/></font>"#));
+    let mut changed = book.clone();
+    let blank = usual_sheets::file::to_json(&usual_sheets::Workbook::new());
+    let reverse = changed
+        .apply_with_reverse(usual_sheets::Op::ReplaceWorkbook { file: blank })
+        .unwrap()
+        .reverse;
+    for op in reverse {
+        changed.apply(op).unwrap();
+    }
+    assert_eq!(usual_sheets::file::to_json(&changed), native);
+    assert!(bytes.len() < 20_000);
+    for checked in [book, xlsx::read(&bytes).unwrap().0] {
+        for col in 0..=1 {
+            let format = checked.format("sheet-1", 0, col).unwrap();
+            assert_eq!(format.font_family.as_deref(), Some("Arial"));
+            assert_eq!(format.font_size, Some(10.));
+        }
+    }
+}
+
+// SHEETS-XLSX-002, SHEETS-PROTECT-001. The cell XF can take alignment from its named style
+// while controlling whether the cell is locked.
+#[test]
+fn cell_inherits_alignment_and_keeps_its_protection_override() {
+    let styles = format!(
+        r#"<styleSheet xmlns="{NS}"><cellStyleXfs><xf/><xf><alignment horizontal="right" vertical="center" wrapText="1"/></xf></cellStyleXfs><cellXfs><xf xfId="1" applyAlignment="0" applyProtection="1"><alignment horizontal="left"/><protection locked="0"/></xf><xf/></cellXfs></styleSheet>"#
+    );
+    let bytes = fixture(
+        r#"<cols><col min="2" max="2" style="0"/></cols><sheetData><row r="1"><c r="A1" s="0"><v>5</v></c><c r="B1" s="1"><v>6</v></c></row></sheetData><sheetProtection sheet="1"/>"#,
+        &[("xl/styles.xml", &styles)],
+        &format!(r#"<Relationship Id="style" Type="{REL}/styles" Target="styles.xml"/>"#),
+    );
+    let (book, _) = xlsx::read(&bytes).unwrap();
+    let format = book.format("sheet-1", 0, 0).unwrap();
+    assert_eq!(
+        format.horizontal_align,
+        Some(usual_sheets::HorizontalAlign::Right)
+    );
+    assert_eq!(
+        format.vertical_align,
+        Some(usual_sheets::VerticalAlign::Middle)
+    );
+    assert_eq!(format.wrap, Some(usual_sheets::Wrap::Wrap));
+    assert_eq!(format.locked, Some(false));
+    let (again, _) = xlsx::read(&xlsx::write(&book).unwrap().0).unwrap();
+    assert_eq!(again.format("sheet-1", 0, 0).unwrap(), format);
+    assert!(again.sheets()[0].protection.as_ref().unwrap().enabled);
+    for (address, editable) in [("A1", true), ("B1", false), ("B2", true)] {
+        let range = usual_sheets::parse_range(address).unwrap();
+        assert_eq!(again.editable_range("sheet-1", range).unwrap(), editable);
+    }
+}
+
+// SHEETS-XLSX-002. Hairlines and dotted outlines are distinct Excel stroke styles.
+#[test]
+fn hairline_border_reopens_as_hairline() {
+    let styles = format!(
+        r#"<styleSheet xmlns="{NS}"><borders><border/><border><bottom style="hair"><color rgb="FF123456"/></bottom></border></borders><cellXfs><xf/><xf borderId="1"/></cellXfs></styleSheet>"#
+    );
+    let bytes = fixture(
+        r#"<sheetData><row r="1"><c r="A1" s="1"><v>5</v></c></row></sheetData>"#,
+        &[("xl/styles.xml", &styles)],
+        &format!(r#"<Relationship Id="style" Type="{REL}/styles" Target="styles.xml"/>"#),
+    );
+    let (book, _) = xlsx::read(&bytes).unwrap();
+    let borders = book.borders("sheet-1").unwrap();
+    assert_eq!(
+        borders.horizontal[0].border.style,
+        usual_sheets::BorderStyle::Hairline
+    );
+    assert_eq!(
+        xlsx::read(&xlsx::write(&book).unwrap().0)
+            .unwrap()
+            .0
+            .borders("sheet-1")
+            .unwrap(),
+        borders,
+    );
+}
+
+// SHEETS-XLSX-002. Calc lets stored row heights adapt to the source font and rotation.
+#[test]
+fn automatic_row_height_survives_native_and_excel_reopen() {
+    let bytes = fixture(
+        r#"<sheetData><row r="1" ht="28" customHeight="false"><c r="A1"><v>9</v></c></row></sheetData>"#,
+        &[],
+        "",
+    );
+    let (book, _) = xlsx::read(&bytes).unwrap();
+    let layout = book.layout("sheet-1").unwrap();
+    assert_eq!(layout.rows[0].automatic, Some(true));
+    let native = usual_sheets::file::from_json(&usual_sheets::file::to_json(&book)).unwrap();
+    let (again, _) = xlsx::read(&xlsx::write(&native).unwrap().0).unwrap();
+    assert_eq!(again.layout("sheet-1").unwrap(), layout);
+}
+
+// SHEETS-XLSX-002. The Diner template uses a font family class and an outlined title.
+#[test]
+fn outlined_and_shadowed_fonts_keep_their_family_class() {
+    let styles = format!(
+        r#"<styleSheet xmlns="{NS}"><fonts><font/><font><name val="URW Chancery L"/><sz val="32"/><family val="0"/><outline val="true"/><shadow val="true"/></font></fonts><cellXfs><xf/><xf fontId="1"/></cellXfs></styleSheet>"#
+    );
+    let bytes = fixture(
+        r#"<sheetData><row r="1"><c r="A1" s="1" t="inlineStr"><is><t>Diner</t></is></c></row></sheetData>"#,
+        &[("xl/styles.xml", &styles)],
+        &format!(r#"<Relationship Id="style" Type="{REL}/styles" Target="styles.xml"/>"#),
+    );
+    let (book, _) = xlsx::read(&bytes).unwrap();
+    let format = book.format("sheet-1", 0, 0).unwrap();
+    assert_eq!(format.font_family_class, Some(0));
+    assert_eq!(format.font_outline, Some(true));
+    assert_eq!(format.font_shadow, Some(true));
+    assert_eq!(
+        xlsx::read(&xlsx::write(&book).unwrap().0)
+            .unwrap()
+            .0
+            .format("sheet-1", 0, 0)
+            .unwrap(),
+        format,
+    );
+}
+
 // SHEETS-FORMULA-016
 #[test]
 fn lambda_parameters_and_new_function_names_survive_excel_interchange() {

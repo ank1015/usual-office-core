@@ -349,6 +349,9 @@ test('a date typed without a year is in this year', async ({ page }) => {
   await expect(cell(page, 'A5')).toHaveText('2-Jan');
   await cell(page, 'A1').click();
   await expect(formulaBar(page)).toHaveValue('1/2/2026');
+  await expect(page.getByRole('combobox', { name: 'Number Format', exact: true })).toHaveValue(
+    'Custom',
+  );
   await cell(page, 'A2').click();
   await expect(formulaBar(page)).toHaveValue('1/3/2026');
 });
@@ -406,6 +409,11 @@ test('SHEETS-RIBBON-007: Number options use the selected cell and save custom co
   await cell(page, 'A1').click();
   const pane = await moreNumberFormats(page);
   const category = pane.getByRole('combobox', { name: 'Choose Category' });
+  await category.click();
+  await expect(
+    page.getByRole('listbox', { name: 'Choose Category' }).getByRole('option').locator('svg'),
+  ).toHaveCount(12);
+  await category.press('Escape');
   await selectIn(category, 'Number');
   const places = pane.getByRole('spinbutton', { name: 'Decimal places' });
   await places.fill('3');

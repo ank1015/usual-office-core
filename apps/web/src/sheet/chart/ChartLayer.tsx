@@ -7,7 +7,7 @@
 // Delete removes it, and its "⋮" menu edits, deletes or downloads it.
 
 import type { ChartAnchor } from '@usual-office/core/sheets';
-import { type PointerEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react';
+import { type PointerEvent, type KeyboardEvent, memo, useEffect, useRef, useState } from 'react';
 
 import { useAutoScroll } from '../autoScroll.ts';
 import { useEditor } from '../editor.tsx';
@@ -58,7 +58,8 @@ function layerOf(anchor: ChartAnchor, frozenRows: number, frozenColumns: number)
  * under the frozen panes); `frozen` goes first in the stage, over every pane but under the
  * headers.
  */
-export function ChartLayers({
+/** Kept while the view and the axes are the same: typing in a cell draws no chart again. */
+export const ChartLayers = memo(function ChartLayers({
   part,
   rows,
   cols,
@@ -101,7 +102,7 @@ export function ChartLayers({
       </div>
     );
   });
-}
+});
 
 type Box = { x: number; y: number; width: number; height: number };
 type Edge = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';

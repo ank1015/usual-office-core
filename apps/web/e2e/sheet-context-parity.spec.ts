@@ -7,12 +7,15 @@ test('[SHEETS-MENU-001] the cell menu groups commands and fits with its mini too
 }) => {
   await page.setViewportSize({ width: 1512, height: 806 });
   await newSheetWorkbook(page);
-  await page.getByRole('gridcell', { name: 'A1', exact: true }).click({ button: 'right' });
+  await page.getByRole('gridcell', { name: 'W9', exact: true }).click({ button: 'right' });
   const menu = page.getByRole('menu', { name: 'Cell actions' });
   await expect(page.getByRole('toolbar', { name: 'Cell formatting' })).toBeVisible();
   await expect(menu.getByRole('menuitem', { name: 'Clear Contents', exact: true })).toBeVisible();
-  await expect(menu.getByRole('menuitem', { name: 'Filter', exact: true })).toBeVisible();
+  await expect(menu.getByRole('menuitem', { name: 'Filter', exact: true })).toBeEnabled();
   await expect(menu.getByRole('menuitem', { name: 'Format Cells', exact: true })).toBeVisible();
+  const cut = await menu.getByRole('menuitem', { name: /^Cut/ }).boundingBox();
+  const toolbar = await page.getByRole('toolbar', { name: 'Cell formatting' }).boundingBox();
+  expect(cut?.y).toBeGreaterThanOrEqual((toolbar?.y ?? 0) + (toolbar?.height ?? 0));
   const bounds = await menu.boundingBox();
   expect(bounds && bounds.y + bounds.height).toBeLessThanOrEqual(802);
   if (process.env.PARITY_SCREENSHOTS === '1')
@@ -69,6 +72,15 @@ test('[SHEETS-MENU-002] Clear Contents clears both selected areas and keeps the 
   await page.keyboard.press('ControlOrMeta+z');
   await expect(cell('A1')).toHaveText('first');
   await expect(cell('A3')).toHaveText('last');
+
+  await cell('A3').click({ button: 'right' });
+  await menu.getByRole('menuitem', { name: 'Insert', exact: true }).click();
+  await page.getByRole('menuitem', { name: '2 Rows Above', exact: true }).click();
+  await expect(cell('A1')).toBeEmpty();
+  await expect(cell('A2')).toHaveText('first');
+  await expect(cell('A3')).toHaveText('keep');
+  await expect(cell('A4')).toBeEmpty();
+  await expect(cell('A5')).toHaveText('last');
 });
 
 test('[SHEETS-MENU-002] the row header can unhide hidden rows inside the selection', async ({
@@ -128,4 +140,15 @@ test('[SHEETS-MENU-002] Copy Link to Range restores the selected cells', async (
   await expect(cell('B2')).toHaveAttribute('aria-selected', 'true');
   await expect(cell('C3')).toHaveAttribute('aria-selected', 'true');
   await expect(cell('A1')).toHaveAttribute('aria-selected', 'false');
+});
+
+test('[SHEETS-MENU-001] a populated isolated cell can start a filter', async ({ page }) => {
+  await newSheetWorkbook(page);
+  const at = page.getByRole('gridcell', { name: 'B2', exact: true });
+  await at.click();
+  await page.keyboard.type('Region\n');
+  await at.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Filter', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Cell Value "Region"', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Filter column B' })).toBeVisible();
 });

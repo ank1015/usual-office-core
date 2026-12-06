@@ -1,13 +1,13 @@
 use super::{Catalog, Package, Relations, Xml, bit, drawing, objects, print, rules, styles::argb};
 use crate::{
-    BorderPatch, CellRef, Change, Error, Range, Value, Workbook,
+    BorderPatch, CellRef, Change, Error, Range, SheetLayout, Value, Workbook,
     formula::Place,
     objects::value_text,
     range_a1,
     sheet::Sheet,
     xlsx::{NS, Omissions, styles::Style},
 };
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use usual_ooxml::xml::{REL, Writer};
 
 fn style(sheet: &Sheet, at: CellRef) -> Style {
@@ -64,9 +64,13 @@ pub(super) fn sheet(
     xml.close("worksheet");
     Ok(xml.finish())
 }
+const MAX_BLANK_CELLS: u64 = 4_000_000;
+
 // A huge compact region can require billions of explicit c elements in SpreadsheetML.
 fn include(cells: &mut BTreeSet<CellRef>, r: Range, omitted: &mut Omissions) {
-    if u64::from(r.end_row - r.start_row + 1) * u64::from(r.end_col - r.start_col + 1) > 4_000_000 {
+    if u64::from(r.end_row - r.start_row + 1) * u64::from(r.end_col - r.start_col + 1)
+        > MAX_BLANK_CELLS
+    {
         omitted.insert("formatting on blank cells in oversized rectangular ranges".into());
         return;
     }
@@ -76,11 +80,17 @@ fn include(cells: &mut BTreeSet<CellRef>, r: Range, omitted: &mut Omissions) {
         }
     }
 }
-fn cell(xml: &mut Writer, book: &Workbook, index: usize, at: CellRef, catalog: &mut Catalog) {
+fn cell(
+    xml: &mut Writer,
+    book: &Workbook,
+    index: usize,
+    at: CellRef,
+    input: Option<&str>,
+    catalog: &mut Catalog,
+) {
     let sheet = &book.sheets[index];
     let id = catalog.index(style(sheet, at));
     let place = Place { sheet: index, at };
-    let input = sheet.cells.get(&at);
     let value = input.map_or_else(
         || book.formulas.spilled(place).unwrap_or(Value::Empty),
         |v| book.formulas.value(place, v),
@@ -93,23 +103,25 @@ fn cell(xml: &mut Writer, book: &Workbook, index: usize, at: CellRef, catalog: &
         Value::Text(_) => "inlineStr",
         _ => "n",
     };
-    let mut attrs = vec![
-        ("r", at.to_a1()),
-        ("s", id.to_string()),
-        ("t", kind.to_owned()),
+    let reference = at.to_a1();
+    let style = id.to_string();
+    // Only a formula's cell can spill.
+    let spill = formula.and_then(|_| book.formulas.spill_last(place));
+    let attrs = [
+        ("r", reference.as_str()),
+        ("s", &style),
+        ("t", kind),
+        ("cm", "1"),
     ];
-    if book.formulas.spill_last(place).is_some() {
-        attrs.push(("cm", "1".into()));
-    }
-    xml.open_attrs("c", &attrs);
+    xml.open("c", if spill.is_some() { &attrs } else { &attrs[..3] });
     if let Some(f) = formula {
         let f = crate::xlsx::grid::excel_formula(f);
-        if let Some(end) = book.formulas.spill_last(place) {
+        if let Some(end) = spill {
             xml.leaf(
                 "f",
                 &[
                     ("t", "array"),
-                    ("ref", &format!("{}:{}", at.to_a1(), end.to_a1())),
+                    ("ref", &format!("{reference}:{}", end.to_a1())),
                 ],
                 &f,
             );
@@ -174,7 +186,6 @@ fn settings(xml: &mut Writer, sheet: &Sheet) {
     }
     xml.close("sheetView");
     xml.close("sheetViews");
-    xml.empty("sheetFormatPr", &[("defaultRowHeight", "15")]);
 }
 
 fn rows(
@@ -183,9 +194,10 @@ fn rows(
     index: usize,
     catalog: &mut Catalog,
     cells: BTreeSet<CellRef>,
-    dimensions: &[crate::RowLayout],
+    dimensions: (&[crate::RowLayout], Option<u32>),
     row_styles: &[(Range, usize)],
 ) {
+    let (dimensions, default_height) = dimensions;
     let sheet = &book.sheets[index];
     let mut rows: BTreeSet<u32> = cells.iter().map(|at| at.row).collect();
     for g in &sheet.outlines {
@@ -201,6 +213,8 @@ fn rows(
     }
     xml.open("sheetData", &[]);
     let mut cells = cells.into_iter().peekable();
+    // Every input's cell is among `cells`, both in order: walk the inputs alongside them.
+    let mut inputs = sheet.cells.iter().peekable();
     for row in rows {
         let mut a = vec![("r", (row + 1).to_string())];
         let level = crate::xlsx::outline::level(sheet, crate::DataAxis::Rows, row);
@@ -208,14 +222,16 @@ fn rows(
             a.push(("outlineLevel", level.to_string()));
         }
         let pos = dimensions.partition_point(|r| r.end.unwrap_or(r.row) < row);
-        if let Some(r) = dimensions.get(pos).filter(|r| r.row <= row) {
-            if let Some(ht) = r.height {
-                a.push(("ht", (f64::from(ht) * 0.75).to_string()));
-                a.push(("customHeight", "1".into()));
-            }
-            if r.hidden == Some(true) {
-                a.push(("hidden", "1".into()));
-            }
+        let dim = dimensions.get(pos).filter(|r| r.row <= row);
+        if let Some(ht) = dim.and_then(|r| r.height).or(default_height) {
+            a.push(("ht", (f64::from(ht) * 0.75).to_string()));
+            a.push((
+                "customHeight",
+                bit(dim.is_none_or(|r| r.automatic != Some(true))).into(),
+            ));
+        }
+        if dim.is_some_and(|r| r.hidden == Some(true)) {
+            a.push(("hidden", "1".into()));
         }
         if let Some((_, idx)) = row_styles
             .iter()
@@ -226,7 +242,16 @@ fn rows(
         }
         xml.open_attrs("row", &a);
         while let Some(at) = cells.next_if(|at| at.row == row) {
-            cell(xml, book, index, at, catalog);
+            while inputs.next_if(|(input_at, _)| **input_at < at).is_some() {}
+            let input = inputs.next_if(|(input_at, _)| **input_at == at);
+            cell(
+                xml,
+                book,
+                index,
+                at,
+                input.map(|(_, input)| input.as_str()),
+                catalog,
+            );
         }
         xml.close("row");
     }
@@ -267,6 +292,62 @@ fn note_omissions(sheet: &Sheet, omitted: &mut Omissions) {
     }
 }
 
+/// Use the terminal dimension as a worksheet default when overrides cover the whole axis.
+fn full_axis_default(
+    mut dims: impl Iterator<Item = (u32, u32, Option<u32>)>,
+    count: u32,
+) -> Option<u32> {
+    let (end, size) = dims.try_fold((0, None), |(next, _), (start, end, size)| {
+        (start == next && size.is_some()).then_some((end + 1, size))
+    })?;
+    (end == count).then_some(size).flatten()
+}
+
+fn worksheet_dimensions(xml: &mut Writer, layout: &mut SheetLayout) -> Option<u32> {
+    let row = full_axis_default(
+        layout
+            .rows
+            .iter()
+            .map(|r| (r.row, r.end.unwrap_or(r.row), r.height)),
+        layout.row_count,
+    );
+    let col = full_axis_default(
+        layout
+            .columns
+            .iter()
+            .map(|c| (c.col, c.end.unwrap_or(c.col), c.width)),
+        layout.column_count,
+    );
+    let mut attrs = vec![(
+        "defaultRowHeight",
+        (f64::from(row.unwrap_or(20)) * 0.75).to_string(),
+    )];
+    if let Some(width) = col {
+        attrs.push(("defaultColWidth", (f64::from(width) / 7.).to_string()));
+        for c in &mut layout.columns {
+            if c.width == col {
+                c.width = None;
+            }
+        }
+        layout
+            .columns
+            .retain(|c| c.width.is_some() || c.hidden == Some(true));
+    }
+    if row.is_some() {
+        attrs.push(("customHeight", "1".into()));
+        for r in &mut layout.rows {
+            if r.height == row && r.automatic != Some(true) {
+                r.height = None;
+            }
+        }
+        layout
+            .rows
+            .retain(|r| r.height.is_some() || r.hidden == Some(true));
+    }
+    xml.empty_attrs("sheetFormatPr", &attrs);
+    row
+}
+
 fn sheet_data(
     xml: &mut Writer,
     book: &Workbook,
@@ -275,7 +356,8 @@ fn sheet_data(
     omitted: &mut Omissions,
 ) {
     let sheet = &book.sheets[index];
-    let layout = sheet.layout();
+    let mut layout = sheet.layout();
+    let default_height = worksheet_dimensions(xml, &mut layout);
     let mut cells: BTreeSet<_> = sheet.cells.keys().copied().collect();
     cells.extend(
         book.formulas
@@ -283,7 +365,7 @@ fn sheet_data(
             .into_iter()
             .map(|(at, _)| at),
     );
-    let mut columns = std::collections::BTreeMap::new();
+    let mut columns = Columns::new();
     for dim in layout.columns {
         for c in dim.col..=dim.end.unwrap_or(dim.col) {
             columns.insert(c, (dim.width, dim.hidden.unwrap_or(false), None));
@@ -298,7 +380,25 @@ fn sheet_data(
     }
     let mut row_styles = Vec::new();
     for r in &sheet.formats.0 {
-        if r.range.start_row == 0 && r.range.end_row == crate::MAX_ROWS - 1 {
+        let prefix = r.range.start_row;
+        if r.range.end_row == crate::MAX_ROWS - 1
+            && prefix <= crate::MAX_ROWS / 2
+            && u64::from(prefix) * u64::from(r.range.end_col - r.range.start_col + 1)
+                <= MAX_BLANK_CELLS
+        {
+            // Putting the bottom run on the column is much smaller. The rows above
+            // it explicitly write their own styles, including the default style.
+            if prefix > 0 {
+                include(
+                    &mut cells,
+                    Range {
+                        start_row: 0,
+                        end_row: prefix - 1,
+                        ..r.range
+                    },
+                    omitted,
+                );
+            }
             let index = catalog.index(Style {
                 format: r.value.clone(),
                 ..Style::default()
@@ -328,6 +428,21 @@ fn sheet_data(
             include(&mut cells, r, omitted);
         }
     }
+    write_columns(xml, sheet, columns);
+    rows(
+        xml,
+        book,
+        index,
+        catalog,
+        cells,
+        (&layout.rows, default_height),
+        &row_styles,
+    );
+}
+
+type Columns = BTreeMap<u32, (Option<u32>, bool, Option<usize>)>;
+
+fn write_columns(xml: &mut Writer, sheet: &Sheet, columns: Columns) {
     if !columns.is_empty() {
         xml.open("cols", &[]);
         for (col, (width, hidden, style)) in columns {
@@ -351,5 +466,4 @@ fn sheet_data(
         }
         xml.close("cols");
     }
-    rows(xml, book, index, catalog, cells, &layout.rows, &row_styles);
 }

@@ -44,12 +44,6 @@ const OPERATORS: [ValidationOperator, string][] = [
   ['lessOrEqual', 'Less than or equal'],
 ];
 
-const STYLES: [ValidationAlertStyle, string, string][] = [
-  ['blocking', 'Stop', 'data:alert-stop'],
-  ['warning', 'Warning', 'data:alert-warning'],
-  ['information', 'Information', 'data:alert-information'],
-];
-
 /** The bounds' labels, as Excel's: by what is allowed and the comparison. */
 function boundLabels(allow: Allow, operator: ValidationOperator): [string, string?] {
   const two = operator === 'between' || operator === 'outside';
@@ -345,7 +339,6 @@ function DataValidationDialog({ ranges, close }: { ranges: Range[]; close: () =>
     ['message', 'Input Message'],
     ['alert', 'Error Alert'],
   ];
-  const style = STYLES.find(([value]) => value === form.style);
 
   return (
     <>
@@ -501,25 +494,25 @@ function DataValidationDialog({ ranges, close }: { ranges: Range[]; close: () =>
                 />
                 Show Alert
               </label>
+              <fieldset className="x-radios" disabled={!form.showAlert}>
+                <legend>Type</legend>
+                {(['blocking', 'warning'] as const).map((value) => (
+                  <label key={value} className="x-check">
+                    <input
+                      type="radio"
+                      name="validation-alert-type"
+                      checked={
+                        value === form.style ||
+                        (value === 'warning' && form.style === 'information')
+                      }
+                      onChange={() => set({ style: value })}
+                    />
+                    {value === 'blocking' ? 'Blocking' : 'Warning'}
+                  </label>
+                ))}
+              </fieldset>
               <label className="x-field">
-                <span>Style</span>
-                <span className="x-style-input">
-                  {style === undefined ? null : <Icon icon={style[2]} size={20} />}
-                  <Select
-                    value={form.style}
-                    disabled={!form.showAlert}
-                    onChange={(e) => set({ style: e.currentTarget.value as ValidationAlertStyle })}
-                  >
-                    {STYLES.map(([value, label]) => (
-                      <option key={value} value={value}>
-                        {label}
-                      </option>
-                    ))}
-                  </Select>
-                </span>
-              </label>
-              <label className="x-field">
-                <span>Title</span>
+                <span>Alert Title</span>
                 <input
                   maxLength={32}
                   value={form.alertTitle}
@@ -528,7 +521,7 @@ function DataValidationDialog({ ranges, close }: { ranges: Range[]; close: () =>
                 />
               </label>
               <label className="x-field">
-                <span>Error message</span>
+                <span>Alert Message</span>
                 <textarea
                   maxLength={225}
                   value={form.alertText}

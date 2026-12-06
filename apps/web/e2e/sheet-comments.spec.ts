@@ -43,6 +43,23 @@ async function comment(page: Page, address: string, text: string) {
   await expect(mark(page, address)).toBeVisible();
 }
 
+test('REV-02 uses the name saved through File Options and closes the comment when selection moves', async ({
+  page,
+}) => {
+  await newSpreadsheet(page);
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Options', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Your name', exact: true }).click();
+  const options = page.getByRole('dialog', { name: 'Options' });
+  await options.getByRole('textbox', { name: 'Your name' }).fill('Jordan');
+  await options.getByRole('button', { name: 'OK', exact: true }).click();
+  await comment(page, 'A1', 'Check');
+  await expect(messages(page).first()).toContainText('Jordan');
+  await cell(page, 'A1').hover();
+  await page.keyboard.press('ArrowDown');
+  await expect(card(page)).toBeHidden();
+});
+
 test('Insert comment writes a thread on the cell, marked by a triangle; undo and reload', async ({
   page,
 }) => {

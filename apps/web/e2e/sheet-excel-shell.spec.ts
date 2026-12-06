@@ -199,10 +199,10 @@ test('zoom steps and its menu, and the formula bar expands', async ({ page }) =>
   await newSpreadsheet(page);
   const zoom = page.getByRole('group', { name: 'Zoom' });
   await zoom.getByRole('button', { name: 'Zoom in' }).click();
-  await expect(zoom.getByRole('button', { name: 'Zoom', exact: true })).toHaveText('110%');
+  await expect(page.getByRole('textbox', { name: 'Zoom percentage' })).toHaveValue('110%');
   await zoom.getByRole('button', { name: 'Zoom', exact: true }).click();
   await page.getByRole('menuitem', { name: '75%', exact: true }).click();
-  await expect(zoom.getByRole('button', { name: 'Zoom', exact: true })).toHaveText('75%');
+  await expect(page.getByRole('textbox', { name: 'Zoom percentage' })).toHaveValue('75%');
 
   const bar = page.getByRole('textbox', { name: 'Cell input' });
   const before = (await bar.boundingBox())?.height ?? 0;

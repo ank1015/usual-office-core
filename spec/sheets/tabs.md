@@ -23,7 +23,7 @@ cancels. All tab names differ ignoring case. A sheet name has one to 31 characte
 `[ ] : * ? / \` and cannot start or end with an apostrophe. Renaming updates formulas.
 
 The tab menu duplicates, moves, groups or deletes a sheet as in DOCS-BOOK-005. It also
-sets Tab Color, hides a sheet, or opens Unhide… to select a hidden sheet. Delete asks first.
+sets Tab Color, hides a sheet, or opens Unhide… to select one or more hidden sheets. The selected sheets show checkmarks. Manage Protection, Copy Link To This Sheet, and Show Changes act on that sheet. Delete asks first.
 
 ### SHEETS-TABS-005: Kept
 

@@ -28,6 +28,7 @@ import {
 } from 'react';
 
 import { widenNumberEntry } from './numberDisplay.ts';
+import { useLatest } from './useLatest.ts';
 import { EditStore } from './formula/editStore.ts';
 import { readViewOptions } from './viewOptions.ts';
 import { type Selection, sameRange, single } from './gridSelection.ts';
@@ -158,8 +159,9 @@ export function useEditor(): Editor {
 export const cellKey = (row: number, col: number) => `${row}:${col}`;
 
 /** `version` is only for memoizing: the same workbook reads differently after a change. */
-function readView(workbook: Workbook, sheet: string, _version: number): SheetView {
-  const cells = workbook.cells(sheet);
+function readView(workbook: Workbook, sheet: string, _version: number, open = true): SheetView {
+  // The open sheet's cells are kept in step: after an edit only what it changed is read.
+  const cells = open ? workbook.openCells(sheet) : workbook.cells(sheet);
   const regions = workbook.formatRegions(sheet);
   const merges = workbook.merges(sheet);
   return {
@@ -198,6 +200,10 @@ export function useEditorState(
   });
   // Read in handlers: two changes in one event each see the one before.
   const steps = useRef(history);
+  // The handlers as last rendered, for the editor's functions, which are kept while the editor
+  // is the same.
+  const latest = useLatest(handlers);
+  const { workbookId } = handlers;
   const cellInput = useRef<HTMLTextAreaElement>(null);
   const zoomToSelection = useRef<(() => void) | null>(null);
   const chartPlacement = useRef<NonNullable<Editor['chartPlacement']['current']>>(null);
@@ -260,20 +266,19 @@ export function useEditorState(
 
   const [zooms, setZooms] = useState<Record<string, number>>({});
   const zoom =
-    zooms[sheet] ??
-    readSheetZoom(handlers.workbookId, sheet, (view.layout.view?.zoom ?? 100) / 100);
+    zooms[sheet] ?? readSheetZoom(workbookId, sheet, (view.layout.view?.zoom ?? 100) / 100);
   function setZoom(value: number) {
     const next = clampZoom(value);
     setZooms((previous) => ({ ...previous, [sheet]: next }));
-    saveSheetZoom(handlers.workbookId, sheet, next);
+    saveSheetZoom(workbookId, sheet, next);
   }
   function exportExcel() {
     const ops: Op[] = sheets.flatMap(({ id }) => {
       const imported = book.layout(id).view ?? { zoom: 100, gridlines: true };
       const level = Math.round(
-        (zooms[id] ?? readSheetZoom(handlers.workbookId, id, imported.zoom / 100)) * 100,
+        (zooms[id] ?? readSheetZoom(workbookId, id, imported.zoom / 100)) * 100,
       );
-      const { gridlines } = readViewOptions(handlers.workbookId, id, imported.gridlines);
+      const { gridlines } = readViewOptions(workbookId, id, imported.gridlines);
       return level === imported.zoom && gridlines === imported.gridlines
         ? []
         : [{ type: 'setWorksheetView', sheet: id, view: { zoom: level, gridlines } }];
@@ -291,7 +296,7 @@ export function useEditorState(
 
   function openSheet(id: string, next = single({ row: 0, col: 0 })) {
     setLocalSheet(id);
-    handlers.navigate(id);
+    latest().navigate(id);
 
     setSelection(next);
     // A fresh grid selects A1 and takes focus, even when reopening the current tab.
@@ -319,13 +324,13 @@ export function useEditorState(
       const { applied, summary } = book.applySummarized(ops, undo);
       if (
         applied.changed.sheets &&
-        handlers.nameTaken &&
-        book.sheets().some((s) => handlers.nameTaken?.(s.name))
+        latest().nameTaken &&
+        book.sheets().some((s) => latest().nameTaken?.(s.name))
       ) {
         book.apply(applied.reverse);
         return { refused: new Error('A document already uses this sheet name.') };
       }
-      handlers.onChange(
+      latest().onChange(
         ops,
         summary,
         applied.changed.sheets || !!positions,
@@ -371,7 +376,7 @@ export function useEditorState(
   }
 
   function apply(input: Op | Op[], options?: ApplyOptions): boolean {
-    if (!Array.isArray(input) && handlers.tabCommand(input)) return true;
+    if (!Array.isArray(input) && latest().tabCommand(input)) return true;
     if (Array.isArray(input) && input.length === 0) return true;
     const entered = Array.isArray(input) ? input : [input];
     const typed = options?.typedEntry ? entered.find((op) => op.type === 'setCell') : undefined;
@@ -395,7 +400,11 @@ export function useEditorState(
         ? continuingFormulas(book, typed.sheet, typed.row, typed.col, table)
         : [];
     if (typed && (!guarded || policy.allowed.includes('formatColumns'))) {
-      const width = widenNumberEntry(book, typed, ops);
+      const width = widenNumberEntry(
+        typed.sheet === sheet ? view : readView(book, typed.sheet, version, false),
+        typed,
+        ops,
+      );
       if (width) ops.push(width);
       ops.push(...continuation);
     }
@@ -491,49 +500,79 @@ export function useEditorState(
     focusGrid();
   }
 
-  return {
-    recordTabs: (ops, tabs) => {
-      record({ undos: [...steps.current.undos, { ops, sheet, tabs }].slice(-HISTORY), redos: [] });
-    },
-    workbook: book,
-    workbookId: handlers.workbookId,
-    sheet,
-    sheets,
-    view,
-    version,
-    selection,
-    setSelection,
-    ranges: [...selection.prior, selection.last],
-    apply,
-    undo: () => travel('undo'),
-    redo: () => travel('redo'),
-    unlockedAreas,
-    accessProtection: (range, password, resume = false) => {
-      book.accessProtection(sheet, range, password, resume);
-      edit.set(undefined);
-      setVersion((v) => v + 1);
-      record({ undos: [], redos: [] });
-    },
-    canUndo: history.undos.length > 0,
-    tableExpansion: tableExpansion?.version === version ? tableExpansion : undefined,
-    canRedo: history.redos.length > 0,
-    openSheet,
-    focusGrid,
-    keyboard,
-    zoom,
-    setZoom,
-    zoomToSelection,
-    chartPlacement,
-    exportExcel,
-    cellInput,
-    goToCell,
-    opening,
-    error,
-    setError,
-    contextMenu,
-    setContextMenu,
-    edit,
-    showFormulas,
-    setShowFormulas,
-  };
+  // The same object while nothing it holds has changed: everything that reads the editor is
+  // drawn again when it is a new one. Its functions read only what is listed here, refs, state
+  // setters and the latest handlers.
+  return useMemo<Editor>(
+    () => ({
+      recordTabs: (ops, tabs) => {
+        record({
+          undos: [...steps.current.undos, { ops, sheet, tabs }].slice(-HISTORY),
+          redos: [],
+        });
+      },
+      workbook: book,
+      workbookId,
+      sheet,
+      sheets,
+      view,
+      version,
+      selection,
+      setSelection,
+      ranges: [...selection.prior, selection.last],
+      apply,
+      undo: () => travel('undo'),
+      redo: () => travel('redo'),
+      unlockedAreas,
+      accessProtection: (range, password, resume = false) => {
+        book.accessProtection(sheet, range, password, resume);
+        edit.set(undefined);
+        setVersion((v) => v + 1);
+        record({ undos: [], redos: [] });
+      },
+      canUndo: history.undos.length > 0,
+      tableExpansion: tableExpansion?.version === version ? tableExpansion : undefined,
+      canRedo: history.redos.length > 0,
+      openSheet,
+      focusGrid,
+      keyboard,
+      zoom,
+      setZoom,
+      zoomToSelection,
+      chartPlacement,
+      exportExcel,
+      cellInput,
+      goToCell,
+      opening,
+      error,
+      setError,
+      contextMenu,
+      setContextMenu,
+      edit,
+      showFormulas,
+      setShowFormulas,
+    }),
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- the functions are this render's
+    [
+      book,
+      workbookId,
+      sheet,
+      sheets,
+      view,
+      version,
+      selection,
+      history,
+      guarded,
+      lockedSelection,
+      unlockedSelection,
+      tableExpansion,
+      opening,
+      error,
+      contextMenu,
+      zoom,
+      zooms,
+      showFormulas,
+      edit,
+    ],
+  );
 }

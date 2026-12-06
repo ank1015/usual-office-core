@@ -59,6 +59,8 @@ export function lineHeight(format: CellFormat) {
 }
 
 let measure: CanvasRenderingContext2D | null | undefined;
+/** The font `measure` was last given: setting one is slow, and the grid measures in one font. */
+let measuring = '';
 
 /** How wide the text is drawn in the format's font, in pixels. */
 export function textWidth(
@@ -66,9 +68,19 @@ export function textWidth(
   format: CellFormat,
   family = fontStack(format.fontFamily ?? DEFAULT_FONT),
 ) {
-  measure ??= document.createElement('canvas').getContext('2d');
+  if (measure === undefined) {
+    measure = document.createElement('canvas').getContext('2d');
+    // A font that loads is given again, as it was each time before.
+    document.fonts?.addEventListener('loadingdone', () => {
+      measuring = '';
+    });
+  }
   if (!measure) return text.length * fontPixels(format) * 0.6;
-  measure.font = `${format.italic === true ? 'italic ' : ''}${format.bold === true ? 600 : 400} ${fontPixels(format)}px ${family}`;
+  const font = `${format.italic === true ? 'italic ' : ''}${format.bold === true ? 600 : 400} ${fontPixels(format)}px ${family}`;
+  if (measuring !== font) {
+    measure.font = font;
+    measuring = font;
+  }
   return measure.measureText(text).width;
 }
 

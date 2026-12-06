@@ -26,6 +26,7 @@ function runsOf(items: readonly number[]): [number, number][] {
 }
 
 const STROKES: Record<Border['style'], { width: number; style: string }> = {
+  hairline: { width: 0.5, style: 'solid' },
   solid: { width: 1, style: 'solid' },
   solidMedium: { width: 2, style: 'solid' },
   solidThick: { width: 3, style: 'solid' },

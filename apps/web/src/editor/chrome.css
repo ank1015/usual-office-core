@@ -1659,7 +1659,7 @@
     overflow: hidden;
     white-space: nowrap;
   }
-  .sheet-active .doc-status .x-zoom .x-bar-button {
+  .sheet-active .doc-status .x-zoom > .x-bar-button {
     display: none;
   }
 }
@@ -1755,12 +1755,34 @@
   pointer-events: none;
 }
 
+.editor-dialog.sheet-tab-dialog {
+  --x-green: #0f7c41;
+  --x-green-hover: #0c6a37;
+}
+.editor .sheet-tab-dialog .x-dialog-header h2 {
+  color: var(--x-green);
+}
 .sheet-tab-dialog select {
+  border: 1px solid #d1d1d1;
+  border-radius: 4px;
   width: 100%;
   min-width: 200px;
   padding: 3px 0;
 }
 
+.sheet-tab-dialog select[multiple] option::before {
+  content: '✓';
+  display: inline-block;
+  width: 22px;
+  color: transparent;
+}
+.sheet-tab-dialog select[multiple] option:checked::before {
+  color: #0f7c41;
+}
+.sheet-tab-dialog select[multiple] option:checked {
+  background: #e1f2e8;
+  color: #242424;
+}
 .sheet-tab-dialog option {
   padding: 5px 10px;
 }
@@ -1778,4 +1800,26 @@
 
 .sheet-active .doc-status .x-summary-controls > .x-bar-button {
   flex: none;
+}
+
+.sheet-active .doc-status .x-zoom-box {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  border: 1px solid var(--x-stroke);
+  border-radius: 4px;
+  background: white;
+}
+.sheet-active .doc-status .x-zoom-box input {
+  width: 39px;
+  min-width: 0;
+  height: 100%;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  text-align: right;
+  font: inherit;
+}
+.sheet-active .doc-status .x-zoom-box .x-bar-button {
+  width: 18px;
 }

@@ -25,7 +25,8 @@ import { ObjectMenu, useObjectMenu } from '../editor/ribbon/insert/ObjectMenu.ts
 import { openFromDevice } from '../editor/ribbon/FileMenu.tsx';
 import { showToast } from '../editor/toast.tsx';
 import { DeleteDialog } from '../file/DeleteDialog.tsx';
-import { navigate, parseRoute, useRoute } from '../route.ts';
+import { showChanges } from '../sheet/history/request.ts';
+import { hrefOf, navigate, parseRoute, useRoute } from '../route.ts';
 import {
   type DocGroup,
   type FileRecord,
@@ -398,6 +399,8 @@ export function DocumentTabs({
           }),
       },
       { type: 'divider' },
+      ...groups,
+      { type: 'divider' },
       {
         label: 'Manage Protection',
         icon: 'page:sheet',
@@ -406,7 +409,22 @@ export function DocumentTabs({
           open(d.id);
         },
       },
-      ...groups,
+      {
+        label: 'Copy Link To This Sheet',
+        icon: 'insert:link',
+        run: () => {
+          const link = new URL(hrefOf({ page: 'doc', book, id: d.id }), location.href);
+          void navigator.clipboard.writeText(link.href).catch(report);
+        },
+      },
+      {
+        label: 'Show Changes',
+        icon: 'review:show-changes',
+        run: () => {
+          open(d.id);
+          showChanges({ scope: 'sheet', sheet });
+        },
+      },
     ];
   }
   const groupCommands = (g: DocGroup): MenuEntry[] => [

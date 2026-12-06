@@ -1,5 +1,6 @@
 //! Browser bindings for the local document and spreadsheet engines.
 mod changes;
+mod sheet_cells;
 mod sheets;
 use changes::EditorView;
 use usual_core::Op;
@@ -268,6 +269,17 @@ pub fn snapshot_from_docx(bytes: &[u8]) -> Result<JsValue, JsError> {
 #[allow(clippy::needless_pass_by_value)]
 fn error(e: usual_core::Error) -> JsError {
     JsError::new(&format!("[{}] {e}", e.code()))
+}
+
+/// What JavaScript sends as JSON: the spreadsheet's operations, read by the JSON reader the
+/// file already needs rather than by a second one, for JavaScript values, made for each
+/// operation type. The message is what the other gives, without the place in the text.
+fn from_json<T: serde::de::DeserializeOwned>(json: &str) -> Result<T, JsError> {
+    timed!(serde_json::from_str(json)).map_err(|e: serde_json::Error| {
+        let message = e.to_string();
+        let place = format!(" at line {} column {}", e.line(), e.column());
+        JsError::new(message.strip_suffix(&place).unwrap_or(&message))
+    })
 }
 
 fn to_js<T: serde::Serialize>(value: &T) -> Result<JsValue, JsError> {

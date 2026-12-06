@@ -20,6 +20,7 @@ use crate::{
 pub struct Workbook {
     pub(crate) sheets: Vec<Sheet>,
     pub(crate) formulas: Formulas,
+    pub(crate) xlsx_default_font: Option<crate::CellFormat>,
     pub(crate) structure_protected: bool,
     pub(crate) structure_password: Option<crate::PasswordHash>,
     pub(crate) grants: crate::protection::Grants,
@@ -88,6 +89,7 @@ impl Workbook {
         Self {
             sheets: vec![Sheet::new(FIRST_SHEET_ID.into(), FIRST_SHEET_NAME.into())],
             formulas: Formulas::default(),
+            xlsx_default_font: None,
             structure_protected: false,
             structure_password: None,
             grants: crate::protection::Grants::default(),
@@ -98,6 +100,7 @@ impl Workbook {
         Self {
             sheets: Vec::new(),
             formulas: Formulas::default(),
+            xlsx_default_font: None,
             structure_protected: false,
             structure_password: None,
             grants: crate::protection::Grants::default(),
@@ -994,6 +997,9 @@ impl Workbook {
     /// to the last used row, as formulas read it, while `A1:A10` stays as it is. At least its
     /// first row and column are kept.
     pub(crate) fn clip_whole(&self, index: usize, range: Range) -> Range {
+        if range.end_row != MAX_ROWS - 1 && range.end_col != MAX_COLS - 1 {
+            return range;
+        }
         let end = self.used_end(index).unwrap_or(CellRef { row: 0, col: 0 });
         let mut clipped = range;
         if range.end_row == MAX_ROWS - 1 {

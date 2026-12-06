@@ -3,6 +3,7 @@ import type { FilterCriteria } from '@usual-office/core/sheets';
 
 import type { Editor } from '../editor.tsx';
 import { columnValues } from '../filter/filterValues.ts';
+import { openMessage } from '../ribbon/data/message.tsx';
 import { newFilterRange, sheetFilter } from '../filter/sheetFilter.ts';
 import { visibleBands } from '../filter/visibleRows.ts';
 import { openFormatCells } from '../ribbon/home/FormatCellsPane.tsx';
@@ -36,10 +37,17 @@ export function filterItem(editor: Editor): MenuEntry {
   const { row, col } = editor.selection.active;
   const { sheet, workbook, view } = editor;
   const { filter } = sheetFilter(editor);
-  const range = filter?.range ?? newFilterRange(editor) ?? editor.selection.last;
+  const inFilter =
+    filter &&
+    row >= filter.range.startRow &&
+    row <= filter.range.endRow &&
+    col >= filter.range.startCol &&
+    col <= filter.range.endCol;
+  const source = inFilter ? filter.range : newFilterRange(editor);
+  const range = source ?? editor.selection.last;
   const inside =
-    (!protectedSheet(editor) || (filter !== null && may(editor, 'useAutoFilter'))) &&
-    row > range.startRow &&
+    (!protectedSheet(editor) || (inFilter && may(editor, 'useAutoFilter'))) &&
+    row >= range.startRow &&
     row <= range.endRow &&
     col >= range.startCol &&
     col <= range.endCol;
@@ -47,8 +55,12 @@ export function filterItem(editor: Editor): MenuEntry {
   const text = cell?.display ?? '';
   const format = view.formats.at(row, col);
   const by = (criteria: FilterCriteria) => {
+    if (!source) {
+      openMessage('Filter', 'Select a cell in the range you want to filter.');
+      return;
+    }
     editor.apply([
-      ...(filter === null ? [{ type: 'setFilter' as const, sheet, range }] : []),
+      ...(!inFilter ? [{ type: 'setFilter' as const, sheet, range }] : []),
       { type: 'setFilterCriteria', sheet, column: col, criteria },
     ]);
   };
@@ -66,7 +78,7 @@ export function filterItem(editor: Editor): MenuEntry {
                   hiddenValues: columnValues(
                     workbook,
                     sheet,
-                    filter ?? { range, criteria: [] },
+                    inFilter ? filter : { range, criteria: [] },
                     col,
                     view.cells,
                     view.formats,

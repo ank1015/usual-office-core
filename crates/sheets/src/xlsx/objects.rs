@@ -110,12 +110,19 @@ fn read_table(
             saved.push(input);
         }
         if let Some(name) = col.a("name") {
-            let _ = book.apply_op(Op::SetTableColumn {
-                table: table.clone(),
-                column: index as u32,
-                name: Some(name.into()),
-                column_type: None,
-            });
+            let result = if has_header {
+                book.import_table_header(&table, index as u32, name.into())
+            } else {
+                book.apply_op(Op::SetTableColumn {
+                    table: table.clone(),
+                    column: index as u32,
+                    name: Some(name.into()),
+                    column_type: None,
+                })
+            };
+            if result.is_err() {
+                omitted.insert("table column name".into());
+            }
         }
     }
     if has_saved {
@@ -247,6 +254,12 @@ fn links(
 }
 
 fn read_notes(book: &mut Workbook, id: &str, notes: &Element, omitted: &mut Omissions) {
+    let authors: Vec<_> = notes
+        .child_s("authors")
+        .into_iter()
+        .flat_map(|list| list.children_s("author"))
+        .map(Element::text)
+        .collect();
     for note in notes
         .child_s("commentList")
         .into_iter()
@@ -267,6 +280,13 @@ fn read_notes(book: &mut Workbook, id: &str, notes: &Element, omitted: &mut Omis
                 .is_err()
             {
                 omitted.insert("cell note".into());
+            } else if let Some(author) = note
+                .a("authorId")
+                .and_then(|v| v.parse::<usize>().ok())
+                .and_then(|i| authors.get(i))
+                && book.restore_note_author(id, at, author.clone()).is_err()
+            {
+                omitted.insert("cell note author".into());
             }
         }
     }

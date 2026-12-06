@@ -38,6 +38,7 @@ function fontBox(page: Page) {
 async function fonts(page: Page) {
   await tool(page, 'Font list').click();
   const menu = page.getByRole('menu', { name: 'Font' });
+  await expect(menu).toHaveCSS('background-color', 'rgb(255, 255, 255)');
   const office = menu.getByRole('button', { name: 'Office Fonts' });
   if ((await office.getAttribute('aria-expanded')) === 'false') await office.click();
   return menu;
