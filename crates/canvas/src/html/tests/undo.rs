@@ -119,6 +119,16 @@ fn undo_after(
         return None;
     }
     match apply_all(&d2, &ra.reverse) {
+        // Undoing a duplicate of a locked element removes a locked element (CANVAS-EL-012),
+        // later write or not.
+        Err(e) if e.code() == "locked" => {
+            assert_eq!(
+                apply_all(d1, &ra.reverse).map(|_| ()).unwrap_err().code(),
+                "locked",
+                "{what}: {e}"
+            );
+            None
+        }
         Err(e) => {
             assert_eq!(e.code(), "conflict", "{what}: {e}");
             Some(Outcome::Conflict)
@@ -264,6 +274,15 @@ fn undo_after(
                         .map(|p| d1.id_of(p));
                     touched_by_a.contains(&(*x).to_string())
                         || parent.is_some_and(|p| touched_by_a.contains(&p))
+                        // or around one: its extent may be what `a` changed
+                        || [d0, d1].iter().any(|d| {
+                            d.node(x).is_ok_and(|n| {
+                                d.tree()
+                                    .descendants(n)
+                                    .filter(|&c| d.tree().element(c).is_some())
+                                    .any(|c| touched_by_a.contains(&d.id_of(c)))
+                            })
+                        })
                 });
             let local = !meet
                 && !place_moved
@@ -675,5 +694,63 @@ fn canvas_el_reverse_after_random_later_writes() {
             None => {}
         }
     }
-    assert!(logical > 400, "logical {logical}, conflicts {conflicts}");
+    assert!(logical > 340, "logical {logical}, conflicts {conflicts}");
+}
+
+/// A region whose start moved into another element (its text the same there) is refused.
+#[test]
+fn canvas_el_005_reverse_refused_when_its_start_moved() {
+    let src = "<div><span>s</span>hello</div><p>world</p>";
+    let mut d = doc(src);
+    let div = find(&d, "div", 0);
+    let a = try_apply(
+        &mut d,
+        json!({"type": "setText", "element": div, "index": 1, "text": "world"}),
+    )
+    .unwrap();
+    let mut moved = d.clone();
+    let (span, p) = (find(&d, "span", 0), find(&d, "p", 0));
+    try_apply(
+        &mut moved,
+        json!({"type": "moveElements", "elements": [span], "to": {"element": p, "place": "first"}}),
+    )
+    .unwrap();
+    assert_eq!(moved.source(), "<div>world</div><p><span>s</span>world</p>");
+    assert_eq!(
+        apply_all(&moved, &a.reverse).unwrap_err().code(),
+        "conflict"
+    );
+    // Its end no longer a boundary: the text grew past it.
+    let mut grown = d.clone();
+    try_apply(
+        &mut grown,
+        json!({"type": "setText", "element": div, "index": 1, "text": "worldwide"}),
+    )
+    .unwrap();
+    assert_eq!(
+        apply_all(&grown, &a.reverse).unwrap_err().code(),
+        "conflict"
+    );
+    // Untouched, it still applies.
+    assert_eq!(apply_all(&d, &a.reverse).unwrap().0.source(), src);
+}
+
+/// A non-ASCII find in replaceText (CANVAS-AGENT-015) is walked by whole characters.
+#[test]
+fn canvas_agent_015_replace_text_non_ascii() {
+    let mut d = doc("<p>café <b>x</b></p>");
+    let r = try_apply(
+        &mut d,
+        json!({"type": "replaceText", "find": "café <b>", "replace": "thé <b>"}),
+    )
+    .unwrap();
+    assert!(r.changed);
+    assert_eq!(d.source(), "<p>thé <b>x</b></p>");
+    for find in ["é<uo-use", "<template>é", "ü</template>"] {
+        let mut d = doc("<p>é<uo-use x>ü</uo-use></p>");
+        let _ = try_apply(
+            &mut d,
+            json!({"type": "replaceText", "find": find, "replace": "é"}),
+        );
+    }
 }

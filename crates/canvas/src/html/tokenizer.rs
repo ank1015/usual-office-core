@@ -6,7 +6,7 @@
 //! The tree builder pulls one token at a time and sets the state for raw-text elements, as the
 //! standard has it. Nothing here recurses.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 use std::ops::Range;
 
 use super::entities;
@@ -161,6 +161,8 @@ struct TagBuf {
     end: bool,
     name: Vec<u8>,
     attrs: Vec<TokAttr>,
+    /// The attributes' names once there are many, so a duplicate is found in one look.
+    names: BTreeSet<String>,
     self_closing: bool,
     start: usize,
     attrs_end: usize,
@@ -372,7 +374,8 @@ impl<'a> Tokenizer<'a> {
         }
     }
 
-    /// Sets the state and the "last start tag" for the fragment case and raw-text elements.
+    /// Sets the "last start tag" (the html5lib tests' `lastStartTag`).
+    #[cfg(test)]
     pub fn set_last_start(&mut self, name: &str) {
         self.last_start = name.as_bytes().to_vec();
     }
@@ -545,8 +548,22 @@ impl<'a> Tokenizer<'a> {
         };
         self.tag.attrs_end = end;
         // A duplicate attribute is dropped (a parse error); its bytes stay.
-        if self.tag.end || self.tag.attrs.iter().any(|a| a.name == name) {
+        if self.tag.end {
             return;
+        }
+        let duplicate = if self.tag.names.is_empty() {
+            self.tag.attrs.iter().any(|a| a.name == name)
+        } else {
+            self.tag.names.contains(&name)
+        };
+        if duplicate {
+            return;
+        }
+        if !self.tag.names.is_empty() {
+            self.tag.names.insert(name.clone());
+        } else if self.tag.attrs.len() >= 16 {
+            self.tag.names = self.tag.attrs.iter().map(|a| a.name.clone()).collect();
+            self.tag.names.insert(name.clone());
         }
         self.tag.attrs.push(TokAttr {
             name,

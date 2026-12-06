@@ -484,8 +484,13 @@ impl FrameDoc {
             .min(length);
         let Some(query) = &opts.query else {
             let mut end = length.min(offset + limit);
+            // A slice ends on a whole character, and takes at least one.
             if end < length && end > offset && high_surrogate(units[end - 1]) {
-                end -= 1;
+                if end - 1 > offset {
+                    end -= 1;
+                } else {
+                    end += 1;
+                }
             }
             return Ok(ReadHtml::Slice {
                 form,
@@ -824,8 +829,10 @@ impl FrameDoc {
                     let (decoded, map) = decode_with_map(raw, in_attr, *raw_text);
                     let units: Vec<u16> = decoded.encode_utf16().collect();
                     for s in find_all(&units, &q, case_sensitive) {
-                        let ds = map[s];
-                        let de = map[s + q.len()];
+                        // From the start of what the first unit was read from to the end of
+                        // what the last was: whole characters and character references.
+                        let ds = map[s].0;
+                        let de = map[s + q.len() - 1].1;
                         hits.push((
                             span.start + ds,
                             span.start + de,
@@ -834,9 +841,16 @@ impl FrameDoc {
                         ));
                     }
                 }
-                // Source offsets, non-decreasing in place order; then into the form.
+                // Source offsets into the form, swept in order (two hits in one character
+                // reference both cover it whole, so the ends need not be in order).
                 let points: Vec<usize> = hits.iter().flat_map(|h| [h.0, h.1]).collect();
-                let forms = ft.to_form_sweep(&points);
+                let mut order: Vec<usize> = (0..points.len()).collect();
+                order.sort_by_key(|&k| points[k]);
+                let swept = ft.to_form_sweep(&order.iter().map(|&k| points[k]).collect::<Vec<_>>());
+                let mut forms = vec![0; points.len()];
+                for (&k, &f) in order.iter().zip(&swept) {
+                    forms[k] = f;
+                }
                 for (h, f) in hits.iter_mut().zip(forms.chunks(2)) {
                     h.0 = f[0];
                     h.1 = f[1];
@@ -919,40 +933,47 @@ fn utf16_to_bytes(s: &str, units: &[usize]) -> Vec<usize> {
     out
 }
 
-/// Raw text decoded as the tokenizer reads it, with the raw byte offset of each UTF-16 unit of
-/// the result (and one past the end).
-fn decode_with_map(raw: &str, in_attr: bool, raw_text: bool) -> (String, Vec<usize>) {
+/// Raw text decoded as the tokenizer reads it, with the raw byte range each UTF-16 unit of the
+/// result was read from (a character, a character reference or a line break).
+fn decode_with_map(raw: &str, in_attr: bool, raw_text: bool) -> (String, Vec<(usize, usize)>) {
     let b = raw.as_bytes();
     let mut out = String::with_capacity(raw.len());
-    let mut map = Vec::with_capacity(raw.len() + 1);
+    let mut map = Vec::with_capacity(raw.len());
     let mut i = 0;
-    let push = |out: &mut String, map: &mut Vec<usize>, s: &str, at: usize| {
-        for c in s.chars() {
-            out.push(c);
-            for _ in 0..c.len_utf16() {
-                map.push(at);
+    let push =
+        |out: &mut String, map: &mut Vec<(usize, usize)>, s: &str, from: usize, to: usize| {
+            for c in s.chars() {
+                out.push(c);
+                for _ in 0..c.len_utf16() {
+                    map.push((from, to));
+                }
             }
-        }
-    };
+        };
     while i < b.len() {
         if b[i] == b'&'
             && !raw_text
             && let Some((text, n)) = char_ref(b, i + 1, in_attr)
         {
-            push(&mut out, &mut map, &text, i);
+            push(&mut out, &mut map, &text, i, i + 1 + n);
             i += 1 + n;
             continue;
         }
         if b[i] == b'\r' {
-            push(&mut out, &mut map, "\n", i);
-            i += if b.get(i + 1) == Some(&b'\n') { 2 } else { 1 };
+            let n = if b.get(i + 1) == Some(&b'\n') { 2 } else { 1 };
+            push(&mut out, &mut map, "\n", i, i + n);
+            i += n;
             continue;
         }
         let c = raw[i..].chars().next().unwrap_or('\u{fffd}');
         let mut tmp = [0u8; 4];
-        push(&mut out, &mut map, c.encode_utf8(&mut tmp), i);
+        push(
+            &mut out,
+            &mut map,
+            c.encode_utf8(&mut tmp),
+            i,
+            i + c.len_utf8(),
+        );
         i += c.len_utf8();
     }
-    map.push(b.len());
     (out, map)
 }

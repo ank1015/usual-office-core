@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 
 use super::doc::{Draft, Env, Finish, FrameDoc, InlineCheck, InlineMode, check_count};
-use super::error::{HtmlError, limits};
+use super::error::{Budget, HtmlError, limits};
 use super::guard::{check_inline_data, display_text};
 use super::ident;
 use super::ops::Applied;
@@ -330,7 +330,10 @@ impl StreamDoc {
         if self.doc.source.len() < self.text.len() {
             let mut tree = super::builder::parse_document(&self.text);
             carry_by_place(&self.doc.tree, &mut tree, self.doc.source.len());
-            let next = super::doc::assign_fresh(&mut tree, self.doc.next_id);
+            // A counter that would pass u32::MAX gives nothing (never wraps): the new elements
+            // stay unnumbered, and the frame's next write is refused with `too_large`.
+            let next =
+                super::doc::assign_fresh(&mut tree, self.doc.next_id).unwrap_or(self.doc.next_id);
             let by_id = super::doc::index_ids(&tree);
             self.doc = FrameDoc {
                 source: self.text.clone(),
@@ -351,7 +354,10 @@ impl StreamDoc {
         if style {
             out.push_str("</style>");
         }
-        out
+        match super::guard::open_script(&out) {
+            Some(cut) => display_text(&self.text[..cut]),
+            None => out,
+        }
     }
 
     /// The document the forms are built from while the stream is open, as
@@ -381,5 +387,33 @@ impl StreamDoc {
     pub fn end(mut self) -> FrameDoc {
         self.doc();
         self.doc
+    }
+
+    /// [`doc`](Self::doc), its parse counted in `budget` (CANVAS-EL-035).
+    ///
+    /// # Errors
+    ///
+    /// `too_large` past the parse budget; nothing is parsed.
+    pub fn doc_in(&mut self, budget: &mut Budget) -> Result<&FrameDoc, HtmlError> {
+        if self.doc.source.len() < self.text.len() {
+            budget.parse(self.text.len())?;
+        }
+        Ok(self.doc())
+    }
+
+    /// [`end`](Self::end), its parse counted in `budget`, with the element limit checked
+    /// (CANVAS-EL-035): past 100,000 elements the second value is `too_large`. The stream
+    /// has happened, so the document is given either way; the frame's next write refuses.
+    ///
+    /// # Errors
+    ///
+    /// `too_large` past the parse budget.
+    pub fn end_in(
+        mut self,
+        budget: &mut Budget,
+    ) -> Result<(FrameDoc, Option<HtmlError>), HtmlError> {
+        self.doc_in(budget)?;
+        let over = check_count(&self.doc.tree).err();
+        Ok((self.doc, over))
     }
 }

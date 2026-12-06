@@ -170,8 +170,14 @@ pub(crate) fn check_value(property: &str, value: &str) -> Result<(), HtmlError> 
             }
             continue;
         }
+        // spec: `;`, `{` and `}` are refused outside strings and parentheses, brackets or not:
+        // a browser's declaration parser may read them as the declaration's or the block's end.
+        let in_parens = depth.contains(&')');
         match c {
             '"' | '\'' => quote = Some(c),
+            ';' | '{' | '}' if !in_parens => {
+                return bad("may not contain ;, { or } outside strings and parentheses");
+            }
             '(' => depth.push(')'),
             '[' => depth.push(']'),
             '{' => depth.push('}'),
@@ -180,11 +186,14 @@ pub(crate) fn check_value(property: &str, value: &str) -> Result<(), HtmlError> 
                     return bad("has unbalanced brackets");
                 }
             }
-            ';' | '!' if depth.is_empty() => {
+            '!' if depth.is_empty() => {
                 return bad("may not contain ; or ! outside strings and brackets");
             }
             _ => {}
         }
+    }
+    if escaped {
+        return bad("may not end in a backslash");
     }
     if quote.is_some() {
         return bad("has an unbalanced quote");

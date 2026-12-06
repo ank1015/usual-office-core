@@ -11,6 +11,8 @@
 //! `selectedcontent` (a DOM step Chromium takes after parsing an option); and it keeps a text
 //! node whole where Chromium splits text longer than 65,536 characters.
 
+use std::collections::BTreeMap;
+
 use super::names::{self, Scope};
 use super::tokenizer::{CharClass, Doctype, Span, State, Tag, Token, Tokenizer};
 use super::tree::{
@@ -19,6 +21,92 @@ use super::tree::{
 
 /// Chromium's `kMaximumHTMLParserDOMTreeDepth`.
 const MAX_DEPTH: usize = 512;
+
+/// An index of the stack of open elements, so that no lookup walks it: each node's place on
+/// it, and in stack order the open HTML elements of each name, the open elements that bound
+/// each scope, and the open special elements.
+#[derive(Debug, Default)]
+struct OpenIndex {
+    at: Vec<u32>,
+    named: BTreeMap<String, Vec<NodeId>>,
+    bounds: [Vec<NodeId>; 4],
+    specials: Vec<NodeId>,
+}
+
+const OFF: u32 = u32::MAX;
+const SCOPES: [Scope; 4] = [Scope::Default, Scope::ListItem, Scope::Button, Scope::Table];
+
+fn scope_index(scope: Scope) -> usize {
+    match scope {
+        Scope::Default => 0,
+        Scope::ListItem => 1,
+        Scope::Button => 2,
+        Scope::Table => 3,
+    }
+}
+
+impl OpenIndex {
+    fn place(&self, n: NodeId) -> Option<usize> {
+        self.at
+            .get(n as usize)
+            .filter(|&&p| p != OFF)
+            .map(|&p| p as usize)
+    }
+
+    fn set_place(&mut self, n: NodeId, p: Option<usize>) {
+        let i = n as usize;
+        if self.at.len() <= i {
+            self.at.resize(i + 1, OFF);
+        }
+        self.at[i] = p.map_or(OFF, |p| u32::try_from(p).unwrap_or(OFF));
+    }
+
+    /// Adds (`add`) or removes `n`, at its place, to or from the lists `e` is on.
+    fn list(&mut self, n: NodeId, e: &Element, add: bool) {
+        let OpenIndex {
+            at,
+            named,
+            bounds,
+            specials,
+        } = self;
+        let mut lists: Vec<&mut Vec<NodeId>> = Vec::new();
+        if e.ns == Namespace::Html {
+            lists.push(named.entry(e.name.clone()).or_default());
+        }
+        for (scope, list) in SCOPES.iter().zip(bounds.iter_mut()) {
+            if names::bounds_scope(*scope, e.ns, &e.name) {
+                lists.push(list);
+            }
+        }
+        if names::is_special(e.ns, &e.name) {
+            lists.push(specials);
+        }
+        let p = at[n as usize];
+        for list in lists {
+            let k = list.partition_point(|&x| at[x as usize] < p);
+            if add {
+                list.insert(k, n);
+            } else if list.get(k) == Some(&n) {
+                list.remove(k);
+            }
+        }
+    }
+
+    fn last_named(&self, name: &str) -> Option<NodeId> {
+        self.named.get(name).and_then(|v| v.last().copied())
+    }
+
+    /// Is `n` open with no element bounding `scope` above it?
+    fn in_scope(&self, scope: Scope, n: NodeId) -> bool {
+        let Some(p) = self.place(n) else {
+            return false;
+        };
+        self.bounds[scope_index(scope)]
+            .last()
+            .and_then(|&b| self.place(b))
+            .is_none_or(|b| b <= p)
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Mode {
@@ -80,8 +168,7 @@ struct Builder<'a> {
     orig_mode: Mode,
     template_modes: Vec<Mode>,
     open: Vec<NodeId>,
-    /// How many HTML elements of each name are open: scope checks skip names not open.
-    open_counts: std::collections::BTreeMap<String, u32>,
+    index: OpenIndex,
     active: Vec<Fmt>,
     head: Option<NodeId>,
     form: Option<NodeId>,
@@ -96,19 +183,38 @@ struct Builder<'a> {
     seq: u32,
     /// The current end tag's name and span, for giving the element it closes its end tag.
     end_tag: Option<(String, Span)>,
+    /// Elements made so far, and how many may be made before the parse stops.
+    made: usize,
+    cap: usize,
 }
 
 /// Parses a whole document.
 pub fn parse_document(source: &str) -> Tree {
+    parse_document_capped(source, usize::MAX).unwrap_or_default()
+}
+
+/// Parses a whole document, stopping as soon as it has made more than `cap` elements (`None`).
+pub(crate) fn parse_document_capped(source: &str, cap: usize) -> Option<Tree> {
     let mut b = Builder::new(source);
+    b.cap = cap;
     b.run();
-    b.tree
+    (b.made <= cap).then_some(b.tree)
 }
 
 /// Parses a fragment in the context of an element. The result's nodes are the children of the
 /// root `html` element of the returned tree.
 pub fn parse_fragment(source: &str, ctx: &FragmentContext) -> Tree {
+    parse_fragment_capped(source, ctx, usize::MAX).unwrap_or_default()
+}
+
+/// [`parse_fragment`], stopping as [`parse_document_capped`] does.
+pub(crate) fn parse_fragment_capped(
+    source: &str,
+    ctx: &FragmentContext,
+    cap: usize,
+) -> Option<Tree> {
     let mut b = Builder::new(source);
+    b.cap = cap;
     b.tree.quirks = ctx.quirks;
     let context = b.tree.add(NodeData::Element(Box::new(Element {
         ns: ctx.ns,
@@ -133,10 +239,11 @@ pub fn parse_fragment(source: &str, ctx: &FragmentContext) -> Tree {
             _ => State::Data,
         };
     }
-    b.tok.set_last_start(&ctx.name);
+    // No start tag has come from this tokenizer, so no end tag is appropriate: in a `script`
+    // or `style` context, `</script>` is text (§13.2.5, "appropriate end tag").
     let root = b.create(Namespace::Html, "html".into(), None);
     b.tree.insert(DOCUMENT, None, root);
-    b.open.push(root);
+    b.open_push(root);
     if ctx.ns == Namespace::Html && ctx.name == "template" {
         b.template_modes.push(Mode::InTemplate);
     }
@@ -146,7 +253,7 @@ pub fn parse_fragment(source: &str, ctx: &FragmentContext) -> Tree {
     }
     b.reset_mode();
     b.run();
-    b.tree
+    (b.made <= cap).then_some(b.tree)
 }
 
 fn is_space_text(text: &str) -> bool {
@@ -165,7 +272,7 @@ impl<'a> Builder<'a> {
             orig_mode: Mode::Initial,
             template_modes: Vec::new(),
             open: Vec::new(),
-            open_counts: std::collections::BTreeMap::new(),
+            index: OpenIndex::default(),
             active: Vec::new(),
             head: None,
             form: None,
@@ -177,6 +284,8 @@ impl<'a> Builder<'a> {
             anchor: 0,
             seq: 0,
             end_tag: None,
+            made: 0,
+            cap: usize::MAX,
         }
     }
 
@@ -217,7 +326,7 @@ impl<'a> Builder<'a> {
             }
             let eof = matches!(token, Token::Eof { .. });
             self.dispatch(token);
-            if eof {
+            if eof || self.made > self.cap {
                 break;
             }
         }
@@ -258,6 +367,7 @@ impl<'a> Builder<'a> {
     }
 
     fn create(&mut self, ns: Namespace, name: String, tag: Option<&Tag>) -> NodeId {
+        self.made += 1;
         let mut attrs = Vec::new();
         let mut start = None;
         if let Some(tag) = tag {
@@ -334,8 +444,12 @@ impl<'a> Builder<'a> {
                 .iter()
                 .any(|t| self.is(target, t))
         {
-            let last_template = self.open.iter().rposition(|&n| self.is(n, "template"));
-            let last_table = self.open.iter().rposition(|&n| self.is(n, "table"));
+            let last = |name| {
+                self.index
+                    .last_named(name)
+                    .and_then(|n| self.index.place(n))
+            };
+            let (last_template, last_table) = (last("template"), last("table"));
             if let Some(t) = last_template
                 && last_table.is_none_or(|tb| t > tb)
             {
@@ -478,71 +592,61 @@ impl<'a> Builder<'a> {
     }
 
     fn remove_from_stack(&mut self, node: NodeId) {
-        if let Some(i) = self.open.iter().rposition(|&n| n == node) {
+        if let Some(i) = self.index.place(node) {
             self.open_remove(i);
             self.closed(node);
         }
     }
 
-    fn count_open(&mut self, n: NodeId, delta: i32) {
-        let e = self.el(n);
-        if e.ns != Namespace::Html {
-            return;
-        }
-        let name = e.name.clone();
-        let c = self.open_counts.entry(name).or_insert(0);
-        *c = c.saturating_add_signed(delta);
-    }
-
     fn open_push(&mut self, n: NodeId) {
-        self.count_open(n, 1);
+        self.index.set_place(n, Some(self.open.len()));
+        self.index.list(n, self.tree.el(n), true);
         self.open.push(n);
     }
 
     fn open_pop(&mut self) -> Option<NodeId> {
-        let n = self.open.pop()?;
-        self.count_open(n, -1);
+        let n = *self.open.last()?;
+        self.open_remove(self.open.len() - 1);
         Some(n)
     }
 
     fn open_remove(&mut self, i: usize) -> NodeId {
-        let n = self.open.remove(i);
-        self.count_open(n, -1);
+        let n = self.open[i];
+        self.index.list(n, self.tree.el(n), false);
+        self.index.set_place(n, None);
+        self.open.remove(i);
+        for (j, &m) in self.open.iter().enumerate().skip(i) {
+            self.index.set_place(m, Some(j));
+        }
         n
     }
 
     fn open_insert(&mut self, i: usize, n: NodeId) {
-        self.count_open(n, 1);
         self.open.insert(i, n);
+        for (j, &m) in self.open.iter().enumerate().skip(i) {
+            self.index.set_place(m, Some(j));
+        }
+        self.index.list(n, self.tree.el(n), true);
     }
 
     fn open_set(&mut self, i: usize, n: NodeId) {
         let old = self.open[i];
-        self.count_open(old, -1);
-        self.count_open(n, 1);
+        self.index.list(old, self.tree.el(old), false);
+        self.index.set_place(old, None);
         self.open[i] = n;
+        self.index.set_place(n, Some(i));
+        self.index.list(n, self.tree.el(n), true);
     }
 
     /// Is an HTML element of this name open?
     fn html_open(&self, name: &str) -> bool {
-        self.open_counts.get(name).is_some_and(|&c| c > 0)
-    }
-
-    fn in_scope_by(&self, scope: Scope, pred: impl Fn(&Self, NodeId) -> bool) -> bool {
-        for &n in self.open.iter().rev() {
-            if pred(self, n) {
-                return true;
-            }
-            let e = self.el(n);
-            if names::bounds_scope(scope, e.ns, &e.name) {
-                return false;
-            }
-        }
-        false
+        self.index.last_named(name).is_some()
     }
 
     fn in_scope(&self, scope: Scope, name: &str) -> bool {
-        self.html_open(name) && self.in_scope_by(scope, |b, n| b.is(n, name))
+        self.index
+            .last_named(name)
+            .is_some_and(|n| self.index.in_scope(scope, n))
     }
 
     fn template_on_stack(&self) -> bool {
@@ -633,14 +737,14 @@ impl<'a> Builder<'a> {
         };
         match last {
             Fmt::Marker => return,
-            Fmt::El(n) if self.open.contains(n) => return,
+            Fmt::El(n) if self.index.place(*n).is_some() => return,
             Fmt::El(_) => {}
         }
         let mut i = self.active.len() - 1;
         while i > 0 {
             match &self.active[i - 1] {
                 Fmt::Marker => break,
-                Fmt::El(n) if self.open.contains(n) => break,
+                Fmt::El(n) if self.index.place(*n).is_some() => break,
                 Fmt::El(_) => i -= 1,
             }
         }
@@ -678,19 +782,22 @@ impl<'a> Builder<'a> {
                 }
             }
             let Some(fe) = fe else { return false };
-            let Some(fe_index) = self.open.iter().position(|&n| n == fe) else {
+            let Some(fe_index) = self.index.place(fe) else {
                 if let Some(p) = self.active_position(fe) {
                     self.active.remove(p);
                 }
                 return true;
             };
-            if !self.in_scope_by(Scope::Default, |_, n| n == fe) {
+            if !self.index.in_scope(Scope::Default, fe) {
                 return true;
             }
-            let furthest = self.open[fe_index + 1..].iter().copied().find(|&n| {
-                let e = self.el(n);
-                names::is_special(e.ns, &e.name)
-            });
+            let specials = &self.index.specials;
+            let furthest = specials
+                .get(
+                    specials
+                        .partition_point(|&n| self.index.place(n).is_some_and(|p| p <= fe_index)),
+                )
+                .copied();
             let Some(furthest) = furthest else {
                 while let Some(n) = self.open_pop() {
                     self.closed(n);
@@ -706,7 +813,7 @@ impl<'a> Builder<'a> {
             let common = self.open[fe_index - 1];
             let mut bookmark = self.active_position(fe).unwrap_or(0);
             let mut last = furthest;
-            let mut index = self.open.iter().position(|&n| n == furthest).unwrap_or(0);
+            let mut index = self.index.place(furthest).unwrap_or(0);
             let mut inner = 0;
             loop {
                 inner += 1;
@@ -758,15 +865,11 @@ impl<'a> Builder<'a> {
             }
             let bookmark = bookmark.min(self.active.len());
             self.active.insert(bookmark, Fmt::El(new));
-            if let Some(i) = self.open.iter().position(|&n| n == fe) {
+            if let Some(i) = self.index.place(fe) {
                 self.open_remove(i);
                 self.closed(fe);
             }
-            let f = self
-                .open
-                .iter()
-                .position(|&n| n == furthest)
-                .unwrap_or(self.open.len() - 1);
+            let f = self.index.place(furthest).unwrap_or(self.open.len() - 1);
             self.open_insert(f + 1, new);
         }
         true
@@ -1100,7 +1203,7 @@ impl<'a> Builder<'a> {
                     }
                     let r = self.in_head(Token::StartTag(t));
                     if let Some(h) = head
-                        && let Some(i) = self.open.iter().rposition(|&n| n == h)
+                        && let Some(i) = self.index.place(h)
                     {
                         self.open_remove(i);
                     }
@@ -1302,7 +1405,7 @@ impl<'a> Builder<'a> {
                     if let Some(p) = self.active_position(a) {
                         self.active.remove(p);
                     }
-                    if let Some(i) = self.open.iter().position(|&n| n == a) {
+                    if let Some(i) = self.index.place(a) {
                         self.open_remove(i);
                         self.closed(a);
                     }
@@ -1320,7 +1423,10 @@ impl<'a> Builder<'a> {
             "nobr" => {
                 self.reconstruct_formatting();
                 if self.in_scope(Scope::Default, "nobr") {
-                    self.adoption_agency("nobr");
+                    // As the end tag: with no nobr after the last marker, "any other end tag".
+                    if !self.adoption_agency("nobr") {
+                        self.any_other_end("nobr");
+                    }
                     self.reconstruct_formatting();
                 }
                 let n = self.insert_html(&t);
@@ -1346,6 +1452,10 @@ impl<'a> Builder<'a> {
                 self.frameset_ok = false;
             }
             "input" => {
+                // In a fragment of a select, an input is ignored.
+                if self.context.is_some_and(|c| self.is(c, "select")) {
+                    return Next::Done;
+                }
                 if self.in_scope(Scope::Default, "select") {
                     self.pop_until_named("select");
                 }
@@ -1493,7 +1603,7 @@ impl<'a> Builder<'a> {
                 } else {
                     let node = self.form.take();
                     if let Some(node) = node
-                        && self.in_scope_by(Scope::Default, |_, n| n == node)
+                        && self.index.in_scope(Scope::Default, node)
                     {
                         self.generate_implied_end(None);
                         self.remove_from_stack(node);
@@ -1524,7 +1634,11 @@ impl<'a> Builder<'a> {
                         .iter()
                         .any(|h| b.is(n, h))
                 };
-                if self.in_scope_by(Scope::Default, heading) {
+                let top = ["h1", "h2", "h3", "h4", "h5", "h6"]
+                    .iter()
+                    .filter_map(|h| self.index.last_named(h))
+                    .max_by_key(|&n| self.index.place(n));
+                if top.is_some_and(|n| self.index.in_scope(Scope::Default, n)) {
                     self.generate_implied_end(None);
                     // The heading popped takes this end tag, whatever its level.
                     while let Some(n) = self.open_pop() {
@@ -1567,6 +1681,21 @@ impl<'a> Builder<'a> {
     }
 
     fn any_other_end(&mut self, name: &str) {
+        // The walk below stops at the last element of this name, or at a special element
+        // above it: with none open, at a special one or the stack's end, doing nothing.
+        let Some(last) = self.index.last_named(name) else {
+            return;
+        };
+        let at = self.index.place(last).unwrap_or(0);
+        if self
+            .index
+            .specials
+            .last()
+            .and_then(|&n| self.index.place(n))
+            .is_some_and(|p| p > at)
+        {
+            return;
+        }
         for i in (0..self.open.len()).rev() {
             let node = self.open[i];
             if self.is(node, name) {

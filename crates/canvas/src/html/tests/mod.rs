@@ -10,9 +10,11 @@
 )]
 
 mod components;
+mod html5lib;
 mod ops;
 mod parity;
 mod reads;
+mod review;
 mod roundtrip;
 mod stream;
 mod undo;

@@ -181,7 +181,20 @@ pub(super) fn random_op(d: &FrameDoc, rng: &mut Rng) -> serde_json::Value {
             .iter()
             .position(|&c| matches!(t.node(c).data, NodeData::Text { .. }))
     };
-    match rng.below(14) {
+    let text_now = text_child.map_or(String::new(), |i| {
+        match &t.node(t.node(d.node(&e1).unwrap()).children[i]).data {
+            NodeData::Text { text, .. } => text.clone(),
+            _ => String::new(),
+        }
+    });
+    match rng.below(16) {
+        // A text extension: what was there stays its start.
+        14 => {
+            json!({"type": "setText", "element": e1, "index": text_child.unwrap_or(0), "text": format!("{text_now}wide café")})
+        }
+        15 => {
+            json!({"type": "moveElements", "elements": [e1], "to": {"element": e2, "place": places[rng.below(4)]}})
+        }
         0 => {
             json!({"type": "setAttribute", "element": e1, "name": "title", "value": "a<\"b\"&c"})
         }
@@ -189,7 +202,7 @@ pub(super) fn random_op(d: &FrameDoc, rng: &mut Rng) -> serde_json::Value {
             json!({"type": "setStyle", "element": e1, "styles": {"color": "red", "margin": null}})
         }
         2 => {
-            json!({"type": "setText", "element": e1, "index": text_child.unwrap_or(0), "text": "x & <y>"})
+            json!({"type": "setText", "element": e1, "index": text_child.unwrap_or(0), "text": "x & <y> é"})
         }
         3 => json!({"type": "removeElements", "elements": [e1, e2]}),
         4 => {

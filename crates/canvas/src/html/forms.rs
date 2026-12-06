@@ -268,34 +268,67 @@ fn attr_asset_refs(name: &str, raw: &str) -> Vec<(Range<usize>, String)> {
             }
             out
         }
+        "style" if raw.contains('&') => {
+            // The value as the attribute reads it (`url(&quot;asset:a3&quot;)`), each
+            // reference mapped back to the raw bytes it was read from.
+            let (decoded, map) = decode_attr(raw);
+            css_asset_refs(&decoded)
+                .into_iter()
+                .map(|(r, id)| (map[r.start].0..map[r.end - 1].1, id))
+                .collect()
+        }
         "style" => css_asset_refs(raw),
         _ => Vec::new(),
     }
+}
+
+/// An attribute's raw value decoded, with the raw range each decoded byte was read from.
+fn decode_attr(raw: &str) -> (String, Vec<(usize, usize)>) {
+    let b = raw.as_bytes();
+    let mut out = String::with_capacity(raw.len());
+    let mut map = Vec::with_capacity(raw.len());
+    let mut i = 0;
+    while i < b.len() {
+        let reference = (b[i] == b'&')
+            .then(|| super::tokenizer::char_ref(b, i + 1, true))
+            .flatten();
+        let (text, n) = if let Some((text, n)) = reference {
+            (text, n + 1)
+        } else {
+            let c = raw[i..].chars().next().unwrap_or('\u{fffd}');
+            (c.to_string(), c.len_utf8())
+        };
+        out.push_str(&text);
+        map.extend(std::iter::repeat_n((i, i + n), text.len()));
+        i += n;
+    }
+    (out, map)
 }
 
 /// An asset URL written into an attribute of the given quote.
 fn escape_for_quote(value: &str, quote: u8) -> String {
     match quote {
         b'\'' => escape_attr(value).replace('\'', "&#39;"),
-        0 => escape_attr(value)
-            .replace('\'', "&#39;")
-            .replace(' ', "&#32;")
-            .replace('=', "&#61;")
-            .replace('`', "&#96;"),
         _ => escape_attr(value),
     }
 }
 
+/// The references of one unquoted attribute value, with their URLs.
+type Refs<'u> = Vec<(Range<usize>, &'u String)>;
+
 struct Scan {
     /// Each reference: element, where, source range, id.
     refs: Vec<(NodeId, String, Range<usize>, String)>,
+    /// For each reference, its attribute's value span and quote (none in CSS text).
+    values: Vec<Option<(Range<usize>, u8)>>,
 }
 
 impl FrameDoc {
     fn scan_assets(&self) -> Scan {
         let mut refs = Vec::new();
+        let mut values = Vec::new();
         if !self.source.contains("asset:") {
-            return Scan { refs };
+            return Scan { refs, values };
         }
         let tree = &self.tree;
         for n in tree.elements() {
@@ -311,6 +344,7 @@ impl FrameDoc {
                         v.start + r.start..v.start + r.end,
                         id,
                     ));
+                    values.push(Some((v.clone(), s.quote)));
                 }
             }
             if e.is("style") {
@@ -324,13 +358,14 @@ impl FrameDoc {
                                     sp.start + r.start..sp.start + r.end,
                                     id,
                                 ));
+                                values.push(None);
                             }
                         }
                     }
                 }
             }
         }
-        Scan { refs }
+        Scan { refs, values }
     }
 
     /// Every `asset:<id>` the source names (CANVAS-AGENT-027); `has_asset` says whether the
@@ -542,52 +577,116 @@ impl FrameDoc {
                 ));
             }
             if let Some(urls) = urls {
-                for (_, _, r, id) in self.scan_assets().refs {
-                    match urls.get(&id) {
-                        Some(url) => {
-                            let quote = self.quote_at(r.start);
-                            edits.push((
-                                r.start,
-                                1,
-                                FormEdit {
-                                    at: r.start,
-                                    del: r.end - r.start,
-                                    ins: if quote == 1 {
-                                        url.clone()
-                                    } else {
-                                        escape_for_quote(url, quote)
-                                    },
-                                    supplied: false,
-                                },
-                            ));
+                let scan = self.scan_assets();
+                // Unquoted values with a mapped reference are written whole, quoted.
+                let mut unquoted: BTreeMap<usize, (Range<usize>, Refs)> = BTreeMap::new();
+                for ((_, _, r, id), value) in scan.refs.into_iter().zip(scan.values) {
+                    let Some(url) = urls.get(&id) else {
+                        if !missing.contains(&id) {
+                            missing.push(id);
                         }
-                        None => {
-                            if !missing.contains(&id) {
-                                missing.push(id);
-                            }
+                        continue;
+                    };
+                    let ins = match value {
+                        Some((v, 0)) => {
+                            unquoted
+                                .entry(v.start)
+                                .or_insert_with(|| (v, Vec::new()))
+                                .1
+                                .push((r, url));
+                            continue;
                         }
+                        Some((_, quote)) => escape_for_quote(url, quote),
+                        None => url.clone(),
+                    };
+                    edits.push((
+                        r.start,
+                        1,
+                        FormEdit {
+                            at: r.start,
+                            del: r.end - r.start,
+                            ins,
+                            supplied: false,
+                        },
+                    ));
+                }
+                for (v, subs) in unquoted.into_values() {
+                    let mut ins = String::from("\"");
+                    let mut from = v.start;
+                    for (r, url) in subs {
+                        ins.push_str(&self.source[from..r.start].replace('"', "&quot;"));
+                        ins.push_str(&escape_for_quote(url, b'"'));
+                        from = r.end;
                     }
+                    ins.push_str(&self.source[from..v.end].replace('"', "&quot;"));
+                    ins.push('"');
+                    edits.push((
+                        v.start,
+                        1,
+                        FormEdit {
+                            at: v.start,
+                            del: v.end - v.start,
+                            ins,
+                            supplied: false,
+                        },
+                    ));
                 }
             }
+        }
+        let len = self.source.len();
+        if edits.iter().any(|e| e.0 == len && e.2.supplied)
+            && let Some(closer) = self.doctype_closer()
+        {
+            edits.insert(
+                0,
+                (
+                    len,
+                    0,
+                    FormEdit {
+                        at: len,
+                        del: 0,
+                        ins: closer.to_string(),
+                        supplied: true,
+                    },
+                ),
+            );
         }
         edits.sort_by_key(|(at, order, _)| (*at, *order));
         (edits.into_iter().map(|(_, _, e)| e).collect(), missing)
     }
 
-    /// The quote of the attribute value at a source offset (1 inside raw CSS text).
-    fn quote_at(&self, o: usize) -> u8 {
-        for n in self.tree.elements() {
-            for a in &self.tree.el(n).attrs {
-                if let Some(s) = &a.src
-                    && s.value_span
-                        .as_ref()
-                        .is_some_and(|v| v.start <= o && o <= v.end)
-                {
-                    return s.quote;
-                }
-            }
+    /// spec: a source that ends inside a doctype (no `>`) would take blocks written after it
+    /// into the doctype. The render form ends the doctype first, with what keeps the same
+    /// doctype and quirks mode (`>` keeps a doctype missing its name or inside an identifier;
+    /// ` x>` keeps one with a name forced into quirks, as the end of input forced it).
+    fn doctype_closer(&self) -> Option<&'static str> {
+        let tree = &self.tree;
+        let doctype = |t: &super::tree::Tree| {
+            t.node(super::tree::DOCUMENT)
+                .children
+                .iter()
+                .find_map(|&c| match &t.node(c).data {
+                    NodeData::Doctype {
+                        name,
+                        public_id,
+                        system_id,
+                        span,
+                    } => Some((name.clone(), public_id.clone(), system_id.clone(), span.end)),
+                    _ => None,
+                })
+        };
+        let (name, public_id, system_id, end) = doctype(tree)?;
+        if end != self.source.len() || self.source.ends_with('>') {
+            return None;
         }
-        1
+        [">", " x>"].into_iter().find(|closer| {
+            let t = super::builder::parse_document(&format!("{}{closer}", self.source));
+            t.quirks == tree.quirks
+                && doctype(&t).is_some_and(|(n, p, s, _)| {
+                    (n.as_str(), p.as_str(), s.as_str())
+                        == (name.as_str(), public_id.as_str(), system_id.as_str())
+                })
+        })
     }
 
     /// A whole form with its edits.

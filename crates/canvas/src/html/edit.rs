@@ -7,7 +7,7 @@ use std::fmt::Write;
 
 use super::builder::FragmentContext;
 use super::doc::{Draft, Env, Finish, FrameDoc, InlineCheck, InlineMode, WriteOptions};
-use super::error::{HtmlError, Issue, limits};
+use super::error::{Budget, HtmlError, Issue, limits};
 use super::ident::{self, Region, fragment_nodes};
 use super::names::svg_tag_name;
 use super::ops::{
@@ -356,7 +356,9 @@ impl FrameDoc {
                 form,
                 ..
             } => self.replace_text(&frame, find, replace, form.unwrap_or(Form::Agent), env),
-            ElementOp::RestoreHtml { edits, ids, .. } => self.restore(&frame, edits, ids, env),
+            ElementOp::RestoreHtml { edits, ids, .. } => {
+                self.restore(&frame, edits, ids, false, env)
+            }
             ElementOp::RestoreRegion {
                 edit,
                 ids,
@@ -512,7 +514,8 @@ impl FrameDoc {
             },
             env,
             Finish {
-                inline: InlineMode::Skip,
+                // Routable: checked like any write (CANVAS-AGENT-021).
+                inline: InlineMode::Source,
                 lock_attr_exempt: true,
                 ..Finish::default()
             },
@@ -791,7 +794,8 @@ impl FrameDoc {
         let mut edits = Vec::new();
         for (name, value) in &styles.0 {
             let prop = style::property_name(name)?;
-            let value = value.as_deref().filter(|v| !v.is_empty());
+            // spec: a value of only whitespace removes the property, as `''` does.
+            let value = value.as_deref().filter(|v| !v.trim().is_empty());
             if let Some(v) = value {
                 style::check_value(&prop, v)?;
             }
@@ -806,7 +810,15 @@ impl FrameDoc {
         if s == current.clone().unwrap_or_default() {
             return Ok(Applied::default());
         }
-        let value = if s.trim().is_empty() { None } else { Some(s) };
+        // An attribute left with no declaration (only whitespace and `;`) is removed.
+        let value = if s
+            .trim_matches(|c: char| c.is_ascii_whitespace() || c == ';')
+            .is_empty()
+        {
+            None
+        } else {
+            Some(s)
+        };
         let mut plan = self.plan();
         self.attr_changes(&mut plan, node, &[("style".into(), value)]);
         self.commit(frame, "setStyle", plan, Vec::new(), env, Finish::default())
@@ -2405,7 +2417,7 @@ impl FrameDoc {
         }
         if found.is_none() {
             for (f, t) in &texts {
-                if let Some((count, start, end)) = find_with_angles(&t.text, find) {
+                if let Some((count, start, end)) = find_with_angles(&t.text, find, env.budget)? {
                     if count > 1 {
                         return Err(HtmlError::new(
                             "text_ambiguous",
@@ -2514,11 +2526,18 @@ fn rename_css_ids(css: &str, map: &BTreeMap<String, String>) -> String {
 
 /// `find` with `&lt;` and `&gt;` in the text's quoted attribute values read as `<` and `>`,
 /// and the other way round (doop `shared/attrAngles.ts`): `(count, start, end)` in `text`.
-fn find_with_angles(text: &str, find: &str) -> Option<(usize, usize, usize)> {
-    if !text.contains("&lt;") && !text.contains("&gt;") {
-        return None;
+fn find_with_angles(
+    text: &str,
+    find: &str,
+    budget: &mut Budget,
+) -> Result<Option<(usize, usize, usize)>, HtmlError> {
+    let has_escape = |s: &str| s.contains("&lt;") || s.contains("&gt;");
+    // Only a match that takes in an angle bracket or its escape can differ from the plain one;
+    // and with no escape in either, the text and both candidates are what was already searched.
+    if !find.contains(['<', '>']) && !has_escape(find) || !has_escape(text) && !has_escape(find) {
+        return Ok(None);
     }
-    let tree = super::builder::parse_document(text);
+    let tree = ident::parse(text, None, budget)?;
     let mut escapes: Vec<usize> = Vec::new();
     for n in tree.elements() {
         for a in &tree.el(n).attrs {
@@ -2537,9 +2556,6 @@ fn find_with_angles(text: &str, find: &str) -> Option<(usize, usize, usize)> {
                 k = at + 1;
             }
         }
-    }
-    if escapes.is_empty() {
-        return None;
     }
     escapes.sort_unstable();
     let mut unescaped = String::with_capacity(text.len());
@@ -2566,12 +2582,17 @@ fn find_with_angles(text: &str, find: &str) -> Option<(usize, usize, usize)> {
         find.replace("&lt;", "<").replace("&gt;", ">"),
     ] {
         let count = unescaped.matches(candidate.as_str()).count();
-        if count > 0 {
-            let first = unescaped.find(candidate.as_str())?;
-            return Some((count, to_source(first), to_source(first + candidate.len())));
+        if count > 0
+            && let Some(first) = unescaped.find(candidate.as_str())
+        {
+            return Ok(Some((
+                count,
+                to_source(first),
+                to_source(first + candidate.len()),
+            )));
         }
     }
-    None
+    Ok(None)
 }
 
 /// Component use tags and `<template>` tags must stay paired (CANVAS-AGENT-015): the
@@ -2592,12 +2613,16 @@ fn check_balance(find: &str, replace: &str) -> Result<(), HtmlError> {
             let (mut d, mut low) = (0i64, 0i64);
             let mut i = 0;
             while i < b.len() {
-                if lower[i..].starts_with(&close) && ends_name(i + close.len()) {
+                // Byte-wise: `i` may sit inside a multi-byte character.
+                if b[i..].starts_with(close.as_bytes()) && ends_name(i + close.len()) {
                     d -= 1;
                     low = low.min(d);
                     i += close.len();
-                } else if lower[i..].starts_with(&open) && ends_name(i + open.len()) {
-                    let end = lower[i..].find('>').map_or(b.len(), |e| i + e);
+                } else if b[i..].starts_with(open.as_bytes()) && ends_name(i + open.len()) {
+                    let end = b[i..]
+                        .iter()
+                        .position(|&c| c == b'>')
+                        .map_or(b.len(), |e| i + e);
                     let self_closing = tag == "uo-use" && end > 0 && b.get(end - 1) == Some(&b'/');
                     if !self_closing {
                         d += 1;

@@ -333,18 +333,23 @@ pub enum Edge {
     AfterClose,
 }
 
-/// An element's tag edge.
+/// An element's tag edge, and the element that place is in (`parent`: the element itself
+/// inside its tags, else its parent; absent for the document).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
 pub struct Boundary {
     pub element: String,
     pub edge: Edge,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub parent: Option<String>,
 }
 
 /// The guard of a `restoreRegion`: the region the write left, from a tag edge (`from`; the
-/// source's start when absent) at byte `at`, its exact `text` and the ids of the elements made
-/// in it (`now`; absent when only the text counts), and the ids of the elements the restored
-/// region makes (`ids`). Ids are runs, ordered by where the parser made the elements.
+/// source's start when absent) at byte `at` to another (`to`; the source's end when absent),
+/// its exact `text` and the ids of the elements made in it (`now`; absent when only the text
+/// counts), and the ids of the elements the restored region makes (`ids`). Ids are runs,
+/// ordered by where the parser made the elements.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "tsify", derive(tsify::Tsify), tsify(type_prefix = "Canvas"))]
 pub struct RegionGuard {
@@ -352,6 +357,9 @@ pub struct RegionGuard {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]
     pub from: Option<Boundary>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "tsify", tsify(optional))]
+    pub to: Option<Boundary>,
     pub text: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "tsify", tsify(optional))]

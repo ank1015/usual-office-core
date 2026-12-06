@@ -1,5 +1,5 @@
 //! A text dump of a tree in the html5lib test format, attributes in source order. The parity
-//! tests compare it with the same dump of Chromium's DOM (tests/corpus).
+//! tests compare it with the same dump of Chromium's DOM (spec/acceptance/fixtures/canvas-parse).
 
 use std::fmt::Write;
 

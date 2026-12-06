@@ -1,5 +1,6 @@
 //! CANVAS-EL-001, -003, -004: the tree of every corpus document equals Chromium's DOM (dumped
-//! from Chromium into `corpus/*.dom` with scripts disabled by CSP, so the scripting flag is on).
+//! from Chromium into `spec/acceptance/fixtures/canvas-parse/*.dom` with scripts disabled by CSP,
+//! so the scripting flag is on).
 
 use std::fmt::Write;
 use std::fs;
@@ -9,7 +10,8 @@ use crate::html::dump::dump;
 use crate::html::parse_document;
 
 pub(crate) fn corpus() -> Vec<(String, String, String)> {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/html/tests/corpus");
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../spec/acceptance/fixtures/canvas-parse");
     let mut files: Vec<_> = fs::read_dir(&dir)
         .unwrap()
         .filter_map(|e| e.ok().map(|e| e.path()))
@@ -87,36 +89,7 @@ fn canvas_el_004_parity_dir() {
         if dump(&ours) != dom {
             failures.push(path.display().to_string());
         }
-        // The render form, runtime slot included, parses to the same tree plus ids.
-        let mut b = crate::html::Budget::new();
-        let d = crate::html::FrameDoc::open(html.clone(), &[], 1, &mut b)
-            .unwrap()
-            .0;
-        let ctx = crate::html::FormContext {
-            runtime: std::env::var("CANVAS_NO_RUNTIME")
-                .is_err()
-                .then_some("<script data-uo-runtime></script>"),
-            tokens_css: Some(":root{--a:1}"),
-            component_head: Some("<style data-uo-component-css>.a{}</style>"),
-            ..crate::html::FormContext::default()
-        };
-        let mut r = parse_document(&d.render(&ctx).html);
-        for n in r.elements().collect::<Vec<_>>() {
-            r.el_mut(n).attrs.retain(|a| a.name != "data-uo-id");
-        }
-        let runtime: Vec<_> = r
-            .elements()
-            .filter(|&n| {
-                let e = r.el(n);
-                ["data-uo-runtime", "data-uo-tokens", "data-uo-component-css"]
-                    .iter()
-                    .any(|a| e.attr(a).is_some())
-            })
-            .collect();
-        for n in runtime {
-            r.detach(n);
-        }
-        if dump(&r) != dump(&ours) {
+        if !render_parity(&html, &ours) {
             failures.push(format!("{} (render form)", path.display()));
         }
     }
@@ -127,6 +100,52 @@ fn canvas_el_004_parity_dir() {
         failures.len(),
         failures.join("\n")
     );
+}
+
+/// Whether the render form of `html` (runtime slot and composed blocks included), its blocks
+/// taken out, parses to `tree` (CANVAS-EL-009).
+fn render_parity(html: &str, tree: &crate::html::Tree) -> bool {
+    let mut b = crate::html::Budget::new();
+    let d = crate::html::FrameDoc::open(html.to_string(), &[], 1, &mut b)
+        .unwrap()
+        .0;
+    let ctx = crate::html::FormContext {
+        runtime: std::env::var("CANVAS_NO_RUNTIME")
+            .is_err()
+            .then_some("<script data-uo-runtime></script>"),
+        tokens_css: Some(":root{--a:1}"),
+        component_head: Some("<style data-uo-component-css>.a{}</style>"),
+        ..crate::html::FormContext::default()
+    };
+    let mut r = parse_document(&d.render(&ctx).html);
+    for n in r.elements().collect::<Vec<_>>() {
+        r.el_mut(n).attrs.retain(|a| a.name != "data-uo-id");
+    }
+    let runtime: Vec<_> = r
+        .elements()
+        .filter(|&n| {
+            let e = r.el(n);
+            ["data-uo-runtime", "data-uo-tokens", "data-uo-component-css"]
+                .iter()
+                .any(|a| e.attr(a).is_some())
+        })
+        .collect();
+    for n in runtime {
+        r.detach(n);
+    }
+    dump(&r) == dump(tree)
+}
+
+/// The render form of every corpus document, runtime slot and composed blocks included,
+/// parses to its tree (CANVAS-EL-009).
+#[test]
+fn canvas_el_009_corpus_render_form_parity() {
+    let failures: Vec<String> = corpus()
+        .into_iter()
+        .filter(|(_, html, _)| !render_parity(html, &parse_document(html)))
+        .map(|(name, _, _)| name)
+        .collect();
+    assert!(failures.is_empty(), "render forms differ: {failures:?}");
 }
 
 /// Writes our dump of `CANVAS_PARITY_FILE` beside it as `.ours`, for diffing by hand.
