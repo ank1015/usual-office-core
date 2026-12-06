@@ -48,6 +48,11 @@ const wasmToA1 = timed('toA1', rawToA1);
 const wasmTranslateFormula = timed('translateFormula', rawTranslateFormula);
 const wasmTransposeFormula = timed('transposeFormula', rawTransposeFormula);
 
+/** Whether a defined name is a hidden link anchor (`_Link1`), shown nowhere (LINK-ANCHOR-001). */
+export function isLinkName(name: string): boolean {
+  return name.slice(0, 5).toLowerCase() === '_link';
+}
+
 // Operations cross to the engine as JSON, which it reads with the reader its files need. They
 // read as JavaScript values read: a property set to `undefined` as `null`, and a lone surrogate
 // (which JSON escapes, and the engine refuses) as U+FFFD, as strings crossing on their own do.
@@ -101,6 +106,10 @@ import type {
   SheetPivotTable as PivotTable,
   SheetCalculationMode as CalculationMode,
   SheetDefinedName as DefinedName,
+  SheetDataLinkUse as DataLinkUse,
+  SheetLinkAddress as LinkAddress,
+  SheetLinkSource as LinkSource,
+  SheetLinkValue as LinkValue,
   SheetPageLayout as PageLayout,
   SheetPrintPage as PrintPage,
   SheetPrintPlanRequest as PrintPlanRequest,
@@ -290,6 +299,15 @@ export type {
   SheetWaterfallPoint as WaterfallPoint,
   SheetCalculationMode as CalculationMode,
   SheetDefinedName as DefinedName,
+  SheetDataLink as DataLink,
+  SheetDataLinkUse as DataLinkUse,
+  SheetLinkAddress as LinkAddress,
+  SheetLinkCellRef as LinkCellRef,
+  SheetLinkError as LinkError,
+  SheetLinkPlace as LinkPlace,
+  SheetLinkReference as LinkReference,
+  SheetLinkSource as LinkSource,
+  SheetLinkValue as LinkValue,
   SheetPageLayout as PageLayout,
   SheetPageCentering as PageCentering,
   SheetPageMargins as PageMargins,
@@ -591,9 +609,45 @@ export class Workbook implements Disposable {
     return call(() => this.#inner.printPlan(request));
   }
 
-  /** The workbook's defined names. */
+  /**
+   * The workbook's defined names that people see: the hidden `_Link` names links make
+   * (LINK-ANCHOR-001) are left out, as `allDefinedNames` has them.
+   */
   definedNames(): DefinedName[] {
+    return this.allDefinedNames().filter((name) => !isLinkName(name.name));
+  }
+
+  /** Every defined name, the hidden `_Link` ones too. */
+  allDefinedNames(): DefinedName[] {
     return call(() => this.#inner.definedNames());
+  }
+
+  /**
+   * What a sheet's cells, a defined name or a Sheet Table give a document (LINK-SHEET-001).
+   * Throws `missingAddress` when there is no such sheet, anchor or address.
+   */
+  linkValue(sheet: string, at: LinkAddress): LinkValue {
+    return call(() => this.#inner.linkValue(sheet, at));
+  }
+
+  /** The documents' anchors formulas name, with their cached values and cells (LINK-SHEET-002). */
+  dataLinks(): DataLinkUse[] {
+    return call(() => this.#inner.dataLinks());
+  }
+
+  /** The Sheet Tables and visible defined names of a sheet a document can link to. */
+  linkSources(sheet: string): LinkSource[] {
+    return call(() => this.#inner.linkSources(sheet));
+  }
+
+  /** The ID of the Sheet Table or defined name a range is exactly, if there is one. */
+  linkAnchorAt(sheet: string, range: Range): string | undefined {
+    return call(() => this.#inner.linkAnchorAt(sheet, range));
+  }
+
+  /** The name the next hidden link anchor takes: `_Link1`, `_Link2`, … */
+  nextLinkName(): string {
+    return call(() => this.#inner.nextLinkName());
   }
 
   /** What a formula (`=...`) gives in a cell without being put there: its values, row by row. */

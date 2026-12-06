@@ -2,6 +2,7 @@
 mod append;
 mod colors;
 mod comments;
+mod data_links;
 mod drawings;
 pub use append::append;
 mod filters;
@@ -202,6 +203,7 @@ pub fn read_with_prefix(bytes: &[u8], prefix: &str) -> Result<(Workbook, Vec<Str
         omitted.insert("visibility of the first worksheet".into());
     }
     read_names(&mut book, &workbook, &sheets, prefix, &mut omitted);
+    data_links::read(&mut book, &zip, &rels, &sheets, &mut omitted);
     protection::read_structure(&mut book, &workbook)?;
     finish_calculation(&mut book, &workbook, &mut omitted)?;
     Ok((book, omitted.into_iter().collect()))
@@ -343,7 +345,7 @@ fn unsupported_worksheet_parts(root: &Element, omitted: &mut Omissions) {
 
 fn workbook_omissions(rels: &Relationships, workbook: &Element, omitted: &mut Omissions) {
     for rel in rels.values() {
-        if !matches!(
+        if !(matches!(
             rel.kind.as_str(),
             "worksheet"
                 | "sharedStrings"
@@ -352,7 +354,8 @@ fn workbook_omissions(rels: &Relationships, workbook: &Element, omitted: &mut Om
                 | "person"
                 | "sheetMetadata"
                 | "calcChain"
-        ) {
+        ) || rel.kind == data_links::KIND && rel.target == data_links::PART)
+        {
             omitted.insert(format!("workbook {}", rel.kind));
         }
     }

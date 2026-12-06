@@ -3,6 +3,7 @@
 pub mod border;
 pub mod cell;
 pub mod data;
+mod data_links;
 mod error;
 pub mod file;
 pub mod format;
@@ -37,6 +38,11 @@ pub use border::{
 };
 pub use cell::{CellRef, FormulaError, MAX_COLS, MAX_INPUT_LEN, MAX_ROWS, Value};
 pub use data::*;
+pub use data_links::{
+    DataLink, DataLinkUse, LINK_NAME_PREFIX, LinkAddress, LinkCell, LinkCellRef, LinkColumn,
+    LinkError, LinkParagraph, LinkPlace, LinkReference, LinkScalar, LinkSource, LinkValue,
+    is_link_name,
+};
 pub use error::Error;
 pub use format::{
     Baseline, CellFormat, Change, FormatPatch, FormatRegion, FormattedCell, HorizontalAlign,

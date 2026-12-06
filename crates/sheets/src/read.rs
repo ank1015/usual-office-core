@@ -247,7 +247,7 @@ impl Workbook {
                     .map(|input| SpillRange {
                         range,
                         blocked,
-                        formula: input.clone(),
+                        formula: self.shown_formula(input).into_owned(),
                     })
             }))
     }
@@ -318,7 +318,10 @@ impl Workbook {
                     Some(view) => CellRead {
                         value: view.value,
                         display: view.display,
-                        input: data.cells.get(&CellRef { row, col }).cloned(),
+                        input: data
+                            .cells
+                            .get(&CellRef { row, col })
+                            .map(|input| self.shown_formula(input).into_owned()),
                         format,
                     },
                     None => CellRead {

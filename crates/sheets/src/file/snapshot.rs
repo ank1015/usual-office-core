@@ -98,6 +98,8 @@ pub(super) struct FileRef<'a> {
     sheets: Vec<SheetRef<'a>>,
     #[serde(rename = "definedNames", skip_serializing_if = "Vec::is_empty")]
     defined_names: Vec<DefinedName>,
+    #[serde(rename = "dataLinks", skip_serializing_if = "Vec::is_empty")]
+    data_links: Vec<&'a crate::DataLink>,
     #[serde(rename = "calculationMode", skip_serializing_if = "Option::is_none")]
     calculation_mode: Option<CalculationMode>,
     #[serde(rename = "xlsxDefaultFont", skip_serializing_if = "Option::is_none")]
@@ -153,6 +155,7 @@ impl<'a> From<&'a Workbook> for FileRef<'a> {
             structure_password: workbook.structure_password.as_ref(),
             sheets: workbook.sheets.iter().map(SheetRef::from).collect(),
             defined_names: workbook.defined_names(),
+            data_links: workbook.formulas.links.values().collect(),
             calculation_mode: (workbook.calculation_mode() != CalculationMode::Automatic)
                 .then(|| workbook.calculation_mode()),
             xlsx_default_font: workbook.xlsx_default_font.as_ref(),
@@ -206,6 +209,8 @@ pub(super) struct File {
     sheets: Vec<SheetFile>,
     #[serde(default, rename = "definedNames")]
     defined_names: Vec<DefinedName>,
+    #[serde(default, rename = "dataLinks")]
+    data_links: Vec<crate::DataLink>,
     #[serde(default, rename = "calculationMode")]
     calculation_mode: Option<CalculationMode>,
     #[serde(default, rename = "xlsxDefaultFont")]
@@ -296,6 +301,7 @@ impl SheetFile {
     }
 }
 
+#[allow(clippy::too_many_lines)]
 pub(super) fn read(file: File) -> Result<Workbook, Error> {
     let mut workbook = empty_workbook(file.sheets.is_empty())?;
     if let Some(font) = file.xlsx_default_font {
@@ -363,6 +369,13 @@ pub(super) fn read(file: File) -> Result<Workbook, Error> {
         workbook
             .apply(Op::SetDefinedName { definition })
             .map_err(invalid)?;
+    }
+    let mut links = std::collections::BTreeSet::new();
+    for link in file.data_links {
+        if !links.insert(link.key()) {
+            return Err(invalid("duplicate data link"));
+        }
+        workbook.apply(Op::SetDataLink { link }).map_err(invalid)?;
     }
     workbook.formulas.set_defer_recalc(false);
     workbook.formulas.rebuild(&workbook.sheets);

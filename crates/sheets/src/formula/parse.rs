@@ -18,6 +18,8 @@ pub(super) enum Kind {
     Word,
     SheetName,
     QuotedSheet,
+    /// A document's anchor (`'Q3 report'#Revenue summary`): a data link (LINK-SHEET-002).
+    Link,
     Text,
     Open,
     Close,
@@ -74,7 +76,7 @@ fn word_char(c: char) -> bool {
     name_char(c) || c == '$' || c == '.'
 }
 
-fn quoted_len(text: &str, quote: char) -> Option<usize> {
+pub(super) fn quoted_len(text: &str, quote: char) -> Option<usize> {
     let mut end = 1;
     loop {
         end += text[end..].find(quote)? + 1;
@@ -120,16 +122,30 @@ fn token_at(text: &str) -> Option<(Kind, usize)> {
         return error_literal(text).map(|(_, len)| (K::Error, len));
     }
     if matches!(first, '\'' | '"') {
+        let len = quoted_len(text, first)?;
+        if first == '\''
+            && let Some(anchor) = text[len..]
+                .strip_prefix('#')
+                .and_then(super::links::anchor_len)
+        {
+            return Some((K::Link, len + 1 + anchor));
+        }
         let kind = if first == '\'' {
             K::QuotedSheet
         } else {
             K::Text
         };
-        return Some((kind, quoted_len(text, first)?));
+        return Some((kind, len));
     }
     // A sheet name can start with a digit or look like an address or boolean.
     if name_char(first) {
         let end = text.find(|c| !name_char(c)).unwrap_or(text.len());
+        if let Some(anchor) = text[end..]
+            .strip_prefix('#')
+            .and_then(super::links::anchor_len)
+        {
+            return Some((K::Link, end + 1 + anchor));
+        }
         if text[end..].trim_start().starts_with('!') {
             return Some((K::SheetName, end));
         }
@@ -594,6 +610,7 @@ impl<F: Fn(&str) -> Option<usize>> Parser<'_, F> {
                 })
             }
             Kind::Error => error_literal(text).map(|(code, _)| Expr::Literal(Value::Error(code))),
+            Kind::Link => super::links::link_parts(text).map(|key| Expr::Link(Box::new(key))),
             Kind::Text => Some(Expr::Literal(Value::Text(
                 text[1..text.len() - 1].replace("\"\"", "\""),
             ))),

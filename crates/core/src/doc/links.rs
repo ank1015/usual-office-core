@@ -41,6 +41,10 @@ pub enum LinkValue {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "tsify", tsify(optional))]
         format: Option<String>,
+        /// The value as its source shows it (`$1,200.00`), which text shows instead.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        text: Option<String>,
     },
     Table {
         columns: Vec<LinkColumn>,
@@ -146,6 +150,9 @@ impl LinkState {
                 .map(|p| p.text.as_str())
                 .collect::<Vec<_>>()
                 .join("\u{2028}"),
+            Some(LinkValue::Value {
+                text: Some(text), ..
+            }) => text.clone(),
             Some(LinkValue::Value { value, .. }) => match value {
                 LinkScalar::String(v) => v.clone(),
                 LinkScalar::Boolean(v) => v.to_string(),

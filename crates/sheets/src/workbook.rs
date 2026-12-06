@@ -483,6 +483,7 @@ impl Workbook {
             current.and_then(|f| f.number_format.as_ref()),
             self.formulas.this_year(),
         );
+        let input = self.stored_formula(input);
         check_input_length(&input)?;
         let headers = self.header_names_at(sheet, at);
         let input = self.unique_header_input(sheet, at, input);
@@ -784,7 +785,7 @@ impl Workbook {
     }
 
     /// A cell's input and value as the cell and the formula bar show them.
-    fn shown(&self, place: Place, input: &str, value: Value) -> CellView {
+    pub(crate) fn shown(&self, place: Place, input: &str, value: Value) -> CellView {
         let number_format = self.sheets[place.sheet]
             .formats
             .get(place.at)
@@ -817,6 +818,8 @@ impl Workbook {
                     .is_some_and(|f| f.hidden == Some(true))
             {
                 String::new()
+            } else if input.starts_with('=') {
+                self.shown_formula(input).into_owned()
             } else {
                 numfmt::edit_text(input, number_format)
             },

@@ -691,6 +691,12 @@ impl Evaluation {
             Expr::Invalid => self.push(Err(Code::Value)),
             Expr::Literal(value) => self.push(Ok(value.clone())),
             Expr::Reference(None) => self.push(Err(Code::Reference)),
+            Expr::Link(key) => match book.link(key) {
+                crate::data_links::LinkAnswer::Value(value) => self.push(Ok(value)),
+                crate::data_links::LinkAnswer::Array(rows, cols, values) => self.push_operand(
+                    Array::new(rows, cols, values).map(|array| Operand::Array(Rc::new(array))),
+                ),
+            },
             Expr::Reference(Some(area)) => self.operands.push(Operand::Ref(*area)),
             Expr::Table(reference) => match book.table_area(reference, self.place) {
                 Ok((area, table)) => {

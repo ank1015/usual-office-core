@@ -1041,6 +1041,13 @@ impl Workbook {
             Op::SetCalculationMode { mode } => {
                 vec![book(&format!("Set calculation to {}", mode_name(*mode)))]
             }
+            Op::SetDataLink { link } => {
+                vec![book(&format!(
+                    "Updated the link {}",
+                    clip(&link.link.shown)
+                ))]
+            }
+            Op::RemoveDataLink { .. } => vec![book("Removed a link")],
             // Working formulas out again changes no file, and every sheet is already as large as
             // Excel's.
             Op::CalculateWorkbook | Op::CalculateSheet { .. } | Op::SetSheetSize { .. } => {
@@ -1639,6 +1646,15 @@ impl Workbook {
         }
         if restore.names.is_some() {
             said.push(book("Changed the defined names"));
+        }
+        for link in &restore.links {
+            said.push(book(&format!(
+                "Updated the link {}",
+                clip(&link.link.shown)
+            )));
+        }
+        if !restore.unlinks.is_empty() {
+            said.push(book("Removed a link"));
         }
         if let Some(mode) = restore.calculation_mode {
             said.push(book(&format!("Set calculation to {}", mode_name(mode))));
