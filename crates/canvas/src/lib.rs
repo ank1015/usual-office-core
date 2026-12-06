@@ -38,6 +38,7 @@ pub mod error;
 pub mod file;
 mod frames;
 pub mod html;
+pub mod link_value;
 pub mod linked;
 pub mod links;
 pub mod model;

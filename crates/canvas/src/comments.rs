@@ -174,7 +174,7 @@ pub struct CommentCount {
     pub resolved: usize,
 }
 
-fn check_text(text: &str) -> Result<()> {
+pub(crate) fn check_text(text: &str) -> Result<()> {
     if text.trim().is_empty() {
         return Err(Error::invalid("a comment has text"));
     }
@@ -189,6 +189,36 @@ fn check_text(text: &str) -> Result<()> {
 fn check_point(p: Point) -> Result<()> {
     if !p.x.is_finite() || !p.y.is_finite() {
         return Err(Error::invalid("a point's coordinates are finite"));
+    }
+    Ok(())
+}
+
+/// A stored anchor's limits, as the file needs them: finite points, an element id, a snippet
+/// of at most 400 characters.
+pub(crate) fn check_stored_anchor(anchor: &CommentAnchor) -> Result<()> {
+    match anchor {
+        CommentAnchor::Element {
+            element,
+            point,
+            origin,
+            snippet,
+            ..
+        } => {
+            if crate::html::parse_element_id(element).is_none() {
+                return Err(Error::invalid(format!("{element:?} is not an element id")));
+            }
+            for p in point.iter().chain(origin) {
+                check_point(*p)?;
+            }
+            if snippet.chars().count() > 400 {
+                return Err(Error::invalid(
+                    "an anchor's snippet is at most 400 characters",
+                ));
+            }
+        }
+        CommentAnchor::Frame { x, y, .. } | CommentAnchor::Page { x, y, .. } => {
+            check_point(Point { x: *x, y: *y })?;
+        }
     }
     Ok(())
 }
@@ -354,10 +384,13 @@ impl Tx<'_> {
         Ok(())
     }
 
-    fn put_back(&self, index: usize) -> Op {
-        Op::Canvas(CanvasOp::RestoreComments {
-            threads: vec![(*self.s.comments[index]).clone()],
-            indexes: Some(vec![index]),
+    /// The reverse of a change to a thread's resolution: it put back as it was.
+    fn resolution_back(thread: &Thread) -> Op {
+        Op::Canvas(CanvasOp::RestoreResolution {
+            comment: thread.id.clone(),
+            resolved: thread.resolved,
+            resolved_by: thread.resolved_by.clone(),
+            resolved_at: thread.resolved_at,
         })
     }
 
@@ -389,11 +422,17 @@ impl Tx<'_> {
     pub fn reply_comment(&mut self, comment: &str, id: &str, text: &str) -> Result<()> {
         let index = self.thread_of(comment)?;
         if self.s.comments[index].id != comment {
-            return Err(Error::not_found("thread", comment));
+            return Err(Error::not_found("comment", comment));
         }
         self.new_message_id(id)?;
         check_text(text)?;
-        let undo = self.put_back(index);
+        // The reverse takes off this reply only, and puts back a resolution it reopened.
+        let mut undo = vec![Op::Canvas(CanvasOp::DeleteComment {
+            comment: id.to_owned(),
+        })];
+        if self.s.comments[index].resolved {
+            undo.push(Self::resolution_back(&self.s.comments[index]));
+        }
         let thread = Arc::make_mut(&mut self.s.comments[index]);
         thread.messages.push(Message {
             id: id.into(),
@@ -413,24 +452,37 @@ impl Tx<'_> {
             let change = self.comment_change(ChangeKind::CommentReopened, &thread);
             self.record(change);
         }
-        self.undo(undo);
+        self.undo_all(undo);
         Ok(())
     }
 
-    pub fn edit_comment(&mut self, comment: &str, text: &str) -> Result<()> {
+    /// `editComment`; with `expect` (a reverse's guard), refused with `conflict` unless the
+    /// message's text is that now.
+    pub fn edit_comment(&mut self, comment: &str, text: &str, expect: Option<&str>) -> Result<()> {
         let index = self.thread_of(comment)?;
         check_text(text)?;
-        let undo = self.put_back(index);
         let at = self.cx.at;
         let thread = Arc::make_mut(&mut self.s.comments[index]);
         let message = thread
             .messages
             .iter_mut()
             .find(|m| m.id == comment)
-            .expect("found");
+            .ok_or_else(|| Error::not_found("comment", comment))?;
+        if let Some(expect) = expect
+            && message.text != expect
+        {
+            return Err(Error::conflict(format!(
+                "comment {comment:?} was edited since; its text is not what this undo replaces"
+            )));
+        }
         if message.text == text {
             return Ok(());
         }
+        let undo = Op::Canvas(CanvasOp::EditComment {
+            comment: comment.to_owned(),
+            text: message.text.clone(),
+            expect: Some(text.to_owned()),
+        });
         message.text = text.into();
         message.edited_at = Some(at);
         let thread = self.s.comments[index].clone();
@@ -442,14 +494,28 @@ impl Tx<'_> {
 
     pub fn delete_comment(&mut self, comment: &str) -> Result<()> {
         let index = self.thread_of(comment)?;
-        let undo = self.put_back(index);
+        let undo;
         if self.s.comments[index].id == comment {
             let thread = self.s.comments.remove(index);
+            undo = Op::Canvas(CanvasOp::RestoreComments {
+                threads: vec![(*thread).clone()],
+                indexes: Some(vec![index]),
+            });
             let change = self.comment_change(ChangeKind::CommentDeleted, &thread);
             self.record(change);
         } else {
             let thread = Arc::make_mut(&mut self.s.comments[index]);
-            thread.messages.retain(|m| m.id != comment);
+            let at = thread
+                .messages
+                .iter()
+                .position(|m| m.id == comment)
+                .ok_or_else(|| Error::not_found("comment", comment))?;
+            let message = thread.messages.remove(at);
+            undo = Op::Canvas(CanvasOp::PutMessage {
+                comment: thread.id.clone(),
+                index: at,
+                message,
+            });
             let thread = self.s.comments[index].clone();
             let change = self.comment_change(ChangeKind::CommentChanged, &thread);
             self.record(change);
@@ -463,7 +529,7 @@ impl Tx<'_> {
         if self.s.comments[index].resolved == resolved {
             return Ok(());
         }
-        let undo = self.put_back(index);
+        let undo = Self::resolution_back(&self.s.comments[index]);
         let author = self.cx.author.clone();
         let at = self.cx.at;
         let thread = Arc::make_mut(&mut self.s.comments[index]);
@@ -482,13 +548,31 @@ impl Tx<'_> {
         Ok(())
     }
 
-    pub fn move_comment(&mut self, comment: &str, anchor: CommentAnchor) -> Result<()> {
+    /// `moveComment`; with `expect` (a reverse's guard), refused with `conflict` unless the
+    /// thread is there now.
+    pub fn move_comment(
+        &mut self,
+        comment: &str,
+        anchor: CommentAnchor,
+        expect: Option<&CommentAnchor>,
+    ) -> Result<()> {
         let index = self.thread_of(comment)?;
+        if let Some(expect) = expect
+            && self.s.comments[index].anchor != *expect
+        {
+            return Err(Error::conflict(format!(
+                "comment {comment:?} was moved since; it is not where this undo moves it from"
+            )));
+        }
         if self.s.comments[index].anchor.same_place(&anchor) {
             return Ok(());
         }
         let anchor = self.anchor(anchor)?;
-        let undo = self.put_back(index);
+        let undo = Op::Canvas(CanvasOp::MoveComment {
+            comment: comment.to_owned(),
+            anchor: self.s.comments[index].anchor.clone(),
+            expect: Some(anchor.clone()),
+        });
         Arc::make_mut(&mut self.s.comments[index]).anchor = anchor;
         let thread = self.s.comments[index].clone();
         let change = self.comment_change(ChangeKind::CommentChanged, &thread);
@@ -530,33 +614,96 @@ impl Tx<'_> {
                 if *self.s.comments[i] == thread {
                     continue;
                 }
-                for message in &thread.messages {
-                    if self.s.thread_index(&message.id).is_some_and(|j| j != i) {
-                        return Err(Error::duplicate_id(&message.id));
-                    }
-                }
-                undo.push(self.put_back(i));
-                let change = self.comment_change(ChangeKind::CommentChanged, &thread);
-                self.s.comments[i] = Arc::new(thread);
-                self.record(change);
-            } else {
-                for message in &thread.messages {
-                    self.new_message_id(&message.id)?;
-                }
-                let index = indexes
-                    .and_then(|ix| ix.get(n).copied())
-                    .unwrap_or(self.s.comments.len())
-                    .min(self.s.comments.len());
-                let change = self.comment_change(ChangeKind::CommentCreated, &thread);
-                added.push(thread.id.clone());
-                self.s.comments.insert(index, Arc::new(thread));
-                self.record(change);
+                // Putting a thread back never overwrites one that is there.
+                return Err(Error::conflict(format!(
+                    "thread {:?} is there again; it cannot be put back over it",
+                    thread.id
+                )));
             }
+            for message in &thread.messages {
+                self.new_message_id(&message.id)?;
+            }
+            let index = indexes
+                .and_then(|ix| ix.get(n).copied())
+                .unwrap_or(self.s.comments.len())
+                .min(self.s.comments.len());
+            let change = self.comment_change(ChangeKind::CommentCreated, &thread);
+            added.push(thread.id.clone());
+            self.s.comments.insert(index, Arc::new(thread));
+            self.record(change);
         }
         for id in added.into_iter().rev() {
             undo.push(Op::Canvas(CanvasOp::DeleteComment { comment: id }));
         }
         self.undo_all(undo);
+        Ok(())
+    }
+
+    /// `putMessage`: one deleted reply back in its thread.
+    pub fn put_message(&mut self, comment: &str, index: usize, message: Message) -> Result<()> {
+        let i = self
+            .s
+            .comments
+            .iter()
+            .position(|t| t.id == comment)
+            .ok_or_else(|| Error::not_found("comment", comment))?;
+        check_text(&message.text)?;
+        message.author.check()?;
+        if self.s.id_in_use(&message.id) {
+            return Err(Error::conflict(format!(
+                "{:?} is in use again; the reply cannot be put back",
+                message.id
+            )));
+        }
+        check_id(&message.id)?;
+        let thread = Arc::make_mut(&mut self.s.comments[i]);
+        let index = index.clamp(1, thread.messages.len());
+        let id = message.id.clone();
+        thread.messages.insert(index, message);
+        let thread = self.s.comments[i].clone();
+        let change = self.comment_change(ChangeKind::CommentChanged, &thread);
+        self.record(change);
+        self.undo(Op::Canvas(CanvasOp::DeleteComment { comment: id }));
+        Ok(())
+    }
+
+    /// `restoreResolution`: a thread's resolution put back, if it is still the other way.
+    pub fn restore_resolution(
+        &mut self,
+        comment: &str,
+        resolved: bool,
+        resolved_by: Option<Author>,
+        resolved_at: Option<u64>,
+    ) -> Result<()> {
+        let i = self
+            .s
+            .comments
+            .iter()
+            .position(|t| t.id == comment)
+            .ok_or_else(|| Error::not_found("comment", comment))?;
+        if self.s.comments[i].resolved == resolved {
+            return Err(Error::conflict(format!(
+                "thread {comment:?} was {} since",
+                if resolved { "resolved" } else { "reopened" }
+            )));
+        }
+        if let Some(by) = &resolved_by {
+            by.check()?;
+        }
+        let undo = Self::resolution_back(&self.s.comments[i]);
+        let thread = Arc::make_mut(&mut self.s.comments[i]);
+        thread.resolved = resolved;
+        thread.resolved_by = if resolved { resolved_by } else { None };
+        thread.resolved_at = if resolved { resolved_at } else { None };
+        let thread = self.s.comments[i].clone();
+        let kind = if resolved {
+            ChangeKind::CommentResolved
+        } else {
+            ChangeKind::CommentReopened
+        };
+        let change = self.comment_change(kind, &thread);
+        self.record(change);
+        self.undo(undo);
         Ok(())
     }
 

@@ -405,6 +405,11 @@ pub enum CanvasOp {
     EditComment {
         comment: String,
         text: String,
+        /// spec: not in CANVAS-COMMENT-004. The text the message must have now, else
+        /// `conflict`: the guard of an edit's reverse.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        expect: Option<String>,
     },
     DeleteComment {
         comment: String,
@@ -416,6 +421,31 @@ pub enum CanvasOp {
     MoveComment {
         comment: String,
         anchor: CommentAnchor,
+        /// spec: not in CANVAS-COMMENT-004. Where the thread must be now, else `conflict`: the
+        /// guard of a move's reverse.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        expect: Option<CommentAnchor>,
+    },
+    /// spec: not in CANVAS-COMMENT-004. Puts one deleted reply back at `index` in its thread,
+    /// the reverse of deleting it; `conflict` when its id is in use again.
+    PutMessage {
+        comment: String,
+        index: usize,
+        message: crate::comments::Message,
+    },
+    /// spec: not in CANVAS-COMMENT-004. Puts a thread's resolution back as it was, the reverse
+    /// of `resolveThread` or of a reply that reopened it; `conflict` unless the thread is still
+    /// `resolved` the other way.
+    RestoreResolution {
+        comment: String,
+        resolved: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        resolved_by: Option<crate::context::Author>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional))]
+        resolved_at: Option<u64>,
     },
     RestoreComments {
         threads: Vec<Thread>,
@@ -451,6 +481,13 @@ pub enum CanvasOp {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "tsify", tsify(optional))]
         shown: Option<String>,
+        /// The bytes of a new picture (CANVAS-LINK-009): `cached` is `{ type: 'picture', asset,
+        /// format, width, height, alt? }` and the asset `asset` is added with them in this
+        /// batch.
+        // spec: the bytes cross beside `cached` as the operation's own field, as `addAsset`'s do.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "tsify", tsify(optional, type = "Uint8Array"))]
+        bytes: Option<Bytes>,
     },
     BreakLink {
         frame: String,
@@ -489,9 +526,13 @@ pub enum CanvasOp {
     /// before (a token or theme rename, CANVAS-TOKEN-009; a link refresh, CANVAS-LINK-003): the
     /// html module's `restoreHtml`, reaching locked frames as the rewrite did, and no direct
     /// edit (no `updatedBy`, no approval drop).
+    ///
+    /// `expect` is its guard: for each edit, the text the region it replaces holds now (when the
+    /// edits before it have been made); any other text refuses it with `conflict`.
     RestoreSource {
         frame: String,
         edits: Vec<crate::html::SourceEdit>,
+        expect: Vec<String>,
         ids: Vec<[u32; 2]>,
         cause: crate::change::Cause,
     },
@@ -506,12 +547,13 @@ pub enum CanvasOp {
         )]
         rename: crate::tokens::Rewrite,
     },
-    /// spec: not in the spec. The reverse of a stream chunk (CANVAS-AGENT-019): the source cut
-    /// back to `length` bytes, the elements that stay keeping their ids; while the stream is
-    /// open it goes on from there.
+    /// spec: not in the spec. The reverse of a stream chunk (CANVAS-AGENT-019): `chunk` taken
+    /// off the end of the source, the elements that stay keeping their ids; while the stream is
+    /// open it goes on from there. Its guard is the chunk: a source that no longer ends with it
+    /// refuses with `conflict`.
     TruncateSource {
         frame: String,
-        length: usize,
+        chunk: String,
     },
 }
 
@@ -649,7 +691,12 @@ impl Op {
 
     /// Takes the bytes that crossed beside the JSON for each `{ "$bytes": index }`.
     pub fn take_bytes(&mut self, side: &mut [Option<Vec<u8>>]) -> Result<()> {
-        if let Self::Canvas(CanvasOp::AddAsset { bytes, .. }) = self
+        let bytes = match self {
+            Self::Canvas(CanvasOp::AddAsset { bytes, .. }) => Some(bytes),
+            Self::Canvas(CanvasOp::RefreshLink { bytes, .. }) => bytes.as_mut(),
+            _ => None,
+        };
+        if let Some(bytes) = bytes
             && let Bytes::Pending(index) = *bytes
         {
             let data = side
@@ -659,6 +706,22 @@ impl Op {
             *bytes = data.into();
         }
         Ok(())
+    }
+
+    /// The opposite of [`Op::take_bytes`]: an asset's bytes moved out to `side`, the operation
+    /// naming them as `{ "$bytes": index }`.
+    pub fn put_bytes(&mut self, side: &mut Vec<Arc<Vec<u8>>>) {
+        let bytes = match self {
+            Self::Canvas(CanvasOp::AddAsset { bytes, .. }) => Some(bytes),
+            Self::Canvas(CanvasOp::RefreshLink { bytes, .. }) => bytes.as_mut(),
+            _ => None,
+        };
+        if let Some(bytes) = bytes
+            && let Bytes::Data(data) = bytes
+        {
+            side.push(Arc::clone(data));
+            *bytes = Bytes::Pending(side.len() - 1);
+        }
     }
 
     /// Whether the operation is one of a stream's (each its own batch).

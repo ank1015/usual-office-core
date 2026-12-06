@@ -25,7 +25,7 @@ function png(width: number, height: number): Uint8Array {
   return Uint8Array.from(bytes);
 }
 
-const reference = { part: 's1', at: { range: 'B4' }, shown: 'Summary!B4' };
+const reference = { file: 'w1', part: 's1', at: { range: 'B4' }, shown: 'Summary!B4' };
 
 /** A canvas with frame F (`<p>` e4, `<div>` e5, `<span>` e6) and link l1 on e4. */
 function linkedCanvas(): Canvas {
@@ -172,4 +172,99 @@ test('[CANVAS-LINK-003] linking the head or inside a linked element is refused',
       canvas.apply({ type: 'linkElement', frame: 'F', element: 'e9', link: 'l1' }, at(3)),
     ).code,
   ).toBe('not_found');
+});
+
+test('[CANVAS-LINK-007] linkValue gives an anchor’s paragraphs, table or picture; a gone element is missingAddress', () => {
+  using canvas = Canvas.create();
+  const bytes = png(3, 2);
+  canvas.apply(
+    [
+      {
+        type: 'addFrame',
+        id: 'F',
+        page: 'p1',
+        html: '<div><h3>Title</h3><p>One <b>two</b></p></div><table><thead><tr><th>A</th><th>B</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table><img src="asset:a1" alt="Logo">',
+      },
+      { type: 'addAsset', id: 'a1', name: 'a.png', mime: 'image/png', bytes },
+      { type: 'addAnchor', id: 'n1', frame: 'F', element: 'e4' },
+      { type: 'addAnchor', id: 'n2', frame: 'F', element: 'e8' },
+      { type: 'addAnchor', id: 'n3', frame: 'F', element: 'e17' },
+    ],
+    at(1),
+  );
+  expect(canvas.linkValue('n1')).toEqual({
+    type: 'text',
+    paragraphs: [{ text: 'Title', style: 'Heading 3' }, { text: 'One two' }],
+  });
+  expect(canvas.linkValue('n2')).toEqual({
+    type: 'table',
+    header: true,
+    columns: [{ name: 'A' }, { name: 'B' }],
+    rows: [[{ text: '1' }, { text: '2' }]],
+  });
+  expect(canvas.linkValue('n3')).toEqual({
+    type: 'picture',
+    format: 'png',
+    width: 3,
+    height: 2,
+    asset: 'a1',
+    alt: 'Logo',
+    bytes,
+  });
+  canvas.apply({ type: 'setDocument', frame: 'F', html: '<p>gone</p>' }, at(2));
+  expect(refusal(() => canvas.linkValue('n3')).code).toBe('missingAddress');
+});
+
+test('[CANVAS-LINK-009] a refresh with picture bytes adds the asset under the given id; its reverse takes both back', () => {
+  using canvas = Canvas.create();
+  canvas.apply({ type: 'addFrame', id: 'F', page: 'p1', html: '<img alt="">' }, at(1));
+  canvas.apply({ type: 'linkElement', frame: 'F', element: 'e4', link: 'l1', reference }, at(2));
+  const applied = canvas.apply(
+    {
+      ...refresh({ type: 'picture', format: 'png', asset: 'pic1', alt: 'Chart' }, 3),
+      bytes: png(4, 4),
+    },
+    at(3),
+  );
+  expect(canvas.assets().map((a) => [a.id, a.mime])).toEqual([['pic1', 'image/png']]);
+  expect(canvas.frameHtml('F')).toContain('src="asset:pic1"');
+  canvas.apply(applied.reverse, at(4));
+  expect(canvas.assets()).toEqual([]);
+  expect(canvas.frameHtml('F')).not.toContain('asset:pic1');
+});
+
+test('[CANVAS-LINK-003] a reference not in the LINK-REF-001 shape is refused', () => {
+  using canvas = Canvas.create();
+  canvas.apply({ type: 'addFrame', id: 'F', page: 'p1', html: '<p>x</p>' }, at(1));
+  for (const bad of [
+    {},
+    { file: '' },
+    { ...reference, extra: 1 },
+    { ...reference, at: { cell: 'B4' } },
+  ]) {
+    expect(
+      refusal(() =>
+        canvas.apply(
+          { type: 'linkElement', frame: 'F', element: 'e4', link: 'l1', reference: bad as never },
+          at(2),
+        ),
+      ).code,
+    ).toBe('invalid_value');
+  }
+});
+
+test('[CANVAS-LINK-006] a removed anchor’s id is never used again, also after a reload', () => {
+  using canvas = Canvas.create();
+  canvas.apply(
+    [
+      { type: 'addFrame', id: 'F', page: 'p1', html: '<p>x</p>' },
+      { type: 'addAnchor', id: 'n1', frame: 'F', element: 'e4' },
+    ],
+    at(1),
+  );
+  canvas.apply({ type: 'removeAnchor', anchor: 'n1' }, at(2));
+  const again = { type: 'addAnchor', id: 'n1', frame: 'F', element: 'e4' } as const;
+  expect(refusal(() => canvas.apply(again, at(3))).code).toBe('duplicate_id');
+  using reloaded = Canvas.fromJson(canvas.toJson());
+  expect(refusal(() => reloaded.apply(again, at(3))).code).toBe('duplicate_id');
 });

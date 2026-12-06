@@ -92,6 +92,8 @@ fn kinds(applied: &Applied) -> Vec<String> {
 fn design(c: &Canvas) -> Value {
     let mut file: Value = serde_json::from_str(&c.to_json(true).unwrap()).unwrap();
     file.as_object_mut().unwrap().remove("revision");
+    // Anchor ids are never reused, so undoing an anchor's creation keeps its id taken.
+    file.as_object_mut().unwrap().remove("removedAnchors");
     for frame in file["frames"].as_array_mut().unwrap() {
         let frame = frame.as_object_mut().unwrap();
         for field in [
@@ -104,6 +106,12 @@ fn design(c: &Canvas) -> Value {
             "nextElementId",
         ] {
             frame.remove(field);
+        }
+    }
+    // An edit undone is the message edited back: it keeps the time of that edit.
+    for thread in file["comments"].as_array_mut().into_iter().flatten() {
+        for message in thread["messages"].as_array_mut().into_iter().flatten() {
+            message.as_object_mut().unwrap().remove("editedAt");
         }
     }
     file
@@ -2525,7 +2533,7 @@ fn canvas_comment_006_in_the_file() {
 #[test]
 fn canvas_link_003_link_records() {
     let mut c = with_frames(&["f1"]);
-    let link = json!({ "id": "l1", "reference": { "part": "s1", "at": { "range": "B4" } }, "shown": "Summary!B4" });
+    let link = json!({ "id": "l1", "reference": { "file": "w1", "part": "s1", "at": { "range": "B4" }, "shown": "Summary!B4" }, "shown": "Summary!B4" });
     let applied = verify_reverse(
         &mut c,
         json!({ "type": "restoreLink", "link": "l1", "state": link }),
@@ -2546,7 +2554,7 @@ fn canvas_link_003_link_records() {
     );
     verify_reverse(
         &mut c,
-        json!({ "type": "setLink", "link": "l1", "reference": { "part": "s1", "at": { "range": "C4" } } }),
+        json!({ "type": "setLink", "link": "l1", "reference": { "file": "w1", "part": "s1", "at": { "range": "C4" }, "shown": "Summary!C4" } }),
     );
     assert!(c.state().links[0].cached.is_none());
     assert_eq!(
@@ -2940,4 +2948,147 @@ fn canvas_proto_009_flow_start_and_prototype_read() {
         c.state().interactions_read("f1", &element).unwrap().len(),
         1
     );
+}
+
+// Internal reverse operations from outside (CANVAS-AGENT-002): refused, never a panic.
+
+#[test]
+fn canvas_agent_002_malformed_internal_operations_are_refused() {
+    let base = with_frames(&["f1"]);
+    let bad = [
+        json!({ "type": "restoreSource", "frame": "f1", "edits": [{ "offset": 99_999, "length": 5, "text": "x" }], "expect": ["x"], "ids": [], "cause": "token" }),
+        json!({ "type": "restoreSource", "frame": "f1", "edits": [{ "offset": 0, "length": 0, "text": "x" }], "expect": [], "ids": [], "cause": "token" }),
+        json!({ "type": "restoreSource", "frame": "f1", "edits": [{ "offset": 0, "length": 0, "text": "x" }], "expect": [""], "ids": [[0, 4_294_967_295u64]], "cause": "token" }),
+        json!({ "type": "restoreSource", "frame": "f1", "edits": [], "expect": [], "ids": [], "cause": "stream" }),
+        json!({ "type": "restoreSource", "frame": "nope", "edits": [], "expect": [], "ids": [], "cause": "token" }),
+        json!({ "type": "truncateSource", "frame": "f1", "chunk": "zzz" }),
+        json!({ "type": "truncateSource", "frame": "nope", "chunk": "zzz" }),
+        json!({ "type": "renameInFrame", "frame": "nope", "rename": { "kind": "token", "from": "--a", "to": "--b" } }),
+        json!({ "type": "restoreHtml", "frame": "f1", "edits": [{ "offset": 3, "length": 99_999, "text": "" }], "ids": [] }),
+        json!({ "type": "restoreHtml", "frame": "f1", "edits": [], "ids": [[1, 4_294_967_295u64]] }),
+        json!({ "type": "restoreHtml", "frame": "f1", "edits": [], "ids": [[4_294_967_295u64, 2]] }),
+        json!({ "type": "restoreComments", "threads": [{ "id": "t", "anchor": { "kind": "page", "page": "p1", "x": 0, "y": 0 }, "resolved": false, "messages": [] }] }),
+        json!({ "type": "putMessage", "comment": "nope", "index": 99, "message": { "id": "m", "author": { "id": "u1", "kind": "person", "name": "Ana" }, "text": "x", "at": 1 } }),
+        json!({ "type": "restoreResolution", "comment": "nope", "resolved": true }),
+        json!({ "type": "restoreLink", "link": "l1", "state": { "id": "l2", "reference": {}, "shown": "" } }),
+        json!({ "type": "restoreAnchor", "anchor": { "id": "", "frame": "f1", "element": "e1", "name": "" }, "index": 99 }),
+        json!({ "type": "restoreApproval", "frame": "nope", "approval": null }),
+        json!({ "type": "putComponent", "component": "c1", "value": null, "index": 4_294_967_295u64 }),
+        json!({ "type": "restoreTheme", "theme": "", "value": null }),
+        json!({ "type": "restoreTokens", "tokens": [{ "token": "t", "value": null }] }),
+        json!({ "type": "restoreFrame", "frame": { "id": "f9", "page": "nope", "name": "x", "x": 0, "y": 0, "width": 1, "height": 1, "html": "" }, "index": 0 }),
+    ];
+    for op in bad {
+        let mut c = base.clone();
+        let routed = Op::route(op.clone());
+        let Ok(routed) = routed else {
+            continue;
+        };
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            c.apply(vec![routed], &at(1000)).map(|_| ())
+        }))
+        .unwrap_or_else(|_| panic!("{op} panicked"));
+        if let Err(e) = result {
+            let codes = [
+                "invalid_value",
+                "not_found",
+                "conflict",
+                "duplicate_id",
+                "locked",
+            ];
+            assert!(codes.contains(&e.code()), "{op}: {}", e.code());
+        }
+    }
+}
+
+#[test]
+fn canvas_model_002_a_file_outside_the_limits_is_refused() {
+    let mut c = Canvas::new();
+    apply(
+        &mut c,
+        json!({ "type": "addFrame", "id": "f1", "page": "p1", "html": "<p>a</p>" }),
+    );
+    apply(&mut c, json!({ "type": "saveVersion", "frame": "f1" }));
+    apply(
+        &mut c,
+        json!([
+            { "type": "addComment", "id": "c1", "anchor": { "kind": "page", "page": "p1", "x": 0, "y": 0 }, "text": "Hi" },
+            { "type": "addComment", "id": "c2", "anchor": { "kind": "element", "frame": "f1", "element": "e4" }, "text": "On a" },
+        ]),
+    );
+    let file: Value = serde_json::from_str(&c.to_json(true).unwrap()).unwrap();
+    let refused = |change: &dyn Fn(&mut Value)| {
+        let mut f = file.clone();
+        change(&mut f);
+        Canvas::from_json(&f.to_string(), None)
+            .unwrap_err()
+            .code()
+            .to_owned()
+    };
+    assert_eq!(
+        refused(&|f| f["frames"][0]["versions"][0]["id"] = json!("v7")),
+        "invalid_file"
+    );
+    assert_eq!(
+        refused(&|f| f["frames"][0]["versions"][0]["width"] = json!(0)),
+        "invalid_file"
+    );
+    assert_eq!(
+        refused(&|f| f["comments"][0]["messages"][0]["text"] = json!("x".repeat(20_000))),
+        "invalid_file"
+    );
+    assert_eq!(
+        refused(&|f| f["comments"][1]["anchor"]["element"] = json!("e0x")),
+        "invalid_file"
+    );
+    // Eleven versions of near the source limit pass 30,000,000 bytes together.
+    let big = format!("<p>{}</p>", "x".repeat(2_900_000));
+    assert_eq!(
+        refused(&|f| {
+            let frame = &mut f["frames"][0];
+            let one = frame["versions"][0].clone();
+            frame["versions"] = (1..=11)
+                .map(|n| {
+                    let mut v = one.clone();
+                    v["id"] = json!(format!("v{n}"));
+                    v["html"] = json!(big);
+                    v
+                })
+                .collect();
+            frame["nextVersion"] = json!(12);
+        }),
+        "invalid_file"
+    );
+    // A key this engine would not write back is not kept silently.
+    assert_eq!(
+        refused(&|f| f["frames"][0]["extra"] = json!(1)),
+        "invalid_file"
+    );
+    assert_eq!(
+        Canvas::from_json(&file.to_string(), None)
+            .unwrap()
+            .to_json(true)
+            .unwrap(),
+        c.to_json(true).unwrap()
+    );
+}
+
+#[test]
+fn canvas_agent_019_a_stream_without_its_document_is_refused() {
+    let mut c = with_frames(&["f1"]);
+    apply(
+        &mut c,
+        json!({ "type": "beginStream", "frame": "f1", "chunk": "<p>a</p>" }),
+    );
+    let mut copy = Canvas::from_json(&c.to_json(true).unwrap(), None).unwrap();
+    let err = copy
+        .apply(
+            vec![
+                Op::route(json!({ "type": "appendStream", "frame": "f1", "chunk": "<p>b</p>" }))
+                    .unwrap(),
+            ],
+            &at(5),
+        )
+        .unwrap_err();
+    assert_eq!(err.code(), "no_stream");
 }

@@ -69,6 +69,8 @@ pub(crate) struct Tx<'c> {
     created: BTreeSet<String>,
     /// The `frame.meta` record of each frame, which later field changes join.
     meta: BTreeMap<String, usize>,
+    /// Each frame as the batch found it, for what changed net.
+    start: BTreeMap<String, Arc<crate::model::Frame>>,
     /// Each operation's reverse, in the order to apply it.
     groups: Vec<Vec<Op>>,
     /// Reverses that run after all others (approvals put back).
@@ -122,6 +124,21 @@ const FRAME_FIELDS: [&str; 10] = [
     "standalone",
 ];
 
+/// Whether two states of a frame have the same fields of a `frame.meta` record, and approval.
+fn same_meta(a: &crate::model::Frame, b: &crate::model::Frame) -> bool {
+    a.name == b.name
+        && a.page == b.page
+        && a.x.to_bits() == b.x.to_bits()
+        && a.y.to_bits() == b.y.to_bits()
+        && a.width.to_bits() == b.width.to_bits()
+        && a.height.to_bits() == b.height.to_bits()
+        && a.rotation.to_bits() == b.rotation.to_bits()
+        && a.hidden == b.hidden
+        && a.locked == b.locked
+        && a.standalone == b.standalone
+        && a.approval == b.approval
+}
+
 impl<'c> Tx<'c> {
     pub fn new(s: State, cx: &'c Context) -> Self {
         Self {
@@ -130,6 +147,7 @@ impl<'c> Tx<'c> {
             frames: BTreeMap::new(),
             created: BTreeSet::new(),
             meta: BTreeMap::new(),
+            start: s.frames.clone(),
             groups: Vec::new(),
             trailing: Vec::new(),
             issues: Vec::new(),
@@ -379,9 +397,13 @@ impl<'c> Tx<'c> {
                 .collect();
             vec![Op::set_document(frame, edited.before.source(), Some(ids))]
         } else if consequential {
+            let after = edited.doc.source();
+            let edit = source_edit(after, edited.before.source());
+            let expect = after[edit.offset..edit.offset + edit.length].to_owned();
             vec![Op::Canvas(CanvasOp::RestoreSource {
                 frame: frame.to_owned(),
-                edits: vec![source_edit(edited.doc.source(), edited.before.source())],
+                edits: vec![edit],
+                expect: vec![expect],
                 ids: edited.before.element_id_runs(),
                 cause: cause.expect("consequential"),
             })]
@@ -446,9 +468,15 @@ impl<'c> Tx<'c> {
         if let Some(slot) = entry.html.as_mut() {
             slot.direct = true;
         }
+        let chunk = self
+            .s
+            .frame(frame)
+            .and_then(|f| f.doc.source().get(before_len..))
+            .unwrap_or("")
+            .to_owned();
         self.undo(CanvasOp::TruncateSource {
             frame: frame.to_owned(),
-            length: before_len,
+            chunk,
         });
     }
 
@@ -671,10 +699,29 @@ impl<'c> Tx<'c> {
             C::RestoreApproval { frame, approval } => self.restore_approval(&frame, approval),
             C::AddComment { id, anchor, text } => self.add_comment(&id, anchor, &text),
             C::ReplyComment { comment, id, text } => self.reply_comment(&comment, &id, &text),
-            C::EditComment { comment, text } => self.edit_comment(&comment, &text),
+            C::EditComment {
+                comment,
+                text,
+                expect,
+            } => self.edit_comment(&comment, &text, expect.as_deref()),
             C::DeleteComment { comment } => self.delete_comment(&comment),
             C::ResolveThread { comment, resolved } => self.resolve_thread(&comment, resolved),
-            C::MoveComment { comment, anchor } => self.move_comment(&comment, anchor),
+            C::MoveComment {
+                comment,
+                anchor,
+                expect,
+            } => self.move_comment(&comment, anchor, expect.as_ref()),
+            C::PutMessage {
+                comment,
+                index,
+                message,
+            } => self.put_message(&comment, index, message),
+            C::RestoreResolution {
+                comment,
+                resolved,
+                resolved_by,
+                resolved_at,
+            } => self.restore_resolution(&comment, resolved, resolved_by, resolved_at),
             C::RestoreComments { threads, indexes } => {
                 self.restore_comments(threads, indexes.as_deref())
             }
@@ -692,7 +739,8 @@ impl<'c> Tx<'c> {
                 checked,
                 error,
                 shown,
-            } => self.refresh_link(&link, cached, checked, error, shown),
+                bytes,
+            } => self.refresh_link(&link, cached, checked, error, shown, bytes.as_ref()),
             C::RestoreLink { link, state, index } => self.restore_link(&link, state, index),
             C::AddAnchor {
                 id,
@@ -706,11 +754,12 @@ impl<'c> Tx<'c> {
             C::RestoreSource {
                 frame,
                 edits,
+                expect,
                 ids,
                 cause,
-            } => self.restore_source(&frame, edits, ids, cause),
-            C::RenameInFrame { frame, rename } => self.rename_in_frame(&frame, &rename),
-            C::TruncateSource { frame, length } => self.truncate_source(&frame, length),
+            } => self.restore_source(&frame, edits, expect, ids, cause),
+            C::RenameInFrame { frame, rename } => self.rename_back_in_frame(&frame, &rename),
+            C::TruncateSource { frame, chunk } => self.truncate_source(&frame, &chunk),
         }
     }
 
@@ -726,7 +775,16 @@ impl<'c> Tx<'c> {
             return Err(Error::locked(&frame));
         }
         if let ElementOp::SetDocument { html, ids, .. } = op {
+            if ids.is_some() {
+                // With ids (a reverse's form) the html module takes the text as it was; the
+                // inline-data rule still applies to it.
+                self.inline_restored(&frame, &[html.as_str()])?;
+            }
             return self.set_document(&frame, html, ids.as_deref());
+        }
+        if let ElementOp::RestoreHtml { edits, .. } = op {
+            let texts: Vec<&str> = edits.iter().map(|e| e.text.as_str()).collect();
+            self.inline_restored(&frame, &texts)?;
         }
         let text = match op {
             ElementOp::ReplaceChildren { html, .. }
@@ -767,6 +825,20 @@ impl<'c> Tx<'c> {
             Self::check_linked(&edited)?;
         }
         self.commit_edit(&frame, None, true, edited);
+        Ok(())
+    }
+
+    /// The inline-data rule (CANVAS-AGENT-021) for text a reverse puts back: data that the
+    /// frame or what its forms compose does not hold now is refused.
+    fn inline_restored(&self, frame: &str, texts: &[&str]) -> Result<()> {
+        let Some(f) = self.s.frame(frame) else {
+            return Ok(());
+        };
+        let composed = self.s.composed(frame);
+        let held_blocks = composed.held();
+        let mut held: Vec<&str> = vec![f.doc.source()];
+        held.extend(held_blocks.iter().map(String::as_str));
+        html::check_inline_data(&texts.concat(), held.as_slice())?;
         Ok(())
     }
 
@@ -898,7 +970,37 @@ impl<'c> Tx<'c> {
                 .frame(&id);
             self.record(change);
         }
+        // A frame whose fields all came back to what they were (and whose source did not change)
+        // changed nothing net: no `frame.meta` record, no new revision (CANVAS-AGENT-003).
+        let mut unchanged = BTreeSet::new();
         for (id, info) in &frames {
+            let html_recorded = info
+                .html
+                .as_ref()
+                .is_some_and(|slot| self.changes[slot.index].is_some());
+            let Some(&meta) = self.meta.get(id) else {
+                continue;
+            };
+            // Only a frame whose one record is its `frame.meta`.
+            let other = self.changes.iter().enumerate().any(|(i, c)| {
+                i != meta
+                    && c.as_ref()
+                        .is_some_and(|c| c.frame.as_deref() == Some(id.as_str()))
+            });
+            if let (Some(now), Some(start)) = (self.s.frame(id), self.start.get(id))
+                && !html_recorded
+                && !other
+                && !self.created.contains(id)
+                && same_meta(now, start)
+            {
+                self.changes[meta] = None;
+                unchanged.insert(id.clone());
+            }
+        }
+        for (id, info) in &frames {
+            if unchanged.contains(id) {
+                continue;
+            }
             let created = self.created.contains(id);
             let changed = info.touched
                 || info

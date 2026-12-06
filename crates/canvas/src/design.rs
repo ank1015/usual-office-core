@@ -35,6 +35,32 @@ fn component_error(e: &components::Error) -> Error {
     Error::new(e.code(), e.message())
 }
 
+/// A restoring edit's guard (CANVAS-AGENT-004): each region, once the edits before it are
+/// made, holds the text expected; `conflict` when one does not.
+pub(crate) fn check_regions(
+    source: &str,
+    edits: &[html::SourceEdit],
+    expect: &[String],
+) -> std::result::Result<(), html::HtmlError> {
+    let conflict = || {
+        html::HtmlError::new(
+            "conflict",
+            "the frame changed where this undo would write: it is not undone",
+        )
+    };
+    let mut text = std::borrow::Cow::Borrowed(source);
+    for (n, (e, x)) in edits.iter().zip(expect).enumerate() {
+        let end = e.offset.checked_add(e.length).ok_or_else(conflict)?;
+        if text.get(e.offset..end) != Some(x.as_str()) {
+            return Err(conflict());
+        }
+        if n + 1 < edits.len() {
+            text.to_mut().replace_range(e.offset..end, &e.text);
+        }
+    }
+    Ok(())
+}
+
 /// Where a written main's frame goes, and its size.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct MainFrame {
@@ -181,20 +207,35 @@ impl Tx<'_> {
     }
 
     /// `restoreSource`: a consequential rewrite's source put back, as `restoreHtml` does, with
-    /// the rewrite's cause.
+    /// the rewrite's cause: only where each region still holds the text `expect` names
+    /// (`conflict` otherwise), and only what the inline-data rule lets in (CANVAS-AGENT-021).
     pub fn restore_source(
         &mut self,
         frame: &str,
         edits: Vec<html::SourceEdit>,
+        expect: Vec<String>,
         ids: Vec<[u32; 2]>,
         cause: Cause,
     ) -> Result<()> {
         self.s
             .frame(frame)
             .ok_or_else(|| Error::not_found("frame", frame))?;
+        if !matches!(
+            cause,
+            Cause::Token | Cause::Theme | Cause::Component | Cause::Library | Cause::Link
+        ) {
+            return Err(Error::invalid(
+                "restoreSource puts back a token, theme, component, library or link rewrite",
+            ));
+        }
+        if expect.len() != edits.len() {
+            return Err(Error::invalid(
+                "restoreSource names the text each edit replaces: one expect per edit",
+            ));
+        }
         let op = html::ElementOp::RestoreHtml {
             frame: frame.to_owned(),
-            edits,
+            edits: edits.clone(),
             ids,
         };
         self.rewrite(
@@ -203,9 +244,41 @@ impl Tx<'_> {
                 cause,
                 rename: None,
                 redo: None,
-                run: Arc::new(move |doc, env| doc.apply(&op, env)),
+                run: Arc::new(move |doc, env| {
+                    check_regions(doc.source(), &edits, &expect)?;
+                    let added: Vec<&str> = edits.iter().map(|e| e.text.as_str()).collect();
+                    let mut held: Vec<&str> = vec![doc.source()];
+                    held.extend_from_slice(env.held);
+                    html::check_inline_data(&added.concat(), held.as_slice())?;
+                    doc.apply(&op, env)
+                }),
             },
         )
+    }
+
+    /// `renameInFrame`, the reverse of a rename that waited for a stream. While the stream is
+    /// open, the rename it undoes must be the last one waiting there (`conflict` otherwise), and
+    /// is taken off. Once the stream has ended the names are renamed back in the source.
+    // spec: after the stream, the names follow the token back wherever the frame uses them (the
+    // same batch renames the token back), as a consequential rewrite; its own reverse is guarded
+    // `restoreSource`.
+    pub fn rename_back_in_frame(&mut self, frame: &str, rename: &tokens::Rewrite) -> Result<()> {
+        self.s
+            .frame(frame)
+            .ok_or_else(|| Error::not_found("frame", frame))?;
+        if let Some(stream) = self.s.streams.get(frame) {
+            let forward = opposite(rename);
+            if stream
+                .pending
+                .last()
+                .is_none_or(|p| p.rename.as_ref() != Some(&forward))
+            {
+                return Err(Error::conflict(
+                    "the rename this undoes is not the last one waiting for the frame's stream",
+                ));
+            }
+        }
+        self.rename_in_frame(frame, rename)
     }
 
     /// A token or theme rename in one frame's source (CANVAS-TOKEN-007, -009): made now, or,
@@ -289,6 +362,25 @@ impl Tx<'_> {
                 return self.update_component(op);
             }
             _ => {}
+        }
+        if let ComponentOp::PutComponent {
+            component,
+            value: Some(value),
+            ..
+        } = op
+        {
+            // The inline-data rule (CANVAS-AGENT-021) holds for a definition put back too.
+            let held: Vec<&str> = self
+                .s
+                .components
+                .get(component)
+                .map(|d| vec![d.template.as_str(), d.css.as_str(), d.raw_css.as_str()])
+                .unwrap_or_default();
+            let mut text = format!("{}{}{}", value.template, value.css, value.raw_css);
+            for tag in &value.head {
+                text.push_str(tag);
+            }
+            html::check_inline_data(&text, held.as_slice())?;
         }
         let cause = match op {
             ComponentOp::UseLibraryComponent { .. } | ComponentOp::PullLibrary { .. } => {

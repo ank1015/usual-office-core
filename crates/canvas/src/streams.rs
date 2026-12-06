@@ -13,6 +13,10 @@ use crate::op::{ApprovalChoice, CanvasOp, Op};
 
 pub const MAX_CHUNK: usize = 1_000_000;
 
+fn no_stream(frame: &str) -> Error {
+    Error::new("no_stream", format!("frame {frame:?} has no open stream"))
+}
+
 impl Tx<'_> {
     /// The escaped-HTML decision for one chunk (CANVAS-AGENT-023): the first non-empty chunk
     /// decides for the stream.
@@ -23,7 +27,11 @@ impl Tx<'_> {
             )));
         }
         self.written_in(frame, chunk)?;
-        let stream = self.s.streams.get_mut(frame).expect("checked");
+        let stream = self
+            .s
+            .streams
+            .get_mut(frame)
+            .ok_or_else(|| no_stream(frame))?;
         if stream.escaped.is_none() && !chunk.is_empty() {
             stream.escaped = Some(html::looks_escaped(chunk));
             if stream.escaped == Some(true) {
@@ -37,7 +45,8 @@ impl Tx<'_> {
                 });
             }
         }
-        Ok(if self.s.streams[frame].escaped == Some(true) {
+        let escaped = self.s.streams.get(frame).and_then(|s| s.escaped);
+        Ok(if escaped == Some(true) {
             html::decode_escaped(chunk)
         } else {
             chunk.to_owned()
@@ -122,10 +131,7 @@ impl Tx<'_> {
         self.s
             .frame(frame)
             .ok_or_else(|| Error::not_found("frame", frame))?;
-        self.s
-            .streams
-            .get(frame)
-            .ok_or_else(|| Error::new("no_stream", format!("frame {frame:?} has no open stream")))
+        self.s.streams.get(frame).ok_or_else(|| no_stream(frame))
     }
 
     fn append_chunk(&mut self, frame: &str, chunk: &str) -> Result<()> {
@@ -133,19 +139,24 @@ impl Tx<'_> {
             return Err(Error::locked(frame));
         }
         let chunk = self.decoded_chunk(frame, chunk)?;
-        let stream = &self.s.streams[frame];
+        let stream = self.s.streams.get(frame).ok_or_else(|| no_stream(frame))?;
         let held = Arc::clone(&stream.held);
         let before16 = stream.len16;
-        let f = self.s.frame_mut(frame).expect("checked");
+        let f = self
+            .s
+            .frame_mut(frame)
+            .ok_or_else(|| Error::not_found("frame", frame))?;
         let locked = f.locked;
         let before = f.doc.source().len();
-        let doc = f
-            .doc
-            .stream_mut()
-            .expect("a streaming frame's document streams");
+        // A frame whose document is not streaming has no stream to go on with.
+        let doc = f.doc.stream_mut().ok_or_else(|| no_stream(frame))?;
         let held: Vec<&str> = held.iter().map(String::as_str).collect();
         doc.append(&chunk, locked, Some(&held))?;
-        let stream = self.s.streams.get_mut(frame).expect("checked");
+        let stream = self
+            .s
+            .streams
+            .get_mut(frame)
+            .ok_or_else(|| no_stream(frame))?;
         stream.last_at = self.cx.at;
         stream.len16 = before16 + chunk.encode_utf16().count();
         self.appended(frame, before, before16);
@@ -173,6 +184,7 @@ impl Tx<'_> {
         if_last_at: Option<f64>,
     ) -> Result<()> {
         let stream = self.owned_stream(frame)?;
+        let owner = stream.owner.same(&self.cx.author);
         if let Some(last) = if_last_at {
             let last = crate::util::check_time(last)?;
             if last != stream.last_at {
@@ -180,7 +192,14 @@ impl Tx<'_> {
                     "a chunk arrived since: the stream is not idle",
                 ));
             }
-        } else if !stream.owner.same(&self.cx.author) {
+            // Closing an idle stream is not writing into it: only its owner adds a chunk.
+            if !owner && chunk.is_some_and(|c| !c.is_empty()) {
+                return Err(Error::conflict(format!(
+                    "{} is streaming this frame; another author may close it, without a chunk",
+                    stream.owner.name
+                )));
+            }
+        } else if !owner {
             return Err(Error::conflict(format!(
                 "{} is streaming this frame",
                 stream.owner.name
@@ -342,19 +361,27 @@ impl Tx<'_> {
 
 impl Tx<'_> {
     /// `truncateSource`: a stream chunk taken off again (the reverse of an append).
-    pub fn truncate_source(&mut self, frame: &str, length: usize) -> Result<()> {
+    /// `truncateSource`: a stream chunk taken off the end of the frame's source, only while
+    /// the source still ends with exactly that chunk (`conflict` otherwise); never on a locked
+    /// frame.
+    pub fn truncate_source(&mut self, frame: &str, chunk: &str) -> Result<()> {
         let f = self
             .s
             .frame(frame)
             .ok_or_else(|| Error::not_found("frame", frame))?;
+        if f.locked {
+            return Err(Error::locked(frame));
+        }
         let source = f.doc.source();
-        if length >= source.len() {
+        if chunk.is_empty() {
             return Ok(());
         }
-        let prefix = source
-            .get(..length)
-            .ok_or_else(|| Error::invalid("the length is not at a character boundary"))?
-            .to_owned();
+        if !source.ends_with(chunk) {
+            return Err(Error::conflict(
+                "the frame no longer ends with the stream chunk this undo takes off",
+            ));
+        }
+        let prefix = source[..source.len() - chunk.len()].to_owned();
         self.edit_doc(frame, Some(Cause::Stream), true, None, |doc, env| {
             crate::design::replace_source(doc, &prefix, env)
         })?;

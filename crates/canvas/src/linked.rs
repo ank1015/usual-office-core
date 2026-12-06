@@ -649,6 +649,7 @@ impl Tx<'_> {
         }
         match reference {
             Some(reference) => {
+                crate::links::check_reference(&reference)?;
                 check_id(link)?;
                 if self.s.id_in_use(link) {
                     return Err(Error::duplicate_id(link));
