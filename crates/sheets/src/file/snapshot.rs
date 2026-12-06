@@ -190,11 +190,9 @@ impl<'a> From<&'a Sheet> for SheetRef<'a> {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct File {
-    #[serde(rename = "format")]
-    _format: String,
-    #[serde(rename = "version")]
-    _version: u32,
+pub(super) struct File {
+    pub(super) format: String,
+    pub(super) version: u32,
     #[serde(default, rename = "structureProtected")]
     structure_protected: bool,
     #[serde(default, rename = "structurePassword")]
@@ -290,8 +288,7 @@ impl SheetFile {
     }
 }
 
-pub(super) fn read(json: &str) -> Result<Workbook, Error> {
-    let file: File = serde_json::from_str(json).map_err(invalid)?;
+pub(super) fn read(file: File) -> Result<Workbook, Error> {
     let mut workbook = empty_workbook(file.sheets.is_empty())?;
     workbook.formulas.set_defer_recalc(true);
     let mut hidden = Vec::new();

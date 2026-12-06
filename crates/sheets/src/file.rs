@@ -29,7 +29,7 @@ struct Cell {
     col: u32,
     input: String,
     #[serde(default)]
-    cached: Option<crate::Value>,
+    cached: Option<Box<crate::Value>>,
 }
 
 /// The file of a workbook, at the current version.
@@ -49,6 +49,14 @@ pub fn to_json(workbook: &Workbook) -> String {
 /// [`Error::NewerFile`] when a newer app wrote it, [`Error::InvalidFile`] when it is not a
 /// workbook, or holds one that operations could not make.
 pub fn from_json(json: &str) -> Result<Workbook, Error> {
+    let parsed = serde_json::from_str::<snapshot::File>(json);
+    let parsed = match parsed {
+        Ok(file) if file.format == FORMAT && file.version == VERSION => {
+            return snapshot::read(file);
+        }
+        other => other,
+    };
+    // Older, newer and malformed files retain the header error precedence.
     let header: FileHeader<'_> =
         serde_json::from_str(json).map_err(|e| Error::InvalidFile(e.to_string()))?;
     if header.format.as_deref() != Some(FORMAT) {
@@ -59,7 +67,7 @@ pub fn from_json(json: &str) -> Result<Workbook, Error> {
         .and_then(|v| u32::try_from(v).ok())
         .ok_or_else(|| Error::InvalidFile("it has no version".into()))?;
     match version {
-        VERSION => snapshot::read(json),
+        VERSION => snapshot::read(parsed.map_err(invalid)?),
         v if v > VERSION => Err(Error::NewerFile { version: v }),
         v => Err(Error::InvalidFile(format!("there is no version {v}"))),
     }
@@ -86,7 +94,7 @@ fn read_cells(workbook: &mut Workbook, id: &str, cells: Vec<Cell>) -> Result<(),
         // until the workbook is built; a cached result from Excel is kept for it.
         sheet.set_cell(at, cell.input).map_err(invalid)?;
         if let Some(v) = cell.cached {
-            sheet.cached.insert(at, v);
+            sheet.cached.insert(at, *v);
         }
     }
     Ok(())
