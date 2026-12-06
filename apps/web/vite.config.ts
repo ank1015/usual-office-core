@@ -1,4 +1,5 @@
 import react from '@vitejs/plugin-react';
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
@@ -33,5 +34,14 @@ export default defineConfig({
   ],
   // The engine's files are in packages/core, outside this folder.
   server: { fs: { allow: ['../..'] } },
-  build: { target: 'es2024' },
+  build: {
+    target: 'es2024',
+    rollupOptions: {
+      // Harness pages: parts of the canvas editor on their own, for the browser tests.
+      input: {
+        main: fileURLToPath(new URL('index.html', import.meta.url)),
+        'canvas-panels': fileURLToPath(new URL('harness/canvas-panels.html', import.meta.url)),
+      },
+    },
+  },
 });
