@@ -194,3 +194,38 @@ test('closing a sheet immediately after committing a cell preserves the edit', a
   await reader.reload();
   await expect(cell(reader)).toHaveText('last edit');
 });
+
+test('a committed cell survives when the closing page cannot finish its deferred save', async ({
+  page,
+  context,
+}) => {
+  await newSheetWorkbook(page);
+  const reader = await context.newPage();
+  await reader.goto(page.url());
+  await expect(cell(reader)).toBeVisible();
+
+  await cell(page).click();
+  await input(page).fill('committed before teardown');
+  const now = Date.now();
+  await page.clock.install({ time: now });
+  await page.clock.pauseAt(now + 1_000);
+  await page.evaluate(() => {
+    // Simulate teardown without a paint, a timer, or a lifecycle callback.
+    for (const [target, name] of [
+      [document, 'visibilitychange'],
+      [window, 'pagehide'],
+    ] as const)
+      target.addEventListener(name, (event: Event) => event.stopImmediatePropagation(), {
+        capture: true,
+      });
+  });
+  await input(page).press('Enter');
+  await page.close();
+
+  await cell(reader, 'B1').click();
+  await input(reader).fill('committed in the other tab');
+  await input(reader).press('Enter');
+  await reader.reload();
+  await expect(cell(reader)).toHaveText('committed before teardown');
+  await expect(cell(reader, 'B1')).toHaveText('committed in the other tab');
+});

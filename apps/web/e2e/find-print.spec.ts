@@ -18,63 +18,73 @@ function cell(page: Page, address: string) {
 /** Types each line into the next cell down, from A1. */
 async function column(page: Page, lines: string[]) {
   await cell(page, 'A1').click();
-  for (const line of lines) await page.keyboard.type(`${line}\n`);
+  const input = page.getByRole('textbox', { name: 'Cell input' });
+  for (const line of lines) {
+    await input.fill(line);
+    await input.press('Enter');
+  }
 }
 
 const highlighted = (page: Page, address: string) =>
   cell(page, address).evaluate((el) => getComputedStyle(el, '::before').content !== 'none');
 
-test('the find box selects each cell that shows the text, and Escape gives the keys back', async ({
-  page,
-}) => {
+const dialogOf = (page: Page) =>
+  page.getByRole('dialog', { name: 'Find and Replace', exact: true });
+const findField = (page: Page) =>
+  dialogOf(page).getByRole('textbox', { name: 'Find', exact: true });
+const replaceField = (page: Page) => dialogOf(page).getByRole('textbox', { name: 'Replace with' });
+const nextButton = (page: Page) => dialogOf(page).getByRole('button', { name: 'Find next' });
+const replaceAll = (page: Page) => dialogOf(page).getByRole('button', { name: 'Replace all' });
+const closeFind = (page: Page) =>
+  dialogOf(page).getByRole('button', { name: 'Close', exact: true }).click();
+const options = (page: Page) => dialogOf(page).getByText('Search options', { exact: true }).click();
+const status = (page: Page) => dialogOf(page).getByRole('status');
+
+test('Find next selects each matching cell, and Escape gives the keys back', async ({ page }) => {
   await newSpreadsheet(page);
   await column(page, ['apple', 'banana', 'Pineapple', '12']);
   await cell(page, 'A2').click();
 
   await page.keyboard.press('ControlOrMeta+f');
-  const find = page.getByRole('textbox', { name: 'Find in sheet' });
+  const find = findField(page);
   await expect(find).toBeFocused();
-  await page.keyboard.type('APPLE');
+  await find.fill('APPLE');
+  await find.press('Enter');
   // The first match after the active cell, ignoring case.
   await expect(cell(page, 'A3')).toHaveAttribute('aria-selected', 'true');
-  const search = page.getByRole('search', { name: 'Find' });
-  await expect(search).toContainText('2 of 2');
   expect(await highlighted(page, 'A1')).toBe(true);
   expect(await highlighted(page, 'A2')).toBe(false);
 
-  await page.keyboard.press('Enter');
+  await nextButton(page).click();
   await expect(cell(page, 'A1')).toHaveAttribute('aria-selected', 'true');
-  await expect(search).toContainText('1 of 2');
-  await page.keyboard.press('Shift+Enter');
-  await expect(cell(page, 'A3')).toHaveAttribute('aria-selected', 'true');
-  await page.getByRole('button', { name: 'Next match' }).click();
-  await expect(cell(page, 'A1')).toHaveAttribute('aria-selected', 'true');
-  await page.getByRole('button', { name: 'Previous match' }).click();
+  await options(page);
+  await selectIn(dialogOf(page).getByRole('combobox', { name: 'Direction' }), 'Up');
+  await nextButton(page).click();
   await expect(cell(page, 'A3')).toHaveAttribute('aria-selected', 'true');
 
-  // Numbers are found by what they show.
   await find.fill('2');
+  await find.press('Enter');
   await expect(cell(page, 'A4')).toHaveAttribute('aria-selected', 'true');
   await find.fill('nothing like it');
-  await expect(search).toContainText('0 of 0');
+  await nextButton(page).click();
+  await expect(status(page)).toHaveText("We couldn't find what you were looking for.");
 
   await page.keyboard.press('Escape');
-  await expect(search).toBeHidden();
+  await expect(dialogOf(page)).toBeHidden();
   await expect(page.getByRole('textbox', { name: 'Cell input' })).toBeFocused();
-  await page.keyboard.type('pear\n');
-  await expect(cell(page, 'A4')).toHaveText('pear');
+  await page.keyboard.type('Pear\n');
+  await expect(cell(page, 'A4')).toHaveText('Pear');
 
-  // Home's Find & Select › Find opens it again, with what was searched for.
   await page.getByRole('button', { name: 'Find & Select' }).click();
   await page
     .getByRole('menu', { name: 'Find & Select' })
-    .getByRole('menuitem', { name: 'Find' })
+    .getByRole('menuitem', { name: 'Find', exact: true })
     .click();
   await expect(find).toBeFocused();
   await expect(find).toHaveValue('nothing like it');
 });
 
-test('a match far down the sheet is scrolled into view', async ({ page }) => {
+test('Find next scrolls a far match into view', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await newSpreadsheet(page);
   await page.getByRole('textbox', { name: 'Name box' }).fill('C80');
@@ -84,79 +94,86 @@ test('a match far down the sheet is scrolled into view', async ({ page }) => {
   await expect(cell(page, 'C80')).toHaveCount(0);
 
   await page.keyboard.press('ControlOrMeta+f');
-  await page.keyboard.type('needle');
+  await findField(page).fill('needle');
+  await nextButton(page).click();
   await expect(cell(page, 'C80')).toBeInViewport({ ratio: 1 });
   await expect(cell(page, 'C80')).toHaveAttribute('aria-selected', 'true');
 });
 
-test('find and replace finds, replaces one, then the next', async ({ page }) => {
+test('Replace edits the selected match and selects the next case-sensitive match', async ({
+  page,
+}) => {
   await newSpreadsheet(page);
-  await column(page, ['red fox', 'Red hen', 'blue', '=A1&"!"']);
+  await column(page, ['red fox', 'Red hen', 'blue', '=A1&"!"', 'red kite']);
 
   await page.keyboard.press('ControlOrMeta+Shift+h');
-  const dialog = page.getByRole('dialog', { name: 'Find and replace' });
-  await expect(dialog).toBeVisible();
-  await dialog.getByRole('textbox', { name: 'Find', exact: true }).fill('red');
-  await dialog.getByRole('textbox', { name: 'Replace with' }).fill('green');
+  const dialog = dialogOf(page);
+  await findField(page).fill('red');
+  await replaceField(page).fill('green');
+  await options(page);
   await dialog.getByRole('checkbox', { name: 'Match case' }).check();
 
-  await dialog.getByRole('button', { name: 'Find', exact: true }).click();
+  await nextButton(page).click();
   await expect(cell(page, 'A1')).toHaveAttribute('aria-selected', 'true');
-  await dialog.getByRole('button', { name: 'Replace', exact: true }).click();
+  const replace = dialog.getByRole('button', { name: 'Replace', exact: true });
+  await replace.click();
   await expect(cell(page, 'A1')).toHaveText('green fox');
-  // The formula shows "green fox!" now; it is found by what it shows, but not replaced in.
   await expect(cell(page, 'A4')).toHaveText('green fox!');
   await expect(cell(page, 'A2')).toHaveText('Red hen');
+  await expect(cell(page, 'A5')).toHaveAttribute('aria-selected', 'true');
 
-  await dialog.getByRole('button', { name: 'Find', exact: true }).click();
-  await expect(dialog.getByText('No results found for "red"')).toBeVisible();
+  await replace.click();
+  await expect(cell(page, 'A5')).toHaveText('green kite');
+  await nextButton(page).click();
+  await expect(status(page)).toHaveText("We couldn't find what you were looking for.");
 
-  await dialog.getByRole('button', { name: 'Done' }).click();
+  await closeFind(page);
   await expect(dialog).toBeHidden();
   await expect(page.getByRole('textbox', { name: 'Cell input' })).toBeFocused();
 });
 
-test('replace all is one change, undone as one', async ({ page }) => {
+test('Replace all respects value, regex and whole-cell options and undoes each batch', async ({
+  page,
+}) => {
   await newSpreadsheet(page);
   await column(page, ['cat', 'a cat and a cat', 'Cat', 'category', '=UPPER("cat")']);
 
-  // The find box's more options open the dialog, with what it was finding.
   await page.keyboard.press('ControlOrMeta+f');
-  await page.keyboard.type('cat');
-  await page
-    .getByRole('search', { name: 'Find' })
-    .getByRole('button', { name: 'More options' })
-    .click();
-  const dialog = page.getByRole('dialog', { name: 'Find and replace' });
-  const findText = dialog.getByRole('textbox', { name: 'Find', exact: true });
-  await expect(findText).toHaveValue('cat');
-  await dialog.getByRole('textbox', { name: 'Replace with' }).fill('dog');
+  const dialog = dialogOf(page);
+  const find = findField(page);
+  await find.fill('cat');
+  await dialog.getByRole('tab', { name: 'Replace', exact: true }).click();
+  await expect(find).toHaveValue('cat');
+  await replaceField(page).fill('dog');
+  await options(page);
+  const lookIn = dialog.getByRole('combobox', { name: 'Look in' });
+  await selectIn(lookIn, 'Values');
 
-  await dialog.getByRole('button', { name: 'Replace all' }).click();
-  await expect(dialog.getByText('Replaced 4 instances of cat with dog')).toBeVisible();
+  await replaceAll(page).click();
+  await expect(status(page)).toHaveText('Matches replaced (4)');
   await expect(cell(page, 'A1')).toHaveText('dog');
   await expect(cell(page, 'A2')).toHaveText('a dog and a dog');
   await expect(cell(page, 'A3')).toHaveText('dog');
   await expect(cell(page, 'A4')).toHaveText('dogegory');
   await expect(cell(page, 'A5')).toHaveText('CAT');
 
-  // Within formulas, entire cells and regular expressions.
-  await findText.fill('"(c)at"');
-  await dialog.getByRole('textbox', { name: 'Replace with' }).fill('"$1ow"');
-  await dialog.getByRole('checkbox', { name: 'Search using regular expressions' }).check();
-  await dialog.getByRole('checkbox', { name: 'Also search within formulas' }).check();
-  await dialog.getByRole('button', { name: 'Replace all' }).click();
+  await find.fill('"(c)at"');
+  await replaceField(page).fill('"$1ow"');
+  const regex = dialog.getByRole('checkbox', { name: 'Search using regular expressions' });
+  await regex.check();
+  await selectIn(lookIn, 'Formulas');
+  await replaceAll(page).click();
   await expect(cell(page, 'A5')).toHaveText('COW');
-  await findText.fill('dog');
+  await find.fill('dog');
   await dialog.getByRole('checkbox', { name: 'Match entire cell contents' }).check();
-  await dialog.getByRole('checkbox', { name: 'Search using regular expressions' }).uncheck();
-  await dialog.getByRole('textbox', { name: 'Replace with' }).fill('pup');
-  await dialog.getByRole('button', { name: 'Replace all' }).click();
-  await expect(dialog.getByText('Replaced 2 instances of dog with pup')).toBeVisible();
+  await regex.uncheck();
+  await replaceField(page).fill('pup');
+  await replaceAll(page).click();
+  await expect(status(page)).toHaveText('Matches replaced (2)');
   await expect(cell(page, 'A1')).toHaveText('pup');
   await expect(cell(page, 'A2')).toHaveText('a dog and a dog');
 
-  await dialog.getByRole('button', { name: 'Done' }).click();
+  await closeFind(page);
   await page.keyboard.press('ControlOrMeta+z');
   await expect(cell(page, 'A1')).toHaveText('dog');
   await expect(cell(page, 'A3')).toHaveText('dog');
@@ -169,37 +186,43 @@ test('replace all is one change, undone as one', async ({ page }) => {
   await expect(cell(page, 'A4')).toHaveText('category');
 });
 
-test('find and replace searches a specific range, or every sheet', async ({ page }) => {
+test('Replace all applies to a specific range or the whole workbook', async ({ page }) => {
   await newSpreadsheet(page);
   await column(page, ['x', 'x', 'x']);
   await addGrid(page);
-  await expect(page.getByRole('tab', { name: 'Sheet2' })).toHaveAttribute('aria-selected', 'true');
+  const sheet2 = page.getByRole('tab', { name: 'Sheet2', exact: true });
+  await expect(sheet2).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('textbox', { name: 'Name box' }).fill('B5');
   await page.keyboard.press('Enter');
   await page.keyboard.type('x\n');
 
   await page.keyboard.press('ControlOrMeta+Shift+h');
-  const dialog = page.getByRole('dialog', { name: 'Find and replace' });
-  await dialog.getByRole('textbox', { name: 'Find', exact: true }).fill('x');
-  // From B6 on Sheet2, the next match is on Sheet1, the search going round.
-  await dialog.getByRole('button', { name: 'Find', exact: true }).click();
-  await expect(page.getByRole('tab', { name: 'Sheet1' })).toHaveAttribute('aria-selected', 'true');
+  const dialog = dialogOf(page);
+  await findField(page).fill('x');
+  await options(page);
+  const within = dialog.getByRole('combobox', { name: 'Within' });
+  await selectIn(within, 'Workbook');
+  // From B6 on Sheet2, the next workbook match wraps to Sheet1.
+  await nextButton(page).click();
+  await expect(page.getByRole('tab', { name: 'Sheet1', selected: true })).toBeVisible();
   await expect(cell(page, 'A1')).toHaveAttribute('aria-selected', 'true');
 
-  await selectIn(dialog.getByRole('combobox', { name: 'Search' }), 'Specific range');
+  await selectIn(within, 'Specific range');
   await dialog.getByRole('textbox', { name: 'Range' }).fill('Sheet1!A2:A3');
-  await dialog.getByRole('textbox', { name: 'Replace with' }).fill('y');
-  await dialog.getByRole('button', { name: 'Replace all' }).click();
-  await expect(dialog.getByText('Replaced 2 instances of x with y')).toBeVisible();
+  await replaceField(page).fill('y');
+  await replaceAll(page).click();
+  await expect(status(page)).toHaveText('Matches replaced (2)');
   await expect(cell(page, 'A1')).toHaveText('x');
   await expect(cell(page, 'A2')).toHaveText('y');
+  await expect(cell(page, 'A3')).toHaveText('y');
 
-  await selectIn(dialog.getByRole('combobox', { name: 'Search' }), 'All sheets');
-  await dialog.getByRole('button', { name: 'Replace all' }).click();
-  await expect(dialog.getByText('Replaced 2 instances of x with y')).toBeVisible();
+  await selectIn(within, 'Workbook');
+  await replaceAll(page).click();
+  await expect(status(page)).toHaveText('Matches replaced (2)');
+  await expect(cell(page, 'A1')).toHaveText('y');
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
-  await page.getByRole('tab', { name: 'Sheet2' }).click();
+  await sheet2.click();
   await expect(cell(page, 'B5')).toHaveText('y');
 });
 
