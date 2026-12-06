@@ -11,7 +11,10 @@ mod guard;
 mod ident;
 mod names;
 mod ops;
+mod reads;
+mod selector;
 mod serialize;
+mod stream;
 mod style;
 mod tokenizer;
 mod tree;
@@ -29,6 +32,11 @@ pub use ops::{
     Applied, ElementChanges, ElementOp, ElementRef, Form, OrderedMap, Place, PlaceKind, RenameIds,
     RenamedId, Restack, SourceEdit,
 };
+pub use reads::{
+    Ancestor, AttributeEntry, ChildNode, ElementEntry, Hyperlink, Outline, OutlineOptions,
+    ReadHtml, ReadHtmlOptions, ReadMatch, SearchHit, SearchIn, TreeEntry,
+};
+pub use selector::{Selected, Selector};
 pub use serialize::{escape_attr, escape_text, inner_html, outer_html};
 pub use tree::*;
 #[cfg(test)]

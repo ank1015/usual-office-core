@@ -4,9 +4,13 @@
 #![allow(
     clippy::many_single_char_names,
     clippy::too_many_lines,
-    clippy::needless_pass_by_value
+    clippy::needless_pass_by_value,
+    clippy::cast_possible_wrap,
+    clippy::cloned_ref_to_slice_refs
 )]
 
 mod ops;
 mod parity;
+mod reads;
 mod roundtrip;
+mod stream;
