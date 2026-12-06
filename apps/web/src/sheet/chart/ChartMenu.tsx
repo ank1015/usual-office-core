@@ -11,6 +11,7 @@ import { navigate } from '../../route.ts';
 import { canPasteChart, copyChart, pasteChart } from './chartClipboard.ts';
 import { editChart, revealChart, selectChart } from './chartStore.ts';
 import { downloadPng, downloadSvg } from './download.ts';
+import { ColorButton } from './controls.tsx';
 
 function place(chart: Chart, sheet: string): Op {
   return { type: 'addChart', sheet, ...chart };
@@ -176,8 +177,8 @@ export function ChartMenu({
         run: () => openDialog((close) => <MoveChart chart={chart} close={close} />),
       },
       { type: 'divider' },
-      { label: 'Select Data', run: () => editChart(chart.id, 'setup') },
-      { label: 'Format', run: () => editChart(chart.id, 'customize') },
+      { label: 'Select Data', run: () => editChart(chart.id, 'setup', true) },
+      { label: 'Format', run: () => editChart(chart.id, 'customize', true) },
       {
         label: 'Alt Text…',
         run: () => openDialog((close) => <AltText chart={chart} close={close} />),
@@ -222,5 +223,34 @@ export function ChartMenu({
       },
     ];
   };
-  return <ObjectMenu menu={menu} label="Chart actions" entries={entries} />;
+  const changeColor = (key: 'background' | 'border', color: string | null) => {
+    const spec = { ...chart.spec };
+    if (color === null) delete spec[key];
+    else spec[key] = color;
+    if (editor.apply({ type: 'updateChart', chart: chart.id, spec })) menu.state.close();
+  };
+  return (
+    <ObjectMenu
+      menu={menu}
+      label="Chart actions"
+      entries={entries}
+      toolbar={
+        <div className="chart-menu-toolbar" role="toolbar" aria-label="Chart formatting">
+          <ColorButton
+            icon="fill"
+            label="Fill"
+            value={chart.spec.background}
+            onPick={(color) => changeColor('background', color)}
+          />
+          <ColorButton
+            icon="border-color"
+            label="Outline"
+            value={chart.spec.border}
+            resetLabel="No Outline"
+            onPick={(color) => changeColor('border', color)}
+          />
+        </div>
+      }
+    />
+  );
 }

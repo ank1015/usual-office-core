@@ -19,6 +19,7 @@ import {
 } from './chartStore.ts';
 import { seriesColor, seriesName } from './ChartSvg.tsx';
 import { ChartCustomize } from './ChartCustomize.tsx';
+import { ChartExcelData } from './ChartExcelData.tsx';
 import { Check, Cross, Field, Row, Select } from './controls.tsx';
 import { cutOf, parseRange, rangeText, recut, specRange } from './data.ts';
 import { useCharts } from './useCharts.ts';
@@ -267,7 +268,13 @@ export function ChartEditor() {
   );
 
   return (
-    <aside ref={aside} className="chart-editor" aria-label={title} {...{ [CHART_UI]: '' }}>
+    <aside
+      ref={aside}
+      className="chart-editor"
+      data-ribbon={ribbon || undefined}
+      aria-label={title}
+      {...{ [CHART_UI]: '' }}
+    >
       <header className="chart-editor-head">
         <h2>{title}</h2>
         <button
@@ -305,7 +312,11 @@ export function ChartEditor() {
         aria-labelledby={`${tabs}-${tab}`}
       >
         {tab === 'setup' ? (
-          setup
+          ribbon ? (
+            <ChartExcelData spec={spec} update={update} nameOf={nameOf} />
+          ) : (
+            setup
+          )
         ) : (
           <ChartCustomize
             key={opened}
@@ -313,6 +324,7 @@ export function ChartEditor() {
             spec={spec}
             update={update}
             nameOf={nameOf}
+            ribbon={ribbon}
           />
         )}
       </div>

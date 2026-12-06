@@ -2,7 +2,7 @@ import type { Op, PivotData, PivotTable, Value } from '@usual-office/core/sheets
 
 import type { Editor } from '../../../editor.tsx';
 import { freeTableName } from '../../../table/tableModel.ts';
-import { fieldText, measureName, readKinds, sourceOf } from './model.ts';
+import { sourceOf } from './model.ts';
 
 function labelKey(value: Value) {
   if (value.type === 'empty' || (value.type === 'text' && value.value === '')) return '';
@@ -42,30 +42,12 @@ export function showDetails(
   while (names.has(`detail${index}`)) index++;
   const sheet = crypto.randomUUID();
   const ops: Op[] = [{ type: 'addSheet', id: sheet, name: `Detail${index}` }];
-  const measure = pivot.measures[detail.measure ?? 0];
-  if (measure === undefined) return;
-  const kinds = readKinds(editor.workbook, source, editor.version);
-  const byLabel = want
-    .filter((item) => item.field !== undefined)
-    .map(
-      ({ field = 0, value }) =>
-        `${data.fields[field]}: ${fieldText(value, kinds(field) === 'date')}`,
-    );
-  const title = `Details for ${measureName(measure, data.fields)}${byLabel.length ? ` - ${byLabel.join(', ')}` : ''}`;
-  ops.push(
-    { type: 'setCell', sheet, row: 0, col: 0, input: title },
-    {
-      type: 'setFormat',
-      sheet,
-      range: { startRow: 0, endRow: 0, startCol: 0, endCol: 0 },
-      format: { bold: true },
-    },
-  );
+  if (pivot.measures[detail.measure ?? 0] === undefined) return;
   data.fields.forEach((input, col) =>
-    ops.push({ type: 'setCell', sheet, row: 2, col, input: `'${input}` }),
+    ops.push({ type: 'setCell', sheet, row: 0, col, input: `'${input}` }),
   );
   selected.forEach((from, i) => {
-    const row = i + 3;
+    const row = i + 1;
     for (const cell of byRow.get(from) ?? []) {
       const col = cell.col - source.range.startCol;
       const value = cell.value;
@@ -98,8 +80,8 @@ export function showDetails(
       name: freeTableName(tableNames),
       hasHeader: true,
       range: {
-        startRow: 2,
-        endRow: selected.length + 2,
+        startRow: 0,
+        endRow: selected.length,
         startCol: 0,
         endCol: data.fields.length - 1,
       },

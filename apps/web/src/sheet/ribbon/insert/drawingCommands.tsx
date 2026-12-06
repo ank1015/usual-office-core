@@ -3,6 +3,7 @@ import type { Editor } from '../../editor.tsx';
 import type { MenuEntry } from '../menu.tsx';
 import { openDialog } from '../hosts.tsx';
 import { objects } from './objectStore.ts';
+import { newDrawingGroup } from './drawingActions.ts';
 import { DrawingAltText, DrawingCrop, DrawingRotation } from './DrawingDialogs.tsx';
 
 export function drawingCommands(
@@ -69,7 +70,7 @@ export function drawingCommands(
           {
             label: 'Group',
             submenu: () => [
-              { label: 'Group', run: () => setGroup(crypto.randomUUID()) },
+              { label: 'Group', run: () => setGroup(newDrawingGroup(drawings)) },
               {
                 label: 'Ungroup',
                 disabled: !chosen().some((item) => item.details?.group !== undefined),

@@ -8,6 +8,7 @@ import type { PivotTable } from '@usual-office/core/sheets';
 import { type DragEvent, useMemo, useRef, useState } from 'react';
 
 import { useEditor } from '../../../editor.tsx';
+import { useObjects } from '../objectStore.ts';
 import { Icon } from '../../Icon.tsx';
 import { Dropdown, type MenuEntry, MenuEntries, useDropdown } from '../../menu.tsx';
 import { openPane } from '../../hosts.tsx';
@@ -43,6 +44,7 @@ const DRAG_TYPE = 'application/x-usual-pivot-field';
 function PivotFields({ id }: { id: string }) {
   const editor = useEditor();
   const { workbook, sheet, version } = editor;
+  const { pivot: selected } = useObjects();
   const pivot = useMemo(
     () => readPivot(workbook, sheet, id, version),
     [workbook, sheet, id, version],
@@ -64,8 +66,8 @@ function PivotFields({ id }: { id: string }) {
   const [search, setSearch] = useState('');
   const dragged = useRef<Dragged>(undefined);
 
-  if (pivot === undefined || data === undefined)
-    return <p className="x-pane-caption">Select a cell in a PivotTable to see its fields.</p>;
+  if (pivot === undefined || data === undefined || selected !== id)
+    return <span className="pivot-fields-unavailable" hidden />;
   if ('error' in data)
     return (
       <p className="x-pane-caption" role="alert">

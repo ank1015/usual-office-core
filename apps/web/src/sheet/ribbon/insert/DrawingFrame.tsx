@@ -41,7 +41,13 @@ import {
   stopEditingText,
   useObjects,
 } from './objectStore.ts';
-import { chooseDrawing, drawingKind, drawingName, newDrawingName } from './drawingActions.ts';
+import {
+  chooseDrawing,
+  drawingKind,
+  drawingName,
+  newDrawingGroup,
+  newDrawingName,
+} from './drawingActions.ts';
 import { drawingCommands } from './drawingCommands.tsx';
 import { ObjectMenu, useObjectMenu } from './ObjectMenu.tsx';
 import { isLine } from './shapes.ts';
@@ -70,12 +76,14 @@ type Gesture = {
 
 export function DrawingFrame({
   drawing,
+  grouped,
   drawings,
   rows,
   cols,
   origin,
 }: {
   drawing: Floating;
+  grouped: boolean;
   drawings: Drawing[];
   /** Its place in the stacking order, and how many there are. */
   index: number;
@@ -175,7 +183,7 @@ export function DrawingFrame({
     const added = copiedDrawings().map((item): Floating => {
       const oldGroup = item.details?.group;
       if (oldGroup !== undefined && !groups.has(oldGroup))
-        groups.set(oldGroup, crypto.randomUUID());
+        groups.set(oldGroup, newDrawingGroup(drawings, groups.values()));
       const from = boxAt(
         rows,
         cols,
@@ -536,7 +544,7 @@ export function DrawingFrame({
           )}
         </div>
       ) : null}
-      {selected && typing === undefined ? (
+      {selected && !grouped && typing === undefined ? (
         line ? (
           <>
             <span

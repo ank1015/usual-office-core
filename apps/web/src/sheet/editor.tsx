@@ -6,6 +6,7 @@ import {
   type Applied,
   type Summary,
   type CellRef,
+  type ChartAnchor,
   type CellView,
   type Changed,
   type Op,
@@ -123,6 +124,10 @@ export type Editor = {
   zoom: number;
   setZoom: (zoom: number) => void;
   zoomToSelection: RefObject<(() => void) | null>;
+  chartPlacement: RefObject<
+    | ((range: Range, size: { width: number; height: number }, centered: boolean) => ChartAnchor)
+    | null
+  >;
   exportExcel: () => ReturnType<Workbook['toXlsx']>;
   /** The formula bar's input, which holds the keyboard while the cells have it. */
   cellInput: RefObject<HTMLTextAreaElement | null>;
@@ -195,6 +200,7 @@ export function useEditorState(
   const steps = useRef(history);
   const cellInput = useRef<HTMLTextAreaElement>(null);
   const zoomToSelection = useRef<(() => void) | null>(null);
+  const chartPlacement = useRef<NonNullable<Editor['chartPlacement']['current']>>(null);
   const goToCell = useRef<(at: CellRef) => void>(null);
   const keyboard = useRef<(() => void) | null>(null);
 
@@ -517,6 +523,7 @@ export function useEditorState(
     zoom,
     setZoom,
     zoomToSelection,
+    chartPlacement,
     exportExcel,
     cellInput,
     goToCell,

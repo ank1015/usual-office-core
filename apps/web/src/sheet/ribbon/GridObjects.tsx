@@ -8,6 +8,7 @@ import { type Drawing, type Workbook } from '@usual-office/core/sheets';
 import { useEffect, useMemo, useRef } from 'react';
 
 import { useEditor } from '../editor.tsx';
+import { useViewOptions } from '../viewOptions.ts';
 import { COLUMN_HEADER, ROW_HEADER, type GridAxis } from '../gridGeometry.ts';
 import type { useGridViewport } from '../useGridViewport.ts';
 import { useRibbonTab } from './commands.ts';
@@ -16,10 +17,10 @@ import { InkLayer } from './draw/InkLayer.tsx';
 import { closePane, usePaneId } from './hosts.tsx';
 import { DrawingFrame, type Floating, OBJECT_UI } from './insert/DrawingFrame.tsx';
 import { PIVOT_PANE } from './insert/pivot/PivotFieldsPane.tsx';
-import { addDrawing, drawingPlacement } from './insert/drawingActions.ts';
+import { addDrawing, drawingGroupName, drawingPlacement } from './insert/drawingActions.ts';
 import { isLine } from './insert/shapes.ts';
 import { DrawLayer } from './insert/DrawLayer.tsx';
-import type { Point } from './insert/geometry.ts';
+import { boxAt, cascade, turn, type Box, type Point } from './insert/geometry.ts';
 import { clearInsert, leaveObjects, useObjects } from './insert/objectStore.ts';
 import { PivotReport } from './insert/PivotReport.tsx';
 import { SlicerPanel } from './insert/SlicerPanel.tsx';
@@ -57,7 +58,10 @@ export function GridObjects({
     () => readObjects(workbook, sheet, version),
     [workbook, sheet, version],
   );
-  const { draw, insert, drawing: selected, pivot } = useObjects();
+  const { draw, insert, drawing: selected, drawings: selectedIds, pivot, editing } = useObjects();
+  const { headings } = useViewOptions();
+  const rowHeader = headings ? ROW_HEADER : 0;
+  const columnHeader = headings ? COLUMN_HEADER : 0;
   const paneId = usePaneId();
   const tab = useRibbonTab();
   const ink = useInkTools();
@@ -75,27 +79,36 @@ export function GridObjects({
       x:
         (rtl ? box.right - (rect.right - rect.width / 2) : rect.left + rect.width / 2 - box.left) /
           zoom -
-        ROW_HEADER -
+        rowHeader -
         x.native +
         x.logical,
-      y: (rect.top + rect.height / 2 - box.top) / zoom - COLUMN_HEADER - y.native + y.logical,
+      y: (rect.top + rect.height / 2 - box.top) / zoom - columnHeader - y.native + y.logical,
     };
     const width = 96;
     const height = insert.kind === 'shape' && isLine(insert.shape) ? 1 : 96;
+    const existing = drawings
+      .filter(floating)
+      .map(({ placement }) =>
+        boxAt(rows, cols, placement.anchor, placement.width, placement.height),
+      );
+    const boxToPlace = cascade(
+      {
+        x: Math.max(0, center.x - width / 2),
+        y: Math.max(0, center.y - height / 2),
+        width,
+        height,
+      },
+      existing,
+    );
     clearInsert();
     addDrawing(
       editor,
       insert.kind === 'shape'
         ? { type: 'shape', shape: insert.shape }
         : { type: 'textBox', text: '' },
-      drawingPlacement(rows, cols, {
-        x: Math.max(0, center.x - width / 2),
-        y: Math.max(0, center.y - height / 2),
-        width,
-        height,
-      }),
+      drawingPlacement(rows, cols, boxToPlace),
     );
-  }, [insert, editor, viewport.ref, rows, cols, zoom, x, y]);
+  }, [insert, editor, viewport.ref, rows, cols, zoom, x, y, rowHeader, columnHeader, drawings]);
 
   // Pressing the cells, their headers or anything but an object, a menu, a pane or a dialog
   // leaves the selected object.
@@ -117,13 +130,13 @@ export function GridObjects({
   /** Where the sheet's top-left is, for an object anchored at this cell. */
   function origin(at: { row: number; col: number }): Point {
     return {
-      x: ROW_HEADER + x.native - (at.col < frozenColumns ? 0 : x.logical),
-      y: COLUMN_HEADER + y.native - (at.row < frozenRows ? 0 : y.logical),
+      x: rowHeader + x.native - (at.col < frozenColumns ? 0 : x.logical),
+      y: columnHeader + y.native - (at.row < frozenRows ? 0 : y.logical),
     };
   }
   const scrolled: Point = {
-    x: ROW_HEADER + x.native - x.logical,
-    y: COLUMN_HEADER + y.native - y.logical,
+    x: rowHeader + x.native - x.logical,
+    y: columnHeader + y.native - y.logical,
   };
 
   const toSheet = (clientX: number, clientY: number): Point => {
@@ -145,6 +158,41 @@ export function GridObjects({
     };
   };
   const shown = drawings.filter(floating);
+  const groupMembers = new Map<string, Floating[]>();
+  for (const drawing of shown) {
+    const group = drawing.details?.group;
+    if (group === undefined || editing || !selectedIds.includes(drawing.id)) continue;
+    const members = groupMembers.get(group);
+    if (members) members.push(drawing);
+    else groupMembers.set(group, [drawing]);
+  }
+  const groups = [...groupMembers].filter(([, members]) => members.length > 1);
+  const grouped = new Set(groups.flatMap(([, members]) => members.map((drawing) => drawing.id)));
+
+  function groupBounds(members: Floating[]): Box {
+    const bounds = members.map(({ placement, rotation }) => {
+      const { anchor, width, height } = placement;
+      const offset = origin(anchor);
+      const position = boxAt(rows, cols, anchor, width, height);
+      const unit = turn({ x: 1, y: 0 }, rotation ?? 0);
+      const w = Math.abs(unit.x) * width + Math.abs(unit.y) * height;
+      const h = Math.abs(unit.y) * width + Math.abs(unit.x) * height;
+      return {
+        x: position.x + offset.x + (width - w) / 2,
+        y: position.y + offset.y + (height - h) / 2,
+        width: w,
+        height: h,
+      };
+    });
+    const left = Math.min(...bounds.map((b) => b.x));
+    const top = Math.min(...bounds.map((b) => b.y));
+    return {
+      x: left,
+      y: top,
+      width: Math.max(...bounds.map((b) => b.x + b.width)) - left,
+      height: Math.max(...bounds.map((b) => b.y + b.height)) - top,
+    };
+  }
   return (
     <div ref={layer} className="sheet-object-layer">
       {pivots.map((entry) => (
@@ -160,6 +208,7 @@ export function GridObjects({
         <DrawingFrame
           key={drawing.id}
           drawing={drawing}
+          grouped={grouped.has(drawing.id)}
           drawings={drawings}
           index={drawings.indexOf(drawing)}
           count={drawings.length}
@@ -168,6 +217,20 @@ export function GridObjects({
           origin={origin(drawing.placement.anchor)}
         />
       ))}
+      {groups.map(([group, members]) => {
+        const box = groupBounds(members);
+        return (
+          <div
+            key={group}
+            className="insert-group-selection"
+            role="group"
+            aria-label={drawingGroupName(group, drawings)}
+            style={{ insetInlineStart: box.x, top: box.y, width: box.width, height: box.height }}
+          >
+            <span className="insert-selection" />
+          </div>
+        );
+      })}
       {slicers.map((entry) => (
         <SlicerPanel
           key={entry.id}

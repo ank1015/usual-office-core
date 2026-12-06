@@ -423,12 +423,13 @@ test('Delete removes the selected chart; its menu deletes and downloads it', asy
 
   await chart(page, 'Sales').getByRole('button', { name: 'Chart menu' }).click();
   await menu.getByRole('menuitem', { name: 'Format' }).click();
-  await expect(sidebar(page)).toBeVisible();
+  const pane = page.getByRole('complementary', { name: 'Chart', exact: true });
+  await expect(pane).toBeVisible();
 
   await chart(page, 'Sales').click({ button: 'right' });
   await menu.getByRole('menuitem', { name: 'Delete' }).click();
   await expect(chart(page, 'Sales')).toHaveCount(0);
-  await expect(sidebar(page)).toBeHidden();
+  await expect(pane).toBeHidden();
   await saved(page);
   await page.reload();
   await expect(page.getByRole('grid', { name: 'Sheet' })).toBeVisible();
@@ -598,7 +599,8 @@ test('charted objects nudge without moving the selection and can move to another
   await expect(page.locator('.grid-stage')).toHaveAttribute('data-chart-selected', '');
   await page.keyboard.press('ArrowRight');
   await expect.poll(async () => Math.round((await box(figure)).x)).toBe(Math.round(start.x) + 1);
-  await expect(nameBox(page)).toHaveValue('A1');
+  await expect(nameBox(page)).toHaveValue('Chart 1');
+  await expect(nameBox(page)).toHaveAttribute('title', 'A1');
 
   await figure.click({ button: 'right' });
   const menu = page.getByRole('menu', { name: 'Chart actions' });
@@ -644,15 +646,12 @@ test('chart Customize formats the title, data table, scale and series names', as
     .getByRole('menu', { name: 'Chart actions' })
     .getByRole('menuitem', { name: 'Format', exact: true })
     .click();
-  const pane = sidebar(page);
-  await expect(pane.getByRole('tab', { name: 'Customize' })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  );
+  const pane = page.getByRole('complementary', { name: 'Chart', exact: true });
+  await expect(pane.getByRole('tab', { name: 'Format' })).toHaveAttribute('aria-selected', 'true');
   await pane.getByRole('button', { name: 'Chart style', exact: true }).click();
   await pane.getByRole('checkbox', { name: 'Data Table' }).check();
   await expect(figure.getByRole('table', { name: 'Chart data table' })).toBeVisible();
-  await pane.getByRole('button', { name: 'Chart & axis titles', exact: true }).click();
+  await pane.getByRole('button', { name: 'Chart Title', exact: true }).click();
   await pane.getByRole('combobox', { name: 'Chart title position' }).selectOption('overlay');
   const fontSize = pane.getByRole('textbox', { name: 'Chart title font size' });
   await fontSize.fill('24');
@@ -663,13 +662,13 @@ test('chart Customize formats the title, data table, scale and series names', as
       .filter({ hasText: /^Sales$/ })
       .last(),
   ).toHaveAttribute('font-size', '24');
-  await pane.getByRole('button', { name: 'Series', exact: true }).click();
-  const name = pane.getByRole('textbox', { name: 'Series name' });
+  await pane.getByRole('button', { name: 'Series "Sales"', exact: true }).click();
+  const name = pane.getByRole('textbox', { name: 'Series Name' });
   await name.fill('Revenue');
   await name.press('Enter');
   await expect(figure.getByRole('listitem', { name: 'Revenue' })).toBeVisible();
-  await pane.getByRole('button', { name: 'Vertical axis', exact: true }).click();
-  const majorUnit = pane.getByRole('textbox', { name: 'Vertical axis major unit' });
+  await pane.getByRole('button', { name: 'Vertical Axis', exact: true }).click();
+  const majorUnit = pane.getByRole('textbox', { name: 'Vertical axis major units' });
   await majorUnit.fill('7');
   await majorUnit.press('Enter');
   await expect(figure.locator('svg text').filter({ hasText: /^7$/ }).first()).toBeVisible();

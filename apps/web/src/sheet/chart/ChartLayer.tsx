@@ -20,6 +20,7 @@ import { ChartMenu } from './ChartMenu.tsx';
 import {
   CHART_UI,
   editChart,
+  chartRangePicking,
   leaveChart,
   revealed,
   selectChart,
@@ -199,7 +200,8 @@ function ChartFrame({
     const onPress = (e: globalThis.PointerEvent) => {
       if (
         e.target instanceof Element &&
-        e.target.closest(`[${CHART_UI}], .x-ribbon-area, [popover], dialog`)
+        (e.target.closest(`[${CHART_UI}], .x-ribbon-area, [popover], dialog`) ||
+          (chartRangePicking() && e.target.closest('.grid')))
       )
         return;
       leaveChart(panel);

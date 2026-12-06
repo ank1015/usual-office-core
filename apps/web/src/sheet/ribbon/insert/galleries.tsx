@@ -244,6 +244,8 @@ export function chartChoices(
       chartTiles({ name: type.name === 'Pie' ? '2-D Pie' : type.name, types: [type] }, onPick),
     );
   }
+  if (['Column', 'Line', 'Bar'].includes(section.name))
+    return chartTiles({ ...section, name: `2-D ${section.name}` }, onPick);
   return chartTiles(section, onPick);
 }
 

@@ -43,6 +43,48 @@ export function boxAt(
   };
 }
 
+const CASCADE = 18;
+
+function overlaps(a: Box, b: Box) {
+  return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+}
+
+/** Offset newly dropped objects so that the previous frames remain reachable. */
+export function cascade(box: Box, objects: Point[], avoid?: Box): Box {
+  let result = box;
+  while (
+    objects.some((point) => Math.abs(point.x - result.x) < 1 && Math.abs(point.y - result.y) < 1)
+  ) {
+    result = { ...result, x: result.x + CASCADE, y: result.y + CASCADE };
+    if (avoid !== undefined && overlaps(result, avoid))
+      result = { ...result, x: avoid.x + avoid.width };
+  }
+  return result;
+}
+
+/** Centre a chart in the visible cells or use the nearest free space around its source. */
+export function chartBox(view: Box, data: Box, size: Pick<Box, 'width' | 'height'>): Box {
+  const center = {
+    ...size,
+    x: view.x + Math.max(0, (view.width - size.width) / 2),
+    y: view.y + Math.max(0, (view.height - size.height) / 2),
+  };
+  if (!overlaps(center, data)) return center;
+  const alternatives = [
+    { ...center, x: data.x + data.width + 16 },
+    { ...center, y: data.y + data.height + 16 },
+    { ...center, x: data.x - center.width - 16 },
+    { ...center, y: data.y - center.height - 16 },
+  ].filter((box) => box.x >= view.x && box.y >= view.y);
+  const fits = (box: Box) =>
+    box.x + box.width <= view.x + view.width && box.y + box.height <= view.y + view.height;
+  const rank = (box: Box) =>
+    Number(!fits(box)) * (view.width + view.height) +
+    Math.abs(box.x - center.x) +
+    Math.abs(box.y - center.y);
+  return alternatives.toSorted((a, b) => rank(a) - rank(b))[0] ?? center;
+}
+
 export type Edge = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
 
 export const EDGE_NAMES: Record<Edge, string> = {

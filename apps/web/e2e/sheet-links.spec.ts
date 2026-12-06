@@ -34,7 +34,7 @@ async function mockLinkedPage(page: Page) {
 const cell = (page: Page, address: string) =>
   page.getByRole('gridcell', { name: address, exact: true });
 const text = (page: Page, address: string) => cell(page, address).locator('span');
-const box = (page: Page, name = 'Insert link') => page.getByRole('dialog', { name });
+const box = (page: Page, name = 'Insert Link') => page.getByRole('dialog', { name });
 const chip = (page: Page) => page.getByRole('group', { name: 'Link' });
 const nameBox = (page: Page) => page.getByRole('textbox', { name: 'Name box' });
 
@@ -73,6 +73,7 @@ test('Ctrl+K opens the Insert Link dialog on a cell: shown as a link, undone, ke
 
   const dialog = box(page);
   await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('textbox', { name: 'URL' })).toBeFocused();
   await expect(dialog.getByRole('textbox', { name: 'Display Text' })).toHaveValue('Docs');
   await dialog.getByRole('textbox', { name: 'URL' }).fill('example.com');
   await dialog.getByRole('button', { name: 'OK' }).click();

@@ -13,7 +13,7 @@ import {
   svgText,
   MUTED,
 } from './look.ts';
-import { niceScale } from './scale.ts';
+import { niceScale, niceStep } from './scale.ts';
 
 const color = (index: number) => SERIES_COLORS[index % SERIES_COLORS.length] ?? '#4472c4';
 const finite = (value: number | null | undefined): value is number =>
@@ -383,22 +383,95 @@ function funnel(data: ChartData, plot: Plot) {
   });
 }
 
+/** Scott intervals have equal widths. Use whole labels for whole observations at this scale,
+ * retaining decimal precision when rounding would collapse neighbouring boundaries. */
+function histogram(
+  chart: Chart,
+  bins: Extract<InsertChartData, { type: 'histogram' }>['bins'],
+  plot: Plot,
+) {
+  const spec = chart.spec;
+  const maxCount = Math.max(1, ...bins.map((bin) => bin.count));
+  const step = Math.max(1, Math.ceil(niceStep(maxCount, 6)));
+  const max = Math.ceil(maxCount / step) * step;
+  const bottom = plot.top + plot.height;
+  const y = (n: number) => bottom - (n / max) * plot.height;
+  const width = plot.width / Math.max(1, bins.length);
+  const gap = Math.min(3, width * 0.08);
+  const first = bins[0];
+  const binWidth = first === undefined ? 1 : first.end - first.start;
+  const decimals =
+    binWidth >= 1 || binWidth === 0 ? 0 : Math.min(12, Math.ceil(-Math.log10(binWidth)) + 1);
+  const bound = (n: number) => String(Number(n.toFixed(decimals)));
+  const labelEvery = Math.max(1, Math.ceil(62 / width));
+  return (
+    <>
+      {!spec.verticalAxis?.hidden && !spec.verticalAxis?.hideLabels ? (
+        <g role="group" aria-label="Frequency axis">
+          {Array.from({ length: max / step + 1 }, (_, i) => {
+            const count = i * step;
+            return (
+              <g key={count}>
+                <line
+                  x1={plot.left}
+                  x2={plot.left + plot.width}
+                  y1={y(count)}
+                  y2={y(count)}
+                  stroke={GRID}
+                />
+                <text
+                  x={plot.left - 5}
+                  y={y(count) + 3}
+                  textAnchor="end"
+                  fontSize={10}
+                  fill={MUTED}
+                >
+                  {count}
+                </text>
+              </g>
+            );
+          })}
+        </g>
+      ) : null}
+      <line x1={plot.left} x2={plot.left + plot.width} y1={bottom} y2={bottom} stroke={GRID} />
+      {bins.map((bin, i) => {
+        const x = plot.left + i * width;
+        const label = `${i === 0 ? '[' : '('}${bound(bin.start)}, ${bound(bin.end)}]`;
+        return (
+          <g key={i}>
+            <rect
+              data-histogram-bin=""
+              x={x + gap / 2}
+              y={y(bin.count)}
+              width={width - gap}
+              height={bottom - y(bin.count)}
+              fill={spec.series[0]?.color ?? color(0)}
+              stroke={spec.series[0]?.outline}
+            >
+              <title>
+                {label}: {bin.count}
+              </title>
+            </rect>
+            {i % labelEvery === 0 &&
+            !spec.horizontalAxis?.hidden &&
+            !spec.horizontalAxis?.hideLabels ? (
+              <text x={x + width / 2} y={bottom + 17} textAnchor="middle" fontSize={10}>
+                {label}
+              </text>
+            ) : null}
+          </g>
+        );
+      })}
+    </>
+  );
+}
+
 function drawing(chart: Chart, data: InsertChartData, plot: Plot): ReactNode {
   switch (data.type) {
     case 'bubble':
       return bubble(data.data, data.sizes, plot);
     case 'histogram':
-      return bars(
-        data.bins.map((bin, index) => ({
-          label: `${index === 0 ? '[' : '('}${Number(bin.start.toPrecision(6))}, ${Number(bin.end.toPrecision(6))}]`,
-          start: 0,
-          end: bin.count,
-        })),
-        plot,
-        undefined,
-        false,
-        0,
-      );
+      return histogram(chart, data.bins, plot);
     case 'pareto': {
       const points = data.points.slice(0, 500);
       const denominator = points.reduce((sum, row) => sum + row.count, 0) || 1;

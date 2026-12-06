@@ -26,12 +26,15 @@ import {
   useBorderDrawing,
 } from './borders/drawing.ts';
 import { pasteChart } from './chart/chartClipboard.ts';
+import { useSelectedChart } from './chart/chartStore.ts';
 import { clipboardEvents } from './clipboard.ts';
 import { useEditor } from './editor.tsx';
 import { dateInput, DateEntryPicker } from './formula/DateEntryPicker.tsx';
 import { FormulaBarField } from './formula/FormulaBarField.tsx';
 import { openPanel } from './panels.ts';
-import { drawingName } from './ribbon/insert/drawingActions.ts';
+import { drawingGroupName, drawingName } from './ribbon/insert/drawingActions.ts';
+import { anchorAt, boxAt, cascade, chartBox } from './ribbon/insert/geometry.ts';
+import { pivotName } from './ribbon/insert/pivot/model.ts';
 import { useObjects } from './ribbon/insert/objectStore.ts';
 import { BAR_LINES, BarResize, barHeight, NameBoxList } from './ribbon/FormulaBarParts.tsx';
 import { TaskPaneHost } from './ribbon/hosts.tsx';
@@ -113,12 +116,29 @@ type PointerAt = { pointerId: number; clientX: number; clientY: number };
  * at the start of editing would lose the keys typed before it could take focus. */
 export function Grid({ readOnly = false }: { readOnly?: boolean }) {
   const editor = useEditor();
-  const objectId = useObjects().drawing;
-  const sheetDrawings = objectId === undefined ? [] : editor.workbook.drawings(editor.sheet);
+  const { drawing: objectId, drawings: selectedDrawings, pivot: pivotId } = useObjects();
+  const chartId = useSelectedChart();
+  const { sheet, selection, setSelection, workbook } = editor;
+  const sheetDrawings = objectId === undefined ? [] : workbook.drawings(sheet);
   const namedObject = sheetDrawings.find((item) => item.id === objectId);
+  const groupId = namedObject?.details?.group;
+  const groupName =
+    groupId !== undefined && selectedDrawings.length > 1
+      ? drawingGroupName(groupId, sheetDrawings)
+      : undefined;
+  const chartIndex = chartId
+    ? workbook.charts(sheet).findIndex((chart) => chart.id === chartId)
+    : -1;
+  const chartName = chartIndex >= 0 ? `Chart ${chartIndex + 1}` : undefined;
+  const pivots = pivotId ? workbook.pivotTables(sheet) : [];
+  const pivotLabel =
+    pivotId && pivots.some((pivot) => pivot.id === pivotId)
+      ? pivotName(pivots, pivotId)
+      : undefined;
   const objectName =
-    namedObject === undefined ? undefined : drawingName(namedObject, sheetDrawings);
-  const { sheet, selection, setSelection } = editor;
+    chartName ??
+    groupName ??
+    (namedObject === undefined ? pivotLabel : drawingName(namedObject, sheetDrawings));
   const { headings, formulaBar } = useViewOptions();
   const rowHeader = headings ? ROW_HEADER : 0;
   const columnHeader = headings ? COLUMN_HEADER : 0;
@@ -256,6 +276,31 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
     openMessage(OFF_SHEET_TITLE, refusal.message);
   }, [refusal, editor]);
   useImperativeHandle(editor.goToCell, () => go);
+  useImperativeHandle(editor.chartPlacement, () => (range, size, centered) => {
+    const left = cols.offset(range.startCol);
+    const top = rows.offset(range.startRow);
+    const width = cols.offset(range.endCol + 1) - left;
+    const height = rows.offset(range.endRow + 1) - top;
+    const source = { x: left, y: top, width, height };
+    const grid = viewport.ref.current;
+    const frozenX = cols.offset(layout.frozenColumns);
+    const frozenY = rows.offset(layout.frozenRows);
+    const view = {
+      x: viewport.view.x.logical + frozenX,
+      y: viewport.view.y.logical + frozenY,
+      width: (grid?.clientWidth ?? 0) / zoom - rowHeader - frozenX - SCROLL_BAR,
+      height: (grid?.clientHeight ?? 0) / zoom - columnHeader - frozenY - SCROLL_BAR,
+    };
+    const box =
+      centered && grid
+        ? chartBox(view, source, size)
+        : { ...size, x: Math.max(frozenX, left + width) + 16, y: Math.max(frozenY, top) };
+    const existing = workbook
+      .charts(sheet)
+      .map((chart) => boxAt(rows, cols, chart.anchor, chart.width, chart.height));
+    const point = cascade(box, existing, source);
+    return anchorAt(rows, cols, point.x, point.y);
+  });
   useImperativeHandle(editor.zoomToSelection, () => () => {
     const box = viewport.ref.current;
     if (!box) return;
@@ -662,6 +707,16 @@ export function Grid({ readOnly = false }: { readOnly?: boolean }) {
   function onNameKey(e: KeyboardEvent<HTMLInputElement>) {
     if (e.nativeEvent.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return;
     e.preventDefault();
+    if (chartName !== undefined || pivotLabel !== undefined || groupName !== undefined) {
+      setNameDraft(undefined);
+      e.currentTarget.blur();
+      const object = document.querySelector<HTMLElement>(
+        chartName !== undefined ? '.chart-frame.selected' : '.insert-drawing[data-selected]',
+      );
+      if (object) object.focus();
+      else focusCells();
+      return;
+    }
     if (namedObject !== undefined) {
       const name = e.currentTarget.value.trim();
       if (
