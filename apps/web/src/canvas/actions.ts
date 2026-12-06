@@ -190,6 +190,16 @@ export function formatKey(spec: string, mac = isMac): string | undefined {
     .join('+');
 }
 
+/** A shortcut as key caps, for the Keyboard Shortcuts dialog: ["⇧", "⌘", "H"] or ["Ctrl", "H"]. */
+export function keyCaps(spec: string, mac = isMac): string[] | undefined {
+  const key = parseKey(spec, mac);
+  if (!key) return undefined;
+  const caps = mac
+    ? [key.ctrl && '⌃', key.alt && '⌥', key.shift && '⇧', key.meta && '⌘']
+    : [key.ctrl && 'Ctrl', key.meta && 'Win', key.alt && 'Alt', key.shift && 'Shift'];
+  return [...caps.filter((c): c is string => typeof c === 'string'), keyName(key)];
+}
+
 /** The first shortcut of an action for this platform, formatted. */
 export function shortcutOf(action: CanvasAction, mac = isMac): string | undefined {
   for (const spec of action.keys ?? []) {
@@ -309,16 +319,22 @@ export class ActionRegistry {
     event: KeyboardEvent,
     where: { inStage: boolean; inField: boolean },
     mac = isMac,
+    cx?: ActionContext,
   ): CanvasAction | undefined {
+    // Of several commands on the same keys (a frame's nudge and an element's), the first that
+    // can run now wins; else the first, so its keys are still taken from the browser.
+    let first: CanvasAction | undefined;
     for (const action of this.#actions.values()) {
       for (const spec of action.keys ?? []) {
         if (!keyMatches(spec, event, mac)) continue;
         if (where.inField && !action.anywhere) continue;
         if (isBareKey(spec, mac) && !where.inStage) continue;
-        return action;
+        if (!cx || this.enabled(action, cx)) return action;
+        first ??= action;
+        break;
       }
     }
-    return undefined;
+    return first;
   }
 
   /** Runs a command when it is enabled. Returns whether it ran. */

@@ -1,0 +1,236 @@
+// The canvas editor (CANVAS-STAGE-001): the menubar where the other tabs have their tab row and
+// ribbon, then the left sidebar, the tool rail, the stage and the right sidebar side by side.
+// Keys go to the command registry; right-clicks open the stage's menus.
+import { memo, useEffect, useRef, type RefObject } from 'react';
+
+import { setFocusView, useFocusView } from '../../doc/focusView.ts';
+import { FocusExit } from '../../editor/FocusExit.tsx';
+import type { MenuEntry as AppEntry } from '../../editor/ribbon/menu.tsx';
+import type { FileRecord } from '../../storage.ts';
+import { actions, type ActionContext } from '../actions.ts';
+import { useCanvasSession, type CanvasSession } from '../session.ts';
+import { toDesign } from '../stage/camera.ts';
+import { stageOf } from '../stage/controller.ts';
+import { releaseAll, setHeld, setZoomHeld } from '../stage/held.ts';
+import { registerMoveToPage } from '../stage/actions.ts';
+import { Stage } from '../stage/Stage.tsx';
+import { useCanvasAddress } from './address.ts';
+import { useContextMenu } from './ContextMenu.tsx';
+import { Menubar, appEntries } from './Menubar.tsx';
+import { useCanvasPrefs, useSessionView } from './prefs.ts';
+import { present } from './present.ts';
+import { LeftSidebar, RightSidebar } from './Sidebars.tsx';
+import { ToolRail } from './ToolRail.tsx';
+import './canvas.css';
+
+/** What is between sections of a context menu. */
+const LINE = '|';
+
+/** The ground's menu (CANVAS-STAGE-031). */
+const GROUND = ['edit.paste', 'insert.newFrame', 'edit.selectAll', 'view.zoomToFit'];
+/** A frame's menu. */
+const FRAME = [
+  'edit.cut',
+  'edit.copy',
+  'edit.paste',
+  'edit.pasteOver',
+  'edit.pasteReplace',
+  'edit.duplicate',
+  LINE,
+  'edit.copyPng',
+  'edit.copyLink',
+  'file.export',
+  LINE,
+  'arrange.order',
+  'arrange.moveToPage',
+  LINE,
+  'frame.rename',
+  'arrange.hide',
+  'arrange.lock',
+  LINE,
+  'file.versionHistory',
+  LINE,
+  'edit.delete',
+];
+/** A locked frame's menu offers only these. */
+const LOCKED = new Set([
+  'edit.copy',
+  'edit.copyPng',
+  'edit.copyLink',
+  'file.export',
+  'arrange.lock',
+  'file.versionHistory',
+]);
+
+/** A context menu's entries from command ids; unknown ids are left out. */
+export function contextEntries(ids: readonly string[], cx: ActionContext): AppEntry[] {
+  const out: AppEntry[] = [];
+  for (const id of ids) {
+    if (id === LINE) {
+      if (out.length > 0 && out.at(-1)?.type !== 'divider') out.push({ type: 'divider' });
+      continue;
+    }
+    const action = actions.get(id);
+    if (!action || action.hidden?.(cx)) continue;
+    // A command with a submenu of commands (Order ›, Move to Page ›) shows it.
+    const submenu = actions
+      .all()
+      .filter((a) => a.submenu !== undefined && a.id.startsWith(`${id}.`) && !a.hidden?.(cx));
+    const parent = actions.all().some((a) => a.submenu !== undefined && a.id.startsWith(`${id}.`));
+    if (parent) {
+      out.push({
+        label: actions.label(action, cx),
+        disabled: submenu.every((a) => !actions.enabled(a, cx)),
+        submenu: () =>
+          appEntries(
+            submenu.map((a) => ({ kind: 'item' as const, item: actions.item(a, cx) })),
+            cx,
+          ),
+      });
+      continue;
+    }
+    out.push(...appEntries([{ kind: 'item', item: actions.item(action, cx) }], cx));
+  }
+  while (out.at(-1)?.type === 'divider') out.pop();
+  return out;
+}
+
+function typing(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLElement &&
+    (target.isContentEditable || target.matches('input, textarea, select'))
+  );
+}
+
+export const CanvasEditor = memo(function CanvasEditor({
+  session,
+  file,
+  pending,
+  focusRef,
+}: {
+  session: CanvasSession;
+  file: FileRecord;
+  pending: boolean;
+  focusRef: RefObject<() => void>;
+}) {
+  const prefs = useCanvasPrefs();
+  const { outlines } = useSessionView();
+  const view = useCanvasSession(session);
+  const focus = useFocusView();
+  const stage = stageOf(session);
+  const menu = useContextMenu();
+  const root = useRef<HTMLDivElement>(null);
+  const focusStage = () => stage.element?.focus({ preventScroll: true });
+  focusRef.current = focusStage;
+  useCanvasAddress(session, file.id);
+  useEffect(() => registerMoveToPage(session), [session]);
+
+  // Keys (CANVAS-STAGE-033): the registry's commands; bare keys only with the keyboard in the
+  // stage. Held keys (Space, Z, ⌥) change what a press does.
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing) return;
+      if (document.querySelector('dialog:modal')) return;
+      const target = e.target instanceof HTMLElement ? e.target : null;
+      const inField = typing(target);
+      const inStage =
+        !inField &&
+        (target === null ||
+          target === document.body ||
+          !!target.closest('.cv-stage') ||
+          target === root.current);
+      setHeld(e.key, e.code, true, target);
+      if (inStage && e.code === 'KeyZ' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+        e.preventDefault();
+        setZoomHeld(true);
+        return;
+      }
+      if (inStage && e.key === ' ') e.preventDefault();
+      const cx: ActionContext = { session, source: 'key', event: e };
+      const action = actions.match(e, { inStage, inField }, undefined, cx);
+      if (!action) return;
+      // Escape with nothing to cancel is left for Full Screen and the app.
+      if (e.key === 'Escape' && !actions.enabled(action, cx)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.repeat && !action.id.startsWith('arrange.nudge')) return;
+      actions.run(action, cx);
+    };
+    const up = (e: KeyboardEvent) => setHeld(e.key, e.code, false, e.target);
+    const blur = () => releaseAll();
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    window.addEventListener('blur', blur);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+      window.removeEventListener('blur', blur);
+    };
+  }, [session]);
+
+  // Escape with nothing else to cancel leaves Full Screen (CANVAS-STAGE-029).
+  useEffect(() => {
+    if (!focus) return;
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || typing(e.target)) return;
+      if (document.querySelector('dialog[open], :popover-open')) return;
+      const v = session.view;
+      if (v.selection.length > 0 || v.picked || v.tool !== 'select' || stage.overlay.pen) return;
+      setFocusView(false);
+      focusStage();
+    };
+    window.addEventListener('keydown', escape);
+    return () => window.removeEventListener('keydown', escape);
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus, session, stage]);
+
+  function frameMenu(e: { clientX: number; clientY: number }, frame: string) {
+    const entry = session.canvas.frames({ page: session.view.page }).find((f) => f.id === frame);
+    if (!entry) return;
+    // On a selected frame, the menu is all the selected frames'; else it alone, selected.
+    if (!session.view.selection.includes(frame)) session.select([frame]);
+    const locked = session.view.selection.length === 1 && entry.locked;
+    const cx: ActionContext = { session, source: 'context', target: { frame } };
+    menu.open(
+      e,
+      contextEntries(locked ? FRAME.filter((id) => id === LINE || LOCKED.has(id)) : FRAME, cx),
+    );
+  }
+
+  function stageMenu(e: React.MouseEvent, target: { frame?: string | undefined }) {
+    if (target.frame) {
+      frameMenu(e, target.frame);
+      return;
+    }
+    const point = toDesign(session.view.camera, stage.toStage(e));
+    const cx: ActionContext = { session, source: 'context', point };
+    menu.open(e, contextEntries(GROUND, cx));
+  }
+
+  const viewing = view.mode === 'viewing';
+  return (
+    <div
+      ref={root}
+      className="cv-editor"
+      data-viewing={viewing || undefined}
+      inert={pending || undefined}
+      aria-busy={pending || undefined}
+    >
+      <Menubar session={session} present={() => present(session)} />
+      <div className="cv-body">
+        {prefs.left ? <LeftSidebar session={session} onFrameMenu={frameMenu} /> : null}
+        <ToolRail session={session} focus={focusStage} />
+        <Stage
+          session={session}
+          outlines={outlines}
+          rulers={prefs.rulers}
+          pixelGrid={prefs.pixelGrid}
+          onContextMenu={stageMenu}
+        />
+        {prefs.right ? <RightSidebar session={session} /> : null}
+      </div>
+      {focus ? <FocusExit label="Exit Full Screen" focus={focusStage} /> : null}
+      {menu.element}
+    </div>
+  );
+});

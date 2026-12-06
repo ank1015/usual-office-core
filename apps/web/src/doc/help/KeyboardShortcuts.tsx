@@ -9,7 +9,7 @@ import { openDialog } from '../../editor/ribbon/hosts.tsx';
 import { Icon } from '../../editor/ribbon/Icon.tsx';
 import { chordKeys, chordOf, shortcuts } from '../../editor/shortcuts.ts';
 
-type Row = { id: string; label: string; group: string; chords: string[][] };
+export type Row = { id: string; label: string; group: string; chords: string[][] };
 
 /** Every shortcut that has keys on this platform, by its group. */
 function rows(): Row[] {
@@ -55,8 +55,15 @@ function List({ shown }: { shown: Row[] }) {
   );
 }
 
-export function KeyboardShortcuts({ close }: { close: () => void }) {
-  const all = rows();
+export function KeyboardShortcuts({
+  close,
+  source = rows,
+}: {
+  close: () => void;
+  /** The shortcuts listed: the app's, or a canvas's commands (CANVAS-STAGE-033). */
+  source?: () => Row[];
+}) {
+  const all = source();
   const groups = [...new Set(all.map((r) => r.group))].toSorted((a, b) => a.localeCompare(b));
   const [group, setGroup] = useState(groups[0] ?? '');
   const [query, setQuery] = useState('');
@@ -138,6 +145,6 @@ export function KeyboardShortcuts({ close }: { close: () => void }) {
   );
 }
 
-export function openKeyboardShortcuts() {
-  openDialog((close) => <KeyboardShortcuts close={close} />);
+export function openKeyboardShortcuts(source?: () => Row[]) {
+  openDialog((close) => <KeyboardShortcuts close={close} {...(source && { source })} />);
 }

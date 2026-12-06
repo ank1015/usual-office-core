@@ -8,6 +8,9 @@ import { EditorContext as SheetContext } from '../sheet/editor.tsx';
 import { Tooltips as SheetTips } from '../sheet/ribbon/Tooltips.tsx';
 import { StatusBar as SheetStatus } from '../sheet/bottom/StatusBar.tsx';
 import { SearchBox as SheetSearch } from '../sheet/ribbon/SearchBox.tsx';
+import { CanvasTab, type CanvasFrame } from '../canvas/shell/CanvasTab.tsx';
+import { CanvasStatus } from '../canvas/shell/CanvasStatus.tsx';
+import { CanvasSearchBox } from '../canvas/shell/SearchBox.tsx';
 import { type Document as LocalDocument } from '@usual-office/core';
 import {
   memo,
@@ -136,8 +139,17 @@ export function DocumentScreen(
   const titleRef = useRef<HTMLInputElement>(null);
   const focus = useFocusView();
   const sheet = !!props.file.sheet;
-  const frame = sheet ? (publishedSheet ?? docFrame) : (docFrame ?? publishedSheet);
-  const info = frame?.info;
+  // A canvas tab (CANVAS-IO-001) publishes its own top bar and status bar parts.
+  const canvas = props.file.kind === 'canvas';
+  const [publishedCanvas, publishCanvas] = useState<CanvasFrame>();
+  const canvasFrame =
+    canvas && publishedCanvas?.info.id === props.file.id ? publishedCanvas : undefined;
+  const frame = canvas
+    ? (canvasFrame ?? docFrame ?? publishedSheet)
+    : sheet
+      ? (publishedSheet ?? docFrame)
+      : (docFrame ?? publishedSheet);
+  const info = canvas ? (canvasFrame?.info ?? frame?.info) : frame?.info;
   useEffect(() => {
     if (
       manageSheet.current &&
@@ -150,40 +162,55 @@ export function DocumentScreen(
     }
   }, [props.file.sheet, props.contentReady, sheetFrame]);
   return (
-    <SessionContexts session={sheet && sheetFrame ? undefined : docFrame}>
+    <SessionContexts session={(sheet && sheetFrame) || canvas ? undefined : docFrame}>
       <EditorFocus
         value={
-          sheet
-            ? (sheetFrame?.editor.focusGrid ?? noFocus)
-            : (docFrame?.commands.focusEditor ?? noFocus)
+          canvas
+            ? (canvasFrame?.focus ?? noFocus)
+            : sheet
+              ? (sheetFrame?.editor.focusGrid ?? noFocus)
+              : (docFrame?.commands.focusEditor ?? noFocus)
         }
       >
         <SheetContext value={sheet ? (sheetFrame?.editor ?? null) : null}>
           <FileInfoContext value={info}>
             <div
-              className={'editor' + (sheet ? ' sheet-active' : '')}
+              className={'editor' + (sheet ? ' sheet-active' : canvas ? ' canvas-active' : '')}
               data-focus={focus || undefined}
             >
               {frame && (
                 <WorkbookHeader
-                  info={frame.info}
-                  requestedName={frame.requestedName}
+                  info={info ?? frame.info}
+                  requestedName={canvasFrame?.requestedName ?? frame.requestedName}
                   state={
-                    sheet
-                      ? frame.info.status === 'Saving…'
+                    canvas || sheet
+                      ? (info ?? frame.info).status === 'Saving…'
                         ? 'saving'
-                        : frame.info.status === 'Not saved'
+                        : (info ?? frame.info).status === 'Not saved'
                           ? 'failed'
                           : 'saved'
                       : (docFrame?.state ?? 'saved')
                   }
-                  nameFailed={!!frame.nameFailed}
+                  nameFailed={!!(canvasFrame ?? frame).nameFailed}
                   focus={
-                    sheet
-                      ? (sheetFrame?.editor.focusGrid ?? noFocus)
-                      : (docFrame?.editor.focusEditor ?? noFocus)
+                    canvas
+                      ? (canvasFrame?.focus ?? noFocus)
+                      : sheet
+                        ? (sheetFrame?.editor.focusGrid ?? noFocus)
+                        : (docFrame?.editor.focusEditor ?? noFocus)
                   }
-                  search={sheet ? sheetFrame && <SheetSearch /> : docFrame && <SearchBox />}
+                  search={
+                    canvas
+                      ? canvasFrame && (
+                          <CanvasSearchBox
+                            session={canvasFrame.session}
+                            focus={canvasFrame.focus}
+                          />
+                        )
+                      : sheet
+                        ? sheetFrame && <SheetSearch />
+                        : docFrame && <SearchBox />
+                  }
                   titleRef={titleRef}
                 />
               )}
@@ -200,7 +227,17 @@ export function DocumentScreen(
                 />
               )}
               {sheet && sheetFrame ? <SheetEditor pending={!props.contentReady} /> : null}
-              {!sheet && docFrame && (
+              {canvas && (
+                <CanvasTab
+                  key={props.file.id}
+                  file={props.file}
+                  docs={props.docs}
+                  publish={publishCanvas}
+                  titleRef={titleRef}
+                  pending={!props.contentReady}
+                />
+              )}
+              {!sheet && !canvas && docFrame && (
                 <div
                   className="x-ribbon-slot"
                   inert={!props.contentReady || docFrame.info.id !== props.file.id}
@@ -214,7 +251,7 @@ export function DocumentScreen(
                   />
                 </div>
               )}
-              {!sheet && props.document && (
+              {!sheet && !canvas && props.document && (
                 <DocumentSession
                   key={props.document.file.id}
                   {...props}
@@ -228,7 +265,7 @@ export function DocumentScreen(
                   <div
                     className="model-status x-status-bar doc-status"
                     role="group"
-                    aria-label={sheet ? 'Workbook status' : 'Document status'}
+                    aria-label={sheet || canvas ? 'Workbook status' : 'Document status'}
                   >
                     <DocumentTabs
                       structureProtected={props.grids?.model.structureProtected() ?? false}
@@ -242,11 +279,17 @@ export function DocumentScreen(
                         else manageSheet.current = id;
                       }}
                     />
-                    {sheet ? sheetFrame && <SheetStatus /> : docFrame && <DocTabStatus />}
+                    {canvas
+                      ? canvasFrame && (
+                          <CanvasStatus session={canvasFrame.session} focus={canvasFrame.focus} />
+                        )
+                      : sheet
+                        ? sheetFrame && <SheetStatus />
+                        : docFrame && <DocTabStatus />}
                   </div>
                 </div>
               )}
-              {!sheet && docFrame?.editor.error && (
+              {!sheet && !canvas && docFrame?.editor.error && (
                 <p role="alert">{docFrame.editor.error.message}</p>
               )}
               <DialogHost />
