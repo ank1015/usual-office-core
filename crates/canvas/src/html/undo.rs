@@ -265,14 +265,11 @@ const EDGES: [Edge; 4] = [Edge::Open, Edge::AfterOpen, Edge::Close, Edge::AfterC
 /// the source's end). An edge at `a` or `b` counts on its own side only: the end of a tag
 /// belongs to what precedes it, its start to what follows, so that a later insert next to the
 /// region stays on its side.
-fn region_edges(
-    shape: &Shape,
-    len: usize,
-    a: usize,
-    b: usize,
-) -> (usize, Option<(u32, Edge)>, usize) {
-    let mut left: (usize, Option<(u32, Edge)>) = (0, None);
-    let mut right = len;
+type Side<'a> = (usize, Option<(&'a El, Edge)>);
+
+fn region_edges(shape: &Shape, len: usize, a: usize, b: usize) -> (Side<'_>, Side<'_>) {
+    let mut left: Side = (0, None);
+    let mut right: Side = (len, None);
     for e in &shape.els {
         for edge in EDGES {
             let Some(at) = e.edge(edge) else {
@@ -281,15 +278,34 @@ fn region_edges(
             let ends = matches!(edge, Edge::AfterOpen | Edge::AfterClose);
             let before = if ends { at <= a } else { at < a };
             if before && (left.1.is_none() || at > left.0) {
-                left = (at, Some((e.id, edge)));
+                left = (at, Some((e, edge)));
             }
             let after = if ends { at > b } else { at >= b };
-            if after && at < right {
-                right = at;
+            if after && (right.1.is_none() || at < right.0) {
+                right = (at, Some((e, edge)));
             }
         }
     }
-    (left.0, left.1, right)
+    (left, right)
+}
+
+/// The element a place at `edge` of `e` is in (0: the document).
+fn place_parent(id: u32, parent: u32, edge: Edge) -> u32 {
+    match edge {
+        Edge::AfterOpen | Edge::Close => id,
+        Edge::Open | Edge::AfterClose => parent,
+    }
+}
+
+fn boundary(side: Option<(&El, Edge)>) -> Option<Boundary> {
+    side.map(|(e, edge)| {
+        let parent = place_parent(e.id, e.parent, edge);
+        Boundary {
+            element: element_id(e.id),
+            edge,
+            parent: (parent != 0).then(|| element_id(parent)),
+        }
+    })
 }
 
 /// Where two sorted lists differ (by `key`'s place), each entry of one missing from the other.
@@ -348,6 +364,7 @@ pub fn state_guard(frame: &str, doc: &FrameDoc) -> ElementOp {
         region: Some(RegionGuard {
             at: 0,
             from: None,
+            to: None,
             text: doc.source.clone(),
             now: None,
             ids,
@@ -445,7 +462,7 @@ fn region_guard(
     let (blen, alen) = (before.source.len(), after.source.len());
     let (mut a, mut b) = (a, b);
     for _ in 0..8 {
-        let (l, from, r) = region_edges(af, alen, a, b);
+        let ((l, from), (r, to)) = region_edges(af, alen, a, b);
         let rb = end_of(blen - (alen - r), blen);
         let ra = end_of(r, alen);
         let mut off = differ(
@@ -461,10 +478,8 @@ fn region_guard(
         if off.is_empty() {
             return Some(RegionGuard {
                 at: l,
-                from: from.map(|(id, edge)| Boundary {
-                    element: element_id(id),
-                    edge,
-                }),
+                from: boundary(from),
+                to: boundary(to),
                 text: after.source[l..r].to_string(),
                 now: Some(runs_of(af.inside(l, ra).into_iter().map(|e| e.id))),
                 ids: runs_of(bs.inside(l, rb).into_iter().map(|e| e.id)),
@@ -589,7 +604,7 @@ impl FrameDoc {
             if edit.length == 0 && edit.text.is_empty() && runs == self.element_id_runs() {
                 return Ok(Applied::default());
             }
-            return self.restore(frame, std::slice::from_ref(edit), runs, env);
+            return self.restore(frame, std::slice::from_ref(edit), runs, true, env);
         }
         let changed = || {
             conflict(format!(
@@ -613,21 +628,54 @@ impl FrameDoc {
             ));
         }
         let rel = rel.unwrap_or(0);
-        let l = match &g.from {
-            None => 0,
-            Some(b) => {
-                let id = parse_element_id(&b.element).ok_or_else(|| {
-                    HtmlError::invalid_value(format!("{} is not an element id", b.element))
-                })?;
-                let n = *self.by_id.get(&id).ok_or_else(changed)?;
-                edge_at(&self.tree, n, b.edge).ok_or_else(changed)?
+        // Each end is where its tag edge is now, in the element it was in.
+        let place = |b: &Option<Boundary>, none: usize| -> Result<usize, HtmlError> {
+            let Some(b) = b else { return Ok(none) };
+            let id_of = |s: &str| {
+                parse_element_id(s)
+                    .ok_or_else(|| HtmlError::invalid_value(format!("{s} is not an element id")))
+            };
+            let id = id_of(&b.element)?;
+            let parent = b.parent.as_deref().map(id_of).transpose()?.unwrap_or(0);
+            let n = *self.by_id.get(&id).ok_or_else(changed)?;
+            let now = self
+                .tree
+                .node(n)
+                .parent
+                .and_then(|p| self.tree.element(p))
+                .map_or(0, |e| e.id);
+            if place_parent(id, now, b.edge) != parent {
+                return Err(changed());
             }
+            edge_at(&self.tree, n, b.edge).ok_or_else(changed)
         };
+        let l = place(&g.from, 0)?;
         let r = l + g.text.len();
         if self.source.get(l..r) != Some(g.text.as_str()) {
             return Err(changed());
         }
         let cur = Shape::of(&self.tree);
+        // The end is still a tag edge in the element it was in (another tag may have come to
+        // stand there, as an insert next to the region does).
+        let end_holds = match &g.to {
+            None => r == self.source.len(),
+            Some(to) => {
+                let parent = match to.parent.as_deref() {
+                    None => 0,
+                    Some(id) => parse_element_id(id).ok_or_else(|| {
+                        HtmlError::invalid_value(format!("{id} is not an element id"))
+                    })?,
+                };
+                cur.els.iter().any(|e| {
+                    EDGES.into_iter().any(|edge| {
+                        e.edge(edge) == Some(r) && place_parent(e.id, e.parent, edge) == parent
+                    })
+                })
+            }
+        };
+        if !end_holds {
+            return Err(changed());
+        }
         if let Some(now) = &g.now
             && &runs_of(
                 cur.inside(l, end_of(r, self.source.len()))
@@ -691,7 +739,8 @@ impl FrameDoc {
             },
             env,
             Finish {
-                inline: InlineMode::Skip,
+                // Routable: checked like any write (CANVAS-AGENT-021).
+                inline: InlineMode::Source,
                 lock_attr_exempt: true,
                 ..Finish::default()
             },

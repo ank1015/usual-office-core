@@ -330,7 +330,10 @@ impl StreamDoc {
         if self.doc.source.len() < self.text.len() {
             let mut tree = super::builder::parse_document(&self.text);
             carry_by_place(&self.doc.tree, &mut tree, self.doc.source.len());
-            let next = super::doc::assign_fresh(&mut tree, self.doc.next_id);
+            // A counter that would pass u32::MAX gives nothing (never wraps): the new elements
+            // stay unnumbered, and the frame's next write is refused with `too_large`.
+            let next =
+                super::doc::assign_fresh(&mut tree, self.doc.next_id).unwrap_or(self.doc.next_id);
             let by_id = super::doc::index_ids(&tree);
             self.doc = FrameDoc {
                 source: self.text.clone(),

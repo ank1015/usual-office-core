@@ -4,8 +4,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
-use super::builder::{FragmentContext, parse_document, parse_fragment};
-use super::error::{Budget, HtmlError, Issue};
+use super::builder::{
+    FragmentContext, parse_document, parse_document_capped, parse_fragment_capped,
+};
+use super::error::{Budget, HtmlError, Issue, limits};
 use super::tree::{Namespace, NodeId, Tree};
 
 /// Attributes of the blocks the render form composes.
@@ -36,10 +38,25 @@ pub(crate) fn parse(
     budget: &mut Budget,
 ) -> Result<Tree, HtmlError> {
     budget.parse(text.len())?;
-    Ok(match ctx {
-        Some(c) => parse_fragment(text, c),
-        None => parse_document(text),
-    })
+    // Stops early past the element limit (CANVAS-EL-035). Elements made and then left out of
+    // the tree (a fragment's context and form, a body a frameset replaces) are few: the margin
+    // keeps the exact count to `check_count`.
+    let cap = limits::ELEMENTS + 8;
+    match ctx {
+        Some(c) => parse_fragment_capped(text, c, cap),
+        None => parse_document_capped(text, cap),
+    }
+    .ok_or_else(too_many)
+}
+
+/// Parses `text` as a document with no element limit (a stored frame opens whatever it holds).
+pub(crate) fn parse_uncapped(text: &str, budget: &mut Budget) -> Result<Tree, HtmlError> {
+    budget.parse(text.len())?;
+    Ok(parse_document(text))
+}
+
+pub(crate) fn too_many() -> HtmlError {
+    HtmlError::too_large("a frame may have at most 100,000 elements")
 }
 
 /// The top-level nodes of a fragment parse.

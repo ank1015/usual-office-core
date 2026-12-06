@@ -13,6 +13,7 @@ mod components;
 mod ops;
 mod parity;
 mod reads;
+mod review;
 mod roundtrip;
 mod stream;
 mod undo;

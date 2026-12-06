@@ -143,9 +143,17 @@ pub fn element_id(n: u32) -> String {
     format!("e{n}")
 }
 
-pub(crate) fn assign_fresh(tree: &mut Tree, from: u32) -> u32 {
-    let mut next = from;
+/// Gives each element with no id the next from the counter `from`; the counter after. The
+/// counter never wraps: when it would pass `u32::MAX`, nothing is given and `too_large` says so.
+pub(crate) fn assign_fresh(tree: &mut Tree, from: u32) -> Result<u32, HtmlError> {
     let elements: Vec<NodeId> = tree.elements().collect();
+    let fresh = elements.iter().filter(|&&n| tree.el(n).id == 0).count();
+    if u64::from(from) + fresh as u64 > u64::from(u32::MAX) {
+        return Err(HtmlError::too_large(
+            "this frame has used up its element ids (nextElementId)",
+        ));
+    }
+    let mut next = from;
     for n in elements {
         let e = tree.el_mut(n);
         if e.id == 0 {
@@ -153,7 +161,7 @@ pub(crate) fn assign_fresh(tree: &mut Tree, from: u32) -> u32 {
             next += 1;
         }
     }
-    next
+    Ok(next)
 }
 
 pub(crate) fn index_ids(tree: &Tree) -> BTreeMap<u32, NodeId> {
@@ -164,7 +172,8 @@ impl FrameDoc {
     /// An empty frame: no source, the implied `html`, `head` and `body` as `e1`–`e3`.
     pub fn empty() -> FrameDoc {
         let mut tree = parse_document("");
-        let next = assign_fresh(&mut tree, 1);
+        // Three elements from 1 always fit.
+        let next = assign_fresh(&mut tree, 1).unwrap_or(4);
         let by_id = index_ids(&tree);
         FrameDoc {
             source: String::new(),
@@ -202,7 +211,7 @@ impl FrameDoc {
         check_count(&tree)?;
         check_inline_data(&source, env.held)?;
         env.budget.write(source.len())?;
-        let next = assign_fresh(&mut tree, 1);
+        let next = assign_fresh(&mut tree, 1)?;
         let by_id = index_ids(&tree);
         Ok((
             FrameDoc {
@@ -227,7 +236,7 @@ impl FrameDoc {
         next_element_id: u32,
         budget: &mut Budget,
     ) -> Result<(FrameDoc, bool), HtmlError> {
-        let mut tree = ident::parse(&source, None, budget)?;
+        let mut tree = ident::parse_uncapped(&source, budget)?;
         let elements: Vec<NodeId> = tree.elements().collect();
         let next = next_element_id.max(1);
         let ids = expand_runs(element_ids, elements.len(), next);
@@ -239,7 +248,9 @@ impl FrameDoc {
                 }
                 next
             }
-            None => assign_fresh(&mut tree, next),
+            // A stored counter too high for the elements to number: the file is refused.
+            None => assign_fresh(&mut tree, next)
+                .map_err(|e| HtmlError::new("invalid_file", e.message().to_string()))?,
         };
         let by_id = index_ids(&tree);
         Ok((
@@ -428,10 +439,11 @@ impl FrameDoc {
                 tree.el_mut(n).id = id;
             }
         }
-        let inline = match (ids.is_some(), opts.inline) {
-            (true, _) | (_, InlineCheck::Skip) => InlineMode::Skip,
-            (false, InlineCheck::Whole) => InlineMode::Source,
-            (false, InlineCheck::Stream { submitted, held }) => InlineMode::Given(submitted, held),
+        // Every setDocument is checked, `ids` or not (CANVAS-AGENT-021); `Skip` is the engine's own.
+        let inline = match opts.inline {
+            InlineCheck::Skip => InlineMode::Skip,
+            InlineCheck::Whole => InlineMode::Source,
+            InlineCheck::Stream { submitted, held } => InlineMode::Given(submitted, held),
         };
         let region: BTreeSet<u32> = self.by_id.keys().copied().collect();
         self.finish(
@@ -493,6 +505,7 @@ impl FrameDoc {
         frame: &str,
         edits: &[SourceEdit],
         runs: &[[u32; 2]],
+        checked: bool,
         env: &mut Env,
     ) -> Result<Applied, HtmlError> {
         let mut source = self.source.clone();
@@ -540,7 +553,13 @@ impl FrameDoc {
             },
             env,
             Finish {
-                inline: InlineMode::Skip,
+                // A routable restore (restoreRegion's fast path) is checked like any write
+                // (CANVAS-AGENT-021); only the engine's own restoreHtml is not.
+                inline: if checked {
+                    InlineMode::Source
+                } else {
+                    InlineMode::Skip
+                },
                 lock_attr_exempt: true,
                 ..Finish::default()
             },
@@ -603,7 +622,7 @@ impl FrameDoc {
         }
         check_source_size(&draft.source)?;
         check_count(&draft.tree)?;
-        let next = assign_fresh(&mut draft.tree, self.next_id);
+        let next = assign_fresh(&mut draft.tree, self.next_id)?;
         let by_id = index_ids(&draft.tree);
         if by_id.len() != draft.tree.elements().count() {
             return Err(HtmlError::invalid_value(
@@ -711,9 +730,7 @@ pub(crate) fn check_source_size(source: &str) -> Result<(), HtmlError> {
 
 pub(crate) fn check_count(tree: &Tree) -> Result<(), HtmlError> {
     if tree.elements().count() > limits::ELEMENTS {
-        Err(HtmlError::too_large(
-            "a frame may have at most 100,000 elements",
-        ))
+        Err(ident::too_many())
     } else {
         Ok(())
     }

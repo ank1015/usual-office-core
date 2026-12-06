@@ -3,6 +3,8 @@
 //! `server/escapedHtml.ts`), the stream's display text (CANVAS-AGENT-017, doop
 //! `healPartialHtml`) and edit size (CANVAS-AGENT-005).
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 
 use super::error::HtmlError;
@@ -26,17 +28,54 @@ const HELD_PIECES_MAX: usize = 8;
 /// The text a write may carry over without adding it: the frame's forms before the write.
 pub trait Held {
     fn holds(&self, text: &str) -> bool;
+    /// The texts held, each on its own.
+    fn pieces(&self) -> Vec<&str>;
 }
 
 impl Held for str {
     fn holds(&self, text: &str) -> bool {
         self.contains(text)
     }
+    fn pieces(&self) -> Vec<&str> {
+        vec![self]
+    }
 }
 
 impl Held for [&str] {
     fn holds(&self, text: &str) -> bool {
         self.iter().any(|h| h.contains(text))
+    }
+    fn pieces(&self) -> Vec<&str> {
+        self.to_vec()
+    }
+}
+
+/// The data URIs of the held text, read from every `data:` in it: a data URI occurs in the held
+/// text exactly when one of these starts with it (the match from where it occurs is the same,
+/// its payload perhaps longer), so each is found in one ordered look.
+struct HeldUris<'a>(BTreeSet<&'a str>);
+
+impl<'a> HeldUris<'a> {
+    fn of(pieces: &[&'a str]) -> Self {
+        let mut set = BTreeSet::new();
+        for piece in pieces {
+            let s = piece.as_bytes();
+            for at in 0..s.len().saturating_sub(4) {
+                if s[at..at + 5].eq_ignore_ascii_case(b"data:")
+                    && let Some((end, _, _)) = data_uri_at(s, at)
+                {
+                    set.insert(&piece[at..end]);
+                }
+            }
+        }
+        HeldUris(set)
+    }
+
+    fn holds(&self, uri: &str) -> bool {
+        self.0
+            .range(uri..)
+            .next()
+            .is_some_and(|h| h.starts_with(uri))
     }
 }
 
@@ -244,6 +283,8 @@ pub fn added_inline_data(submitted: &str, held: &(impl Held + ?Sized)) -> Vec<In
     let s = submitted.as_bytes();
     let mut found = Vec::new();
     let mut payloads: Vec<(usize, usize)> = Vec::new();
+    let pieces = held.pieces();
+    let mut uris: Option<HeldUris> = None;
     let mut at = 0;
     while at + 5 <= s.len() {
         if !s[at..at + 5].eq_ignore_ascii_case(b"data:") {
@@ -253,7 +294,8 @@ pub fn added_inline_data(submitted: &str, held: &(impl Held + ?Sized)) -> Vec<In
         match data_uri_at(s, at) {
             Some((end, mime, payload)) => {
                 payloads.push((payload, end));
-                if !held.holds(&submitted[at..end]) {
+                let index = uris.get_or_insert_with(|| HeldUris::of(&pieces));
+                if !index.holds(&submitted[at..end]) {
                     let mime = mime.unwrap_or_else(|| "application/octet-stream".into());
                     found.push(item(mime, (end - payload) as u64 * 3 / 4));
                 }

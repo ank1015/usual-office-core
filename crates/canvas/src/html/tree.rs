@@ -252,7 +252,8 @@ impl Tree {
     }
 
     pub fn index_in_parent(&self, parent: NodeId, child: NodeId) -> Option<usize> {
-        self.node(parent).children.iter().position(|&c| c == child)
+        // From the end: a child is most often found among the last.
+        self.node(parent).children.iter().rposition(|&c| c == child)
     }
 
     /// The `html` element.
